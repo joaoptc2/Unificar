@@ -2,8 +2,9 @@
   "alvo": "vacina",
   "descricao": "Vacinação do RH: Vaccine::evaluate (status por vacina e funcionário) com o catálogo do seed real, Vaccine::computeDates (validade/próxima dose ao registrar) e Vaccine::addDays.",
   "formato": 1,
+  "php": "8.3",
   "datas_referencia": ["2027-01-31T10:00:00-03:00", "2027-02-28T10:00:00-03:00", "2027-04-30T10:00:00-03:00", "2027-12-31T23:30:00-03:00", "2028-01-01T00:30:00-03:00", "2028-02-29T10:00:00-03:00"],
-  "resumo": {"casos": 2264, "casos_com_hoje": 1668},
+  "resumo": {"casos": 2291, "casos_com_hoje": 1680},
   "fixtures": {
     "catalogo_seed": {
       "linhas": [
@@ -5448,6 +5449,684 @@
           "unverified": 1,
           "vaccine": "=entrada.vacina",
           "valid_until": "2029-02-19"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/applies_to_all_texto",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [],
+        "vacina": {"active": 1, "applies_to_all": "1", "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 0,
+          "doses_total": 3,
+          "inactive": false,
+          "last": null,
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "pendente",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/applies_to_all_texto_zero",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [],
+        "vacina": {"active": 1, "applies_to_all": "0", "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 0,
+          "doses_total": 3,
+          "inactive": false,
+          "last": null,
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "nao_aplica",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_nulo_com_reforco@2027-01-31",
+      "hoje": "2027-01-31T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": null, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_nulo_com_reforco@2027-02-28",
+      "hoje": "2027-02-28T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": null, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_nulo_com_reforco@2027-04-30",
+      "hoje": "2027-04-30T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": null, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencendo",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_nulo_com_reforco@2027-12-31",
+      "hoje": "2027-12-31T23:30:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": null, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencida",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_nulo_com_reforco@2028-01-01",
+      "hoje": "2028-01-01T00:30:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": null, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencida",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_nulo_com_reforco@2028-02-29",
+      "hoje": "2028-02-29T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": null, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencida",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_zero_com_reforco@2027-01-31",
+      "hoje": "2027-01-31T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": 0, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_zero_com_reforco@2027-02-28",
+      "hoje": "2027-02-28T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": 0, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_zero_com_reforco@2027-04-30",
+      "hoje": "2027-04-30T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": 0, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencendo",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_zero_com_reforco@2027-12-31",
+      "hoje": "2027-12-31T23:30:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": 0, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencida",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_zero_com_reforco@2028-01-01",
+      "hoje": "2028-01-01T00:30:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": 0, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencida",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/doses_total_zero_com_reforco@2028-02-29",
+      "hoje": "2028-02-29T10:00:00-03:00",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": 0, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 1,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencida",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2027-06-01"
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/duas_dispensas_e_duas_sorologias",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-01-01", "dose_number": null, "id": 1, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1},
+          {"applied_at": "2026-02-01", "dose_number": null, "id": 2, "kind": "dispensa", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-03-01", "dose_number": null, "id": 3, "kind": "sorologia", "result": "reagente", "valid_until": null, "verified": 1},
+          {"applied_at": "2026-04-01", "dose_number": null, "id": 4, "kind": "dispensa", "result": null, "valid_until": null, "verified": 0}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 0,
+          "doses_total": 3,
+          "inactive": false,
+          "last": null,
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": {"applied_at": "2026-03-01", "dose_number": null, "id": 3, "kind": "sorologia", "result": "reagente", "valid_until": null, "verified": 1},
+          "status": "nao_aplica",
+          "unverified": 1,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/kind_desconhecido",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "reforco", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 0,
+          "doses_total": 3,
+          "inactive": false,
+          "last": null,
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "pendente",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/proxima_dose_nula_sorologia_nao_reagente",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": null, "id": 1, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": null}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 0,
+          "doses_total": 3,
+          "inactive": false,
+          "last": null,
+          "next_due": "2026-07-01",
+          "note": "Sorologia não reagente: dose extra e nova sorologia.",
+          "records": "=entrada.registros",
+          "serology": {"applied_at": "2026-06-01", "dose_number": null, "id": 1, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1},
+          "status": "incompleta",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/proxima_dose_zero_esquema_incompleto",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 0}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 1,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "incompleta",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/proxima_dose_zero_sorologia_nao_reagente",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": null, "id": 1, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 0}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 0,
+          "doses_total": 3,
+          "inactive": false,
+          "last": null,
+          "next_due": "2026-07-01",
+          "note": "Sorologia não reagente: dose extra e nova sorologia.",
+          "records": "=entrada.registros",
+          "serology": {"applied_at": "2026-06-01", "dose_number": null, "id": 1, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1},
+          "status": "incompleta",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/reforco_negativo_esquema_completo",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-02-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-04-02", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-06-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": -12, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 3,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/reforco_negativo_esquema_incompleto",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [{"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": -12, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 1,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/sem_chave_active",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [],
+        "vacina": {"applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 0,
+          "doses_total": 3,
+          "inactive": false,
+          "last": null,
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "pendente",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/sem_chave_booster_esquema_completo",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-02-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-04-02", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-06-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 3,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/sorologia_nao_reagente_depois_de_esquema_sem_data",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": null, "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-07-01", "dose_number": null, "id": 2, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 1,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": null, "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": "2026-07-31",
+          "note": "Sorologia não reagente: dose extra e nova sorologia.",
+          "records": "=entrada.registros",
+          "serology": {"applied_at": "2026-07-01", "dose_number": null, "id": 2, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1},
+          "status": "incompleta",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/sorologia_nao_reagente_sem_data_com_doses",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": null, "dose_number": null, "id": 2, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 1,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": "2026-07-01",
+          "records": "=entrada.registros",
+          "serology": {"applied_at": null, "dose_number": null, "id": 2, "kind": "sorologia", "result": "nao_reagente", "valid_until": null, "verified": 1},
+          "status": "incompleta",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/sorologia_resultado_outro_com_esquema_incompleto",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-07-01", "dose_number": null, "id": 2, "kind": "sorologia", "result": "inconclusivo", "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 1,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": "2026-07-01",
+          "records": "=entrada.registros",
+          "serology": {"applied_at": "2026-07-01", "dose_number": null, "id": 2, "kind": "sorologia", "result": "inconclusivo", "valid_until": null, "verified": 1},
+          "status": "incompleta",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/validade_informada_menor_que_aplicacao",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-07-01", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-08-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": "2026-01-01", "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": 12, "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 3,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-08-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": "2026-01-01", "verified": 1},
+          "next_due": null,
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "vencida",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": "2026-01-01"
         }
       }
     },

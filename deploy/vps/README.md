@@ -1,0 +1,993 @@
+# VPS — o portal PHP atual, como está, fora da hospedagem compartilhada
+
+Runbook da primeira etapa do estrangulamento: levar o sistema PHP **sem mudar
+uma linha dele** da hospedagem compartilhada (Apache) para um VPS Ubuntu
+24.04 LTS em São Paulo, com Nginx, PHP-FPM 8.4 e MariaDB. O código novo em
+TypeScript (`webapp/`) nasce depois, **ao lado**, no mesmo banco, e o Nginx
+passa a mandar cada módulo para o lado que estiver pronto. Nada de big bang:
+este documento só cuida de o PHP de hoje rodar bem — e com segurança — no
+servidor novo.
+
+Tudo aqui é configuração como código: os modelos e scripts desta pasta são
+o que vai para o VPS, e o **ensaio local** (`ensaio/ensaio-local.sh`) sobe o
+sistema atrás desses mesmos modelos antes de qualquer coisa tocar a produção.
+
+---
+
+## Sumário
+
+1. [Visão geral](#1-visão-geral)
+2. [O que há nesta pasta](#2-o-que-há-nesta-pasta)
+3. [Requisitos do VPS](#3-requisitos-do-vps)
+4. [Dependências da hospedagem atual — inventariar ANTES](#4-dependências-da-hospedagem-atual--inventariar-antes)
+5. [Provisionamento](#5-provisionamento)
+6. [O que muda em config/config.php](#6-o-que-muda-em-configconfigphp)
+7. [Migração do banco](#7-migração-do-banco)
+8. [Primeiro deploy](#8-primeiro-deploy)
+9. [Troca de DNS com volta atrás](#9-troca-de-dns-com-volta-atrás)
+10. [Checklist de corte](#10-checklist-de-corte)
+11. [Atualização de versão](#11-atualização-de-versão)
+12. [Cron](#12-cron)
+13. [Backup e restauração](#13-backup-e-restauração)
+14. [Nginx: o que veio de cada .htaccess](#14-nginx-o-que-veio-de-cada-htaccess)
+15. [Canal de denúncias e logs (LGPD)](#15-canal-de-denúncias-e-logs-lgpd)
+16. [MariaDB: 11.8 ou 10.11](#16-mariadb-118-ou-1011)
+17. [Ensaio local](#17-ensaio-local)
+18. [Diagnóstico](#18-diagnóstico)
+19. [Depois: a convivência com o Node](#19-depois-a-convivência-com-o-node)
+
+---
+
+## 1. Visão geral
+
+```
+                 Internet (443; 80 só para ACME e redirecionamento)
+                                     │
+                        ┌────────────▼─────────────┐
+                        │ Nginx                    │  regras dos 18 .htaccess,
+                        │  /index.php → PHP-FPM    │  HSTS, gzip, cache, log
+                        │  resto: estático ou 403  │  sem query string
+                        └────────────┬─────────────┘
+                     socket unix     │
+                        ┌────────────▼─────────────┐
+                        │ PHP-FPM 8.4, pool        │  usuário "unificar":
+                        │ "unificar"               │  só grava em storage/,
+                        └────────────┬─────────────┘  uploads/ e backups/
+                     socket unix     │
+                        ┌────────────▼─────────────┐
+                        │ MariaDB 11.8 LTS         │  só localhost
+                        └──────────────────────────┘
+   systemd: unificar-cron.timer (hora em hora) · unificar-backup.timer (diário,
+            restic → object storage no Brasil) · unificar-restic-check.timer
+```
+
+Arrumação no disco (igual à da hospedagem por dentro, para o PHP não perceber
+a mudança):
+
+| Caminho | Dono | O que é |
+|---|---|---|
+| `/srv/unificar/portal/` | `deploy` (código), `unificar` (dados) | raiz servida: `index.php`, `assets/`, `uploads/`, `storage/` |
+| `/srv/unificar/portal-config/config.php` | `root:unificar` 0640 | configuração, **fora** da raiz servida (o `core/bootstrap.php` acha sozinho a pasta irmã `<raiz>-config`) |
+| `/srv/unificar/backups/` | `unificar` 0750 | pacotes do backup interno do sistema, fora da raiz servida |
+| `/srv/unificar/repo/` | `deploy` | clone do git; o `unificar-publicar` copia daqui para `portal/` |
+| `/etc/unificar/unificar.env` | `root` 0600 | os segredos do servidor (modelo: `.env.example`) |
+
+**Dois usuários, de propósito.** `deploy` é dono do código e entra por chave
+SSH; `unificar` executa o PHP (FPM e cron), não tem shell e **só grava onde o
+código grava em tempo de execução**. Um upload malicioso que conseguisse
+executar não teria como reescrever o sistema. O Nginx (`www-data`) só lê o que
+é público: `storage/` é 0770 e as pastas privadas de `uploads/` são 0750 — se
+uma regra do Nginx sumir, o disco recusa (é a segunda tranca que os
+`.htaccess` faziam na hospedagem).
+
+---
+
+## 2. O que há nesta pasta
+
+| Arquivo | Para quê |
+|---|---|
+| `provisionar.sh` | prepara o Ubuntu 24.04 do zero; idempotente (rode quantas vezes quiser) |
+| `.env.example` | modelo do `/etc/unificar/unificar.env` (segredos ficam só no servidor) |
+| `nginx/unificar.conf` | site completo: as regras de **todos** os `.htaccess`, TLS, HSTS, cache, logs |
+| `nginx/unificar-php.conf` | a passagem para o PHP-FPM (script fixo em `/index.php`, cabeçalhos de proxy zerados), incluída pelos dois pontos de entrada do site; vai para `/etc/nginx/snippets/` |
+| `php-fpm/unificar.conf` | pool dedicado (usuário, processos, limites, sessão) |
+| `php/90-unificar.ini` | OPcache e `expose_php` (o que não pode ir no pool) |
+| `mariadb/50-unificar.cnf` | bind local, colação igual à da hospedagem, memória |
+| `systemd/` | cron de hora em hora, backup diário, `restic check` semanal |
+| `permissoes.sh` | dono/modo das pastas de dados (`unificar-permissoes`) |
+| `publicar.sh` + `publicar.filtro` | publica uma versão do git (`unificar-publicar`) |
+| `backup.sh` | backup restic + retenção + `--conferir` (`unificar-backup`) |
+| `restaurar-ensaio.sh` | restaura num banco/pasta de ensaio e confere (`unificar-restaurar-ensaio`) |
+| `smoke-test.sh` | confere de fora que nada interno sai e que o PHP não executa em `uploads/` |
+| `conferir-telas.sh` | entra no portal e abre as telas de cada módulo |
+| `hospedagem-antiga/` | o `.htaccess` e a página de aviso que congelam a hospedagem no corte |
+| `ensaio/ensaio-local.sh` | sobe tudo localmente (portas 18080/18443) e roda todas as conferências |
+| `fail2ban/`, `apt/`, `sudoers/`, `lib/` | peças menores usadas pelo `provisionar.sh` |
+
+Os modelos têm marcadores entre `@@`. Quem os preenche é sempre a mesma
+função (`renderizar`, em `lib/comum.sh`), que **recusa gravar** se sobrar
+marcador sem valor — inclusive num comentário. É a mesma função no VPS e no
+ensaio local.
+
+---
+
+## 3. Requisitos do VPS
+
+| | Mínimo (só o PHP) | Recomendado (convivência com o Node) |
+|---|---|---|
+| RAM | **4 GB** | **8 GB** |
+| vCPU | 2 | 4 |
+| Disco | SSD/NVMe, 3× (banco + uploads) + 20 GB | idem, com folga para o build do Node |
+| Sistema | Ubuntu 24.04 LTS, imagem mínima | idem |
+| Região | **São Paulo** (latência para o hospital e LGPD) | idem |
+
+Por que 8 GB: o PHP sozinho cabe em 4 GB (24 processos de ~60 MB ≈ 1,5 GB,
+`innodb_buffer_pool_size` de 1 GB, sistema e cache de disco). A etapa
+seguinte põe ao lado Node + Redis + BullMQ + Gotenberg (que é um Chromium:
+~1 GB por conversão em paralelo). No `.env` os dois perfis estão anotados:
+4 GB → `INNODB_BUFFER_POOL=1G`, `FPM_MAX_CHILDREN=24`; 8 GB → `2G` e `24`.
+Meça antes de mexer: o `php-fpm/unificar.conf` tem a conta e o comando.
+
+Disco: antes de contratar, meça na hospedagem o tamanho de `uploads/`,
+`storage/` (sem `cache/` e `backups/`) e do banco (o painel mostra; ou
+`SELECT SUM(data_length+index_length) FROM information_schema.tables WHERE
+table_schema='<banco>'`). O dump do backup passa pelo disco local antes de
+subir.
+
+Também é preciso:
+
+- **IPv4 fixo** e acesso ao **console web do provedor** (se o SSH trancar, é
+  por ele que se entra);
+- um **bucket S3-compatível em região brasileira** (AWS S3 `sa-east-1`,
+  Magalu Cloud, ou outro com região no Brasil) para o backup. O restic cifra
+  tudo antes de enviar; mesmo assim, dado de saúde e de RH fica no Brasil;
+- **acesso ao DNS** do domínio (ver o inventário abaixo — é onde mora a
+  maior parte dos riscos).
+
+---
+
+## 4. Dependências da hospedagem atual — inventariar ANTES
+
+A troca de DNS é a parte que mexe em coisas que **não são o portal**. Na
+hospedagem compartilhada o mesmo painel costuma cuidar de DNS, e-mail,
+certificado e cron — e mudar o apontamento pode desligar um deles sem aviso.
+Preencha esta lista antes de marcar a data.
+
+**DNS**
+- [ ] Onde está a zona do domínio? Nos *nameservers* da hospedagem ou no
+      registrador / num provedor de DNS? Se for da hospedagem, **não troque
+      os nameservers**: altere só o registro `A` (e `AAAA`, se houver) do nome
+      do portal. Trocar nameservers leva junto MX, SPF, DKIM e os outros
+      subdomínios.
+- [ ] Exporte a zona inteira (lista de registros) e guarde. É o mapa da volta
+      atrás.
+- [ ] TTL atual do registro do portal (vai baixar para 300 s antes do corte).
+- [ ] Registro `CAA`: se existir, precisa permitir `letsencrypt.org`.
+- [ ] O portal é o domínio raiz ou um subdomínio? Há `www.`? (vai em
+      `DOMINIOS_EXTRAS`).
+
+**E-mail**
+- [ ] **MX e caixas de e-mail** estão na hospedagem? Elas continuam lá
+      enquanto o MX não mudar — mas não cancele o plano da hospedagem sem
+      migrar as caixas antes.
+- [ ] **SMTP que o portal usa** (Administração → E-mail, ou o bloco `mail` do
+      `config.php`). Se for o SMTP da hospedagem com autenticação, segue
+      funcionando do VPS; se for a função `mail()`/sendmail local, **deixa de
+      funcionar** (o VPS não tem servidor de e-mail, de propósito) — configure
+      um SMTP autenticado antes do corte e teste pela própria tela.
+- [ ] **SPF/DKIM/DMARC**: se o SPF autoriza "o IP da hospedagem" e o portal
+      passar a enviar direto do VPS, os e-mails caem no spam. Com SMTP
+      autenticado de um provedor, nada muda.
+- [ ] **Caixa de recebimento (IMAP)** do portal (Administração → E-mail →
+      Recebimento) e a caixa pessoal do Meu espaço: anote o servidor; se for
+      da hospedagem, confirme que aceita conexão de fora.
+
+**Moodle**
+- [ ] Onde está o Moodle (`moodle.url` no `config.php`)? Na mesma conta da
+      hospedagem (subpasta ou subdomínio)? Se estiver, ele **não vem junto** —
+      o registro DNS dele não muda, e ele continua onde está.
+- [ ] O serviço web do Moodle restringe por IP? Então o IP do VPS precisa ser
+      liberado lá antes do corte, senão o login pelo Moodle para.
+
+**Certificados**
+- [ ] Quem emite o certificado hoje (AutoSSL do painel, Let's Encrypt)? No VPS
+      quem emite é o certbot. Veja a "ponte ACME" na seção 9 para emitir antes
+      da troca.
+
+**Cron e outras coisas da conta**
+- [ ] Os **crons do painel** (cPanel → Cron Jobs): anote todos. O do portal
+      (`cron.php` por linha de comando ou `cron.php?token=`) **tem de ser
+      desligado no minuto do corte** — senão a hospedagem continua mandando
+      e-mail da fila antiga e gerando OS de preventiva em duplicidade.
+- [ ] Outros sites, subdomínios ou pastas dentro do `public_html` que não são
+      o portal (outro sistema, página de verificação do Google, `favicon.ico`
+      solto). O primeiro `unificar-publicar` usa `--delete`: o que não está no
+      git não sobrevive na raiz do portal no VPS.
+- [ ] **Código alterado direto na hospedagem** (correção feita por FTP e
+      nunca levada ao git). Compare antes (seção 8): toda diferença precisa ir
+      para o git ou ser descartada de propósito.
+- [ ] Onde estão o `config.php` e a pasta de dados na hospedagem (o checkup
+      mostra a origem da configuração; `paths.storage` pode apontar para fora
+      do `public_html`).
+- [ ] Coisas fora que confiam no **IP da hospedagem**: firewall do hospital,
+      relé SMTP, APIs de terceiros com lista de IPs.
+- [ ] QR codes impressos (Manutenção) e links em documentos apontam para o
+      **domínio**: por isso o domínio não muda — só o servidor por trás dele.
+
+---
+
+## 5. Provisionamento
+
+Tudo como `root` no VPS recém-criado.
+
+```bash
+# 1. Um clone do repositório para rodar o provisionamento (pode ser o
+#    definitivo: /srv/unificar/repo — o provisionar.sh o entrega ao deploy).
+apt-get update && apt-get install -y git
+git clone <url-do-repositório> /root/Unificar
+cd /root/Unificar/deploy/vps
+
+# 2. Os segredos, fora do git, só para o root.
+install -d -m 0755 /etc/unificar
+install -m 0600 -o root -g root .env.example /etc/unificar/unificar.env
+nano /etc/unificar/unificar.env      # DOMINIO, EMAIL_CERTBOT, CHAVE_SSH_DEPLOY,
+                                     # DB_SENHA (openssl rand -base64 32),
+                                     # RESTIC_REPOSITORY e chaves do bucket, REPO_URL
+
+# 3. Provisionar (idempotente: pode repetir).
+./provisionar.sh
+```
+
+O que ele faz, por etapa (`--somente etapa1,etapa2` roda só algumas):
+
+| Etapa | O quê |
+|---|---|
+| `sistema` | confere Ubuntu 24.04, fuso `America/Sao_Paulo`, pacotes básicos |
+| `swap` | 2 GB em `/swapfile`, `vm.swappiness=10` (colchão contra o OOM, não memória) |
+| `usuarios` | `deploy` (com a chave SSH do `.env`) e `unificar` (sistema, sem shell) |
+| `firewall` | ufw: entrada só SSH (com `limit`), 80 e 443 |
+| `ssh` | sem senha para root; `PasswordAuthentication no` só se `SSH_DESLIGAR_SENHA=1` **e** o deploy já tiver chave |
+| `fail2ban` | só o SSH (o hospital sai por um IP só: bloquear HTTP por IP derrubaria todo mundo) |
+| `atualizacoes` | unattended-upgrades (Ubuntu + PPA do PHP; MariaDB fica de fora de propósito) e chrony |
+| `pastas` | `/srv/unificar/*`, clone do `REPO_URL`, `unificar-permissoes` |
+| `php` | PHP 8.4 do PPA `ondrej/php` com as extensões que o código usa, pool `unificar`, OPcache |
+| `mariadb` | MariaDB 11.8 LTS do repositório oficial (ou 10.11 do Ubuntu: `MARIADB_ORIGEM=ubuntu`) |
+| `banco` | banco + usuário só em `localhost`, com a senha do `.env` |
+| `nginx` | site do portal (`sites-available/unificar.conf`) e o trecho do PHP (`snippets/unificar-php.conf`); certificado provisório autoassinado até o certbot rodar |
+| `scripts` | instala `unificar-publicar`, `-smoke-test`, `-conferir-telas`, `-permissoes`, `-backup`, `-restaurar-ensaio` |
+| `sudoers` | o deploy pode recarregar FPM/Nginx, rodar `unificar-permissoes` e o PHP como `unificar` — validado com `visudo -c` antes de instalar |
+| `systemd` | units do cron e do backup; ativa o timer do cron só quando já há código e `config.php` |
+| `restic` | gera a senha do repositório (se não houver) e inicializa o bucket |
+| `certificado` | só com `--certificado`: certbot por webroot e renovação automática |
+
+**Extensões do PHP** (conferidas no código e no `Core\HealthCheck`):
+`pdo_mysql`, `mbstring`, `json`, `openssl`, `zlib` (obrigatórias); `gd`
+(QR code, imagens), `zip` (exportações), `curl` (Moodle e a sonda de
+exposição), `intl` (datas), `xml`/`dom` (`Core\HtmlSanitizer`), `fileinfo`
+(MIME real dos uploads), `sodium`, OPcache. A etapa `php` reprova se faltar
+alguma. `imap` **não** é usada (o sistema fala IMAP por conta própria).
+
+**Guarde no cofre de senhas da TI**, logo depois da primeira execução: o
+`/etc/unificar/unificar.env` preenchido e o `/etc/unificar/restic.senha`.
+Sem a senha do restic o backup é ilegível — inclusive para nós.
+
+**Mudar a porta do SSH** só com o console do provedor aberto em outra aba: o
+`ufw` libera a porta nova antes, mas um erro de digitação tranca a máquina.
+
+---
+
+## 6. O que muda em config/config.php
+
+Comece pelo `config.php` **da hospedagem** (não pelo exemplo) e mude só o
+que está abaixo. Ele vai para `/srv/unificar/portal-config/config.php`,
+`root:unificar`, modo 0640.
+
+| Chave | Hospedagem | VPS | Por quê |
+|---|---|---|---|
+| `app.key` | (a de lá) | **a mesma, sem mudar um caractere** | cifra a senha do SMTP, da caixa IMAP e a chave da API do Assistente guardadas **no banco**. Chave nova = esses segredos viram lixo |
+| `app.base_url` | `https://portal...` | `https://<DOMINIO>` sem barra final | o cron (CLI) não tem `Host`: é daqui que saem os links dos e-mails e o alvo da sonda de exposição |
+| `db.host` | o da hospedagem | `localhost` | socket local (`/run/mysqld/mysqld.sock`) |
+| `db.name` / `db.user` / `db.pass` | os de lá | `DB_NOME` / `DB_USUARIO` / `DB_SENHA` do `.env` | o `provisionar.sh` cria esse usuário só em `localhost` |
+| `security.trust_proxy` | — | **`false`** | Nginx + FastCGI na mesma máquina **não é proxy reverso** no sentido do `Core\Https`: o PHP recebe `HTTPS=on` direto do Nginx (`unificar-php.conf`) e `REMOTE_ADDR` já é o IP real. Ligar isto sem proxy é um furo (qualquer cliente diria "vim por https"). Só mude se um dia houver Cloudflare/balanceador na frente — e aí o Nginx também precisa do `real_ip` |
+| `backup.path` | (às vezes vazio) | `'/srv/unificar/backups'` | o `Core\Backup` prefere a pasta irmã e cai para `storage/backups` se não conseguir gravar; fixar o caminho faz a tela e o cron concordarem sempre |
+| `cron_secret` | o token do cron por URL | `''` (vazio) | **desliga o cron por URL**: com o segredo vazio, `cron.php?token=` recusa qualquer token. O cron agora roda pelo systemd (seção 12), e o Nginx nem executa `cron.php` |
+| `paths.storage` | às vezes fora do `public_html` | `''` | no VPS `storage/` já é inalcançável (Nginx nega e o disco é 0770); copie o conteúdo da pasta de lá para `portal/storage/` |
+| `mail.*` | | revise | se era `mail()`/sendmail local, configure SMTP autenticado (seção 4) |
+
+E nas **Configurações** do sistema (banco, não arquivo):
+
+- **Forçar HTTPS** (`security.force_https`): pode ficar como está. O
+  redirecionamento http→https agora é do Nginx, então o PHP só vê
+  requisições que já chegaram por HTTPS (`HTTPS=on`) — o `Core\Https::enforce`
+  nunca redireciona, e não há laço possível.
+- **HSTS** (`security.hsts_seconds`): o cabeçalho que sai é o **do Nginx**
+  (`HSTS_SEGUNDOS` no `.env`); o do PHP é escondido (`fastcgi_hide_header`)
+  para não sair em dobro com valores diferentes. Ponha nas Configurações o
+  mesmo número de segundos só para o checkup ficar verde. "Incluir
+  subdomínios" **não**: o Moodle e o webmail podem não ter HTTPS.
+
+---
+
+## 7. Migração do banco
+
+Ensaie antes com um dump de verdade (no próprio VPS, pelo `--ip`, seção 9).
+No dia, o dump final é tirado **com a hospedagem já congelada**.
+
+**Com SSH na hospedagem** (o melhor caminho):
+
+```bash
+# na hospedagem
+mysqldump --single-transaction --routines --triggers --events --hex-blob \
+  --default-character-set=utf8mb4 --skip-dump-date \
+  -u <usuario> -p <banco> | gzip > ~/portal-$(date +%F-%H%M).sql.gz
+# do VPS, direto de lá para cá (nunca por e-mail, pendrive ou notebook pessoal)
+scp conta@hospedagem:portal-*.sql.gz /root/
+```
+
+**Sem SSH**: phpMyAdmin → Exportar → Personalizado, formato SQL, *sem*
+`CREATE DATABASE`/`USE`, com rotinas e gatilhos, compressão gzip. Ou o
+**pacote de backup do próprio sistema** (Administração → Backup → gerar sem
+arquivos), baixado e restaurado no VPS com `scripts/restore.php`.
+
+**Importar** (no VPS, como root — `root` entra pelo socket sem senha):
+
+```bash
+zcat /root/portal-*.sql.gz | mariadb --default-character-set=utf8mb4 <DB_NOME>
+# conferência: tabelas e linhas, lado a lado com a hospedagem
+mariadb -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='<DB_NOME>'"
+sudo -u unificar php8.4 /srv/unificar/portal/scripts/migrate.php --status   # nada pendente
+shred -u /root/portal-*.sql.gz        # e apague o arquivo da hospedagem também
+```
+
+Por que nada de `CREATE DATABASE`/`USE` no dump: restaurá-lo em outro banco
+(ensaio) escreveria no banco que **ele** nomeia. O `backup.sh` daqui também
+não gera essas linhas, e o `restaurar-ensaio.sh` recusa um dump que as tenha.
+
+A colação: todas as tabelas do sistema são `utf8mb4_unicode_ci`. O
+`mariadb/50-unificar.cnf` mantém esse padrão na 11.x (onde o padrão novo seria
+`uca1400_ai_ci`) — sem isso, a primeira tabela criada por uma migração sem
+`COLLATE` explícito daria "Illegal mix of collations" num JOIN.
+
+---
+
+## 8. Primeiro deploy
+
+**Leve a MESMA versão que roda na hospedagem.** Migrar de servidor e de
+versão no mesmo dia mistura dois problemas; se algo der errado, não se sabe
+qual dos dois foi. Descubra o commit comparando o código de lá com o git:
+
+```bash
+# código da hospedagem, sem dados, numa pasta temporária do VPS
+rsync -a --exclude uploads/ --exclude storage/ --exclude config/config.php \
+  conta@hospedagem:public_html/ /root/hospedagem-codigo/
+# para cada commit candidato (git log --oneline | head): checkout e compare
+# pelo CONTEÚDO, com o mesmo filtro que o publicar usa. Saída vazia = é este.
+# (o filtro é copiado antes: commits antigos não têm deploy/vps)
+cp /srv/unificar/repo/deploy/vps/publicar.filtro /root/publicar.filtro
+cd /srv/unificar/repo && git checkout --quiet --detach <commit>
+rsync -nrc --delete --itemize-changes --filter="merge /root/publicar.filtro" \
+  /srv/unificar/repo/ /root/hospedagem-codigo/ | grep -v '^\.d'
+```
+
+Linhas `>f` são arquivos diferentes; `*deleting` são arquivos que só existem
+na hospedagem.
+
+Qualquer diferença que sobrar é código mexido direto na hospedagem: vai para
+o git ou é descartada de propósito — nunca "copiada junto".
+
+Na ordem:
+
+```bash
+# 1. configuração (seção 6)
+install -o root -g unificar -m 0640 config.php /srv/unificar/portal-config/config.php
+
+# 2. banco (seção 7)
+
+# 3. dados de runtime da hospedagem (uploads e storage, sem cache e sem os
+#    pacotes de backup antigos — que já estão no banco de lá)
+rsync -a --info=progress2 conta@hospedagem:public_html/uploads/ /srv/unificar/portal/uploads/
+rsync -a --exclude cache/ --exclude backups/ \
+  conta@hospedagem:public_html/storage/ /srv/unificar/portal/storage/
+# (se a hospedagem usa paths.storage fora do public_html, copie DE LÁ)
+
+# 4. código (como deploy) — o commit identificado acima
+sudo -iu deploy unificar-publicar --ref <commit> --sem-backup
+
+# 5. permissões e o resto do provisionamento que dependia do código
+sudo unificar-permissoes
+sudo ./provisionar.sh --somente pastas,systemd      # ativa o timer do cron
+
+# 6. conferir, ainda sem DNS (o nome verdadeiro, falando com o IP do VPS)
+sudo unificar-smoke-test --ip <IP-do-VPS> -k --raiz /srv/unificar/portal https://<DOMINIO>
+unificar-conferir-telas --ip <IP-do-VPS> -k https://<DOMINIO>
+```
+
+**Permissões de escrita só em `storage/` e `uploads/`** (mais
+`/srv/unificar/backups` e as duas pastas que o módulo Documentos fixa dentro
+de si, `modules/documentos/logs` e `cache`). Todo o resto é do `deploy`,
+0755/0644. O `unificar-permissoes` acerta isso, avisa se encontrar código
+gravável pelo site e nunca "conserta" dono de código em silêncio — isso
+esconderia um deploy feito do jeito errado.
+
+**O `unificar-permissoes` roda como root dentro de pastas que o site
+controla**, e a primeira versão confiava nelas: o site trocava
+`uploads/chat/emojis` por um link para uma pasta do root, o deploy seguinte
+rodava o script, e a pasta do root passava a ser do site (o ensaio provou com
+duas pastas de teste; com `/etc` como alvo, é o site virando root). Agora: link
+no lugar de uma pasta tratada faz o script **parar** com o nome do link;
+`chown` só com `-h` (nunca segue link); `chmod` e `mkdir` dentro das pastas do
+site rodam **como o próprio site** (`setpriv`), então um arquivo trocado por
+um link para `/etc/shadow` no meio do caminho recebe "Operation not
+permitted" do kernel em vez de virar 0644. O `chmod o-w` do código roda como o
+`deploy`. Link encontrado dentro de `storage/` ou `uploads/` vira AVISO (e o
+Nginx não o segue).
+
+`install.php` não é copiado (o `publicar.filtro` o exclui; o README do sistema
+já mandava apagá-lo, e com `?force=1` ele reinstala por cima). Sem
+`config.php`, o portal redireciona para `install.php` e o Nginx responde 403 —
+o sintoma de "esqueci a configuração".
+
+---
+
+## 9. Troca de DNS com volta atrás
+
+O princípio: **o servidor muda, o domínio não**. E a hospedagem antiga fica
+**congelada e intacta por 2 semanas**, como plano de volta atrás.
+
+### Antes (T-7 a T-1)
+
+1. **Baixe o TTL** do registro `A` do portal para **300 s** pelo menos um TTL
+   antigo antes do corte (se era 14400, faça isso com 4 h de antecedência; o
+   seguro é na véspera).
+2. **Ensaio geral no VPS** com uma cópia de verdade (dump + uploads), pelo
+   nome verdadeiro e sem DNS: `unificar-smoke-test --ip ...`, login, telas,
+   `systemctl start unificar-cron.service`, `unificar-backup`. Para usar no
+   navegador, a TI aponta o nome para o IP no `hosts` da própria máquina.
+3. **Certificado antes da troca — a "ponte ACME"** (evita minutos de alerta de
+   certificado no navegador de todo mundo). Crie um nome auxiliar, por
+   exemplo `vps.<DOMINIO>`, com `A` → IP do VPS. Na hospedagem antiga,
+   acrescente **no topo** do `.htaccess` da raiz (antes das outras regras):
+
+   ```apache
+   RewriteEngine On
+   RewriteRule ^\.well-known/acme-challenge/(.*)$ http://vps.<DOMINIO>/.well-known/acme-challenge/$1 [R=302,L]
+   ```
+
+   O Let's Encrypt segue o redirecionamento; o servidor padrão do Nginx no VPS
+   responde o desafio para **qualquer** nome. Então, no VPS:
+   `sudo ./provisionar.sh --somente certificado --certificado`. Depois tire as
+   duas linhas da hospedagem (o AutoSSL de lá precisa do caminho de volta).
+   Se não der para mexer na hospedagem, a alternativa é rodar o mesmo comando
+   logo depois da troca de DNS e aceitar uns minutos de certificado provisório.
+4. **Avise o hospital** da janela (30 a 60 min; escolha a de menor movimento
+   — o hospital é 24 h, então combine com a enfermagem do plantão).
+
+### No corte (T0)
+
+1. **Congelar a hospedagem**: desligue o cron do portal no painel; renomeie o
+   `.htaccess` da raiz para `.htaccess.original` e suba
+   `hospedagem-antiga/congelar.htaccess` (com o nome `.htaccess`) e
+   `hospedagem-antiga/mudanca.html`. A partir daqui ninguém grava lá: toda
+   requisição recebe a página "o portal mudou de servidor" (503).
+2. **Banco somente leitura na hospedagem** (painel → bancos MySQL → privilégios
+   do usuário do portal: só `SELECT`). É o que garante que o banco antigo fica
+   como estava — e a TI ainda consulta pelo phpMyAdmin.
+3. **Dump final e cópia final** de `uploads/` e `storage/` (seções 7 e 8; o
+   `rsync` de `uploads/` agora só traz o que mudou desde o ensaio).
+4. Importar, `unificar-smoke-test --ip`, `unificar-conferir-telas --ip`.
+5. **Trocar o registro `A`** (e `AAAA`, se houver) para o IP do VPS.
+6. Acompanhar: `tail -f /var/log/nginx/unificar.access.log` mostra o tráfego
+   chegando; a hospedagem mostra o aviso para quem ainda está com o DNS velho.
+7. `unificar-smoke-test https://<DOMINIO>` (agora sem `--ip`) e um login de
+   verdade pelo navegador. **Todos precisam entrar de novo** — as sessões da
+   hospedagem não vêm junto.
+
+### HSTS em degraus
+
+O HSTS manda o navegador recusar http por todo o prazo — e não tem como
+"desmandar". Suba aos poucos, editando `HSTS_SEGUNDOS` no `.env` e rodando
+`sudo ./provisionar.sh --somente nginx`:
+
+| Quando | `HSTS_SEGUNDOS` |
+|---|---|
+| semana do corte | `300` (5 min) |
+| tudo conferido, depois de alguns dias | `86400` (1 dia) |
+| hospedagem antiga desligada (fim das 2 semanas) | `31536000` (1 ano) |
+
+### Volta atrás (dentro das 2 semanas)
+
+Se o VPS tiver um problema que não se resolve no tempo que o hospital aguenta:
+
+1. No VPS, pare a entrada de dados: `sudo systemctl stop unificar-cron.timer`
+   e ponha o Nginx em manutenção (ou pare o PHP-FPM).
+2. **Leve os dados novos de volta** — o banco congelado da hospedagem não tem
+   o que foi registrado no VPS desde o corte: `mariadb-dump` no VPS (mesmas
+   opções da seção 7) → importar na hospedagem (devolvendo os privilégios ao
+   usuário) → `rsync` de `uploads/` e `storage/` do VPS para lá.
+3. Na hospedagem: `.htaccess.original` de volta para `.htaccess`, apague o
+   `mudanca.html`, religue o cron do painel.
+4. DNS de volta para o IP antigo (com TTL 300, em minutos).
+
+Depois das 2 semanas sem volta atrás: suba o HSTS, apague o banco e os
+arquivos da hospedagem (são uma cópia de dados de saúde e de RH que ninguém
+mais audita) e, só então, avalie cancelar o plano — **depois** de migrar
+e-mail e o que mais o inventário mostrou.
+
+---
+
+## 10. Checklist de corte
+
+Imprima e marque.
+
+**Semana anterior**
+- [ ] Inventário da seção 4 completo; e-mail/SMTP/Moodle/CAA resolvidos
+- [ ] VPS provisionado; `./provisionar.sh` roda de novo sem mudar nada
+- [ ] `/etc/unificar/unificar.env` e `restic.senha` no cofre de senhas
+- [ ] Commit da hospedagem identificado; diferenças levadas ao git
+- [ ] Ensaio geral com cópia real: smoke test, telas, cron, backup e
+      `unificar-restaurar-ensaio` — anote quanto tempo levou cada passo
+- [ ] Tamanho medido: dump, `uploads/` — a janela do corte cabe?
+- [ ] TTL do registro `A` em 300 s
+- [ ] Certificado emitido pela ponte ACME (ou plano de emitir logo após)
+- [ ] Hospital avisado da janela; responsável de cada área de plantão
+
+**T0**
+- [ ] Cron do painel da hospedagem **desligado**
+- [ ] `congelar.htaccess` + `mudanca.html` na hospedagem; aviso aparecendo
+- [ ] Usuário do banco da hospedagem só com `SELECT`
+- [ ] Dump final importado; contagem de tabelas e linhas conferida
+- [ ] `rsync` final de `uploads/` e `storage/`; `unificar-permissoes`
+- [ ] `migrate.php --status`: nada pendente
+- [ ] `unificar-smoke-test --ip ... --raiz ...` → TUDO CERTO
+- [ ] `unificar-conferir-telas --ip ...` → TUDO CERTO
+- [ ] Registro `A` trocado
+- [ ] `unificar-smoke-test https://<DOMINIO>` sem `--ip` → TUDO CERTO
+- [ ] Login real pelo navegador, um usuário de cada módulo
+- [ ] Um upload e um download de anexo (chat, RH) de verdade
+- [ ] Um e-mail de teste (Administração → E-mail → Testar)
+- [ ] `sudo systemctl start unificar-cron.service` e
+      `journalctl -u unificar-cron -n 50` limpo
+- [ ] `sudo systemctl start unificar-backup.service` e o primeiro snapshot no bucket
+
+**Depois**
+- [ ] T+1 dia: checkup do sistema sem vermelho; `systemctl list-timers 'unificar-*'`
+- [ ] T+7: HSTS para 86400; primeiro `unificar-restaurar-ensaio` em produção
+- [ ] T+14: HSTS para 31536000; dados apagados da hospedagem; DNS com TTL normal
+
+---
+
+## 11. Atualização de versão
+
+**Código** (rotina): como `deploy`,
+
+```bash
+unificar-publicar --simular          # o que mudaria, sem mudar nada
+unificar-publicar                    # origin/main (ou --ref <etiqueta|commit>)
+```
+
+O script recusa um clone com alteração local **ou com arquivo fora do git**
+(o rsync copia o que há no disco, não o que há no commit: um `dump.rdb` ou
+um `backup.zip` esquecido no clone iria para a pasta servida). Depois, na
+ordem: `git fetch` + checkout; `php -l` em todos os `.php`
+(erro de sintaxe → nada é publicado); **backup do banco com o código ainda
+velho** (`scripts/backup.php --no-files`); `rsync --delete --delay-updates
+--checksum` com o `publicar.filtro` (que protege `uploads/` e `storage/`);
+`unificar-permissoes`; migrações pendentes; `reload` do PHP-FPM (limpa o
+OPcache e troca tudo de uma vez); smoke test. O último commit publicado fica
+em `/srv/unificar/repo/.git/unificar-publicado` e o histórico em
+`unificar-publicacoes.log`.
+
+**Voltar o código**: `unificar-publicar --ref <commit anterior>`. Migração de
+banco não volta sozinha (as do sistema são aditivas); se uma delas for o
+problema, restaure o backup que o próprio publicar gerou (Administração →
+Backup, ou `scripts/restore.php`).
+
+**Configuração do servidor** (algo em `deploy/vps/` mudou): o publicar avisa;
+rode `sudo /srv/unificar/repo/deploy/vps/provisionar.sh`. Só o que mudou é
+regravado e só o serviço afetado recarrega.
+
+**Sistema operacional e PHP**: correções de segurança do Ubuntu e do PHP
+(PPA) entram sozinhas, toda noite. Reinício quando o kernel pedir
+(`/var/run/reboot-required`): numa janela combinada, `sudo reboot` — tudo
+sobe sozinho (os timers têm `Persistent=true`: uma rotina perdida roda na
+volta).
+
+**MariaDB** fica fora das atualizações automáticas porque atualizar reinicia
+o banco: `apt-get update && apt-get install --only-upgrade mariadb-server`
+numa janela, depois de um `unificar-backup`.
+
+**PHP 8.4 → 8.5** (quando chegar a hora): `PHP_VERSAO=8.5` no `.env`, ensaio
+local primeiro, depois `./provisionar.sh --somente php,nginx,sudoers,systemd,scripts`
+(o socket, o pool e o binário do cron mudam juntos).
+
+---
+
+## 12. Cron
+
+Na hospedagem era cron por URL (`cron.php?token=`) ou pelo painel. No VPS é
+o **systemd**, em linha de comando, como o usuário `unificar`:
+
+- `unificar-cron.timer` — de hora em hora, aos 5 minutos
+  (`Persistent=true`: se a máquina estava desligada, roda na volta);
+- `unificar-cron.service` — `php8.4 /srv/unificar/portal/cron.php`.
+
+Por que CLI: o `cron.php` abre um subprocesso `php cron.php --module=<slug>`
+por módulo (as funções globais dos módulos colidem num processo só). A CLI
+permite; o pool do FPM, endurecido, tem `proc_open`/`popen`/`exec`
+desligados. A trava (`flock` em `storage/cron.lock`) continua valendo: se
+uma execução encontrar outra, sai sem fazer nada.
+
+```bash
+sudo systemctl start unificar-cron.service      # rodar agora (deploy também pode, pelo sudoers)
+journalctl -u unificar-cron.service -n 80       # a saída da última execução
+systemctl list-timers 'unificar-*'              # próximas execuções
+sudo -u unificar php8.4 /srv/unificar/portal/cron.php --module=rh   # um módulo só, à mão
+```
+
+**Desligar o cron por URL**: `'cron_secret' => ''` no `config.php` (com o
+segredo vazio o `cron.php` recusa qualquer token). Mesmo sem isso o Nginx já
+não executa `cron.php` (só `/index.php` vai ao PHP) — são duas trancas.
+E desligue o cron do painel da hospedagem no corte (seção 9).
+
+**Endurecimento** da unit: `ProtectSystem=strict` (o disco inteiro somente
+leitura para o processo) com `ReadWritePaths` **só** para o que o cron
+grava — `storage/` (travas, logs, cache, anexos que a limpeza apaga),
+`uploads/` (limpeza de órfãos do RH), `/srv/unificar/backups` (o backup
+agendado do próprio sistema) e as duas pastas de `modules/documentos`.
+Sem a pasta de backups na lista, o `Core\Backup` acharia o destino "não
+gravável" e cairia em silêncio para `storage/backups`, num lugar que a tela não
+lista. Mais `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, sem
+capabilities. O ensaio local roda o `ExecStart` dentro de uma imitação dessa
+caixa (namespace com a raiz somente leitura) para provar que nada quebra.
+
+O checkup do sistema vai mostrar a sonda de **exposição** como "não foi
+possível testar" para `core/`, `sql/`, `scripts/`, `docs/` e `modules/`: a
+isca do `Core\Exposicao` precisa ser gravada dentro da pasta, e no VPS o
+código é **somente leitura** para o usuário do site — de propósito. O teste
+equivalente, por fora, é o `unificar-smoke-test --raiz` (planta iscas como
+root e confere que nenhuma sai).
+
+---
+
+## 13. Backup e restauração
+
+Duas camadas, que não se substituem:
+
+1. **O backup interno do sistema** (Administração → Backup): pacote `.tar.gz`
+   com banco e arquivos em `/srv/unificar/backups`, agendado pelas
+   Configurações e gerado pelo cron. Rápido para voltar um erro de operação.
+   Fica **na mesma máquina** — não protege de perder a máquina.
+2. **O restic** (`unificar-backup`, todo dia às 02:40 + até 15 min): leva para
+   **fora**, cifrado, para o bucket no Brasil.
+
+Cada snapshot do restic tem: o `mariadb-dump --single-transaction --routines
+--triggers --events` (sem `CREATE DATABASE`/`USE`), as **contagens de linhas
+por tabela antes e depois** do dump, `uploads/`, `storage/` (sem `cache/` e
+`backups/`) e `portal-config/` (a `app.key` é indispensável para a volta ser
+inteira). Não entram os pacotes do backup interno (seriam o mesmo banco de
+novo) nem o `unificar.env` (a chave do cofre não vai dentro do cofre).
+
+Por que pastas e não um `.tar`: o restic guarda arquivo por arquivo, com
+deduplicação — um anexo que não mudou não sobe de novo, e dá para restaurar
+**um** atestado sem baixar tudo. Um tar diário seria um arquivo novo por dia,
+gravado inteiro no disco local antes de subir.
+
+Retenção: **7 diários, 4 semanais, 12 mensais** (`restic forget --prune`).
+Toda semana o `unificar-restic-check.timer` roda `restic check
+--read-data-subset=8%`: confere a estrutura e **lê** uma fatia sorteada dos
+dados.
+
+**Monitoramento**: `MONITOR_URL` no `.env` (healthchecks ou similar). O
+backup chama a URL ao terminar bem e `URL/fail` quando falha; o check semanal
+também. Só o resultado vai — nenhum dado, nenhum trecho de log. Sem ping na
+hora esperada, o serviço de monitoramento avisa. É opcional para o script,
+mas **sem ele um backup que falha só deixa a unit em `failed`** e uma linha
+no journal (`systemctl --failed` mostra) — o `provisionar.sh` lista isso nas
+pendências.
+
+O backup falha por inteiro (e avisa) se uma contagem de linhas não sair: um
+campo vazio no `contagens-*.tsv` só seria descoberto meses depois, no ensaio
+de restauração. O `--conferir` de domingo **espera** até 2 h se cair em cima
+de um backup demorado, em vez de dar um "falhou" falso.
+
+```bash
+sudo unificar-backup                     # agora
+sudo unificar-backup --listar            # snapshots
+sudo unificar-backup --conferir          # restic check
+journalctl -u unificar-backup.service -n 80
+```
+
+### Ensaio de restauração (mensal)
+
+```bash
+sudo unificar-restaurar-ensaio           # último snapshot
+```
+
+Restaura num banco (`unificar_restauro_ensaio`) e numa pasta de ensaio —
+**nunca** na produção: o script recusa o nome do banco de produção e pastas
+dentro de `/srv/unificar`. Confere o **conteúdo** de cada arquivo contra o
+hash do snapshot (`restic restore --verify`), a quantidade de arquivos, o
+`config.php`, que o dump termina com `-- Dump completed` (não foi cortado),
+todas as tabelas e as linhas de cada uma (tabela que mudou
+durante o dump pode ter qualquer valor entre a contagem de antes e a de
+depois). No fim **apaga tudo** (é uma cópia completa de dados de saúde e de
+RH); `--manter` deixa para olhar, com o lembrete de apagar. Anote o tempo:
+é o seu tempo real de recuperação.
+
+### Restauração de verdade (perdeu a máquina)
+
+1. VPS novo, `.env` e `restic.senha` do cofre, `./provisionar.sh`.
+2. Os arquivos do snapshot:
+
+   ```bash
+   set -a; . /etc/unificar/unificar.env; set +a
+   export RESTIC_CACHE_DIR=/var/cache/unificar-restic
+   restic snapshots --host "$RESTIC_HOST" --tag unificar
+   restic restore latest --host "$RESTIC_HOST" --tag unificar --target /root/volta
+   ```
+3. Banco: `mariadb <DB_NOME> < /root/volta/var/lib/unificar/backup-trabalho/banco/<DB_NOME>.sql`.
+4. Arquivos: `rsync -a /root/volta/srv/unificar/portal/uploads/ /srv/unificar/portal/uploads/`,
+   idem `storage/`; `config.php` de `/root/volta/srv/unificar/portal-config/`.
+5. Código: `unificar-publicar --ref <commit>`; `unificar-permissoes`; smoke test.
+6. DNS para o IP novo, se mudou. Apague `/root/volta`.
+
+Restaurar **um arquivo**: `restic ls latest | grep <nome>` e
+`restic restore latest --target /root/um --include <caminho>`.
+
+---
+
+## 14. Nginx: o que veio de cada .htaccess
+
+O Nginx ignora `.htaccess` sem dar um aviso sequer. São 18 no repositório
+(`find . -name .htaccess -not -path '*/node_modules/*'`), e cada regra deles
+está no `nginx/unificar.conf` com a origem anotada. A tabela é **regra a
+regra**; "pastas internas" é o bloco
+`location ~ ^/(core|config|sql|storage|docs|scripts|modules|deploy|webapp|tests)(/|$) { deny all; }`.
+
+| `.htaccess` | Regra no Apache | No Nginx |
+|---|---|---|
+| raiz | `Options -Indexes` | `autoindex off`; e `location /` devolve 404 para o que não for tipo público, então pasta nunca é listada nem servida |
+| raiz | `RewriteRule ^(core\|config\|sql\|storage\|docs\|scripts)(/\|$) - [F]` | pastas internas (a lista ganhou `modules`, `deploy`, `webapp`, `tests`) |
+| raiz | `RewriteRule (^\|/)\.(?!well-known(/\|$))[^/]+ - [F]` (ocultos) | `location ~ /\.(?!well-known(/\|$)) { deny all; }`; dentro de `/uploads/`, `location ~ /\.` |
+| raiz | `RewriteRule ^(README\|CHANGELOG)[^/]*\.md$ - [F]` | a mesma expressão; e `.md` está na lista de tipos negados |
+| raiz | `RewriteRule ^modules/.*\.(php\|sql\|md)$ - [F]` | `modules/` inteira nas pastas internas |
+| raiz | `RewriteRule ^uploads/.*\.(php\|phar\|phtml)$ - [F]` | dentro de `/uploads/`: `\.(php[0-9]*\|phtml\|phar\|phps\|pht\|inc\|cgi\|pl\|sh\|py)(/\|$)` negado; e só `/index.php` vai ao PHP-FPM |
+| raiz | `mod_deflate` (html, css, js, json) | `gzip` (html sempre; css, js, json, svg, xml, texto) |
+| raiz | `mod_expires` css/js 7 dias, png/jpg 30 dias | `expires 7d` / `expires 30d` (também gif, webp, svg, ico, woff) |
+| `modules/meu`, `modules/enfermagem`, `modules/chat`, `modules/rh`, `modules/documentos` | `Require all denied` + `Options -Indexes` | pastas internas (`modules/`) |
+| `modules/documentos/logs`, `modules/manutencao/logs`, `modules/rh/storage` | `Require all denied` | pastas internas (`modules/`); no disco, `logs`/`cache` do Documentos são 0770 do `unificar` |
+| `modules/manutencao` | `Options -Indexes` | idem raiz |
+| `modules/manutencao` | `<FilesMatch "^(config\|module\|cron\|export)\.php$">` negado | pastas internas; e todo `.php` que não seja `/index.php` é negado no site inteiro |
+| `modules/manutencao` | `<FilesMatch "\.(sql\|md\|log\|ini\|yml\|yaml\|env\|bak\|swp)$">` negado | `location ~* \.(sql\|md\|log\|ini\|bak\|swp\|env\|ya?ml\|sh\|py\|dist\|lock)$` no site inteiro |
+| `modules/manutencao` | `<FilesMatch "^\.">` e `RewriteRule` de `logs/`, `.git`, `.OLD` | pastas internas + regra de ocultos |
+| `modules/manutencao` | `php_value upload_max_filesize 10M`/`post_max_size 12M` (só com mod_php) | pool 50M/55M (o maior limite do código é o do Documentos) e `client_max_body_size 55m` |
+| `modules/manutencao` | `AddDefaultCharset UTF-8`, `AddType` css/js/svg | `charset utf-8` nos CSS/JS; os tipos vêm do `mime.types` do Nginx; o HTML leva o `Content-Type` do PHP |
+| `modules/manutencao` | `mod_expires` (imagens 1 mês, css/js 1 semana, woff2 1 mês) | idem raiz |
+| `modules/manutencao` | `Header set` nosniff, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`; `Header unset Server`/`X-Powered-By` | `add_header` no nível do servidor (`always`, vale para as recusas também); `server_tokens off`; `fastcgi_hide_header X-Powered-By` + `expose_php = Off` |
+| `modules/manutencao` | `mod_deflate` | `gzip` |
+| `scripts/` | `Require all denied` + `Options -Indexes` | pastas internas (a recusa que vale continua em `scripts/_cli.php`) |
+| `storage/`, `storage/backups/` | `Require all denied` | pastas internas; no disco, `storage/` é 0770 do `unificar` (o `www-data` nem atravessa) |
+| `uploads/` | `<FilesMatch "\.(php\|phar\|phtml\|php[0-9]\|phps)$">` negado; `-ExecCGI`; `RemoveHandler`; `AddType text/plain`; `php_flag engine off` | a expressão de PHP dentro de `/uploads/` (nem executa, nem sai como texto); o Nginx não tem CGI; nada de `/uploads/` chega ao PHP-FPM |
+| `uploads/branding` | `Require all granted`; PHP negado | cai no "resto" de `/uploads/` (arquivo estático se existir); PHP negado |
+| `uploads/rh/announcements` | `Require all granted`; PHP negado | `location ^~ /uploads/rh/`: só imagem de `employees`, `photos`, `announcements`, `rewards` (`Upload::$publicSubdirs`) |
+| `uploads/rh/announcement_files` | `Require all denied` | negado pelo mesmo bloco (não é subpasta pública); no disco, 0750 |
+| `uploads/chat/attachments` | `Require all denied` | `location ^~ /uploads/chat/ { deny all; }`, com exceção só para imagens de `emojis/` e `avatars/`; no disco, 0750 |
+
+**Além da cópia literal** (cada uma com o motivo no próprio `unificar.conf`):
+
+- **`/uploads/chat/` negado inteiro, com exceção explícita.** O anexo do chat
+  sai **só** por `index.php?m=chat&page=api&action=downloadAttachment&id=N`,
+  que confere se quem pede participa do canal e lê o arquivo com `readfile()`
+  (`ApiController::downloadAttachment`). Os emojis personalizados e os
+  avatares são públicos (`Upload::url()` aponta direto para eles): só imagens
+  dessas duas pastas passam. `allow/deny` são herdados por blocos aninhados,
+  por isso o bloco da imagem tem `allow all`.
+- **`/uploads/documentos/` negado** — no Apache não tinha `.htaccess` e ficava
+  aberto a quem adivinhasse o nome; a entrega sempre foi pelo controlador.
+- **Fora de `/uploads/`, só tipos conhecidos** (CSS, JS, imagens, fontes).
+  O resto dá 404: a revisão adversarial achou um `dump.rdb` do Redis sendo
+  servido pelo ensaio, e com ele `x.php~`, `backup.zip`, `dump.sql.gz`,
+  `nohup.out`, `composer.json`, `app.css.orig` — tudo o que o Apache
+  entregaria por não estar negado. Conferido no código: nenhuma tela
+  referencia outro tipo de estático.
+- **Link simbólico não é seguido em `/uploads/`** (`disable_symlinks on`). O
+  ensaio serviu `/etc/passwd` por um `logo.png` que era link.
+- **Nome desconhecido → conexão fechada (444)**, em HTTP e em HTTPS. Em
+  HTTPS isso inclui quem acerta o SNI e manda outro `Host`: antes caía no
+  servidor padrão e recebia a página "Welcome to nginx!".
+- **Só `/index.php` vai ao PHP-FPM, com o caminho fixo** (`unificar-php.conf`:
+  `SCRIPT_FILENAME $realpath_root/index.php`, sem `PATH_INFO`). Os cabeçalhos
+  `X-Forwarded-*`, `X-Real-IP`, `CF-*` e `Proxy` do cliente não chegam ao PHP
+  (o módulo Documentos ainda confiava neles para registrar IP);
+  `X-Accel-Redirect` vindo do PHP é ignorado.
+
+**Precedência dos blocos.** No Nginx, `location =` vence tudo; o prefixo mais
+longo marcado `^~` vence as expressões regulares; as expressões regulares são
+testadas **na ordem do arquivo** e a primeira que casa vence; o prefixo comum
+(`location /`) só vale se nenhuma expressão casar. Daí o desenho: as
+negações de pasta e de oculto vêm antes dos blocos de CSS/JS/imagem (uma
+`core/x.css` cai na negação, não no estático); `/uploads/` é `^~` e por isso
+**repete dentro de si** as negações de oculto e de PHP (as do servidor não
+são consultadas ali); e as subpastas com regra própria (`chat`, `rh`,
+`documentos`) são `^~` aninhados, que vencem as expressões do próprio
+`/uploads/`. O Nginx compara contra a URL já **normalizada** (`%XX`
+decodificado, `//` juntado, `.` e `..` resolvidos) — por isso `/%63ore/`,
+`//core//`, `/assets/../core/` e `/uploads/chat/emojis/%2e%2e/attachments/`
+caem na regra certa.
+
+### Ataques conferidos no ensaio
+
+A revisão adversarial rodou estes ataques com `curl` contra o ensaio local;
+os que viraram regra fixa estão no `smoke-test.sh --raiz` e no `ensaio-local.sh
+testar`:
+
+| Ataque | Resultado |
+|---|---|
+| `/%63ore/`, `/c%6Fre/`, `/core%2f…`, `//core//`, `/./core/`, `/assets/../core/`, `/assets/%2e%2e/core/`, `/uploads/%2e%2e/core/` | 403 |
+| `/CORE/`, `/Core/`, `/core./`, `/core%20/`, `/core;/` (não existem no disco, que diferencia maiúsculas) | 404 |
+| byte nulo (`/core%00/`, `/index.php%00.jpg`) | 400 |
+| `/index.php/x`, `/index.php%2fx`, `/Index.php`, `/INDEX.PHP`, `/assets/core/app.css/x.php`, `/uploads/x.jpg/x.php` | 403 (nada executa) |
+| `.php` `.PHP` `.phtml` `.phar` `.pht` `.php5` `.php7` `.phps` `.user.ini` plantados em `uploads/` e no código | 403, sem executar e sem entregar o fonte |
+| `/.git/config`, `/%2egit/config`, `/.GIT/config`, `/.htaccess`, `/assets/.htaccess`, `/.well-known/../.git/config`, `.x.swo` | 403 |
+| `index.php~`, `index.php.bak`, `dump.rdb`, `backup.zip`, `dump.sql.gz`, `app.css.orig`, `x.old`, `nohup.out`, `composer.json` | 403/404 (antes da revisão: **200 com o conteúdo**, exceto `.bak`) |
+| `storage/backups/x.zip` | 403 |
+| link em `uploads/branding/` para `/etc/passwd` e para um arquivo legível | 404 (antes: **200 com o conteúdo**) |
+| `/uploads/chat/attachments/a.png`, `…/emojis/../attachments/`, `…/emojis%2f..%2fattachments/` | 403 |
+| listagem: `/assets/`, `/uploads/`, `/uploads/branding/`, `/uploads/rh/photos/` | 403/404, nunca lista |
+| `TRACE`, `PUT`, `POST` em CSS | 405 |
+| HTTPS com SNI certo e `Host: evil.test` | conexão fechada (antes: **200, página padrão do Nginx**) |
+| `GET http://evil.test/` (URI absoluta) | conexão fechada |
+| dois cabeçalhos `Host` | 400 |
+| `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`, `X-Forwarded-Proto/Host/Ssl/Port`, `CF-Visitor`, `Proxy` | não chegam ao PHP (conferido com um `index.php` que lista `$_SERVER`, pelos dois pontos de entrada) |
+| canal de denúncias com 413 (anexo de 56 MB) e 502 (FPM fora) | fora do `error_log`; os controles (tela comum) estão lá (antes: **IP + protocolo + chave no `error_log`**) |
+| URL interna do desvio (`/__unificar_canal_denuncia__`) pedida de fora | 404 |
+
+---
+
+## 15. Canal de denúncias e logs (LGPD)
+
+O canal de denúncias do RH tem **anonimato estrutural**: o PHP não grava
+`user_id`, `employee_id`, IP nem `AuditLog` nas ações do denunciante. Um log
+de servidor comum desfaria isso por fora ("IP X abriu uma denúncia às
+14:03"). O que o servidor faz:
+
+- **access log**: o Nginx **não registra** requisição cuja query string
+  contenha `complaint` ou `denuncia` (cobre `page=complaints` com
+  `action=store`/`receipt`, `page=complaint_track` e `tab=denuncias`), nem as
+  que tragam letra codificada em `%XX` (o PHP decodificaria
+  `p%61ge=complaint%5Ftrack` e rotearia para o canal; o Nginx não). As telas
+  da comissão também ficam fora — a auditoria do PHP continua registrando o
+  que a comissão faz. O `smoke-test.sh --log-acesso` prova as quatro rotas
+  fora do log e uma requisição comum dentro.
+- **error log**: ele grava IP e a requisição inteira (com a query string)
+  quando há erro, e o Nginx não aceita condição nele. A revisão provou o
+  vazamento derrubando o PHP-FPM: um 502 em `complaint_track` deixava IP,
+  protocolo e chave no `unificar.error.log`; um anexo grande demais (413) no
+  envio da denúncia deixava IP e hora. Por isso essas requisições são
+  **desviadas antes da escolha do bloco** (um `if` + `rewrite` no nível do
+  servidor) para um bloco interno com `error_log /dev/null` e sem access
+  log; para o PHP nada muda (mesmo `unificar-php.conf`, script fixo,
+  `REQUEST_URI` e corpo intactos). O `ensaio-local.sh testar` provoca o 413
+  e o 502 de verdade e confere: controles no log, canal fora.
+- **estáticos sem log**: CSS, JS e imagens não vão para o access log. Quem
+  abre a aba de denúncias baixa o CSS da página com IP e hora logo depois de
+  uma requisição de página que **não** está no log — e essa lacuna, ao lado
+  dos estáticos, já apontaria o canal. Recusas (403) continuam no log.
+- **PHP-FPM**: sem access log (registraria `REMOTE_ADDR` e a query de
+  tudo). O `lento.log` guarda só o script e a pilha de chamadas. O aviso de
+  requisição lenta ou cortada que o **mestre** escreve no log do FPM leva
+  método, URL e query string — sem IP (conferido no binário). Os formulários
+  do canal mandam protocolo e chave no corpo (POST); na query vai só a rota.
+  Se um dia o canal puser segredo na URL, mude o canal, não o log.
+- o formato do access log **não guarda a query string nem o Referer** (busca
+  da enfermagem = nome de paciente; o Referer traz a URL anterior inteira):
+  só módulo, tela, ação, status e tempo;
+- MariaDB sem `general_log` e sem `slow_query_log` por padrão (os dois gravam
+  o texto das consultas, com os valores). Ligue o slow log só durante uma
+  investigação e apague depois;
+- logs do Nginx giram em 14 dias (logrotate padrão do Ubuntu); só o root e o
+  grupo `adm` leem.
+
+O que **sobra**, e não tem como o servidor resolver: um erro do próprio Nginx
+antes de ele saber a rota (requisição malformada, por exemplo) não passa
+pelo desvio — mas também não vem de um navegador usando o canal. E a página
+pública de acompanhamento (`complaint_track`) carrega o Bootstrap de um CDN
+externo (`cdn.jsdelivr.net`), que recebe o IP de quem abre a página: isso é
+do PHP legado, fica registrado aqui para o código novo não repetir.
+
+---
+
+## 16. MariaDB: 11.8 ou 10.11
+
+O padrão é a **11.8 LTS** do repositório oficial da MariaDB (suporte até
+2028+, a mesma que o código novo vai usar). O `provisionar.sh` instala a
+chave e o repositório do mesmo jeito que o `mariadb_repo_setup` oficial
+(`dlm.mariadb.com/repo/mariadb-server/11.8/repo/ubuntu noble`). Se preferir o
+script oficial: `curl -LsSO https://r.mariadb.com/downloads/mariadb_repo_setup`,
+confira o sha256 publicado e rode com `--mariadb-server-version=mariadb-11.8`.
+
+**Plano B: 10.11 LTS do próprio Ubuntu 24.04** (`MARIADB_ORIGEM=ubuntu` no
+`.env`). Use se o repositório oficial estiver fora, se a política da TI for só
+pacotes da distribuição, ou se o ensaio com a 11.8 mostrar diferença de
+comportamento. O ensaio local deste trabalho rodou na 10.11.
+
+Diferenças que importam para este sistema:
+
+- colação padrão `uca1400_ai_ci` na 11.x → neutralizada no `50-unificar.cnf`
+  (as três linhas de charset/colação; o prefixo `loose-` deixa a 10.11
+  ignorar a que ela não conhece);
+- otimizador com modelo de custo novo na 11.x → rode os testes de
+  caracterização (`tests/caracterizacao/`) contra a 11.8 antes do corte;
+- trocar de série num servidor que já tem dados é **migração** (backup,
+  janela, `mariadb-upgrade`) — o `provisionar.sh` se recusa a fazer sozinho.
+
+---
+
+## 17. Ensaio local
+
+Antes de qualquer coisa ir para o VPS, numa máquina de teste com Nginx e
+PHP-FPM instalados (o ensaio usa o 8.3 que existir; a produção usa 8.4):
+
+```bash
+sudo deploy/vps/ensaio/ensaio-local.sh tudo
+```
+
+Ele cria os usuários `unificar` e `deploy`, um banco (`php
+scripts/banco-local.php unificar_vps_ensaio --recriar`), copia o código com o
+`publicar.filtro` (e sem os arquivos fora do git da árvore de trabalho, como
+seria um clone limpo), gera um `config.php` como o do VPS, roda o
+`permissoes.sh`, preenche **os mesmos modelos** (portas 18080/18443,
+certificado autoassinado, caminhos em `/srv/unificar-ensaio`) e sobe um
+Nginx e um PHP-FPM **próprios** (`nginx -c`, `php-fpm -y`: nada em `/etc`
+muda e as portas comuns ficam livres). Depois:
+
+| Passo | O que prova |
+|---|---|
+| `validar` | `nginx -t`, `php-fpm -t`, `systemd-analyze verify`, `visudo -c` e `shellcheck` — com os valores do ensaio **e** com os de produção |
+| `testar` | smoke test completo (iscas `.css` nas pastas internas, arquivos de tipo desconhecido na pasta do código, link em `uploads/`, `.php` plantado em `uploads/`, Host forjado em HTTPS), access log sem as rotas de denúncia, login como admin e as telas de cada módulo sem erro do PHP; e o **error_log** sem o canal de denúncias com um 413 e um 502 provocados de verdade (o teste derruba e sobe o FPM do ensaio) |
+| `cron` | o `ExecStart` da unit, como `unificar`, numa caixa com a raiz somente leitura e só as `ReadWritePaths` da unit liberadas; a trava barrando a segunda execução |
+| `backup` | `backup.sh` dentro da caixa da unit, segundo backup incremental, ping de monitoramento, `--conferir` e `restaurar-ensaio.sh` com contagem por tabela |
+| `publicar` | o `publicar.sh --simular` de verdade, como `deploy`, a partir de um clone |
+
+`ensaio-local.sh parar` para o Nginx e o PHP-FPM do ensaio; `limpar` apaga a
+pasta e o usuário do banco.
+
+---
+
+## 18. Diagnóstico
+
+| Sintoma | Onde olhar |
+|---|---|
+| 502 Bad Gateway | `systemctl status php8.4-fpm`; `journalctl -u php8.4-fpm`; o socket `/run/php/php8.4-fpm-unificar.sock` existe? |
+| 504 em backup/restauração pela tela | passou de 300 s (`request_terminate_timeout` = `fastcgi_read_timeout`). Use a linha de comando: `sudo -u unificar php8.4 scripts/backup.php` |
+| 413 no upload | maior que 55 MB (o limite do Documentos é 50 MB) |
+| "Permission denied" no log do PHP | `sudo unificar-permissoes` |
+| página de instalação / 403 em `install.php` | o `config.php` não está em `/srv/unificar/portal-config/` ou não é legível pelo grupo `unificar` |
+| imagem do chat/RH some | só `png/jpg/gif/webp` das pastas públicas saem; confira o nome no `unificar.error.log` ("access forbidden by rule") |
+| e-mail não sai | Administração → E-mail → Diagnóstico; `journalctl -u unificar-cron` (a fila roda no cron) |
+| lentidão | `/var/log/php8.4-fpm-unificar-lento.log` (pedidos > 10 s, com a pilha); `pm.max_children` atingido aparece no log do FPM |
+
+Logs: Nginx em `/var/log/nginx/unificar.{access,error}.log`; PHP em
+`/srv/unificar/portal/storage/logs/php_errors.log`; cron e backup no
+`journalctl`.
+
+---
+
+## 19. Depois: a convivência com o Node
+
+Este VPS já nasce pensado para a etapa seguinte: o Node (Fastify) sobe numa
+porta local, e o Nginx ganha um `location` por módulo migrado, apontando para
+ele — o resto continua no `location = /index.php`. Como o PHP decide o
+módulo por `?m=<slug>`, o roteamento por módulo será por caminho novo
+(`/app/<módulo>/`) ou por `map $arg_m`, decidido na frente do código novo.
+O mesmo banco, o mesmo domínio, a mesma sessão de usuário durante a
+transição — é assunto do `webapp/`, não deste runbook. O que importa aqui:
+RAM para os dois (seção 3), o pool do PHP com usuário próprio (o Node terá o
+dele) e as regras de negação do Nginx já cobrindo `webapp/`.
+
+Hoje este Nginx não encaminha nada para `/app/` (cai no `location /` e dá
+404). Quando o piloto for publicado, use o bloco da §8 de
+`webapp/docs/arquitetura.md`. Ele não é opcional: inclui
+`location ^~ /app/api/sem-rastro/ { access_log off; }` e
+`X-Forwarded-For $remote_addr`. Sem isso, o access log comum gravaria o IP de
+quem usa o canal de denúncias no código novo.

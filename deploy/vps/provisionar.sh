@@ -1,0 +1,600 @@
+#!/usr/bin/env bash
+# ============================================================================
+#  PLATAFORMA UNIFICADA — provisionamento do VPS (Ubuntu 24.04 LTS)
+#
+#  Uso (root, a partir de um clone do repositório):
+#      sudo ./provisionar.sh                       # tudo, na ordem
+#      sudo ./provisionar.sh --somente nginx,php   # só algumas etapas
+#      sudo ./provisionar.sh --certificado         # tenta emitir o Let's Encrypt
+#      sudo ./provisionar.sh --env /outro/arquivo.env
+#
+#  IDEMPOTENTE: rodar de novo não estraga nada. Cada etapa confere o estado
+#  antes de mexer, os modelos só são regravados quando o conteúdo muda
+#  (renderizar devolve "mudou/não mudou") e os serviços só recarregam quando
+#  a configuração DELES mudou. É o mesmo script para a primeira subida e para
+#  aplicar uma mudança de configuração depois (README, "Atualização").
+#
+#  SEM SEGREDO AQUI: senha do banco, chaves do object storage e o resto vêm
+#  de /etc/unificar/unificar.env (root, 600; modelo em .env.example). Este
+#  arquivo vai para o git; aquele, nunca.
+#
+#  Etapas: sistema swap usuarios firewall ssh fail2ban atualizacoes pastas
+#          php mariadb banco nginx scripts sudoers systemd restic
+#          certificado resumo
+# ============================================================================
+set -euo pipefail
+
+AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=SCRIPTDIR/lib/comum.sh
+source "$AQUI/lib/comum.sh"
+
+ENV_ARQ=/etc/unificar/unificar.env
+SOMENTE=""
+CERTIFICADO=0
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --env) ENV_ARQ=${2:?}; shift 2 ;;
+        --somente) SOMENTE=${2:?}; shift 2 ;;
+        --certificado) CERTIFICADO=1; shift ;;
+        -h|--help) sed -n '4,24p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
+        *) erro "opção desconhecida: $1" ;;
+    esac
+done
+
+[[ $EUID -eq 0 ]] || erro "rode como root (sudo ./provisionar.sh)."
+carregar_env "$ENV_ARQ"
+
+# ---- Valores (o .env manda; estes são os padrões documentados) ----------------
+: "${DOMINIO:?DOMINIO vazio no $ENV_ARQ}"
+: "${EMAIL_CERTBOT:?EMAIL_CERTBOT vazio no $ENV_ARQ}"
+DOMINIOS_EXTRAS=${DOMINIOS_EXTRAS:-}
+HSTS_SEGUNDOS=${HSTS_SEGUNDOS:-300}
+SSH_PORTA=${SSH_PORTA:-22}
+CHAVE_SSH_DEPLOY=${CHAVE_SSH_DEPLOY:-}
+SSH_DESLIGAR_SENHA=${SSH_DESLIGAR_SENHA:-0}
+IPS_CONFIAVEIS=${IPS_CONFIAVEIS:-}
+USUARIO_DEPLOY=${USUARIO_DEPLOY:-deploy}
+USUARIO_APP=${USUARIO_APP:-unificar}
+USUARIO_WEB=www-data
+BASE=${BASE:-/srv/unificar}
+RAIZ=$BASE/portal
+CONFIG_DIR=$BASE/portal-config
+REPO=$BASE/repo
+BACKUPS_DIR=$BASE/backups
+REPO_URL=${REPO_URL:-}
+RAMO=${RAMO:-main}
+PHP_VERSAO=${PHP_VERSAO:-8.4}
+PHP_BIN=/usr/bin/php$PHP_VERSAO
+MARIADB_ORIGEM=${MARIADB_ORIGEM:-oficial}
+MARIADB_SERIE=${MARIADB_SERIE:-11.8}
+SWAP_TAMANHO=${SWAP_TAMANHO:-2G}
+INNODB_BUFFER_POOL=${INNODB_BUFFER_POOL:-1G}
+FPM_MAX_CHILDREN=${FPM_MAX_CHILDREN:-24}
+DB_NOME=${DB_NOME:-portal_unificado}
+DB_USUARIO=${DB_USUARIO:-unificar}
+DB_SENHA=${DB_SENHA:-}
+RESTIC_REPOSITORY=${RESTIC_REPOSITORY:-}
+RESTIC_PASSWORD_FILE=${RESTIC_PASSWORD_FILE:-/etc/unificar/restic.senha}
+SESSOES_DIR=/var/lib/php/sessoes-unificar
+FPM_SOCKET=/run/php/php$PHP_VERSAO-fpm-unificar.sock
+ACME_RAIZ=/var/www/acme
+BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho
+RESTIC_CACHE=/var/cache/unificar-restic
+TLS_PROPRIO=/etc/unificar/tls
+CODINOME=noble
+
+AVISOS=()
+lembrar() { AVISOS+=("$*"); aviso "$*"; }
+
+quer() {
+    [[ -z $SOMENTE ]] && return 0
+    [[ ",$SOMENTE," == *",$1,"* ]]
+}
+
+APT_ATUALIZADO=0
+apt_atualizar() {
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq
+    APT_ATUALIZADO=1
+}
+apt_instalar() {
+    [[ $APT_ATUALIZADO -eq 1 ]] || apt_atualizar
+    local faltam=() p
+    for p in "$@"; do
+        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || faltam+=("$p")
+    done
+    [[ ${#faltam[@]} -eq 0 ]] && return 0
+    msg "apt: instalando ${faltam[*]}"
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -q \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${faltam[@]}"
+}
+
+# ============================================================================
+etapa_sistema() {
+    msg "Sistema"
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    [[ ${ID:-} == ubuntu && ${VERSION_ID:-} == 24.04 ]] \
+        || erro "este script é para Ubuntu 24.04 LTS (achei ${PRETTY_NAME:-desconhecido})."
+    CODINOME=${VERSION_CODENAME:-noble}
+    timedatectl set-timezone America/Sao_Paulo 2>/dev/null || ln -sf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime
+    apt_instalar ca-certificates curl gnupg software-properties-common rsync git acl unzip jq openssl logrotate
+    ok "Ubuntu $VERSION_ID, fuso America/Sao_Paulo"
+}
+
+etapa_swap() {
+    msg "Swap de $SWAP_TAMANHO"
+    # Swap é colchão, não memória: evita que o OOM killer derrube o MariaDB
+    # num pico (um backup pela tela + muitas abas abertas). swappiness baixo
+    # para o kernel só usar quando precisar mesmo.
+    if swapon --show=NAME --noheadings | grep -q .; then
+        ok "já existe swap ativa: $(swapon --show=NAME,SIZE --noheadings | tr '\n' ' ')"
+    else
+        [[ -f /swapfile ]] || fallocate -l "$SWAP_TAMANHO" /swapfile
+        chmod 600 /swapfile
+        mkswap /swapfile >/dev/null
+        swapon /swapfile
+        grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+        ok "swap /swapfile ativa"
+    fi
+    printf 'vm.swappiness = 10\n' >/etc/sysctl.d/90-unificar.conf
+    sysctl -q -p /etc/sysctl.d/90-unificar.conf
+}
+
+etapa_usuarios() {
+    msg "Usuários: $USUARIO_DEPLOY (publica) e $USUARIO_APP (executa)"
+    # Dois usuários de propósito. O do site (PHP-FPM e cron) não é dono do
+    # código, não tem shell e só grava em storage/ e uploads/: um upload
+    # malicioso que executasse não conseguiria reescrever o sistema. O de
+    # deploy é dono do código e entra por chave SSH; não é root.
+    if ! id "$USUARIO_APP" >/dev/null 2>&1; then
+        useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_APP"
+    fi
+    if ! id "$USUARIO_DEPLOY" >/dev/null 2>&1; then
+        useradd --create-home --shell /bin/bash "$USUARIO_DEPLOY"
+    fi
+    # systemd-journal: ler o log do cron e do backup sem sudo.
+    usermod -aG systemd-journal "$USUARIO_DEPLOY"
+    if [[ -n $CHAVE_SSH_DEPLOY ]]; then
+        local home ssh
+        home=$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)
+        ssh=$home/.ssh
+        install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0700 "$ssh"
+        touch "$ssh/authorized_keys"
+        grep -qxF "$CHAVE_SSH_DEPLOY" "$ssh/authorized_keys" || printf '%s\n' "$CHAVE_SSH_DEPLOY" >>"$ssh/authorized_keys"
+        chown "$USUARIO_DEPLOY:$USUARIO_DEPLOY" "$ssh/authorized_keys"
+        chmod 0600 "$ssh/authorized_keys"
+        ok "chave SSH do deploy instalada"
+    else
+        lembrar "CHAVE_SSH_DEPLOY vazia: o usuário $USUARIO_DEPLOY ainda não tem como entrar por chave."
+    fi
+}
+
+etapa_firewall() {
+    msg "Firewall (ufw): SSH $SSH_PORTA, 80 e 443"
+    apt_instalar ufw
+    ufw default deny incoming >/dev/null
+    ufw default allow outgoing >/dev/null
+    # "limit": mais de 6 conexões em 30 s do mesmo IP no SSH são recusadas.
+    ufw limit "$SSH_PORTA/tcp" comment 'ssh' >/dev/null
+    ufw allow 80/tcp comment 'http (ACME + redirecionamento)' >/dev/null
+    ufw allow 443/tcp comment 'https' >/dev/null
+    ufw --force enable >/dev/null
+    ok "$(ufw status | head -1)"
+}
+
+etapa_ssh() {
+    msg "SSH"
+    local senha=yes
+    if [[ $SSH_DESLIGAR_SENHA == 1 ]]; then
+        local ak
+        ak="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)/.ssh/authorized_keys"
+        if [[ -s $ak ]]; then
+            senha=no
+        else
+            lembrar "SSH_DESLIGAR_SENHA=1, mas $USUARIO_DEPLOY não tem chave: login por senha CONTINUA ligado (senão ninguém entraria)."
+        fi
+    fi
+    local tmp
+    tmp=$(mktemp)
+    cat >"$tmp" <<SSH
+# PLATAFORMA UNIFICADA — gerado pelo provisionar.sh (não edite aqui)
+PermitRootLogin prohibit-password
+PasswordAuthentication $senha
+KbdInteractiveAuthentication no
+X11Forwarding no
+MaxAuthTries 4
+LoginGraceTime 30
+SSH
+    [[ $SSH_PORTA == 22 ]] || printf 'Port %s\n' "$SSH_PORTA" >>"$tmp"
+    # "10-": o sshd fica com o PRIMEIRO valor que lê, e os arquivos de
+    # sshd_config.d entram em ordem alfabética. A imagem de nuvem do Ubuntu
+    # traz 50-cloud-init.conf com "PasswordAuthentication yes": um
+    # 50-unificar.conf viria depois dele e seria ignorado em silêncio.
+    if ! cmp -s "$tmp" /etc/ssh/sshd_config.d/10-unificar.conf 2>/dev/null; then
+        install -m 0644 "$tmp" /etc/ssh/sshd_config.d/10-unificar.conf
+        sshd -t || erro "configuração do SSH inválida; nada foi recarregado."
+        # No 24.04 o SSH sobe por socket: a porta vem do ssh.socket, que um
+        # gerador do systemd refaz a partir do sshd_config no daemon-reload.
+        # Opções como PasswordAuthentication: reload do ssh.service, se ele
+        # estiver de pé (se não estiver, a próxima conexão já o sobe com o
+        # arquivo novo). Nunca "start" direto: brigaria pela porta com o socket.
+        systemctl daemon-reload
+        systemctl restart ssh.socket 2>/dev/null || true
+        if systemctl is-active --quiet ssh; then systemctl reload ssh; fi
+        ok "SSH reconfigurado (senha: $senha, porta $SSH_PORTA) — TESTE uma nova sessão antes de fechar esta"
+    else
+        ok "SSH já configurado (senha: $senha, porta $SSH_PORTA)"
+    fi
+    rm -f "$tmp"
+}
+
+etapa_fail2ban() {
+    msg "fail2ban (só SSH — ver o porquê no modelo)"
+    apt_instalar fail2ban
+    if renderizar "$AQUI/fail2ban/unificar.local" /etc/fail2ban/jail.d/unificar.local \
+        IPS_CONFIAVEIS="$IPS_CONFIAVEIS" SSH_PORTA="$SSH_PORTA"; then
+        systemctl enable --now fail2ban >/dev/null 2>&1
+        systemctl restart fail2ban
+    fi
+    systemctl enable --now fail2ban >/dev/null 2>&1
+    ok "fail2ban ativo"
+}
+
+etapa_atualizacoes() {
+    msg "Atualizações automáticas e relógio"
+    apt_instalar unattended-upgrades chrony
+    renderizar "$AQUI/apt/52unificar-unattended-upgrades" /etc/apt/apt.conf.d/52unificar-unattended-upgrades || true
+    cat >/etc/apt/apt.conf.d/20auto-upgrades <<'APT'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT
+    # Relógio certo não é detalhe: TOTP do 2FA, validade do certificado,
+    # horário das rotinas e dos registros de auditoria dependem dele.
+    systemctl enable --now chrony >/dev/null 2>&1
+    ok "unattended-upgrades (Ubuntu + PPA do PHP) e chrony"
+}
+
+etapa_php() {
+    msg "PHP $PHP_VERSAO (PPA ondrej/php) e pool do portal"
+    if ! grep -rqs 'ondrej/php' /etc/apt/sources.list.d/; then
+        apt_instalar software-properties-common
+        add-apt-repository -y ppa:ondrej/php >/dev/null
+        apt_atualizar
+    fi
+    # Extensões que o código usa (conferido no fonte e no Core\HealthCheck):
+    # obrigatórias pdo_mysql, mbstring, json, openssl, zlib; e gd (QR code,
+    # imagens), zip (exportações), curl (Moodle, sonda de exposição), intl
+    # (datas), xml/dom (Core\HtmlSanitizer), fileinfo (finfo nos uploads),
+    # sodium e opcache. json, openssl, zlib, fileinfo, sodium, ctype e iconv
+    # vêm no php-common.
+    local v=$PHP_VERSAO
+    apt_instalar "php$v-fpm" "php$v-cli" "php$v-mysql" "php$v-mbstring" "php$v-curl" "php$v-gd" \
+        "php$v-zip" "php$v-intl" "php$v-xml" "php$v-opcache"
+    local m faltam=() mods
+    mods=$("$PHP_BIN" -m)
+    for m in curl dom fileinfo gd intl json mbstring openssl pdo_mysql sodium zip zlib 'Zend OPcache'; do
+        grep -qix "$m" <<<"$mods" || faltam+=("$m")
+    done
+    [[ ${#faltam[@]} -eq 0 ]] || erro "extensões do PHP faltando: ${faltam[*]}"
+    ok "extensões conferidas"
+
+    install -d -o "$USUARIO_APP" -g "$USUARIO_APP" -m 0700 "$SESSOES_DIR"
+    local mudou=0
+    renderizar "$AQUI/php/90-unificar.ini" "/etc/php/$v/fpm/conf.d/90-unificar.ini" && mudou=1
+    renderizar "$AQUI/php-fpm/unificar.conf" "/etc/php/$v/fpm/pool.d/unificar.conf" \
+        POOL=unificar USUARIO_APP="$USUARIO_APP" USUARIO_WEB="$USUARIO_WEB" FPM_SOCKET="$FPM_SOCKET" \
+        PHP_VERSAO="$v" FPM_MAX_CHILDREN="$FPM_MAX_CHILDREN" FPM_LOG_DIR=/var/log \
+        FPM_ENV="; (nenhuma variável: o config.php é achado na pasta irmã $CONFIG_DIR)" \
+        SESSOES_DIR="$SESSOES_DIR" RAIZ="$RAIZ" && mudou=1
+    # O pool "www" do pacote não serve para nada aqui e ocupa processos.
+    if [[ -f /etc/php/$v/fpm/pool.d/www.conf ]]; then
+        mv "/etc/php/$v/fpm/pool.d/www.conf" "/etc/php/$v/fpm/pool.d/www.conf.desligado"
+        mudou=1
+    fi
+    cat >/etc/logrotate.d/unificar-php <<ROT
+/var/log/php$v-fpm-unificar-lento.log {
+    weekly
+    rotate 8
+    missingok
+    notifempty
+    compress
+    delaycompress
+    postrotate
+        /usr/lib/php/php$v-fpm-reopenlogs >/dev/null 2>&1 || true
+    endscript
+}
+ROT
+    "php-fpm$v" -t 2>&1 | tail -1
+    systemctl enable "php$v-fpm" >/dev/null 2>&1
+    if [[ $mudou -eq 1 ]]; then
+        systemctl restart "php$v-fpm"
+        ok "PHP-FPM reiniciado com a configuração nova"
+    else
+        ok "PHP-FPM sem mudança"
+    fi
+}
+
+etapa_mariadb() {
+    msg "MariaDB ($MARIADB_ORIGEM)"
+    local instalado=""
+    instalado=$(dpkg-query -W -f='${Version}' mariadb-server 2>/dev/null || true)
+    if [[ $MARIADB_ORIGEM == oficial ]]; then
+        if [[ -n $instalado && $instalado != *"$MARIADB_SERIE"* && ! -f /etc/apt/sources.list.d/mariadb.sources ]]; then
+            # Trocar a série de um servidor de banco com dados é migração, não
+            # provisionamento: tem backup antes, janela combinada e mariadb-upgrade.
+            lembrar "MariaDB $instalado já instalado de outra origem: NÃO troquei para $MARIADB_SERIE. Ver README, 'MariaDB: 11.8 ou 10.11'."
+        else
+            install -d -m 0755 /etc/apt/keyrings
+            # A mesma chave e o mesmo endereço que o mariadb_repo_setup oficial usa.
+            if [[ ! -s /etc/apt/keyrings/mariadb-keyring.gpg ]]; then
+                curl -fsSL https://supplychain.mariadb.com/mariadb-keyring-2019.gpg -o /etc/apt/keyrings/mariadb-keyring.gpg
+            fi
+            local fonte
+            fonte=$(cat <<SRC
+# PLATAFORMA UNIFICADA — repositório oficial da MariaDB ($MARIADB_SERIE LTS)
+X-Repolib-Name: MariaDB $MARIADB_SERIE
+Types: deb
+URIs: https://dlm.mariadb.com/repo/mariadb-server/$MARIADB_SERIE/repo/ubuntu
+Suites: $CODINOME
+Components: main
+Signed-By: /etc/apt/keyrings/mariadb-keyring.gpg
+SRC
+)
+            if [[ "$(cat /etc/apt/sources.list.d/mariadb.sources 2>/dev/null)" != "$fonte" ]]; then
+                printf '%s\n' "$fonte" >/etc/apt/sources.list.d/mariadb.sources
+                apt_atualizar
+            fi
+        fi
+    fi
+    apt_instalar mariadb-server mariadb-client mariadb-backup
+    if renderizar "$AQUI/mariadb/50-unificar.cnf" /etc/mysql/mariadb.conf.d/50-unificar.cnf \
+        INNODB_BUFFER_POOL="$INNODB_BUFFER_POOL"; then
+        systemctl restart mariadb
+    fi
+    systemctl enable --now mariadb >/dev/null 2>&1
+    # O que o mariadb-secure-installation faria, sem perguntas.
+    mariadb <<'SQL'
+DELETE FROM mysql.global_priv WHERE User = '';
+DROP DATABASE IF EXISTS test;
+FLUSH PRIVILEGES;
+SQL
+    ok "$(mariadb -N -B -e 'SELECT VERSION()') — colação padrão $(mariadb -N -B -e 'SELECT @@collation_server')"
+}
+
+etapa_banco() {
+    msg "Banco $DB_NOME e usuário $DB_USUARIO@localhost"
+    [[ -n $DB_SENHA ]] || erro "DB_SENHA vazio no $ENV_ARQ (gere com: openssl rand -base64 32)"
+    [[ $DB_NOME =~ ^[A-Za-z0-9_]{1,64}$ && $DB_USUARIO =~ ^[A-Za-z0-9_]{1,32}$ ]] || erro "DB_NOME/DB_USUARIO inválidos"
+    # A senha vai pela entrada padrão do cliente, não pela linha de comando
+    # (que qualquer usuário da máquina veria no ps).
+    mariadb <<SQL
+CREATE DATABASE IF NOT EXISTS \`$DB_NOME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$DB_USUARIO'@'localhost' IDENTIFIED BY '$(escapar_sql "$DB_SENHA")';
+ALTER USER '$DB_USUARIO'@'localhost' IDENTIFIED BY '$(escapar_sql "$DB_SENHA")';
+GRANT ALL PRIVILEGES ON \`$DB_NOME\`.* TO '$DB_USUARIO'@'localhost';
+SQL
+    local n
+    n=$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DB_NOME'")
+    ok "banco pronto ($n tabelas). A senha é a mesma de db.pass no config.php."
+    [[ $n -gt 0 ]] || lembrar "o banco está vazio: importe o dump da hospedagem (README, 'Migração do banco')."
+}
+
+etapa_nginx() {
+    msg "Nginx"
+    apt_instalar nginx
+    install -d -m 0755 "$ACME_RAIZ/.well-known/acme-challenge"
+    rm -f /etc/nginx/sites-enabled/default
+    local cert chave
+    if [[ -s /etc/letsencrypt/live/$DOMINIO/fullchain.pem ]]; then
+        cert=/etc/letsencrypt/live/$DOMINIO/fullchain.pem
+        chave=/etc/letsencrypt/live/$DOMINIO/privkey.pem
+    else
+        # Ainda sem Let's Encrypt (DNS não aponta para cá): certificado
+        # próprio provisório, só para o Nginx subir e o ensaio por --ip
+        # funcionar. O certbot troca depois (etapa certificado).
+        cert=$TLS_PROPRIO/autoassinado.crt
+        chave=$TLS_PROPRIO/autoassinado.key
+        if [[ ! -s $cert ]]; then
+            install -d -m 0700 "$TLS_PROPRIO"
+            openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN=$DOMINIO" \
+                -addext "subjectAltName=DNS:$DOMINIO" -keyout "$chave" -out "$cert" 2>/dev/null
+            chmod 0600 "$chave"
+        fi
+        lembrar "Nginx com certificado PROVISÓRIO (autoassinado). Depois da troca de DNS: sudo ./provisionar.sh --somente certificado --certificado"
+    fi
+    local mudou=0
+    # O trecho da passagem para o PHP-FPM, incluído pelos dois pontos de
+    # entrada do site (/index.php e o desvio do canal de denúncias).
+    local trecho_php=/etc/nginx/snippets/unificar-php.conf
+    if renderizar "$AQUI/nginx/unificar-php.conf" "$trecho_php" \
+        FPM_SOCKET="$FPM_SOCKET" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
+        mudou=1
+    fi
+    if renderizar "$AQUI/nginx/unificar.conf" /etc/nginx/sites-available/unificar.conf \
+        PORTA_HTTP=80 PORTA_HTTPS=443 \
+        LISTEN_HTTP_V6_PADRAO="listen [::]:80 default_server;" LISTEN_HTTPS_V6_PADRAO="listen [::]:443 ssl default_server;" \
+        LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
+        DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="$DOMINIOS_EXTRAS" SUFIXO_PORTA_HTTPS="" \
+        LOG_DIR=/var/log/nginx ACME_RAIZ="$ACME_RAIZ" RAIZ="$RAIZ" NGINX_PHP="$trecho_php" \
+        CERT="$cert" CHAVE="$chave" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
+        mudou=1
+    fi
+    ln -sf /etc/nginx/sites-available/unificar.conf /etc/nginx/sites-enabled/unificar.conf
+    nginx -t 2>&1 | tail -1
+    systemctl enable --now nginx >/dev/null 2>&1
+    if [[ $mudou -eq 1 ]]; then
+        systemctl reload nginx
+        ok "site do portal instalado e Nginx recarregado"
+    else
+        ok "site do portal sem mudança"
+    fi
+}
+
+etapa_pastas() {
+    msg "Pastas em $BASE"
+    install -d -o root -g root -m 0755 "$BASE"
+    install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 "$RAIZ" "$REPO"
+    install -d -o root -g "$USUARIO_APP" -m 0750 "$CONFIG_DIR"
+    install -d -o "$USUARIO_APP" -g "$USUARIO_APP" -m 0750 "$BACKUPS_DIR"
+    # /etc/unificar 0755: o deploy precisa ler o publicar.conf. Os arquivos
+    # com segredo lá dentro (unificar.env, restic.senha) são 0600 cada um.
+    install -d -m 0755 /etc/unificar
+    install -d -m 0700 "$BACKUP_TRABALHO" "$RESTIC_CACHE"
+    if [[ -n $REPO_URL && ! -d $REPO/.git ]]; then
+        if [[ -z $(ls -A "$REPO") ]]; then
+            msg "Clonando $REPO_URL em $REPO"
+            sudo -u "$USUARIO_DEPLOY" git clone --quiet --branch "$RAMO" "$REPO_URL" "$REPO" \
+                || lembrar "o clone falhou: repositório privado precisa de uma deploy key para o usuário $USUARIO_DEPLOY (README)."
+        fi
+    fi
+    [[ -d $REPO/.git ]] || lembrar "$REPO ainda não é um clone do git (README, 'Primeiro deploy')."
+    if [[ -f $RAIZ/index.php ]]; then
+        "$AQUI/permissoes.sh"
+    else
+        lembrar "$RAIZ ainda não tem o código: rode o primeiro deploy e depois este script de novo."
+    fi
+    if [[ ! -f $CONFIG_DIR/config.php ]]; then
+        lembrar "falta $CONFIG_DIR/config.php (copie o da hospedagem e ajuste: README, 'O que muda em config.php')."
+    fi
+}
+
+etapa_scripts() {
+    msg "Scripts de operação em /usr/local"
+    install -d -m 0755 /usr/local/lib/unificar
+    install -m 0644 "$AQUI/lib/comum.sh" /usr/local/lib/unificar/comum.sh
+    install -m 0644 "$AQUI/publicar.filtro" /usr/local/lib/unificar/publicar.filtro
+    install -m 0755 "$AQUI/permissoes.sh" /usr/local/sbin/unificar-permissoes
+    install -m 0755 "$AQUI/backup.sh" /usr/local/sbin/unificar-backup
+    install -m 0755 "$AQUI/restaurar-ensaio.sh" /usr/local/sbin/unificar-restaurar-ensaio
+    install -m 0755 "$AQUI/publicar.sh" /usr/local/bin/unificar-publicar
+    install -m 0755 "$AQUI/smoke-test.sh" /usr/local/bin/unificar-smoke-test
+    install -m 0755 "$AQUI/conferir-telas.sh" /usr/local/bin/unificar-conferir-telas
+    # Configuração do publicar.sh: só o que não é segredo (o deploy não lê o
+    # unificar.env, que é do root).
+    cat >/etc/unificar/publicar.conf <<CONF
+# Gerado pelo provisionar.sh — lido pelo unificar-publicar (sem segredos).
+BASE=$BASE
+RAIZ=$RAIZ
+REPO=$REPO
+RAMO=$RAMO
+DOMINIO=$DOMINIO
+PHP_VERSAO=$PHP_VERSAO
+PHP_BIN=$PHP_BIN
+USUARIO_APP=$USUARIO_APP
+USUARIO_DEPLOY=$USUARIO_DEPLOY
+CONF
+    chmod 0644 /etc/unificar/publicar.conf
+    chmod 0755 /etc/unificar
+    chmod 0600 "$ENV_ARQ"
+    ok "unificar-publicar, -smoke-test, -conferir-telas, -permissoes, -backup, -restaurar-ensaio"
+}
+
+etapa_sudoers() {
+    msg "sudoers do $USUARIO_DEPLOY"
+    local tmp
+    tmp=$(mktemp)
+    renderizar "$AQUI/sudoers/unificar-deploy" "$tmp" \
+        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" || true
+    # Um sudoers inválido tranca o sudo da máquina inteira: valida ANTES.
+    visudo -cqf "$tmp" || erro "sudoers gerado é inválido; nada foi instalado."
+    install -m 0440 "$tmp" /etc/sudoers.d/unificar-deploy
+    rm -f "$tmp"
+    ok "/etc/sudoers.d/unificar-deploy"
+}
+
+etapa_systemd() {
+    msg "systemd: cron.php de hora em hora, backup diário, restic check semanal"
+    local u mudou=0
+    for u in unificar-cron.service unificar-cron.timer unificar-backup.service unificar-backup.timer \
+             unificar-restic-check.service unificar-restic-check.timer; do
+        renderizar "$AQUI/systemd/$u" "/etc/systemd/system/$u" \
+            USUARIO_APP="$USUARIO_APP" RAIZ="$RAIZ" PHP_BIN="$PHP_BIN" BACKUPS_DIR="$BACKUPS_DIR" \
+            BACKUP_BIN=/usr/local/sbin/unificar-backup BACKUP_TRABALHO="$BACKUP_TRABALHO" \
+            RESTIC_CACHE="$RESTIC_CACHE" && mudou=1
+    done
+    if [[ $mudou -eq 1 ]]; then systemctl daemon-reload; fi
+    systemd-analyze verify /etc/systemd/system/unificar-*.service /etc/systemd/system/unificar-*.timer \
+        || lembrar "systemd-analyze verify reclamou das units (acima)."
+    if [[ -f $RAIZ/cron.php && -f $CONFIG_DIR/config.php ]]; then
+        systemctl enable --now unificar-cron.timer >/dev/null 2>&1
+        ok "unificar-cron.timer ativo ($(systemctl show -P NextElapseUSecRealtime unificar-cron.timer 2>/dev/null || echo '?'))"
+    else
+        lembrar "unificar-cron.timer NÃO ativado: falta o código ou o config.php. Rode esta etapa de novo depois do primeiro deploy."
+    fi
+    if [[ -n $RESTIC_REPOSITORY ]]; then
+        systemctl enable --now unificar-backup.timer unificar-restic-check.timer >/dev/null 2>&1
+        ok "backup e restic check agendados"
+        # Sem MONITOR_URL, um backup que falha só deixa a unit em "failed" e
+        # uma linha no journal — que ninguém lê até o dia em que precisa do
+        # backup. É o pior jeito de descobrir.
+        if [[ -z ${MONITOR_URL:-} ]]; then
+            lembrar "MONITOR_URL vazio: se o backup falhar, NINGUÉM é avisado (só 'systemctl --failed' mostra). Configure um monitoramento (README, 'Backup e restauração')."
+        fi
+    else
+        lembrar "RESTIC_REPOSITORY vazio: backup para fora da máquina DESLIGADO."
+    fi
+}
+
+etapa_restic() {
+    msg "restic"
+    apt_instalar restic
+    if [[ ! -s $RESTIC_PASSWORD_FILE ]]; then
+        (umask 077; openssl rand -base64 48 >"$RESTIC_PASSWORD_FILE")
+        lembrar "senha NOVA do restic gerada em $RESTIC_PASSWORD_FILE — COPIE PARA O COFRE DE SENHAS AGORA. Sem ela o backup é ilegível."
+    fi
+    chmod 0600 "$RESTIC_PASSWORD_FILE"
+    if [[ -n $RESTIC_REPOSITORY ]]; then
+        export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE RESTIC_CACHE_DIR=$RESTIC_CACHE
+        [[ -n ${AWS_ACCESS_KEY_ID:-} ]] && export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+        [[ -n ${AWS_DEFAULT_REGION:-} ]] && export AWS_DEFAULT_REGION
+        if restic cat config >/dev/null 2>&1; then
+            ok "repositório restic acessível"
+        else
+            if restic init; then
+                ok "repositório restic criado"
+            else
+                lembrar "não consegui criar/abrir o repositório restic (endpoint, bucket ou chaves?)."
+            fi
+        fi
+    fi
+}
+
+etapa_certificado() {
+    [[ $CERTIFICADO -eq 1 ]] || return 0
+    msg "Let's Encrypt para $DOMINIO $DOMINIOS_EXTRAS"
+    apt_instalar certbot
+    local nomes=(-d "$DOMINIO") n
+    for n in $DOMINIOS_EXTRAS; do nomes+=(-d "$n"); done
+    # webroot: o Nginx continua no ar; o desafio é servido de $ACME_RAIZ
+    # pelo bloco de porta 80 (inclusive pela "ponte ACME" do README).
+    certbot certonly --webroot -w "$ACME_RAIZ" "${nomes[@]}" --email "$EMAIL_CERTBOT" \
+        --agree-tos --no-eff-email --non-interactive --keep-until-expiring
+    install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+    printf '#!/bin/sh\n# Renovou: o Nginx passa a servir o certificado novo.\nsystemctl reload nginx\n' \
+        >/etc/letsencrypt/renewal-hooks/deploy/unificar-nginx.sh
+    chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/unificar-nginx.sh
+    systemctl enable --now certbot.timer >/dev/null 2>&1 || true
+    etapa_nginx
+    ok "certificado emitido; renovação automática pelo certbot.timer"
+}
+
+etapa_resumo() {
+    msg "Resumo"
+    printf '    portal:   https://%s  (raiz %s)\n' "$DOMINIO" "$RAIZ"
+    printf '    PHP:      %s  pool unificar → %s\n' "$("$PHP_BIN" -r 'echo PHP_VERSION;' 2>/dev/null || echo '?')" "$FPM_SOCKET"
+    printf '    banco:    %s em %s\n' "$DB_NOME" "$(mariadb -N -B -e 'SELECT VERSION()' 2>/dev/null || echo '?')"
+    printf '    timers:   %s\n' "$(systemctl list-timers 'unificar-*' --no-legend 2>/dev/null | awk '{print $NF}' | tr '\n' ' ')"
+    if [[ ${#AVISOS[@]} -gt 0 ]]; then
+        printf '\n    \033[33mPENDÊNCIAS:\033[0m\n'
+        printf '      - %s\n' "${AVISOS[@]}"
+    fi
+    printf '\n    Próximo passo: unificar-smoke-test https://%s  (README, "Checklist de corte")\n' "$DOMINIO"
+}
+
+# ============================================================================
+for e in sistema swap usuarios firewall ssh fail2ban atualizacoes pastas php mariadb banco \
+         nginx scripts sudoers systemd restic certificado resumo; do
+    if quer "$e" || [[ $e == resumo ]]; then
+        "etapa_$e"
+    fi
+done

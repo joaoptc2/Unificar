@@ -1,0 +1,27 @@
+{
+  // Base comum a todos os pacotes. TypeScript 6.0.x (ver docs/adr/0001):
+  // o 7.x (compilador nativo) ainda não expõe a API estável que o
+  // typescript-eslint precisa para as regras com informação de tipo.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    // Tudo passa por um empacotador ou carregador (esbuild no build da API,
+    // Vite no web, Vitest nos testes, tsx no dev): resolução "bundler" e
+    // imports relativos sem extensão.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "moduleDetection": "force",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": false,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "types": []
+  }
+}

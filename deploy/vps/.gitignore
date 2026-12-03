@@ -1,0 +1,9 @@
+# Segredos do VPS nunca entram no git. O modelo (.env.example) entra; o
+# preenchido mora só em /etc/unificar/unificar.env, no servidor, e no cofre de
+# senhas da TI. Estas linhas são a rede de segurança para quem preencher uma
+# cópia aqui dentro por engano.
+.env
+*.env
+*.senha
+*.key
+*.pem

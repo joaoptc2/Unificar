@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10 não roda scripts de instalação por padrão. O esbuild (usado pelo
+# build da API, pelo Vite e pelo tsx) confere o binário nativo no postinstall.
+# O drizzle-kit não é dependência: ver docs/arquitetura.md, §9.
+onlyBuiltDependencies:
+  - esbuild

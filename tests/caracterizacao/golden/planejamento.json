@@ -2,6 +2,7 @@
   "alvo": "planejamento",
   "descricao": "Progresso de plano (Planejamento): plan_recalc_progress — retorno e o que fica gravado no plano e nos itens, com árvores, pesos, estados, arredondamento e bordas de ponto flutuante.",
   "formato": 1,
+  "php": "8.3",
   "datas_referencia": [
     "2027-01-31T10:00:00-03:00",
     "2027-02-28T10:00:00-03:00",
@@ -10,7 +11,7 @@
     "2028-01-01T00:30:00-03:00",
     "2028-02-29T10:00:00-03:00"
   ],
-  "resumo": {"casos": 24, "casos_com_hoje": 0},
+  "resumo": {"casos": 27, "casos_com_hoje": 0},
   "meta": {
     "ids_no_banco": "cada caso grava um plano com id próprio; o item de id local N vira plano*1000+N",
     "pesos_por_prioridade": {"high": 3, "low": 1, "medium": 2}
@@ -81,6 +82,71 @@
         "plano": {"progress": 0}
       },
       "saida": {"estado_depois": {"itens_progress": {"1": 70, "2": 40, "3": 0}, "plano_progress": 55}, "retorno": 55}
+    },
+    {
+      "id": "plan_recalc_progress/acao_dentro_de_acao_concluida",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 10,
+            "sort_order": 1,
+            "status": "done"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": 1,
+            "priority": "low",
+            "progress": 30,
+            "sort_order": 1,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 10, "2": 30}, "plano_progress": 83}, "retorno": 83}
+    },
+    {
+      "id": "plan_recalc_progress/acao_dentro_de_objetivo_cancelado",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "cancelled"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 50,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 0, "2": 50, "3": 0}, "plano_progress": 25}, "retorno": 25}
     },
     {
       "id": "plan_recalc_progress/acoes_pesos_diferentes",
@@ -489,6 +555,55 @@
         "plano": {"progress": 0}
       },
       "saida": {"estado_depois": {"itens_progress": {"1": 50, "2": 50}, "plano_progress": 50}, "retorno": 50}
+    },
+    {
+      "id": "plan_recalc_progress/conteiner_misto_sem_acoes",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "goal",
+            "parent_id": null,
+            "priority": "low",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "pending"
+          },
+          {
+            "id": 2,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "cancelled"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "done"
+          },
+          {
+            "id": 4,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "low",
+            "progress": 10,
+            "sort_order": 3,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {"itens_progress": {"1": 70, "2": 0, "3": 0, "4": 10}, "plano_progress": 70},
+        "retorno": 70
+      }
     },
     {
       "id": "plan_recalc_progress/dizima_33_3",

@@ -118,6 +118,28 @@ function plan_cenarios(): array
         $i(2, 1, 'action', 'in_progress', 'medium', 40, 1),
         $i(3, 1, 'task', 'done', 'medium', 0, 2),
     ]];
+    // Ação dentro de um objetivo CANCELADO: o cancelamento do ancestral não
+    // tira a ação da conta do plano (o pool é "toda ação, de qualquer
+    // nível"), embora o objetivo em si não conte.
+    $c['acao_dentro_de_objetivo_cancelado'] = [0, [
+        $i(1, null, 'objective', 'cancelled', 'medium', 0, 1),
+        $i(2, 1, 'action', 'in_progress', 'medium', 50, 1),
+        $i(3, null, 'action', 'pending', 'medium', 0, 2),
+    ]];
+    // Ação dentro de ação CONCLUÍDA: a de fora vale 100 e não é regravada;
+    // a de dentro entra na conta com o próprio progress.
+    $c['acao_dentro_de_acao_concluida'] = [0, [
+        $i(1, null, 'action', 'done', 'high', 10, 1),
+        $i(2, 1, 'action', 'in_progress', 'low', 30, 1),
+    ]];
+    // Contêiner (não ação) com filho cancelado e filho concluído, num plano
+    // sem ações: a média ignora o cancelado mesmo sendo de peso alto.
+    $c['conteiner_misto_sem_acoes'] = [0, [
+        $i(1, null, 'goal', 'pending', 'low', 0, 1),
+        $i(2, 1, 'task', 'cancelled', 'high', 0, 1),
+        $i(3, 1, 'task', 'done', 'medium', 0, 2),
+        $i(4, 1, 'task', 'pending', 'low', 10, 3),
+    ]];
     // progress fora de 0..100 (TINYINT UNSIGNED aceita até 255).
     $c['progress_acima_de_100'] = [0, [
         $i(1, null, 'goal', 'in_progress', 'medium', 0, 1),

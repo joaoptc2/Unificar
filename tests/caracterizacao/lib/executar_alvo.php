@@ -123,9 +123,27 @@ try {
         }
     }
 } finally {
+    // O relógio continuou PARADO até o último caso? A conferência do início
+    // não pega um relógio que volta a andar no meio (uma variável da
+    // libfaketime como FAKETIME_STOP_AFTER_SECONDS, ou uma versão que não
+    // congela alguma chamada): os primeiros casos sairiam na data certa e os
+    // últimos na data real. Conferir de novo no fim fecha essa porta.
+    $relogioFinal = time();
+    $bancoFinal = $pdo !== null ? $pdo->query('SELECT NOW()')->fetchColumn() : null;
     if ($pdo !== null && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
+}
+
+if ($relogioFinal !== $esperado || date_default_timezone_get() !== Carac\FUSO_APP) {
+    fwrite(STDERR, "o relógio andou durante a execução do alvo {$alvo}: time()={$relogioFinal}, esperado={$esperado}, "
+        . 'fuso=' . date_default_timezone_get() . ". O resultado foi descartado.\n");
+    exit(3);
+}
+if ($bancoFinal !== null && $bancoFinal !== date('Y-m-d H:i:s', $esperado)) {
+    fwrite(STDERR, "o relógio do banco andou durante a execução do alvo {$alvo}: NOW()={$bancoFinal}. "
+        . "Algum código trocou o SET timestamp da conexão? O resultado foi descartado.\n");
+    exit(3);
 }
 
 if (file_put_contents($arquivoSaida, serialize($resultado)) === false) {

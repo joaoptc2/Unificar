@@ -1,0 +1,45 @@
+/**
+ * Normalização do identificador de login, idêntica à de Core\Auth::attempt
+ * (core/src/Auth.php, linhas 28-37). O valor normalizado é o que vai para a
+ * consulta em users E para as chaves de login_attempts — se o servidor novo
+ * normalizasse diferente, as tentativas feitas por um lado não contariam no
+ * limite do outro.
+ */
+
+/**
+ * trim() do PHP: só espaço, \t, \n, \r, \0 e \x0B. O String.prototype.trim()
+ * do JavaScript também remove NBSP e outros espaços Unicode, e "joão "
+ * (com NBSP) viraria outro identificador aqui.
+ */
+export function trimPhp(valor: string): string {
+  // \0 e \x0B são de propósito: fazem parte da lista do trim() do PHP.
+  // eslint-disable-next-line no-control-regex
+  return valor.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+}
+
+/**
+ * CPF digitado com ou sem pontuação (000.000.000-00, 00000000000 e as
+ * combinações parciais que a regex do PHP aceita). Só dígitos ASCII: o \d do
+ * PCRE sem /u e o \d do JavaScript concordam nisso.
+ */
+const CPF_DIGITADO = /^\d{3}\.?\d{3}\.?\d{3}-?\d{2}$/;
+
+export function pareceCpf(valor: string): boolean {
+  return CPF_DIGITADO.test(valor);
+}
+
+/** Somente os dígitos de um CPF (o login padrão dos funcionários do RH). */
+export function normalizarCpf(valor: string): string {
+  return valor.replace(/\D/g, '');
+}
+
+/**
+ * O identificador como o PHP o usa: aparado e, se tiver cara de CPF,
+ * reduzido aos dígitos. E-mail e nome de usuário passam intactos (a
+ * comparação sem distinção de maiúsculas fica com a collation do banco,
+ * utf8mb4_unicode_ci, como no PHP).
+ */
+export function normalizarLogin(login: string): string {
+  const aparado = trimPhp(login);
+  return pareceCpf(aparado) ? normalizarCpf(aparado) : aparado;
+}

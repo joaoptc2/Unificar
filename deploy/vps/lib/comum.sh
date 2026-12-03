@@ -70,3 +70,36 @@ carregar_env() {
     source "$arq"
     set +a
 }
+
+# sincronizar_codigo ORIGEM DESTINO [opções extras do rsync ...]
+#
+# Copia o código do clone do git para a pasta servida, com as regras de
+# publicar.filtro (o que não vai e o que é dado de runtime protegido do
+# --delete). É a MESMA função no publicar.sh e no ensaio local: o ensaio
+# prova o filtro que a produção vai usar.
+#
+#  --delay-updates  os arquivos novos são gravados à parte e trocados todos
+#                   no fim, de uma vez: a janela em que o PHP veria metade do
+#                   código novo e metade do velho cai de minutos para o tempo
+#                   de uma sequência de renomeações.
+#  --chmod          código é 0755/0644, sempre, venha como vier do git.
+#  --checksum, sem -t  compara pelo CONTEÚDO e não copia a data do git (que
+#                   o clone põe como "agora" em todo arquivo). Arquivo igual
+#                   não é tocado; arquivo que mudou ganha a data da
+#                   publicação — que é justamente o ?v=<mtime> que o
+#                   core_asset() põe no CSS/JS para o navegador buscar de novo.
+sincronizar_codigo() {
+    local origem=${1%/} destino=${2%/}
+    shift 2
+    local filtro=$origem/deploy/vps/publicar.filtro
+    [[ -f $filtro ]] || erro "filtro de publicação não encontrado: $filtro"
+    [[ -f $origem/index.php && -f $origem/core/bootstrap.php ]] || erro "$origem não parece o código do portal"
+    rsync -rl --checksum --perms --chmod=D0755,F0644 --delete --delay-updates \
+        --filter="merge $filtro" "$@" "$origem/" "$destino/"
+}
+
+# escapar_sql TEXTO — conteúdo seguro entre aspas simples no SQL da MariaDB.
+escapar_sql() {
+    local s=${1//\\/\\\\}
+    printf '%s' "${s//\'/\'\'}"
+}

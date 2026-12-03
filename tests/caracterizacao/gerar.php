@@ -109,7 +109,32 @@ function rodar(array $cmd, array $env): array
 // Ambiente herdado (PATH, TZ, DB_*...) — o TZ do sistema passa adiante de
 // propósito: rodar com TZ=UTC tem de dar o mesmo golden.
 $envBase = getenv();
-unset($envBase['UNIFICAR_CONFIG'], $envBase['FAKETIME'], $envBase['FAKETIME_FMT']);
+unset($envBase['UNIFICAR_CONFIG'], $envBase['UNIFICAR_DB_NAME']);
+// Nada da libfaketime de FORA pode chegar ao filho. Quem roda o gerador
+// debaixo de um "faketime -f '-200d'" (ou com uma variável esquecida no
+// shell) passaria adiante FAKETIME_SHARED, FAKETIME_STOP_AFTER_SECONDS,
+// FAKETIME_TIMESTAMP_FILE, DONT_FAKE_MONOTONIC... e algumas delas trocam o
+// relógio congelado por outro NO MEIO da execução — o golden sairia certo
+// num dia e errado no outro, sem erro nenhum. O filho recebe só o que o
+// gerador define logo abaixo.
+foreach (array_keys($envBase) as $var) {
+    if (str_contains(strtoupper((string) $var), 'FAKE')) {
+        unset($envBase[$var]);
+    }
+}
+if (isset($envBase['LD_PRELOAD'])) {
+    // Tira a libfaketime de quem chamou (o "faketime" põe a dele aqui) e
+    // mantém o resto, se houver.
+    $resto = array_filter(
+        preg_split('/[:\s]+/', $envBase['LD_PRELOAD']) ?: [],
+        fn (string $so): bool => $so !== '' && !str_contains($so, 'libfaketime')
+    );
+    if ($resto === []) {
+        unset($envBase['LD_PRELOAD']);
+    } else {
+        $envBase['LD_PRELOAD'] = implode(':', $resto);
+    }
+}
 
 // ---- Banco limpo ----------------------------------------------------------
 if ($opt['recriar']) {
@@ -217,6 +242,12 @@ foreach ($alvos as $alvo) {
         'alvo'             => $alvo,
         'descricao'        => $primeiro['descricao'],
         'formato'          => 1,
+        // Versão do PHP que produziu a fotografia (só maior.menor: um
+        // 8.3.6 → 8.3.7 não muda regra; um 8.3 → 8.4 pode mudar, e o
+        // round() é o candidato conhecido). Fica no cabeçalho para que
+        // rodar o verificar.php em outra versão acuse a troca pelo nome, em
+        // vez de deixar um golden do 8.3 passar por referência do 8.4.
+        'php'              => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
         'datas_referencia' => array_map('Carac\hoje_iso', DATAS_REFERENCIA),
         'resumo'           => ['casos' => count($casos), 'casos_com_hoje' => $comHoje],
     ];

@@ -1,0 +1,186 @@
+/**
+ * Garantias ESTRUTURAIS da árvore de contextos:
+ *  - o contexto SEM RASTRO não tem nenhum hook nem decorator do autenticado,
+ *    não escreve log, não lê nem renova sessão, não enxerga IP, cookie ou
+ *    user-agent, e não deixa sair Set-Cookie;
+ *  - o contexto ESTÁTICO serve o shell com cache correto, cai no index.html
+ *    para rotas do React Router e não engole 404 de API.
+ */
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Writable } from 'node:stream';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { defineModule } from '../../src/nucleo/modulos';
+import { intranet } from '../../src/modulos/intranet/modulo';
+import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
+import { criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { API, entrar } from '../apoio/http';
+
+const P = 'tctx_';
+const SENHA = 'Senha@Forte1';
+
+describe('contexto SEM RASTRO', () => {
+  let amb: AmbienteTeste;
+  const linhasDeLog: string[] = [];
+  const destino = new Writable({
+    write(pedaco: Buffer, _enc, feito) {
+      linhasDeLog.push(pedaco.toString());
+      feito();
+    },
+  });
+
+  // O canal de denúncias do RH, como ele vai se registrar na migração.
+  const rh = defineModule({
+    slug: 'rh',
+    menu: () => [],
+    rotasSemRastro: async (app) => {
+      app.post('/denuncia', { config: { public: true } }, async (req, reply) => {
+        reply.setCookie('rastreio', 'nao-pode-sair');
+        req.log.info({ ip: req.ip }, 'tentativa de log dentro do sem rastro');
+        return {
+          temContexto: req.contextoAutenticado !== undefined,
+          temDecorator: 'contextoAutenticado' in req,
+          ip: req.ip,
+          ips: req.ips ?? [],
+          cookies: req.cookies,
+          userAgent: req.headers['user-agent'] ?? null,
+          encaminhado: req.headers['x-forwarded-for'] ?? null,
+        };
+      });
+    },
+  });
+
+  beforeAll(async () => {
+    amb = await montarAmbiente({ modulos: [intranet, rh], logger: { level: 'trace', stream: destino } });
+    await limparFixtures(amb.deps.banco.db, P);
+    await criarUsuario(amb.deps.banco.db, { username: `${P}func`, senha: SENHA });
+  });
+
+  afterAll(async () => {
+    await limparFixtures(amb.deps.banco.db, P);
+    await limparTentativas(amb.deps);
+    await amb.encerrar();
+  });
+
+  it('os hooks do autenticado não existem na rota sem rastro', () => {
+    const mapa = amb.app.printRoutes({ includeHooks: true, commonPrefix: false });
+    // Os hooks de uma rota são as linhas "•" logo abaixo dela, até o próximo
+    // nó da árvore (├── / └──, em qualquer nível). A árvore aninha os
+    // caminhos que têm um nó em comum (o curinga 404 do sem rastro cria um
+    // em /sem-rastro/), por isso a rota é procurada pelo final do caminho.
+    const bloco = (rota: string) => {
+      const i = mapa.indexOf(rota);
+      expect(i, rota).toBeGreaterThanOrEqual(0);
+      const resto = mapa.slice(i + rota.length);
+      const fim = resto.search(/\n[│ ]*[├└]── /);
+      return fim === -1 ? resto : resto.slice(0, fim);
+    };
+    const doAutenticado = [
+      'carregarSessaoAutenticada',
+      'conferirCsrf',
+      'exigirTrocaDeSenha',
+      'conferirPermissao',
+    ];
+    const me = bloco('/app/api/auth/me (GET)');
+    const denuncia = bloco('rh/denuncia (POST)');
+    for (const h of doAutenticado) {
+      expect(me).toContain(h);
+      expect(denuncia).not.toContain(h);
+    }
+    expect(denuncia).toContain('apagarIdentificadores');
+    expect(denuncia).toContain('semCookies');
+  });
+
+  it('não lê sessão, não vê IP/cookie/user-agent, não marca o navegador e não escreve log', async () => {
+    const { sessao } = await entrar(amb.app, `${P}func`, SENHA);
+    // TTL da sessão encurtado: se a rota tocasse a sessão, ele voltaria a 8 h.
+    const prefixo = amb.deps.config.REDIS_PREFIX;
+    const [chave] = (await amb.deps.redis.keys(`${prefixo}sess:*`)).map((c) => c.slice(prefixo.length));
+    await amb.deps.redis.pexpire(chave!, 60_000);
+
+    linhasDeLog.length = 0;
+    const r = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/sem-rastro/rh/denuncia`,
+      payload: { relato: 'texto' },
+      cookies: { unificar_sessao: sessao!.cookie },
+      headers: { 'x-forwarded-for': '198.51.100.7', 'user-agent': 'Navegador-Identificavel/1.0' },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({
+      temContexto: false,
+      temDecorator: false,
+      ip: '0.0.0.0',
+      ips: [],
+      cookies: {},
+      userAgent: null,
+      encaminhado: null,
+    });
+    expect(r.headers['set-cookie']).toBeUndefined();
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(linhasDeLog.join('')).toBe('');
+    expect(await amb.deps.redis.pttl(chave!)).toBeLessThanOrEqual(60_000);
+
+    // Controle: fora do sem rastro, o log de acesso existe (o captador funciona).
+    await amb.app.inject({ method: 'GET', url: `${API}/healthz` });
+    expect(linhasDeLog.join('')).toContain('/app/api/healthz');
+  });
+});
+
+describe('contexto ESTÁTICO (build do web)', () => {
+  let amb: AmbienteTeste;
+  let dist: string;
+
+  beforeAll(async () => {
+    dist = await mkdtemp(join(tmpdir(), 'unificar-dist-'));
+    await mkdir(join(dist, 'assets'));
+    await writeFile(join(dist, 'index.html'), '<!doctype html><title>shell</title>');
+    await writeFile(join(dist, 'assets', 'app-abc123.js'), 'console.log(1)');
+    await writeFile(join(dist, 'sw.js'), '// sw');
+    amb = await montarAmbiente({ extra: { WEB_DIST: dist } });
+  });
+
+  afterAll(async () => {
+    await amb.encerrar();
+    await rm(dist, { recursive: true, force: true });
+  });
+
+  const get = (url: string) => amb.app.inject({ method: 'GET', url });
+
+  it('assets com hash são imutáveis; index.html e sw.js revalidam', async () => {
+    const asset = await get('/app/assets/app-abc123.js');
+    expect(asset.statusCode).toBe(200);
+    expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    for (const url of ['/app/', '/app/sw.js']) {
+      const r = await get(url);
+      expect(r.statusCode).toBe(200);
+      expect(r.headers['cache-control']).toBe('no-cache');
+    }
+  });
+
+  it('rota do React Router cai no shell; API desconhecida continua 404 em JSON', async () => {
+    const spa = await get('/app/intranet/documentos');
+    expect(spa.statusCode).toBe(200);
+    expect(spa.body).toContain('<title>shell</title>');
+    expect(spa.headers['content-security-policy']).toContain("default-src 'self'");
+    const api = await get('/app/api/rota-que-nao-existe');
+    expect(api.statusCode).toBe(404);
+    expect(api.json().erro).toBe('nao_encontrado');
+  });
+
+  it('não sai da pasta do build', async () => {
+    const r = await get('/app/..%2f..%2fetc%2fpasswd');
+    expect(r.body).not.toContain('root:');
+  });
+
+  it('manifesto do PWA com o nome da marca e os ícones', async () => {
+    const r = await get('/app/manifest.webmanifest');
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('application/manifest+json');
+    const m = r.json();
+    expect(m).toMatchObject({ start_url: '/app/', scope: '/app/', display: 'standalone', lang: 'pt-BR' });
+    expect(m.name).toBeTruthy();
+    expect(m.icons.map((i: { purpose: string }) => i.purpose)).toEqual(['any', 'any', 'maskable']);
+  });
+});

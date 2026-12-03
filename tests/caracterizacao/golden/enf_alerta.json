@@ -2,6 +2,7 @@
   "alvo": "enf_alerta",
   "descricao": "Alerta da Busca Fonada da CCIH (enf_alerta): produto cartesiano completo dos 8 campos lidos, com NULL — 17.496 combinações — mais casos fora do domínio do banco.",
   "formato": 1,
+  "php": "8.3",
   "datas_referencia": ["2027-01-31T10:00:00-03:00", "2027-02-28T10:00:00-03:00", "2027-04-30T10:00:00-03:00", "2027-12-31T23:30:00-03:00", "2028-01-01T00:30:00-03:00", "2028-02-29T10:00:00-03:00"],
   "resumo": {"casos": 17514, "casos_com_hoje": 0},
   "meta": {

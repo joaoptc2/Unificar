@@ -1,0 +1,369 @@
+/* ============================================================
+   Shell do app novo no visual do legado.
+
+   Recorte de assets/core/app.css do PHP (topo, menu lateral, conteúdo,
+   tela de entrada e cartões da página inicial), com as mesmas classes
+   portal-* e as mesmas variáveis --portal-*. Os valores de :root são só o
+   retrato padrão: as cores reais chegam da API (/api/auth/me e /api/marca,
+   calculadas como Core\Branding::palette) e são aplicadas no <html> por
+   CSSOM — sem <style> embutido, que a CSP (style-src 'self') bloquearia.
+
+   Quando o PHP sair do ar, esta folha passa a ser a única fonte do visual.
+   ============================================================ */
+
+:root {
+  --portal-topbar-h: 56px;
+  --portal-sidebar-w: 248px;
+  --portal-primary: #0d5c8f;
+  --portal-primary-dark: #0a4a74;
+  --portal-primary-rgb: 13, 92, 143;
+  --portal-on-primary: #ffffff;
+  --portal-accent: #0f9d8f;
+  --portal-topbar-bg: linear-gradient(90deg, #0a4a74, #0d5c8f);
+  --portal-topbar-text: #ffffff;
+  --portal-sidebar-bg: #ffffff;
+  --portal-sidebar-text: #495057;
+  --portal-sidebar-hover: #f0f4f8;
+  --portal-sidebar-active-bg: #e8f1f8;
+  --portal-sidebar-active: #0a4a74;
+  --portal-sidebar-heading: #8a94a3;
+  --portal-sidebar-border: rgba(0, 0, 0, 0.06);
+  --portal-body-bg: #f4f6f9;
+  --portal-surface: #ffffff;
+  --portal-text: #212529;
+  --portal-muted: #6c757d;
+  --portal-border: rgba(0, 0, 0, 0.09);
+  --portal-radius: 8px;
+  --portal-radius-sm: 5px;
+  --portal-font-size: 16px;
+  --portal-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --portal-shadow-topbar: 0 1px 6px rgba(0, 0, 0, 0.18);
+  --portal-shadow-hover: 0 8px 22px rgba(16, 24, 40, 0.1);
+  --portal-login-card-w: 420px;
+  --portal-font: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --portal-density: 1;
+}
+
+html {
+  font-size: var(--portal-font-size);
+}
+
+body.portal-body {
+  background: var(--portal-body-bg);
+  color: var(--portal-text);
+  font-family: var(--portal-font);
+  padding-top: var(--portal-topbar-h);
+  min-height: 100vh;
+}
+
+/* ---------- Topo ---------- */
+.portal-topbar {
+  background: var(--portal-topbar-bg);
+  color: var(--portal-topbar-text);
+  height: var(--portal-topbar-h);
+  padding-block: 0;
+  box-shadow: var(--portal-shadow-topbar);
+}
+.portal-topbar > .container-fluid {
+  height: 100%;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+@media (max-width: 991.98px) {
+  .portal-topbar {
+    overflow: visible;
+  }
+  .portal-topbar .navbar-collapse {
+    position: absolute;
+    top: var(--portal-topbar-h);
+    left: 0;
+    right: 0;
+    background: var(--portal-topbar-bg);
+    padding: 0.5rem 1rem 1rem;
+    box-shadow: var(--portal-shadow-topbar);
+    max-height: calc(100vh - var(--portal-topbar-h));
+    overflow-y: auto;
+  }
+}
+.portal-topbar .navbar-brand,
+.portal-topbar .nav-link,
+.portal-topbar .btn-link {
+  color: var(--portal-topbar-text);
+}
+.portal-topbar .navbar-brand {
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.portal-module-nav {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  /* Sem isto o item flex não encolhe e empurra o menu do usuário para fora
+     da tela quando há muitos módulos (a rolagem nunca entra em ação). */
+  min-width: 0;
+}
+.portal-module-nav .nav-link {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--portal-topbar-text) 82%, transparent);
+  border-radius: var(--portal-radius-sm);
+  padding: 0.35rem 0.75rem;
+  margin: 0 0.1rem;
+  white-space: nowrap;
+}
+.portal-module-nav .nav-link:hover {
+  color: var(--portal-topbar-text);
+  background: color-mix(in srgb, var(--portal-topbar-text) 14%, transparent);
+}
+.portal-module-nav .nav-link.active {
+  color: var(--portal-topbar-text);
+  background: color-mix(in srgb, var(--portal-topbar-text) 24%, transparent);
+  font-weight: 600;
+}
+.portal-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--portal-topbar-text) 25%, transparent);
+  color: var(--portal-topbar-text);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+/* ---------- Shell: menu lateral + conteúdo ---------- */
+.portal-shell {
+  display: flex;
+  min-height: calc(100vh - var(--portal-topbar-h));
+}
+.portal-sidebar {
+  width: var(--portal-sidebar-w);
+  background: var(--portal-sidebar-bg);
+  border-right: 1px solid var(--portal-sidebar-border);
+}
+@media (min-width: 992px) {
+  .portal-shell.has-sidebar .portal-sidebar {
+    position: fixed;
+    top: var(--portal-topbar-h);
+    bottom: 0;
+    left: 0;
+    overflow-y: auto;
+    z-index: 1010;
+  }
+  .portal-shell.has-sidebar .portal-main {
+    margin-left: var(--portal-sidebar-w);
+  }
+}
+.portal-sidebar-brand {
+  align-items: center;
+  padding: 0.9rem 1rem 0.5rem;
+  font-weight: 700;
+  color: var(--portal-sidebar-active);
+  font-size: 0.95rem;
+}
+.portal-sidebar-heading {
+  padding: 0.9rem 1rem 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--portal-sidebar-heading);
+}
+.portal-sidebar-nav .nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--portal-sidebar-text);
+  padding: calc(0.5rem * var(--portal-density)) 1rem;
+  font-size: 0.92rem;
+  border-left: 3px solid transparent;
+}
+.portal-sidebar-nav .nav-link i {
+  font-size: 1.05rem;
+  width: 1.2rem;
+  text-align: center;
+}
+.portal-sidebar-nav .nav-link:hover {
+  background: var(--portal-sidebar-hover);
+  color: var(--portal-sidebar-active);
+}
+.portal-sidebar-nav .nav-link.active {
+  background: var(--portal-sidebar-active-bg);
+  color: var(--portal-sidebar-active);
+  font-weight: 600;
+  border-left-color: var(--portal-primary);
+}
+
+/* ---------- Conteúdo ---------- */
+.portal-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.portal-content {
+  padding: calc(1.25rem * var(--portal-density));
+  max-width: 1400px;
+}
+
+/* ---------- Entrada (login, 2FA) ---------- */
+body.portal-bare {
+  background: linear-gradient(
+    135deg,
+    var(--portal-primary-dark),
+    var(--portal-primary) 65%,
+    var(--portal-accent)
+  );
+  font-family: var(--portal-font);
+}
+.portal-bare-card {
+  width: var(--portal-login-card-w);
+  max-width: 94vw;
+  border: 0;
+  border-radius: calc(var(--portal-radius) * 1.6);
+  background: var(--portal-surface);
+  color: var(--portal-text);
+}
+.portal-bare-logo {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(var(--portal-radius) * 1.4);
+  font-size: 1.6rem;
+  color: var(--portal-on-primary);
+  background: linear-gradient(135deg, var(--portal-primary), var(--portal-accent));
+}
+
+/* ---------- Acessibilidade ---------- */
+.portal-skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 2000;
+  padding: 0.6rem 1rem;
+  background: var(--portal-surface);
+  color: var(--portal-text);
+  border-radius: 0 0 var(--portal-radius) 0;
+}
+.portal-skip:focus {
+  left: 0;
+}
+.portal-sidebar-nav .nav-link:focus-visible,
+.portal-topbar .nav-link:focus-visible,
+.portal-topbar .navbar-brand:focus-visible,
+.portal-skip:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: -2px;
+}
+
+/* ---------- Cartões ---------- */
+.card {
+  border: 1px solid var(--portal-border);
+  border-radius: var(--portal-radius);
+  background: var(--portal-surface);
+  color: var(--portal-text);
+  box-shadow: var(--portal-shadow-card);
+}
+.portal-module-card {
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+  text-decoration: none;
+}
+.portal-module-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 22px rgba(var(--portal-primary-rgb), 0.18);
+}
+.portal-module-card .module-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: calc(var(--portal-radius) * 1.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  color: var(--portal-on-primary);
+  background: linear-gradient(135deg, var(--portal-primary), var(--portal-accent));
+  flex: 0 0 auto;
+}
+
+/* Menu do usuário e painel lateral no celular: abertos por estado do React
+   (sem o JavaScript do Bootstrap). */
+.portal-dropdown-direita {
+  right: 0;
+  left: auto;
+}
+
+/* ============================================================
+   Bootstrap seguindo a identidade visual (recorte do mesmo bloco de
+   assets/core/app.css): as variáveis dos componentes são reapontadas para a
+   marca, sem recompilar o framework.
+   ============================================================ */
+.btn-primary {
+  --bs-btn-bg: var(--portal-primary);
+  --bs-btn-border-color: var(--portal-primary);
+  --bs-btn-color: var(--portal-on-primary);
+  --bs-btn-hover-bg: var(--portal-primary-dark);
+  --bs-btn-hover-border-color: var(--portal-primary-dark);
+  --bs-btn-hover-color: var(--portal-on-primary);
+  --bs-btn-active-bg: var(--portal-primary-dark);
+  --bs-btn-active-border-color: var(--portal-primary-dark);
+  --bs-btn-active-color: var(--portal-on-primary);
+  --bs-btn-disabled-bg: var(--portal-primary);
+  --bs-btn-disabled-border-color: var(--portal-primary);
+  --bs-btn-disabled-color: var(--portal-on-primary);
+}
+.btn-outline-primary {
+  --bs-btn-color: var(--portal-primary);
+  --bs-btn-border-color: var(--portal-primary);
+  --bs-btn-hover-bg: var(--portal-primary);
+  --bs-btn-hover-border-color: var(--portal-primary);
+  --bs-btn-hover-color: var(--portal-on-primary);
+  --bs-btn-active-bg: var(--portal-primary);
+  --bs-btn-active-border-color: var(--portal-primary);
+  --bs-btn-active-color: var(--portal-on-primary);
+}
+.form-check-input:checked {
+  background-color: var(--portal-primary);
+  border-color: var(--portal-primary);
+}
+.form-check-input:focus,
+.form-control:focus,
+.form-select:focus,
+.btn:focus-visible,
+.form-control:focus-visible {
+  border-color: var(--portal-primary-light);
+  box-shadow: 0 0 0 0.2rem rgba(var(--portal-primary-rgb), 0.25);
+}
+.dropdown-menu {
+  --bs-dropdown-link-active-bg: var(--portal-primary);
+  --bs-dropdown-link-active-color: var(--portal-on-primary);
+  --bs-dropdown-border-radius: var(--portal-radius);
+}
+.alert-primary {
+  --bs-alert-color: var(--portal-primary-dark);
+  --bs-alert-bg: var(--portal-primary-soft);
+  --bs-alert-border-color: var(--portal-primary-light);
+}
+.btn {
+  border-radius: var(--portal-radius-sm);
+}
+.form-control,
+.form-select,
+.input-group-text {
+  border-radius: var(--portal-radius-sm);
+}
+.offcanvas {
+  border-radius: var(--portal-radius);
+  background: var(--portal-surface);
+  color: var(--portal-text);
+}
+.portal-body .text-muted {
+  color: var(--portal-muted) !important;
+}

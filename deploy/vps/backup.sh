@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# ============================================================================
+#  PLATAFORMA UNIFICADA — backup para fora da máquina (restic)
+#
+#  Instalado como /usr/local/sbin/unificar-backup. Chamado todo dia pelo
+#  unificar-backup.timer e toda semana (com --conferir) pelo
+#  unificar-restic-check.timer. Roda como root.
+#
+#      unificar-backup              # backup + retenção (o que o timer faz)
+#      unificar-backup --conferir   # restic check, lendo uma fatia dos dados
+#      unificar-backup --listar     # snapshots existentes
+#
+#  O QUE ENTRA EM CADA SNAPSHOT (um snapshot = um momento coerente):
+#    banco/<DB>.sql            mariadb-dump --single-transaction --routines
+#                              --triggers --events (sem CREATE DATABASE/USE:
+#                              restaurar em outro banco não pode, nem por
+#                              engano, escrever no banco de produção)
+#    banco/contagens-*.tsv     linhas por tabela ANTES e DEPOIS do dump — é o
+#                              que o restaurar-ensaio.sh usa para conferir
+#    <RAIZ>/uploads            anexos e imagens
+#    <RAIZ>/storage            anexos privados e logs, SEM cache/ e backups/
+#    <BASE>/portal-config      config.php: a app.key decifra a senha do SMTP
+#                              guardada no banco; sem ela, o backup volta
+#                              "quase inteiro"
+#
+#  Por que pastas e não um .tar: o restic guarda arquivo por arquivo, com
+#  deduplicação. Um anexo de 5 MB que não mudou não é enviado de novo, e dá
+#  para restaurar UM atestado sem baixar tudo. Um tar diário seria um arquivo
+#  novo por dia, regravado em disco local antes de subir (o dobro do espaço),
+#  e só restaurável inteiro. O restic também guarda dono e modo de cada
+#  arquivo, que é o que o tar traria a mais.
+#
+#  O que NÃO entra: <BASE>/backups (pacotes do backup interno do sistema — o
+#  mesmo banco, de novo) e o /etc/unificar/unificar.env (tem a chave do
+#  repositório: guardá-lo dentro do próprio repositório seria trancar a chave
+#  dentro do cofre). Este fica no cofre de senhas da TI.
+#
+#  Retenção: 7 diários, 4 semanais, 12 mensais (restic forget --prune).
+#  Monitoramento: se MONITOR_URL estiver no .env, chama a URL ao terminar bem
+#  e URL/fail quando falha (convenção do healthchecks). Só o resultado vai —
+#  nenhum dado, nenhum trecho de log.
+# ============================================================================
+set -Eeuo pipefail
+
+ENV_ARQ=${UNIFICAR_ENV:-/etc/unificar/unificar.env}
+LIB=${UNIFICAR_LIB:-/usr/local/lib/unificar/comum.sh}
+[[ -f $LIB ]] || LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/comum.sh"
+# shellcheck source=SCRIPTDIR/lib/comum.sh
+source "$LIB"
+
+MODO=backup
+case ${1:-} in
+    "") ;;
+    --conferir) MODO=conferir ;;
+    --listar) MODO=listar ;;
+    -h|--help) sed -n '4,13p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
+    *) erro "opção desconhecida: $1" ;;
+esac
+
+[[ $EUID -eq 0 ]] || erro "rode como root."
+carregar_env "$ENV_ARQ"
+
+BASE=${BASE:-/srv/unificar}
+RAIZ=${RAIZ:-$BASE/portal}
+CONFIG_DIR=${CONFIG_DIR:-$BASE/portal-config}
+TRABALHO=${BACKUP_TRABALHO:-/var/lib/unificar/backup-trabalho}
+export RESTIC_CACHE_DIR=${RESTIC_CACHE_DIR:-/var/cache/unificar-restic}
+: "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY vazio no $ENV_ARQ}"
+: "${RESTIC_PASSWORD_FILE:?RESTIC_PASSWORD_FILE vazio no $ENV_ARQ}"
+: "${DB_NOME:?DB_NOME vazio no $ENV_ARQ}"
+export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
+[[ -n ${AWS_ACCESS_KEY_ID:-} ]] && export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+[[ -n ${AWS_DEFAULT_REGION:-} ]] && export AWS_DEFAULT_REGION
+HOST_RESTIC=${RESTIC_HOST:-unificar}
+[[ -r $RESTIC_PASSWORD_FILE ]] || erro "não consigo ler $RESTIC_PASSWORD_FILE"
+
+# A trava mora na pasta de trabalho, e não em /run/lock: sob o
+# ProtectSystem=strict da unit, /run é somente leitura para este processo.
+install -d -m 0700 "$TRABALHO" "$RESTIC_CACHE_DIR"
+exec 9>"$TRABALHO/.trava"
+# O backup não espera: se outro está rodando, este sai (e o monitoramento
+# acusa). A conferência de domingo ESPERA até 2 h: cair justo na hora de um
+# backup demorado não é falha do repositório, e um "falhou" falso toda vez
+# que os dois se encostam ensina a ignorar o alarme.
+if [[ $MODO == conferir ]]; then
+    flock -w 7200 9 || erro "esperei 2 h por outro backup ou conferência e ele não terminou."
+else
+    flock -n 9 || erro "já há um backup ou conferência em andamento."
+fi
+
+# avisar SUFIXO — o ping do monitoramento. Nunca derruba o backup: um
+# monitoramento fora do ar não pode virar "backup falhou".
+avisar() {
+    [[ -n ${MONITOR_URL:-} ]] || return 0
+    curl -fsS -m 10 --retry 3 -o /dev/null "${MONITOR_URL%/}$1" || aviso "o ping de monitoramento falhou"
+}
+# Na saída, com sucesso ou não: apaga o dump local (tem o banco inteiro) e,
+# se algo falhou — inclusive por erro(), que sai sem passar por ERR —, avisa
+# o monitoramento.
+final() {
+    local cod=$?
+    [[ -n ${TRABALHO:-} ]] && rm -rf -- "${TRABALHO:?}/banco"
+    if [[ $cod -ne 0 ]]; then
+        avisar /fail
+        printf '\033[1;31mERRO:\033[0m o %s terminou com código %s\n' "$MODO" "$cod" >&2
+    fi
+}
+trap final EXIT
+
+if [[ $MODO == listar ]]; then
+    restic snapshots --host "$HOST_RESTIC" --tag unificar
+    exit 0
+fi
+
+if [[ $MODO == conferir ]]; then
+    # Estrutura do repositório inteira + LEITURA de uma fatia sorteada dos
+    # dados. Toda semana uma fatia diferente: em poucos meses tudo foi lido.
+    msg "restic check (estrutura + 8% dos dados, sorteados)"
+    restic check --read-data-subset=8%
+    ok "repositório íntegro"
+    avisar ""
+    exit 0
+fi
+
+# ---- backup -----------------------------------------------------------------------
+rm -rf -- "${TRABALHO:?}/banco"
+install -d -m 0700 "$TRABALHO/banco"
+
+# Repositório novo: inicializa uma vez (o provisionar.sh também faz isso).
+if ! restic cat config >/dev/null 2>&1; then
+    msg "Inicializando o repositório restic em $RESTIC_REPOSITORY"
+    restic init
+fi
+
+# contagens ARQUIVO — linhas por tabela, exatas (COUNT(*), não a estimativa
+# do information_schema, que no InnoDB erra por dezenas de por cento).
+#
+# Uma contagem que falha não pode virar um campo vazio em silêncio: o
+# restaurar-ensaio.sh só descobriria meses depois, no dia do ensaio. Cada
+# número é conferido aqui, e o backup inteiro falha se faltar um.
+contagens() {
+    local t n
+    mariadb -N -B -e "SELECT table_name FROM information_schema.tables
+                      WHERE table_schema = '$(escapar_sql "$DB_NOME")' AND table_type = 'BASE TABLE'
+                      ORDER BY table_name" | while read -r t; do
+        n=$(mariadb -N -B -e "SELECT COUNT(*) FROM \`${t//\`/\`\`}\`" "$DB_NOME" </dev/null) \
+            || erro "não consegui contar as linhas de $t"
+        [[ $n =~ ^[0-9]+$ ]] || erro "contagem inválida para $t: '$n'"
+        printf '%s\t%s\n' "$t" "$n"
+    done >"$1"
+    [[ -s $1 ]] || erro "nenhuma tabela encontrada em $DB_NOME (banco vazio ou sem permissão?)"
+}
+
+msg "Contando linhas (antes do dump)"
+contagens "$TRABALHO/banco/contagens-antes.tsv"
+
+# root fala com o banco pelo socket, autenticado pelo usuário do sistema
+# (unix_socket): nenhuma senha guardada em arquivo para o backup funcionar.
+msg "Dump do banco $DB_NOME"
+mariadb-dump --single-transaction --quick --routines --triggers --events \
+    --hex-blob --default-character-set=utf8mb4 --skip-dump-date \
+    "$DB_NOME" >"$TRABALHO/banco/$DB_NOME.sql"
+# O mariadb-dump só escreve a última linha quando termina BEM. Sem ela, o
+# arquivo pode estar truncado (disco cheio, conexão caída) e ainda assim ter
+# saído com código 0 por algum caminho estranho: não sobe.
+tail -n 1 "$TRABALHO/banco/$DB_NOME.sql" | grep -q '^-- Dump completed' \
+    || erro "o dump não terminou (falta a linha final '-- Dump completed')"
+
+contagens "$TRABALHO/banco/contagens-depois.tsv"
+printf 'banco=%s\nem=%s\nservidor=%s\n' "$DB_NOME" "$(date '+%F %T %z')" "$(mariadb -N -B -e 'SELECT VERSION()')" \
+    >"$TRABALHO/banco/LEIA-ME.txt"
+ok "dump de $(du -h "$TRABALHO/banco/$DB_NOME.sql" | cut -f1) e $(wc -l <"$TRABALHO/banco/contagens-antes.tsv") tabelas contadas"
+
+caminhos=("$TRABALHO/banco")
+for p in "$RAIZ/uploads" "$RAIZ/storage" "$CONFIG_DIR"; do
+    if [[ -d $p ]]; then caminhos+=("$p"); else aviso "pasta não existe, fica de fora: $p"; fi
+done
+
+msg "Enviando para o restic ($RESTIC_REPOSITORY)"
+restic backup --host "$HOST_RESTIC" --tag unificar \
+    --exclude "$RAIZ/storage/cache" \
+    --exclude "$RAIZ/storage/backups" \
+    --exclude "$RAIZ/storage/cron*.lock" \
+    --exclude "$RAIZ/storage/logs/*.tmp" \
+    "${caminhos[@]}"
+
+msg "Retenção: 7 diários, 4 semanais, 12 mensais"
+restic forget --host "$HOST_RESTIC" --tag unificar --group-by host,tags \
+    --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+
+ok "backup concluído"
+avisar ""

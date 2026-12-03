@@ -1,0 +1,455 @@
+#!/usr/bin/env bash
+# ============================================================================
+#  PLATAFORMA UNIFICADA — conferência de fumaça do servidor (smoke test)
+#
+#  Uso:
+#    smoke-test.sh [opções] <url-base>
+#    smoke-test.sh https://portal.exemplo.com.br
+#    sudo smoke-test.sh --raiz /srv/unificar/portal https://portal.exemplo.com.br
+#    smoke-test.sh --ip 203.0.113.10 -k https://portal.exemplo.com.br   (antes do DNS)
+#
+#  Opções:
+#    --ip IP            Fala com ESTE endereço em vez de resolver o nome (curl
+#                       --resolve). É o que permite testar o VPS antes da troca
+#                       de DNS, com o nome verdadeiro (SNI e server_name certos).
+#    -k, --inseguro     Aceita certificado não verificado (autoassinado do ensaio
+#                       ou da primeira subida, antes do certbot). Os cabeçalhos
+#                       continuam sendo conferidos.
+#    --http-base URL    Endereço http para conferir o redirecionamento para https
+#                       (padrão: o mesmo nome, porta 80). "nao" pula a conferência.
+#    --raiz DIR         Pasta servida NESTA máquina (precisa de root). Planta
+#                       iscas com segredo aleatório nas pastas internas, como o
+#                       Core\Exposicao faz, e PHP de verdade em uploads/ — e
+#                       confere que nada disso sai nem executa. Tudo é apagado
+#                       no fim, mesmo se o script for interrompido.
+#    --log-acesso ARQ   Access log do Nginx. Confere que as rotas do canal de
+#                       denúncias NÃO são registradas (e que as outras são).
+#
+#  Sai com 0 se tudo passou e 1 se qualquer conferência falhou.
+#
+#  POR QUE EXISTE
+#  --------------
+#  O Core\Exposicao (checkup do sistema) faz este teste por dentro, mas no VPS
+#  ele esbarra em duas coisas de propósito: o código é somente leitura para o
+#  usuário do site (a isca não pode ser gravada em core/, sql/, scripts/...) e
+#  a isca de controle dele tem nome começado por ponto, que o Nginx recusa
+#  antes de olhar a pasta. Este script faz o mesmo teste por FORA, com iscas
+#  de nome comum — o que prova a regra da PASTA, e não só a de arquivo oculto.
+#
+#  O critério é o mesmo do Core\Exposicao: o que prova exposição é o SEGREDO
+#  voltar, não o código 200; e uma recusa só vale como prova se a isca de
+#  controle (gravada numa pasta que TEM de ser servida) voltou pelo mesmo
+#  endereço — senão o 404 pode ter vindo de outro servidor.
+# ============================================================================
+set -uo pipefail
+
+IP=""
+INSEGURO=0
+HTTP_BASE=""
+RAIZ=""
+LOG_ACESSO=""
+BASE=""
+
+uso() {
+    sed -n '4,27p' "$0" | sed 's/^#  \{0,1\}//'
+    exit 2
+}
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --ip) IP=${2:?--ip precisa de um endereço}; shift 2 ;;
+        -k|--inseguro) INSEGURO=1; shift ;;
+        --http-base) HTTP_BASE=${2:?--http-base precisa de um endereço}; shift 2 ;;
+        --raiz) RAIZ=${2:?--raiz precisa de uma pasta}; shift 2 ;;
+        --log-acesso) LOG_ACESSO=${2:?--log-acesso precisa de um arquivo}; shift 2 ;;
+        -h|--help) uso ;;
+        -*) echo "opção desconhecida: $1" >&2; uso ;;
+        *) BASE=$1; shift ;;
+    esac
+done
+[[ -n $BASE ]] || uso
+BASE=${BASE%/}
+[[ $BASE =~ ^https?://[^/]+ ]] || { echo "url-base inválida: $BASE" >&2; exit 2; }
+
+ESQUEMA=${BASE%%://*}
+HOSTPORTA=${BASE#*://}; HOSTPORTA=${HOSTPORTA%%/*}
+HOST=${HOSTPORTA%%:*}
+if [[ -z $HTTP_BASE ]]; then
+    HTTP_BASE="http://$HOST"
+fi
+
+if [[ -n $RAIZ ]]; then
+    [[ $EUID -eq 0 ]] || { echo "--raiz precisa de root (as iscas são gravadas em pastas do site)." >&2; exit 2; }
+    [[ -f $RAIZ/index.php ]] || { echo "--raiz $RAIZ não tem index.php: não é a pasta servida." >&2; exit 2; }
+fi
+
+TMP=$(mktemp -d)
+ISCAS=()          # arquivos plantados (apagados no fim)
+PASTAS_CRIADAS=() # pastas que não existiam (removidas no fim, se vazias)
+# shellcheck disable=SC2317  # chamada pelo trap
+limpar() {
+    local f i
+    for f in "${ISCAS[@]}"; do
+        rm -f -- "$f"
+    done
+    # Ordem inversa: a mais funda primeiro. rmdir, e não rm -rf: se o sistema
+    # gravou algo de verdade numa pasta nova nesse meio-tempo, ela fica.
+    for ((i = ${#PASTAS_CRIADAS[@]} - 1; i >= 0; i--)); do
+        rmdir -- "${PASTAS_CRIADAS[i]}" 2>/dev/null || true
+    done
+    rm -rf -- "$TMP"
+}
+trap limpar EXIT
+trap 'exit 130' INT TERM
+
+FALHAS=0
+TOTAL=0
+ok()    { TOTAL=$((TOTAL + 1)); printf '  \033[32mok\033[0m    %s\n' "$*"; }
+falha() { TOTAL=$((TOTAL + 1)); FALHAS=$((FALHAS + 1)); printf '  \033[31mFALHA\033[0m %s\n' "$*"; }
+titulo() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+
+# buscar URL [args extras do curl...] — grava corpo e cabeçalhos em $TMP e
+# devolve o código HTTP em $COD (000 quando não houve resposta).
+buscar() {
+    local url=$1
+    shift
+    local opcoes=(-s --path-as-is --max-time 15 -o "$TMP/corpo" -D "$TMP/cab" -w '%{http_code}')
+    [[ $INSEGURO -eq 1 ]] && opcoes+=(-k)
+    if [[ -n $IP ]]; then
+        local h p hp
+        hp=${url#*://}; hp=${hp%%/*}
+        h=${hp%%:*}
+        if [[ $hp == *:* ]]; then p=${hp##*:}; elif [[ $url == https://* ]]; then p=443; else p=80; fi
+        # Com --ip a ideia é falar com AQUELE endereço: um proxy no caminho
+        # resolveria o nome por conta própria (o DNS antigo, antes da troca).
+        opcoes+=(--resolve "$h:$p:$IP" --noproxy '*')
+    fi
+    : >"$TMP/corpo"; : >"$TMP/cab"
+    COD=$(curl "${opcoes[@]}" "$@" "$url" 2>/dev/null) || true
+    [[ -n $COD ]] || COD=000
+}
+
+# cabecalho NOME — valor (sem CR) do cabeçalho na última resposta; vazio se não veio.
+cabecalho() {
+    grep -i "^$1:" "$TMP/cab" | head -1 | cut -d: -f2- | sed 's/^ *//; s/\r$//'
+}
+quantos() {
+    grep -ci "^$1:" "$TMP/cab" || true
+}
+
+# negado CAMINHO [SEGREDO] — tem de responder 403/404, e o segredo (se houver)
+# não pode estar no corpo.
+negado() {
+    local caminho=$1 segredo=${2:-}
+    buscar "$BASE$caminho"
+    if [[ -n $segredo ]] && grep -qF -- "$segredo" "$TMP/corpo"; then
+        falha "$caminho → EXPOSTO: o segredo da isca voltou (HTTP $COD)"
+        return
+    fi
+    case $COD in
+        403|404) ok "$caminho → $COD" ;;
+        000) falha "$caminho → sem resposta" ;;
+        *) falha "$caminho → HTTP $COD (esperado 403 ou 404)" ;;
+    esac
+}
+
+# ---------------------------------------------------------------------------
+titulo "1. O portal responde ($BASE)"
+buscar "$BASE/index.php"
+case $COD in
+    200|302) ok "/index.php → $COD" ;;
+    *) falha "/index.php → HTTP $COD (esperado 200 ou 302 para o login)" ;;
+esac
+if grep -qE '(Fatal error|Parse error|Warning:|Notice:|Deprecated:|Uncaught )' "$TMP/corpo"; then
+    falha "/index.php mostra erro do PHP na página"
+else
+    ok "/index.php sem mensagem de erro do PHP no corpo"
+fi
+if [[ $COD == 302 ]]; then
+    loc=$(cabecalho Location)
+    buscar "$BASE/index.php?m=auth&a=login"
+    if [[ $COD == 200 ]] && grep -q 'name="_csrf_token' "$TMP/corpo"; then
+        ok "tela de login → 200 com formulário (redirecionava para: ${loc:-?})"
+    else
+        falha "tela de login (index.php?m=auth&a=login) → HTTP $COD sem formulário"
+    fi
+fi
+buscar "$BASE/"
+case $COD in
+    200|302) ok "/ → $COD" ;;
+    *) falha "/ → HTTP $COD" ;;
+esac
+
+# ---------------------------------------------------------------------------
+if [[ $ESQUEMA == https ]]; then
+    titulo "2. Cabeçalhos de segurança em HTTPS"
+    buscar "$BASE/index.php?m=auth&a=login"
+    hsts=$(cabecalho Strict-Transport-Security)
+    if [[ $hsts =~ max-age=([0-9]+) ]] && [[ ${BASH_REMATCH[1]} -gt 0 ]]; then
+        ok "HSTS: $hsts"
+    else
+        falha "HSTS ausente ou max-age=0 na resposta do PHP"
+    fi
+    for nome_valor in "X-Content-Type-Options:nosniff" "X-Frame-Options:SAMEORIGIN" \
+                      "Referrer-Policy:strict-origin-when-cross-origin"; do
+        nome=${nome_valor%%:*}; esperado=${nome_valor#*:}
+        valor=$(cabecalho "$nome")
+        if [[ ${valor,,} == "${esperado,,}" ]]; then ok "$nome: $valor"; else falha "$nome: '${valor}' (esperado $esperado)"; fi
+    done
+    # Duplicado é conflito: o navegador pode recusar ou escolher o pior.
+    for nome in Strict-Transport-Security X-Content-Type-Options X-Frame-Options Referrer-Policy; do
+        n=$(quantos "$nome")
+        if [[ $n -le 1 ]]; then ok "$nome aparece $n vez"; else falha "$nome aparece $n vezes (duplicado entre Nginx e PHP)"; fi
+    done
+    if [[ -n $(cabecalho X-Powered-By) ]]; then falha "X-Powered-By exposto: $(cabecalho X-Powered-By)"; else ok "sem X-Powered-By"; fi
+    srv=$(cabecalho Server)
+    if [[ $srv =~ [0-9] ]]; then falha "Server anuncia versão: $srv"; else ok "Server sem versão (${srv:-ausente})"; fi
+    # O cookie de sessão só ganha Secure se o PHP souber que a visita é HTTPS
+    # (unificar-php.conf manda HTTPS=on). Sem isso, o Core\Session o emite aberto.
+    ck=$(grep -i '^Set-Cookie:' "$TMP/cab" | head -1 | tr -d '\r')
+    if [[ -z $ck ]]; then
+        falha "a tela de login não abriu sessão (sem Set-Cookie)"
+    elif [[ ${ck,,} == *"; secure"* && ${ck,,} == *"; httponly"* ]]; then
+        ok "cookie de sessão com Secure e HttpOnly"
+    else
+        falha "cookie de sessão sem Secure/HttpOnly: $ck"
+    fi
+
+    # Estático: os cabeçalhos vêm do Nginx (o PHP não toca em CSS).
+    buscar "$BASE/assets/core/app.css" -H 'Accept-Encoding: gzip'
+    if [[ $COD == 200 ]]; then
+        ok "/assets/core/app.css → 200"
+        if [[ -n $(cabecalho Strict-Transport-Security) ]]; then ok "estático com HSTS"; else falha "estático sem HSTS"; fi
+        if [[ $(cabecalho X-Content-Type-Options) == nosniff ]]; then ok "estático com nosniff"; else falha "estático sem X-Content-Type-Options"; fi
+        if [[ -n $(cabecalho X-Frame-Options) ]]; then ok "estático com X-Frame-Options"; else falha "estático sem X-Frame-Options"; fi
+        cc=$(cabecalho Cache-Control)
+        if [[ $cc =~ max-age=([0-9]+) ]] && [[ ${BASH_REMATCH[1]} -ge 604800 ]]; then ok "cache de CSS: $cc"; else falha "cache de CSS: '${cc}' (esperado 7 dias)"; fi
+        if [[ $(cabecalho Content-Encoding) == gzip ]]; then ok "CSS comprimido (gzip)"; else falha "CSS sem gzip"; fi
+    else
+        falha "/assets/core/app.css → HTTP $COD"
+    fi
+    # Recusa do próprio Nginx também leva os cabeçalhos (add_header ... always).
+    buscar "$BASE/core/bootstrap.php"
+    if [[ -n $(cabecalho Strict-Transport-Security) ]]; then ok "recusa ($COD) também leva HSTS"; else falha "recusa sem HSTS"; fi
+
+    if [[ $HTTP_BASE != nao ]]; then
+        titulo "3. http → https"
+        buscar "$HTTP_BASE/index.php?m=auth&a=login"
+        loc=$(cabecalho Location)
+        if [[ $COD == 301 && $loc == https://"$HOST"* ]]; then ok "http redireciona: $COD → $loc"; else falha "http → HTTP $COD, Location '${loc}'"; fi
+        # Nome que não é o do portal: o servidor padrão fecha a conexão (444)
+        # em vez de entregar o portal a quem varre IPs.
+        buscar "$HTTP_BASE/" -H 'Host: nome-qualquer.invalid'
+        if [[ $COD == 000 ]]; then ok "nome desconhecido em http → conexão fechada (444)"; else falha "nome desconhecido em http → HTTP $COD (esperado 444)"; fi
+    fi
+    # TLS com o nome certo (SNI) e Host de OUTRO nome: cai no servidor padrão
+    # já com o aperto de mão aceito. Tem de fechar a conexão (444), e não
+    # entregar a página padrão do Nginx — que foi o que a revisão achou.
+    buscar "$BASE/" -H 'Host: nome-qualquer.invalid'
+    if [[ $COD == 000 ]]; then ok "https com Host desconhecido → conexão fechada (444)"; else falha "https com Host desconhecido → HTTP $COD (esperado 444)"; fi
+fi
+
+# ---------------------------------------------------------------------------
+titulo "4. Pastas e arquivos internos não saem (403/404)"
+for caminho in \
+    /config/config.php /config/config.example.php /config/ \
+    /core/bootstrap.php /core/src/Exposicao.php /core/ \
+    /sql/schema.sql /sql/ \
+    /storage/ /storage/logs/php_errors.log /storage/backups/ /storage/backups/.htaccess /storage/cron.lock \
+    /docs/ /docs/PORTING.md \
+    /scripts/migrate.php /scripts/backup.php /scripts/_cli.php \
+    /modules/ /modules/rh/module.php /modules/meu/lib.php /modules/enfermagem/lib.php \
+    /modules/chat/module.php /modules/rh/cron/cleanup.php /modules/manutencao/cron/run.php \
+    /modules/documentos/logs/ /modules/rh/storage/ \
+    /.env /.git/config /.git/HEAD /.htaccess /.gitignore /.user.ini \
+    /README.md /CHANGELOG.md /modules/chat/README.md \
+    /cron.php "/cron.php?token=x" /install.php "/install.php?force=1" /localizar.php \
+    /index.php/x.php /assets/core/app.css/x.php \
+    /uploads/.htaccess /uploads/chat/ /uploads/chat/attachments/ /uploads/chat/attachments/x.pdf \
+    /uploads/documentos/ /uploads/rh/announcement_files/x.pdf /uploads/rh/documents/x.pdf \
+    /deploy/vps/README.md /webapp/ /tests/ \
+    "/uploads/../config/config.php" "/assets/..%2fconfig/config.example.php" "/%63ore/bootstrap.php"; do
+    negado "$caminho"
+done
+
+# ---------------------------------------------------------------------------
+if [[ -n $RAIZ ]]; then
+    titulo "5. Iscas plantadas em $RAIZ (como o Core\\Exposicao)"
+    rnd() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+    # garantir_pasta DIR — cria o que faltar e anota, para remover no fim. Uma
+    # pasta pública criada por root e esquecida aqui faria o PHP (outro
+    # usuário) falhar no próximo upload para ela.
+    garantir_pasta() {
+        local alvo=$1 falta=()
+        while [[ ! -d $alvo ]]; do
+            falta=("$alvo" "${falta[@]}")
+            alvo=$(dirname "$alvo")
+        done
+        local d
+        for d in "${falta[@]}"; do
+            mkdir "$d" && PASTAS_CRIADAS+=("$d")
+        done
+    }
+    # plantar CAMINHO CONTEÚDO — grava a isca (0644) e anota para apagar.
+    plantar() {
+        garantir_pasta "$(dirname "$1")"
+        printf '%s' "$2" >"$1"
+        chmod 0644 "$1"
+        ISCAS+=("$1")
+    }
+
+    # Controle: precisa VOLTAR. Se não voltar, nenhuma recusa abaixo prova nada.
+    # As iscas são .css — um tipo que o site SERVE. Com .txt (que o Nginx não
+    # entrega em lugar nenhum fora de uploads/), um 404 não provaria a regra
+    # da pasta: viria de "tipo desconhecido", e a pasta podia estar aberta.
+    CONTROLE_OK=1
+    seg=$(rnd); nome="isca-controle-${seg:0:12}.css"
+    plantar "$RAIZ/assets/$nome" "$seg"
+    buscar "$BASE/assets/$nome"
+    if [[ $COD == 200 ]] && grep -qF "$seg" "$TMP/corpo"; then
+        ok "isca de controle em assets/ voltou: o endereço alcança ESTA instalação"
+    else
+        falha "isca de controle em assets/ NÃO voltou (HTTP $COD): o endereço não chega a esta pasta — as recusas abaixo não valem como prova"
+        CONTROLE_OK=0
+    fi
+
+    # Pastas internas: o segredo NÃO pode voltar. Nome comum (sem ponto), para
+    # testar a regra da PASTA e não a de arquivo oculto.
+    for rel in storage storage/backups storage/logs storage/uploads config core sql scripts docs \
+               modules modules/rh modules/documentos/logs \
+               uploads/chat uploads/chat/attachments uploads/documentos uploads/rh \
+               uploads/rh/announcement_files uploads/rh/documents; do
+        seg=$(rnd); nome="isca-${seg:0:12}.css"
+        plantar "$RAIZ/$rel/$nome" "$seg"
+        if [[ $CONTROLE_OK -eq 1 ]]; then
+            negado "/$rel/$nome" "$seg"
+        else
+            buscar "$BASE/$rel/$nome"
+            if grep -qF "$seg" "$TMP/corpo"; then falha "/$rel/$nome → EXPOSTO"; else falha "/$rel/$nome → indeterminado (sem controle)"; fi
+        fi
+    done
+
+    # Arquivos de tipo desconhecido esquecidos na pasta do CÓDIGO: dump do
+    # Redis, cópia do editor, pacote, saída do nohup, composer.json. O Apache
+    # entregava tudo isso; aqui, fora de uploads/, só sai tipo conhecido.
+    for rel in "isca-SEG.rdb" "index-SEG.php~" "isca-SEG.out" "composer-SEG.json" \
+               "assets/isca-SEG.zip" "assets/isca-SEG.sql.gz" "assets/app-SEG.css.orig" "assets/isca-SEG.txt"; do
+        seg=$(rnd); rel=${rel//SEG/${seg:0:12}}
+        plantar "$RAIZ/$rel" "$seg"
+        if [[ $CONTROLE_OK -eq 1 ]]; then negado "/$rel" "$seg"; else falha "/$rel → indeterminado (sem controle)"; fi
+    done
+
+    # Link simbólico em uploads/ apontando para um arquivo que o Nginx
+    # CONSEGUE ler e entregaria direto (o alvo é um .css em assets/, servido
+    # normalmente). Pelo link, não pode sair: disable_symlinks.
+    seg=$(rnd); alvo="$RAIZ/assets/isca-alvo-${seg:0:12}.css"
+    plantar "$alvo" "$seg"
+    garantir_pasta "$RAIZ/uploads/branding"
+    ln -s "$alvo" "$RAIZ/uploads/branding/isca-link-${seg:0:12}.png"
+    ISCAS+=("$RAIZ/uploads/branding/isca-link-${seg:0:12}.png")
+    buscar "$BASE/assets/isca-alvo-${seg:0:12}.css"
+    if [[ $COD == 200 ]] && grep -qF "$seg" "$TMP/corpo"; then
+        negado "/uploads/branding/isca-link-${seg:0:12}.png" "$seg"
+    else
+        falha "o alvo do teste de link não voltou direto (HTTP $COD): o teste de link não prova nada"
+    fi
+
+    # PHP plantado em uploads/: não pode executar nem sair como texto. O
+    # marcador só existe no corpo se o PHP rodar (concatenação); o fonte tem
+    # as partes separadas.
+    seg=$(rnd); s8=${seg:0:8}
+    fonte="<?php echo 'exec' . 'utou-$s8'; ?>"
+    alvos=("uploads/teste-$s8.php" "uploads/branding/teste-$s8.php"
+           "uploads/rh/announcements/teste-$s8.php" "uploads/chat/emojis/teste-$s8.php"
+           "uploads/rh/photos/teste-$s8.php" "uploads/manutencao/teste-$s8.php"
+           "uploads/teste-$s8.phtml" "uploads/teste-$s8.phar" "uploads/teste-$s8.php5"
+           "uploads/teste-$s8.PHP" "uploads/teste-$s8.phps")
+    if [[ -e $RAIZ/uploads/.user.ini ]]; then
+        falha "existe um uploads/.user.ini — suspeito, confira quem o gravou (não foi mexido)"
+    else
+        alvos+=("uploads/.user.ini")
+    fi
+    for alvo in "${alvos[@]}"; do
+        plantar "$RAIZ/$alvo" "$fonte"
+        buscar "$BASE/$alvo"
+        if grep -qF "executou-$s8" "$TMP/corpo"; then
+            falha "/$alvo → EXECUTOU PHP dentro de uploads/"
+        elif grep -qF "<?php" "$TMP/corpo"; then
+            falha "/$alvo → entregou o fonte PHP como texto (HTTP $COD)"
+        elif [[ $COD == 403 || $COD == 404 ]]; then
+            ok "/$alvo → $COD, não executou"
+        else
+            falha "/$alvo → HTTP $COD"
+        fi
+    done
+    # "imagem.jpg/x.php": a imagem existe e tem PHP dentro.
+    plantar "$RAIZ/uploads/teste-$s8.jpg" "$fonte"
+    buscar "$BASE/uploads/teste-$s8.jpg/x.php"
+    if grep -qF "executou-$s8" "$TMP/corpo"; then
+        falha "/uploads/teste.jpg/x.php → EXECUTOU (path info)"
+    elif [[ $COD == 403 || $COD == 404 ]]; then
+        ok "/uploads/teste.jpg/x.php → $COD, não executou"
+    else
+        falha "/uploads/teste.jpg/x.php → HTTP $COD"
+    fi
+
+    # O outro lado da lista de permissão: o que é público TEM de sair, senão o
+    # chat fica sem emoji e o RH sem foto.
+    png_b64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    plantar_png() {
+        garantir_pasta "$(dirname "$1")"
+        base64 -d <<<"$png_b64" >"$1"
+        chmod 0644 "$1"
+        ISCAS+=("$1")
+    }
+    for rel in uploads/chat/emojis uploads/chat/avatars uploads/rh/photos uploads/rh/employees \
+               uploads/rh/announcements uploads/rh/rewards uploads/branding uploads/layouts; do
+        plantar_png "$RAIZ/$rel/smoke-$s8.png"
+        buscar "$BASE/$rel/smoke-$s8.png"
+        if [[ $COD == 200 ]]; then ok "/$rel/<imagem> → 200 (público continua público)"; else falha "/$rel/<imagem> → HTTP $COD (deveria sair)"; fi
+    done
+    for rel in uploads/chat/attachments uploads/rh/documents uploads/rh/announcement_files uploads/documentos; do
+        plantar_png "$RAIZ/$rel/smoke-$s8.png"
+        negado "/$rel/smoke-$s8.png"
+    done
+fi
+
+# ---------------------------------------------------------------------------
+if [[ -n $LOG_ACESSO ]]; then
+    titulo "6. Canal de denúncias fora do access log"
+    if [[ ! -r $LOG_ACESSO ]]; then
+        falha "não consigo ler $LOG_ACESSO"
+    else
+        m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+        buscar "$BASE/index.php?m=rh&page=complaint_track&protocol=X&key=Y" -A "smoke-denuncia-$m"
+        buscar "$BASE/index.php?m=rh&page=complaints&action=receipt" -A "smoke-denuncia-$m"
+        buscar "$BASE/index.php?m=rh&page=my&tab=denuncias" -A "smoke-denuncia-$m"
+        buscar "$BASE/index.php?m=rh&p%61ge=complaint%5Ftrack" -A "smoke-denuncia-$m"
+        buscar "$BASE/index.php?m=rh&page=dashboard" -A "smoke-controle-$m"
+        sleep 1
+        if grep -qF "smoke-controle-$m" "$LOG_ACESSO"; then
+            ok "requisição comum foi registrada (o log certo está sendo lido)"
+        else
+            falha "requisição comum NÃO apareceu em $LOG_ACESSO (log errado?)"
+        fi
+        if grep -qF "smoke-denuncia-$m" "$LOG_ACESSO"; then
+            falha "rota do canal de denúncias apareceu no access log"
+        else
+            ok "nenhuma das 4 rotas do canal de denúncias foi registrada"
+        fi
+        if grep "smoke-controle-$m" "$LOG_ACESSO" | grep -qE 'page=dashboard&|\?m='; then
+            falha "o log guardou a query string crua"
+        else
+            ok "o log não guarda a query string crua"
+        fi
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+printf '\n'
+if [[ $FALHAS -eq 0 ]]; then
+    printf '\033[32mTUDO CERTO\033[0m: %d conferências passaram em %s\n' "$TOTAL" "$BASE"
+    exit 0
+fi
+printf '\033[31m%d de %d conferências FALHARAM\033[0m em %s\n' "$FALHAS" "$TOTAL" "$BASE"
+exit 1

@@ -1,0 +1,22 @@
+{
+  "name": "@unificar/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Acesso ao banco MariaDB compartilhado com o PHP: pool mysql2 e schema Drizzle das tabelas que o código novo toca.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "mysql2": "3.26.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "vitest": "5.1.2"
+  }
+}

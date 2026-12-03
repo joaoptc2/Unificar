@@ -21,8 +21,14 @@
  *     ordem em um caso (ver README, "comportamentos suspeitos");
  *   - sessão: o administrador global é lido da SESSÃO quando o usuário
  *     consultado é o logado, e do banco nos demais;
- *   - Perms::usersWith, Perms::can/hasAny, Perms::inheritedFor e o que
- *     setUserGrants/setGroupGrants gravam.
+ *   - CHAVE A CHAVE: cada uma das 248 chaves dos module.php (contadas no
+ *     meta) passa sozinha por concessão de grupo, concessão individual e
+ *     negação individual sobre o grupo;
+ *   - Perms::usersWith, Perms::can/hasAny, Perms::inheritedFor, o que
+ *     setUserGrants/setGroupGrants gravam, e os públicos menores: catalog
+ *     (com os rótulos que a tela desenha), grantsOf, groupIdsOf e
+ *     isGlobalAdmin. Perms::require fica de fora: ele encerra o processo
+ *     com 403 (exit), e isso é teste de ponta a ponta.
  *
  * Fixture: usuários 9001..9021 (cenários), 9100/9101 (matriz), grupos
  * 801..807 (cenários) e 900/901 (matriz). Nomes fictícios. O admin semeado
@@ -226,13 +232,24 @@ return [
         $presets = [];
         $total = 0;
         $todos = [];
+        $porModulo = [];
+        $foraDePreset = [];
         foreach (perms_modulos_reais() as $mod) {
             $mf = Core\Modules::manifest($mod);
             $catalogo[$mod] = Perms::allKeys($mod);
+            $porModulo[$mod] = count($catalogo[$mod]);
+            $cobertas = [];
             foreach ((array) ($mf['presets'] ?? []) as $chave => $p) {
                 $presets[$mod][(string) $chave] = array_values((array) ($p['keys'] ?? []));
                 $total++;
+                foreach (Perms::expand($mod, (array) ($p['keys'] ?? [])) as $k) {
+                    $cobertas[$k] = true;
+                }
             }
+            // Chave do catálogo que nenhum preset concede: a matriz não a
+            // exercitaria (só o bloco "chave/" exercita). Hoje é vazio porque
+            // todo módulo tem um preset de administrador com '*'.
+            $foraDePreset[$mod] = array_values(array_diff($catalogo[$mod], array_keys($cobertas)));
             if (!empty($mf['todos'])) {
                 $todos[] = $mod;
             }
@@ -242,6 +259,9 @@ return [
             'presets' => $presets,
             'total_presets' => $total,
             'total_modulos' => count($catalogo),
+            'total_chaves' => array_sum($porModulo),
+            'chaves_por_modulo' => $porModulo,
+            'chaves_fora_de_qualquer_preset' => $foraDePreset,
             'modulos_todos' => $todos,
             'nota' => 'catalogo_allKeys está na ordem do manifesto (é a ordem que allKeys e expand("*") devolvem). '
                 . 'Os conjuntos efetivos vão para o golden como listas em ordem crescente (strcmp): effective() devolve '
@@ -474,6 +494,97 @@ return [
                     'observar' => fn () => ['linhas_gravadas' => perms_linhas("subject_type = 'user' AND subject_id = 9101")],
                 ];
             }
+        }
+
+        // ── 8b. CHAVE A CHAVE: cada uma das chaves dos module.php ───────────
+        // A matriz acima cobre todas as chaves, mas em bloco (o preset de
+        // administrador é '*'). Aqui cada chave passa SOZINHA pelos três
+        // caminhos que a gravam: concessão de grupo, concessão individual e
+        // negação individual sobre o grupo. Uma chave que o porte escreva
+        // diferente (ou esqueça no catálogo) aparece pelo nome no diff.
+        foreach ($modulosReais as $mod) {
+            foreach (Perms::allKeys($mod) as $chave) {
+                yield [
+                    'id' => "chave/{$mod}/{$chave}",
+                    'entrada' => [
+                        'fluxo' => '1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); '
+                            . '2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); '
+                            . '3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)',
+                        'modulo' => $mod, 'chave' => $chave,
+                    ],
+                    'antes' => fn () => DB::execute('INSERT INTO user_group_members (group_id, user_id) VALUES (900, 9100)'),
+                    'executar' => function () use ($mod, $chave): array {
+                        Perms::setGroupGrants(900, $mod, [$chave], null);
+                        $grupo = perms_efetivo(9100, $mod);
+                        Perms::setUserGrants(9101, $mod, [$chave], null);
+                        $usuario = perms_efetivo(9101, $mod);
+                        Perms::flush();
+                        $podeUsuario = Perms::can(9101, $mod, $chave);
+                        Perms::setUserGrants(9100, $mod, [], null);
+                        $negado = perms_efetivo(9100, $mod);
+                        Perms::flush();
+                        $podeNegado = Perms::can(9100, $mod, $chave);
+                        return [
+                            'efetivo_via_grupo' => $grupo,
+                            'efetivo_via_usuario' => $usuario, 'can_via_usuario' => $podeUsuario,
+                            'efetivo_com_negacao' => $negado, 'can_com_negacao' => $podeNegado,
+                        ];
+                    },
+                ];
+            }
+        }
+
+        // ── 8c. catalog / grantsOf / groupIdsOf / isGlobalAdmin ─────────────
+        // catalog() é o que a tela de permissões desenha (rótulos inclusos):
+        // o porte precisa dos mesmos recursos, ações e rótulos.
+        foreach ([...$modulosReais, 'inexistente', 'RH'] as $mod) {
+            yield [
+                'id' => "catalog/{$mod}",
+                'entrada' => ['funcao' => 'Perms::catalog', 'modulo' => $mod],
+                'executar' => fn () => Perms::catalog($mod),
+            ];
+        }
+        foreach ([['user', 9006], ['user', 9014], ['user', 9017], ['user', 9002], ['group', 801], ['group', 803],
+                  ['group', 806], ['group', 99999], ['user', 99999]] as [$tipo, $sid]) {
+            yield [
+                'id' => "grantsOf/{$tipo}/{$sid}",
+                'entrada' => ['funcao' => 'Perms::grantsOf', 'tipo' => $tipo, 'id' => $sid],
+                'executar' => fn () => Perms::grantsOf($tipo, $sid),
+            ];
+        }
+        foreach ([9002, 9004, 9015, 9012, 99999] as $uid) {
+            yield [
+                'id' => "groupIdsOf/{$uid}",
+                'entrada' => ['funcao' => 'Perms::groupIdsOf', 'usuario' => $uid,
+                    'nota' => 'ids em ordem crescente: a consulta não tem ORDER BY, a ordem não é contrato'],
+                'executar' => function () use ($uid): array {
+                    Perms::flush();
+                    $ids = Perms::groupIdsOf($uid);
+                    sort($ids);
+                    return $ids;
+                },
+            ];
+        }
+        $admins = [
+            'admin_ativo' => [[], 9001], 'admin_inativo' => [[], 9011], 'comum' => [[], 9002], 'inexistente' => [[], 99999],
+            'logado_comum_com_flag' => [['user_id' => 9002, 'is_global_admin' => true], 9002],
+            'logado_admin_sem_flag' => [['user_id' => 9001], 9001],
+            'logado_outro_consulta_admin' => [['user_id' => 9002, 'is_global_admin' => true], 9001],
+        ];
+        foreach ($admins as $rot => [$sessao, $uid]) {
+            yield [
+                'id' => "isGlobalAdmin/{$rot}",
+                'entrada' => ['funcao' => 'Perms::isGlobalAdmin', 'sessao' => $sessao, 'usuario' => $uid],
+                'executar' => function () use ($sessao, $uid): bool {
+                    $_SESSION = $sessao;
+                    try {
+                        Perms::flush();
+                        return Perms::isGlobalAdmin($uid);
+                    } finally {
+                        $_SESSION = [];
+                    }
+                },
+            ];
         }
 
         // ── 9. setUserGrants / setGroupGrants ────────────────────────────────

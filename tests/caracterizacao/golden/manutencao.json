@@ -2,6 +2,7 @@
   "alvo": "manutencao",
   "descricao": "Próxima data de plano de manutenção preventiva: calcNextDate(data, frequência) — todas as frequências do ENUM, valores fora dele, e datas de referência difíceis.",
   "formato": 1,
+  "php": "8.3",
   "datas_referencia": [
     "2027-01-31T10:00:00-03:00",
     "2027-02-28T10:00:00-03:00",

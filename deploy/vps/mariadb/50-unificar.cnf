@@ -12,7 +12,8 @@ skip-name-resolve
 
 # Colação IGUAL à da hospedagem e à do esquema do sistema.
 #
-# Todas as 184 tabelas declaram utf8mb4_unicode_ci. A partir da MariaDB 11.2,
+# Todas as 143 tabelas do esquema são utf8mb4_unicode_ci (conferido num
+# banco criado pelo scripts/banco-local.php). A partir da MariaDB 11.2,
 # porém, um "CHARSET=utf8mb4" sem COLLATE passa a valer uca1400_ai_ci, e a
 # conexão (charset=utf8mb4 no DSN do Core\DB) também. Uma tabela nova criada
 # por uma migração que esquecesse o COLLATE nasceria com outra colação, e o

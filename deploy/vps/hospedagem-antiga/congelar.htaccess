@@ -1,0 +1,36 @@
+# ============================================================================
+#  HOSPEDAGEM ANTIGA — modo "o portal mudou de servidor" (congelada)
+#
+#  Vai para a raiz do site NA HOSPEDAGEM ANTIGA no minuto zero do corte
+#  (README do deploy/vps, "Troca de DNS"), no lugar do .htaccess de lá:
+#
+#      mv .htaccess .htaccess.original      # guarda o de verdade (volta atrás)
+#      (envie este arquivo com o nome .htaccess e o mudanca.html ao lado)
+#
+#  POR QUE: durante a propagação do DNS, quem ainda tem o endereço antigo em
+#  cache continua chegando AQUI. Se o sistema velho estivesse no ar, essa
+#  pessoa gravaria um plantão, uma OS ou uma denúncia num banco que não vai
+#  mais para lugar nenhum — e ninguém perceberia. Com isto, ninguém grava: a
+#  hospedagem só mostra o aviso (503, que navegador e buscador entendem como
+#  "temporário") e o banco antigo fica parado, intacto, para a volta atrás.
+#
+#  Nenhum .php executa enquanto este arquivo estiver aqui: toda requisição
+#  vira a página de aviso antes de chegar ao PHP. Consulta aos dados antigos,
+#  se precisar, é pelo phpMyAdmin do painel (somente leitura — ver README).
+# ============================================================================
+
+Options -Indexes
+RewriteEngine On
+
+# O desafio do Let's Encrypt da própria hospedagem (AutoSSL) continua
+# passando: sem isso, o certificado antigo venceria durante as 2 semanas em
+# que esta hospedagem é o plano de volta atrás.
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteCond %{REQUEST_URI} !^/mudanca\.html$
+RewriteRule ^ - [R=503,L]
+
+ErrorDocument 503 /mudanca.html
+<IfModule mod_headers.c>
+    Header always set Retry-After "300"
+    Header always set Cache-Control "no-store"
+</IfModule>

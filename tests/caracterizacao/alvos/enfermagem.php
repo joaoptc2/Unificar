@@ -277,6 +277,36 @@ return [
             ];
         }
 
+        // enf_contar com linhas EM MEMÓRIA (ids sem tentativas no banco): os
+        // ramos que a fixture não alcança — relato de reinternação, sinais do
+        // retorno de 90 dias, prótese ainda "aguardando" o retorno, sinais
+        // informados SEM data de contato (o alerta conta, os relatos não),
+        // classificação fora da lista e "notificado" sem ISC. Datas em 2099
+        // para nada depender de "hoje".
+        $q = 'enf_fix_questionario';
+        $memoriaContar = [
+            'reinternacao_com_contato' => [enf_fix_cirurgia(951, '2026-06-01', 0, 30, $q('2026-07-01', ['retorno_medico' => 'reinternacao', 'febre' => 1]))],
+            'sinais_sem_data_de_contato' => [enf_fix_cirurgia(952, '2026-06-01', 0, 30, ['febre' => 1, 'secrecao' => 'pus', 'vermelhidao' => 1,
+                'dor' => 1, 'ferida_abriu' => 1, 'antibiotico' => 1, 'retorno_medico' => 'reoperacao'])],
+            'retorno_90_com_sinais' => [enf_fix_cirurgia(953, '2026-01-10', 1, 90, $q('2026-02-10') + [
+                'contato60_data' => '2026-03-11', 'contato60_sinais' => 0, 'contato90_data' => '2026-04-10', 'contato90_sinais' => 1])],
+            'protese_aguardando_retornos' => [enf_fix_cirurgia(954, '2099-01-01', 1, 90)],
+            'sinais_60_90_sem_protese_nao_contam' => [enf_fix_cirurgia(955, '2026-01-10', 0, 30, ['contato60_sinais' => 1, 'contato90_sinais' => 1])],
+            'classificacao_fora_da_lista_e_notificado' => [enf_fix_cirurgia(956, '2026-06-01', 0, 30, ['classificacao' => 'xyz', 'notificado' => 'sim']),
+                enf_fix_cirurgia(957, '2026-06-01', 1, 90, ['classificacao' => 'isc_profunda', 'notificado' => 'na'])],
+            'alerta_amarelo_unico_sinal' => [enf_fix_cirurgia(958, '2026-06-01', 0, 30, $q('2026-07-01', ['secrecao' => 'clara']))],
+            'protese_texto_e_sinais_texto' => [enf_fix_cirurgia(959, '2026-01-10', 0, 30, ['protese' => '1', 'contato60_sinais' => '1',
+                'contato90_sinais' => '1'])],
+        ];
+        foreach ($memoriaContar as $rot => $rows) {
+            yield [
+                'id' => "enf_contar/memoria/{$rot}",
+                'entrada' => ['funcao' => 'enf_contar', 'linhas' => $rows,
+                    'nota' => 'linhas em memória; os ids não têm tentativas em enf_tentativas'],
+                'executar' => fn () => enf_contar($rows),
+            ];
+        }
+
         // ── enf_indicadores ─────────────────────────────────────────────────
         $meses = [[11, 2026], [12, 2026], [1, 2027], [2, 2027], [4, 2027], [6, 2027], [8, 2027], [12, 2027],
                   [1, 2028], [2, 2028], [2, 2100], [0, 2027], [13, 2027]];

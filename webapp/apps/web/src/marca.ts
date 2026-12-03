@@ -1,0 +1,18 @@
+/**
+ * Aplica a marca (nome e cores calculadas pela API, como Core\Branding) no
+ * documento. As variáveis entram por CSSOM (style.setProperty), que a CSP
+ * permite; um <style> embutido seria bloqueado por style-src 'self'.
+ */
+import type { Marca } from '@unificar/shared';
+
+export function aplicarMarca(marca: Marca, titulo?: string): void {
+  const raiz = document.documentElement;
+  for (const [nome, valor] of Object.entries(marca.variaveis)) raiz.style.setProperty(nome, valor);
+  document.title = titulo ? `${titulo} — ${marca.nome}` : marca.nome;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', marca.corTema);
+}
+
+/** Classe do <body> por tipo de tela (o legado usa portal-body e portal-bare). */
+export function classeDoCorpo(classe: 'portal-body' | 'portal-bare'): void {
+  document.body.className = classe;
+}

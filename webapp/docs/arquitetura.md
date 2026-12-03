@@ -1,0 +1,590 @@
+# Arquitetura do app novo (webapp/)
+
+Este documento descreve a fundação TypeScript **como ela foi construída**: o
+que existe, por que existe e onde mora. É a base sobre a qual o piloto
+(módulo Intranet) e depois cada módulo do PHP serão reescritos.
+
+A decisão de fundo: reescrever o sistema em TypeScript ponta a ponta
+(Node + Fastify 5 + Drizzle sobre o **mesmo** MariaDB + React 19 PWA), rodando
+num VPS Ubuntu 24.04, **por estrangulamento** (strangler). O PHP vai primeiro,
+como está, para o VPS; o código novo nasce ao lado, no mesmo banco, e o Nginx
+manda cada módulo para o lado que estiver pronto. Não há big bang: a qualquer
+momento o sistema inteiro funciona, metade em PHP, metade em TypeScript.
+
+---
+
+## 1. Layout do monorepo
+
+```
+webapp/
+├── package.json            scripts da raiz: dev, build, test, lint, typecheck, e2e
+├── pnpm-workspace.yaml
+├── tsconfig.base.json      TypeScript 6.0 strict (ver docs/adr/0001)
+├── eslint.config.js        typescript-eslint com tipos; no-floating-promises obrigatório
+├── .env.example            todas as variáveis, sem segredos
+├── scripts/
+│   ├── exportar-manifestos.php   lê modules/*/module.php e imprime JSON
+│   ├── gerar-permkeys.mjs        gera o catálogo/PermKey (e confere com --verificar)
+│   └── gerar-icones.php          ícones do PWA (GD)
+├── packages/
+│   ├── shared/             Zod (contratos da API), catálogo de permissões GERADO,
+│   │                       PermKey, expand() dos presets, normalização de login/CPF,
+│   │                       regras da nova senha
+│   └── db/                 pool mysql2 + Drizzle; schema das tabelas que tocamos,
+│                           conferido contra o information_schema em teste
+├── apps/
+│   ├── api/                Fastify 5 (ESM). src/
+│   │   ├── config.ts             variáveis de ambiente (Zod)
+│   │   ├── servidor.ts           árvore de contextos
+│   │   ├── contextos/            raiz/público/autenticado/sem rastro/estático
+│   │   ├── nucleo/               porte do núcleo PHP: sessão, auth, limite de
+│   │   │                         login, TOTP, Moodle, Perms, Branding, módulos, auditoria
+│   │   ├── rotas/                conta (/me, /logout, /senha), entrada (/login, /2fa),
+│   │   │                         públicas (/healthz, /marca)
+│   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet)
+│   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
+│                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
+└── docs/
+    ├── arquitetura.md      este arquivo
+    └── adr/                decisões curtas (TypeScript 6; segredo TOTP em claro)
+```
+
+`apps/worker` (BullMQ) **não existe ainda**: nenhum job foi migrado, e um
+esqueleto sem uso seria código a manter sem propósito. O contrato já está
+reservado — `defineModule({ jobs: [...] })` — e o worker nasce na F1 junto com
+o primeiro job real (os `cron` de documentos, RH e manutenção).
+
+Os pacotes do workspace são TypeScript puro, sem build próprio: quem os
+consome é um empacotador ou carregador (esbuild no build da API, Vite no web,
+Vitest nos testes, tsx no dev). O build de produção da API
+(`apps/api/scripts/build.mjs`) gera um único `dist/index.js` com os pacotes do
+workspace embutidos e as dependências do npm de fora.
+
+---
+
+## 2. Ciclo de vida de uma requisição
+
+```
+navegador ──https──▶ Nginx (TLS, rota por módulo)
+                       │  /app/*  ──proxy──▶ Node 127.0.0.1:3000  (este app)
+                       │  resto   ──fastcgi─▶ PHP-FPM              (legado)
+                       ▼
+Fastify (raiz)
+  1. roteamento (find-my-way) → descobre o CONTEXTO da rota
+  2. hooks da raiz: helmet (CSP e cabeçalhos), leitura de cookies
+  3. hooks do contexto (ver §3), na ordem em que foram registrados — a
+     permissão é conferida aqui, ANTES de ler o corpo
+  4. validação do corpo (Zod, fastify-type-provider-zod)
+  5. handler
+  6. serialização da resposta (Zod)
+  7. onSend: Cache-Control: no-store em todo o escopo da API; no "sem
+     rastro", retira Set-Cookie
+```
+
+O IP do cliente vem do `X-Forwarded-For` **somente** quando a conexão chega do
+loopback (o Nginx da mesma máquina) — `trustProxy: 'loopback'`, isto é,
+127.0.0.0/8 e `::1`. De qualquer outra origem o cabeçalho é ignorado. É a
+mesma lição do `Audit::ip()` do PHP: aceitar o cabeçalho de qualquer um
+deixava o contador de força bruta por IP zerado e a auditoria com IPs
+inventados. O `::1` está na lista porque um Nginx que chegasse por IPv6
+(upstream `localhost`) faria todos os clientes parecerem um IP só — e cinco
+falhas de qualquer pessoa bloqueariam o login do hospital inteiro.
+
+O **no-store** mora no escopo `{BASE_PATH}/api` (um hook `onSend` do plugin
+da API), e não numa comparação de `req.url` com o prefixo: o roteador
+decodifica a URL, e `/app/%61pi/auth/me` chega à rota `/app/api/auth/me` com
+`req.url` ainda cru — a comparação por texto deixava essa resposta sair sem
+no-store (achado da revisão, coberto em
+`test/integracao/revisao-adversarial.test.ts`). Pelo mesmo motivo, URL de API
+desconhecida cai num curinga do próprio escopo (`/api/*`, 404 em JSON), e não
+no curinga do shell.
+
+**Log sem dados pessoais** (`nucleo/logSeguro.ts`): o log do Node vai para o
+journald e ninguém o audita como audita o banco. O serializador de `req` grava
+só o caminho (a query string deste sistema traz busca de paciente e de
+funcionário — a mesma razão do formato de log sem query string do Nginx); o de
+`err` tira os valores das consultas (o `DrizzleQueryError` leva os parâmetros
+na mensagem, e um banco fora do ar durante um login gravava o CPF de quem
+tentava entrar) e mascara os literais das mensagens do MariaDB
+(`Duplicate entry '?'`). Regra para quem escreve rota: dado pessoal nunca no
+caminho da URL (vai no corpo ou num id opaco).
+
+Erros saem sempre em JSON `{ erro, mensagem }` (contrato `ErroApi` em
+`@unificar/shared`), com a mensagem em português pronta para a tela.
+
+---
+
+## 3. Árvore de contextos (plugins encapsulados do Fastify)
+
+```
+raiz ── helmet (CSP estrita, sem CDN), @fastify/cookie, trustProxy só loopback,
+│       negação por padrão (onRoute), erros em JSON, log sem dados pessoais
+│
+├── {BASE_PATH}/api      no-store em toda resposta; curinga /api/* → 404 JSON
+│   ├── PÚBLICO          rate limit por IP (Redis), checagem de origem; SEM sessão
+│   │                    /auth/login, /auth/2fa, /healthz, /marca, /publico/<módulo>/*
+│   │
+│   ├── AUTENTICADO      origem → sessão → CSRF → troca obrigatória de senha →
+│   │                    permissão; auditoria disponível em request
+│   │                    /auth/me, /auth/logout, /auth/senha, /<módulo>/*
+│   │
+│   └── SEM RASTRO       /sem-rastro/<módulo>/*   logLevel 'silent'
+│                        sem sessão, sem auditoria, sem IP/cookie/user-agent,
+│                        nenhum Set-Cookie sai; curinga próprio para o 404
+│                        (também silencioso). Reservado ao canal de denúncias.
+│
+└── {BASE_PATH}          ESTÁTICO: shell do PWA (WEB_DIST) e manifest.webmanifest
+```
+
+**Por que irmãos e não pais e filhos.** No Fastify, hooks e decorators
+registrados dentro de um plugin só valem para aquele plugin e seus filhos. Os
+três contextos da API são irmãos: nada do autenticado (o hook que lê a sessão,
+o decorator `contextoAutenticado`, a função de auditoria) **existe** no sem
+rastro. Não é uma convenção que um módulo descuidado pode quebrar; é a forma
+da árvore. O teste `test/integracao/contextos.test.ts` prova isso de quatro
+jeitos: (1) lista os hooks de cada rota (`printRoutes({ includeHooks: true })`)
+e confere que os do autenticado não aparecem na rota sem rastro; (2) manda um
+cookie de sessão válido e verifica que o TTL da sessão no Redis não foi
+renovado (ninguém a leu); (3) verifica que `req.ip` é `0.0.0.0`, que cookies,
+`X-Forwarded-For` e `User-Agent` sumiram e que nenhum `Set-Cookie` sai mesmo
+que a rota tente; (4) captura o log do servidor e confirma que nada foi
+escrito para a rota sem rastro (e que o log de uma rota comum aparece, para
+provar que o captador funciona). A revisão acrescentou o caso do **404**: sem
+um curinga próprio, uma URL desconhecida sob `/sem-rastro` (um endereço
+digitado errado, um método trocado) caía no 404 de um contexto vizinho, com o
+log ligado — e o "incoming request" gravava o IP de quem tentava denunciar.
+
+Fora do Node, o **Nginx também precisa ficar calado** em
+`/app/api/sem-rastro/`: o `access_log` comum guarda IP, caminho e hora. Ver o
+bloco de orientação em §8.
+
+**O canal de denúncias na migração do RH.** No PHP, a denúncia é enviada do
+portal por um funcionário logado (exige `my.view` + `complaints.create`) mas
+gravada sem `user_id`, `employee_id`, IP nem AuditLog; o acompanhamento por
+protocolo + chave é público. No app novo:
+
+- o **acompanhamento** vai inteiro para o sem rastro;
+- o **envio** precisa provar que quem envia pode denunciar sem que isso fique
+  ligado a ele. O desenho previsto: uma rota do contexto autenticado
+  (`perm: 'rh:complaints.create'`) emite um bilhete aleatório de uso único,
+  guardado no Redis **sem** nenhum vínculo com quem o pediu (só o próprio
+  bilhete, com TTL curto); a rota sem rastro consome o bilhete e grava a
+  denúncia. Nada de limite de taxa por IP no sem rastro — contar por IP é
+  guardar IP. Esse desenho é decisão da migração do RH; a fundação entrega o
+  contexto e as garantias.
+
+**Negação por padrão.** Toda rota declara no `config` **ou** a permissão que
+exige (`perm`) **ou** que é pública (`public: true`). O hook `onRoute` da raiz
+(`contextos/acesso.ts`) faz o servidor **recusar subir** se alguma rota não
+declarar nenhum dos dois, declarar os dois, citar uma PermKey inexistente, ou
+estiver no contexto errado (pública no autenticado, com permissão num contexto
+sem sessão). Rotas que só exigem login usam o valor explícito
+`QUALQUER_USUARIO` — "esqueci de declarar" e "qualquer usuário logado" não
+podem parecer iguais. O contexto estático também passa por isso: o
+`@fastify/static` entra só como motor de envio (`serve: false`) e as rotas são
+declaradas à mão. Testado em `test/unidade/nega-por-padrao.test.ts`.
+
+**CSP.** `default-src 'self'`; `script-src 'self'`; `style-src 'self'`;
+`img-src 'self' data:`; `connect-src 'self'`; `object-src 'none'`;
+`frame-ancestors 'self'`. Sem CDN: Bootstrap e bootstrap-icons vêm do npm e o
+Vite os empacota. As cores da marca entram por CSSOM
+(`element.style.setProperty`), que `style-src 'self'` não bloqueia — um
+`<style>` embutido seria barrado. O e2e confere que nenhuma recusa de CSP
+aparece no console. Para `/app`, a CSP é do Node: o Nginx não deve acrescentar
+outra (duas CSPs se somam como interseção).
+
+---
+
+## 4. Modelo de sessão
+
+Store próprio em Redis (`nucleo/sessao.ts`), sem `@fastify/session`: o formato
+do registro é um contrato — a ponte com o PHP na F1 vai lê-lo — e precisa
+ficar sob nosso controle.
+
+| Chave (sob `REDIS_PREFIX`) | Conteúdo                                                                                                                                                    | Vida                                                       |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `sess:<h>`                 | hash `{ dados: JSON da sessão (abaixo), atividade: ms do último uso }` — a atividade em campo próprio para o toque de cada requisição não regravar os dados | TTL = inatividade, renovado a cada uso, nunca além do teto |
+| `user:<id>:sessions`       | conjunto dos `<h>` do usuário                                                                                                                               | teto absoluto                                              |
+| `pre2fa:<h>`               | `{ userId, em }` — senha certa, falta o 2º fator                                                                                                            | 5 min                                                      |
+| `totp:ultimo:<id>`         | último passo TOTP aceito (anti-replay)                                                                                                                      | 2 min                                                      |
+| `rl:publico:*`             | contadores do rate limit por IP                                                                                                                             | 1 min                                                      |
+
+`<h>` é o **HMAC-SHA256 do ID com o `SESSION_SECRET`**, nunca o ID: quem ler o
+Redis (um dump, um acesso indevido) não sai com cookies prontos para uso.
+
+Registro da sessão (`DadosSessao`): `userId`, `nome`, `email`, `avatar`,
+`loginEm` (login_time), `pwdEpoch`, `backupEpoch`, `hospitalId`/`hospitalNome`
+(compatibilidade com os módulos legados, como o `establish` do PHP), `csrf`,
+`criadaEm`, `ultimaAtividade`.
+
+- **ID**: 256 bits aleatórios (base64url). **Novo a cada login** — o login
+  sempre cria uma sessão e destrói a que o cookie trazia (anti-fixation).
+- **Cookie**: `__Host-unificar_sessao` em https (Secure, Path=/, sem Domain);
+  `unificar_sessao` em dev sobre http. HttpOnly, SameSite=Lax, sem Max-Age
+  (cookie de sessão do navegador, como o `lifetime 0` do PHP).
+- **Inatividade**: 8 h (`SESSION_IDLE_SECONDS`, o `security.session_lifetime`).
+  **Teto absoluto**: 12 h (`SESSION_MAX_SECONDS`), que o PHP não tinha.
+- **Época de senha**: no login grava-se `UNIX_TIMESTAMP(password_changed_at)`
+  (relógio do banco, como `Auth::pwdEpoch`). A cada requisição autenticada, se
+  a época atual for maior, a sessão morre — inclusive quando quem trocou a
+  senha foi o PHP. Na troca pelo próprio usuário, a sessão atual é renovada e
+  **as outras são derrubadas na hora** (`user:<id>:sessions`). Palpites da
+  senha atual em `/auth/senha` são limitados (5 em 15 min, chave
+  `senha:<id>` em `login_attempts`, sem linha de IP) — no PHP não há limite,
+  e quem pega uma sessão aberta adivinharia a senha à vontade.
+- **Época de restauração**: `settings['security.session_epoch']`, avançada pelo
+  `BackupRestore` do PHP a cada restauração. Sessão nascida antes dela morre
+  ("O sistema foi restaurado de um backup; entre de novo.").
+- **Usuário desativado ou removido**: a linha de `users` é relida (só se
+  `active = 1`) a cada requisição; sem ela, a sessão morre.
+- **Troca obrigatória de senha**: com `force_password_change`, só `/auth/me`,
+  `/auth/senha` e `/auth/logout` passam (a lista `$liberadas` do
+  `index.php`), e o `/me` volta **sem módulos e sem permissões** — quem acertou
+  a senha inicial (a data de nascimento) não conhece o que a conta acessa sem
+  antes trocá-la. Rota de módulo não pode se declarar
+  `liberadaNaTrocaDeSenha`: o servidor recusa subir.
+- **Logout** destrói a sessão, limpa o cookie e audita `logout`.
+- **Rotação periódica do ID** (o PHP regenera a cada 15 min) não foi portada:
+  num SPA com requisições paralelas, trocar o ID no meio cria corridas que
+  derrubam a sessão; o teto absoluto e o ID novo no login cobrem o risco.
+
+**CSRF**: token sincronizado (64 hex) preso à sessão, devolvido no login e no
+`/me`, enviado no cabeçalho `X-CSRF-TOKEN` (o mesmo nome que o `Csrf.php`
+aceita) e exigido em **todo** método não-GET do contexto autenticado — logout
+incluído. Somam-se a checagem de `Origin`/`Sec-Fetch-Site` e o SameSite=Lax.
+**Login CSRF**: antes do login não há sessão para prender um token; o contexto
+público recusa POST cujo `Sec-Fetch-Site` não seja `same-origin`/`none` ou cujo
+`Origin` não seja o do `APP_URL`, e as rotas só aceitam JSON (um formulário de
+outro site não manda `application/json` sem preflight, que não atendemos).
+
+---
+
+## 5. Autenticação (porte de Core\Auth)
+
+`nucleo/autenticacao.ts` segue `Auth::attempt` linha a linha:
+
+1. login ou senha vazios → recusa sem contar tentativa;
+2. normalização (`Auth.php:35-37`): CPF com ou sem pontuação vira só dígitos;
+   o `trim` é o do PHP (não remove NBSP) — `@unificar/shared/login.ts`;
+3. identificador **ou** IP bloqueado → recusa sem contar;
+4. busca por e-mail **ou** usuário (a collation `utf8mb4_unicode_ci` ignora
+   maiúsculas, como no PHP);
+5. conta de primeiro acesso (`force_password_change`) com 3 falhas na janela →
+   conta a falha e recusa (a contagem roda para todo login, exista a conta ou
+   não: consultar só para conta de primeiro acesso deixava a resposta mais
+   lenta justamente para elas);
+6. senha local confere: inativo → conta a falha e recusa; ativo → sucesso;
+7. Moodle (se `MOODLE_ENABLED`): confere lá e cria/atualiza o usuário local
+   (`provisionFromMoodle`), com auditoria `user.provision_moodle`;
+8. senão, conta a falha: "Credenciais inválidas.".
+
+**Limite de tentativas na MESMA tabela `login_attempts`**, com as mesmas
+chaves (identificador normalizado e IP; `2fa:<id>` no segundo fator) e a mesma
+semântica do `RateLimit.php`: 5 falhas em 15 min por conta **e** por IP, duas
+linhas por tentativa, sucesso apaga as linhas das duas chaves, limpeza
+oportunista. Compartilhar a tabela é o ponto: alternar entre a tela antiga e a
+nova não dobra o número de palpites. Acima disso, o contexto público tem um
+teto de requisições por minuto e por IP (`@fastify/rate-limit`, Redis).
+
+**Bcrypt**: `@node-rs/bcrypt` (nativo, fora da thread principal — bcrypt em JS
+puro travaria o event loop ~250 ms por login). Verifica `$2y$` direto; hash
+novo é gravado como `$2y$12$`, idêntico ao `password_hash` do PHP. Testado nos
+dois sentidos com o próprio PHP no teste.
+
+**Segundo fator**: `users.two_factor_secret` lido como está hoje (base32 em
+claro), TOTP de 6 dígitos, 30 s, HMAC-SHA1, janela ±1 (`Totp.php`). Melhoria:
+anti-replay — o último passo aceito por usuário fica no Redis e um código de
+passo igual ou anterior é recusado (script Lua atômico). A cifra do segredo é
+tarefa da F1 (`docs/adr/0002`).
+
+**Auditoria** no formato do `Audit::log`: mesma tabela `audit_log`, mesmas
+colunas e convenções — ação com ponto (`login`, `logout`, `password.change`),
+entidade = tabela (`users`), id como texto, módulo nulo nas rotas do núcleo e
+o slug nas rotas de módulo, detalhes no JSON do `json_encode` com
+`JSON_UNESCAPED_UNICODE` (barra escapada `\/`), IP truncado em 45. Falha ao
+auditar vai para o log e não derruba a ação.
+
+**Flags `TINYINT(1)` lidas como o PHP lê** (`packages/db/src/schema/flag.ts`):
+qualquer valor diferente de 0 é verdadeiro, como `!empty()`/`(bool)`. O
+`boolean()` do Drizzle só aceitava 1; com um valor 2 deixado por importação
+ou edição manual, o login novo pularia o segundo fator e a troca obrigatória
+que o PHP exige, e rebaixaria um admin. Exceção: `permission_grants.allowed`
+continua `=== 1`, porque é assim que o PHP o compara.
+
+**Riscos herdados do PHP, mantidos por paridade** (fechar só de um lado não
+adianta: o atacante usaria a tela antiga). Ficam para decidir nos dois lados:
+
+- a mensagem "Muitas tentativas nesta conta de primeiro acesso..." (e o teto
+  de 3 em vez de 5) revela que o login existe e ainda usa a senha inicial;
+- "Usuário desativado" só aparece com a senha certa: confirma a senha de uma
+  conta desativada;
+- um login bem-sucedido apaga **todas** as falhas do IP, inclusive contra
+  outras contas: quem tem uma conta válida zera o contador do IP a cada 4
+  palpites (o limite por conta continua valendo);
+- e-mail e usuário são contadores diferentes para a mesma conta (10 palpites
+  por janela, não 5);
+- `WHERE email = ? OR username = ? LIMIT 1` sem `ORDER BY`: se o e-mail de
+  uma pessoa for igual ao usuário de outra (a tela de usuários do PHP só
+  confere duplicata usuário×usuário e e-mail×e-mail), vale a linha que o
+  banco devolver primeiro;
+- com o Moodle ligado, o provisionamento casa por e-mail: um usuário do Moodle
+  cujo e-mail seja o de uma conta local passa a entrar nela.
+
+### Diferenças deliberadas em relação ao PHP
+
+| PHP                                                                                                 | App novo                                                | Por quê                                                                                      |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Com 2FA, `establish()` roda já na senha (audita `login`, grava `last_login_at`) e de novo no código | Só quando a sessão nasce, depois do 2º fator            | Nenhuma sessão com usuário existe antes do 2º fator; auditoria sem duplicata                 |
+| Usuário inexistente responde mais rápido (sem bcrypt)                                               | bcrypt contra hash descartável                          | Tempo de resposta não revela quais logins existem                                            |
+| `is_admin` vem da sessão (vale até o próximo login)                                                 | `is_admin` da linha de `users` relida a cada requisição | Rebaixar um admin vale na hora                                                               |
+| Logout por GET, sem CSRF                                                                            | POST com CSRF                                           | Logout CSRF                                                                                  |
+| Código TOTP reutilizável na janela                                                                  | Anti-replay no Redis                                    | Phishing em tempo real / código visto por cima do ombro                                      |
+| Sem teto absoluto de sessão                                                                         | 12 h                                                    | Sessão esquecida aberta para sempre com uso contínuo                                         |
+| Regenera o ID a cada 15 min                                                                         | Não regenera (só no login)                              | Corridas no SPA (ver §4)                                                                     |
+| `moodle.default_access` concede papéis ao usuário criado                                            | Não concede (F1)                                        | Grava o RBAC antigo (`user_module_access`); o equivalente em micropermissões é decisão da F1 |
+| Senha atual em `password_save` sem limite de palpites                                               | 5 em 15 min por conta (`senha:<id>`)                    | Sessão alheia aberta não vira senha descoberta                                               |
+| Na troca obrigatória, o portal não abre                                                             | `/me` sem módulos e sem permissões                      | O mesmo efeito do gate do `index.php`, para a API                                            |
+
+---
+
+## 6. Permissões (porte de Core\Perms)
+
+`nucleo/permissoes.ts` é o porte fiel de `Perms.php`:
+
+1. admin global → todas as chaves do catálogo do módulo (módulo fora do
+   catálogo → nenhuma);
+2. módulo `'todos' => true` (o "Meu espaço") → todas as chaves menos as
+   **negações explícitas** do usuário — a mesma consulta do PHP
+   (`module_slug` comparado pela collation, `allowed = 0`); concessões de
+   grupo não contam;
+3. demais: união das concessões `allowed = 1` dos grupos; por cima, os
+   registros do usuário (`allowed = 1` concede, `allowed = 0` **nega** mesmo
+   que um grupo conceda). Registro de grupo com `allowed = 0` é ignorado, e
+   chaves fora do catálogo **não** são filtradas (o PHP também não filtra).
+
+Também portados: `can`, `hasAny`, `expand` (presets com curingas `*` e
+`recurso.*`, em `@unificar/shared`), `inheritedFor`, `groupIdsOf` e
+`usersWith` (ativos, admins incluídos, negação individual excluída, na mesma
+ordem do PHP). A gravação de concessões (`setGroupGrants`/`setUserGrants`)
+fica para quando a tela de Administração > Permissões migrar.
+
+**Teste diferencial** (`test/diferencial/permissoes.test.ts`): monta no banco
+`unificar_webapp_test` 26 usuários e 12 grupos que exercitam cada regra (admin
+ativo/inativo/com negação/com `is_admin = 2`, grupo, grupo sem concessão,
+grupo sem membros, concessão e negação individuais, negação de grupo, módulo
+'todos' com e sem negação — inclusive gravada como `'MEU'` e `'meu '` —,
+`allowed = 2` em usuário e em grupo, chave e módulo fora do catálogo, slug em
+maiúsculas, inativo, todos os presets) e compara, **para todo usuário × todo módulo do
+catálogo + um inexistente**, o `effective()` do TypeScript com o
+`Perms::effective()` do PHP rodando de verdade (subprocesso `php` com o núcleo
+carregado como em `scripts/test_contraste.php` e
+`UNIFICAR_DB_NAME=unificar_webapp_test`). Faz o mesmo com `usersWith()` e com
+o `expand()` de todos os presets de todos os módulos.
+
+**Peculiaridade encontrada no PHP**: o cache por requisição do `Perms` faz um
+módulo `'todos'` devolver só as concessões gravadas quando outro módulo foi
+resolvido antes na mesma requisição (`loadAllFor()` enche o cache de todos os
+slugs, e `effective()` consulta o cache antes de olhar `'todos'`). No portal
+isso acontece de verdade: o topo resolve vários módulos em sequência. O porte
+segue a regra declarada (independe da ordem); o teste diferencial compara com
+o cache limpo e **documenta** a peculiaridade num caso próprio.
+
+**PermKey**: `"<módulo>:<recurso>.<ação>"`, ex. `'intranet:documents.view'`.
+O tipo é uma união literal **gerada** de `modules/*/module.php`:
+`scripts/exportar-manifestos.php` carrega os manifestos (sem núcleo, sem
+banco; os closures não são executados) e imprime JSON;
+`scripts/gerar-permkeys.mjs` escreve
+`packages/shared/src/permissoes/catalogo.gerado.ts` (catálogo, presets,
+`SLUGS`, `PermKey`, `PERM_KEYS`). Os dois são versionados; o teste
+`verificar:permkeys` falha se o arquivo gerado ficar para trás de um
+module.php. Uma rota ou um menu que cite chave inexistente não compila.
+
+O `/api/auth/me` devolve as permissões efetivas por módulo **só para esconder
+itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
+
+---
+
+## 7. Registro de módulos
+
+`defineModule()` (`nucleo/modulos.ts`) é o espelho do `module.php`:
+
+- **dados** (nome, ícone, descrição, catálogo, presets, `'todos'`) vêm do
+  catálogo gerado — o module.php continua sendo a fonte enquanto o PHP existir;
+- **código** em TypeScript, com chaves tipadas por módulo:
+  `menu(pode)` (mesmo formato de seções/itens do PHP), `rotas` (contexto
+  autenticado, sob `/api/<slug>`), `rotasPublicas` (o `is_public`, sob
+  `/api/publico/<slug>`), `rotasSemRastro` (sob `/api/sem-rastro/<slug>`) e
+  `jobs` (o `cron`, para o worker da F1).
+
+As rotas de um módulo recebem `config.modulo` (vai para `audit_log.module`) e
+só podem exigir permissões **do próprio módulo** — o servidor recusa subir se
+uma rota da Intranet depender de chave do RH.
+
+O `/me` monta o topo e o menu como `Modules::all()` + `Modules::forUser()`:
+ordem, ativação, rótulo e ícone da tabela `modules` (Administração > Módulos
+do PHP), visível só para quem tem ao menos uma permissão, o nome por pessoa do
+"Meu espaço" (`display_name`, portado em `NOME_POR_PESSOA` — um teste confere
+que nenhum `display_name` do PHP ficou sem equivalente). Módulo migrado aponta
+para a rota do app novo e traz o menu; módulo ainda no PHP aponta para
+`LEGACY_URL + index.php?m=<slug>`.
+
+A Intranet está registrada como esqueleto: só o menu, igual ao do module.php
+(o teste diferencial compara seções, rótulos, ícones e chaves com o closure do
+PHP para sete conjuntos de permissão). As rotas dela são a próxima etapa.
+
+---
+
+## 8. Convivência com o PHP
+
+**Nesta fase** o app novo vive sob um prefixo próprio (`BASE_PATH=/app`) no
+mesmo domínio, com **login próprio contra a mesma tabela `users`** (mesmas
+senhas, mesmo limite de tentativas, mesma auditoria). O Nginx manda `/app/`
+para o Node e o resto para o PHP-FPM. Orientação para o `deploy/` (que é de
+outra frente):
+
+```nginx
+location ^~ /app/ {
+    proxy_pass http://127.0.0.1:3000;      # mantém o URI: /app/... chega ao Node
+    proxy_set_header Host $host;
+    # $remote_addr, e não $proxy_add_x_forwarded_for: não há proxy à frente
+    # deste Nginx, então qualquer X-Forwarded-For que o cliente mande é
+    # inventado e não deve nem chegar ao Node.
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_http_version 1.1;
+    # CSP, HSTS e demais cabeçalhos de /app vêm do Node: não repetir aqui.
+}
+
+# Canal de denúncias no app novo: o Node não loga nada aqui; o Nginx também
+# não pode (IP + caminho + hora desfariam o anonimato, como no PHP).
+location ^~ /app/api/sem-rastro/ {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_http_version 1.1;
+    access_log off;
+    # Sem X-Forwarded-For: o Node apaga o IP de qualquer jeito; melhor nem
+    # entregá-lo. O error_log do Nginx também registra o IP do cliente —
+    # mantê-lo em nível que não logue pedidos comuns (o padrão "error").
+}
+```
+
+Quando um módulo migra, as URLs dele (`/index.php?m=<slug>&...`) passam a ser
+redirecionadas para `/app/<slug>/...` — a virada é uma linha de Nginx, e
+desfazê-la também.
+
+**Ponte de sessão (F1).** Hoje cada lado tem a sua sessão: quem está no PHP e
+clica num módulo migrado entra de novo (e vice-versa). Duas opções, a decidir
+na F1:
+
+1. **PHP lê a sessão do Node no Redis**, via um `SessionHandlerInterface`
+   próprio (ou um middleware no `bootstrap.php`): lê o cookie
+   `__Host-unificar_sessao`, calcula o HMAC com o `SESSION_SECRET`, busca
+   `sess:<h>` e preenche `$_SESSION` (`user_id`, `user_name`, `pwd_epoch`,
+   `hospital_id`...). Uma sessão só, um login só; o PHP precisaria da extensão
+   redis e do segredo. Exige cuidado com o CSRF (o PHP passaria a aceitar o
+   token da sessão nova) e com a expiração (renovar o TTL dos dois lados).
+2. **`auth_request` do Nginx**: antes de entregar uma URL do PHP, o Nginx
+   consulta um endpoint do Node (`/app/api/auth/verificar`) que responde
+   200/401 e devolve o usuário em cabeçalho; o PHP confia nesse cabeçalho só
+   quando vem do Nginx. Não mexe no armazenamento de sessão do PHP, mas exige
+   uma rota interna sem cache e cuidado para o cabeçalho nunca vir do cliente.
+
+A opção 1 é a mais simples de operar no VPS (um Redis, um formato); a 2 isola
+melhor os dois lados. Até a decisão, o formato do registro de sessão (§4) é
+tratado como contrato.
+
+---
+
+## 9. Regras de acesso ao banco
+
+- **Schema compartilhado**: um MariaDB, as tabelas do PHP. O código novo não
+  tem banco próprio.
+- **Migrações só aditivas** e só para tabelas do código novo. **Nenhuma
+  migração altera tabela legada** — não há `drizzle-kit push/migrate` neste
+  repositório. Mudança de estrutura em tabela do PHP continua sendo migração
+  do PHP (`sql/migrations`), revisada como tal.
+- **Nunca mudar o formato de um dado que o PHP ainda lê**: datas como texto
+  `'AAAA-MM-DD HH:MM:SS'` no fuso -03:00 (o pool usa `dateStrings`; um `Date`
+  do JavaScript reinterpretaria o horário no fuso do processo), flags gravadas
+  como 0/1 e lidas como o PHP lê (diferente de 0 = verdadeiro, `flag.ts`),
+  bcrypt `$2y$12$`, JSON de auditoria como o `json_encode` produz, segredo TOTP
+  como está.
+- **Conexão como a do PHP** (`packages/db/src/conexao.ts`): utf8mb4 com
+  collation `utf8mb4_unicode_ci`; `SET time_zone = '-03:00'` em toda conexão
+  nova (a opção `timezone` do mysql2 **não** muda o fuso da sessão do banco —
+  sem o `SET`, `NOW()` e `UNIX_TIMESTAMP()` rodariam no fuso do servidor e a
+  época de senha divergiria da do PHP; se o `SET` falhar, a conexão é
+  destruída em vez de seguir no fuso errado); `decimalNumbers: false`
+  (DECIMAL como texto).
+- **Schema Drizzle escrito à mão** e conferido em teste
+  (`packages/db/test/schema-confere.test.ts`): para cada tabela declarada,
+  mesmas colunas, tipos e nulidade do `information_schema` do banco criado a
+  partir do `sql/` do PHP. O `drizzle-kit pull` 0.31.11 aborta sem mensagem
+  contra o MariaDB 10.11 local (falha ao ler os CHECK `json_valid` de outras
+  tabelas), por isso não é usado.
+- Tabelas declaradas: `users`, `user_groups`, `user_group_members`,
+  `permission_grants`, `modules`, `settings`, `audit_log`, `login_attempts`,
+  `notifications`, `intra_layouts`, `intra_documents`,
+  `intra_document_versions`.
+
+---
+
+## 10. Estratégia de testes
+
+| Camada                                 | Onde                                                                                              | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unitário (Vitest)                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                       |
+| Schema                                 | `packages/db/test`                                                                                | Drizzle × information_schema; fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                                                               |
+| Integração (Vitest + `fastify.inject`) | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                        |
+| Diferencial (Vitest + `php`)           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia                                                                                                                                                                                                                                                                                                          |
+| Revisão adversarial                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6 |
+| E2E (Playwright)                       | `apps/web/e2e`                                                                                    | build de produção servido pela API: login como admin → shell com o menu da Intranet; CSP sem recusas; service worker ativo e sem nenhuma resposta de /api em cache                                                                                                                                                                                                                                                                      |
+
+Os testes de integração e os diferenciais compartilham o banco e o IP
+`127.0.0.1` em `login_attempts`: rodam um arquivo por vez
+(`fileParallelism: false`), cada arquivo cria e apaga as próprias fixtures
+(prefixo no `username`) e o Redis usa um prefixo aleatório por execução.
+
+Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)
+congelam o comportamento atual; o diferencial daqui é a ponte entre eles e o
+código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
+
+---
+
+## 11. Convenções de código
+
+- Nomes, comentários, documentação e textos de interface em **português do
+  Brasil**. Comentário explica o **porquê** (a regra do PHP que está sendo
+  preservada, o ataque que a linha evita), não o óbvio.
+- TypeScript **strict** (`noUncheckedIndexedAccess` incluído). ESLint com
+  informação de tipo; `no-floating-promises` e `no-misused-promises` são erro
+  — uma promessa esquecida no servidor é uma auditoria que some em silêncio.
+- **Contratos da API em Zod** no `@unificar/shared`, usados pelo servidor
+  (validação e serialização) e pelo web (tipos e parse das respostas).
+- Toda rota declara `config.perm` (PermKey, lista = basta uma, ou
+  `QUALQUER_USUARIO`) ou `config.public: true`. Rota de módulo só exige chave
+  do próprio módulo.
+- Acesso ao contexto autenticado sempre por `autenticado(req)`, que lança fora
+  do contexto certo.
+- Nada de CDN, `<style>`/`<script>` embutidos ou `unsafe-*` na CSP.
+- Respostas de API com `Cache-Control: no-store`; o service worker nunca as
+  guarda (NetworkOnly).
+- Abstração só onde houver dois usos reais. Mensagens de erro iguais às do PHP
+  quando a regra é do PHP.
+- Nunca escrever identificadores de modelo de IA em código, comentários,
+  documentação ou commits. Nunca enviar dados pessoais a serviços externos.
+
+---
+
+## 12. Pendências conhecidas (F1 e adiante)
+
+- Ponte de sessão com o PHP (§8).
+- Cifra do segredo TOTP (`docs/adr/0002`) e telas de ativar/desativar 2FA.
+- `apps/worker` com BullMQ, quando o primeiro `cron` migrar.
+- Acessos padrão de usuários vindos do Moodle no modelo de micropermissões.
+- Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`).
+- Tema escuro, CSS livre do administrador, logo e fundo do login no shell
+  (hoje: nome, cores do tema claro e o ícone padrão).
+- Sino de notificações no topo.
+- Recuperação de senha por e-mail (no PHP, `forgot`/`reset`).

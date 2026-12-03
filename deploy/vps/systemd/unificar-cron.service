@@ -39,17 +39,26 @@ UMask=0027
 # ---- Endurecimento ------------------------------------------------------------
 # O sistema de arquivos inteiro fica SOMENTE LEITURA para este processo, menos
 # o que o cron realmente grava:
-#   storage/                 travas cron*.lock, logs, cache, backups agendados
-#                            (backup.path aponta para storage/backups — ver
-#                            README), anexos privados que a limpeza apaga;
+#   storage/                 travas cron*.lock, logs, cache, anexos privados
+#                            que a limpeza apaga;
 #   uploads/                 limpeza de órfãos do RH (modules/rh/cron/cleanup.php);
+#   @@BACKUPS_DIR@@
+#                            pacotes do backup agendado do próprio sistema
+#                            (Core\Backup::runScheduled). SEM esta linha o
+#                            Core\Backup acharia a pasta "não gravável" e cairia
+#                            em silêncio para storage/backups: o cron gravaria
+#                            o pacote num lugar que a tela não lista;
 #   modules/documentos/logs  cron_error.log do check_expiring.php — caminho
 #                            fixo no código do módulo (LOGS_PATH);
 #   modules/documentos/cache cache de configurações do módulo (CACHE_PATH).
 # As duas pastas de modules/documentos são exceção forçada pelo código
-# legado; somem quando o módulo migrar para o TypeScript.
+# legado; somem quando o módulo migrar para o TypeScript. O "-" na frente
+# delas faz o systemd seguir em frente se a pasta não existir (o
+# unificar-permissoes as cria; sem o "-", uma pasta faltando impede a
+# rotina INTEIRA de rodar).
 ProtectSystem=strict
-ReadWritePaths=@@RAIZ@@/storage @@RAIZ@@/uploads @@RAIZ@@/modules/documentos/logs @@RAIZ@@/modules/documentos/cache
+ReadWritePaths=@@RAIZ@@/storage @@RAIZ@@/uploads @@BACKUPS_DIR@@
+ReadWritePaths=-@@RAIZ@@/modules/documentos/logs -@@RAIZ@@/modules/documentos/cache
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
@@ -72,3 +81,9 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # MemoryDenyWriteExecute fica de fora: o JIT do PCRE (preg_*) precisa de
 # memória gravável e executável, e com ele ligado as expressões regulares do
 # sistema falhariam.
+#
+# A fila de e-mail precisa de SMTP (mail.host no config.php). Com
+# NoNewPrivileges, a função mail() do PHP NÃO funcionaria aqui nem se alguém
+# instalasse um Postfix: o sendmail dele entrega pelo "postdrop", que é
+# setgid, e setgid não vale sob NoNewPrivileges. O provisionar.sh não instala
+# MTA nenhum de propósito (README, seção 4).

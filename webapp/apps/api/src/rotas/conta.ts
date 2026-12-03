@@ -1,0 +1,141 @@
+/**
+ * Rotas da CONTA (contexto autenticado): GET /auth/me, POST /auth/logout,
+ * POST /auth/senha. Exigem login mas nenhuma permissão de módulo
+ * (QUALQUER_USUARIO) e ficam liberadas durante a troca obrigatória de senha
+ * — são exatamente as que a tela de troca precisa, como a lista $liberadas
+ * do index.php. Só estas: rota de módulo não pode se declarar liberada
+ * (contextos/autenticado.ts recusa subir).
+ */
+import { eq, sql } from 'drizzle-orm';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { users } from '@unificar/db';
+import {
+  ErroApi,
+  MENSAGENS_SENHA,
+  MeResposta,
+  OkResposta,
+  TrocaSenhaEntrada,
+  problemaNaNovaSenha,
+} from '@unificar/shared';
+import { autenticado } from '../contextos/autenticado';
+import { epocaDaSenha, MENSAGENS_LOGIN } from '../nucleo/autenticacao';
+import { LimiteLogin } from '../nucleo/limiteLogin';
+import { carregarMarca } from '../nucleo/marca';
+import { modulosDoUsuario, type ModuloDefinido } from '../nucleo/modulos';
+import { conferirSenha, gerarHashSenha } from '../nucleo/senhas';
+import { QUALQUER_USUARIO } from '../tipos';
+import { opcoesCookie } from './cookies';
+
+const daConta = { perm: QUALQUER_USUARIO, liberadaNaTrocaDeSenha: true } as const;
+
+export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefinido[] }> = async (
+  app,
+  { modulos },
+) => {
+  const { config, sessoes } = app.deps;
+  const { db } = app.deps.banco;
+  const limite = new LimiteLogin(db, {
+    maxTentativas: config.LOGIN_MAX_ATTEMPTS,
+    janelaMin: config.LOGIN_LOCKOUT_MIN,
+  });
+
+  app.get('/me', { config: daConta, schema: { response: { 200: MeResposta } } }, async (req) => {
+    const ctx = autenticado(req);
+    const u = ctx.usuario;
+    // Na troca obrigatória, nada de módulos nem permissões: o PHP só mostra a
+    // tela de senha (index.php), e quem acertou a senha inicial (a data de
+    // nascimento) não deve conhecer o que a conta acessa sem antes trocá-la
+    // — a troca é o que avisa o dono de verdade.
+    const [{ modulos: lista, permissoes }, marca] = await Promise.all([
+      u.forcePasswordChange
+        ? { modulos: [], permissoes: {} }
+        : modulosDoUsuario({
+            db,
+            permissoes: ctx.permissoes,
+            usuario: { id: u.id, nome: u.name },
+            migrados: modulos,
+            legadoUrl: config.LEGACY_URL,
+          }),
+      carregarMarca(db, config.APP_NAME, ctx.sessao.hospitalId),
+    ]);
+    return {
+      usuario: {
+        id: u.id,
+        nome: u.name,
+        email: u.email,
+        usuario: u.username,
+        avatar: u.avatar ?? null,
+        admin: u.isAdmin,
+        trocarSenha: u.forcePasswordChange,
+      },
+      csrf: ctx.sessao.csrf,
+      modulos: lista,
+      permissoes,
+      marca,
+      legadoUrl: config.LEGACY_URL,
+      moodle: config.MOODLE_ENABLED ? { url: config.MOODLE_URL, rotulo: config.MOODLE_LINK_LABEL } : null,
+    };
+  });
+
+  app.post('/logout', { config: daConta, schema: { response: { 200: OkResposta } } }, async (req, reply) => {
+    const ctx = autenticado(req);
+    await ctx.auditar('logout', 'users', ctx.usuario.id);
+    await sessoes.destruir(ctx.idSessao);
+    reply.clearCookie(config.nomeCookieSessao, opcoesCookie(config));
+    return { ok: true as const };
+  });
+
+  app.post(
+    '/senha',
+    {
+      config: daConta,
+      schema: { body: TrocaSenhaEntrada, response: { 200: OkResposta, 400: ErroApi, 429: ErroApi } },
+    },
+    async (req, reply) => {
+      const ctx = autenticado(req);
+      const u = ctx.usuario;
+      const { senhaAtual, novaSenha, confirmacao } = req.body;
+
+      // Mesma ordem do password_save do PHP: senha atual (dispensada na
+      // troca obrigatória), tamanho, confirmação.
+      //
+      // Acréscimo: limite de palpites da senha atual (5 em 15 min por conta,
+      // chave "senha:<id>" em login_attempts). No PHP não há limite: quem
+      // pega uma sessão aberta (o computador do posto de enfermagem) pode
+      // adivinhar a senha atual à vontade e, com ela, trocá-la e ficar com a
+      // conta — inclusive no PHP e no Moodle.
+      const chaveSenha = `senha:${u.id}`;
+      if (!u.forcePasswordChange) {
+        if (await limite.bloqueado(chaveSenha, '')) {
+          return reply.code(429).send({ erro: 'bloqueado', mensagem: MENSAGENS_LOGIN.bloqueado });
+        }
+        if (!(u.passwordHash && (await conferirSenha(senhaAtual, u.passwordHash)))) {
+          await limite.registrarSoChave(chaveSenha, false);
+          return reply.code(400).send({ erro: 'senha_atual', mensagem: MENSAGENS_SENHA.atualIncorreta });
+        }
+      }
+      const problema = problemaNaNovaSenha(novaSenha, confirmacao);
+      if (problema) {
+        return reply.code(400).send({ erro: 'senha_nova', mensagem: problema });
+      }
+
+      await db
+        .update(users)
+        .set({
+          passwordHash: await gerarHashSenha(novaSenha),
+          forcePasswordChange: false,
+          passwordChangedAt: sql`NOW()`,
+        })
+        .where(eq(users.id, u.id));
+
+      // Esta sessão continua válida (Auth::refreshOwnPwdEpoch); as OUTRAS
+      // sessões da pessoa caem já, sem esperar a próxima requisição delas.
+      ctx.sessao.pwdEpoch = await epocaDaSenha(db, u.id);
+      await sessoes.gravar(ctx.idSessao, ctx.sessao);
+      await sessoes.destruirTodasDoUsuario(u.id, ctx.idSessao);
+      await limite.registrarSoChave(chaveSenha, true);
+      await ctx.auditar('password.change', 'users', u.id);
+      return { ok: true as const };
+    },
+  );
+};

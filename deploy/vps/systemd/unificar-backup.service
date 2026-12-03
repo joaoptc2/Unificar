@@ -17,7 +17,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/unificar-backup
+ExecStart=@@BACKUP_BIN@@
 TimeoutStartSec=4h
 Nice=15
 IOSchedulingClass=idle

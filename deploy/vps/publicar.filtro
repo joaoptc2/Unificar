@@ -1,0 +1,41 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — o que o publicar.sh NÃO copia do git para o portal
+#  (regras de filtro do rsync; usado também pelo ensaio local)
+#
+#  Duas famílias, e a diferença importa:
+#
+#  1. NÃO PERTENCE à pasta servida — o código novo do estrangulamento, a
+#     configuração do VPS, os testes, o histórico do git. O Nginx já nega
+#     essas URLs; não copiar é a primeira tranca, a regra do Nginx a segunda.
+#     install.php também fica de fora: o README do sistema manda apagá-lo
+#     depois da instalação, e com ?force=1 ele reinstala por cima.
+#
+#  2. DADOS DE RUNTIME que moram dentro da pasta do portal (uploads, storage,
+#     logs e cache que o código fixa em modules/documentos). Excluir aqui
+#     também os PROTEGE do --delete: o rsync não apaga do destino o que está
+#     excluído. Sem estas linhas, uma atualização apagaria todos os anexos.
+# ============================================================================
+
+# ---- 1. Fora da pasta servida ------------------------------------------------
+- /.git/
+- /.github/
+- /.gitignore
+- /.gitattributes
+- /.editorconfig
+- /deploy/
+- /webapp/
+- /tests/
+- /node_modules/
+- /.visual-out/
+- /scripts/visual-ref/
+- __pycache__/
+- *.pyc
+- /install.php
+
+# ---- 2. Dados de runtime (protegidos do --delete) ---------------------------
+- /uploads/
+- /storage/
+- /config/config.php
+- /modules/*/logs/
+- /modules/documentos/cache/
+- /modules/rh/storage/cache/

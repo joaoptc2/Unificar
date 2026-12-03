@@ -201,6 +201,55 @@ return [
             }
         }
 
+        // ── evaluate com regras e registros DEGENERADOS ──────────────────────
+        // Nenhum destes sai da tela de cadastro (o banco tem UNSIGNED, ENUM e
+        // NOT NULL), mas cada um percorre um ramo do evaluate que o seed não
+        // alcança: o reforço negativo cai fora dos dois "incompleta" e vai
+        // para a conta de validade com o esquema pela metade; o next_dose_days
+        // 0/NULL vira 30 só no caminho da sorologia; o kind desconhecido é
+        // ignorado. Datas fixas: quando o resultado muda com "hoje", o
+        // gerador separa por data sozinho.
+        $base = ['id' => 900, 'key' => 'regra_sintetica', 'name' => 'Regra sintética', 'doses_total' => 3,
+            'next_dose_days' => 30, 'booster_months' => null, 'applies_to_all' => 1, 'active' => 1];
+        $umaDose = [vac_dose(1, '2026-06-01', 1)];
+        $degeneradasEval = [
+            'reforco_negativo_esquema_incompleto' => [['booster_months' => -12], $umaDose],
+            'reforco_negativo_esquema_completo' => [['booster_months' => -12], vac_esquema(3, '2026-06-01')],
+            'doses_total_zero_com_reforco' => [['doses_total' => 0, 'booster_months' => 12], $umaDose],
+            'doses_total_nulo_com_reforco' => [['doses_total' => null, 'booster_months' => 12], $umaDose],
+            'proxima_dose_zero_sorologia_nao_reagente' => [['next_dose_days' => 0], [vac_sorologia(1, '2026-06-01', 'nao_reagente')]],
+            'proxima_dose_nula_sorologia_nao_reagente' => [['next_dose_days' => null], [vac_sorologia(1, '2026-06-01', 'nao_reagente')]],
+            'proxima_dose_zero_esquema_incompleto' => [['next_dose_days' => 0], $umaDose],
+            'sem_chave_active' => [['active' => '__remover__'], []],
+            'sem_chave_booster_esquema_completo' => [['booster_months' => '__remover__'], vac_esquema(3, '2026-06-01')],
+            'applies_to_all_texto' => [['applies_to_all' => '1'], []],
+            'applies_to_all_texto_zero' => [['applies_to_all' => '0'], []],
+            'kind_desconhecido' => [[], [array_merge(vac_dose(1, '2026-06-01', 1), ['kind' => 'reforco'])]],
+            'sorologia_resultado_outro_com_esquema_incompleto' => [[], [vac_dose(1, '2026-06-01', 1),
+                vac_sorologia(2, '2026-07-01', 'inconclusivo')]],
+            'sorologia_nao_reagente_sem_data_com_doses' => [[], [vac_dose(1, '2026-06-01', 1),
+                vac_sorologia(2, null, 'nao_reagente')]],
+            'sorologia_nao_reagente_depois_de_esquema_sem_data' => [[], [vac_dose(1, null, 1),
+                vac_sorologia(2, '2026-07-01', 'nao_reagente')]],
+            'duas_dispensas_e_duas_sorologias' => [[], [vac_sorologia(1, '2026-01-01', 'nao_reagente'), vac_dispensa(2, '2026-02-01'),
+                vac_sorologia(3, '2026-03-01', 'reagente'), vac_dispensa(4, '2026-04-01', 0)]],
+            'validade_informada_menor_que_aplicacao' => [['booster_months' => 12], [vac_dose(1, '2026-06-01', 1),
+                vac_dose(2, '2026-07-01', 2), vac_dose(3, '2026-08-01', 3, '2026-01-01')]],
+        ];
+        foreach ($degeneradasEval as $rot => [$mudanca, $registros]) {
+            $vac = array_merge($base, $mudanca);
+            foreach ($vac as $k => $x) {
+                if ($x === '__remover__') {
+                    unset($vac[$k]);
+                }
+            }
+            yield [
+                'id' => "evaluate/degenerada/{$rot}",
+                'entrada' => ['funcao' => 'Vaccine::evaluate', 'vacina' => $vac, 'registros' => $registros],
+                'executar' => fn () => Vaccine::evaluate($vac, $registros),
+            ];
+        }
+
         // ── computeDates: o estouro de fim de mês e as bordas ────────────────
         $datasDificeis = [
             '2027-01-29', '2027-01-30', '2027-01-31', '2027-02-28', '2027-03-31', '2027-05-31', '2027-08-31',

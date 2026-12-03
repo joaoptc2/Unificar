@@ -129,6 +129,16 @@ return [
             'funcao/abs_sem_argumento' => 'abs()',
             'funcao/aninhadas' => 'max(abs(-3), sqrt(min(16, 25)))',
             'funcao/sem_parenteses' => 'abs 5',
+            // Função sem parênteses seguida de operador: o operador tira a
+            // função da pilha antes de entrar (ramo "topo é função" do
+            // shunting-yard) — abs 5 + 1 = abs(5) + 1.
+            'funcao/sem_parenteses_com_operador' => 'abs 5 + 1',
+            // Aqui o '-' não é unário (vem depois de uma função), e a função
+            // sai da pilha sem argumento: "argumentos insuficientes".
+            'funcao/sem_parenteses_negativo' => 'abs -5',
+            'funcao/sem_parenteses_virgula' => 'min 3, 4',
+            'funcao/potencia_de_funcao' => 'abs(-2) ^ 2',
+            'funcao/funcao_vezes_funcao' => 'sqrt(9) * abs(-2)',
             'funcao/nome_maiusculo' => 'ABS(-1)',
             'funcao/desconhecida' => 'floor(2.5)',
             'funcao/pow_nao_existe' => 'pow(2, 3)',

@@ -1,0 +1,35 @@
+{
+  "name": "@unificar/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PWA React 19 do Unificar (shell, login e módulos migrados).",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "e2e": "playwright test --trace off"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.108.4",
+    "@unificar/shared": "workspace:*",
+    "bootstrap": "5.3.9",
+    "bootstrap-icons": "1.13.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.1",
+    "vite-plugin-pwa": "2.0.0",
+    "workbox-window": "7.4.1",
+    "@unificar/db": "workspace:*"
+  }
+}

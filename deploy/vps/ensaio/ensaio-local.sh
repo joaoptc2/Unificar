@@ -1,0 +1,701 @@
+#!/usr/bin/env bash
+# ============================================================================
+#  PLATAFORMA UNIFICADA — ensaio local do VPS (Nginx + PHP-FPM + cron + backup)
+#
+#  Sobe o sistema PHP ATUAL atrás do Nginx usando OS MESMOS MODELOS da
+#  produção (nginx/, php-fpm/, php/, systemd/), preenchidos pela MESMA função
+#  (lib/comum.sh: renderizar) e copiado pela MESMA regra (publicar.filtro).
+#  Só mudam portas, caminhos e a versão do PHP (o local tem 8.3; a produção,
+#  8.4). Se um modelo tiver marcador órfão ou regra quebrada, aparece aqui.
+#
+#  Uso (root, numa máquina de teste — cria os usuários unificar e deploy):
+#      ensaio-local.sh subir      # banco, cópia do código, config, Nginx e FPM
+#      ensaio-local.sh testar     # smoke-test + login + telas + .php plantado
+#      ensaio-local.sh cron       # o ExecStart do cron, com a caixa do systemd imitada
+#      ensaio-local.sh backup     # backup.sh + --conferir + restaurar-ensaio.sh
+#      ensaio-local.sh publicar   # publicar.sh --simular, como o usuário de deploy
+#      ensaio-local.sh validar    # nginx -t, php-fpm -t, systemd-analyze, visudo, shellcheck
+#      ensaio-local.sh parar      # para o Nginx e o PHP-FPM do ensaio
+#      ensaio-local.sh limpar     # parar + apagar pasta, banco e usuário do banco
+#      ensaio-local.sh tudo [--recriar-banco]   # subir validar testar cron backup publicar parar
+#
+#  Portas altas (18080/18443) e um Nginx/FPM PRÓPRIOS (nginx -c, php-fpm -y):
+#  nada do /etc/nginx nem do /etc/php é alterado, e as portas comuns que
+#  outros serviços da máquina usam ficam livres. O nome do site é
+#  portal.ensaio.test, resolvido para 127.0.0.1 pelo próprio curl (--resolve):
+#  nada de mexer no /etc/hosts.
+# ============================================================================
+set -euo pipefail
+
+AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+VPS=$(cd "$AQUI/.." && pwd)
+REPO=$(cd "$VPS/../.." && pwd)
+# shellcheck source=SCRIPTDIR/../lib/comum.sh
+source "$VPS/lib/comum.sh"
+
+EB=${ENSAIO_BASE:-/srv/unificar-ensaio}
+DOMINIO=portal.ensaio.test
+PORTA_HTTP=${ENSAIO_PORTA_HTTP:-18080}
+PORTA_HTTPS=${ENSAIO_PORTA_HTTPS:-18443}
+URL="https://$DOMINIO:$PORTA_HTTPS"
+PHP_VERSAO=${ENSAIO_PHP:-8.3}
+PHP_BIN=/usr/bin/php$PHP_VERSAO
+FPM_BIN=/usr/sbin/php-fpm$PHP_VERSAO
+DB=${UNIFICAR_DB_NAME:-unificar_vps_ensaio}
+DB_USUARIO=unificar_ensaio
+USUARIO_APP=unificar
+USUARIO_DEPLOY=deploy
+USUARIO_WEB=www-data
+RAIZ=$EB/portal
+CONFIG_DIR=$EB/portal-config
+ETC=$EB/etc
+RUN=$EB/run
+LOG=$EB/log
+SOCK=$RUN/php-fpm-unificar.sock
+export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
+
+[[ $EUID -eq 0 ]] || erro "rode como root (o ensaio cria usuários e sobe Nginx/FPM)."
+
+# ---------------------------------------------------------------------------
+preparar_usuarios() {
+    msg "Usuários (os mesmos nomes da produção)"
+    if ! id "$USUARIO_APP" >/dev/null 2>&1; then
+        useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_APP"
+    fi
+    if ! id "$USUARIO_DEPLOY" >/dev/null 2>&1; then
+        useradd --create-home --shell /bin/bash "$USUARIO_DEPLOY"
+    fi
+    ok "$USUARIO_APP (executa o PHP) e $USUARIO_DEPLOY (dono do código)"
+}
+
+preparar_banco() {
+    local recriar=$1
+    local senha_arq=$ETC/db.senha
+    if [[ ! -s $senha_arq ]]; then
+        (umask 077; openssl rand -base64 24 | tr -d '/+=' >"$senha_arq")
+    fi
+    DB_SENHA=$(<"$senha_arq")
+    local existe
+    existe=$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$DB'")
+    if [[ $recriar -eq 1 || $existe -eq 0 ]]; then
+        msg "Banco $DB (php scripts/banco-local.php $DB --recriar)"
+        (cd "$REPO" && UNIFICAR_DB_NAME=$DB "$PHP_BIN" scripts/banco-local.php "$DB" --recriar | tail -3)
+    else
+        ok "banco $DB já existe (use 'subir --recriar-banco' para recriar)"
+    fi
+    # Usuário próprio, só em localhost, só neste banco — como o provisionar.sh
+    # faz na produção. O FPM roda como "unificar", que não é root no SO: entra
+    # por senha, não pelo socket do root.
+    mariadb <<SQL
+CREATE USER IF NOT EXISTS '$DB_USUARIO'@'localhost' IDENTIFIED BY '$(escapar_sql "$DB_SENHA")';
+ALTER USER '$DB_USUARIO'@'localhost' IDENTIFIED BY '$(escapar_sql "$DB_SENHA")';
+GRANT ALL PRIVILEGES ON \`$DB\`.* TO '$DB_USUARIO'@'localhost';
+SQL
+    ok "usuário $DB_USUARIO@localhost com acesso só a $DB"
+}
+
+escrever_config() {
+    # Mesmo formato do config.example.php, com o que muda no VPS (README,
+    # "O que muda em config/config.php"). A senha do banco e a app.key são
+    # do ensaio, geradas aqui.
+    local chave
+    chave=$(openssl rand -hex 32)
+    local tmp
+    tmp=$(mktemp)
+    cat >"$tmp" <<PHP
+<?php
+// Configuração do ENSAIO LOCAL do VPS — gerada por deploy/vps/ensaio/ensaio-local.sh.
+return [
+    'app' => [
+        'name'     => 'Portal Corporativo (ensaio VPS)',
+        'base_url' => '$URL',
+        'timezone' => 'America/Sao_Paulo',
+        'debug'    => false,
+        'key'      => '$chave',
+    ],
+    'db' => [
+        'host'     => 'localhost',
+        'port'     => 3306,
+        // O pool do ensaio define env[UNIFICAR_DB_NAME]; a CLI (cron, scripts)
+        // cai no nome fixo — os dois apontam para o mesmo banco.
+        'name'     => getenv('UNIFICAR_DB_NAME') ?: '$DB',
+        'user'     => '$DB_USUARIO',
+        'pass'     => '$DB_SENHA',
+        'charset'  => 'utf8mb4',
+        'timezone' => 'app',
+    ],
+    'moodle' => ['enabled' => false, 'url' => '', 'service' => 'moodle_mobile_app', 'admin_token' => '', 'default_access' => [], 'link_label' => null],
+    'mail' => ['enabled' => false, 'host' => '', 'port' => 587, 'user' => '', 'pass' => '', 'encryption' => 'tls',
+               'from' => 'nao-responda@ensaio.test', 'from_name' => 'Ensaio', 'reply_to' => '', 'ehlo' => '', 'timeout' => 15,
+               'fallback_mail' => false, 'dkim_selector' => ''],
+    'security' => [
+        'session_name'       => 'portal_sess',
+        'session_lifetime'   => 60 * 60 * 8,
+        'login_max_attempts' => 5,
+        'login_window_min'   => 10,
+        'login_lockout_min'  => 15,
+        // Nginx + FastCGI no mesmo servidor não é proxy reverso: o PHP recebe
+        // HTTPS=on direto do Nginx (unificar-php.conf). Ligar isto seria um furo.
+        'trust_proxy'        => false,
+    ],
+    'paths'  => ['storage' => ''],
+    // Fixa a pasta dos pacotes do backup interno FORA da raiz servida, para
+    // a tela e o cron nunca discordarem sobre onde eles estão.
+    'backup' => ['path' => '$EB/backups'],
+    // Vazio = cron por URL desligado (o cron roda pelo systemd, em CLI).
+    'cron_secret' => '',
+];
+PHP
+    install -o root -g "$USUARIO_APP" -m 0640 "$tmp" "$CONFIG_DIR/config.php"
+    rm -f "$tmp"
+    ok "config.php em $CONFIG_DIR (fora da raiz servida, 0640 root:$USUARIO_APP)"
+}
+
+renderizar_tudo() {
+    msg "Preenchendo os modelos da produção com os valores do ensaio"
+    install -d -m 0755 "$ETC/nginx" "$ETC/php-conf.d" "$ETC/pool.d" "$ETC/systemd" "$ETC/sudoers.d" "$ETC/outros" "$EB/sbin"
+    local v6="# (ensaio: sem IPv6)"
+    renderizar "$VPS/nginx/unificar-php.conf" "$ETC/nginx/unificar-php.conf" \
+        FPM_SOCKET="$SOCK" HSTS_SEGUNDOS=300 || true
+    renderizar "$VPS/nginx/unificar.conf" "$ETC/nginx/unificar.conf" \
+        PORTA_HTTP="$PORTA_HTTP" PORTA_HTTPS="$PORTA_HTTPS" \
+        LISTEN_HTTP_V6_PADRAO="$v6" LISTEN_HTTPS_V6_PADRAO="$v6" LISTEN_HTTP_V6="$v6" LISTEN_HTTPS_V6="$v6" \
+        DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="" SUFIXO_PORTA_HTTPS=":$PORTA_HTTPS" \
+        LOG_DIR="$LOG" ACME_RAIZ="$EB/acme" RAIZ="$RAIZ" NGINX_PHP="$ETC/nginx/unificar-php.conf" \
+        CERT="$EB/tls/cert.pem" CHAVE="$EB/tls/chave.pem" HSTS_SEGUNDOS=300 || true
+    renderizar "$VPS/php-fpm/unificar.conf" "$ETC/pool.d/unificar.conf" \
+        POOL=unificar USUARIO_APP="$USUARIO_APP" USUARIO_WEB="$USUARIO_WEB" FPM_SOCKET="$SOCK" \
+        PHP_VERSAO="$PHP_VERSAO" FPM_MAX_CHILDREN=6 FPM_LOG_DIR="$LOG" \
+        FPM_ENV="env[UNIFICAR_DB_NAME] = $DB" SESSOES_DIR="$EB/sessoes" RAIZ="$RAIZ" || true
+    renderizar "$VPS/php/90-unificar.ini" "$ETC/php-conf.d/90-unificar.ini" || true
+    local u
+    for u in unificar-cron.service unificar-cron.timer unificar-backup.service unificar-backup.timer \
+             unificar-restic-check.service unificar-restic-check.timer; do
+        renderizar "$VPS/systemd/$u" "$ETC/systemd/$u" \
+            USUARIO_APP="$USUARIO_APP" RAIZ="$RAIZ" PHP_BIN="$PHP_BIN" BACKUPS_DIR="$EB/backups" \
+            BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO="$EB/trabalho" RESTIC_CACHE="$EB/restic-cache" || true
+    done
+    install -m 0755 "$VPS/backup.sh" "$EB/sbin/unificar-backup"
+    renderizar "$VPS/sudoers/unificar-deploy" "$ETC/sudoers.d/unificar-deploy" \
+        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" || true
+    renderizar "$VPS/fail2ban/unificar.local" "$ETC/outros/fail2ban-unificar.local" IPS_CONFIAVEIS="" SSH_PORTA=22 || true
+    renderizar "$VPS/mariadb/50-unificar.cnf" "$ETC/outros/50-unificar.cnf" INNODB_BUFFER_POOL=256M || true
+    renderizar "$VPS/apt/52unificar-unattended-upgrades" "$ETC/outros/52unificar-unattended-upgrades" || true
+
+    cat >"$ETC/nginx/nginx.conf" <<NGX
+# Nginx PRÓPRIO do ensaio: só o site do portal, pid e temporários na pasta do
+# ensaio. Espelha o /etc/nginx/nginx.conf do Ubuntu no que importa.
+user $USUARIO_WEB;
+worker_processes 2;
+pid $RUN/nginx.pid;
+error_log $LOG/nginx.error.log;
+events { worker_connections 512; }
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    sendfile on;
+    tcp_nopush on;
+    types_hash_max_size 2048;
+    client_body_temp_path $RUN/nginx-corpo;
+    fastcgi_temp_path     $RUN/nginx-fastcgi;
+    proxy_temp_path       $RUN/nginx-proxy;
+    uwsgi_temp_path       $RUN/nginx-uwsgi;
+    scgi_temp_path        $RUN/nginx-scgi;
+    include $ETC/nginx/unificar.conf;
+}
+NGX
+    cat >"$ETC/php-fpm.conf" <<FPM
+; PHP-FPM PRÓPRIO do ensaio (mestre como root, pool como $USUARIO_APP).
+[global]
+pid = $RUN/php-fpm.pid
+error_log = $LOG/php-fpm.log
+daemonize = yes
+include = $ETC/pool.d/*.conf
+FPM
+    ok "modelos preenchidos em $ETC (nenhum marcador sobrou)"
+}
+
+subir() {
+    local recriar=0
+    [[ ${1:-} == --recriar-banco ]] && recriar=1
+    preparar_usuarios
+    msg "Pastas do ensaio em $EB (mesmo desenho de /srv/unificar)"
+    install -d -m 0755 "$EB" "$ETC" "$RUN" "$LOG" "$EB/acme" "$EB/sbin"
+    install -d -m 0700 "$EB/tls" "$EB/trabalho" "$EB/restic-cache"
+    install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 "$RAIZ"
+    install -d -o root -g "$USUARIO_APP" -m 0750 "$CONFIG_DIR"
+    # Só root lê etc/ (senha do banco e do restic do ensaio): os mestres do
+    # Nginx e do FPM leem a configuração como root, antes de trocar de usuário.
+    chmod 0700 "$ETC"
+
+    preparar_banco "$recriar"
+
+    msg "Copiando o código como o publicar.sh faria (rsync + publicar.filtro)"
+    # Na produção a origem é um clone limpo (o publicar.sh recusa arquivo
+    # fora do git). Aqui a origem é a árvore de trabalho, que pode ter de
+    # tudo — a primeira revisão achou um dump.rdb do Redis sendo servido
+    # pelo ensaio. Arquivo fora do git (não rastreado ou ignorado) não vai.
+    local fora_do_git=$RUN/fora-do-git.filtro
+    install -d -m 0755 "$RUN"
+    git -c safe.directory="$REPO" -C "$REPO" ls-files --others --directory \
+        | sed 's#^#- /#' >"$fora_do_git"
+    sincronizar_codigo "$REPO" "$RAIZ" --chown="$USUARIO_DEPLOY:$USUARIO_DEPLOY" --exclude-from="$fora_do_git"
+    local nao=0 f
+    for f in deploy webapp tests install.php .git config/config.php; do
+        [[ -e $RAIZ/$f ]] && { aviso "$f foi copiado e não deveria"; nao=1; }
+    done
+    [[ $nao -eq 0 ]] && ok "deploy/, webapp/, tests/, install.php, .git e config.php ficaram de fora"
+
+    escrever_config
+
+    msg "Permissões (permissoes.sh, o mesmo da produção)"
+    UNIFICAR_ENV=/nao-existe BASE="$EB" RAIZ="$RAIZ" CONFIG_DIR="$CONFIG_DIR" SESSOES_DIR="$EB/sessoes" \
+        BACKUPS_DIR="$EB/backups" USUARIO_APP="$USUARIO_APP" USUARIO_DEPLOY="$USUARIO_DEPLOY" \
+        bash "$VPS/permissoes.sh"
+
+    if [[ ! -f $EB/tls/cert.pem ]]; then
+        msg "Certificado autoassinado para $DOMINIO"
+        openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=$DOMINIO" \
+            -addext "subjectAltName=DNS:$DOMINIO" \
+            -keyout "$EB/tls/chave.pem" -out "$EB/tls/cert.pem" 2>/dev/null
+        chmod 0600 "$EB/tls/chave.pem"
+    fi
+
+    renderizar_tudo
+    parar >/dev/null 2>&1 || true
+    : >"$LOG/unificar.access.log"
+
+    msg "Subindo PHP-FPM $PHP_VERSAO e Nginx do ensaio"
+    "$FPM_BIN" -t -y "$ETC/php-fpm.conf" 2>&1 | tail -1
+    "$FPM_BIN" -y "$ETC/php-fpm.conf"
+    nginx -t -c "$ETC/nginx/nginx.conf" 2>&1 | tail -1
+    nginx -c "$ETC/nginx/nginx.conf"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [[ -S $SOCK ]] && break
+        sleep 0.3
+    done
+    ok "no ar: $URL (http em $PORTA_HTTP) — pids $(cat "$RUN/php-fpm.pid") (fpm) e $(cat "$RUN/nginx.pid") (nginx)"
+}
+
+parar() {
+    local p
+    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid"; do
+        if [[ -f $p ]] && kill -0 "$(cat "$p")" 2>/dev/null; then
+            kill "$(cat "$p")"
+        fi
+    done
+    sleep 1
+    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid"; do
+        rm -f "$p"
+    done
+    ok "Nginx, PHP-FPM e monitor do ensaio parados"
+}
+
+# ---------------------------------------------------------------------------
+# Os mesmos modelos com os valores da PRODUÇÃO (portas 80/443, IPv6, caminhos
+# de /srv/unificar e /etc/letsencrypt), só para nginx -t, php-fpm -t e
+# systemd-analyze. Nada sobe com isto: é a conferência de que o que o
+# provisionar.sh vai gravar no VPS é sintaticamente válido.
+validar_producao() {
+    local P=$ETC/producao rc=0
+    install -d -m 0700 "$P" "$P/systemd" "$P/pool.d"
+    msg "Modelos com os valores de PRODUÇÃO (só validação)"
+    # O trecho do PHP vai para $P (e não para /etc/nginx/snippets, que não é
+    # desta máquina): é a única outra linha, além das "listen", que difere do
+    # que o provisionar.sh grava.
+    renderizar "$VPS/nginx/unificar-php.conf" "$P/unificar-php.conf" \
+        FPM_SOCKET=/run/php/php8.4-fpm-unificar.sock HSTS_SEGUNDOS=31536000 || true
+    renderizar "$VPS/nginx/unificar.conf" "$P/site.conf" \
+        PORTA_HTTP=80 PORTA_HTTPS=443 \
+        LISTEN_HTTP_V6_PADRAO="listen [::]:80 default_server;" LISTEN_HTTPS_V6_PADRAO="listen [::]:443 ssl default_server;" \
+        LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
+        DOMINIO=portal.exemplo.com.br DOMINIOS_EXTRAS="www.portal.exemplo.com.br" SUFIXO_PORTA_HTTPS="" \
+        LOG_DIR="$P" ACME_RAIZ=/var/www/acme RAIZ=/srv/unificar/portal NGINX_PHP="$P/unificar-php.conf" \
+        CERT="$EB/tls/cert.pem" CHAVE="$EB/tls/chave.pem" HSTS_SEGUNDOS=31536000 || true
+    sed "s#include $ETC/nginx/unificar.conf;#include $P/site-teste.conf;#; s#pid $RUN/nginx.pid;#pid $P/nginx.pid;#" \
+        "$ETC/nginx/nginx.conf" >"$P/nginx.conf"
+    # O nginx -t abre (bind) as portas de verdade. Para o teste não encostar
+    # em 80/443 desta máquina, e porque o contêiner do ensaio não tem IPv6,
+    # a cópia testada troca só as linhas "listen"; o resto é o arquivo que
+    # vai para o VPS, byte a byte (site.conf).
+    sed -E 's/listen 80( |;)/listen 18081\1/; s/listen 443 /listen 18444 /; s/^( *)listen \[::\].*$/\1# (IPv6 fora do teste local)/' \
+        "$P/site.conf" >"$P/site-teste.conf"
+    nginx -t -c "$P/nginx.conf" 2>&1 | tail -2 || rc=1
+    renderizar "$VPS/php-fpm/unificar.conf" "$P/pool.d/unificar.conf" \
+        POOL=unificar USUARIO_APP="$USUARIO_APP" USUARIO_WEB="$USUARIO_WEB" \
+        FPM_SOCKET="$P/teste.sock" PHP_VERSAO=8.4 FPM_MAX_CHILDREN=24 FPM_LOG_DIR=/var/log \
+        FPM_ENV="; (nenhuma variável: o config.php é achado na pasta irmã /srv/unificar/portal-config)" \
+        SESSOES_DIR=/var/lib/php/sessoes-unificar RAIZ=/srv/unificar/portal || true
+    printf '[global]\npid = %s/fpm.pid\nerror_log = %s/fpm.log\ninclude = %s/pool.d/*.conf\n' "$P" "$P" "$P" >"$P/php-fpm.conf"
+    "$FPM_BIN" -t -y "$P/php-fpm.conf" 2>&1 | tail -1 || rc=1
+    local u
+    for u in unificar-cron.service unificar-cron.timer unificar-backup.service unificar-backup.timer \
+             unificar-restic-check.service unificar-restic-check.timer; do
+        # PHP_BIN do ensaio: o verify confere se o executável existe, e o 8.4
+        # não está instalado nesta máquina.
+        renderizar "$VPS/systemd/$u" "$P/systemd/$u" \
+            USUARIO_APP="$USUARIO_APP" RAIZ=/srv/unificar/portal PHP_BIN="$PHP_BIN" BACKUPS_DIR=/srv/unificar/backups \
+            BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho \
+            RESTIC_CACHE=/var/cache/unificar-restic || true
+    done
+    if SYSTEMD_UNIT_PATH="$P/systemd:" systemd-analyze verify "$P"/systemd/*.service "$P"/systemd/*.timer; then
+        ok "units de produção sem erro"
+    else
+        rc=1
+    fi
+    return $rc
+}
+
+validar() {
+    local rc=0
+    validar_producao || rc=1
+    msg "nginx -t"
+    nginx -t -c "$ETC/nginx/nginx.conf" || rc=1
+    msg "php-fpm$PHP_VERSAO -t"
+    "$FPM_BIN" -t -y "$ETC/php-fpm.conf" || rc=1
+    msg "systemd-analyze verify (units preenchidas)"
+    if command -v systemd-analyze >/dev/null; then
+        # SYSTEMD_UNIT_PATH: o timer acha o service ao lado; ":" no fim mantém
+        # o caminho padrão (para mariadb.service, network-online.target...).
+        if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC"/systemd/*.service "$ETC"/systemd/*.timer; then
+            ok "units sem erro"
+        else
+            rc=1
+        fi
+    else
+        aviso "systemd-analyze não disponível"
+    fi
+    msg "visudo -c (sudoers do deploy)"
+    visudo -cf "$ETC/sudoers.d/unificar-deploy" || rc=1
+    msg "MariaDB lê o 50-unificar.cnf (mariadbd --help com o arquivo)"
+    if /usr/sbin/mariadbd --defaults-file="$ETC/outros/50-unificar.cnf" --user=mysql --verbose --help 2>&1 \
+        | grep -qE '^collation-server +utf8mb4_unicode_ci'; then
+        ok "aceito por $(/usr/sbin/mariadbd --version | awk '{print $3}'), colação utf8mb4_unicode_ci"
+    else
+        aviso "o mariadbd recusou o 50-unificar.cnf"; rc=1
+    fi
+    msg "apt lê o 52unificar-unattended-upgrades"
+    if apt-config -c "$ETC/outros/52unificar-unattended-upgrades" dump 2>/dev/null | grep -q 'LP-PPA-ondrej-php'; then
+        ok "Origins-Pattern com o PPA do PHP"
+    else
+        aviso "apt-config não leu o arquivo"; rc=1
+    fi
+    msg "shellcheck em todos os .sh de deploy/vps"
+    if LC_ALL=C.UTF-8 shellcheck -x "$VPS"/*.sh "$VPS"/ensaio/*.sh "$VPS"/lib/*.sh; then
+        ok "shellcheck sem avisos"
+    else
+        rc=1
+    fi
+    return $rc
+}
+
+testar() {
+    local rc=0
+    [[ -S $SOCK ]] || erro "o ensaio não está no ar (rode: $0 subir)"
+    msg "smoke-test.sh contra $URL"
+    bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
+        --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" "$URL" || rc=1
+
+    msg "teste.php plantado em uploads/ (à mão, além do smoke-test)"
+    printf '%s\n' '<?php echo "EXECUTOU-" . (6 * 7);' >"$RAIZ/uploads/teste.php"
+    local cod corpo
+    cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o "$RUN/teste.out" \
+          -w '%{http_code}' "$URL/uploads/teste.php" || true)
+    corpo=$(head -c 200 "$RUN/teste.out" | tr -d '\n')
+    rm -f "$RAIZ/uploads/teste.php" "$RUN/teste.out"
+    if [[ ($cod == 403 || $cod == 404) && $corpo != *EXECUTOU-42* && $corpo != *"<?php"* ]]; then
+        ok "GET /uploads/teste.php → HTTP $cod; não executou e não entregou o fonte"
+    else
+        aviso "GET /uploads/teste.php → HTTP $cod, corpo: $corpo"; rc=1
+    fi
+
+    msg "Login como admin e telas dos módulos (conferir-telas.sh)"
+    UNIFICAR_SENHA='Admin@12345' bash "$VPS/conferir-telas.sh" --ip 127.0.0.1 -k \
+        --log-php "$RAIZ/storage/logs/php_errors.log" "$URL" || rc=1
+
+    testar_denuncia_error_log || rc=1
+    return $rc
+}
+
+# O error_log do Nginx grava IP e a requisição inteira quando há erro, e não
+# aceita condição como o access_log. O site desvia o canal de denúncias para
+# um bloco com error_log /dev/null (ver nginx/unificar.conf). Aqui se PROVOCA
+# o erro de verdade, nas duas formas que mais acontecem: o 413 de quem anexa
+# um arquivo grande demais, e o 502 de quando o PHP-FPM está fora (este
+# teste derruba o FPM do ensaio e o sobe de novo no fim).
+testar_denuncia_error_log() {
+    local rc=0 elog=$LOG/unificar.error.log m corpo novo
+    msg "Canal de denúncias fora do error_log do Nginx (413 e 502 provocados)"
+    m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    local antes
+    antes=$(stat -c %s "$elog" 2>/dev/null || echo 0)
+    local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}')
+    # Corpo de 56 MB, esparso (não ocupa disco): passa do client_max_body_size.
+    corpo=$RUN/corpo-grande.bin
+    truncate -s 56M "$corpo"
+    local cod
+    cod=$("${c[@]}" --data-binary "@$corpo" "$URL/index.php?m=rh&page=complaints&action=store&marca=den-$m" || true)
+    printf '    413 no envio da denúncia: HTTP %s\n' "$cod"
+    cod=$("${c[@]}" --data-binary "@$corpo" "$URL/index.php?m=rh&page=employees&marca=ctl-$m" || true)
+    printf '    413 numa tela comum (controle): HTTP %s\n' "$cod"
+    rm -f "$corpo"
+
+    kill "$(cat "$RUN/php-fpm.pid")" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -S $SOCK ]] || break; sleep 0.3; done
+    local u
+    for u in "index.php?m=rh&page=complaint_track&protocol=DEN-X&key=chave-$m&marca=den-$m" \
+             "?m=rh&page=my&tab=denuncias&marca=den-$m" \
+             "index.php?m=rh&p%61ge=complaint%5Ftrack&marca=den-$m" \
+             "index.php?m=rh&page=complaints&action=receipt&marca=den-$m"; do
+        cod=$("${c[@]}" "$URL/$u" || true)
+        printf '    502 com o FPM fora, %s: HTTP %s\n' "${u%%&marca=*}" "$cod"
+    done
+    cod=$("${c[@]}" "$URL/index.php?m=rh&page=dashboard&marca=ctl-$m" || true)
+    printf '    502 numa tela comum (controle): HTTP %s\n' "$cod"
+    "$FPM_BIN" -y "$ETC/php-fpm.conf"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -S $SOCK ]] && break; sleep 0.3; done
+
+    novo=$(tail -c +"$((antes + 1))" "$elog" 2>/dev/null || true)
+    if [[ $(grep -c "ctl-$m" <<<"$novo") -ge 2 ]]; then
+        ok "o 413 e o 502 da tela comum ESTÃO no error_log (o log certo está sendo lido)"
+    else
+        aviso "os controles não apareceram no error_log: o teste não prova nada"; rc=1
+    fi
+    if grep -qE "den-$m|complaint|denuncia|chave-$m" <<<"$novo"; then
+        aviso "uma requisição do canal de denúncias apareceu no error_log:"
+        grep -E "den-$m|complaint|denuncia|chave-$m" <<<"$novo" | sed 's/^/      /' >&2
+        rc=1
+    else
+        ok "nenhuma das requisições do canal (413 e 502) foi para o error_log"
+    fi
+    if [[ -S $SOCK ]]; then ok "PHP-FPM do ensaio de volta"; else aviso "o PHP-FPM do ensaio não voltou"; rc=1; fi
+    return $rc
+}
+
+# executar_na_caixa UNIT USUARIO RW_EXTRA -- comando...
+#
+# Imita o essencial do sandbox da unit, sem systemd: num namespace de
+# montagem próprio, o sistema de arquivos inteiro fica SOMENTE LEITURA
+# (ProtectSystem=strict), menos as ReadWritePaths LIDAS DA PRÓPRIA UNIT
+# preenchida; /tmp vira privado (PrivateTmp); o processo roda sem poder
+# ganhar privilégio (NoNewPrivileges), com o usuário e a umask da unit. Se o
+# cron precisasse gravar em algum lugar fora da lista, é aqui que falharia.
+executar_na_caixa() {
+    local unit=$1 usuario=$2
+    shift 2
+    local extra=()
+    while [[ $1 != -- ]]; do extra+=("$1"); shift; done
+    shift
+    local rw=() linha p
+    while IFS= read -r linha; do
+        for p in ${linha#ReadWritePaths=}; do
+            rw+=("${p#-}")
+        done
+    done < <(grep '^ReadWritePaths=' "$ETC/systemd/$unit")
+    rw+=("${extra[@]}")
+    local umask_unit dir_trab
+    umask_unit=$(grep '^UMask=' "$ETC/systemd/$unit" | cut -d= -f2)
+    dir_trab=$(grep '^WorkingDirectory=' "$ETC/systemd/$unit" | cut -d= -f2 || true)
+    printf '    caixa: somente leitura, menos: %s\n' "${rw[*]}"
+    unshare -m -- bash -s -- "$usuario" "${umask_unit:-0022}" "${dir_trab:-/}" "${#rw[@]}" "${rw[@]}" "$@" <<'CAIXA'
+set -euo pipefail
+usuario=$1 umask_unit=$2 dir_trab=$3 n=$4
+shift 4
+rw=("${@:1:$n}")
+shift "$n"
+mount --make-rprivate /
+for p in "${rw[@]}"; do
+    [[ -d $p ]] && mount --bind "$p" "$p"
+done
+mount -t tmpfs -o mode=1777,size=256m tmpfs /tmp
+mount -o remount,bind,ro /
+# Prova de que a caixa está fechada: gravar fora da lista TEM de falhar.
+if touch /var/tmp/.teste-caixa-$$ 2>/dev/null; then
+    rm -f /var/tmp/.teste-caixa-$$
+    echo "    ERRO: a caixa não ficou somente leitura" >&2
+    exit 97
+fi
+cd "$dir_trab"
+umask "$umask_unit"
+if [[ $usuario == root ]]; then
+    exec setpriv --no-new-privs -- "$@"
+fi
+exec setpriv --reuid="$usuario" --regid="$usuario" --init-groups --no-new-privs -- "$@"
+CAIXA
+}
+
+cron() {
+    local unit=$ETC/systemd/unificar-cron.service
+    [[ -f $unit ]] || erro "rode '$0 subir' antes"
+    local cmd
+    cmd=$(grep '^ExecStart=' "$unit" | cut -d= -f2-)
+    msg "Cron: o ExecStart da unit, como $USUARIO_APP, dentro da caixa"
+    printf '    ExecStart=%s\n' "$cmd"
+    local antes depois saida rc=0
+    antes=$(mariadb -N -B -e "SELECT setting_value FROM settings WHERE setting_key='cron.last_run_at'" "$DB" 2>/dev/null || true)
+    # shellcheck disable=SC2086  # o ExecStart é dividido em palavras, como o systemd faz
+    saida=$(executar_na_caixa unificar-cron.service "$USUARIO_APP" -- $cmd 2>&1) || rc=$?
+    printf '%s\n' "$saida" | sed 's/^/      /'
+    depois=$(mariadb -N -B -e "SELECT setting_value FROM settings WHERE setting_key='cron.last_run_at'" "$DB" 2>/dev/null || true)
+    if [[ $rc -eq 0 ]]; then ok "saiu com código 0"; else aviso "saiu com código $rc"; fi
+    if [[ -n $depois && $depois != "$antes" ]]; then ok "cron.last_run_at gravado: $depois"; else aviso "cron.last_run_at não mudou (${antes:-vazio})"; rc=1; fi
+    local m
+    for m in rh manutencao documentos; do
+        if grep -q "^\[$m\] executando" <<<"$saida" && ! grep -q "^\[$m\] ERRO" <<<"$saida"; then
+            ok "módulo $m rodou (subprocesso isolado)"
+        else
+            aviso "módulo $m não rodou limpo"; rc=1
+        fi
+    done
+    if grep -q 'AVISO: este servidor não permite abrir subprocesso' <<<"$saida"; then
+        aviso "o cron ficou sem isolamento de processo"; rc=1
+    fi
+    local trava=$RAIZ/storage/cron.lock
+    if [[ -f $trava ]]; then
+        ok "trava $(stat -c '%n %U:%G %a' "$trava")"
+    else
+        aviso "a trava storage/cron.lock não foi criada"; rc=1
+    fi
+    msg "Segunda execução ao mesmo tempo: a trava (flock) precisa barrar"
+    (
+        exec 8>"$trava"
+        flock 8
+        # shellcheck disable=SC2086
+        runuser -u "$USUARIO_APP" -- $cmd 2>&1 | tail -1 | sed 's/^/      /'
+    )
+    return $rc
+}
+
+backup() {
+    local envarq=$ETC/unificar.env senha=$ETC/restic.senha
+    [[ -s $senha ]] || (umask 077; openssl rand -base64 48 >"$senha")
+    install -d -m 0755 "$RUN/monitor"
+    : >"$RUN/monitor/ping-ensaio"
+    if [[ ! -f $RUN/monitor.pid ]] || ! kill -0 "$(cat "$RUN/monitor.pid")" 2>/dev/null; then
+        (cd "$RUN/monitor" && exec python3 -m http.server 18099 --bind 127.0.0.1 >"$LOG/monitor.log" 2>&1) &
+        echo $! >"$RUN/monitor.pid"
+        sleep 1
+    fi
+    (umask 077; cat >"$envarq" <<ENV
+# .env do ENSAIO (mesmas chaves do .env.example da produção)
+DOMINIO=$DOMINIO
+BASE=$EB
+RAIZ=$RAIZ
+CONFIG_DIR=$CONFIG_DIR
+DB_NOME=$DB
+RESTIC_REPOSITORY=$EB/restic-repo
+RESTIC_PASSWORD_FILE=$senha
+RESTIC_HOST=unificar-ensaio
+RESTIC_CACHE_DIR=$EB/restic-cache
+BACKUP_TRABALHO=$EB/trabalho
+PHP_BIN=$PHP_BIN
+MONITOR_URL=http://127.0.0.1:18099/ping-ensaio
+ENV
+    )
+    chown root:root "$envarq"
+    # Arquivos de mentira nas pastas de dados, para a restauração ter o que
+    # conferir além do banco (um público, dois privados).
+    install -d -o "$USUARIO_APP" -g "$USUARIO_APP" -m 0770 "$RAIZ/storage/uploads/rh/documents"
+    head -c 4096 /dev/urandom >"$RAIZ/storage/uploads/rh/documents/ensaio-atestado.pdf"
+    head -c 2048 /dev/urandom >"$RAIZ/uploads/chat/attachments/ensaio-anexo.bin"
+    head -c 1024 /dev/urandom >"$RAIZ/uploads/branding/ensaio-logo.png"
+    chown "$USUARIO_APP:$USUARIO_APP" "$RAIZ/storage/uploads/rh/documents/ensaio-atestado.pdf" \
+        "$RAIZ/uploads/chat/attachments/ensaio-anexo.bin" "$RAIZ/uploads/branding/ensaio-logo.png"
+    local rc=0
+    msg "backup.sh (dentro da caixa da unificar-backup.service + o repositório local)"
+    install -d -m 0700 "$EB/restic-repo"
+    UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh \
+        executar_na_caixa unificar-backup.service root "$EB/restic-repo" -- \
+        /usr/bin/env UNIFICAR_ENV="$envarq" UNIFICAR_LIB="$VPS/lib/comum.sh" "$EB/sbin/unificar-backup" || rc=1
+    msg "Segundo backup (incremental: quase nada novo sobe)"
+    UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-backup" 2>&1 | grep -E 'Added to the repo|snapshot .* saved|concluído' | sed 's/^/      /' || rc=1
+    if grep -q 'GET /ping-ensaio ' "$LOG/monitor.log"; then ok "o monitoramento recebeu o ping"; else aviso "o ping de monitoramento não chegou"; rc=1; fi
+    msg "backup.sh --conferir (restic check)"
+    UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-backup" --conferir || rc=1
+    UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-backup" --listar || rc=1
+    msg "restaurar-ensaio.sh (banco e pasta de ensaio, contagens por tabela)"
+    UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh bash "$VPS/restaurar-ensaio.sh" \
+        --banco unificar_vps_restauro_ensaio --pasta "$EB-restauro" || rc=1
+    return $rc
+}
+
+# O publicar.sh de verdade, em --simular, como o usuário de deploy: fetch,
+# checkout, php -l em todos os .php e o rsync em modo de ensaio contra a
+# pasta servida. Os passos com sudo/systemctl ficam de fora (não há systemd
+# aqui), mas são os mesmos comandos que o sudoers validado acima libera.
+publicar() {
+    local clone=$EB/repo conf=$EB/publicar.conf
+    msg "Clone do repositório em $clone (como no VPS: $USUARIO_DEPLOY é o dono)"
+    rm -rf -- "$clone" "$EB/origem.git"
+    # "origin" é um espelho nu do repositório, do deploy — como o GitHub
+    # seria no VPS (o git recusa buscar de um repositório de outro dono).
+    git clone --quiet --bare --no-hardlinks "$REPO" "$EB/origem.git"
+    git clone --quiet --no-hardlinks "$EB/origem.git" "$clone"
+    # deploy/vps ainda pode não estar commitado no repositório de origem:
+    # copia o da árvore de trabalho e faz um commit LOCAL, só no clone.
+    rsync -a --delete "$REPO/deploy/" "$clone/deploy/"
+    git -C "$clone" add -A deploy
+    if [[ -n $(git -C "$clone" status --porcelain -- deploy) ]]; then
+        git -C "$clone" -c user.name=ensaio -c user.email=ensaio@ensaio.test -c commit.gpgsign=false \
+            commit --quiet -m "ensaio: deploy/vps da árvore de trabalho"
+    fi
+    local alvo
+    alvo=$(git -C "$clone" rev-parse HEAD)
+    git -C "$clone" push --quiet origin "HEAD:refs/heads/ensaio"
+    chown -R "$USUARIO_DEPLOY:$USUARIO_DEPLOY" "$clone" "$EB/origem.git"
+    cat >"$conf" <<CONF
+BASE=$EB
+RAIZ=$RAIZ
+REPO=$clone
+RAMO=main
+DOMINIO=$DOMINIO:$PORTA_HTTPS
+PHP_VERSAO=$PHP_VERSAO
+PHP_BIN=$PHP_BIN
+USUARIO_APP=$USUARIO_APP
+USUARIO_DEPLOY=$USUARIO_DEPLOY
+CONF
+    chmod 0644 "$conf"
+    msg "unificar-publicar --simular --ref ${alvo:0:7} (como $USUARIO_DEPLOY)"
+    sudo -u "$USUARIO_DEPLOY" env UNIFICAR_PUBLICAR_CONF="$conf" HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
+        bash "$VPS/publicar.sh" --simular --ref "$alvo"
+    # O primeiro deploy leva a versão da hospedagem, que pode ser anterior a
+    # deploy/vps: o publicar.sh tem de cair no filtro instalado.
+    local antigo
+    antigo=$(git -c safe.directory="$clone" -C "$clone" log --format=%H -1 -- index.php)
+    if [[ -n $antigo ]] && ! git -c safe.directory="$clone" -C "$clone" cat-file -e "$antigo:deploy/vps/publicar.filtro" 2>/dev/null; then
+        msg "unificar-publicar --simular --ref ${antigo:0:7} (commit SEM deploy/vps)"
+        sudo -u "$USUARIO_DEPLOY" env UNIFICAR_PUBLICAR_CONF="$conf" UNIFICAR_LIB_DIR="$VPS" \
+            HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
+            bash "$VPS/publicar.sh" --simular --ref "$antigo"
+    fi
+}
+
+limpar() {
+    parar || true
+    mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`" || true
+    rm -rf -- "${EB:?}" "${EB:?}-restauro"
+    ok "pasta $EB e usuário do banco removidos (o banco $DB fica: apague com DROP DATABASE se quiser)"
+}
+
+case ${1:-} in
+    subir) shift; subir "$@" ;;
+    validar) validar ;;
+    testar) testar ;;
+    cron) cron ;;
+    backup) backup ;;
+    publicar) publicar ;;
+    parar) parar ;;
+    limpar) limpar ;;
+    tudo)
+        shift
+        rc=0
+        subir "$@" || rc=1
+        validar || rc=1
+        testar || rc=1
+        cron || rc=1
+        backup || rc=1
+        publicar || rc=1
+        parar
+        exit $rc ;;
+    *) sed -n '11,20p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
+esac

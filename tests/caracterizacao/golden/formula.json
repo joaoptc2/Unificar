@@ -2,6 +2,7 @@
   "alvo": "formula",
   "descricao": "Avaliador de fórmulas dos indicadores (Documentos): formula_evaluate, formula_validate e formula_extract_variables. Sem relógio e sem banco.",
   "formato": 1,
+  "php": "8.3",
   "datas_referencia": [
     "2027-01-31T10:00:00-03:00",
     "2027-02-28T10:00:00-03:00",
@@ -10,7 +11,7 @@
     "2028-01-01T00:30:00-03:00",
     "2028-02-29T10:00:00-03:00"
   ],
-  "resumo": {"casos": 192, "casos_com_hoje": 0},
+  "resumo": {"casos": 197, "casos_com_hoje": 0},
   "casos": [
     {
       "id": "evaluate/funcao/abs",
@@ -36,6 +37,11 @@
       "id": "evaluate/funcao/desconhecida",
       "entrada": {"expressao": "floor(2.5)", "funcao": "formula_evaluate", "variaveis": []},
       "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'floor' não definida."}}
+    },
+    {
+      "id": "evaluate/funcao/funcao_vezes_funcao",
+      "entrada": {"expressao": "sqrt(9) * abs(-2)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 6.0}
     },
     {
       "id": "evaluate/funcao/max",
@@ -81,6 +87,11 @@
       "id": "evaluate/funcao/nome_maiusculo",
       "entrada": {"expressao": "ABS(-1)", "funcao": "formula_evaluate", "variaveis": []},
       "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'ABS' não definida."}}
+    },
+    {
+      "id": "evaluate/funcao/potencia_de_funcao",
+      "entrada": {"expressao": "abs(-2) ^ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 4.0}
     },
     {
       "id": "evaluate/funcao/pow_nao_existe",
@@ -131,6 +142,21 @@
       "id": "evaluate/funcao/sem_parenteses",
       "entrada": {"expressao": "abs 5", "funcao": "formula_evaluate", "variaveis": []},
       "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/funcao/sem_parenteses_com_operador",
+      "entrada": {"expressao": "abs 5 + 1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 6.0}
+    },
+    {
+      "id": "evaluate/funcao/sem_parenteses_negativo",
+      "entrada": {"expressao": "abs -5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Argumentos insuficientes para abs()."}}
+    },
+    {
+      "id": "evaluate/funcao/sem_parenteses_virgula",
+      "entrada": {"expressao": "min 3, 4", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Vírgula fora de função."}}
     },
     {
       "id": "evaluate/funcao/sqrt",

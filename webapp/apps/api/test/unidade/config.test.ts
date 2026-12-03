@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { carregarConfig } from '../../src/config';
+
+const base = {
+  APP_URL: 'http://localhost:5173',
+  DB_USER: 'u',
+  DB_NAME: 'unificar',
+  SESSION_SECRET: 'x'.repeat(40),
+};
+
+describe('carregarConfig', () => {
+  it('aplica os padrões do PHP', () => {
+    const c = carregarConfig(base);
+    expect(c.SESSION_IDLE_SECONDS).toBe(28800);
+    expect(c.LOGIN_MAX_ATTEMPTS).toBe(5);
+    expect(c.LOGIN_LOCKOUT_MIN).toBe(15);
+    expect(c.BASE_PATH).toBe('/app');
+    expect(c.nomeCookieSessao).toBe('unificar_sessao');
+    expect(c.cookieSeguro).toBe(false);
+  });
+
+  it('em https usa cookie Secure com prefixo __Host-', () => {
+    const c = carregarConfig({ ...base, APP_URL: 'https://portal.exemplo.org' });
+    expect(c.cookieSeguro).toBe(true);
+    expect(c.nomeCookieSessao).toBe('__Host-unificar_sessao');
+    expect(c.origem).toBe('https://portal.exemplo.org');
+  });
+
+  it('recusa subir com configuração perigosa', () => {
+    expect(() => carregarConfig({ ...base, SESSION_SECRET: 'curto' })).toThrow(/SESSION_SECRET/);
+    expect(() => carregarConfig({ ...base, NODE_ENV: 'production' })).toThrow(/https/);
+    expect(() => carregarConfig({ ...base, BASE_PATH: 'app/' })).toThrow(/BASE_PATH/);
+    expect(() => carregarConfig({ ...base, MOODLE_ENABLED: '1' })).toThrow(/MOODLE_URL/);
+    expect(() => carregarConfig({ ...base, SESSION_MAX_SECONDS: '60' })).toThrow(/teto/);
+    const { DB_NAME: _, ...semBanco } = base;
+    expect(() => carregarConfig(semBanco)).toThrow(/DB_NAME/);
+  });
+});

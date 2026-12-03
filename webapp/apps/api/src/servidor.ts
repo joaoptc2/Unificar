@@ -1,0 +1,161 @@
+/**
+ * Montagem do servidor: a árvore de contextos (plugins encapsulados).
+ *
+ *   raiz ── helmet (CSP estrita), cookies, trustProxy só loopback,
+ *   │       negação por padrão (onRoute), erros em JSON, log sem dados
+ *   ├── {BASE_PATH}/api   no-store em TODA resposta, 404 em JSON
+ *   │   ├── PÚBLICO       rate limit, origem; sem sessão
+ *   │   ├── AUTENTICADO   origem, sessão, CSRF, troca de senha, permissão,
+ *   │   │                 auditoria — conta e módulos se registram aqui
+ *   │   └── SEM RASTRO    /sem-rastro: sem sessão, sem auditoria, sem log
+ *   └── {BASE_PATH}       ESTÁTICO: shell do PWA e manifesto
+ *
+ * Os três contextos da API são IRMÃOS: hooks e decorators de um não existem
+ * nos outros (encapsulamento do Fastify). É isso que torna o "sem rastro"
+ * uma garantia estrutural, e não uma convenção.
+ */
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import Fastify, { type FastifyError, type FastifyServerOptions } from 'fastify';
+import {
+  hasZodFastifySchemaValidationErrors,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { exigirDeclaracaoDeAcesso } from './contextos/acesso';
+import { contextoAutenticado } from './contextos/autenticado';
+import { contextoEstatico } from './contextos/estatico';
+import { contextoPublico } from './contextos/publico';
+import { contextoSemRastro } from './contextos/semRastro';
+import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro';
+import type { ModuloDefinido } from './nucleo/modulos';
+import { NAO_ENCONTRADO_API, type Dependencias } from './tipos';
+
+export interface OpcoesApp {
+  modulos: readonly ModuloDefinido[];
+  logger?: FastifyServerOptions['logger'];
+}
+
+export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
+  const { config } = deps;
+  // Os serializadores que tiram query string e valores de consulta do log
+  // (nucleo/logSeguro.ts) valem também quando o teste troca o destino ou o
+  // nível: as opções dele se somam a estas, não as substituem.
+  const logger: FastifyServerOptions['logger'] =
+    opcoes.logger === false
+      ? false
+      : {
+          level: config.LOG_LEVEL,
+          redact: CAMINHOS_OCULTOS_NO_LOG,
+          serializers: serializadoresDeLog,
+          ...(typeof opcoes.logger === 'object' ? opcoes.logger : {}),
+        };
+  const app = Fastify({
+    logger,
+    // Só o Nginx da própria máquina pode dizer qual é o IP do cliente. De
+    // qualquer outra origem o X-Forwarded-For é ignorado: senão o contador
+    // de força bruta por IP nunca acumularia (o defeito que Audit::ip() do
+    // PHP já corrigiu) e a auditoria gravaria IPs inventados. 'loopback' =
+    // 127.0.0.0/8 e ::1: com só 127.0.0.1, um Nginx que chegasse por ::1
+    // (upstream "localhost") faria TODOS os clientes parecerem um IP só — e
+    // cinco falhas de qualquer pessoa bloqueariam o login do hospital inteiro.
+    trustProxy: 'loopback',
+    // As rotas são todas declaradas; o HEAD automático de cada GET não
+    // acrescenta nada e dobraria as entradas na checagem de declaração.
+    exposeHeadRoutes: false,
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  app.decorate('deps', deps);
+
+  // Antes de qualquer register: o hook vale para as rotas de todos os filhos.
+  app.addHook('onRoute', exigirDeclaracaoDeAcesso);
+
+  await app.register(helmet, {
+    // CSP estrita, sem CDN: tudo vem do próprio app (Bootstrap e ícones são
+    // empacotados pelo Vite). Estilos dinâmicos (cores da marca) entram via
+    // CSSOM (element.style.setProperty), que style-src 'self' não bloqueia.
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        fontSrc: ["'self'"],
+        connectSrc: ["'self'"],
+        manifestSrc: ["'self'"],
+        workerSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"],
+        ...(config.cookieSeguro ? { upgradeInsecureRequests: [] } : {}),
+      },
+    },
+    // HSTS só faz sentido servido por https (o Nginx também o envia).
+    strictTransportSecurity: config.cookieSeguro ? { maxAge: 15552000, includeSubDomains: false } : false,
+    crossOriginEmbedderPolicy: false,
+  });
+  await app.register(cookie);
+
+  app.setErrorHandler((erro: FastifyError, req, reply) => {
+    if (hasZodFastifySchemaValidationErrors(erro)) {
+      return reply.code(400).send({ erro: 'validacao', mensagem: 'Dados inválidos na requisição.' });
+    }
+    if (erro.statusCode === 429) {
+      return reply.code(429).send({
+        erro: 'muitas_requisicoes',
+        mensagem: 'Muitas requisições. Aguarde um minuto e tente novamente.',
+      });
+    }
+    if (erro.statusCode && erro.statusCode >= 400 && erro.statusCode < 500) {
+      return reply.code(erro.statusCode).send({ erro: 'requisicao', mensagem: 'Requisição inválida.' });
+    }
+    req.log.error({ err: erro }, 'erro não tratado');
+    return reply.code(500).send({
+      erro: 'interno',
+      mensagem: 'Ocorreu um erro inesperado. O ocorrido foi registrado para o suporte de TI.',
+    });
+  });
+
+  app.setNotFoundHandler((_req, reply) =>
+    reply.code(404).type('text/plain; charset=utf-8').send('Não encontrado.'),
+  );
+
+  await app.register(
+    async (api) => {
+      // Resposta de API nunca vai para cache (navegador, proxy ou service
+      // worker): ela traz dados pessoais e de saúde. O hook mora no escopo da
+      // API, e não na raiz comparando req.url com o prefixo: o roteador
+      // decodifica a URL e "/app/%61pi/auth/me" chega à rota /api/auth/me,
+      // mas req.url continua cru — a comparação por texto deixava essa
+      // resposta (com o token CSRF) sair sem no-store.
+      api.addHook('onSend', async function semCacheNaApi(_req, reply, payload) {
+        reply.header('cache-control', 'no-store');
+        return payload;
+      });
+      // API desconhecida: 404 em JSON, com no-store. É uma rota curinga, e
+      // não um setNotFoundHandler, porque em produção o curinga do shell
+      // (/app/*, contexto estático) casaria antes de qualquer 404 — e o
+      // pedido cairia num contexto sem as garantias da API. As rotas
+      // declaradas sempre vencem o curinga (estático > parâmetro > curinga).
+      api.all('/*', { config: { public: true } }, (_req, reply) => reply.code(404).send(NAO_ENCONTRADO_API));
+      await api.register(contextoPublico, { modulos: opcoes.modulos });
+      await api.register(contextoAutenticado, { modulos: opcoes.modulos });
+      await api.register(contextoSemRastro, {
+        prefix: '/sem-rastro',
+        logLevel: 'silent',
+        modulos: opcoes.modulos,
+      });
+    },
+    { prefix: `${config.BASE_PATH}/api` },
+  );
+  await app.register(contextoEstatico, { prefix: config.BASE_PATH });
+
+  return app;
+}
+
+export type App = Awaited<ReturnType<typeof construirApp>>;

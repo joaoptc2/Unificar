@@ -19,8 +19,30 @@
 #                                            atravessa a pasta (segunda tranca)
 #    modules/documentos/logs, cache
 #                             unificar 0770  caminho fixo no código do módulo
+#    <base>/backups           unificar 0750  pacotes do backup interno do sistema
+#                                            (Core\Backup prefere a pasta IRMÃ da
+#                                            instalação; ver README)
 #    <base>/portal-config     root:unificar 0750 / config.php 0640
 #    sessões do PHP           unificar 0700
+#
+#  SEGURANÇA — este script roda como ROOT dentro de pastas que o usuário do
+#  site controla (ele pode apagar, renomear e criar qualquer coisa em
+#  storage/ e uploads/). A primeira versão fazia "chown unificar" e "chmod"
+#  como root nesses caminhos; o ensaio provou o furo: o site troca
+#  uploads/chat/emojis por um link para uma pasta do root, o próximo deploy
+#  roda este script, e a pasta do root passa a ser do site — com /etc ou
+#  /usr/local/sbin como alvo, é o site virando root. Por isso, aqui:
+#   - link simbólico no lugar de uma pasta que o script trata é RECUSADO
+#     (o script para, e alguém precisa olhar);
+#   - chown só com -h: nunca segue link, então trocar um arquivo por link no
+#     meio do caminho muda o dono do próprio link, e nada mais;
+#   - chmod e mkdir dentro das pastas do site rodam COMO o usuário do site
+#     (setpriv): chmod segue link, e um arquivo trocado por um link para
+#     /etc/shadow entre o find e o chmod viraria 0644 se fosse o root. Como o
+#     usuário do site, o kernel recusa. E o que ele pode mudar assim, ele já
+#     podia mudar sozinho.
+#  O mesmo vale para o usuário de deploy, dono do código: o "chmod o-w" do
+#  fim roda como ele.
 # ============================================================================
 set -euo pipefail
 
@@ -48,76 +70,148 @@ CONFIG_DIR=${CONFIG_DIR:-$BASE/portal-config}
 USUARIO_APP=${USUARIO_APP:-unificar}
 USUARIO_DEPLOY=${USUARIO_DEPLOY:-deploy}
 SESSOES_DIR=${SESSOES_DIR:-/var/lib/php/sessoes-unificar}
+BACKUPS_DIR=${BACKUPS_DIR:-$BASE/backups}
 
 # Subpastas do RH que o código declara públicas (Upload::$publicSubdirs).
 RH_PUBLICAS=(employees photos announcements rewards)
 
-id "$USUARIO_APP" >/dev/null 2>&1 || { echo "usuário $USUARIO_APP não existe (rode o provisionar.sh)." >&2; exit 1; }
-[[ -d $RAIZ ]] || { echo "pasta do portal não existe: $RAIZ" >&2; exit 1; }
-
-# pasta CAMINHO DONO GRUPO MODO — cria se faltar e acerta dono/modo.
-pasta() {
-    install -d -o "$2" -g "$3" -m "$4" "$1"
-    chown "$2:$3" "$1"
-    chmod "$4" "$1"
+recusar() {
+    echo "unificar-permissoes: $*" >&2
+    exit 1
 }
 
-# arvore CAMINHO MODO_PASTA MODO_ARQUIVO — dono do app em tudo dentro.
+id "$USUARIO_APP" >/dev/null 2>&1 || recusar "usuário $USUARIO_APP não existe (rode o provisionar.sh)."
+[[ -d $RAIZ && ! -L $RAIZ ]] || recusar "pasta do portal não existe (ou é link): $RAIZ"
+
+# como_app / como_deploy COMANDO... — roda como o usuário, sem shell e sem
+# PAM (setpriv, e não sudo/runuser: nada de sessão aberta no journal a cada
+# arquivo).
+como_app() {
+    setpriv --reuid="$USUARIO_APP" --regid="$USUARIO_APP" --init-groups -- "$@"
+}
+como_deploy() {
+    setpriv --reuid="$USUARIO_DEPLOY" --regid="$USUARIO_DEPLOY" --init-groups -- "$@"
+}
+
+# sem_link CAMINHO — recusa link simbólico no lugar de pasta/arquivo tratado.
+sem_link() {
+    [[ ! -L $1 ]] || recusar "$1 é um LINK SIMBÓLICO (para $(readlink -- "$1")). Nenhuma pasta de dados do portal é link: isto é engano de quem mexeu à mão ou sinal de invasão pelo usuário do site. Investigue antes de rodar de novo."
+}
+
+# pasta_app CAMINHO MODO — pasta do usuário do site: cria se faltar e acerta
+# dono e modo, sem nunca seguir link (ver SEGURANÇA no cabeçalho).
+pasta_app() {
+    local d=$1 modo=$2
+    sem_link "$d"
+    if [[ ! -e $d ]]; then
+        # Numa pasta-mãe do root ou do deploy (lista FIXA abaixo), quem cria
+        # é o root — ali o site não tem como trocar nada por baixo. Em
+        # qualquer outra (dentro de storage/ e uploads/), quem cria é o
+        # próprio site: se a mãe tiver sido trocada por um link para /etc
+        # entre uma verificação e outra, o mkdir dele falha, e o do root
+        # teria criado uma pasta do site dentro de /etc. A decisão é pelo
+        # NOME da mãe, nunca por um teste no disco que o site pudesse
+        # adulterar.
+        case $(dirname -- "$d") in
+            "$RAIZ" | "$BASE" | "$RAIZ/modules/documentos" | "$(dirname -- "$SESSOES_DIR")")
+                mkdir -m "$modo" -- "$d" ;;
+            *)
+                como_app mkdir -m "$modo" -- "$d" ;;
+        esac
+    fi
+    [[ -d $d && ! -L $d ]] || recusar "$d não é uma pasta"
+    chown -h "$USUARIO_APP:$USUARIO_APP" -- "$d"
+    como_app chmod "$modo" -- "$d"
+}
+
+# arvore CAMINHO MODO_PASTA MODO_ARQUIVO [PULAR ...] — dono do app em tudo
+# dentro, menos nas subpastas PULAR (tratadas à parte, com modo próprio).
 # Só toca no que está diferente: numa pasta de uploads com milhares de
-# arquivos, reescrever tudo a cada deploy seria lento e sujaria o mtime.
+# arquivos, reescrever tudo a cada deploy seria lento e sujaria o ctime.
+# As privadas são PULADAS em vez de "abertas e fechadas de novo": no meio do
+# caminho elas ficariam legíveis pelo Nginx, e é justamente o que se quer
+# impedir. O find nunca desce por link (-P, o padrão).
 arvore() {
     local dir=$1 mp=$2 ma=$3
-    find "$dir" \( -not -user "$USUARIO_APP" -o -not -group "$USUARIO_APP" \) \
+    shift 3
+    local poda=() p
+    for p in "$@"; do
+        poda+=(-path "$p" -prune -o)
+    done
+    # Dono: root, só com -h.
+    find "$dir" "${poda[@]}" \( -not -user "$USUARIO_APP" -o -not -group "$USUARIO_APP" \) \
         -exec chown -h "$USUARIO_APP:$USUARIO_APP" {} +
-    find "$dir" -type d -not -perm "$mp" -exec chmod "$mp" {} +
-    find "$dir" -type f -not -perm "$ma" -exec chmod "$ma" {} +
+    # Modo: como o usuário do site. Pastas com "\;" (uma a uma, ANTES de o
+    # find entrar nelas): uma pasta sem permissão de leitura é consertada
+    # antes de ser lida. Arquivos em lote.
+    como_app find "$dir" "${poda[@]}" -type d -not -perm "$mp" -exec chmod "$mp" {} \;
+    como_app find "$dir" "${poda[@]}" -type f -not -perm "$ma" -exec chmod "$ma" {} +
 }
 
 # ---- storage/ ----------------------------------------------------------------
-pasta "$RAIZ/storage" "$USUARIO_APP" "$USUARIO_APP" 0770
+pasta_app "$RAIZ/storage" 0770
 for sub in logs cache backups uploads; do
-    pasta "$RAIZ/storage/$sub" "$USUARIO_APP" "$USUARIO_APP" 0770
+    pasta_app "$RAIZ/storage/$sub" 0770
 done
 arvore "$RAIZ/storage" 0770 0660
 
 # ---- uploads/ ----------------------------------------------------------------
-pasta "$RAIZ/uploads" "$USUARIO_APP" "$USUARIO_APP" 0755
+pasta_app "$RAIZ/uploads" 0755
 for sub in branding chat chat/emojis chat/avatars rh; do
-    pasta "$RAIZ/uploads/$sub" "$USUARIO_APP" "$USUARIO_APP" 0755
+    pasta_app "$RAIZ/uploads/$sub" 0755
 done
-arvore "$RAIZ/uploads" 0755 0644
 
-# Privadas: dono só o app, sem travessia para o www-data.
+# Privadas: dono só o app, sem travessia para o www-data. Mesmo que uma regra
+# do Nginx fosse apagada, o disco recusaria (segunda tranca, como o .htaccess
+# de cada uma fazia na hospedagem).
 privadas=("$RAIZ/uploads/chat/attachments" "$RAIZ/uploads/documentos" "$RAIZ/uploads/rh/announcement_files")
-pasta "$RAIZ/uploads/chat/attachments" "$USUARIO_APP" "$USUARIO_APP" 0750
-pasta "$RAIZ/uploads/documentos" "$USUARIO_APP" "$USUARIO_APP" 0750
-pasta "$RAIZ/uploads/rh/announcement_files" "$USUARIO_APP" "$USUARIO_APP" 0750
 for d in "$RAIZ"/uploads/rh/*/; do
+    d=${d%/}
+    sem_link "$d"
     [[ -d $d ]] || continue
     nome=$(basename "$d")
     publica=0
     for p in "${RH_PUBLICAS[@]}"; do [[ $nome == "$p" ]] && publica=1; done
     if [[ $publica -eq 0 ]]; then
-        privadas+=("${d%/}")
+        privadas+=("$d")
     fi
 done
+# Sem duplicatas (announcement_files aparece nas duas listas).
+mapfile -t privadas < <(printf '%s\n' "${privadas[@]}" | sort -u)
+
+arvore "$RAIZ/uploads" 0755 0644 "${privadas[@]}"
 for d in "${privadas[@]}"; do
+    pasta_app "$d" 0750
     arvore "$d" 0750 0640
 done
 
 # ---- modules/documentos (caminhos fixos no código do módulo) -----------------
 if [[ -d $RAIZ/modules/documentos ]]; then
     for sub in logs cache; do
-        pasta "$RAIZ/modules/documentos/$sub" "$USUARIO_APP" "$USUARIO_APP" 0770
+        pasta_app "$RAIZ/modules/documentos/$sub" 0770
         arvore "$RAIZ/modules/documentos/$sub" 0770 0660
     done
 fi
 
+# ---- pacotes do backup interno, FORA da raiz servida ----------------------------
+# O Core\Backup grava em dirname(BASE_PATH)/backups quando consegue criar e
+# gravar ali, e só cai em storage/backups se não conseguir. Criar a pasta
+# aqui, com o dono certo, é o que faz a tela e o cron concordarem sobre onde
+# os pacotes estão (o README manda fixar backup.path no config.php também).
+pasta_app "$BACKUPS_DIR" 0750
+arvore "$BACKUPS_DIR" 0750 0640
+
 # ---- configuração fora da raiz servida ---------------------------------------
-pasta "$CONFIG_DIR" root "$USUARIO_APP" 0750
-if [[ -f $CONFIG_DIR/config.php ]]; then
-    chown root:"$USUARIO_APP" "$CONFIG_DIR/config.php"
-    chmod 0640 "$CONFIG_DIR/config.php"
+# Pasta do root (o site só lê): aqui o root pode agir direto, porque nem o
+# site nem o deploy gravam em BASE nem em CONFIG_DIR.
+sem_link "$CONFIG_DIR"
+[[ -d $CONFIG_DIR ]] || mkdir -m 0750 -- "$CONFIG_DIR"
+chown -h root:"$USUARIO_APP" -- "$CONFIG_DIR"
+chmod 0750 -- "$CONFIG_DIR"
+if [[ -e $CONFIG_DIR/config.php ]]; then
+    sem_link "$CONFIG_DIR/config.php"
+    chown -h root:"$USUARIO_APP" -- "$CONFIG_DIR/config.php"
+    chmod 0640 -- "$CONFIG_DIR/config.php"
 fi
 if [[ -f $RAIZ/config/config.php ]]; then
     echo "AVISO: existe $RAIZ/config/config.php DENTRO da raiz servida." >&2
@@ -125,22 +219,32 @@ if [[ -f $RAIZ/config/config.php ]]; then
 fi
 
 # ---- sessões do PHP ----------------------------------------------------------
-pasta "$SESSOES_DIR" "$USUARIO_APP" "$USUARIO_APP" 0700
+pasta_app "$SESSOES_DIR" 0700
+
+# ---- links simbólicos nas pastas de dados --------------------------------------
+# Nenhum upload legítimo é link, e o Nginx não segue link em uploads/
+# (disable_symlinks). Um link lá dentro é sinal de algo errado: só avisa
+# (apagar evidência não é papel deste script).
+links=$(find "$RAIZ/storage" "$RAIZ/uploads" -type l -print 2>/dev/null | head -20)
+if [[ -n $links ]]; then
+    echo "AVISO: links simbólicos dentro das pastas de dados (primeiros 20) — investigue:" >&2
+    printf '  %s\n' "$links" >&2
+fi
 
 # ---- o código não pode ser gravável pelo site --------------------------------
 # Procura fora das pastas de dados qualquer coisa do usuário do site ou
 # gravável por outros. Não "conserta" dono de código: isso esconderia um
-# deploy feito do jeito errado. Só avisa — e tira a escrita de "outros".
-gravaveis=$(find "$RAIZ" \
-    \( -path "$RAIZ/storage" -o -path "$RAIZ/uploads" \
-       -o -path "$RAIZ/modules/documentos/logs" -o -path "$RAIZ/modules/documentos/cache" \) -prune \
+# deploy feito do jeito errado. Só avisa — e tira a escrita de "outros" do
+# que é do deploy, COMO o deploy (o mesmo motivo do chmod como o site acima).
+podar_dados=(\( -path "$RAIZ/storage" -o -path "$RAIZ/uploads"
+             -o -path "$RAIZ/modules/documentos/logs" -o -path "$RAIZ/modules/documentos/cache" \) -prune)
+gravaveis=$(find "$RAIZ" "${podar_dados[@]}" \
     -o \( -user "$USUARIO_APP" -o -perm -o+w \) -print 2>/dev/null | head -20)
 if [[ -n $gravaveis ]]; then
     echo "AVISO: arquivos de CÓDIGO graváveis pelo site ou por qualquer um (primeiros 20):" >&2
     printf '  %s\n' "$gravaveis" >&2
-    find "$RAIZ" \
-        \( -path "$RAIZ/storage" -o -path "$RAIZ/uploads" \) -prune \
-        -o -perm -o+w -not -type l -exec chmod o-w {} + 2>/dev/null || true
+    como_deploy find "$RAIZ" "${podar_dados[@]}" \
+        -o -user "$USUARIO_DEPLOY" -perm -o+w -not -type l -exec chmod o-w {} + 2>/dev/null || true
 fi
 
 echo "permissões conferidas em $RAIZ"

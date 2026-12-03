@@ -1,0 +1,124 @@
+/**
+ * Configuração por variáveis de ambiente, validada com Zod na partida.
+ *
+ * O servidor se recusa a subir com configuração inválida: um SESSION_SECRET
+ * curto ou um APP_URL sem https em produção não são detalhes para descobrir
+ * depois, no primeiro login. Os nomes espelham o config.php do PHP onde há
+ * equivalente (security.session_lifetime → SESSION_IDLE_SECONDS,
+ * security.login_max_attempts → LOGIN_MAX_ATTEMPTS, ...), e os padrões são
+ * os mesmos valores.
+ */
+import { z } from 'zod';
+
+const booleano = z
+  .enum(['0', '1', 'true', 'false', 'sim', 'nao'])
+  .transform((v) => v === '1' || v === 'true' || v === 'sim');
+
+const EsquemaAmbiente = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    HOST: z.string().default('127.0.0.1'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+    /** Endereço público do app (origem dos navegadores). Ex.: https://portal.hospital.org.br */
+    APP_URL: z.url(),
+    /** Prefixo sob o qual o app novo vive nesta fase (o PHP fica com o resto). */
+    BASE_PATH: z
+      .string()
+      .regex(/^\/[a-z0-9-]+$/, 'BASE_PATH deve ser algo como /app (uma barra, sem barra final)')
+      .default('/app'),
+    /** Nome de reserva da marca, como app.name no config.php. */
+    APP_NAME: z.string().min(1).default('Portal Corporativo'),
+    /** Onde mora o PHP, para os módulos ainda não migrados (links do menu). */
+    LEGACY_URL: z.string().default('/'),
+
+    DB_HOST: z.string().default('localhost'),
+    DB_PORT: z.coerce.number().int().default(3306),
+    /** Socket Unix do MariaDB; quando definido, vence DB_HOST/DB_PORT. */
+    DB_SOCKET: z.string().optional(),
+    DB_USER: z.string().min(1),
+    DB_PASSWORD: z.string().default(''),
+    DB_NAME: z.string().regex(/^[A-Za-z0-9_]{1,64}$/),
+
+    REDIS_URL: z.string().default('redis://127.0.0.1:6379'),
+    /** Prefixo de todas as chaves no Redis (isola instalações e testes). */
+    REDIS_PREFIX: z.string().default('unificar:'),
+
+    /** Segredo das chaves de sessão no Redis (HMAC do ID). Mínimo 32 caracteres. */
+    SESSION_SECRET: z.string().min(32, 'SESSION_SECRET precisa de pelo menos 32 caracteres'),
+    /** Inatividade máxima — security.session_lifetime do PHP (8 h). */
+    SESSION_IDLE_SECONDS: z.coerce.number().int().positive().default(28800),
+    /** Teto absoluto da sessão, mesmo com uso contínuo (12 h). */
+    SESSION_MAX_SECONDS: z.coerce.number().int().positive().default(43200),
+
+    LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+    LOGIN_LOCKOUT_MIN: z.coerce.number().int().positive().default(15),
+    /** Teto de requisições por minuto e por IP nas rotas de login e 2FA. */
+    RATE_LIMIT_LOGIN_PER_MIN: z.coerce.number().int().positive().default(20),
+    /** Teto de requisições por minuto e por IP no restante do contexto público. */
+    RATE_LIMIT_PUBLIC_PER_MIN: z.coerce.number().int().positive().default(120),
+
+    MOODLE_ENABLED: booleano.default(false),
+    MOODLE_URL: z.string().default(''),
+    MOODLE_SERVICE: z.string().default('moodle_mobile_app'),
+    MOODLE_ADMIN_TOKEN: z.string().default(''),
+    MOODLE_LINK_LABEL: z.string().default('Moodle'),
+
+    /** Pasta do build do web (apps/web/dist). Sem ela, a API não serve o shell. */
+    WEB_DIST: z.string().optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {
+      ctx.addIssue({ code: 'custom', path: ['APP_URL'], message: 'em produção o APP_URL precisa ser https' });
+    }
+    if (v.NODE_ENV === 'production' && /troque|exemplo|change-me/i.test(v.SESSION_SECRET)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SESSION_SECRET'],
+        message: 'troque o SESSION_SECRET de exemplo',
+      });
+    }
+    if (v.SESSION_MAX_SECONDS < v.SESSION_IDLE_SECONDS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SESSION_MAX_SECONDS'],
+        message: 'o teto absoluto não pode ser menor que a inatividade',
+      });
+    }
+    if (v.MOODLE_ENABLED && !/^https?:\/\//.test(v.MOODLE_URL)) {
+      ctx.addIssue({ code: 'custom', path: ['MOODLE_URL'], message: 'MOODLE_ENABLED exige MOODLE_URL' });
+    }
+  });
+
+export type Ambiente = z.infer<typeof EsquemaAmbiente>;
+
+export interface Config extends Ambiente {
+  /** Origem (esquema://host:porta) do APP_URL, usada na checagem de Origin. */
+  origem: string;
+  /** https → cookies Secure e prefixo __Host-. */
+  cookieSeguro: boolean;
+  nomeCookieSessao: string;
+  nomeCookie2fa: string;
+}
+
+export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const r = EsquemaAmbiente.safeParse(env);
+  if (!r.success) {
+    throw new Error(`Configuração inválida:\n${z.prettifyError(r.error)}`);
+  }
+  const a = r.data;
+  const url = new URL(a.APP_URL);
+  const seguro = url.protocol === 'https:';
+  // __Host- exige Secure, Path=/ e nenhum Domain: o navegador recusa o
+  // cookie se qualquer um faltar. Em desenvolvimento sobre http não há
+  // Secure, então o nome é outro (e o navegador aceita).
+  const prefixo = seguro ? '__Host-' : '';
+  return {
+    ...a,
+    origem: url.origin,
+    cookieSeguro: seguro,
+    nomeCookieSessao: `${prefixo}unificar_sessao`,
+    nomeCookie2fa: `${prefixo}unificar_2fa`,
+  };
+}

@@ -1,0 +1,68 @@
+/**
+ * Tipos compartilhados pelos contextos e a ampliação dos tipos do Fastify.
+ */
+import type { Redis } from 'ioredis';
+import type { Banco } from '@unificar/db';
+import type { PermKey, Slug } from '@unificar/shared';
+import type { Config } from './config';
+import type { LinhaUsuario } from './nucleo/moodle';
+import type { ArmazemSessoes, DadosSessao } from './nucleo/sessao';
+import type { Permissoes } from './nucleo/permissoes';
+import type { RegistroAuditoria } from './nucleo/auditoria';
+
+/**
+ * Valor de config.perm para rotas que exigem login mas nenhuma permissão de
+ * módulo (o próprio usuário: /me, /logout, /senha). Explícito de propósito:
+ * "esqueci de declarar" e "qualquer usuário logado" não podem parecer iguais.
+ */
+export const QUALQUER_USUARIO = '@logado' as const;
+
+export type PermRota = PermKey | readonly PermKey[] | typeof QUALQUER_USUARIO;
+
+/** Corpo do 404 de toda URL desconhecida sob {BASE_PATH}/api. */
+export const NAO_ENCONTRADO_API = { erro: 'nao_encontrado', mensagem: 'Recurso não encontrado.' } as const;
+
+export interface Dependencias {
+  config: Config;
+  banco: Banco;
+  redis: Redis;
+  sessoes: ArmazemSessoes;
+}
+
+export type Auditar = (
+  acao: string,
+  entidade?: string | null,
+  entidadeId?: string | number | null,
+  detalhes?: RegistroAuditoria['detalhes'],
+) => Promise<void>;
+
+/** O que o contexto autenticado garante em toda requisição que passou pelos hooks. */
+export interface ContextoAutenticado {
+  idSessao: string;
+  sessao: DadosSessao;
+  usuario: LinhaUsuario;
+  permissoes: Permissoes;
+  auditar: Auditar;
+}
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** Permissão exigida (contexto autenticado). Lista = basta UMA delas. */
+    perm?: PermRota;
+    /** Rota sem login (contextos público, estático e sem rastro). */
+    public?: boolean;
+    /** Liberada mesmo com troca de senha obrigatória pendente. */
+    liberadaNaTrocaDeSenha?: boolean;
+    /** Módulo dono da rota (preenchido pelo registro de módulos; vai para audit_log.module). */
+    modulo?: Slug;
+  }
+
+  interface FastifyInstance {
+    deps: Dependencias;
+  }
+
+  interface FastifyRequest {
+    /** Presente só no contexto autenticado. Use autenticado(req). */
+    contextoAutenticado: ContextoAutenticado | null;
+  }
+}

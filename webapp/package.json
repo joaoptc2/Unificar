@@ -1,0 +1,31 @@
+{
+  "name": "unificar-webapp",
+  "private": true,
+  "description": "Código novo do Unificar (TypeScript ponta a ponta), convivendo com o PHP pelo padrão strangler.",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @unificar/api --filter @unificar/web run dev",
+    "build": "pnpm --filter @unificar/web run build && pnpm --filter @unificar/api run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "pnpm -r run test",
+    "e2e": "pnpm build && pnpm --filter @unificar/web run e2e",
+    "gerar:permkeys": "node scripts/gerar-permkeys.mjs",
+    "verificar:permkeys": "node scripts/gerar-permkeys.mjs --verificar"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

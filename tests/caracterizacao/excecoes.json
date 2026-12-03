@@ -1,0 +1,5 @@
+{
+  "formato": 1,
+  "nota": "Divergências do golden APROVADAS pelo dono. O golden nunca é editado à mão: um caso aqui diz que, para aquele id, a saída nova (saida_esperada) também é aceita — no verificar.php (PHP corrigido) e no comparador do porte em TypeScript. Campos obrigatórios: alvo, id, tipo ('bug_corrigido' | 'mudanca_de_regra'), motivo, aprovado_por, aprovado_em (AAAA-MM-DD); opcional: saida_esperada (mesmo formato do campo 'saida' do golden), referencia (chamado/PR). Ver README.md.",
+  "excecoes": []
+}

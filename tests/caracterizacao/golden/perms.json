@@ -2,8 +2,9 @@
   "alvo": "perms",
   "descricao": "Micropermissões (Core\\Perms): catálogo e curingas, matriz módulo × preset aplicada por grupo e por usuário, effective() por usuário × módulo com grupos, concessões, negação, admin global e o módulo \"todos\", dependência de ordem do cache, sessão, usersWith, can/hasAny, inheritedFor e setUserGrants/setGroupGrants.",
   "formato": 1,
+  "php": "8.3",
   "datas_referencia": ["2027-01-31T10:00:00-03:00", "2027-02-28T10:00:00-03:00", "2027-04-30T10:00:00-03:00", "2027-12-31T23:30:00-03:00", "2028-01-01T00:30:00-03:00", "2028-02-29T10:00:00-03:00"],
-  "resumo": {"casos": 416, "casos_com_hoje": 0},
+  "resumo": {"casos": 695, "casos_com_hoje": 0},
   "meta": {
     "catalogo_allKeys": {
       "chat": [
@@ -264,6 +265,8 @@
         "signatures.create"
       ]
     },
+    "chaves_fora_de_qualquer_preset": {"chat": [], "documentos": [], "enfermagem": [], "intranet": [], "manutencao": [], "meu": [], "planejamento": [], "rh": []},
+    "chaves_por_modulo": {"chat": 19, "documentos": 33, "enfermagem": 6, "intranet": 12, "manutencao": 52, "meu": 15, "planejamento": 20, "rh": 91},
     "modulos_todos": ["meu"],
     "nota": "catalogo_allKeys está na ordem do manifesto (é a ordem que allKeys e expand(\"*\") devolvem). Os conjuntos efetivos vão para o golden como listas em ordem crescente (strcmp): effective() devolve um conjunto {chave: true}, sem ordem.",
     "presets": {
@@ -441,6 +444,7 @@
         "visualizador": ["dashboard.view", "employees.view", "birthdays.view", "announcements.view"]
       }
     },
+    "total_chaves": 248,
     "total_modulos": 8,
     "total_presets": 29
   },
@@ -568,6 +572,2878 @@
     {"id": "can/9019/rh/complaints.create", "entrada": {"chave": "complaints.create", "funcao": "Perms::can", "modulo": "rh", "usuario": 9019}, "saida": {"retorno": false}},
     {"id": "can/9019/rh/complaints.view", "entrada": {"chave": "complaints.view", "funcao": "Perms::can", "modulo": "rh", "usuario": 9019}, "saida": {"retorno": true}},
     {"id": "can/99999/meu/agenda.view", "entrada": {"chave": "agenda.view", "funcao": "Perms::can", "modulo": "meu", "usuario": 99999}, "saida": {"retorno": true}},
+    {"id": "catalog/RH", "entrada": {"funcao": "Perms::catalog", "modulo": "RH"}, "saida": {"retorno": []}},
+    {
+      "id": "catalog/chat",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "chat"},
+      "saida": {
+        "retorno": {
+          "categories": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Categorias de canais (configuração)"},
+          "channels": {"actions": {"create": "Criar", "delete": "Arquivar", "edit": "Editar (configurações/membros)", "view": "Visualizar"}, "label": "Canais"},
+          "chat": {
+            "actions": {
+              "create": "Enviar mensagens",
+              "delete": "Excluir próprias mensagens",
+              "edit": "Editar próprias mensagens",
+              "moderate": "Moderar: fixar/excluir de terceiros",
+              "view": "Visualizar"
+            },
+            "label": "Chat (mensagens)"
+          },
+          "emojis": {"actions": {"create": "Criar", "delete": "Excluir", "view": "Visualizar"}, "label": "Emojis personalizados (configuração)"},
+          "search": {"actions": {"view": "Visualizar"}, "label": "Busca de mensagens"},
+          "settings": {"actions": {"edit": "Alterar", "view": "Visualizar"}, "label": "Mensagens (configuração)"}
+        }
+      }
+    },
+    {
+      "id": "catalog/documentos",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "documentos"},
+      "saida": {
+        "retorno": {
+          "actions": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Planos de ação"},
+          "categories": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Categorias de documentos (configuração)"},
+          "dashboard": {"actions": {"view": "Visualizar"}, "label": "Dashboard (inclui conformidade)"},
+          "documents": {
+            "actions": {
+              "acknowledge": "Dar ciência",
+              "approve": "Aprovar/Reprovar",
+              "create": "Criar (upload ou editor)",
+              "delete": "Excluir",
+              "edit": "Editar",
+              "export": "Exportar / imprimir PDF",
+              "view": "Visualizar"
+            },
+            "label": "Documentos (controlados e não controlados)"
+          },
+          "indicators": {
+            "actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "export": "Exportar", "import": "Importar", "record": "Lançar dados", "view": "Visualizar"},
+            "label": "Indicadores (painel unificado)"
+          },
+          "layouts": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Layouts de documentos (padronização)"},
+          "sectors": {
+            "actions": {
+              "assign": "Incluir/remover usuários no setor",
+              "create": "Criar",
+              "delete": "Excluir",
+              "edit": "Editar",
+              "view": "Visualizar",
+              "view_all": "Ver TODOS os setores (ignora o vínculo do usuário)"
+            },
+            "label": "Setores (configuração)"
+          }
+        }
+      }
+    },
+    {
+      "id": "catalog/enfermagem",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "enfermagem"},
+      "saida": {
+        "retorno": {
+          "ccih": {
+            "actions": {
+              "classify": "Avaliação da CCIH (classificação ANVISA e notificação)",
+              "config": "Gerenciar as listas (procedimentos e médicos)",
+              "export": "Exportar / imprimir o relatório de indicadores",
+              "import": "Importar cirurgias de planilha",
+              "manage": "Cadastrar cirurgias e registrar ligações/questionário",
+              "view": "Ver a vigilância, o painel e o relatório"
+            },
+            "label": "Busca Fonada (vigilância pós-alta)"
+          }
+        }
+      }
+    },
+    {"id": "catalog/inexistente", "entrada": {"funcao": "Perms::catalog", "modulo": "inexistente"}, "saida": {"retorno": []}},
+    {
+      "id": "catalog/intranet",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "intranet"},
+      "saida": {
+        "retorno": {
+          "documents": {
+            "actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "export": "Exportar PDF", "publish": "Publicar / tornar público", "view": "Visualizar"},
+            "label": "Documentos"
+          },
+          "history": {"actions": {"restore": "Restaurar versão", "view": "Visualizar"}, "label": "Histórico de edições"},
+          "layouts": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Layouts de documentos (padronização)"}
+        }
+      }
+    },
+    {
+      "id": "catalog/manutencao",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "manutencao"},
+      "saida": {
+        "retorno": {
+          "anvisa": {"actions": {"view": "Visualizar"}, "label": "Relatório ANVISA"},
+          "calendar": {"actions": {"view": "Visualizar"}, "label": "Calendário"},
+          "calibration": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Calibração"},
+          "categories": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Categorias de equipamentos (configuração)"},
+          "cleaning": {"actions": {"create": "Criar/Executar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Limpeza"},
+          "dashboard": {"actions": {"view": "Visualizar"}, "label": "Dashboard"},
+          "equipment": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar (inclui histórico, busca por código e etiquetas)"}, "label": "Equipamentos"},
+          "export": {"actions": {"view": "Visualizar"}, "label": "Exportação (CSV/Impressão)"},
+          "heatmap": {"actions": {"view": "Visualizar"}, "label": "Mapa de Calor"},
+          "indicators": {"actions": {"view": "Visualizar"}, "label": "Indicadores"},
+          "inspections": {"actions": {"create": "Criar/Executar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Inspeções"},
+          "maintenance": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Manutenção Preventiva"},
+          "notifications": {"actions": {"view": "Visualizar"}, "label": "Notificações"},
+          "qr_locations": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "QR Codes (locais)"},
+          "search": {"actions": {"view": "Visualizar"}, "label": "Busca Global"},
+          "sectors": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Setores (configuração)"},
+          "service_orders": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Ordens de Serviço"},
+          "stock": {"actions": {"create": "Criar/Movimentar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Estoque"},
+          "technicians": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Técnicos"}
+        }
+      }
+    },
+    {
+      "id": "catalog/meu",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "meu"},
+      "saida": {
+        "retorno": {
+          "agenda": {"actions": {"manage": "Criar, editar e excluir compromissos", "view": "Ver a própria agenda"}, "label": "Agenda pessoal"},
+          "assistente": {"actions": {"usar": "Usar o assistente"}, "label": "Assistente (IA)"},
+          "email": {"actions": {"enviar": "Responder mensagens", "manage": "Configurar os dados de conexão", "view": "Abrir e ler a própria caixa"}, "label": "Caixa de e-mail pessoal"},
+          "formularios": {"actions": {"manage": "Criar e editar os meus formulários", "view": "Ver e preencher formulários"}, "label": "Formulários de solicitação"},
+          "notas": {"actions": {"manage": "Criar, editar e excluir notas", "view": "Ver as próprias notas"}, "label": "Bloco de notas"},
+          "solicitacoes": {
+            "actions": {"enviar": "Pedir algo a outra pessoa", "responder": "Aceitar, recusar e concluir o que recebi", "view": "Ver as solicitações que me envolvem"},
+            "label": "Solicitações"
+          },
+          "tarefas": {"actions": {"manage": "Criar, editar, concluir e excluir tarefas", "view": "Ver as próprias tarefas"}, "label": "Tarefas"}
+        }
+      }
+    },
+    {
+      "id": "catalog/planejamento",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "planejamento"},
+      "saida": {
+        "retorno": {
+          "boards": {
+            "actions": {
+              "cards": "Criar, editar e mover cartões",
+              "create": "Criar quadros",
+              "delete": "Excluir / arquivar quadros",
+              "edit": "Configurar quadros (colunas, membros)",
+              "view": "Visualizar"
+            },
+            "label": "Quadros (Kanban / Scrum)"
+          },
+          "dashboard": {"actions": {"view": "Visualizar"}, "label": "Painel"},
+          "diagrams": {
+            "actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar (gera versões)", "export": "Exportar SVG / PNG / imprimir", "view": "Visualizar"},
+            "label": "Diagramas, fluxogramas e mapas de processo"
+          },
+          "plans": {
+            "actions": {"create": "Criar", "delete": "Excluir / arquivar", "edit": "Editar (inclui itens, progresso e status)", "export": "Exportar / imprimir", "view": "Visualizar"},
+            "label": "Planos de trabalho e planejamento organizacional"
+          },
+          "templates": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar e usar"}, "label": "Modelos predefinidos"}
+        }
+      }
+    },
+    {
+      "id": "catalog/rh",
+      "entrada": {"funcao": "Perms::catalog", "modulo": "rh"},
+      "saida": {
+        "retorno": {
+          "announcements": {"actions": {"create": "Criar / publicar (portal e e-mail)", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Comunicados"},
+          "birthdays": {"actions": {"configure": "Personalizar layout do A4", "export": "Exportar A4 (impressão / PDF)", "view": "Visualizar"}, "label": "Aniversariantes"},
+          "certificates": {"actions": {"create": "Registrar", "view": "Visualizar / baixar"}, "label": "Atestados médicos"},
+          "complaints": {
+            "actions": {"create": "Abrir denúncia anônima (portal)", "respond": "Apurar, responder e encerrar denúncias", "view": "Ver as denúncias (comissão de ética)"},
+            "label": "Canal de denúncias (anônimo)"
+          },
+          "compliments": {"actions": {"create": "Registrar", "delete": "Excluir"}, "label": "Elogios"},
+          "dashboard": {"actions": {"view": "Visualizar"}, "label": "Dashboard"},
+          "departments": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Departamentos (configuração)"},
+          "dependents": {"actions": {"create": "Cadastrar", "delete": "Excluir"}, "label": "Dependentes"},
+          "employee_access": {"actions": {"manage": "Criar / redefinir acessos padrão (CPF + nascimento)", "view": "Visualizar"}, "label": "Acessos dos funcionários (configuração)"},
+          "employee_documents": {"actions": {"create": "Enviar", "delete": "Excluir", "view": "Visualizar / baixar"}, "label": "Documentos de funcionários"},
+          "employees": {
+            "actions": {
+              "create": "Criar (gera o acesso padrão ao portal)",
+              "delete": "Excluir / anonimizar (LGPD)",
+              "edit": "Editar",
+              "export": "Exportar CSV",
+              "view": "Visualizar (inclui ficha e impressão)"
+            },
+            "label": "Funcionários"
+          },
+          "expirations": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "export": "Exportar CSV", "view": "Visualizar"}, "label": "Vencimentos"},
+          "my": {"actions": {"view": "Acessar (férias, comunicados, pesquisas, brindes, solicitações)"}, "label": "Minha Área (portal do funcionário)"},
+          "onboarding": {"actions": {"edit": "Atualizar checklists", "manage_templates": "Gerenciar templates e atribuições", "view": "Visualizar"}, "label": "Onboarding / Offboarding"},
+          "positions": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Cargos (configuração)"},
+          "recruitment": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar / mover candidatos", "view": "Visualizar"}, "label": "Processos seletivos"},
+          "requests": {"actions": {"create": "Criar (portal)", "respond": "Responder", "view": "Visualizar"}, "label": "Solicitações"},
+          "rewards": {
+            "actions": {
+              "create": "Cadastrar brindes",
+              "delete": "Excluir brindes",
+              "edit": "Editar brindes",
+              "respond": "Aprovar / entregar / recusar resgates",
+              "view": "Visualizar catálogo e resgates"
+            },
+            "label": "Brindes (troca de pontos)"
+          },
+          "salary_history": {"actions": {"create": "Lançar", "delete": "Excluir", "view": "Ver"}, "label": "Histórico salarial"},
+          "schedules": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Agenda"},
+          "scores": {"actions": {"create": "Lançar", "delete": "Excluir"}, "label": "Pontuação de funcionários"},
+          "shifts": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar", "view": "Visualizar"}, "label": "Escalas"},
+          "signatures": {"actions": {"create": "Assinar", "view": "Verificar"}, "label": "Assinaturas digitais"},
+          "surveys": {"actions": {"create": "Criar / publicar (portal e e-mail)", "delete": "Excluir", "edit": "Editar / encerrar", "view": "Visualizar / responder"}, "label": "Pesquisas"},
+          "talent_pool": {"actions": {"delete": "Excluir", "export": "Exportar CSV", "view": "Visualizar"}, "label": "Banco de talentos"},
+          "trainings": {"actions": {"create": "Registrar (catálogo e conclusões)", "delete": "Excluir", "view": "Visualizar"}, "label": "Treinamentos"},
+          "vacations": {"actions": {"create": "Criar", "delete": "Excluir", "edit": "Editar / aprovar", "view": "Visualizar"}, "label": "Férias"},
+          "vaccines": {
+            "actions": {
+              "config": "Gerenciar o catálogo de vacinas (configuração)",
+              "delete": "Excluir registros",
+              "edit": "Registrar doses, validar comprovantes e solicitar renovação",
+              "view": "Visualizar (painel e aba da ficha)"
+            },
+            "label": "Vacinas dos funcionários"
+          },
+          "warnings": {"actions": {"create": "Registrar", "delete": "Excluir"}, "label": "Advertências"}
+        }
+      }
+    },
+    {
+      "id": "chave/chat/categories.create",
+      "entrada": {
+        "chave": "categories.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.create"], "efetivo_via_usuario": ["categories.create"]}}
+    },
+    {
+      "id": "chave/chat/categories.delete",
+      "entrada": {
+        "chave": "categories.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.delete"], "efetivo_via_usuario": ["categories.delete"]}}
+    },
+    {
+      "id": "chave/chat/categories.edit",
+      "entrada": {
+        "chave": "categories.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.edit"], "efetivo_via_usuario": ["categories.edit"]}}
+    },
+    {
+      "id": "chave/chat/categories.view",
+      "entrada": {
+        "chave": "categories.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.view"], "efetivo_via_usuario": ["categories.view"]}}
+    },
+    {
+      "id": "chave/chat/channels.create",
+      "entrada": {
+        "chave": "channels.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["channels.create"], "efetivo_via_usuario": ["channels.create"]}}
+    },
+    {
+      "id": "chave/chat/channels.delete",
+      "entrada": {
+        "chave": "channels.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["channels.delete"], "efetivo_via_usuario": ["channels.delete"]}}
+    },
+    {
+      "id": "chave/chat/channels.edit",
+      "entrada": {
+        "chave": "channels.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["channels.edit"], "efetivo_via_usuario": ["channels.edit"]}}
+    },
+    {
+      "id": "chave/chat/channels.view",
+      "entrada": {
+        "chave": "channels.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["channels.view"], "efetivo_via_usuario": ["channels.view"]}}
+    },
+    {
+      "id": "chave/chat/chat.create",
+      "entrada": {
+        "chave": "chat.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["chat.create"], "efetivo_via_usuario": ["chat.create"]}}
+    },
+    {
+      "id": "chave/chat/chat.delete",
+      "entrada": {
+        "chave": "chat.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["chat.delete"], "efetivo_via_usuario": ["chat.delete"]}}
+    },
+    {
+      "id": "chave/chat/chat.edit",
+      "entrada": {
+        "chave": "chat.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["chat.edit"], "efetivo_via_usuario": ["chat.edit"]}}
+    },
+    {
+      "id": "chave/chat/chat.moderate",
+      "entrada": {
+        "chave": "chat.moderate",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["chat.moderate"], "efetivo_via_usuario": ["chat.moderate"]}}
+    },
+    {
+      "id": "chave/chat/chat.view",
+      "entrada": {
+        "chave": "chat.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["chat.view"], "efetivo_via_usuario": ["chat.view"]}}
+    },
+    {
+      "id": "chave/chat/emojis.create",
+      "entrada": {
+        "chave": "emojis.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["emojis.create"], "efetivo_via_usuario": ["emojis.create"]}}
+    },
+    {
+      "id": "chave/chat/emojis.delete",
+      "entrada": {
+        "chave": "emojis.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["emojis.delete"], "efetivo_via_usuario": ["emojis.delete"]}}
+    },
+    {
+      "id": "chave/chat/emojis.view",
+      "entrada": {
+        "chave": "emojis.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["emojis.view"], "efetivo_via_usuario": ["emojis.view"]}}
+    },
+    {
+      "id": "chave/chat/search.view",
+      "entrada": {
+        "chave": "search.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["search.view"], "efetivo_via_usuario": ["search.view"]}}
+    },
+    {
+      "id": "chave/chat/settings.edit",
+      "entrada": {
+        "chave": "settings.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["settings.edit"], "efetivo_via_usuario": ["settings.edit"]}}
+    },
+    {
+      "id": "chave/chat/settings.view",
+      "entrada": {
+        "chave": "settings.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "chat"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["settings.view"], "efetivo_via_usuario": ["settings.view"]}}
+    },
+    {
+      "id": "chave/documentos/actions.create",
+      "entrada": {
+        "chave": "actions.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["actions.create"], "efetivo_via_usuario": ["actions.create"]}}
+    },
+    {
+      "id": "chave/documentos/actions.delete",
+      "entrada": {
+        "chave": "actions.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["actions.delete"], "efetivo_via_usuario": ["actions.delete"]}}
+    },
+    {
+      "id": "chave/documentos/actions.edit",
+      "entrada": {
+        "chave": "actions.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["actions.edit"], "efetivo_via_usuario": ["actions.edit"]}}
+    },
+    {
+      "id": "chave/documentos/actions.view",
+      "entrada": {
+        "chave": "actions.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["actions.view"], "efetivo_via_usuario": ["actions.view"]}}
+    },
+    {
+      "id": "chave/documentos/categories.create",
+      "entrada": {
+        "chave": "categories.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.create"], "efetivo_via_usuario": ["categories.create"]}}
+    },
+    {
+      "id": "chave/documentos/categories.delete",
+      "entrada": {
+        "chave": "categories.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.delete"], "efetivo_via_usuario": ["categories.delete"]}}
+    },
+    {
+      "id": "chave/documentos/categories.edit",
+      "entrada": {
+        "chave": "categories.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.edit"], "efetivo_via_usuario": ["categories.edit"]}}
+    },
+    {
+      "id": "chave/documentos/categories.view",
+      "entrada": {
+        "chave": "categories.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.view"], "efetivo_via_usuario": ["categories.view"]}}
+    },
+    {
+      "id": "chave/documentos/dashboard.view",
+      "entrada": {
+        "chave": "dashboard.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["dashboard.view"], "efetivo_via_usuario": ["dashboard.view"]}}
+    },
+    {
+      "id": "chave/documentos/documents.acknowledge",
+      "entrada": {
+        "chave": "documents.acknowledge",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.acknowledge"], "efetivo_via_usuario": ["documents.acknowledge"]}
+      }
+    },
+    {
+      "id": "chave/documentos/documents.approve",
+      "entrada": {
+        "chave": "documents.approve",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.approve"], "efetivo_via_usuario": ["documents.approve"]}}
+    },
+    {
+      "id": "chave/documentos/documents.create",
+      "entrada": {
+        "chave": "documents.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.create"], "efetivo_via_usuario": ["documents.create"]}}
+    },
+    {
+      "id": "chave/documentos/documents.delete",
+      "entrada": {
+        "chave": "documents.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.delete"], "efetivo_via_usuario": ["documents.delete"]}}
+    },
+    {
+      "id": "chave/documentos/documents.edit",
+      "entrada": {
+        "chave": "documents.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.edit"], "efetivo_via_usuario": ["documents.edit"]}}
+    },
+    {
+      "id": "chave/documentos/documents.export",
+      "entrada": {
+        "chave": "documents.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.export"], "efetivo_via_usuario": ["documents.export"]}}
+    },
+    {
+      "id": "chave/documentos/documents.view",
+      "entrada": {
+        "chave": "documents.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.view"], "efetivo_via_usuario": ["documents.view"]}}
+    },
+    {
+      "id": "chave/documentos/indicators.create",
+      "entrada": {
+        "chave": "indicators.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.create"], "efetivo_via_usuario": ["indicators.create"]}}
+    },
+    {
+      "id": "chave/documentos/indicators.delete",
+      "entrada": {
+        "chave": "indicators.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.delete"], "efetivo_via_usuario": ["indicators.delete"]}}
+    },
+    {
+      "id": "chave/documentos/indicators.edit",
+      "entrada": {
+        "chave": "indicators.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.edit"], "efetivo_via_usuario": ["indicators.edit"]}}
+    },
+    {
+      "id": "chave/documentos/indicators.export",
+      "entrada": {
+        "chave": "indicators.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.export"], "efetivo_via_usuario": ["indicators.export"]}}
+    },
+    {
+      "id": "chave/documentos/indicators.import",
+      "entrada": {
+        "chave": "indicators.import",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.import"], "efetivo_via_usuario": ["indicators.import"]}}
+    },
+    {
+      "id": "chave/documentos/indicators.record",
+      "entrada": {
+        "chave": "indicators.record",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.record"], "efetivo_via_usuario": ["indicators.record"]}}
+    },
+    {
+      "id": "chave/documentos/indicators.view",
+      "entrada": {
+        "chave": "indicators.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.view"], "efetivo_via_usuario": ["indicators.view"]}}
+    },
+    {
+      "id": "chave/documentos/layouts.create",
+      "entrada": {
+        "chave": "layouts.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.create"], "efetivo_via_usuario": ["layouts.create"]}}
+    },
+    {
+      "id": "chave/documentos/layouts.delete",
+      "entrada": {
+        "chave": "layouts.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.delete"], "efetivo_via_usuario": ["layouts.delete"]}}
+    },
+    {
+      "id": "chave/documentos/layouts.edit",
+      "entrada": {
+        "chave": "layouts.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.edit"], "efetivo_via_usuario": ["layouts.edit"]}}
+    },
+    {
+      "id": "chave/documentos/layouts.view",
+      "entrada": {
+        "chave": "layouts.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.view"], "efetivo_via_usuario": ["layouts.view"]}}
+    },
+    {
+      "id": "chave/documentos/sectors.assign",
+      "entrada": {
+        "chave": "sectors.assign",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.assign"], "efetivo_via_usuario": ["sectors.assign"]}}
+    },
+    {
+      "id": "chave/documentos/sectors.create",
+      "entrada": {
+        "chave": "sectors.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.create"], "efetivo_via_usuario": ["sectors.create"]}}
+    },
+    {
+      "id": "chave/documentos/sectors.delete",
+      "entrada": {
+        "chave": "sectors.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.delete"], "efetivo_via_usuario": ["sectors.delete"]}}
+    },
+    {
+      "id": "chave/documentos/sectors.edit",
+      "entrada": {
+        "chave": "sectors.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.edit"], "efetivo_via_usuario": ["sectors.edit"]}}
+    },
+    {
+      "id": "chave/documentos/sectors.view",
+      "entrada": {
+        "chave": "sectors.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.view"], "efetivo_via_usuario": ["sectors.view"]}}
+    },
+    {
+      "id": "chave/documentos/sectors.view_all",
+      "entrada": {
+        "chave": "sectors.view_all",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "documentos"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.view_all"], "efetivo_via_usuario": ["sectors.view_all"]}}
+    },
+    {
+      "id": "chave/enfermagem/ccih.classify",
+      "entrada": {
+        "chave": "ccih.classify",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "enfermagem"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["ccih.classify"], "efetivo_via_usuario": ["ccih.classify"]}}
+    },
+    {
+      "id": "chave/enfermagem/ccih.config",
+      "entrada": {
+        "chave": "ccih.config",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "enfermagem"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["ccih.config"], "efetivo_via_usuario": ["ccih.config"]}}
+    },
+    {
+      "id": "chave/enfermagem/ccih.export",
+      "entrada": {
+        "chave": "ccih.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "enfermagem"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["ccih.export"], "efetivo_via_usuario": ["ccih.export"]}}
+    },
+    {
+      "id": "chave/enfermagem/ccih.import",
+      "entrada": {
+        "chave": "ccih.import",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "enfermagem"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["ccih.import"], "efetivo_via_usuario": ["ccih.import"]}}
+    },
+    {
+      "id": "chave/enfermagem/ccih.manage",
+      "entrada": {
+        "chave": "ccih.manage",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "enfermagem"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["ccih.manage"], "efetivo_via_usuario": ["ccih.manage"]}}
+    },
+    {
+      "id": "chave/enfermagem/ccih.view",
+      "entrada": {
+        "chave": "ccih.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "enfermagem"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["ccih.view"], "efetivo_via_usuario": ["ccih.view"]}}
+    },
+    {
+      "id": "chave/intranet/documents.create",
+      "entrada": {
+        "chave": "documents.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.create"], "efetivo_via_usuario": ["documents.create"]}}
+    },
+    {
+      "id": "chave/intranet/documents.delete",
+      "entrada": {
+        "chave": "documents.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.delete"], "efetivo_via_usuario": ["documents.delete"]}}
+    },
+    {
+      "id": "chave/intranet/documents.edit",
+      "entrada": {
+        "chave": "documents.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.edit"], "efetivo_via_usuario": ["documents.edit"]}}
+    },
+    {
+      "id": "chave/intranet/documents.export",
+      "entrada": {
+        "chave": "documents.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.export"], "efetivo_via_usuario": ["documents.export"]}}
+    },
+    {
+      "id": "chave/intranet/documents.publish",
+      "entrada": {
+        "chave": "documents.publish",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.publish"], "efetivo_via_usuario": ["documents.publish"]}}
+    },
+    {
+      "id": "chave/intranet/documents.view",
+      "entrada": {
+        "chave": "documents.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["documents.view"], "efetivo_via_usuario": ["documents.view"]}}
+    },
+    {
+      "id": "chave/intranet/history.restore",
+      "entrada": {
+        "chave": "history.restore",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["history.restore"], "efetivo_via_usuario": ["history.restore"]}}
+    },
+    {
+      "id": "chave/intranet/history.view",
+      "entrada": {
+        "chave": "history.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["history.view"], "efetivo_via_usuario": ["history.view"]}}
+    },
+    {
+      "id": "chave/intranet/layouts.create",
+      "entrada": {
+        "chave": "layouts.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.create"], "efetivo_via_usuario": ["layouts.create"]}}
+    },
+    {
+      "id": "chave/intranet/layouts.delete",
+      "entrada": {
+        "chave": "layouts.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.delete"], "efetivo_via_usuario": ["layouts.delete"]}}
+    },
+    {
+      "id": "chave/intranet/layouts.edit",
+      "entrada": {
+        "chave": "layouts.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.edit"], "efetivo_via_usuario": ["layouts.edit"]}}
+    },
+    {
+      "id": "chave/intranet/layouts.view",
+      "entrada": {
+        "chave": "layouts.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "intranet"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["layouts.view"], "efetivo_via_usuario": ["layouts.view"]}}
+    },
+    {
+      "id": "chave/manutencao/anvisa.view",
+      "entrada": {
+        "chave": "anvisa.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["anvisa.view"], "efetivo_via_usuario": ["anvisa.view"]}}
+    },
+    {
+      "id": "chave/manutencao/calendar.view",
+      "entrada": {
+        "chave": "calendar.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["calendar.view"], "efetivo_via_usuario": ["calendar.view"]}}
+    },
+    {
+      "id": "chave/manutencao/calibration.create",
+      "entrada": {
+        "chave": "calibration.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["calibration.create"], "efetivo_via_usuario": ["calibration.create"]}}
+    },
+    {
+      "id": "chave/manutencao/calibration.delete",
+      "entrada": {
+        "chave": "calibration.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["calibration.delete"], "efetivo_via_usuario": ["calibration.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/calibration.edit",
+      "entrada": {
+        "chave": "calibration.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["calibration.edit"], "efetivo_via_usuario": ["calibration.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/calibration.view",
+      "entrada": {
+        "chave": "calibration.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["calibration.view"], "efetivo_via_usuario": ["calibration.view"]}}
+    },
+    {
+      "id": "chave/manutencao/categories.create",
+      "entrada": {
+        "chave": "categories.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.create"], "efetivo_via_usuario": ["categories.create"]}}
+    },
+    {
+      "id": "chave/manutencao/categories.delete",
+      "entrada": {
+        "chave": "categories.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.delete"], "efetivo_via_usuario": ["categories.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/categories.edit",
+      "entrada": {
+        "chave": "categories.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.edit"], "efetivo_via_usuario": ["categories.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/categories.view",
+      "entrada": {
+        "chave": "categories.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["categories.view"], "efetivo_via_usuario": ["categories.view"]}}
+    },
+    {
+      "id": "chave/manutencao/cleaning.create",
+      "entrada": {
+        "chave": "cleaning.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["cleaning.create"], "efetivo_via_usuario": ["cleaning.create"]}}
+    },
+    {
+      "id": "chave/manutencao/cleaning.delete",
+      "entrada": {
+        "chave": "cleaning.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["cleaning.delete"], "efetivo_via_usuario": ["cleaning.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/cleaning.edit",
+      "entrada": {
+        "chave": "cleaning.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["cleaning.edit"], "efetivo_via_usuario": ["cleaning.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/cleaning.view",
+      "entrada": {
+        "chave": "cleaning.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["cleaning.view"], "efetivo_via_usuario": ["cleaning.view"]}}
+    },
+    {
+      "id": "chave/manutencao/dashboard.view",
+      "entrada": {
+        "chave": "dashboard.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["dashboard.view"], "efetivo_via_usuario": ["dashboard.view"]}}
+    },
+    {
+      "id": "chave/manutencao/equipment.create",
+      "entrada": {
+        "chave": "equipment.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["equipment.create"], "efetivo_via_usuario": ["equipment.create"]}}
+    },
+    {
+      "id": "chave/manutencao/equipment.delete",
+      "entrada": {
+        "chave": "equipment.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["equipment.delete"], "efetivo_via_usuario": ["equipment.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/equipment.edit",
+      "entrada": {
+        "chave": "equipment.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["equipment.edit"], "efetivo_via_usuario": ["equipment.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/equipment.view",
+      "entrada": {
+        "chave": "equipment.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["equipment.view"], "efetivo_via_usuario": ["equipment.view"]}}
+    },
+    {
+      "id": "chave/manutencao/export.view",
+      "entrada": {
+        "chave": "export.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["export.view"], "efetivo_via_usuario": ["export.view"]}}
+    },
+    {
+      "id": "chave/manutencao/heatmap.view",
+      "entrada": {
+        "chave": "heatmap.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["heatmap.view"], "efetivo_via_usuario": ["heatmap.view"]}}
+    },
+    {
+      "id": "chave/manutencao/indicators.view",
+      "entrada": {
+        "chave": "indicators.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["indicators.view"], "efetivo_via_usuario": ["indicators.view"]}}
+    },
+    {
+      "id": "chave/manutencao/inspections.create",
+      "entrada": {
+        "chave": "inspections.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["inspections.create"], "efetivo_via_usuario": ["inspections.create"]}}
+    },
+    {
+      "id": "chave/manutencao/inspections.delete",
+      "entrada": {
+        "chave": "inspections.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["inspections.delete"], "efetivo_via_usuario": ["inspections.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/inspections.edit",
+      "entrada": {
+        "chave": "inspections.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["inspections.edit"], "efetivo_via_usuario": ["inspections.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/inspections.view",
+      "entrada": {
+        "chave": "inspections.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["inspections.view"], "efetivo_via_usuario": ["inspections.view"]}}
+    },
+    {
+      "id": "chave/manutencao/maintenance.create",
+      "entrada": {
+        "chave": "maintenance.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["maintenance.create"], "efetivo_via_usuario": ["maintenance.create"]}}
+    },
+    {
+      "id": "chave/manutencao/maintenance.delete",
+      "entrada": {
+        "chave": "maintenance.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["maintenance.delete"], "efetivo_via_usuario": ["maintenance.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/maintenance.edit",
+      "entrada": {
+        "chave": "maintenance.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["maintenance.edit"], "efetivo_via_usuario": ["maintenance.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/maintenance.view",
+      "entrada": {
+        "chave": "maintenance.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["maintenance.view"], "efetivo_via_usuario": ["maintenance.view"]}}
+    },
+    {
+      "id": "chave/manutencao/notifications.view",
+      "entrada": {
+        "chave": "notifications.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["notifications.view"], "efetivo_via_usuario": ["notifications.view"]}}
+    },
+    {
+      "id": "chave/manutencao/qr_locations.create",
+      "entrada": {
+        "chave": "qr_locations.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["qr_locations.create"], "efetivo_via_usuario": ["qr_locations.create"]}}
+    },
+    {
+      "id": "chave/manutencao/qr_locations.delete",
+      "entrada": {
+        "chave": "qr_locations.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["qr_locations.delete"], "efetivo_via_usuario": ["qr_locations.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/qr_locations.edit",
+      "entrada": {
+        "chave": "qr_locations.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["qr_locations.edit"], "efetivo_via_usuario": ["qr_locations.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/qr_locations.view",
+      "entrada": {
+        "chave": "qr_locations.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["qr_locations.view"], "efetivo_via_usuario": ["qr_locations.view"]}}
+    },
+    {
+      "id": "chave/manutencao/search.view",
+      "entrada": {
+        "chave": "search.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["search.view"], "efetivo_via_usuario": ["search.view"]}}
+    },
+    {
+      "id": "chave/manutencao/sectors.create",
+      "entrada": {
+        "chave": "sectors.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.create"], "efetivo_via_usuario": ["sectors.create"]}}
+    },
+    {
+      "id": "chave/manutencao/sectors.delete",
+      "entrada": {
+        "chave": "sectors.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.delete"], "efetivo_via_usuario": ["sectors.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/sectors.edit",
+      "entrada": {
+        "chave": "sectors.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.edit"], "efetivo_via_usuario": ["sectors.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/sectors.view",
+      "entrada": {
+        "chave": "sectors.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["sectors.view"], "efetivo_via_usuario": ["sectors.view"]}}
+    },
+    {
+      "id": "chave/manutencao/service_orders.create",
+      "entrada": {
+        "chave": "service_orders.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["service_orders.create"], "efetivo_via_usuario": ["service_orders.create"]}
+      }
+    },
+    {
+      "id": "chave/manutencao/service_orders.delete",
+      "entrada": {
+        "chave": "service_orders.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["service_orders.delete"], "efetivo_via_usuario": ["service_orders.delete"]}
+      }
+    },
+    {
+      "id": "chave/manutencao/service_orders.edit",
+      "entrada": {
+        "chave": "service_orders.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["service_orders.edit"], "efetivo_via_usuario": ["service_orders.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/service_orders.view",
+      "entrada": {
+        "chave": "service_orders.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["service_orders.view"], "efetivo_via_usuario": ["service_orders.view"]}}
+    },
+    {
+      "id": "chave/manutencao/stock.create",
+      "entrada": {
+        "chave": "stock.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["stock.create"], "efetivo_via_usuario": ["stock.create"]}}
+    },
+    {
+      "id": "chave/manutencao/stock.delete",
+      "entrada": {
+        "chave": "stock.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["stock.delete"], "efetivo_via_usuario": ["stock.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/stock.edit",
+      "entrada": {
+        "chave": "stock.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["stock.edit"], "efetivo_via_usuario": ["stock.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/stock.view",
+      "entrada": {
+        "chave": "stock.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["stock.view"], "efetivo_via_usuario": ["stock.view"]}}
+    },
+    {
+      "id": "chave/manutencao/technicians.create",
+      "entrada": {
+        "chave": "technicians.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["technicians.create"], "efetivo_via_usuario": ["technicians.create"]}}
+    },
+    {
+      "id": "chave/manutencao/technicians.delete",
+      "entrada": {
+        "chave": "technicians.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["technicians.delete"], "efetivo_via_usuario": ["technicians.delete"]}}
+    },
+    {
+      "id": "chave/manutencao/technicians.edit",
+      "entrada": {
+        "chave": "technicians.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["technicians.edit"], "efetivo_via_usuario": ["technicians.edit"]}}
+    },
+    {
+      "id": "chave/manutencao/technicians.view",
+      "entrada": {
+        "chave": "technicians.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "manutencao"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["technicians.view"], "efetivo_via_usuario": ["technicians.view"]}}
+    },
+    {
+      "id": "chave/meu/agenda.manage",
+      "entrada": {
+        "chave": "agenda.manage",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["agenda.manage"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/agenda.view",
+      "entrada": {
+        "chave": "agenda.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["agenda.view"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/assistente.usar",
+      "entrada": {
+        "chave": "assistente.usar",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["assistente.usar"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/email.enviar",
+      "entrada": {
+        "chave": "email.enviar",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["email.enviar"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/email.manage",
+      "entrada": {
+        "chave": "email.manage",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["email.manage"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/email.view",
+      "entrada": {
+        "chave": "email.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["email.view"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/formularios.manage",
+      "entrada": {
+        "chave": "formularios.manage",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["formularios.manage"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/formularios.view",
+      "entrada": {
+        "chave": "formularios.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["formularios.view"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/notas.manage",
+      "entrada": {
+        "chave": "notas.manage",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["notas.manage"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/notas.view",
+      "entrada": {
+        "chave": "notas.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["notas.view"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/solicitacoes.enviar",
+      "entrada": {
+        "chave": "solicitacoes.enviar",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["solicitacoes.enviar"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/solicitacoes.responder",
+      "entrada": {
+        "chave": "solicitacoes.responder",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["solicitacoes.responder"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/solicitacoes.view",
+      "entrada": {
+        "chave": "solicitacoes.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["solicitacoes.view"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/tarefas.manage",
+      "entrada": {
+        "chave": "tarefas.manage",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["tarefas.manage"]
+        }
+      }
+    },
+    {
+      "id": "chave/meu/tarefas.view",
+      "entrada": {
+        "chave": "tarefas.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "meu"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": [
+            "agenda.manage",
+            "agenda.view",
+            "assistente.usar",
+            "email.enviar",
+            "email.manage",
+            "email.view",
+            "formularios.manage",
+            "formularios.view",
+            "notas.manage",
+            "notas.view",
+            "solicitacoes.enviar",
+            "solicitacoes.responder",
+            "solicitacoes.view",
+            "tarefas.manage",
+            "tarefas.view"
+          ],
+          "efetivo_via_usuario": ["tarefas.view"]
+        }
+      }
+    },
+    {
+      "id": "chave/planejamento/boards.cards",
+      "entrada": {
+        "chave": "boards.cards",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["boards.cards"], "efetivo_via_usuario": ["boards.cards"]}}
+    },
+    {
+      "id": "chave/planejamento/boards.create",
+      "entrada": {
+        "chave": "boards.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["boards.create"], "efetivo_via_usuario": ["boards.create"]}}
+    },
+    {
+      "id": "chave/planejamento/boards.delete",
+      "entrada": {
+        "chave": "boards.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["boards.delete"], "efetivo_via_usuario": ["boards.delete"]}}
+    },
+    {
+      "id": "chave/planejamento/boards.edit",
+      "entrada": {
+        "chave": "boards.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["boards.edit"], "efetivo_via_usuario": ["boards.edit"]}}
+    },
+    {
+      "id": "chave/planejamento/boards.view",
+      "entrada": {
+        "chave": "boards.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["boards.view"], "efetivo_via_usuario": ["boards.view"]}}
+    },
+    {
+      "id": "chave/planejamento/dashboard.view",
+      "entrada": {
+        "chave": "dashboard.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["dashboard.view"], "efetivo_via_usuario": ["dashboard.view"]}}
+    },
+    {
+      "id": "chave/planejamento/diagrams.create",
+      "entrada": {
+        "chave": "diagrams.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["diagrams.create"], "efetivo_via_usuario": ["diagrams.create"]}}
+    },
+    {
+      "id": "chave/planejamento/diagrams.delete",
+      "entrada": {
+        "chave": "diagrams.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["diagrams.delete"], "efetivo_via_usuario": ["diagrams.delete"]}}
+    },
+    {
+      "id": "chave/planejamento/diagrams.edit",
+      "entrada": {
+        "chave": "diagrams.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["diagrams.edit"], "efetivo_via_usuario": ["diagrams.edit"]}}
+    },
+    {
+      "id": "chave/planejamento/diagrams.export",
+      "entrada": {
+        "chave": "diagrams.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["diagrams.export"], "efetivo_via_usuario": ["diagrams.export"]}}
+    },
+    {
+      "id": "chave/planejamento/diagrams.view",
+      "entrada": {
+        "chave": "diagrams.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["diagrams.view"], "efetivo_via_usuario": ["diagrams.view"]}}
+    },
+    {
+      "id": "chave/planejamento/plans.create",
+      "entrada": {
+        "chave": "plans.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["plans.create"], "efetivo_via_usuario": ["plans.create"]}}
+    },
+    {
+      "id": "chave/planejamento/plans.delete",
+      "entrada": {
+        "chave": "plans.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["plans.delete"], "efetivo_via_usuario": ["plans.delete"]}}
+    },
+    {
+      "id": "chave/planejamento/plans.edit",
+      "entrada": {
+        "chave": "plans.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["plans.edit"], "efetivo_via_usuario": ["plans.edit"]}}
+    },
+    {
+      "id": "chave/planejamento/plans.export",
+      "entrada": {
+        "chave": "plans.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["plans.export"], "efetivo_via_usuario": ["plans.export"]}}
+    },
+    {
+      "id": "chave/planejamento/plans.view",
+      "entrada": {
+        "chave": "plans.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["plans.view"], "efetivo_via_usuario": ["plans.view"]}}
+    },
+    {
+      "id": "chave/planejamento/templates.create",
+      "entrada": {
+        "chave": "templates.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["templates.create"], "efetivo_via_usuario": ["templates.create"]}}
+    },
+    {
+      "id": "chave/planejamento/templates.delete",
+      "entrada": {
+        "chave": "templates.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["templates.delete"], "efetivo_via_usuario": ["templates.delete"]}}
+    },
+    {
+      "id": "chave/planejamento/templates.edit",
+      "entrada": {
+        "chave": "templates.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["templates.edit"], "efetivo_via_usuario": ["templates.edit"]}}
+    },
+    {
+      "id": "chave/planejamento/templates.view",
+      "entrada": {
+        "chave": "templates.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "planejamento"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["templates.view"], "efetivo_via_usuario": ["templates.view"]}}
+    },
+    {
+      "id": "chave/rh/announcements.create",
+      "entrada": {
+        "chave": "announcements.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["announcements.create"], "efetivo_via_usuario": ["announcements.create"]}
+      }
+    },
+    {
+      "id": "chave/rh/announcements.delete",
+      "entrada": {
+        "chave": "announcements.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["announcements.delete"], "efetivo_via_usuario": ["announcements.delete"]}
+      }
+    },
+    {
+      "id": "chave/rh/announcements.edit",
+      "entrada": {
+        "chave": "announcements.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["announcements.edit"], "efetivo_via_usuario": ["announcements.edit"]}}
+    },
+    {
+      "id": "chave/rh/announcements.view",
+      "entrada": {
+        "chave": "announcements.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["announcements.view"], "efetivo_via_usuario": ["announcements.view"]}}
+    },
+    {
+      "id": "chave/rh/birthdays.configure",
+      "entrada": {
+        "chave": "birthdays.configure",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["birthdays.configure"], "efetivo_via_usuario": ["birthdays.configure"]}}
+    },
+    {
+      "id": "chave/rh/birthdays.export",
+      "entrada": {
+        "chave": "birthdays.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["birthdays.export"], "efetivo_via_usuario": ["birthdays.export"]}}
+    },
+    {
+      "id": "chave/rh/birthdays.view",
+      "entrada": {
+        "chave": "birthdays.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["birthdays.view"], "efetivo_via_usuario": ["birthdays.view"]}}
+    },
+    {
+      "id": "chave/rh/certificates.create",
+      "entrada": {
+        "chave": "certificates.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["certificates.create"], "efetivo_via_usuario": ["certificates.create"]}}
+    },
+    {
+      "id": "chave/rh/certificates.view",
+      "entrada": {
+        "chave": "certificates.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["certificates.view"], "efetivo_via_usuario": ["certificates.view"]}}
+    },
+    {
+      "id": "chave/rh/complaints.create",
+      "entrada": {
+        "chave": "complaints.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["complaints.create"], "efetivo_via_usuario": ["complaints.create"]}}
+    },
+    {
+      "id": "chave/rh/complaints.respond",
+      "entrada": {
+        "chave": "complaints.respond",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["complaints.respond"], "efetivo_via_usuario": ["complaints.respond"]}}
+    },
+    {
+      "id": "chave/rh/complaints.view",
+      "entrada": {
+        "chave": "complaints.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["complaints.view"], "efetivo_via_usuario": ["complaints.view"]}}
+    },
+    {
+      "id": "chave/rh/compliments.create",
+      "entrada": {
+        "chave": "compliments.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["compliments.create"], "efetivo_via_usuario": ["compliments.create"]}}
+    },
+    {
+      "id": "chave/rh/compliments.delete",
+      "entrada": {
+        "chave": "compliments.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["compliments.delete"], "efetivo_via_usuario": ["compliments.delete"]}}
+    },
+    {
+      "id": "chave/rh/dashboard.view",
+      "entrada": {
+        "chave": "dashboard.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["dashboard.view"], "efetivo_via_usuario": ["dashboard.view"]}}
+    },
+    {
+      "id": "chave/rh/departments.create",
+      "entrada": {
+        "chave": "departments.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["departments.create"], "efetivo_via_usuario": ["departments.create"]}}
+    },
+    {
+      "id": "chave/rh/departments.delete",
+      "entrada": {
+        "chave": "departments.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["departments.delete"], "efetivo_via_usuario": ["departments.delete"]}}
+    },
+    {
+      "id": "chave/rh/departments.edit",
+      "entrada": {
+        "chave": "departments.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["departments.edit"], "efetivo_via_usuario": ["departments.edit"]}}
+    },
+    {
+      "id": "chave/rh/departments.view",
+      "entrada": {
+        "chave": "departments.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["departments.view"], "efetivo_via_usuario": ["departments.view"]}}
+    },
+    {
+      "id": "chave/rh/dependents.create",
+      "entrada": {
+        "chave": "dependents.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["dependents.create"], "efetivo_via_usuario": ["dependents.create"]}}
+    },
+    {
+      "id": "chave/rh/dependents.delete",
+      "entrada": {
+        "chave": "dependents.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["dependents.delete"], "efetivo_via_usuario": ["dependents.delete"]}}
+    },
+    {
+      "id": "chave/rh/employee_access.manage",
+      "entrada": {
+        "chave": "employee_access.manage",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employee_access.manage"], "efetivo_via_usuario": ["employee_access.manage"]}
+      }
+    },
+    {
+      "id": "chave/rh/employee_access.view",
+      "entrada": {
+        "chave": "employee_access.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employee_access.view"], "efetivo_via_usuario": ["employee_access.view"]}
+      }
+    },
+    {
+      "id": "chave/rh/employee_documents.create",
+      "entrada": {
+        "chave": "employee_documents.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": ["employee_documents.create"],
+          "efetivo_via_usuario": ["employee_documents.create"]
+        }
+      }
+    },
+    {
+      "id": "chave/rh/employee_documents.delete",
+      "entrada": {
+        "chave": "employee_documents.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": ["employee_documents.delete"],
+          "efetivo_via_usuario": ["employee_documents.delete"]
+        }
+      }
+    },
+    {
+      "id": "chave/rh/employee_documents.view",
+      "entrada": {
+        "chave": "employee_documents.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employee_documents.view"], "efetivo_via_usuario": ["employee_documents.view"]}
+      }
+    },
+    {
+      "id": "chave/rh/employees.create",
+      "entrada": {
+        "chave": "employees.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employees.create"], "efetivo_via_usuario": ["employees.create"]}}
+    },
+    {
+      "id": "chave/rh/employees.delete",
+      "entrada": {
+        "chave": "employees.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employees.delete"], "efetivo_via_usuario": ["employees.delete"]}}
+    },
+    {
+      "id": "chave/rh/employees.edit",
+      "entrada": {
+        "chave": "employees.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employees.edit"], "efetivo_via_usuario": ["employees.edit"]}}
+    },
+    {
+      "id": "chave/rh/employees.export",
+      "entrada": {
+        "chave": "employees.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employees.export"], "efetivo_via_usuario": ["employees.export"]}}
+    },
+    {
+      "id": "chave/rh/employees.view",
+      "entrada": {
+        "chave": "employees.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["employees.view"], "efetivo_via_usuario": ["employees.view"]}}
+    },
+    {
+      "id": "chave/rh/expirations.create",
+      "entrada": {
+        "chave": "expirations.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["expirations.create"], "efetivo_via_usuario": ["expirations.create"]}}
+    },
+    {
+      "id": "chave/rh/expirations.delete",
+      "entrada": {
+        "chave": "expirations.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["expirations.delete"], "efetivo_via_usuario": ["expirations.delete"]}}
+    },
+    {
+      "id": "chave/rh/expirations.edit",
+      "entrada": {
+        "chave": "expirations.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["expirations.edit"], "efetivo_via_usuario": ["expirations.edit"]}}
+    },
+    {
+      "id": "chave/rh/expirations.export",
+      "entrada": {
+        "chave": "expirations.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["expirations.export"], "efetivo_via_usuario": ["expirations.export"]}}
+    },
+    {
+      "id": "chave/rh/expirations.view",
+      "entrada": {
+        "chave": "expirations.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["expirations.view"], "efetivo_via_usuario": ["expirations.view"]}}
+    },
+    {
+      "id": "chave/rh/my.view",
+      "entrada": {
+        "chave": "my.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["my.view"], "efetivo_via_usuario": ["my.view"]}}
+    },
+    {
+      "id": "chave/rh/onboarding.edit",
+      "entrada": {
+        "chave": "onboarding.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["onboarding.edit"], "efetivo_via_usuario": ["onboarding.edit"]}}
+    },
+    {
+      "id": "chave/rh/onboarding.manage_templates",
+      "entrada": {
+        "chave": "onboarding.manage_templates",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {
+          "can_com_negacao": false,
+          "can_via_usuario": true,
+          "efetivo_com_negacao": [],
+          "efetivo_via_grupo": ["onboarding.manage_templates"],
+          "efetivo_via_usuario": ["onboarding.manage_templates"]
+        }
+      }
+    },
+    {
+      "id": "chave/rh/onboarding.view",
+      "entrada": {
+        "chave": "onboarding.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["onboarding.view"], "efetivo_via_usuario": ["onboarding.view"]}}
+    },
+    {
+      "id": "chave/rh/positions.create",
+      "entrada": {
+        "chave": "positions.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["positions.create"], "efetivo_via_usuario": ["positions.create"]}}
+    },
+    {
+      "id": "chave/rh/positions.delete",
+      "entrada": {
+        "chave": "positions.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["positions.delete"], "efetivo_via_usuario": ["positions.delete"]}}
+    },
+    {
+      "id": "chave/rh/positions.edit",
+      "entrada": {
+        "chave": "positions.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["positions.edit"], "efetivo_via_usuario": ["positions.edit"]}}
+    },
+    {
+      "id": "chave/rh/positions.view",
+      "entrada": {
+        "chave": "positions.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["positions.view"], "efetivo_via_usuario": ["positions.view"]}}
+    },
+    {
+      "id": "chave/rh/recruitment.create",
+      "entrada": {
+        "chave": "recruitment.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["recruitment.create"], "efetivo_via_usuario": ["recruitment.create"]}}
+    },
+    {
+      "id": "chave/rh/recruitment.delete",
+      "entrada": {
+        "chave": "recruitment.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["recruitment.delete"], "efetivo_via_usuario": ["recruitment.delete"]}}
+    },
+    {
+      "id": "chave/rh/recruitment.edit",
+      "entrada": {
+        "chave": "recruitment.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["recruitment.edit"], "efetivo_via_usuario": ["recruitment.edit"]}}
+    },
+    {
+      "id": "chave/rh/recruitment.view",
+      "entrada": {
+        "chave": "recruitment.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["recruitment.view"], "efetivo_via_usuario": ["recruitment.view"]}}
+    },
+    {
+      "id": "chave/rh/requests.create",
+      "entrada": {
+        "chave": "requests.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["requests.create"], "efetivo_via_usuario": ["requests.create"]}}
+    },
+    {
+      "id": "chave/rh/requests.respond",
+      "entrada": {
+        "chave": "requests.respond",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["requests.respond"], "efetivo_via_usuario": ["requests.respond"]}}
+    },
+    {
+      "id": "chave/rh/requests.view",
+      "entrada": {
+        "chave": "requests.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["requests.view"], "efetivo_via_usuario": ["requests.view"]}}
+    },
+    {
+      "id": "chave/rh/rewards.create",
+      "entrada": {
+        "chave": "rewards.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["rewards.create"], "efetivo_via_usuario": ["rewards.create"]}}
+    },
+    {
+      "id": "chave/rh/rewards.delete",
+      "entrada": {
+        "chave": "rewards.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["rewards.delete"], "efetivo_via_usuario": ["rewards.delete"]}}
+    },
+    {
+      "id": "chave/rh/rewards.edit",
+      "entrada": {
+        "chave": "rewards.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["rewards.edit"], "efetivo_via_usuario": ["rewards.edit"]}}
+    },
+    {
+      "id": "chave/rh/rewards.respond",
+      "entrada": {
+        "chave": "rewards.respond",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["rewards.respond"], "efetivo_via_usuario": ["rewards.respond"]}}
+    },
+    {
+      "id": "chave/rh/rewards.view",
+      "entrada": {
+        "chave": "rewards.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["rewards.view"], "efetivo_via_usuario": ["rewards.view"]}}
+    },
+    {
+      "id": "chave/rh/salary_history.create",
+      "entrada": {
+        "chave": "salary_history.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["salary_history.create"], "efetivo_via_usuario": ["salary_history.create"]}
+      }
+    },
+    {
+      "id": "chave/rh/salary_history.delete",
+      "entrada": {
+        "chave": "salary_history.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {
+        "retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["salary_history.delete"], "efetivo_via_usuario": ["salary_history.delete"]}
+      }
+    },
+    {
+      "id": "chave/rh/salary_history.view",
+      "entrada": {
+        "chave": "salary_history.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["salary_history.view"], "efetivo_via_usuario": ["salary_history.view"]}}
+    },
+    {
+      "id": "chave/rh/schedules.create",
+      "entrada": {
+        "chave": "schedules.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["schedules.create"], "efetivo_via_usuario": ["schedules.create"]}}
+    },
+    {
+      "id": "chave/rh/schedules.delete",
+      "entrada": {
+        "chave": "schedules.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["schedules.delete"], "efetivo_via_usuario": ["schedules.delete"]}}
+    },
+    {
+      "id": "chave/rh/schedules.edit",
+      "entrada": {
+        "chave": "schedules.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["schedules.edit"], "efetivo_via_usuario": ["schedules.edit"]}}
+    },
+    {
+      "id": "chave/rh/schedules.view",
+      "entrada": {
+        "chave": "schedules.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["schedules.view"], "efetivo_via_usuario": ["schedules.view"]}}
+    },
+    {
+      "id": "chave/rh/scores.create",
+      "entrada": {
+        "chave": "scores.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["scores.create"], "efetivo_via_usuario": ["scores.create"]}}
+    },
+    {
+      "id": "chave/rh/scores.delete",
+      "entrada": {
+        "chave": "scores.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["scores.delete"], "efetivo_via_usuario": ["scores.delete"]}}
+    },
+    {
+      "id": "chave/rh/shifts.create",
+      "entrada": {
+        "chave": "shifts.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["shifts.create"], "efetivo_via_usuario": ["shifts.create"]}}
+    },
+    {
+      "id": "chave/rh/shifts.delete",
+      "entrada": {
+        "chave": "shifts.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["shifts.delete"], "efetivo_via_usuario": ["shifts.delete"]}}
+    },
+    {
+      "id": "chave/rh/shifts.edit",
+      "entrada": {
+        "chave": "shifts.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["shifts.edit"], "efetivo_via_usuario": ["shifts.edit"]}}
+    },
+    {
+      "id": "chave/rh/shifts.view",
+      "entrada": {
+        "chave": "shifts.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["shifts.view"], "efetivo_via_usuario": ["shifts.view"]}}
+    },
+    {
+      "id": "chave/rh/signatures.create",
+      "entrada": {
+        "chave": "signatures.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["signatures.create"], "efetivo_via_usuario": ["signatures.create"]}}
+    },
+    {
+      "id": "chave/rh/signatures.view",
+      "entrada": {
+        "chave": "signatures.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["signatures.view"], "efetivo_via_usuario": ["signatures.view"]}}
+    },
+    {
+      "id": "chave/rh/surveys.create",
+      "entrada": {
+        "chave": "surveys.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["surveys.create"], "efetivo_via_usuario": ["surveys.create"]}}
+    },
+    {
+      "id": "chave/rh/surveys.delete",
+      "entrada": {
+        "chave": "surveys.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["surveys.delete"], "efetivo_via_usuario": ["surveys.delete"]}}
+    },
+    {
+      "id": "chave/rh/surveys.edit",
+      "entrada": {
+        "chave": "surveys.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["surveys.edit"], "efetivo_via_usuario": ["surveys.edit"]}}
+    },
+    {
+      "id": "chave/rh/surveys.view",
+      "entrada": {
+        "chave": "surveys.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["surveys.view"], "efetivo_via_usuario": ["surveys.view"]}}
+    },
+    {
+      "id": "chave/rh/talent_pool.delete",
+      "entrada": {
+        "chave": "talent_pool.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["talent_pool.delete"], "efetivo_via_usuario": ["talent_pool.delete"]}}
+    },
+    {
+      "id": "chave/rh/talent_pool.export",
+      "entrada": {
+        "chave": "talent_pool.export",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["talent_pool.export"], "efetivo_via_usuario": ["talent_pool.export"]}}
+    },
+    {
+      "id": "chave/rh/talent_pool.view",
+      "entrada": {
+        "chave": "talent_pool.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["talent_pool.view"], "efetivo_via_usuario": ["talent_pool.view"]}}
+    },
+    {
+      "id": "chave/rh/trainings.create",
+      "entrada": {
+        "chave": "trainings.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["trainings.create"], "efetivo_via_usuario": ["trainings.create"]}}
+    },
+    {
+      "id": "chave/rh/trainings.delete",
+      "entrada": {
+        "chave": "trainings.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["trainings.delete"], "efetivo_via_usuario": ["trainings.delete"]}}
+    },
+    {
+      "id": "chave/rh/trainings.view",
+      "entrada": {
+        "chave": "trainings.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["trainings.view"], "efetivo_via_usuario": ["trainings.view"]}}
+    },
+    {
+      "id": "chave/rh/vacations.create",
+      "entrada": {
+        "chave": "vacations.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vacations.create"], "efetivo_via_usuario": ["vacations.create"]}}
+    },
+    {
+      "id": "chave/rh/vacations.delete",
+      "entrada": {
+        "chave": "vacations.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vacations.delete"], "efetivo_via_usuario": ["vacations.delete"]}}
+    },
+    {
+      "id": "chave/rh/vacations.edit",
+      "entrada": {
+        "chave": "vacations.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vacations.edit"], "efetivo_via_usuario": ["vacations.edit"]}}
+    },
+    {
+      "id": "chave/rh/vacations.view",
+      "entrada": {
+        "chave": "vacations.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vacations.view"], "efetivo_via_usuario": ["vacations.view"]}}
+    },
+    {
+      "id": "chave/rh/vaccines.config",
+      "entrada": {
+        "chave": "vaccines.config",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vaccines.config"], "efetivo_via_usuario": ["vaccines.config"]}}
+    },
+    {
+      "id": "chave/rh/vaccines.delete",
+      "entrada": {
+        "chave": "vaccines.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vaccines.delete"], "efetivo_via_usuario": ["vaccines.delete"]}}
+    },
+    {
+      "id": "chave/rh/vaccines.edit",
+      "entrada": {
+        "chave": "vaccines.edit",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vaccines.edit"], "efetivo_via_usuario": ["vaccines.edit"]}}
+    },
+    {
+      "id": "chave/rh/vaccines.view",
+      "entrada": {
+        "chave": "vaccines.view",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["vaccines.view"], "efetivo_via_usuario": ["vaccines.view"]}}
+    },
+    {
+      "id": "chave/rh/warnings.create",
+      "entrada": {
+        "chave": "warnings.create",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["warnings.create"], "efetivo_via_usuario": ["warnings.create"]}}
+    },
+    {
+      "id": "chave/rh/warnings.delete",
+      "entrada": {
+        "chave": "warnings.delete",
+        "fluxo": "1) setGroupGrants(900, modulo, [chave]) → effective(9100, membro do 900); 2) setUserGrants(9101, modulo, [chave]) → effective(9101), can(9101); 3) setUserGrants(9100, modulo, []) (desmarca o herdado → negação individual) → effective(9100), can(9100)",
+        "modulo": "rh"
+      },
+      "saida": {"retorno": {"can_com_negacao": false, "can_via_usuario": true, "efetivo_com_negacao": [], "efetivo_via_grupo": ["warnings.delete"], "efetivo_via_usuario": ["warnings.delete"]}}
+    },
     {
       "id": "effective/9001_adm_global/MEU",
       "entrada": {"funcao": "Perms::effective", "modulo": "MEU", "nota": "request limpo (Perms::flush antes), ninguém logado", "usuario": 9001},
@@ -3024,6 +5900,52 @@
     },
     {"id": "expand/padroes/texto_vazio", "entrada": {"funcao": "Perms::expand", "modulo": "documentos", "padroes": [""]}, "saida": {"retorno": []}},
     {"id": "expand/padroes/vazio", "entrada": {"funcao": "Perms::expand", "modulo": "documentos", "padroes": []}, "saida": {"retorno": []}},
+    {
+      "id": "grantsOf/group/801",
+      "entrada": {"funcao": "Perms::grantsOf", "id": 801, "tipo": "group"},
+      "saida": {"retorno": {"documentos": {"dashboard.view": 1, "documents.view": 1, "indicators.view": 1}, "intranet": {"documents.view": 1}}}
+    },
+    {
+      "id": "grantsOf/group/803",
+      "entrada": {"funcao": "Perms::grantsOf", "id": 803, "tipo": "group"},
+      "saida": {"retorno": {"documentos": {"documents.delete": 0, "documents.edit": 0}, "rh": {"employees.view": 0}}}
+    },
+    {
+      "id": "grantsOf/group/806",
+      "entrada": {"funcao": "Perms::grantsOf", "id": 806, "tipo": "group"},
+      "saida": {"retorno": {"RH": {"employees.view": 1}, "documentos": {"*": 1, "documents.*": 1, "documents.fly": 1}, "inexistente": {"x.view": 1}}}
+    },
+    {"id": "grantsOf/group/99999", "entrada": {"funcao": "Perms::grantsOf", "id": 99999, "tipo": "group"}, "saida": {"retorno": []}},
+    {"id": "grantsOf/user/9002", "entrada": {"funcao": "Perms::grantsOf", "id": 9002, "tipo": "user"}, "saida": {"retorno": []}},
+    {"id": "grantsOf/user/9006", "entrada": {"funcao": "Perms::grantsOf", "id": 9006, "tipo": "user"}, "saida": {"retorno": {"documentos": {"documents.view": 0}, "intranet": {"documents.view": 0}}}},
+    {"id": "grantsOf/user/9014", "entrada": {"funcao": "Perms::grantsOf", "id": 9014, "tipo": "user"}, "saida": {"retorno": {"MEU": {"Agenda.View": 0}}}},
+    {"id": "grantsOf/user/9017", "entrada": {"funcao": "Perms::grantsOf", "id": 9017, "tipo": "user"}, "saida": {"retorno": {"documentos": {"documents.view": 2}}}},
+    {"id": "grantsOf/user/99999", "entrada": {"funcao": "Perms::grantsOf", "id": 99999, "tipo": "user"}, "saida": {"retorno": []}},
+    {
+      "id": "groupIdsOf/9002",
+      "entrada": {"funcao": "Perms::groupIdsOf", "nota": "ids em ordem crescente: a consulta não tem ORDER BY, a ordem não é contrato", "usuario": 9002},
+      "saida": {"retorno": []}
+    },
+    {
+      "id": "groupIdsOf/9004",
+      "entrada": {"funcao": "Perms::groupIdsOf", "nota": "ids em ordem crescente: a consulta não tem ORDER BY, a ordem não é contrato", "usuario": 9004},
+      "saida": {"retorno": [801, 802]}
+    },
+    {
+      "id": "groupIdsOf/9012",
+      "entrada": {"funcao": "Perms::groupIdsOf", "nota": "ids em ordem crescente: a consulta não tem ORDER BY, a ordem não é contrato", "usuario": 9012},
+      "saida": {"retorno": [801]}
+    },
+    {
+      "id": "groupIdsOf/9015",
+      "entrada": {"funcao": "Perms::groupIdsOf", "nota": "ids em ordem crescente: a consulta não tem ORDER BY, a ordem não é contrato", "usuario": 9015},
+      "saida": {"retorno": [801, 804]}
+    },
+    {
+      "id": "groupIdsOf/99999",
+      "entrada": {"funcao": "Perms::groupIdsOf", "nota": "ids em ordem crescente: a consulta não tem ORDER BY, a ordem não é contrato", "usuario": 99999},
+      "saida": {"retorno": []}
+    },
     {"id": "hasAny/9001/documentos", "entrada": {"funcao": "Perms::hasAny", "modulo": "documentos", "usuario": 9001}, "saida": {"retorno": true}},
     {"id": "hasAny/9001/meu", "entrada": {"funcao": "Perms::hasAny", "modulo": "meu", "usuario": 9001}, "saida": {"retorno": true}},
     {"id": "hasAny/9001/planejamento", "entrada": {"funcao": "Perms::hasAny", "modulo": "planejamento", "usuario": 9001}, "saida": {"retorno": true}},
@@ -3079,6 +6001,17 @@
     {"id": "inheritedFor/9016/RH", "entrada": {"funcao": "Perms::inheritedFor", "modulo": "RH", "usuario": 9016}, "saida": {"retorno": ["employees.view"]}},
     {"id": "inheritedFor/9016/documentos", "entrada": {"funcao": "Perms::inheritedFor", "modulo": "documentos", "usuario": 9016}, "saida": {"retorno": ["*", "documents.*", "documents.fly"]}},
     {"id": "inheritedFor/9016/meu", "entrada": {"funcao": "Perms::inheritedFor", "modulo": "meu", "usuario": 9016}, "saida": {"retorno": []}},
+    {"id": "isGlobalAdmin/admin_ativo", "entrada": {"funcao": "Perms::isGlobalAdmin", "sessao": [], "usuario": 9001}, "saida": {"retorno": true}},
+    {"id": "isGlobalAdmin/admin_inativo", "entrada": {"funcao": "Perms::isGlobalAdmin", "sessao": [], "usuario": 9011}, "saida": {"retorno": true}},
+    {"id": "isGlobalAdmin/comum", "entrada": {"funcao": "Perms::isGlobalAdmin", "sessao": [], "usuario": 9002}, "saida": {"retorno": false}},
+    {"id": "isGlobalAdmin/inexistente", "entrada": {"funcao": "Perms::isGlobalAdmin", "sessao": [], "usuario": 99999}, "saida": {"retorno": false}},
+    {"id": "isGlobalAdmin/logado_admin_sem_flag", "entrada": {"funcao": "Perms::isGlobalAdmin", "sessao": {"user_id": 9001}, "usuario": 9001}, "saida": {"retorno": false}},
+    {"id": "isGlobalAdmin/logado_comum_com_flag", "entrada": {"funcao": "Perms::isGlobalAdmin", "sessao": {"is_global_admin": true, "user_id": 9002}, "usuario": 9002}, "saida": {"retorno": true}},
+    {
+      "id": "isGlobalAdmin/logado_outro_consulta_admin",
+      "entrada": {"funcao": "Perms::isGlobalAdmin", "sessao": {"is_global_admin": true, "user_id": 9002}, "usuario": 9001},
+      "saida": {"retorno": true}
+    },
     {
       "id": "matriz/chat/admin/via_grupo",
       "entrada": {
