@@ -1,0 +1,24 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — fail2ban (modelo; /etc/fail2ban/jail.d/unificar.local)
+#
+#  SÓ o SSH. Não há jail para o Nginx de propósito: o hospital inteiro sai
+#  para a internet pelo MESMO IP (NAT). Um bloqueio por IP no HTTP —
+#  por excesso de requisições, por 404, por falha de login — tiraria todos os
+#  funcionários do ar de uma vez. A força bruta no login é contida pelo
+#  próprio sistema, por conta e por IP, com bloqueio temporário (Core\RateLimit).
+#
+#  ignoreip: ponha aqui o IP fixo de saída do hospital/da TI (variável
+#  IPS_CONFIAVEIS do .env), para que cinco senhas erradas do administrador não
+#  o tranquem para fora do próprio servidor.
+# ============================================================================
+
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1 @@IPS_CONFIAVEIS@@
+backend  = systemd
+
+[sshd]
+enabled  = true
+port     = @@SSH_PORTA@@
+maxretry = 5
+findtime = 10m
+bantime  = 1h

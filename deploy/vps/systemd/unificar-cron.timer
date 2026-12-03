@@ -1,0 +1,16 @@
+# De hora em hora, aos 5 minutos. Persistent=true: se a máquina estava
+# desligada na hora marcada, a rotina roda assim que ela voltar — o mesmo
+# espírito do backup agendado do sistema, que "sai na primeira execução
+# depois da hora marcada".
+[Unit]
+Description=Unificar - agenda de hora em hora do cron.php
+
+[Timer]
+OnCalendar=*-*-* *:05:00
+RandomizedDelaySec=60
+AccuracySec=30s
+Persistent=true
+Unit=unificar-cron.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,1053 @@
+{
+  "alvo": "formula",
+  "descricao": "Avaliador de fórmulas dos indicadores (Documentos): formula_evaluate, formula_validate e formula_extract_variables. Sem relógio e sem banco.",
+  "formato": 1,
+  "datas_referencia": [
+    "2027-01-31T10:00:00-03:00",
+    "2027-02-28T10:00:00-03:00",
+    "2027-04-30T10:00:00-03:00",
+    "2027-12-31T23:30:00-03:00",
+    "2028-01-01T00:30:00-03:00",
+    "2028-02-29T10:00:00-03:00"
+  ],
+  "resumo": {"casos": 192, "casos_com_hoje": 0},
+  "casos": [
+    {
+      "id": "evaluate/funcao/abs",
+      "entrada": {"expressao": "abs(-7.5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 7.5}
+    },
+    {
+      "id": "evaluate/funcao/abs_dois_argumentos",
+      "entrada": {"expressao": "abs(1, 2)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/funcao/abs_sem_argumento",
+      "entrada": {"expressao": "abs()", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Argumentos insuficientes para abs()."}}
+    },
+    {
+      "id": "evaluate/funcao/aninhadas",
+      "entrada": {"expressao": "max(abs(-3), sqrt(min(16, 25)))", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 4.0}
+    },
+    {
+      "id": "evaluate/funcao/desconhecida",
+      "entrada": {"expressao": "floor(2.5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'floor' não definida."}}
+    },
+    {
+      "id": "evaluate/funcao/max",
+      "entrada": {"expressao": "max(3, 7)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 7.0}
+    },
+    {
+      "id": "evaluate/funcao/max_de_expressoes",
+      "entrada": {"expressao": "max(a - b, b - a)", "funcao": "formula_evaluate", "variaveis": {"a": 5, "b": 20}},
+      "saida": {"retorno": 15.0}
+    },
+    {
+      "id": "evaluate/funcao/max_decimais_virgula",
+      "entrada": {"expressao": "max(1,5, 2,5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 2.5}
+    },
+    {
+      "id": "evaluate/funcao/max_um_argumento",
+      "entrada": {"expressao": "max(1)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Argumentos insuficientes para max()."}}
+    },
+    {
+      "id": "evaluate/funcao/max_virgula_colada",
+      "entrada": {"expressao": "max(1,5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Argumentos insuficientes para max()."}}
+    },
+    {
+      "id": "evaluate/funcao/max_virgula_colada_espaco",
+      "entrada": {"expressao": "max(1, 5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/funcao/min",
+      "entrada": {"expressao": "min(3, 7)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 3.0}
+    },
+    {
+      "id": "evaluate/funcao/min_tres_argumentos",
+      "entrada": {"expressao": "min(1, 2, 3)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/funcao/nome_maiusculo",
+      "entrada": {"expressao": "ABS(-1)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'ABS' não definida."}}
+    },
+    {
+      "id": "evaluate/funcao/pow_nao_existe",
+      "entrada": {"expressao": "pow(2, 3)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'pow' não definida."}}
+    },
+    {
+      "id": "evaluate/funcao/round_1_005",
+      "entrada": {"expressao": "round(1.005 * 100)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 101.0}
+    },
+    {
+      "id": "evaluate/funcao/round_de_expressao",
+      "entrada": {"expressao": "round(a / 3 * 100)", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"retorno": 167.0}
+    },
+    {
+      "id": "evaluate/funcao/round_meio",
+      "entrada": {"expressao": "round(2.5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 3.0}
+    },
+    {
+      "id": "evaluate/funcao/round_meio_baixo",
+      "entrada": {"expressao": "round(0.5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/funcao/round_meio_negativo",
+      "entrada": {"expressao": "round(-2.5)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -3.0}
+    },
+    {
+      "id": "evaluate/funcao/round_produto_binario",
+      "entrada": {"expressao": "round(0.285 * 100)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 29.0}
+    },
+    {
+      "id": "evaluate/funcao/round_quase_meio",
+      "entrada": {"expressao": "round(40.49999999999999)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 41.0}
+    },
+    {
+      "id": "evaluate/funcao/round_quase_meio_2",
+      "entrada": {"expressao": "round(0.49999999999999994)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/funcao/sem_parenteses",
+      "entrada": {"expressao": "abs 5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/funcao/sqrt",
+      "entrada": {"expressao": "sqrt(16)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 4.0}
+    },
+    {
+      "id": "evaluate/funcao/sqrt_negativo",
+      "entrada": {"expressao": "sqrt(-1)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": {"$nao_finito": "NAN"}}
+    },
+    {
+      "id": "evaluate/invalida/abre_sem_fechar",
+      "entrada": {"expressao": "(1 + 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Parênteses desbalanceados."}}
+    },
+    {
+      "id": "evaluate/invalida/asterisco_duplo",
+      "entrada": {"expressao": "2 ** 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/byte_nulo",
+      "entrada": {"expressao": "1\u0000+1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {
+        "excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '\u0000'"}
+      }
+    },
+    {
+      "id": "evaluate/invalida/chaves",
+      "entrada": {"expressao": "{1}", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '{'"}}
+    },
+    {
+      "id": "evaluate/invalida/colchetes",
+      "entrada": {"expressao": "[1 + 2]", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '['"}}
+    },
+    {
+      "id": "evaluate/invalida/comparacao",
+      "entrada": {"expressao": "a > 1", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '>'"}}
+    },
+    {
+      "id": "evaluate/invalida/espaco_sem_quebra",
+      "entrada": {"expressao": "1 + 1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {
+        "excecao": {
+          "classe": "InvalidArgumentException",
+          "mensagem": {"$bytes_base64": "Q2FyYWN0ZXJlIGludsOhbGlkbyBuYSBmw7NybXVsYTogJ8In"}
+        }
+      }
+    },
+    {
+      "id": "evaluate/invalida/expoente_unicode",
+      "entrada": {"expressao": "2²", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {
+        "excecao": {
+          "classe": "InvalidArgumentException",
+          "mensagem": {"$bytes_base64": "Q2FyYWN0ZXJlIGludsOhbGlkbyBuYSBmw7NybXVsYTogJ8In"}
+        }
+      }
+    },
+    {
+      "id": "evaluate/invalida/fecha_sem_abrir",
+      "entrada": {"expressao": "1 + 2)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Parênteses desbalanceados."}}
+    },
+    {
+      "id": "evaluate/invalida/igual",
+      "entrada": {"expressao": "a = 1", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '='"}}
+    },
+    {
+      "id": "evaluate/invalida/modulo",
+      "entrada": {"expressao": "7 % 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '%'"}}
+    },
+    {
+      "id": "evaluate/invalida/multiplicacao_implicita",
+      "entrada": {"expressao": "2 (3)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/multiplicacao_implicita_2",
+      "entrada": {"expressao": "(2)(3)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/numeros_separados",
+      "entrada": {"expressao": "1 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/operador_no_fim",
+      "entrada": {"expressao": "1 +", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/operador_no_inicio",
+      "entrada": {"expressao": "* 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/operadores_seguidos",
+      "entrada": {"expressao": "1 * / 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/parenteses_profundos_desbalanceados",
+      "entrada": {
+        "expressao": "((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
+        "funcao": "formula_evaluate",
+        "variaveis": []
+      },
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Parênteses desbalanceados."}}
+    },
+    {
+      "id": "evaluate/invalida/parenteses_profundos_ok",
+      "entrada": {
+        "expressao": "((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
+        "funcao": "formula_evaluate",
+        "variaveis": []
+      },
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/invalida/porcentagem",
+      "entrada": {"expressao": "50%", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '%'"}}
+    },
+    {
+      "id": "evaluate/invalida/sinal_de_menos_unicode",
+      "entrada": {"expressao": "5 − 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {
+        "excecao": {
+          "classe": "InvalidArgumentException",
+          "mensagem": {"$bytes_base64": "Q2FyYWN0ZXJlIGludsOhbGlkbyBuYSBmw7NybXVsYTogJ+In"}
+        }
+      }
+    },
+    {
+      "id": "evaluate/invalida/sinal_de_vezes_unicode",
+      "entrada": {"expressao": "2 × 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {
+        "excecao": {
+          "classe": "InvalidArgumentException",
+          "mensagem": {"$bytes_base64": "Q2FyYWN0ZXJlIGludsOhbGlkbyBuYSBmw7NybXVsYTogJ8Mn"}
+        }
+      }
+    },
+    {
+      "id": "evaluate/invalida/so_abre",
+      "entrada": {"expressao": "(", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Parênteses desbalanceados."}}
+    },
+    {
+      "id": "evaluate/invalida/so_espacos",
+      "entrada": {"expressao": "   ", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/so_fecha",
+      "entrada": {"expressao": ")", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Parênteses desbalanceados."}}
+    },
+    {
+      "id": "evaluate/invalida/so_parenteses",
+      "entrada": {"expressao": "()", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/vazia",
+      "entrada": {"expressao": "", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/virgula_em_parenteses",
+      "entrada": {"expressao": "(1, 2)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/invalida/virgula_no_inicio",
+      "entrada": {"expressao": ",1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Vírgula fora de função."}}
+    },
+    {
+      "id": "evaluate/invalida/virgula_solta",
+      "entrada": {"expressao": "1 , 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Vírgula fora de função."}}
+    },
+    {
+      "id": "evaluate/invalida/x_como_vezes",
+      "entrada": {"expressao": "2 x 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'x' não definida."}}
+    },
+    {
+      "id": "evaluate/literal/arredondamento_binario",
+      "entrada": {"expressao": "0.1 + 0.2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 0.30000000000000004}
+    },
+    {
+      "id": "evaluate/literal/decimal_ponto",
+      "entrada": {"expressao": "3.14", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 3.14}
+    },
+    {
+      "id": "evaluate/literal/decimal_virgula",
+      "entrada": {"expressao": "3,14", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 3.14}
+    },
+    {
+      "id": "evaluate/literal/dois_pontos",
+      "entrada": {"expressao": "1.2.3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.2}
+    },
+    {
+      "id": "evaluate/literal/espaco_dentro_do_numero",
+      "entrada": {"expressao": "1 000", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/literal/espacos_em_volta",
+      "entrada": {"expressao": "  \t 8 \n ", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 8.0}
+    },
+    {
+      "id": "evaluate/literal/hex",
+      "entrada": {"expressao": "0x1A", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'x1A' não definida."}}
+    },
+    {
+      "id": "evaluate/literal/inteiro",
+      "entrada": {"expressao": "42", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 42.0}
+    },
+    {
+      "id": "evaluate/literal/muito_grande",
+      "entrada": {
+        "expressao": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "funcao": "formula_evaluate",
+        "variaveis": []
+      },
+      "saida": {"retorno": {"$nao_finito": "INF"}}
+    },
+    {
+      "id": "evaluate/literal/notacao_cientifica",
+      "entrada": {"expressao": "1e3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'e3' não definida."}}
+    },
+    {
+      "id": "evaluate/literal/ponto_duplo",
+      "entrada": {"expressao": "1..2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/literal/ponto_final",
+      "entrada": {"expressao": "5.", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/literal/so_ponto_inicial",
+      "entrada": {"expressao": ".5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 0.5}
+    },
+    {
+      "id": "evaluate/literal/virgula_e_ponto",
+      "entrada": {"expressao": "1.234,56", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.234}
+    },
+    {
+      "id": "evaluate/literal/virgula_milhar",
+      "entrada": {"expressao": "1,000,000", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/literal/zeros_a_esquerda",
+      "entrada": {"expressao": "007", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 7.0}
+    },
+    {
+      "id": "evaluate/maliciosa/aspas",
+      "entrada": {"expressao": "\"1\" + 1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '\"'"}}
+    },
+    {
+      "id": "evaluate/maliciosa/barra_invertida",
+      "entrada": {"expressao": "1 \\ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '\\'"}}
+    },
+    {
+      "id": "evaluate/maliciosa/chamada_php",
+      "entrada": {"expressao": "system('ls')", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'system' não definida."}}
+    },
+    {
+      "id": "evaluate/maliciosa/constante_php",
+      "entrada": {"expressao": "PHP_INT_MAX", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'PHP_INT_MAX' não definida."}}
+    },
+    {
+      "id": "evaluate/maliciosa/eval",
+      "entrada": {"expressao": "eval(1)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'eval' não definida."}}
+    },
+    {
+      "id": "evaluate/maliciosa/exec_crase",
+      "entrada": {"expressao": "`id`", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '`'"}}
+    },
+    {
+      "id": "evaluate/maliciosa/funcao_php_sem_aspas",
+      "entrada": {"expressao": "phpinfo()", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'phpinfo' não definida."}}
+    },
+    {
+      "id": "evaluate/maliciosa/html",
+      "entrada": {"expressao": "<script>alert(1)</script>", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '<'"}}
+    },
+    {
+      "id": "evaluate/maliciosa/muito_longa",
+      "entrada": {
+        "expressao": "1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1",
+        "funcao": "formula_evaluate",
+        "variaveis": []
+      },
+      "saida": {"retorno": 2000.0}
+    },
+    {
+      "id": "evaluate/maliciosa/novo_objeto",
+      "entrada": {"expressao": "new stdClass", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'new' não definida."}}
+    },
+    {
+      "id": "evaluate/maliciosa/pi",
+      "entrada": {"expressao": "M_PI", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'M_PI' não definida."}}
+    },
+    {
+      "id": "evaluate/maliciosa/ponto_e_virgula",
+      "entrada": {"expressao": "1; DROP TABLE users", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: ';'"}}
+    },
+    {
+      "id": "evaluate/maliciosa/quebra_de_linha",
+      "entrada": {"expressao": "1\n+\n2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 3.0}
+    },
+    {
+      "id": "evaluate/maliciosa/sql_or",
+      "entrada": {"expressao": "1 OR 1=1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'OR' não definida."}}
+    },
+    {
+      "id": "evaluate/maliciosa/tag_php",
+      "entrada": {"expressao": "<?php echo 1; ?>", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '<'"}}
+    },
+    {
+      "id": "evaluate/maliciosa/variavel_php",
+      "entrada": {"expressao": "$a + 1", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '$'"}}
+    },
+    {
+      "id": "evaluate/precedencia/atingimento_meta",
+      "entrada": {
+        "expressao": "realizado / meta * 100",
+        "funcao": "formula_evaluate",
+        "variaveis": {"meta": 80, "realizado": 72.5}
+      },
+      "saida": {"retorno": 90.625}
+    },
+    {
+      "id": "evaluate/precedencia/divisao_esquerda",
+      "entrada": {"expressao": "100 / 10 / 5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 2.0}
+    },
+    {
+      "id": "evaluate/precedencia/mista",
+      "entrada": {"expressao": "1 + 2 * 3 - 4 / 2 ^ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 6.0}
+    },
+    {
+      "id": "evaluate/precedencia/parenteses",
+      "entrada": {"expressao": "(2 + 3) * 4", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 20.0}
+    },
+    {
+      "id": "evaluate/precedencia/percentual",
+      "entrada": {"expressao": "(a / b) * 100", "funcao": "formula_evaluate", "variaveis": {"a": 5, "b": 20}},
+      "saida": {"retorno": 25.0}
+    },
+    {
+      "id": "evaluate/precedencia/percentual_sem_parenteses",
+      "entrada": {"expressao": "a / b * 100", "funcao": "formula_evaluate", "variaveis": {"a": 5, "b": 20}},
+      "saida": {"retorno": 25.0}
+    },
+    {
+      "id": "evaluate/precedencia/potencia_de_parenteses",
+      "entrada": {"expressao": "(2 ^ 3) ^ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 64.0}
+    },
+    {
+      "id": "evaluate/precedencia/potencia_direita",
+      "entrada": {"expressao": "2 ^ 3 ^ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 512.0}
+    },
+    {
+      "id": "evaluate/precedencia/potencia_sobre_produto",
+      "entrada": {"expressao": "2 * 3 ^ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 18.0}
+    },
+    {
+      "id": "evaluate/precedencia/soma_e_produto",
+      "entrada": {"expressao": "2 + 3 * 4", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 14.0}
+    },
+    {
+      "id": "evaluate/precedencia/subtracao_esquerda",
+      "entrada": {"expressao": "10 - 4 - 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 3.0}
+    },
+    {
+      "id": "evaluate/tipo/falso",
+      "entrada": {"expressao": false, "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/tipo/float",
+      "entrada": {"expressao": 2.5, "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"retorno": 2.5}
+    },
+    {
+      "id": "evaluate/tipo/inteiro",
+      "entrada": {"expressao": 5, "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/tipo/lista",
+      "entrada": {"expressao": [1], "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {
+        "avisos": ["Warning: Array to string conversion"],
+        "excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'Array' não definida."}
+      }
+    },
+    {
+      "id": "evaluate/tipo/nulo",
+      "entrada": {"expressao": null, "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/tipo/verdadeiro",
+      "entrada": {"expressao": true, "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/unario/apos_virgula",
+      "entrada": {"expressao": "max(-1, -2)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -1.0}
+    },
+    {
+      "id": "evaluate/unario/divide_negativo_vezes",
+      "entrada": {"expressao": "1 / -2 * 4", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -0.125}
+    },
+    {
+      "id": "evaluate/unario/duplo_menos",
+      "entrada": {"expressao": "--5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/unario/mais_inicial",
+      "entrada": {"expressao": "+5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/unario/mais_menos",
+      "entrada": {"expressao": "+-5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -5.0}
+    },
+    {
+      "id": "evaluate/unario/menos_ao_quadrado",
+      "entrada": {"expressao": "-2 ^ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -4.0}
+    },
+    {
+      "id": "evaluate/unario/menos_funcao",
+      "entrada": {"expressao": "-abs(-3)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -3.0}
+    },
+    {
+      "id": "evaluate/unario/menos_inicial",
+      "entrada": {"expressao": "-5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -5.0}
+    },
+    {
+      "id": "evaluate/unario/menos_mais",
+      "entrada": {"expressao": "-+5", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -5.0}
+    },
+    {
+      "id": "evaluate/unario/menos_mais_inicial",
+      "entrada": {"expressao": "-2 + 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/unario/menos_parenteses",
+      "entrada": {"expressao": "-(2 + 3)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -5.0}
+    },
+    {
+      "id": "evaluate/unario/menos_sozinho",
+      "entrada": {"expressao": "-", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/unario/menos_variavel",
+      "entrada": {"expressao": "-a", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"retorno": -5.0}
+    },
+    {
+      "id": "evaluate/unario/menos_vezes_inicial",
+      "entrada": {"expressao": "-2 * 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -6.0}
+    },
+    {
+      "id": "evaluate/unario/parenteses_ao_quadrado",
+      "entrada": {"expressao": "(-2) ^ 2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 4.0}
+    },
+    {
+      "id": "evaluate/unario/potencia_negativa",
+      "entrada": {"expressao": "2 ^ -2", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 0.25}
+    },
+    {
+      "id": "evaluate/unario/potencia_negativa_vezes",
+      "entrada": {"expressao": "2 ^ -2 * 3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 0.015625}
+    },
+    {
+      "id": "evaluate/unario/soma_negativo",
+      "entrada": {"expressao": "1 + -1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 0.0}
+    },
+    {
+      "id": "evaluate/unario/subtrai_negativo",
+      "entrada": {"expressao": "1 - -1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 2.0}
+    },
+    {
+      "id": "evaluate/unario/vezes_negativo",
+      "entrada": {"expressao": "2 * -3", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -6.0}
+    },
+    {
+      "id": "evaluate/unario/vezes_negativo_mais",
+      "entrada": {"expressao": "2 * -3 + 1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -5.0}
+    },
+    {
+      "id": "evaluate/unario/vezes_negativo_vezes",
+      "entrada": {"expressao": "2 * -3 * 4", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": -24.0}
+    },
+    {
+      "id": "evaluate/variavel/acentuada",
+      "entrada": {"expressao": "número + 1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'n' não definida."}}
+    },
+    {
+      "id": "evaluate/variavel/ausente",
+      "entrada": {"expressao": "a + z", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'z' não definida."}}
+    },
+    {
+      "id": "evaluate/variavel/ausente_primeira",
+      "entrada": {"expressao": "z", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'z' não definida."}}
+    },
+    {
+      "id": "evaluate/variavel/colada_no_numero",
+      "entrada": {"expressao": "2a", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/variavel/com_digito",
+      "entrada": {"expressao": "v1 * 2", "funcao": "formula_evaluate", "variaveis": {"v1": 10}},
+      "saida": {"retorno": 20.0}
+    },
+    {
+      "id": "evaluate/variavel/comeca_com_digito",
+      "entrada": {"expressao": "1v", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'v' não definida."}}
+    },
+    {
+      "id": "evaluate/variavel/decimal",
+      "entrada": {"expressao": "d * 2", "funcao": "formula_evaluate", "variaveis": {"d": 2.5}},
+      "saida": {"retorno": 5.0}
+    },
+    {
+      "id": "evaluate/variavel/espacos",
+      "entrada": {"expressao": "x_espaco * 2", "funcao": "formula_evaluate", "variaveis": {"x_espaco": " 7 "}},
+      "saida": {"retorno": 14.0}
+    },
+    {
+      "id": "evaluate/variavel/falso",
+      "entrada": {"expressao": "x_falso + 1", "funcao": "formula_evaluate", "variaveis": {"x_falso": false}},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/variavel/hex",
+      "entrada": {"expressao": "x_hex + 0", "funcao": "formula_evaluate", "variaveis": {"x_hex": "0x1A"}},
+      "saida": {"retorno": 0.0}
+    },
+    {
+      "id": "evaluate/variavel/lista",
+      "entrada": {"expressao": "x_lista + 1", "funcao": "formula_evaluate", "variaveis": {"x_lista": [1, 2]}},
+      "saida": {"retorno": 2.0}
+    },
+    {
+      "id": "evaluate/variavel/maiuscula_ausente",
+      "entrada": {"expressao": "A", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'A' não definida."}}
+    },
+    {
+      "id": "evaluate/variavel/maiuscula_distinta",
+      "entrada": {"expressao": "v1 + V1", "funcao": "formula_evaluate", "variaveis": {"V1": 11, "v1": 10}},
+      "saida": {"retorno": 21.0}
+    },
+    {
+      "id": "evaluate/variavel/negativa",
+      "entrada": {"expressao": "e * e", "funcao": "formula_evaluate", "variaveis": {"e": -3}},
+      "saida": {"retorno": 9.0}
+    },
+    {
+      "id": "evaluate/variavel/nome_de_funcao_como_variavel",
+      "entrada": {"expressao": "abs + 1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Argumentos insuficientes para abs()."}}
+    },
+    {
+      "id": "evaluate/variavel/notacao_cientifica",
+      "entrada": {"expressao": "x_exp / 10", "funcao": "formula_evaluate", "variaveis": {"x_exp": "1e3"}},
+      "saida": {"retorno": 100.0}
+    },
+    {
+      "id": "evaluate/variavel/nula",
+      "entrada": {"expressao": "x_nulo + 1", "funcao": "formula_evaluate", "variaveis": {"x_nulo": null}},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/variavel/ponto_decimal_texto",
+      "entrada": {"expressao": "x_ponto * 2", "funcao": "formula_evaluate", "variaveis": {"x_ponto": "1.5"}},
+      "saida": {"retorno": 3.0}
+    },
+    {
+      "id": "evaluate/variavel/simples",
+      "entrada": {"expressao": "a + b", "funcao": "formula_evaluate", "variaveis": {"a": 5, "b": 20}},
+      "saida": {"retorno": 25.0}
+    },
+    {
+      "id": "evaluate/variavel/sublinhado",
+      "entrada": {"expressao": "_sublinhado * 2", "funcao": "formula_evaluate", "variaveis": {"_sublinhado": 4}},
+      "saida": {"retorno": 8.0}
+    },
+    {
+      "id": "evaluate/variavel/texto",
+      "entrada": {"expressao": "x_texto + 1", "funcao": "formula_evaluate", "variaveis": {"x_texto": "abc"}},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/variavel/vazia",
+      "entrada": {"expressao": "x_vazio + 1", "funcao": "formula_evaluate", "variaveis": {"x_vazio": ""}},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/variavel/verdadeiro",
+      "entrada": {"expressao": "x_verdade + 1", "funcao": "formula_evaluate", "variaveis": {"x_verdade": true}},
+      "saida": {"retorno": 2.0}
+    },
+    {
+      "id": "evaluate/variavel/virgula_decimal_texto",
+      "entrada": {"expressao": "x_virgula * 2", "funcao": "formula_evaluate", "variaveis": {"x_virgula": "1,5"}},
+      "saida": {"retorno": 2.0}
+    },
+    {
+      "id": "evaluate/vars/chave_com_espaco",
+      "entrada": {"expressao": "a b", "funcao": "formula_evaluate", "variaveis": {"a": 1, "a b": 1, "b": 2}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/vars/e_como_variavel",
+      "entrada": {"expressao": "1e5", "funcao": "formula_evaluate", "variaveis": {"e5": 2}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Expressão inválida."}}
+    },
+    {
+      "id": "evaluate/vars/nome_numerico",
+      "entrada": {"expressao": "a", "funcao": "formula_evaluate", "variaveis": [1]},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'a' não definida."}}
+    },
+    {
+      "id": "evaluate/vars/sobrepoe_funcao",
+      "entrada": {"expressao": "abs(-1)", "funcao": "formula_evaluate", "variaveis": {"abs": 100}},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/vars/vazio",
+      "entrada": {"expressao": "1 + 1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 2.0}
+    },
+    {
+      "id": "evaluate/vars/vazio_com_variavel",
+      "entrada": {"expressao": "a", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Variável 'a' não definida."}}
+    },
+    {
+      "id": "evaluate/zero/divisao_decimal",
+      "entrada": {"expressao": "1 / 0.0", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Divisão por zero."}}
+    },
+    {
+      "id": "evaluate/zero/divisao_expressao",
+      "entrada": {"expressao": "1 / (a - 5)", "funcao": "formula_evaluate", "variaveis": {"a": 5}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Divisão por zero."}}
+    },
+    {
+      "id": "evaluate/zero/divisao_literal",
+      "entrada": {"expressao": "1 / 0", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Divisão por zero."}}
+    },
+    {
+      "id": "evaluate/zero/divisao_menos_zero",
+      "entrada": {"expressao": "1 / x_neg_zero", "funcao": "formula_evaluate", "variaveis": {"x_neg_zero": -0.0}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Divisão por zero."}}
+    },
+    {
+      "id": "evaluate/zero/divisao_numero_minusculo",
+      "entrada": {"expressao": "1 / 0.0000000001", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 10000000000.0}
+    },
+    {
+      "id": "evaluate/zero/divisao_variavel",
+      "entrada": {"expressao": "a / c", "funcao": "formula_evaluate", "variaveis": {"a": 5, "c": 0}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Divisão por zero."}}
+    },
+    {
+      "id": "evaluate/zero/divisao_variavel_float",
+      "entrada": {"expressao": "a / total", "funcao": "formula_evaluate", "variaveis": {"a": 5, "total": 0.0}},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Divisão por zero."}}
+    },
+    {
+      "id": "evaluate/zero/infinito_menos_infinito",
+      "entrada": {"expressao": "10 ^ 400 - 10 ^ 400", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": {"$nao_finito": "NAN"}}
+    },
+    {
+      "id": "evaluate/zero/overflow_potencia",
+      "entrada": {"expressao": "10 ^ 400", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": {"$nao_finito": "INF"}}
+    },
+    {
+      "id": "evaluate/zero/overflow_produto",
+      "entrada": {"expressao": "x_grande * 10", "funcao": "formula_evaluate", "variaveis": {"x_grande": 1.0e+308}},
+      "saida": {"retorno": {"$nao_finito": "INF"}}
+    },
+    {
+      "id": "evaluate/zero/potencia_fracionaria_negativa",
+      "entrada": {"expressao": "(-8) ^ (1 / 3)", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": {"$nao_finito": "NAN"}}
+    },
+    {
+      "id": "evaluate/zero/potencia_zero_negativa",
+      "entrada": {"expressao": "0 ^ -1", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": {"$nao_finito": "INF"}}
+    },
+    {
+      "id": "evaluate/zero/raiz_negativa_vezes",
+      "entrada": {"expressao": "sqrt(-4) * 0", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": {"$nao_finito": "NAN"}}
+    },
+    {
+      "id": "evaluate/zero/zero_elevado_zero",
+      "entrada": {"expressao": "0 ^ 0", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"retorno": 1.0}
+    },
+    {
+      "id": "evaluate/zero/zero_por_zero",
+      "entrada": {"expressao": "0 / 0", "funcao": "formula_evaluate", "variaveis": []},
+      "saida": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Divisão por zero."}}
+    },
+    {
+      "id": "extract_variables/acentos",
+      "entrada": {"expressao": "número + ação", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": ["n", "mero", "a", "o"]}
+    },
+    {
+      "id": "extract_variables/funcoes_ignoradas",
+      "entrada": {"expressao": "max(abs(x), round(y))", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": ["x", "y"]}
+    },
+    {
+      "id": "extract_variables/maiusculas",
+      "entrada": {"expressao": "ABS(a) + Max", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": ["ABS", "a", "Max"]}
+    },
+    {
+      "id": "extract_variables/notacao_cientifica",
+      "entrada": {"expressao": "1e5 + 2E3", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": ["e5", "E3"]}
+    },
+    {
+      "id": "extract_variables/numeros",
+      "entrada": {"expressao": "1 + 2.5", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": []}
+    },
+    {
+      "id": "extract_variables/repetidas",
+      "entrada": {"expressao": "a + a + b", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": ["a", "b"]}
+    },
+    {
+      "id": "extract_variables/simples",
+      "entrada": {"expressao": "(a / b) * 100", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": ["a", "b"]}
+    },
+    {
+      "id": "extract_variables/sublinhado",
+      "entrada": {"expressao": "_x + y_1", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": ["_x", "y_1"]}
+    },
+    {
+      "id": "extract_variables/vazia",
+      "entrada": {"expressao": "", "funcao": "formula_extract_variables"},
+      "saida": {"retorno": []}
+    },
+    {
+      "id": "validate/caractere",
+      "entrada": {
+        "expressao": "a % b",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": "Caractere inválido na fórmula: '%'"}
+    },
+    {
+      "id": "validate/divisao_por_c_vale_1",
+      "entrada": {
+        "expressao": "a / c",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": null}
+    },
+    {
+      "id": "validate/divisao_por_zero_com_1",
+      "entrada": {
+        "expressao": "a / (b - 1)",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": "Divisão por zero."}
+    },
+    {
+      "id": "validate/funcao_aridade",
+      "entrada": {
+        "expressao": "max(a)",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": "Argumentos insuficientes para max()."}
+    },
+    {
+      "id": "validate/invalido",
+      "entrada": {
+        "expressao": "a ++ * b",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": "Expressão inválida."}
+    },
+    {
+      "id": "validate/ok",
+      "entrada": {
+        "expressao": "(a / b) * 100",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": null}
+    },
+    {
+      "id": "validate/parenteses",
+      "entrada": {
+        "expressao": "(a + b",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": "Parênteses desbalanceados."}
+    },
+    {
+      "id": "validate/so_espacos",
+      "entrada": {"expressao": "   ", "funcao": "formula_validate", "permitidas": ["a", "b", "c", "meta", "realizado"]},
+      "saida": {"retorno": null}
+    },
+    {
+      "id": "validate/variavel_nao_permitida",
+      "entrada": {
+        "expressao": "a + z",
+        "funcao": "formula_validate",
+        "permitidas": ["a", "b", "c", "meta", "realizado"]
+      },
+      "saida": {"retorno": "Variável 'z' não definida."}
+    },
+    {
+      "id": "validate/vazia_e_opcional",
+      "entrada": {"expressao": "", "funcao": "formula_validate", "permitidas": ["a", "b", "c", "meta", "realizado"]},
+      "saida": {"retorno": null}
+    }
+  ]
+}

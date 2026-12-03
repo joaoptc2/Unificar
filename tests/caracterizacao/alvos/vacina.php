@@ -1,0 +1,271 @@
+<?php
+/**
+ * Alvo: modules/rh/app/models/Vaccine.php — o MOTOR DE STATUS da vacinação.
+ *
+ * Vaccine::evaluate($vaccine, $records) decide o status de UMA vacina para
+ * UM funcionário (em_dia / vencendo / vencida / incompleta / pendente /
+ * nao_aplica) e calcula validade e próxima dose. Lê "hoje" com date('Y-m-d')
+ * e a janela de alerta com strtotime('+60 days') / '+180 days' — por isso
+ * roda nas seis datas de referência, com o relógio congelado.
+ *
+ * As regras vêm do SEED REAL do catálogo (sql/modules/rh.sql, idêntico ao da
+ * migração 021), lido do banco recém-criado — não de valores digitados aqui.
+ * Também entram Vaccine::computeDates (a validade gravada ao registrar uma
+ * dose: "+N months" com o estouro de fim de mês do strtotime) e
+ * Vaccine::addDays.
+ *
+ * Saída: o evaluate devolve, entre outras coisas, o próprio catálogo e os
+ * próprios registros ('vaccine' e 'records'). Para o golden não repetir a
+ * entrada inteira em cada caso, quando forem IDÊNTICOS à entrada eles são
+ * gravados como "=entrada.vacina" e "=entrada.registros" (o gerador confere
+ * a identidade; se diferirem, o valor real vai para o golden).
+ */
+
+declare(strict_types=1);
+
+use Carac as C;
+
+$GLOBALS['carac_catalogo'] = [];
+
+/** Um registro de dose como o banco devolve (só as colunas que o motor lê). */
+function vac_dose(int $id, ?string $aplicada, ?int $numero, ?string $validade = null, int|string $verificada = 1): array
+{
+    return ['id' => $id, 'kind' => 'dose', 'dose_number' => $numero, 'applied_at' => $aplicada,
+        'valid_until' => $validade, 'result' => null, 'verified' => $verificada];
+}
+
+function vac_sorologia(int $id, ?string $data, string $resultado, int $verificada = 1): array
+{
+    return ['id' => $id, 'kind' => 'sorologia', 'dose_number' => null, 'applied_at' => $data,
+        'valid_until' => null, 'result' => $resultado, 'verified' => $verificada];
+}
+
+function vac_dispensa(int $id, ?string $data, int $verificada = 1): array
+{
+    return ['id' => $id, 'kind' => 'dispensa', 'dose_number' => null, 'applied_at' => $data,
+        'valid_until' => null, 'result' => null, 'verified' => $verificada];
+}
+
+/**
+ * Esquema de $n doses terminando em $ultima, espaçadas de 60 dias (a
+ * primeira é a mais antiga), na ordem em que recordsOf() devolve: por data.
+ */
+function vac_esquema(int $n, string $ultima, ?string $validadeUltima = null): array
+{
+    $out = [];
+    for ($k = 1; $k <= $n; $k++) {
+        $data = (new DateTimeImmutable($ultima . ' 12:00:00', new DateTimeZone('UTC')))
+            ->modify('-' . (60 * ($n - $k)) . ' days')->format('Y-m-d');
+        $out[] = vac_dose($k, $data, $k, $k === $n ? $validadeUltima : null);
+    }
+    return $out;
+}
+
+return [
+    'descricao' => 'Vacinação do RH: Vaccine::evaluate (status por vacina e funcionário) com o catálogo do seed real, '
+        . 'Vaccine::computeDates (validade/próxima dose ao registrar) e Vaccine::addDays.',
+    'banco' => true,
+    // Linha larga: cada registro e a linha do catálogo cabem numa linha só.
+    'largura' => 220,
+
+    'preparar' => function (): void {
+        // O mesmo autoloader que o módulo registra no index.php.
+        require_once C\raiz_app() . '/modules/rh/app/helpers/Autoloader.php';
+        Autoloader::register();
+        if (!class_exists('Vaccine')) {
+            throw new RuntimeException('classe Vaccine não carregou');
+        }
+        $GLOBALS['carac_catalogo'] = Core\DB::query(
+            'SELECT id, `key`, name, doses_total, next_dose_days, booster_months, applies_to_all, active
+               FROM rh_vaccines ORDER BY sort_order, name'
+        );
+        if (count($GLOBALS['carac_catalogo']) === 0) {
+            throw new RuntimeException('catálogo de vacinas vazio: o banco foi criado sem o seed de sql/modules/rh.sql?');
+        }
+    },
+
+    'fixtures' => fn (): array => [
+        'catalogo_seed' => [
+            'origem' => 'sql/modules/rh.sql (INSERT IGNORE INTO rh_vaccines), igual ao da migração 021; '
+                . 'só as colunas que o motor lê, mais id/key/name para leitura',
+            'linhas' => $GLOBALS['carac_catalogo'],
+        ],
+        'constantes' => ['ALERT_DAYS' => Vaccine::ALERT_DAYS, 'ALERT_DAYS_LONG' => Vaccine::ALERT_DAYS_LONG],
+    ],
+
+    // Troca o eco da entrada por um marcador (ver o cabeçalho).
+    'pos_saida' => function (array $saida, mixed $entrada): array {
+        if (isset($saida['retorno']['vaccine'], $entrada['vacina']) && $saida['retorno']['vaccine'] === $entrada['vacina']) {
+            $saida['retorno']['vaccine'] = '=entrada.vacina';
+        }
+        if (isset($saida['retorno']['records'], $entrada['registros']) && $saida['retorno']['records'] === $entrada['registros']) {
+            $saida['retorno']['records'] = '=entrada.registros';
+        }
+        return $saida;
+    },
+
+    'casos' => function (string $hoje): iterable {
+        $dia = C\hoje_data($hoje);
+        $rel = fn (string $mod): string => C\data_rel($hoje, $mod);
+
+        // ── evaluate: cada vacina do seed × cenários ─────────────────────────
+        foreach ($GLOBALS['carac_catalogo'] as $v) {
+            $n = max(1, (int) $v['doses_total']);
+            $m = (int) ($v['booster_months'] ?? 0);
+            $janela = $m >= 60 ? Vaccine::ALERT_DAYS_LONG : Vaccine::ALERT_DAYS;
+            $key = $v['key'];
+
+            // [nome do cenário, registros, depende de hoje?, vacina (opcional)]
+            $cen = [];
+            $cen[] = ['sem_registros', [], false];
+            $cen[] = ['dispensa', [vac_dispensa(1, '2026-06-01')], false];
+            $cen[] = ['dispensa_nao_verificada', [vac_dispensa(1, '2026-06-01', 0)], false];
+            $cen[] = ['dispensa_com_esquema_e_sorologia', array_merge(vac_esquema($n, '2026-05-01'),
+                [vac_sorologia(8, '2026-05-20', 'reagente'), vac_dispensa(9, '2026-06-01')]), false];
+            $cen[] = ['sorologia_reagente', [vac_sorologia(1, '2026-03-10', 'reagente')], false];
+            $cen[] = ['sorologia_reagente_maiusculas', [vac_sorologia(1, '2026-03-10', 'REAGENTE')], false];
+            $cen[] = ['sorologia_reagente_com_espaco', [vac_sorologia(1, '2026-03-10', ' reagente')], false];
+            $cen[] = ['sorologia_reagente_nao_verificada', [vac_sorologia(1, '2026-03-10', 'reagente', 0)], false];
+            $cen[] = ['sorologia_nao_reagente_sem_doses', [vac_sorologia(1, '2026-10-10', 'nao_reagente')], false];
+            $cen[] = ['sorologia_nao_reagente_sem_data', [vac_sorologia(1, null, 'nao_reagente')], false];
+            $cen[] = ['sorologia_nao_reagente_apos_esquema', array_merge(vac_esquema($n, '2026-05-01'),
+                [vac_sorologia(8, '2026-06-15', 'nao_reagente')]), false];
+            $cen[] = ['sorologia_nao_reagente_mesmo_dia_da_ultima_dose', array_merge(vac_esquema($n, '2026-05-01'),
+                [vac_sorologia(8, '2026-05-01', 'nao_reagente')]), false];
+            $cen[] = ['sorologia_nao_reagente_antes_da_ultima_dose', [vac_sorologia(8, '2025-12-01', 'nao_reagente'),
+                ...vac_esquema($n, $rel('-10 days'))], true];
+            $cen[] = ['sorologia_reagente_depois_nao_reagente', [vac_sorologia(1, '2026-01-10', 'reagente'),
+                vac_sorologia(2, '2026-04-10', 'nao_reagente')], false];
+            $cen[] = ['sorologia_nao_reagente_depois_reagente', [vac_sorologia(1, '2026-01-10', 'nao_reagente'),
+                vac_sorologia(2, '2026-04-10', 'reagente')], false];
+            $cen[] = ['uma_dose_ha_10_dias', [vac_dose(1, $rel('-10 days'), 1)], true];
+            $cen[] = ['uma_dose_ha_45_dias', [vac_dose(1, $rel('-45 days'), 1)], true];
+            $cen[] = ['uma_dose_numero_nulo', [vac_dose(1, $rel('-10 days'), null)], true];
+            $cen[] = ['uma_dose_numero_zero', [vac_dose(1, $rel('-10 days'), 0)], true];
+            $cen[] = ['so_dose_nao_verificada', [vac_dose(1, $rel('-10 days'), 1, null, 0)], true];
+            $cen[] = ['verificada_como_texto', [vac_dose(1, $rel('-10 days'), 1, null, '1'),
+                vac_dose(2, $rel('-5 days'), 2, null, '0')], true];
+            if ($n > 1) {
+                $cen[] = ['uma_dose_digitada_como_ultima_do_esquema', [vac_dose(1, $rel('-10 days'), $n)], true];
+                $cen[] = ['faltando_uma_dose', vac_esquema($n - 1, $rel('-20 days')), true];
+            }
+            $cen[] = ['esquema_completo_ha_10_dias', vac_esquema($n, $rel('-10 days')), true];
+            $cen[] = ['dose_extra_alem_do_esquema', vac_esquema($n + 1, $rel('-10 days')), true];
+            $cen[] = ['esquema_fora_de_ordem', array_reverse(vac_esquema($n, $rel('-10 days'))), true];
+            $semVerified = array_map(function (array $r): array { unset($r['verified']); return $r; },
+                vac_esquema($n, $rel('-10 days')));
+            $cen[] = ['registros_sem_campo_verified', $semVerified, true];
+            $semData = vac_esquema($n, '2025-01-01');
+            $semData[$n - 1]['applied_at'] = null;
+            $cen[] = ['ultima_dose_sem_data', $semData, false];
+            $cen[] = ['validade_vazia_como_texto', vac_esquema($n, $rel('-10 days'), ''), true];
+            // Validade informada (como o cadastro grava) nas bordas da janela.
+            foreach (['-1 day' => 'ontem', '+0 days' => 'hoje', "+{$janela} days" => 'fim_da_janela',
+                      '+' . ($janela + 1) . ' days' => 'um_dia_apos_a_janela', '+60 days' => 'mais_60_dias',
+                      '+61 days' => 'mais_61_dias'] as $mod => $rot) {
+                $cen[] = ["validade_informada_{$rot}", vac_esquema($n, '2025-03-01', $rel($mod)), true];
+            }
+            // Validade calculada pelo motor (sem valid_until gravado).
+            if ($m > 0) {
+                $cen[] = ["ultima_dose_ha_{$m}_meses", vac_esquema($n, $rel("-{$m} months")), true];
+                $cen[] = ["ultima_dose_ha_{$m}_meses_e_1_dia", vac_esquema($n, $rel("-{$m} months -1 day")), true];
+                $cen[] = ["ultima_dose_ha_{$m}_meses_menos_{$janela}_dias",
+                    vac_esquema($n, $rel("-{$m} months +{$janela} days")), true];
+                $cen[] = ["ultima_dose_ha_{$m}_meses_menos_" . ($janela + 1) . '_dias',
+                    vac_esquema($n, $rel("-{$m} months +" . ($janela + 1) . ' days')), true];
+            }
+            $cen[] = ['ultima_dose_em_29_02_2024', vac_esquema($n, '2024-02-29'), false];
+            $cen[] = ['ultima_dose_em_29_02_2028', vac_esquema($n, '2028-02-29'), false];
+            $cen[] = ['ultima_dose_em_31_01_2027', vac_esquema($n, '2027-01-31'), false];
+
+            // Vacina inativada no catálogo: sem registro não cobra; com
+            // registro continua avaliada (histórico).
+            $inativa = $v;
+            $inativa['active'] = 0;
+            $cen[] = ['inativa_sem_registros', [], false, $inativa];
+            $cen[] = ['inativa_com_esquema', vac_esquema($n, $rel('-10 days')), true, $inativa];
+            if ((int) $v['applies_to_all'] === 0) {
+                $todos = $v;
+                $todos['applies_to_all'] = 1;
+                $cen[] = ['como_se_valesse_para_todos_sem_registros', [], false, $todos];
+            }
+
+            foreach ($cen as $c) {
+                [$nome, $registros, $relativo] = $c;
+                $vac = $c[3] ?? $v;
+                yield [
+                    'id' => "evaluate/{$key}/{$nome}" . ($relativo ? "@{$dia}" : ''),
+                    'entrada' => ['funcao' => 'Vaccine::evaluate', 'vacina' => $vac, 'registros' => $registros],
+                    'executar' => fn () => Vaccine::evaluate($vac, $registros),
+                ];
+            }
+        }
+
+        // ── computeDates: o estouro de fim de mês e as bordas ────────────────
+        $datasDificeis = [
+            '2027-01-29', '2027-01-30', '2027-01-31', '2027-02-28', '2027-03-31', '2027-05-31', '2027-08-31',
+            '2027-10-31', '2027-12-31', '2028-01-31', '2028-02-29', '2024-02-29', '2018-11-04', '2018-02-17',
+            '2027-02-30', '0000-00-00', '', 'abc', '2027-01-31 23:30:00',
+        ];
+        foreach ([1, 3, 6, 12, 60, 120] as $meses) {
+            $regra = ['doses_total' => 1, 'next_dose_days' => null, 'booster_months' => $meses];
+            foreach ($datasDificeis as $data) {
+                yield [
+                    'id' => "computeDates/reforco_{$meses}_meses/" . ($data === '' ? '(vazia)' : $data),
+                    'entrada' => ['funcao' => 'Vaccine::computeDates', 'vacina' => $regra, 'dose' => 1, 'aplicada_em' => $data],
+                    'executar' => fn () => Vaccine::computeDates($regra, 1, $data),
+                ];
+            }
+        }
+        foreach ([30, 60, 90, 180] as $dias) {
+            $regra = ['doses_total' => 3, 'next_dose_days' => $dias, 'booster_months' => null];
+            foreach ($datasDificeis as $data) {
+                yield [
+                    'id' => "computeDates/proxima_em_{$dias}_dias/" . ($data === '' ? '(vazia)' : $data),
+                    'entrada' => ['funcao' => 'Vaccine::computeDates', 'vacina' => $regra, 'dose' => 1, 'aplicada_em' => $data],
+                    'executar' => fn () => Vaccine::computeDates($regra, 1, $data),
+                ];
+            }
+        }
+        // Cada vacina do seed, dose 0 até n+1, aplicada em 31/01/2027.
+        foreach ($GLOBALS['carac_catalogo'] as $v) {
+            $n = max(1, (int) $v['doses_total']);
+            for ($dose = 0; $dose <= $n + 1; $dose++) {
+                yield [
+                    'id' => "computeDates/seed/{$v['key']}/dose_{$dose}",
+                    'entrada' => ['funcao' => 'Vaccine::computeDates', 'vacina' => $v, 'dose' => $dose, 'aplicada_em' => '2027-01-31'],
+                    'executar' => fn () => Vaccine::computeDates($v, $dose, '2027-01-31'),
+                ];
+            }
+        }
+        // Regras degeneradas.
+        $degeneradas = [
+            'doses_total_zero' => ['doses_total' => 0, 'next_dose_days' => 30, 'booster_months' => 12],
+            'doses_total_nulo' => ['doses_total' => null, 'next_dose_days' => 30, 'booster_months' => 12],
+            'sem_prazo_nem_reforco' => ['doses_total' => 3, 'next_dose_days' => null, 'booster_months' => null],
+            'prazo_zero' => ['doses_total' => 3, 'next_dose_days' => 0, 'booster_months' => 0],
+            'reforco_negativo' => ['doses_total' => 1, 'next_dose_days' => null, 'booster_months' => -12],
+            'sem_chaves_opcionais' => ['doses_total' => 2],
+        ];
+        foreach ($degeneradas as $rot => $regra) {
+            foreach ([1, 2, 3] as $dose) {
+                yield [
+                    'id' => "computeDates/degenerada/{$rot}/dose_{$dose}",
+                    'entrada' => ['funcao' => 'Vaccine::computeDates', 'vacina' => $regra, 'dose' => $dose, 'aplicada_em' => '2027-01-31'],
+                    'executar' => fn () => Vaccine::computeDates($regra, $dose, '2027-01-31'),
+                ];
+            }
+        }
+
+        // ── addDays ──────────────────────────────────────────────────────────
+        foreach ([0, 1, 30, 60, 180, 365, -1, -30] as $dias) {
+            foreach (['2027-01-31', '2027-02-28', '2028-02-29', '2027-12-31', '2018-11-03', '', 'abc', '2027-02-30'] as $data) {
+                yield [
+                    'id' => "addDays/{$dias}/" . ($data === '' ? '(vazia)' : $data),
+                    'entrada' => ['funcao' => 'Vaccine::addDays', 'data' => $data, 'dias' => $dias],
+                    'executar' => fn () => Vaccine::addDays($data, $dias),
+                ];
+            }
+        }
+    },
+];

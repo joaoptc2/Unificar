@@ -1,0 +1,39 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — backup diário para fora da máquina (restic)
+#
+#  Roda como root porque precisa: ler o banco pelo socket com autenticação
+#  unix_socket (sem senha guardada em arquivo nenhum), ler storage/ (0770,
+#  sem acesso para outros) e a configuração (0640 root:unificar).
+#  O que ele faz está em /usr/local/sbin/unificar-backup (deploy/vps/backup.sh).
+#
+#  À mão:  sudo systemctl start unificar-backup.service
+#  Log:    journalctl -u unificar-backup.service -n 100
+# ============================================================================
+
+[Unit]
+Description=Unificar - backup diário (banco + arquivos) para o restic
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/unificar-backup
+TimeoutStartSec=4h
+Nice=15
+IOSchedulingClass=idle
+UMask=0077
+
+# O dump do banco passa por @@BACKUP_TRABALHO@@ (0700, apagado ao fim) e o
+# cache do restic fica em @@RESTIC_CACHE@@; o resto da máquina é só leitura.
+ProtectSystem=strict
+ReadWritePaths=@@BACKUP_TRABALHO@@ @@RESTIC_CACHE@@
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -1,0 +1,43 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — MariaDB
+#  Modelo instalado em /etc/mysql/mariadb.conf.d/50-unificar.cnf (o mesmo
+#  lugar no pacote do repositório oficial da MariaDB e no do Ubuntu).
+# ============================================================================
+
+[mariadb]
+# Só a própria máquina fala com o banco. O PHP usa o socket local
+# (db.host = 'localhost'); nada de porta 3306 aberta para a internet.
+bind-address    = 127.0.0.1
+skip-name-resolve
+
+# Colação IGUAL à da hospedagem e à do esquema do sistema.
+#
+# Todas as 184 tabelas declaram utf8mb4_unicode_ci. A partir da MariaDB 11.2,
+# porém, um "CHARSET=utf8mb4" sem COLLATE passa a valer uca1400_ai_ci, e a
+# conexão (charset=utf8mb4 no DSN do Core\DB) também. Uma tabela nova criada
+# por uma migração que esquecesse o COLLATE nasceria com outra colação, e o
+# primeiro JOIN com as antigas daria "Illegal mix of collations" — em
+# produção, e não no teste. As três linhas mantêm o comportamento da 10.x.
+# O prefixo loose- faz a 10.11 (que não conhece a variável) ignorar a linha
+# em vez de recusar a partida.
+character-set-server  = utf8mb4
+collation-server      = utf8mb4_unicode_ci
+loose-character_set_collations = utf8mb4=utf8mb4_unicode_ci
+
+# Memória. 1G cabe num VPS de 4 GB só com o PHP; num de 8 GB, com o Node ao
+# lado, 2G é razoável. O provisionar.sh preenche a partir do .env.
+innodb_buffer_pool_size = @@INNODB_BUFFER_POOL@@
+innodb_log_file_size    = 256M
+innodb_file_per_table   = 1
+
+# A restauração de backup manda INSERTs grandes; o checkup do sistema avisa
+# quando max_allowed_packet é pequeno demais para restaurar.
+max_allowed_packet = 64M
+max_connections    = 100
+
+# Sem log de consultas lentas e sem general_log ligados por padrão: os dois
+# gravam o TEXTO das consultas, com os valores — nome de paciente numa busca,
+# CPF num filtro. Ligue o slow log só durante uma investigação, e apague
+# depois (ver README, "Diagnóstico de lentidão").
+slow_query_log = 0
+general_log    = 0

@@ -1,0 +1,74 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — rotinas periódicas (cron.php em linha de comando)
+#
+#  Substitui o "cron por URL com token" da hospedagem compartilhada. Em CLI:
+#   - não há disputa por processo do PHP-FPM com as telas;
+#   - o cron.php abre um subprocesso `php cron.php --module=<slug>` por módulo
+#     (isolamento das funções globais de cada um), o que a CLI permite e o
+#     pool do FPM, endurecido, não;
+#   - a trava (flock em storage/cron.lock) continua valendo: se uma execução
+#     atrasar e encontrar a próxima, a segunda sai sem fazer nada.
+#
+#  Rodar à mão (o mesmo que o timer faz):
+#     sudo systemctl start unificar-cron.service
+#     journalctl -u unificar-cron.service -n 50
+# ============================================================================
+
+[Unit]
+Description=Unificar - rotinas periódicas (cron.php)
+# Runbook: deploy/vps/README.md no repositório.
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@@USUARIO_APP@@
+Group=@@USUARIO_APP@@
+WorkingDirectory=@@RAIZ@@
+ExecStart=@@PHP_BIN@@ @@RAIZ@@/cron.php
+# Uma execução nunca deve encostar na próxima hora. A trava já impede duas ao
+# mesmo tempo; o limite impede uma presa para sempre.
+TimeoutStartSec=55min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Arquivos criados pelo cron (logs, travas, pacotes de backup) sem leitura
+# para "outros": o Nginx (www-data) não tem o que ler em storage/.
+UMask=0027
+
+# ---- Endurecimento ------------------------------------------------------------
+# O sistema de arquivos inteiro fica SOMENTE LEITURA para este processo, menos
+# o que o cron realmente grava:
+#   storage/                 travas cron*.lock, logs, cache, backups agendados
+#                            (backup.path aponta para storage/backups — ver
+#                            README), anexos privados que a limpeza apaga;
+#   uploads/                 limpeza de órfãos do RH (modules/rh/cron/cleanup.php);
+#   modules/documentos/logs  cron_error.log do check_expiring.php — caminho
+#                            fixo no código do módulo (LOGS_PATH);
+#   modules/documentos/cache cache de configurações do módulo (CACHE_PATH).
+# As duas pastas de modules/documentos são exceção forçada pelo código
+# legado; somem quando o módulo migrar para o TypeScript.
+ProtectSystem=strict
+ReadWritePaths=@@RAIZ@@/storage @@RAIZ@@/uploads @@RAIZ@@/modules/documentos/logs @@RAIZ@@/modules/documentos/cache
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# Rede: socket local do MariaDB, SMTP da fila de e-mail e a sonda de exposição
+# (o cron busca a própria URL pública, como o Core\Exposicao faz).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# MemoryDenyWriteExecute fica de fora: o JIT do PCRE (preg_*) precisa de
+# memória gravável e executável, e com ele ligado as expressões regulares do
+# sistema falhariam.

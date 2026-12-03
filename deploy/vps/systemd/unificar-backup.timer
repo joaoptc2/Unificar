@@ -1,0 +1,13 @@
+# Todo dia de madrugada, longe do pico do hospital e fora do minuto 05 do
+# cron.php (que pode estar gerando o backup interno do próprio sistema).
+[Unit]
+Description=Unificar - agenda diária do backup restic
+
+[Timer]
+OnCalendar=*-*-* 02:40:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=unificar-backup.service
+
+[Install]
+WantedBy=timers.target

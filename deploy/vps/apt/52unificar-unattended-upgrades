@@ -1,0 +1,21 @@
+// ============================================================================
+//  PLATAFORMA UNIFICADA — atualizações automáticas
+//  Instalado em /etc/apt/apt.conf.d/52unificar-unattended-upgrades.
+//
+//  O padrão do Ubuntu já instala as correções de segurança do próprio Ubuntu.
+//  Aqui entra também o PPA do PHP: correção de segurança do PHP é a que mais
+//  importa num sistema PHP, e ela não vem do Ubuntu quando o PHP é do PPA.
+//
+//  O repositório da MariaDB fica DE FORA de propósito: atualizar o servidor de
+//  banco reinicia o banco, e isso merece uma janela combinada (ver README,
+//  "Atualização de versão"). Reinício automático da máquina também fica
+//  desligado; o README diz como agendar o reboot mensal.
+// ============================================================================
+
+Unattended-Upgrade::Origins-Pattern {
+        "origin=LP-PPA-ondrej-php,codename=${distro_codename}";
+};
+
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "false";

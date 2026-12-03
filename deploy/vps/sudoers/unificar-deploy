@@ -1,0 +1,21 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — o que o usuário de deploy pode fazer como outro
+#  Modelo instalado em /etc/sudoers.d/unificar-deploy (validado com visudo -c).
+#
+#  O deploy é DONO do código e não é root. Ele precisa de exatamente três
+#  coisas além disso:
+#   1. rodar o PHP como @@USUARIO_APP@@ — migrações e backup antes da
+#      atualização leem a configuração (0640 root:@@USUARIO_APP@@) e gravam em
+#      storage/ como o mesmo dono que o site usa. Isto não amplia poder: quem
+#      é dono do código já decide o que o PHP do site executa;
+#   2. acertar as pastas de dados (unificar-permissoes, sem argumentos);
+#   3. recarregar o PHP-FPM e o Nginx, e disparar o cron na hora.
+# ============================================================================
+
+Cmnd_Alias UNIFICAR_SERVICOS = /usr/bin/systemctl reload php@@PHP_VERSAO@@-fpm, \
+                               /usr/bin/systemctl reload nginx, \
+                               /usr/bin/systemctl start unificar-cron.service
+Cmnd_Alias UNIFICAR_PERMS    = /usr/local/sbin/unificar-permissoes ""
+
+@@USUARIO_DEPLOY@@ ALL=(root) NOPASSWD: UNIFICAR_SERVICOS, UNIFICAR_PERMS
+@@USUARIO_DEPLOY@@ ALL=(@@USUARIO_APP@@) NOPASSWD: @@PHP_BIN@@

@@ -1,0 +1,944 @@
+{
+  "alvo": "planejamento",
+  "descricao": "Progresso de plano (Planejamento): plan_recalc_progress — retorno e o que fica gravado no plano e nos itens, com árvores, pesos, estados, arredondamento e bordas de ponto flutuante.",
+  "formato": 1,
+  "datas_referencia": [
+    "2027-01-31T10:00:00-03:00",
+    "2027-02-28T10:00:00-03:00",
+    "2027-04-30T10:00:00-03:00",
+    "2027-12-31T23:30:00-03:00",
+    "2028-01-01T00:30:00-03:00",
+    "2028-02-29T10:00:00-03:00"
+  ],
+  "resumo": {"casos": 24, "casos_com_hoje": 0},
+  "meta": {
+    "ids_no_banco": "cada caso grava um plano com id próprio; o item de id local N vira plano*1000+N",
+    "pesos_por_prioridade": {"high": 3, "low": 1, "medium": 2}
+  },
+  "casos": [
+    {
+      "id": "plan_recalc_progress/acao_com_pai_em_outro_plano",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 20,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": -1,
+            "priority": "medium",
+            "progress": 90,
+            "sort_order": 2,
+            "status": "in_progress"
+          }
+        ],
+        "nota": "parent_id -1 = um item de OUTRO plano",
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 20, "2": 90}, "plano_progress": 55}, "retorno": 55}
+    },
+    {
+      "id": "plan_recalc_progress/acao_dentro_de_acao",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 40,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "done"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 70, "2": 40, "3": 0}, "plano_progress": 55}, "retorno": 55}
+    },
+    {
+      "id": "plan_recalc_progress/acoes_pesos_diferentes",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "low",
+            "progress": 100,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 100, "2": 0}, "plano_progress": 25}, "retorno": 25}
+    },
+    {
+      "id": "plan_recalc_progress/acoes_planas_mesmo_peso",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "pending"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 50,
+            "sort_order": 2,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 100,
+            "sort_order": 3,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 0, "2": 50, "3": 100}, "plano_progress": 50}, "retorno": 50}
+    },
+    {
+      "id": "plan_recalc_progress/borda_flutuante_40_49999",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "goal",
+            "parent_id": 1,
+            "priority": "low",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "medium",
+            "progress": 95,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 4,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "low",
+            "progress": 57,
+            "sort_order": 2,
+            "status": "in_progress"
+          },
+          {
+            "id": 5,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "low",
+            "progress": 46,
+            "sort_order": 2,
+            "status": "in_progress"
+          },
+          {
+            "id": 6,
+            "kind": "task",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 5,
+            "sort_order": 2,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {"itens_progress": {"1": 64, "2": 82, "3": 95, "4": 57, "5": 46, "6": 5}, "plano_progress": 41},
+        "retorno": 41
+      }
+    },
+    {
+      "id": "plan_recalc_progress/borda_flutuante_52_49999",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "goal",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "high",
+            "progress": 29,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 4,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "medium",
+            "progress": 7,
+            "sort_order": 2,
+            "status": "in_progress"
+          },
+          {
+            "id": 5,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "medium",
+            "progress": 82,
+            "sort_order": 3,
+            "status": "in_progress"
+          },
+          {
+            "id": 6,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "medium",
+            "progress": 19,
+            "sort_order": 4,
+            "status": "in_progress"
+          },
+          {
+            "id": 7,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "high",
+            "progress": 87,
+            "sort_order": 2,
+            "status": "in_progress"
+          },
+          {
+            "id": 8,
+            "kind": "task",
+            "parent_id": null,
+            "priority": "low",
+            "progress": 13,
+            "sort_order": 2,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {
+          "itens_progress": {"1": 66, "2": 34, "3": 29, "4": 7, "5": 82, "6": 19, "7": 87, "8": 13},
+          "plano_progress": 53
+        },
+        "retorno": 53
+      }
+    },
+    {
+      "id": "plan_recalc_progress/cancelada_nao_conta",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "cancelled"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "low",
+            "progress": 40,
+            "sort_order": 2,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 0, "2": 40}, "plano_progress": 40}, "retorno": 40}
+    },
+    {
+      "id": "plan_recalc_progress/concluida_vale_100",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 10,
+            "sort_order": 1,
+            "status": "done"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 10, "2": 0}, "plano_progress": 50}, "retorno": 50}
+    },
+    {
+      "id": "plan_recalc_progress/conteiner_concluido_e_cancelado",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 40,
+            "sort_order": 1,
+            "status": "done"
+          },
+          {
+            "id": 2,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "pending"
+          },
+          {
+            "id": 3,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "cancelled"
+          },
+          {
+            "id": 4,
+            "kind": "task",
+            "parent_id": 3,
+            "priority": "medium",
+            "progress": 90,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 5,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 3,
+            "status": "in_progress"
+          },
+          {
+            "id": 6,
+            "kind": "task",
+            "parent_id": 5,
+            "priority": "medium",
+            "progress": 50,
+            "sort_order": 1,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {"itens_progress": {"1": 40, "2": 0, "3": 0, "4": 90, "5": 50, "6": 50}, "plano_progress": 75},
+        "retorno": 75
+      }
+    },
+    {
+      "id": "plan_recalc_progress/conteiner_filhos_cancelados",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "goal",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 35,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 100,
+            "sort_order": 1,
+            "status": "cancelled"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "cancelled"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 35, "2": 100, "3": 0}, "plano_progress": 35}, "retorno": 35}
+    },
+    {
+      "id": "plan_recalc_progress/conteiner_ja_correto",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "goal",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 50,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 50,
+            "sort_order": 1,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 50, "2": 50}, "plano_progress": 50}, "retorno": 50}
+    },
+    {
+      "id": "plan_recalc_progress/dizima_33_3",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "done"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "pending"
+          },
+          {
+            "id": 3,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 3,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 0, "2": 0, "3": 0}, "plano_progress": 33}, "retorno": 33}
+    },
+    {
+      "id": "plan_recalc_progress/dizima_66_6",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "done"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "done"
+          },
+          {
+            "id": 3,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 3,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 0, "2": 0, "3": 0}, "plano_progress": 67}, "retorno": 67}
+    },
+    {
+      "id": "plan_recalc_progress/hierarquia_com_acoes",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "goal",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "action",
+            "parent_id": 2,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 4,
+            "kind": "task",
+            "parent_id": 3,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "done"
+          },
+          {
+            "id": 5,
+            "kind": "task",
+            "parent_id": 3,
+            "priority": "low",
+            "progress": 30,
+            "sort_order": 2,
+            "status": "pending"
+          },
+          {
+            "id": 6,
+            "kind": "action",
+            "parent_id": 2,
+            "priority": "low",
+            "progress": 20,
+            "sort_order": 2,
+            "status": "pending"
+          },
+          {
+            "id": 7,
+            "kind": "goal",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "pending"
+          },
+          {
+            "id": 8,
+            "kind": "task",
+            "parent_id": 7,
+            "priority": "medium",
+            "progress": 80,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 9,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {
+          "itens_progress": {"1": 71, "2": 63, "3": 77, "4": 0, "5": 30, "6": 20, "7": 80, "8": 80, "9": 0},
+          "plano_progress": 63
+        },
+        "retorno": 63
+      }
+    },
+    {
+      "id": "plan_recalc_progress/meio_exato_0_5",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 1,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 1, "2": 0}, "plano_progress": 1}, "retorno": 1}
+    },
+    {
+      "id": "plan_recalc_progress/meio_exato_62_5",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 25,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "done"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 25, "2": 0}, "plano_progress": 63}, "retorno": 63}
+    },
+    {
+      "id": "plan_recalc_progress/ordem_sort_order_invertida",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 33,
+            "sort_order": 3,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "low",
+            "progress": 67,
+            "sort_order": 2,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 50,
+            "sort_order": 1,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 33, "2": 67, "3": 50}, "plano_progress": 44}, "retorno": 44}
+    },
+    {
+      "id": "plan_recalc_progress/pai_em_outro_plano",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "goal",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 80,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": -1,
+            "priority": "high",
+            "progress": 10,
+            "sort_order": 2,
+            "status": "in_progress"
+          }
+        ],
+        "nota": "parent_id -1 = um item de OUTRO plano (o FK de parent_id não amarra o plano)",
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {
+          "itens_progress": {"1": 80, "2": 80, "3": 10},
+          "plano_progress": 80,
+          "vizinho": {"itens_progress": {"1": 0}, "plano_progress": 0}
+        },
+        "retorno": 80
+      }
+    },
+    {
+      "id": "plan_recalc_progress/plano_inexistente",
+      "entrada": {"funcao": "plan_recalc_progress", "nota": "nenhuma linha em plan_plans", "plano_id": 999999},
+      "saida": {"retorno": 0}
+    },
+    {
+      "id": "plan_recalc_progress/progress_acima_de_100",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "goal",
+            "parent_id": null,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 255,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 200,
+            "sort_order": 2,
+            "status": "in_progress"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {"itens_progress": {"1": 228, "2": 255, "3": 200}, "plano_progress": 100},
+        "retorno": 100
+      }
+    },
+    {
+      "id": "plan_recalc_progress/sem_acoes_primeiro_nivel",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "objective",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 2,
+            "kind": "goal",
+            "parent_id": 1,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 3,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "medium",
+            "progress": 60,
+            "sort_order": 1,
+            "status": "in_progress"
+          },
+          {
+            "id": 4,
+            "kind": "task",
+            "parent_id": 2,
+            "priority": "medium",
+            "progress": 0,
+            "sort_order": 2,
+            "status": "pending"
+          },
+          {
+            "id": 5,
+            "kind": "goal",
+            "parent_id": null,
+            "priority": "low",
+            "progress": 10,
+            "sort_order": 2,
+            "status": "pending"
+          }
+        ],
+        "plano": {"progress": 0}
+      },
+      "saida": {
+        "estado_depois": {"itens_progress": {"1": 30, "2": 30, "3": 60, "4": 0, "5": 10}, "plano_progress": 25},
+        "retorno": 25
+      }
+    },
+    {
+      "id": "plan_recalc_progress/todas_canceladas",
+      "entrada": {
+        "funcao": "plan_recalc_progress",
+        "itens": [
+          {
+            "id": 1,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "high",
+            "progress": 90,
+            "sort_order": 1,
+            "status": "cancelled"
+          },
+          {
+            "id": 2,
+            "kind": "action",
+            "parent_id": null,
+            "priority": "low",
+            "progress": 40,
+            "sort_order": 2,
+            "status": "cancelled"
+          }
+        ],
+        "plano": {"progress": 77}
+      },
+      "saida": {"estado_depois": {"itens_progress": {"1": 90, "2": 40}, "plano_progress": 0}, "retorno": 0}
+    },
+    {
+      "id": "plan_recalc_progress/vazio",
+      "entrada": {"funcao": "plan_recalc_progress", "itens": [], "plano": {"progress": 0}},
+      "saida": {"estado_depois": {"itens_progress": [], "plano_progress": 0}, "retorno": 0}
+    },
+    {
+      "id": "plan_recalc_progress/vazio_com_progress_antigo",
+      "entrada": {"funcao": "plan_recalc_progress", "itens": [], "plano": {"progress": 55}},
+      "saida": {"estado_depois": {"itens_progress": [], "plano_progress": 0}, "retorno": 0}
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Unificar - agenda semanal do restic check
+
+[Timer]
+OnCalendar=Sun *-*-* 04:20:00
+RandomizedDelaySec=20min
+Persistent=true
+Unit=unificar-restic-check.service
+
+[Install]
+WantedBy=timers.target

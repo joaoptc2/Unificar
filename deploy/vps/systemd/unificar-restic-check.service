@@ -1,0 +1,34 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — conferência periódica do repositório restic
+#
+#  Backup que nunca foi lido é esperança, não backup. Toda semana o restic
+#  confere a estrutura do repositório e LÊ de verdade uma fatia dos dados
+#  (--read-data-subset), sorteada a cada vez: em poucos meses tudo foi lido
+#  ao menos uma vez. O ensaio de restauração completo (restaurar-ensaio.sh)
+#  continua sendo mensal e manual — ver README.
+# ============================================================================
+
+[Unit]
+Description=Unificar - restic check (integridade do repositório de backup)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/unificar-backup --conferir
+TimeoutStartSec=6h
+Nice=15
+IOSchedulingClass=idle
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=@@BACKUP_TRABALHO@@ @@RESTIC_CACHE@@
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

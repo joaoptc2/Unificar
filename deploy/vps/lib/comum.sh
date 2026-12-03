@@ -1,0 +1,72 @@
+# shellcheck shell=bash
+# ============================================================================
+#  PLATAFORMA UNIFICADA — funções comuns do provisionamento e do ensaio local
+#
+#  Carregado com `source` pelo provisionar.sh e pelo ensaio/ensaio-local.sh.
+#  O ensaio usa EXATAMENTE a mesma função de preenchimento de modelos que a
+#  produção: se o modelo do Nginx ou do pool tiver um marcador órfão ou uma
+#  regra quebrada, é no ensaio que isso aparece, e não no dia da troca.
+# ============================================================================
+
+msg()   { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+ok()    { printf '    \033[32mok\033[0m  %s\n' "$*"; }
+aviso() { printf '    \033[33mAVISO\033[0m %s\n' "$*" >&2; }
+erro()  { printf '\033[1;31mERRO:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# renderizar MODELO DESTINO CHAVE=valor [CHAVE=valor ...]
+#
+# Troca cada @@CHAVE@@ do modelo pelo valor. Recusa gravar se sobrar algum
+# @@MARCADOR@@ sem valor: um "@@CERT@@" esquecido no Nginx não é erro de
+# sintaxe — o nginx -t só reclamaria do arquivo inexistente, e um marcador num
+# comentário passaria despercebido para sempre.
+#
+# Grava só se o conteúdo mudou e devolve 0 quando mudou, 1 quando ficou igual
+# — é o que permite recarregar um serviço SÓ quando a configuração dele mudou,
+# e rodar o provisionamento quantas vezes for preciso.
+renderizar() {
+    local modelo=$1 destino=$2
+    shift 2
+    [[ -f $modelo ]] || erro "modelo não encontrado: $modelo"
+
+    local conteudo par chave valor
+    conteudo=$(<"$modelo")
+    for par in "$@"; do
+        chave=${par%%=*}
+        valor=${par#*=}
+        # Aspas no padrão e no valor: troca literal, sem glob e sem o "&"
+        # do patsub_replacement do bash 5.2.
+        conteudo=${conteudo//"@@${chave}@@"/"$valor"}
+    done
+
+    local sobra
+    sobra=$(grep -o '@@[A-Z0-9_]*@@' <<<"$conteudo" | sort -u | tr '\n' ' ' || true)
+    [[ -z $sobra ]] || erro "marcadores sem valor em $modelo: $sobra"
+
+    if [[ -f $destino ]] && [[ "$(cat "$destino")" == "$conteudo" ]]; then
+        return 1
+    fi
+    mkdir -p "$(dirname "$destino")"
+    printf '%s\n' "$conteudo" >"$destino.novo"
+    mv -f "$destino.novo" "$destino"
+    return 0
+}
+
+# carregar_env ARQUIVO — lê o .env com os segredos, conferindo dono e modo.
+#
+# O arquivo tem senha do banco e chaves do object storage: precisa ser do root
+# e 600. Um .env legível por outros é recusado em vez de "corrigido" em
+# silêncio, porque o vazamento pode já ter acontecido e alguém precisa saber.
+carregar_env() {
+    local arq=$1
+    [[ -f $arq ]] || erro "arquivo de configuração não encontrado: $arq (copie de .env.example)"
+    local modo dono
+    modo=$(stat -c '%a' "$arq")
+    dono=$(stat -c '%U' "$arq")
+    if [[ $modo != 600 && $modo != 400 ]] || [[ $dono != root ]]; then
+        erro "$arq precisa ser do root com modo 600 (está $dono, $modo). Corrija: chown root:root $arq && chmod 600 $arq"
+    fi
+    set -a
+    # shellcheck disable=SC1090
+    source "$arq"
+    set +a
+}
