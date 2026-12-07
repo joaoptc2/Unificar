@@ -678,7 +678,20 @@ switch ($action) {
             core_redirect('index.php?m=admin&a=users');
         }
 
-        $dupe = DB::queryOne('SELECT id FROM users WHERE (username = ? OR email = ?) AND id <> ?', [$username, $email, $id]);
+        // ':' é o separador das chaves internas do limite de tentativas, e o
+        // login recusa qualquer texto com ':' (Core\Auth::attempt): um usuário
+        // assim nunca conseguiria entrar.
+        if (str_contains($username, ':')) {
+            Flash::set('error', 'O nome de usuário não pode conter ":".');
+            core_redirect('index.php?m=admin&a=' . ($id ? 'user_form&id=' . $id : 'user_form'));
+        }
+
+        // Cruzado também: o usuário de uma conta igual ao e-mail de outra
+        // deixava o mesmo texto de login casar com duas contas.
+        $dupe = DB::queryOne(
+            'SELECT id FROM users WHERE (username IN (?, ?) OR email IN (?, ?)) AND id <> ?',
+            [$username, $email, $email, $username, $id]
+        );
         if ($dupe) {
             Flash::set('error', 'Já existe um usuário com esse e-mail ou nome de usuário.');
             core_redirect('index.php?m=admin&a=' . ($id ? 'user_form&id=' . $id : 'user_form'));

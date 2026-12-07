@@ -11,6 +11,10 @@ import { api, definirCsrf, ErroDaApi } from '../api';
 import { useMarcaPublica } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
 
+/** Orientação fixa da tela de entrada (core/controllers/auth.php tem o mesmo texto). */
+export const AJUDA_LOGIN =
+  'Não consegue entrar? Depois de algumas tentativas erradas, o acesso fica bloqueado por alguns minutos. Se continuar sem conseguir, procure o RH.';
+
 export function Entrar() {
   const navegar = useNavigate();
   const cliente = useQueryClient();
@@ -137,6 +141,10 @@ export function Entrar() {
                   Você pode entrar com suas credenciais do Moodle.
                 </div>
               )}
+              {/* Texto FIXO, igual para todos (o mesmo da tela de login do PHP): a
+                  recusa é sempre "Credenciais inválidas.", para não revelar de fora
+                  qual conta existe, está desativada ou ainda usa a senha inicial. */}
+              <div className="text-center mt-3 small text-muted">{AJUDA_LOGIN}</div>
             </form>
           ) : (
             <form onSubmit={(e) => void enviarCodigo(e)} noValidate>

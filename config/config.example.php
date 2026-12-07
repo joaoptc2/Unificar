@@ -104,6 +104,17 @@ return [
         'login_max_attempts' => 5,
         'login_window_min'   => 10,
         'login_lockout_min'  => 15,
+        // Teto de falhas por IP na mesma janela. É bem mais alto que o da
+        // conta porque o hospital inteiro costuma sair para a internet por UM
+        // IP só (NAT), e um login certo não apaga as falhas do IP (apagava, e
+        // isso anulava o limite). Etapa 1: deixar alto e medir; etapa 2:
+        // calibrar com a consulta de docs/correcoes-login-producao.md.
+        // Zero ou negativo vale o padrão (100).
+        'login_max_attempts_ip' => 100,
+        // IPs ou redes (CIDR, IPv4 ou IPv6) sem o teto do IP — por exemplo, o
+        // IP fixo de saída do hospital: ['203.0.113.10', '198.51.100.0/24'].
+        // O limite por CONTA continua valendo para eles. Vazio = ninguém isento.
+        'login_ip_exempt' => [],
 
         // Proxy reverso à frente (Nginx, Cloudflare, balanceador)?
         //

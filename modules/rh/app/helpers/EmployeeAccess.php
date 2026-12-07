@@ -100,6 +100,14 @@ class EmployeeAccess
                     'message' => 'Já existia um usuário com o CPF ' . Sanitize::formatCpf($cpf) . ' — vinculado ao funcionário (senha mantida).'];
         }
 
+        // O CPF (o login novo) não pode ser o e-mail de outra conta: o mesmo
+        // texto de login casaria com duas contas.
+        $cruzado = Core\DB::queryOne('SELECT id FROM users WHERE email = ? LIMIT 1', [$cpf]);
+        if ($cruzado) {
+            return ['status' => 'error', 'user_id' => (int)$cruzado['id'], 'username' => $cpf, 'password' => null,
+                    'message' => 'Já existe um usuário cujo e-mail é o CPF ' . Sanitize::formatCpf($cpf) . ' — acesso não criado. Corrija o e-mail daquele usuário na administração.'];
+        }
+
         $password = self::defaultPassword($employee);
         $email    = self::availableEmail((string)($employee['email'] ?? ''), $cpf);
 
@@ -246,9 +254,10 @@ class EmployeeAccess
         if (!$linked || (string)$linked['username'] !== $oldCpf) {
             return null;
         }
-        $dup = Core\DB::queryOne('SELECT id FROM users WHERE username = ? AND id <> ? LIMIT 1', [$newCpf, (int)$linked['id']]);
+        // Cruzado também: o CPF novo não pode ser o usuário nem o e-mail de outra conta.
+        $dup = Core\DB::queryOne('SELECT id FROM users WHERE (username = ? OR email = ?) AND id <> ? LIMIT 1', [$newCpf, $newCpf, (int)$linked['id']]);
         if ($dup) {
-            return 'O login do usuário vinculado NÃO foi alterado para o novo CPF: já existe outro usuário com o login ' . Sanitize::formatCpf($newCpf) . '.';
+            return 'O login do usuário vinculado NÃO foi alterado para o novo CPF: já existe outro usuário com o login ou o e-mail ' . Sanitize::formatCpf($newCpf) . '.';
         }
         Core\DB::execute('UPDATE users SET username = ? WHERE id = ?', [$newCpf, (int)$linked['id']]);
         Core\Audit::log('employee_access.rename', 'users', (string)$linked['id'], ['employee_id' => $employeeId, 'from' => $oldCpf, 'to' => $newCpf], $by, 'rh');
@@ -297,16 +306,21 @@ class EmployeeAccess
         );
     }
 
-    /** E-mail válido e livre, senão o placeholder {cpf}@sem-email.local. */
+    /**
+     * E-mail válido e livre, senão o placeholder {cpf}@sem-email.local (ou
+     * {cpf}.2@sem-email.local...: também livre como e-mail e como usuário de
+     * outra conta — ver Core\Auth::emailSubstituto).
+     */
     private static function availableEmail(string $email, string $cpf): string
     {
         $email = mb_strtolower(trim($email));
         if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $dup = Core\DB::queryOne('SELECT id FROM users WHERE email = ? LIMIT 1', [$email]);
+            // Cruzado também: o e-mail não pode ser o usuário de outra conta.
+            $dup = Core\DB::queryOne('SELECT id FROM users WHERE email = ? OR username = ? LIMIT 1', [$email, $email]);
             if (!$dup) {
                 return $email;
             }
         }
-        return $cpf . self::NO_EMAIL_DOMAIN;
+        return Core\Auth::emailSubstituto($cpf, self::NO_EMAIL_DOMAIN);
     }
 }

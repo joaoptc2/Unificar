@@ -183,7 +183,16 @@ switch ($action) {
         $confirm = (string) ($_POST['confirm_password'] ?? '');
 
         $mustChange = !empty($me['force_password_change']);
-        if (!$mustChange && (!$me['password_hash'] || !password_verify($current, (string) $me['password_hash']))) {
+        // Palpites da senha atual limitados como no app novo: 5 em 15 min,
+        // chave "senha:<id>", sem linha de IP. Sem limite, quem pegava uma
+        // sessão aberta (o computador do posto, uma sessão esquecida)
+        // adivinhava a senha atual, trocava-a e ficava com a conta. A chave
+        // não pode ser forjada pelo campo de login (Auth::attempt recusa ':').
+        $chaveSenha = 'senha:' . (int) Auth::id();
+        if (!$mustChange && RateLimit::keyBlocked($chaveSenha)) {
+            Flash::set('error', 'Muitas tentativas. Aguarde alguns minutos e tente novamente.');
+        } elseif (!$mustChange && (!$me['password_hash'] || !password_verify($current, (string) $me['password_hash']))) {
+            RateLimit::recordKey($chaveSenha, false);
             Flash::set('error', 'Senha atual incorreta.');
         } elseif (strlen($new) < 8) {
             Flash::set('error', 'A nova senha deve ter pelo menos 8 caracteres.');
@@ -199,6 +208,7 @@ switch ($action) {
             // O próprio usuário trocou a senha: mantém ESTA sessão válida
             // (senão ele se auto-deslogaria); qualquer OUTRA sessão dele cai.
             Auth::refreshOwnPwdEpoch((int) Auth::id());
+            RateLimit::recordKey($chaveSenha, true);
             Core\Audit::log('password.change', 'users', (string) Auth::id());
             Flash::set('success', 'Senha alterada com sucesso.');
             core_redirect('index.php');
@@ -408,6 +418,12 @@ function core_auth_render_login(?string $error = null, string $login = ''): void
                 <i class="bi bi-mortarboard me-1"></i>Você pode entrar com suas credenciais do Moodle.
             </div>
         <?php endif; ?>
+        <?php /* Texto FIXO, igual para todos: a recusa do login é sempre
+                 "Credenciais inválidas." (senha errada, conta desativada ou
+                 trava da conta de primeiro acesso), para não revelar de fora
+                 qual conta existe, está desativada ou ainda usa a senha inicial.
+                 O mesmo texto está na tela de entrada do app novo (Entrar.tsx). */ ?>
+        <div class="text-center mt-3 small text-muted">Não consegue entrar? Depois de algumas tentativas erradas, o acesso fica bloqueado por alguns minutos. Se continuar sem conseguir, procure o RH.</div>
     </form>
     <?php
     Core\Layout::renderBare('Entrar', (string) ob_get_clean());

@@ -16,6 +16,8 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   await page.goto('/app/');
   await expect(page).toHaveURL(/\/app\/entrar$/);
   await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty();
+  // A orientação fixa, igual para todos (a recusa é sempre "Credenciais inválidas.").
+  await expect(page.getByText(/Se continuar sem conseguir, procure o RH\./)).toBeVisible();
 
   await page.getByLabel('CPF, e-mail ou usuário').fill('admin');
   await page.getByLabel('Senha').fill('Admin@12345');

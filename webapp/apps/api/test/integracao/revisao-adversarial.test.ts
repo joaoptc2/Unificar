@@ -265,7 +265,7 @@ describe('o segundo fator não se pula', () => {
     const errado = ['000000', '111111', '222222'].find((c) => !validos.includes(c))!;
     const primeira = valorCookie((await entrar(amb.app, `${P}2fa`, SENHA)).res, 'unificar_2fa')!;
     for (let i = 0; i < 3; i++) expect((await etapa2(primeira, errado)).statusCode).toBe(401);
-    // Senha certa de novo (apaga as falhas do login e do IP, como no PHP)...
+    // Senha certa de novo (apaga as falhas da conta, como no PHP)...
     const segunda = valorCookie((await entrar(amb.app, `${P}2fa`, SENHA)).res, 'unificar_2fa')!;
     for (let i = 0; i < 2; i++) expect((await etapa2(segunda, errado)).statusCode).toBe(401);
     // ...mas as falhas de "2fa:<id>" continuam: a 6ª tentativa é barrada.
@@ -378,7 +378,7 @@ describe('limite de tentativas: variações do mesmo login contam juntas', () =>
     const linhas = await amb.deps.banco.db
       .select()
       .from(loginAttempts)
-      .where(eq(loginAttempts.identifier, '11122233396'));
+      .where(eq(loginAttempts.identifier, `conta:${ids.cpf}`));
     expect(linhas).toHaveLength(5);
   });
 
@@ -387,7 +387,11 @@ describe('limite de tentativas: variações do mesmo login contam juntas', () =>
     try {
       await entrar(amb.app, `${P}ninguem-com-esse-nome`, 'qualquer');
       await entrar(amb.app, `${P}comum`, 'errada');
-      expect(espiao.mock.calls.map((c) => c[0])).toEqual([`${P}ninguem-com-esse-nome`, `${P}comum`]);
+      // sem conta, a chave é 'login:<texto>'; com conta, 'conta:<id>' (um contador por conta, como no PHP)
+      expect(espiao.mock.calls.map((c) => c[0])).toEqual([
+        `login:${P}ninguem-com-esse-nome`,
+        `conta:${ids.comum}`,
+      ]);
     } finally {
       espiao.mockRestore();
     }
@@ -407,7 +411,7 @@ describe('limite de tentativas: variações do mesmo login contam juntas', () =>
     await tentar('198.51.100.5', '203.0.113.12');
     const ips = (await amb.deps.banco.db.select().from(loginAttempts))
       .map((l) => l.identifier)
-      .filter((i) => i !== `${P}ninguem`)
+      .filter((i) => i !== `login:${P}ninguem`)
       .sort();
     expect(ips).toEqual(['198.51.100.5', '203.0.113.10', '203.0.113.11']);
   });

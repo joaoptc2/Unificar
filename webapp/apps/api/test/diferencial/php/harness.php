@@ -153,7 +153,8 @@ foreach ($entrada['consultas'] as $c) {
             break;
 
         case 'passwordHash':
-            $saida[] = password_hash((string) $c['senha'], PASSWORD_BCRYPT, ['cost' => 12]);
+            // 'custo' opcional: 10 imita o bcrypt das contas migradas (L10).
+            $saida[] = password_hash((string) $c['senha'], PASSWORD_BCRYPT, ['cost' => (int) ($c['custo'] ?? 12)]);
             break;
 
         case 'passwordVerify':

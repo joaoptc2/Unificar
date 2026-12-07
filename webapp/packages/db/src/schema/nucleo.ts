@@ -157,7 +157,7 @@ export const loginAttempts = mysqlTable(
   'login_attempts',
   {
     id: int('id', { unsigned: true }).autoincrement().primaryKey(),
-    /** username/e-mail/CPF normalizado, IP, ou "2fa:<id>". */
+    /** Chave do limite de login: "conta:<id>", "login:<texto sem conta>", IP, "2fa:<id>" ou "senha:<id>". */
     identifier: varchar('identifier', { length: 190 }).notNull(),
     attemptedAt: datetime('attempted_at', { mode: 'string' }).notNull().default(agora),
     success: boolean('success').notNull().default(false),

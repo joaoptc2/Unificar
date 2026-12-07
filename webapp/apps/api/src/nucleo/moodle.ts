@@ -15,7 +15,8 @@
  * micropermissões (grupo padrão? preset?) é decisão a tomar junto com a
  * administração de grupos no código novo.
  */
-import { eq, or, sql } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { eq, inArray, or, sql } from 'drizzle-orm';
 import { users, type Db } from '@unificar/db';
 
 export interface ConfigMoodle {
@@ -110,40 +111,121 @@ export async function autenticarNoMoodle(
 
 export type LinhaUsuario = typeof users.$inferSelect;
 
+/** Por que o vínculo automático foi recusado (vai para a auditoria, como no PHP). */
+export type MotivoRecusaVinculo = 'conta_com_senha_local' | 'conta_com_outro_vinculo' | 'conta_inativa';
+
+export type ResultadoProvisionamento =
+  | {
+      ok: true;
+      usuario: LinhaUsuario;
+      /** Conta criada agora (auditoria 'user.provision_moodle'). */
+      criado: boolean;
+      /** Conta local já existente vinculada agora (auditoria 'user.moodle_link'). */
+      vinculadoAgora: { casouPor: 'login' | 'usuario' | 'email' } | null;
+    }
+  | {
+      ok: false;
+      /** Auditoria 'user.moodle_link_refused' (sem senha, token ou e-mail). */
+      recusa: { contaId: number; motivo: MotivoRecusaVinculo; casouPor: 'login' | 'usuario' | 'email' };
+    };
+
 /**
- * Cria ou atualiza o usuário local a partir do Moodle, com as mesmas regras
- * do PHP: casa por moodle_user_id, depois pelo usuário já encontrado no
- * login, depois por username/e-mail. Devolve a linha atualizada e se ela
- * foi criada agora (para a auditoria 'user.provision_moodle').
+ * E-mail substituto ("<usuario>@moodle.local", sem token administrativo) que
+ * não seja o e-mail NEM o usuário de outra conta: "<prefixo><dominio>", senão
+ * "<prefixo>.2<dominio>", ".3"... — Auth::emailSubstituto no PHP. Sem a
+ * conferência, o mesmo login casava com duas contas (L5) ou o INSERT estourava
+ * o UNIQUE do e-mail.
+ */
+export async function emailSubstituto(db: Db, prefixo: string, dominio: string): Promise<string> {
+  for (let n = 1; n <= 20; n++) {
+    const candidato = `${prefixo}${n === 1 ? '' : `.${n}`}${dominio}`;
+    const [ocupado] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(or(eq(users.email, candidato), eq(users.username, candidato)))
+      .limit(1);
+    if (!ocupado) return candidato;
+  }
+  return `${prefixo}.${randomBytes(4).toString('hex')}${dominio}`;
+}
+
+/**
+ * Encontra ou cria a conta local de quem o Moodle autenticou, com as mesmas
+ * regras do Auth::provisionFromMoodle corrigido (item L6 de
+ * docs/analise-comportamentos-legado.md). Usuário ou e-mail iguais NÃO
+ * provam que é a mesma pessoa:
+ *  - conta já vinculada (moodle_user_id) → entra;
+ *  - sem vínculo, o vínculo automático só vale para conta local SEM senha
+ *    própria, sem outro moodle_user_id e ativa; qualquer outra é recusada;
+ *  - nenhuma conta com esse usuário/e-mail (cruzado) → cria;
+ *  - nome e e-mail vindos do Moodle só em conta sem senha local e ativa, e o
+ *    e-mail só quando não é o e-mail nem o usuário de outra conta.
  */
 export async function provisionarDoMoodle(
   db: Db,
   m: UsuarioMoodle,
   existente: LinhaUsuario | null,
-): Promise<{ usuario: LinhaUsuario; criado: boolean }> {
+): Promise<ResultadoProvisionamento> {
   const [porMoodle] = await db.select().from(users).where(eq(users.moodleUserId, m.id)).limit(1);
-  let local = porMoodle ?? existente;
+  let local: LinhaUsuario | null = porMoodle ?? null;
+  let vinculadoAgora: { casouPor: 'login' | 'usuario' | 'email' } | null = null;
+
   if (!local) {
-    const [porNome] = await db
-      .select()
-      .from(users)
-      .where(or(eq(users.username, m.username), eq(users.email, m.email ?? '')))
-      .limit(1);
-    local = porNome ?? null;
+    let casouPor: 'login' | 'usuario' | 'email' = 'login';
+    let candidato = existente;
+    if (!candidato) {
+      const chaves = [...new Set([m.username, m.email ?? ''].filter((v) => v !== ''))];
+      if (chaves.length > 0) {
+        const [porNome] = await db
+          .select()
+          .from(users)
+          .where(or(inArray(users.username, chaves), inArray(users.email, chaves)))
+          .orderBy(sql`(${users.username} = ${m.username}) DESC`, users.id)
+          .limit(1);
+        candidato = porNome ?? null;
+        // A collation do banco ignora maiúsculas, como o === do PHP não ignora:
+        // aqui vale a comparação exata, a mesma do PHP.
+        casouPor = candidato && candidato.username === m.username ? 'usuario' : 'email';
+      }
+    }
+    if (candidato) {
+      const motivo: MotivoRecusaVinculo | null =
+        candidato.passwordHash !== null
+          ? 'conta_com_senha_local'
+          : candidato.moodleUserId !== null && candidato.moodleUserId !== 0
+            ? 'conta_com_outro_vinculo'
+            : !candidato.active
+              ? 'conta_inativa'
+              : null;
+      if (motivo) return { ok: false, recusa: { contaId: candidato.id, motivo, casouPor } };
+      vinculadoAgora = { casouPor };
+    }
+    local = candidato;
   }
 
   if (local) {
+    let novoEmail = m.email ?? '';
+    if (novoEmail !== '') {
+      const [outra] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          sql`(${users.email} = ${novoEmail} OR ${users.username} = ${novoEmail}) AND ${users.id} <> ${local.id}`,
+        )
+        .limit(1);
+      if (outra) novoEmail = '';
+    }
     await db.execute(sql`
       UPDATE users SET moodle_user_id = ${m.id},
-             auth_source = IF(password_hash IS NULL, 'moodle', auth_source),
+             auth_source = 'moodle',
              name = COALESCE(NULLIF(${m.fullname}, ''), name),
-             email = COALESCE(NULLIF(${m.email ?? ''}, ''), email)
-       WHERE id = ${local.id}`);
+             email = COALESCE(NULLIF(${novoEmail}, ''), email)
+       WHERE id = ${local.id} AND password_hash IS NULL AND active = 1`);
     const [atual] = await db.select().from(users).where(eq(users.id, local.id)).limit(1);
-    return { usuario: atual!, criado: false };
+    return { ok: true, usuario: atual!, criado: false, vinculadoAgora };
   }
 
-  const email = m.email ?? `${m.username}@moodle.local`;
+  const email = m.email || (await emailSubstituto(db, m.username, '@moodle.local'));
   const [res] = await db.insert(users).values({
     name: m.fullname || m.username,
     username: m.username,
@@ -155,5 +237,5 @@ export async function provisionarDoMoodle(
     moodleUserId: m.id,
   });
   const [novo] = await db.select().from(users).where(eq(users.id, res.insertId)).limit(1);
-  return { usuario: novo!, criado: true };
+  return { ok: true, usuario: novo!, criado: true, vinculadoAgora: null };
 }

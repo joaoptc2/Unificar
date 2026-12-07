@@ -17,6 +17,18 @@ export async function gerarHashSenha(senha: string): Promise<string> {
   return hash(senha, { cost: CUSTO_BCRYPT, version: '2y' });
 }
 
+/**
+ * O hash gravado precisa ser regravado no próximo login certo? Mesma regra do
+ * password_needs_rehash($hash, PASSWORD_BCRYPT, ['cost' => 12]) do PHP: só
+ * "$2y$12$..." está em dia ("$2a$"/"$2b$" e custos diferentes de 12, como os
+ * das contas migradas dos sistemas antigos, não). Ver L10 em
+ * docs/analise-comportamentos-legado.md: conferir um hash de custo 10 leva
+ * ~1/4 do tempo do hash descartável, e a diferença dizia que a conta existe.
+ */
+export function hashPrecisaRegravar(hashGravado: string): boolean {
+  return !hashGravado.startsWith(`$2y$${CUSTO_BCRYPT}$`);
+}
+
 let hashFalso: Promise<string> | null = null;
 
 /**

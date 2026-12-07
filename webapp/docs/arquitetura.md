@@ -252,8 +252,9 @@ Registro da sessão (`DadosSessao`): `userId`, `nome`, `email`, `avatar`,
   senha foi o PHP. Na troca pelo próprio usuário, a sessão atual é renovada e
   **as outras são derrubadas na hora** (`user:<id>:sessions`). Palpites da
   senha atual em `/auth/senha` são limitados (5 em 15 min, chave
-  `senha:<id>` em `login_attempts`, sem linha de IP) — no PHP não há limite,
-  e quem pega uma sessão aberta adivinharia a senha à vontade.
+  `senha:<id>` em `login_attempts`, sem linha de IP), com a mesma regra e a
+  mesma chave do `password_save` do PHP desde 07/12/2026 (item L7): quem pega
+  uma sessão aberta não adivinha a senha atual à vontade em nenhuma das telas.
 - **Época de restauração**: `settings['security.session_epoch']`, avançada pelo
   `BackupRestore` do PHP a cada restauração. Sessão nascida antes dela morre
   ("O sistema foi restaurado de um backup; entre de novo.").
@@ -283,35 +284,82 @@ outro site não manda `application/json` sem preflight, que não atendemos).
 
 ## 5. Autenticação (porte de Core\Auth)
 
-`nucleo/autenticacao.ts` segue `Auth::attempt` linha a linha:
+`nucleo/autenticacao.ts` segue `Auth::attempt` linha a linha (o PHP e o TS
+foram corrigidos juntos em 07/12/2026, itens L1–L10 de
+`docs/analise-comportamentos-legado.md`; a paridade é conferida contra o PHP
+vivo em `test/diferencial/login-paridade.test.ts` e, com o Moodle ligado e
+lento, em `test/diferencial/login-moodle-tempo.test.ts`):
 
 1. login ou senha vazios → recusa sem contar tentativa;
-2. normalização (`Auth.php:35-37`): CPF com ou sem pontuação vira só dígitos;
+2. normalização (`Auth.php`): CPF com ou sem pontuação vira só dígitos;
    o `trim` é o do PHP (não remove NBSP) — `@unificar/shared/login.ts`;
-3. identificador **ou** IP bloqueado → recusa sem contar;
+3. login com `:` → "Credenciais inválidas.", sem gravar nada (`:` não existe
+   em CPF, e-mail nem nos usuários criados pelo sistema; o PHP recusa também
+   bytes que não são UTF-8, que aqui não chegam porque o corpo é JSON). Essa
+   recusa não basta para proteger as chaves internas (L9): a collation de
+   `login_attempts` (`utf8mb4_unicode_ci`) iguala a `:` o dois-pontos de
+   largura total (U+FF1A) e o pequeno (U+FE55), e `conta：<id>` contava na
+   chave `conta:<id>`. Quem protege é a chave do item 5;
 4. busca por e-mail **ou** usuário (a collation `utf8mb4_unicode_ci` ignora
-   maiúsculas, como no PHP);
-5. conta de primeiro acesso (`force_password_change`) com 3 falhas na janela →
-   conta a falha e recusa (a contagem roda para todo login, exista a conta ou
-   não: consultar só para conta de primeiro acesso deixava a resposta mais
-   lenta justamente para elas);
-6. senha local confere: inativo → conta a falha e recusa; ativo → sucesso;
-7. Moodle (se `MOODLE_ENABLED`): confere lá e cria/atualiza o usuário local
-   (`provisionFromMoodle`), com auditoria `user.provision_moodle`;
-8. senão, conta a falha: "Credenciais inválidas.".
+   maiúsculas, como no PHP); se o e-mail de uma conta for o usuário de outra,
+   vale o **usuário** (`ORDER BY (username = ?) DESC, id`, L5);
+5. chave do limite = `conta:<id>`, ou `login:<texto>` (até 184 caracteres,
+   `chaveDoTexto`, igual a `Auth::chaveDoTexto`) se o texto não casar com
+   conta: e-mail, usuário e maiúsculas contam no MESMO contador (L4), e o
+   prefixo fixo impede que o texto digitado vire, por qualquer comparação, a
+   chave de outra pessoa (`conta:`, `2fa:`, `senha:` ou um IP — L9). Chave
+   **ou** IP bloqueado → recusa sem contar;
+6. conta de primeiro acesso (`force_password_change`) com 3 falhas na janela →
+   conta a falha e recusa com a **mesma** resposta da senha errada
+   ("Credenciais inválidas.", 401, e o mesmo custo: um bcrypt contra um hash
+   descartável e, com o Moodle ligado, a ida ao Moodle com o resultado
+   descartado — `igualarTempoDoMoodle`) — a mensagem própria, ou a resposta
+   mais rápida, revelava que o login existe e ainda usa a senha inicial (L1).
+   A contagem roda para todo login, exista a conta ou não; a orientação
+   "procure o RH" é texto fixo da tela de entrada, igual para todos;
+7. senha local confere: inativo → ida ao Moodle descartada (se ligado), conta
+   a falha e recusa como senha errada ("Usuário desativado" só aparecia com a
+   senha certa e a confirmava; voltar antes da ida ao Moodle também, L2);
+   ativo → regrava o hash com custo 12 se o gravado tem outro custo/formato
+   (contas migradas, custo 10, respondiam ~4x mais rápido e diziam que
+   existem; `password_changed_at` não muda) e entra. Sem senha local, o bcrypt
+   roda contra o hash descartável (tempo igual para login que existe e que
+   não existe, L10);
+8. Moodle (se `MOODLE_ENABLED`): confere lá e encontra a conta local
+   (`provisionarDoMoodle`, L6): já vinculada por `moodle_user_id` → entra;
+   sem vínculo, o vínculo automático só vale para conta **sem senha local,
+   sem outro `moodle_user_id` e ativa** (auditoria `user.moodle_link`); outra
+   conta com esse usuário/e-mail → recusa como senha errada, conta a falha e
+   audita `user.moodle_link_refused` (só ids e motivo, nunca senha ou token);
+   nenhuma conta → cria, com auditoria `user.provision_moodle` (sem e-mail do
+   Moodle, o substituto `<usuario>@moodle.local` só se não for o e-mail nem o
+   usuário de outra conta; senão `.2`, `.3`..., `emailSubstituto`, L5). Nome e
+   e-mail vindos do Moodle só em conta sem senha local;
+9. senão, conta a falha: "Credenciais inválidas.".
 
 **Limite de tentativas na MESMA tabela `login_attempts`**, com as mesmas
-chaves (identificador normalizado e IP; `2fa:<id>` no segundo fator) e a mesma
-semântica do `RateLimit.php`: 5 falhas em 15 min por conta **e** por IP, duas
-linhas por tentativa, sucesso apaga as linhas das duas chaves, limpeza
-oportunista. Compartilhar a tabela é o ponto: alternar entre a tela antiga e a
-nova não dobra o número de palpites. Acima disso, o contexto público tem um
-teto de requisições por minuto e por IP (`@fastify/rate-limit`, Redis).
+chaves (`conta:<id>` ou `login:<texto>`, o IP, `2fa:<id>` no segundo fator e
+`senha:<id>` na troca de senha, todas com prefixo fixo do sistema) e a mesma semântica do `RateLimit.php`: 5
+falhas em 15 min por chave, duas linhas por tentativa (chave e IP), limpeza
+oportunista. O IP tem teto próprio, `LOGIN_MAX_ATTEMPTS_IP` (padrão 100, o
+`security.login_max_attempts_ip` do PHP), porque o hospital inteiro sai por um
+IP só, e IPs/redes de `LOGIN_IP_EXEMPT` (`security.login_ip_exempt`) ficam sem
+ele; o sucesso apaga **só** as linhas da chave — apagar também as do IP
+deixava quem tem uma conta válida zerar o contador do IP (L3/L8). Os dois
+valores têm de ser iguais no `config.php` e no `webapp.env`; a calibragem do
+teto (etapa 2) está em `docs/correcoes-login-producao.md`. Compartilhar a
+tabela é o ponto: alternar entre a tela antiga e a nova não dobra o número de
+palpites. Acima disso, o contexto público tem um teto de requisições por
+minuto e por IP (`@fastify/rate-limit`, Redis).
 
 **Bcrypt**: `@node-rs/bcrypt` (nativo, fora da thread principal — bcrypt em JS
 puro travaria o event loop ~250 ms por login). Verifica `$2y$` direto; hash
 novo é gravado como `$2y$12$`, idêntico ao `password_hash` do PHP. Testado nos
-dois sentidos com o próprio PHP no teste.
+dois sentidos com o próprio PHP no teste. Diferença conhecida das bibliotecas:
+o `password_verify` do PHP para no byte NUL (aceita `senha\0qualquer coisa`
+para o hash de `senha`) e o `@node-rs/bcrypt` não; só muda algo para quem já
+sabe a senha. Nenhum dos dois regrava (L10) hash de senha com NUL — o
+`password_hash` do PHP recusa NUL com erro.
 
 **Segundo fator**: `users.two_factor_secret` lido como está hoje (base32 em
 claro), TOTP de 6 dígitos, 30 s, HMAC-SHA1, janela ±1 (`Totp.php`). Melhoria:
@@ -333,39 +381,39 @@ ou edição manual, o login novo pularia o segundo fator e a troca obrigatória
 que o PHP exige, e rebaixaria um admin. Exceção: `permission_grants.allowed`
 continua `=== 1`, porque é assim que o PHP o compara.
 
-**Riscos herdados do PHP, mantidos por paridade** (fechar só de um lado não
-adianta: o atacante usaria a tela antiga). Ficam para decidir nos dois lados:
+**Riscos herdados do PHP, mantidos por paridade**: nenhum em aberto no login.
+Os seis que estavam listados aqui (mensagem e teto da conta de primeiro
+acesso, "Usuário desativado" confirmando a senha, login certo apagando as
+falhas do IP, e-mail e usuário como contadores separados, busca sem
+`ORDER BY` na colisão e-mail × usuário, e o vínculo do Moodle por usuário ou
+e-mail) foram fechados **nos dois lados** em 07/12/2026 (itens L1–L6 de
+`docs/analise-comportamentos-legado.md`), junto com L7–L10; a verificação
+independente achou e os dois lados fecharam no mesmo dia o dois-pontos
+Unicode nas chaves internas (L9), as recusas que voltavam antes da ida ao
+Moodle (L1/L2) e o hash de custo 10 das contas migradas (L10).
 
-- a mensagem "Muitas tentativas nesta conta de primeiro acesso..." (e o teto
-  de 3 em vez de 5) revela que o login existe e ainda usa a senha inicial;
-- "Usuário desativado" só aparece com a senha certa: confirma a senha de uma
-  conta desativada;
-- um login bem-sucedido apaga **todas** as falhas do IP, inclusive contra
-  outras contas: quem tem uma conta válida zera o contador do IP a cada 4
-  palpites (o limite por conta continua valendo);
-- e-mail e usuário são contadores diferentes para a mesma conta (10 palpites
-  por janela, não 5);
-- `WHERE email = ? OR username = ? LIMIT 1` sem `ORDER BY`: se o e-mail de
-  uma pessoa for igual ao usuário de outra (a tela de usuários do PHP só
-  confere duplicata usuário×usuário e e-mail×e-mail), vale a linha que o
-  banco devolver primeiro;
-- com o Moodle ligado, o provisionamento casa por e-mail: um usuário do Moodle
-  cujo e-mail seja o de uma conta local passa a entrar nela.
+Resíduos conhecidos, aceitos: (a) com o Moodle ligado, uma senha que também
+é a certa **no Moodle** faz mais idas a ele (token, dados do usuário) e
+demora mais que uma senha errada — mas isso o atacante já descobre
+perguntando ao próprio Moodle; (b) conta migrada com hash de custo 10 ainda
+responde mais rápido até o primeiro login certo da pessoa (bloco 6 de
+`sql/consultas/login-producao.sql` conta quantas faltam). Fica como tarefa de
+operação calibrar o teto do IP depois de medir em produção
+(`docs/correcoes-login-producao.md`).
 
 ### Diferenças deliberadas em relação ao PHP
 
-| PHP                                                                                                 | App novo                                                | Por quê                                                                                      |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Com 2FA, `establish()` roda já na senha (audita `login`, grava `last_login_at`) e de novo no código | Só quando a sessão nasce, depois do 2º fator            | Nenhuma sessão com usuário existe antes do 2º fator; auditoria sem duplicata                 |
-| Usuário inexistente responde mais rápido (sem bcrypt)                                               | bcrypt contra hash descartável                          | Tempo de resposta não revela quais logins existem                                            |
-| `is_admin` vem da sessão (vale até o próximo login)                                                 | `is_admin` da linha de `users` relida a cada requisição | Rebaixar um admin vale na hora                                                               |
-| Logout por GET, sem CSRF                                                                            | POST com CSRF                                           | Logout CSRF                                                                                  |
-| Código TOTP reutilizável na janela                                                                  | Anti-replay no Redis                                    | Phishing em tempo real / código visto por cima do ombro                                      |
-| Sem teto absoluto de sessão                                                                         | 12 h                                                    | Sessão esquecida aberta para sempre com uso contínuo                                         |
-| Regenera o ID a cada 15 min                                                                         | Não regenera (só no login)                              | Corridas no SPA (ver §4)                                                                     |
-| `moodle.default_access` concede papéis ao usuário criado                                            | Não concede (F1)                                        | Grava o RBAC antigo (`user_module_access`); o equivalente em micropermissões é decisão da F1 |
-| Senha atual em `password_save` sem limite de palpites                                               | 5 em 15 min por conta (`senha:<id>`)                    | Sessão alheia aberta não vira senha descoberta                                               |
-| Na troca obrigatória, o portal não abre                                                             | `/me` sem módulos e sem permissões                      | O mesmo efeito do gate do `index.php`, para a API                                            |
+| PHP                                                                                                                   | App novo                                                                  | Por quê                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Com 2FA, `establish()` roda já na senha (audita `login`, grava `last_login_at`) e de novo no código                   | Só quando a sessão nasce, depois do 2º fator                              | Nenhuma sessão com usuário existe antes do 2º fator; auditoria sem duplicata                    |
+| `is_admin` vem da sessão (vale até o próximo login)                                                                   | `is_admin` da linha de `users` relida a cada requisição                   | Rebaixar um admin vale na hora                                                                  |
+| `security.login_ip_exempt` com item inválido é ignorado; `login_max_attempts_ip` zero ou negativo vale o padrão (100) | `LOGIN_IP_EXEMPT` inválido ou `LOGIN_MAX_ATTEMPTS_IP` < 1: a API não sobe | O erro de configuração aparece na partida (como todo o `config.ts`), não como isenção que falta |
+| Logout por GET, sem CSRF                                                                                              | POST com CSRF                                                             | Logout CSRF                                                                                     |
+| Código TOTP reutilizável na janela                                                                                    | Anti-replay no Redis                                                      | Phishing em tempo real / código visto por cima do ombro                                         |
+| Sem teto absoluto de sessão                                                                                           | 12 h                                                                      | Sessão esquecida aberta para sempre com uso contínuo                                            |
+| Regenera o ID a cada 15 min                                                                                           | Não regenera (só no login)                                                | Corridas no SPA (ver §4)                                                                        |
+| `moodle.default_access` concede papéis ao usuário criado                                                              | Não concede (F1)                                                          | Grava o RBAC antigo (`user_module_access`); o equivalente em micropermissões é decisão da F1    |
+| Na troca obrigatória, o portal não abre                                                                               | `/me` sem módulos e sem permissões                                        | O mesmo efeito do gate do `index.php`, para a API                                               |
 
 ---
 

@@ -20,7 +20,7 @@ import {
 import { ipDoCliente } from '../nucleo/auditoria';
 import { MENSAGENS_LOGIN, tentarLogin } from '../nucleo/autenticacao';
 import { estabelecerSessao } from '../nucleo/estabelecer';
-import { LimiteLogin } from '../nucleo/limiteLogin';
+import { limiteDaConfig } from '../nucleo/limiteLogin';
 import { AntiReplayTotp, passoDoCodigo } from '../nucleo/totp';
 import { opcoesCookie } from './cookies';
 
@@ -28,10 +28,7 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
   const deps = app.deps;
   const { config, sessoes } = deps;
   const { db } = deps.banco;
-  const limite = new LimiteLogin(db, {
-    maxTentativas: config.LOGIN_MAX_ATTEMPTS,
-    janelaMin: config.LOGIN_LOCKOUT_MIN,
-  });
+  const limite = limiteDaConfig(db, config);
   const antiReplay = new AntiReplayTotp(deps.redis);
   const moodle = config.MOODLE_ENABLED
     ? { url: config.MOODLE_URL, servico: config.MOODLE_SERVICE, tokenAdmin: config.MOODLE_ADMIN_TOKEN }
@@ -51,8 +48,7 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
       const ip = ipDoCliente(req.ip);
       const r = await tentarLogin({ db, limite, moodle, log: req.log }, req.body.login, req.body.senha, ip);
       if (!r.ok) {
-        const status =
-          r.motivo === 'vazio' ? 400 : r.motivo === 'bloqueado' || r.motivo === 'primeiroAcesso' ? 429 : 401;
+        const status = r.motivo === 'vazio' ? 400 : r.motivo === 'bloqueado' ? 429 : 401;
         return reply.code(status).send({ erro: r.motivo, mensagem: r.mensagem });
       }
 

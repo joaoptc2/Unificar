@@ -11,7 +11,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
-const RAIZ = resolve(aqui, '../../../../..');
+/** Raiz do repositório (onde está o index.php do portal). */
+export const RAIZ = resolve(aqui, '../../../../..');
 
 async function portaLivre(): Promise<number> {
   return new Promise((ok, falha) => {
@@ -32,12 +33,13 @@ export class ServidorPhp {
     private readonly saida: string[],
   ) {}
 
-  static async iniciar(banco: string): Promise<ServidorPhp> {
+  /** `ambiente`: variáveis a mais para o PHP (ex.: UNIFICAR_CONFIG apontando outro config.php). */
+  static async iniciar(banco: string, ambiente: Record<string, string> = {}): Promise<ServidorPhp> {
     const porta = await portaLivre();
     const saida: string[] = [];
     const processo = spawn(process.env.PHP_BIN ?? 'php', ['-S', `127.0.0.1:${porta}`, '-t', RAIZ], {
       cwd: RAIZ,
-      env: { ...process.env, UNIFICAR_DB_NAME: banco, PHP_CLI_SERVER_WORKERS: '4' },
+      env: { ...process.env, UNIFICAR_DB_NAME: banco, PHP_CLI_SERVER_WORKERS: '4', ...ambiente },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const guardar = (b: Buffer) => {

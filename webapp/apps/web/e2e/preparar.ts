@@ -21,6 +21,11 @@ export default async function preparar(): Promise<void> {
     await pool.query('DELETE FROM login_attempts WHERE identifier IN (?)', [
       ['admin', '127.0.0.1', '::1', ...usuarios],
     ]);
+    // O limite conta por conta ('conta:<id>', como o PHP): as das contas do e2e.
+    await pool.query(
+      "DELETE la FROM login_attempts la JOIN users u ON la.identifier = CONCAT('conta:', u.id) WHERE u.username IN (?)",
+      [['admin', ...usuarios]],
+    );
 
     const [admins] = (await pool.query(
       "SELECT password_hash FROM users WHERE username = 'admin'",

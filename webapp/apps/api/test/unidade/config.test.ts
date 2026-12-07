@@ -14,6 +14,9 @@ describe('carregarConfig', () => {
     expect(c.SESSION_IDLE_SECONDS).toBe(28800);
     expect(c.LOGIN_MAX_ATTEMPTS).toBe(5);
     expect(c.LOGIN_LOCKOUT_MIN).toBe(15);
+    // security.login_max_attempts_ip / login_ip_exempt do PHP (L3/L8, etapa 1)
+    expect(c.LOGIN_MAX_ATTEMPTS_IP).toBe(100);
+    expect(c.LOGIN_IP_EXEMPT).toBe('');
     expect(c.BASE_PATH).toBe('/app');
     expect(c.nomeCookieSessao).toBe('unificar_sessao');
     expect(c.cookieSeguro).toBe(false);
@@ -31,6 +34,12 @@ describe('carregarConfig', () => {
     expect(() => carregarConfig({ ...base, NODE_ENV: 'production' })).toThrow(/https/);
     expect(() => carregarConfig({ ...base, BASE_PATH: 'app/' })).toThrow(/BASE_PATH/);
     expect(() => carregarConfig({ ...base, MOODLE_ENABLED: '1' })).toThrow(/MOODLE_URL/);
+    expect(() => carregarConfig({ ...base, LOGIN_IP_EXEMPT: '10.0.0.0/8, lixo' })).toThrow(/LOGIN_IP_EXEMPT/);
+    expect(() => carregarConfig({ ...base, LOGIN_MAX_ATTEMPTS_IP: '0' })).toThrow(/LOGIN_MAX_ATTEMPTS_IP/);
+    expect(
+      carregarConfig({ ...base, LOGIN_IP_EXEMPT: '203.0.113.10, 198.51.100.0/24, 2001:db8::/32' })
+        .LOGIN_IP_EXEMPT,
+    ).toBe('203.0.113.10, 198.51.100.0/24, 2001:db8::/32');
     expect(() => carregarConfig({ ...base, SESSION_MAX_SECONDS: '60' })).toThrow(/teto/);
     // o sandbox do Chromium do PDF nunca é desligado em produção (docs/piloto-intranet.md, §5.3)
     expect(() =>

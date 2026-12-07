@@ -22,6 +22,17 @@ final class Auth
     /** Cache por request: users.password_changed_at existe? (migração 019) */
     private static ?bool $pwdCol = null;
 
+    /** Resposta única das recusas de login (L1, L2, L9, L10). */
+    public const CREDENCIAIS_INVALIDAS = 'Credenciais inválidas.';
+
+    /**
+     * Hash bcrypt (custo 12, o de todas as senhas gravadas pelo sistema) de
+     * um valor aleatório descartado. Conferir a senha contra ele gasta o
+     * tempo de um bcrypt de verdade quando não há senha local para conferir:
+     * responder mais rápido dizia, de fora, quais logins (CPFs) têm conta.
+     */
+    private const HASH_DESCARTAVEL = '$2y$12$98S.J.KE7PlsMNRIULo1oOSBq2WVycF6RiYMisv.39oIIQJbyQi6u';
+
     /** @return array{ok: bool, error?: string, user?: array} */
     public static function attempt(string $login, string $password): array
     {
@@ -36,14 +47,33 @@ final class Auth
             $login = preg_replace('/\D/', '', $login);
         }
 
-        if (RateLimit::isBlocked($login)) {
-            return ['ok' => false, 'error' => 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'];
+        // ':' não existe em CPF, e-mail nem nos usuários criados pelo sistema
+        // (a tela de usuários recusa), e bytes que não são UTF-8 não existem
+        // em conta nenhuma — gravá-los em login_attempts derrubava o login
+        // com erro do banco (1366, HTTP 500). Recusa sem gravar nada. Quem
+        // impede o texto digitado de cair numa chave interna é chaveDoTexto().
+        if (str_contains($login, ':') || !mb_check_encoding($login, 'UTF-8')) {
+            return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
         }
 
+        // Se o e-mail de uma pessoa for o usuário de outra (o banco aceita: os
+        // UNIQUE são separados, e as telas antigas não cruzavam), vale o
+        // USUÁRIO — e não a linha que o otimizador devolver primeiro.
         $user = DB::queryOne(
-            'SELECT * FROM users WHERE (email = ? OR username = ?) LIMIT 1',
-            [$login, $login]
+            'SELECT * FROM users WHERE (email = ? OR username = ?) ORDER BY (username = ?) DESC, id LIMIT 1',
+            [$login, $login, $login]
         );
+
+        // Um contador por CONTA: pelo texto digitado, o e-mail e o usuário da
+        // mesma pessoa eram contadores separados (5 + 5 palpites por janela;
+        // 3 + 3 na conta de primeiro acesso, cujo e-mail do RH é o previsível
+        // "<cpf>@sem-email.local"). Login que não casa com nenhuma conta
+        // conta pelo texto, com prefixo próprio (chaveDoTexto). A mesma chave
+        // no app novo (TS).
+        $chave = $user ? 'conta:' . (int) $user['id'] : self::chaveDoTexto($login);
+        if (RateLimit::isBlocked($chave)) {
+            return ['ok' => false, 'error' => 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'];
+        }
 
         // Trava reforçada para contas de PRIMEIRO ACESSO (força troca de
         // senha). A senha inicial do funcionário é a data de nascimento
@@ -52,19 +82,36 @@ final class Auth
         // conta (3 falhas) encarece a tentativa remota de adivinhar a data.
         // O gate de force_password_change (index.php) completa a defesa:
         // mesmo autenticado, a conta só alcança a tela de troca de senha.
-        if ($user && (int) ($user['force_password_change'] ?? 0) === 1
-            && self::primeiroAcessoBloqueado($login)) {
-            RateLimit::record($login, false);
-            return ['ok' => false, 'error' => 'Muitas tentativas nesta conta de primeiro acesso. Aguarde e procure o RH se precisar.'];
+        //
+        // A contagem roda para TODO login e a recusa é igual à da senha
+        // errada, na mensagem e no tempo (um bcrypt e, com o Moodle ligado, a
+        // ida ao Moodle): a mensagem própria, e a resposta mais rápida, diziam
+        // que o login existe e ainda usa a senha inicial. A orientação
+        // "procure o RH" é texto fixo da tela de login, igual para todos.
+        $primeiroAcessoBloqueado = self::primeiroAcessoBloqueado($chave);
+        if ($user && (int) ($user['force_password_change'] ?? 0) === 1 && $primeiroAcessoBloqueado) {
+            password_verify($password, self::HASH_DESCARTAVEL);
+            self::igualarTempoDoMoodle($login, $password);
+            RateLimit::record($chave, false);
+            return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
         }
 
-        // 1) Autenticação local
-        if ($user && $user['password_hash'] && password_verify($password, $user['password_hash'])) {
+        // 1) Autenticação local. Sem senha local (login inexistente ou conta
+        //    só do Moodle) confere contra o hash descartável, com o mesmo custo.
+        $hashLocal = $user ? (string) ($user['password_hash'] ?? '') : '';
+        $senhaConfere = password_verify($password, $hashLocal !== '' ? $hashLocal : self::HASH_DESCARTAVEL)
+            && $hashLocal !== '';
+        if ($user && $senhaConfere) {
             if (!(int) $user['active']) {
-                RateLimit::record($login, false);
-                return ['ok' => false, 'error' => 'Usuário desativado. Procure o administrador.'];
+                // Mesma resposta da senha errada, também no tempo: "Usuário
+                // desativado" só aparecia com a senha CERTA e a confirmava
+                // (reaproveitável no Moodle, no e-mail ou numa reativação).
+                self::igualarTempoDoMoodle($login, $password);
+                RateLimit::record($chave, false);
+                return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
             }
-            RateLimit::record($login, true);
+            self::regravarHashSeAntigo($user, $password);
+            RateLimit::record($chave, true);
             self::establish($user);
             return ['ok' => true, 'user' => $user];
         }
@@ -72,44 +119,116 @@ final class Auth
         // 2) Moodle (auto-provisionamento)
         if (Config::get('moodle.enabled', false)) {
             $moodle = MoodleAuth::attempt($login, $password);
-            if ($moodle['ok']) {
-                $user = self::provisionFromMoodle($moodle['user'], $user);
-                if (!(int) $user['active']) {
-                    return ['ok' => false, 'error' => 'Usuário desativado. Procure o administrador.'];
+            $vinculado = $moodle['ok'] ? self::provisionFromMoodle($moodle['user'], $user) : null;
+            if ($vinculado !== null) {
+                if (!(int) $vinculado['active']) {
+                    // Como a conta desativada local: mesma resposta, e a falha
+                    // conta (antes este caminho nem registrava a tentativa).
+                    RateLimit::record($chave, false);
+                    return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
                 }
-                RateLimit::record($login, true);
-                self::establish($user);
-                return ['ok' => true, 'user' => $user];
+                // O sucesso apaga as falhas da conta em que a pessoa ENTROU
+                // (que pode não ser a casada pelo texto digitado).
+                RateLimit::record('conta:' . (int) $vinculado['id'], true);
+                self::establish($vinculado);
+                return ['ok' => true, 'user' => $vinculado];
             }
         }
 
-        RateLimit::record($login, false);
-        return ['ok' => false, 'error' => 'Credenciais inválidas.'];
+        RateLimit::record($chave, false);
+        return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
     }
 
-    /** Cria/atualiza usuário local a partir dos dados do Moodle. */
-    private static function provisionFromMoodle(array $mUser, ?array $existing): array
+    /**
+     * Encontra (ou cria) a conta local de quem o Moodle acabou de autenticar.
+     *
+     * Usuário ou e-mail iguais NÃO provam que é a mesma pessoa: casar por eles
+     * entregava a conta local (com as permissões dela) a quem tivesse no
+     * Moodle o mesmo "jsilva", ao "admin" do Moodle (na conta "admin" do
+     * portal) ou a uma conta com o e-mail de alguém — e o nome e o e-mail da
+     * vítima eram trocados pelos do Moodle, o que mandava a redefinição de
+     * senha para o atacante. Por isso:
+     *  - conta já vinculada (moodle_user_id) → entra;
+     *  - sem vínculo, o vínculo AUTOMÁTICO só vale para conta local SEM senha
+     *    própria, sem outro moodle_user_id e ativa; qualquer outra é recusada
+     *    (null), com registro na auditoria — o administrador é quem vincula;
+     *  - nenhuma conta com esse usuário/e-mail → cria, como sempre;
+     *  - nome e e-mail só são atualizados pelo Moodle em conta SEM senha local.
+     *
+     * @return array|null a linha de users em que a pessoa entra; null = recusado
+     */
+    private static function provisionFromMoodle(array $mUser, ?array $existing): ?array
     {
-        // Tenta casar por moodle_user_id, depois por username/email
-        $local = DB::queryOne('SELECT * FROM users WHERE moodle_user_id = ? LIMIT 1', [$mUser['id']])
-            ?? $existing
-            ?? DB::queryOne('SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1', [$mUser['username'], $mUser['email'] ?? '']);
+        $moodleId = (int) $mUser['id'];
+        $mUsername = (string) ($mUser['username'] ?? '');
+        $mEmail = (string) ($mUser['email'] ?? '');
+
+        $local = DB::queryOne('SELECT * FROM users WHERE moodle_user_id = ? LIMIT 1', [$moodleId]);
+        if ($local === null) {
+            $casouPor = 'login';
+            $candidato = $existing;
+            if ($candidato === null) {
+                // Cruzado (usuário de um = e-mail de outro também casa), sem
+                // texto vazio (o e-mail só vem com o token admin do Moodle).
+                $chaves = array_values(array_unique(array_filter([$mUsername, $mEmail], static fn ($v) => $v !== '')));
+                if ($chaves !== []) {
+                    $ph = implode(', ', array_fill(0, count($chaves), '?'));
+                    $candidato = DB::queryOne(
+                        "SELECT * FROM users WHERE username IN ($ph) OR email IN ($ph)
+                         ORDER BY (username = ?) DESC, id LIMIT 1",
+                        [...$chaves, ...$chaves, $mUsername]
+                    );
+                    $casouPor = $candidato !== null && (string) $candidato['username'] === $mUsername ? 'usuario' : 'email';
+                }
+            }
+            if ($candidato !== null) {
+                $motivo = match (true) {
+                    ($candidato['password_hash'] ?? null) !== null => 'conta_com_senha_local',
+                    !empty($candidato['moodle_user_id'])           => 'conta_com_outro_vinculo',
+                    !(int) $candidato['active']                     => 'conta_inativa',
+                    default                                         => null,
+                };
+                if ($motivo !== null) {
+                    // Sem senha, token ou e-mail no registro: só os números e o motivo.
+                    Audit::log('user.moodle_link_refused', 'users', (string) $candidato['id'],
+                        ['moodle_user_id' => $moodleId, 'motivo' => $motivo, 'casou_por' => $casouPor], null);
+                    return null;
+                }
+                // Conta local sem senha, sem vínculo e ativa (pré-cadastrada
+                // para o Moodle): vincula, agora com registro.
+                Audit::log('user.moodle_link', 'users', (string) $candidato['id'],
+                    ['moodle_user_id' => $moodleId, 'casou_por' => $casouPor], null);
+            }
+            $local = $candidato;
+        }
 
         if ($local) {
+            // Nome e e-mail vindos do Moodle só em conta sem senha local e
+            // ativa. E-mail que já é o e-mail ou o usuário de OUTRA conta não
+            // é copiado (colisão: o mesmo texto de login casaria com duas).
+            $novoEmail = $mEmail;
+            if ($novoEmail !== '' && DB::queryOne(
+                'SELECT id FROM users WHERE (email = ? OR username = ?) AND id <> ? LIMIT 1',
+                [$novoEmail, $novoEmail, $local['id']]
+            )) {
+                $novoEmail = '';
+            }
             DB::execute(
-                'UPDATE users SET moodle_user_id = ?, auth_source = IF(password_hash IS NULL, "moodle", auth_source),
+                'UPDATE users SET moodle_user_id = ?, auth_source = "moodle",
                         name = COALESCE(NULLIF(?, ""), name), email = COALESCE(NULLIF(?, ""), email)
-                 WHERE id = ?',
-                [$mUser['id'], $mUser['fullname'] ?? '', $mUser['email'] ?? '', $local['id']]
+                 WHERE id = ? AND password_hash IS NULL AND active = 1',
+                [$moodleId, (string) ($mUser['fullname'] ?? ''), $novoEmail, $local['id']]
             );
             return DB::queryOne('SELECT * FROM users WHERE id = ?', [$local['id']]);
         }
 
-        $email = $mUser['email'] ?? ($mUser['username'] . '@moodle.local');
+        // Sem e-mail do Moodle (sem token administrativo): o substituto
+        // "<usuario>@moodle.local", livre como e-mail E como usuário.
+        $email = $mEmail !== '' ? $mEmail : self::emailSubstituto($mUsername, '@moodle.local');
         DB::execute(
             'INSERT INTO users (name, username, email, password_hash, is_admin, active, auth_source, moodle_user_id)
              VALUES (?, ?, ?, NULL, 0, 1, "moodle", ?)',
-            [$mUser['fullname'] ?: $mUser['username'], $mUser['username'], $email, $mUser['id']]
+            [($mUser['fullname'] ?? '') ?: $mUsername, $mUsername, $email, $moodleId]
         );
         $id = DB::lastId();
 
@@ -120,6 +239,25 @@ final class Auth
 
         Audit::log('user.provision_moodle', 'users', (string) $id, 'Usuário criado via Moodle', null);
         return DB::queryOne('SELECT * FROM users WHERE id = ?', [$id]);
+    }
+
+    /**
+     * E-mail substituto para conta criada sem e-mail ("<cpf>@sem-email.local"
+     * do RH, "<usuario>@moodle.local" do Moodle) que não seja o e-mail NEM o
+     * usuário de outra conta: "<prefixo><dominio>", senão
+     * "<prefixo>.2<dominio>", ".3"... Antes o texto ia sem conferência: se
+     * fosse o usuário de outra conta, o mesmo login casava com duas (L5); se
+     * fosse o e-mail de outra, o INSERT estourava o UNIQUE (HTTP 500).
+     */
+    public static function emailSubstituto(string $prefixo, string $dominio): string
+    {
+        for ($n = 1; $n <= 20; $n++) {
+            $candidato = $prefixo . ($n === 1 ? '' : '.' . $n) . $dominio;
+            if (!DB::queryOne('SELECT id FROM users WHERE email = ? OR username = ? LIMIT 1', [$candidato, $candidato])) {
+                return $candidato;
+            }
+        }
+        return $prefixo . '.' . bin2hex(random_bytes(4)) . $dominio;
     }
 
     /** Define as variáveis de sessão da plataforma. */
@@ -154,6 +292,75 @@ final class Auth
         }
         self::$cachedUser = null;
         Session::destroy();
+    }
+
+    /**
+     * Com o Moodle ligado, a senha errada só é recusada depois da ida ao
+     * Moodle (centenas de ms num Moodle remoto). As recusas que acontecem
+     * antes dela (trava da conta de primeiro acesso; conta desativada com a
+     * senha certa) fazem a mesma ida, com o resultado descartado: voltar
+     * mais cedo dizia, pelo tempo, que o CPF é de primeiro acesso (L1) ou que
+     * a senha da conta desativada é a certa (L2). O resultado nunca abre
+     * sessão nem vincula conta.
+     */
+    private static function igualarTempoDoMoodle(string $login, string $password): void
+    {
+        if (Config::get('moodle.enabled', false)) {
+            MoodleAuth::attempt($login, $password);
+        }
+    }
+
+    /**
+     * Regrava com custo 12 o hash de quem acabou de entrar com a senha certa
+     * quando ele foi gerado com outro custo ou formato (contas migradas dos
+     * sistemas antigos: sql/legacy-migration copia o bcrypt deles, em geral
+     * custo 10). Conferir um hash de custo 10 leva ~1/4 do tempo do de custo
+     * 12 (o do hash descartável), e a diferença dizia, de fora, que a conta
+     * existe (L10). Não mexe em password_changed_at: é a mesma senha, e as
+     * outras sessões da pessoa continuam valendo. O WHERE com o hash antigo
+     * evita sobrescrever uma troca de senha feita no meio do caminho.
+     *
+     * É oportunista: nunca derruba o login. Senha com byte NUL fica de fora
+     * (o bcrypt do password_verify para no NUL e aceita "senha\0qualquer
+     * coisa", mas o password_hash recusa NUL com ValueError — era HTTP 500),
+     * e qualquer outra recusa do password_hash só deixa o hash como está.
+     */
+    private static function regravarHashSeAntigo(array $user, string $password): void
+    {
+        $antigo = (string) ($user['password_hash'] ?? '');
+        if ($antigo === '' || str_contains($password, "\0")
+            || !password_needs_rehash($antigo, PASSWORD_BCRYPT, ['cost' => 12])) {
+            return;
+        }
+        try {
+            $novo = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+        } catch (\ValueError) {
+            return;
+        }
+        DB::execute(
+            'UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?',
+            [$novo, (int) $user['id'], $antigo]
+        );
+    }
+
+    /**
+     * Chave de login_attempts do texto digitado que não casa com conta
+     * nenhuma: 'login:' + até 184 caracteres (identifier é VARCHAR(190)).
+     *
+     * O prefixo fixo é o que impede o texto de virar a chave de outra pessoa.
+     * Recusar ':' não bastava: a collation de login_attempts
+     * (utf8mb4_unicode_ci) iguala a ':' o dois-pontos de largura total
+     * (U+FF1A) e o pequeno (U+FE55), e "conta：<id>", "2fa：<id>" ou
+     * "senha：<id>" contavam nas chaves internas — travavam o login, o 2º
+     * fator e a troca de senha de qualquer conta só pelo id. Com o prefixo, a
+     * chave começa por "login:", que nenhuma comparação iguala a "conta:",
+     * "2fa:", "senha:" ou a um IP. O corte em 184 evita o erro do banco
+     * (1406, HTTP 500) com login longo. O app novo usa a mesma regra
+     * (chaveDoTexto em webapp/apps/api/src/nucleo/limiteLogin.ts).
+     */
+    public static function chaveDoTexto(string $login): string
+    {
+        return 'login:' . mb_substr($login, 0, 184, 'UTF-8');
     }
 
     /**

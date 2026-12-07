@@ -1037,7 +1037,8 @@ conferir_sandbox_chromium() {
     local rc=0 pid_node jar=$RUN/cookies-sandbox.txt csrf doc
     pid_node=$(cat "$RUN/webapp.pid")
     local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1")
-    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('admin', '127.0.0.1')"
+    # O limite conta por conta ('conta:<id>', correção L4) e por IP.
+    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('admin', '127.0.0.1') OR identifier = (SELECT CONCAT('conta:', id) FROM users WHERE username = 'admin')"
     csrf=$("${c[@]}" -c "$jar" -H 'Content-Type: application/json' -H "Origin: $URL" \
         --data '{"login":"admin","senha":"Admin@12345"}' "$URL/app/api/auth/login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')
     [[ -n $csrf ]] || { aviso "não consegui entrar como admin pela API"; return 1; }

@@ -1,12 +1,16 @@
 /**
- * Login fiel ao Core\Auth::attempt, via fastify.inject contra
+ * Login fiel ao Core\Auth::attempt (corrigido em 07/12/2026, itens L1-L10 de
+ * docs/analise-comportamentos-legado.md), via fastify.inject contra
  * unificar_webapp_test + Redis: identificadores aceitos, recusas, limite de
  * tentativas (mesma tabela e mesmas chaves do PHP), auditoria e anti-fixation.
  */
+import { hash } from '@node-rs/bcrypt';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { auditLog, loginAttempts, users } from '@unificar/db';
 import { MENSAGENS_LOGIN } from '../../src/nucleo/autenticacao';
+import { listaDeIpsIsentos } from '../../src/nucleo/ipsIsentos';
+import { LimiteLogin } from '../../src/nucleo/limiteLogin';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, entrar } from '../apoio/http';
@@ -34,6 +38,12 @@ beforeAll(async () => {
     inativo: await criarUsuario(db, { username: `${P}inativo`, hash: hashPhp!, ativo: false }),
     primeiro: await criarUsuario(db, { username: `${P}primeiro`, hash: hashPhp!, trocarSenha: true }),
     soMoodle: await criarUsuario(db, { username: `${P}moodle`, hash: null }),
+    // L5: o usuário desta conta é o e-mail da conta do CPF (colisão gravada antes da correção)
+    colisao: await criarUsuario(db, {
+      username: `${P}cpf@hospital.org`,
+      email: `${P}outra@hospital.org`,
+      senha: 'Outra@Senha1',
+    }),
   };
 });
 
@@ -88,15 +98,92 @@ describe('recusas com as mensagens do PHP', () => {
     }
   });
 
-  it('usuário inativo com a senha certa: recusa e conta a falha', async () => {
-    const { res } = await entrar(amb.app, `${P}inativo`, SENHA);
-    expect(res.statusCode).toBe(401);
-    expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.desativado);
+  it('usuário inativo com a senha certa: a mesma resposta da senha errada, e conta a falha (L2)', async () => {
+    const certa = await entrar(amb.app, `${P}inativo`, SENHA, ip(2));
+    const errada = await entrar(amb.app, `${P}inativo`, 'errada', ip(3));
+    for (const { res } of [certa, errada]) {
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ erro: 'invalidas', mensagem: MENSAGENS_LOGIN.invalidas });
+    }
     const linhas = await amb.deps.banco.db
       .select()
       .from(loginAttempts)
-      .where(eq(loginAttempts.identifier, `${P}inativo`));
-    expect(linhas.map((l) => l.success)).toEqual([false]);
+      .where(eq(loginAttempts.identifier, `conta:${ids.inativo}`));
+    expect(linhas.map((l) => l.success)).toEqual([false, false]);
+  });
+
+  it('":" no login (chaves internas "2fa:", "conta:", "senha:"): recusa sem gravar nada (L9)', async () => {
+    for (const l of [`2fa:${ids.maria}`, `conta:${ids.maria}`, `senha:${ids.maria}`]) {
+      for (let i = 0; i < 5; i++) {
+        const { res } = await entrar(amb.app, l, 'qualquer', ip(4));
+        expect(res.statusCode).toBe(401);
+        expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.invalidas);
+      }
+    }
+    expect(await amb.deps.banco.db.select().from(loginAttempts)).toEqual([]);
+    expect((await entrar(amb.app, `${P}maria`, SENHA, ip(4))).res.statusCode).toBe(200);
+  });
+
+  it('dois-pontos Unicode (U+FF1A, U+FE55), que a collation iguala a ":", não caem nas chaves internas (L9)', async () => {
+    const db = amb.deps.banco.db;
+    // A premissa: em login_attempts (utf8mb4_unicode_ci), "conta：<id>" = "conta:<id>".
+    await db.insert(loginAttempts).values({ identifier: 'conta:1', success: false });
+    const [{ n }] = (await db
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(loginAttempts)
+      .where(eq(loginAttempts.identifier, 'conta\u{FF1A}1'))) as [{ n: number }];
+    expect(Number(n)).toBe(1);
+    for (const c of ['\u{FF1A}', '\u{FE55}']) {
+      await limparTentativas(amb.deps);
+      for (const l of [`conta${c}${ids.maria}`, `2fa${c}${ids.maria}`, `senha${c}${ids.maria}`]) {
+        for (let i = 0; i < 5; i++) {
+          const { res } = await entrar(amb.app, l, 'qualquer', ip(20 + i));
+          expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.invalidas);
+        }
+      }
+      const chaves = new Set(
+        (await db.select({ i: loginAttempts.identifier }).from(loginAttempts))
+          .map((l) => l.i)
+          .filter((i) => !i.startsWith('203.')),
+      );
+      expect([...chaves].sort()).toEqual(
+        [`2fa${c}${ids.maria}`, `conta${c}${ids.maria}`, `senha${c}${ids.maria}`]
+          .map((t) => `login:${t}`)
+          .sort(),
+      );
+      // nada contou na conta da Maria: ela entra com a senha certa
+      expect((await entrar(amb.app, `${P}maria`, SENHA, ip(29))).res.statusCode).toBe(200);
+    }
+  });
+
+  it('login longo (até 190) conta pelos 184 primeiros caracteres, sem erro do banco', async () => {
+    const longo = `${P}${'x'.repeat(190 - P.length)}`;
+    for (let i = 0; i < 5; i++) {
+      expect((await entrar(amb.app, longo, 'x', ip(30 + i))).res.statusCode).toBe(401);
+    }
+    const [linha] = await amb.deps.banco.db
+      .select({ i: loginAttempts.identifier })
+      .from(loginAttempts)
+      .where(sql`${loginAttempts.identifier} LIKE 'login:%'`)
+      .limit(1);
+    expect(linha!.i).toBe(`login:${longo.slice(0, 184)}`);
+    // outro texto com os mesmos 184 primeiros caracteres cai no mesmo contador
+    expect((await entrar(amb.app, `${longo.slice(0, 184)}yy`, 'x', ip(39))).res.statusCode).toBe(429);
+  });
+
+  it('e-mail de uma conta igual ao usuário de outra: vale o usuário (L5)', async () => {
+    const outra = await entrar(amb.app, `${P}cpf@hospital.org`, 'Outra@Senha1', ip(5));
+    expect(outra.res.statusCode).toBe(200);
+    const [linha] = await amb.deps.banco.db
+      .select({ u: auditLog.userId })
+      .from(auditLog)
+      .where(eq(auditLog.action, 'login'))
+      .orderBy(desc(auditLog.id))
+      .limit(1);
+    expect(linha!.u).toBe(ids.colisao);
+    // a dona do e-mail entra pelo próprio usuário (o CPF)
+    expect((await entrar(amb.app, `${P}cpf@hospital.org`, SENHA, ip(6))).res.statusCode).toBe(401);
+    expect((await entrar(amb.app, '98765432100', SENHA, ip(6))).res.statusCode).toBe(200);
   });
 });
 
@@ -108,40 +195,125 @@ describe('limite de tentativas (login_attempts, igual ao PHP)', () => {
     expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.bloqueado);
   });
 
-  it('5 falhas do mesmo IP bloqueiam o IP para qualquer conta', async () => {
+  it('e-mail, usuário e maiúsculas contam na MESMA conta: 5 palpites, não 10 (L4)', async () => {
+    for (const l of [
+      `${P}maria`,
+      `${P}MARIA`,
+      `${P}maria@hospital.org`,
+      `${P}Maria@Hospital.org`,
+      `${P}maria`,
+    ]) {
+      expect((await entrar(amb.app, l, 'errada', ip(40))).res.statusCode).toBe(401);
+    }
+    const { res } = await entrar(amb.app, `${P}maria@hospital.org`, SENHA, ip(41));
+    expect(res.statusCode).toBe(429);
+    const chaves = await amb.deps.banco.db
+      .select({ i: loginAttempts.identifier })
+      .from(loginAttempts)
+      .where(sql`${loginAttempts.identifier} NOT LIKE '203.%'`);
+    expect([...new Set(chaves.map((c) => c.i))]).toEqual([`conta:${ids.maria}`]);
+  });
+
+  it('o IP só bloqueia no teto próprio (LOGIN_MAX_ATTEMPTS_IP = 100): 5 erros no IP do hospital não barram os outros (L8)', async () => {
     for (let i = 0; i < 5; i++) await entrar(amb.app, `${P}conta${i}`, 'errada', ip(50));
+    expect((await entrar(amb.app, `${P}maria`, SENHA, ip(50))).res.statusCode).toBe(200);
+    // 100 falhas na janela (gravadas pelo PHP ou por aqui) bloqueiam o IP para qualquer conta
+    await amb.deps.banco.db
+      .insert(loginAttempts)
+      .values(Array.from({ length: 95 }, () => ({ identifier: '203.0.113.50', success: false })));
     const { res } = await entrar(amb.app, `${P}maria`, SENHA, ip(50));
     expect(res.statusCode).toBe(429);
+    expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.bloqueado);
     // outro IP entra normalmente
     expect((await entrar(amb.app, `${P}maria`, SENHA, ip(51))).res.statusCode).toBe(200);
   });
 
-  it('grava duas linhas por tentativa (identificador normalizado e IP) e o sucesso apaga as duas', async () => {
+  it('grava duas linhas por tentativa (conta e IP); o sucesso apaga só as da conta, não as do IP (L3)', async () => {
     const db = amb.deps.banco.db;
     await entrar(amb.app, '987.654.321-00', 'errada', ip(60));
     const antes = await db.select().from(loginAttempts);
-    expect(antes.map((l) => l.identifier).sort()).toEqual(['203.0.113.60', '98765432100']);
+    expect(antes.map((l) => l.identifier).sort()).toEqual(['203.0.113.60', `conta:${ids.cpf}`]);
     await entrar(amb.app, '98765432100', SENHA, ip(60));
-    expect(await db.select().from(loginAttempts)).toEqual([]);
+    const depois = await db.select().from(loginAttempts);
+    expect(depois.map((l) => [l.identifier, l.success]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([
+      ['203.0.113.60', false],
+      ['203.0.113.60', true],
+    ]);
   });
 
-  it('conta de primeiro acesso: teto estrito de 3 falhas', async () => {
+  it('IP de LOGIN_IP_EXEMPT fica sem o teto do IP; o limite da conta continua', async () => {
+    const db = amb.deps.banco.db;
+    const limite = new LimiteLogin(db, {
+      maxTentativas: 5,
+      janelaMin: 15,
+      maxTentativasIp: 5,
+      ipsIsentos: listaDeIpsIsentos('203.0.113.0/28, 2001:db8::/32'),
+    });
+    for (let i = 0; i < 6; i++) {
+      await limite.registrar(`x${i}`, '203.0.113.7', false);
+      await limite.registrar(`x${i}`, '203.0.113.99', false);
+    }
+    expect(await limite.bloqueado('outra', '203.0.113.7')).toBe(false);
+    expect(await limite.bloqueado('outra', '::ffff:203.0.113.7')).toBe(false);
+    expect(await limite.bloqueado('outra', '203.0.113.99')).toBe(true);
+    for (let i = 0; i < 5; i++) await limite.registrar('conta:1', '203.0.113.7', false);
+    expect(await limite.bloqueado('conta:1', '203.0.113.7')).toBe(true);
+    expect(() => listaDeIpsIsentos('10.0.0.0/33')).toThrow(/LOGIN_IP_EXEMPT/);
+    expect(() => listaDeIpsIsentos('nao-e-ip')).toThrow(/LOGIN_IP_EXEMPT/);
+  });
+
+  it('conta de primeiro acesso: teto estrito de 3 falhas, com a MESMA resposta da senha errada (L1)', async () => {
     for (let i = 0; i < 3; i++) {
       const { res } = await entrar(amb.app, `${P}primeiro`, 'errada', ip(70 + i));
       expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.invalidas);
     }
+    // a 4ª, mesmo com a senha certa: 401 "Credenciais inválidas.", como a senha errada
     const { res } = await entrar(amb.app, `${P}primeiro`, SENHA, ip(80));
-    expect(res.statusCode).toBe(429);
-    expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.primeiroAcesso);
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ erro: 'invalidas', mensagem: MENSAGENS_LOGIN.invalidas });
   });
 
   it('o limite é compartilhado com o PHP: falhas gravadas por ele contam aqui', async () => {
-    // O PHP grava assim (RateLimit::record): uma linha para o login e outra para o IP.
+    // O PHP grava assim (RateLimit::record): uma linha para a conta ('conta:<id>') e outra para o IP.
     const db = amb.deps.banco.db;
     for (let i = 0; i < 5; i++) {
-      await db.insert(loginAttempts).values({ identifier: `${P}maria`, success: false });
+      await db.insert(loginAttempts).values({ identifier: `conta:${ids.maria}`, success: false });
     }
     expect((await entrar(amb.app, `${P}maria`, SENHA, ip(90))).res.statusCode).toBe(429);
+  });
+});
+
+describe('hash de outro custo (L10)', () => {
+  it('o login certo regrava com custo 12 o hash de custo 10, sem mexer em password_changed_at', async () => {
+    const db = amb.deps.banco.db;
+    // O bcrypt das contas migradas dos sistemas antigos (PASSWORD_DEFAULT = custo 10).
+    const [hash10] = consultarPhp<string>([{ tipo: 'passwordHash', senha: SENHA, custo: 10 }]);
+    expect(hash10).toMatch(/^\$2y\$10\$/);
+    const id = await criarUsuario(db, { username: `${P}legado`, hash: hash10! });
+    await db.execute(sql`UPDATE users SET password_changed_at = '2026-01-02 03:04:05' WHERE id = ${id}`);
+    const errada = await entrar(amb.app, `${P}legado`, 'errada', ip(100));
+    expect(errada.res.statusCode).toBe(401);
+    let [u] = await db.select().from(users).where(eq(users.id, id));
+    expect(u!.passwordHash).toBe(hash10); // a senha errada não regrava nada
+    expect((await entrar(amb.app, `${P}legado`, SENHA, ip(101))).res.statusCode).toBe(200);
+    [u] = await db.select().from(users).where(eq(users.id, id));
+    expect(u!.passwordHash).toMatch(/^\$2y\$12\$/);
+    expect(u!.passwordChangedAt).toBe('2026-01-02 03:04:05');
+    // o PHP lê o hash novo (password_verify) e a pessoa continua entrando
+    expect(consultarPhp<boolean>([{ tipo: 'passwordVerify', senha: SENHA, hash: u!.passwordHash! }])).toEqual(
+      [true],
+    );
+    expect((await entrar(amb.app, `${P}legado`, SENHA, ip(102))).res.statusCode).toBe(200);
+  });
+
+  it('senha com byte NUL não é regravada (o password_hash do PHP recusa NUL), e o login não quebra', async () => {
+    const db = amb.deps.banco.db;
+    const comNul = 'Senha@Forte1\u0000x';
+    const hash10 = await hash(comNul, { cost: 10, version: '2y' });
+    const id = await criarUsuario(db, { username: `${P}legado-nul`, hash: hash10 });
+    expect((await entrar(amb.app, `${P}legado-nul`, comNul, ip(103))).res.statusCode).toBe(200);
+    const [u] = await db.select().from(users).where(eq(users.id, id));
+    expect(u!.passwordHash).toBe(hash10);
   });
 });
 

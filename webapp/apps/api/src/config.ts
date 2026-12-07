@@ -9,6 +9,7 @@
  * os mesmos valores.
  */
 import { z } from 'zod';
+import { listaDeIpsIsentos } from './nucleo/ipsIsentos';
 
 const booleano = z
   .enum(['0', '1', 'true', 'false', 'sim', 'nao'])
@@ -54,6 +55,14 @@ const EsquemaAmbiente = z
 
     LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
     LOGIN_LOCKOUT_MIN: z.coerce.number().int().positive().default(15),
+    /**
+     * Teto de falhas por IP (security.login_max_attempts_ip). Alto porque o
+     * hospital inteiro sai por um IP só (NAT) e um login certo não apaga as
+     * falhas do IP. Calibrar com a medição (docs/correcoes-login-producao.md).
+     */
+    LOGIN_MAX_ATTEMPTS_IP: z.coerce.number().int().positive().default(100),
+    /** IPs/redes CIDR sem o teto do IP, separados por vírgula (security.login_ip_exempt). */
+    LOGIN_IP_EXEMPT: z.string().default(''),
     /** Teto de requisições por minuto e por IP nas rotas de login e 2FA. */
     RATE_LIMIT_LOGIN_PER_MIN: z.coerce.number().int().positive().default(20),
     /** Teto de requisições por minuto e por IP no restante do contexto público. */
@@ -118,6 +127,11 @@ const EsquemaAmbiente = z
         path: ['PDF_SEM_SANDBOX'],
         message: 'o sandbox do Chromium não pode ser desligado em produção',
       });
+    }
+    try {
+      listaDeIpsIsentos(v.LOGIN_IP_EXEMPT);
+    } catch (e) {
+      ctx.addIssue({ code: 'custom', path: ['LOGIN_IP_EXEMPT'], message: (e as Error).message });
     }
     if (v.MOODLE_ENABLED && !/^https?:\/\//.test(v.MOODLE_URL)) {
       ctx.addIssue({ code: 'custom', path: ['MOODLE_URL'], message: 'MOODLE_ENABLED exige MOODLE_URL' });

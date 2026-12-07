@@ -19,7 +19,7 @@ import {
 } from '@unificar/shared';
 import { autenticado } from '../contextos/autenticado';
 import { epocaDaSenha, MENSAGENS_LOGIN } from '../nucleo/autenticacao';
-import { LimiteLogin } from '../nucleo/limiteLogin';
+import { limiteDaConfig } from '../nucleo/limiteLogin';
 import { carregarMarca } from '../nucleo/marca';
 import { modulosDoUsuario, type ModuloDefinido } from '../nucleo/modulos';
 import { conferirSenha, gerarHashSenha } from '../nucleo/senhas';
@@ -34,10 +34,7 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
 ) => {
   const { config, sessoes } = app.deps;
   const { db } = app.deps.banco;
-  const limite = new LimiteLogin(db, {
-    maxTentativas: config.LOGIN_MAX_ATTEMPTS,
-    janelaMin: config.LOGIN_LOCKOUT_MIN,
-  });
+  const limite = limiteDaConfig(db, config);
 
   app.get('/me', { config: daConta, schema: { response: { 200: MeResposta } } }, async (req) => {
     const ctx = autenticado(req);

@@ -845,9 +845,22 @@ Plugins → Serviços web) — o serviço do app móvel (`moodle_mobile_app`),
 ativo por padrão na maioria das instalações, é suficiente.
 
 Fluxo: no login, se a senha local não conferir, a plataforma valida as
-credenciais no Moodle (`login/token.php`); se válidas, cria/atualiza o
-usuário local automaticamente e inicia a sessão. O menu superior ganha um
-atalho para o Moodle.
+credenciais no Moodle (`login/token.php`); se válidas, entra na conta local
+já vinculada àquele usuário do Moodle (`moodle_user_id`) ou, se não houver
+conta com aquele usuário/e-mail, cria uma automaticamente e inicia a sessão.
+O menu superior ganha um atalho para o Moodle.
+
+**Usuário ou e-mail iguais não provam que é a mesma pessoa.** Uma conta local
+que já existe só é vinculada sozinha se **não tiver senha própria**, não
+estiver vinculada a outro usuário do Moodle e estiver ativa (o caso da conta
+pré-cadastrada para o Moodle). Qualquer outra conta com o mesmo usuário ou
+e-mail é recusada ("Credenciais inválidas.") e a tentativa fica na auditoria
+(`user.moodle_link_refused`); o nome e o e-mail vindos do Moodle só
+atualizam conta sem senha local. Antes, o "jsilva" do Moodle entrava na
+conta "jsilva" do portal, de outra pessoa (item L6 de
+`docs/analise-comportamentos-legado.md`; passos de produção em
+`docs/correcoes-login-producao.md`). No Moodle, restrinja o autocadastro por
+e-mail.
 
 ## Migração dos dados dos sistemas antigos
 
@@ -1028,6 +1041,18 @@ seguro quando o servidor colabora não é seguro.
   redefinição de senha, que passa a apontar para o domínio do atacante com
   token válido (reproduzido ponta a ponta). O instalador grava o endereço real
   e o checkup marca em vermelho quando está vazia.
+- **Login**: a recusa é sempre "Credenciais inválidas." (senha errada, login
+  inexistente, conta desativada ou trava da conta de primeiro acesso), no
+  mesmo tempo de resposta, também com o Moodle ligado (toda recusa faz a ida
+  ao Moodle que a senha errada faz); o limite conta por **conta** (usuário e
+  e-mail da mesma pessoa somam: 5 falhas em 15 min, 3 na conta de primeiro
+  acesso; um texto que não é de conta nenhuma tem contador próprio,
+  `login:<texto>`, que nada do que se digita transforma na chave de outra
+  pessoa) e
+  por IP, com teto próprio (`security.login_max_attempts_ip`, 100) e IPs
+  isentos (`security.login_ip_exempt`) — o hospital inteiro sai por um IP só;
+  um login certo não apaga as falhas do IP. A senha atual na troca de senha
+  também tem limite (5 em 15 min). Ver `docs/correcoes-login-producao.md`.
 - O código de 2FA tem limite de tentativas como o login (5 falhas descartam a
   etapa pendente); a página pública de acompanhamento de candidatos compara o
   token por igualdade (era `LIKE`, e doze sublinhados casavam com qualquer um);
