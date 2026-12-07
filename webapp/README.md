@@ -82,7 +82,14 @@ pnpm e2e                                             # build + Playwright
 
 O `pnpm e2e` gera o build de produção e o Playwright sobe a própria API
 (`apps/api/dist`) servindo o `apps/web/dist` na porta `E2E_PORT`, contra o
-banco `DB_NAME`. O `e2e/preparar.ts` cria direto nesse banco as contas do e2e
+banco `DB_NAME` — e, ao lado, o PHP de verdade (`php -S 127.0.0.1:$E2E_PHP_PORT`
+na raiz do repositório, padrão 8090, com `UNIFICAR_DB_NAME=$DB_NAME`) para os
+testes de interoperação (`e2e/interoperacao-php.spec.ts`: o mesmo documento
+criado, editado, versionado, publicado e restaurado nas duas telas, e o
+cadastro de layouts salvo de um lado e do outro). O PHP só precisa do
+`config/config.php` local, que já lê o banco dessa variável e detecta a URL
+pelo `Host`; os arquivos que ele pede ao CDN (Bootstrap, ícones, Quill) são
+respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nesse banco as contas do e2e
 (`e2e/apoio/contas.ts`: admin, os presets editor e leitor da Intranet, só
 `documents.view`, layouts pela chave de Documentos e sem acesso), com a senha
 do admin do banco local, e apaga o que uma execução anterior deixou (títulos
@@ -94,6 +101,18 @@ navegador aberto:
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
+```
+
+### Medição do PDF do servidor
+
+Com a API de pé (de preferência o build de produção), o script cria
+documentos de 1, 10 e 50 páginas, mede o tempo (p50/p95), a memória da API e
+do Chromium (`/proc`, Linux) e o comportamento com pedidos simultâneos, e
+apaga os documentos no fim (resultados em `docs/piloto-intranet.md`, §12):
+
+```bash
+MEDIR_SENHA=... node apps/api/scripts/medir-pdf.mjs --url http://localhost:3000/app \
+  --login admin --pid <pid do node da API> [--repeticoes 20] [--simultaneos 10]
 ```
 
 ## Produção (resumo)
