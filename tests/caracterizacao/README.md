@@ -381,6 +381,8 @@ referência do 8.4. Ao trocar de versão:
 
 ## Comportamentos que parecem bug (registrados, não corrigidos)
 
+Análise de cada item (alcance em produção, severidade, recomendação e correção proposta): [docs/analise-comportamentos-legado.md](../../docs/analise-comportamentos-legado.md).
+
 O golden registra o que o legado faz. Estes pontos merecem decisão do dono
 antes ou durante o porte — cada um tem casos no golden que o porte vai
 reproduzir até alguém aprovar a mudança.
