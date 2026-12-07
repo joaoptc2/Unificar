@@ -4,14 +4,28 @@
  * cookies como no VPS. Rode `pnpm build` antes (o script `pnpm e2e` da raiz
  * já faz isso).
  *
- * Banco: unificar_webapp_test com o admin do scripts/banco-local.php
- * (admin / Admin@12345). Redis local com prefixo próprio.
+ * Banco: DB_NAME (padrão unificar_webapp_test) com o admin do
+ * scripts/banco-local.php (admin / Admin@12345); o preparar.ts cria as
+ * demais contas e concessões. Redis local com prefixo próprio.
+ *
+ * Uploads: uma pasta temporária faz o papel do uploads/ do PHP (logo e
+ * fundos dos layouts). Em produção o Nginx serve /uploads do PHP; aqui os
+ * testes de layout respondem /uploads/... a partir dessa pasta.
+ *
+ * PDF do servidor: o Chromium do PLAYWRIGHT_BROWSERS_PATH, o mesmo do e2e.
+ * Rodando como root (contêiner de teste), o sandbox do Chromium não sobe:
+ * PDF_SEM_SANDBOX=1 só nesse caso — a API recusa essa opção em produção.
  */
 import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { UPLOADS_E2E } from './e2e/apoio/uploads';
 
 const PORTA = Number(process.env.E2E_PORT ?? 3100);
 const ORIGEM = `http://localhost:${PORTA}`;
+mkdirSync(join(UPLOADS_E2E, 'layouts'), { recursive: true });
+const comoRoot = process.getuid?.() === 0;
 
 export default defineConfig({
   testDir: './e2e',
@@ -46,6 +60,12 @@ export default defineConfig({
       REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
       REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
       SESSION_SECRET: randomBytes(32).toString('hex'),
+      UPLOADS_DIR: UPLOADS_E2E,
+      PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),
+      // Os tetos por IP do contexto público (login, cópia pública) contam a
+      // execução inteira do e2e, toda vinda de 127.0.0.1.
+      RATE_LIMIT_LOGIN_PER_MIN: '300',
+      RATE_LIMIT_PUBLIC_PER_MIN: '600',
     },
   },
 });

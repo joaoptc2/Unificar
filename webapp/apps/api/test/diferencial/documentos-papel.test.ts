@@ -101,8 +101,21 @@ const MODELO_CAPA =
   '<h1 class="ql-align-center">{{titulo}}</h1><p class="ql-align-center">{{subtitulo}}</p><p>{{codigo}} · {{setor}} · {{autor}} · {{data}} · v{{versao}} · {{org}}</p>{{logo}}';
 
 const LAYOUTS: Record<string, LinhaPhp> = {
-  fixo: linha({ id: 11, header_html: CABECALHO, footer_html: RODAPE, header_height: 18, footer_height: 12, margin_top: 25 }),
-  fluxo: linha({ id: 12, header_html: CABECALHO, footer_html: RODAPE, page_size: 'A5', orientation: 'landscape' }),
+  fixo: linha({
+    id: 11,
+    header_html: CABECALHO,
+    footer_html: RODAPE,
+    header_height: 18,
+    footer_height: 12,
+    margin_top: 25,
+  }),
+  fluxo: linha({
+    id: 12,
+    header_html: CABECALHO,
+    footer_html: RODAPE,
+    page_size: 'A5',
+    orientation: 'landscape',
+  }),
   semCabecalho: linha({ id: 13, page_size: 'Letter', margin_left: 30 }),
   fundo: linha({
     id: 14,
@@ -125,7 +138,8 @@ const LAYOUTS: Record<string, LinhaPhp> = {
     page_size: 'A3',
     footer_html: RODAPE,
     footer_height: 10,
-    custom_css: '.doc-content p { margin-bottom: 2mm; }\n@media print { .doc-content h1 { color: #003366; } }',
+    custom_css:
+      '.doc-content p { margin-bottom: 2mm; }\n@media print { .doc-content h1 { color: #003366; } }',
     fonts: '["Arial","Times New Roman","Courier New"]',
     font_sizes: '["10pt","10.5pt","12pt"]',
     default_font: 'Times New Roman',
@@ -139,10 +153,19 @@ const LAYOUTS: Record<string, LinhaPhp> = {
     cover_html: MODELO_CAPA,
     kind: 'cover',
   }),
-  tamanhoDesconhecido: linha({ id: 18, page_size: 'B5', orientation: 'x', fonts: 'Arial, Verdana , ,Tahoma' }),
+  tamanhoDesconhecido: linha({
+    id: 18,
+    page_size: 'B5',
+    orientation: 'x',
+    fonts: 'Arial, Verdana , ,Tahoma',
+  }),
 };
 
-const CONTEUDO = sanitizarHtml(CORPUS_HTML.filter((c) => c.estavel).map((c) => c.html).join(''));
+const CONTEUDO = sanitizarHtml(
+  CORPUS_HTML.filter((c) => c.estavel)
+    .map((c) => c.html)
+    .join(''),
+);
 
 const CAPAS: Record<string, ((l: LinhaPhp) => { layout: LinhaPhp | null; html: string } | null) | null> = {
   nenhuma: null,
@@ -158,7 +181,12 @@ const FONTES: Record<string, { font_family: string | null; font_size: string | n
   zeroCaiNoPadrao: { font_family: '0', font_size: '0' },
 };
 
-const META = { title: 'Procedimento <operacional> & "padrão"', author: "D'Ávila", date: '03/12/2026', version: 7 };
+const META = {
+  title: 'Procedimento <operacional> & "padrão"',
+  author: "D'Ávila",
+  date: '03/12/2026',
+  version: 7,
+};
 
 let ambiente: AmbienteTeste;
 let org: string;
@@ -208,11 +236,24 @@ describe('catálogos e contas', () => {
       { tipo: 'docSizesOf', valores },
     ]);
     expect(valores.map((v) => fontesDo(v === null ? null : ({ fonts: v } as LayoutDocumento)))).toEqual(f);
-    expect(valores.map((v) => tamanhosDo(v === null ? null : ({ fontSizes: v } as LayoutDocumento)))).toEqual(s);
+    expect(valores.map((v) => tamanhosDo(v === null ? null : ({ fontSizes: v } as LayoutDocumento)))).toEqual(
+      s,
+    );
   });
 
   it('fontSlug e sizeSlug', () => {
-    const valores = ['Times New Roman', ' Arial ', 'Trebuchet MS', 'Ação Médica', '10.5pt', '12PT', '--a--', '', '@#$', 'Segoe UI'];
+    const valores = [
+      'Times New Roman',
+      ' Arial ',
+      'Trebuchet MS',
+      'Ação Médica',
+      '10.5pt',
+      '12PT',
+      '--a--',
+      '',
+      '@#$',
+      'Segoe UI',
+    ];
     const [php] = consultarPhp<[string, string][]>([{ tipo: 'docSlug', valores }]);
     expect(valores.map((v) => [slugFonte(v), slugTamanho(v)])).toEqual(php);
   });
@@ -236,7 +277,9 @@ describe('catálogos e contas', () => {
 
   it('editorConfig: sem layout e cada tamanho/orientação', () => {
     const casos = [null, ...Object.values(LAYOUTS)];
-    const php = consultarPhp<Record<string, unknown>>(casos.map((l) => ({ tipo: 'docEditorConfig', layout: l })));
+    const php = consultarPhp<Record<string, unknown>>(
+      casos.map((l) => ({ tipo: 'docEditorConfig', layout: l })),
+    );
     const ts = casos.map((l) => {
       const c = configDoEditor(l ? paraTs(l) : null);
       return {
@@ -260,15 +303,29 @@ describe('catálogos e contas', () => {
   it('placeholders: todas as chaves, ausentes, extra, HTML nos valores, chave dentro de valor, logo', () => {
     const casos: { html: string; layout: LinhaPhp; meta: MetaPapel }[] = [
       { html: CABECALHO + RODAPE + MODELO_CAPA, layout: LAYOUTS.logo!, meta: META },
-      { html: '{{titulo}}|{{autor}}|{{versao}}|{{codigo}}|{{setor}}|{{subtitulo}}|{{data}}', layout: LAYOUTS.fixo!, meta: { date: 'x' } },
-      { html: '{{{{titulo}}}} {{titulo}}{{titulo}} {{ titulo }} {{desconhecida}}', layout: LAYOUTS.fixo!, meta: { title: '{{autor}}', author: 'A' } },
-      { html: '{{ramal}} {{titulo}} {{a}}', layout: LAYOUTS.fixo!, meta: { title: 'T', date: '1', extra: { ramal: '<b>123</b>', titulo: 'sobrescrito', a: 5 } } },
+      {
+        html: '{{titulo}}|{{autor}}|{{versao}}|{{codigo}}|{{setor}}|{{subtitulo}}|{{data}}',
+        layout: LAYOUTS.fixo!,
+        meta: { date: 'x' },
+      },
+      {
+        html: '{{{{titulo}}}} {{titulo}}{{titulo}} {{ titulo }} {{desconhecida}}',
+        layout: LAYOUTS.fixo!,
+        meta: { title: '{{autor}}', author: 'A' },
+      },
+      {
+        html: '{{ramal}} {{titulo}} {{a}}',
+        layout: LAYOUTS.fixo!,
+        meta: { title: 'T', date: '1', extra: { ramal: '<b>123</b>', titulo: 'sobrescrito', a: 5 } },
+      },
       { html: '{{logo}}', layout: linha({ logo_path: '/uploads/layouts/a b".png' }), meta: { date: '1' } },
       { html: '{{logo}}', layout: linha({ logo_path: '0' }), meta: { date: '1' } },
       { html: '{{versao}} {{data}}', layout: LAYOUTS.fixo!, meta: { version: 0 } },
     ];
     const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docPlaceholders', ...c })));
-    const ts = casos.map((c) => substituirVariaveis(c.html, paraTs(c.layout), c.meta, { org, urlDe, hoje: hojeBr() }));
+    const ts = casos.map((c) =>
+      substituirVariaveis(c.html, paraTs(c.layout), c.meta, { org, urlDe, hoje: hojeBr() }),
+    );
     expect(ts).toEqual(php);
   });
 
@@ -302,9 +359,15 @@ describe('Tokens::printPalette e Branding::name × banco', () => {
   const chaves = ['brand.primary', 'brand.font', 'brand.name', 'org_name'];
   async function definir(valores: Record<string, string | null>) {
     const { db } = ambiente.deps.banco;
-    await db.execute(sql`DELETE FROM settings WHERE setting_key IN (${sql.join(chaves.map((c) => sql`${c}`), sql`, `)})`);
+    await db.execute(
+      sql`DELETE FROM settings WHERE setting_key IN (${sql.join(
+        chaves.map((c) => sql`${c}`),
+        sql`, `,
+      )})`,
+    );
     for (const [k, v] of Object.entries(valores)) {
-      if (v !== null) await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${k}, ${v})`);
+      if (v !== null)
+        await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${k}, ${v})`);
     }
   }
   afterAll(async () => definir({}));
@@ -332,7 +395,9 @@ describe('renderHtml × renderizarPapel (texto inteiro)', () => {
       for (const [nf, f] of Object.entries(FONTES)) {
         for (const barra of [false, true]) {
           const c = capa ? capa(l) : null;
-          const toolbar = barra ? '<strong>Título</strong><span class="spacer"></span><button>Imprimir</button>' : '';
+          const toolbar = barra
+            ? '<strong>Título</strong><span class="spacer"></span><button>Imprimir</button>'
+            : '';
           casos.push({
             nome: `${nl} × ${nc} × ${nf}${barra ? ' × barra/autoimpressão' : ''}`,
             php: {
@@ -366,7 +431,11 @@ describe('renderHtml × renderizarPapel (texto inteiro)', () => {
   it(`${casos.length} combinações: o mesmo HTML, byte a byte`, () => {
     const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
     const diferentes = casos
-      .map((c, i) => ({ nome: c.nome, ts: renderizarPapel(c.ts, { org, paleta, urlDe, hoje: '01/01/2000' }), php: php[i] }))
+      .map((c, i) => ({
+        nome: c.nome,
+        ts: renderizarPapel(c.ts, { org, paleta, urlDe, hoje: '01/01/2000' }),
+        php: php[i],
+      }))
       .filter((r) => r.ts !== r.php);
     expect(diferentes.slice(0, 1)).toEqual([]);
   });

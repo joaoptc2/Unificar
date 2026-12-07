@@ -1,33 +1,92 @@
 /**
  * Ponto de entrada do PWA. Bootstrap e Bootstrap Icons vêm do npm e são
  * empacotados pelo Vite (nada de CDN: a CSP só permite 'self').
+ *
+ * Rotas (docs/piloto-intranet.md, §3.5): o shell (topo + menu lateral)
+ * envolve as telas comuns; o papel timbrado (visualizar, imprimir,
+ * pré-visualizar layout) abre em tela cheia, sem o shell, como no PHP; a
+ * cópia pública não tem sessão nenhuma.
  */
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './estilos/portal.css';
-import { StrictMode } from 'react';
+import './estilos/telas.css';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate, useParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { registerSW } from 'virtual:pwa-register';
-import { BASE } from './api';
+import { BASE, ErroDaApi } from './api';
+import { Carregando } from './componentes/Estados';
 import { Shell } from './componentes/Shell';
 import { Entrar } from './paginas/Entrar';
 import { Inicio } from './paginas/Inicio';
 import { Modulo } from './paginas/Modulo';
 import { NaoEncontrada } from './paginas/NaoEncontrada';
+import { PreviaLayout } from './paginas/PreviaLayout';
 import { TrocarSenha } from './paginas/TrocarSenha';
+import { FormularioLayout } from './paginas/admin/FormularioLayout';
+import { ListaLayouts } from './paginas/admin/ListaLayouts';
+import { AreaDaIntranet, PaginaDesconhecida, useIntranet } from './paginas/intranet/AreaDaIntranet';
+import { Documentos } from './paginas/intranet/Documentos';
+import { Historico } from './paginas/intranet/Historico';
+import { VerDocumento } from './paginas/intranet/VerDocumento';
+import { CopiaPublica } from './paginas/publico/CopiaPublica';
+import { PaginaDeErro, SEM_PERMISSAO } from './componentes/Estados';
+
+// O editor (com o Quill) só carrega quando alguém abre um documento para editar.
+const Editor = lazy(() => import('./paginas/intranet/Editor').then((m) => ({ default: m.Editor })));
+
+function EditorComChave() {
+  // Outro documento = outra tela (o formulário recomeça do zero).
+  const { id } = useParams();
+  return (
+    <Suspense fallback={<Carregando />}>
+      <Editor key={id ?? 'novo'} />
+    </Suspense>
+  );
+}
+
+/** page=layouts da Intranet: exige intranet:layouts.view e leva à Administração (R59). */
+function LayoutsDaIntranet() {
+  const { pode } = useIntranet();
+  if (!pode('layouts.view')) return <PaginaDeErro status={403} mensagem={SEM_PERMISSAO} />;
+  return <Navigate to="/admin/layouts" replace />;
+}
 
 const roteador = createBrowserRouter(
   [
     { path: '/entrar', element: <Entrar /> },
     { path: '/trocar-senha', element: <TrocarSenha /> },
+    // Sem sessão e sem shell.
+    { path: '/publico/intranet/documento', element: <CopiaPublica /> },
+    // O papel em tela cheia (com sessão, sem shell).
+    { path: '/intranet/documentos/:id/ver', element: <VerDocumento modo="ver" /> },
+    { path: '/intranet/documentos/:id/imprimir', element: <VerDocumento modo="imprimir" /> },
+    { path: '/intranet/layouts/:id/previa', element: <PreviaLayout origem="intranet" /> },
+    { path: '/admin/layouts/:id/previa', element: <PreviaLayout origem="admin" /> },
     {
       path: '/',
       element: <Shell />,
       children: [
         { index: true, element: <Inicio /> },
+        {
+          path: 'intranet',
+          element: <AreaDaIntranet />,
+          children: [
+            { index: true, element: <Navigate to="documentos" replace /> },
+            { path: 'documentos', element: <Documentos /> },
+            { path: 'editor', element: <EditorComChave /> },
+            { path: 'editor/:id', element: <EditorComChave /> },
+            { path: 'documentos/:id/historico', element: <Historico /> },
+            { path: 'layouts', element: <LayoutsDaIntranet /> },
+            { path: '*', element: <PaginaDesconhecida /> },
+          ],
+        },
+        { path: 'admin/layouts', element: <ListaLayouts /> },
+        { path: 'admin/layouts/novo', element: <FormularioLayout /> },
+        { path: 'admin/layouts/:id', element: <FormularioLayout /> },
         { path: ':slug', element: <Modulo /> },
         { path: '*', element: <NaoEncontrada /> },
       ],
@@ -36,7 +95,17 @@ const roteador = createBrowserRouter(
   { basename: BASE },
 );
 
-const cliente = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true } } });
+const cliente = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: true,
+      // Recusa da API (4xx: sem permissão, não existe) não melhora tentando de
+      // novo; falha de rede ou do servidor, sim — duas vezes.
+      retry: (falhas, erro) =>
+        !(erro instanceof ErroDaApi && erro.status >= 400 && erro.status < 500) && falhas < 2,
+    },
+  },
+});
 
 // Service worker só no build de produção (em dev o Vite serve tudo).
 if (import.meta.env.PROD) registerSW({ immediate: true });

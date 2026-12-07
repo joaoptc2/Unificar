@@ -1,6 +1,6 @@
 /**
  * Caminho feliz da fundação: entrar como admin → o shell mostra o menu da
- * Intranet montado pelo servidor. No caminho, confere que a CSP não barrou
+ * Intranet montado pelo servidor e abre a lista de documentos. No caminho, confere que a CSP não barrou
  * nada e que o service worker não guardou nenhuma resposta da API.
  */
 import { expect, test } from '@playwright/test';
@@ -24,27 +24,29 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   await expect(page).toHaveURL(/\/app\/?$/);
   await expect(page.getByRole('heading', { name: /Olá, Administrador/ })).toBeVisible();
 
-  // Topo: a Intranet (migrada) abre dentro do app novo.
+  // Topo: a Intranet (migrada) abre dentro do app novo, na lista de documentos.
   const topo = page.getByRole('navigation', { name: 'Módulos' });
   await topo.getByRole('link', { name: 'Intranet' }).click();
-  await expect(page).toHaveURL(/\/app\/intranet$/);
+  await expect(page).toHaveURL(/\/app\/intranet\/documentos$/);
+  await expect(page.getByRole('heading', { name: 'Documentos da Intranet' })).toBeVisible();
 
   // Menu lateral igual ao do modules/intranet/module.php para quem pode tudo.
   const lateral = page.getByRole('complementary', { name: 'Menu: Intranet' });
   await expect(lateral.locator('.portal-sidebar-heading')).toHaveText(['Intranet', 'Padronização']);
-  await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toBeVisible();
+  await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toHaveClass(/active/);
   await expect(lateral.getByRole('link', { name: 'Novo documento' })).toBeVisible();
   await expect(lateral.getByRole('link', { name: 'Layouts de documentos' })).toBeVisible();
 
-  // Rota ainda não migrada: 404 dentro do shell, com o menu no lugar.
-  await lateral.getByRole('link', { name: 'Documentos', exact: true }).click();
+  // Página desconhecida da Intranet: o 404 do modules/intranet/index.php, com o menu no lugar.
+  await page.goto('/app/intranet/naoexiste');
   await expect(page.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
-  await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toHaveClass(/active/);
+  await expect(page.getByText('Página não encontrada na Intranet.')).toBeVisible();
+  await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toBeVisible();
 
   // Service worker ativo e sem nenhuma resposta de /api no cache.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
+  await expect(page.getByText('Página não encontrada na Intranet.')).toBeVisible();
   const emCache = await page.evaluate(async () => {
     const urls: string[] = [];
     for (const nome of await caches.keys()) {

@@ -1,0 +1,123 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Editor de documentos compartilhado — folha emulando o papel timbrado.
+   Porte de assets/core/doc-editor.css (R25), com as mesmas regras.
+
+   DUAS CAMADAS, com regras diferentes de cor:
+
+   1. A MOLDURA (a bandeja em volta, a barra de ferramentas, a borda) é tela:
+      acompanha o tema da plataforma e usa as variáveis --portal-*.
+
+   2. A FOLHA (.ql-container / .ql-editor) é a pré-visualização do que sai na
+      impressora. Ela continua BRANCA com texto PRETO também no tema escuro —
+      por isso o #fff e o #111 abaixo são literais de propósito, e não devem
+      virar --portal-surface/--portal-text.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Moldura: bandeja em volta da folha ─────────────────────────────────── */
+.doc-editor-wrap {
+  --sheet-w: 210mm;
+  --sheet-ml: 15mm;
+  --sheet-mr: 15mm;
+  background: var(--portal-surface-2, #e9edf1);
+  background: color-mix(in srgb, var(--portal-text, #212529) 8%, var(--portal-surface, #fff));
+  border: 1px solid var(--portal-border, #dee2e6);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  overflow-x: auto;
+}
+
+/* ── Moldura: barra de ferramentas ──────────────────────────────────────── */
+.doc-editor-wrap .doc-editor-toolbar,
+.doc-editor-wrap .ql-toolbar {
+  background: var(--portal-surface, #fff);
+  color: var(--portal-text, #212529);
+  border-color: var(--portal-border, #dee2e6);
+  border-radius: 0.4rem 0.4rem 0 0;
+  /* No PHP: sticky com top = altura do topo. Como a bandeja rola na
+     horizontal (overflow-x), ela é o contêiner do sticky, e a barra descia
+     56 px por cima da folha, escondendo a primeira linha (D21). Aqui fica
+     no alto da folha. */
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  width: var(--sheet-w);
+  max-width: none;
+  margin: 0 auto;
+}
+.doc-editor-wrap .ql-toolbar .ql-stroke {
+  stroke: var(--portal-text, #444);
+}
+.doc-editor-wrap .ql-toolbar .ql-fill {
+  fill: var(--portal-text, #444);
+}
+.doc-editor-wrap .ql-toolbar button,
+.doc-editor-wrap .ql-toolbar .ql-picker {
+  color: var(--portal-text, #444);
+}
+.doc-editor-wrap .ql-toolbar .ql-picker-options {
+  background: var(--portal-surface, #fff);
+  color: var(--portal-text, #212529);
+  border-color: var(--portal-border, #dee2e6);
+}
+
+/* ── A FOLHA: branca e com texto preto nos dois temas (é o que se imprime) ── */
+.doc-editor-wrap .ql-container {
+  /* Largura FIXA da folha: encolher a folha em janela estreita mudava a
+     quebra de linha em relação ao papel — a bandeja rola horizontalmente. */
+  background: #fff;
+  color: #111;
+  width: var(--sheet-w);
+  max-width: none;
+  margin: 0 auto;
+  min-height: 60vh;
+  font-size: 12pt;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  border-radius: 0 0 0.4rem 0.4rem;
+}
+.doc-editor-wrap .ql-editor {
+  min-height: 60vh;
+  line-height: 1.5;
+  padding: 12mm var(--sheet-mr) 12mm var(--sheet-ml);
+}
+.doc-editor-wrap .ql-editor img {
+  max-width: 100%;
+}
+.doc-editor-wrap .ql-editor a {
+  color: #0b57d0;
+}
+.doc-editor-toolbar select.ql-font {
+  width: 140px;
+}
+.doc-editor-toolbar select.ql-size {
+  width: 70px;
+}
+.ql-snow .ql-picker.ql-font {
+  width: 140px;
+}
+.ql-snow .ql-picker.ql-size {
+  width: 70px;
+}
+
+/* Foco visível nos controles da barra (o Quill só muda a cor no hover). */
+.doc-editor-wrap .ql-toolbar button:focus-visible,
+.doc-editor-wrap .ql-toolbar .ql-picker-label:focus-visible {
+  outline: 2px solid var(--portal-primary, #0d5c8f);
+  outline-offset: 1px;
+}
+
+/* A caixa de link do Quill em português (o tema "snow" escreve em inglês). */
+.ql-snow .ql-tooltip::before {
+  content: 'Abrir link:';
+}
+.ql-snow .ql-tooltip[data-mode='link']::before {
+  content: 'Informe o link:';
+}
+.ql-snow .ql-tooltip a.ql-action::after {
+  content: 'Editar';
+}
+.ql-snow .ql-tooltip a.ql-remove::before {
+  content: 'Remover';
+}
+.ql-snow .ql-tooltip.ql-editing a.ql-action::after {
+  content: 'Salvar';
+}

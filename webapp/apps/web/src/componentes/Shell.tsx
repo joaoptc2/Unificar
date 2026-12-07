@@ -13,8 +13,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { MeResposta, ModuloNoMenu } from '@unificar/shared';
 import { OkResposta } from '@unificar/shared';
 import { api, ErroDaApi } from '../api';
+import { Avisos } from '../avisos';
 import { useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
+import { chaveAtiva, menuDaAdministracao, type SecaoLateral } from '../menus';
 
 export interface ContextoShell {
   me: MeResposta;
@@ -52,13 +54,15 @@ export function Shell() {
 
   const slugAtivo = local.pathname.split('/')[1] ?? '';
   const modulo = me?.modulos.find((m) => m.slug === slugAtivo && m.migrado) ?? null;
+  // A Administração não é um módulo do catálogo: o menu dela é montado aqui.
+  const naAdministracao = slugAtivo === 'admin';
 
   useEffect(() => {
     classeDoCorpo('portal-body');
   }, []);
   useEffect(() => {
-    if (me) aplicarMarca(me.marca, modulo?.nome ?? 'Início');
-  }, [me, modulo]);
+    if (me) aplicarMarca(me.marca, modulo?.nome ?? (naAdministracao ? 'Administração' : 'Início'));
+  }, [me, modulo, naAdministracao]);
   useEffect(() => {
     setTopoAberto(false);
     setMenuUsuario(false);
@@ -85,8 +89,10 @@ export function Shell() {
     }
   }
 
-  const secoes = modulo?.menu ?? [];
+  const secoes: SecaoLateral[] = naAdministracao ? menuDaAdministracao(me) : (modulo?.menu ?? []);
   const temLateral = secoes.length > 0;
+  const tituloLateral = modulo?.nome ?? 'Administração';
+  const ativa = chaveAtiva(local.pathname);
   const inicial = me.usuario.nome.trim().charAt(0).toLocaleUpperCase('pt-BR');
 
   return (
@@ -187,15 +193,15 @@ export function Shell() {
       </nav>
 
       <div className={`portal-shell${temLateral ? ' has-sidebar' : ''}`}>
-        {temLateral && modulo && (
+        {temLateral && (
           <>
             <aside
               className={`portal-sidebar offcanvas-lg offcanvas-start${lateralAberta ? ' show' : ''}`}
               tabIndex={-1}
-              aria-label={`Menu: ${modulo.nome}`}
+              aria-label={`Menu: ${tituloLateral}`}
             >
               <div className="offcanvas-header d-lg-none">
-                <strong>{modulo.nome}</strong>
+                <strong>{tituloLateral}</strong>
                 <button
                   type="button"
                   className="btn-close"
@@ -204,10 +210,12 @@ export function Shell() {
                 />
               </div>
               <div className="offcanvas-body d-flex flex-column p-0">
-                <div className="portal-sidebar-brand d-none d-lg-flex">
-                  <i className={`bi ${modulo.icone} me-2`} aria-hidden="true" />
-                  <span>{modulo.nome}</span>
-                </div>
+                {modulo && (
+                  <div className="portal-sidebar-brand d-none d-lg-flex">
+                    <i className={`bi ${modulo.icone} me-2`} aria-hidden="true" />
+                    <span>{modulo.nome}</span>
+                  </div>
+                )}
                 <nav className="portal-sidebar-nav flex-grow-1">
                   {secoes.map((s) => (
                     <div key={s.titulo}>
@@ -215,13 +223,24 @@ export function Shell() {
                       <ul className="nav flex-column">
                         {s.itens.map((item) => (
                           <li className="nav-item" key={item.chave}>
-                            <NavLink
-                              to={item.rota}
-                              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-                            >
-                              <i className={`bi ${item.icone}`} aria-hidden="true" />
-                              <span className="portal-sidebar-label">{item.rotulo}</span>
-                            </NavLink>
+                            {item.externo ? (
+                              <a className="nav-link" href={item.rota}>
+                                <i className={`bi ${item.icone}`} aria-hidden="true" />
+                                <span className="portal-sidebar-label">{item.rotulo}</span>
+                              </a>
+                            ) : (
+                              <NavLink
+                                to={item.rota}
+                                end={ativa !== null}
+                                className={({ isActive }) =>
+                                  `nav-link${(ativa !== null ? ativa === item.chave : isActive) ? ' active' : ''}`
+                                }
+                                aria-current={ativa === item.chave ? 'page' : undefined}
+                              >
+                                <i className={`bi ${item.icone}`} aria-hidden="true" />
+                                <span className="portal-sidebar-label">{item.rotulo}</span>
+                              </NavLink>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -241,6 +260,7 @@ export function Shell() {
 
         <main className="portal-main">
           <div id="portal-conteudo" className="portal-content">
+            <Avisos />
             <Outlet context={{ me, modulo } satisfies ContextoShell} />
           </div>
         </main>

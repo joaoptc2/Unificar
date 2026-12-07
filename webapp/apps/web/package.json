@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",
+    "@unificar/documentos": "workspace:*",
     "@unificar/shared": "workspace:*",
     "bootstrap": "5.3.9",
     "bootstrap-icons": "1.13.2",

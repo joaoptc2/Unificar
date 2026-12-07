@@ -30,17 +30,20 @@ webapp/
 │   ├── shared/             Zod (contratos da API), catálogo de permissões GERADO,
 │   │                       PermKey, expand() dos presets, normalização de login/CPF,
 │   │                       regras da nova senha
-│   └── db/                 pool mysql2 + Drizzle; schema das tabelas que tocamos,
-│                           conferido contra o information_schema em teste
+│   ├── db/                 pool mysql2 + Drizzle; schema das tabelas que tocamos,
+│   │                       conferido contra o information_schema em teste
+│   └── documentos/         motor de documentos no papel timbrado (porte de DocLayout,
+│                           HtmlSanitizer e CssSanitizer): funções puras, sem banco
 ├── apps/
 │   ├── api/                Fastify 5 (ESM). src/
 │   │   ├── config.ts             variáveis de ambiente (Zod)
 │   │   ├── servidor.ts           árvore de contextos
 │   │   ├── contextos/            raiz/público/autenticado/sem rastro/estático
 │   │   ├── nucleo/               porte do núcleo PHP: sessão, auth, limite de
-│   │   │                         login, TOTP, Moodle, Perms, Branding, módulos, auditoria
+│   │   │                         login, TOTP, Moodle, Perms, Branding, módulos, auditoria;
+│   │   │                         documentos/ (layouts no banco, imagens, página do papel, PDF)
 │   │   ├── rotas/                conta (/me, /logout, /senha), entrada (/login, /2fa),
-│   │   │                         públicas (/healthz, /marca)
+│   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo)
 │   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
@@ -124,10 +127,11 @@ raiz ── helmet (CSP estrita, sem CDN), @fastify/cookie, trustProxy só loopb
 ├── {BASE_PATH}/api      no-store em toda resposta; curinga /api/* → 404 JSON
 │   ├── PÚBLICO          rate limit por IP (Redis), checagem de origem; SEM sessão
 │   │                    /auth/login, /auth/2fa, /healthz, /marca, /publico/<módulo>/*
+│   │                    (a cópia pública da Intranet mora aqui)
 │   │
 │   ├── AUTENTICADO      origem → sessão → CSRF → troca obrigatória de senha →
 │   │                    permissão; auditoria disponível em request
-│   │                    /auth/me, /auth/logout, /auth/senha, /<módulo>/*
+│   │                    /auth/me, /auth/logout, /auth/senha, /layouts/*, /<módulo>/*
 │   │
 │   └── SEM RASTRO       /sem-rastro/<módulo>/*   logLevel 'silent'
 │                        sem sessão, sem auditoria, sem IP/cookie/user-agent,
@@ -193,6 +197,16 @@ Vite os empacota. As cores da marca entram por CSSOM
 `<style>` embutido seria barrado. O e2e confere que nenhuma recusa de CSP
 aparece no console. Para `/app`, a CSP é do Node: o Nginx não deve acrescentar
 outra (duas CSPs se somam como interseção).
+
+**Exceção: as páginas do papel timbrado** (`text/html` da Intranet e dos
+layouts, mostradas num `<iframe>` da tela) trazem uma CSP própria, que
+substitui a global só nessas respostas: `default-src 'none'`, `<style>` e
+`<script>` só com o **nonce** daquela resposta, `style-src-attr
+'unsafe-inline'` (o Quill grava cores e alinhamentos em atributos `style`, já
+filtrados pelo sanitizador), `img-src 'self' data:` (sem terceiros),
+`frame-ancestors 'self'`; a cópia pública leva também `X-Robots-Tag:
+noindex, nofollow`. Um `</style><script>` que escapasse dos filtros não roda:
+não tem o nonce. Detalhes em `piloto-intranet.md`, §3.4.
 
 ---
 
@@ -429,12 +443,51 @@ que nenhum `display_name` do PHP ficou sem equivalente). Módulo migrado aponta
 para a rota do app novo e traz o menu; módulo ainda no PHP aponta para
 `LEGACY_URL + index.php?m=<slug>`.
 
-A Intranet está registrada como esqueleto: só o menu, igual ao do module.php
-(o teste diferencial compara seções, rótulos, ícones e chaves com o closure do
-PHP para sete conjuntos de permissão). As rotas dela são a próxima etapa,
-especificadas em [`piloto-intranet.md`](piloto-intranet.md) (requisitos
-numerados com a origem no PHP, rotas, divergências, PDF no servidor e plano
-dos diferenciais); os contratos já estão em `@unificar/shared` (`intranet/`).
+**Módulo desativado** (`modules.active = 0`, Administração > Módulos do
+PHP): o registro põe um hook `onRequest` em todas as rotas do módulo, nas
+autenticadas e nas públicas, que responde 404 "Módulo não encontrado ou
+desativado." (o `index.php:51-55`). A tabela é lida a cada pedido:
+desativar no PHP vale na hora para os dois lados. Sem linha na tabela, o
+módulo vale ativo, como no PHP.
+
+**Rotas do núcleo com permissão de módulo.** O cadastro de layouts de
+documentos é do núcleo (`/api/layouts`, fora do prefixo de módulo) e aceita
+`layouts.<ação>` de **qualquer** módulo do catálogo que declare o recurso
+(hoje Intranet e Documentos) — a lista de PermKeys é calculada do catálogo.
+Duas opções de `config` servem a esse caso: `mensagemPermissao` (o texto
+próprio da recusa no PHP) e `modulo: 'admin'` (a auditoria vai com o módulo
+`admin`, como lá).
+
+**A Intranet — o piloto — está completa no servidor e na tela**: lista,
+editor (Quill 2.0.3 do npm), gravação com versionamento, histórico e
+restauração, visualização e página do papel, impressão, PDF gerado no
+servidor, pré-visualização de layout, cópia pública e, no núcleo, o cadastro
+de layouts. Tudo especificado em [`piloto-intranet.md`](piloto-intranet.md)
+(98 requisitos com a origem no PHP, rotas, divergências, PDF, diferenciais e
+e2e), com o estado de cada requisito, no servidor e na tela, em §2.K.
+
+**Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
+dentro do shell que repete o `index.php` (módulo desativado → 404; sem
+permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
+tirada do `/me` — só para esconder; quem decide é a rota da API. Os avisos
+de uma tela para a seguinte (`Core\Flash`) ficam em memória com a rota de
+destino (`apps/web/src/avisos.tsx`). Páginas que o PHP abre sem o layout (o
+papel timbrado) abrem fora do shell, com a barra de ações na tela e o
+documento servido pela API num `<iframe>` com CSP própria.
+
+**Motor de documentos** (`packages/documentos` + `apps/api/src/nucleo/documentos`):
+o porte do `DocLayout`, do `HtmlSanitizer` (sobre o parse5, HTML5 como o PHP
+8.4 da produção) e do `CssSanitizer` é um pacote de funções puras — texto
+entra, texto sai — porque Documentos, RH e Planejamento vão usar o mesmo
+motor (inclusive no worker, para os `cron` de cartazes e comunicados) e a
+tela precisa dos mesmos slugs de fonte e da mesma configuração do editor que
+o servidor usa para validar. O que tem efeito colateral fica na API:
+seleção de layouts no banco, imagens do layout (gravadas no `uploads/layouts`
+do PHP e lidas para `data:` com o caminho conferido), a página do papel com
+CSP de nonce e o **gerador de PDF** — Chromium headless do `playwright-core`
+dentro do processo, JavaScript da página desligado, quatro camadas contra
+rede, tempo, tamanho e megapixels máximos, fila com espera limitada e
+navegador reciclado (`piloto-intranet.md`, §5).
 
 ---
 
@@ -521,6 +574,12 @@ tratado como contrato.
   época de senha divergiria da do PHP; se o `SET` falhar, a conexão é
   destruída em vez de seguir no fuso errado); `decimalNumbers: false`
   (DECIMAL como texto).
+- **Gravação em várias tabelas numa transação**, mesmo onde o PHP não usa
+  (a Intranet grava documento + versão com `SELECT ... FOR UPDATE` no
+  documento): o resultado no banco é o mesmo do PHP no caminho normal
+  (conferido pelos testes de fluxo, que executam a mesma operação nos dois
+  lados), e uma falha no meio não deixa linha órfã nem dois salvamentos
+  simultâneos viram erro 500.
 - **Schema Drizzle escrito à mão** e conferido em teste
   (`packages/db/test/schema-confere.test.ts`): para cada tabela declarada,
   mesmas colunas, tipos e nulidade do `information_schema` do banco criado a
@@ -536,14 +595,15 @@ tratado como contrato.
 
 ## 10. Estratégia de testes
 
-| Camada                                 | Onde                                                                                              | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unitário (Vitest)                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                       |
-| Schema                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                        |
-| Integração (Vitest + `fastify.inject`) | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                        |
-| Diferencial (Vitest + `php`)           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia                                                                                                                                                                                                                                                                                                          |
-| Revisão adversarial                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6 |
-| E2E (Playwright)                       | `apps/web/e2e`                                                                                    | build de produção servido pela API: login como admin → shell com o menu da Intranet; CSP sem recusas; service worker ativo e sem nenhuma resposta de /api em cache                                                                                                                                                                                                                                                                      |
+| Camada                                 | Onde                                                                                              | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unitário (Vitest)                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                                                           |
+| Schema                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                            |
+| Integração (Vitest + `fastify.inject`) | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                                                            |
+| Diferencial (Vitest + `php`)           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro) |
+| Revisão adversarial                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6                                     |
+| PDF (Vitest + Chromium + `pdftotext`)  | `apps/api/test/integracao/intranet-pdf.test.ts`                                                   | PDF válido em todos os tamanhos de página, páginas iguais às da impressão do navegador, capa, cabeçalho e rodapé em toda página; isca HTTP local não acertada, `file://` não lido; tempo, fila e imagens grandes                                                                                                                                                                                                                                                            |
+| E2E (Playwright)                       | `apps/web/e2e`                                                                                    | build de produção servido pela API: shell e menu; cada fluxo da Intranet e do cadastro de layouts com contas de permissões diferentes criadas no preparo (criar, editar, versionar, restaurar, publicar, cópia pública sem sessão, imprimir, PDF do servidor, ações escondidas e recusadas pela API); celular sem rolagem lateral; teclado; estados de carga e falha; nenhum erro de console nem recusa de CSP; service worker sem nenhuma resposta de /api em cache        |
 
 Os testes de integração e os diferenciais compartilham o banco e o IP
 `127.0.0.1` em `login_attempts`: rodam um arquivo por vez
@@ -592,3 +652,8 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   (hoje: nome, cores do tema claro e o ícone padrão).
 - Sino de notificações no topo.
 - Recuperação de senha por e-mail (no PHP, `forgot`/`reset`).
+- Piloto da Intranet: a revisão (última etapa); correções no PHP para fechar
+  os dois lados das divergências D3, D4, D8, D9, D21 e D22; PHP 8.4 local e
+  na CI para o diferencial exato do sanitizador no HTML malformado; Chromium,
+  perfil AppArmor e fontes no VPS; o menu da Administração sem a
+  "Configuração dos módulos" (`piloto-intranet.md`, §11).

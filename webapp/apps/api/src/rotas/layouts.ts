@@ -150,7 +150,10 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       const linhas = await db
         .select({
           l: intraLayouts,
-          documentos: sql<number>`(SELECT COUNT(*) FROM ${intraDocuments} d WHERE d.layout_id = ${intraLayouts.id})`,
+          // A coluna de fora vai qualificada à mão: num select de uma tabela só o
+          // Drizzle escreve `id` sem o nome da tabela, e dentro da subconsulta
+          // `id` seria o do documento (d.layout_id = d.id) — a contagem saía 0.
+          documentos: sql<number>`(SELECT COUNT(*) FROM ${intraDocuments} d WHERE d.layout_id = ${sql.identifier('intra_layouts')}.${sql.identifier('id')})`,
         })
         .from(intraLayouts)
         .orderBy(desc(intraLayouts.active), desc(intraLayouts.isDefault), asc(intraLayouts.name));

@@ -21,8 +21,11 @@ A arquitetura, as regras de convivência com o PHP e as decisões estão em
 - Redis 7 (`redis-server`)
 - PHP 8.3+ CLI com `pdo_mysql` — usado pelos testes diferenciais (o PHP de
   verdade é o gabarito) e pelo gerador do catálogo de permissões
-- Para o e2e: Chromium do Playwright (`npx playwright install chromium`, se a
-  máquina ainda não tiver)
+- Para o e2e e para o PDF gerado no servidor: Chromium do Playwright
+  (`npx playwright install chromium`, se a máquina ainda não tiver; os testes
+  usam o de `PLAYWRIGHT_BROWSERS_PATH`)
+- Para os testes do PDF: `pdftotext` (pacote `poppler-utils`), que extrai o
+  texto de cada página
 
 ## Primeiros passos
 
@@ -45,7 +48,7 @@ banco (no banco local: `admin` / `Admin@12345`).
 | `pnpm dev`                | API (tsx watch) + web (Vite)                                                           |
 | `pnpm build`              | build do web (`apps/web/dist`, com service worker) e da API (`apps/api/dist/index.js`) |
 | `pnpm test`               | Vitest em todos os pacotes: unitários, integração, schema e diferenciais               |
-| `pnpm e2e`                | build + Playwright contra o build de produção servido pela API                         |
+| `pnpm e2e`                | build + Playwright contra o build de produção servido pela API (ver "E2E" abaixo)      |
 | `pnpm lint`               | ESLint (com tipos) + Prettier                                                          |
 | `pnpm typecheck`          | `tsc` em todos os pacotes                                                              |
 | `pnpm format`             | Prettier gravando                                                                      |
@@ -66,7 +69,32 @@ senha (o arranjo do ambiente local). Para outro ambiente, exporte
 `DB_HOST`/`DB_PORT` (ou `DB_SOCKET`), `DB_USER`, `DB_PASSWORD`, `DB_NAME` e
 `REDIS_URL`. O Redis é usado com um prefixo de chaves aleatório por execução,
 apagado no fim. Os testes diferenciais chamam o `php` do PATH (ou `PHP_BIN`)
-com `UNIFICAR_DB_NAME=unificar_webapp_test`.
+com `UNIFICAR_DB_NAME=unificar_webapp_test`; os de fluxo e de
+interoperação da Intranet sobem também o PHP de verdade (`php -S` numa porta
+livre, na raiz do repositório) e fazem login nele como uma pessoa faria.
+
+### E2E (Playwright)
+
+```bash
+export DB_NAME=unificar_webapp_test E2E_PORT=3100   # padrões; troque à vontade
+pnpm e2e                                             # build + Playwright
+```
+
+O `pnpm e2e` gera o build de produção e o Playwright sobe a própria API
+(`apps/api/dist`) servindo o `apps/web/dist` na porta `E2E_PORT`, contra o
+banco `DB_NAME`. O `e2e/preparar.ts` cria direto nesse banco as contas do e2e
+(`e2e/apoio/contas.ts`: admin, os presets editor e leitor da Intranet, só
+`documents.view`, layouts pela chave de Documentos e sem acesso), com a senha
+do admin do banco local, e apaga o que uma execução anterior deixou (títulos
+"E2E ..."). As imagens dos layouts vão para uma pasta temporária
+(`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
+como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
+servidor — a API recusa essa opção em produção. Para ver um teste com o
+navegador aberto:
+
+```bash
+pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
+```
 
 ## Produção (resumo)
 
@@ -85,8 +113,15 @@ O Nginx encaminha `/app/` para `127.0.0.1:3000` (exemplo em
 
 - `apps/api` — servidor Fastify: contextos público, autenticado, sem rastro e
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
-  auditoria); módulos migrados em `src/modulos`.
-- `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`.
+  auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
+  `src/modulos` (hoje: a Intranet, lado servidor completo).
+- `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
+  e as telas da Intranet (lista, editor com o Quill do npm, histórico,
+  visualização e impressão do papel, PDF do servidor, cópia pública) e do
+  cadastro de layouts da Administração; e2e em `apps/web/e2e`.
 - `packages/shared` — contratos Zod, catálogo de permissões gerado (PermKey),
   normalização de login/CPF, regras da senha.
 - `packages/db` — pool mysql2 e schema Drizzle das tabelas que o app toca.
+- `packages/documentos` — motor de documentos no papel timbrado (porte de
+  `DocLayout`, `HtmlSanitizer` e `CssSanitizer`): funções puras, usadas pela
+  API, pela tela (slugs e configuração do editor) e, depois, pelo worker.

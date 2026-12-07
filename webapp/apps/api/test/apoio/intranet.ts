@@ -16,7 +16,9 @@ export function multipart(
   const partes: Buffer[] = [];
   for (const [nome, valor] of Object.entries(campos)) {
     for (const v of Array.isArray(valor) ? valor : [valor]) {
-      partes.push(Buffer.from(`--${limite}\r\nContent-Disposition: form-data; name="${nome}"\r\n\r\n${v}\r\n`));
+      partes.push(
+        Buffer.from(`--${limite}\r\nContent-Disposition: form-data; name="${nome}"\r\n\r\n${v}\r\n`),
+      );
     }
   }
   for (const [nome, a] of Object.entries(arquivos)) {
@@ -29,7 +31,10 @@ export function multipart(
     );
   }
   partes.push(Buffer.from(`--${limite}--\r\n`));
-  return { payload: Buffer.concat(partes), headers: { 'content-type': `multipart/form-data; boundary=${limite}` } };
+  return {
+    payload: Buffer.concat(partes),
+    headers: { 'content-type': `multipart/form-data; boundary=${limite}` },
+  };
 }
 
 /** PNG 1×1 válido. */

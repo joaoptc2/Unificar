@@ -11,8 +11,11 @@ velocidade do porte** (§10). O `DocLayout` também é usado por Documentos, RH
 e Planejamento; o porte dele nasce no núcleo da API e é reutilizável (§3.7).
 
 Etapas do piloto: **especificar** (este documento, os contratos Zod e as
-dependências), implementar a API, implementar as telas, revisar. Nesta etapa
-não há rota nem tela.
+dependências), **implementar a API**, **implementar as telas**, revisar. As
+três primeiras estão feitas: todo o lado servidor desta especificação existe
+e está coberto por testes, e as telas da Intranet e do cadastro de layouts
+estão no `apps/web`, com e2e de cada fluxo (o estado de cada requisito, no
+servidor e na tela, está em §2.K). Falta a revisão.
 
 Convenções:
 
@@ -655,6 +658,135 @@ negado" (403), "Página não encontrada" (404), "Erro interno" (500), botão
 "Início". No app novo, a API responde `{ erro, mensagem }` com esses textos e
 a tela mostra o mesmo título e mensagem.
 
+### K. Estado de cada requisito (servidor e tela)
+
+Cada requisito com o que o servidor faz, o que a tela faz e onde cada um é
+provado. Servidor: **feito** = implementado e coberto por teste; **dados** =
+o servidor entrega tudo o que a tela precisa; **tela** = só comportamento de
+tela. Web: **feito** = implementado em `apps/web` (e, onde citado, provado
+no e2e); **—** = nada a fazer na tela (regra do servidor ou do papel, que a
+tela só mostra no iframe).
+
+Testes do servidor (em `apps/api/test/`): `rotas` = `integracao/intranet-rotas`,
+`pdf` = `integracao/intranet-pdf`, `fluxos` = `diferencial/intranet-fluxos`
+(a mesma operação no PHP vivo e no app novo), `interop` =
+`diferencial/intranet-interoperacao`, `papel` / `san` / `css` / `sel` /
+`quill` = `diferencial/documentos-{papel,sanitizador,css,selecao,quill-navegador}`,
+`contratos` = `diferencial/intranet-contratos`, `menu` =
+`diferencial/menu-e-marca`, `perm` = `diferencial/permissoes`.
+
+E2E da tela (em `apps/web/e2e/`): `doc` = `intranet-documentos.spec.ts`,
+`acesso` = `intranet-permissoes.spec.ts`, `lay` = `layouts.spec.ts`, `cel` =
+`intranet-celular-teclado.spec.ts`, `est` = `estados.spec.ts`, `shell` =
+`shell.spec.ts`.
+
+| R   | Servidor | Prova no servidor                                       | Web   | Prova na tela                                                |
+| --- | -------- | ------------------------------------------------------- | ----- | ------------------------------------------------------------ |
+| R1  | feito    | catálogo gerado, `contratos`                            | feito | `shell` (topo e menu)                                        |
+| R2  | feito    | catálogo, `rotas` (matriz)                              | feito | `acesso` (botões por permissão)                              |
+| R3  | feito    | `perm` (expand dos presets)                             | feito | `acesso` (contas com os presets editor e leitor)             |
+| R4  | feito    | `menu`                                                  | feito | `shell`, `acesso` (itens por permissão)                      |
+| R5  | feito    | `rotas` (autenticadas e cópia pública)                  | feito | `acesso` (desativado na tela e na cópia pública; sem acesso) |
+| R6  | dados    | curinga 404 da API; texto na tela                       | feito | `shell` (página desconhecida)                                |
+| R7  | feito    | nega-por-padrão, `rotas` (401)                          | feito | `doc` (cópia pública sem sessão)                             |
+| R8  | feito    | `rotas` (403, CSRF)                                     | feito | `acesso` (recusa na tela e 403 da API)                       |
+| R9  | feito    | `rotas` (matriz da exclusão)                            | feito | `acesso`                                                     |
+| R10 | feito    | `rotas` (curingas do LIKE)                              | feito | `doc` (busca)                                                |
+| R11 | feito    | `rotas`                                                 | feito | `doc` (envia ao mudar)                                       |
+| R12 | feito    | `rotas` (ordem; limite 300 no código)                   | feito | na ordem do servidor                                         |
+| R13 | dados    | `rotas`                                                 | feito | `doc` (selos, layout, versão, "por")                         |
+| R14 | tela     | —                                                       | feito | `doc`                                                        |
+| R15 | tela     | —                                                       | feito | `doc`, `acesso`                                              |
+| R16 | dados    | `rotas` (link público absoluto)                         | feito | `doc` (ordem e cópia do link), `acesso`                      |
+| R17 | feito    | `rotas`, `fluxos`                                       | feito | `doc` (aviso, volta sem filtros)                             |
+| R18 | feito    | `rotas` (D1)                                            | feito | `doc` (404 → lista com aviso), `acesso` (D1)                 |
+| R19 | tela     | —                                                       | feito | `doc`                                                        |
+| R20 | dados    | `rotas` (`semLayoutAtivo`)                              | feito | `est`                                                        |
+| R21 | dados    | `sel` (layouts do editor)                               | feito | `doc`, `cel` (rótulos), `lay` (layout novo no editor)        |
+| R22 | dados    | `layoutAtualId`; a reserva de fonte é tela              | feito | `doc` (padrão pré-selecionado); reserva de fonte na tela     |
+| R23 | tela     | —                                                       | feito | `lay` (trocar layout), `cel` (capa; aviso de saída)          |
+| R24 | tela     | `quill` (formatos que o servidor recebe)                | feito | `doc` (barra, fonte pela barra, cor)                         |
+| R25 | tela     | —                                                       | feito | `lay` (largura da folha); D21                                |
+| R26 | feito    | `rotas`, `fluxos` (D11 é tela)                          | feito | `doc` (título obrigatório no navegador); D11                 |
+| R27 | feito    | `rotas`, `fluxos`                                       | —     | servidor                                                     |
+| R28 | feito    | `sel`                                                   | —     | servidor (a tela envia os campos)                            |
+| R29 | feito    | `rotas`, `fluxos`                                       | feito | `acesso` (sem publicar: mantém o status)                     |
+| R30 | feito    | `fluxos`                                                | feito | `doc`                                                        |
+| R31 | feito    | `fluxos`                                                | feito | `doc` (só o status: sem versão)                              |
+| R32 | feito    | `fluxos`                                                | feito | `doc`                                                        |
+| R33 | feito    | `fluxos` (`updated_at`)                                 | —     | servidor                                                     |
+| R34 | feito    | `fluxos`                                                | feito | `doc` (avisos)                                               |
+| R35 | feito    | `rotas` (D8)                                            | —     | servidor (D8)                                                |
+| R36 | dados    | `rotas`                                                 | feito | `doc`, `acesso`                                              |
+| R37 | feito    | `rotas` (D2)                                            | —     | servidor (D2)                                                |
+| R38 | feito    | `rotas` (D10)                                           | feito | `maxlength` da nota; o resto é servidor (D10)                |
+| R39 | feito    | `fluxos`                                                | feito | `doc`                                                        |
+| R40 | feito    | `rotas` (D1)                                            | feito | o mesmo caminho de R18                                       |
+| R41 | dados    | `rotas`, `interop`                                      | feito | `doc`                                                        |
+| R42 | tela     | —                                                       | feito | `doc`                                                        |
+| R43 | tela     | —                                                       | feito | `doc`                                                        |
+| R44 | feito    | `rotas` (matriz)                                        | feito | `acesso` (editor restaura)                                   |
+| R45 | feito    | `fluxos`                                                | feito | `doc`, `acesso`                                              |
+| R46 | feito    | `fluxos`                                                | —     | servidor                                                     |
+| R47 | feito    | `rotas` (D9)                                            | —     | servidor (D9)                                                |
+| R48 | feito    | `rotas`                                                 | feito | `acesso` (print sem export é recusado)                       |
+| R49 | feito    | `rotas`, `interop` (`v=1`)                              | feito | `doc` (v1), `acesso` (sem history.view)                      |
+| R50 | feito    | `rotas` (500 `sem_layout`)                              | feito | a tela mostra o 500 com o texto                              |
+| R51 | feito    | `rotas`, `interop`                                      | —     | servidor                                                     |
+| R52 | feito    | `interop` (papel idêntico)                              | —     | servidor (papel)                                             |
+| R53 | dados    | `rotas` (`VisualizacaoDocumento`)                       | feito | `doc` (barra, selo, Editar, Voltar)                          |
+| R54 | tela     | — (D7)                                                  | feito | `doc` (print() do iframe, 400 ms)                            |
+| R55 | feito    | `rotas` (o mesmo 404 em todo caso)                      | feito | `doc` (despublicado → indisponível)                          |
+| R56 | feito    | `interop` (cópia pública)                               | feito | `doc` (&pdf=1)                                               |
+| R57 | feito    | `rotas`, `interop`                                      | feito | `doc` (link copiado)                                         |
+| R58 | feito    | `interop` (prévia da Intranet)                          | feito | `lay`                                                        |
+| R59 | tela     | redirecionamento                                        | feito | `lay`                                                        |
+| R60 | feito    | `papel`, `interop`                                      | —     | servidor (papel)                                             |
+| R61 | feito    | `papel`, `pdf` (tamanhos)                               | —     | servidor (papel)                                             |
+| R62 | feito    | `papel`                                                 | feito | `doc`, `lay` (@page no papel)                                |
+| R63 | feito    | `papel`                                                 | —     | servidor (papel)                                             |
+| R64 | feito    | `papel`, `pdf` (toda página)                            | feito | `doc`, `lay` (cabeçalho no papel)                            |
+| R65 | feito    | `papel` (script), `pdf` (promover)                      | —     | servidor (papel)                                             |
+| R66 | feito    | `papel`                                                 | —     | servidor (papel)                                             |
+| R67 | feito    | `papel`, `pdf` (fundo embutido)                         | —     | servidor (papel)                                             |
+| R68 | feito    | `papel`, `pdf` (capa na 1ª folha)                       | feito | `cel` (capa na primeira folha)                               |
+| R69 | feito    | `papel`                                                 | —     | servidor (papel)                                             |
+| R70 | feito    | `papel`                                                 | feito | `doc` (classe da fonte com regra no papel)                   |
+| R71 | feito    | `papel`                                                 | —     | servidor (papel)                                             |
+| R72 | feito    | `papel`                                                 | —     | servidor (papel)                                             |
+| R73 | feito    | `papel`                                                 | —     | servidor (papel)                                             |
+| R74 | feito    | `papel` (script idêntico)                               | feito | o script do papel roda no iframe                             |
+| R75 | feito    | `css`, `papel` (D3)                                     | —     | servidor (papel)                                             |
+| R76 | feito    | `papel` (D4)                                            | —     | servidor (papel)                                             |
+| R77 | feito    | `papel`, `sel`                                          | —     | servidor (papel)                                             |
+| R78 | feito    | `papel`                                                 | feito | `doc` (título), `lay` (logo)                                 |
+| R79 | feito    | `sel`                                                   | —     | servidor (papel)                                             |
+| R80 | feito    | `papel`                                                 | —     | servidor (papel)                                             |
+| R81 | feito    | `san`                                                   | —     | servidor (papel)                                             |
+| R82 | feito    | `san`, `quill` (HTML5)                                  | —     | servidor (papel)                                             |
+| R83 | feito    | `san`, `quill`                                          | —     | servidor (papel)                                             |
+| R84 | feito    | `san`, `quill`                                          | —     | servidor (papel)                                             |
+| R85 | feito    | `san`                                                   | —     | servidor (papel)                                             |
+| R86 | feito    | `san`                                                   | —     | servidor (papel)                                             |
+| R87 | feito    | `css`                                                   | —     | servidor (papel)                                             |
+| R88 | feito    | `css`, `papel` (D3–D5)                                  | —     | servidor (papel)                                             |
+| R89 | feito    | `rotas` (chave de Documentos serve)                     | feito | `lay` (chave de Documentos)                                  |
+| R90 | dados    | `rotas` (contagem "Documentos": corrigida na etapa Web) | feito | `lay`                                                        |
+| R91 | dados    | `rotas` (`LayoutParaEdicao`)                            | feito | `lay`                                                        |
+| R92 | feito    | `fluxos`                                                | feito | `lay` (outras fontes filtradas)                              |
+| R93 | feito    | `rotas`, `fluxos`                                       | feito | `lay` (logo, imagem inválida)                                |
+| R94 | feito    | `fluxos`                                                | —     | servidor                                                     |
+| R95 | feito    | `fluxos` (módulo `admin`)                               | feito | `lay` (aviso, volta ao formulário)                           |
+| R96 | feito    | `fluxos`                                                | feito | `lay` (em uso e livre)                                       |
+| R97 | feito    | `interop` (prévia da Administração)                     | feito | `lay`                                                        |
+| R98 | —        | semeado pela instalação do PHP                          | —     | —                                                            |
+
+Resumo: no servidor, 76 feitos, 11 com os dados prontos para a tela, 10 só
+de tela, 1 sem código (R98, semeado pela instalação do PHP). Na tela,
+64 feitos — todos os marcados "dados" ou "tela" no servidor e os
+do papel que o e2e confere no iframe; os demais (34) não têm o que fazer na
+tela. Nenhum requisito ficou pendente.
+
 ---
 
 ## 3. Superfície nova
@@ -787,6 +919,43 @@ que o PHP carrega do CDN — mesmo HTML gravado), com a barra, as classes de
 fonte/tamanho e o aviso de saída de `doc-editor.js` (R23–R25); o CSS do Quill
 e o da folha (`doc-editor.css`) entram pelo Vite.
 
+**Como ficou na etapa Web** (rotas em `apps/web/src/main.tsx`):
+
+- As telas de dentro do shell seguem o HTML do PHP classe a classe (mesmos
+  títulos, ícones, selos, cartões e textos); a comparação foi feita com
+  capturas lado a lado do PHP rodando no mesmo banco (`php -S`). A
+  permissão de cada tela vem do `/me` e só esconde: a recusa da tela usa o
+  texto do `core_require` e, se alguém chamar a API à mão, o servidor
+  responde 403 (os e2e conferem os dois lados).
+- A porta da Intranet (`AreaDaIntranet`) faz o que o `index.php` faz antes
+  da página: módulo desativado → 404 "Módulo não encontrado ou desativado.";
+  sem permissão nenhuma → 403 "Você não tem acesso a este módulo.".
+- Os avisos (`Core\Flash`) ficam em memória com a rota de destino: aparecem
+  uma vez no topo, fecham pelo botão e somem em 8 s (`assets/core/app.js`);
+  voltar ou recarregar não os repete.
+- `/admin/*` mostra o menu da Administração (`admin_sidebar`): "Visão
+  geral" e, para o admin global, os itens do núcleo apontam para o PHP;
+  "Padronização › Layouts de documentos" é a tela nova. A seção
+  "Configuração dos módulos" depende de dados que o `/me` não traz e fica
+  na Visão geral do PHP (§11).
+- O papel (visualizar, imprimir, pré-visualizar, cópia pública) abre fora
+  do shell: a barra `.intra-toolbar` do PHP (mesmas cores da marca e
+  medidas) e o documento num `<iframe>`. Ctrl+P na moldura ou dentro do
+  papel imprime o papel — sem isso sairia a moldura com o documento
+  cortado.
+- O editor carrega sob demanda (o Quill só vai para quem edita). Os seletores
+  de fonte e tamanho da barra ganham o CSS por uma folha construída
+  (`adoptedStyleSheets`), que a CSP permite; um `<style>` injetado, como o
+  do PHP, seria barrado. Ao abrir um documento, um complemento da conversão
+  do Quill mantém as fontes de nome composto (D22) e as cores (lidas por
+  CSSOM: a CSP impede o `style` no documento do `DOMParser` que o Quill usa,
+  e a cor sumiria só no app novo).
+- Largura de celular: as listas viram cartões com o rótulo de cada coluna
+  (sem rolagem lateral da página); a folha do editor continua com a largura
+  do papel e rola dentro da bandeja, como no PHP (R25).
+- O service worker não guarda nada de `/api` (NetworkOnly), nem o papel do
+  iframe nem o PDF: conferido pelo e2e depois de todos os fluxos.
+
 ### 3.6 Convivência com o PHP e links antigos
 
 - Enquanto o PHP existir, **os links públicos antigos**
@@ -812,29 +981,54 @@ e o da folha (`doc-editor.css`) entram pelo Vite.
   O cadastro de layouts da Administração vira junto: ele é compartilhado com
   Documentos, que continua no PHP lendo a mesma tabela.
 
-### 3.7 Onde mora o código (planejado)
+### 3.7 Onde mora o código
 
-- `apps/api/src/nucleo/docLayout/` — porte reutilizável do `Core\DocLayout`:
-  `selecao.ts` (find, findOrDefault, active), `fontes.ts` (fontsOf, sizesOf,
-  fontSlug, sizeSlug, fontCss, editorConfig), `sanitizarHtml.ts`
-  (HtmlSanitizer sobre parse5), `sanitizarCss.ts` (CssSanitizer e a variante
-  do layout, D3), `marcadores.ts` (placeholders), `conteudoCss.ts`
-  (contentCss), `renderizar.ts` (renderHtml; o script do papel como texto
-  idêntico ao do PHP), `paleta.ts` (Tokens::printPalette), `arquivos.ts`
-  (imagens do layout: gravação, leitura e `data:`), `pdf/` (motor, fila,
-  limites de imagem). Quem migrar Documentos, RH e Planejamento usa este
-  diretório.
-- `apps/api/src/modulos/intranet/` — rotas do módulo, `camposLayout.ts`
-  (`intra_collect_layout_fields`), `capa.ts` (`intra_cover_for`), consultas.
-- `apps/api/src/rotas/layouts.ts` — cadastro de layouts (núcleo).
-- `apps/web/src/paginas/intranet/`, `apps/web/src/paginas/admin/layouts/`,
-  `apps/web/src/componentes/editor/` (Quill) e
-  `apps/web/src/componentes/PaginaDoPapel.tsx` (barra + iframe).
+O plano era um diretório `apps/api/src/nucleo/docLayout/`. Na implementação o
+motor foi dividido em dois lugares, pelo critério "tem efeito colateral ou
+não":
+
+- **`packages/documentos` (`@unificar/documentos`)** — o porte de
+  `Core\DocLayout`, `Core\HtmlSanitizer` e `Core\CssSanitizer` como **funções
+  puras** (texto entra, texto sai; sem banco, sem rede, sem Fastify):
+  `php.ts` (as funções do PHP que a semântica exige: `trim`, `strip_tags`,
+  `htmlspecialchars`, `addslashes`), `layout.ts` (dimensões, `fontsOf`,
+  `sizesOf`, slugs, `fontCss`, `editorConfig`), `sanitizarHtml.ts` (sobre o
+  parse5), `sanitizarCss.ts` (o `CssSanitizer` e a variante do layout, D3),
+  `variaveis.ts` (`placeholders`/`strtr`), `conteudoCss.ts` (`contentCss`) e
+  `renderizar.ts` (`renderHtml`, com o script do papel como texto idêntico e o
+  passo "promover" separado para o PDF).
+  Por que um pacote: (1) **Documentos, RH e Planejamento** usam o mesmo motor
+  quando migrarem, e os `cron` deles (cartaz de aniversariantes, comunicados)
+  vão rodar no worker, não na API; (2) a **tela** precisa dos mesmos slugs de
+  fonte e tamanho e da mesma configuração do editor que o servidor usa para
+  validar — ela importa só `@unificar/documentos/layout`, sem parse5; (3)
+  funções puras se testam contra o PHP sem subir servidor. O pacote não
+  depende da API; a API depende dele.
+- **`apps/api/src/nucleo/documentos/`** — o que tem efeito colateral e é
+  igual para todo módulo: `layouts.ts` (`find`/`findOrDefault`/`active` no
+  banco), `arquivos.ts` (imagens do layout: gravação no `uploads/layouts` do
+  PHP, leitura para `data:` com o caminho conferido), `paleta.ts`
+  (`Tokens::printPalette` lendo a marca), `pagina.ts` (ambiente do motor, CSP
+  com nonce e envio da página do papel) e `pdf/` (motor com fila e limites,
+  conferência das imagens, erros).
+- **`apps/api/src/modulos/intranet/`** — `modulo.ts` (menu), `rotas.ts`
+  (§3.1), `rotasPublicas.ts` (§3.3), `papel.ts` (leitura para
+  visualização/PDF e as amostras das pré-visualizações) e `regras.ts`
+  (`intra_collect_layout_fields`, `intra_cover_for`, link público, limites
+  de coluna).
+- **`apps/api/src/rotas/layouts.ts`** — cadastro de layouts (núcleo, §3.2).
+- **Telas** (`apps/web/src/`): `paginas/intranet/` (porta do módulo,
+  lista, editor, histórico, visualização/impressão, PDF), `paginas/admin/`
+  (lista e formulário de layouts), `paginas/PreviaLayout.tsx` (as duas
+  pré-visualizações), `paginas/publico/CopiaPublica.tsx`,
+  `componentes/editor/` (o porte do `doc-editor.js` e o Quill),
+  `componentes/PaginaDoPapel.tsx` (barra + iframe + impressão),
+  `avisos.tsx` (o `Core\Flash`), `menus.ts` (menu da Administração e item
+  ativo), `permissoes.ts` e os estilos `estilos/doc-editor.css` (porte do
+  `doc-editor.css`) e `estilos/telas.css`. A tela importa de
+  `@unificar/documentos/layout` só os slugs e o CSS das classes de fonte.
 - Configuração nova (em `config.ts` e `.env.example`, sem valores secretos):
-  `UPLOADS_DIR`, `PDF_CHROMIUM_PATH`, `PDF_CONCORRENCIA`, `PDF_FILA_MAX`,
-  `PDF_ESPERA_MAX_MS`, `PDF_TEMPO_MAX_MS`, `PDF_TAMANHO_MAX_MB`,
-  `PDF_PAGINAS_MAX`, `PDF_IMAGEM_MAX_MP`, `PDF_IMAGENS_MAX_MP`,
-  `PDF_RENDERIZACOES_POR_NAVEGADOR`, `PDF_OCIOSO_MS` (§5.4).
+  `UPLOADS_DIR` e as `PDF_*` de §5.4.
 
 ---
 
@@ -844,29 +1038,39 @@ Só por segurança ou impossibilidade técnica. Fechar uma falha só de um lado
 não protege quem usa a tela antiga: cada divergência de segurança tem a
 correção correspondente no PHP listada em §11.
 
-| #   | PHP                                                                                                 | App novo                                                                                                                                                                                                                                                                                                                                                              | Motivo                                                                                                                                                                                                 |
-| --- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| D1  | Editor e histórico dizem "Documento não encontrado." antes de conferir a permissão (R18, R40)       | A permissão é conferida antes (403), depois a existência (404)                                                                                                                                                                                                                                                                                                        | Segurança: regra da fundação (permissão antes do handler e do corpo); quem não pode editar não descobre quais ids existem                                                                              |
-| D2  | Conteúdo e capa vão ao editor como estão no banco (R37)                                             | Saem sanitizados (`DocumentoEmEdicao`)                                                                                                                                                                                                                                                                                                                                | Segurança: linha antiga ou importada sem sanitização vira XSS armazenado na tela do editor; o render.php já sanitiza na saída pelo mesmo motivo                                                        |
-| D3  | `custom_css` do layout entra cru no `<style>` (R75)                                                 | Filtrado na renderização com as regras do `CssSanitizer` (url externa, `@import`, `expression`, `javascript:`, `behavior`, `-moz-binding`, `</style`, `<!--`), escapando `<` e **mantendo** `>` (combinador de filhos é CSS legítimo e inofensivo depois de escapar `<`). O texto gravado não muda; o formulário avisa quando o CSS será filtrado (`cssSeraFiltrado`) | Segurança: quem tem `layouts.edit` (não só o admin global) injeta `</style><script>` em todo documento, inclusive na cópia pública sem login, e CSS com `url()` externa conta cada leitura a terceiros |
-| D4  | Nomes de fonte (marcadas e padrão) e a fonte da paleta interpolados com `addslashes` (R76)          | Escapados para string CSS (`<`, `\`, aspas, quebras de linha como escape CSS)                                                                                                                                                                                                                                                                                         | Segurança: `fonts[]` e `default_font` só passam por `trim` (R88); `a'}</style><script>…` sai cru no papel (sonda local)                                                                                |
-| D5  | Cabeçalho, rodapé e modelo de capa do layout sanitizados só na gravação (R88)                       | Também na renderização                                                                                                                                                                                                                                                                                                                                                | Segurança: defesa em profundidade, como o conteúdo (R51); linhas gravadas antes do sanitizador ou por outra via. Sem efeito em linhas já limpas (o diferencial confere idempotência)                   |
-| D6  | Imagem de terceiros (`<img src="https://...">`) carrega no papel e na cópia pública                 | Não carrega (CSP `img-src 'self' data:`; no PDF, rede bloqueada). O HTML gravado não muda                                                                                                                                                                                                                                                                             | Segurança/LGPD: a requisição a terceiro entrega IP, hora e o fato de alguém ter aberto um documento interno; o editor só insere imagens embutidas (`data:`)                                            |
-| D7  | Barra de ações dentro do papel, com `onclick` embutido                                              | Barra na tela (React) e papel num `<iframe>` com CSP própria                                                                                                                                                                                                                                                                                                          | Impossibilidade técnica: a CSP do app não aceita manipuladores embutidos nem `unsafe-inline`; o visual e as ações são os mesmos                                                                        |
-| D8  | Criar, salvar e restaurar sem transação nem trava (R35)                                             | Transação com `SELECT ... FOR UPDATE` no documento                                                                                                                                                                                                                                                                                                                    | Integridade: no PHP, uma falha no meio deixa documento sem versão ou versão órfã, e dois salvamentos simultâneos dão erro 500. Sem efeito no caminho normal                                            |
-| D9  | Restaurar versão com layout ou capa excluídos dá erro 500 e deixa versão órfã (R47)                 | O layout/capa inexistente vira NULL (cai no padrão, como o `ON DELETE SET NULL` faz no documento)                                                                                                                                                                                                                                                                     | Impossibilidade técnica (a chave estrangeira recusa o valor) + integridade                                                                                                                             |
-| D10 | Título > 200, nota > 255, conteúdo ou capa > 16 MB: erro 500 do banco (R38)                         | Recusa com mensagem (422): `tituloLongo`, `notaLonga`, `conteudoGrande`, `capaGrande` (contagem em caracteres Unicode / bytes UTF-8, como o MariaDB)                                                                                                                                                                                                                  | Impossibilidade técnica: o valor não cabe na coluna                                                                                                                                                    |
-| D11 | Com erro de validação, o formulário volta com os valores gravados e o texto digitado se perde (R26) | O texto continua na tela                                                                                                                                                                                                                                                                                                                                              | Impossibilidade técnica: numa SPA o estado do formulário é do navegador; reproduzir a perda exigiria apagá-lo de propósito                                                                             |
-| D12 | Formulários POST (`action=delete`, `action=restore`) e redirecionamento                             | `DELETE`/`POST`/`PUT` com JSON e `X-CSRF-TOKEN`; a tela navega                                                                                                                                                                                                                                                                                                        | Impossibilidade técnica: o app é API + SPA                                                                                                                                                             |
-| D13 | Link público `index.php?m=intranet&page=public&token=`                                              | Link copiado = `/app/publico/intranet/documento?token=`; o antigo continua no PHP e é redirecionado na virada (§3.6)                                                                                                                                                                                                                                                  | Impossibilidade técnica: as URLs do app novo vivem sob `/app`                                                                                                                                          |
-| D14 | Token na query do PHP                                                                               | Token na query também na API e na tela (não no caminho)                                                                                                                                                                                                                                                                                                               | Segurança: o Node e o Nginx registram o caminho, nunca a query                                                                                                                                         |
-| D15 | Cópia pública indexável                                                                             | `X-Robots-Tag: noindex, nofollow` no papel público                                                                                                                                                                                                                                                                                                                    | Segurança: o link é para quem o recebe, não para buscadores                                                                                                                                            |
-| D16 | `page=Print` (maiúsculas) cai na visualização sem autoimpressão (`render.php:14` lê `page` cru)     | Não existe equivalente                                                                                                                                                                                                                                                                                                                                                | Impossibilidade técnica: as rotas novas são outras URLs                                                                                                                                                |
-| D17 | Quill pelo CDN jsDelivr (`DocLayout.php:227-238`)                                                   | Do npm, empacotados (quill 2.0.3, mesma versão)                                                                                                                                                                                                                                                                                                                       | Segurança: a CSP do app só aceita `'self'`                                                                                                                                                             |
+| #   | PHP                                                                                                                                                                                                                                                                                 | App novo                                                                                                                                                                                                                                                                                                                                                              | Motivo                                                                                                                                                                                                 |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1  | Editor e histórico dizem "Documento não encontrado." antes de conferir a permissão (R18, R40)                                                                                                                                                                                       | A permissão é conferida antes (403), depois a existência (404)                                                                                                                                                                                                                                                                                                        | Segurança: regra da fundação (permissão antes do handler e do corpo); quem não pode editar não descobre quais ids existem                                                                              |
+| D2  | Conteúdo e capa vão ao editor como estão no banco (R37)                                                                                                                                                                                                                             | Saem sanitizados (`DocumentoEmEdicao`)                                                                                                                                                                                                                                                                                                                                | Segurança: linha antiga ou importada sem sanitização vira XSS armazenado na tela do editor; o render.php já sanitiza na saída pelo mesmo motivo                                                        |
+| D3  | `custom_css` do layout entra cru no `<style>` (R75)                                                                                                                                                                                                                                 | Filtrado na renderização com as regras do `CssSanitizer` (url externa, `@import`, `expression`, `javascript:`, `behavior`, `-moz-binding`, `</style`, `<!--`), escapando `<` e **mantendo** `>` (combinador de filhos é CSS legítimo e inofensivo depois de escapar `<`). O texto gravado não muda; o formulário avisa quando o CSS será filtrado (`cssSeraFiltrado`) | Segurança: quem tem `layouts.edit` (não só o admin global) injeta `</style><script>` em todo documento, inclusive na cópia pública sem login, e CSS com `url()` externa conta cada leitura a terceiros |
+| D4  | Nomes de fonte (marcadas e padrão) e a fonte da paleta interpolados com `addslashes` (R76)                                                                                                                                                                                          | Escapados para string CSS (`<`, `\`, aspas, quebras de linha como escape CSS)                                                                                                                                                                                                                                                                                         | Segurança: `fonts[]` e `default_font` só passam por `trim` (R88); `a'}</style><script>…` sai cru no papel (sonda local)                                                                                |
+| D5  | Cabeçalho, rodapé e modelo de capa do layout sanitizados só na gravação (R88)                                                                                                                                                                                                       | Também na renderização                                                                                                                                                                                                                                                                                                                                                | Segurança: defesa em profundidade, como o conteúdo (R51); linhas gravadas antes do sanitizador ou por outra via. Sem efeito em linhas já limpas (o diferencial confere idempotência)                   |
+| D6  | Imagem de terceiros (`<img src="https://...">`) carrega no papel e na cópia pública                                                                                                                                                                                                 | Não carrega (CSP `img-src 'self' data:`; no PDF, rede bloqueada). O HTML gravado não muda                                                                                                                                                                                                                                                                             | Segurança/LGPD: a requisição a terceiro entrega IP, hora e o fato de alguém ter aberto um documento interno; o editor só insere imagens embutidas (`data:`)                                            |
+| D7  | Barra de ações dentro do papel, com `onclick` embutido                                                                                                                                                                                                                              | Barra na tela (React) e papel num `<iframe>` com CSP própria                                                                                                                                                                                                                                                                                                          | Impossibilidade técnica: a CSP do app não aceita manipuladores embutidos nem `unsafe-inline`; o visual e as ações são os mesmos                                                                        |
+| D8  | Criar, salvar e restaurar sem transação nem trava (R35)                                                                                                                                                                                                                             | Transação com `SELECT ... FOR UPDATE` no documento                                                                                                                                                                                                                                                                                                                    | Integridade: no PHP, uma falha no meio deixa documento sem versão ou versão órfã, e dois salvamentos simultâneos dão erro 500. Sem efeito no caminho normal                                            |
+| D9  | Restaurar versão com layout ou capa excluídos dá erro 500 e deixa versão órfã (R47)                                                                                                                                                                                                 | O layout/capa inexistente vira NULL (cai no padrão, como o `ON DELETE SET NULL` faz no documento)                                                                                                                                                                                                                                                                     | Impossibilidade técnica (a chave estrangeira recusa o valor) + integridade                                                                                                                             |
+| D10 | Título > 200, nota > 255, conteúdo ou capa > 16 MB: erro 500 do banco (R38)                                                                                                                                                                                                         | Recusa com mensagem (422): `tituloLongo`, `notaLonga`, `conteudoGrande`, `capaGrande` (contagem em caracteres Unicode / bytes UTF-8, como o MariaDB)                                                                                                                                                                                                                  | Impossibilidade técnica: o valor não cabe na coluna                                                                                                                                                    |
+| D11 | Com erro de validação, o formulário volta com os valores gravados e o texto digitado se perde (R26)                                                                                                                                                                                 | O texto continua na tela                                                                                                                                                                                                                                                                                                                                              | Impossibilidade técnica: numa SPA o estado do formulário é do navegador; reproduzir a perda exigiria apagá-lo de propósito                                                                             |
+| D12 | Formulários POST (`action=delete`, `action=restore`) e redirecionamento                                                                                                                                                                                                             | `DELETE`/`POST`/`PUT` com JSON e `X-CSRF-TOKEN`; a tela navega                                                                                                                                                                                                                                                                                                        | Impossibilidade técnica: o app é API + SPA                                                                                                                                                             |
+| D13 | Link público `index.php?m=intranet&page=public&token=`                                                                                                                                                                                                                              | Link copiado = `/app/publico/intranet/documento?token=`; o antigo continua no PHP e é redirecionado na virada (§3.6)                                                                                                                                                                                                                                                  | Impossibilidade técnica: as URLs do app novo vivem sob `/app`                                                                                                                                          |
+| D14 | Token na query do PHP                                                                                                                                                                                                                                                               | Token na query também na API e na tela (não no caminho)                                                                                                                                                                                                                                                                                                               | Segurança: o Node e o Nginx registram o caminho, nunca a query                                                                                                                                         |
+| D15 | Cópia pública indexável                                                                                                                                                                                                                                                             | `X-Robots-Tag: noindex, nofollow` no papel público                                                                                                                                                                                                                                                                                                                    | Segurança: o link é para quem o recebe, não para buscadores                                                                                                                                            |
+| D16 | `page=Print` (maiúsculas) cai na visualização sem autoimpressão (`render.php:14` lê `page` cru)                                                                                                                                                                                     | Não existe equivalente                                                                                                                                                                                                                                                                                                                                                | Impossibilidade técnica: as rotas novas são outras URLs                                                                                                                                                |
+| D17 | Quill pelo CDN jsDelivr (`DocLayout.php:227-238`)                                                                                                                                                                                                                                   | Do npm, empacotados (quill 2.0.3, mesma versão)                                                                                                                                                                                                                                                                                                                       | Segurança: a CSP do app só aceita `'self'`                                                                                                                                                             |
+| D18 | `CssSanitizer::clean` com escape de "surrogate" (`\d800`…`\dfff`) lança `TypeError` (erro 500 na Aparência)                                                                                                                                                                         | O escape vira vazio e o filtro segue                                                                                                                                                                                                                                                                                                                                  | Impossibilidade técnica: não há o que reproduzir de um erro fatal; o resto da saída é a do PHP (`css`)                                                                                                 |
+| D19 | `layout_save` com um `id` que não existe cria um layout novo                                                                                                                                                                                                                        | `PUT /layouts/:id` inexistente → 404 "Layout não encontrado."                                                                                                                                                                                                                                                                                                         | Integridade: no REST, o id do caminho é o recurso; criar é o `POST`                                                                                                                                    |
+| D20 | Imagens do layout gravadas uma a uma: um erro no fundo deixa o logo já salvo no disco                                                                                                                                                                                               | As três são conferidas antes; só então vão para o disco                                                                                                                                                                                                                                                                                                               | Integridade: arquivo órfão em `uploads/layouts` a cada tentativa com erro                                                                                                                              |
+| D21 | Barra do editor `sticky` com `top` = altura do topo, dentro da bandeja que rola na horizontal: a barra desce 56 px sobre a folha e esconde a primeira linha do texto (`doc-editor.css:31-38`)                                                                                       | A barra fica no alto da folha (`top: 0`)                                                                                                                                                                                                                                                                                                                              | Impossibilidade técnica: a bandeja com `overflow-x` é o contêiner do `sticky`, então a barra nunca grudou no topo da janela; o deslocamento só escondia texto                                          |
+| D22 | Reabrir no editor um documento com fonte de nome composto (Times New Roman, Courier New, Segoe UI, Trebuchet MS) ou tamanho com ponto ("10.5pt") perde a fonte: o Quill 2 tira a chave da classe pelo último hífen (`ql-font-times-new`) e descarta o formato; salvar grava sem ela | Um complemento da conversão do Quill (`complementarFormatos`) lê as classes `ql-font-*`/`ql-size-*` pela lista branca do layout e as mantém                                                                                                                                                                                                                           | Integridade: abrir e salvar sem mexer apagava a formatação (e, no PHP, criava uma versão nova sem ninguém ter mudado nada)                                                                             |
+| D23 | Gravação de layout com erro: nome vazio volta à lista; imagem inválida volta ao formulário com os valores gravados                                                                                                                                                                  | O formulário fica com o que foi digitado e mostra o aviso no topo                                                                                                                                                                                                                                                                                                     | Impossibilidade técnica, como D11: numa SPA o estado do formulário é do navegador                                                                                                                      |
 
 Recurso **novo** (não é divergência): o PDF gerado no servidor (§5), com
 `documents.export`, ao lado da impressão do navegador, que continua com
-paridade.
+paridade — na tela, o botão "Baixar PDF" na barra do papel e na linha da
+lista. Também só da tela nova, sem mudar resultado: os estados de
+carregamento e de falha ("Carregando…", "Tentar de novo", "Sem conexão"), os
+rótulos ligados aos campos, Ctrl+P imprimindo o papel e a lista em cartões
+no celular.
 
 ---
 
@@ -899,7 +1103,7 @@ Por quê:
 4. **Já está no monorepo.** O e2e usa Playwright 1.63 e o mesmo build do
    Chromium (1243); o `playwright-core` não baixa navegador na instalação.
 
-Sonda feita nesta etapa (rascunho, fora do repositório): documento de 4–5
+Sonda feita na etapa de especificação (rascunho, fora do repositório): documento de 4–5
 páginas A4 com imagem embutida e imagem externa — PDF em ~100 ms, `@page`
 respeitado (595×842 pt), a imagem externa bloqueada.
 
@@ -951,7 +1155,7 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 | Vazamento entre pedidos                                    | Contexto novo por PDF (sem cookies, cache ou armazenamento compartilhado); navegador reciclado a cada `PDF_RENDERIZACOES_POR_NAVEGADOR` (100) PDFs, ao cair (`disconnected`) ou ocioso por `PDF_OCIOSO_MS` (5 min)                                                                                                                                                                                     |
 | Fuga do processo do navegador                              | Sandbox do Chromium **ligado** (nunca `--no-sandbox` em produção); processo filho da unit da API, coberto por `MemoryMax`/`TasksMax`/`PrivateTmp`                                                                                                                                                                                                                                                      |
 
-### 5.4 Configuração (planejada)
+### 5.4 Configuração
 
 | Variável                          | Padrão | O que faz                                                                          |
 | --------------------------------- | -----: | ---------------------------------------------------------------------------------- |
@@ -967,6 +1171,7 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 | `PDF_RENDERIZACOES_POR_NAVEGADOR` |    100 | reciclagem do navegador                                                            |
 | `PDF_OCIOSO_MS`                   | 300000 | fecha o navegador ocioso                                                           |
 | `UPLOADS_DIR`                     |      — | pasta `uploads/` do PHP (imagens dos layouts)                                      |
+| `PDF_SEM_SANDBOX`                 |      0 | desliga o sandbox do Chromium; **recusado em produção** (só contêiner de teste)    |
 
 ### 5.5 Implantação no VPS (para o `deploy/vps`, na etapa de publicação)
 
@@ -1008,28 +1213,67 @@ passo R65 o JavaScript do documento precisa ficar ligado; a CSP do `<meta>`
 passaria a permitir só o `<script>` com nonce. A interface interna do motor
 (`gerarPdf(html, opções) → Buffer`) permite trocar sem mexer nas rotas.
 
-### 5.7 Testes do PDF
+### 5.7 Testes do PDF (feitos)
 
-- unitário/integração (Chromium de `/opt/pw-browsers`): PDF com o tamanho de
-  página do layout (A4, A3, A5, Carta, Ofício; retrato e paisagem), número de
-  páginas igual ao da impressão do navegador para o corpus sem fontes
-  substitutas, cabeçalho/rodapé repetidos (texto extraído por página), capa
-  na primeira folha;
-- negativos: imagem externa, `file:///etc/passwd` em `<img>` e em `url()`,
-  `ws://` → nenhuma requisição sai (contador da rota = 0 além das bloqueadas;
-  o log do navegador não mostra conexão); imagem de 20 000 × 20 000 → 422;
-  documento lento (tabela gigante) → 503 no tempo; 10 pedidos simultâneos →
-  2 gerando, 8 na fila, o 11º → 503.
+`apps/api/test/integracao/intranet-pdf.test.ts`, com o Chromium de
+`/opt/pw-browsers` (o mesmo do e2e) e o texto por página extraído pelo
+`pdftotext` (poppler-utils, requisito dos testes):
+
+- PDF válido (`%PDF-`, `pdf-lib` abre) nos **10 tamanhos** (A4, A3, A5,
+  Carta, Ofício × retrato e paisagem), com o tamanho de página do layout
+  (±1,5 pt); metadados (título, `Creator`, `Producer` = "Unificar", sem
+  autor); `Content-Disposition` com o nome em ASCII e em UTF-8; `no-store`;
+  versão antiga exige `history.view`; `documents.view` sozinho não exporta;
+- **número de páginas igual ao da impressão do navegador** (o mesmo papel,
+  com o JavaScript da página ligado) com cabeçalho/rodapé fixos e em fluxo
+  (promovidos pelo servidor), cabeçalho e rodapé em **toda** página, e a
+  **capa na primeira folha** (uma página a mais, com o modelo do layout de
+  capa);
+- rede: um documento com `<img src="http://127.0.0.1:<porta>/isca">` no
+  conteúdo, no cabeçalho do layout, no CSS adicional e na capa **não acerta a
+  isca** (nem conexão TCP); como controle, o mesmo papel num navegador comum
+  acerta. No motor, HTML **cru** (sem sanitizar: `link`, `@import`,
+  `@font-face`, `script`, `fetch`, `WebSocket`, `iframe`, `object`, `video`,
+  `srcset`) não sai para a rede com e sem a CSP do `<meta>`; `file://` de um
+  PNG real não entra no PDF; `<meta http-equiv="refresh">` faz a geração
+  **falhar fechada** (503, sem rede);
+- imagens do layout embutidas como `data:` (logo e fundo entram; link
+  simbólico para fora de `uploads/layouts` não);
+- limites: imagem de 20 000 × 20 000 → 422 antes de abrir o navegador;
+  tabela de 60 000 linhas com `PDF_TEMPO_MAX_MS=1500` → 503 `pdf_demorou` em
+  menos de 5,5 s, e o PDF seguinte sai; fila cheia → 503 `pdf_ocupado` com
+  `Retry-After: 5`; espera máxima na fila → 503; 11 pedidos simultâneos → 2
+  gerando, 8 na fila, o 11º recusado na hora e os 10 saem; navegador
+  reciclado a cada N PDFs e quando ocioso;
+- a cópia pública não tem rota de PDF.
+
+Unitários: `test/unidade/arquivos-layout.test.ts` (caminho canônico, `..`,
+link simbólico, oculto, falso, acima de 5 MB) e `test/unidade/config.test.ts`
+(`PDF_SEM_SANDBOX` recusado em produção).
 
 ---
 
-## 6. Plano dos testes diferenciais contra o PHP
+## 6. Testes diferenciais contra o PHP
 
 Mesma abordagem da fundação: o PHP de verdade é o gabarito
 (`apps/api/test/diferencial/php/harness.php`, uma consulta por tipo, saída
 JSON), o banco é o de testes, cada arquivo cria e apaga as próprias fixtures.
-Já existe nesta etapa: `intranet-contratos.test.ts` (catálogos do DocLayout,
-`(int)` e `!empty()` do PHP).
+Tudo o que esta seção planejou está implementado (etapa API). Arquivos, em
+`apps/api/test/diferencial/`:
+
+| Arquivo                              | O que compara com o PHP                                                                                                                                                                                     |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `intranet-contratos.test.ts`         | catálogos do `DocLayout`, `(int)` e `!empty()`                                                                                                                                                              |
+| `documentos-sanitizador.test.ts`     | `quickFilter`, `url`, `style`, a caminhada sobre a mesma árvore e o fim a fim; corpus + **5 000 casos sorteados** (3 000 livres, 2 000 bem formados) + 1 500 URLs e 1 000 estilos sorteados; propriedades   |
+| `documentos-quill-navegador.test.ts` | HTML do **Quill 2.0.3 real** (Deltas de toda a barra + 400 sorteados) × PHP; **no Chromium**, mais de 4 000 saídas do sanitizador num `<template>`: nada fora da lista e reparse estável                    |
+| `documentos-css.test.ts`             | `CssSanitizer::clean`/`wouldChange` no corpus + **4 000 casos sorteados**; propriedades do filtro do layout (D3)                                                                                            |
+| `documentos-papel.test.ts`           | `dims`, `fontsOf`/`sizesOf`, slugs, `fontCss`, `editorConfig`, `contentCss`, `placeholders`, `strip_tags`, `core_e`, `printPalette`, `Branding::name` e o **`renderHtml` inteiro, byte a byte** numa matriz |
+| `documentos-selecao.test.ts`         | `find`/`findOrDefault`/`active`, `intra_collect_layout_fields`, `intra_cover_for`, `intra_layouts_editor_json` sobre o mesmo banco                                                                          |
+| `intranet-fluxos.test.ts`            | §6.5: as operações no PHP vivo (`php -S`) e no app novo, linhas, auditoria e avisos                                                                                                                         |
+| `intranet-interoperacao.test.ts`     | o papel do PHP (render.php real) × o do app novo para documentos gravados de um lado e lidos do outro                                                                                                       |
+
+Os casos sorteados usam semente fixa (`corpus/gerador.ts`, mulberry32): a
+mesma execução gera sempre os mesmos casos, e uma falha aponta o índice.
 
 ### 6.1 Oráculo e versão do PHP
 
@@ -1045,7 +1289,11 @@ Produção roda **PHP 8.4** (`Dom\HTMLDocument`, HTML5); o ambiente local tem
   concordam); os demais comparam com o **gabarito do 8.4** versionado
   (`test/diferencial/gabaritos/sanitizador.php84.json`, gerado por
   `pnpm gerar:gabarito-sanitizador` com `PHP_BIN` apontando para um PHP 8.4)
-  e, sem gabarito, viram `it.todo` explícito — nunca passam calados;
+  e, sem gabarito, ficam como teste **pulado** explícito (`it.skipIf`, que
+  aparece como "skipped" na saída) — nunca passam calados. O gabarito ainda
+  não existe (falta um PHP 8.4 local, §11); até lá, a exatidão no HTML
+  malformado vem da **caminhada sobre a mesma árvore**, que independe do
+  parser e é comparada em todos os casos;
 - ponto a conferir no gabarito: o parse5 8.1.1 escapa `<` e `>` dentro de
   atributos (regra recente da especificação HTML); se o PHP 8.4 não escapar,
   o serializador do porte se ajusta ao PHP (as duas formas são seguras).
@@ -1157,13 +1405,59 @@ linhas de `intra_documents`, `intra_document_versions` e `intra_layouts`
 (menos ids, datas e token), linhas de `audit_log` (ação, entidade, detalhes,
 módulo) e o texto do aviso (no PHP, lido da página de destino).
 
-### 6.6 E2E (Playwright)
+Implementado em `intranet-fluxos.test.ts`, com o cliente de
+`test/apoio/servidorPhp.ts` (sobe o `php -S`, faz login, lê o token CSRF da
+página e os avisos da página de destino). Passos comparados: criar com e sem
+`documents.publish`, salvar sem alteração pela mesma pessoa e por outra
+(`updated_at`), salvar com alteração (nota "0"), mudar só o status, salvar
+sem a permissão de publicar, restaurar uma versão antiga, a atual e uma
+inexistente, título vazio, excluir e excluir de novo; layouts: gravar com
+"0" e valores sujos (padrão único), imagem inválida, editar, excluir em uso,
+livre e inexistente. Em todos, as linhas (menos ids, datas e token), a
+auditoria (usuário, módulo, ação, entidade, detalhes byte a byte, IP) e o
+texto do aviso são iguais nos dois lados.
 
-Lista → novo documento (Quill) → salvar → editar → histórico → restaurar →
-visualizar (papel no iframe, sem recusa de CSP no console) → imprimir
-(`print` interceptado) → baixar PDF (páginas e tamanho conferidos) → cópia
-pública sem login (e 404 depois de despublicar) → cadastro de layout com
-logo → pré-visualização.
+### 6.6 E2E (Playwright) — feito na etapa Web
+
+Contra o build de produção servido pela API (CSP, service worker e cookies
+como no VPS), com o Chromium do Playwright. O `e2e/preparar.ts` cria direto no
+banco as contas de cada perfil e as concessões em `permission_grants`
+(`e2e/apoio/contas.ts`): o admin global, o preset **editor** e o **leitor**
+da Intranet, uma conta só com `documents.view`, uma com `layouts.*` pela
+chave do módulo **Documentos** e uma sem permissão na Intranet. Em todo
+teste, um vigia junta os erros de console, as exceções de página e as
+recusas de CSP de todas as abas e quadros: recusa de CSP nunca é aceita, e
+só os 4xx/5xx que o próprio teste provoca são tolerados.
+
+| Arquivo (`apps/web/e2e/`)          | Fluxos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `intranet-documentos.spec.ts`      | criar pelo Quill (negrito, fonte pela barra, cor, fonte e tamanho do layout, publicado com cópia pública); reabrir e salvar sem mexer (sem versão nova); editar (v2), só o status (sem versão), título obrigatório; lista (busca, filtro, selos, ordem das ações, cópia do link para a área de transferência); histórico (v1 no papel com o selo, restaurar → v3); visualizar (barra, papel, fonte no papel); imprimir (autoimpressão do iframe, botão e Ctrl+P, `@page`); baixar o PDF (é PDF); cópia pública sem sessão, `&pdf=1` e fechada ao despublicar; excluir; nada de `/api` no cache do service worker |
+| `intranet-permissoes.spec.ts`      | leitor (lista e papel; sem criar, editar, histórico, versão antiga nem excluir — e a API recusa cada uma); só `documents.view` (sem imprimir nem PDF); editor (sem publicar: mantém o status; restaura; não exclui; criação sempre rascunho); sem acesso ao módulo; módulo desativado na tela e na cópia pública                                                                                                                                                                                                                                                                                                 |
+| `layouts.spec.ts`                  | novo layout com logo, cabeçalho, fontes restritas e "outras fontes" filtradas; imagem inválida (texto do PHP, nada gravado); pré-visualizar com o logo, `@page` e "Testar impressão/PDF", pela Administração e pela Intranet; o layout novo no editor (fontes mantidas ao trocar, largura da folha, fora da lista de capas); excluir em uso (desativa) e livre; permissões pela chave de Documentos, só ver (editor) e nenhuma (leitor)                                                                                                                                                                          |
+| `intranet-celular-teclado.spec.ts` | documento com capa criado só com o teclado (rótulos, "Pular para o conteúdo", Enter envia), capa na primeira folha do papel; aviso ao sair com alterações não salvas; em 375 px, nenhuma tela rola de lado, a lista vira cartões e o menu lateral abre pelo botão; cópia pública no celular                                                                                                                                                                                                                                                                                                                      |
+| `estados.spec.ts`                  | "Carregando…", falha do servidor com "Tentar de novo", sem rede, nenhum layout ativo (R20)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `shell.spec.ts`                    | login, topo, menu da Intranet, página desconhecida da Intranet (R6), service worker, sair                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+Para os testes de layout, uma pasta temporária faz o papel do `uploads/` do
+PHP (`UPLOADS_DIR` da API) e o teste responde `/uploads/...` a partir dela —
+em produção quem serve é o Nginx. A impressão é interceptada (um contador no
+lugar de `window.print` em toda página e quadro); a autoimpressão e o botão
+chamam o `print()` do **iframe** do papel, nunca o da moldura.
+
+### 6.7 Divergências de saída do porte
+
+Onde a saída do porte não é byte a byte a do PHP, e por quê. Fora desta
+tabela, a igualdade é exata e conferida.
+
+| Onde                                | Diferença                                                                                        | Motivo                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `renderHtml`: `custom_css`          | Filtrado (`sanitizarCssDoLayout`)                                                                | D3 — sem `<`, `\`, `url(` externo nem `@import`, o texto sai igual (conferido em `css` e `papel`) |
+| `renderHtml`: nomes de fonte        | Escapados como string CSS                                                                        | D4 — sem `<`, `\`, aspas ou quebra de linha, igual ao `addslashes` (conferido)                    |
+| `renderHtml`: cabeçalho/rodapé/capa | Sanitizados de novo                                                                              | D5 — idempotente no HTML já limpo: sem efeito nas linhas gravadas pelo cadastro                   |
+| `renderHtml`: `nonce`, `cspMeta`    | Atributo `nonce` nos `<style>`/`<script>`; `<meta>` de CSP no PDF                                | Extensões opcionais; sem elas o texto é o do PHP (conferido: tirando o `nonce`, o resto é igual)  |
+| `CssSanitizer::clean`               | Escape de "surrogate" vira vazio                                                                 | D18 — o PHP lança `TypeError`                                                                     |
+| `HtmlSanitizer::clean`              | No PHP 8.3 local (libxml), HTML malformado dá outra árvore e o NBSP sai como caractere           | Do parser do PHP 8.3, não do porte: o porte segue o 8.4 da produção (R82, §6.1)                   |
+| `HtmlSanitizer::clean`              | `<` e `>` crus dentro de atributos (como o serializador do PHP 8.4); o parse5 8.1.1 os escaparia | Segue o PHP 8.4; as duas formas são seguras. A conferir num PHP 8.4 de verdade (§11)              |
 
 ---
 
@@ -1227,7 +1521,7 @@ Conferido contra o banco criado do `sql/` do PHP (MariaDB 10.11):
 - `intra_layouts` (28 colunas), `intra_documents` (16) e
   `intra_document_versions` (13): mesmas colunas, tipos, `unsigned`, valores
   de `enum` e nulidade (teste que já existia);
-- **novo nesta etapa** (`packages/db/test/schema-confere.test.ts`, bloco
+- **novo na etapa de especificação** (`packages/db/test/schema-confere.test.ts`, bloco
   "tabelas do piloto"): mesmos padrões (`DEFAULT`) e `auto_increment`; mesmos
   índices — `uq_intradoc_token`, `idx_intradoc_status`, `fk_intrad_layout`,
   `fk_intrad_cover_layout`, `fk_intrad_cby`, `fk_intrad_uby`,
@@ -1249,14 +1543,71 @@ Conclusão: o schema está completo para o piloto; nenhuma tabela legada muda.
 
 Registro para comparar com as próximas etapas e os próximos módulos.
 
-| Etapa       | Entregue                                                                                                                                                 | Tamanho                                                                 |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Especificar | 98 requisitos, 17 divergências, superfície (21 rotas de API, 14 de tela), plano de PDF e de diferenciais, contratos, dependências, conferência do schema | 3 479 linhas de PHP/JS/CSS/SQL lidas; ~700 linhas de contratos e testes |
+| Etapa       | Entregue                                                                                                                                                                  | Tamanho                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Especificar | 98 requisitos, 17 divergências, superfície (21 rotas de API, 14 de tela), plano de PDF e de diferenciais, contratos, dependências, conferência do schema                  | 3 479 linhas de PHP/JS/CSS/SQL lidas; ~700 linhas de contratos e testes                                            |
+| API         | 21 rotas de API (12 do módulo, 7 do cadastro de layouts, 2 públicas), motor de documentos reutilizável, PDF no servidor, 3 divergências novas (D18–D20)                   | 2 677 linhas de PHP portadas (lado servidor); 4 024 linhas de TS de código e 5 014 de testes (+232 no harness PHP) |
+| Web         | 14 rotas de tela (lista, editor, histórico, visualizar/imprimir, cópia pública, layouts e pré-visualizações), editor Quill do npm, 30 e2e, 3 divergências novas (D21–D23) | ~1 230 linhas de PHP/JS/CSS de tela portadas; ~3 400 linhas de TSX/TS/CSS e ~1 480 de e2e                          |
 
 Métricas a registrar por etapa: horas de trabalho, linhas de PHP portadas ×
 linhas de TS escritas, requisitos cobertos por teste (diferencial,
 integração, e2e) sobre o total, divergências novas descobertas na
 implementação.
+
+Etapa API, em números:
+
+- **Proporção**: 1,5 linha de TS de código por linha de PHP portada; com os
+  testes, 3,4. O peso está nos testes: cada regra do PHP tem o PHP de verdade
+  como gabarito.
+- **Cobertura**: 87 dos 98 requisitos têm teste no servidor (76 feitos e 11
+  com os dados da tela); os 10 só de tela e o semeado da instalação ficam de
+  fora. Testes do workspace: 311 passando e 1 pulado de propósito (o fim a
+  fim do sanitizador no HTML malformado, que exige um PHP 8.4).
+- **Divergências novas**: 3 (D18–D20), todas de integridade ou de erro
+  fatal do PHP; nenhuma muda o resultado no caminho normal.
+- **Tempo**: duas sessões. A primeira (interrompida pelo limite de uso)
+  escreveu o motor, os diferenciais e as rotas; a segunda, cerca de uma hora
+  de relógio, fechou o PDF, os fluxos contra o PHP vivo, a interoperação, o
+  corpus do Quill real e esta documentação. O tempo da primeira não foi
+  medido — registrar o relógio desde o início nas próximas etapas.
+- **O que acelerou**: o harness PHP (cada função portada ganha o gabarito em
+  minutos) e o cliente do `php -S` (um fluxo comparado nos dois lados custa
+  poucas linhas). **O que custou**: o PHP local ser 8.3 (parser diferente da
+  produção) e reproduzir o `renderHtml` byte a byte.
+
+Etapa Web, em números:
+
+- **Proporção**: as telas portadas somam ~1 230 linhas de PHP/JS/CSS
+  (`documents.php`, `history.php`, `editor.php` com o script,
+  `doc-editor.js`, `doc-editor.css`, a lista e o formulário de
+  `admin_layouts.php` e as barras do `render.php`); em TypeScript, ~3 400
+  linhas de tela (2,8 por linha portada) e ~1 480 de e2e. O papel timbrado
+  não foi reescrito na tela: vem pronto do servidor num iframe.
+- **Cobertura**: 64 requisitos com algo a fazer na tela, todos feitos e a
+  maioria provada no e2e (§2.K); 30 testes e2e em 6 arquivos, com 6 perfis
+  de permissão, contra o build de produção.
+- **Defeito da etapa API achado pelo e2e**: a coluna "Documentos" da lista
+  de layouts (R90) saía sempre 0 — na subconsulta correlata, o Drizzle
+  escrevia a coluna de fora sem o nome da tabela (`d.layout_id = id`, isto é,
+  o id do próprio documento). Corrigido em `rotas/layouts.ts`, com teste novo
+  em `intranet-rotas` que falha sem a correção.
+- **Divergências novas**: 3 (D21–D23). Duas são defeitos do PHP achados ao
+  comparar as telas lado a lado (a barra do editor escondendo a primeira
+  linha; a fonte de nome composto perdida ao reabrir — que, no PHP, criava
+  versão nova sem ninguém mudar nada). Achado de compatibilidade sem
+  divergência: com a CSP do app, o Quill perdia as cores ao abrir um
+  documento (o atributo `style` não vale no documento do `DOMParser`); o
+  complemento da conversão as lê por CSSOM.
+- **Tempo**: uma sessão, cerca de 55 minutos de relógio (13h02–13h56),
+  incluindo as capturas do PHP para comparação, as quatro verificações
+  completas e a documentação.
+- **O que acelerou**: a API pronta com contratos Zod (a tela importa os
+  tipos e os textos do PHP de `@unificar/shared`), as capturas lado a lado
+  com o PHP no mesmo banco (os CDNs do PHP servidos do `node_modules` pelo
+  próprio Playwright) e o HTML do PHP como gabarito de classes. **O que
+  custou**: os detalhes do Quill sob CSP (a folha construída para as fontes,
+  as cores e as classes compostas na reabertura) e esperar a remontagem do
+  formulário nos e2e.
 
 ---
 
@@ -1269,18 +1620,42 @@ implementação.
    excluído (D9). Sem elas, a tela antiga continua com o XSS armazenado via
    layout — inclusive na cópia pública.
 2. **PHP 8.4 no ambiente de desenvolvimento e na CI** para o diferencial
-   exato do sanitizador (§6.1); até lá, gabarito gerado num PHP 8.4 (o VPS
+   exato do sanitizador no HTML malformado (§6.1): hoje esse caso aparece
+   como teste pulado. Até lá, gerar o gabarito
+   (`test/diferencial/gabaritos/sanitizador.php84.json`) num PHP 8.4 (o VPS
    roda 8.4).
-3. Serialização de `<`/`>` em atributos: parse5 8.1.1 × PHP 8.4 (§6.1).
+3. Serialização de `<`/`>` em atributos: o porte segue o serializador do PHP
+   8.4 (crus); conferir num PHP 8.4 de verdade (§6.7).
 4. Implantação do Chromium no VPS: headless shell, perfil AppArmor, fontes,
-   limites da unit (§5.5) — junto do `deploy/vps` na publicação do piloto.
+   limites da unit (§5.5) — junto do `deploy/vps` na publicação do piloto. Na
+   CI, os testes do PDF precisam do Chromium do Playwright e do `pdftotext`
+   (`poppler-utils`).
 5. Escrita do Node em `uploads/layouts/` do PHP (grupo compartilhado).
 6. `@fastify/busboy` 3.2.7 a partir de 16/12/2026 (§8).
-7. Checagem de `modules.active` nas rotas de módulo (R5): é da fundação e vale
-   para todos os módulos migrados.
-8. Ponte de sessão com o PHP (arquitetura §8): até lá, quem clica no link de
+7. Ponte de sessão com o PHP (arquitetura §8): até lá, quem clica no link de
    "Layouts de documentos" a partir de Documentos (PHP) cai no cadastro do
-   PHP, e vice-versa — os dois gravam a mesma tabela com as mesmas regras.
-9. Fontes substitutas no servidor (§5.5): o PDF do servidor pode paginar
+   PHP, e vice-versa — os dois gravam a mesma tabela com as mesmas regras
+   (conferido pelos testes de fluxo).
+8. Fontes substitutas no servidor (§5.5): o PDF do servidor pode paginar
    diferente da impressão do navegador quando o layout usa fontes sem
-   equivalente métrico.
+   equivalente métrico. O teste de paginação usa as fontes da máquina nos
+   dois caminhos.
+9. **Correções no PHP achadas na etapa Web**, pelo mesmo motivo do item 1
+   (quem usa a tela antiga continua com o defeito): a barra do editor sobre
+   a primeira linha (D21, uma linha de CSS no `doc-editor.css`) e a fonte de
+   nome composto perdida ao reabrir (D22, um matcher no `doc-editor.js`).
+10. Menu da Administração no app novo sem a seção "Configuração dos
+    módulos" (`AdminPanel::modulesFor`): o `/me` não traz esses dados. Entra
+    quando a Administração migrar (ou com um campo no `/me`).
+11. Tamanho do pacote do shell: o catálogo de permissões gerado entra no
+    bundle principal por causa de `podeLayouts` (~25 kB); o Vite avisa que o
+    chunk passa de 500 kB. Dividir (vendor/rotas) quando o segundo módulo
+    migrar.
+12. Revisão do piloto (última etapa): leitura adversarial das telas, do
+    papel no iframe (sem `sandbox`, por depender do `print()` e do script do
+    papel) e da ponte de sessão.
+
+Resolvido na etapa API: a checagem de `modules.active` nas rotas de módulo
+(R5) entrou no registro de módulos da fundação e vale para todo módulo
+migrado (arquitetura §7). Resolvido na etapa Web: as telas (§3.5), todos os
+requisitos marcados "dados" e "tela" em §2.K e o e2e de §6.6.

@@ -32,6 +32,15 @@ describe('carregarConfig', () => {
     expect(() => carregarConfig({ ...base, BASE_PATH: 'app/' })).toThrow(/BASE_PATH/);
     expect(() => carregarConfig({ ...base, MOODLE_ENABLED: '1' })).toThrow(/MOODLE_URL/);
     expect(() => carregarConfig({ ...base, SESSION_MAX_SECONDS: '60' })).toThrow(/teto/);
+    // o sandbox do Chromium do PDF nunca é desligado em produção (docs/piloto-intranet.md, §5.3)
+    expect(() =>
+      carregarConfig({
+        ...base,
+        NODE_ENV: 'production',
+        APP_URL: 'https://portal.exemplo.org',
+        PDF_SEM_SANDBOX: '1',
+      }),
+    ).toThrow(/sandbox/);
     const { DB_NAME: _, ...semBanco } = base;
     expect(() => carregarConfig(semBanco)).toThrow(/DB_NAME/);
   });

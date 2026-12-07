@@ -39,7 +39,10 @@ const sessoes = new Map<string, Sessao>();
 let seq = 0;
 
 /** Usuário com exatamente estas concessões (e uma chave de outro módulo, para não ser "sem acesso nenhum"). */
-async function usuario(chaves: { intranet?: string[]; documentos?: string[] }, negar?: { intranet?: string[]; documentos?: string[] }) {
+async function usuario(
+  chaves: { intranet?: string[]; documentos?: string[] },
+  negar?: { intranet?: string[]; documentos?: string[] },
+) {
   const k = JSON.stringify([chaves, negar ?? null]);
   const s = sessoes.get(k);
   if (s) return s;
@@ -87,7 +90,9 @@ async function criarDocumento(campos: Partial<typeof intraDocuments.$inferInsert
   const [r] = await db.insert(intraDocuments).values({
     title: `${P}doc ${++seq}`,
     contentHtml: '<p>conteúdo</p>',
-    publicToken: [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''),
+    publicToken: [...crypto.getRandomValues(new Uint8Array(16))]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join(''),
     layoutId: layoutPadrao,
     ...campos,
   });
@@ -120,7 +125,10 @@ beforeAll(async () => {
   void id;
   await limparTentativas(amb.deps);
   adminSessao = (await entrar(amb.app, `${P}admin`, SENHA)).sessao!;
-  const [padrao] = await db.select().from(intraLayouts).where(sql`${intraLayouts.isDefault} = 1 AND ${intraLayouts.active} = 1`);
+  const [padrao] = await db
+    .select()
+    .from(intraLayouts)
+    .where(sql`${intraLayouts.isDefault} = 1 AND ${intraLayouts.active} = 1`);
   layoutPadrao = padrao!.id;
   moduloTinhaLinha = (await db.select().from(modules).where(eq(modules.slug, 'intranet'))).length > 0;
 });
@@ -129,7 +137,10 @@ afterAll(async () => {
   const db = amb.deps.banco.db;
   await definirModuloAtivo(db, 'intranet', true);
   if (!moduloTinhaLinha) await db.delete(modules).where(eq(modules.slug, 'intranet'));
-  await db.update(intraLayouts).set({ isDefault: true, active: true }).where(eq(intraLayouts.id, layoutPadrao));
+  await db
+    .update(intraLayouts)
+    .set({ isDefault: true, active: true })
+    .where(eq(intraLayouts.id, layoutPadrao));
   await limparDocumentosELayouts(db, P);
   await limparFixtures(db, P);
   await amb.encerrar();
@@ -155,14 +166,24 @@ const corpoDoc = () => JSON.stringify({ titulo: `${P}matriz ${++seq}`, conteudoH
 const json = { 'content-type': 'application/json' };
 
 const ROTAS: Rota[] = [
-  { nome: 'lista', metodo: 'GET', intranet: ['documents.view'], montar: async () => ({ url: '/intranet/documentos' }) },
+  {
+    nome: 'lista',
+    metodo: 'GET',
+    intranet: ['documents.view'],
+    montar: async () => ({ url: '/intranet/documentos' }),
+  },
   {
     nome: 'excluir',
     metodo: 'DELETE',
     intranet: ['documents.delete', 'documents.view'],
     montar: async () => ({ url: `/intranet/documentos/${await criarDocumento()}` }),
   },
-  { nome: 'editor novo', metodo: 'GET', intranet: ['documents.create'], montar: async () => ({ url: '/intranet/editor' }) },
+  {
+    nome: 'editor novo',
+    metodo: 'GET',
+    intranet: ['documents.create'],
+    montar: async () => ({ url: '/intranet/editor' }),
+  },
   {
     nome: 'editor',
     metodo: 'GET',
@@ -179,7 +200,11 @@ const ROTAS: Rota[] = [
     nome: 'salvar',
     metodo: 'PUT',
     intranet: ['documents.edit'],
-    montar: async () => ({ url: `/intranet/documentos/${await criarDocumento()}`, payload: corpoDoc(), headers: json }),
+    montar: async () => ({
+      url: `/intranet/documentos/${await criarDocumento()}`,
+      payload: corpoDoc(),
+      headers: json,
+    }),
   },
   {
     nome: 'histórico',
@@ -203,7 +228,9 @@ const ROTAS: Rota[] = [
     nome: 'visualização (imprimir)',
     metodo: 'GET',
     intranet: ['documents.export'],
-    montar: async () => ({ url: `/intranet/documentos/${await criarDocumento()}/visualizacao?modo=imprimir` }),
+    montar: async () => ({
+      url: `/intranet/documentos/${await criarDocumento()}/visualizacao?modo=imprimir`,
+    }),
   },
   {
     nome: 'página do papel',
@@ -218,15 +245,36 @@ const ROTAS: Rota[] = [
     montar: async () => ({ url: `/intranet/documentos/${await criarDocumento()}/pagina?modo=imprimir` }),
   },
   {
+    nome: 'PDF do servidor',
+    metodo: 'GET',
+    intranet: ['documents.export'],
+    montar: async () => ({ url: `/intranet/documentos/${await criarDocumento()}/pdf` }),
+  },
+  {
     nome: 'pré-visualização de layout (Intranet)',
     metodo: 'GET',
     intranet: ['layouts.view'],
     montar: async () => ({ url: `/intranet/layouts/${layoutPadrao}/previa` }),
   },
   { nome: 'layouts: lista', metodo: 'GET', layouts: 'view', montar: async () => ({ url: '/layouts' }) },
-  { nome: 'layouts: resumo', metodo: 'GET', layouts: 'view', montar: async () => ({ url: `/layouts/${layoutPadrao}/resumo` }) },
-  { nome: 'layouts: prévia', metodo: 'GET', layouts: 'view', montar: async () => ({ url: `/layouts/${layoutPadrao}/previa` }) },
-  { nome: 'layouts: formulário', metodo: 'GET', layouts: 'edit', montar: async () => ({ url: `/layouts/${layoutPadrao}` }) },
+  {
+    nome: 'layouts: resumo',
+    metodo: 'GET',
+    layouts: 'view',
+    montar: async () => ({ url: `/layouts/${layoutPadrao}/resumo` }),
+  },
+  {
+    nome: 'layouts: prévia',
+    metodo: 'GET',
+    layouts: 'view',
+    montar: async () => ({ url: `/layouts/${layoutPadrao}/previa` }),
+  },
+  {
+    nome: 'layouts: formulário',
+    metodo: 'GET',
+    layouts: 'edit',
+    montar: async () => ({ url: `/layouts/${layoutPadrao}` }),
+  },
   {
     nome: 'layouts: criar',
     metodo: 'POST',
@@ -260,10 +308,14 @@ describe('matriz de permissões: cada rota × sem a chave, com a chave, admin, n
         const m = await r.montar();
         return pedir(s, r.metodo, m.url, { payload: m.payload, headers: m.headers });
       };
-      const msg = r.layouts ? MENSAGENS_LAYOUTS.semPermissao : 'Você não tem permissão para esta ação. Solicite ao administrador.';
+      const msg = r.layouts
+        ? MENSAGENS_LAYOUTS.semPermissao
+        : 'Você não tem permissão para esta ação. Solicite ao administrador.';
 
       // sem a chave
-      const sem = await tentar(await usuario({ intranet: ['documents.view'].filter((k) => !r.intranet?.includes(k)) }));
+      const sem = await tentar(
+        await usuario({ intranet: ['documents.view'].filter((k) => !r.intranet?.includes(k)) }),
+      );
       expect(sem.statusCode, 'sem a chave').toBe(403);
       expect(sem.json()).toEqual({ erro: 'permissao', mensagem: msg });
 
@@ -318,7 +370,11 @@ describe('CSRF em toda gravação', () => {
       const antes = await db.select({ n: sql<number>`COUNT(*)` }).from(auditLog);
       for (const csrf of [null, 'f'.repeat(64)]) {
         const m = await r.montar();
-        const res = await pedir(adminSessao, r.metodo, m.url, { payload: m.payload, headers: m.headers, csrf });
+        const res = await pedir(adminSessao, r.metodo, m.url, {
+          payload: m.payload,
+          headers: m.headers,
+          csrf,
+        });
         expect(res.statusCode).toBe(403);
         expect(res.json().erro).toBe('csrf');
       }
@@ -361,16 +417,25 @@ async function ultimaAuditoria(acao: string, entidadeId: number | string) {
 describe('validações e limites (R26, D10)', () => {
   it('título vazio, sem layout ativo, título > 200, nota > 255, na ordem do PHP', async () => {
     const db = amb.deps.banco.db;
-    const val = (r: { statusCode: number; json: () => { erro: string; mensagem: string } }, mensagem: string) => {
+    const val = (
+      r: { statusCode: number; json: () => { erro: string; mensagem: string } },
+      mensagem: string,
+    ) => {
       expect(r.statusCode).toBe(422);
       expect(r.json()).toEqual({ erro: 'validacao', mensagem });
     };
-    val(await salvar(adminSessao, null, { titulo: '   ', conteudoHtml: '<p>x</p>' }), MENSAGENS_INTRANET.informeTitulo);
+    val(
+      await salvar(adminSessao, null, { titulo: '   ', conteudoHtml: '<p>x</p>' }),
+      MENSAGENS_INTRANET.informeTitulo,
+    );
     val(await salvar(adminSessao, null, { titulo: 'x'.repeat(201) }), MENSAGENS_INTRANET.tituloLongo);
     // 200 caracteres multibyte cabem (o MariaDB conta caracteres, não bytes)
     const ok = await salvar(adminSessao, null, { titulo: `${P}${'ç'.repeat(200 - P.length)}` });
     expect(ok.statusCode).toBe(200);
-    val(await salvar(adminSessao, null, { titulo: `${P}n`, nota: 'n'.repeat(256) }), MENSAGENS_INTRANET.notaLonga);
+    val(
+      await salvar(adminSessao, null, { titulo: `${P}n`, nota: 'n'.repeat(256) }),
+      MENSAGENS_INTRANET.notaLonga,
+    );
     // sem layout ativo: o título vazio continua vindo antes
     await db.update(intraLayouts).set({ active: false });
     try {
@@ -404,7 +469,10 @@ describe('validações e limites (R26, D10)', () => {
     ] as const) {
       const res = await pedir(adminSessao, m, url, m === 'PUT' ? { payload: corpoDoc(), headers: json } : {});
       expect(res.statusCode, url).toBe(404);
-      expect(res.json()).toEqual({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.documentoNaoEncontrado });
+      expect(res.json()).toEqual({
+        erro: 'nao_encontrado',
+        mensagem: MENSAGENS_INTRANET.documentoNaoEncontrado,
+      });
     }
     // sem permissão, o mesmo id inexistente dá 403 (não revela quais ids existem)
     const s = await usuario({ intranet: ['documents.view'] });
@@ -422,46 +490,89 @@ describe('criar, salvar, versionar e restaurar (R30-R35, R39-R47, D8, D9)', () =
       conteudoHtml: '<p onclick="x">Olá <script>alert(1)</script>mundo</p>',
       nota: '0',
     });
-    expect(r1.json()).toMatchObject({ versaoAtual: 1, versaoRegistrada: true, mensagem: 'Documento criado (v1).' });
+    expect(r1.json()).toMatchObject({
+      versaoAtual: 1,
+      versaoRegistrada: true,
+      mensagem: 'Documento criado (v1).',
+    });
     const id = r1.json().id as number;
     let [doc] = await db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
     expect(doc!.publicToken).toMatch(/^[0-9a-f]{32}$/);
     expect(doc!.contentHtml).toBe('<p>Olá mundo</p>');
     expect(doc!.status).toBe('draft');
-    let versoes = await db.select().from(intraDocumentVersions).where(eq(intraDocumentVersions.documentId, id));
+    let versoes = await db
+      .select()
+      .from(intraDocumentVersions)
+      .where(eq(intraDocumentVersions.documentId, id));
     expect(versoes.map((v) => [v.version, v.note])).toEqual([[1, 'Criação do documento']]);
     let a = await ultimaAuditoria('intranet.document_create', id);
-    expect(a).toMatchObject({ module: 'intranet', entity: 'intra_documents', details: `{"title":"${P}fluxo"}` });
+    expect(a).toMatchObject({
+      module: 'intranet',
+      entity: 'intra_documents',
+      details: `{"title":"${P}fluxo"}`,
+    });
 
     // salvar sem alteração: não cria versão, updated_at não muda (R33), auditoria {v, note}
     await db.execute(sql`UPDATE intra_documents SET updated_at = '2020-01-01 00:00:00' WHERE id = ${id}`);
-    const r2 = await salvar(s, id, { titulo: `${P}fluxo`, conteudoHtml: '<p>Olá mundo</p>', nota: ' só olhei ' });
-    expect(r2.json()).toMatchObject({ versaoAtual: 1, versaoRegistrada: false, mensagem: 'Documento salvo (sem alterações de conteúdo).' });
+    const r2 = await salvar(s, id, {
+      titulo: `${P}fluxo`,
+      conteudoHtml: '<p>Olá mundo</p>',
+      nota: ' só olhei ',
+    });
+    expect(r2.json()).toMatchObject({
+      versaoAtual: 1,
+      versaoRegistrada: false,
+      mensagem: 'Documento salvo (sem alterações de conteúdo).',
+    });
     [doc] = await db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
     expect(doc!.updatedAt).toBe('2020-01-01 00:00:00');
     a = await ultimaAuditoria('intranet.document_update', id);
     expect(a!.details).toBe('{"v":1,"note":"só olhei"}');
 
     // só status e cópia pública: também não cria versão (R31)
-    const r3 = await salvar(s, id, { titulo: `${P}fluxo`, conteudoHtml: '<p>Olá mundo</p>', status: 'published', publico: true });
+    const r3 = await salvar(s, id, {
+      titulo: `${P}fluxo`,
+      conteudoHtml: '<p>Olá mundo</p>',
+      status: 'published',
+      publico: true,
+    });
     expect(r3.json().versaoRegistrada).toBe(false);
     [doc] = await db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
     expect([doc!.status, doc!.isPublic]).toEqual(['published', true]);
 
     // com alteração: v2, nota vazia → NULL
-    const r4 = await salvar(s, id, { titulo: `${P}fluxo`, conteudoHtml: '<p>Texto novo</p>', status: 'published', publico: true });
-    expect(r4.json()).toMatchObject({ versaoAtual: 2, versaoRegistrada: true, mensagem: 'Documento salvo — versão v2 registrada.' });
+    const r4 = await salvar(s, id, {
+      titulo: `${P}fluxo`,
+      conteudoHtml: '<p>Texto novo</p>',
+      status: 'published',
+      publico: true,
+    });
+    expect(r4.json()).toMatchObject({
+      versaoAtual: 2,
+      versaoRegistrada: true,
+      mensagem: 'Documento salvo — versão v2 registrada.',
+    });
 
     // sem documents.publish: mantém status e is_public atuais (R29)
     const editor = await usuario({ intranet: ['documents.edit', 'documents.view'] });
-    const r5 = await salvar(editor, id, { titulo: `${P}fluxo`, conteudoHtml: '<p>Texto do editor</p>', status: 'draft', publico: false });
+    const r5 = await salvar(editor, id, {
+      titulo: `${P}fluxo`,
+      conteudoHtml: '<p>Texto do editor</p>',
+      status: 'draft',
+      publico: false,
+    });
     expect(r5.json().versaoAtual).toBe(3);
     [doc] = await db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
     expect([doc!.status, doc!.isPublic]).toEqual(['published', true]);
 
     // restaurar v1 → v4, nota "Restauração da versão v1", auditoria {restored, new}
     const r6 = await pedir(s, 'POST', `/intranet/documentos/${id}/versoes/1/restaurar`);
-    expect(r6.json()).toEqual({ restaurado: true, versaoRestaurada: 1, novaVersao: 4, mensagem: 'Versão v1 restaurada como v4.' });
+    expect(r6.json()).toEqual({
+      restaurado: true,
+      versaoRestaurada: 1,
+      novaVersao: 4,
+      mensagem: 'Versão v1 restaurada como v4.',
+    });
     [doc] = await db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
     expect(doc!.contentHtml).toBe('<p>Olá mundo</p>');
     expect([doc!.status, doc!.isPublic]).toEqual(['published', true]); // intocados
@@ -469,7 +580,9 @@ describe('criar, salvar, versionar e restaurar (R30-R35, R39-R47, D8, D9)', () =
     expect(a!.details).toBe('{"restored":1,"new":4}');
 
     // restaurar a versão atual por POST direto funciona; versão inexistente não faz nada
-    expect((await pedir(s, 'POST', `/intranet/documentos/${id}/versoes/4/restaurar`)).json().novaVersao).toBe(5);
+    expect((await pedir(s, 'POST', `/intranet/documentos/${id}/versoes/4/restaurar`)).json().novaVersao).toBe(
+      5,
+    );
     expect((await pedir(s, 'POST', `/intranet/documentos/${id}/versoes/99/restaurar`)).json()).toEqual({
       restaurado: false,
       mensagem: null,
@@ -487,7 +600,10 @@ describe('criar, salvar, versionar e restaurar (R30-R35, R39-R47, D8, D9)', () =
     expect(versoes).toHaveLength(0);
     a = await ultimaAuditoria('intranet.document_delete', id);
     expect(a!.details).toBe(`{"title":"${P}fluxo"}`);
-    expect((await pedir(s, 'DELETE', `/intranet/documentos/${id}`)).json()).toEqual({ excluido: false, mensagem: null });
+    expect((await pedir(s, 'DELETE', `/intranet/documentos/${id}`)).json()).toEqual({
+      excluido: false,
+      mensagem: null,
+    });
   });
 
   it('D9: restaurar versão cujo layout foi excluído → layout NULL, sem versão órfã', async () => {
@@ -501,7 +617,9 @@ describe('criar, salvar, versionar e restaurar (R30-R35, R39-R47, D8, D9)', () =
     const [doc] = await db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
     expect([doc!.layoutId, doc!.currentVersion]).toEqual([null, 2]);
     // e o documento continua salvável (no PHP ele travava de vez)
-    expect((await salvar(adminSessao, id, { titulo: `${P}d9`, conteudoHtml: '<p>a</p>' })).json().versaoAtual).toBe(3);
+    expect(
+      (await salvar(adminSessao, id, { titulo: `${P}d9`, conteudoHtml: '<p>a</p>' })).json().versaoAtual,
+    ).toBe(3);
   });
 
   it('D8: dois salvamentos ao mesmo tempo viram duas versões em sequência', async () => {
@@ -520,9 +638,16 @@ describe('criar, salvar, versionar e restaurar (R30-R35, R39-R47, D8, D9)', () =
     const leitor = await usuario({ intranet: ['documents.view'] });
     expect((await pedir(leitor, 'GET', `/intranet/documentos/${id}/visualizacao?v=1`)).statusCode).toBe(403);
     expect((await pedir(leitor, 'GET', `/intranet/documentos/${id}/visualizacao?v=2`)).statusCode).toBe(200);
-    expect((await pedir(leitor, 'GET', `/intranet/documentos/${id}/visualizacao?v=lixo`)).statusCode).toBe(200);
+    expect((await pedir(leitor, 'GET', `/intranet/documentos/${id}/visualizacao?v=lixo`)).statusCode).toBe(
+      200,
+    );
     const v1 = await pedir(adminSessao, 'GET', `/intranet/documentos/${id}/visualizacao?v=1`);
-    expect(v1.json()).toMatchObject({ versao: 1, versaoAtual: 2, versaoDoHistorico: true, podeEditar: false });
+    expect(v1.json()).toMatchObject({
+      versao: 1,
+      versaoAtual: 2,
+      versaoDoHistorico: true,
+      podeEditar: false,
+    });
     const v9 = await pedir(adminSessao, 'GET', `/intranet/documentos/${id}/visualizacao?v=9`);
     expect(v9.json()).toMatchObject({ versao: 2, versaoDoHistorico: false, podeEditar: true });
   });
@@ -560,10 +685,17 @@ describe('cabeçalhos', () => {
 
 describe('cópia pública (R55-R57, D14, D15)', () => {
   const pub = (token: string, pagina = false) =>
-    amb.app.inject({ method: 'GET', url: `${API}/publico/intranet/documento${pagina ? '/pagina' : ''}?token=${encodeURIComponent(token)}` });
+    amb.app.inject({
+      method: 'GET',
+      url: `${API}/publico/intranet/documento${pagina ? '/pagina' : ''}?token=${encodeURIComponent(token)}`,
+    });
 
   it('publicado e público: abre sem login, com noindex e sem Set-Cookie', async () => {
-    const id = await criarDocumento({ status: 'published', isPublic: true, contentHtml: '<p>público <img src=x onerror=alert(1)></p>' });
+    const id = await criarDocumento({
+      status: 'published',
+      isPublic: true,
+      contentHtml: '<p>público <img src=x onerror=alert(1)></p>',
+    });
     const [doc] = await amb.deps.banco.db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
     const j = await pub(doc!.publicToken);
     expect(j.statusCode).toBe(200);
@@ -593,12 +725,16 @@ describe('cópia pública (R55-R57, D14, D15)', () => {
         status: r.statusCode,
         corpo: r.body,
         cabecalhos: Object.keys(r.headers)
-          .filter((h) => !['date', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'content-length'].includes(h))
+          .filter(
+            (h) => !['date', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'content-length'].includes(h),
+          )
           .sort()
           .map((h) => `${h}: ${String(r.headers[h])}`),
       }));
       expect(forma[0]!.status).toBe(404);
-      expect(forma[0]!.corpo).toBe(JSON.stringify({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.copiaIndisponivelTexto }));
+      expect(forma[0]!.corpo).toBe(
+        JSON.stringify({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.copiaIndisponivelTexto }),
+      );
       for (const f of forma) expect(f).toEqual(forma[0]);
     }
   });
@@ -606,9 +742,17 @@ describe('cópia pública (R55-R57, D14, D15)', () => {
   it('o token nunca vai no caminho da URL (D14) e não há auditoria', async () => {
     const id = await criarDocumento({ status: 'published', isPublic: true });
     const [doc] = await amb.deps.banco.db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
-    const caminho = await amb.app.inject({ method: 'GET', url: `${API}/publico/intranet/documento/${doc!.publicToken}` });
+    const caminho = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/publico/intranet/documento/${doc!.publicToken}`,
+    });
     expect(caminho.statusCode).toBe(404);
-    const n = await amb.deps.banco.db.select().from(auditLog).where(eq(auditLog.entityId, String(id)));
+    // Só as linhas deste documento: num banco já usado (o do e2e, por exemplo),
+    // um login de um usuário com o mesmo número também tem entity_id igual.
+    const n = await amb.deps.banco.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entity, 'intra_documents'), eq(auditLog.entityId, String(id))));
     expect(n).toHaveLength(0);
   });
 });
@@ -621,7 +765,10 @@ describe('módulo desativado (R5)', () => {
     await definirModuloAtivo(db, 'intranet', false);
     try {
       const a = await pedir(adminSessao, 'GET', '/intranet/documentos');
-      const b = await amb.app.inject({ method: 'GET', url: `${API}/publico/intranet/documento?token=${doc!.publicToken}` });
+      const b = await amb.app.inject({
+        method: 'GET',
+        url: `${API}/publico/intranet/documento?token=${doc!.publicToken}`,
+      });
       for (const r of [a, b]) {
         expect(r.statusCode).toBe(404);
         expect(r.json().mensagem).toBe('Módulo não encontrado ou desativado.');
@@ -648,10 +795,56 @@ describe('lista (R10-R13)', () => {
     expect(titulos).toEqual(expect.arrayContaining([`${P}Lista_um`, `${P}Lista-dois`]));
     const pubs = await pedir(adminSessao, 'GET', `/intranet/documentos?q=${P}Lista&status=published`);
     expect(pubs.json().itens.map((i: { titulo: string }) => i.titulo)).toEqual([`${P}Lista_um`]);
-    expect(pubs.json().itens[0].linkPublico).toMatch(/\/app\/publico\/intranet\/documento\?token=[0-9a-f]{32}$/);
+    expect(pubs.json().itens[0].linkPublico).toMatch(
+      /\/app\/publico\/intranet\/documento\?token=[0-9a-f]{32}$/,
+    );
     const todos = await pedir(adminSessao, 'GET', `/intranet/documentos?q=${P}Lista&status=qualquer`);
     expect(todos.json().itens).toHaveLength(2);
-    expect(todos.json().itens.find((i: { titulo: string }) => i.titulo.endsWith('dois')).linkPublico).toBeNull();
+    expect(
+      todos.json().itens.find((i: { titulo: string }) => i.titulo.endsWith('dois')).linkPublico,
+    ).toBeNull();
+  });
+});
+
+describe('ordem, editor e falta de layout (R12, R13, D2, R50)', () => {
+  it('lista em updated_at DESC, com autor de updated_by (senão created_by)', async () => {
+    const db = amb.deps.banco.db;
+    const a = await criarDocumento({ title: `${P}Ordem a` });
+    const b = await criarDocumento({ title: `${P}Ordem b` });
+    await db.execute(sql`UPDATE intra_documents SET updated_at = '2021-01-01 00:00:00' WHERE id = ${b}`);
+    await db.execute(sql`UPDATE intra_documents SET updated_at = '2022-01-01 00:00:00' WHERE id = ${a}`);
+    const r = await pedir(adminSessao, 'GET', `/intranet/documentos?q=${encodeURIComponent(`${P}Ordem`)}`);
+    expect(r.json().itens.map((i: { id: number }) => i.id)).toEqual([a, b]);
+    expect(r.json().itens[0]).toMatchObject({
+      atualizadoEm: '2022-01-01 00:00:00',
+      atualizadoPor: null,
+      versaoAtual: 1,
+    });
+  });
+
+  it('D2: conteúdo gravado sem sanitizar (linha antiga) vai ao editor já sanitizado', async () => {
+    const id = await criarDocumento({
+      contentHtml: '<p>ok<img src=x onerror="alert(1)"></p><script>alert(2)</script>',
+      coverHtml: '<p onmouseover="x">capa</p>',
+    });
+    const r = await pedir(adminSessao, 'GET', `/intranet/editor/${id}`);
+    expect(r.json().documento).toMatchObject({
+      conteudoHtml: '<p>ok<img src="x"></p>',
+      capaHtml: '<p>capa</p>',
+    });
+  });
+
+  it('R50: documento sem layout e nenhum layout ativo no sistema → 500 sem_layout', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarDocumento({ layoutId: null });
+    await db.update(intraLayouts).set({ active: false });
+    try {
+      const r = await pedir(adminSessao, 'GET', `/intranet/documentos/${id}/pagina`);
+      expect(r.statusCode).toBe(500);
+      expect(r.json()).toEqual({ erro: 'sem_layout', mensagem: MENSAGENS_INTRANET.nenhumLayoutCadastrado });
+    } finally {
+      await db.update(intraLayouts).set({ active: true }).where(eq(intraLayouts.id, layoutPadrao));
+    }
   });
 });
 
@@ -660,6 +853,22 @@ describe('lista (R10-R13)', () => {
 // ---------------------------------------------------------------------------
 
 describe('cadastro de layouts (R89-R96)', () => {
+  it('R90: a coluna "Documentos" conta os documentos de cada layout (só as páginas)', async () => {
+    const usado = await criarLayout();
+    const livre = await criarLayout();
+    const capa = await criarLayout({ kind: 'cover' });
+    await criarDocumento({ layoutId: usado });
+    await criarDocumento({ layoutId: usado, coverLayoutId: capa });
+    const r = await pedir(adminSessao, 'GET', '/layouts');
+    expect(r.statusCode).toBe(200);
+    const itens = r.json().itens as { id: number; documentos: number }[];
+    const contagem = (id: number) => itens.find((i) => i.id === id)?.documentos;
+    expect(contagem(usado)).toBe(2);
+    expect(contagem(livre)).toBe(0);
+    // Uso só como capa não conta (o PHP conta intra_documents.layout_id).
+    expect(contagem(capa)).toBe(0);
+  });
+
   it('gravação com a normalização do PHP, imagens, padrão único e auditoria com módulo admin', async () => {
     const db = amb.deps.banco.db;
     const m = multipart(
@@ -707,7 +916,8 @@ describe('cadastro de layouts (R89-R96)', () => {
       footerHeight: 0,
       customCss: '.x{color:red}',
       fonts: '["Arial","Times New Roman","FonteNova","Ação 2"]',
-      fontSizes: '["9.5pt","10pt","12pt","x"]',
+      // usort por (float): "x" vale 0 e vai para o começo, como no PHP
+      fontSizes: '["x","9.5pt","10pt","12pt"]',
       defaultFont: 'Arial',
       defaultFontSize: '12pt',
       isDefault: true,
@@ -716,7 +926,10 @@ describe('cadastro de layouts (R89-R96)', () => {
     expect(l!.logoPath).toMatch(/^uploads\/layouts\/logo_[0-9a-f]{16}\.png$/);
     expect(await readdir(join(uploads, 'layouts'))).toContain(l!.logoPath!.split('/').pop());
     // padrão único: o antigo deixou de ser
-    const padroes = await db.select().from(intraLayouts).where(sql`${intraLayouts.isDefault} = 1`);
+    const padroes = await db
+      .select()
+      .from(intraLayouts)
+      .where(sql`${intraLayouts.isDefault} = 1`);
     expect(padroes.map((x) => x.id)).toEqual([id]);
     const a = await ultimaAuditoria('layout.create', id);
     expect(a).toMatchObject({ module: 'admin', entity: 'intra_layouts', details: `{"name":"${P}Timbrado"}` });
@@ -726,30 +939,62 @@ describe('cadastro de layouts (R89-R96)', () => {
     expect(f.json()).toMatchObject({ cssSeraFiltrado: false, logoUrl: `/${l!.logoPath}` });
 
     // edição: remover logo, imagem inválida (não grava nada), nome vazio
-    const inval = multipart({ nome: 'x' }, { fundo: { nome: 'x.png', tipo: 'image/png', bytes: Buffer.from('não é imagem') } });
-    const ri = await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: inval.payload, headers: inval.headers });
-    expect(ri.json()).toEqual({ erro: 'validacao', mensagem: 'Imagem inválida em "background": envie PNG/JPG.' });
+    const inval = multipart(
+      { nome: 'x' },
+      { fundo: { nome: 'x.png', tipo: 'image/png', bytes: Buffer.from('não é imagem') } },
+    );
+    const ri = await pedir(adminSessao, 'PUT', `/layouts/${id}`, {
+      payload: inval.payload,
+      headers: inval.headers,
+    });
+    expect(ri.json()).toEqual({
+      erro: 'validacao',
+      mensagem: 'Imagem inválida em "background": envie PNG/JPG.',
+    });
     const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')]);
     const rw = multipart({ nome: 'x' }, { fundoCapa: { nome: 'x.webp', tipo: 'image/webp', bytes: webp } });
-    expect((await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: rw.payload, headers: rw.headers })).json().mensagem).toBe(
-      'Imagem inválida em "cover_background": envie PNG/JPG.',
+    expect(
+      (await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: rw.payload, headers: rw.headers })).json()
+        .mensagem,
+    ).toBe('Imagem inválida em "cover_background": envie PNG/JPG.');
+    const grande = multipart(
+      { nome: 'x' },
+      {
+        logo: {
+          nome: 'g.png',
+          tipo: 'image/png',
+          bytes: Buffer.concat([PNG_1PX, Buffer.alloc(2 * 1024 * 1024)]),
+        },
+      },
     );
-    const grande = multipart({ nome: 'x' }, { logo: { nome: 'g.png', tipo: 'image/png', bytes: Buffer.concat([PNG_1PX, Buffer.alloc(2 * 1024 * 1024)]) } });
-    expect((await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: grande.payload, headers: grande.headers })).json().mensagem).toBe(
-      'Imagem "logo" excede o tamanho máximo de 2 MB.',
-    );
+    expect(
+      (
+        await pedir(adminSessao, 'PUT', `/layouts/${id}`, {
+          payload: grande.payload,
+          headers: grande.headers,
+        })
+      ).json().mensagem,
+    ).toBe('Imagem "logo" excede o tamanho máximo de 2 MB.');
     const vazio = multipart({ nome: '  ' });
-    expect((await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: vazio.payload, headers: vazio.headers })).json().mensagem).toBe(
-      'Informe o nome do layout.',
-    );
+    expect(
+      (
+        await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: vazio.payload, headers: vazio.headers })
+      ).json().mensagem,
+    ).toBe('Informe o nome do layout.');
     const rem = multipart({ nome: `${P}Timbrado 2`, removerLogo: '1', ativo: '1' });
-    expect((await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: rem.payload, headers: rem.headers })).statusCode).toBe(200);
+    expect(
+      (await pedir(adminSessao, 'PUT', `/layouts/${id}`, { payload: rem.payload, headers: rem.headers }))
+        .statusCode,
+    ).toBe(200);
     const [l2] = await db.select().from(intraLayouts).where(eq(intraLayouts.id, id));
     expect([l2!.logoPath, l2!.isDefault, l2!.marginTop, l2!.fonts]).toEqual([null, false, 20, null]);
     expect((await ultimaAuditoria('layout.update', id))!.details).toBe(`{"name":"${P}Timbrado 2"}`);
     // PUT de layout inexistente: 404 (no PHP criava um novo)
     const ex = multipart({ nome: 'x' });
-    expect((await pedir(adminSessao, 'PUT', '/layouts/999999', { payload: ex.payload, headers: ex.headers })).statusCode).toBe(404);
+    expect(
+      (await pedir(adminSessao, 'PUT', '/layouts/999999', { payload: ex.payload, headers: ex.headers }))
+        .statusCode,
+    ).toBe(404);
   });
 
   it('exclusão: em uso → desativa; livre ou inexistente → exclui; auditoria nos dois casos', async () => {
@@ -761,11 +1006,17 @@ describe('cadastro de layouts (R89-R96)', () => {
     const [l] = await db.select().from(intraLayouts).where(eq(intraLayouts.id, emUso));
     expect([l!.active, l!.isDefault]).toEqual([false, false]);
     const livre = await criarLayout();
-    expect((await pedir(adminSessao, 'DELETE', `/layouts/${livre}`)).json()).toEqual({ resultado: 'excluido', mensagem: 'Layout excluído.' });
+    expect((await pedir(adminSessao, 'DELETE', `/layouts/${livre}`)).json()).toEqual({
+      resultado: 'excluido',
+      mensagem: 'Layout excluído.',
+    });
     expect((await pedir(adminSessao, 'DELETE', '/layouts/999998')).json().resultado).toBe('excluido');
     const a = await ultimaAuditoria('layout.delete', 999998);
     expect(a).toMatchObject({ module: 'admin', entity: 'intra_layouts', details: null });
-    await db.update(intraLayouts).set({ isDefault: true, active: true }).where(eq(intraLayouts.id, layoutPadrao));
+    await db
+      .update(intraLayouts)
+      .set({ isDefault: true, active: true })
+      .where(eq(intraLayouts.id, layoutPadrao));
     void like;
   });
 });

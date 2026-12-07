@@ -1,0 +1,171 @@
+/* ============================================================
+   Telas migradas (Intranet e cadastro de layouts) — o que não está no
+   recorte de app.css em portal.css.
+   ============================================================ */
+
+/* Avisos no topo do conteúdo (os flash do layout.php). */
+.portal-avisos > .alert {
+  margin-bottom: 1rem;
+}
+
+/* Telas fora do shell sem o espaço do topo fixo. */
+body.portal-body.sem-topo {
+  padding-top: 0;
+}
+
+/* ---------- Lista em tabela: no celular, cada linha vira um cartão ----------
+   No PHP a tabela rola na horizontal dentro do .table-responsive; aqui, abaixo
+   de 768 px, as células empilham com o rótulo da coluna (data-rotulo) e a
+   página nunca rola de lado. */
+@media (max-width: 767.98px) {
+  .tabela-empilhada thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tabela-empilhada,
+  .tabela-empilhada tbody,
+  .tabela-empilhada tr,
+  .tabela-empilhada td {
+    display: block;
+    width: 100%;
+  }
+  .tabela-empilhada tr {
+    border-bottom: 1px solid var(--portal-border);
+    padding: 0.5rem 0;
+  }
+  .tabela-empilhada td {
+    border: 0;
+    padding: 0.2rem 0.75rem;
+    text-align: left !important;
+    overflow-wrap: anywhere;
+  }
+  .tabela-empilhada td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--portal-muted);
+  }
+  .tabela-empilhada td[colspan] {
+    text-align: center !important;
+  }
+  .tabela-empilhada td.acoes {
+    white-space: normal !important;
+    padding-top: 0.5rem;
+  }
+  .tabela-empilhada td.acoes .btn {
+    margin-bottom: 0.25rem;
+  }
+  .table-responsive:has(> .tabela-empilhada) {
+    overflow-x: visible;
+  }
+}
+
+/* ---------- Cadastro de layouts ---------- */
+.miniatura-logo {
+  max-height: 48px;
+}
+.miniatura-fundo {
+  max-height: 80px;
+}
+.campo-altura {
+  /* 280 px no PHP espremia o campo da altura até sumir. */
+  max-width: 360px;
+}
+
+/* ---------- O papel timbrado em tela cheia ----------
+   A barra é a .intra-toolbar do DocLayout::renderHtml (mesmas cores, tamanhos
+   e espaçamentos); o documento ocupa o resto da janela num iframe. */
+body.papel-corpo {
+  margin: 0;
+  background: #e9edf1;
+  font-family: var(--portal-font);
+  overflow: hidden;
+}
+.papel-tela {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.papel-quadro {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  display: block;
+  background: #e9edf1;
+}
+.intra-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--portal-primary);
+  color: var(--portal-on-primary);
+  padding: 8px 14px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  line-height: normal;
+  flex-wrap: wrap;
+}
+.intra-toolbar strong {
+  overflow-wrap: anywhere;
+}
+.intra-toolbar a,
+.intra-toolbar button {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.15);
+  border: 0;
+  padding: 5px 12px;
+  border-radius: 6px;
+  text-decoration: none;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.intra-toolbar a:hover,
+.intra-toolbar button:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+.intra-toolbar a:focus-visible,
+.intra-toolbar button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.intra-toolbar button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.intra-toolbar .spacer {
+  flex: 1;
+}
+.intra-toolbar .intra-versao {
+  opacity: 0.8;
+}
+.intra-toolbar .intra-selo-historico {
+  background: #ffc107;
+  color: #000;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.intra-toolbar .intra-erro {
+  background: #f8d7da;
+  color: #58151c;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+@media print {
+  .intra-toolbar {
+    display: none !important;
+  }
+}

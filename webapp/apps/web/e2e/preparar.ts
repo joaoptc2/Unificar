@@ -1,19 +1,71 @@
 /**
- * Antes do e2e: zera as tentativas de login do IP local e do admin (os
- * testes de integração acumulam falhas de 127.0.0.1 em login_attempts, e o
- * limite do PHP bloquearia o login do e2e).
+ * Antes do e2e, direto no banco (o mesmo que a API do e2e usa):
+ *
+ * - zera as tentativas de login do IP local e das contas do e2e (os testes
+ *   de integração acumulam falhas de 127.0.0.1 em login_attempts, e o
+ *   limite do PHP bloquearia o login);
+ * - cria (ou recria) as contas do e2e, com a senha do admin do banco local e
+ *   as concessões de cada perfil em permission_grants — o mesmo formato que a
+ *   Administração > Permissões do PHP grava;
+ * - apaga os documentos e layouts que um e2e anterior deixou (prefixo "E2E ")
+ *   e garante a Intranet ativa.
  */
-import { criarBanco } from '@unificar/db';
+import { abrirBanco } from './apoio/banco';
+import { CONTAS } from './apoio/contas';
 
 export default async function preparar(): Promise<void> {
-  const banco = criarBanco({
-    socketPath: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
-    user: process.env.DB_USER ?? 'root',
-    password: process.env.DB_PASSWORD ?? '',
-    database: process.env.DB_NAME ?? 'unificar_webapp_test',
-  });
+  const banco = abrirBanco();
+  const { pool } = banco;
   try {
-    await banco.pool.query("DELETE FROM login_attempts WHERE identifier IN ('admin', '127.0.0.1', '::1')");
+    const usuarios = Object.values(CONTAS).map((c) => c.usuario);
+    await pool.query('DELETE FROM login_attempts WHERE identifier IN (?)', [
+      ['admin', '127.0.0.1', '::1', ...usuarios],
+    ]);
+
+    const [admins] = (await pool.query(
+      "SELECT password_hash FROM users WHERE username = 'admin'",
+    )) as unknown as [{ password_hash: string }[]];
+    const hash = admins[0]?.password_hash;
+    if (!hash) throw new Error("O banco do e2e precisa do usuário 'admin' (scripts/banco-local.php).");
+
+    for (const conta of Object.values(CONTAS)) {
+      if (conta.usuario === 'admin') continue;
+      await pool.query(
+        `INSERT INTO users (name, username, email, password_hash, is_admin, active, force_password_change)
+         VALUES (?, ?, ?, ?, 0, 1, 0)
+         ON DUPLICATE KEY UPDATE name = VALUES(name), password_hash = VALUES(password_hash),
+           is_admin = 0, active = 1, force_password_change = 0, two_factor_enabled = 0`,
+        [conta.nome, conta.usuario, `${conta.usuario}@e2e.invalid`, hash],
+      );
+      const [linhas] = (await pool.query('SELECT id FROM users WHERE username = ?', [
+        conta.usuario,
+      ])) as unknown as [{ id: number }[]];
+      const id = linhas[0]!.id;
+      await pool.query("DELETE FROM permission_grants WHERE subject_type = 'user' AND subject_id = ?", [id]);
+      await pool.query('DELETE FROM user_group_members WHERE user_id = ?', [id]);
+      for (const [modulo, chaves] of Object.entries(conta.concessoes)) {
+        for (const chave of chaves) {
+          await pool.query(
+            `INSERT INTO permission_grants (subject_type, subject_id, module_slug, perm_key, allowed)
+             VALUES ('user', ?, ?, ?, 1)`,
+            [id, modulo, chave],
+          );
+        }
+      }
+    }
+
+    // Restos de execuções anteriores (as versões vão junto, ON DELETE CASCADE).
+    await pool.query("DELETE FROM intra_documents WHERE title LIKE 'E2E %'");
+    await pool.query("DELETE FROM intra_layouts WHERE name LIKE 'E2E %'");
+    await pool.query("UPDATE modules SET active = 1 WHERE slug = 'intranet'");
+    // O layout semeado pela instalação (R98) ativo, e padrão se nenhum outro for.
+    await pool.query("UPDATE intra_layouts SET active = 1 WHERE name = 'Padrão A4 (retrato)'");
+    const [padroes] = (await pool.query(
+      'SELECT COUNT(*) AS n FROM intra_layouts WHERE is_default = 1 AND active = 1',
+    )) as unknown as [{ n: number }[]];
+    if (Number(padroes[0]?.n ?? 0) === 0) {
+      await pool.query("UPDATE intra_layouts SET is_default = 1 WHERE name = 'Padrão A4 (retrato)'");
+    }
   } finally {
     await banco.encerrar();
   }

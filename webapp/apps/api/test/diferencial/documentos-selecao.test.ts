@@ -41,7 +41,10 @@ afterAll(async () => {
   const { db } = ambiente.deps.banco;
   await db.delete(intraLayouts).where(like(intraLayouts.name, `${PREFIXO}%`));
   for (const o of originais) {
-    await db.update(intraLayouts).set({ isDefault: o.isDefault, active: o.active }).where(eq(intraLayouts.id, o.id));
+    await db
+      .update(intraLayouts)
+      .set({ isDefault: o.isDefault, active: o.active })
+      .where(eq(intraLayouts.id, o.id));
   }
   await ambiente.encerrar();
 });
@@ -68,7 +71,9 @@ async function conferirAtivos() {
     { tipo: 'docActive', kind: 'cover' },
   ]);
   const ts = await Promise.all(
-    [null, 'page', 'cover'].map(async (k) => (await layoutsAtivos(db, k as 'page' | 'cover' | null)).map((l) => l.id)),
+    [null, 'page', 'cover'].map(async (k) =>
+      (await layoutsAtivos(db, k as 'page' | 'cover' | null)).map((l) => l.id),
+    ),
   );
   expect(ts).toEqual(php);
 }
@@ -93,10 +98,16 @@ describe('find, findOrDefault e active × PHP', () => {
     await db.update(intraLayouts).set({ isDefault: true }).where(eq(intraLayouts.id, ids.Beta!));
     await conferirSelecao([null, 999999]);
     await conferirAtivos();
-    await db.update(intraLayouts).set({ isDefault: true }).where(inArray(intraLayouts.id, [ids.alfa!, ids.Zeta!]));
+    await db
+      .update(intraLayouts)
+      .set({ isDefault: true })
+      .where(inArray(intraLayouts.id, [ids.alfa!, ids.Zeta!]));
     await conferirSelecao([null]);
     await conferirAtivos();
-    await db.update(intraLayouts).set({ isDefault: false }).where(inArray(intraLayouts.id, [ids.alfa!, ids.Zeta!]));
+    await db
+      .update(intraLayouts)
+      .set({ isDefault: false })
+      .where(inArray(intraLayouts.id, [ids.alfa!, ids.Zeta!]));
   });
 });
 
@@ -109,7 +120,7 @@ describe('intra_collect_layout_fields × coletarCamposLayout', () => {
     });
     const { db } = ambiente.deps.banco;
     const [dom] = consultarPhp<string>([{ tipo: 'htmlDom' }]);
-    const casos = [
+    const casos: Record<string, string>[] = [
       {},
       { layout_id: '0' },
       { layout_id: String(ids.inativo) },
@@ -123,14 +134,17 @@ describe('intra_collect_layout_fields × coletarCamposLayout', () => {
       { cover_layout_id: String(ids.alfa), cover_html: '' },
       { cover_layout_id: String(ids.alfa), cover_html: '   ' },
       { cover_layout_id: String(ids.alfa), cover_html: '<p><br></p>' },
-      { cover_layout_id: String(ids.alfa), cover_html: '<p><img src="data:image/png;base64,iVBORw0KGgo="></p>' },
+      {
+        cover_layout_id: String(ids.alfa),
+        cover_html: '<p><img src="data:image/png;base64,iVBORw0KGgo="></p>',
+      },
       { cover_layout_id: String(ids.alfa), cover_html: '<p>&nbsp;</p>' },
       { cover_layout_id: String(ids.alfa), cover_html: '<h1>{{titulo}}</h1><script>x</script>' },
       { cover_layout_id: String(ids.Beta), cover_html: '<p>0</p>' },
     ];
     const php = consultarPhp<Record<string, unknown>>(casos.map((post) => ({ tipo: 'intraCollect', post })));
     const ts = await Promise.all(
-      casos.map(async (p: Record<string, string>) => {
+      casos.map(async (p) => {
         const c = await coletarCamposLayout(db, {
           layoutId: Number.parseInt(p.layout_id ?? '0', 10) || null,
           capaLayoutId: Number.parseInt(p.cover_layout_id ?? '0', 10) || null,
@@ -148,7 +162,8 @@ describe('intra_collect_layout_fields × coletarCamposLayout', () => {
       }),
     );
     // O libxml do PHP 8.3 serializa o NBSP como o caractere, o HTML5 como &nbsp;.
-    const nbsp = (v: unknown) => (dom === 'libxml' ? JSON.parse(JSON.stringify(v).replace(/&nbsp;/g, ' ')) : v);
+    const nbsp = (v: unknown): unknown =>
+      dom === 'libxml' ? (JSON.parse(JSON.stringify(v).replace(/&nbsp;/g, ' ')) as unknown) : v;
     expect(nbsp(ts)).toEqual(php);
   });
 });
@@ -156,11 +171,11 @@ describe('intra_collect_layout_fields × coletarCamposLayout', () => {
 describe('intra_cover_for × capaDo', () => {
   it('com e sem layout de capa, layout excluído, HTML em branco', async () => {
     const { db } = ambiente.deps.banco;
-    const linhas = [
+    const linhas: { cover_layout_id: number | null; cover_html: string | null }[] = [
       { cover_layout_id: null, cover_html: null },
       { cover_layout_id: null, cover_html: '  ' },
       { cover_layout_id: null, cover_html: ' <p>x</p> ' },
-      { cover_layout_id: ids.alfa, cover_html: null },
+      { cover_layout_id: ids.alfa!, cover_html: null },
       { cover_layout_id: 999999, cover_html: '' },
       { cover_layout_id: 999999, cover_html: '<p>y</p>' },
       { cover_layout_id: 0, cover_html: '' },

@@ -1,0 +1,203 @@
+/**
+ * O PHP de verdade servindo HTTP, para os testes de fluxo e de
+ * interoperação: `php -S` na raiz do repositório (o index.php do portal),
+ * com o banco de testes (UNIFICAR_DB_NAME), e um cliente com cookie e token
+ * CSRF que faz login, envia formulários e lê os avisos (flash) da página de
+ * destino — o que uma pessoa veria no navegador.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const aqui = dirname(fileURLToPath(import.meta.url));
+const RAIZ = resolve(aqui, '../../../../..');
+
+async function portaLivre(): Promise<number> {
+  return new Promise((ok, falha) => {
+    const s = createServer();
+    s.once('error', falha);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => ok(port));
+    });
+  });
+}
+
+export class ServidorPhp {
+  private constructor(
+    private readonly processo: ChildProcess,
+    /** Origem do PHP (o BASE_URL que ele detecta): http://127.0.0.1:<porta> */
+    readonly url: string,
+    private readonly saida: string[],
+  ) {}
+
+  static async iniciar(banco: string): Promise<ServidorPhp> {
+    const porta = await portaLivre();
+    const saida: string[] = [];
+    const processo = spawn(process.env.PHP_BIN ?? 'php', ['-S', `127.0.0.1:${porta}`, '-t', RAIZ], {
+      cwd: RAIZ,
+      env: { ...process.env, UNIFICAR_DB_NAME: banco, PHP_CLI_SERVER_WORKERS: '4' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const guardar = (b: Buffer) => {
+      saida.push(b.toString());
+      if (saida.length > 200) saida.shift();
+    };
+    processo.stdout.on('data', guardar);
+    processo.stderr.on('data', guardar);
+    const url = `http://127.0.0.1:${porta}`;
+    const limite = Date.now() + 15_000;
+    for (;;) {
+      try {
+        const r = await fetch(`${url}/index.php?m=auth&a=login`, { redirect: 'manual' });
+        if (r.status === 200) break;
+      } catch {
+        // ainda subindo
+      }
+      if (Date.now() > limite || processo.exitCode !== null) {
+        processo.kill();
+        throw new Error(`php -S não subiu: ${saida.join('').slice(-2000)}`);
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return new ServidorPhp(processo, url, saida);
+  }
+
+  /** Últimas linhas do log do php -S (para a mensagem de um teste que falhou). */
+  log(): string {
+    return this.saida.join('').slice(-3000);
+  }
+
+  async parar(): Promise<void> {
+    if (this.processo.exitCode !== null) return;
+    await new Promise<void>((ok) => {
+      this.processo.once('exit', () => ok());
+      this.processo.kill('SIGTERM');
+    });
+  }
+}
+
+export interface Aviso {
+  tipo: string;
+  texto: string;
+}
+
+export interface RespostaPhp {
+  status: number;
+  /** Location do redirecionamento, quando houve. */
+  destino: string | null;
+  corpo: string;
+  /** Avisos (flash) da página final. */
+  avisos: Aviso[];
+}
+
+const ENTIDADES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#039;': "'",
+};
+const decodificar = (t: string) => t.replace(/&(amp|lt|gt|quot|#039);/g, (e) => ENTIDADES[e]!);
+
+/** Os alertas do layout do portal (core/views/layout.php:220-227). */
+export function avisosDaPagina(html: string): Aviso[] {
+  const r: Aviso[] = [];
+  const re = /<div class="alert alert-(\w+) alert-dismissible[^"]*" role="alert">\s*([\s\S]*?)\s*<button/g;
+  for (let m = re.exec(html); m; m = re.exec(html)) r.push({ tipo: m[1]!, texto: decodificar(m[2]!) });
+  return r;
+}
+
+export type CamposFormulario = Record<string, string | string[] | Blob | undefined>;
+
+export class ClientePhp {
+  private readonly cookies = new Map<string, string>();
+  private csrf = '';
+
+  constructor(private readonly base: string) {}
+
+  private cabecalhoCookie(): string {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  private guardarCookies(r: Response): void {
+    for (const c of r.headers.getSetCookie()) {
+      const [par] = c.split(';');
+      const i = par!.indexOf('=');
+      const nome = par!.slice(0, i).trim();
+      const valor = par!.slice(i + 1).trim();
+      if (valor === '' || valor === 'deleted') this.cookies.delete(nome);
+      else this.cookies.set(nome, valor);
+    }
+  }
+
+  private lerCsrf(html: string): void {
+    const m =
+      /<meta name="csrf-token" content="([0-9a-f]+)"/.exec(html) ??
+      /name="_csrf_token" value="([0-9a-f]+)"/.exec(html);
+    if (m) this.csrf = m[1]!;
+  }
+
+  /** Um pedido sem seguir redirecionamento. */
+  private async bruto(metodo: string, caminho: string, corpo?: URLSearchParams | FormData) {
+    const r = await fetch(`${this.base}/${caminho.replace(/^\//, '')}`, {
+      method: metodo,
+      redirect: 'manual',
+      headers: { cookie: this.cabecalhoCookie() },
+      ...(corpo ? { body: corpo } : {}),
+    });
+    this.guardarCookies(r);
+    const texto = await r.text();
+    this.lerCsrf(texto);
+    return { status: r.status, destino: r.headers.get('location'), corpo: texto };
+  }
+
+  /** GET, seguindo redirecionamentos (como o navegador). */
+  async get(caminho: string): Promise<RespostaPhp> {
+    let r = await this.bruto('GET', caminho);
+    let destino: string | null = null;
+    for (let i = 0; i < 5 && r.destino; i++) {
+      destino = r.destino;
+      r = await this.bruto('GET', this.relativo(r.destino));
+    }
+    return { ...r, destino, avisos: avisosDaPagina(r.corpo) };
+  }
+
+  private relativo(url: string): string {
+    return url.startsWith(this.base) ? url.slice(this.base.length) : url;
+  }
+
+  /**
+   * POST de formulário com o _csrf_token da sessão; arrays viram "campo[]";
+   * com algum Blob, vai como multipart. Segue o redirecionamento e lê os
+   * avisos da página de destino.
+   */
+  async postar(caminho: string, campos: CamposFormulario): Promise<RespostaPhp> {
+    if (!this.csrf) await this.get('index.php');
+    const temArquivo = Object.values(campos).some((v) => v instanceof Blob);
+    const corpo = temArquivo ? new FormData() : new URLSearchParams();
+    corpo.append('_csrf_token', this.csrf);
+    for (const [k, v] of Object.entries(campos)) {
+      if (v === undefined) continue;
+      if (Array.isArray(v)) for (const x of v) corpo.append(`${k}[]`, x);
+      else if (v instanceof Blob) (corpo as FormData).append(k, v, `${k}.bin`);
+      else corpo.append(k, v);
+    }
+    const r = await this.bruto('POST', caminho, corpo);
+    if (!r.destino) return { ...r, avisos: avisosDaPagina(r.corpo) };
+    const seguinte = await this.get(this.relativo(r.destino));
+    return { ...seguinte, status: r.status, destino: r.destino };
+  }
+
+  async entrar(login: string, senha: string): Promise<void> {
+    await this.get('index.php?m=auth&a=login');
+    const r = await this.postar('index.php?m=auth&a=do_login', { login, password: senha });
+    if (r.status !== 302 || !this.cookies.size) {
+      throw new Error(`login no PHP falhou (${r.status}): ${r.avisos.map((a) => a.texto).join(' | ')}`);
+    }
+    // a sessão é regenerada no login: o token CSRF novo vem da próxima página
+    this.csrf = '';
+    await this.get('index.php');
+  }
+}

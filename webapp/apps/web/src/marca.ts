@@ -12,7 +12,11 @@ export function aplicarMarca(marca: Marca, titulo?: string): void {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', marca.corTema);
 }
 
-/** Classe do <body> por tipo de tela (o legado usa portal-body e portal-bare). */
-export function classeDoCorpo(classe: 'portal-body' | 'portal-bare'): void {
+/**
+ * Classe do <body> por tipo de tela: o legado usa portal-body (shell) e
+ * portal-bare (entrada, erros sem sessão); papel-corpo é a tela do papel
+ * timbrado (barra + documento, sem o shell).
+ */
+export function classeDoCorpo(classe: 'portal-body' | 'portal-bare' | 'papel-corpo'): void {
   document.body.className = classe;
 }
