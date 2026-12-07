@@ -611,6 +611,8 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const ctx = autenticado(req);
       try {
+        // Fila cheia: recusa antes de ler o documento e montar o papel.
+        if (app.motorPdf.lotado()) throw new ErroPdf('ocupado');
         const p = await documentoParaPapel(req, req.params.id, 'imprimir', req.query.v);
         // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
         const caminhos = new Set<string>();

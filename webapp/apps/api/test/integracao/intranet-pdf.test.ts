@@ -553,6 +553,20 @@ describe('limites', () => {
       const recusa = rs.find((r) => r.statusCode === 503)!;
       expect(recusa.headers['retry-after']).toBe('5');
       expect(recusa.json()).toEqual({ erro: 'pdf_ocupado', mensagem: MENSAGENS_INTRANET.pdfOcupado });
+
+      // Recusa cedo (medição da etapa Integrar): com a vaga e a fila tomadas,
+      // o pedido é recusado antes de ler o documento — um id que não existe
+      // dá 503, e não 404, e a recusa não paga a montagem do papel.
+      const lento = pedirPdf(apertado, s, id);
+      await vi.waitFor(() => expect(apertado.app.motorPdf.estado().gerando).toBe(1), { timeout: 5_000 });
+      const t0 = Date.now();
+      const cedo = await pedirPdf(apertado, s, 999_999_999);
+      expect(cedo.statusCode).toBe(503);
+      expect(cedo.json()).toEqual({ erro: 'pdf_ocupado', mensagem: MENSAGENS_INTRANET.pdfOcupado });
+      expect(Date.now() - t0).toBeLessThan(150);
+      expect((await lento).statusCode).toBe(200);
+      // com a vaga livre de novo, o id inexistente volta a ser 404
+      expect((await pedirPdf(apertado, s, 999_999_999)).statusCode).toBe(404);
     } finally {
       await apertado.encerrar();
     }

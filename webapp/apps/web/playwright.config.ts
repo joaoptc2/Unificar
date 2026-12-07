@@ -12,6 +12,11 @@
  * fundos dos layouts). Em produção o Nginx serve /uploads do PHP; aqui os
  * testes de layout respondem /uploads/... a partir dessa pasta.
  *
+ * PHP: o portal legado de verdade (`php -S` na raiz do repositório, porta
+ * E2E_PHP_PORT, padrão 8090) no MESMO banco, para os testes de
+ * interoperação (e2e/interoperacao-php.spec.ts): o config.php lê o banco de
+ * UNIFICAR_DB_NAME e detecta o BASE_URL pelo Host; nada mais é preciso.
+ *
  * PDF do servidor: o Chromium do PLAYWRIGHT_BROWSERS_PATH, o mesmo do e2e.
  * Rodando como root (contêiner de teste), o sandbox do Chromium não sobe:
  * PDF_SEM_SANDBOX=1 só nesse caso — a API recusa essa opção em produção.
@@ -20,12 +25,14 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { PHP, PHP_PORTA, RAIZ_PHP } from './e2e/apoio/php';
 import { UPLOADS_E2E } from './e2e/apoio/uploads';
 
 const PORTA = Number(process.env.E2E_PORT ?? 3100);
 const ORIGEM = `http://localhost:${PORTA}`;
 mkdirSync(join(UPLOADS_E2E, 'layouts'), { recursive: true });
 const comoRoot = process.getuid?.() === 0;
+const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 
 export default defineConfig({
   testDir: './e2e',
@@ -40,32 +47,44 @@ export default defineConfig({
     serviceWorkers: 'allow',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
-    command: 'node ../api/dist/index.js',
-    url: `${ORIGEM}/app/api/healthz`,
-    reuseExistingServer: false,
-    timeout: 30_000,
-    env: {
-      NODE_ENV: 'test',
-      PORT: String(PORTA),
-      HOST: '127.0.0.1',
-      APP_URL: ORIGEM,
-      BASE_PATH: '/app',
-      WEB_DIST: '../web/dist',
-      LOG_LEVEL: 'warn',
-      DB_SOCKET: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
-      DB_USER: process.env.DB_USER ?? 'root',
-      DB_PASSWORD: process.env.DB_PASSWORD ?? '',
-      DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
-      REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-      REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
-      SESSION_SECRET: randomBytes(32).toString('hex'),
-      UPLOADS_DIR: UPLOADS_E2E,
-      PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),
-      // Os tetos por IP do contexto público (login, cópia pública) contam a
-      // execução inteira do e2e, toda vinda de 127.0.0.1.
-      RATE_LIMIT_LOGIN_PER_MIN: '300',
-      RATE_LIMIT_PUBLIC_PER_MIN: '600',
+  webServer: [
+    {
+      command: 'node ../api/dist/index.js',
+      url: `${ORIGEM}/app/api/healthz`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: {
+        NODE_ENV: 'test',
+        PORT: String(PORTA),
+        HOST: '127.0.0.1',
+        APP_URL: ORIGEM,
+        BASE_PATH: '/app',
+        WEB_DIST: '../web/dist',
+        LOG_LEVEL: 'warn',
+        DB_SOCKET: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
+        DB_USER: process.env.DB_USER ?? 'root',
+        DB_PASSWORD: process.env.DB_PASSWORD ?? '',
+        DB_NAME: BANCO,
+        REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+        REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
+        SESSION_SECRET: randomBytes(32).toString('hex'),
+        UPLOADS_DIR: UPLOADS_E2E,
+        PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),
+        // Os tetos por IP do contexto público (login, cópia pública) contam a
+        // execução inteira do e2e, toda vinda de 127.0.0.1.
+        RATE_LIMIT_LOGIN_PER_MIN: '300',
+        RATE_LIMIT_PUBLIC_PER_MIN: '600',
+      },
     },
-  },
+    {
+      command: `${process.env.PHP_BIN ?? 'php'} -S 127.0.0.1:${PHP_PORTA} -t ${RAIZ_PHP}`,
+      cwd: RAIZ_PHP,
+      url: `${PHP}/index.php?m=auth&a=login`,
+      reuseExistingServer: false,
+      timeout: 15_000,
+      // O php -S escreve uma linha por pedido no stderr: fora da saída do e2e.
+      stderr: 'ignore',
+      env: { UNIFICAR_DB_NAME: BANCO, PHP_CLI_SERVER_WORKERS: '4' },
+    },
+  ],
 });

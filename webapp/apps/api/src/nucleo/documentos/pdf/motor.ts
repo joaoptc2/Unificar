@@ -20,9 +20,21 @@
  */
 import type { FastifyBaseLogger } from 'fastify';
 import { PDFDocument } from 'pdf-lib';
-import { chromium, type Browser, type BrowserContext } from 'playwright-core';
+import type * as Playwright from 'playwright-core';
 import type { Config } from '../../../config';
 import { ErroPdf } from './erros';
+
+type Browser = Playwright.Browser;
+type BrowserContext = Playwright.BrowserContext;
+
+/**
+ * O playwright-core só é carregado quando o primeiro navegador abre:
+ * importado no topo, ele soma ~95 MB ao processo da API desde a partida
+ * (medição da etapa Integrar, docs/piloto-intranet.md), mesmo que ninguém
+ * peça um PDF.
+ */
+let playwright: Promise<typeof Playwright> | null = null;
+const carregarPlaywright = () => (playwright ??= import('playwright-core'));
 
 export interface OpcoesMotorPdf {
   /** Executável do Chromium; '' = o do playwright-core (PLAYWRIGHT_BROWSERS_PATH). */
@@ -111,6 +123,17 @@ export class MotorPdf {
     return { gerando: this.ativos, naFila: this.fila.length };
   }
 
+  /**
+   * Todas as vagas e a fila tomadas: um pedido agora seria recusado. A rota
+   * consulta antes de ler o documento e montar o papel — numa rajada, a
+   * recusa não paga a sanitização e a montagem de um documento inteiro
+   * (medido: 50 páginas, ~170 ms até o 503). O `vaga()` continua sendo a
+   * barreira de verdade.
+   */
+  lotado(): boolean {
+    return this.ativos >= this.o.concorrencia && this.fila.length >= this.o.filaMax;
+  }
+
   private async vaga(): Promise<void> {
     if (this.encerrado) throw new ErroPdf('indisponivel');
     if (this.ativos < this.o.concorrencia) {
@@ -144,13 +167,15 @@ export class MotorPdf {
 
   private lancar(): Instancia {
     const inst: Instancia = {
-      navegador: chromium.launch({
-        headless: true,
-        ...(this.o.executavel ? { executablePath: this.o.executavel } : {}),
-        chromiumSandbox: !this.o.semSandbox,
-        args: ARGUMENTOS,
-        timeout: 15_000,
-      }),
+      navegador: carregarPlaywright().then(({ chromium }) =>
+        chromium.launch({
+          headless: true,
+          ...(this.o.executavel ? { executablePath: this.o.executavel } : {}),
+          chromiumSandbox: !this.o.semSandbox,
+          args: ARGUMENTOS,
+          timeout: 15_000,
+        }),
+      ),
       usos: 0,
       emUso: 0,
       aposentada: false,

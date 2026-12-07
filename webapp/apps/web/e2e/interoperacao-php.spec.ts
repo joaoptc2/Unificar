@@ -1,0 +1,586 @@
+/**
+ * Interoperação com o PHP VIVO no mesmo banco (o estrangulamento como vai
+ * rodar até a virada): a mesma pessoa, logada nas duas telas, cria um
+ * documento num lado, abre e edita no outro, vê o histórico com as versões
+ * dos dois e volta ao primeiro; publica num lado e abre a cópia pública do
+ * outro; restaura e exclui de um lado e confere do outro.
+ *
+ * O PHP é o portal de verdade (`php -S`, subido pelo playwright.config.ts),
+ * com o Quill do CDN servido do node_modules (apoio/php.ts). Os textos
+ * comparados são os das duas telas, lado a lado: qualquer diferença é
+ * defeito ou divergência registrada em docs/piloto-intranet.md (§4).
+ *
+ * Em série: cada teste continua os documentos do anterior.
+ */
+import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
+import { abrirBanco } from './apoio/banco';
+import {
+  avisosDoPhp,
+  editorDoApp,
+  editorDoPhp,
+  entrarNoPhp,
+  linhasDaTabela,
+  PHP,
+  servirArquivosDoPhp,
+} from './apoio/php';
+import { entrar, unico, vigiar, type Vigia } from './apoio/telas';
+
+test.describe.configure({ mode: 'serial' });
+
+const banco = abrirBanco();
+let php: Page;
+let app: Page;
+let vigia: Vigia;
+
+/** Documentos do teste: A nasce no PHP; B e C no app novo. */
+const doc = {
+  a: { titulo: unico('Interop nascido no PHP'), id: 0 },
+  b: { titulo: unico('Interop nascido no app'), id: 0 },
+  c: { titulo: unico('Interop fontes simples'), id: 0 },
+};
+
+interface LinhaDoc {
+  title: string;
+  content_html: string;
+  cover_html: string | null;
+  layout_id: number | null;
+  cover_layout_id: number | null;
+  font_family: string | null;
+  font_size: string | null;
+  status: string;
+  is_public: number;
+  current_version: number;
+  public_token: string;
+}
+
+async function linhaDoBanco(id: number): Promise<LinhaDoc> {
+  const [linhas] = (await banco.pool.query(
+    `SELECT title, content_html, cover_html, layout_id, cover_layout_id, font_family, font_size,
+            status, is_public, current_version, public_token
+       FROM intra_documents WHERE id = ?`,
+    [id],
+  )) as unknown as [LinhaDoc[]];
+  return linhas[0]!;
+}
+
+/** A linha do layout, sem as datas (updated_at é do banco). */
+async function layoutDoBanco(id: number): Promise<Record<string, unknown>> {
+  const [linhas] = (await banco.pool.query('SELECT * FROM intra_layouts WHERE id = ?', [id])) as unknown as [
+    Record<string, unknown>[],
+  ];
+  const { updated_at: _a, created_at: _c, ...resto } = linhas[0]!;
+  return resto;
+}
+
+async function versoesDoBanco(id: number): Promise<{ version: number; note: string | null }[]> {
+  const [linhas] = (await banco.pool.query(
+    'SELECT version, note FROM intra_document_versions WHERE document_id = ? ORDER BY version',
+    [id],
+  )) as unknown as [{ version: number; note: string | null }[]];
+  return linhas;
+}
+
+/**
+ * A mesma sequência de teclas e botões da barra nos dois editores (o Quill
+ * 2.0.3 nos dois lados): negrito, fonte e tamanho pela barra, cor, título,
+ * lista numerada e alinhamento. `fonteComposta` usa Times New Roman (nome
+ * com espaço, D22); sem ela, só Georgia.
+ */
+async function digitar(
+  page: Page,
+  { area, barra }: { area: Locator; barra: Locator },
+  fonteComposta: boolean,
+) {
+  await area.click();
+  await page.keyboard.type('Objetivo do procedimento. ');
+  await barra.locator('button.ql-bold').click();
+  await page.keyboard.type('Leia antes.');
+  await barra.locator('button.ql-bold').click();
+  await page.keyboard.press('Enter');
+  await barra.locator('.ql-picker.ql-font .ql-picker-label').click();
+  await barra
+    .locator(
+      `.ql-picker.ql-font .ql-picker-item[data-value="${fonteComposta ? 'times-new-roman' : 'georgia'}"]`,
+    )
+    .click();
+  await page.keyboard.type('Trecho com fonte própria.');
+  await page.keyboard.press('Enter');
+  await barra.locator('.ql-picker.ql-size .ql-picker-label').click();
+  await barra.locator('.ql-picker.ql-size .ql-picker-item[data-value="14pt"]').click();
+  await barra.locator('.ql-picker.ql-color .ql-picker-label').click();
+  await barra.locator('.ql-picker.ql-color .ql-picker-item[data-value="#e60000"]').click();
+  await page.keyboard.type('Atenção.');
+  await page.keyboard.press('Enter');
+  await barra.locator('.ql-picker.ql-header .ql-picker-label').click();
+  await barra.locator('.ql-picker.ql-header .ql-picker-item[data-value="2"]').click();
+  await page.keyboard.type('Etapas');
+  await page.keyboard.press('Enter');
+  await barra.locator('button.ql-list[value="ordered"]').click();
+  await page.keyboard.type('primeira');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('segunda');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await barra.locator('.ql-picker.ql-align .ql-picker-label').click();
+  await barra.locator('.ql-picker.ql-align .ql-picker-item[data-value="center"]').click();
+  await page.keyboard.type('Assinatura');
+}
+
+/** Escolhe a capa (o layout semeado, de uso "both") e escreve o conteúdo dela. */
+async function escreverCapa(page: Page, select: Locator, area: Locator): Promise<void> {
+  await select.selectOption({ label: 'Padrão A4 (retrato)' });
+  await area.click();
+  await page.keyboard.type('{{titulo}}');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Setor da Qualidade — ');
+  await page.keyboard.press('Control+i');
+  await page.keyboard.type('{{data}}');
+}
+
+/** Salva no PHP e espera o aviso da página de destino. */
+async function salvarNoPhp(aviso: string): Promise<void> {
+  await php.getByRole('button', { name: 'Salvar documento' }).click();
+  await expect(avisosDoPhp(php).filter({ hasText: aviso })).toBeVisible();
+}
+
+/** Salva no app novo e espera o aviso e o formulário recarregado. */
+async function salvarNoApp(aviso: string): Promise<void> {
+  await app.getByRole('button', { name: 'Salvar documento' }).click();
+  await expect(app.getByRole('alert').filter({ hasText: aviso })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Salvar documento' })).toBeEnabled();
+}
+
+async function historicoNoPhp(id: number): Promise<string[][]> {
+  await php.goto(`${PHP}/index.php?m=intranet&page=history&id=${id}`);
+  return linhasDaTabela(php.locator('table'), 5);
+}
+
+async function historicoNoApp(id: number): Promise<string[][]> {
+  await app.goto(`/app/intranet/documentos/${id}/historico`);
+  await expect(app.getByRole('heading', { name: /^Histórico — / })).toBeVisible();
+  return linhasDaTabela(app.locator('table'), 5);
+}
+
+async function linhaDaListaNoPhp(titulo: string): Promise<string[][]> {
+  await php.goto(`${PHP}/index.php?m=intranet&page=documents&q=${encodeURIComponent(titulo)}`);
+  return linhasDaTabela(php.locator('table'), 5);
+}
+
+async function linhaDaListaNoApp(titulo: string): Promise<string[][]> {
+  await app.goto(`/app/intranet/documentos?q=${encodeURIComponent(titulo)}`);
+  await expect(app.getByRole('row').filter({ hasText: titulo })).toHaveCount(1);
+  return linhasDaTabela(app.locator('table'), 5);
+}
+
+/**
+ * O texto do corpo do papel (a folha contínua, que a impressão usa; na tela
+ * o script do papel a esconde e mostra as folhas paginadas).
+ */
+async function textoDoPapel(raiz: Page | FrameLocator): Promise<string> {
+  return raiz
+    .locator('.doc-cell > .doc-content')
+    .evaluate((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim());
+}
+
+/** O papel do app novo (o documento no iframe da visualização). */
+async function papelNoApp(id: number, v = 0): Promise<string> {
+  await app.goto(`/app/intranet/documentos/${id}/ver${v ? `?v=${v}` : ''}`);
+  return textoDoPapel(app.frameLocator('iframe.papel-quadro'));
+}
+
+/** O papel do PHP (render.php, page=view). */
+async function papelNoPhp(id: number, v = 0): Promise<string> {
+  await php.goto(`${PHP}/index.php?m=intranet&page=view&id=${id}${v ? `&v=${v}` : ''}`);
+  return textoDoPapel(php);
+}
+
+test.beforeAll(async ({ browser }) => {
+  const ctxPhp = await browser.newContext();
+  await servirArquivosDoPhp(ctxPhp);
+  php = await ctxPhp.newPage();
+  php.on('dialog', (d) => void d.accept());
+  await entrarNoPhp(php);
+
+  const ctxApp = await browser.newContext({ serviceWorkers: 'block' });
+  await servirArquivosDoPhp(ctxApp);
+  vigia = vigiar(ctxApp);
+  app = await ctxApp.newPage();
+  app.on('dialog', (d) => void d.accept());
+  await entrar(app, 'admin');
+});
+
+test.afterAll(async () => {
+  await php.context().close();
+  await app.context().close();
+  await banco.encerrar();
+});
+
+test('a mesma digitação nos dois editores grava o mesmo HTML', async () => {
+  // A — no PHP.
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+  await php.locator('input[name="title"]').fill(doc.a.titulo);
+  await php.locator('#fontSelect').selectOption('Georgia');
+  await php.locator('#sizeSelect').selectOption('12pt');
+  await digitar(php, editorDoPhp(php), true);
+  await escreverCapa(php, php.locator('#coverLayoutSelect'), php.locator('#coverEditor .ql-editor'));
+  await php.locator('select[name="status"]').selectOption('published');
+  await php.locator('#isPub').check();
+  await php.locator('input[name="note"]').fill('criado no PHP');
+  await salvarNoPhp('Documento criado (v1).');
+  doc.a.id = Number(new URL(php.url()).searchParams.get('id'));
+  expect(doc.a.id).toBeGreaterThan(0);
+
+  // B — a mesma coisa no app novo.
+  await app.goto('/app/intranet/editor');
+  await app.getByLabel('Título *').fill(doc.b.titulo);
+  await app.getByLabel('Fonte do texto').selectOption('Georgia');
+  await app.getByLabel('Tamanho', { exact: true }).selectOption('12pt');
+  await digitar(app, editorDoApp(app), true);
+  await escreverCapa(
+    app,
+    app.getByLabel('Capa (opcional)'),
+    app.getByRole('textbox', { name: 'Conteúdo da capa' }),
+  );
+  await app.getByLabel('Status', { exact: true }).selectOption('published');
+  await app.getByLabel('Cópia pública (link sem login)').check();
+  await app.getByLabel('O que mudou nesta edição? (opcional)').fill('criado no app novo');
+  await salvarNoApp('Documento criado (v1).');
+  doc.b.id = Number(app.url().split('/').pop());
+
+  const a = await linhaDoBanco(doc.a.id);
+  const b = await linhaDoBanco(doc.b.id);
+  expect(a.content_html).toContain('ql-font-times-new-roman');
+  expect(a.content_html).toContain('<strong>Leia antes.</strong>');
+  expect(a.cover_html).toBe('<p>{{titulo}}</p><p>Setor da Qualidade — <em>{{data}}</em></p>');
+  expect(a.cover_layout_id).toBe(a.layout_id);
+  // O mesmo HTML, byte a byte, e os mesmos campos.
+  expect(b.content_html).toBe(a.content_html);
+  const campos = (l: LinhaDoc) => ({
+    cover_html: l.cover_html,
+    layout_id: l.layout_id,
+    cover_layout_id: l.cover_layout_id,
+    font_family: l.font_family,
+    font_size: l.font_size,
+    status: l.status,
+    is_public: l.is_public,
+    current_version: l.current_version,
+  });
+  expect(campos(b)).toEqual(campos(a));
+  expect(a.public_token).toMatch(/^[a-f0-9]{32}$/);
+  expect(b.public_token).toMatch(/^[a-f0-9]{32}$/);
+
+  // C — no app novo, só com fontes de uma palavra (para o teste do PHP sem D22).
+  await app.goto('/app/intranet/editor');
+  await app.getByLabel('Título *').fill(doc.c.titulo);
+  await digitar(app, editorDoApp(app), false);
+  await escreverCapa(
+    app,
+    app.getByLabel('Capa (opcional)'),
+    app.getByRole('textbox', { name: 'Conteúdo da capa' }),
+  );
+  await app.getByLabel('O que mudou nesta edição? (opcional)').fill('criado no app novo');
+  await salvarNoApp('Documento criado (v1).');
+  doc.c.id = Number(app.url().split('/').pop());
+  vigia.conferir();
+});
+
+test('nascido no PHP: aberto e editado no app novo; histórico com os dois; de volta no PHP', async () => {
+  const { id, titulo } = doc.a;
+  await app.goto(`/app/intranet/editor/${id}`);
+  await expect(app.getByRole('heading', { name: /Editar documento\s+v1/ })).toBeVisible();
+  await expect(app.getByLabel('Título *')).toHaveValue(titulo);
+  await expect(app.getByLabel('Fonte do texto')).toHaveValue('Georgia');
+  await expect(app.getByLabel('Status', { exact: true })).toHaveValue('published');
+  await expect(app.getByLabel('Cópia pública (link sem login)')).toBeChecked();
+  const { area } = editorDoApp(app);
+  await expect(area.locator('strong')).toHaveText('Leia antes.');
+  await expect(area.locator('.ql-font-times-new-roman')).toHaveText('Trecho com fonte própria.');
+  await expect(area.locator('span[style*="color"]')).toHaveText('Atenção.');
+  await expect(app.getByRole('textbox', { name: 'Conteúdo da capa' }).locator('em')).toHaveText('{{data}}');
+  // O HTML do Quill do PHP volta igual do Quill do app novo: sem versão nova.
+  await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+  expect((await linhaDoBanco(id)).current_version).toBe(1);
+
+  await area.click();
+  await app.keyboard.press('Control+End');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Linha escrita no app novo.');
+  await app.getByLabel('O que mudou nesta edição? (opcional)').fill('editado no app novo');
+  await salvarNoApp('Documento salvo — versão v2 registrada.');
+
+  // O histórico das duas telas: as mesmas linhas, com a versão de cada lado.
+  const noApp = await historicoNoApp(id);
+  expect(noApp).toHaveLength(2);
+  expect(noApp[0]![0]).toBe('v2 atual');
+  expect(noApp[0]![1]).toBe(`${titulo} editado no app novo`);
+  expect(noApp[1]![1]).toBe(`${titulo} criado no PHP`);
+  expect(noApp[0]![3]).toBe('Administrador');
+  expect(await historicoNoPhp(id)).toEqual(noApp);
+
+  // De volta no PHP: o editor e o papel com a edição do app novo.
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+  await expect(php.locator('h1')).toContainText('v2');
+  await expect(editorDoPhp(php).area).toContainText('Linha escrita no app novo.');
+  expect(await papelNoPhp(id)).toContain('Linha escrita no app novo.');
+  expect(await papelNoPhp(id, 1)).not.toContain('Linha escrita no app novo.');
+  expect(await papelNoApp(id)).toBe(await papelNoPhp(id));
+  expect(await papelNoApp(id, 1)).toBe(await papelNoPhp(id, 1));
+
+  // A linha da lista é a mesma nas duas telas.
+  expect(await linhaDaListaNoPhp(titulo)).toEqual(await linhaDaListaNoApp(titulo));
+  vigia.conferir();
+});
+
+test('nascido no app novo: aberto e editado no PHP; histórico com os dois; de volta no app novo', async () => {
+  const { id, titulo } = doc.c;
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+  await expect(php.locator('input[name="title"]')).toHaveValue(titulo);
+  await expect(php.locator('#fontSelect')).toHaveValue('Arial');
+  const { area } = editorDoPhp(php);
+  await expect(area.locator('strong')).toHaveText('Leia antes.');
+  await expect(area.locator('.ql-font-georgia')).toHaveText('Trecho com fonte própria.');
+  await expect(php.locator('#coverBox')).toBeVisible();
+  await expect(php.locator('#coverEditor .ql-editor em')).toHaveText('{{data}}');
+  await expect(area.locator('span[style*="color"]')).toHaveText('Atenção.');
+  // O HTML do Quill do app novo volta igual do Quill do PHP: sem versão nova.
+  await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+  expect((await linhaDoBanco(id)).current_version).toBe(1);
+
+  await editorDoPhp(php).area.click();
+  await php.keyboard.press('Control+End');
+  await php.keyboard.press('Enter');
+  await php.keyboard.type('Linha escrita no PHP.');
+  await php.locator('input[name="note"]').fill('editado no PHP');
+  await salvarNoPhp('Documento salvo — versão v2 registrada.');
+
+  const noPhp = await historicoNoPhp(id);
+  expect(noPhp.map((l) => l[1])).toEqual([`${titulo} editado no PHP`, `${titulo} criado no app novo`]);
+  expect(await historicoNoApp(id)).toEqual(noPhp);
+
+  await app.goto(`/app/intranet/editor/${id}`);
+  await expect(app.getByRole('heading', { name: /Editar documento\s+v2/ })).toBeVisible();
+  await expect(editorDoApp(app).area).toContainText('Linha escrita no PHP.');
+  await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+  expect((await linhaDoBanco(id)).current_version).toBe(2);
+  expect(await papelNoApp(id)).toBe(await papelNoPhp(id));
+  expect(await linhaDaListaNoApp(titulo)).toEqual(await linhaDaListaNoPhp(titulo));
+  vigia.conferir();
+});
+
+test('D22: o PHP perde a fonte de nome composto ao reabrir; o app novo não', async () => {
+  const { id } = doc.b;
+  const antes = (await linhaDoBanco(id)).content_html;
+  // No app novo, reabrir e salvar não muda nada (já conferido com o A).
+  await app.goto(`/app/intranet/editor/${id}`);
+  await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+  expect((await linhaDoBanco(id)).content_html).toBe(antes);
+  // No PHP, o Quill descarta a classe ql-font-times-new-roman ao abrir e
+  // salvar sem mexer grava uma versão sem ela (defeito do PHP, §11).
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+  await expect(editorDoPhp(php).area.locator('.ql-font-times-new-roman')).toHaveCount(0);
+  await salvarNoPhp('Documento salvo — versão v2 registrada.');
+  expect((await linhaDoBanco(id)).content_html).not.toContain('ql-font-times-new-roman');
+});
+
+test('publicar num lado e abrir a cópia pública do outro; despublicar fecha as duas', async ({ browser }) => {
+  const { id, titulo } = doc.c;
+  // Publica no app novo.
+  await app.goto(`/app/intranet/editor/${id}`);
+  await app.getByLabel('Status', { exact: true }).selectOption('published');
+  await app.getByLabel('Cópia pública (link sem login)').check();
+  await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+  const token = (await linhaDoBanco(id)).public_token;
+  await expect(app.getByLabel('Link da cópia pública')).toHaveValue(
+    new RegExp(`/app/publico/intranet/documento\\?token=${token}$`),
+  );
+  // O PHP mostra o link antigo do mesmo token (R57).
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+  await expect(php.locator('#pubLink')).toHaveValue(`${PHP}/index.php?m=intranet&page=public&token=${token}`);
+
+  const anonimo = await browser.newContext({ serviceWorkers: 'block' });
+  await servirArquivosDoPhp(anonimo);
+  const vigiaAnonimo = vigiar(anonimo);
+  const p = await anonimo.newPage();
+  const abrirNoPhp = async () => {
+    const r = await p.goto(`${PHP}/index.php?m=intranet&page=public&token=${token}`);
+    return r!.status();
+  };
+  const abrirNoApp = async () => {
+    await p.goto(`/app/publico/intranet/documento?token=${token}`);
+  };
+  const quadro = p.frameLocator('iframe.papel-quadro');
+
+  // Publicado no app novo → a cópia do PHP abre, sem sessão.
+  expect(await abrirNoPhp()).toBe(200);
+  await expect(p.locator('.intra-toolbar strong')).toHaveText(titulo);
+  const textoPhp = await textoDoPapel(p);
+  expect(textoPhp).toContain('Linha escrita no PHP.');
+  await abrirNoApp();
+  await expect(p.locator('.intra-toolbar strong')).toHaveText(titulo);
+  expect(await textoDoPapel(quadro)).toBe(textoPhp);
+
+  // Despublica no PHP (desmarca a cópia pública) → as duas fecham.
+  await php.locator('#isPub').uncheck();
+  await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+  expect(await abrirNoPhp()).toBe(404);
+  await expect(p.getByText('Documento não disponível')).toBeVisible();
+  vigiaAnonimo.permitir(/404/);
+  await abrirNoApp();
+  await expect(p.getByRole('heading', { name: 'Documento não disponível' })).toBeVisible();
+  await expect(p.getByText('O link é inválido ou o documento não está mais público.')).toBeVisible();
+
+  // Publica de novo no PHP → o MESMO link do app novo volta a abrir.
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+  await php.locator('#isPub').check();
+  await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+  expect((await linhaDoBanco(id)).public_token).toBe(token);
+  await abrirNoApp();
+  expect(await textoDoPapel(quadro)).toContain('Linha escrita no PHP.');
+  expect(await abrirNoPhp()).toBe(200);
+
+  // Rascunho no app novo (status) → as duas fecham de novo.
+  await app.goto(`/app/intranet/editor/${id}`);
+  await app.getByLabel('Status', { exact: true }).selectOption('draft');
+  await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+  expect(await abrirNoPhp()).toBe(404);
+  await abrirNoApp();
+  await expect(p.getByRole('heading', { name: 'Documento não disponível' })).toBeVisible();
+  vigiaAnonimo.conferir();
+  await anonimo.close();
+  vigia.conferir();
+});
+
+test('restaurar num lado e ver no outro', async () => {
+  const { id, titulo } = doc.a;
+  // No PHP: restaura a v1 (a do PHP) → v3.
+  await php.goto(`${PHP}/index.php?m=intranet&page=history&id=${id}`);
+  await php.locator('tr', { hasText: 'v1' }).getByTitle('Restaurar').click();
+  await expect(avisosDoPhp(php).filter({ hasText: 'Versão v1 restaurada como v3.' })).toBeVisible();
+  const noApp = await historicoNoApp(id);
+  expect(noApp[0]).toEqual([
+    'v3 atual',
+    `${titulo} Restauração da versão v1`,
+    expect.any(String),
+    'Administrador',
+    expect.any(String),
+  ]);
+  expect(await papelNoApp(id)).not.toContain('Linha escrita no app novo.');
+
+  // No app novo: restaura a v2 (a do app novo) → v4.
+  await historicoNoApp(id);
+  await app.getByRole('button', { name: 'Restaurar a versão v2' }).click();
+  await expect(app.getByRole('alert').filter({ hasText: 'Versão v2 restaurada como v4.' })).toBeVisible();
+  expect(await historicoNoPhp(id)).toEqual(await historicoNoApp(id));
+  expect(await papelNoPhp(id)).toContain('Linha escrita no app novo.');
+  expect((await versoesDoBanco(id)).map((v) => v.note)).toEqual([
+    'criado no PHP',
+    'editado no app novo',
+    'Restauração da versão v1',
+    'Restauração da versão v2',
+  ]);
+  vigia.conferir();
+});
+
+test('excluir no app novo: some do PHP, e o link antigo fecha', async () => {
+  const { id, titulo } = doc.c;
+  const token = (await linhaDoBanco(id)).public_token;
+  await app.goto(`/app/intranet/documentos?q=${encodeURIComponent(titulo)}`);
+  await app.getByRole('row').filter({ hasText: titulo }).getByRole('button', { name: 'Excluir' }).click();
+  await expect(app.getByRole('alert').filter({ hasText: 'Documento excluído.' })).toBeVisible();
+  await php.goto(`${PHP}/index.php?m=intranet&page=documents&q=${encodeURIComponent(titulo)}`);
+  await expect(php.getByText('Nenhum documento. Crie o primeiro em "Novo documento".')).toBeVisible();
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+  await expect(avisosDoPhp(php).filter({ hasText: 'Documento não encontrado.' })).toBeVisible();
+  const r = await php.request.get(`${PHP}/index.php?m=intranet&page=public&token=${token}`);
+  expect(r.status()).toBe(404);
+  expect(await versoesDoBanco(id)).toEqual([]);
+  vigia.conferir();
+});
+
+test('layout: gravado de um lado, aberto e salvo sem mexer do outro, a linha não muda', async () => {
+  const CABECALHO =
+    '<div style="display:flex;justify-content:space-between;border-bottom:1px solid #0d5c8f;">' +
+    '<strong>{{org}}</strong><span style="font-size:9pt;">{{titulo}} — v{{versao}}</span></div>';
+  // No PHP (Administração › Layouts de documentos), sem imagens: o PHP
+  // gravaria o arquivo no uploads/ do repositório.
+  const nomePhp = unico('Interop layout PHP');
+  await php.goto(`${PHP}/index.php?m=admin&a=layout_form`);
+  await php.locator('input[name="name"]').fill(nomePhp);
+  await php.locator('input[name="description"]').fill('Gravado pela tela antiga');
+  await php.locator('select[name="kind"]').selectOption('page');
+  await php.locator('select[name="page_size"]').selectOption('A5');
+  await php.locator('select[name="orientation"]').selectOption('landscape');
+  await php.locator('input[name="margin_top"]').fill('10');
+  await php.locator('input[name="margin_left"]').fill('18');
+  await php.locator('input[name="fonts[]"][value="Verdana"]').uncheck();
+  await php.locator('input[name="fonts[]"][value="Tahoma"]').uncheck();
+  await php.locator('input[name="fonts_extra"]').fill('Minha Fonte, Outra-Fonte');
+  await php.locator('input[name="font_sizes[]"][value="9pt"]').uncheck();
+  await php.locator('select[name="default_font"]').selectOption('Georgia');
+  await php.locator('select[name="default_font_size"]').selectOption('14pt');
+  await php.locator('input[name="header_height"]').fill('15');
+  await php.locator('textarea[name="header_html"]').fill(CABECALHO);
+  await php.locator('textarea[name="footer_html"]').fill('<p>{{autor}} · {{data}}</p>');
+  await php.locator('textarea[name="cover_html"]').fill('<h1>{{titulo}}</h1>');
+  await php.locator('textarea[name="custom_css"]').fill('.doc-content > p { margin: 0 0 4px; }');
+  await php.getByRole('button', { name: 'Salvar layout' }).click();
+  await expect(avisosDoPhp(php).filter({ hasText: 'Layout salvo.' })).toBeVisible();
+  const idPhp = Number(new URL(php.url()).searchParams.get('id'));
+  const gravadoPhp = await layoutDoBanco(idPhp);
+  expect(gravadoPhp.fonts).toContain('Minha Fonte');
+  expect(gravadoPhp.font_sizes).not.toContain('"9pt"');
+
+  // Aberto no app novo e salvo sem mexer: a mesma linha.
+  await app.goto(`/app/admin/layouts/${idPhp}`);
+  await expect(app.locator('#lay-nome')).toHaveValue(nomePhp);
+  await expect(app.locator('#lay-fontes-extras')).toHaveValue('Minha Fonte, Outra-Fonte');
+  await app.getByRole('button', { name: 'Salvar layout' }).click();
+  await expect(app.getByRole('alert').filter({ hasText: 'Layout salvo.' })).toBeVisible();
+  expect(await layoutDoBanco(idPhp)).toEqual(gravadoPhp);
+
+  // No app novo, com outras escolhas; aberto no PHP e salvo sem mexer: a mesma linha.
+  const nomeApp = unico('Interop layout app');
+  await app.goto('/app/admin/layouts/novo');
+  await app.locator('#lay-nome').fill(nomeApp);
+  await app.locator('#lay-uso').selectOption('both');
+  await app.locator('#lay-tamanho').selectOption('Letter');
+  await app.locator('#lay-margemDireita').fill('22');
+  await app.getByLabel('Courier New', { exact: true }).uncheck();
+  await app.locator('#lay-fontes-extras').fill('Fonte Própria');
+  await app.locator('#lay-fonte-padrao').selectOption('Times New Roman');
+  await app.locator('#lay-cabecalho').fill(CABECALHO);
+  await app.locator('#lay-altura-rodape').fill('9');
+  await app.locator('#lay-rodape').fill('<p style="text-align:right;">{{data}}</p>');
+  await app.getByRole('button', { name: 'Salvar layout' }).click();
+  await expect(app.getByRole('alert').filter({ hasText: 'Layout salvo.' })).toBeVisible();
+  await expect(app).toHaveURL(/\/app\/admin\/layouts\/\d+$/);
+  const idApp = Number(app.url().split('/').pop());
+  const gravadoApp = await layoutDoBanco(idApp);
+  await php.goto(`${PHP}/index.php?m=admin&a=layout_form&id=${idApp}`);
+  await expect(php.locator('input[name="name"]')).toHaveValue(nomeApp);
+  await php.getByRole('button', { name: 'Salvar layout' }).click();
+  await expect(avisosDoPhp(php).filter({ hasText: 'Layout salvo.' })).toBeVisible();
+  expect(await layoutDoBanco(idApp)).toEqual(gravadoApp);
+
+  // O layout do PHP no editor dos dois lados: as mesmas listas de fontes e
+  // tamanhos, e a escolha mantida ao trocar quando está na lista nova (R23).
+  const opcoes = (l: Locator) => l.locator('option').evaluateAll((os) => os.map((o) => o.textContent));
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+  await php.locator('#layoutSelect').selectOption({ label: `${nomePhp} — A5 paisagem` });
+  await app.goto('/app/intranet/editor');
+  await app
+    .getByLabel('Layout de página (papel timbrado)')
+    .selectOption({ label: `${nomePhp} — A5 paisagem` });
+  const fontesApp = await opcoes(app.getByLabel('Fonte do texto'));
+  expect(fontesApp).toContain('Minha Fonte');
+  expect(fontesApp).not.toContain('Verdana');
+  expect(fontesApp).toEqual(await opcoes(php.locator('#fontSelect')));
+  expect(await opcoes(app.getByLabel('Tamanho', { exact: true }))).toEqual(
+    await opcoes(php.locator('#sizeSelect')),
+  );
+  await expect(app.getByLabel('Fonte do texto')).toHaveValue(await php.locator('#fontSelect').inputValue());
+  await expect(app.getByLabel('Tamanho', { exact: true })).toHaveValue(
+    await php.locator('#sizeSelect').inputValue(),
+  );
+  vigia.conferir();
+});
