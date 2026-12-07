@@ -15,9 +15,16 @@
 #      ensaio-local.sh backup     # backup.sh + --conferir + restaurar-ensaio.sh
 #      ensaio-local.sh publicar   # publicar.sh --simular, como o usuário de deploy
 #      ensaio-local.sh validar    # nginx -t, php-fpm -t, systemd-analyze, visudo, shellcheck
-#      ensaio-local.sh parar      # para o Nginx e o PHP-FPM do ensaio
+#      ensaio-local.sh webapp     # o app novo: Node, pnpm e Chromium conferidos, build
+#                                 # como o deploy, Node (porta 3103) na caixa da unit,
+#                                 # atrás do Nginx do ensaio em /app/
+#      ensaio-local.sh webapp-testar  # e2e do Playwright e smoke-test --app contra
+#                                 # https://portal.ensaio.test:18443/app/, mais as
+#                                 # conferências do canal sem rastro e do sandbox
+#      ensaio-local.sh parar      # para o Nginx, o PHP-FPM e o Node do ensaio
 #      ensaio-local.sh limpar     # parar + apagar pasta, banco e usuário do banco
 #      ensaio-local.sh tudo [--recriar-banco]   # subir validar testar cron backup publicar parar
+#      ensaio-local.sh tudo-webapp [--recriar-banco]  # subir validar webapp webapp-testar parar
 #
 #  Portas altas (18080/18443) e um Nginx/FPM PRÓPRIOS (nginx -c, php-fpm -y):
 #  nada do /etc/nginx nem do /etc/php é alterado, e as portas comuns que
@@ -53,6 +60,23 @@ RUN=$EB/run
 LOG=$EB/log
 SOCK=$RUN/php-fpm-unificar.sock
 export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
+# App novo (subcomandos webapp e webapp-testar): os mesmos nomes da produção,
+# a porta 3103 e tudo o que é do root em $EB/opt (no VPS, /opt/unificar).
+USUARIO_WEBAPP=unificar-webapp
+WEBAPP_PORTA=${ENSAIO_WEBAPP_PORTA:-3103}
+DB_USUARIO_WEBAPP=unificar_webapp_ens
+WEBAPP_BASE=$EB/webapp
+OPT=$EB/opt
+PW_BROWSERS=$OPT/pw-browsers
+NODE_DIR=$OPT/node/atual
+PNPM_CJS=$OPT/pnpm/atual/package/bin/pnpm.cjs
+# Downloads conferidos (Node, pnpm, Chromium): o cache pode ser uma pasta com
+# os arquivos já baixados — eles são conferidos de novo, pelo mesmo resumo.
+DOWNLOADS=${ENSAIO_DOWNLOADS:-$EB/cache-downloads}
+# shellcheck source=SCRIPTDIR/../lib/webapp.sh
+source "$VPS/lib/webapp.sh"
+# shellcheck source=SCRIPTDIR/../webapp/versoes.conf
+source "$VPS/webapp/versoes.conf"
 
 [[ $EUID -eq 0 ]] || erro "rode como root (o ensaio cria usuários e sobe Nginx/FPM)."
 
@@ -157,8 +181,12 @@ renderizar_tudo() {
     local v6="# (ensaio: sem IPv6)"
     renderizar "$VPS/nginx/unificar-php.conf" "$ETC/nginx/unificar-php.conf" \
         FPM_SOCKET="$SOCK" HSTS_SEGUNDOS=300 || true
+    # O app novo entra no site do ensaio só pelo subcomando "webapp"
+    # (APP_NOVO_ENSAIO); "subir" deixa /app/ no 404, como na produção com
+    # WEBAPP_PUBLICAR=0.
     renderizar "$VPS/nginx/unificar.conf" "$ETC/nginx/unificar.conf" \
         PORTA_HTTP="$PORTA_HTTP" PORTA_HTTPS="$PORTA_HTTPS" \
+        APP_NOVO="${APP_NOVO_ENSAIO:-# (app novo desligado no ensaio: rode ensaio-local.sh webapp)}" \
         LISTEN_HTTP_V6_PADRAO="$v6" LISTEN_HTTPS_V6_PADRAO="$v6" LISTEN_HTTP_V6="$v6" LISTEN_HTTPS_V6="$v6" \
         DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="" SUFIXO_PORTA_HTTPS=":$PORTA_HTTPS" \
         LOG_DIR="$LOG" ACME_RAIZ="$EB/acme" RAIZ="$RAIZ" NGINX_PHP="$ETC/nginx/unificar-php.conf" \
@@ -176,8 +204,10 @@ renderizar_tudo() {
             BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO="$EB/trabalho" RESTIC_CACHE="$EB/restic-cache" || true
     done
     install -m 0755 "$VPS/backup.sh" "$EB/sbin/unificar-backup"
+    # Com a linha do app novo (a forma mais longa do modelo, para o visudo -c).
     renderizar "$VPS/sudoers/unificar-deploy" "$ETC/sudoers.d/unificar-deploy" \
-        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" || true
+        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" \
+        SUDO_WEBAPP="$USUARIO_DEPLOY ALL=(root) NOPASSWD: /usr/bin/systemctl restart unificar-webapp.service" || true
     renderizar "$VPS/fail2ban/unificar.local" "$ETC/outros/fail2ban-unificar.local" IPS_CONFIAVEIS="" SSH_PORTA=22 || true
     renderizar "$VPS/mariadb/50-unificar.cnf" "$ETC/outros/50-unificar.cnf" INNODB_BUFFER_POOL=256M || true
     renderizar "$VPS/apt/52unificar-unattended-upgrades" "$ETC/outros/52unificar-unattended-upgrades" || true
@@ -279,16 +309,16 @@ subir() {
 
 parar() {
     local p
-    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid"; do
+    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid" "$RUN/webapp.pid"; do
         if [[ -f $p ]] && kill -0 "$(cat "$p")" 2>/dev/null; then
             kill "$(cat "$p")"
         fi
     done
     sleep 1
-    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid"; do
+    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid" "$RUN/webapp.pid"; do
         rm -f "$p"
     done
-    ok "Nginx, PHP-FPM e monitor do ensaio parados"
+    ok "Nginx, PHP-FPM, Node e monitor do ensaio parados"
 }
 
 # ---------------------------------------------------------------------------
@@ -311,16 +341,27 @@ validar_producao() {
         LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
         DOMINIO=portal.exemplo.com.br DOMINIOS_EXTRAS="www.portal.exemplo.com.br" SUFIXO_PORTA_HTTPS="" \
         LOG_DIR="$P" ACME_RAIZ=/var/www/acme RAIZ=/srv/unificar/portal NGINX_PHP="$P/unificar-php.conf" \
-        CERT="$EB/tls/cert.pem" CHAVE="$EB/tls/chave.pem" HSTS_SEGUNDOS=31536000 || true
+        CERT="$EB/tls/cert.pem" CHAVE="$EB/tls/chave.pem" HSTS_SEGUNDOS=31536000 \
+        APP_NOVO="# (app novo desligado: WEBAPP_PUBLICAR=0 no .env — /app/ cai no 404)" || true
+    # O mesmo site com o app novo LIGADO (WEBAPP_PUBLICAR=1): o trecho do
+    # proxy para o Node incluído no servidor HTTPS.
+    renderizar "$VPS/nginx/unificar-app.conf" "$P/unificar-app.conf" WEBAPP_PORTA=3000 HSTS_SEGUNDOS=31536000 || true
+    sed "s|^    # (app novo desligado: WEBAPP_PUBLICAR=0 no .env — /app/ cai no 404)$|    include $P/unificar-app.conf;|" \
+        "$P/site.conf" >"$P/site-app.conf"
+    grep -q "include $P/unificar-app.conf;" "$P/site-app.conf" || { aviso "não achei a linha do app novo no site"; rc=1; }
     sed "s#include $ETC/nginx/unificar.conf;#include $P/site-teste.conf;#; s#pid $RUN/nginx.pid;#pid $P/nginx.pid;#" \
         "$ETC/nginx/nginx.conf" >"$P/nginx.conf"
     # O nginx -t abre (bind) as portas de verdade. Para o teste não encostar
     # em 80/443 desta máquina, e porque o contêiner do ensaio não tem IPv6,
     # a cópia testada troca só as linhas "listen"; o resto é o arquivo que
-    # vai para o VPS, byte a byte (site.conf).
-    sed -E 's/listen 80( |;)/listen 18081\1/; s/listen 443 /listen 18444 /; s/^( *)listen \[::\].*$/\1# (IPv6 fora do teste local)/' \
-        "$P/site.conf" >"$P/site-teste.conf"
-    nginx -t -c "$P/nginx.conf" 2>&1 | tail -2 || rc=1
+    # vai para o VPS, byte a byte (site.conf e site-app.conf).
+    local modo
+    for modo in site site-app; do
+        sed -E 's/listen 80( |;)/listen 18081\1/; s/listen 443 /listen 18444 /; s/^( *)listen \[::\].*$/\1# (IPv6 fora do teste local)/' \
+            "$P/$modo.conf" >"$P/site-teste.conf"
+        printf '    nginx -t (%s): ' "$([[ $modo == site ]] && echo 'app novo desligado' || echo 'app novo ligado')"
+        nginx -t -c "$P/nginx.conf" 2>&1 | tail -1 || rc=1
+    done
     renderizar "$VPS/php-fpm/unificar.conf" "$P/pool.d/unificar.conf" \
         POOL=unificar USUARIO_APP="$USUARIO_APP" USUARIO_WEB="$USUARIO_WEB" \
         FPM_SOCKET="$P/teste.sock" PHP_VERSAO=8.4 FPM_MAX_CHILDREN=24 FPM_LOG_DIR=/var/log \
@@ -338,12 +379,76 @@ validar_producao() {
             BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho \
             RESTIC_CACHE=/var/cache/unificar-restic || true
     done
+    # A unit do app novo com os valores de produção. NODE_BIN: um node que
+    # exista NESTA máquina (o verify confere o executável), como o PHP_BIN.
+    renderizar "$VPS/systemd/unificar-webapp.service" "$P/systemd/unificar-webapp.service" \
+        USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
+        NODE_BIN="$(command -v node)" UPLOADS_LAYOUTS=/srv/unificar/portal/uploads/layouts WEBAPP_PORTA=3000 \
+        WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
+        WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
     if SYSTEMD_UNIT_PATH="$P/systemd:" systemd-analyze verify "$P"/systemd/*.service "$P"/systemd/*.timer; then
-        ok "units de produção sem erro"
+        ok "units de produção sem erro (inclusive unificar-webapp.service)"
     else
         rc=1
     fi
+    # Nota de exposição do systemd para a unit do Node (informativa: o
+    # sandbox do Chromium impede alguns itens; ver o comentário na unit).
+    systemd-analyze security --offline=true "$P/systemd/unificar-webapp.service" 2>/dev/null \
+        | grep -E 'Overall exposure level' | sed 's/^/    unificar-webapp.service: /' || true
+    validar_redis "$P" || rc=1
+    validar_apparmor "$P" || rc=1
+    # O modelo do webapp.env preenche sem sobrar marcador (o pnpm test confere
+    # que o resultado é uma configuração de produção válida).
+    renderizar "$VPS/webapp/webapp.env.modelo" "$P/webapp.env" \
+        WEBAPP_PORTA=3000 APP_URL=https://portal.exemplo.com.br DB_USUARIO_WEBAPP=unificar_webapp \
+        DB_SENHA_WEBAPP=x DB_NOME=portal_unificado REDIS_URL=redis://:x@127.0.0.1:6379 REDIS_PREFIXO=unificar: \
+        SESSION_SECRET=x RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 WEBAPP_ATUAL=/srv/unificar/webapp/atual \
+        UPLOADS_DIR=/srv/unificar/portal/uploads PW_BROWSERS=/opt/unificar/pw-browsers || true
+    [[ -s $P/webapp.env ]] && ok "webapp.env.modelo preenchido sem marcador sobrando"
     return $rc
+}
+
+# O Redis aceita o unificar.conf? Um redis-server descartável numa porta alta,
+# com o arquivo de produção: responde com a senha, recusa sem ela, e os
+# valores valem.
+validar_redis() {
+    local P=$1 senha rc=0
+    msg "Redis lê o redis/unificar.conf (redis-server descartável na porta 16399)"
+    senha=$(openssl rand -hex 16)
+    renderizar "$VPS/redis/unificar.conf" "$P/redis-unificar.conf" REDIS_SENHA="$senha" || true
+    redis-server "$P/redis-unificar.conf" --port 16399 --daemonize yes --dir "$P" \
+        --pidfile "$P/redis.pid" --logfile "$P/redis.log" --save '' || { aviso "redis-server recusou o arquivo"; return 1; }
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do [[ -s $P/redis.pid ]] && break; sleep 0.3; done
+    if REDISCLI_AUTH=$senha redis-cli -p 16399 ping 2>/dev/null | grep -q PONG; then ok "PONG com a senha"; else aviso "sem PONG com a senha"; rc=1; fi
+    if redis-cli -p 16399 ping 2>&1 | grep -q NOAUTH; then ok "sem a senha: NOAUTH"; else aviso "respondeu sem senha"; rc=1; fi
+    local politica
+    politica=$(REDISCLI_AUTH=$senha redis-cli -p 16399 config get maxmemory-policy 2>/dev/null | tail -1)
+    if [[ $politica == noeviction ]]; then ok "maxmemory-policy noeviction"; else aviso "maxmemory-policy: $politica"; rc=1; fi
+    if REDISCLI_AUTH=$senha redis-cli -p 16399 config set dir /tmp 2>&1 | grep -qi 'protected'; then
+        ok "CONFIG SET dir recusado (enable-protected-configs no)"
+    else
+        aviso "CONFIG SET dir não foi recusado"; rc=1
+    fi
+    REDISCLI_AUTH=$senha redis-cli -p 16399 shutdown nosave >/dev/null 2>&1 || true
+    return $rc
+}
+
+# O perfil AppArmor do Chromium: se esta máquina tem o apparmor_parser, ele
+# compila o perfil sem carregar no kernel (-Q -K). Sem o parser, só avisa.
+validar_apparmor() {
+    local P=$1
+    msg "Perfil AppArmor do Chromium (apparmor/unificar-chromium)"
+    renderizar "$VPS/apparmor/unificar-chromium" "$P/apparmor-unificar-chromium" PW_BROWSERS=/opt/unificar/pw-browsers || true
+    if command -v apparmor_parser >/dev/null; then
+        if apparmor_parser -Q -K -T "$P/apparmor-unificar-chromium"; then
+            ok "apparmor_parser aceitou o perfil (compilado, não carregado)"
+        else
+            aviso "apparmor_parser recusou o perfil"; return 1
+        fi
+    else
+        aviso "apparmor_parser não está nesta máquina: perfil não compilado (o provisionar.sh compila e carrega no VPS)"
+    fi
 }
 
 validar() {
@@ -653,11 +758,19 @@ PHP_VERSAO=$PHP_VERSAO
 PHP_BIN=$PHP_BIN
 USUARIO_APP=$USUARIO_APP
 USUARIO_DEPLOY=$USUARIO_DEPLOY
+# O app novo ligado, como no VPS com WEBAPP_PUBLICAR=1: a simulação passa
+# pelo passo 2b (build) e diz o que faria.
+WEBAPP=1
+WEBAPP_BASE=$WEBAPP_BASE
+WEBAPP_PORTA=$WEBAPP_PORTA
+NODE_DIR=$NODE_DIR
+PNPM_CJS=$PNPM_CJS
+PW_BROWSERS=$PW_BROWSERS
 CONF
     chmod 0644 "$conf"
     msg "unificar-publicar --simular --ref ${alvo:0:7} (como $USUARIO_DEPLOY)"
     sudo -u "$USUARIO_DEPLOY" env UNIFICAR_PUBLICAR_CONF="$conf" HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
-        bash "$VPS/publicar.sh" --simular --ref "$alvo"
+        UNIFICAR_WEBAPP_LIB="$VPS/lib/webapp.sh" bash "$VPS/publicar.sh" --simular --ref "$alvo"
     # O primeiro deploy leva a versão da hospedagem, que pode ser anterior a
     # deploy/vps: o publicar.sh tem de cair no filtro instalado.
     local antigo
@@ -665,14 +778,434 @@ CONF
     if [[ -n $antigo ]] && ! git -c safe.directory="$clone" -C "$clone" cat-file -e "$antigo:deploy/vps/publicar.filtro" 2>/dev/null; then
         msg "unificar-publicar --simular --ref ${antigo:0:7} (commit SEM deploy/vps)"
         sudo -u "$USUARIO_DEPLOY" env UNIFICAR_PUBLICAR_CONF="$conf" UNIFICAR_LIB_DIR="$VPS" \
-            HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
+            UNIFICAR_WEBAPP_LIB="$VPS/lib/webapp.sh" HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
             bash "$VPS/publicar.sh" --simular --ref "$antigo"
     fi
 }
 
+# ---------------------------------------------------------------------------
+# App novo: o que o provisionar.sh (etapa webapp) e o publicar.sh fazem no
+# VPS, com as MESMAS funções (lib/webapp.sh) e os MESMOS modelos, nas pastas
+# do ensaio. Sem systemd aqui: o Node roda na imitação da caixa da unit
+# (subir_node_na_caixa), lendo dela o usuário, as ReadWritePaths, a UMask,
+# o EnvironmentFile e o ExecStart.
+
+# subir_node_na_caixa — o ExecStart da unificar-webapp.service preenchida,
+# em segundo plano, como o systemd o rodaria:
+#  - namespace de montagem próprio com a raiz SOMENTE LEITURA, menos as
+#    ReadWritePaths da unit (ProtectSystem=strict);
+#  - /tmp e /var/tmp próprios (PrivateTmp); /home e /root vazios (ProtectHome);
+#  - o EnvironmentFile lido como root, ANTES de trocar de usuário, e o
+#    ambiente limpo (env -i), como o systemd entrega;
+#  - o usuário da unit, sem poder ganhar privilégio (NoNewPrivileges) e sem
+#    nenhuma capability (CapabilityBoundingSet= vazio).
+# O PID gravado é o do próprio Node (cada passo faz exec do seguinte).
+subir_node_na_caixa() {
+    local unit=$ETC/systemd/unificar-webapp.service
+    [[ -f $unit ]] || erro "rode '$0 webapp' antes"
+    local rw=() linha p usuario dir_trab umask_unit envarq exec_start
+    while IFS= read -r linha; do
+        for p in ${linha#ReadWritePaths=}; do rw+=("${p#-}"); done
+    done < <(grep '^ReadWritePaths=' "$unit")
+    usuario=$(grep '^User=' "$unit" | cut -d= -f2)
+    dir_trab=$(grep '^WorkingDirectory=' "$unit" | cut -d= -f2-)
+    umask_unit=$(grep '^UMask=' "$unit" | cut -d= -f2)
+    envarq=$(grep '^EnvironmentFile=' "$unit" | cut -d= -f2-)
+    exec_start=$(grep '^ExecStart=' "$unit" | cut -d= -f2-)
+    : >"$LOG/webapp.log"
+    chmod 0600 "$LOG/webapp.log"
+    # shellcheck disable=SC2086  # o ExecStart é dividido em palavras, como o systemd faz
+    (
+        exec unshare -m -- bash -s -- "$usuario" "$umask_unit" "$dir_trab" "$envarq" "${#rw[@]}" "${rw[@]}" $exec_start <<'CAIXA'
+set -euo pipefail
+usuario=$1 umask_unit=$2 dir_trab=$3 envarq=$4 n=$5
+shift 5
+rw=("${@:1:$n}")
+shift "$n"
+mount --make-rprivate /
+for p in "${rw[@]}"; do
+    [[ -d $p ]] && mount --bind "$p" "$p"
+done
+mount -t tmpfs -o mode=1777,size=512m tmpfs /tmp
+mount -t tmpfs -o mode=1777,size=64m tmpfs /var/tmp
+mount -t tmpfs -o mode=0755,size=1m tmpfs /home
+mount -t tmpfs -o mode=0700,size=1m tmpfs /root
+mount -o remount,bind,ro /
+if touch /var/lib/.teste-caixa-$$ 2>/dev/null; then
+    rm -f /var/lib/.teste-caixa-$$
+    echo "ERRO: a caixa não ficou somente leitura" >&2
+    exit 97
+fi
+# EnvironmentFile: CHAVE=valor, aspas duplas retiradas, sem expansão.
+mapfile -t vars < <(grep -E '^[A-Z0-9_]+=' "$envarq" | sed -E 's/^([A-Z0-9_]+)="(.*)"$/\1=\2/')
+cd "$dir_trab"
+umask "$umask_unit"
+exec setpriv --reuid="$usuario" --regid="$usuario" --init-groups --no-new-privs \
+    --bounding-set=-all --inh-caps=-all -- \
+    env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/nonexistent USER="$usuario" LOGNAME="$usuario" LANG=C.UTF-8 "${vars[@]}" "$@"
+CAIXA
+    ) >>"$LOG/webapp.log" 2>&1 &
+    echo $! >"$RUN/webapp.pid"
+    if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 30; then
+        ok "Node no ar na caixa da unit: pid $(cat "$RUN/webapp.pid"), $(ps -o user= -p "$(cat "$RUN/webapp.pid")") em 127.0.0.1:$WEBAPP_PORTA"
+    else
+        tail -20 "$LOG/webapp.log" >&2
+        erro "o Node não respondeu no /healthz (log acima: $LOG/webapp.log)"
+    fi
+}
+
+parar_node() {
+    local pid
+    pid=$(cat "$RUN/webapp.pid" 2>/dev/null || true)
+    if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid"
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    fi
+    rm -f "$RUN/webapp.pid"
+}
+
+webapp() {
+    [[ -S $SOCK ]] || erro "o ensaio não está no ar (rode: $0 subir)"
+    msg "App novo: usuário $USUARIO_WEBAPP (o mesmo nome da produção)"
+    if ! id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
+        useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_WEBAPP"
+    fi
+    ok "$USUARIO_WEBAPP: sem shell, sem casa"
+
+    msg "Node, pnpm e Chromium com os resumos de webapp/versoes.conf (instalar_* do lib/webapp.sh)"
+    install -d -m 0755 "$OPT" "$OPT/node" "$OPT/pnpm" "$PW_BROWSERS"
+    install -d -m 0700 "$DOWNLOADS"
+    instalar_node "$OPT" "$DOWNLOADS"
+    instalar_pnpm "$OPT" "$DOWNLOADS"
+    instalar_chromium "$PW_BROWSERS" "$DOWNLOADS"
+
+    msg "Usuário $DB_USUARIO_WEBAPP@localhost com SÓ os privilégios de mariadb/webapp-privilegios.txt"
+    local senha_db=$ETC/db-webapp.senha
+    [[ -s $senha_db ]] || (umask 077; openssl rand -hex 24 >"$senha_db")
+    mariadb <<SQL
+CREATE USER IF NOT EXISTS '$DB_USUARIO_WEBAPP'@'localhost' IDENTIFIED BY '$(<"$senha_db")';
+ALTER USER '$DB_USUARIO_WEBAPP'@'localhost' IDENTIFIED BY '$(<"$senha_db")' WITH MAX_USER_CONNECTIONS 20;
+SQL
+    local sql
+    sql=$(webapp_sql_privilegios "$VPS/mariadb/webapp-privilegios.txt" "$DB" "$DB_USUARIO_WEBAPP")
+    mariadb <<<"$sql"
+    printf '%s\n' "$sql" | sed 's/^/    /'
+
+    msg "webapp.env do ensaio (o mesmo modelo, segredos gerados aqui)"
+    local sessao
+    sessao=$(openssl rand -hex 32)
+    # Os tetos por IP do contexto público contam o e2e inteiro, todo vindo de
+    # 127.0.0.1 (o mesmo ajuste do playwright.config.ts); o resto é o da
+    # produção. O Redis é o desta máquina (sem senha), com prefixo próprio.
+    (
+        umask 077
+        renderizar "$VPS/webapp/webapp.env.modelo" "$ETC/webapp.env" \
+            WEBAPP_PORTA="$WEBAPP_PORTA" APP_URL="$URL" \
+            DB_USUARIO_WEBAPP="$DB_USUARIO_WEBAPP" DB_SENHA_WEBAPP="$(<"$senha_db")" DB_NOME="$DB" \
+            REDIS_URL="redis://127.0.0.1:6379" REDIS_PREFIXO="unificar-ensaio-$(openssl rand -hex 3):" \
+            SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=300 RATE_LIMIT_PUBLICO=600 \
+            WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS"
+    ) || true
+    [[ -s $ETC/webapp.env ]] || erro "não consegui gerar $ETC/webapp.env"
+    chown root:root "$ETC/webapp.env"
+    chmod 0600 "$ETC/webapp.env"
+    ok "$ETC/webapp.env (root, 0600)"
+
+    msg "Unit unificar-webapp.service preenchida (para a caixa do ensaio e o systemd-analyze)"
+    renderizar "$VPS/systemd/unificar-webapp.service" "$ETC/systemd/unificar-webapp.service" \
+        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
+        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
+        WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
+    if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC/systemd/unificar-webapp.service"; then
+        ok "systemd-analyze verify sem erro"
+    else
+        erro "systemd-analyze verify reclamou da unit do app novo"
+    fi
+
+    msg "uploads/layouts gravável pelo Node (permissoes.sh com WEBAPP_PUBLICAR=1)"
+    UNIFICAR_ENV=/nao-existe BASE="$EB" RAIZ="$RAIZ" CONFIG_DIR="$CONFIG_DIR" SESSOES_DIR="$EB/sessoes" \
+        BACKUPS_DIR="$EB/backups" USUARIO_APP="$USUARIO_APP" USUARIO_DEPLOY="$USUARIO_DEPLOY" \
+        WEBAPP_PUBLICAR=1 USUARIO_WEBAPP="$USUARIO_WEBAPP" bash "$VPS/permissoes.sh"
+    ok "$(stat -c '%n %U:%G %a' "$RAIZ/uploads/layouts")"
+
+    msg "Build como o $USUARIO_DEPLOY (webapp_construir, o mesmo do unificar-publicar)"
+    install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 \
+        "$WEBAPP_BASE" "$WEBAPP_BASE/versoes" "$WEBAPP_BASE/construcao" "$WEBAPP_BASE/pnpm-store"
+    # A fonte: os arquivos do webapp/ que estão no git OU seriam commitados
+    # (a árvore de trabalho pode ter mudança ainda sem commit), nunca
+    # node_modules, dist ou um .env — como o git archive do publicar.sh.
+    local hash nome fonte
+    hash=$(cd "$REPO/webapp" && git -c safe.directory="$REPO" ls-files -co --exclude-standard -z \
+        | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
+    nome=ensaio-$hash
+    fonte=$WEBAPP_BASE/construcao/$nome
+    if [[ -f $WEBAPP_BASE/versoes/$nome/VERSAO ]]; then
+        ok "versão $nome já construída (a mesma árvore de trabalho)"
+    else
+        rm -rf -- "$fonte" "$WEBAPP_BASE/versoes/$nome"
+        install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 "$fonte"
+        git -c safe.directory="$REPO" -C "$REPO/webapp" ls-files -co --exclude-standard -z \
+            | rsync -a --from0 --files-from=- --chown="$USUARIO_DEPLOY:$USUARIO_DEPLOY" "$REPO/webapp/" "$fonte/"
+        # Se esta máquina sai por um proxy com CA própria (contêiner de teste),
+        # o deploy precisa dos dois para baixar do registro do npm. No VPS a
+        # saída é direta e nada disto existe.
+        local ambiente=() v
+        for v in HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy; do
+            [[ -n ${!v:-} ]] && ambiente+=("$v=${!v}")
+        done
+        if [[ -n ${NODE_EXTRA_CA_CERTS:-} && -r $NODE_EXTRA_CA_CERTS ]]; then
+            install -m 0644 "$NODE_EXTRA_CA_CERTS" "$RUN/ca-extra.crt"
+            ambiente+=("NODE_EXTRA_CA_CERTS=$RUN/ca-extra.crt" "npm_config_cafile=$RUN/ca-extra.crt")
+        fi
+        local inicio=$SECONDS
+        sudo -u "$USUARIO_DEPLOY" env "${ambiente[@]}" HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
+            NODE_DIR="$NODE_DIR" PNPM_CJS="$PNPM_CJS" PNPM_STORE="$WEBAPP_BASE/pnpm-store" \
+            VPS="$VPS" FONTE="$fonte" DESTINO="$WEBAPP_BASE/versoes/$nome" \
+            bash -c 'set -euo pipefail; source "$VPS/lib/comum.sh"; source "$VPS/lib/webapp.sh"; webapp_construir "$FONTE" "$DESTINO"'
+        printf '%s\n%s\n' "$nome" "árvore de trabalho de $(git -c safe.directory="$REPO" -C "$REPO" log -1 --format='%h %s')" \
+            | sudo -u "$USUARIO_DEPLOY" tee "$WEBAPP_BASE/versoes/$nome/VERSAO" >/dev/null
+        rm -rf -- "$fonte"
+        ok "versão $nome construída em $((SECONDS - inicio)) s ($(du -sh "$WEBAPP_BASE/versoes/$nome" | cut -f1))"
+    fi
+    NODE_DIR=$NODE_DIR webapp_conferir_chromium "$WEBAPP_BASE/versoes/$nome" "$PW_BROWSERS"
+    sudo -u "$USUARIO_DEPLOY" ln -sfn "versoes/$nome" "$WEBAPP_BASE/atual.novo"
+    sudo -u "$USUARIO_DEPLOY" mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
+    ok "atual → $(readlink "$WEBAPP_BASE/atual")"
+
+    msg "Nginx do ensaio com o app novo (unificar-app.conf incluído no site)"
+    renderizar "$VPS/nginx/unificar-app.conf" "$ETC/nginx/unificar-app.conf" \
+        WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 || true
+    APP_NOVO_ENSAIO="include $ETC/nginx/unificar-app.conf;" renderizar_tudo
+    nginx -t -c "$ETC/nginx/nginx.conf" 2>&1 | tail -1
+    nginx -s reload -c "$ETC/nginx/nginx.conf"
+    sleep 1
+
+    msg "Node na caixa da unit"
+    parar_node
+    subir_node_na_caixa
+    local cod
+    cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' "$URL/app/api/healthz" || true)
+    [[ $cod == 200 ]] || erro "pelo Nginx, $URL/app/api/healthz → HTTP $cod"
+    ok "pelo Nginx: $URL/app/ → Node ($cod no /healthz)"
+}
+
+# executar_como_webapp COMANDO... — como o usuário do Node, para conferir o
+# que ele NÃO consegue ler.
+como_webapp() {
+    setpriv --reuid="$USUARIO_WEBAPP" --regid="$USUARIO_WEBAPP" --init-groups -- "$@"
+}
+
+webapp_testar() {
+    local rc=0
+    if [[ ! -f $RUN/webapp.pid ]] || ! kill -0 "$(cat "$RUN/webapp.pid")" 2>/dev/null; then
+        erro "o Node do ensaio não está no ar (rode: $0 webapp)"
+    fi
+    : >"$LOG/unificar.access.log"
+
+    msg "e2e do Playwright contra $URL/app/ (o Nginx do ensaio na frente do Node e do PHP-FPM)"
+    # O mesmo e2e do pnpm e2e, sem subir servidor: E2E_URL aponta para o
+    # ensaio (webapp/apps/web/e2e/apoio/externo.ts). O preparar.ts cria as
+    # contas direto no banco do ensaio, como root (o Node usa o usuário dele).
+    (
+        cd "$REPO/webapp"
+        export E2E_URL="$URL/app/" E2E_INSEGURO=1 E2E_RESOLVER="$DOMINIO:127.0.0.1" DB_NAME="$DB"
+        export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$DOMINIO" no_proxy="${no_proxy:+$no_proxy,}$DOMINIO"
+        pnpm --filter @unificar/web exec playwright test --trace off
+    ) || rc=1
+
+    msg "O sandbox do Chromium do PDF, nos processos do Node da caixa"
+    conferir_sandbox_chromium || rc=1
+
+    msg "smoke-test.sh --app contra $URL"
+    bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
+        --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app "$URL" || rc=1
+
+    conferir_webapp_isolamento || rc=1
+    conferir_xff || rc=1
+    testar_sem_rastro_error_log || rc=1
+    return $rc
+}
+
+# O sandbox do Chromium no Node da caixa, conferido nos PROCESSOS: entra
+# como admin pela API, pede PDFs de um documento e, enquanto cada um é
+# gerado, olha os processos de renderização do usuário do Node — eles têm de
+# estar em user, pid e net próprios (e só esses: são os de RestrictNamespaces=
+# da unit) e com seccomp ligado; nenhum processo com --no-sandbox.
+conferir_sandbox_chromium() {
+    local rc=0 pid_node jar=$RUN/cookies-sandbox.txt csrf doc
+    pid_node=$(cat "$RUN/webapp.pid")
+    local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1")
+    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('admin', '127.0.0.1')"
+    csrf=$("${c[@]}" -c "$jar" -H 'Content-Type: application/json' -H "Origin: $URL" \
+        --data '{"login":"admin","senha":"Admin@12345"}' "$URL/app/api/auth/login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')
+    [[ -n $csrf ]] || { aviso "não consegui entrar como admin pela API"; return 1; }
+    doc=$(mariadb -N -B "$DB" -e "SELECT id FROM intra_documents ORDER BY id DESC LIMIT 1")
+    [[ -n $doc ]] || { aviso "nenhum documento para gerar PDF (o e2e rodou?)"; return 1; }
+    local renderer="" cod
+    for _ in 1 2 3 4 5 6 7 8; do
+        "${c[@]}" -b "$jar" -o "$RUN/sandbox.pdf" -w '%{http_code}' "$URL/app/api/intranet/documentos/$doc/pdf" >"$RUN/sandbox.cod" &
+        local pid_curl=$! i
+        for ((i = 0; i < 400; i++)); do
+            renderer=$(pgrep -u "$USUARIO_WEBAPP" -f -- '--type=renderer' | head -1 || true)
+            [[ -n $renderer ]] && break
+            kill -0 "$pid_curl" 2>/dev/null || break
+            sleep 0.01
+        done
+        if [[ -n $renderer ]]; then
+            local ns_r ns_n novos="" n seccomp
+            seccomp=$(awk '/^Seccomp:/ {print $2}' /proc/"$renderer"/status 2>/dev/null || true)
+            for n in user pid net mnt ipc uts cgroup; do
+                ns_r=$(readlink /proc/"$renderer"/ns/$n 2>/dev/null || true)
+                ns_n=$(readlink /proc/"$pid_node"/ns/$n)
+                [[ -n $ns_r && $ns_r != "$ns_n" ]] && novos+="$n "
+            done
+            wait "$pid_curl" || true
+            cod=$(cat "$RUN/sandbox.cod")
+            if [[ -n $seccomp ]]; then
+                if [[ ${novos% } == "user pid net" && $seccomp == 2 ]]; then
+                    ok "renderização do PDF (HTTP $cod) em namespaces próprios: ${novos% } (= RestrictNamespaces da unit), seccomp $seccomp"
+                else
+                    aviso "renderização do PDF: namespaces novos '${novos% }', seccomp '$seccomp'"; rc=1
+                fi
+                break
+            fi
+            renderer=""
+        else
+            wait "$pid_curl" || true
+        fi
+    done
+    [[ -n $renderer ]] || { aviso "não peguei um processo de renderização em 8 PDFs (HTTP $(cat "$RUN/sandbox.cod" 2>/dev/null))"; rc=1; }
+    if [[ $(head -c4 "$RUN/sandbox.pdf" 2>/dev/null) == %PDF ]]; then ok "o PDF saiu ($(stat -c %s "$RUN/sandbox.pdf") bytes)"; else aviso "a resposta não é um PDF"; rc=1; fi
+    if pgrep -u "$USUARIO_WEBAPP" -f -- '--no-sandbox' >/dev/null; then
+        aviso "há Chromium com --no-sandbox"; rc=1
+    else
+        ok "nenhum processo do Chromium com --no-sandbox"
+    fi
+    rm -f -- "$jar" "$RUN/sandbox.pdf" "$RUN/sandbox.cod"
+    return $rc
+}
+
+conferir_webapp_isolamento() {
+    local rc=0 f
+    msg "Isolamento do Node: porta, arquivos e banco"
+    if ss -ltnpH "sport = :$WEBAPP_PORTA" | awk '{print $4}' | grep -qvx "127.0.0.1:$WEBAPP_PORTA"; then
+        aviso "o Node escuta fora do loopback: $(ss -ltnH "sport = :$WEBAPP_PORTA" | awk '{print $4}')"; rc=1
+    else
+        ok "o Node escuta só em 127.0.0.1:$WEBAPP_PORTA"
+    fi
+    for f in "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$RAIZ/storage/logs" "$RAIZ/uploads/chat/attachments" "$EB/backups"; do
+        if como_webapp ls "$f" >/dev/null 2>&1 || como_webapp head -c1 "$f" >/dev/null 2>&1; then
+            aviso "o usuário do Node lê $f"; rc=1
+        else
+            ok "o usuário do Node NÃO lê $f"
+        fi
+    done
+    if como_webapp touch "$RAIZ/uploads/layouts/.teste-$$" 2>/dev/null; then
+        rm -f "$RAIZ/uploads/layouts/.teste-$$"
+        ok "o usuário do Node grava em uploads/layouts (grupo $USUARIO_WEBAPP, 0775)"
+    else
+        aviso "o usuário do Node não grava em uploads/layouts"; rc=1
+    fi
+    if como_webapp touch "$RAIZ/uploads/branding/.teste-$$" 2>/dev/null; then
+        rm -f "$RAIZ/uploads/branding/.teste-$$"; aviso "o usuário do Node grava em uploads/branding"; rc=1
+    else
+        ok "o usuário do Node NÃO grava no resto de uploads/ (branding)"
+    fi
+    local senha resp
+    senha=$(<"$ETC/db-webapp.senha")
+    resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e 'SELECT COUNT(*) FROM rh_employees' 2>&1 || true)
+    if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: SELECT em rh_employees recusado"; else aviso "rh_employees: $resp"; rc=1; fi
+    resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e 'SELECT title FROM doc_documents LIMIT 1' 2>&1 || true)
+    if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: conteúdo de doc_documents recusado (só layout_id)"; else aviso "doc_documents: $resp"; rc=1; fi
+    return $rc
+}
+
+# X-Forwarded-For forjado não chega ao Node: o Nginx manda $remote_addr. Um
+# login errado com o cabeçalho inventado deixa em login_attempts o IP de
+# verdade (127.0.0.1), e nunca o inventado.
+conferir_xff() {
+    local rc=0 falso=203.0.113.$((RANDOM % 200 + 20)) cod
+    msg "X-Forwarded-For forjado pelo cliente (o Node tem de ver o IP real)"
+    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('127.0.0.1', '$falso', 'ninguem-ensaio-xff')"
+    cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' \
+        -H 'Content-Type: application/json' -H "Origin: $URL" -H "X-Forwarded-For: $falso" -H "X-Real-IP: $falso" \
+        --data '{"login":"ninguem-ensaio-xff","senha":"errada"}' "$URL/app/api/auth/login" || true)
+    printf '    login errado com X-Forwarded-For: %s → HTTP %s\n' "$falso" "$cod"
+    local ips
+    # Sem filtro de hora: o Node grava no fuso -03:00 da sessão dele, e o
+    # NOW() deste cliente é o do servidor. As linhas foram zeradas acima.
+    ips=$(mariadb -N -B "$DB" -e "SELECT identifier FROM login_attempts WHERE identifier IN ('127.0.0.1', '$falso')")
+    if grep -qxF "$falso" <<<"$ips"; then
+        aviso "o IP forjado $falso foi parar em login_attempts"; rc=1
+    elif grep -qxF 127.0.0.1 <<<"$ips"; then
+        ok "login_attempts registrou 127.0.0.1 (o \$remote_addr), não o $falso forjado"
+    else
+        aviso "nenhuma tentativa registrada (o teste não prova nada): $ips"; rc=1
+    fi
+    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('127.0.0.1', 'ninguem-ensaio-xff')"
+    return $rc
+}
+
+# O canal sem rastro do app novo fora dos DOIS logs do Nginx, provocando os
+# erros que mais acontecem: 413 (corpo grande demais) e 502 (Node fora). Os
+# controles (a mesma coisa em /app/api/ comum) TÊM de aparecer no error_log.
+testar_sem_rastro_error_log() {
+    local rc=0 elog=$LOG/unificar.error.log m antes corpo cod
+    msg "Canal sem rastro (/app/api/sem-rastro) fora do error_log: 413 e 502 provocados"
+    m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+    antes=$(stat -c %s "$elog" 2>/dev/null || echo 0)
+    local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}')
+    corpo=$RUN/corpo-grande.bin
+    truncate -s 2M "$corpo"
+    cod=$("${c[@]}" -H "Origin: $URL" --data-binary "@$corpo" "$URL/app/api/sem-rastro/rh/denuncia?marca=den-$m" || true)
+    printf '    413 no canal (2 MB > 1m): HTTP %s\n' "$cod"
+    [[ $cod == 413 ]] || { aviso "esperado 413"; rc=1; }
+    truncate -s 73M "$corpo"
+    cod=$("${c[@]}" -H "Origin: $URL" --data-binary "@$corpo" "$URL/app/api/intranet/documentos?marca=ctl-$m" || true)
+    printf '    413 numa rota comum (73 MB > 72m, controle): HTTP %s\n' "$cod"
+    rm -f "$corpo"
+
+    parar_node
+    local u
+    for u in "app/api/sem-rastro/rh/denuncia?protocolo=X&chave=chave-$m&marca=den-$m" \
+             "app/api/sem-rastro?marca=den-$m" "app/api/%73em-rastro/x?marca=den-$m"; do
+        cod=$("${c[@]}" -A "ua-den-$m" "$URL/$u" || true)
+        printf '    Node fora, /%s: HTTP %s\n' "${u%%\?*}" "$cod"
+    done
+    cod=$("${c[@]}" -D "$RUN/cab-fora.txt" "$URL/app/api/healthz?marca=ctl-$m" || true)
+    printf '    Node fora, /app/api/healthz (controle): HTTP %s (%s)\n' "$cod" \
+        "$(grep -i '^retry-after' "$RUN/cab-fora.txt" | tr -d '\r' || echo 'sem Retry-After')"
+    [[ $cod == 503 ]] || { aviso "esperado 503 da página de 'fora do ar'"; rc=1; }
+    rm -f "$RUN/cab-fora.txt"
+    subir_node_na_caixa
+
+    local novo
+    novo=$(tail -c +"$((antes + 1))" "$elog" 2>/dev/null || true)
+    if [[ $(grep -c "ctl-$m" <<<"$novo") -ge 2 ]]; then
+        ok "o 413 e o 502 da rota comum ESTÃO no error_log (o log certo está sendo lido)"
+    else
+        aviso "os controles não apareceram no error_log: o teste não prova nada"; rc=1
+    fi
+    if grep -qE "den-$m|chave-$m|sem-rastro|%73em" <<<"$novo"; then
+        aviso "um pedido do canal sem rastro apareceu no error_log:"
+        grep -E "den-$m|chave-$m|sem-rastro|%73em" <<<"$novo" | sed 's/^/      /' >&2
+        rc=1
+    else
+        ok "nenhum pedido do canal sem rastro (413 e 502) foi para o error_log"
+    fi
+    if grep -qE "den-$m|ua-den-$m" "$LOG/unificar.access.log"; then
+        aviso "um pedido do canal sem rastro apareceu no access log"; rc=1
+    else
+        ok "nem para o access log"
+    fi
+    return $rc
+}
+
 limpar() {
     parar || true
-    mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`" || true
+    mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_WEBAPP'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`" || true
     rm -rf -- "${EB:?}" "${EB:?}-restauro"
     ok "pasta $EB e usuário do banco removidos (o banco $DB fica: apague com DROP DATABASE se quiser)"
 }
@@ -684,6 +1217,8 @@ case ${1:-} in
     cron) cron ;;
     backup) backup ;;
     publicar) publicar ;;
+    webapp) webapp ;;
+    webapp-testar) webapp_testar ;;
     parar) parar ;;
     limpar) limpar ;;
     tudo)
@@ -697,5 +1232,14 @@ case ${1:-} in
         publicar || rc=1
         parar
         exit $rc ;;
-    *) sed -n '11,20p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
+    tudo-webapp)
+        shift
+        rc=0
+        subir "$@" || rc=1
+        validar || rc=1
+        webapp || rc=1
+        webapp_testar || rc=1
+        parar
+        exit $rc ;;
+    *) sed -n '11,27p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
 esac

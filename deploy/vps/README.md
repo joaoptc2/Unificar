@@ -35,6 +35,7 @@ sistema atrás desses mesmos modelos antes de qualquer coisa tocar a produção.
 17. [Ensaio local](#17-ensaio-local)
 18. [Diagnóstico](#18-diagnóstico)
 19. [Depois: a convivência com o Node](#19-depois-a-convivência-com-o-node)
+20. [App novo (/app): publicação opcional do Node](#20-app-novo-app-publicação-opcional-do-node)
 
 ---
 
@@ -102,7 +103,16 @@ uma regra do Nginx sumir, o disco recusa (é a segunda tranca que os
 | `conferir-telas.sh` | entra no portal e abre as telas de cada módulo |
 | `hospedagem-antiga/` | o `.htaccess` e a página de aviso que congelam a hospedagem no corte |
 | `ensaio/ensaio-local.sh` | sobe tudo localmente (portas 18080/18443) e roda todas as conferências |
-| `fail2ban/`, `apt/`, `sudoers/`, `lib/` | peças menores usadas pelo `provisionar.sh` |
+| `fail2ban/`, `apt/`, `sudoers/`, `lib/comum.sh` | peças menores usadas pelo `provisionar.sh` |
+| **App novo (opcional, seção 20)** | |
+| `webapp/versoes.conf` | versões e resumos (sha256/sha512) fixos do Node, do pnpm e do Chromium |
+| `webapp/webapp.env.modelo` | modelo do `/etc/unificar/webapp.env` (gerado uma vez, com os segredos do Node) |
+| `systemd/unificar-webapp.service` | a unit do Node (usuário próprio, caixa, limites de memória) |
+| `nginx/unificar-app.conf` | o proxy de `/app/` para o Node e o canal sem rastro; vai para `/etc/nginx/snippets/` |
+| `mariadb/webapp-privilegios.txt` | as tabelas (e operações) que o usuário do MariaDB do Node pode tocar |
+| `redis/unificar.conf` | Redis só em localhost, com senha, `noeviction` |
+| `apparmor/unificar-chromium` | o perfil que libera o sandbox do Chromium no Ubuntu 24.04 |
+| `lib/webapp.sh` | downloads conferidos, privilégios do banco, build e troca de versão (provisionar, publicar e ensaio) |
 
 Os modelos têm marcadores entre `@@`. Quem os preenche é sempre a mesma
 função (`renderizar`, em `lib/comum.sh`), que **recusa gravar** se sobrar
@@ -122,9 +132,9 @@ ensaio local.
 | Região | **São Paulo** (latência para o hospital e LGPD) | idem |
 
 Por que 8 GB: o PHP sozinho cabe em 4 GB (24 processos de ~60 MB ≈ 1,5 GB,
-`innodb_buffer_pool_size` de 1 GB, sistema e cache de disco). A etapa
-seguinte põe ao lado Node + Redis + BullMQ + Gotenberg (que é um Chromium:
-~1 GB por conversão em paralelo). No `.env` os dois perfis estão anotados:
+`innodb_buffer_pool_size` de 1 GB, sistema e cache de disco). O app novo
+(seção 20) põe ao lado o Node, o Redis e o Chromium que gera o PDF, dentro
+da mesma unit, com teto de 1,5 GB (medido: pico de ~560 MB). No `.env` os dois perfis estão anotados:
 4 GB → `INNODB_BUFFER_POOL=1G`, `FPM_MAX_CHILDREN=24`; 8 GB → `2G` e `24`.
 Meça antes de mexer: o `php-fpm/unificar.conf` tem a conta e o comando.
 
@@ -947,10 +957,11 @@ muda e as portas comuns ficam livres). Depois:
 | `testar` | smoke test completo (iscas `.css` nas pastas internas, arquivos de tipo desconhecido na pasta do código, link em `uploads/`, `.php` plantado em `uploads/`, Host forjado em HTTPS), access log sem as rotas de denúncia, login como admin e as telas de cada módulo sem erro do PHP; e o **error_log** sem o canal de denúncias com um 413 e um 502 provocados de verdade (o teste derruba e sobe o FPM do ensaio) |
 | `cron` | o `ExecStart` da unit, como `unificar`, numa caixa com a raiz somente leitura e só as `ReadWritePaths` da unit liberadas; a trava barrando a segunda execução |
 | `backup` | `backup.sh` dentro da caixa da unit, segundo backup incremental, ping de monitoramento, `--conferir` e `restaurar-ensaio.sh` com contagem por tabela |
-| `publicar` | o `publicar.sh --simular` de verdade, como `deploy`, a partir de um clone |
+| `publicar` | o `publicar.sh --simular` de verdade, como `deploy`, a partir de um clone (com o app novo ligado: o passo 2b diz o que construiria; um commit sem `webapp/` é avisado) |
+| `webapp`, `webapp-testar` | o app novo: Node, pnpm e Chromium conferidos, build como `deploy`, Node na caixa da unit atrás do Nginx, e2e + smoke `--app` + sandbox, isolamento e canal sem rastro (seção 20) |
 
-`ensaio-local.sh parar` para o Nginx e o PHP-FPM do ensaio; `limpar` apaga a
-pasta e o usuário do banco.
+`ensaio-local.sh parar` para o Nginx, o PHP-FPM e o Node do ensaio; `limpar`
+apaga a pasta e os usuários do banco.
 
 ---
 
@@ -985,9 +996,283 @@ transição — é assunto do `webapp/`, não deste runbook. O que importa aqui:
 RAM para os dois (seção 3), o pool do PHP com usuário próprio (o Node terá o
 dele) e as regras de negação do Nginx já cobrindo `webapp/`.
 
-Hoje este Nginx não encaminha nada para `/app/` (cai no `location /` e dá
-404). Quando o piloto for publicado, use o bloco da §8 de
-`webapp/docs/arquitetura.md`. Ele não é opcional: inclui
-`location ^~ /app/api/sem-rastro/ { access_log off; }` e
-`X-Forwarded-For $remote_addr`. Sem isso, o access log comum gravaria o IP de
-quem usa o canal de denúncias no código novo.
+Com `WEBAPP_PUBLICAR=0` (o padrão) este Nginx não encaminha nada para
+`/app/` (cai no `location /` e dá 404). A publicação do Node, quando for a
+hora, está na seção 20 — o bloco da §8 de `webapp/docs/arquitetura.md`, com o
+canal sem rastro fora dos dois logs e `X-Forwarded-For $remote_addr`.
+
+---
+
+## 20. App novo (/app): publicação opcional do Node
+
+O código novo (`webapp/`: API Fastify + PWA React) roda **ao lado** do PHP,
+no mesmo domínio e no mesmo banco, sob `/app/`. É **opcional** e começa
+desligado: com `WEBAPP_PUBLICAR=0` no `.env` (o padrão) nada do que está
+abaixo é instalado, o site do Nginx sai igual ao de antes (`/app/` dá 404),
+o `unificar-publicar` só publica o PHP e o `smoke-test.sh` só confere o PHP.
+Ligado ou desligado, **nenhuma regra do PHP muda**: o Node só recebe
+`/app/`, tem usuário, banco (usuário próprio) e processo próprios.
+
+```
+            Nginx (443)
+   /app/ ───────┼──────────────── resto do domínio
+        │       │                         │
+ 127.0.0.1:3000 │                   PHP-FPM (pool unificar)
+ unificar-webapp.service                  │
+ (Node + Chromium do PDF)                 │
+   │  usuário unificar-webapp             │
+   ├── MariaDB: usuário unificar_webapp (só as tabelas da lista) ─┤ mesmo banco
+   └── Redis 127.0.0.1:6379, com senha (sessões)
+```
+
+### Decisão: o build roda NO SERVIDOR
+
+O `unificar-publicar` constrói o `webapp/` do mesmo commit no próprio VPS,
+como o usuário `deploy`. Por quê, e não um pacote pronto vindo de fora:
+
+- **A origem já é o git.** O PHP é publicado a partir de um clone; o app
+  novo vem do MESMO commit (`git archive`), sem um segundo canal de
+  entrega para proteger (um pacote copiado de um notebook não tem
+  procedência; um artefato de CI assinado exigiria uma CI com armazenamento
+  e assinatura que ainda não existe).
+- **Cada pacote é conferido.** `pnpm install --frozen-lockfile` instala
+  exatamente o `pnpm-lock.yaml` do commit, conferindo o sha512 de cada
+  pacote; scripts de instalação, só os do esbuild (pnpm 10 +
+  `onlyBuiltDependencies`).
+- **Binários da plataforma certa.** `@node-rs/bcrypt` e o esbuild têm
+  binário por sistema; instalados no próprio servidor, são os do Ubuntu
+  24.04 x86_64, sem risco de um build feito em outra máquina.
+- **O que roda não carrega o build.** `pnpm deploy --prod` monta a versão
+  só com as dependências de produção (`versoes/<commit>/api`) e o build do
+  web (`versoes/<commit>/web`); Vite, TypeScript e Vitest ficam na pasta de
+  construção, que o serviço nem lê.
+
+O custo: o VPS precisa alcançar o registro do npm na hora de publicar (a
+saída já é liberada pelo ufw) e o build pesa pouco: medido, ~600 MB de pico
+por ~4 s (no ensaio, 10–11 s com o install e o deploy; teto de 2 GB de
+pilha). Quando houver CI com artefato assinado, trocar é mudar só o passo 2b
+do `publicar.sh`.
+
+### Arrumação no disco
+
+| Caminho | Dono | O que é |
+|---|---|---|
+| `/opt/unificar/node/v22.23.5` (+ link `atual`) | root 0755 | Node, do tarball oficial conferido |
+| `/opt/unificar/pnpm/10.28.0` | root 0755 | pnpm, do registro do npm conferido (só quem constrói usa) |
+| `/opt/unificar/pw-browsers/chromium_headless_shell-1243` | root 0755 | Chromium do PDF (Chrome for Testing), conferido |
+| `/srv/unificar/webapp/versoes/<commit>/{api,web}` | `deploy` 0755 | versões publicadas (imutáveis; as 3 últimas ficam) |
+| `/srv/unificar/webapp/atual` → `versoes/<commit>` | `deploy` | a versão no ar (trocada de uma vez) |
+| `/srv/unificar/webapp/construcao/`, `pnpm-store/` | `deploy` | pasta de build (apagada no fim) e cache do pnpm |
+| `/etc/unificar/webapp.env` | root 0600 | ambiente do Node, com os segredos (seção abaixo) |
+| `/etc/systemd/system/unificar-webapp.service` | root | a unit |
+| `/etc/nginx/snippets/unificar-app.conf` | root | o proxy de `/app/` |
+| `/etc/redis/unificar.conf` | root:redis 0640 | Redis só local, com a senha |
+| `/etc/apparmor.d/unificar-chromium` | root | perfil do sandbox do Chromium |
+| `/srv/unificar/portal/uploads/layouts` | `unificar:unificar-webapp` 0775 | a ÚNICA pasta em que o Node grava (as imagens dos layouts, as mesmas do PHP) |
+
+### Ligar
+
+```bash
+# 1. No /etc/unificar/unificar.env:  WEBAPP_PUBLICAR=1  (o resto tem padrão)
+sudoedit /etc/unificar/unificar.env
+# 2. Instalar o que o Node precisa e regravar Nginx, sudoers e scripts
+#    (pastas: aplica o grupo do Node em uploads/layouts)
+sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp,nginx,scripts,sudoers,pastas
+# 3. Guardar o /etc/unificar/webapp.env (gerado agora) no cofre de senhas.
+#    Conferir APP_NAME e, se o portal usa Moodle, o bloco MOODLE_* (e rodar
+#    "--somente webapp" de novo: libera a rede de saída da unit).
+# 4. Publicar (como deploy): constrói o webapp/ do commit, sobe o serviço
+sudo -iu deploy unificar-publicar
+# 5. Conferir
+unificar-smoke-test --app https://<DOMINIO>
+```
+
+A etapa `webapp` do `provisionar.sh`, na ordem:
+
+| Passo | O quê |
+|---|---|
+| arquitetura | só x86_64 (o Chrome for Testing não tem Linux arm64) |
+| usuário | `unificar-webapp`: sistema, sem shell, sem casa, não é dono de nada |
+| pacotes | as bibliotecas do headless shell (a lista do playwright-core 1.63 para o 24.04, sem rodar o `install-deps` de terceiro como root), as fontes da §5.5 da especificação (`fonts-liberation2`, `fonts-crosextra-carlito`, `-caladea`, `fonts-dejavu-core`; nada de `ttf-mscorefonts`, por licença) e o `redis-server` |
+| Node, pnpm, Chromium | baixados por https e **conferidos contra os resumos de `webapp/versoes.conf`** antes de extrair; arquivo que não bate é apagado e nada é instalado |
+| AppArmor | o perfil `unificar-chromium` (`userns` só para o headless shell; ver abaixo) |
+| `webapp.env` | gerado UMA vez, com `SESSION_SECRET`, a senha do MariaDB e a do Redis aleatórias (`openssl rand -hex`); depois, nunca reescrito |
+| Redis | `/etc/redis/unificar.conf` + `include` no fim do `redis.conf`; confere PONG com a senha e que nada escuta fora do loopback |
+| banco | usuário `unificar_webapp@localhost` (`MAX_USER_CONNECTIONS 20`) com `REVOKE ALL` e um `GRANT` por linha de `mariadb/webapp-privilegios.txt` |
+| pastas | `/srv/unificar/webapp/*` do deploy; `unificar-permissoes` (grupo do Node em `uploads/layouts`) |
+| unit | `unificar-webapp.service` + `systemd-analyze verify`; sobe se já houver versão publicada e espera o `/healthz` |
+
+### Fontes verificáveis
+
+Os resumos estão em `webapp/versoes.conf`, com a procedência anotada:
+
+- **Node 22.23.5** (LTS de manutenção até 30/04/2027, a versão dos testes):
+  o sha256 do `SHASUMS256.txt` de nodejs.org, cuja assinatura foi conferida
+  com o gpg contra as chaves da equipe de release do Node.
+- **pnpm 10.28.0**: o `integrity` (sha512) que o registro do npm publica, o
+  mesmo formato do lockfile; tem de ser o `packageManager` do
+  `webapp/package.json` (senão o pnpm 10 trocaria de versão sozinho).
+- **Chromium 153.0.8010.12 / revisão 1243**: o headless shell que o
+  playwright-core 1.63.0 usa, do bucket oficial do Chrome for Testing
+  (Google); o md5 do próprio Google Cloud Storage bateu com o arquivo.
+
+O `pnpm test` (`apps/api/test/unidade/implantacao.test.ts`) falha se o pnpm
+fixado não for o do `packageManager` ou se o Chromium não for o que o
+playwright-core do lockfile procura. Trocar de versão: os três campos
+juntos, conferidos do mesmo jeito, e o ensaio local antes.
+
+### A unit (`unificar-webapp.service`)
+
+- usuário `unificar-webapp`; `EnvironmentFile=/etc/unificar/webapp.env` (o
+  systemd lê como root; o processo não lê o arquivo);
+- `ProtectSystem=strict` com `ReadWritePaths` **só** em `uploads/layouts`;
+  `ProtectHome`, `PrivateTmp` (o perfil temporário do Chromium),
+  `PrivateDevices`, `NoNewPrivileges`, nenhuma capability, `ProtectKernel*`,
+  `ProtectProc=invisible`, `RestrictSUIDSGID`, `LockPersonality`;
+- `RestrictNamespaces=user pid net` — exatamente os três que o sandbox do
+  Chromium cria (o ensaio conferiu nos processos);
+- `MemoryHigh=1G`, `MemoryMax=1536M` (Node + Chromium; `.env`),
+  `TasksMax=512`, `LimitCORE=0` (core dump teria dados de saúde),
+  `OOMScoreAdjust=300` (num aperto da máquina, morre antes do MariaDB e do
+  PHP), `CPUWeight=50`;
+- com o Moodle desligado no `webapp.env`, `IPAddressDeny=any` +
+  `IPAddressAllow=localhost`: o Node não fala com nada fora da máquina;
+- de fora, de propósito (motivo na unit): `MemoryDenyWriteExecute` (o JIT do
+  V8), `SystemCallFilter` (o Chromium põe o próprio seccomp e usa chroot e
+  namespaces), `ProcSubset`/`PrivateUsers` (impediriam o sandbox).
+- `systemd-analyze security`: **3.2 OK**.
+
+### Banco: usuário próprio, privilégio mínimo
+
+`mariadb/webapp-privilegios.txt` lista as tabelas do schema Drizzle
+(`webapp/packages/db/src/schema`) com as operações que a API faz em cada uma
+— `users` (SELECT, INSERT só para o 1º login pelo Moodle, UPDATE),
+`login_attempts` (SELECT, INSERT, DELETE), `audit_log` (só INSERT), as da
+Intranet, e o resto só leitura — e duas tabelas dos Documentos lidas só para
+contar, **só nas colunas usadas** (`doc_documents.layout_id`,
+`doc_hospitals.is_active/deleted_at`). Fora da lista, o Node não enxerga
+nada: RH, enfermagem, documentos e a leitura da auditoria são recusados pelo
+banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
+
+Dois testes do `pnpm test` (`apps/api/test/integracao/usuario-do-banco.test.ts`)
+montam esses mesmos GRANT num usuário descartável: a lista tem de cobrir o
+schema Drizzle; com ela, a API faz login e exclui layout; fora dela, o banco
+recusa. E o código que lia tabela de outro módulo com `try/catch` agora só
+engole **tabela ausente** — permissão negada sobe (antes, um GRANT faltando
+faria a exclusão de um layout em uso nos Documentos apagá-lo em vez de
+desativá-lo; o teste prova). No ensaio, o e2e inteiro roda com esse usuário.
+
+### Redis
+
+Só `127.0.0.1`/`::1`, `protected-mode`, **com senha** (no PHP legado da mesma
+máquina, um furo que alcançasse o Redis sem senha poderia forjar sessão do
+app novo), `maxmemory 256mb` com `noeviction` (sessão não some calada) e
+`enable-protected-configs/debug/module no` explícitos.
+
+### Chromium do PDF
+
+O motor decidido na especificação (`webapp/docs/piloto-intranet.md`, §5): o
+headless shell dentro do processo da API, com as proteções de lá (JavaScript
+da página desligado, quatro camadas contra rede, fila, tempos e tamanhos) e
+**sandbox sempre ligado** (a API recusa `PDF_SEM_SANDBOX` em produção). No
+Ubuntu 24.04, `kernel.apparmor_restrict_unprivileged_userns=1` impede o
+sandbox de um programa sem perfil: o `apparmor/unificar-chromium` é o mesmo
+desenho que o Ubuntu usa para o Chrome (`flags=(unconfined)` + `userns`), só
+para o executável em `/opt/unificar/pw-browsers`, que só o root grava. O
+sysctl fica como está.
+
+### Nginx (`unificar-app.conf`)
+
+O bloco da §8 da arquitetura, incluído no servidor HTTPS só com o app
+ligado, com os acertos que o ensaio pediu:
+
+- `location ^~ /app/` → `127.0.0.1:3000`, `X-Forwarded-For $remote_addr`
+  (nunca o do cliente), `X-Forwarded-Host/Real-IP/Forwarded` do cliente
+  apagados; corpo até 72 MB (o maior que a API aceita: salvar documento);
+  resposta grande sem arquivo temporário do Nginx; arquivo oculto sob
+  `/app/` negado (o Node responderia o shell a qualquer caminho);
+- **nenhuma CSP** nem cabeçalho de segurança do Nginx por cima dos do Node —
+  exceto o **HSTS**, cujo dono é o Nginx no domínio inteiro (o do Node é
+  escondido): os degraus da seção 9 valem para `/app/` também;
+- Node fora do ar: 503 curto, em português, sem cache (em vez da página do
+  Nginx);
+- **canal sem rastro** em `location ^~ /app/api/sem-rastro` — **sem a barra
+  final** (o Fastify atende `/app/api/sem-rastro` sem barra no mesmo
+  contexto) —, `access_log off`, `error_log /dev/null` (um 502 ou 413
+  gravaria IP e caminho) e os cabeçalhos que identificam quem pede
+  (`X-Forwarded-For`, cookie, `User-Agent`, `Referer`...) **apagados aqui**:
+  só omitir o `proxy_set_header` faria o Nginx repassar os do cliente.
+
+### Publicar, voltar atrás, desligar
+
+Com `WEBAPP=1` no `publicar.conf`, o `unificar-publicar` ganha dois passos:
+**2b** constrói `versoes/<commit>` ANTES de tocar em qualquer coisa (build
+quebrado = nada publicado, nem o PHP; versão já construída é reaproveitada) e
+confere que o Chromium que ela pede está instalado; **7b**, depois do PHP,
+troca o link `atual`, reinicia o `unificar-webapp` e espera o `/healthz` —
+se não subir, o link volta para a versão anterior e o serviço é reiniciado
+nela. O smoke test do fim ganha `--app`. O Node nunca migra banco.
+
+- **Só o PHP desta vez**: `unificar-publicar --sem-webapp`.
+- **Voltar o app novo**: `unificar-publicar --ref <commit anterior>` (a
+  versão ainda está em `versoes/`: sem build). À mão, em emergência:
+  `ln -sfn versoes/<commit> /srv/unificar/webapp/atual && sudo systemctl restart unificar-webapp`.
+- **Desligar**: `WEBAPP_PUBLICAR=0` e
+  `sudo provisionar.sh --somente webapp,nginx,sudoers,scripts,pastas`: o
+  serviço para, `/app/` volta ao 404 e `uploads/layouts` volta a ser só do
+  PHP. Versões, `webapp.env` e o usuário do banco ficam (apague à mão, se for
+  definitivo: `DROP USER 'unificar_webapp'@'localhost'`).
+- Um restart deixa `/app/` fora por ~1 s (medido no ensaio: da partida ao
+  `/healthz` ok, 1,1 s; nesse meio tempo o Nginx responde o 503 de "fora do
+  ar"); o PHP não percebe.
+
+### Diagnóstico do app novo
+
+| Sintoma | Onde olhar |
+|---|---|
+| `/app/` mostra "O app novo está fora do ar" | `systemctl status unificar-webapp`; `journalctl -u unificar-webapp -n 80` (configuração inválida aparece aqui, com a chave) |
+| `/healthz` com `"banco":false` | o usuário do banco: `sudo provisionar.sh --somente webapp`; senha do `webapp.env` × `ALTER USER` |
+| erro 500 e "command denied" no journal | uma rota nova toca tabela fora de `webapp-privilegios.txt`: acrescente a linha (com o motivo) e rode `--somente webapp` |
+| PDF falha com "No usable sandbox" | perfil AppArmor: `sudo aa-status \| grep unificar-chromium`; `--somente webapp` recarrega |
+| logo dos layouts não grava | `ls -ld /srv/unificar/portal/uploads/layouts` (tem de ser `unificar:unificar-webapp 775`): `sudo unificar-permissoes` |
+| build falha no publicar | a saída do pnpm acima do erro; `--sem-webapp` publica só o PHP enquanto isso |
+
+### Ensaio local do app novo
+
+```bash
+sudo deploy/vps/ensaio/ensaio-local.sh subir
+sudo deploy/vps/ensaio/ensaio-local.sh validar        # + unit, Nginx com e sem /app/, Redis, AppArmor
+sudo deploy/vps/ensaio/ensaio-local.sh webapp         # instala, constrói e sobe o Node (3103)
+sudo deploy/vps/ensaio/ensaio-local.sh webapp-testar  # e2e + smoke --app + conferências
+sudo deploy/vps/ensaio/ensaio-local.sh parar
+# ou tudo de uma vez: ensaio-local.sh tudo-webapp
+```
+
+O `webapp` faz o que a etapa `webapp` e o `publicar.sh` fazem no VPS, com as
+mesmas funções (`lib/webapp.sh`): baixa e confere o Node, o pnpm e o Chromium
+(`ENSAIO_DOWNLOADS` aceita uma pasta com os arquivos já baixados — conferidos
+de novo), cria o usuário do banco com a lista de privilégios, gera o
+`webapp.env` do mesmo modelo, aplica o `permissoes.sh` com o app ligado,
+constrói a versão como o `deploy` (a árvore de trabalho do `webapp/`, sem
+`node_modules` nem nada fora do git) e sobe o Node **na imitação da caixa da
+unit**: raiz somente leitura menos as `ReadWritePaths`, `/tmp` próprio,
+`/home` e `/root` vazios, o `EnvironmentFile` lido como root e o ambiente
+limpo, o usuário da unit sem capability e com `no_new_privs`. O Nginx do
+ensaio passa a incluir o `unificar-app.conf`.
+
+O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
+
+| Conferência | O que prova |
+|---|---|
+| e2e do Playwright (os 40 testes do `pnpm e2e`, `E2E_URL`) | as telas da Intranet e dos layouts, o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
+| sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log |
+| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts` e em nenhuma outra pasta; o banco recusa RH e o conteúdo dos documentos |
+| `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
+| canal sem rastro × error_log | 413 (corpo > 1 MB) e 502 (Node derrubado de propósito) no canal: nada no error_log nem no access log; os controles na rota comum aparecem |
+
+O que o ensaio **não** imita (não há systemd no contêiner): `MemoryMax`,
+`TasksMax`, `IPAddressDeny`, `RestrictNamespaces` e `RestrictAddressFamilies`
+são conferidos pelo `systemd-analyze verify`/`security`, e os namespaces que
+o Chromium usa, pelos processos. O perfil AppArmor é compilado pelo
+`apparmor_parser` (sem carregar: o contêiner não tem AppArmor no kernel).

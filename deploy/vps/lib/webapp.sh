@@ -1,0 +1,286 @@
+# shellcheck shell=bash
+# ============================================================================
+#  PLATAFORMA UNIFICADA — funções do app novo (Node), usadas pelo
+#  provisionar.sh, pelo publicar.sh e pelo ensaio local
+#
+#  Carregado com `source` DEPOIS de lib/comum.sh (usa msg, ok, aviso, erro) e
+#  de webapp/versoes.conf (NODE_*, PNPM_*, CHROMIUM_*). Como o lib/comum.sh,
+#  é a MESMA função no VPS e no ensaio: o ensaio instala o Node, o pnpm e o
+#  Chromium com a conferência de resumo de verdade, monta a versão com o
+#  mesmo build e aplica os mesmos privilégios no banco.
+# ============================================================================
+
+# ---- Downloads conferidos ------------------------------------------------------
+
+# resumo_confere ALGORITMO ESPERADO ARQUIVO
+#   sha256: hexadecimal (o formato do SHASUMS256.txt do Node);
+#   sha512: base64 (o "integrity" do npm, sem o prefixo "sha512-").
+resumo_confere() {
+    local alg=$1 esperado=$2 arq=$3 obtido
+    case $alg in
+        sha256) obtido=$(sha256sum -- "$arq" | cut -d' ' -f1) ;;
+        sha512) obtido=$(openssl dgst -sha512 -binary -- "$arq" | base64 -w0) ;;
+        *) erro "algoritmo de resumo desconhecido: $alg" ;;
+    esac
+    [[ -n $esperado && $obtido == "$esperado" ]]
+}
+
+# baixar_conferido URL ALGORITMO ESPERADO DESTINO
+#
+# Baixa (só por https) para DESTINO e confere o resumo ANTES de qualquer
+# coisa ser extraída. Não bateu: apaga e para — um arquivo trocado no
+# caminho (espelho comprometido, proxy, download cortado) não chega a rodar.
+# Se DESTINO já existe e confere, não baixa de novo (cache entre execuções).
+baixar_conferido() {
+    local url=$1 alg=$2 esperado=$3 destino=$4
+    if [[ -f $destino ]] && resumo_confere "$alg" "$esperado" "$destino"; then
+        ok "$(basename -- "$destino"): já baixado, $alg confere"
+        return 0
+    fi
+    mkdir -p -- "$(dirname -- "$destino")"
+    msg "Baixando $url"
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --max-time 900 -o "$destino.parcial" -- "$url" \
+        || { rm -f -- "$destino.parcial"; erro "o download falhou: $url"; }
+    if ! resumo_confere "$alg" "$esperado" "$destino.parcial"; then
+        rm -f -- "$destino.parcial"
+        erro "o arquivo baixado de $url NÃO confere com o $alg fixado em webapp/versoes.conf. Nada foi instalado."
+    fi
+    mv -f -- "$destino.parcial" "$destino"
+    ok "$(basename -- "$destino"): $alg confere com webapp/versoes.conf"
+}
+
+# ---- Node, pnpm e Chromium (como root, em pastas do root) ----------------------
+
+# instalar_node BASE CACHE — BASE/node/v<versão> e o link BASE/node/atual.
+instalar_node() {
+    local base=$1 cache=$2 v=$NODE_VERSAO
+    local dir=$base/node/v$v
+    if [[ -x $dir/bin/node ]] && [[ $("$dir/bin/node" -v 2>/dev/null) == "v$v" ]]; then
+        ok "Node v$v já instalado em $dir"
+    else
+        local arq=$cache/node-v$v-linux-x64.tar.xz
+        baixar_conferido "https://nodejs.org/dist/v$v/node-v$v-linux-x64.tar.xz" sha256 "$NODE_SHA256" "$arq"
+        rm -rf -- "$dir.novo"
+        install -d -m 0755 "$dir.novo"
+        tar -xJf "$arq" -C "$dir.novo" --strip-components=1 --no-same-owner --no-same-permissions
+        chmod -R u=rwX,go=rX -- "$dir.novo"
+        rm -rf -- "$dir"
+        mv -T -- "$dir.novo" "$dir"
+        ok "Node $("$dir/bin/node" -v) instalado em $dir"
+    fi
+    ln -sfn "v$v" "$base/node/atual"
+}
+
+# instalar_pnpm BASE CACHE — BASE/pnpm/<versão>/package/bin/pnpm.cjs (rodado
+# pelo Node acima; nada de "npm i -g", nada no PATH do sistema).
+instalar_pnpm() {
+    local base=$1 cache=$2 v=$PNPM_VERSAO
+    local dir=$base/pnpm/$v
+    if [[ -f $dir/package/bin/pnpm.cjs && -L $dir/bin/pnpm && -f $dir/.conferido ]]; then
+        ok "pnpm $v já instalado em $dir"
+    else
+        local arq=$cache/pnpm-$v.tgz
+        baixar_conferido "https://registry.npmjs.org/pnpm/-/pnpm-$v.tgz" sha512 "$PNPM_SHA512" "$arq"
+        rm -rf -- "$dir.novo"
+        install -d -m 0755 "$dir.novo"
+        tar -xzf "$arq" -C "$dir.novo" --no-same-owner --no-same-permissions
+        chmod -R u=rwX,go=rX -- "$dir.novo"
+        # "pnpm" no PATH só de quem constrói (os scripts do webapp/package.json
+        # chamam "pnpm --filter ..."): um link para o pnpm.cjs, cujo #! usa o
+        # node do PATH — o deste mesmo BASE.
+        chmod 0755 "$dir.novo/package/bin/pnpm.cjs"
+        install -d -m 0755 "$dir.novo/bin"
+        ln -s ../package/bin/pnpm.cjs "$dir.novo/bin/pnpm"
+        : >"$dir.novo/.conferido"
+        rm -rf -- "$dir"
+        mv -T -- "$dir.novo" "$dir"
+        ok "pnpm $v instalado em $dir"
+    fi
+    ln -sfn "$v" "$base/pnpm/atual"
+}
+
+# instalar_chromium PW_BROWSERS CACHE
+#
+# O headless shell do Chrome for Testing, na arrumação que o playwright-core
+# procura (PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-<revisão>/...):
+# a API acha o executável sozinha, e uma troca do playwright-core sem trocar
+# o Chromium é pega pelo publicar.sh ANTES de a versão ir ao ar.
+instalar_chromium() {
+    local pw=$1 cache=$2
+    local dir=$pw/chromium_headless_shell-$CHROMIUM_REVISAO
+    local exe=$dir/chrome-headless-shell-linux64/chrome-headless-shell
+    if [[ -x $exe && -f $dir/INSTALLATION_COMPLETE ]]; then
+        ok "Chromium $CHROMIUM_VERSAO (revisão $CHROMIUM_REVISAO) já instalado em $dir"
+    else
+        local arq=$cache/chrome-headless-shell-linux64-$CHROMIUM_VERSAO.zip
+        baixar_conferido "https://storage.googleapis.com/chrome-for-testing-public/$CHROMIUM_VERSAO/linux64/chrome-headless-shell-linux64.zip" \
+            sha256 "$CHROMIUM_SHA256" "$arq"
+        rm -rf -- "$dir.novo"
+        install -d -m 0755 "$dir.novo"
+        unzip -q "$arq" -d "$dir.novo"
+        chmod -R u=rwX,go=rX -- "$dir.novo"
+        # Marcas do playwright-core: instalação completa e dependências do
+        # sistema já conferidas (a pasta é só leitura para o serviço; sem a
+        # marca ele tentaria gravá-la a cada partida).
+        : >"$dir.novo/INSTALLATION_COMPLETE"
+        : >"$dir.novo/DEPENDENCIES_VALIDATED"
+        rm -rf -- "$dir"
+        mv -T -- "$dir.novo" "$dir"
+        ok "Chromium $CHROMIUM_VERSAO instalado em $dir"
+    fi
+    local faltam
+    faltam=$(ldd "$exe" 2>/dev/null | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')
+    [[ -z $faltam ]] || erro "bibliotecas do sistema faltando para o Chromium: $faltam"
+    ok "bibliotecas do Chromium presentes (ldd)"
+}
+
+# ---- Privilégios do banco ---------------------------------------------------------
+
+# privilegios_sql "SELECT,INSERT" → "SELECT, INSERT"
+#                 "SELECT(a,b)"   → "SELECT (`a`, `b`)"
+# Só SELECT, INSERT, UPDATE e DELETE são aceitos: nem por engano a lista
+# concede DDL, GRANT ou FILE ao usuário do Node.
+privilegios_sql() {
+    local resto=$1 saida="" tok cols casou
+    while [[ -n $resto ]]; do
+        [[ $resto =~ ^([A-Z]+)(\(([a-z0-9_,]+)\))?(,|$) ]] || erro "privilégios ilegíveis: $1"
+        # Guardados ANTES do próximo =~, que sobrescreve o BASH_REMATCH.
+        casou=${BASH_REMATCH[0]}
+        tok=${BASH_REMATCH[1]}
+        cols=${BASH_REMATCH[3]:-}
+        case $tok in
+            SELECT | INSERT | UPDATE | DELETE) ;;
+            *) erro "privilégio não permitido para o usuário do Node: $tok" ;;
+        esac
+        if [[ -n $cols ]]; then
+            tok="$tok (\`${cols//,/\`, \`}\`)"
+        fi
+        saida+=${saida:+, }$tok
+        resto=${resto:${#casou}}
+    done
+    printf '%s' "$saida"
+}
+
+# webapp_sql_privilegios LISTA BANCO USUARIO — imprime o SQL que deixa o
+# usuário com EXATAMENTE o que a lista diz: REVOKE ALL e um GRANT por linha.
+# Uma tabela "sql-opcional" que não existe neste banco é pulada (aviso);
+# uma "drizzle" que não existe é erro (o schema promete que ela existe).
+webapp_sql_privilegios() {
+    local lista=$1 banco=$2 usuario=$3
+    [[ -f $lista ]] || erro "lista de privilégios não encontrada: $lista"
+    [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ && $usuario =~ ^[A-Za-z0-9_]{1,32}$ ]] || erro "banco/usuário inválidos"
+    local existentes
+    existentes=$(mariadb -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$banco'")
+    printf "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '%s'@'localhost';\n" "$usuario"
+    local tabela privs origem _resto
+    while read -r tabela privs origem _resto; do
+        [[ -z $tabela || $tabela == \#* ]] && continue
+        [[ $tabela =~ ^[a-z0-9_]+$ ]] || erro "nome de tabela inválido na lista: $tabela"
+        [[ $origem == drizzle || $origem == sql-opcional ]] || erro "origem inválida para $tabela: $origem"
+        [[ $privs == - ]] && continue
+        if ! grep -qxF -- "$tabela" <<<"$existentes"; then
+            if [[ $origem == sql-opcional ]]; then
+                aviso "tabela $tabela não existe em $banco (módulo não instalado): sem privilégio nela"
+                continue
+            fi
+            erro "a tabela $tabela (do schema Drizzle) não existe no banco $banco"
+        fi
+        # Fora do printf: um erro dentro de $( ) não pararia a função, e
+        # sairia um "GRANT  ON ..." vazio.
+        local sql_privs
+        sql_privs=$(privilegios_sql "$privs") || erro "privilégios inválidos para $tabela: $privs"
+        printf "GRANT %s ON \`%s\`.\`%s\` TO '%s'@'localhost';\n" "$sql_privs" "$banco" "$tabela" "$usuario"
+    done <"$lista"
+}
+
+# ---- Build e versões publicadas ---------------------------------------------------
+
+# webapp_construir FONTE DESTINO
+#
+# FONTE: uma pasta webapp/ limpa (git archive do commit). DESTINO:
+# versoes/<commit>, que não pode existir. Usa NODE_DIR, PNPM_CJS e PNPM_STORE.
+#
+# 1. pnpm install --frozen-lockfile: as versões e os resumos (sha512) de
+#    TODO pacote vêm do pnpm-lock.yaml do commit; um pacote que não confere
+#    derruba a instalação. Scripts de instalação só os do esbuild
+#    (onlyBuiltDependencies no pnpm-workspace.yaml).
+# 2. pnpm build: o web (Vite) e a API (esbuild, um dist/index.js).
+# 3. pnpm deploy --prod: a API com SÓ as dependências de produção — o que vai
+#    para a versão. Vite, TypeScript, Vitest e o resto do build ficam na pasta
+#    de construção.
+# A versão é montada ao lado (DESTINO.construindo) e só ganha o nome final
+# inteira: uma construção que cai no meio não deixa versão pela metade.
+webapp_construir() {
+    local fonte=${1%/} destino=${2%/}
+    local trab=$destino.construindo
+    [[ ! -e $destino ]] || erro "$destino já existe"
+    [[ -f $fonte/pnpm-lock.yaml && -f $fonte/apps/api/package.json ]] || erro "$fonte não parece a pasta webapp/"
+    : "${NODE_DIR:?}" "${PNPM_CJS:?}" "${PNPM_STORE:?}"
+    rm -rf -- "$trab"
+    install -d -m 0755 "$trab"
+    # Os passos encadeados com &&: dentro de "( ... ) || ...", o set -e do
+    # bash não vale, e um install que falhasse seguiria para o build.
+    (
+        cd "$fonte" &&
+            export PATH="$NODE_DIR/bin:${PNPM_CJS%/package/bin/pnpm.cjs}/bin:$PATH" CI=true npm_config_store_dir="$PNPM_STORE" &&
+            # O Vite com o React e o PWA passa de 1 GB de pilha em pico; o
+            # teto protege o resto da máquina sem estrangular o build.
+            export NODE_OPTIONS=--max-old-space-size=2048 &&
+            "$NODE_DIR/bin/node" "$PNPM_CJS" install --frozen-lockfile --reporter=append-only &&
+            "$NODE_DIR/bin/node" "$PNPM_CJS" build &&
+            "$NODE_DIR/bin/node" "$PNPM_CJS" --filter @unificar/api deploy --legacy --prod "$trab/api" --reporter=append-only
+    ) || { rm -rf -- "$trab"; erro "o build do app novo falhou (acima): nada foi publicado."; }
+    cp -a -- "$fonte/apps/web/dist" "$trab/web"
+    [[ -f $trab/api/dist/index.js && -f $trab/web/index.html ]] || { rm -rf -- "$trab"; erro "o build não gerou api/dist/index.js e web/index.html"; }
+    chmod -R u+rwX,go+rX,go-w -- "$trab"
+    mv -T -- "$trab" "$destino"
+}
+
+# webapp_revisao_chromium VERSAO_DIR — a revisão do headless shell que o
+# playwright-core DESTA versão vai procurar.
+webapp_revisao_chromium() {
+    local bj=$1/api/node_modules/playwright-core/browsers.json
+    [[ -f $bj ]] || erro "não achei $bj"
+    "$NODE_DIR/bin/node" -e '
+        const b = require(process.argv[1]).browsers.find((x) => x.name === "chromium-headless-shell");
+        if (!b) process.exit(1);
+        process.stdout.write(b.revision);' "$bj"
+}
+
+# webapp_conferir_chromium VERSAO_DIR PW_BROWSERS — a versão nova acha o
+# Chromium instalado? (senão o PDF quebraria só depois de ir ao ar)
+webapp_conferir_chromium() {
+    local versao=$1 pw=$2 rev
+    rev=$(webapp_revisao_chromium "$versao") || erro "não consegui ler a revisão do Chromium da versão nova"
+    local exe=$pw/chromium_headless_shell-$rev/chrome-headless-shell-linux64/chrome-headless-shell
+    [[ -x $exe ]] || erro "a versão nova pede o Chromium da revisão $rev, que não está instalado ($exe). Atualize deploy/vps/webapp/versoes.conf e rode 'sudo provisionar.sh --somente webapp' antes de publicar."
+    ok "Chromium da revisão $rev presente"
+}
+
+# webapp_esperar_saude URL SEGUNDOS — espera o /healthz responder ok:true.
+webapp_esperar_saude() {
+    local url=$1 limite=${2:-30} i corpo
+    for ((i = 0; i < limite * 2; i++)); do
+        corpo=$(curl -fsS --noproxy '*' --max-time 3 "$url" 2>/dev/null || true)
+        if [[ $corpo == *'"ok":true'* ]]; then
+            return 0
+        fi
+        sleep 0.5
+    done
+    printf '    última resposta: %s\n' "${corpo:-nenhuma}" >&2
+    return 1
+}
+
+# webapp_limpar_versoes VERSOES_DIR ATUAL MANTER — apaga as versões antigas,
+# mantendo a publicada e as MANTER mais recentes (para voltar atrás rápido).
+webapp_limpar_versoes() {
+    local dir=$1 atual=$2 manter=${3:-3} v n=0
+    while IFS= read -r v; do
+        [[ -n $v ]] || continue
+        [[ $(readlink -f -- "$v") == "$(readlink -f -- "$atual")" ]] && continue
+        n=$((n + 1))
+        if [[ $n -gt $manter ]]; then
+            rm -rf -- "$v"
+        fi
+    done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -not -name '*.construindo' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+}

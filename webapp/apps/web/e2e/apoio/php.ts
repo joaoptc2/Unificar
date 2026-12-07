@@ -14,6 +14,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { CONTAS, SENHA, type NomeConta } from './contas';
+import { EXTERNO, ORIGEM_EXTERNA } from './externo';
 import { UPLOADS_E2E } from './uploads';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
@@ -21,8 +22,11 @@ const aqui = dirname(fileURLToPath(import.meta.url));
 /** Raiz do repositório (o index.php do portal). */
 export const RAIZ_PHP = resolve(aqui, '../../../../..');
 export const PHP_PORTA = Number(process.env.E2E_PHP_PORT ?? 8090);
-/** Origem do PHP (o BASE_URL que ele detecta pelo Host). */
-export const PHP = `http://127.0.0.1:${PHP_PORTA}`;
+/**
+ * Origem do PHP (o BASE_URL que ele detecta pelo Host). Num servidor
+ * externo (o ensaio do VPS), o PHP é o mesmo domínio do app, atrás do Nginx.
+ */
+export const PHP = EXTERNO ? ORIGEM_EXTERNA : `http://127.0.0.1:${PHP_PORTA}`;
 
 const NODE_MODULES = resolve(aqui, '../../node_modules');
 const DO_CDN: [RegExp, string][] = [
@@ -62,6 +66,9 @@ export async function servirArquivosDoPhp(contexto: BrowserContext): Promise<voi
     }
     await rota.abort();
   });
+  // Num servidor externo quem serve /uploads/ é o Nginx de verdade (e a
+  // pasta é a do PHP, gravada pelo Node com o grupo dele): nada a imitar.
+  if (EXTERNO) return;
   await contexto.route(/\/uploads\/layouts\/[A-Za-z0-9_.-]+$/, async (rota) => {
     const nome = new URL(rota.request().url()).pathname.split('/').pop()!;
     try {

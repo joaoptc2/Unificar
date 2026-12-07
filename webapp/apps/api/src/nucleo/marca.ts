@@ -13,6 +13,7 @@
 import { inArray, like, or, sql } from 'drizzle-orm';
 import { settings, type Db } from '@unificar/db';
 import type { Marca } from '@unificar/shared';
+import { tabelaAusente } from './errosBanco';
 
 export const PADROES = {
   name: '',
@@ -340,8 +341,11 @@ async function multiUnidade(db: Db): Promise<boolean> {
       sql`SELECT COUNT(*) AS n FROM doc_hospitals WHERE deleted_at IS NULL AND is_active = 1`,
     );
     return Number((r as unknown as [{ n: number }[]])[0][0]?.n ?? 0) > 1;
-  } catch {
-    return false; // instalação sem o módulo Documentos: uma unidade só
+  } catch (erro) {
+    // Instalação sem o módulo Documentos: uma unidade só. Outro erro
+    // (permissão negada, banco fora) sobe, em vez de mudar a marca calado.
+    if (tabelaAusente(erro)) return false;
+    throw erro;
   }
 }
 

@@ -59,6 +59,7 @@ import {
   type TipoImagem,
 } from '../nucleo/documentos/arquivos';
 import { acharLayout } from '../nucleo/documentos/layouts';
+import { tabelaAusente } from '../nucleo/errosBanco';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../nucleo/documentos/pagina';
 import { amostraDaAdministracao } from '../modulos/intranet/papel';
 
@@ -406,8 +407,11 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
             sql`SELECT COUNT(*) AS n FROM ${sql.identifier(tabela)} WHERE layout_id = ${id}`,
           )) as unknown as [{ n: number }[]];
           usados += Number(linhas[0]?.n ?? 0);
-        } catch {
-          // tabela ausente (módulo não instalado): ignorada, como no PHP
+        } catch (erro) {
+          // Tabela ausente (módulo não instalado): ignorada, como no PHP. Só
+          // ela: permissão negada não pode virar "ninguém usa" e apagar um
+          // layout em uso (nucleo/errosBanco.ts).
+          if (!tabelaAusente(erro)) throw erro;
         }
       }
       let r: { resultado: 'excluido' | 'desativado'; mensagem: string };

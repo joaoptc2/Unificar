@@ -19,14 +19,22 @@
 #  arquivo vai para o git; aquele, nunca.
 #
 #  Etapas: sistema swap usuarios firewall ssh fail2ban atualizacoes pastas
-#          php mariadb banco nginx scripts sudoers systemd restic
+#          php mariadb banco webapp nginx scripts sudoers systemd restic
 #          certificado resumo
+#
+#  O app novo (etapa webapp, README "App novo (/app)") é OPCIONAL: com
+#  WEBAPP_PUBLICAR=0 no .env (o padrão) nada do Node é instalado e o site do
+#  Nginx sai igual ao de antes, com /app/ caindo no 404.
 # ============================================================================
 set -euo pipefail
 
 AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=SCRIPTDIR/lib/comum.sh
 source "$AQUI/lib/comum.sh"
+# shellcheck source=SCRIPTDIR/lib/webapp.sh
+source "$AQUI/lib/webapp.sh"
+# shellcheck source=SCRIPTDIR/webapp/versoes.conf
+source "$AQUI/webapp/versoes.conf"
 
 ENV_ARQ=/etc/unificar/unificar.env
 SOMENTE=""
@@ -36,7 +44,7 @@ while [[ $# -gt 0 ]]; do
         --env) ENV_ARQ=${2:?}; shift 2 ;;
         --somente) SOMENTE=${2:?}; shift 2 ;;
         --certificado) CERTIFICADO=1; shift ;;
-        -h|--help) sed -n '4,24p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '4,29p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
         *) erro "opção desconhecida: $1" ;;
     esac
 done
@@ -82,6 +90,22 @@ BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho
 RESTIC_CACHE=/var/cache/unificar-restic
 TLS_PROPRIO=/etc/unificar/tls
 CODINOME=noble
+# App novo (etapa webapp) — só vale com WEBAPP_PUBLICAR=1.
+WEBAPP_PUBLICAR=${WEBAPP_PUBLICAR:-0}
+USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
+WEBAPP_PORTA=${WEBAPP_PORTA:-3000}
+DB_USUARIO_WEBAPP=${DB_USUARIO_WEBAPP:-unificar_webapp}
+WEBAPP_MEMORIA_ALTA=${WEBAPP_MEMORIA_ALTA:-1G}
+WEBAPP_MEMORIA_MAX=${WEBAPP_MEMORIA_MAX:-1536M}
+WEBAPP_BASE=$BASE/webapp
+WEBAPP_ATUAL=$WEBAPP_BASE/atual
+WEBAPP_ENV=/etc/unificar/webapp.env
+OPT_UNIFICAR=/opt/unificar
+PW_BROWSERS=$OPT_UNIFICAR/pw-browsers
+NODE_DIR=$OPT_UNIFICAR/node/atual
+PNPM_CJS=$OPT_UNIFICAR/pnpm/atual/package/bin/pnpm.cjs
+DOWNLOADS_CACHE=/var/cache/unificar-downloads
+[[ $WEBAPP_PUBLICAR == 0 || $WEBAPP_PUBLICAR == 1 ]] || erro "WEBAPP_PUBLICAR precisa ser 0 ou 1 (está '$WEBAPP_PUBLICAR')"
 
 AVISOS=()
 lembrar() { AVISOS+=("$*"); aviso "$*"; }
@@ -379,6 +403,214 @@ SQL
     [[ $n -gt 0 ]] || lembrar "o banco está vazio: importe o dump da hospedagem (README, 'Migração do banco')."
 }
 
+# ---- App novo (opcional) --------------------------------------------------------
+
+# webapp_valor CHAVE — o valor da chave no webapp.env (sem as aspas).
+webapp_valor() {
+    local v
+    v=$(sed -n "s/^$1=//p" "$WEBAPP_ENV" | tail -1)
+    v=${v#\"}
+    printf '%s' "${v%\"}"
+}
+
+webapp_env() {
+    if [[ -f $WEBAPP_ENV ]]; then
+        local modo dono
+        modo=$(stat -c '%a' "$WEBAPP_ENV")
+        dono=$(stat -c '%U' "$WEBAPP_ENV")
+        if [[ $modo != 600 && $modo != 400 ]] || [[ $dono != root ]]; then
+            erro "$WEBAPP_ENV precisa ser do root com modo 600 (está $dono, $modo). Corrija: chown root:root $WEBAPP_ENV && chmod 600 $WEBAPP_ENV"
+        fi
+        ok "$WEBAPP_ENV já existe (o provisionar.sh não o reescreve)"
+        [[ $(webapp_valor APP_URL) == "https://$DOMINIO" ]] \
+            || lembrar "APP_URL do webapp.env ($(webapp_valor APP_URL)) não é https://$DOMINIO: confira."
+        [[ $(webapp_valor DB_NAME) == "$DB_NOME" ]] \
+            || lembrar "DB_NAME do webapp.env ($(webapp_valor DB_NAME)) não é o banco do PHP ($DB_NOME): confira."
+        return 0
+    fi
+    # Segredos novos, só aqui: hexadecimal (nada que precise de escape no
+    # SQL, na URL do Redis ou no arquivo do systemd).
+    local sessao db_senha redis_senha
+    sessao=$(openssl rand -hex 32)
+    db_senha=$(openssl rand -hex 24)
+    redis_senha=$(openssl rand -hex 24)
+    (
+        umask 077
+        renderizar "$AQUI/webapp/webapp.env.modelo" "$WEBAPP_ENV" \
+            WEBAPP_PORTA="$WEBAPP_PORTA" APP_URL="https://$DOMINIO" \
+            DB_USUARIO_WEBAPP="$DB_USUARIO_WEBAPP" DB_SENHA_WEBAPP="$db_senha" DB_NOME="$DB_NOME" \
+            REDIS_URL="redis://:$redis_senha@127.0.0.1:6379" REDIS_PREFIXO="unificar:" \
+            SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 \
+            WEBAPP_ATUAL="$WEBAPP_ATUAL" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS"
+    ) || true
+    [[ -s $WEBAPP_ENV ]] || erro "não consegui gerar $WEBAPP_ENV (marcador sem valor no modelo? veja acima)"
+    chown root:root "$WEBAPP_ENV"
+    chmod 0600 "$WEBAPP_ENV"
+    lembrar "webapp.env NOVO em $WEBAPP_ENV, com segredos gerados agora — COPIE PARA O COFRE DE SENHAS (junto com o unificar.env). Confira APP_NAME e, se usar, o bloco do Moodle."
+}
+
+webapp_apparmor() {
+    local perfil=/etc/apparmor.d/unificar-chromium mudou=0
+    if renderizar "$AQUI/apparmor/unificar-chromium" "$perfil" PW_BROWSERS="$PW_BROWSERS"; then
+        mudou=1
+    fi
+    chmod 0644 "$perfil"
+    if command -v apparmor_parser >/dev/null && [[ -d /sys/kernel/security/apparmor ]]; then
+        if [[ $mudou -eq 1 ]] || ! grep -q '^unificar-chromium ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            apparmor_parser -r -W "$perfil" || erro "o AppArmor recusou $perfil"
+        fi
+        ok "perfil AppArmor unificar-chromium carregado (userns só para o headless shell)"
+    else
+        lembrar "AppArmor inativo nesta máquina: $perfil gravado, mas não carregado (no Ubuntu 24.04 de verdade, sem ele o sandbox do Chromium não sobe)."
+    fi
+    local restrito
+    restrito=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo '?')
+    ok "kernel.apparmor_restrict_unprivileged_userns = $restrito (fica como está: o perfil é a exceção)"
+}
+
+webapp_redis() {
+    local url senha mudou=0
+    url=$(webapp_valor REDIS_URL)
+    if [[ ! $url =~ ^redis://:([A-Za-z0-9]+)@127\.0\.0\.1:6379/?$ ]]; then
+        lembrar "REDIS_URL do webapp.env não é o Redis local com senha: não mexi na configuração do Redis."
+        return 0
+    fi
+    senha=${BASH_REMATCH[1]}
+    if (umask 027; renderizar "$AQUI/redis/unificar.conf" /etc/redis/unificar.conf REDIS_SENHA="$senha"); then
+        mudou=1
+    fi
+    [[ -s /etc/redis/unificar.conf ]] || erro "não consegui gravar /etc/redis/unificar.conf (veja acima)"
+    chown root:redis /etc/redis/unificar.conf
+    chmod 0640 /etc/redis/unificar.conf
+    if ! grep -qxF 'include /etc/redis/unificar.conf' /etc/redis/redis.conf; then
+        printf '\n# PLATAFORMA UNIFICADA (provisionar.sh): os valores do app novo vencem os de cima.\ninclude /etc/redis/unificar.conf\n' \
+            >>/etc/redis/redis.conf
+        mudou=1
+    fi
+    systemctl enable redis-server >/dev/null 2>&1
+    if [[ $mudou -eq 1 ]]; then
+        systemctl restart redis-server
+    fi
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        REDISCLI_AUTH=$senha redis-cli -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -q PONG && break
+        sleep 0.5
+    done
+    [[ $i -lt 10 ]] || erro "o Redis não respondeu PONG com a senha do webapp.env"
+    if ss -ltnH 'sport = :6379' | awk '{print $4}' | grep -vqE '^(127\.0\.0\.1|\[::1\]):6379$'; then
+        erro "o Redis está escutando fora do localhost: $(ss -ltnH 'sport = :6379' | awk '{print $4}' | tr '\n' ' ')"
+    fi
+    ok "Redis só em localhost, com senha (PONG)"
+}
+
+webapp_banco() {
+    local senha n
+    senha=$(webapp_valor DB_PASSWORD)
+    [[ -n $senha ]] || erro "DB_PASSWORD vazio no $WEBAPP_ENV"
+    [[ $DB_USUARIO_WEBAPP =~ ^[A-Za-z0-9_]{1,32}$ ]] || erro "DB_USUARIO_WEBAPP inválido"
+    [[ $DB_USUARIO_WEBAPP != "$DB_USUARIO" ]] || erro "DB_USUARIO_WEBAPP não pode ser o usuário do PHP ($DB_USUARIO): o Node tem o dele, com menos privilégios."
+    n=$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DB_NOME'")
+    if [[ $n -eq 0 ]]; then
+        lembrar "banco $DB_NOME vazio: o usuário $DB_USUARIO_WEBAPP fica para depois da importação (rode --somente webapp de novo)."
+        return 0
+    fi
+    # Até 20 conexões: o pool da API usa 10; a folga cobre a troca de versão.
+    mariadb <<SQL
+CREATE USER IF NOT EXISTS '$DB_USUARIO_WEBAPP'@'localhost' IDENTIFIED BY '$(escapar_sql "$senha")';
+ALTER USER '$DB_USUARIO_WEBAPP'@'localhost' IDENTIFIED BY '$(escapar_sql "$senha")' WITH MAX_USER_CONNECTIONS 20;
+SQL
+    local sql
+    sql=$(webapp_sql_privilegios "$AQUI/mariadb/webapp-privilegios.txt" "$DB_NOME" "$DB_USUARIO_WEBAPP")
+    mariadb <<<"$sql"
+    ok "usuário $DB_USUARIO_WEBAPP@localhost com $(grep -c '^GRANT' <<<"$sql") tabelas de $DB_NOME (webapp-privilegios.txt), nenhuma outra"
+}
+
+webapp_unit() {
+    local rede mudou=0 unit=/etc/systemd/system/unificar-webapp.service
+    if [[ $(webapp_valor MOODLE_ENABLED) == 1 ]]; then
+        rede="# MOODLE_ENABLED=1 no webapp.env: a API precisa chegar ao Moodle por HTTPS,
+# então a saída para a internet fica aberta (sem IPAddressDeny)."
+    else
+        rede="# Moodle desligado no webapp.env: a API não fala com nada fora da máquina
+# (banco pelo socket, Redis e Nginx no loopback). Um processo comprometido,
+# ou um Chromium que escapasse do sandbox, não tem para onde mandar dados.
+# Ligar o Moodle no webapp.env e rodar 'provisionar.sh --somente webapp'
+# troca isto sozinho.
+IPAddressDeny=any
+IPAddressAllow=localhost"
+    fi
+    if renderizar "$AQUI/systemd/unificar-webapp.service" "$unit" \
+        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
+        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        WEBAPP_MEMORIA_ALTA="$WEBAPP_MEMORIA_ALTA" WEBAPP_MEMORIA_MAX="$WEBAPP_MEMORIA_MAX" WEBAPP_REDE="$rede"; then
+        mudou=1
+        systemctl daemon-reload
+    fi
+    systemd-analyze verify "$unit" || lembrar "systemd-analyze verify reclamou de $unit (acima)."
+    systemctl enable unificar-webapp.service >/dev/null 2>&1
+    if [[ -f $WEBAPP_ATUAL/api/dist/index.js ]]; then
+        if [[ $mudou -eq 1 ]] || ! systemctl is-active --quiet unificar-webapp.service; then
+            systemctl restart unificar-webapp.service
+        fi
+        if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 30; then
+            ok "unificar-webapp no ar (versão $(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo '?'))"
+        else
+            lembrar "unificar-webapp não respondeu no /healthz: journalctl -u unificar-webapp -n 80"
+        fi
+    else
+        lembrar "nenhuma versão do app novo publicada ainda: rode 'unificar-publicar' como $USUARIO_DEPLOY (ele constrói o webapp/ e sobe o serviço)."
+    fi
+}
+
+etapa_webapp() {
+    if [[ $WEBAPP_PUBLICAR != 1 ]]; then
+        msg "App novo: desligado (WEBAPP_PUBLICAR=0) — só o PHP"
+        if systemctl is-enabled --quiet unificar-webapp.service 2>/dev/null \
+            || systemctl is-active --quiet unificar-webapp.service 2>/dev/null; then
+            systemctl disable --now unificar-webapp.service >/dev/null 2>&1 || true
+            lembrar "unificar-webapp PARADO e desativado (WEBAPP_PUBLICAR=0). Ficaram as versões, o webapp.env e o usuário do banco; rode também '--somente nginx,sudoers,scripts' para o /app/ voltar ao 404."
+        else
+            ok "nada a fazer"
+        fi
+        return 0
+    fi
+    msg "App novo em /app/: Node $NODE_VERSAO, pnpm $PNPM_VERSAO, Chromium $CHROMIUM_VERSAO"
+    [[ $(uname -m) == x86_64 ]] || erro "o app novo só é publicado em x86_64 (o Chromium fixado não tem build para $(uname -m)): ver webapp/versoes.conf."
+    if ! id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
+        useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_WEBAPP"
+    fi
+    ok "usuário $USUARIO_WEBAPP (executa o Node; não é dono de código nenhum)"
+    # Bibliotecas do headless shell: a lista do playwright-core 1.63 para o
+    # Ubuntu 24.04 (o que o "install-deps" instalaria, sem rodar script de
+    # terceiro como root). Fontes: docs/piloto-intranet.md, §5.5 — métricas
+    # iguais às do Windows onde há fonte livre; ttf-mscorefonts não (licença).
+    apt_instalar xz-utils unzip fontconfig redis-server \
+        libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 \
+        libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 \
+        libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+        fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core
+    install -d -m 0755 "$OPT_UNIFICAR" "$OPT_UNIFICAR/node" "$OPT_UNIFICAR/pnpm" "$PW_BROWSERS"
+    install -d -m 0700 "$DOWNLOADS_CACHE"
+    instalar_node "$OPT_UNIFICAR" "$DOWNLOADS_CACHE"
+    instalar_pnpm "$OPT_UNIFICAR" "$DOWNLOADS_CACHE"
+    instalar_chromium "$PW_BROWSERS" "$DOWNLOADS_CACHE"
+    webapp_apparmor
+    webapp_env
+    webapp_redis
+    webapp_banco
+    # Versões publicadas e a pasta de construção: do deploy (dono do código),
+    # só leitura para o serviço.
+    install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 \
+        "$WEBAPP_BASE" "$WEBAPP_BASE/versoes" "$WEBAPP_BASE/construcao" "$WEBAPP_BASE/pnpm-store"
+    # uploads/layouts gravável pelo Node (grupo dele), como o permissoes.sh decide.
+    if [[ -f $RAIZ/index.php ]]; then
+        "$AQUI/permissoes.sh"
+    else
+        lembrar "$RAIZ ainda sem o código: uploads/layouts fica para o primeiro deploy (unificar-permissoes)."
+    fi
+    webapp_unit
+}
+
 etapa_nginx() {
     msg "Nginx"
     apt_instalar nginx
@@ -410,8 +642,23 @@ etapa_nginx() {
         FPM_SOCKET="$FPM_SOCKET" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
         mudou=1
     fi
+    # App novo: com WEBAPP_PUBLICAR=1, o trecho do proxy para o Node e a
+    # inclusão dele no site; com 0, a inclusão vira comentário (e /app/ dá
+    # 404, como antes). O trecho antigo, se houver, é apagado.
+    local app_novo="# (app novo desligado: WEBAPP_PUBLICAR=0 no .env — /app/ cai no 404)"
+    local trecho_app=/etc/nginx/snippets/unificar-app.conf
+    if [[ $WEBAPP_PUBLICAR == 1 ]]; then
+        if renderizar "$AQUI/nginx/unificar-app.conf" "$trecho_app" \
+            WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS="$HSTS_SEGUNDOS"; then
+            mudou=1
+        fi
+        app_novo="include $trecho_app;"
+    elif [[ -f $trecho_app ]]; then
+        rm -f "$trecho_app"
+        mudou=1
+    fi
     if renderizar "$AQUI/nginx/unificar.conf" /etc/nginx/sites-available/unificar.conf \
-        PORTA_HTTP=80 PORTA_HTTPS=443 \
+        PORTA_HTTP=80 PORTA_HTTPS=443 APP_NOVO="$app_novo" \
         LISTEN_HTTP_V6_PADRAO="listen [::]:80 default_server;" LISTEN_HTTPS_V6_PADRAO="listen [::]:443 ssl default_server;" \
         LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
         DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="$DOMINIOS_EXTRAS" SUFIXO_PORTA_HTTPS="" \
@@ -463,6 +710,7 @@ etapa_scripts() {
     install -d -m 0755 /usr/local/lib/unificar
     install -m 0644 "$AQUI/lib/comum.sh" /usr/local/lib/unificar/comum.sh
     install -m 0644 "$AQUI/publicar.filtro" /usr/local/lib/unificar/publicar.filtro
+    install -m 0644 "$AQUI/lib/webapp.sh" /usr/local/lib/unificar/webapp.sh
     install -m 0755 "$AQUI/permissoes.sh" /usr/local/sbin/unificar-permissoes
     install -m 0755 "$AQUI/backup.sh" /usr/local/sbin/unificar-backup
     install -m 0755 "$AQUI/restaurar-ensaio.sh" /usr/local/sbin/unificar-restaurar-ensaio
@@ -482,6 +730,13 @@ PHP_VERSAO=$PHP_VERSAO
 PHP_BIN=$PHP_BIN
 USUARIO_APP=$USUARIO_APP
 USUARIO_DEPLOY=$USUARIO_DEPLOY
+# App novo: 1 = o publicar constrói e publica o webapp/ do mesmo commit.
+WEBAPP=$WEBAPP_PUBLICAR
+WEBAPP_BASE=$WEBAPP_BASE
+WEBAPP_PORTA=$WEBAPP_PORTA
+NODE_DIR=$NODE_DIR
+PNPM_CJS=$PNPM_CJS
+PW_BROWSERS=$PW_BROWSERS
 CONF
     chmod 0644 /etc/unificar/publicar.conf
     chmod 0755 /etc/unificar
@@ -493,8 +748,13 @@ etapa_sudoers() {
     msg "sudoers do $USUARIO_DEPLOY"
     local tmp
     tmp=$(mktemp)
+    local sudo_webapp="# (app novo desligado: WEBAPP_PUBLICAR=0 — nada além do PHP)"
+    if [[ $WEBAPP_PUBLICAR == 1 ]]; then
+        sudo_webapp="$USUARIO_DEPLOY ALL=(root) NOPASSWD: /usr/bin/systemctl restart unificar-webapp.service"
+    fi
     renderizar "$AQUI/sudoers/unificar-deploy" "$tmp" \
-        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" || true
+        USUARIO_DEPLOY="$USUARIO_DEPLOY" USUARIO_APP="$USUARIO_APP" PHP_VERSAO="$PHP_VERSAO" PHP_BIN="$PHP_BIN" \
+        SUDO_WEBAPP="$sudo_webapp" || true
     # Um sudoers inválido tranca o sudo da máquina inteira: valida ANTES.
     visudo -cqf "$tmp" || erro "sudoers gerado é inválido; nada foi instalado."
     install -m 0440 "$tmp" /etc/sudoers.d/unificar-deploy
@@ -584,6 +844,13 @@ etapa_resumo() {
     printf '    PHP:      %s  pool unificar → %s\n' "$("$PHP_BIN" -r 'echo PHP_VERSION;' 2>/dev/null || echo '?')" "$FPM_SOCKET"
     printf '    banco:    %s em %s\n' "$DB_NOME" "$(mariadb -N -B -e 'SELECT VERSION()' 2>/dev/null || echo '?')"
     printf '    timers:   %s\n' "$(systemctl list-timers 'unificar-*' --no-legend 2>/dev/null | awk '{print $NF}' | tr '\n' ' ')"
+    if [[ $WEBAPP_PUBLICAR == 1 ]]; then
+        printf '    app novo: https://%s/app/  (unificar-webapp: %s; versão %s)\n' "$DOMINIO" \
+            "$(systemctl is-active unificar-webapp 2>/dev/null || echo '?')" \
+            "$(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo 'nenhuma publicada')"
+    else
+        printf '    app novo: desligado (WEBAPP_PUBLICAR=0)\n'
+    fi
     if [[ ${#AVISOS[@]} -gt 0 ]]; then
         printf '\n    \033[33mPENDÊNCIAS:\033[0m\n'
         printf '      - %s\n' "${AVISOS[@]}"
@@ -593,7 +860,7 @@ etapa_resumo() {
 
 # ============================================================================
 for e in sistema swap usuarios firewall ssh fail2ban atualizacoes pastas php mariadb banco \
-         nginx scripts sudoers systemd restic certificado resumo; do
+         webapp nginx scripts sudoers systemd restic certificado resumo; do
     if quer "$e" || [[ $e == resumo ]]; then
         "etapa_$e"
     fi

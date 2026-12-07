@@ -23,7 +23,7 @@ import {
   PHP,
   servirArquivosDoPhp,
 } from './apoio/php';
-import { entrar, unico, vigiar, type Vigia } from './apoio/telas';
+import { chamarApi, entrar, unico, vigiar, type Vigia } from './apoio/telas';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -582,5 +582,121 @@ test('layout: gravado de um lado, aberto e salvo sem mexer do outro, a linha nã
   await expect(app.getByLabel('Tamanho', { exact: true })).toHaveValue(
     await php.locator('#sizeSelect').inputValue(),
   );
+  vigia.conferir();
+});
+
+/**
+ * O que o Word, o Google Docs e as páginas da web mandam ao colar: a
+ * formatação vem escrita como estilo (font-weight, text-align, text-indent,
+ * color...). No app novo, a CSP impedia o Quill de ler esse estilo e o colar
+ * perdia negrito, itálico, sublinhado, tachado, alinhamento e recuo (achado
+ * da etapa Integrar; correção em componentes/editor/quill.ts).
+ */
+const COLAR: Record<string, string> = {
+  'Google Docs':
+    '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1a2b3c">' +
+    '<p dir="ltr" style="line-height:1.38;margin-top:0pt;margin-bottom:0pt;text-align:center;">' +
+    '<span style="font-size:11pt;font-family:Arial,sans-serif;color:#ff0000;background-color:transparent;' +
+    'font-weight:700;font-style:italic;text-decoration:underline;">Título colado do Docs</span></p>' +
+    '<p dir="ltr" style="text-align:right;"><span style="font-weight:400;text-decoration:line-through;">riscado</span></p></b>',
+  Word:
+    "<p class=MsoNormal style='text-align:center'><b><span style='font-size:14.0pt;color:red'>Título do Word</span></b></p>" +
+    "<p class=MsoNormal style='text-indent:35.4pt'><span style='font-weight:bold'>negrito por estilo</span> " +
+    "<i>itálico</i> <span style='background:yellow'>marcado</span></p>",
+  'página da web':
+    '<p style="text-align: right"><span style="font-weight: bold; text-decoration: line-through">x</span> ' +
+    '<span style="font-style: italic">y</span> <span style="font-weight: 600">semi</span> ' +
+    '<span style="font-weight: bolder">mais</span></p><p style="direction: rtl; text-align: justify">rtl</p>' +
+    '<table><tr><td style="font-weight:bold">a</td><td style="text-align:center">b</td></tr></table>',
+  'cores e classes':
+    '<p><span style="color: rgb(0, 128, 0); background-color: #ffff00">cor e fundo</span> ' +
+    '<span style="background-color: #ccffcc; color: blue">fundo e cor</span> ' +
+    '<strong class="ql-size-14pt" style="background-color: yellow; color: rgb(0,0,255)">s</strong></p>',
+};
+
+/** Cola `html` no editor como o navegador faria (evento paste com text/html) e devolve o HTML do Quill. */
+async function colar(page: Page, area: Locator, html: string): Promise<string> {
+  await area.click();
+  await area.evaluate((el, h) => {
+    const dados = new DataTransfer();
+    dados.setData('text/html', h);
+    dados.setData('text/plain', el.textContent ?? '');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dados, bubbles: true, cancelable: true }));
+  }, html);
+  // O Quill aplica o colado no mesmo evento; o innerHTML já é o que o formulário gravaria.
+  return area.evaluate((el) => el.innerHTML);
+}
+
+test('colar do Word, do Google Docs e de uma página: os dois editores gravam o mesmo HTML', async () => {
+  for (const [origem, html] of Object.entries(COLAR)) {
+    await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+    const noPhp = await colar(php, editorDoPhp(php).area, html);
+    await app.goto('/app/intranet/editor');
+    const noApp = await colar(app, editorDoApp(app).area, html);
+    expect(noApp, origem).toBe(noPhp);
+  }
+  // A formatação chegou de fato (o PHP é o gabarito, mas não pode ser só "vazio igual a vazio").
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+  expect(await colar(php, editorDoPhp(php).area, COLAR['Google Docs']!)).toContain(
+    '<p class="ql-align-center"><strong style="background-color: transparent; color: rgb(255, 0, 0);"><em><u>',
+  );
+
+  // E gravado pelos dois lados: o mesmo content_html.
+  const titulos = { php: unico('Interop colado no PHP'), app: unico('Interop colado no app') };
+  await php.locator('input[name="title"]').fill(titulos.php);
+  await salvarNoPhp('Documento criado (v1).');
+  const idPhp = Number(new URL(php.url()).searchParams.get('id'));
+  await app.goto('/app/intranet/editor');
+  await app.getByLabel('Título *').fill(titulos.app);
+  await colar(app, editorDoApp(app).area, COLAR['Google Docs']!);
+  await salvarNoApp('Documento criado (v1).');
+  const idApp = Number(app.url().split('/').pop());
+  expect((await linhaDoBanco(idApp)).content_html).toBe((await linhaDoBanco(idPhp)).content_html);
+  vigia.conferir();
+});
+
+test('reabrir conteúdo com formatação escrita como estilo: o mesmo HTML nos dois editores', async () => {
+  // Conteúdo que o sanitizador aceita com estilo (a cor do Quill; colado de
+  // fora antes de passar pelo editor; ou gravado por outra tela).
+  const casos: Record<string, string> = {
+    'cor e fundo':
+      '<p><span style="background-color: rgb(255, 255, 0); color: rgb(230, 0, 0);">marcado</span></p>',
+    'alinhamento e negrito': '<p style="text-align: center; font-weight: bold;">centralizado</p>',
+    'itálico e sublinhado':
+      '<p><span style="font-style: italic; text-decoration: underline;">ênfase</span></p>',
+    'classe e cor':
+      '<p><span style="color: rgb(230, 0, 0);" class="ql-font-georgia ql-size-14pt">fonte</span></p>',
+  };
+  const [[padrao]] = (await banco.pool.query(
+    'SELECT id FROM intra_layouts WHERE is_default = 1 AND active = 1 ORDER BY id LIMIT 1',
+  )) as unknown as [[{ id: number }]];
+  for (const [caso, html] of Object.entries(casos)) {
+    const r = await chamarApi(app, 'POST', '/intranet/documentos', {
+      titulo: unico(`Interop estilo ${caso}`),
+      conteudoHtml: html,
+      layoutId: padrao.id,
+    });
+    expect(r.status, caso).toBe(200);
+    const { id } = r.json as { id: number };
+    await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+    const noPhp = await editorDoPhp(php).area.evaluate((el) => el.innerHTML);
+    await app.goto(`/app/intranet/editor/${id}`);
+    await expect(editorDoApp(app).area).toContainText(/\S/);
+    const noApp = await editorDoApp(app).area.evaluate((el) => el.innerHTML);
+    expect(noApp, caso).toBe(noPhp);
+    if (caso === 'alinhamento e negrito')
+      expect(noApp).toBe('<p class="ql-align-center"><strong>centralizado</strong></p>');
+    if (caso === 'cor e fundo') {
+      // O Quill dos dois lados inverte a ordem de cor e fundo a cada abertura:
+      // salvar sem mexer grava uma versão nos dois (defeito comum, §11).
+      expect(noApp).toBe(
+        '<p><span style="color: rgb(230, 0, 0); background-color: rgb(255, 255, 0);">marcado</span></p>',
+      );
+      await salvarNoApp('Documento salvo — versão v2 registrada.');
+      await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+      await salvarNoPhp('Documento salvo — versão v3 registrada.');
+      expect((await linhaDoBanco(id)).content_html).toBe(html);
+    }
+  }
   vigia.conferir();
 });

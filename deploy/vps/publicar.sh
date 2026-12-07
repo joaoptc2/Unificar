@@ -11,6 +11,7 @@
 #      unificar-publicar --simular       # só mostra o que mudaria
 #
 #  Opções: --ref REF  --simular  --sem-backup  --sem-migracao  --sem-smoke
+#          --sem-webapp
 #
 #  O que acontece, na ordem, e por quê:
 #   1. git fetch + checkout do commit pedido no clone (BASE/repo);
@@ -25,6 +26,16 @@
 #   7. reload do PHP-FPM — limpa o OPcache e troca o código de uma vez;
 #   8. smoke-test contra o domínio.
 #
+#  Com o app novo ligado (WEBAPP=1 no publicar.conf, README "App novo"), o
+#  webapp/ do MESMO commit vai junto, em dois passos a mais:
+#   2b. build do webapp/ numa versão nova (versoes/<commit>), ANTES de tocar
+#       em qualquer coisa: build quebrado = nada publicado, nem o PHP;
+#   7b. troca do link "atual" para a versão nova, restart do
+#       unificar-webapp e espera do /healthz — se não subir, o link volta
+#       para a versão anterior e o serviço é reiniciado nela.
+#  O Node não migra banco (nunca altera tabela legada): as migrações do
+#  passo 6 continuam sendo só as do PHP.
+#
 #  Voltar atrás no CÓDIGO é publicar o commit anterior (o último publicado
 #  fica anotado). Migração de banco NÃO volta sozinha: as do sistema são
 #  aditivas e idempotentes, mas se uma delas for o problema, o caminho é o
@@ -35,6 +46,7 @@ set -euo pipefail
 CONF=${UNIFICAR_PUBLICAR_CONF:-/etc/unificar/publicar.conf}
 
 msg()   { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+ok()    { printf '    \033[32mok\033[0m  %s\n' "$*"; }
 aviso() { printf '    \033[33mAVISO\033[0m %s\n' "$*" >&2; }
 erro()  { printf '\033[1;31mERRO:\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -42,7 +54,7 @@ erro()  { printf '\033[1;31mERRO:\033[0m %s\n' "$*" >&2; exit 1; }
 # passo 1 troca os arquivos do clone — inclusive uma cópia deste script. Com
 # o corpo inteiro numa função, ele é lido de uma vez antes de qualquer coisa.
 main() {
-    local ref="" simular=0 sem_backup=0 sem_migracao=0 sem_smoke=0
+    local ref="" simular=0 sem_backup=0 sem_migracao=0 sem_smoke=0 sem_webapp=0
     while [[ $# -gt 0 ]]; do
         case $1 in
             --ref) ref=${2:?--ref precisa de um commit, etiqueta ou ramo}; shift 2 ;;
@@ -50,7 +62,8 @@ main() {
             --sem-backup) sem_backup=1; shift ;;
             --sem-migracao) sem_migracao=1; shift ;;
             --sem-smoke) sem_smoke=1; shift ;;
-            -h|--help) sed -n '4,15p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
+            --sem-webapp) sem_webapp=1; shift ;;
+            -h|--help) sed -n '4,16p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
             *) erro "opção desconhecida: $1" ;;
         esac
     done
@@ -62,6 +75,20 @@ main() {
     : "${BASE:?}" "${RAIZ:?}" "${REPO:?}" "${PHP_BIN:?}" "${PHP_VERSAO:?}" "${USUARIO_APP:?}" "${DOMINIO:?}"
     local ramo=${RAMO:-main}
     [[ $(id -un) == "${USUARIO_DEPLOY:-deploy}" ]] || aviso "rodando como $(id -un), e não como ${USUARIO_DEPLOY:-deploy}"
+
+    # App novo: só com WEBAPP=1 no publicar.conf (o provisionar.sh grava) e
+    # sem --sem-webapp. As funções vêm do lib/webapp.sh que o provisionar.sh
+    # instala ao lado do publicar.filtro.
+    local webapp=0
+    if [[ ${WEBAPP:-0} == 1 && $sem_webapp -eq 0 ]]; then
+        webapp=1
+        : "${WEBAPP_BASE:?}" "${WEBAPP_PORTA:?}" "${NODE_DIR:?}" "${PNPM_CJS:?}" "${PW_BROWSERS:?}"
+        local lib=${UNIFICAR_WEBAPP_LIB:-${UNIFICAR_LIB_DIR:-/usr/local/lib/unificar}/webapp.sh}
+        [[ -r $lib ]] || erro "não encontrei $lib (rode 'sudo provisionar.sh --somente scripts')."
+        # shellcheck source=SCRIPTDIR/lib/webapp.sh
+        source "$lib"
+        export PNPM_STORE=$WEBAPP_BASE/pnpm-store
+    fi
 
     exec 9>/run/lock/unificar-publicar.lock
     flock -n 9 || erro "já há uma publicação em andamento."
@@ -111,6 +138,36 @@ main() {
         | xargs -0 -n 50 -P 4 "$PHP_BIN" -l 2>&1 | grep -v '^No syntax errors' || true)
     [[ -z $ruins ]] || { printf '%s\n' "$ruins" >&2; erro "erro de sintaxe: nada foi publicado."; }
 
+    # ---- 2b. app novo: build da versão (antes de mexer em qualquer coisa) -----
+    local wversao=""
+    if [[ $webapp -eq 1 ]]; then
+        if ! git cat-file -e "$novo:webapp/package.json" 2>/dev/null; then
+            aviso "este commit não tem webapp/: o app novo continua na versão publicada."
+        else
+            wversao=$WEBAPP_BASE/versoes/$novo
+            if [[ -f $wversao/VERSAO ]]; then
+                msg "App novo: versão $(git log -1 --format=%h "$novo") já construída (reaproveitada)"
+            elif [[ $simular -eq 1 ]]; then
+                msg "App novo: construiria a versão $(git log -1 --format=%h "$novo") em $wversao"
+            else
+                msg "App novo: build do webapp/ de $(git log -1 --format=%h "$novo") (pnpm install --frozen-lockfile, build, deploy --prod)"
+                # Pasta de construção a partir do COMMIT (git archive), e não do
+                # clone: node_modules e dist nunca sujam o clone de publicação.
+                local fonte=$WEBAPP_BASE/construcao/$novo
+                rm -rf -- "$fonte" "$wversao"
+                install -d -m 0755 "$fonte"
+                git archive --format=tar "$novo" webapp | tar -x -C "$fonte" --strip-components=1
+                webapp_construir "$fonte" "$wversao"
+                printf '%s\n%s\n' "$novo" "$(git log -1 --format='%h %s (%cI)' "$novo")" >"$wversao/VERSAO"
+                rm -rf -- "$fonte"
+                ok "versão pronta em $wversao"
+            fi
+            if [[ -f $wversao/VERSAO ]]; then
+                webapp_conferir_chromium "$wversao" "$PW_BROWSERS"
+            fi
+        fi
+    fi
+
     if [[ $simular -eq 1 ]]; then
         msg "SIMULAÇÃO — o que mudaria em $RAIZ:"
         local mudancas
@@ -120,6 +177,9 @@ main() {
             printf '      (%s itens)\n' "$(wc -l <<<"$mudancas")"
         else
             printf '      nada: a pasta servida já está igual a este commit\n'
+        fi
+        if [[ $webapp -eq 1 && -n $wversao ]]; then
+            msg "App novo: publicado agora $(head -1 "$WEBAPP_BASE/atual/VERSAO" 2>/dev/null | cut -c1-12 || echo '(nenhuma)'); iria para ${novo:0:12}"
         fi
         git -c advice.detachedHead=false checkout --quiet --detach "${atual:-$novo}"
         msg "Nada foi alterado."
@@ -153,6 +213,30 @@ main() {
     msg "Recarregando o PHP-FPM (limpa o OPcache)"
     sudo /usr/bin/systemctl reload "php$PHP_VERSAO-fpm"
 
+    # ---- 7b. app novo: troca de versão ------------------------------------------
+    if [[ $webapp -eq 1 && -n $wversao ]]; then
+        msg "App novo: ativando ${novo:0:12} e reiniciando o unificar-webapp"
+        local wanterior
+        wanterior=$(readlink "$WEBAPP_BASE/atual" 2>/dev/null || true)
+        # Link trocado de uma vez (rename): o systemd sempre vê uma versão
+        # inteira, a velha ou a nova.
+        ln -sfn "versoes/$novo" "$WEBAPP_BASE/atual.novo"
+        mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
+        sudo /usr/bin/systemctl restart unificar-webapp.service
+        if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 40; then
+            ok "app novo no ar (/app/api/healthz ok)"
+            webapp_limpar_versoes "$WEBAPP_BASE/versoes" "$WEBAPP_BASE/atual" 3
+        else
+            if [[ -n $wanterior && $wanterior != "versoes/$novo" && -d $WEBAPP_BASE/$wanterior ]]; then
+                ln -sfn "$wanterior" "$WEBAPP_BASE/atual.novo"
+                mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
+                sudo /usr/bin/systemctl restart unificar-webapp.service || true
+                aviso "o app novo NÃO subiu na versão nova: o link voltou para $wanterior e o serviço foi reiniciado nela."
+            fi
+            erro "o app novo não respondeu no /healthz (journalctl -u unificar-webapp -n 80). O PHP desta versão JÁ está publicado; o app novo ficou na anterior."
+        fi
+    fi
+
     printf '%s\n' "$novo" >"$REPO/.git/unificar-publicado"
     printf '%s %s %s %s\n' "$(date '+%F %T')" "$(id -un)" "$novo" "$(git log -1 --format=%s "$novo")" \
         >>"$REPO/.git/unificar-publicacoes.log"
@@ -160,7 +244,9 @@ main() {
     # ---- 8. fumaça -----------------------------------------------------------------
     if [[ $sem_smoke -eq 0 ]]; then
         msg "Smoke test em https://$DOMINIO"
-        if ! /usr/local/bin/unificar-smoke-test "https://$DOMINIO"; then
+        local smoke_app=()
+        [[ ${WEBAPP:-0} == 1 ]] && smoke_app=(--app)
+        if ! /usr/local/bin/unificar-smoke-test "${smoke_app[@]}" "https://$DOMINIO"; then
             aviso "o smoke test falhou. Para voltar o código: unificar-publicar --ref ${atual:-<commit anterior>}"
             exit 1
         fi

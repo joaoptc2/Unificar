@@ -17,6 +17,9 @@
 #      chat/attachments, documentos, rh/<privadas>
 #                             unificar 0750  só saem pelo PHP; o www-data não
 #                                            atravessa a pasta (segunda tranca)
+#      layouts                unificar:<Node> 0775  só com o app novo ligado:
+#                                            o PHP e o Node gravam as imagens
+#                                            dos layouts (as mesmas linhas)
 #    modules/documentos/logs, cache
 #                             unificar 0770  caminho fixo no código do módulo
 #    <base>/backups           unificar 0750  pacotes do backup interno do sistema
@@ -71,6 +74,10 @@ USUARIO_APP=${USUARIO_APP:-unificar}
 USUARIO_DEPLOY=${USUARIO_DEPLOY:-deploy}
 SESSOES_DIR=${SESSOES_DIR:-/var/lib/php/sessoes-unificar}
 BACKUPS_DIR=${BACKUPS_DIR:-$BASE/backups}
+# App novo (opcional): com WEBAPP_PUBLICAR=1 e o usuário dele criado,
+# uploads/layouts passa a ser gravável também pelo Node (ver abaixo).
+WEBAPP_PUBLICAR=${WEBAPP_PUBLICAR:-0}
+USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
 
 # Subpastas do RH que o código declara públicas (Upload::$publicSubdirs).
 RH_PUBLICAS=(employees photos announcements rewards)
@@ -179,11 +186,44 @@ done
 # Sem duplicatas (announcement_files aparece nas duas listas).
 mapfile -t privadas < <(printf '%s\n' "${privadas[@]}" | sort -u)
 
-arvore "$RAIZ/uploads" 0755 0644 "${privadas[@]}"
+# uploads/layouts com o app novo ligado: o PHP (dono) e o Node (pelo grupo)
+# gravam as imagens do cadastro de layouts na MESMA pasta — as linhas de
+# intra_layouts apontam para ela, dos dois lados. Pasta 0775
+# unificar:<usuário do Node>, sem setgid e sem sticky: cada um apaga o que
+# o outro gravou (trocar a logo de um layout criado do outro lado), e os
+# arquivos 0644 continuam legíveis pelo Nginx. O Node não ganha nada além
+# disso: storage/, as pastas privadas e o resto de uploads/ seguem do site.
+# Desligado (o padrão), a pasta fica como todo o resto de uploads/.
+layouts_webapp=0
+if [[ $WEBAPP_PUBLICAR == 1 ]]; then
+    if id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
+        layouts_webapp=1
+    else
+        echo "AVISO: WEBAPP_PUBLICAR=1, mas o usuário $USUARIO_WEBAPP não existe (rode o provisionar.sh --somente webapp): uploads/layouts fica só do site." >&2
+    fi
+fi
+
+if [[ $layouts_webapp -eq 1 ]]; then
+    arvore "$RAIZ/uploads" 0755 0644 "${privadas[@]}" "$RAIZ/uploads/layouts"
+else
+    arvore "$RAIZ/uploads" 0755 0644 "${privadas[@]}"
+fi
 for d in "${privadas[@]}"; do
     pasta_app "$d" 0750
     arvore "$d" 0750 0640
 done
+
+if [[ $layouts_webapp -eq 1 ]]; then
+    d=$RAIZ/uploads/layouts
+    pasta_app "$d" 0775
+    # O grupo é trocado pelo root, sem seguir link (-h); o modo, pelo próprio
+    # site (dono da pasta e dos arquivos depois do chown), como no resto.
+    chown -h "$USUARIO_APP:$USUARIO_WEBAPP" -- "$d"
+    find "$d" -mindepth 1 \( -not -user "$USUARIO_APP" -o -not -group "$USUARIO_WEBAPP" \) \
+        -exec chown -h "$USUARIO_APP:$USUARIO_WEBAPP" {} +
+    como_app find "$d" -mindepth 1 -type d -not -perm 0775 -exec chmod 0775 {} \;
+    como_app find "$d" -mindepth 1 -type f -not -perm 0644 -exec chmod 0644 {} +
+fi
 
 # ---- modules/documentos (caminhos fixos no código do módulo) -----------------
 if [[ -d $RAIZ/modules/documentos ]]; then

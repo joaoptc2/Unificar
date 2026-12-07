@@ -1,0 +1,129 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — o app novo (API Fastify + PWA em /app/)
+#
+#  MODELO preenchido pelo provisionar.sh (etapa webapp), só quando
+#  WEBAPP_PUBLICAR=1 no .env. O Nginx manda /app/ para cá (unificar-app.conf);
+#  o resto do domínio continua no PHP-FPM, sem mudança nenhuma.
+#
+#  O processo é o Node da API e, como filhos dele, os processos do Chromium
+#  que geram o PDF (docs/piloto-intranet.md, §5). Tudo o que está abaixo vale
+#  para os dois: mesmo usuário, mesma caixa, mesmo teto de memória.
+#
+#  Operação:
+#     sudo systemctl restart unificar-webapp     # depois de editar o webapp.env
+#     journalctl -u unificar-webapp -n 80        # log (sem query string, sem
+#                                                # o canal de denúncias)
+#     curl -s http://127.0.0.1:@@WEBAPP_PORTA@@/app/api/healthz
+# ============================================================================
+
+[Unit]
+Description=Unificar - app novo (API Fastify e PWA em /app)
+# Runbook: deploy/vps/README.md, seção "App novo (/app)".
+After=network-online.target mariadb.service redis-server.service
+Wants=network-online.target
+# Sem Requires= do MariaDB e do Redis: se um deles reiniciar, a API responde
+# 503 no /healthz e volta sozinha (o pool e o ioredis reconectam), em vez de
+# ser derrubada junto. O Restart= abaixo cobre o resto.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=@@USUARIO_WEBAPP@@
+Group=@@USUARIO_WEBAPP@@
+# Lido pelo systemd (como root) ANTES de trocar de usuário: o Node recebe as
+# variáveis, mas não consegue ler o arquivo (root, 0600) — nem ele, nem um
+# processo do Chromium que escapasse do sandbox.
+EnvironmentFile=@@WEBAPP_ENV@@
+# "atual" é um link para a versão publicada (versoes/<commit>), trocado de
+# uma vez pelo unificar-publicar. O systemd resolve o link a cada partida:
+# restart = versão nova; voltar atrás = trocar o link e reiniciar.
+WorkingDirectory=@@WEBAPP_ATUAL@@/api
+# Teto da pilha do V8 abaixo do MemoryHigh: o processo coleta lixo antes de
+# o cgroup começar a apertar. O Chromium tem a memória dele, fora deste teto.
+ExecStart=@@NODE_BIN@@ --enable-source-maps --max-old-space-size=512 @@WEBAPP_ATUAL@@/api/dist/index.js
+Restart=on-failure
+RestartSec=3
+# A API fecha o servidor e o navegador do PDF no SIGTERM (src/index.ts); o
+# que sobrar (um Chromium preso) é morto junto com o cgroup.
+TimeoutStopSec=20
+KillMode=control-group
+# Arquivos novos em uploads/layouts (logo e fundos) precisam ser legíveis
+# pelo Nginx (www-data, "outros") e pelo PHP: 0644.
+UMask=0022
+SyslogIdentifier=unificar-webapp
+
+# ---- Limites -------------------------------------------------------------------
+# Medido na etapa Integrar (docs/piloto-intranet.md, §12): ~120 MB parado;
+# ~240–310 MB depois de gerar PDFs; o Chromium soma ~150–250 MB enquanto está
+# aberto; pico de ~560 MB com 12 pedidos simultâneos de 50 páginas (fila e
+# concorrência do .env). MemoryHigh faz o kernel apertar antes; MemoryMax é
+# a parede (o OOM mata dentro do cgroup — normalmente o Chromium — e o
+# Restart= devolve o serviço). O PHP e o MariaDB ficam com o resto dos 8 GB.
+MemoryHigh=@@WEBAPP_MEMORIA_ALTA@@
+MemoryMax=@@WEBAPP_MEMORIA_MAX@@
+MemorySwapMax=256M
+# Processos e linhas de execução do Node + Chromium (cada navegador abre
+# ~10 processos e dezenas de linhas). Um laço que abrisse navegadores para
+# sempre bate aqui, e não no limite da máquina.
+TasksMax=512
+LimitNOFILE=8192
+# Sem core dump: a memória do processo tem documentos, sessões e dados de
+# saúde. Um core gravado em disco seria uma cópia que ninguém audita.
+LimitCORE=0
+# Num aperto de memória da MÁQUINA, o kernel mata este serviço antes do
+# MariaDB e do PHP-FPM (o portal inteiro depende deles; o app novo, não).
+OOMScoreAdjust=300
+# Gerar PDF é CPU pura; o PHP, que atende o hospital inteiro, tem prioridade.
+CPUWeight=50
+
+# ---- Caixa (endurecimento) -------------------------------------------------------
+# O disco inteiro SOMENTE LEITURA para o processo, menos uploads/layouts — a
+# única pasta em que a API grava (as imagens do cadastro de layouts, a mesma
+# pasta do PHP; ver permissoes.sh). O resto do que ele lê (o código em
+# @@WEBAPP_ATUAL@@, o Node, o Chromium em /opt/unificar) é do root ou do
+# deploy e não é gravável por ele de qualquer jeito.
+ProtectSystem=strict
+ReadWritePaths=@@UPLOADS_LAYOUTS@@
+ProtectHome=yes
+# /tmp e /var/tmp próprios: o perfil temporário do Chromium (um por
+# navegador, apagado ao fechar) não fica à vista de nenhum outro processo.
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+# Nenhuma capability. O sandbox do Chromium NÃO precisa delas: ele cria um
+# user namespace próprio, e é lá dentro que ganha o que usa.
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Os três namespaces que o sandbox do Chromium cria (user, pid, net) — e só
+# eles. Conferido no ensaio: os processos de renderização ficam em user, pid
+# e net próprios, com seccomp ligado; mnt, ipc, uts e cgroup são os do pai.
+RestrictNamespaces=user pid net
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# AF_UNIX: socket do MariaDB e o canal interno do Chromium; AF_INET/INET6:
+# escutar em 127.0.0.1 e falar com o Redis; AF_NETLINK: o Chromium observa as
+# interfaces de rede (NETLINK_ROUTE, só leitura).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# FICAM DE FORA, de propósito:
+#  - MemoryDenyWriteExecute: o JIT do V8 (Node e Chromium) precisa de memória
+#    gravável e executável; com ele, o processo nem sobe;
+#  - SystemCallFilter: o Chromium instala o PRÓPRIO filtro seccomp em cada
+#    processo de renderização (conferido: Seccomp 2), e o sandbox dele usa
+#    chroot, unshare e clone com namespaces, que os grupos prontos do systemd
+#    (@mount, @privileged) bloqueariam;
+#  - ProcSubset=pid e PrivateUsers: o sandbox do Chromium lê /proc/sys e cria
+#    o próprio user namespace; os dois o impediriam de subir — e o PDF sem
+#    sandbox está fora de questão (a API recusa PDF_SEM_SANDBOX em produção).
+
+# ---- Rede ---------------------------------------------------------------------
+@@WEBAPP_REDE@@

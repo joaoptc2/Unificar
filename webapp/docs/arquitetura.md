@@ -195,7 +195,14 @@ declaradas à mão. Testado em `test/unidade/nega-por-padrao.test.ts`.
 Vite os empacota. As cores da marca entram por CSSOM
 (`element.style.setProperty`), que `style-src 'self'` não bloqueia — um
 `<style>` embutido seria barrado. O e2e confere que nenhuma recusa de CSP
-aparece no console. Para `/app`, a CSP é do Node: o Nginx não deve acrescentar
+aparece no console. **Cuidado com o editor (Quill)**: ele converte o HTML
+(ao abrir um documento e ao colar) num documento do `DOMParser`, onde a CSP
+também impede o atributo `style` de virar estilo; o que o Quill lê de
+`node.style` (cor, negrito/itálico/alinhamento colados do Word ou do Google
+Docs) sumiria só no app novo. O complemento da conversão
+(`apps/web/src/componentes/editor/quill.ts`) lê o atributo por CSSOM e
+repete os passos do Quill — achado da integração do piloto, coberto pelo
+e2e de colar contra o PHP vivo. Para `/app`, a CSP é do Node: o Nginx não deve acrescentar
 outra (duas CSPs se somam como interseção).
 
 **Exceção: as páginas do papel timbrado** (`text/html` da Intranet e dos
@@ -498,11 +505,14 @@ memória estão em `piloto-intranet.md`, §12.
 **Nesta fase** o app novo vive sob um prefixo próprio (`BASE_PATH=/app`) no
 mesmo domínio, com **login próprio contra a mesma tabela `users`** (mesmas
 senhas, mesmo limite de tentativas, mesma auditoria). O Nginx manda `/app/`
-para o Node e o resto para o PHP-FPM. Orientação para o `deploy/` (que é de
-outra frente):
+para o Node e o resto para o PHP-FPM. A publicação no VPS é **opcional**
+(`WEBAPP_PUBLICAR=1` no `.env` do servidor) e está pronta em `deploy/vps`
+(README, seção 20): o bloco abaixo é o `deploy/vps/nginx/unificar-app.conf`,
+resumido — lá cada linha tem o porquê.
 
 ```nginx
 location ^~ /app/ {
+    location ~ /\. { deny all; }          # o Node responderia o shell (200)
     proxy_pass http://127.0.0.1:3000;      # mantém o URI: /app/... chega ao Node
     proxy_set_header Host $host;
     # $remote_addr, e não $proxy_add_x_forwarded_for: não há proxy à frente
@@ -510,23 +520,43 @@ location ^~ /app/ {
     # inventado e não deve nem chegar ao Node.
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host "";  # os do cliente, apagados
+    proxy_set_header X-Real-IP "";
+    proxy_set_header Forwarded "";
     proxy_http_version 1.1;
-    # CSP, HSTS e demais cabeçalhos de /app vêm do Node: não repetir aqui.
+    client_max_body_size 72m;              # o maior corpo da API (salvar documento)
+    proxy_max_temp_file_size 0;            # PDF não vai para arquivo temporário
+    # CSP e os demais cabeçalhos de /app vêm do Node: não repetir aqui. O
+    # HSTS é a exceção: o dono no domínio inteiro é o Nginx (os degraus do
+    # README do VPS); o do Node é escondido.
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=<HSTS_SEGUNDOS>" always;
+    error_page 502 504 = @unificar_app_fora;   # 503 curto em português
 }
 
 # Canal de denúncias no app novo: o Node não loga nada aqui; o Nginx também
 # não pode (IP + caminho + hora desfariam o anonimato, como no PHP).
-location ^~ /app/api/sem-rastro/ {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_set_header Host $host;
+location ^~ /app/api/sem-rastro {          # SEM a barra: o Fastify atende
+    proxy_pass http://127.0.0.1:3000;      # "/app/api/sem-rastro" sem barra
+    proxy_set_header Host $host;           # no mesmo contexto
     proxy_set_header X-Forwarded-Proto $scheme;
+    # Omitir o proxy_set_header NÃO basta: o Nginx repassaria os do cliente
+    # (e um X-Forwarded-For forjado passaria pelo trustProxy do Node, que
+    # confia no loopback). Apagados aqui; o Node apaga de novo.
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header Cookie "";
+    proxy_set_header User-Agent "";
+    proxy_set_header Referer "";
     proxy_http_version 1.1;
     access_log off;
-    # Sem X-Forwarded-For: o Node apaga o IP de qualquer jeito; melhor nem
-    # entregá-lo. O error_log do Nginx também registra o IP do cliente —
-    # mantê-lo em nível que não logue pedidos comuns (o padrão "error").
+    error_log /dev/null;                   # um 502/413 gravaria IP e caminho
+    client_max_body_size 1m;               # bodyLimit padrão do Fastify
 }
 ```
+
+O ensaio local do VPS (`deploy/vps/ensaio/ensaio-local.sh webapp-testar`)
+roda o e2e inteiro atrás desse Nginx e confere o canal fora do access log e
+do error log com um 413 e um 502 provocados.
 
 Quando um módulo migra, as URLs dele (`/index.php?m=<slug>&...`) passam a ser
 redirecionadas para `/app/<slug>/...` — a virada é uma linha de Nginx, e
@@ -592,21 +622,34 @@ tratado como contrato.
   `permission_grants`, `modules`, `settings`, `audit_log`, `login_attempts`,
   `notifications`, `intra_layouts`, `intra_documents`,
   `intra_document_versions`.
+- **Em produção, um usuário do MariaDB só do Node**, com privilégio mínimo:
+  `deploy/vps/mariadb/webapp-privilegios.txt` lista cada tabela do schema com
+  as operações que a API faz nela (e as duas de outro módulo lidas só para
+  contar, só nas colunas usadas). Tabela nova no schema, ou operação nova
+  numa tabela, pede a linha correspondente lá — o
+  `apps/api/test/integracao/usuario-do-banco.test.ts` falha se uma tabela do
+  schema faltar na lista, e no ensaio local o e2e roda com esse usuário (o
+  que faltar aparece como "command denied").
+- **`try/catch` em consulta a tabela de outro módulo só engole tabela
+  ausente** (`nucleo/errosBanco.ts`, ER_NO_SUCH_TABLE): permissão negada ou
+  banco fora sobe como erro. Tratar qualquer erro como "módulo não
+  instalado" faria a exclusão de um layout em uso nos Documentos apagá-lo, se
+  um GRANT faltasse.
 
 ---
 
 ## 10. Estratégia de testes
 
-| Camada                                                 | Onde                                                                                              | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unitário (Vitest)                                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Schema                                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Integração (Vitest + `fastify.inject`)                 | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                                                                                                                                                                                                 |
-| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                                                                                      |
-| Revisão adversarial                                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6                                                                                                                                                                          |
-| PDF (Vitest + Chromium + `pdftotext`)                  | `apps/api/test/integracao/intranet-pdf.test.ts`                                                   | PDF válido em todos os tamanhos de página, páginas iguais às da impressão do navegador, capa, cabeçalho e rodapé em toda página; isca HTTP local não acertada, `file://` não lido; tempo, fila (recusa antes de montar o papel) e imagens grandes                                                                                                                                                                                                                                                                                                                                                                |
-| Paridade de impressão (Vitest + Chromium + `pdftoppm`) | `apps/api/test/diferencial/intranet-impressao.test.ts`                                            | o papel do PHP vivo e o do app novo para os mesmos documentos (tabela, listas, imagem, capa, fontes, várias páginas, paisagem, cabeçalho fixo e em fluxo): mesmo HTML, 0 pixel diferente na tela e na impressão, e o PDF do servidor com as mesmas páginas, tamanho e margens do `page.pdf()` da tela de impressão do PHP                                                                                                                                                                                                                                                                                        |
-| E2E (Playwright)                                       | `apps/web/e2e`                                                                                    | build de produção servido pela API: shell e menu; cada fluxo da Intranet e do cadastro de layouts com contas de permissões diferentes criadas no preparo (criar, editar, versionar, restaurar, publicar, cópia pública sem sessão, imprimir, PDF do servidor, ações escondidas e recusadas pela API); celular sem rolagem lateral; teclado; estados de carga e falha; nenhum erro de console nem recusa de CSP; service worker sem nenhuma resposta de /api em cache; **interoperação com o PHP vivo** (`php -S` no mesmo banco): o mesmo documento e o mesmo layout gravados, abertos e salvos pelas duas telas |
+| Camada                                                 | Onde                                                                                              | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unitário (Vitest)                                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Schema                                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Integração (Vitest + `fastify.inject`)                 | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                                                                                                                                                                                                                                                             |
+| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                                                                                                                                                  |
+| Revisão adversarial                                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6                                                                                                                                                                                                                                      |
+| PDF (Vitest + Chromium + `pdftotext`)                  | `apps/api/test/integracao/intranet-pdf.test.ts`                                                   | PDF válido em todos os tamanhos de página, páginas iguais às da impressão do navegador, capa, cabeçalho e rodapé em toda página; isca HTTP local não acertada, `file://` não lido; tempo, fila (recusa antes de montar o papel) e imagens grandes                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Paridade de impressão (Vitest + Chromium + `pdftoppm`) | `apps/api/test/diferencial/intranet-impressao.test.ts`                                            | o papel do PHP vivo e o do app novo para os mesmos documentos (tabela, listas, imagem, capa, fontes, várias páginas, paisagem, cabeçalho fixo e em fluxo): mesmo HTML, 0 pixel diferente na tela e na impressão, e o PDF do servidor com as mesmas páginas, tamanho e margens do `page.pdf()` da tela de impressão do PHP                                                                                                                                                                                                                                                                                                                                                    |
+| E2E (Playwright)                                       | `apps/web/e2e`                                                                                    | build de produção servido pela API: shell e menu; cada fluxo da Intranet e do cadastro de layouts com contas de permissões diferentes criadas no preparo (criar, editar, versionar, restaurar, publicar, cópia pública sem sessão, imprimir, PDF do servidor, ações escondidas e recusadas pela API); celular sem rolagem lateral; teclado; estados de carga e falha; nenhum erro de console nem recusa de CSP; service worker sem nenhuma resposta de /api em cache; **interoperação com o PHP vivo** (`php -S` no mesmo banco): o mesmo documento e o mesmo layout gravados, abertos e salvos pelas duas telas, e o mesmo colar do Word e do Google Docs nos dois editores |
 
 Os testes de integração e os diferenciais compartilham o banco e o IP
 `127.0.0.1` em `login_attempts`: rodam um arquivo por vez

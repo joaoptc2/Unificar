@@ -65,7 +65,7 @@ import {
 import { bytesUtf8, caracteres, coletarCamposLayout, linkPublico } from './regras';
 
 /** Conteúdo e capa podem ter 16 MB cada; o JSON escapa aspas e barras. */
-const LIMITE_CORPO_GRAVACAO = 72 * 1024 * 1024;
+export const LIMITE_CORPO_GRAVACAO = 72 * 1024 * 1024;
 
 /** CSP do <meta> do PDF: só data: em imagens e fontes, sem script (§5.2). */
 const CSP_DO_PDF = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";

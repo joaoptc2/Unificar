@@ -9,7 +9,10 @@
 #      storage/ como o mesmo dono que o site usa. Isto não amplia poder: quem
 #      é dono do código já decide o que o PHP do site executa;
 #   2. acertar as pastas de dados (unificar-permissoes, sem argumentos);
-#   3. recarregar o PHP-FPM e o Nginx, e disparar o cron na hora.
+#   3. recarregar o PHP-FPM e o Nginx, e disparar o cron na hora;
+#   4. SÓ com o app novo ligado (WEBAPP_PUBLICAR=1): reiniciar o
+#      unificar-webapp, que é como a versão nova entra no ar. Desligado, a
+#      linha abaixo do marcador é um comentário.
 # ============================================================================
 
 Cmnd_Alias UNIFICAR_SERVICOS = /usr/bin/systemctl reload php@@PHP_VERSAO@@-fpm, \
@@ -19,3 +22,4 @@ Cmnd_Alias UNIFICAR_PERMS    = /usr/local/sbin/unificar-permissoes ""
 
 @@USUARIO_DEPLOY@@ ALL=(root) NOPASSWD: UNIFICAR_SERVICOS, UNIFICAR_PERMS
 @@USUARIO_DEPLOY@@ ALL=(@@USUARIO_APP@@) NOPASSWD: @@PHP_BIN@@
+@@SUDO_WEBAPP@@

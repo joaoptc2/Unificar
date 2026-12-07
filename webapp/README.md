@@ -85,8 +85,9 @@ O `pnpm e2e` gera o build de produção e o Playwright sobe a própria API
 banco `DB_NAME` — e, ao lado, o PHP de verdade (`php -S 127.0.0.1:$E2E_PHP_PORT`
 na raiz do repositório, padrão 8090, com `UNIFICAR_DB_NAME=$DB_NAME`) para os
 testes de interoperação (`e2e/interoperacao-php.spec.ts`: o mesmo documento
-criado, editado, versionado, publicado e restaurado nas duas telas, e o
-cadastro de layouts salvo de um lado e do outro). O PHP só precisa do
+criado, editado, versionado, publicado e restaurado nas duas telas, o mesmo
+colar do Word e do Google Docs nos dois editores, e o cadastro de layouts
+salvo de um lado e do outro). O PHP só precisa do
 `config/config.php` local, que já lê o banco dessa variável e detecta a URL
 pelo `Host`; os arquivos que ele pede ao CDN (Bootstrap, ícones, Quill) são
 respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nesse banco as contas do e2e
@@ -115,18 +116,37 @@ MEDIR_SENHA=... node apps/api/scripts/medir-pdf.mjs --url http://localhost:3000/
   --login admin --pid <pid do node da API> [--repeticoes 20] [--simultaneos 10]
 ```
 
-## Produção (resumo)
+### E2E contra um servidor já no ar (ensaio do VPS)
+
+O mesmo e2e roda contra o ensaio local do VPS — o Nginx do ensaio na frente
+do Node publicado e do PHP-FPM, no mesmo domínio — sem subir nada
+(`e2e/apoio/externo.ts`). O `deploy/vps/ensaio/ensaio-local.sh webapp-testar`
+já faz isso; à mão:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm build
-# API (systemd): node apps/api/dist/index.js com as variáveis do .env.example,
-# NODE_ENV=production, APP_URL=https://..., WEB_DIST=<caminho>/apps/web/dist
+E2E_URL=https://portal.ensaio.test:18443/app/ E2E_INSEGURO=1 \
+E2E_RESOLVER=portal.ensaio.test:127.0.0.1 DB_NAME=<banco do ensaio> \
+  pnpm --filter @unificar/web exec playwright test
 ```
 
-O Nginx encaminha `/app/` para `127.0.0.1:3000` (exemplo em
-`docs/arquitetura.md`, §8). A API recusa subir com configuração inválida
-(APP_URL sem https em produção, SESSION_SECRET curto ou de exemplo, etc.).
+`E2E_INSEGURO=1` aceita o certificado autoassinado do ensaio (inclusive para o
+service worker); `E2E_RESOLVER` aponta o nome para o IP no Chromium e no
+`page.request`, sem mexer no `/etc/hosts`. O PHP é a mesma origem do app e
+`/uploads/` é servido pelo Nginx de verdade.
+
+## Produção (resumo)
+
+A publicação no VPS é opcional e está pronta em `deploy/vps` (README, seção
+20, "App novo (/app)"): Node e pnpm com versão e resumo fixos, build no
+próprio servidor a partir do commit (`pnpm install --frozen-lockfile`,
+`pnpm build`, `pnpm deploy --prod`), a unit `unificar-webapp.service` com
+usuário próprio e caixa do systemd, `/etc/unificar/webapp.env` gerado na
+instalação, usuário do MariaDB só com as tabelas de
+`deploy/vps/mariadb/webapp-privilegios.txt`, Redis só em localhost e o
+Chromium do PDF com o sandbox ligado (perfil AppArmor). O Nginx encaminha
+`/app/` para `127.0.0.1:3000` (o bloco está em `docs/arquitetura.md`, §8). A
+API recusa subir com configuração inválida (APP_URL sem https em produção,
+SESSION_SECRET curto ou de exemplo, PDF sem sandbox, etc.).
 
 ## Estrutura
 

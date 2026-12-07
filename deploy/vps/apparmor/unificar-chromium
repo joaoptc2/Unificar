@@ -1,0 +1,27 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — perfil AppArmor do Chromium que gera o PDF
+#
+#  MODELO preenchido pelo provisionar.sh (etapa webapp) e instalado em
+#  /etc/apparmor.d/unificar-chromium.
+#
+#  Por quê: no Ubuntu 24.04, kernel.apparmor_restrict_unprivileged_userns=1
+#  impede um programa sem perfil de criar user namespace com capabilities —
+#  e é assim que o sandbox do Chromium isola cada processo de renderização.
+#  Sem perfil, o Chromium não sobe ("No usable sandbox!"), e desligar o
+#  sandbox está fora de questão (docs/piloto-intranet.md, §5.5; a API recusa
+#  PDF_SEM_SANDBOX em produção).
+#
+#  É o mesmo desenho que o Ubuntu usa para o Chrome e o Chromium
+#  (/etc/apparmor.d/chrome): "unconfined" para não restringir mais nada além
+#  do que o sandbox e a unit do systemd já restringem, mais a permissão
+#  "userns" — e só para ESTE executável, no caminho que só o root grava.
+# ============================================================================
+abi <abi/4.0>,
+include <tunables/global>
+
+profile unificar-chromium @@PW_BROWSERS@@/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
+  userns,
+
+  # Ajustes locais (o provisionar.sh não sobrescreve).
+  include if exists <local/unificar-chromium>
+}

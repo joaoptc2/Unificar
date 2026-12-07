@@ -693,106 +693,106 @@ Integração (etapa Integrar, §6.8): `int` = `apps/web/e2e/interoperacao-php.sp
 `apps/api/test/diferencial/intranet-impressao.test.ts` (o papel e a
 impressão dos dois lados e o PDF do servidor, no Chromium).
 
-| R   | Servidor | Prova no servidor                                       | Web   | Prova na tela                                                | Integração                                                        | Estado final                              |
-| --- | -------- | ------------------------------------------------------- | ----- | ------------------------------------------------------------ | ----------------------------------------------------------------- | ----------------------------------------- |
-| R1  | feito    | catálogo gerado, `contratos`                            | feito | `shell` (topo e menu)                                        | —                                                                 | feito                                     |
-| R2  | feito    | catálogo, `rotas` (matriz)                              | feito | `acesso` (botões por permissão)                              | —                                                                 | feito                                     |
-| R3  | feito    | `perm` (expand dos presets)                             | feito | `acesso` (contas com os presets editor e leitor)             | —                                                                 | feito                                     |
-| R4  | feito    | `menu`                                                  | feito | `shell`, `acesso` (itens por permissão)                      | —                                                                 | feito                                     |
-| R5  | feito    | `rotas` (autenticadas e cópia pública)                  | feito | `acesso` (desativado na tela e na cópia pública; sem acesso) | —                                                                 | feito                                     |
-| R6  | dados    | curinga 404 da API; texto na tela                       | feito | `shell` (página desconhecida)                                | —                                                                 | feito                                     |
-| R7  | feito    | nega-por-padrão, `rotas` (401)                          | feito | `doc` (cópia pública sem sessão)                             | `int` (cópia pública do PHP e do app novo, sem sessão)            | feito                                     |
-| R8  | feito    | `rotas` (403, CSRF)                                     | feito | `acesso` (recusa na tela e 403 da API)                       | —                                                                 | feito                                     |
-| R9  | feito    | `rotas` (matriz da exclusão)                            | feito | `acesso`                                                     | —                                                                 | feito                                     |
-| R10 | feito    | `rotas` (curingas do LIKE)                              | feito | `doc` (busca)                                                | `int` (busca pelo título nas duas listas)                         | feito                                     |
-| R11 | feito    | `rotas`                                                 | feito | `doc` (envia ao mudar)                                       | —                                                                 | feito                                     |
-| R12 | feito    | `rotas` (ordem; limite 300 no código)                   | feito | na ordem do servidor                                         | —                                                                 | feito                                     |
-| R13 | dados    | `rotas`                                                 | feito | `doc` (selos, layout, versão, "por")                         | `int` (a mesma linha nas duas listas)                             | feito                                     |
-| R14 | tela     | —                                                       | feito | `doc`                                                        | `int` (excluído no app novo some da lista do PHP)                 | feito                                     |
-| R15 | tela     | —                                                       | feito | `doc`, `acesso`                                              | —                                                                 | feito                                     |
-| R16 | dados    | `rotas` (link público absoluto)                         | feito | `doc` (ordem e cópia do link), `acesso`                      | —                                                                 | feito                                     |
-| R17 | feito    | `rotas`, `fluxos`                                       | feito | `doc` (aviso, volta sem filtros)                             | `int` (excluir no app novo: some do PHP, versões juntas)          | feito                                     |
-| R18 | feito    | `rotas` (D1)                                            | feito | `doc` (404 → lista com aviso), `acesso` (D1)                 | `int` (excluído → aviso no PHP)                                   | feito (D1)                                |
-| R19 | tela     | —                                                       | feito | `doc`                                                        | —                                                                 | feito                                     |
-| R20 | dados    | `rotas` (`semLayoutAtivo`)                              | feito | `est`                                                        | —                                                                 | feito                                     |
-| R21 | dados    | `sel` (layouts do editor)                               | feito | `doc`, `cel` (rótulos), `lay` (layout novo no editor)        | `int` (campos e capa lidos dos dois lados)                        | feito                                     |
-| R22 | dados    | `layoutAtualId`; a reserva de fonte é tela              | feito | `doc` (padrão pré-selecionado); reserva de fonte na tela     | `int` (fonte e tamanho do documento ao reabrir)                   | feito                                     |
-| R23 | tela     | —                                                       | feito | `lay` (trocar layout), `cel` (capa; aviso de saída)          | `int` (trocar o layout: mesmas listas, mesma escolha)             | feito                                     |
-| R24 | tela     | `quill` (formatos que o servidor recebe)                | feito | `doc` (barra, fonte pela barra, cor)                         | `int` (a mesma digitação grava o mesmo HTML)                      | feito; no PHP, D22                        |
-| R25 | tela     | —                                                       | feito | `lay` (largura da folha); D21                                | —                                                                 | feito (D21)                               |
-| R26 | feito    | `rotas`, `fluxos` (D11 é tela)                          | feito | `doc` (título obrigatório no navegador); D11                 | —                                                                 | feito (D11)                               |
-| R27 | feito    | `rotas`, `fluxos`                                       | —     | servidor                                                     | `int`                                                             | feito                                     |
-| R28 | feito    | `sel`                                                   | —     | servidor (a tela envia os campos)                            | `int` (capa gravada igual)                                        | feito                                     |
-| R29 | feito    | `rotas`, `fluxos`                                       | feito | `acesso` (sem publicar: mantém o status)                     | `int` (publicar e despublicar de um lado vale no outro)           | feito                                     |
-| R30 | feito    | `fluxos`                                                | feito | `doc`                                                        | `int` (criar nos dois: mesmos campos)                             | feito                                     |
-| R31 | feito    | `fluxos`                                                | feito | `doc` (só o status: sem versão)                              | `int` (abrir e salvar sem mexer no outro lado: sem versão)        | feito; no PHP, D22                        |
-| R32 | feito    | `fluxos`                                                | feito | `doc`                                                        | `int` (versões dos dois lados em sequência)                       | feito                                     |
-| R33 | feito    | `fluxos` (`updated_at`)                                 | —     | servidor                                                     | —                                                                 | feito                                     |
-| R34 | feito    | `fluxos`                                                | feito | `doc` (avisos)                                               | `int` (avisos nas duas telas)                                     | feito                                     |
-| R35 | feito    | `rotas` (D8)                                            | —     | servidor (D8)                                                | —                                                                 | feito (D8)                                |
-| R36 | dados    | `rotas`                                                 | feito | `doc`, `acesso`                                              | `int` (o mesmo token nos dois links)                              | feito                                     |
-| R37 | feito    | `rotas` (D2)                                            | —     | servidor (D2)                                                | —                                                                 | feito (D2)                                |
-| R38 | feito    | `rotas` (D10)                                           | feito | `maxlength` da nota; o resto é servidor (D10)                | —                                                                 | feito (D10)                               |
-| R39 | feito    | `fluxos`                                                | feito | `doc`                                                        | `int`                                                             | feito                                     |
-| R40 | feito    | `rotas` (D1)                                            | feito | o mesmo caminho de R18                                       | —                                                                 | feito (D1)                                |
-| R41 | dados    | `rotas`, `interop`                                      | feito | `doc`                                                        | `int` (o mesmo histórico nas duas telas)                          | feito                                     |
-| R42 | tela     | —                                                       | feito | `doc`                                                        | —                                                                 | feito                                     |
-| R43 | tela     | —                                                       | feito | `doc`                                                        | —                                                                 | feito                                     |
-| R44 | feito    | `rotas` (matriz)                                        | feito | `acesso` (editor restaura)                                   | —                                                                 | feito                                     |
-| R45 | feito    | `fluxos`                                                | feito | `doc`, `acesso`                                              | `int` (restaurar no PHP e ver no app novo; e o contrário)         | feito                                     |
-| R46 | feito    | `fluxos`                                                | —     | servidor                                                     | `int`                                                             | feito                                     |
-| R47 | feito    | `rotas` (D9)                                            | —     | servidor (D9)                                                | —                                                                 | feito (D9)                                |
-| R48 | feito    | `rotas`                                                 | feito | `acesso` (print sem export é recusado)                       | —                                                                 | feito                                     |
-| R49 | feito    | `rotas`, `interop` (`v=1`)                              | feito | `doc` (v1), `acesso` (sem history.view)                      | `int` (v1 no papel dos dois lados)                                | feito                                     |
-| R50 | feito    | `rotas` (500 `sem_layout`)                              | feito | a tela mostra o 500 com o texto                              | —                                                                 | feito                                     |
-| R51 | feito    | `rotas`, `interop`                                      | —     | servidor                                                     | `imp`                                                             | feito                                     |
-| R52 | feito    | `interop` (papel idêntico)                              | —     | servidor (papel)                                             | `int`, `imp` (o mesmo papel)                                      | feito                                     |
-| R53 | dados    | `rotas` (`VisualizacaoDocumento`)                       | feito | `doc` (barra, selo, Editar, Voltar)                          | —                                                                 | feito (D7)                                |
-| R54 | tela     | — (D7)                                                  | feito | `doc` (print() do iframe, 400 ms)                            | `imp` (`page=print` × papel do iframe)                            | feito (D7)                                |
-| R55 | feito    | `rotas` (o mesmo 404 em todo caso)                      | feito | `doc` (despublicado → indisponível)                          | `int` (despublicado fecha os dois links)                          | feito (D15)                               |
-| R56 | feito    | `interop` (cópia pública)                               | feito | `doc` (&pdf=1)                                               | `int`                                                             | feito                                     |
-| R57 | feito    | `rotas`, `interop`                                      | feito | `doc` (link copiado)                                         | `int` (mesmo token ao republicar)                                 | feito (D13, D14)                          |
-| R58 | feito    | `interop` (prévia da Intranet)                          | feito | `lay`                                                        | —                                                                 | feito                                     |
-| R59 | tela     | redirecionamento                                        | feito | `lay`                                                        | —                                                                 | feito                                     |
-| R60 | feito    | `papel`, `interop`                                      | —     | servidor (papel)                                             | `imp` (HTML)                                                      | feito                                     |
-| R61 | feito    | `papel`, `pdf` (tamanhos)                               | —     | servidor (papel)                                             | `imp` (A4, A5, Carta paisagem, Ofício)                            | feito                                     |
-| R62 | feito    | `papel`                                                 | feito | `doc`, `lay` (@page no papel)                                | `imp` (tamanho de página no PDF)                                  | feito                                     |
-| R63 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (margens por página)                                        | feito                                     |
-| R64 | feito    | `papel`, `pdf` (toda página)                            | feito | `doc`, `lay` (cabeçalho no papel)                            | `imp` (fixos em toda página)                                      | feito                                     |
-| R65 | feito    | `papel` (script), `pdf` (promover)                      | —     | servidor (papel)                                             | `imp` (em fluxo: promovido; alto demais, no corpo)                | feito                                     |
-| R66 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (imagem do conteúdo)                                        | feito                                     |
-| R67 | feito    | `papel`, `pdf` (fundo embutido)                         | —     | servidor (papel)                                             | `imp` (fundo em toda página)                                      | feito                                     |
-| R68 | feito    | `papel`, `pdf` (capa na 1ª folha)                       | feito | `cel` (capa na primeira folha)                               | `imp` (capa com modelo, fundo e cabeçalho)                        | feito; achado comum aos dois lados (§11)  |
-| R69 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp`                                                             | feito                                     |
-| R70 | feito    | `papel`                                                 | feito | `doc` (classe da fonte com regra no papel)                   | `imp`                                                             | feito                                     |
-| R71 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (tabela, listas, citação, código)                           | feito                                     |
-| R72 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp`                                                             | feito                                     |
-| R73 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (quebras iguais nas 9 páginas)                              | feito                                     |
-| R74 | feito    | `papel` (script idêntico)                               | feito | o script do papel roda no iframe                             | `imp` (folhas na tela, pixel a pixel)                             | feito                                     |
-| R75 | feito    | `css`, `papel` (D3)                                     | —     | servidor (papel)                                             | `imp` (CSS adicional)                                             | feito (D3)                                |
-| R76 | feito    | `papel` (D4)                                            | —     | servidor (papel)                                             | —                                                                 | feito (D4)                                |
-| R77 | feito    | `papel`, `sel`                                          | —     | servidor (papel)                                             | `int` (fontes do layout no editor)                                | feito                                     |
-| R78 | feito    | `papel`                                                 | feito | `doc` (título), `lay` (logo)                                 | `imp` (cabeçalho, rodapé e capa)                                  | feito                                     |
-| R79 | feito    | `sel`                                                   | —     | servidor (papel)                                             | —                                                                 | feito                                     |
-| R80 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `int` (fontes extras nos dois editores)                           | feito                                     |
-| R81 | feito    | `san`                                                   | —     | servidor (papel)                                             | —                                                                 | feito                                     |
-| R82 | feito    | `san`, `quill` (HTML5)                                  | —     | servidor (papel)                                             | —                                                                 | feito; gabarito do PHP 8.4 pendente (§11) |
-| R83 | feito    | `san`, `quill`                                          | —     | servidor (papel)                                             | —                                                                 | feito                                     |
-| R84 | feito    | `san`, `quill`                                          | —     | servidor (papel)                                             | —                                                                 | feito                                     |
-| R85 | feito    | `san`                                                   | —     | servidor (papel)                                             | —                                                                 | feito; no papel, D6                       |
-| R86 | feito    | `san`                                                   | —     | servidor (papel)                                             | —                                                                 | feito                                     |
-| R87 | feito    | `css`                                                   | —     | servidor (papel)                                             | —                                                                 | feito                                     |
-| R88 | feito    | `css`, `papel` (D3–D5)                                  | —     | servidor (papel)                                             | —                                                                 | feito (D3–D5)                             |
-| R89 | feito    | `rotas` (chave de Documentos serve)                     | feito | `lay` (chave de Documentos)                                  | —                                                                 | feito                                     |
-| R90 | dados    | `rotas` (contagem "Documentos": corrigida na etapa Web) | feito | `lay`                                                        | —                                                                 | feito                                     |
-| R91 | dados    | `rotas` (`LayoutParaEdicao`)                            | feito | `lay`                                                        | `int` (formulário lido dos dois lados)                            | feito                                     |
-| R92 | feito    | `fluxos`                                                | feito | `lay` (outras fontes filtradas)                              | `int` (gravado num lado, salvo sem mexer no outro: a mesma linha) | feito (D19, D23)                          |
-| R93 | feito    | `rotas`, `fluxos`                                       | feito | `lay` (logo, imagem inválida)                                | —                                                                 | feito (D20)                               |
-| R94 | feito    | `fluxos`                                                | —     | servidor                                                     | —                                                                 | feito                                     |
-| R95 | feito    | `fluxos` (módulo `admin`)                               | feito | `lay` (aviso, volta ao formulário)                           | `int` (aviso nas duas telas)                                      | feito                                     |
-| R96 | feito    | `fluxos`                                                | feito | `lay` (em uso e livre)                                       | —                                                                 | feito                                     |
-| R97 | feito    | `interop` (prévia da Administração)                     | feito | `lay`                                                        | —                                                                 | feito                                     |
-| R98 | —        | semeado pela instalação do PHP                          | —     | —                                                            | —                                                                 | — (instalação do PHP)                     |
+| R   | Servidor | Prova no servidor                                       | Web   | Prova na tela                                                | Integração                                                                                                    | Estado final                              |
+| --- | -------- | ------------------------------------------------------- | ----- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| R1  | feito    | catálogo gerado, `contratos`                            | feito | `shell` (topo e menu)                                        | —                                                                                                             | feito                                     |
+| R2  | feito    | catálogo, `rotas` (matriz)                              | feito | `acesso` (botões por permissão)                              | —                                                                                                             | feito                                     |
+| R3  | feito    | `perm` (expand dos presets)                             | feito | `acesso` (contas com os presets editor e leitor)             | —                                                                                                             | feito                                     |
+| R4  | feito    | `menu`                                                  | feito | `shell`, `acesso` (itens por permissão)                      | —                                                                                                             | feito                                     |
+| R5  | feito    | `rotas` (autenticadas e cópia pública)                  | feito | `acesso` (desativado na tela e na cópia pública; sem acesso) | —                                                                                                             | feito                                     |
+| R6  | dados    | curinga 404 da API; texto na tela                       | feito | `shell` (página desconhecida)                                | —                                                                                                             | feito                                     |
+| R7  | feito    | nega-por-padrão, `rotas` (401)                          | feito | `doc` (cópia pública sem sessão)                             | `int` (cópia pública do PHP e do app novo, sem sessão)                                                        | feito                                     |
+| R8  | feito    | `rotas` (403, CSRF)                                     | feito | `acesso` (recusa na tela e 403 da API)                       | —                                                                                                             | feito                                     |
+| R9  | feito    | `rotas` (matriz da exclusão)                            | feito | `acesso`                                                     | —                                                                                                             | feito                                     |
+| R10 | feito    | `rotas` (curingas do LIKE)                              | feito | `doc` (busca)                                                | `int` (busca pelo título nas duas listas)                                                                     | feito                                     |
+| R11 | feito    | `rotas`                                                 | feito | `doc` (envia ao mudar)                                       | —                                                                                                             | feito                                     |
+| R12 | feito    | `rotas` (ordem; limite 300 no código)                   | feito | na ordem do servidor                                         | —                                                                                                             | feito                                     |
+| R13 | dados    | `rotas`                                                 | feito | `doc` (selos, layout, versão, "por")                         | `int` (a mesma linha nas duas listas)                                                                         | feito                                     |
+| R14 | tela     | —                                                       | feito | `doc`                                                        | `int` (excluído no app novo some da lista do PHP)                                                             | feito                                     |
+| R15 | tela     | —                                                       | feito | `doc`, `acesso`                                              | —                                                                                                             | feito                                     |
+| R16 | dados    | `rotas` (link público absoluto)                         | feito | `doc` (ordem e cópia do link), `acesso`                      | —                                                                                                             | feito                                     |
+| R17 | feito    | `rotas`, `fluxos`                                       | feito | `doc` (aviso, volta sem filtros)                             | `int` (excluir no app novo: some do PHP, versões juntas)                                                      | feito                                     |
+| R18 | feito    | `rotas` (D1)                                            | feito | `doc` (404 → lista com aviso), `acesso` (D1)                 | `int` (excluído → aviso no PHP)                                                                               | feito (D1)                                |
+| R19 | tela     | —                                                       | feito | `doc`                                                        | —                                                                                                             | feito                                     |
+| R20 | dados    | `rotas` (`semLayoutAtivo`)                              | feito | `est`                                                        | —                                                                                                             | feito                                     |
+| R21 | dados    | `sel` (layouts do editor)                               | feito | `doc`, `cel` (rótulos), `lay` (layout novo no editor)        | `int` (campos e capa lidos dos dois lados)                                                                    | feito                                     |
+| R22 | dados    | `layoutAtualId`; a reserva de fonte é tela              | feito | `doc` (padrão pré-selecionado); reserva de fonte na tela     | `int` (fonte e tamanho do documento ao reabrir)                                                               | feito                                     |
+| R23 | tela     | —                                                       | feito | `lay` (trocar layout), `cel` (capa; aviso de saída)          | `int` (trocar o layout: mesmas listas, mesma escolha)                                                         | feito                                     |
+| R24 | tela     | `quill` (formatos que o servidor recebe)                | feito | `doc` (barra, fonte pela barra, cor)                         | `int` (a mesma digitação, o colar do Word/Docs e a reabertura com estilo: o mesmo HTML; corrigido na etapa)   | feito; no PHP, D22                        |
+| R25 | tela     | —                                                       | feito | `lay` (largura da folha); D21                                | —                                                                                                             | feito (D21)                               |
+| R26 | feito    | `rotas`, `fluxos` (D11 é tela)                          | feito | `doc` (título obrigatório no navegador); D11                 | —                                                                                                             | feito (D11)                               |
+| R27 | feito    | `rotas`, `fluxos`                                       | —     | servidor                                                     | `int`                                                                                                         | feito                                     |
+| R28 | feito    | `sel`                                                   | —     | servidor (a tela envia os campos)                            | `int` (capa gravada igual)                                                                                    | feito                                     |
+| R29 | feito    | `rotas`, `fluxos`                                       | feito | `acesso` (sem publicar: mantém o status)                     | `int` (publicar e despublicar de um lado vale no outro)                                                       | feito                                     |
+| R30 | feito    | `fluxos`                                                | feito | `doc`                                                        | `int` (criar nos dois: mesmos campos)                                                                         | feito                                     |
+| R31 | feito    | `fluxos`                                                | feito | `doc` (só o status: sem versão)                              | `int` (abrir e salvar sem mexer no outro lado: sem versão; cor e fundo no mesmo trecho: versão nos dois, §11) | feito; no PHP, D22; achado comum (§11)    |
+| R32 | feito    | `fluxos`                                                | feito | `doc`                                                        | `int` (versões dos dois lados em sequência)                                                                   | feito                                     |
+| R33 | feito    | `fluxos` (`updated_at`)                                 | —     | servidor                                                     | —                                                                                                             | feito                                     |
+| R34 | feito    | `fluxos`                                                | feito | `doc` (avisos)                                               | `int` (avisos nas duas telas)                                                                                 | feito                                     |
+| R35 | feito    | `rotas` (D8)                                            | —     | servidor (D8)                                                | —                                                                                                             | feito (D8)                                |
+| R36 | dados    | `rotas`                                                 | feito | `doc`, `acesso`                                              | `int` (o mesmo token nos dois links)                                                                          | feito                                     |
+| R37 | feito    | `rotas` (D2)                                            | —     | servidor (D2)                                                | —                                                                                                             | feito (D2)                                |
+| R38 | feito    | `rotas` (D10)                                           | feito | `maxlength` da nota; o resto é servidor (D10)                | —                                                                                                             | feito (D10)                               |
+| R39 | feito    | `fluxos`                                                | feito | `doc`                                                        | `int`                                                                                                         | feito                                     |
+| R40 | feito    | `rotas` (D1)                                            | feito | o mesmo caminho de R18                                       | —                                                                                                             | feito (D1)                                |
+| R41 | dados    | `rotas`, `interop`                                      | feito | `doc`                                                        | `int` (o mesmo histórico nas duas telas)                                                                      | feito                                     |
+| R42 | tela     | —                                                       | feito | `doc`                                                        | —                                                                                                             | feito                                     |
+| R43 | tela     | —                                                       | feito | `doc`                                                        | —                                                                                                             | feito                                     |
+| R44 | feito    | `rotas` (matriz)                                        | feito | `acesso` (editor restaura)                                   | —                                                                                                             | feito                                     |
+| R45 | feito    | `fluxos`                                                | feito | `doc`, `acesso`                                              | `int` (restaurar no PHP e ver no app novo; e o contrário)                                                     | feito                                     |
+| R46 | feito    | `fluxos`                                                | —     | servidor                                                     | `int`                                                                                                         | feito                                     |
+| R47 | feito    | `rotas` (D9)                                            | —     | servidor (D9)                                                | —                                                                                                             | feito (D9)                                |
+| R48 | feito    | `rotas`                                                 | feito | `acesso` (print sem export é recusado)                       | —                                                                                                             | feito                                     |
+| R49 | feito    | `rotas`, `interop` (`v=1`)                              | feito | `doc` (v1), `acesso` (sem history.view)                      | `int` (v1 no papel dos dois lados)                                                                            | feito                                     |
+| R50 | feito    | `rotas` (500 `sem_layout`)                              | feito | a tela mostra o 500 com o texto                              | —                                                                                                             | feito                                     |
+| R51 | feito    | `rotas`, `interop`                                      | —     | servidor                                                     | `imp`                                                                                                         | feito                                     |
+| R52 | feito    | `interop` (papel idêntico)                              | —     | servidor (papel)                                             | `int`, `imp` (o mesmo papel)                                                                                  | feito                                     |
+| R53 | dados    | `rotas` (`VisualizacaoDocumento`)                       | feito | `doc` (barra, selo, Editar, Voltar)                          | —                                                                                                             | feito (D7)                                |
+| R54 | tela     | — (D7)                                                  | feito | `doc` (print() do iframe, 400 ms)                            | `imp` (`page=print` × papel do iframe)                                                                        | feito (D7)                                |
+| R55 | feito    | `rotas` (o mesmo 404 em todo caso)                      | feito | `doc` (despublicado → indisponível)                          | `int` (despublicado fecha os dois links)                                                                      | feito (D15)                               |
+| R56 | feito    | `interop` (cópia pública)                               | feito | `doc` (&pdf=1)                                               | `int`                                                                                                         | feito                                     |
+| R57 | feito    | `rotas`, `interop`                                      | feito | `doc` (link copiado)                                         | `int` (mesmo token ao republicar)                                                                             | feito (D13, D14)                          |
+| R58 | feito    | `interop` (prévia da Intranet)                          | feito | `lay`                                                        | —                                                                                                             | feito                                     |
+| R59 | tela     | redirecionamento                                        | feito | `lay`                                                        | —                                                                                                             | feito                                     |
+| R60 | feito    | `papel`, `interop`                                      | —     | servidor (papel)                                             | `imp` (HTML)                                                                                                  | feito                                     |
+| R61 | feito    | `papel`, `pdf` (tamanhos)                               | —     | servidor (papel)                                             | `imp` (A4, A5, Carta paisagem, Ofício)                                                                        | feito                                     |
+| R62 | feito    | `papel`                                                 | feito | `doc`, `lay` (@page no papel)                                | `imp` (tamanho de página no PDF)                                                                              | feito                                     |
+| R63 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (margens por página)                                                                                    | feito                                     |
+| R64 | feito    | `papel`, `pdf` (toda página)                            | feito | `doc`, `lay` (cabeçalho no papel)                            | `imp` (fixos em toda página)                                                                                  | feito                                     |
+| R65 | feito    | `papel` (script), `pdf` (promover)                      | —     | servidor (papel)                                             | `imp` (em fluxo: promovido; alto demais, no corpo)                                                            | feito                                     |
+| R66 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (imagem do conteúdo)                                                                                    | feito                                     |
+| R67 | feito    | `papel`, `pdf` (fundo embutido)                         | —     | servidor (papel)                                             | `imp` (fundo em toda página)                                                                                  | feito                                     |
+| R68 | feito    | `papel`, `pdf` (capa na 1ª folha)                       | feito | `cel` (capa na primeira folha)                               | `imp` (capa com modelo, fundo e cabeçalho)                                                                    | feito; achado comum aos dois lados (§11)  |
+| R69 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp`                                                                                                         | feito                                     |
+| R70 | feito    | `papel`                                                 | feito | `doc` (classe da fonte com regra no papel)                   | `imp`                                                                                                         | feito                                     |
+| R71 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (tabela, listas, citação, código)                                                                       | feito                                     |
+| R72 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp`                                                                                                         | feito                                     |
+| R73 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `imp` (quebras iguais nas 9 páginas)                                                                          | feito                                     |
+| R74 | feito    | `papel` (script idêntico)                               | feito | o script do papel roda no iframe                             | `imp` (folhas na tela, pixel a pixel)                                                                         | feito                                     |
+| R75 | feito    | `css`, `papel` (D3)                                     | —     | servidor (papel)                                             | `imp` (CSS adicional)                                                                                         | feito (D3)                                |
+| R76 | feito    | `papel` (D4)                                            | —     | servidor (papel)                                             | —                                                                                                             | feito (D4)                                |
+| R77 | feito    | `papel`, `sel`                                          | —     | servidor (papel)                                             | `int` (fontes do layout no editor)                                                                            | feito                                     |
+| R78 | feito    | `papel`                                                 | feito | `doc` (título), `lay` (logo)                                 | `imp` (cabeçalho, rodapé e capa)                                                                              | feito                                     |
+| R79 | feito    | `sel`                                                   | —     | servidor (papel)                                             | —                                                                                                             | feito                                     |
+| R80 | feito    | `papel`                                                 | —     | servidor (papel)                                             | `int` (fontes extras nos dois editores)                                                                       | feito                                     |
+| R81 | feito    | `san`                                                   | —     | servidor (papel)                                             | —                                                                                                             | feito                                     |
+| R82 | feito    | `san`, `quill` (HTML5)                                  | —     | servidor (papel)                                             | —                                                                                                             | feito; gabarito do PHP 8.4 pendente (§11) |
+| R83 | feito    | `san`, `quill`                                          | —     | servidor (papel)                                             | —                                                                                                             | feito                                     |
+| R84 | feito    | `san`, `quill`                                          | —     | servidor (papel)                                             | —                                                                                                             | feito                                     |
+| R85 | feito    | `san`                                                   | —     | servidor (papel)                                             | —                                                                                                             | feito; no papel, D6                       |
+| R86 | feito    | `san`                                                   | —     | servidor (papel)                                             | —                                                                                                             | feito                                     |
+| R87 | feito    | `css`                                                   | —     | servidor (papel)                                             | —                                                                                                             | feito                                     |
+| R88 | feito    | `css`, `papel` (D3–D5)                                  | —     | servidor (papel)                                             | —                                                                                                             | feito (D3–D5)                             |
+| R89 | feito    | `rotas` (chave de Documentos serve)                     | feito | `lay` (chave de Documentos)                                  | —                                                                                                             | feito                                     |
+| R90 | dados    | `rotas` (contagem "Documentos": corrigida na etapa Web) | feito | `lay`                                                        | —                                                                                                             | feito                                     |
+| R91 | dados    | `rotas` (`LayoutParaEdicao`)                            | feito | `lay`                                                        | `int` (formulário lido dos dois lados)                                                                        | feito                                     |
+| R92 | feito    | `fluxos`                                                | feito | `lay` (outras fontes filtradas)                              | `int` (gravado num lado, salvo sem mexer no outro: a mesma linha)                                             | feito (D19, D23)                          |
+| R93 | feito    | `rotas`, `fluxos`                                       | feito | `lay` (logo, imagem inválida)                                | —                                                                                                             | feito (D20)                               |
+| R94 | feito    | `fluxos`                                                | —     | servidor                                                     | —                                                                                                             | feito                                     |
+| R95 | feito    | `fluxos` (módulo `admin`)                               | feito | `lay` (aviso, volta ao formulário)                           | `int` (aviso nas duas telas)                                                                                  | feito                                     |
+| R96 | feito    | `fluxos`                                                | feito | `lay` (em uso e livre)                                       | —                                                                                                             | feito                                     |
+| R97 | feito    | `interop` (prévia da Administração)                     | feito | `lay`                                                        | —                                                                                                             | feito                                     |
+| R98 | —        | semeado pela instalação do PHP                          | —     | —                                                            | —                                                                                                             | — (instalação do PHP)                     |
 
 Resumo: no servidor, 76 feitos, 11 com os dados prontos para a tela, 10 só
 de tela, 1 sem código (R98, semeado pela instalação do PHP). Na tela,
@@ -802,9 +802,13 @@ tela. Na integração, 51 requisitos conferidos de novo contra o PHP vivo
 (32 pela tela dos dois lados, 20 no Chromium; R52 nos dois). Estado final:
 97 feitos — 20 com uma divergência deliberada de §4 (em R24 e R31, a D22,
 que é um defeito do PHP: o app novo não o tem) —, R98 sem código.
-Nenhum requisito ficou pendente; R68 tem um defeito de apresentação comum
-aos dois lados (o cabeçalho da capa cobre o conteúdo dela), registrado em
-§11 para corrigir nos dois ao mesmo tempo.
+Nenhum requisito ficou pendente. Uma diferença de paridade achada na
+integração foi corrigida (R24: o colar do Word, do Google Docs e de páginas
+e a reabertura de conteúdo com estilo perdiam a formatação só no app novo,
+por causa da CSP). Dois defeitos comuns aos dois lados ficam registrados em
+§11 para corrigir nos dois ao mesmo tempo: o cabeçalho da capa cobre o
+conteúdo dela (R68) e o Quill inverte a ordem de cor e fundo do mesmo trecho
+a cada abertura, o que cria versão sem ninguém mudar nada (R31).
 
 ---
 
@@ -965,10 +969,16 @@ e o da folha (`doc-editor.css`) entram pelo Vite.
 - O editor carrega sob demanda (o Quill só vai para quem edita). Os seletores
   de fonte e tamanho da barra ganham o CSS por uma folha construída
   (`adoptedStyleSheets`), que a CSP permite; um `<style>` injetado, como o
-  do PHP, seria barrado. Ao abrir um documento, um complemento da conversão
-  do Quill mantém as fontes de nome composto (D22) e as cores (lidas por
-  CSSOM: a CSP impede o `style` no documento do `DOMParser` que o Quill usa,
-  e a cor sumiria só no app novo).
+  do PHP, seria barrado. Ao abrir um documento **e ao colar**, um
+  complemento da conversão do Quill (`complementarFormatos`) mantém as
+  fontes de nome composto (D22) e lê por CSSOM o atributo `style`: a CSP
+  impede o `style` no documento do `DOMParser` que o Quill usa, e tudo o que
+  vem escrito como estilo sumiria só no app novo — a cor ao reabrir; ao
+  colar do Word, do Google Docs ou de uma página, também negrito, itálico,
+  sublinhado, tachado, alinhamento, direção e recuo (achado da etapa
+  Integrar). O nó passa de novo pelos mesmos passos do Quill
+  (`matchAttributor` e a cópia do `matchStyles`) com o estilo legível, e o
+  HTML sai igual ao do editor do PHP, byte a byte (§6.8).
 - Largura de celular: as listas viram cartões com o rótulo de cada coluna
   (sem rolagem lateral da página); a folha do editor continua com a largura
   do papel e rola dentro da bandeja, como no PHP (R25).
@@ -1193,6 +1203,15 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 | `PDF_SEM_SANDBOX`                 |      0 | desliga o sandbox do Chromium; **recusado em produção** (só contêiner de teste)    |
 
 ### 5.5 Implantação no VPS (para o `deploy/vps`, na etapa de publicação)
+
+> **Implementado na etapa Publicar** (`deploy/vps/README.md`, seção 20), com
+> duas trocas em relação ao que está abaixo: o headless shell não é baixado
+> pelo `cli.js install` do playwright-core (que não confere o resumo do arquivo baixado),
+> e sim o mesmo zip do Chrome for Testing, do bucket do Google, conferido
+> pelo sha256 fixado em `deploy/vps/webapp/versoes.conf` e extraído na
+> arrumação que o playwright-core procura; e as bibliotecas vêm de uma lista
+> explícita de pacotes do apt (a do playwright-core 1.63 para o Ubuntu
+> 24.04), em vez de rodar o `install-deps` de terceiro como root.
 
 - **Chromium**: o _headless shell_ do Playwright 1.63 instalado uma vez em
   `/opt/unificar/pw-browsers` (dono root, leitura para o serviço), com as
@@ -1505,16 +1524,18 @@ máquina.
 
 **Pela tela, dos dois lados** — `apps/web/e2e/interoperacao-php.spec.ts`:
 
-| Teste                               | O que confere                                                                                                                                                                                                                                |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a mesma digitação nos dois editores | a mesma sequência de teclas e botões da barra (negrito, fonte e tamanho pela barra, cor, título, lista, alinhamento, capa) no Quill do PHP e no do app novo grava **o mesmo HTML, byte a byte**, e os mesmos campos                          |
-| nascido no PHP                      | aberto no app novo com tudo no lugar (fonte de nome composto, cor, capa); salvar sem mexer **não cria versão**; editado (v2); o histórico igual nas duas telas; de volta no PHP, o editor e o papel com a edição; a linha da lista igual     |
-| nascido no app novo                 | o mesmo no sentido contrário, com fontes de uma palavra: o Quill do PHP também devolve o HTML do app novo sem mudança                                                                                                                        |
-| D22                                 | o PHP descarta `ql-font-times-new-roman` ao reabrir e salvar sem mexer cria versão sem a fonte (defeito do PHP, §4); o app novo não                                                                                                          |
-| publicar num lado, abrir no outro   | publicado no app novo → a cópia pública do PHP abre sem sessão, com o mesmo texto da do app novo; despublicado no PHP → as duas fecham; republicado no PHP → o **mesmo** link do app novo volta (R57); rascunho no app novo → as duas fecham |
-| restaurar num lado e ver no outro   | restaurar no PHP (v3) e no app novo (v4): os dois históricos iguais, os dois papéis com o conteúdo certo, as notas de restauração                                                                                                            |
-| excluir no app novo                 | some da lista do PHP; o editor do PHP avisa "Documento não encontrado."; o link antigo dá 404; as versões vão junto                                                                                                                          |
-| layout gravado de um lado           | gravado no cadastro do PHP, aberto e salvo sem mexer no app novo: **a mesma linha** de `intra_layouts`; e o contrário; as listas de fontes e tamanhos do layout iguais nos dois editores                                                     |
+| Teste                               | O que confere                                                                                                                                                                                                                                                           |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a mesma digitação nos dois editores | a mesma sequência de teclas e botões da barra (negrito, fonte e tamanho pela barra, cor, título, lista, alinhamento, capa) no Quill do PHP e no do app novo grava **o mesmo HTML, byte a byte**, e os mesmos campos                                                     |
+| nascido no PHP                      | aberto no app novo com tudo no lugar (fonte de nome composto, cor, capa); salvar sem mexer **não cria versão**; editado (v2); o histórico igual nas duas telas; de volta no PHP, o editor e o papel com a edição; a linha da lista igual                                |
+| nascido no app novo                 | o mesmo no sentido contrário, com fontes de uma palavra: o Quill do PHP também devolve o HTML do app novo sem mudança                                                                                                                                                   |
+| D22                                 | o PHP descarta `ql-font-times-new-roman` ao reabrir e salvar sem mexer cria versão sem a fonte (defeito do PHP, §4); o app novo não                                                                                                                                     |
+| publicar num lado, abrir no outro   | publicado no app novo → a cópia pública do PHP abre sem sessão, com o mesmo texto da do app novo; despublicado no PHP → as duas fecham; republicado no PHP → o **mesmo** link do app novo volta (R57); rascunho no app novo → as duas fecham                            |
+| restaurar num lado e ver no outro   | restaurar no PHP (v3) e no app novo (v4): os dois históricos iguais, os dois papéis com o conteúdo certo, as notas de restauração                                                                                                                                       |
+| excluir no app novo                 | some da lista do PHP; o editor do PHP avisa "Documento não encontrado."; o link antigo dá 404; as versões vão junto                                                                                                                                                     |
+| layout gravado de um lado           | gravado no cadastro do PHP, aberto e salvo sem mexer no app novo: **a mesma linha** de `intra_layouts`; e o contrário; as listas de fontes e tamanhos do layout iguais nos dois editores                                                                                |
+| colar do Word, do Docs e da web     | o HTML que o Word, o Google Docs e uma página mandam ao colar (formatação escrita como estilo: negrito, itálico, sublinhado, tachado, alinhamento, direção, recuo, cores, tabela) dá **o mesmo HTML** nos dois editores; gravado nos dois lados, o mesmo `content_html` |
+| reabrir conteúdo com estilo         | cor e fundo, alinhamento e negrito, itálico e sublinhado escritos como estilo: o mesmo HTML nos dois editores ao abrir; cor e fundo no mesmo trecho invertem a ordem a cada abertura **nos dois** (defeito comum, §11)                                                  |
 
 **Impressão** — `apps/api/test/diferencial/intranet-impressao.test.ts`, no
 Chromium, para cinco documentos: tabela com células mescladas, listas
@@ -1537,7 +1558,24 @@ nonce incluído): nenhuma recusa de CSP. Com `PARIDADE_SAIDA=<pasta>`, o teste
 grava os PDFs e as capturas de cada lado para a comparação a olho.
 
 **Achados da etapa.** Nenhuma diferença entre o PHP e o app novo no papel, na
-impressão ou no PDF. Três achados, nenhum de paridade:
+impressão ou no PDF. Uma diferença de paridade no editor, corrigida, e
+quatro achados que não são de paridade:
+
+0. **Colar e reabrir com formatação escrita como estilo (R24), corrigido**:
+   comparando o mesmo colar nos dois editores, o app novo perdia negrito,
+   itálico, sublinhado, tachado, alinhamento, direção e o recuo da primeira
+   linha do que vinha do Word, do Google Docs ou de uma página — o caminho
+   mais comum para criar um documento — e, ao reabrir, o alinhamento e o
+   negrito escritos como estilo. Causa: a CSP do app (`style-src 'self'`)
+   impede que o atributo `style` vire estilo no documento do `DOMParser`
+   em que o Quill converte o HTML, e o Quill lê esses formatos de
+   `node.style`; a etapa Web tinha coberto só a cor. Correção em
+   `apps/web/src/componentes/editor/quill.ts` (`complementarFormatos`): com
+   o estilo barrado, o atributo é lido por CSSOM e o nó passa de novo pelo
+   `matchAttributor` do Quill e por uma cópia do `matchStyles`. Antes: 10
+   de 16 casos de colar e reabrir diferentes do PHP; depois: 0. Regressão:
+   os testes "colar do Word, do Docs e da web" e "reabrir conteúdo com
+   estilo" acima (falham sem a correção: conferido revertendo o arquivo).
 
 1. **D22 na prática**: o defeito da fonte de nome composto existe no PHP e o
    e2e o mostra (abrir e salvar sem mexer cria versão sem a fonte); a
@@ -1553,6 +1591,17 @@ impressão ou no PDF. Três achados, nenhum de paridade:
 3. **PDF do servidor** (medição, §12): a fila cheia recusava só depois de
    ler e montar o documento inteiro, e o `playwright-core` pesava ~95 MB no
    processo da API desde a partida. Corrigidos, com teste (§5.3, §5.7).
+4. **Cor e fundo no mesmo trecho invertem a ordem a cada abertura (R31, nos
+   dois lados)**: o Quill 2.0.3 aplica cada formato lido do `style` à
+   frente dos que já estavam (`applyFormat` em
+   `quill/modules/clipboard.js`), então
+   `background-color: …; color: …` volta como `color: …; background-color:
+…` e, na abertura seguinte, ao contrário. Abrir e salvar sem mexer grava
+   uma versão nova sem ninguém ter mudado nada — no PHP e, por paridade, no
+   app novo (o e2e confere que os dois fazem o mesmo). Acontece com o texto
+   que tem as duas cores no mesmo trecho (o colado do Google Docs traz
+   `background-color: transparent` em todo trecho colorido). Corrigir nos
+   dois ao mesmo tempo (§11).
 
 ---
 
@@ -1638,12 +1687,12 @@ Conclusão: o schema está completo para o piloto; nenhuma tabela legada muda.
 
 Registro para comparar com as próximas etapas e os próximos módulos.
 
-| Etapa       | Entregue                                                                                                                                                                       | Tamanho                                                                                                            |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Especificar | 98 requisitos, 17 divergências, superfície (21 rotas de API, 14 de tela), plano de PDF e de diferenciais, contratos, dependências, conferência do schema                       | 3 479 linhas de PHP/JS/CSS/SQL lidas; ~700 linhas de contratos e testes                                            |
-| API         | 21 rotas de API (12 do módulo, 7 do cadastro de layouts, 2 públicas), motor de documentos reutilizável, PDF no servidor, 3 divergências novas (D18–D20)                        | 2 677 linhas de PHP portadas (lado servidor); 4 024 linhas de TS de código e 5 014 de testes (+232 no harness PHP) |
-| Web         | 14 rotas de tela (lista, editor, histórico, visualizar/imprimir, cópia pública, layouts e pré-visualizações), editor Quill do npm, 30 e2e, 3 divergências novas (D21–D23)      | ~1 230 linhas de PHP/JS/CSS de tela portadas; ~3 400 linhas de TSX/TS/CSS e ~1 480 de e2e                          |
-| Integrar    | PHP vivo no e2e (8 testes de interoperação pela tela), paridade de impressão no Chromium (5 documentos), medição do PDF, 2 correções no motor do PDF, nenhuma divergência nova | nenhuma linha de PHP nova; ~1 360 linhas de testes, ~350 do script de medição e ~45 de código                      |
+| Etapa       | Entregue                                                                                                                                                                                                                   | Tamanho                                                                                                            |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Especificar | 98 requisitos, 17 divergências, superfície (21 rotas de API, 14 de tela), plano de PDF e de diferenciais, contratos, dependências, conferência do schema                                                                   | 3 479 linhas de PHP/JS/CSS/SQL lidas; ~700 linhas de contratos e testes                                            |
+| API         | 21 rotas de API (12 do módulo, 7 do cadastro de layouts, 2 públicas), motor de documentos reutilizável, PDF no servidor, 3 divergências novas (D18–D20)                                                                    | 2 677 linhas de PHP portadas (lado servidor); 4 024 linhas de TS de código e 5 014 de testes (+232 no harness PHP) |
+| Web         | 14 rotas de tela (lista, editor, histórico, visualizar/imprimir, cópia pública, layouts e pré-visualizações), editor Quill do npm, 30 e2e, 3 divergências novas (D21–D23)                                                  | ~1 230 linhas de PHP/JS/CSS de tela portadas; ~3 400 linhas de TSX/TS/CSS e ~1 480 de e2e                          |
+| Integrar    | PHP vivo no e2e (10 testes de interoperação pela tela), paridade de impressão no Chromium (5 documentos), medição do PDF, 2 correções no motor do PDF e 1 no editor (colar e reabrir com estilo), nenhuma divergência nova | nenhuma linha de PHP nova; ~1 480 linhas de testes, ~350 do script de medição e ~110 de código                     |
 
 Métricas a registrar por etapa: horas de trabalho, linhas de PHP portadas ×
 linhas de TS escritas, requisitos cobertos por teste (diferencial,
@@ -1713,14 +1762,27 @@ Etapa Integrar, em números:
   (criar, abrir, editar, versionar, restaurar, publicar, despublicar,
   excluir, cadastro de layouts), o papel, a impressão e o PDF do servidor
   contra o PHP vivo; 51 requisitos reconferidos (§2.K).
-- **Diferenças achadas entre o PHP e o app novo**: nenhuma — o mesmo HTML
-  gravado pelos dois Quill, a mesma linha de layout depois de um salvamento
-  cruzado, o mesmo papel, 0 pixel diferente na tela e na impressão. Achados:
-  a D22 confirmada na prática (defeito do PHP), o cabeçalho da capa sobre o
-  conteúdo (comum aos dois, §11) e dois ganhos no PDF do servidor (§12).
-- **Tempo**: uma sessão, cerca de 50 minutos de relógio (13h57–14h47),
-  incluindo a rodada limpa (instalação, typecheck, lint, test, e2e:
-  ~3 minutos de máquina), os testes novos, a medição e esta documentação.
+- **Diferenças achadas entre o PHP e o app novo**: uma, no editor, corrigida
+  — o colar do Word, do Google Docs e de páginas (e a reabertura de
+  conteúdo com estilo) perdia a formatação só no app novo, por causa da CSP
+  (§6.8, achado 0). No resto, nenhuma: o mesmo HTML gravado pelos dois
+  Quill, a mesma linha de layout depois de um salvamento cruzado, o mesmo
+  papel, 0 pixel diferente na tela e na impressão. Outros achados: a D22
+  confirmada na prática (defeito do PHP), dois defeitos comuns aos dois
+  lados (o cabeçalho da capa sobre o conteúdo; cor e fundo invertidos a cada
+  abertura, §11) e dois ganhos no PDF do servidor (§12).
+- **Tempo**: duas sessões. A primeira, cerca de 50 minutos de relógio
+  (13h57–14h47): a rodada limpa (instalação, typecheck, lint, test, e2e:
+  ~3 minutos de máquina), os testes de interoperação e de impressão, a
+  medição e a documentação, mas terminou sem o relatório. A segunda (a
+  retomada, 14h48–15h11): a rodada limpa de novo, a comparação do colar nos
+  dois editores — onde apareceu a única diferença de paridade —, a
+  correção com o e2e de regressão, a medição repetida e a documentação.
+- **O que a retomada ensinou**: comparar as telas com o mesmo **gesto** do
+  usuário (digitar, colar, reabrir), e não só com o mesmo dado, é o que
+  pega a diferença que a CSP introduz no navegador; o colar não estava na
+  lista de fluxos de nenhuma etapa e é o caminho mais comum para criar um
+  documento.
 - **O que acelerou**: o cliente do `php -S` e o harness das etapas
   anteriores; servir o CDN do PHP pelo próprio Playwright; o papel do app
   novo carregado com a resposta de verdade da API (CSP incluída) num
@@ -1743,11 +1805,18 @@ Etapa Integrar, em números:
    roda 8.4).
 3. Serialização de `<`/`>` em atributos: o porte segue o serializador do PHP
    8.4 (crus); conferir num PHP 8.4 de verdade (§6.7).
-4. Implantação do Chromium no VPS: headless shell, perfil AppArmor, fontes,
-   limites da unit (§5.5) — junto do `deploy/vps` na publicação do piloto. Na
-   CI, os testes do PDF precisam do Chromium do Playwright e do `pdftotext`
-   (`poppler-utils`).
-5. Escrita do Node em `uploads/layouts/` do PHP (grupo compartilhado).
+4. ~~Implantação do Chromium no VPS~~ — **feito na etapa Publicar**
+   (`deploy/vps`, README seção 20): o headless shell da revisão 1243
+   conferido por sha256, o perfil AppArmor `unificar-chromium`, as fontes de
+   §5.5 e a unit com `MemoryMax`/`TasksMax`/`PrivateTmp` e
+   `RestrictNamespaces=user pid net`. No ensaio local, com o Node como
+   usuário comum e o sandbox LIGADO, o processo de renderização do PDF ficou
+   em user/pid/net próprios com seccomp. Na CI, os testes do PDF continuam
+   precisando do Chromium do Playwright e do `pdftotext` (`poppler-utils`).
+5. ~~Escrita do Node em `uploads/layouts/` do PHP~~ — **feito**: a pasta é
+   `unificar:unificar-webapp 0775` com o app ligado (`permissoes.sh`), a única
+   em que a unit deixa o Node gravar; o resto de `uploads/` e o `storage/`
+   continuam fora do alcance dele (conferido no ensaio).
 6. `@fastify/busboy` 3.2.7 a partir de 16/12/2026 (§8).
 7. Ponte de sessão com o PHP (arquitetura §8): até lá, quem clica no link de
    "Layouts de documentos" a partir de Documentos (PHP) cai no cadastro do
@@ -1784,9 +1853,28 @@ Etapa Integrar, em números:
 14. **Medições no VPS** (§12): os números foram tomados num contêiner de 4
     vCPU, como root e com `PDF_SEM_SANDBOX=1`; refazer no VPS, com o sandbox
     do Chromium ligado (perfil AppArmor) e as fontes de §5.5, com
-    `apps/api/scripts/medir-pdf.mjs`.
+    `apps/api/scripts/medir-pdf.mjs` — e conferir lá o que o ensaio não
+    imita sem systemd (`MemoryMax`, `IPAddressDeny`, `RestrictNamespaces`
+    aplicados de verdade).
 15. O e2e agora sobe o PHP (`php -S`) ao lado da API: a CI do e2e precisa do
     PHP 8.3+ com `pdo_mysql`, como os testes diferenciais.
+16. **Cor e fundo do mesmo trecho com a ordem invertida a cada abertura
+    (R31), achado na etapa Integrar**: nos dois editores (o mesmo Quill
+    2.0.3), `background-color: …; color: …` volta como `color: …;
+background-color: …` e vice-versa, e abrir e salvar sem mexer cria
+    versão (§6.8, achado 4). Corrigir nos dois **juntos** — por exemplo, um
+    matcher igual no `doc-editor.js` e em `componentes/editor/quill.ts` que
+    aplique os formatos lidos do `style` na ordem inversa, para o Delta
+    ficar na ordem do HTML de origem —, com o e2e de interoperação ("reabrir
+    conteúdo com estilo") passando a exigir "sem versão" dos dois lados.
+    Corrigir só no app novo deixaria os dois editores gravando HTML
+    diferente para o mesmo colar.
+17. **O editor sob a CSP do app** vale para os próximos módulos que usam o
+    Quill (Documentos, RH, Planejamento): todo formato que o Quill lê de
+    `node.style` precisa passar pelo complemento da conversão
+    (`complementarFormatos`); o e2e de colar contra o PHP vivo é o que
+    pega uma regressão (por exemplo, numa troca de versão do Quill, que
+    pode mudar o `matchStyles` copiado).
 
 Resolvido na etapa API: a checagem de `modules.active` nas rotas de módulo
 (R5) entrou no registro de módulos da fundação e vale para todo módulo
@@ -1865,6 +1953,14 @@ excedentes chegam antes de a fila encher e só são recusados ao pedir a vaga,
 depois de montar o papel; com a fila já cheia (sobrecarga contínua), a
 recusa agora vem antes de ler o documento (correção desta etapa; o teste
 confere menos de 150 ms e o 503 para um id que nem existe).
+
+**Repetição na retomada da etapa** (o mesmo motor; mesma máquina, API
+recém-subida, 20 repetições): 1 página 88/104 ms (p50/p95), 10 páginas
+98/133 ms, 50 páginas 249/304 ms; partida a frio 546 ms; API de 127 MB
+parada a 222 MB no pico sequencial e 465 MB com o Chromium nos 10
+simultâneos de 50 páginas (10 × 200 em 1,70 s; `/healthz` máx. 72 ms); com
+12 simultâneos, 10 × 200 e 2 × 503 em 78–181 ms. Os números ficam dentro da
+variação de ~10% da primeira rodada.
 
 Conclusões: o PDF do servidor cabe com folga no VPS de 8 GB (pico de
 ~0,56 GB com a fila cheia de documentos de 50 páginas) e responde em menos

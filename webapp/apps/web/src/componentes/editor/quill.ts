@@ -15,6 +15,7 @@
  *   documento é abrir outra página.
  */
 import Quill, { Delta } from 'quill';
+import { matchAttributor } from 'quill/modules/clipboard.js';
 import { cssDeFontes, slugFonte, slugTamanho, stringCss, tamanhoCss } from '@unificar/documentos/layout';
 
 export { Quill };
@@ -22,6 +23,9 @@ export { Quill };
 interface AtributoDeClasse {
   whitelist: string[] | undefined;
 }
+
+/** O scroll que o Quill passa a todo matcher da conversão. */
+type Scroll = Parameters<typeof matchAttributor>[2];
 
 let folha: CSSStyleSheet | null = null;
 
@@ -60,38 +64,84 @@ export function prepararQuill(fontes: readonly string[], tamanhos: readonly stri
   folha.replaceSync(css);
 }
 
+/** applyFormat de quill/modules/clipboard.js (não exportado): só acrescenta o formato que falta. */
+function aplicarFormato(delta: Delta, formato: string, valor: unknown, scroll: Scroll): Delta {
+  if (!scroll.query(formato)) return delta;
+  return delta.reduce((novo, op) => {
+    if (!op.insert) return novo;
+    if (op.attributes?.[formato]) return novo.push(op);
+    return novo.insert(op.insert, { ...(valor ? { [formato]: valor } : {}), ...op.attributes });
+  }, new Delta());
+}
+
 /**
- * Complemento da conversão HTML → Delta do Quill ao abrir um documento
- * gravado (clipboard.convert), para nada se perder na reabertura:
+ * matchStyles de quill/modules/clipboard.js (não exportado), linha a linha:
+ * negrito, itálico, sublinhado e tachado escritos como estilo (o que o Word,
+ * o Google Docs e as páginas da web mandam ao colar) e o recuo da primeira
+ * linha, que vira uma tabulação.
+ */
+function estilosComoOQuill(estilo: CSSStyleDeclaration, delta: Delta, scroll: Scroll): Delta {
+  const formatos: Record<string, true> = {};
+  if (estilo.fontStyle === 'italic') formatos.italic = true;
+  if (estilo.textDecoration === 'underline') formatos.underline = true;
+  if (estilo.textDecoration === 'line-through') formatos.strike = true;
+  if (estilo.fontWeight.startsWith('bold') || parseInt(estilo.fontWeight, 10) >= 700) formatos.bold = true;
+  let resultado = Object.entries(formatos).reduce(
+    (novo, [nome, valor]) => aplicarFormato(novo, nome, valor, scroll),
+    delta,
+  );
+  if (parseFloat(estilo.textIndent || '0') > 0) resultado = new Delta().insert('\t').concat(resultado);
+  return resultado;
+}
+
+/**
+ * Complemento da conversão HTML → Delta do Quill (clipboard.convert), que
+ * roda ao abrir um documento gravado E ao colar, para o editor do app novo
+ * chegar ao mesmo Delta — e gravar o mesmo HTML — que o do PHP:
  *
+ * - Atributo `style`: o Quill lê node.style no documento do DOMParser, e a
+ *   CSP da página (style-src 'self', sem 'unsafe-inline') impede que o
+ *   atributo vire estilo ali; tudo o que vem escrito como estilo sumiria só
+ *   no app novo — cor do texto e de fundo ao reabrir; ao colar do Word, do
+ *   Google Docs ou de uma página, também negrito, itálico, sublinhado,
+ *   tachado, alinhamento, direção e o recuo da primeira linha (achado da
+ *   etapa Integrar, comparando o colar nos dois editores). Quando a CSP
+ *   barrou o estilo, o atributo é lido por CSSOM (style.cssText num elemento
+ *   solto, que a CSP não barra) e o nó passa de novo pelos MESMOS passos do
+ *   Quill — o matchAttributor dele e a cópia do matchStyles —, com o estilo
+ *   legível. Como esses passos só acrescentam o formato que falta, o que a
+ *   primeira passada já leu (classes, atributos) fica como estava, e a ordem
+ *   dos atributos do Delta (que decide a ordem das propriedades no `style`
+ *   gravado) sai igual à do PHP.
  * - Fonte e tamanho com nome composto: o Quill 2 tira a chave da classe
  *   cortando o último pedaço depois do hífen ("ql-font-times-new-roman" →
  *   "ql-font-times-new"), não acha o formato e descarta a fonte. No PHP é
  *   igual: reabrir um documento em Times New Roman, Courier New, Segoe UI,
  *   Trebuchet MS ou num tamanho "10.5pt" e salvar perdia a fonte (D22).
- * - Cor do texto e de fundo: o Quill lê node.style do documento do
- *   DOMParser, e a CSP da página (style-src 'self', sem 'unsafe-inline')
- *   impede que o atributo style vire estilo ali — a cor sumiria só no app
- *   novo. Aqui o atributo é lido por CSSOM (style.cssText), que a CSP não
- *   barra, num elemento solto.
- *
- * Só acrescenta o que faltou: formato já presente no Delta fica como está.
  */
-export function complementarFormatos(no: Node, delta: Delta): Delta {
-  if (!(no instanceof Element)) return delta;
+export function complementarFormatos(no: Node, delta: Delta, scroll: Scroll): Delta {
+  if (!(no instanceof HTMLElement)) return delta;
+  const estilo = no.getAttribute('style');
+  if (estilo && !no.style.cssText) {
+    const solto = document.createElement('span');
+    solto.style.cssText = estilo;
+    if (solto.style.cssText) {
+      const legivel = new Proxy(no, {
+        get(alvo, prop) {
+          if (prop === 'style') return solto.style;
+          const valor: unknown = Reflect.get(alvo, prop, alvo);
+          return typeof valor === 'function' ? (valor as (...a: unknown[]) => unknown).bind(alvo) : valor;
+        },
+      });
+      delta = estilosComoOQuill(solto.style, matchAttributor(legivel, delta, scroll), scroll);
+    }
+  }
   const formatos: Record<string, string> = {};
   const fontes = (Quill.import('attributors/class/font') as AtributoDeClasse).whitelist ?? [];
   const tamanhos = (Quill.import('attributors/class/size') as AtributoDeClasse).whitelist ?? [];
   for (const classe of Array.from(no.classList)) {
     if (classe.startsWith('ql-font-') && fontes.includes(classe.slice(8))) formatos.font = classe.slice(8);
     if (classe.startsWith('ql-size-') && tamanhos.includes(classe.slice(8))) formatos.size = classe.slice(8);
-  }
-  const estilo = no.getAttribute('style');
-  if (estilo) {
-    const solto = document.createElement('span');
-    solto.style.cssText = estilo;
-    if (solto.style.color) formatos.color = solto.style.color;
-    if (solto.style.backgroundColor) formatos.background = solto.style.backgroundColor;
   }
   if (Object.keys(formatos).length === 0) return delta;
   return delta.ops.reduce((novo, op) => {

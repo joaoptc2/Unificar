@@ -24,6 +24,11 @@
 #                       no fim, mesmo se o script for interrompido.
 #    --log-acesso ARQ   Access log do Nginx. Confere que as rotas do canal de
 #                       denúncias NÃO são registradas (e que as outras são).
+#    --app              O app novo está publicado em /app/ (WEBAPP_PUBLICAR=1):
+#                       confere o proxy para o Node — cabeçalhos sem duplicata
+#                       (a CSP é a do Node, o HSTS é o do Nginx), cache, saúde
+#                       da API, a negação de caminhos que escapam de /app/ e,
+#                       com --log-acesso, o canal sem rastro fora do log.
 #
 #  Sai com 0 se tudo passou e 1 se qualquer conferência falhou.
 #
@@ -48,10 +53,11 @@ INSEGURO=0
 HTTP_BASE=""
 RAIZ=""
 LOG_ACESSO=""
+APP=0
 BASE=""
 
 uso() {
-    sed -n '4,27p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,32p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -62,6 +68,7 @@ while [[ $# -gt 0 ]]; do
         --http-base) HTTP_BASE=${2:?--http-base precisa de um endereço}; shift 2 ;;
         --raiz) RAIZ=${2:?--raiz precisa de uma pasta}; shift 2 ;;
         --log-acesso) LOG_ACESSO=${2:?--log-acesso precisa de um arquivo}; shift 2 ;;
+        --app) APP=1; shift ;;
         -h|--help) uso ;;
         -*) echo "opção desconhecida: $1" >&2; uso ;;
         *) BASE=$1; shift ;;
@@ -442,6 +449,95 @@ if [[ -n $LOG_ACESSO ]]; then
         else
             ok "o log não guarda a query string crua"
         fi
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+if [[ $APP -eq 1 ]]; then
+    titulo "7. App novo em /app/ (Node atrás do Nginx)"
+    buscar "$BASE/app"
+    loc=$(cabecalho Location)
+    if [[ $COD == 301 && $loc == */app/ ]]; then ok "/app → 301 para /app/"; else falha "/app → HTTP $COD, Location '${loc}' (esperado 301 para /app/)"; fi
+
+    buscar "$BASE/app/"
+    if [[ $COD == 200 ]] && grep -qi '<div id="raiz"\|<html' "$TMP/corpo"; then
+        ok "/app/ → 200 (o shell do PWA, servido pelo Node)"
+    else
+        falha "/app/ → HTTP $COD (o Node está no ar? journalctl -u unificar-webapp)"
+    fi
+    # Cada cabeçalho de segurança UMA vez: a CSP e os demais vêm do Node, o
+    # HSTS vem do Nginx (o do Node é escondido). Dois valores diferentes do
+    # mesmo cabeçalho = o navegador escolhe, e pode escolher o pior.
+    csp=$(cabecalho Content-Security-Policy)
+    if [[ $(quantos Content-Security-Policy) -eq 1 && $csp == *"default-src 'self'"* && $csp == *"script-src 'self'"* ]]; then
+        ok "CSP do Node, uma vez só (${csp:0:60}...)"
+    else
+        falha "CSP em /app/: $(quantos Content-Security-Policy) cabeçalho(s): '${csp:0:120}'"
+    fi
+    for nome in Strict-Transport-Security X-Content-Type-Options X-Frame-Options Referrer-Policy; do
+        n=$(quantos "$nome")
+        if [[ $n -eq 1 ]]; then ok "/app/: $nome uma vez ($(cabecalho "$nome"))"; else falha "/app/: $nome aparece $n vezes (esperado 1)"; fi
+    done
+    if [[ $ESQUEMA == https ]]; then
+        hsts_app=$(cabecalho Strict-Transport-Security)
+        buscar "$BASE/index.php?m=auth&a=login"
+        hsts_php=$(cabecalho Strict-Transport-Security)
+        if [[ -n $hsts_app && $hsts_app == "$hsts_php" ]]; then
+            ok "HSTS de /app/ igual ao do PHP ($hsts_app): um dono só, o Nginx"
+        else
+            falha "HSTS diferente entre /app/ ('$hsts_app') e o PHP ('$hsts_php')"
+        fi
+    fi
+    buscar "$BASE/app/"
+    if [[ -n $(cabecalho X-Powered-By) ]]; then falha "/app/ expõe X-Powered-By"; else ok "/app/ sem X-Powered-By"; fi
+    if grep -qi '^Set-Cookie:' "$TMP/cab"; then falha "/app/ (estático) abriu cookie"; else ok "/app/ não grava cookie"; fi
+
+    # Um arquivo do build (nome com hash): cache longo e gzip pelo Nginx.
+    ativo=$(grep -o '/app/assets/[A-Za-z0-9._-]*\.js' "$TMP/corpo" | head -1)
+    if [[ -n $ativo ]]; then
+        buscar "$BASE$ativo" -H 'Accept-Encoding: gzip'
+        cc=$(cabecalho Cache-Control)
+        if [[ $COD == 200 && $cc == *immutable* ]]; then ok "$ativo → 200, $cc"; else falha "$ativo → HTTP $COD, Cache-Control '$cc'"; fi
+        if [[ $(cabecalho Content-Encoding) == gzip ]]; then ok "JS do app comprimido (gzip)"; else falha "JS do app sem gzip"; fi
+    else
+        falha "não achei nenhum /app/assets/*.js no index.html do app"
+    fi
+
+    buscar "$BASE/app/api/healthz"
+    if [[ $COD == 200 ]] && grep -q '"ok":true' "$TMP/corpo"; then
+        ok "/app/api/healthz → 200 ($(tr -d '\n' <"$TMP/corpo" | head -c 80))"
+    else
+        falha "/app/api/healthz → HTTP $COD: $(tr -d '\n' <"$TMP/corpo" | head -c 120)"
+    fi
+    if [[ $(cabecalho Cache-Control) == *no-store* ]]; then ok "API com Cache-Control no-store"; else falha "API sem no-store: '$(cabecalho Cache-Control)'"; fi
+
+    buscar "$BASE/app/api/rota-que-nao-existe-$RANDOM"
+    if [[ $COD == 404 ]] && grep -q '"erro"' "$TMP/corpo"; then ok "API desconhecida → 404 em JSON"; else falha "API desconhecida → HTTP $COD"; fi
+
+    # POST com a origem de outro site: recusado pelo próprio Node (CSRF por
+    # origem) — a proteção chega inteira através do proxy.
+    buscar "$BASE/app/api/auth/login" -X POST -H 'Content-Type: application/json' \
+        -H 'Origin: https://outro-site.invalid' --data '{"login":"x","senha":"y"}'
+    if [[ $COD == 403 ]] && grep -q '"origem"' "$TMP/corpo"; then ok "POST de outra origem → 403 (conferência de origem do Node)"; else falha "POST de outra origem em /app/api/auth/login → HTTP $COD"; fi
+
+    buscar "$BASE/app/api/sem-rastro/smoke-$RANDOM"
+    if [[ $COD == 404 ]] && ! grep -qi '^Set-Cookie:' "$TMP/cab"; then ok "/app/api/sem-rastro/... → 404, sem cookie"; else falha "/app/api/sem-rastro/... → HTTP $COD (ou com Set-Cookie)"; fi
+
+    # Caminhos que, normalizados, SAEM de /app/: caem nas regras do PHP.
+    for caminho in "/app/../core/bootstrap.php" "/app/%2e%2e/config/config.php" "/app/..%2fsql/schema.sql" \
+                   "/app/api/../../storage/cron.lock" "/app/.git/config" "/app/.env"; do
+        negado "$caminho"
+    done
+
+    if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
+        m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+        buscar "$BASE/app/api/sem-rastro/x" -A "smoke-semrastro-$m"
+        buscar "$BASE/app/api/sem-rastro" -A "smoke-semrastro-$m"
+        buscar "$BASE/app/api/sem-rastro?canal=1" -A "smoke-semrastro-$m"
+        buscar "$BASE/app/api/healthz" -A "smoke-app-$m"
+        sleep 1
+        if grep -qF "smoke-app-$m" "$LOG_ACESSO"; then ok "pedido comum a /app/ registrado (o log certo está sendo lido)"; else falha "pedido a /app/api/healthz NÃO apareceu em $LOG_ACESSO"; fi
+        if grep -qF "smoke-semrastro-$m" "$LOG_ACESSO"; then falha "o canal sem rastro (/app/api/sem-rastro) apareceu no access log"; else ok "nenhum pedido a /app/api/sem-rastro foi registrado (com e sem a barra)"; fi
     fi
 fi
 

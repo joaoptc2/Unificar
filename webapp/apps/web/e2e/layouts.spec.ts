@@ -8,11 +8,14 @@
  * produção o Nginx serve /uploads do PHP, aqui o teste responde /uploads/...
  * a partir dela. Sem service worker neste arquivo, para o teste poder
  * responder esses pedidos (o do app não guarda nada fora do /app, de todo modo).
+ * Num servidor externo (o ensaio do VPS, e2e/apoio/externo.ts) quem responde
+ * é o Nginx de verdade, a partir do uploads/ do PHP que o Node gravou.
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import type { NomeConta } from './apoio/contas';
+import { EXTERNO } from './apoio/externo';
 import { chamarApi, entrar, impressoes, interceptarImpressao, unico, vigiar } from './apoio/telas';
 import { UPLOADS_E2E } from './apoio/uploads';
 
@@ -30,14 +33,16 @@ let id = 0;
 async function abrir(browser: Browser, conta: NomeConta): Promise<Page> {
   const contexto = await browser.newContext({ serviceWorkers: 'block' });
   await interceptarImpressao(contexto);
-  await contexto.route('**/uploads/**', async (rota) => {
-    const caminho = new URL(rota.request().url()).pathname.replace(/^\/uploads\//, '');
-    try {
-      await rota.fulfill({ body: await readFile(join(UPLOADS_E2E, caminho)), contentType: 'image/png' });
-    } catch {
-      await rota.fulfill({ status: 404, body: '' });
-    }
-  });
+  if (!EXTERNO) {
+    await contexto.route('**/uploads/**', async (rota) => {
+      const caminho = new URL(rota.request().url()).pathname.replace(/^\/uploads\//, '');
+      try {
+        await rota.fulfill({ body: await readFile(join(UPLOADS_E2E, caminho)), contentType: 'image/png' });
+      } catch {
+        await rota.fulfill({ status: 404, body: '' });
+      }
+    });
+  }
   const page = await contexto.newPage();
   page.on('dialog', (d) => void d.accept());
   await entrar(page, conta);
