@@ -67,6 +67,32 @@ const EsquemaAmbiente = z
 
     /** Pasta do build do web (apps/web/dist). Sem ela, a API não serve o shell. */
     WEB_DIST: z.string().optional(),
+
+    /**
+     * Pasta uploads/ do PHP (UPLOADS_PATH): imagens dos layouts de documentos
+     * (uploads/layouts). Sem ela, o cadastro de layouts não grava imagens e o
+     * PDF sai sem logo e sem fundo.
+     */
+    UPLOADS_DIR: z.string().optional(),
+
+    // PDF gerado no servidor (Chromium headless) — docs/piloto-intranet.md, §5.
+    /** Executável do Chromium; vazio = o do playwright-core (PLAYWRIGHT_BROWSERS_PATH). */
+    PDF_CHROMIUM_PATH: z.string().default(''),
+    PDF_CONCORRENCIA: z.coerce.number().int().min(1).max(16).default(2),
+    PDF_FILA_MAX: z.coerce.number().int().min(0).max(200).default(8),
+    PDF_ESPERA_MAX_MS: z.coerce.number().int().min(0).default(10000),
+    PDF_TEMPO_MAX_MS: z.coerce.number().int().min(100).default(20000),
+    PDF_TAMANHO_MAX_MB: z.coerce.number().positive().default(40),
+    PDF_PAGINAS_MAX: z.coerce.number().int().positive().default(500),
+    PDF_IMAGEM_MAX_MP: z.coerce.number().positive().default(40),
+    PDF_IMAGENS_MAX_MP: z.coerce.number().positive().default(150),
+    PDF_RENDERIZACOES_POR_NAVEGADOR: z.coerce.number().int().positive().default(100),
+    PDF_OCIOSO_MS: z.coerce.number().int().positive().default(300000),
+    /**
+     * Só para ambientes sem sandbox de usuário (contêiner de CI sem
+     * namespaces): desliga o sandbox do Chromium. Recusado em produção.
+     */
+    PDF_SEM_SANDBOX: booleano.default(false),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {
@@ -84,6 +110,13 @@ const EsquemaAmbiente = z
         code: 'custom',
         path: ['SESSION_MAX_SECONDS'],
         message: 'o teto absoluto não pode ser menor que a inatividade',
+      });
+    }
+    if (v.NODE_ENV === 'production' && v.PDF_SEM_SANDBOX) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PDF_SEM_SANDBOX'],
+        message: 'o sandbox do Chromium não pode ser desligado em produção',
       });
     }
     if (v.MOODLE_ENABLED && !/^https?:\/\//.test(v.MOODLE_URL)) {

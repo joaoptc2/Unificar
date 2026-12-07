@@ -53,6 +53,10 @@ const FONTES: Record<string, string> = {
   nunito: "'Nunito Sans', Nunito, system-ui, 'Segoe UI', Arial, sans-serif",
   georgia: "Georgia, 'Times New Roman', serif",
 };
+/** Branding::fontStack(): a pilha CSS de uma chave de fonte (desconhecida = a do sistema). */
+export function pilhaDeFonte(chave: string): string {
+  return FONTES[chave] ?? FONTES.system!;
+}
 const DENSIDADES: Record<string, string> = { compact: '0.85', normal: '1', comfortable: '1.15' };
 const SOMBRAS: Record<string, { card: string; topbar: string; hover: string }> = {
   nenhuma: { card: 'none', topbar: 'none', hover: '0 0 0 1px var(--portal-border)' },

@@ -1,11 +1,12 @@
 /**
- * Módulo INTRANET — esqueleto do piloto da migração.
+ * Módulo INTRANET — o piloto da migração (docs/piloto-intranet.md).
  *
- * Nesta etapa só o menu existe, igual ao de modules/intranet/module.php (o
- * teste diferencial do menu compara rótulos, ícones, chaves e seções com o
- * closure do PHP para vários conjuntos de permissão). As rotas — documentos,
- * editor, histórico, cópia pública — chegam na próxima etapa, cada uma com o
- * seu config.perm.
+ * Menu igual ao de modules/intranet/module.php (o teste diferencial do menu
+ * compara rótulos, ícones, chaves e seções com o closure do PHP para vários
+ * conjuntos de permissão); rotas autenticadas em ./rotas.ts (documentos,
+ * editor, histórico, visualização, PDF, pré-visualização de layout) e a
+ * cópia pública em ./rotasPublicas.ts. O cadastro de layouts é do núcleo
+ * (src/rotas/layouts.ts).
  *
  * Diferença de destino, não de conteúdo: no PHP os itens apontam para
  * index.php?m=intranet&page=...; aqui apontam para as rotas do app novo.
@@ -14,6 +15,8 @@
  */
 import type { ChavesDe, SecaoMenu } from '@unificar/shared';
 import { defineModule } from '../../nucleo/modulos';
+import { rotasDaIntranet } from './rotas';
+import { rotasPublicasDaIntranet } from './rotasPublicas';
 
 /** O 'menu' do module.php: mesmos critérios de permissão, mesma ordem. */
 export function menuDaIntranet(pode: (chave: ChavesDe<'intranet'>) => boolean): SecaoMenu[] {
@@ -47,4 +50,9 @@ export function menuDaIntranet(pode: (chave: ChavesDe<'intranet'>) => boolean): 
   return secoes;
 }
 
-export const intranet = defineModule({ slug: 'intranet', menu: menuDaIntranet });
+export const intranet = defineModule({
+  slug: 'intranet',
+  menu: menuDaIntranet,
+  rotas: rotasDaIntranet,
+  rotasPublicas: rotasPublicasDaIntranet,
+});

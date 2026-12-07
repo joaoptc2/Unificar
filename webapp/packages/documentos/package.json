@@ -1,0 +1,23 @@
+{
+  "name": "@unificar/documentos",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Motor de documentos no papel timbrado (porte de Core\\DocLayout, HtmlSanitizer e CssSanitizer): funções puras, sem banco, sem rede, sem Fastify.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./layout": "./src/layout.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@unificar/shared": "workspace:*",
+    "parse5": "8.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "vitest": "5.1.2"
+  }
+}

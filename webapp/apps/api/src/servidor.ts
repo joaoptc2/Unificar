@@ -28,6 +28,7 @@ import { contextoAutenticado } from './contextos/autenticado';
 import { contextoEstatico } from './contextos/estatico';
 import { contextoPublico } from './contextos/publico';
 import { contextoSemRastro } from './contextos/semRastro';
+import { MotorPdf, opcoesDoMotorPdf } from './nucleo/documentos/pdf/motor';
 import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro';
 import type { ModuloDefinido } from './nucleo/modulos';
 import { NAO_ENCONTRADO_API, type Dependencias } from './tipos';
@@ -69,6 +70,10 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorate('deps', deps);
+  // Um gerador de PDF por processo: o Chromium só abre no primeiro PDF.
+  const motorPdf = new MotorPdf(opcoesDoMotorPdf(config), app.log);
+  app.decorate('motorPdf', motorPdf);
+  app.addHook('onClose', async () => motorPdf.encerrar());
 
   // Antes de qualquer register: o hook vale para as rotas de todos os filhos.
   app.addHook('onRoute', exigirDeclaracaoDeAcesso);

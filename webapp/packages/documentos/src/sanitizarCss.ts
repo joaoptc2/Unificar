@@ -1,0 +1,270 @@
+/**
+ * Porte de Core\CssSanitizer (core/src/CssSanitizer.php) e a variante usada
+ * no papel timbrado (divergência D3 da especificação).
+ *
+ * sanitizarCss é o porte fiel — inclusive de um efeito do PHP descoberto no
+ * diferencial: o escape final de '<' e '>' acontece ANTES da conferência de
+ * estabilidade, então qualquer CSS com '<' ou '>' (um seletor de filhos
+ * ".a > p", por exemplo) volta vazio. Na Aparência isso apaga o CSS inteiro;
+ * o porte reproduz porque é o comportamento da tela que ainda está no PHP.
+ *
+ * sanitizarCssDoLayout é o filtro aplicado ao custom_css dos layouts na
+ * renderização (no PHP ele entra cru no <style>, achado de segurança): as
+ * mesmas regras, com '<' escapado e '>' mantido — o combinador de filhos é
+ * CSS legítimo e, sem '<', não fecha o <style>.
+ *
+ * A troca de url(...) é percorrida à mão: a regex do PHP
+ *   /url\(\s*(['"]?)([^'")]*)\1\s*\)/i
+ * custa tempo quadrático num texto com milhares de "url(" sem ')' — e o
+ * filtro roda a cada renderização de documento. O resultado é o mesmo da
+ * regex (conferido no diferencial com milhares de casos aleatórios).
+ */
+import { ltrimPhp, trimPhp } from './php';
+
+const BLOQUEADOS = [
+  '</style',
+  '<script',
+  '<!--',
+  '-->',
+  '@import',
+  'expression(',
+  'javascript:',
+  'vbscript:',
+  'behavior:',
+  '-moz-binding',
+  'data:text/html',
+];
+
+const ESPACO = new Set([' ', '\t', '\n', '\x0B', '\f', '\r']);
+
+/** str_ireplace($busca, '', $texto) do PHP 8 (maiúsculas só ASCII). */
+function tirarSemCaixa(texto: string, busca: string): string {
+  const padrao = new RegExp(busca.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'), 'gi');
+  return texto.replace(padrao, '');
+}
+
+/** CssSanitizer::urlPermitida: o endereço aponta para dentro da própria instalação? */
+function urlInterna(url: string): boolean {
+  if (url === '') return true;
+  const u = ltrimPhp(url.replace(/\\/g, '/'));
+  if (u.startsWith('//')) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,/i.test(u);
+  return (
+    u.startsWith('/') ||
+    u.startsWith('./') ||
+    u.startsWith('../') ||
+    u.startsWith('uploads/') ||
+    u.startsWith('assets/') ||
+    !u.includes('/')
+  );
+}
+
+/**
+ * Equivalente linear de preg_replace_callback('/url\(\s*([\'"]?)([^\'")]*)\1\s*\)/i').
+ * Numa posição "url(": pula espaços; com aspas, o conteúdo vai até a próxima
+ * aspa/parêntese e precisa fechar com a MESMA aspa seguida de ')'; sem aspas,
+ * o conteúdo vai até a próxima aspa/parêntese e precisa terminar em ')'.
+ * Qualquer outra forma não casa (a regex não tem outro caminho de
+ * retrocesso que dê certo).
+ */
+function trocarUrls(css: string): string {
+  const n = css.length;
+  // proximaParada[i]: índice do primeiro ' " ou ) a partir de i (n se não houver).
+  const proximaParada = new Int32Array(n + 1);
+  proximaParada[n] = n;
+  for (let i = n - 1; i >= 0; i--) {
+    const c = css[i];
+    proximaParada[i] = c === "'" || c === '"' || c === ')' ? i : proximaParada[i + 1]!;
+  }
+  let saida = '';
+  let copiadoAte = 0;
+  let i = 0;
+  while (i + 4 <= n) {
+    const ini = css.indexOf('(', i);
+    if (ini < 3) {
+      if (ini < 0) break;
+      i = ini + 1;
+      continue;
+    }
+    const p = ini - 3;
+    if (p < i || css.slice(p, ini).toLowerCase() !== 'url' || /[^\x20-\x7E]/.test(css.slice(p, ini))) {
+      i = ini + 1;
+      continue;
+    }
+    let j = ini + 1;
+    while (j < n && ESPACO.has(css[j]!)) j++;
+    const aspa = css[j] === "'" || css[j] === '"' ? css[j]! : '';
+    const inicioConteudo = aspa ? j + 1 : j;
+    const fimConteudo = proximaParada[inicioConteudo]!;
+    let k = fimConteudo;
+    let casou = false;
+    if (aspa) {
+      if (css[k] === aspa) {
+        k++;
+        while (k < n && ESPACO.has(css[k]!)) k++;
+        casou = css[k] === ')';
+      }
+    } else {
+      casou = css[k] === ')';
+    }
+    if (!casou) {
+      i = ini + 1;
+      continue;
+    }
+    const conteudo = trimPhp(css.slice(inicioConteudo, fimConteudo));
+    saida += css.slice(copiadoAte, p) + (urlInterna(conteudo) ? `url('${conteudo}')` : 'none');
+    copiadoAte = k + 1;
+    i = k + 1;
+  }
+  return saida + css.slice(copiadoAte);
+}
+
+/**
+ * Segunda passada do filtro do layout sobre url(...), lendo como o
+ * tokenizador CSS do navegador: entre aspas, o endereço vai até a aspa de
+ * fechamento (um ')' no meio não encerra nada); sem aspas, até ')'; e o fim
+ * do texto fecha a string e a função. A regex do PHP não vê dois casos que o
+ * navegador busca: url('//terceiro/x?)') e um url( sem fechamento no fim do
+ * CSS. Endereço externo, ou forma que o navegador não aceita → none.
+ * (Sem efeito no que a primeira passada já trocou por url('interno').)
+ */
+function neutralizarUrls(css: string): string {
+  const n = css.length;
+  let saida = '';
+  let copiadoAte = 0;
+  let i = 0;
+  while (true) {
+    const p = css.toLowerCase().indexOf('url(', i);
+    if (p < 0) break;
+    let j = p + 4;
+    while (j < n && ESPACO.has(css[j]!)) j++;
+    let valor: string | null = null;
+    let fim: number;
+    const aspa = css[j] === "'" || css[j] === '"' ? css[j]! : '';
+    if (aspa) {
+      let k = j + 1;
+      while (k < n && css[k] !== aspa && css[k] !== '\n' && css[k] !== '\r' && css[k] !== '\f') k++;
+      if (k < n && css[k] !== aspa) {
+        fim = k; // quebra de linha na string: string inválida, nada é buscado
+      } else {
+        const conteudo = css.slice(j + 1, k);
+        let m = k < n ? k + 1 : n;
+        while (m < n && ESPACO.has(css[m]!)) m++;
+        if (m >= n || css[m] === ')') {
+          valor = conteudo;
+          fim = m < n ? m + 1 : n;
+        } else {
+          fim = m;
+        }
+      }
+    } else {
+      let k = j;
+      while (k < n && !/[)"'(\s]/.test(css[k]!)) k++;
+      const conteudo = css.slice(j, k);
+      let m = k;
+      while (m < n && ESPACO.has(css[m]!)) m++;
+      if (m >= n || css[m] === ')') {
+        valor = conteudo;
+        fim = m < n ? m + 1 : n;
+      } else {
+        // "bad url": o navegador descarta até o próximo ')'
+        const f = css.indexOf(')', m);
+        fim = f < 0 ? n : f + 1;
+      }
+    }
+    if (valor === null || !urlInterna(trimPhp(valor)) || valor.includes("'")) {
+      saida += css.slice(copiadoAte, p) + 'none';
+      copiadoAte = fim;
+    }
+    i = Math.max(fim, p + 4);
+  }
+  return saida + css.slice(copiadoAte);
+}
+
+/**
+ * Escapes hexadecimais (\40 import, \0040...) viram o caractere, como no
+ * PHP. Código de ponto de "surrogate" (\d800): no PHP o mb_chr devolve false
+ * e o callback com retorno string lança TypeError (erro 500 na Aparência);
+ * aqui vira vazio.
+ */
+function decodificarHex(css: string): string {
+  // eslint-disable-next-line no-control-regex
+  return css.replace(/\\([0-9a-fA-F]{1,6})[ \t\n\x0B\f\r]?/g, (_m, hex: string) => {
+    const codigo = parseInt(hex, 16);
+    if (codigo <= 0 || codigo >= 0x110000 || (codigo >= 0xd800 && codigo <= 0xdfff)) return '';
+    return String.fromCodePoint(codigo);
+  });
+}
+
+/**
+ * Todos os escapes CSS, não só os hexadecimais: "\" + caractere comum vale o
+ * próprio caractere para o navegador (u\rl( é url(, @\import é @import), e
+ * "\" + quebra de linha some. O PHP só decodifica os hexadecimais — por isso
+ * "u\rl(http://terceiro/x)" passa pelo CssSanitizer (achado registrado na
+ * especificação). Usado só no filtro do layout.
+ */
+function decodificarTudo(css: string): string {
+  return decodificarHex(css).replace(/\\(\r\n|[\s\S])?/g, (_m, c: string | undefined) =>
+    c === undefined || c === '\n' || c === '\r\n' || c === '\r' || c === '\f' ? '' : c,
+  );
+}
+
+function tirarControles(css: string): string {
+  // eslint-disable-next-line no-control-regex
+  return css.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+}
+
+/**
+ * As voltas do CssSanitizer::clean; devolve o texto e se estabilizou.
+ * doLayout: os escapes são decodificados (todos) a cada volta — senão a
+ * remoção de um trecho bloqueado podia juntar "\" e "75rl(" num escape novo,
+ * que o navegador leria como "url(".
+ */
+function filtrar(entrada: string, doLayout: boolean): { css: string; estavel: boolean } {
+  let css = tirarControles(decodificarHex(entrada));
+  let antes: string | null = null;
+  let voltas = 0;
+  while (antes !== css && voltas++ < 60) {
+    antes = css;
+    if (doLayout) css = tirarControles(decodificarTudo(css));
+    // eslint-disable-next-line no-control-regex
+    css = css.replace(/@[ \t\n\x0B\f\r]*import(?![A-Za-z0-9_])[^;{}]*;?/gi, '');
+    for (const proibido of BLOQUEADOS) css = tirarSemCaixa(css, proibido);
+    css = trocarUrls(css);
+    if (doLayout) css = neutralizarUrls(css);
+  }
+  return { css, estavel: antes === css };
+}
+
+/** CssSanitizer::clean. */
+export function sanitizarCss(entrada: string): string {
+  if (trimPhp(entrada) === '') return '';
+  const { css: filtrado, estavel } = filtrar(entrada, false);
+  const css = filtrado.replace(/</g, '\\3c ').replace(/>/g, '\\3e ');
+  // O PHP compara o texto da última volta com o texto JÁ escapado: qualquer
+  // '<' ou '>' torna os dois diferentes e o resultado é vazio.
+  if (!estavel || css !== filtrado) return '';
+  return trimPhp(css);
+}
+
+/** CssSanitizer::wouldChange. */
+export function cssMudaria(css: string): boolean {
+  return sanitizarCss(css) !== trimPhp(css);
+}
+
+/**
+ * Filtro do CSS adicional do layout (e do extra_css) na renderização do
+ * papel — divergência D3. Mesmas regras do CssSanitizer; '<' escapado,
+ * '>' preservado; texto que não estabiliza → vazio.
+ */
+export function sanitizarCssDoLayout(entrada: string): string {
+  if (trimPhp(entrada) === '') return '';
+  const { css, estavel } = filtrar(entrada, true);
+  if (!estavel) return '';
+  return trimPhp(css.replace(/</g, '\\3c '));
+}
+
+/** O CSS do layout será alterado pelo filtro da renderização? (aviso do formulário) */
+export function cssDoLayoutSeraFiltrado(css: string): boolean {
+  return sanitizarCssDoLayout(css) !== trimPhp(css);
+}

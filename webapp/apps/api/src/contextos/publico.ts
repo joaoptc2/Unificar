@@ -12,7 +12,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { exigirRotaPublica } from './acesso';
 import { conferirOrigem } from './origem';
 import { ipDoCliente } from '../nucleo/auditoria';
-import type { ModuloDefinido } from '../nucleo/modulos';
+import { exigirModuloAtivo, type ModuloDefinido } from '../nucleo/modulos';
 import { rotasDeEntrada } from '../rotas/entrada';
 import { rotasPublicasDoNucleo } from '../rotas/publicas';
 
@@ -47,6 +47,8 @@ export const contextoPublico: FastifyPluginAsyncZod<{ modulos: readonly ModuloDe
           escopo.addHook('onRoute', (rota) => {
             (rota.config ??= {}).modulo = m.slug;
           });
+          // R5: módulo desativado → 404 também na parte pública (a cópia pública).
+          escopo.addHook('onRequest', exigirModuloAtivo(m.slug));
           await escopo.register(m.rotasPublicas!);
         },
         { prefix: `/publico/${m.slug}` },

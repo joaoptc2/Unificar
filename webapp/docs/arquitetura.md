@@ -46,6 +46,7 @@ webapp/
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
     ├── arquitetura.md      este arquivo
+    ├── piloto-intranet.md  especificação do piloto: requisitos, rotas, PDF, diferenciais
     └── adr/                decisões curtas (TypeScript 6; segredo TOTP em claro)
 ```
 
@@ -430,7 +431,10 @@ para a rota do app novo e traz o menu; módulo ainda no PHP aponta para
 
 A Intranet está registrada como esqueleto: só o menu, igual ao do module.php
 (o teste diferencial compara seções, rótulos, ícones e chaves com o closure do
-PHP para sete conjuntos de permissão). As rotas dela são a próxima etapa.
+PHP para sete conjuntos de permissão). As rotas dela são a próxima etapa,
+especificadas em [`piloto-intranet.md`](piloto-intranet.md) (requisitos
+numerados com a origem no PHP, rotas, divergências, PDF no servidor e plano
+dos diferenciais); os contratos já estão em `@unificar/shared` (`intranet/`).
 
 ---
 
@@ -535,7 +539,7 @@ tratado como contrato.
 | Camada                                 | Onde                                                                                              | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Unitário (Vitest)                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                       |
-| Schema                                 | `packages/db/test`                                                                                | Drizzle × information_schema; fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                                                               |
+| Schema                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                        |
 | Integração (Vitest + `fastify.inject`) | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                        |
 | Diferencial (Vitest + `php`)           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia                                                                                                                                                                                                                                                                                                          |
 | Revisão adversarial                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6 |

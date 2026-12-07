@@ -13,6 +13,8 @@
  * Um módulo definido aqui é "migrado": o menu e o topo do app novo apontam
  * para as rotas dele no app novo. Os demais continuam apontando para o PHP.
  */
+import { eq } from 'drizzle-orm';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
   CATALOGO,
@@ -88,6 +90,31 @@ export const NOME_POR_PESSOA: Partial<Record<Slug, (nomeDoUsuario: string) => st
     return primeiro !== '' ? primeiro : 'Meu espaço';
   },
 };
+
+export const MENSAGEM_MODULO_DESATIVADO = 'Módulo não encontrado ou desativado.';
+
+/**
+ * Hook das rotas de um módulo migrado: modules.active = 0 (Administração >
+ * Módulos do PHP) → 404, como o index.php:51-55. Sem linha na tabela, o
+ * módulo vale ativo (o padrão do PHP). Lido a cada pedido: desativar no PHP
+ * vale na hora para os dois lados.
+ */
+export function exigirModuloAtivo(slug: string) {
+  return async (req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> => {
+    let ativo = true;
+    try {
+      const [m] = await req.server.deps.banco.db
+        .select({ active: tabelaModulos.active })
+        .from(tabelaModulos)
+        .where(eq(tabelaModulos.slug, slug))
+        .limit(1);
+      if (m) ativo = Boolean(m.active);
+    } catch {
+      // tabela ausente: ativo, como o PHP
+    }
+    if (!ativo) return reply.code(404).send({ erro: 'nao_encontrado', mensagem: MENSAGEM_MODULO_DESATIVADO });
+  };
+}
 
 interface MetaModulo {
   slug: string;

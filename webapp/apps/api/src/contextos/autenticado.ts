@@ -26,9 +26,11 @@ import { conferirOrigem, metodoSeguro } from './origem';
 import { ipDoCliente, registrarAuditoria } from '../nucleo/auditoria';
 import { CHAVE_EPOCA_BACKUP } from '../nucleo/autenticacao';
 import type { ModuloDefinido } from '../nucleo/modulos';
+import { exigirModuloAtivo } from '../nucleo/modulos';
 import { Permissoes } from '../nucleo/permissoes';
 import { opcoesCookie } from '../rotas/cookies';
 import { rotasDaConta } from '../rotas/conta';
+import { rotasDeLayouts } from '../rotas/layouts';
 import { QUALQUER_USUARIO, type ContextoAutenticado } from '../tipos';
 
 export const MENSAGENS_ACESSO = {
@@ -157,7 +159,10 @@ async function conferirPermissao(req: FastifyRequest, reply: FastifyReply): Prom
     const [modulo, chave] = separarPermKey(pk);
     if (await ctx.permissoes.pode(ctx.usuario.id, modulo, chave)) return;
   }
-  return reply.code(403).send({ erro: 'permissao', mensagem: MENSAGENS_ACESSO.permissao });
+  return reply.code(403).send({
+    erro: 'permissao',
+    mensagem: req.routeOptions.config.mensagemPermissao ?? MENSAGENS_ACESSO.permissao,
+  });
 }
 
 /**
@@ -190,6 +195,8 @@ function rotasDoModulo(m: ModuloDefinido): FastifyPluginAsyncZod {
         }
       }
     });
+    // R5: módulo desativado em Administração > Módulos → 404 em todas as rotas.
+    escopo.addHook('onRequest', exigirModuloAtivo(m.slug));
     await escopo.register(m.rotas!);
   };
 }
@@ -207,6 +214,8 @@ export const contextoAutenticado: FastifyPluginAsyncZod<{ modulos: readonly Modu
   app.addHook('onRequest', conferirPermissao);
 
   await app.register(rotasDaConta, { prefix: '/auth', modulos });
+  // Cadastro de layouts de documentos: do núcleo, fora do prefixo de módulo.
+  await app.register(rotasDeLayouts, { prefix: '/layouts' });
   for (const m of modulos) {
     if (m.rotas) await app.register(rotasDoModulo(m), { prefix: `/${m.slug}` });
   }

@@ -1,0 +1,75 @@
+/**
+ * Textos que a API devolve e a tela mostra (o equivalente às mensagens flash
+ * e às páginas de erro do PHP). Os que vêm do PHP são cópia exata — o arquivo
+ * e a linha de origem estão em docs/piloto-intranet.md; os marcados "novo"
+ * existem só no app novo (divergências registradas ou o PDF do servidor).
+ */
+
+export const MENSAGENS_INTRANET = {
+  // Lista e exclusão (modules/intranet/pages/documents.php)
+  documentoExcluido: 'Documento excluído.',
+  listaVazia: 'Nenhum documento. Crie o primeiro em "Novo documento".',
+  confirmarExclusao: 'Excluir o documento e todo o histórico?',
+
+  // Editor (modules/intranet/pages/editor.php)
+  documentoNaoEncontrado: 'Documento não encontrado.',
+  informeTitulo: 'Informe o título do documento.',
+  semLayoutAtivo: 'Nenhum layout de documento ativo — cadastre um em Administração > Layouts de documentos.',
+  documentoCriado: 'Documento criado (v1).',
+  salvoSemAlteracoes: 'Documento salvo (sem alterações de conteúdo).',
+  salvoComVersao: (versao: number) => `Documento salvo — versão v${versao} registrada.`,
+  notaCriacao: 'Criação do documento',
+  copiaSoPublicada: 'A cópia pública só abre quando o status é "Publicado".',
+  semPermissaoPublicar: 'Você não tem a permissão "Publicar / tornar público".',
+
+  // Histórico (modules/intranet/pages/history.php)
+  notaRestauracao: (versao: number) => `Restauração da versão v${versao}`,
+  versaoRestaurada: (versao: number, nova: number) => `Versão v${versao} restaurada como v${nova}.`,
+  confirmarRestauracao: (versao: number) =>
+    `Restaurar a versão v${versao}? O conteúdo atual será preservado no histórico.`,
+
+  // Visualização, impressão e cópia pública (modules/intranet/pages/render.php)
+  nenhumLayoutCadastrado: 'Nenhum layout cadastrado — crie um em Administração > Layouts de documentos.',
+  layoutNaoEncontrado: 'Layout não encontrado.',
+  copiaIndisponivelTitulo: 'Documento não disponível',
+  copiaIndisponivelTexto: 'O link é inválido ou o documento não está mais público.',
+
+  // Núcleo (index.php, modules/intranet/index.php, Core\Perms)
+  paginaNaoEncontrada: 'Página não encontrada na Intranet.',
+  semAcessoAoModulo: 'Você não tem acesso a este módulo. Solicite ao administrador.',
+  moduloDesativado: 'Módulo não encontrado ou desativado.',
+
+  // Novo: limites que no PHP terminavam em erro 500 do banco (modo estrito)
+  tituloLongo: 'O título pode ter no máximo 200 caracteres.',
+  notaLonga: 'O registro da edição pode ter no máximo 255 caracteres.',
+  conteudoGrande: 'O conteúdo do documento passa do tamanho máximo de 16 MB.',
+  capaGrande: 'O conteúdo da capa passa do tamanho máximo de 16 MB.',
+
+  // Novo: PDF gerado no servidor
+  pdfOcupado: 'O gerador de PDF está ocupado. Tente novamente em instantes.',
+  pdfDemorou: 'O PDF demorou demais para ser gerado. Use "Salvar em PDF / Imprimir".',
+  pdfImagensGrandes:
+    'O documento tem imagens grandes demais para gerar o PDF no servidor. Use "Salvar em PDF / Imprimir".',
+  pdfGrandeDemais: 'O PDF ficou grande demais para ser gerado no servidor. Use "Salvar em PDF / Imprimir".',
+  pdfIndisponivel: 'Não foi possível gerar o PDF agora. Use "Salvar em PDF / Imprimir".',
+} as const;
+
+export const MENSAGENS_LAYOUTS = {
+  // core/controllers/admin_layouts.php
+  semPermissao: 'Você não tem permissão para gerenciar layouts de documentos.',
+  informeNome: 'Informe o nome do layout.',
+  salvo: 'Layout salvo.',
+  excluido: 'Layout excluído.',
+  desativadoEmUso: 'Layout em uso por documentos — foi desativado em vez de excluído.',
+  naoEncontrado: 'Layout não encontrado.',
+  listaVazia: 'Nenhum layout cadastrado.',
+  confirmarExclusao: 'Excluir este layout?',
+  /** campoPhp: logo | background | cover_background; tipos: "PNG/JPG/WEBP" ou "PNG/JPG". */
+  imagemInvalida: (campoPhp: string, tipos: string) => `Imagem inválida em "${campoPhp}": envie ${tipos}.`,
+  imagemGrande: (campoPhp: string, megabytes: number) =>
+    `Imagem "${campoPhp}" excede o tamanho máximo de ${megabytes} MB.`,
+  falhaAoSalvarImagem: 'Falha ao salvar a imagem.',
+  // Novo: aviso no formulário quando o CSS adicional tem trechos que o renderizador descarta
+  cssSeraFiltrado:
+    'O CSS adicional tem trechos que não são aplicados por segurança (endereços externos, @import, expression…).',
+} as const;

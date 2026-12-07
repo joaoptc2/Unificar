@@ -1,0 +1,423 @@
+/**
+ * Cadastro de layouts de documentos (papel timbrado) — porte de
+ * core/controllers/admin_layouts.php (docs/piloto-intranet.md, §3.2, R89-R98).
+ *
+ * Os layouts são do NÚCLEO: estas rotas ficam em {BASE_PATH}/api/layouts,
+ * fora do prefixo de um módulo, e aceitam layouts.<ação> de QUALQUER módulo
+ * que declare o recurso 'layouts' (hoje Intranet e Documentos), além do
+ * admin global — a regra de AdminPanel::canManageLayouts, inclusive com o
+ * módulo desativado. A recusa usa o texto próprio do PHP e a auditoria vai
+ * com o módulo 'admin', como lá.
+ *
+ * A gravação é multipart (logo e imagens de fundo junto, como o formulário
+ * do PHP). Divergências: o CSS adicional é filtrado na renderização (D3) e o
+ * formulário recebe cssSeraFiltrado; PUT de layout inexistente é 404 (no PHP,
+ * o mesmo POST com um id inexistente criava um layout novo); imagens só são
+ * gravadas depois de as três passarem na conferência (no PHP, um erro no
+ * fundo deixava o logo já gravado no disco).
+ */
+import multipart from '@fastify/multipart';
+import { asc, desc, eq, sql } from 'drizzle-orm';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { intraDocuments, intraLayouts } from '@unificar/db';
+import {
+  cssDoLayoutSeraFiltrado,
+  fontesDo,
+  minusculasAscii,
+  renderizarPapel,
+  sanitizarHtml,
+  tamanhosDo,
+  trimPhp,
+} from '@unificar/documentos';
+import {
+  CATALOGO,
+  ErroApi,
+  ExclusaoLayoutResposta,
+  IMAGENS_LAYOUT,
+  LIMITES_LAYOUT,
+  LayoutParaEdicao,
+  ListaLayoutsResposta,
+  MENSAGENS_LAYOUTS,
+  ParamId,
+  ResumoLayout,
+  SLUGS,
+  SalvarLayoutCampos,
+  SalvarLayoutResposta,
+  TAMANHOS_PAGINA,
+  inteiroPhp,
+  marcadoPhp,
+  type ImagemLayout,
+  type PermKey,
+} from '@unificar/shared';
+import { autenticado } from '../contextos/autenticado';
+import { jsonComoPhp } from '../nucleo/auditoria';
+import {
+  gravarImagemLayout,
+  tipoPelosBytes,
+  urlDoLegado,
+  type TipoImagem,
+} from '../nucleo/documentos/arquivos';
+import { acharLayout } from '../nucleo/documentos/layouts';
+import { ambienteDoPapel, enviarPapel, novoNonce } from '../nucleo/documentos/pagina';
+import { amostraDaAdministracao } from '../modulos/intranet/papel';
+
+type Acao = 'view' | 'create' | 'edit' | 'delete';
+
+/** <slug>:layouts.<ação> de todo módulo do catálogo que declara o recurso 'layouts'. */
+export function permissoesDeLayouts(acao: Acao): PermKey[] {
+  return SLUGS.filter((s) => 'layouts' in CATALOGO[s].permissoes).map(
+    (s) => `${s}:layouts.${acao}` as PermKey,
+  );
+}
+
+const configDe = (acao: Acao) => ({
+  perm: permissoesDeLayouts(acao),
+  modulo: 'admin' as const,
+  mensagemPermissao: MENSAGENS_LAYOUTS.semPermissao,
+});
+
+const erros = { 400: ErroApi, 403: ErroApi, 404: ErroApi, 422: ErroApi } as const;
+
+const naoEncontrado = (reply: FastifyReply) =>
+  reply.code(404).send({ erro: 'nao_encontrado', mensagem: MENSAGENS_LAYOUTS.naoEncontrado });
+
+/** (float) do PHP sobre o tamanho já filtrado ("10.5pt" → 10.5, "pt" → 0). */
+function floatPhp(v: string): number {
+  const m = /^[ \t\n\r\v\f]*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(v);
+  return m ? Number(m[1]) : 0;
+}
+
+/** Campo de imagem do formulário → nome do campo no PHP (aparece nas mensagens). */
+const CAMPOS_IMAGEM: ImagemLayout[] = ['logo', 'fundo', 'fundoCapa'];
+const COLUNA_IMAGEM = {
+  logo: 'logoPath',
+  fundo: 'backgroundPath',
+  fundoCapa: 'coverBackgroundPath',
+} as const;
+const REMOVER_IMAGEM = { logo: 'removerLogo', fundo: 'removerFundo', fundoCapa: 'removerFundoCapa' } as const;
+const BYTES_MAX_ARQUIVO = Math.max(...Object.values(IMAGENS_LAYOUT).map((i) => i.bytesMax));
+
+interface FormularioLayout {
+  campos: Record<string, string | string[]>;
+  arquivos: Partial<Record<ImagemLayout, { bytes: Buffer; truncado: boolean }>>;
+}
+
+async function lerFormulario(req: FastifyRequest): Promise<FormularioLayout | null> {
+  if (!req.isMultipart()) return null;
+  const campos: Record<string, string | string[]> = {};
+  const arquivos: FormularioLayout['arquivos'] = {};
+  for await (const parte of req.parts()) {
+    if (parte.type === 'file') {
+      const bytes = await parte.toBuffer();
+      const campo = parte.fieldname as ImagemLayout;
+      // Campo de arquivo vazio (nada escolhido) = não enviado, como o tmp_name vazio do PHP.
+      if (CAMPOS_IMAGEM.includes(campo) && bytes.length > 0) {
+        arquivos[campo] = { bytes, truncado: parte.file.truncated };
+      }
+    } else {
+      const nome = parte.fieldname.replace(/\[\]$/, '');
+      const valor = String(parte.value);
+      const atual = campos[nome];
+      campos[nome] = atual === undefined ? valor : Array.isArray(atual) ? [...atual, valor] : [atual, valor];
+    }
+  }
+  return { campos, arquivos };
+}
+
+export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
+  const { config } = app.deps;
+  const { db } = app.deps.banco;
+
+  await app.register(multipart, {
+    throwFileSizeLimit: false,
+    limits: {
+      fileSize: BYTES_MAX_ARQUIVO + 1,
+      files: 3,
+      fields: 200,
+      fieldSize: 4 * 1024 * 1024,
+      parts: 210,
+    },
+  });
+
+  // ---------------------------------------------------------------------
+  // Lista (a=layouts)
+  // ---------------------------------------------------------------------
+  app.get(
+    '/',
+    { config: configDe('view'), schema: { response: { 200: ListaLayoutsResposta } } },
+    async () => {
+      const linhas = await db
+        .select({
+          l: intraLayouts,
+          documentos: sql<number>`(SELECT COUNT(*) FROM ${intraDocuments} d WHERE d.layout_id = ${intraLayouts.id})`,
+        })
+        .from(intraLayouts)
+        .orderBy(desc(intraLayouts.active), desc(intraLayouts.isDefault), asc(intraLayouts.name));
+      return {
+        itens: linhas.map(({ l, documentos }) => ({
+          id: l.id,
+          nome: l.name,
+          descricao: l.description,
+          uso: l.kind,
+          tamanhoPagina: l.pageSize,
+          orientacao: l.orientation,
+          margens: {
+            superior: l.marginTop,
+            direita: l.marginRight,
+            inferior: l.marginBottom,
+            esquerda: l.marginLeft,
+          },
+          padrao: l.isDefault,
+          ativo: l.active,
+          temFundo: !['', '0'].includes(l.backgroundPath ?? ''),
+          temModeloCapa: !['', '0'].includes(l.coverHtml ?? ''),
+          documentos: Number(documentos),
+        })),
+      };
+    },
+  );
+
+  app.get(
+    '/:id/resumo',
+    { config: configDe('view'), schema: { params: ParamId, response: { 200: ResumoLayout, ...erros } } },
+    async (req, reply) => {
+      const l = await acharLayout(db, req.params.id);
+      return l ? { id: l.id, nome: l.name } : naoEncontrado(reply);
+    },
+  );
+
+  // Pré-visualização da Administração (a=layout_preview, R97).
+  app.get('/:id/previa', { config: configDe('view'), schema: { params: ParamId } }, async (req, reply) => {
+    const l = await acharLayout(db, req.params.id);
+    if (!l) return naoEncontrado(reply);
+    const ctx = autenticado(req);
+    const nonce = novoNonce();
+    const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
+    return enviarPapel(
+      reply,
+      config,
+      renderizarPapel(amostraDaAdministracao(l, ctx.usuario.name), amb),
+      nonce,
+    );
+  });
+
+  // ---------------------------------------------------------------------
+  // Formulário (a=layout_form&id)
+  // ---------------------------------------------------------------------
+  app.get(
+    '/:id',
+    { config: configDe('edit'), schema: { params: ParamId, response: { 200: LayoutParaEdicao, ...erros } } },
+    async (req, reply) => {
+      const l = await acharLayout(db, req.params.id);
+      if (!l) return naoEncontrado(reply);
+      const url = (c: string | null) => (c && c !== '0' ? urlDoLegado(config, c) : null);
+      return {
+        id: l.id,
+        nome: l.name,
+        descricao: l.description ?? '',
+        uso: l.kind,
+        tamanhoPagina: l.pageSize,
+        orientacao: l.orientation,
+        margemSuperior: l.marginTop,
+        margemDireita: l.marginRight,
+        margemInferior: l.marginBottom,
+        margemEsquerda: l.marginLeft,
+        cabecalhoHtml: l.headerHtml ?? '',
+        rodapeHtml: l.footerHtml ?? '',
+        alturaCabecalho: l.headerHeight,
+        alturaRodape: l.footerHeight,
+        modeloCapaHtml: l.coverHtml ?? '',
+        cssAdicional: l.customCss ?? '',
+        fontes: fontesDo(l),
+        tamanhosFonte: tamanhosDo(l),
+        fontePadrao: l.defaultFont ?? '',
+        tamanhoFontePadrao: l.defaultFontSize ?? '',
+        logoUrl: url(l.logoPath),
+        fundoUrl: url(l.backgroundPath),
+        fundoCapaUrl: url(l.coverBackgroundPath),
+        padrao: l.isDefault,
+        ativo: l.active,
+        cssSeraFiltrado: cssDoLayoutSeraFiltrado(l.customCss ?? ''),
+      };
+    },
+  );
+
+  // ---------------------------------------------------------------------
+  // Gravação (a=layout_save) — normalização de admin_layouts.php:365-454
+  // ---------------------------------------------------------------------
+  async function gravar(req: FastifyRequest, reply: FastifyReply, id: number | null) {
+    const ctx = autenticado(req);
+    const form = await lerFormulario(req);
+    const lidos = form ? SalvarLayoutCampos.safeParse(form.campos) : null;
+    if (!form || !lidos?.success) {
+      return reply.code(400).send({ erro: 'validacao', mensagem: 'Dados inválidos na requisição.' });
+    }
+    const c = lidos.data;
+
+    const nome = trimPhp(c.nome ?? '');
+    if (nome === '')
+      return reply.code(422).send({ erro: 'validacao', mensagem: MENSAGENS_LAYOUTS.informeNome });
+    if (id !== null && !(await acharLayout(db, id))) return naoEncontrado(reply);
+
+    // fonts[]: aparadas, sem vazias nem "0" (array_filter), únicas; + "outras fontes" filtradas
+    const fontes = [...new Set(c.fontes.map((f) => trimPhp(f)).filter((f) => f !== '' && f !== '0'))];
+    for (const bruta of (c.fontesExtras ?? '').split(',')) {
+      const f = trimPhp(bruta.replace(/[^\p{L}\p{N} -]/gu, ''));
+      if (f !== '' && !fontes.includes(f)) fontes.push(f);
+    }
+    // font_sizes[]: [0-9a-z.] em minúsculas, sem vazios nem "0", únicos, em ordem numérica
+    const tamanhos = [
+      ...new Set(
+        c.tamanhosFonte
+          .map((t) => minusculasAscii(trimPhp(t)).replace(/[^0-9a-z.]/g, ''))
+          .filter((t) => t !== '' && t !== '0'),
+      ),
+    ].sort((a, b) => floatPhp(a) - floatPhp(b));
+
+    const opcional = (v: string) => (v !== '' && v !== '0' ? v : null); // o "?:" do PHP
+    const margem = (v: string | undefined, padrao: number) =>
+      Math.max(0, Math.min(LIMITES_LAYOUT.margemMaxMm, v === undefined ? padrao : inteiroPhp(v)));
+    const altura = (v: string | undefined) =>
+      Math.max(0, Math.min(LIMITES_LAYOUT.alturaCabecalhoRodapeMaxMm, v === undefined ? 0 : inteiroPhp(v)));
+    const p = LIMITES_LAYOUT.margensPadrao;
+    const dados = {
+      name: nome,
+      description: opcional(trimPhp(c.descricao ?? '')),
+      kind: (['both', 'page', 'cover'] as const).find((k) => k === c.uso) ?? 'both',
+      pageSize: c.tamanhoPagina !== undefined && c.tamanhoPagina in TAMANHOS_PAGINA ? c.tamanhoPagina : 'A4',
+      orientation: c.orientacao === 'landscape' ? ('landscape' as const) : ('portrait' as const),
+      marginTop: margem(c.margemSuperior, p.superior),
+      marginRight: margem(c.margemDireita, p.direita),
+      marginBottom: margem(c.margemInferior, p.inferior),
+      marginLeft: margem(c.margemEsquerda, p.esquerda),
+      headerHtml: opcional(sanitizarHtml(c.cabecalhoHtml ?? '')),
+      footerHtml: opcional(sanitizarHtml(c.rodapeHtml ?? '')),
+      headerHeight: altura(c.alturaCabecalho),
+      footerHeight: altura(c.alturaRodape),
+      coverHtml: opcional(sanitizarHtml(c.modeloCapaHtml ?? '')),
+      // Gravado como digitado (aparado): o filtro é na renderização (D3).
+      customCss: opcional(trimPhp(c.cssAdicional ?? '')),
+      fonts: fontes.length ? jsonComoPhp(fontes) : null,
+      fontSizes: tamanhos.length ? jsonComoPhp(tamanhos) : null,
+      defaultFont: opcional(trimPhp(c.fontePadrao ?? '')),
+      defaultFontSize: opcional(
+        minusculasAscii(trimPhp(c.tamanhoFontePadrao ?? '')).replace(/[^0-9a-z.]/g, ''),
+      ),
+      isDefault: marcadoPhp(c.padrao),
+      active: marcadoPhp(c.ativo),
+    };
+
+    // Imagens: logo → fundo → fundo da capa; para no primeiro erro (tipo pelo conteúdo, depois tamanho).
+    const aceitas: Partial<Record<ImagemLayout, TipoImagem>> = {};
+    for (const campo of CAMPOS_IMAGEM) {
+      const arq = form.arquivos[campo];
+      if (!arq) continue;
+      const regra = IMAGENS_LAYOUT[campo];
+      const tipo = tipoPelosBytes(arq.bytes);
+      if (!tipo || !(regra.tipos as readonly string[]).includes(tipo)) {
+        const tipos = [...new Set(regra.tipos.map((t) => t.toUpperCase()))].join('/');
+        return reply
+          .code(422)
+          .send({ erro: 'validacao', mensagem: MENSAGENS_LAYOUTS.imagemInvalida(regra.campoPhp, tipos) });
+      }
+      if (arq.truncado || arq.bytes.length > regra.bytesMax) {
+        return reply.code(422).send({
+          erro: 'validacao',
+          mensagem: MENSAGENS_LAYOUTS.imagemGrande(regra.campoPhp, Math.round(regra.bytesMax / 1048576)),
+        });
+      }
+      aceitas[campo] = tipo;
+    }
+    const caminhos: Partial<Record<'logoPath' | 'backgroundPath' | 'coverBackgroundPath', string | null>> =
+      {};
+    for (const campo of CAMPOS_IMAGEM) {
+      const tipo = aceitas[campo];
+      let caminho: string | null = null;
+      if (tipo) {
+        try {
+          caminho = await gravarImagemLayout(
+            config,
+            IMAGENS_LAYOUT[campo].campoPhp,
+            tipo,
+            form.arquivos[campo]!.bytes,
+          );
+        } catch (erro) {
+          req.log.error({ err: erro }, 'falha ao gravar imagem do layout');
+          return reply.code(422).send({ erro: 'validacao', mensagem: MENSAGENS_LAYOUTS.falhaAoSalvarImagem });
+        }
+      }
+      // "remover" grava NULL; o arquivo antigo não é apagado (como no PHP).
+      if (caminho !== null || marcadoPhp(c[REMOVER_IMAGEM[campo]])) caminhos[COLUNA_IMAGEM[campo]] = caminho;
+    }
+
+    const novoId = await db.transaction(async (tx) => {
+      // Padrão único (R94).
+      if (dados.isDefault) await tx.update(intraLayouts).set({ isDefault: false });
+      if (id !== null) {
+        await tx
+          .update(intraLayouts)
+          .set({ ...dados, ...caminhos })
+          .where(eq(intraLayouts.id, id));
+        return id;
+      }
+      const [r] = await tx.insert(intraLayouts).values({ ...dados, ...caminhos, createdBy: ctx.usuario.id });
+      return r.insertId;
+    });
+    await ctx.auditar(id !== null ? 'layout.update' : 'layout.create', 'intra_layouts', novoId, {
+      name: nome,
+    });
+    return { id: novoId, mensagem: MENSAGENS_LAYOUTS.salvo };
+  }
+
+  app.post(
+    '/',
+    { config: configDe('create'), schema: { response: { 200: SalvarLayoutResposta, ...erros } } },
+    async (req, reply) => gravar(req, reply, null),
+  );
+
+  app.put(
+    '/:id',
+    {
+      config: configDe('edit'),
+      schema: { params: ParamId, response: { 200: SalvarLayoutResposta, ...erros } },
+    },
+    async (req, reply) => gravar(req, reply, req.params.id),
+  );
+
+  // ---------------------------------------------------------------------
+  // Exclusão (a=layout_delete) — em uso nas páginas → desativa
+  // ---------------------------------------------------------------------
+  app.delete(
+    '/:id',
+    {
+      config: configDe('delete'),
+      schema: { params: ParamId, response: { 200: ExclusaoLayoutResposta, ...erros } },
+    },
+    async (req) => {
+      const id = req.params.id;
+      let usados = 0;
+      for (const tabela of ['intra_documents', 'doc_documents']) {
+        try {
+          const [linhas] = (await db.execute(
+            sql`SELECT COUNT(*) AS n FROM ${sql.identifier(tabela)} WHERE layout_id = ${id}`,
+          )) as unknown as [{ n: number }[]];
+          usados += Number(linhas[0]?.n ?? 0);
+        } catch {
+          // tabela ausente (módulo não instalado): ignorada, como no PHP
+        }
+      }
+      let r: { resultado: 'excluido' | 'desativado'; mensagem: string };
+      if (usados > 0) {
+        await db.update(intraLayouts).set({ active: false, isDefault: false }).where(eq(intraLayouts.id, id));
+        r = { resultado: 'desativado', mensagem: MENSAGENS_LAYOUTS.desativadoEmUso };
+      } else {
+        // Também quando o id não existia: o PHP responde "Layout excluído." do mesmo jeito.
+        await db.delete(intraLayouts).where(eq(intraLayouts.id, id));
+        r = { resultado: 'excluido', mensagem: MENSAGENS_LAYOUTS.excluido };
+      }
+      await autenticado(req).auditar('layout.delete', 'intra_layouts', id, null);
+      return r;
+    },
+  );
+};

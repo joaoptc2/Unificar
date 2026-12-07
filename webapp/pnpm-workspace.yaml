@@ -7,3 +7,10 @@ packages:
 # O drizzle-kit não é dependência: ver docs/arquitetura.md, §9.
 onlyBuiltDependencies:
   - esbuild
+
+# Dependência transitiva do @fastify/multipart presa numa versão publicada há
+# mais de duas semanas (regra do projeto para dependências novas). A 3.2.7
+# (02/12/2026) corrige uma trava de contrapressão quando uma parte do
+# multipart é descartada: subir para ela a partir de 16/12/2026.
+overrides:
+  '@fastify/busboy': 3.2.6

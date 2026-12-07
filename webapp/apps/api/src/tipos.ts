@@ -9,6 +9,7 @@ import type { LinhaUsuario } from './nucleo/moodle';
 import type { ArmazemSessoes, DadosSessao } from './nucleo/sessao';
 import type { Permissoes } from './nucleo/permissoes';
 import type { RegistroAuditoria } from './nucleo/auditoria';
+import type { MotorPdf } from './nucleo/documentos/pdf/motor';
 
 /**
  * Valor de config.perm para rotas que exigem login mas nenhuma permissão de
@@ -53,12 +54,20 @@ declare module 'fastify' {
     public?: boolean;
     /** Liberada mesmo com troca de senha obrigatória pendente. */
     liberadaNaTrocaDeSenha?: boolean;
-    /** Módulo dono da rota (preenchido pelo registro de módulos; vai para audit_log.module). */
-    modulo?: Slug;
+    /**
+     * Módulo dono da rota (preenchido pelo registro de módulos; vai para
+     * audit_log.module). 'admin' = rotas do núcleo da Administração (o
+     * cadastro de layouts), que o PHP audita com o módulo 'admin'.
+     */
+    modulo?: Slug | 'admin';
+    /** Texto da recusa por falta de permissão, quando a regra do PHP tem um próprio. */
+    mensagemPermissao?: string;
   }
 
   interface FastifyInstance {
     deps: Dependencias;
+    /** Gerador de PDF do processo (Chromium sob demanda, fila limitada). */
+    motorPdf: MotorPdf;
   }
 
   interface FastifyRequest {

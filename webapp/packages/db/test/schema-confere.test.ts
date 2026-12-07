@@ -9,8 +9,9 @@
  * aqui, falha o teste em vez de virar um erro em produção.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
-import { criarBanco, schema } from '../src';
+import { SQL, is, type Column } from 'drizzle-orm';
+import { MySqlDialect, getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
+import { criarBanco, intraDocumentVersions, intraDocuments, intraLayouts, schema } from '../src';
 
 const banco = criarBanco({
   ...(process.env.DB_HOST
@@ -91,4 +92,114 @@ describe('schema Drizzle × information_schema', () => {
       collation: 'utf8mb4_unicode_ci',
     });
   });
+});
+
+/**
+ * As tabelas do piloto (documentos, versões e layouts da Intranet) são
+ * conferidas também nos padrões, nos índices e nas chaves estrangeiras: o
+ * porte depende deles — o ON DELETE CASCADE apaga o histórico junto com o
+ * documento, o SET NULL de layout_id/cover_layout_id é o que deixa excluir
+ * um layout usado só como capa, a chave única (document_id, version) é o que
+ * acusa dois salvamentos simultâneos, e a falta de chave estrangeira em
+ * intra_document_versions.layout_id é o que permite restaurar uma versão
+ * cujo layout já foi excluído (docs/piloto-intranet.md, R47 e D9).
+ *
+ * O ON UPDATE CURRENT_TIMESTAMP de updated_at é do banco e não aparece no
+ * Drizzle de propósito: o código novo nunca grava updated_at, para o valor
+ * só mudar quando a linha muda, como no PHP.
+ */
+describe('tabelas do piloto: padrões, índices e chaves estrangeiras', () => {
+  const dialeto = new MySqlDialect();
+  const piloto = [intraLayouts, intraDocuments, intraDocumentVersions];
+
+  /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */
+  function padraoDoBanco(v: string | null): string | null {
+    if (v === null || v === 'NULL') return null;
+    if (v === 'current_timestamp()') return 'CURRENT_TIMESTAMP';
+    return v.replace(/^'(.*)'$/, '$1');
+  }
+
+  function padraoDoSchema(c: Column): string | null {
+    const d: unknown = c.default;
+    if (d === undefined || d === null) return null;
+    if (is(d, SQL)) return dialeto.sqlToQuery(d).sql.toUpperCase();
+    if (typeof d === 'boolean') return d ? '1' : '0';
+    if (typeof d === 'number' || typeof d === 'string') return String(d);
+    throw new Error(`padrão de tipo inesperado na coluna ${c.name}`);
+  }
+
+  for (const tabela of piloto) {
+    const cfg = getTableConfig(tabela);
+
+    it(`${cfg.name}: mesmos padrões e auto_increment`, async () => {
+      const [linhas] = await banco.pool.query(
+        `SELECT COLUMN_NAME, COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`,
+        [cfg.name],
+      );
+      const doBanco = (linhas as { COLUMN_NAME: string; COLUMN_DEFAULT: string | null; EXTRA: string }[]).map(
+        (c) => ({
+          nome: c.COLUMN_NAME,
+          padrao: padraoDoBanco(c.COLUMN_DEFAULT),
+          autoIncremento: c.EXTRA.includes('auto_increment'),
+        }),
+      );
+      const doSchema = cfg.columns.map((c) => ({
+        nome: c.name,
+        padrao: padraoDoSchema(c),
+        autoIncremento: 'autoIncrement' in c && c.autoIncrement === true,
+      }));
+      expect(doSchema).toEqual(doBanco);
+    });
+
+    it(`${cfg.name}: mesmos índices (nome, unicidade e colunas)`, async () => {
+      const [linhas] = await banco.pool.query(
+        `SELECT INDEX_NAME AS nome, NON_UNIQUE = 0 AS unico,
+                GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS colunas
+           FROM information_schema.STATISTICS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME <> 'PRIMARY'
+          GROUP BY INDEX_NAME, NON_UNIQUE ORDER BY INDEX_NAME`,
+        [cfg.name],
+      );
+      const doBanco = (linhas as { nome: string; unico: number; colunas: string }[]).map((i) => ({
+        nome: i.nome,
+        unico: Number(i.unico) === 1,
+        colunas: i.colunas,
+      }));
+      const doSchema = cfg.indexes
+        .map((i) => ({
+          nome: i.config.name,
+          unico: i.config.unique === true,
+          colunas: i.config.columns.map((c) => (c as Column).name).join(','),
+        }))
+        .sort((a, b) => a.nome.localeCompare(b.nome));
+      expect(doSchema).toEqual(doBanco);
+    });
+
+    it(`${cfg.name}: mesmas chaves estrangeiras (coluna, destino e regras)`, async () => {
+      const [linhas] = await banco.pool.query(
+        `SELECT k.COLUMN_NAME AS coluna, k.REFERENCED_TABLE_NAME AS tabela,
+                k.REFERENCED_COLUMN_NAME AS colunaDestino, r.DELETE_RULE AS aoExcluir, r.UPDATE_RULE AS aoAtualizar
+           FROM information_schema.REFERENTIAL_CONSTRAINTS r
+           JOIN information_schema.KEY_COLUMN_USAGE k
+             ON k.CONSTRAINT_SCHEMA = r.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = r.CONSTRAINT_NAME
+            AND k.TABLE_NAME = r.TABLE_NAME
+          WHERE r.CONSTRAINT_SCHEMA = DATABASE() AND r.TABLE_NAME = ? ORDER BY k.COLUMN_NAME`,
+        [cfg.name],
+      );
+      const doSchema = cfg.foreignKeys
+        .map((fk) => {
+          const ref = fk.reference();
+          return {
+            coluna: ref.columns.map((c) => c.name).join(','),
+            tabela: getTableConfig(ref.foreignTable).name,
+            colunaDestino: ref.foreignColumns.map((c) => c.name).join(','),
+            aoExcluir: (fk.onDelete ?? 'restrict').toUpperCase(),
+            aoAtualizar: (fk.onUpdate ?? 'restrict').toUpperCase(),
+          };
+        })
+        .sort((a, b) => a.coluna.localeCompare(b.coluna));
+      expect(doSchema).toEqual(linhas);
+    });
+  }
 });

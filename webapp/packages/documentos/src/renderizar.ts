@@ -1,0 +1,642 @@
+/**
+ * DocLayout::renderHtml(): a página do documento no papel timbrado — @page
+ * no tamanho exato, margens como espaçadores thead/tfoot repetidos, cabeçalho
+ * e rodapé fixos ou em fluxo, fundo, capa, CSS do conteúdo em paridade com o
+ * editor e o script que promove o cabeçalho em fluxo e pagina a tela.
+ *
+ * O texto gerado é o MESMO do PHP, byte a byte, para as mesmas entradas
+ * (diferencial em apps/api/test/diferencial/documentos-papel.test.ts). Os
+ * trechos estáticos foram copiados do DocLayout.php; o script da página é o
+ * mesmo texto. Diferenças, todas registradas na especificação:
+ *
+ *   - nonce (opcional) nos <style> e <script>: a página é servida com CSP
+ *     própria; um </style><script> que escapasse dos filtros não roda;
+ *   - cspMeta (opcional): a CSP do PDF, num <meta> logo após o charset;
+ *   - D3: custom_css do layout e extra_css passam por sanitizarCssDoLayout;
+ *   - D4: nomes de fonte escapados para string CSS (stringCss), e '<' tirado
+ *     dos valores da paleta;
+ *   - D5: cabeçalho, rodapé e modelo de capa do layout sanitizados de novo
+ *     (sem efeito em linhas já limpas: o sanitizador é idempotente).
+ *
+ * O conteúdo e a capa do documento NÃO são sanitizados aqui, como no PHP:
+ * quem chama sanitiza (render.php:123-125) — a Intranet faz isso na rota.
+ */
+import { cssDoConteudo } from './conteudoCss';
+import {
+  cssDeFontes,
+  dimensoes,
+  fontesDo,
+  stringCss,
+  tamanhoCss,
+  tamanhosDo,
+  vazioPhp,
+  type LayoutDocumento,
+} from './layout';
+import { escaparHtml, trimPhp } from './php';
+import { sanitizarCssDoLayout } from './sanitizarCss';
+import { sanitizarHtml } from './sanitizarHtml';
+import { substituirVariaveis, type ContextoVariaveis, type MetaPapel } from './variaveis';
+
+/** Tokens::printPalette(): as cores e a fonte do papel (o que o renderHtml usa). */
+export interface PaletaImpressao {
+  primary: string;
+  on_primary: string;
+  text: string;
+  font: string;
+}
+
+export interface CapaPapel {
+  /** Layout de capa; null/ausente = o próprio layout das páginas. */
+  layout?: LayoutDocumento | null;
+  /** HTML da capa; vazio = o modelo (cover_html) do layout de capa. */
+  html?: string | null;
+}
+
+export interface OpcoesPapel {
+  titulo: string;
+  layout: LayoutDocumento;
+  /** Já sanitizado por quem chama. */
+  conteudoHtml: string;
+  meta?: MetaPapel;
+  /** Barra de ações (HTML confiável, montado pelo servidor). As páginas do app novo vão sem barra. */
+  barra?: string;
+  autoimpressao?: boolean;
+  /** null/ausente = sem capa. */
+  capa?: CapaPapel | null;
+  fonte?: string | null;
+  tamanho?: string | null;
+  cssExtra?: string;
+}
+
+export interface AmbientePapel extends ContextoVariaveis {
+  paleta: PaletaImpressao;
+  /** Nonce da CSP para os <style>/<script> do papel. */
+  nonce?: string;
+  /** Conteúdo do <meta http-equiv="Content-Security-Policy"> (PDF). */
+  cspMeta?: string;
+}
+
+/** Um único respiro (mm) entre cabeçalho/rodapé e o corpo, no papel e na tela. */
+const RESPIRO = 4;
+
+/** A geometria que o script da página recebe (o objeto C do PHP). */
+export interface GeometriaPapel {
+  w: number;
+  h: number;
+  mt: number;
+  mb: number;
+  hh: number;
+  fh: number;
+  rh: 0 | 1;
+  rf: 0 | 1;
+}
+
+const INICIO = String.raw`/* Pré-visualização paginada NA TELA + preparação da impressão.
+   1. Cabeçalho/rodapé EM FLUXO (altura não informada no layout) são MEDIDOS
+      e promovidos a fixos: assim repetem em toda página, o rodapé vai ao pé
+      também na última, e o espaçador do papel recebe a altura real.
+   2. A tela monta folhas separadas a partir do conteúdo contínuo, com a
+      MESMA geometria do papel (margens, cabeçalho, rodapé e respiro), movendo
+      blocos inteiros — e, em listas/tabelas, itens/linhas inteiros, como a
+      impressão faz com break-inside:avoid. Numeração de lista continua na
+      folha seguinte.
+   Falha em silêncio, mantendo a folha contínua, se algo der errado. */
+(function () {
+`;
+const C_ABRE = String.raw`    var C = {
+`;
+const C_FECHA = String.raw`        hhpx: 0, fhpx: 0
+    };
+`;
+const MM = String.raw`    var MM = 96 / 25.4; // px por mm na tela
+`;
+const CARREGAR = String.raw`    function quandoCarregar(fn) {
+        if (document.readyState === 'complete') { fn(); }
+        else { window.addEventListener('load', fn); } // imagens do timbrado já medidas
+    }
+    quandoCarregar(function () { try { promover(); } catch (e) { if (window.console) { console.warn('cabeçalho em fluxo não promovido:', e); } } paginar(); });
+
+`;
+const PROMOVER = String.raw`    /* Mede o cabeçalho/rodapé em fluxo e os transforma em fixos (fora da
+       tabela), ajustando os espaçadores do papel para a altura real. */
+    function promover() {
+        var body = document.querySelector('.sheet-body');
+        if (!body) { return; }
+        // O Chromium só repete um thead/tfoot com menos de 1/4 da página;
+        // acima disso o espaçador não repetiria e o fixo cobriria o texto.
+        var limite = C.h * MM / 4 - 1;
+        var hf = body.querySelector('.doc-header-flow');
+        var cell = body.querySelector('td.doc-cell');
+        if (hf && !C.rh && (C.mt * MM + hf.offsetHeight + C.gap * MM) >= limite && cell) {
+            // Alto demais para repetir: vira o primeiro bloco do corpo (só na
+            // 1ª página), e o thead fica só com a margem — que repete sempre.
+            var uma = document.createElement('div'); uma.className = 'doc-header-once doc-hf';
+            uma.innerHTML = hf.innerHTML; uma.style.marginBottom = C.gap + 'mm';
+            cell.insertBefore(uma, cell.firstChild);
+            hf.parentNode.removeChild(hf);
+            C.headOnce = uma; hf = null;
+            if (window.console) { console.warn('Cabeçalho em fluxo maior que 1/4 da página: aparece só na primeira.'); }
+        }
+        if (hf && !C.rh && (C.mt * MM + hf.offsetHeight + C.gap * MM) < limite) {
+            var hpx = hf.offsetHeight;
+            var fixo = document.createElement('div');
+            fixo.className = 'doc-header-fixed doc-hf';
+            fixo.innerHTML = hf.innerHTML;
+            fixo.style.height = hpx + 'px';
+            body.insertBefore(fixo, body.querySelector('.doc-table'));
+            hf.parentNode.removeChild(hf);
+            var sp = body.querySelector('.doc-space-top');
+            if (sp) { sp.style.height = (C.mt * MM + hpx + C.gap * MM) + 'px'; }
+            C.hhpx = hpx; C.rh = 1;
+        }
+        var ff = body.querySelector('.doc-footer-flow');
+        if (ff && !C.rf && (C.mb * MM + ff.offsetHeight + C.gap * MM) >= limite && cell) {
+            var ult = document.createElement('div'); ult.className = 'doc-footer-once doc-hf';
+            ult.innerHTML = ff.innerHTML; ult.style.marginTop = C.gap + 'mm';
+            cell.appendChild(ult);
+            ff.parentNode.removeChild(ff);
+            C.footOnce = ult; ff = null;
+        }
+        if (ff && !C.rf && (C.mb * MM + ff.offsetHeight + C.gap * MM) < limite) {
+            var fpx = ff.offsetHeight;
+            var fixoF = document.createElement('div');
+            fixoF.className = 'doc-footer-fixed doc-hf';
+            fixoF.innerHTML = ff.innerHTML;
+            fixoF.style.height = fpx + 'px';
+            body.insertBefore(fixoF, body.querySelector('.doc-table'));
+            ff.parentNode.removeChild(ff);
+            var sb = body.querySelector('.doc-space-bottom');
+            if (sb) { sb.style.height = (C.mb * MM + fpx + C.gap * MM) + 'px'; }
+            C.fhpx = fpx; C.rf = 1;
+        }
+        // Altura útil do corpo para o limite das imagens (tela e papel).
+        var topMm = C.mt + (C.rh ? (C.hhpx ? C.hhpx / MM : C.hh) + C.gap : 0);
+        var botMm = C.mb + (C.rf ? (C.fhpx ? C.fhpx / MM : C.fh) + C.gap : 0);
+        document.documentElement.style.setProperty('--doc-body-h', Math.max(40, C.h - topMm - botMm - 2) + 'mm');
+    }
+`;
+const PAGINAR = String.raw`
+    function paginar() {
+        try {
+            montar();
+        } catch (e) {
+            // Qualquer falha: volta à folha contínua, nunca deixa a tela em branco.
+            document.body.classList.remove('js-paginado');
+            if (window.console) { console.warn('Pré-visualização paginada indisponível:', e); }
+        }
+    }
+    function montar() {
+        // Não roda quando a página já está sendo impressa.
+        if (window.matchMedia && window.matchMedia('print').matches) { return; }
+        var body  = document.querySelector('.sheet-body');
+        var wrap  = document.querySelector('.doc-screen-pages');
+        if (!body || !wrap) { return; }
+        var content = body.querySelector('.doc-content');
+        if (!content) { return; }
+        var headSrc = body.querySelector('.doc-header-fixed, .doc-header-flow');
+        var footSrc = body.querySelector('.doc-footer-fixed, .doc-footer-flow');
+        var headHTML = headSrc ? headSrc.innerHTML : '';
+        var footHTML = footSrc ? footSrc.innerHTML : '';
+        var blocks = Array.prototype.slice.call(content.children);
+        if (C.headOnce) { blocks.unshift(C.headOnce); }
+        if (C.footOnce) { blocks.push(C.footOnce); }
+        if (!blocks.length) { return; }
+
+        wrap.textContent = '';
+        // Ativa a versão paginada ANTES de medir: com o contêiner display:none
+        // as alturas viriam todas zero e tudo cairia numa página só. A troca é
+        // síncrona (a montagem termina antes de qualquer repintura), sem piscar.
+        document.body.classList.add('js-paginado');
+
+        var alvo, limite;
+        function novaPagina() {
+            var pg = document.createElement('div'); pg.className = 'doc-page';
+            var headH = 0, footH = 0;
+            wrap.appendChild(pg);
+            if (headHTML) {
+                var h = document.createElement('div'); h.className = 'doc-page-head'; h.innerHTML = headHTML;
+                pg.appendChild(h);
+                // Mesma caixa do papel: altura fixa, conteúdo alinhado ao topo.
+                headH = C.hhpx || (C.hh > 0 ? C.hh * MM : h.offsetHeight);
+                h.style.height = headH + 'px';
+            }
+            if (footHTML) {
+                var f = document.createElement('div'); f.className = 'doc-page-foot'; f.innerHTML = footHTML;
+                pg.appendChild(f);
+                footH = C.fhpx || (C.fh > 0 ? C.fh * MM : f.offsetHeight);
+                f.style.height = footH + 'px';
+            }
+            var b = document.createElement('div'); b.className = 'doc-page-body doc-content';
+            b.style.top = (C.mt * MM + (headHTML ? headH + C.gap * MM : 0)) + 'px';
+            b.style.bottom = (C.mb * MM + (footHTML ? footH + C.gap * MM : 0)) + 'px';
+            pg.appendChild(b);
+            alvo = b; limite = b.clientHeight;
+            return b;
+        }
+        function cabe() { return alvo.scrollHeight <= limite + 0.5; }
+        function divisivel(el) {
+            var t = el.tagName;
+            if (t === 'TABLE') { return itensDe(el).length > 1; }          // linhas, não seções
+            if (t === 'OL' || t === 'UL') { return el.children.length > 1; }
+            if (t === 'PRE') { return (el.textContent || '').indexOf('\n') > 0; }
+            if (t === 'DIV' || t === 'SECTION' || t === 'BLOCKQUOTE') { return el.children.length > 1; }
+            return false;
+        }
+        function ehTitulo(el) { return el && /^H[1-4]$/.test(el.tagName); }
+        // Clona o elemento SEM os filhos (a "casca" de uma lista/tabela).
+        function casca(el) {
+            var c = el.cloneNode(false);
+            if (el.tagName === 'TABLE') {
+                Array.prototype.forEach.call(el.children, function (ch) {
+                    if (ch.tagName !== 'TBODY') { c.appendChild(ch.cloneNode(true)); }
+                });
+                c.appendChild(document.createElement('tbody'));
+            }
+            return c;
+        }
+        function destino(cont) { return cont.tagName === 'TABLE' ? cont.querySelector('tbody') : cont; }
+        function itensDe(el) {
+            if (el.tagName === 'TABLE') {
+                var linhas = [];
+                Array.prototype.forEach.call(el.children, function (sec) {
+                    if (sec.tagName === 'TBODY') { Array.prototype.push.apply(linhas, sec.children); }
+                });
+                return linhas;
+            }
+            if (el.tagName === 'PRE') {
+                // Um <pre> longo é dividido por linha (clones com parte do texto).
+                return (el.textContent || '').split('\n').map(function (l) { var d = document.createElement('div'); d.textContent = l; return d; });
+            }
+            return Array.prototype.slice.call(el.children);
+        }
+        function nivelDe(li) { var m = /ql-indent-(\d)/.exec(li.className || ''); return m ? parseInt(m[1], 10) : 0; }
+        // Lista/tabela que não cabe: distribui os itens/linhas pelas folhas,
+        // repetindo a casca (e o thead) e continuando a numeração.
+        function dividir(el) {
+            var itens = itensDe(el), cont = casca(el), pre = el.tagName === 'PRE';
+            var ordinais = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; // contadores por nível de recuo
+            if (alvo.children.length > 1 && ehTitulo(alvo.lastElementChild)) {
+                // não deixar o título órfão no pé: ele vai com a lista/tabela
+                var t = alvo.removeChild(alvo.lastElementChild);
+                alvo.appendChild(t);
+                if (!cabe()) { alvo.removeChild(t); novaPagina(); alvo.appendChild(t); }
+            }
+            alvo.appendChild(cont);
+            function continuar() {
+                var c = casca(el), reset = [];
+                for (var n = 0; n < 10; n++) { if (ordinais[n] > 0) { reset.push('list-' + n + ' ' + ordinais[n]); } }
+                if (reset.length) { c.style.counterReset = reset.join(' '); }
+                return c;
+            }
+            for (var j = 0; j < itens.length; j++) {
+                var it = pre ? itens[j] : itens[j].cloneNode(true);
+                if (pre) { destino(cont).appendChild(document.createTextNode((j ? '\n' : '') + it.textContent)); }
+                else { destino(cont).appendChild(it); }
+                if (!cabe() && (destino(cont).childNodes.length > 1 || alvo.children.length > 1)) {
+                    destino(cont).removeChild(destino(cont).lastChild);
+                    if (!destino(cont).childNodes.length) { alvo.removeChild(cont); }
+                    novaPagina();
+                    cont = continuar();
+                    alvo.appendChild(cont);
+                    if (pre) { destino(cont).appendChild(document.createTextNode(it.textContent)); }
+                    else { destino(cont).appendChild(it); }
+                }
+                if (!pre && it.getAttribute && it.getAttribute('data-list') === 'ordered') {
+                    var nv = nivelDe(it);
+                    ordinais[nv]++;
+                    for (var k = nv + 1; k < 10; k++) { ordinais[k] = 0; }
+                }
+            }
+        }
+
+        novaPagina();
+        for (var i = 0; i < blocks.length; i++) {
+            var clone = blocks[i].cloneNode(true);
+            alvo.appendChild(clone);
+            if (cabe()) { continue; }
+            if (divisivel(blocks[i])) {
+                alvo.removeChild(clone);
+                dividir(blocks[i]);
+                continue;
+            }
+            if (alvo.children.length === 1) {
+                // Um único bloco indivisível maior que a página fica sozinho e
+                // transborda (imagens já são limitadas à altura útil).
+                continue;
+            }
+            alvo.removeChild(clone);
+            // Título órfão: o papel (break-after: avoid) leva o título junto do
+            // bloco seguinte; aqui também.
+            var orfao = (alvo.children.length > 1 && ehTitulo(alvo.lastElementChild)) ? alvo.removeChild(alvo.lastElementChild) : null;
+            novaPagina();
+            if (orfao) { alvo.appendChild(orfao); }
+            alvo.appendChild(clone);
+        }
+    }
+})();
+`;
+
+function objetoC(g: GeometriaPapel): string {
+  return (
+    C_ABRE +
+    `        w: ${g.w}, h: ${g.h}, mt: ${g.mt}, mb: ${g.mb}, gap: ${RESPIRO},\n` +
+    `        hh: ${g.hh}, fh: ${g.fh}, rh: ${g.rh}, rf: ${g.rf},\n` +
+    C_FECHA
+  );
+}
+
+/** O script da página (DocLayout.php:526-764), com a geometria deste documento. */
+export function scriptDoPapel(g: GeometriaPapel): string {
+  return INICIO + objetoC(g) + MM + CARREGAR + PROMOVER + PAGINAR;
+}
+
+/**
+ * Só o passo "promover" do script (R65), para o PDF: lá o JavaScript da
+ * página fica desligado e este mesmo código roda como código do servidor
+ * (page.evaluate). Mesmo texto da função do papel.
+ */
+export function scriptPromover(g: GeometriaPapel): string {
+  return `(function () {\n${objetoC(g)}${MM}${PROMOVER}    promover();\n})();\n`;
+}
+
+/** Tira '<' de um valor que entra cru num <style> (D4). */
+function semMenorQue(v: string): string {
+  return v.replace(/</g, '');
+}
+
+export interface PapelRenderizado {
+  html: string;
+  geometria: GeometriaPapel;
+}
+
+export function renderizarPapel(o: OpcoesPapel, amb: AmbientePapel): string {
+  return montarPapel(o, amb).html;
+}
+
+export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizado {
+  const layout = o.layout;
+  const [w, h] = dimensoes(layout.pageSize, layout.orientation);
+  const mt = layout.marginTop;
+  const mr = layout.marginRight;
+  const mb = layout.marginBottom;
+  const ml = layout.marginLeft;
+  const hh = layout.headerHeight ?? 0;
+  const fh = layout.footerHeight ?? 0;
+
+  const meta = o.meta ?? {};
+  // D5: as partes HTML do layout passam pelo sanitizador também na saída.
+  const parte = (v: string | null | undefined) => sanitizarHtml(v ?? '');
+  const cabecalho = substituirVariaveis(parte(layout.headerHtml), layout, meta, amb);
+  const rodape = substituirVariaveis(parte(layout.footerHtml), layout, meta, amb);
+  const repeteCabecalho = hh > 0 && cabecalho !== '';
+  const repeteRodape = fh > 0 && rodape !== '';
+  const fundo = vazioPhp(layout.backgroundPath) ? '' : amb.urlDe(layout.backgroundPath!);
+
+  // Capa (opcional): layout próprio (ou o mesmo) + conteúdo.
+  let capa: {
+    html: string;
+    fundo: string;
+    cabecalho: string;
+    rodape: string;
+    mt: number;
+    mr: number;
+    mb: number;
+    ml: number;
+  } | null = null;
+  if (o.capa) {
+    const htmlCapa = trimPhp(o.capa.html ?? '');
+    const layoutPedido = o.capa.layout ?? null;
+    if (htmlCapa !== '' || !vazioPhp(layoutPedido?.coverHtml)) {
+      const lc = layoutPedido ?? layout;
+      const modelo = htmlCapa === '' ? parte(lc.coverHtml) : htmlCapa;
+      capa = {
+        html: substituirVariaveis(modelo, lc, meta, amb),
+        fundo: !vazioPhp(lc.coverBackgroundPath)
+          ? amb.urlDe(lc.coverBackgroundPath!)
+          : !vazioPhp(lc.backgroundPath)
+            ? amb.urlDe(lc.backgroundPath!)
+            : '',
+        cabecalho: substituirVariaveis(parte(lc.headerHtml), lc, meta, amb),
+        rodape: substituirVariaveis(parte(lc.footerHtml), lc, meta, amb),
+        mt: lc.marginTop,
+        mr: lc.marginRight,
+        mb: lc.marginBottom,
+        ml: lc.marginLeft,
+      };
+    }
+  }
+
+  // O "?:" do PHP: "0" também cai no padrão do layout.
+  const fonteDoc = trimPhp(o.fonte ?? '');
+  const tamanhoDoc = trimPhp(o.tamanho ?? '');
+  const fonte = fonteDoc !== '' && fonteDoc !== '0' ? fonteDoc : (layout.defaultFont ?? '');
+  const tamanho = tamanhoDoc !== '' && tamanhoDoc !== '0' ? tamanhoDoc : (layout.defaultFontSize ?? '');
+  const fontFamily =
+    fonte !== '' ? `'${stringCss(fonte)}', Arial, Helvetica, sans-serif` : 'Arial, Helvetica, sans-serif';
+  // Sem tamanho no documento nem no layout, o editor mostra 12pt — o papel
+  // usa o MESMO valor, senão o texto reflui.
+  const fontSize = tamanho !== '' ? tamanhoCss(tamanho) : '12pt';
+  const fontCss = cssDeFontes(fontesDo(layout), tamanhosDo(layout));
+
+  const espacoTopo = mt + (repeteCabecalho ? hh + RESPIRO : 0);
+  const espacoBase = mb + (repeteRodape ? fh + RESPIRO : 0);
+
+  const pal = {
+    font: semMenorQue(amb.paleta.font),
+    text: semMenorQue(amb.paleta.text),
+    primary: semMenorQue(amb.paleta.primary),
+    on_primary: semMenorQue(amb.paleta.on_primary),
+  };
+  const cssLayout = sanitizarCssDoLayout(layout.customCss ?? '');
+  const cssExtra = sanitizarCssDoLayout(o.cssExtra ?? '');
+  const atrNonce = amb.nonce ? ` nonce="${escaparHtml(amb.nonce)}"` : '';
+  const cspMeta = amb.cspMeta
+    ? `<meta http-equiv="Content-Security-Policy" content="${escaparHtml(amb.cspMeta)}">\n`
+    : '';
+  const geo: GeometriaPapel = {
+    w,
+    h,
+    mt,
+    mb,
+    hh,
+    fh,
+    rh: repeteCabecalho ? 1 : 0,
+    rf: repeteRodape ? 1 : 0,
+  };
+
+  const partes = [
+    String.raw`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+`,
+    '<meta charset="UTF-8">\n' + cspMeta,
+    String.raw`<meta name="viewport" content="width=device-width, initial-scale=1.0">
+`,
+    `<title>${escaparHtml(o.titulo)}</title>\n`,
+    `<style${atrNonce}>\n`,
+    `    @page { size: ${w}mm ${h}mm; margin: 0; }\n`,
+    String.raw`    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body { margin: 0; padding: 0; }
+`,
+    `    body { font-family: ${pal.font}; font-size: 11pt; color: ${pal.text}; background: #e9edf1; }\n`,
+    `    ${fontCss}`,
+    `    .doc-content { font-family: ${fontFamily}; font-size: ${fontSize}; line-height: 1.5; }\n`,
+    cssDoConteudo(),
+    String.raw`    .doc-table { width: 100%; border-collapse: collapse; }
+    /* Só as células da MOLDURA (filhas diretas da .doc-table): uma regra
+       ${'`'}.doc-table td${'`'} genérica vazava para as tabelas escritas no documento
+       e zerava o padding delas. */
+    .doc-table > thead > tr > td, .doc-table > tbody > tr > td, .doc-table > tfoot > tr > td { padding: 0; vertical-align: top; }
+`,
+    `    .doc-table > tbody > tr > td.doc-cell { padding: 0 ${mr}mm 0 ${ml}mm; }\n`,
+    `    :root { --doc-body-h: ${Math.max(40, h - espacoTopo - espacoBase - 2)}mm; }\n`,
+    `    .doc-space-top { height: ${espacoTopo}mm; }\n`,
+    `    .doc-space-bottom { height: ${espacoBase}mm; }\n`,
+    `    .doc-hf { padding: 0 ${mr}mm 0 ${ml}mm; }\n`,
+    String.raw`    /* Em fluxo (header_height/footer_height = 0): o espaçador .doc-space-top
+       JÁ reserva a margem superior; dar padding-top: margem aqui também
+       aplicava a margem DUAS vezes em toda página (medido: +25 mm no topo e
+       +20 mm no pé). Fica só o respiro até o corpo. */
+`,
+    `    .doc-header-flow { margin-bottom: ${RESPIRO}mm; }\n`,
+    `    .doc-footer-flow { margin-top: ${RESPIRO}mm; }\n`,
+    String.raw`    /* flow-root: a medição (offsetHeight) e o clone fixo (overflow hidden)
+       passam a incluir as margens de <p>/<h1> do timbrado do mesmo jeito —
+       sem isto a 2ª linha de um cabeçalho em parágrafos era cortada. */
+    .doc-header-flow, .doc-footer-flow, .doc-hf { display: flow-root; }
+    .doc-hf > :first-child { margin-top: 0; } .doc-hf > :last-child { margin-bottom: 0; }
+    .doc-screen-pages .doc-page-head > :first-child, .doc-screen-pages .doc-page-foot > :first-child { margin-top: 0; }
+
+    /* --------- folhas na tela (emulam o papel) --------- */
+    .sheet {
+`,
+    `        width: ${w}mm; min-height: ${h}mm; margin: 16px auto; position: relative;\n`,
+    String.raw`        background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.18); overflow: hidden;
+    }
+`,
+    `    .sheet-body { ${fundo !== '' ? `background: #fff url(${escaparHtml(fundo)}) top left / ${w}mm ${h}mm repeat-y;` : ''} }\n`,
+    `    .doc-header-fixed { position: absolute; top: ${mt}mm; left: 0; right: 0; height: ${hh}mm; overflow: hidden; z-index: 2; }\n`,
+    `    .doc-footer-fixed { position: absolute; bottom: ${mb}mm; left: 0; right: 0; height: ${fh}mm; overflow: hidden; z-index: 2; }\n`,
+    String.raw`    .doc-bg-fixed { display: none; }
+    .sheet-cover {
+`,
+    `        height: ${h}mm; z-index: 10;\n`,
+    `        ${capa && capa.fundo !== '' ? `background: #fff url(${escaparHtml(capa.fundo)}) center / 100% 100% no-repeat;` : 'background: #fff;'}`,
+    String.raw`    }
+`,
+    '    ' +
+      (capa
+        ? `    .cover-header { position: absolute; top: ${capa.mt}mm; left: ${capa.ml}mm; right: ${capa.mr}mm; }\n    .cover-footer { position: absolute; bottom: ${capa.mb}mm; left: ${capa.ml}mm; right: ${capa.mr}mm; }\n    .cover-content { position: absolute; top: ${capa.mt}mm; bottom: ${capa.mb}mm; left: ${capa.ml}mm; right: ${capa.mr}mm; overflow: hidden; }\n` +
+          // o recuo da linha do endif só sai quando o bloco do if sai
+          '    '
+        : ''),
+    String.raw`
+    /* --------- pré-visualização PAGINADA na tela ---------
+       A impressão usa a paginação nativa (thead/tfoot repetem por página).
+       Na tela, sem paginação, um documento de várias páginas virava UMA folha
+       contínua: o cabeçalho/rodapé apareciam uma vez só e o texto corria pelas
+       fronteiras de página, ignorando as margens de topo/rodapé "após a
+       primeira página". O JS abaixo monta folhas A4 separadas (repetindo
+       cabeçalho, rodapé, fundo e margens). É só para a TELA. */
+    .doc-screen-pages { display: none; }
+    body.js-paginado .sheet-body { display: none; }
+    body.js-paginado .doc-screen-pages { display: block; }
+    .doc-screen-pages .doc-page {
+`,
+    `        width: ${w}mm; height: ${h}mm; position: relative; margin: 16px auto;\n`,
+    String.raw`        background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.18); overflow: hidden;
+`,
+    `        ${fundo !== '' ? `background-image: url(${escaparHtml(fundo)}); background-size: ${w}mm ${h}mm; background-repeat: no-repeat;` : ''}`,
+    String.raw`    }
+`,
+    `    .doc-screen-pages .doc-page-head { position: absolute; top: ${mt}mm; left: 0; right: 0; padding: 0 ${mr}mm 0 ${ml}mm; overflow: hidden; }\n`,
+    `    .doc-screen-pages .doc-page-foot { position: absolute; bottom: ${mb}mm; left: 0; right: 0; padding: 0 ${mr}mm 0 ${ml}mm; overflow: hidden; }\n`,
+    `    .doc-screen-pages .doc-page-body { position: absolute; left: 0; right: 0; padding: 0 ${mr}mm 0 ${ml}mm; overflow: hidden; }\n`,
+    String.raw`
+    /* --------- barra de ações (some na impressão) --------- */
+    .intra-toolbar {
+`,
+    `        position: sticky; top: 0; z-index: 100; background: ${pal.primary}; color: ${pal.on_primary};\n`,
+    String.raw`        padding: 8px 14px; display: flex; gap: 8px; align-items: center; font-size: 14px; flex-wrap: wrap;
+    }
+    .intra-toolbar a, .intra-toolbar button {
+        color: #fff; background: rgba(255,255,255,.15); border: 0; padding: 5px 12px; border-radius: 6px;
+        text-decoration: none; font-size: 13px; cursor: pointer; font-family: inherit;
+    }
+    .intra-toolbar a:hover, .intra-toolbar button:hover { background: rgba(255,255,255,.28); }
+    .intra-toolbar .spacer { flex: 1; }
+
+    @media print {
+        body { background: #fff; }
+        .intra-toolbar { display: none !important; }
+        /* A impressão SEMPRE usa a folha nativa (paginação por thead/tfoot);
+           a versão paginada por JS, que é só da tela, nunca vai para o papel. */
+        .doc-screen-pages { display: none !important; }
+        body.js-paginado .sheet-body { display: block !important; }
+`,
+    `        .sheet { width: ${w}mm; min-height: 0; margin: 0; box-shadow: none; overflow: visible; }\n`,
+    String.raw`        .sheet-body { background: transparent; }
+`,
+    `        .sheet-cover { height: ${h}mm; break-after: page; page-break-after: always; position: relative; }\n`,
+    '        ' +
+      (fundo !== ''
+        ? `        .doc-bg-fixed { display: block; position: fixed; top: 0; left: 0; width: ${w}mm; height: ${h}mm; z-index: -1; }\n        .doc-bg-fixed img { width: 100%; height: 100%; }\n` +
+          '        '
+        : ''),
+    String.raw`        /* Sem condição: só existe no DOM quando há cabeçalho/rodapé fixo —
+           inclusive o "em fluxo" que o JS promove a fixo depois de medir. */
+`,
+    `        .doc-header-fixed { position: fixed; top: ${mt}mm; left: 0; right: 0; width: ${w}mm; }\n`,
+    `        .doc-footer-fixed { position: fixed; bottom: ${mb}mm; left: 0; right: 0; width: ${w}mm; }\n`,
+    String.raw`        /* PARIDADE DE PAGINAÇÃO com a tela: o paginador JS move blocos
+           inteiros e, em listas/tabelas, itens/linhas inteiros. Sem isto o
+           Chromium partia parágrafos entre páginas e o papel ficava com
+           outra contagem de páginas e outro conteúdo por folha a partir da
+           2ª. Um bloco maior que a página continua sendo partido. */
+        .doc-content p, .doc-content h1, .doc-content h2, .doc-content h3, .doc-content h4, .doc-content h5, .doc-content h6,
+        .doc-content li, .doc-content tr, .doc-content img { break-inside: avoid; page-break-inside: avoid; }
+        .doc-content h1, .doc-content h2, .doc-content h3, .doc-content h4 { break-after: avoid; page-break-after: avoid; }
+    }
+`,
+    `    ${cssLayout}`,
+    `    ${cssExtra}`,
+    String.raw`</style>
+</head>
+<body>
+`,
+    o.barra ? `    <div class="intra-toolbar">${o.barra}</div>\n` : '',
+    capa
+      ? `<div class="sheet sheet-cover">\n    ${capa.cabecalho !== '' ? `<div class="cover-header">${capa.cabecalho}</div>` : ''}    <div class="cover-content doc-content">${capa.html}</div>\n    ${capa.rodape !== '' ? `<div class="cover-footer">${capa.rodape}</div>` : ''}</div>\n`
+      : '',
+    String.raw`<div class="sheet sheet-body">
+`,
+    `    ${fundo !== '' ? `<div class="doc-bg-fixed"><img src="${escaparHtml(fundo)}" alt=""></div>` : ''}`,
+    `    ${repeteCabecalho ? `<div class="doc-header-fixed doc-hf">${cabecalho}</div>` : ''}`,
+    `    ${repeteRodape ? `<div class="doc-footer-fixed doc-hf">${rodape}</div>` : ''}`,
+    String.raw`    <table class="doc-table">
+        <thead><tr><td><div class="doc-space-top"></div>
+`,
+    `            ${!repeteCabecalho && cabecalho !== '' ? `<div class="doc-header-flow doc-hf">${cabecalho}</div>` : ''}`,
+    String.raw`        </td></tr></thead>
+        <tfoot><tr><td>
+`,
+    `            ${!repeteRodape && rodape !== '' ? `<div class="doc-footer-flow doc-hf">${rodape}</div>` : ''}`,
+    String.raw`            <div class="doc-space-bottom"></div></td></tr></tfoot>
+`,
+    `        <tbody><tr><td class="doc-cell"><div class="doc-content">${o.conteudoHtml}</div></td></tr></tbody>\n`,
+    String.raw`    </table>
+</div>
+<div class="doc-screen-pages" aria-hidden="true"></div>
+`,
+    `<script${atrNonce}>\n`,
+    scriptDoPapel(geo),
+    '</script>\n',
+    o.autoimpressao
+      ? `<script${atrNonce}>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 400); });</script>\n`
+      : '',
+    String.raw`</body>
+</html>
+`,
+  ];
+  return { html: partes.join(''), geometria: geo };
+}

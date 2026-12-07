@@ -1,0 +1,103 @@
+/**
+ * Serviço das páginas do papel (text/html): o ambiente do motor (marca,
+ * paleta, URLs, data de hoje, nonce) e a resposta com a CSP própria
+ * (docs/piloto-intranet.md, §3.4). A página vai num <iframe> da tela; a
+ * barra de ações fica na tela, fora do documento (D7).
+ */
+import { randomBytes } from 'node:crypto';
+import type { FastifyReply } from 'fastify';
+import type { AmbientePapel } from '@unificar/documentos';
+import type { Config } from '../../config';
+import type { Dependencias } from '../../tipos';
+import { nomeDaMarca } from '../marca';
+import { urlDoLegado } from './arquivos';
+import { paletaDeImpressao } from './paleta';
+
+/** date('d/m/Y') no fuso do sistema (America/Sao_Paulo, como o PHP). */
+export function hojeBr(agora = new Date()): string {
+  const p = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(agora);
+  const v = (t: string) => p.find((x) => x.type === t)?.value ?? '';
+  return `${v('day')}/${v('month')}/${v('year')}`;
+}
+
+/** date('d/m/Y', strtotime('AAAA-MM-DD HH:MM:SS')): a data como o banco a guarda. */
+export function dataBr(dataHoraBanco: string): string {
+  return `${dataHoraBanco.slice(8, 10)}/${dataHoraBanco.slice(5, 7)}/${dataHoraBanco.slice(0, 4)}`;
+}
+
+export function novoNonce(): string {
+  return randomBytes(18).toString('base64');
+}
+
+/** Ambiente do motor para uma renderização (marca e paleta lidas do banco a cada pedido). */
+export async function ambienteDoPapel(
+  deps: Dependencias,
+  hospitalId: number | null,
+  extra: Partial<Pick<AmbientePapel, 'nonce' | 'cspMeta' | 'urlDe'>> = {},
+): Promise<AmbientePapel> {
+  const { db } = deps.banco;
+  const [org, paleta] = await Promise.all([
+    nomeDaMarca(db, deps.config.APP_NAME, hospitalId),
+    paletaDeImpressao(db, hospitalId),
+  ]);
+  return {
+    org,
+    paleta,
+    hoje: hojeBr(),
+    urlDe: (c) => urlDoLegado(deps.config, c),
+    ...extra,
+  };
+}
+
+/** Origem do PHP, quando ele mora em outro host (as imagens do layout vêm de lá). */
+function origemDoLegado(config: Config): string | null {
+  try {
+    const u = new URL(config.LEGACY_URL);
+    return u.origin !== config.origem ? u.origin : null;
+  } catch {
+    return null; // relativo ("/"): mesma origem
+  }
+}
+
+/**
+ * CSP da página do papel. Só o <style> e o <script> com o nonce rodam; um
+ * </style><script> que escapasse dos filtros (D3, D4) não tem o nonce.
+ * style-src-attr 'unsafe-inline': o Quill grava cores e alinhamentos em
+ * atributos style (já filtrados pelo sanitizador). img-src sem terceiros (D6).
+ */
+export function cspDoPapel(config: Config, nonce: string): string {
+  const legado = origemDoLegado(config);
+  return [
+    "default-src 'none'",
+    `style-src 'nonce-${nonce}'`,
+    "style-src-attr 'unsafe-inline'",
+    `script-src 'nonce-${nonce}'`,
+    `img-src 'self' data:${legado ? ` ${legado}` : ''}`,
+    "font-src 'self' data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+    "object-src 'none'",
+  ].join('; ');
+}
+
+export function enviarPapel(
+  reply: FastifyReply,
+  config: Config,
+  html: string,
+  nonce: string,
+  opcoes: { publico?: boolean } = {},
+): FastifyReply {
+  reply
+    .type('text/html; charset=utf-8')
+    .header('content-security-policy', cspDoPapel(config, nonce))
+    .header('referrer-policy', 'no-referrer');
+  // D15: a cópia pública é para quem recebe o link, não para buscadores.
+  if (opcoes.publico) reply.header('x-robots-tag', 'noindex, nofollow');
+  return reply.send(html);
+}
