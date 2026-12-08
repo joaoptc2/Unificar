@@ -522,18 +522,37 @@ das imagens do layout (§3.4 e §5).
 - **R86** `style` (`HtmlSanitizer.php:208-219`): removido inteiro se, sem
   espaços e em minúsculas, contiver `url(`, `expression`, `javascript:`,
   `vbscript:`, `@import`, `behavior`, `binding`, `<`, `>` ou `\`.
-- **R87** `CssSanitizer::clean` (`core/src/CssSanitizer.php:44-98`) — hoje só
-  na Aparência: normaliza escapes `\hex`, remove controles, repete até
-  estabilizar (até 60 voltas) removendo a regra `@import` inteira, a lista
-  bloqueada (`</style`, `<script`, `<!--`, `-->`, `@import`,
-  `expression(`, `javascript:`, `vbscript:`, `behavior:`, `-moz-binding`,
-  `data:text/html`) e trocando `url(...)` por `url('...')` só para caminhos internos ou `data:image/…;base64`, senão
-  `none` (`urlPermitida`, `CssSanitizer.php:109-130`: `//host` é externo);
-  escapa `<`/`>` como `\3c `/`\3e `; sem estabilizar → "". `wouldChange`
-  (`CssSanitizer.php:136-139`). Desde 08/12/2026 o `urlPermitida` (e o
-  `urlInterna` do porte) apaga tab e quebras de linha antes de decidir, como
-  o leitor de endereços do navegador: `url('/\9/host/x')` era aceito como
-  caminho interno e o navegador buscava `//host/x`.
+- **R87** `CssSanitizer::clean` (`core/src/CssSanitizer.php:61-85`) — o
+  filtro do CSS livre da Aparência, servido em todas as páginas (inclusive a
+  de login). Desde 08/12/2026 ele usa as mesmas voltas do filtro dos layouts,
+  `filtrar()` (`CssSanitizer.php:93-120`), repetidas até o texto parar de
+  mudar (até 60 voltas; sem estabilizar → ""): decodifica **todos** os
+  escapes (`decodificarEscapes`, `:256-263`: `\hex` e também `\` + qualquer
+  caractere, como o navegador lê `u\rl(` e `@\import`) e tira controles;
+  remove a regra `@import` inteira e a lista bloqueada (`</style`,
+  `<script`, `<!--`, `-->`, `@import`, `expression(`, `javascript:`,
+  `vbscript:`, `behavior:`, `-moz-binding`, `data:text/html`); troca
+  `image-set()`, `-webkit-image-set()`, `src()` e `image()` inteiros por
+  `none` (`neutralizarFuncoesDeEndereco`, `:295-316`: o endereço vai em
+  string, sem `url()`); troca `url(...)` por `url('...')` só para caminhos
+  internos ou `data:image/…;base64`, senão `none` (`trocarUrls`,
+  `:360-415`, e `urlPermitida`, `:136-158`: `//host` é externo, e tab e
+  quebras de linha somem antes de decidir, como no leitor de endereços do
+  navegador); e lê `url(...)` de novo como o tokenizador do navegador
+  (`neutralizarUrls`, `:424-481`: `)` entre aspas não fecha nada, `url(` sem
+  fechamento no fim do texto ainda busca o endereço). A única diferença em
+  relação ao `cleanLayout` (`:222-232`, que escapa `<` como `\3c ` e mantém
+  `>`) está no fim: o `clean` escapa `<`/`>` e, se escapou algo, devolve ""
+  (herdado: um combinador `.a > p` esvazia o CSS inteiro). `wouldChange`
+  (`:164-167`). Efeito colateral de decodificar todos os escapes: CSS
+  legítimo com escape muda de sentido (`.md\:flex` → `.md:flex`,
+  `content:"\""` quebra) — o porte faz igual. Até 08/12/2026 o `clean` só
+  decodificava `\hex` e só trocava o `url(...)` que a regex reconhecia;
+  `@\import`, `u\rl(https://…)`, `image-set("https://…")` passavam. E o PHP
+  passou a filtrar também **ao servir** (`Branding::customCss`, com o aviso
+  na tela da Aparência quando o texto gravado não passa inteiro pelo filtro);
+  antes, o CSS gravado pelo filtro antigo era servido como estava. O porte
+  (`sanitizarCss`) é o mesmo filtro; a Aparência ainda não foi migrada.
 - **R88** Onde se sanitiza: conteúdo na gravação (R27) e na saída (R51);
   capa idem; cabeçalho, rodapé e modelo de capa do layout **só** na gravação
   do layout no PHP (`admin_layouts.php:402-406`; D5). Até 07/12/2026 **não**

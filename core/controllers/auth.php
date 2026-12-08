@@ -116,9 +116,12 @@ switch ($action) {
         // de tentativas, quem já tem a senha adivinha o segundo fator por
         // força bruta on-line. Conta como o login conta — 5 falhas e o estado
         // pendente é descartado, obrigando a refazer a etapa 1 (que já é
-        // limitada por IP e por conta).
+        // limitada por IP e por conta). A falha é reservada ANTES de conferir
+        // o código (RateLimit::reservar): códigos mandados em rajada não
+        // passam todos pela mesma contagem.
         $chave2fa = '2fa:' . $pendingId;
-        if (RateLimit::isBlocked($chave2fa)) {
+        $reserva  = RateLimit::reservar([$chave2fa]);
+        if ($reserva['bloqueado']) {
             unset($_SESSION['2fa_pending_user_id'], $_SESSION['2fa_pending_at']);
             Flash::set('error', 'Muitas tentativas de código. Faça login novamente mais tarde.');
             core_redirect('index.php?m=auth&a=login');
@@ -126,11 +129,11 @@ switch ($action) {
         $user = DB::queryOne('SELECT * FROM users WHERE id = ? AND active = 1', [$pendingId]);
         $code = (string) ($_POST['code'] ?? '');
         if (!$user || !$user['two_factor_secret'] || !Totp::verify((string) $user['two_factor_secret'], $code)) {
-            RateLimit::record($chave2fa, false);
+            // a reserva fica: é a falha
             core_auth_render_2fa('Código inválido. Tente novamente.');
             break;
         }
-        RateLimit::record($chave2fa, true);
+        RateLimit::sucesso($reserva, $chave2fa);
         unset($_SESSION['2fa_pending_user_id'], $_SESSION['2fa_pending_at']);
         Auth::establish($user);
         core_auth_redirect_after_login();
@@ -188,11 +191,21 @@ switch ($action) {
         // sessão aberta (o computador do posto, uma sessão esquecida)
         // adivinhava a senha atual, trocava-a e ficava com a conta. A chave
         // não pode ser forjada pelo campo de login (Auth::attempt recusa ':').
+        // A falha é reservada ANTES de conferir a senha atual
+        // (RateLimit::reservar, sem a linha do IP): palpites simultâneos não
+        // passam todos pela mesma contagem. Senha atual certa → a reserva é
+        // desfeita (o que vier depois não é palpite).
         $chaveSenha = 'senha:' . (int) Auth::id();
-        if (!$mustChange && RateLimit::keyBlocked($chaveSenha)) {
+        $reserva    = $mustChange ? null : RateLimit::reservar([$chaveSenha], false);
+        $senhaAtualErrada = $reserva !== null && !$reserva['bloqueado']
+            && (!$me['password_hash'] || !password_verify($current, (string) $me['password_hash']));
+        if ($reserva !== null && !$reserva['bloqueado'] && !$senhaAtualErrada) {
+            RateLimit::desfazer($reserva);
+        }
+        if ($reserva !== null && $reserva['bloqueado']) {
             Flash::set('error', 'Muitas tentativas. Aguarde alguns minutos e tente novamente.');
-        } elseif (!$mustChange && (!$me['password_hash'] || !password_verify($current, (string) $me['password_hash']))) {
-            RateLimit::recordKey($chaveSenha, false);
+        } elseif ($senhaAtualErrada) {
+            // a reserva fica: é a falha
             Flash::set('error', 'Senha atual incorreta.');
         } elseif (strlen($new) < 8) {
             Flash::set('error', 'A nova senha deve ter pelo menos 8 caracteres.');

@@ -22,7 +22,7 @@
 --  (ou bloco a bloco, no cliente do banco).
 -- ============================================================================
 
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 0) Catálogo como está hoje (colunas que existem antes da migração 022).
@@ -239,3 +239,16 @@ SELECT id, `key`, name, doses_total, next_dose_days,
 
 -- 9b) O tipo novo de registro existe (deve listar 'esquema_previo').
 SHOW COLUMNS FROM rh_employee_vaccines LIKE 'kind';
+
+-- 9c) V10 (revisão de 08/12/2026) — vacinas com intervalo mínimo e SEM "Dia
+--     de cada dose". Nelas, a próxima dose passou a ser a maior entre o prazo
+--     único ("Próxima dose (dias)") e os mínimos (desde a dose anterior,
+--     inclusive uma dose inválida, e desde a 1ª); antes vinha só do prazo
+--     único, e a dose aplicada na data indicada podia não contar. Vazio:
+--     nada muda. Cada linha: a CCIH confere se o prazo único da vacina já
+--     respeita os mínimos (se respeita, as datas não mudam).
+SELECT id, `key`, name, doses_total, next_dose_days, dose_min_gap_days, dose_min_from_first_days
+  FROM rh_vaccines
+ WHERE COALESCE(dose_schedule_days, '') = ''
+   AND (COALESCE(dose_min_gap_days, '') <> '' OR COALESCE(dose_min_from_first_days, '') <> '')
+ ORDER BY sort_order, name;

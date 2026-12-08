@@ -27,6 +27,9 @@ final class Auth
     /** Resposta única das recusas de login (L1, L2, L9, L10). */
     public const CREDENCIAIS_INVALIDAS = 'Credenciais inválidas.';
 
+    /** Falhas na janela que travam a conta de primeiro acesso (força troca de senha). */
+    private const TETO_PRIMEIRO_ACESSO = 3;
+
     /**
      * Hash bcrypt (custo 12, o de todas as senhas gravadas pelo sistema) de
      * um valor aleatório descartado. Conferir a senha contra ele gasta o
@@ -61,10 +64,7 @@ final class Auth
         // Se o e-mail de uma pessoa for o usuário de outra (o banco aceita: os
         // UNIQUE são separados, e as telas antigas não cruzavam), vale o
         // USUÁRIO — e não a linha que o otimizador devolver primeiro.
-        $user = DB::queryOne(
-            'SELECT * FROM users WHERE (email = ? OR username = ?) ORDER BY (username = ?) DESC, id LIMIT 1',
-            [$login, $login, $login]
-        );
+        $user = self::contaPeloLogin($login);
 
         // Um contador por CONTA: pelo texto digitado, o e-mail e o usuário da
         // mesma pessoa eram contadores separados (5 + 5 palpites por janela;
@@ -72,8 +72,45 @@ final class Auth
         // "<cpf>@sem-email.local"). Login que não casa com nenhuma conta
         // conta pelo texto, com prefixo próprio (chaveDoTexto). A mesma chave
         // no app novo (TS).
-        $chave = $user ? 'conta:' . (int) $user['id'] : self::chaveDoTexto($login);
-        if (RateLimit::isBlocked($chave)) {
+        $chave  = $user ? 'conta:' . (int) $user['id'] : self::chaveDoTexto($login);
+        $chaves = [$chave];
+
+        // Com o Moodle ligado, o Moodle recebe o usuário como ele mesmo o lê
+        // (MoodleAuth::usuarioDoMoodle: minúsculas, sem espaço, só
+        // [-.@_a-z0-9]) e o palpite conta TAMBÉM na chave desse usuário: na
+        // conta local que ele casa, ou em "login:<usuário do Moodle>". Com o
+        // texto cru, "jsilva!", "j silva" ou "jsilva}" entravam no Moodle como
+        // "jsilva", mas cada variante era uma chave nova aqui, e a conta já
+        // vinculada abria a sessão mesmo com "conta:<id>" no limite. Sem conta
+        // local pelo texto digitado, só a chave do Moodle conta (o passo local
+        // não tem como acertar). A conta casada pelo usuário do Moodle é
+        // também a que o vínculo automático considera (provisionFromMoodle):
+        // "jsilvá" casa aqui com "jsilva" (a collation ignora o acento), mas o
+        // Moodle autentica "jsilv".
+        $loginMoodle     = null; // null: o Moodle não é consultado
+        $existenteMoodle = $user;
+        if (Config::get('moodle.enabled', false)) {
+            $limpo = MoodleAuth::usuarioDoMoodle($login);
+            if ($limpo !== '') {
+                $loginMoodle     = $limpo;
+                $existenteMoodle = $limpo === $login ? $user : self::contaPeloLogin($limpo);
+                $chaveMoodle     = $existenteMoodle
+                    ? 'conta:' . (int) $existenteMoodle['id']
+                    : self::chaveDoTexto($limpo);
+                if ($user === null) {
+                    $chave = $chaveMoodle;
+                }
+                $chaves = array_values(array_unique([$chave, $chaveMoodle]));
+            }
+        }
+
+        // A falha é gravada ANTES de conferir a senha e a contagem vem depois,
+        // já com ela (RateLimit::reservar): conferindo antes e gravando depois,
+        // 30 tentativas simultâneas passavam por uma contagem de 0 e 17 eram
+        // conferidas. Chave (qualquer uma) ou IP no limite → recusa, sem
+        // contar. A tentativa errada deixa a reserva como está: ela é a falha.
+        $reserva = RateLimit::reservar($chaves);
+        if ($reserva['bloqueado']) {
             return ['ok' => false, 'error' => 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'];
         }
 
@@ -85,16 +122,16 @@ final class Auth
         // O gate de force_password_change (index.php) completa a defesa:
         // mesmo autenticado, a conta só alcança a tela de troca de senha.
         //
-        // A contagem roda para TODO login e a recusa é igual à da senha
-        // errada, na mensagem e no tempo (um bcrypt e, com o Moodle ligado, a
-        // ida ao Moodle): a mensagem própria, e a resposta mais rápida, diziam
-        // que o login existe e ainda usa a senha inicial. A orientação
-        // "procure o RH" é texto fixo da tela de login, igual para todos.
-        $primeiroAcessoBloqueado = self::primeiroAcessoBloqueado($chave);
+        // A contagem roda para TODO login (é a da reserva) e a recusa é igual
+        // à da senha errada, na mensagem e no tempo (um bcrypt e, com o
+        // Moodle ligado, a ida ao Moodle): a mensagem própria, e a resposta
+        // mais rápida, diziam que o login existe e ainda usa a senha inicial.
+        // A orientação "procure o RH" é texto fixo da tela de login, igual
+        // para todos. A reserva conta esta tentativa: mais de 3 = já havia 3.
+        $primeiroAcessoBloqueado = ($reserva['falhas'][$chave] ?? 0) > self::TETO_PRIMEIRO_ACESSO;
         if ($user && (int) ($user['force_password_change'] ?? 0) === 1 && $primeiroAcessoBloqueado) {
             password_verify($password, self::HASH_DESCARTAVEL);
-            self::igualarTempoDoMoodle($login, $password);
-            RateLimit::record($chave, false);
+            self::igualarTempoDoMoodle($loginMoodle, $password);
             return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
         }
 
@@ -108,37 +145,47 @@ final class Auth
                 // Mesma resposta da senha errada, também no tempo: "Usuário
                 // desativado" só aparecia com a senha CERTA e a confirmava
                 // (reaproveitável no Moodle, no e-mail ou numa reativação).
-                self::igualarTempoDoMoodle($login, $password);
-                RateLimit::record($chave, false);
+                self::igualarTempoDoMoodle($loginMoodle, $password);
                 return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
             }
             self::regravarHashSeAntigo($user, $password);
-            RateLimit::record($chave, true);
+            RateLimit::sucesso($reserva, $chave);
             self::establish($user);
             return ['ok' => true, 'user' => $user];
         }
 
         // 2) Moodle (auto-provisionamento)
-        if (Config::get('moodle.enabled', false)) {
-            $moodle = MoodleAuth::attempt($login, $password);
-            $vinculado = $moodle['ok'] ? self::provisionFromMoodle($moodle['user'], $user) : null;
+        if ($loginMoodle !== null) {
+            $moodle = MoodleAuth::attempt($loginMoodle, $password);
+            $vinculado = $moodle['ok'] ? self::provisionFromMoodle($moodle['user'], $existenteMoodle) : null;
             if ($vinculado !== null) {
                 if (!(int) $vinculado['active']) {
                     // Como a conta desativada local: mesma resposta, e a falha
                     // conta (antes este caminho nem registrava a tentativa).
-                    RateLimit::record($chave, false);
                     return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
                 }
                 // O sucesso apaga as falhas da conta em que a pessoa ENTROU
                 // (que pode não ser a casada pelo texto digitado).
-                RateLimit::record('conta:' . (int) $vinculado['id'], true);
+                RateLimit::sucesso($reserva, 'conta:' . (int) $vinculado['id']);
                 self::establish($vinculado);
                 return ['ok' => true, 'user' => $vinculado];
             }
         }
 
-        RateLimit::record($chave, false);
         return ['ok' => false, 'error' => self::CREDENCIAIS_INVALIDAS];
+    }
+
+    /**
+     * A conta que um texto de login casa: por e-mail ou usuário, e numa
+     * colisão (o e-mail de uma pessoa é o usuário de outra) vale o USUÁRIO —
+     * não a linha que o otimizador devolver primeiro (L5).
+     */
+    private static function contaPeloLogin(string $login): ?array
+    {
+        return DB::queryOne(
+            'SELECT * FROM users WHERE (email = ? OR username = ?) ORDER BY (username = ?) DESC, id LIMIT 1',
+            [$login, $login, $login]
+        );
     }
 
     /**
@@ -303,12 +350,13 @@ final class Auth
      * senha certa) fazem a mesma ida, com o resultado descartado: voltar
      * mais cedo dizia, pelo tempo, que o CPF é de primeiro acesso (L1) ou que
      * a senha da conta desativada é a certa (L2). O resultado nunca abre
-     * sessão nem vincula conta.
+     * sessão nem vincula conta. Recebe o usuário já como o Moodle o lê
+     * (null = o Moodle não seria consultado: nada a igualar).
      */
-    private static function igualarTempoDoMoodle(string $login, string $password): void
+    private static function igualarTempoDoMoodle(?string $loginMoodle, string $password): void
     {
-        if (Config::get('moodle.enabled', false)) {
-            MoodleAuth::attempt($login, $password);
+        if ($loginMoodle !== null) {
+            MoodleAuth::attempt($loginMoodle, $password);
         }
     }
 
@@ -363,22 +411,6 @@ final class Auth
     public static function chaveDoTexto(string $login): string
     {
         return 'login:' . mb_substr($login, 0, 184, 'UTF-8');
-    }
-
-    /**
-     * true quando uma conta de primeiro acesso (força troca de senha) já
-     * acumulou falhas demais na janela — teto estrito (3) por conta, sobre a
-     * tabela login_attempts que RateLimit já alimenta.
-     */
-    private static function primeiroAcessoBloqueado(string $identifier): bool
-    {
-        $window = (int) Config::get('security.login_lockout_min', 15);
-        $row = DB::queryOne(
-            'SELECT COUNT(*) AS n FROM login_attempts
-             WHERE identifier = ? AND success = 0 AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
-            [$identifier, $window]
-        );
-        return (int) ($row['n'] ?? 0) >= 3;
     }
 
     /**

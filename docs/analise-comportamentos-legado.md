@@ -2118,6 +2118,8 @@ Ajuste no alvo de teste:
 
 **Casos do golden que mudariam.** Com o calendário por dose, esta correção e o ajuste do alvo, mudam 96 saídas em 21 ids, além das 1.992 entradas. Exige regenerar o golden.
 
+**Depois da correção (revisão de 08/12/2026).** Sem o "Dia de cada dose" (o catálogo aceita só os mínimos), a próxima dose vinha só do prazo único contado da última dose válida: a dose aplicada na data indicada caía antes do mínimo contado da dose inválida (ou do mínimo desde a 1ª), não contava, e a data não mudava. Agora a próxima dose é a maior entre o prazo único e os dois mínimos (`Vaccine::nextDoseDue`). Três casos novos no alvo `vacina` (`evaluate/degenerada/intervalo_minimo_sem_calendario_dose_invalida`, `…_repeticao_na_data_antiga` e `minimo_desde_a_primeira_sem_calendario`), com a saída nova em `excecoes.json`.
+
 <a id="dengue-regra-duas-doses"></a>
 
 #### V11 · Dengue: regra de 2 doses não serve para a vacina de dose única
@@ -5377,6 +5379,11 @@ Quatro tentativas bastam para saber se um CPF ainda usa a senha inicial. A 4ª r
 
 **Casos do golden que mudariam.** Nenhum. No TS mudam `login.test.ts:117-124` e `:138-145`.
 
+**Depois da correção (revisão de 08/12/2026), dois furos que sobravam no "um contador por conta", fechados no PHP e no TS:**
+
+- **Com o Moodle ligado,** o texto digitado ia cru ao `login/token.php`, e o Moodle lê o usuário por `PARAM_USERNAME` (trim, minúsculas, sem espaço, só `[-.@_a-z0-9]`, com `extendedusernamechars` desligado, o padrão). "jsilva!", "j silva" e "jsilva}" entravam no Moodle como "jsilva", mas cada variante era uma chave nova aqui (`login:<variante>`), e a senha certa com uma variante abria a sessão da conta bloqueada e apagava as falhas dela. O Moodle não tem trava própria por padrão (`lockoutthreshold` = 0). Agora o portal manda ao Moodle o usuário já limpo (`MoodleAuth::usuarioDoMoodle` / `usuarioDoMoodle`) e conta o palpite também na chave desse usuário (a conta local que ele casa, ou `login:<usuário limpo>`). A conta que o vínculo automático considera passa a ser a casada pelo usuário limpo: "jsilvá" casava aqui com a conta pré-cadastrada "jsilva" (a collation ignora o acento) enquanto o Moodle autenticava "jsilv", outra pessoa. `moodle.extended_username_chars` / `MOODLE_EXTENDED_USERNAME_CHARS` acompanham o Moodle de produção (padrão desligado). Testes: `test/diferencial/login-moodle-variantes.test.ts`.
+- **Tentativas simultâneas** liam a mesma contagem: a ordem era contar, conferir a senha (bcrypt, Moodle) e só então gravar a falha. 30 senhas erradas em paralelo contra uma conta tiveram 17 conferidas no PHP-FPM e 30 no TS. Agora a falha é gravada antes de conferir e a contagem vem depois, já com ela (`RateLimit::reservar` / `LimiteLogin.reservar`): a 6ª requisição vê pelo menos 6 linhas, seja qual for a ordem. A recusa por bloqueio continua sem contar, e o acerto apaga as falhas da conta como antes. Vale também para o `2fa:<id>` e para a `senha:<id>` da troca de senha.
+
 <a id="login-email-ou-usuario-sem-order-by"></a>
 
 #### L5 · E-mail de uma pessoa igual ao usuário de outra: o login casa com duas contas
@@ -5636,6 +5643,8 @@ Quatro tentativas bastam para saber se um CPF ainda usa a senha inicial. A 4ª r
 **Casos do golden que mudariam.** Nenhum. Os testes do TS que vinculam uma conta existente pelo Moodle precisam de ajuste. Eles não foram rodados, porque exigem banco e Redis de teste; o diff do TS compila.
 
 **Testado com o diff:** os três cenários passam a dar "Credenciais inválidas.", as contas locais ficam intactas, a auditoria registra as três recusas, o João continua entrando com a senha dele, e uma conta do Moodle sem par no portal continua sendo criada.
+
+**Risco que sobrou e foi fechado na revisão de 08/12/2026: a ordem inversa (Moodle primeiro, RH depois).** A correção acima fecha "conta do portal primeiro, Moodle depois". Na ordem inversa, alguém cria no Moodle (com o autocadastro por e-mail, qualquer pessoa) um usuário igual ao CPF de um funcionário que ainda não tem acesso ao portal e entra no portal pelo Moodle: a conta local nasce com usuário = CPF, sem senha. Quando o RH cadastrava o funcionário (ou clicava em "Criar acesso"), `EmployeeAccess::ensure` achava "usuário com o CPF" e o vinculava ao funcionário ("senha mantida"): o Meu espaço, as vacinas e as solicitações dele passavam a quem tinha a senha do Moodle, e a redefinição de senha pelo RH não desfazia nada. Agora o RH não vincula sozinho uma conta que veio do Moodle (`moodle_user_id`, `auth_source = 'moodle'`) ou que não tem senha do portal: a tela recusa com a orientação de conferir a identidade e vincular pela ficha ("Vincular usuário existente"), e a recusa fica na auditoria (`employee_access.link_refused`, só ids e motivo). Não recusamos criar pelo Moodle uma conta com usuário de 11 dígitos: Moodle de hospital costuma usar o CPF como usuário, e isso quebraria o login legítimo. Para produção, os blocos 3h e 3i de `sql/consultas/login-producao.sql` listam os vínculos antigos nessa forma e as recusas novas (`docs/correcoes-login-producao.md`). O RH não tem porte no TS.
 
 <a id="login-troca-senha-sem-limite"></a>
 

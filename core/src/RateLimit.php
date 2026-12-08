@@ -19,84 +19,147 @@ namespace Core;
  *  - login_max_attempts (5): falhas por chave na janela;
  *  - login_max_attempts_ip (100): falhas por IP na janela. Teto próprio, bem
  *    mais alto: o hospital inteiro sai para a internet por um IP só (NAT), e
- *    um login certo NÃO apaga mais as falhas do IP (ver record()). Calibrar
+ *    um login certo NÃO apaga mais as falhas do IP (ver sucesso()). Calibrar
  *    depois de medir em produção (docs/correcoes-login-producao.md);
  *  - login_ip_exempt ([]): IPs ou redes (CIDR, IPv4 ou IPv6) sem o teto do IP
  *    — o limite por conta continua valendo para eles;
  *  - login_lockout_min (15): a janela, em minutos.
+ *
+ * O login, o 2º fator e a troca de senha usam reservar(): a falha é gravada
+ * ANTES de conferir a senha e a contagem vem depois, já com ela.
  */
 final class RateLimit
 {
     /** Padrão de security.login_max_attempts_ip (etapa 1: alto, para medir). */
     public const MAX_IP_PADRAO = 100;
 
-    public static function isBlocked(string $identifier): bool
+    /**
+     * Reserva uma tentativa antes de conferir a senha (ou o código): grava a
+     * falha — uma linha por chave e, com $comIp, uma do IP — e só então
+     * conta, já com ela. Antes a ordem era contar (isBlocked), conferir
+     * (bcrypt, Moodle) e gravar (record), métodos que saíram em 08/12/2026:
+     * requisições simultâneas liam a mesma contagem e passavam todas — 30
+     * senhas erradas em paralelo contra uma conta tiveram 17 conferidas, com
+     * o limite de 5. Contando depois do
+     * INSERT, a 6ª requisição vê pelo menos 6 linhas, seja qual for a ordem
+     * em que chegam. O app novo (LimiteLogin.reservar) faz igual.
+     *
+     * Bloqueada (alguma chave passou de login_max_attempts, ou o IP não
+     * isento passou do teto do IP), a reserva é desfeita na hora: a recusa por
+     * bloqueio continua sem contar. Depois, a tentativa errada deixa as linhas
+     * como estão (elas já são a falha); a certa chama sucesso().
+     *
+     * 'falhas' traz, por chave, as falhas na janela contando esta (a trava de
+     * 3 da conta de primeiro acesso usa: mais de 3 = já havia 3).
+     *
+     * @param list<string> $chaves
+     * @return array{ids: list<int>, ip_id: int|null, falhas: array<string, int>, bloqueado: bool}
+     */
+    public static function reservar(array $chaves, bool $comIp = true): array
     {
         $max    = (int) Config::get('security.login_max_attempts', 5);
         $window = (int) Config::get('security.login_lockout_min', 15);
+        $chaves = array_values(array_unique(array_filter($chaves, static fn ($c) => $c !== '')));
 
-        $limites = [[$identifier, $max]];
-        $ip = Audit::ip();
-        if ($ip !== '' && !self::ipIsento($ip)) {
-            $limites[] = [$ip, self::maxIp()];
+        $ids = [];
+        foreach ($chaves as $chave) {
+            DB::execute('INSERT INTO login_attempts (identifier, success) VALUES (?, 0)', [$chave]);
+            $ids[] = DB::lastId();
+        }
+        $ip   = $comIp ? Audit::ip() : '';
+        $ipId = null;
+        if ($comIp) {
+            // Como sempre foi: a linha do IP é gravada mesmo sem IP (texto
+            // vazio, que nenhuma contagem lê).
+            DB::execute('INSERT INTO login_attempts (identifier, success) VALUES (?, 0)', [$ip]);
+            $ipId = DB::lastId();
         }
 
-        foreach ($limites as [$key, $limite]) {
-            if ($key === '') {
-                continue;
-            }
-            $row = DB::queryOne(
-                'SELECT COUNT(*) AS n FROM login_attempts
-                 WHERE identifier = ? AND success = 0 AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
-                [$key, $window]
-            );
-            if ((int) ($row['n'] ?? 0) >= $limite) {
-                return true;
-            }
+        $falhas    = [];
+        $bloqueado = false;
+        foreach ($chaves as $chave) {
+            $falhas[$chave] = self::falhasNaJanela($chave, $window);
+            $bloqueado      = $bloqueado || $falhas[$chave] > $max;
         }
-        return false;
+        if ($ip !== '' && !self::ipIsento($ip) && self::falhasNaJanela($ip, $window) > self::maxIp()) {
+            $bloqueado = true;
+        }
+
+        $reserva = ['ids' => $ids, 'ip_id' => $ipId, 'falhas' => $falhas, 'bloqueado' => $bloqueado];
+        if ($bloqueado) {
+            self::desfazer($reserva);
+        }
+        if (random_int(1, 50) === 1) {
+            DB::execute('DELETE FROM login_attempts WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 2 DAY)');
+        }
+        return $reserva;
     }
 
     /**
-     * Só a chave, sem o IP: limites que não são de login (a senha atual na
-     * troca de senha). Mesma regra do app novo: 5 falhas em 15 minutos.
+     * Tentativa certa: a linha do IP vira sucesso e TODAS as linhas da chave
+     * da conta em que a pessoa entrou somem (o acerto zera as falhas dela);
+     * as linhas provisórias das outras chaves da reserva saem também (não
+     * houve falha). As falhas do IP ficam: apagá-las deixava quem tem uma
+     * conta válida zerar, a cada login próprio, o contador do IP usado para
+     * palpites contra as contas dos outros (L3).
+     *
+     * @param array{ids: list<int>, ip_id: int|null} $reserva
      */
-    public static function keyBlocked(string $key): bool
+    public static function sucesso(array $reserva, string $chaveDaConta): void
+    {
+        // A falha provisória do IP sai e entra uma linha de sucesso (DELETE +
+        // INSERT, sem UPDATE: o usuário do banco do app novo, que divide a
+        // tabela, só tem SELECT, INSERT e DELETE em login_attempts).
+        self::desfazer($reserva);
+        if ($reserva['ip_id'] !== null) {
+            DB::execute('INSERT INTO login_attempts (identifier, success) VALUES (?, 1)', [Audit::ip()]);
+        }
+        DB::execute('DELETE FROM login_attempts WHERE identifier = ?', [$chaveDaConta]);
+    }
+
+    /**
+     * Apaga as linhas da reserva (chaves e IP): a tentativa não conta. Usado
+     * no bloqueio e quando a senha atual confere mas a troca é recusada por
+     * outro motivo (nova senha curta, confirmação diferente).
+     *
+     * @param array{ids: list<int>, ip_id: int|null} $reserva
+     */
+    public static function desfazer(array $reserva): void
+    {
+        self::apagarIds([...$reserva['ids'], ...($reserva['ip_id'] !== null ? [$reserva['ip_id']] : [])]);
+    }
+
+    /** @param list<int> $ids */
+    private static function apagarIds(array $ids): void
+    {
+        if ($ids !== []) {
+            DB::execute(
+                'DELETE FROM login_attempts WHERE id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')',
+                $ids
+            );
+        }
+    }
+
+    private static function falhasNaJanela(string $identifier, int $window): int
     {
         $row = DB::queryOne(
             'SELECT COUNT(*) AS n FROM login_attempts
              WHERE identifier = ? AND success = 0 AND attempted_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)',
-            [$key, (int) Config::get('security.login_lockout_min', 15)]
+            [$identifier, $window]
         );
-        return (int) ($row['n'] ?? 0) >= (int) Config::get('security.login_max_attempts', 5);
+        return (int) ($row['n'] ?? 0);
     }
 
     /**
-     * Uma linha só (sem a do IP): um palpite errado da senha atual não deve
-     * contar contra o IP de um setor inteiro, e o acerto apaga só as falhas
-     * desta chave. Mesma semântica do app novo (registrarSoChave).
+     * Uma linha só (sem a do IP), para a troca de senha concluída: o acerto
+     * apaga as falhas da chave "senha:<id>". Mesma semântica do app novo
+     * (registrarSoChave).
      */
     public static function recordKey(string $key, bool $success): void
     {
         DB::execute('INSERT INTO login_attempts (identifier, success) VALUES (?, ?)', [$key, $success ? 1 : 0]);
         if ($success) {
             DB::execute('DELETE FROM login_attempts WHERE identifier = ?', [$key]);
-        }
-    }
-
-    public static function record(string $identifier, bool $success): void
-    {
-        DB::execute('INSERT INTO login_attempts (identifier, success) VALUES (?, ?)', [$identifier, $success ? 1 : 0]);
-        DB::execute('INSERT INTO login_attempts (identifier, success) VALUES (?, ?)', [Audit::ip(), $success ? 1 : 0]);
-        if ($success) {
-            // Só as linhas DESTA chave. Apagar também as do IP deixava quem tem
-            // uma conta válida zerar, a cada login próprio, o contador do IP
-            // usado para palpites contra as contas dos outros.
-            DB::execute('DELETE FROM login_attempts WHERE identifier = ?', [$identifier]);
-        }
-        // Limpeza oportunista
-        if (random_int(1, 50) === 1) {
-            DB::execute('DELETE FROM login_attempts WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 2 DAY)');
         }
     }
 

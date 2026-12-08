@@ -19,8 +19,11 @@ documento) está comentado no fim do arquivo. Rodar sempre com
 mariadb --default-character-set=utf8mb4 <banco> < sql/consultas/layouts-producao.sql
 ```
 
-(o arquivo também começa com `SET NAMES utf8mb4`; sem isso o cliente padrão
-do MariaDB conecta em latin1 e os textos acentuados saem trocados). A lista
+(o arquivo também começa com `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci`;
+sem isso o cliente padrão do MariaDB conecta em latin1 e os textos acentuados
+saem trocados, e sem a colação a conexão fica em `utf8mb4_general_ci` na
+MariaDB 10.x, o que derruba comparações com as colunas em
+`utf8mb4_unicode_ci`). A lista
 exata dos layouts cujo CSS o filtro muda vem de um script de linha de
 comando, também só de leitura, que usa o filtro novo — por isso só roda com
 o código novo (logo depois de publicar, §3; para rodar antes, ver §2):
@@ -37,10 +40,17 @@ php scripts/layouts-css-filtrado.php --completo # o CSS inteiro, antes e depois
 | D3 — CSS adicional do layout | Entrava cru no `<style>` do papel: quem tinha `layouts.edit` (não só o administrador geral) gravava `</style><script>…` e o script rodava em todo documento com aquele layout, inclusive na **cópia pública sem login**; `url()` externa, `@import` e `image-set("https://…")` faziam cada leitura chamar um endereço de terceiros | O CSS passa pelo filtro de segurança (`CssSanitizer::cleanLayout`, as regras do filtro da Aparência, com `<` escapado e `>` mantido) **ao gravar e ao imprimir**: layouts antigos com CSS malicioso também não injetam nada. Endereço externo vira `none`, inclusive nas formas que o navegador busca sem parecer externas: `image-set()`/`-webkit-image-set()` (endereço em string, sem `url()`; a função inteira vira `none`, mesmo com endereço interno) e tab ou quebra de linha no meio do `url()` (`url('/<tab>/host/x')` ou `url('/\9/host/x')`, que o navegador lê como `//host/x`). Ao salvar, se o filtro mudou o texto, o aviso é amarelo: "Layout salvo, mas o filtro de segurança alterou o CSS adicional (endereços externos, @import, expression, "<"…)."; ao abrir um layout antigo cujo CSS o filtro mudaria: "O CSS adicional tem trechos que não são aplicados por segurança (endereços externos, @import, expression…)." O mesmo filtro vale para o CSS extra do cartaz de aniversariantes do RH e do Planejamento |
 | D4 — nomes de fonte | As fontes marcadas e a fonte padrão do layout só passavam por `trim()` e saíam no papel com `addslashes`: `a'}</style><script>…` virava script | Ao gravar, todo nome de fonte (marcadas, "outras fontes" e padrão) fica só com letras, números, espaço e hífen (a regra que já valia para as "outras fontes"); ao imprimir, o nome é escapado como string CSS (`DocLayout::cssString`), o que protege também as linhas antigas |
 | D8 — salvar ao mesmo tempo | Dois salvamentos simultâneos do mesmo documento: o segundo dava erro 500; uma falha no meio da criação deixava documento sem versão | Criar, salvar e restaurar numa transação, com a linha do documento travada: duas gravações simultâneas viram duas versões em sequência |
-| CSS livre da Aparência (08/12/2026) | O filtro da Aparência (`CssSanitizer::clean`) deixava passar formas que o navegador busca em terceiros: `@\import "https://…"`, `u\rl(https://…)`, `image-set("https://…" 1x)`, `url('//host/x?)')` e `url(` sem fechamento. Esse CSS é servido em todas as páginas, inclusive a de login (só o administrador geral edita a Aparência) | As mesmas voltas do filtro dos layouts: todos os escapes decodificados, `image-set()`/`src()`/`image()` viram `none` e o `url(...)` é lido como o navegador lê. O CSS gravado é filtrado ao servir, então o efeito vale no dia da publicação; o aviso da Aparência ("o filtro alterou o CSS") aparece ao abrir a tela se o CSS gravado tiver uma dessas formas. Igual no porte (`sanitizarCss`), conferido no diferencial |
+| CSS livre da Aparência (08/12/2026) | O filtro da Aparência (`CssSanitizer::clean`) deixava passar formas que o navegador busca em terceiros: `@\import "https://…"`, `u\rl(https://…)`, `image-set("https://…" 1x)`, `url('//host/x?)')` e `url(` sem fechamento. Esse CSS é servido em todas as páginas, inclusive a de login (só o administrador geral edita a Aparência) | As mesmas voltas do filtro dos layouts: todos os escapes decodificados, `image-set()`/`src()`/`image()` viram `none` e o `url(...)` é lido como o navegador lê. O filtro roda ao gravar **e ao servir** (`Branding::customCss`, desde a revisão de 08/12/2026; antes só ao gravar, e o CSS antigo continuava indo a terceiros até alguém salvar a Aparência), então o efeito vale no dia da publicação. Ao abrir a Aparência com um CSS gravado que o filtro muda, a tela avisa em amarelo: "O CSS gravado abaixo não passa inteiro pelo filtro de segurança atual: as páginas já recebem a versão filtrada…"; ao salvar, o aviso diz que o filtro alterou o CSS. Igual no porte (`sanitizarCss`), conferido no diferencial |
 | D9 — restaurar versão com layout excluído | Erro 500 **depois** de gravar a versão nova: o documento ficava com uma versão "órfã" e **todo salvamento seguinte dava erro 500** (documento travado) | O layout (ou a capa) que não existe mais vira "nenhum" e o documento cai no layout padrão, como já acontece quando se exclui um layout em uso; aviso normal "Versão vN restaurada como vM." |
 
 **Efeito no uso:** quem usa CSS adicional comum não nota diferença no papel.
+Na Aparência e nos layouts, o filtro desfaz **todo** escape com barra
+invertida (é assim que se disfarça `u\rl(` e `@\import`). CSS legítimo
+escrito com escape muda de sentido: o seletor `.md\:flex` vira `.md:flex`
+(deixa de casar) e `content:"\""` vira `content:"""` (a declaração cai). É
+raro num portal (nenhuma classe do portal tem `:`), mas, na Aparência, vale
+já no dia da publicação, porque o CSS é filtrado ao servir; o bloco 5 da
+consulta mostra se o CSS gravado tem barra invertida.
 O aviso amarelo também aparece quando o filtro só normaliza o texto sem mudar
 o efeito — `url(/x.png)` vira `url('/x.png')`, `content: "\201C"` vira o
 próprio caractere, `<` dentro de `content` vira `\3c ` — basta conferir o
@@ -68,7 +78,7 @@ O bloco 1 da consulta não acha esses casos (não são suspeitos); o
 
 ## 2. Antes de publicar (para saber o tamanho)
 
-Rodar os blocos 1 a 4 de `sql/consultas/layouts-producao.sql` (com
+Rodar os blocos 1 a 5 de `sql/consultas/layouts-producao.sql` (com
 `--default-character-set=utf8mb4`, ver acima) e guardar o resultado.
 
 O `scripts/layouts-css-filtrado.php` usa o filtro novo
@@ -105,6 +115,10 @@ git -C /srv/unificar/repo worktree remove /tmp/unificar-novo
    deixados pelo erro antigo da restauração. **A publicação não os
    destrava** (ver §3).
 4. **Gravação interrompida** (bloco 4a): deve vir vazio.
+5. **CSS da Aparência** (bloco 5): vazio ou `barra = 0` e `endereco = 0`,
+   nada a fazer. Com `endereco = 1` ou `barra = 1`, anotar para o passo 5 da
+   §3 (o CSS gravado pode ter endereço externo, disfarçado ou não, ou escape
+   legítimo que o filtro novo desfaz).
 
 ## 3. Depois de publicar
 
@@ -134,6 +148,12 @@ git -C /srv/unificar/repo worktree remove /tmp/unificar-novo
    novo, que calculam a próxima versão do mesmo jeito).
 4. **Bloco 3b** é informativo: versões que apontam para layouts excluídos.
    Restaurar uma delas agora funciona e cai no layout padrão.
+5. **Aparência** (se o bloco 5 da §2 listou o CSS, ou se a tela avisar):
+   abrir Administração > Aparência. Com o aviso amarelo "O CSS gravado abaixo
+   não passa inteiro pelo filtro de segurança atual", as páginas já recebem a
+   versão filtrada; conferir o texto do campo (seletor ou `content` com
+   barra invertida precisa ser reescrito sem escape) e **salvar**, para que o
+   texto gravado passe a ser o filtrado e o aviso suma.
 
 ## 4. Como foi conferido
 
@@ -169,6 +189,14 @@ git -C /srv/unificar/repo worktree remove /tmp/unificar-novo
   (`externos: []`). O bloco 3 da consulta dava `igual_a_restaurada` NULL
   com o comando documentado (cliente em latin1): agora dá 1 nos três
   documentos travados pelo código antigo, com ou sem o `SET NAMES`.
+- Revisão final (08/12/2026), Aparência: com o CSS gravado como o filtro
+  antigo deixava (`u\rl(https://…)`, `image-set("https://…" 1x)`), o
+  `brand_css` servido (inclusive para a tela de login) saía igual ao gravado
+  no código de antes; no de agora sai `body{background:none}
+  .b{background:none}`, e a tela da Aparência mostra o aviso amarelo ao abrir
+  (`webapp/apps/api/test/diferencial/php-revisao-final.test.ts`). O bloco 5
+  da consulta foi conferido com um CSS disfarçado (`barra = 1`) e com um
+  comum (`0/0`).
 - `webapp/`: os diferenciais comparam `CssSanitizer::cleanLayout` com
   `sanitizarCssDoLayout` (corpus e 4 000 casos sorteados), `cleanFontName`
   e `cssString` com o porte, o papel inteiro com CSS e fontes maliciosos, e

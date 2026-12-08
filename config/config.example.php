@@ -56,6 +56,12 @@ return [
         'url'          => 'https://moodle.exemplo.com.br', // sem barra final
         'service'      => 'moodle_mobile_app',
         'admin_token'  => '', // opcional: enriquece o cadastro (e-mail, nome)
+        // O mesmo valor do extendedusernamechars do Moodle (Administração do
+        // site > Segurança > Políticas do site). Desligado, o padrão do
+        // Moodle, o usuário vai ao Moodle (e à chave do limite de tentativas)
+        // como o Moodle o lê: minúsculas, sem espaço, só [-.@_a-z0-9]. Ligue só
+        // se o Moodle aceitar outros caracteres no nome de usuário.
+        'extended_username_chars' => false,
         // Módulos liberados automaticamente para usuários vindos do Moodle
         // (slug => nível). Deixe [] para exigir liberação manual pelo admin.
         'default_access' => [

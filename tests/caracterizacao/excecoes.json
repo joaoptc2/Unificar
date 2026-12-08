@@ -3251,6 +3251,36 @@
       "aprovado_em": "2026-12-07",
       "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
       "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '\u0000' (U+0000, espaço especial ou caractere invisível — apague e digite de novo)."}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/degenerada/intervalo_minimo_sem_calendario_dose_invalida",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (revisão de 08/12/2026): sem o 'Dia de cada dose', a próxima dose do prazo único (60 dias da última válida, 31/07) caía antes do mínimo de 56 dias contado da dose inválida de 21/06; a dose aplicada na data indicada não contava e o esquema ficava preso. Agora a próxima dose é a maior entre o prazo único e os mínimos (desde a anterior, inclusive inválida, e desde a 1ª): 16/08.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 1, "doses_total": 2, "inactive": false, "invalid_doses": [{"applied_at": "2026-06-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2026-08-16", "note": "1 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/degenerada/intervalo_minimo_sem_calendario_repeticao_na_data_antiga",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajustes de 08/12/2026): a repetição aplicada em 31/07, a data que o código antigo indicava, fica antes do mínimo de 56 dias desde a dose inválida de 21/06 e não conta (a regra da repetição desde a dose inválida é a do ajuste anterior); antes contava como 2ª dose e o esquema ficava em dia. A próxima dose passa a respeitar o mínimo desde a última inválida (25/09).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 1, "doses_total": 2, "inactive": false, "invalid_doses": [{"applied_at": "2026-06-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2026-07-31", "dose_number": 2, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2026-09-25", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/degenerada/minimo_desde_a_primeira_sem_calendario",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (revisão de 08/12/2026): sem o 'Dia de cada dose', a 3ª dose indicada pelo prazo único (30 dias da 2ª, 02/03) ficava antes do mínimo de 120 dias desde a 1ª e não contaria. Agora a próxima dose respeita esse mínimo: 01/05.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "last": {"applied_at": "2026-01-31", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2026-05-01", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
     }
   ]
 }

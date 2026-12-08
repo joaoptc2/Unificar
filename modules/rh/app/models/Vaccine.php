@@ -459,14 +459,42 @@ class Vaccine extends Model
         return $candidatas ? max($candidatas) : null;
     }
 
-    /** Próxima dose de um esquema incompleto: calendário por dose (V1) ou, sem ele, o prazo único pela contagem (V2). */
+    /**
+     * Próxima dose de um esquema incompleto: calendário por dose (V1) ou, sem
+     * ele, o prazo único pela contagem (V2) — mas nunca antes dos intervalos
+     * mínimos da dose seguinte (dose_min_gap_days desde a anterior, inclusive
+     * desde uma dose inválida, e dose_min_from_first_days desde a 1ª). O
+     * catálogo aceita os mínimos sem o "Dia de cada dose"; antes, sem ele, a
+     * data vinha só do prazo único contado da última dose VÁLIDA: a dose
+     * aplicada na data indicada caía antes do mínimo contado da inválida, não
+     * contava, e a próxima dose continuava na mesma data, já passada (o
+     * esquema ficava preso). A data indicada tem de ser uma em que a dose
+     * conta.
+     */
     private static function nextDoseDue(array $vaccine, array $serie, array $invalidas, ?array $ultima): ?string
     {
         if ($ultima === null) {
             return null;
         }
+        $agendada = self::scheduledNextDue($vaccine, $serie, $invalidas);
+        if ($agendada !== null) {
+            return $agendada;
+        }
         [, $next] = self::computeDates($vaccine, count($serie), (string) $ultima['applied_at']);
-        return self::scheduledNextDue($vaccine, $serie, $invalidas) ?? $next;
+        $datas = self::validDates($serie);
+        if ($next === null || $datas === []) {
+            return $next; // sem prazo único, sem data (como antes)
+        }
+        sort($datas);
+        $n        = count($serie);
+        $anterior = max(array_merge($datas, self::validDates($invalidas)));
+        $gap      = self::dayList($vaccine['dose_min_gap_days'] ?? null) ?? [];
+        $desde1   = self::dayList($vaccine['dose_min_from_first_days'] ?? null) ?? [];
+        return max(array_filter([
+            $next,
+            isset($gap[$n]) ? self::shiftDays($anterior, $gap[$n]) : null,
+            isset($desde1[$n]) ? self::shiftDays($datas[0], $desde1[$n]) : null,
+        ]));
     }
 
     /**
@@ -588,13 +616,13 @@ class Vaccine extends Model
         return $out;
     }
 
-    /** 'Y-m-d' de calendário real → data (meia-noite UTC); qualquer outra coisa → null. */
     /** 'Y-m-d' de calendário real (o que o motor aceita como data)? Usado pela revisão (D6). */
     public static function isCalendarDate(string $date): bool
     {
         return self::parseDate($date) !== null;
     }
 
+    /** 'Y-m-d' de calendário real → data (meia-noite UTC); qualquer outra coisa → null. */
     private static function parseDate(string $date): ?DateTimeImmutable
     {
         $d = DateTimeImmutable::createFromFormat('!Y-m-d', $date, new DateTimeZone('UTC'));

@@ -107,6 +107,38 @@ SELECT id, username, email, name, is_admin, auth_source, created_at, last_login_
  WHERE password_hash IS NULL AND moodle_user_id IS NULL AND active = 1
  ORDER BY is_admin DESC, id;
 
+-- 3h) Funcionários do RH vinculados a uma conta que veio do Moodle (ou sem
+--     senha do portal) com usuário de 11 dígitos (forma de CPF). Até
+--     08/12/2026, quem criasse no Moodle um usuário igual ao CPF de um
+--     funcionário ainda sem acesso e entrasse no portal ganhava uma conta com
+--     esse usuário; quando o RH cadastrava o funcionário, o portal vinculava
+--     essa conta a ele ("senha mantida"), com o Meu espaço, as vacinas e as
+--     solicitações dele. Desde a correção o RH recusa esse vínculo automático
+--     (auditoria 'employee_access.link_refused'), mas os vínculos antigos
+--     continuam. Revisar UMA A UMA com a pessoa: a conta do Moodle
+--     (moodle_user_id) é dela? Se não for, desfazer o vínculo pela ficha do
+--     funcionário no RH (ou chamar o suporte) e criar o acesso de novo.
+--     'vinculado_em' é o registro de auditoria do vínculo, quando houver.
+SELECT e.id AS funcionario_id, e.full_name AS funcionario, u.id AS conta_id, u.username,
+       u.email, u.name AS nome_na_conta, u.auth_source, u.moodle_user_id,
+       u.password_hash IS NULL AS sem_senha_do_portal, u.created_at AS conta_criada_em,
+       (SELECT MIN(a.created_at) FROM audit_log a
+         WHERE a.entity = 'users' AND a.entity_id = CAST(u.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+           AND a.action IN ('employee_access.link', 'employee_access.create')) AS vinculado_em
+  FROM rh_user_profile p
+  JOIN users u ON u.id = p.user_id
+  JOIN rh_employees e ON e.id = p.employee_id
+ WHERE u.username REGEXP '^[0-9]{11}$'
+   AND (u.moodle_user_id IS NOT NULL OR u.auth_source = 'moodle' OR u.password_hash IS NULL)
+ ORDER BY u.created_at;
+
+--     3i) Depois da publicação, as recusas do RH (vínculo automático negado):
+SELECT a.id, a.created_at, a.entity_id AS conta, a.details
+  FROM audit_log a
+ WHERE a.action = 'employee_access.link_refused'
+ ORDER BY a.id DESC
+ LIMIT 200;
+
 -- ----------------------------------------------------------------------------
 -- 4) L6 — o usuário "admin" do portal (recomendação: trocar o nome).
 -- ----------------------------------------------------------------------------

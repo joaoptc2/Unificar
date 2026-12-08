@@ -18,11 +18,34 @@
 import { randomBytes } from 'node:crypto';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import { users, type Db } from '@unificar/db';
+import { trimPhp } from '@unificar/shared';
 
 export interface ConfigMoodle {
   url: string;
   servico: string;
   tokenAdmin: string;
+  /** MOODLE_EXTENDED_USERNAME_CHARS: o extendedusernamechars do Moodle está ligado? */
+  usuarioEstendido: boolean;
+}
+
+/**
+ * O usuário como o Moodle o lê antes de autenticar —
+ * MoodleAuth::usuarioDoMoodle no PHP. O login/token.php recebe o usuário por
+ * required_param(..., PARAM_USERNAME) (core\param::clean_param_value_username)
+ * e ainda aplica trim(strtolower()). Com extendedusernamechars desligado (o
+ * padrão do Moodle): trim, minúsculas, sem espaços e só [-.@_a-z0-9]. Com ele
+ * ligado: só trim e minúsculas. O trim é o do PHP (trimPhp).
+ *
+ * tentarLogin manda ao Moodle este texto, e não o digitado, e escolhe a chave
+ * do limite por ele: com o texto cru, "jsilva!", "j silva" e "jsilva}"
+ * entravam no Moodle como "jsilva", mas cada variante era uma chave nova
+ * ("login:<variante>"), e o limite de 5 por conta (L4) não valia para quem
+ * entra pelo Moodle. '' quando não sobra nada: aí o Moodle nem é consultado.
+ */
+export function usuarioDoMoodle(login: string, estendido: boolean): string {
+  let usuario = trimPhp(login).toLowerCase();
+  if (!estendido) usuario = usuario.replaceAll(' ', '').replace(/[^-.@_a-z0-9]/g, '');
+  return trimPhp(usuario);
 }
 
 export interface UsuarioMoodle {

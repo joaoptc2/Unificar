@@ -35,7 +35,10 @@ class TrainingController
         if ($catId) {
             $stmt = $this->db->prepare('SELECT validity_months FROM rh_training_catalog WHERE id = ?'); $stmt->execute([$catId]);
             $months = (int)$stmt->fetchColumn();
-            if ($months > 0) $expiresAt = date('Y-m-d', strtotime($date . " +{$months} months"));
+            // Mês de calendário (mesma regra do D1/D2): 31/08 + 6 meses =
+            // 28/02 (29/02 em ano bissexto). O "+N months" do strtotime
+            // transbordava para março (31/08 + 6 meses = 02/03 ou 03/03).
+            if ($months > 0) $expiresAt = Vaccine::addMonths($date, $months);
         }
         $certPath = null;
         if (!empty($_FILES['certificate']['name'])) { $u = Upload::handle('certificate', 'documents'); if ($u['success']) $certPath = $u['path']; }

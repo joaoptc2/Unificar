@@ -307,8 +307,18 @@ lento, em `test/diferencial/login-moodle-tempo.test.ts`):
    `chaveDoTexto`, igual a `Auth::chaveDoTexto`) se o texto não casar com
    conta: e-mail, usuário e maiúsculas contam no MESMO contador (L4), e o
    prefixo fixo impede que o texto digitado vire, por qualquer comparação, a
-   chave de outra pessoa (`conta:`, `2fa:`, `senha:` ou um IP — L9). Chave
-   **ou** IP bloqueado → recusa sem contar;
+   chave de outra pessoa (`conta:`, `2fa:`, `senha:` ou um IP — L9). Com o
+   Moodle ligado, o palpite conta também na chave do usuário **como o Moodle
+   o lê** (`usuarioDoMoodle`, igual a `MoodleAuth::usuarioDoMoodle`: trim,
+   minúsculas, sem espaço, só `[-.@_a-z0-9]`, ou só trim e minúsculas com
+   `MOODLE_EXTENDED_USERNAME_CHARS`): a conta local que esse usuário casa, ou
+   `login:<usuário limpo>`; sem conta pelo texto digitado, só ela. Antes,
+   "jsilva!" ia cru ao Moodle, que o lia como "jsilva", e cada variante era
+   uma chave nova aqui (revisão de 08/12/2026). A falha é **reservada**
+   (gravada) antes de conferir a senha e a contagem vem depois, já com ela
+   (`LimiteLogin.reservar`, igual a `RateLimit::reservar`): tentativas
+   simultâneas não passam todas pela mesma contagem. Alguma chave **ou** o
+   IP no limite → recusa, e a reserva é desfeita (não conta);
 6. conta de primeiro acesso (`force_password_change`) com 3 falhas na janela →
    conta a falha e recusa com a **mesma** resposta da senha errada
    ("Credenciais inválidas.", 401, e o mesmo custo: um bcrypt contra um hash
@@ -325,8 +335,11 @@ lento, em `test/diferencial/login-moodle-tempo.test.ts`):
    existem; `password_changed_at` não muda) e entra. Sem senha local, o bcrypt
    roda contra o hash descartável (tempo igual para login que existe e que
    não existe, L10);
-8. Moodle (se `MOODLE_ENABLED`): confere lá e encontra a conta local
-   (`provisionarDoMoodle`, L6): já vinculada por `moodle_user_id` → entra;
+8. Moodle (se `MOODLE_ENABLED` e o usuário limpo não é vazio): confere lá o
+   usuário limpo e encontra a conta local (`provisionarDoMoodle`, L6), com a
+   conta casada pelo usuário limpo como candidata ("jsilvá" casa aqui com
+   "jsilva" pela collation, mas o Moodle autentica "jsilv"): já vinculada por
+   `moodle_user_id` → entra;
    sem vínculo, o vínculo automático só vale para conta **sem senha local,
    sem outro `moodle_user_id` e ativa** (auditoria `user.moodle_link`); outra
    conta com esse usuário/e-mail → recusa como senha errada, conta a falha e
@@ -335,13 +348,16 @@ lento, em `test/diferencial/login-moodle-tempo.test.ts`):
    Moodle, o substituto `<usuario>@moodle.local` só se não for o e-mail nem o
    usuário de outra conta; senão `.2`, `.3`..., `emailSubstituto`, L5). Nome e
    e-mail vindos do Moodle só em conta sem senha local;
-9. senão, conta a falha: "Credenciais inválidas.".
+9. senão, a falha (a reserva) fica: "Credenciais inválidas.".
 
 **Limite de tentativas na MESMA tabela `login_attempts`**, com as mesmas
 chaves (`conta:<id>` ou `login:<texto>`, o IP, `2fa:<id>` no segundo fator e
-`senha:<id>` na troca de senha, todas com prefixo fixo do sistema) e a mesma semântica do `RateLimit.php`: 5
-falhas em 15 min por chave, duas linhas por tentativa (chave e IP), limpeza
-oportunista. O IP tem teto próprio, `LOGIN_MAX_ATTEMPTS_IP` (padrão 100, o
+`senha:<id>` na troca de senha, todas com prefixo fixo do sistema) e a mesma
+semântica do `RateLimit.php`: 5 falhas em 15 min por chave, uma linha por
+chave e uma do IP por tentativa, gravadas ANTES de conferir a senha (ou o
+código) e contadas depois (a 6ª requisição simultânea vê pelo menos 6
+linhas; o bloqueio desfaz a reserva, o acerto apaga as linhas da conta e
+torna a do IP um sucesso), limpeza oportunista. O IP tem teto próprio, `LOGIN_MAX_ATTEMPTS_IP` (padrão 100, o
 `security.login_max_attempts_ip` do PHP), porque o hospital inteiro sai por um
 IP só, e IPs/redes de `LOGIN_IP_EXEMPT` (`security.login_ip_exempt`) ficam sem
 ele; o sucesso apaga **só** as linhas da chave — apagar também as do IP
@@ -392,6 +408,10 @@ independente achou e os dois lados fecharam no mesmo dia o dois-pontos
 Unicode nas chaves internas (L9), as recusas que voltavam antes da ida ao
 Moodle (L1/L2) e o hash de custo 10 das contas migradas (L10).
 
+A revisão de 08/12/2026 fechou nos dois lados mais dois furos do "um
+contador por conta" (L4): as variantes do usuário que o Moodle limpa e as
+tentativas simultâneas (passos 5 e 8 acima; `test/diferencial/login-moodle-variantes.test.ts`).
+
 Resíduos conhecidos, aceitos: (a) com o Moodle ligado, uma senha que também
 é a certa **no Moodle** faz mais idas a ele (token, dados do usuário) e
 demora mais que uma senha errada — mas isso o atacante já descobre
@@ -418,6 +438,12 @@ Nos dois lados, um item `::ffff:a.b.c.d/NN` da lista de isentos é o IPv4
 `a.b.c.d/NN` (NN de 0 a 32; acima disso o PHP ignora o item e o app novo não
 sobe). Até 08/12/2026 o app novo o lia como rede IPv6, e `::ffff:10.9.9.0/24`
 isentava ali todos os IPv4 (`test/diferencial/login-ips-isentos.test.ts`).
+E um IPv4 só é conferido contra itens IPv4, e um IPv6 contra itens IPv6
+(`IpsIsentos`, duas `BlockList`, como o `RateLimit::ipNaRede` compara só
+endereços do mesmo tamanho): numa `BlockList` única, o Node conferia o IPv4
+também contra as regras IPv6 pelo endereço mapeado, e `::/0`, `::/64` ou
+`0::/16` isentavam todos os IPv4 (resto do mesmo defeito, revisão de
+08/12/2026).
 
 Saiu desta tabela em 07/12/2026: o `is_admin` do usuário logado, que o PHP
 lia da cópia gravada na sessão no login (um administrador rebaixado continuava

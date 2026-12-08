@@ -175,6 +175,11 @@ class EmployeeController
             $msg .= ' Acesso ao portal criado — login: <code>' . Sanitize::e(Sanitize::formatCpf($access['username']))
                   . '</code> / senha inicial: <code>' . Sanitize::e((string)$access['password'])
                   . '</code> (data de nascimento, troca obrigatória no primeiro acesso).';
+        } elseif ($access['status'] === 'error') {
+            // O acesso não foi criado (CPF inválido, conta do Moodle com o CPF...):
+            // aviso próprio (vermelho), e não um "sucesso" com a recusa no meio
+            // do texto. O cabeçalho do RH só mostra 'error' e 'success'.
+            Session::flash('error', 'Acesso ao portal não criado: ' . Sanitize::e($access['message']));
         } else {
             $msg .= ' ' . Sanitize::e($access['message']);
         }

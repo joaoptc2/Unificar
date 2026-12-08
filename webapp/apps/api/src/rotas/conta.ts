@@ -96,20 +96,24 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
       // Mesma ordem do password_save do PHP: senha atual (dispensada na
       // troca obrigatória), tamanho, confirmação.
       //
-      // Acréscimo: limite de palpites da senha atual (5 em 15 min por conta,
-      // chave "senha:<id>" em login_attempts). No PHP não há limite: quem
-      // pega uma sessão aberta (o computador do posto de enfermagem) pode
-      // adivinhar a senha atual à vontade e, com ela, trocá-la e ficar com a
-      // conta — inclusive no PHP e no Moodle.
+      // Limite de palpites da senha atual (5 em 15 min por conta, chave
+      // "senha:<id>" em login_attempts), o mesmo do PHP desde o L7: sem ele,
+      // quem pega uma sessão aberta (o computador do posto de enfermagem)
+      // adivinhava a senha atual à vontade e, com ela, ficava com a conta.
+      // A falha é reservada ANTES de conferir a senha atual (sem a linha do
+      // IP): palpites simultâneos não passam todos pela mesma contagem. Senha
+      // atual certa → a reserva é desfeita (o que vier depois não é palpite).
       const chaveSenha = `senha:${u.id}`;
       if (!u.forcePasswordChange) {
-        if (await limite.bloqueado(chaveSenha, '')) {
+        const reserva = await limite.reservar([chaveSenha], null);
+        if (reserva.bloqueado) {
           return reply.code(429).send({ erro: 'bloqueado', mensagem: MENSAGENS_LOGIN.bloqueado });
         }
         if (!(u.passwordHash && (await conferirSenha(senhaAtual, u.passwordHash)))) {
-          await limite.registrarSoChave(chaveSenha, false);
+          // a reserva fica: é a falha
           return reply.code(400).send({ erro: 'senha_atual', mensagem: MENSAGENS_SENHA.atualIncorreta });
         }
+        await limite.desfazer(reserva);
       }
       const problema = problemaNaNovaSenha(novaSenha, confirmacao);
       if (problema) {

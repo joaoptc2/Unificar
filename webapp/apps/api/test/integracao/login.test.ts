@@ -249,15 +249,24 @@ describe('limite de tentativas (login_attempts, igual ao PHP)', () => {
       maxTentativasIp: 5,
       ipsIsentos: listaDeIpsIsentos('203.0.113.0/28, 2001:db8::/32'),
     });
+    // cada reserva que não é desfeita é uma falha gravada (chave + IP)
     for (let i = 0; i < 6; i++) {
-      await limite.registrar(`x${i}`, '203.0.113.7', false);
-      await limite.registrar(`x${i}`, '203.0.113.99', false);
+      expect((await limite.reservar([`x${i}`], '203.0.113.7')).bloqueado).toBe(false);
+      expect((await limite.reservar([`x${i}`], '203.0.113.99')).bloqueado).toBe(i >= 5);
     }
-    expect(await limite.bloqueado('outra', '203.0.113.7')).toBe(false);
-    expect(await limite.bloqueado('outra', '::ffff:203.0.113.7')).toBe(false);
-    expect(await limite.bloqueado('outra', '203.0.113.99')).toBe(true);
-    for (let i = 0; i < 5; i++) await limite.registrar('conta:1', '203.0.113.7', false);
-    expect(await limite.bloqueado('conta:1', '203.0.113.7')).toBe(true);
+    expect((await limite.reservar(['outra'], '203.0.113.7')).bloqueado).toBe(false);
+    expect((await limite.reservar(['outra2'], '::ffff:203.0.113.7')).bloqueado).toBe(false);
+    expect((await limite.reservar(['outra3'], '203.0.113.99')).bloqueado).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      expect((await limite.reservar(['conta:1'], '203.0.113.7')).bloqueado).toBe(false);
+    }
+    expect((await limite.reservar(['conta:1'], '203.0.113.7')).bloqueado).toBe(true);
+    // a reserva bloqueada não fica gravada: só as 5 falhas da conta
+    const [{ n }] = (await db
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(loginAttempts)
+      .where(sql`${loginAttempts.identifier} = 'conta:1'`)) as [{ n: number }];
+    expect(Number(n)).toBe(5);
     expect(() => listaDeIpsIsentos('10.0.0.0/33')).toThrow(/LOGIN_IP_EXEMPT/);
     expect(() => listaDeIpsIsentos('nao-e-ip')).toThrow(/LOGIN_IP_EXEMPT/);
   });

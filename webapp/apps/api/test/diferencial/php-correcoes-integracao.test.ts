@@ -36,6 +36,7 @@ import { ClientePhp, RAIZ, ServidorPhp } from '../apoio/servidorPhp';
 const P = 'dcorr_';
 const SENHA = 'Senha@Forte1';
 const CPF = '000.000.009-77';
+const CPF_TREINO = '000.000.010-18';
 let amb: AmbienteTeste;
 let php: ServidorPhp;
 let admin: ClientePhp;
@@ -75,6 +76,8 @@ afterAll(async () => {
       sql`DELETE v FROM rh_employee_vaccines v JOIN rh_employees e ON e.id = v.employee_id WHERE e.cpf = ${CPF}`,
     );
     await consulta(sql`DELETE FROM rh_employees WHERE cpf = ${CPF}`);
+    await consulta(sql`DELETE FROM rh_employees WHERE cpf = ${CPF_TREINO}`);
+    await consulta(sql`DELETE FROM rh_training_catalog WHERE title LIKE ${`${P}%`}`);
     await consulta(sql`DELETE FROM man_service_orders WHERE title LIKE ${`%${P}%`}`);
     await consulta(sql`DELETE FROM man_maintenance_plans WHERE title LIKE ${`${P}%`}`);
     await consulta(sql`DELETE FROM man_equipment WHERE name LIKE ${`${P}%`}`);
@@ -315,6 +318,37 @@ describe('Manutenção e escala do RH (PHP)', () => {
     expect(
       await consulta(sql`SELECT id FROM man_service_orders WHERE title LIKE ${`%${P}semestral`}`),
     ).toEqual([]);
+  });
+
+  it('validade do treinamento pelo mês de calendário, como D1/D2 (31/08/2027 + 6 meses = 29/02/2028), sem erro 500 no evento da agenda', async () => {
+    await consulta(sql`INSERT INTO rh_employees (full_name, cpf, birth_date, gender, admission_date, status)
+      VALUES (${`${P}Funcionario Treino`}, ${CPF_TREINO}, '1990-01-10', 'O', '2020-01-15', 'ativo')`);
+    const [{ id: eid }] = (await consulta(sql`SELECT id FROM rh_employees WHERE cpf = ${CPF_TREINO}`)) as [
+      { id: number },
+    ];
+    await consulta(
+      sql`INSERT INTO rh_training_catalog (title, validity_months) VALUES (${`${P}NR-32`}, 6)`,
+    );
+    const [{ id: cat }] = (await consulta(
+      sql`SELECT id FROM rh_training_catalog WHERE title = ${`${P}NR-32`}`,
+    )) as [{ id: number }];
+    await admin.get('index.php?m=rh&page=trainings');
+    const r = await admin.postar('index.php?m=rh&page=trainings&action=record', {
+      employee_id: String(eid),
+      catalog_id: String(cat),
+      title: `${P}NR-32 turma 1`,
+      completed_at: '2027-08-31',
+      hours: '',
+    });
+    expect(textos(r)).toEqual(['success: Treinamento registrado.']);
+    const [reg] = await consulta(
+      sql`SELECT DATE_FORMAT(expires_at, '%Y-%m-%d') AS validade FROM rh_training_records WHERE employee_id = ${eid}`,
+    );
+    expect(reg!.validade).toBe('2028-02-29');
+    const agenda = await consulta(
+      sql`SELECT DATE_FORMAT(event_date, '%Y-%m-%d') AS dia, expiration_id FROM rh_schedules WHERE employee_id = ${eid}`,
+    );
+    expect(agenda).toEqual([{ dia: '2028-02-29', expiration_id: null }]);
   });
 
   it('mês da escala com "\\n" no fim cai no mês atual (D11)', async () => {

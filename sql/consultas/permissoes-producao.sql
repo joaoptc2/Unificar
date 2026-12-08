@@ -20,10 +20,14 @@
 --    mariadb --default-character-set=utf8mb4 <banco> < sql/consultas/permissoes-producao.sql
 --  (ou bloco a bloco, no cliente do banco). O arquivo começa com SET NAMES
 --  utf8mb4: sem isso o cliente padrão do MariaDB conecta em latin1 e os nomes
---  acentuados dos blocos 1 e 4 saem trocados.
+--  acentuados dos blocos 1 e 4 saem trocados. A colação vai junto
+--  (utf8mb4_unicode_ci, a das tabelas): só "SET NAMES utf8mb4" deixa a conexão
+--  em utf8mb4_general_ci na MariaDB 10.x, e o bloco 2 parava com "Illegal mix
+--  of collations" (ERROR 1267) — o cliente em lote para no primeiro erro, e os
+--  blocos 2 a 7 não rodavam.
 -- ============================================================================
 
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 1) PM1 — negações individuais gravadas no "Meu espaço" (módulo 'meu').
@@ -83,7 +87,8 @@ SELECT a.entity_id        AS user_id,
   FROM audit_log a
   LEFT JOIN users adm ON adm.id = a.user_id
  WHERE a.action = 'perms.user_update' AND a.entity = 'users'
-   AND a.entity_id IN (SELECT CAST(subject_id AS CHAR) FROM permission_grants
+   AND a.entity_id IN (SELECT CAST(subject_id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+                         FROM permission_grants
                         WHERE subject_type = 'user' AND module_slug = 'meu' AND allowed = 0)
  ORDER BY a.entity_id + 0, a.created_at;
 
@@ -165,3 +170,18 @@ SELECT id AS user_id, name AS nome, last_login_at
   FROM users
  WHERE is_admin <> 0 AND active = 1
  ORDER BY id;
+
+-- ============================================================================
+--  MODELO DE CORREÇÃO — COMENTADO. Uma linha por vez, só se o dono
+--  preferir SQL à ficha: apagar uma linha que o banco iguala a uma chave do
+--  catálogo por acento ou caixa fora do ASCII ("email.víew" = "email.view"),
+--  apontada por php scripts/permissoes-revisar.php (seção 1, "ATENÇÃO: o
+--  banco iguala esta linha a ..."). O caminho recomendado é a ficha (a
+--  gravação do módulo apaga a linha e grava a chave certa, com auditoria).
+--  Trocar <ID> pelo número depois de "#" na saída do script; o SELECT tem de
+--  devolver exatamente a linha listada (mesmo sujeito, módulo e chave).
+--  Depois, regravar a permissão pela ficha, se ela deve valer.
+-- ============================================================================
+-- SELECT id, subject_type, subject_id, module_slug, perm_key, allowed, granted_at
+--   FROM permission_grants WHERE id = <ID>;
+-- DELETE FROM permission_grants WHERE id = <ID>;

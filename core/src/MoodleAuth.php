@@ -16,6 +16,31 @@ namespace Core;
  */
 final class MoodleAuth
 {
+    /**
+     * O usuário como o Moodle o lê antes de autenticar. O login/token.php
+     * recebe o usuário por required_param(..., PARAM_USERNAME)
+     * (core\param::clean_param_value_username) e ainda aplica
+     * trim(strtolower()). Com extendedusernamechars desligado, o padrão do
+     * Moodle: trim, minúsculas, sem espaços e só [-.@_a-z0-9]. Com ele ligado
+     * (moodle.extended_username_chars aqui): só trim e minúsculas.
+     *
+     * Auth::attempt manda ao Moodle este texto, e não o digitado, e escolhe a
+     * chave do limite de tentativas por ele. Mandando o texto cru, "jsilva!",
+     * "j silva" e "jsilva}" entravam no Moodle como "jsilva", mas cada
+     * variante era uma chave nova no portal ("login:<variante>"), e o limite
+     * de 5 por conta (L4) não valia para quem entra pelo Moodle. Devolve ''
+     * quando não sobra nada (o Moodle recusaria): aí ele nem é consultado.
+     */
+    public static function usuarioDoMoodle(string $login): string
+    {
+        $usuario = mb_strtolower(trim($login), 'UTF-8');
+        if (!Config::get('moodle.extended_username_chars', false)) {
+            $usuario = str_replace(' ', '', $usuario);
+            $usuario = preg_replace('/[^-\.@_a-z0-9]/', '', $usuario) ?? '';
+        }
+        return trim($usuario);
+    }
+
     /** @return array{ok: bool, error?: string, user?: array{id:int, username:string, fullname:string, email:?string, token:string}} */
     public static function attempt(string $username, string $password): array
     {

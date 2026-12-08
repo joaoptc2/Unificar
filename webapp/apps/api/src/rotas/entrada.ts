@@ -31,7 +31,12 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
   const limite = limiteDaConfig(db, config);
   const antiReplay = new AntiReplayTotp(deps.redis);
   const moodle = config.MOODLE_ENABLED
-    ? { url: config.MOODLE_URL, servico: config.MOODLE_SERVICE, tokenAdmin: config.MOODLE_ADMIN_TOKEN }
+    ? {
+        url: config.MOODLE_URL,
+        servico: config.MOODLE_SERVICE,
+        tokenAdmin: config.MOODLE_ADMIN_TOKEN,
+        usuarioEstendido: config.MOODLE_EXTENDED_USERNAME_CHARS,
+      }
     : null;
   const tetoPorMinuto = { max: config.RATE_LIMIT_LOGIN_PER_MIN, timeWindow: '1 minute' };
 
@@ -92,8 +97,11 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
       // O código tem 6 dígitos e a janela aceita 3 por vez: sem limite, quem
       // já tem a senha adivinharia o segundo fator. Conta como o PHP conta
       // (chave "2fa:<id>" + IP) e, bloqueado, descarta a etapa: volta à senha.
+      // A falha é reservada ANTES de conferir o código: códigos mandados em
+      // rajada não passam todos pela mesma contagem (RateLimit::reservar).
       const chave = `2fa:${pendente.userId}`;
-      if (await limite.bloqueado(chave, ip)) {
+      const reserva = await limite.reservar([chave], ip);
+      if (reserva.bloqueado) {
         await sessoes.apagarPendente2fa(idPendente);
         reply.clearCookie(config.nomeCookie2fa, opcoesCookie(config));
         return reply.code(429).send({ erro: 'bloqueado', mensagem: MENSAGENS_LOGIN.codigoBloqueado });
@@ -110,11 +118,11 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
       const aceito =
         usuario !== undefined && passo !== null && (await antiReplay.reivindicar(usuario.id, passo));
       if (!aceito) {
-        await limite.registrar(chave, ip, false);
+        // a reserva fica: é a falha
         return reply.code(401).send({ erro: 'codigo', mensagem: MENSAGENS_LOGIN.codigoInvalido });
       }
 
-      await limite.registrar(chave, ip, true);
+      await limite.sucesso(reserva, chave);
       await sessoes.apagarPendente2fa(idPendente);
       reply.clearCookie(config.nomeCookie2fa, opcoesCookie(config));
       const { id, sessao } = await estabelecerSessao(deps, usuario, ip, req.log);

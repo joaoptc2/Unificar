@@ -8,7 +8,9 @@ namespace Core;
  * Filtro do CSS livre do administrador (Administração > Aparência).
  *
  * O CSS é servido por uma rota própria com Content-Type: text/css
- * (index.php?m=admin&a=brand_css), e não embutido num <style> da página.
+ * (index.php?m=auth&a=brand_css), e não embutido num <style> da página. Ele
+ * passa por clean() ao gravar e de novo ao servir (Branding::customCss): o
+ * CSS gravado por uma versão anterior do filtro não escapa do filtro atual.
  * Isso já elimina por construção o ataque clássico — fechar o <style> e
  * abrir um <script>. O filtro aqui é a segunda camada, contra o que CSS
  * consegue fazer sozinho: buscar recurso externo (vazando quem acessou o

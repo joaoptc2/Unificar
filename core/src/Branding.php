@@ -702,10 +702,38 @@ final class Branding
         return $cor;
     }
 
-    /** CSS livre do administrador, já filtrado. */
+    /** Cache por requisição do CSS servido: [gravado, filtrado]. */
+    private static ?array $cssServido = null;
+
+    /**
+     * CSS livre do administrador, filtrado ao SERVIR (e não só ao gravar).
+     *
+     * O filtro ficou mais estrito em 08/12/2026 (CssSanitizer::clean passou a
+     * decodificar todos os escapes e a neutralizar image-set()/src()/image()),
+     * mas o CSS gravado pelo filtro antigo — com u\rl(https://…), @\import ou
+     * image-set("https://…") — continuava sendo servido como estava, em todas
+     * as páginas, inclusive a de login, até alguém salvar a Aparência de novo.
+     * Filtrar aqui faz o filtro valer no dia da publicação. clean() é
+     * idempotente no CSS já limpo, e customCssVersion() (o hash) acompanha o
+     * que é servido: o cache do navegador se renova sozinho.
+     */
     public static function customCss(): string
     {
-        return self::get('custom_css');
+        $gravado = self::get('custom_css');
+        if (self::$cssServido === null || self::$cssServido[0] !== $gravado) {
+            self::$cssServido = [$gravado, CssSanitizer::clean($gravado)];
+        }
+        return self::$cssServido[1];
+    }
+
+    /**
+     * O CSS GRAVADO seria alterado pelo filtro atual? A tela da Aparência
+     * avisa ao abrir: o CSS servido já é o filtrado, e o texto do campo ainda
+     * é o antigo.
+     */
+    public static function customCssFiltradoAoServir(): bool
+    {
+        return self::customCss() !== trim(self::get('custom_css'));
     }
 
     /** Versão do CSS livre — sem ela o navegador serviria o antigo do cache. */

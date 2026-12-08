@@ -14,14 +14,16 @@
 --  do MariaDB 10.6 ou mais novo (JSON_TABLE); a produção usa 10.11 ou 11.8.
 --  O cliente padrão do MariaDB conecta em latin1: sem o SET NAMES, os textos
 --  acentuados saem trocados ("Restaura��o"). As contas do bloco 3 não usam
---  literal acentuado, para não depender disso.
+--  literal acentuado, para não depender disso. A colação vai no SET NAMES
+--  (utf8mb4_unicode_ci, a das tabelas): só "SET NAMES utf8mb4" deixa a
+--  conexão em utf8mb4_general_ci na MariaDB 10.x.
 --
 --  Para a lista EXATA dos layouts cujo CSS o filtro muda (inclusive CSS
 --  legítimo que passa a sair como "none"), rodar também:
 --    php scripts/layouts-css-filtrado.php
 -- ============================================================================
 
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 1) D3 — layouts com CSS adicional suspeito (lista aproximada, por padrão de
@@ -144,6 +146,24 @@ SELECT d.id, d.title, d.current_version, d.created_at
   FROM intra_documents d
  WHERE NOT EXISTS (SELECT 1 FROM intra_document_versions v
                     WHERE v.document_id = d.id AND v.version = d.current_version);
+
+-- ----------------------------------------------------------------------------
+-- 5) CSS livre da Aparência (Administração > Aparência), servido em todas as
+--    páginas, inclusive a de login. Desde 08/12/2026 ele é filtrado ao
+--    SERVIR com o filtro novo, e a tela da Aparência avisa ao abrir quando o
+--    texto gravado não passa inteiro pelo filtro. Esta consulta diz, antes de
+--    publicar, se vale abrir a Aparência depois (§3 do documento):
+--    endereco = 1: url(, image-set, src(, image( ou @import — com o filtro
+--    novo, o que for externo vira "none" (era buscado em terceiros);
+--    barra = 1: barra invertida — pode ser disfarce (u\rl(, @\import) ou CSS
+--    legítimo com escape (.md\:flex, content:"\""), que o filtro novo
+--    desfaz e pode mudar de sentido. Vazio ou 0/0: nada a fazer.
+-- ----------------------------------------------------------------------------
+SELECT setting_key, CHAR_LENGTH(setting_value) AS tamanho,
+       setting_value LIKE '%\\\\%' AS barra,
+       LOWER(setting_value) REGEXP 'url\\(|image-set|@import|(^|[^a-z0-9_-])(src|image)\\(' AS endereco
+  FROM settings
+ WHERE setting_key = 'brand.custom_css' AND setting_value <> '';
 
 -- ============================================================================
 --  MODELO DE CORREÇÃO (COMENTADO) — destravar UM documento do bloco 3.

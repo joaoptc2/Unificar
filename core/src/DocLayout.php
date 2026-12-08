@@ -369,8 +369,14 @@ CSS;
         $fh = (int) ($layout['footer_height'] ?? 0);
 
         $meta       = (array) ($opts['meta'] ?? []);
-        $headerHtml = self::placeholders((string) ($layout['header_html'] ?? ''), $layout, $meta);
-        $footerHtml = self::placeholders((string) ($layout['footer_html'] ?? ''), $layout, $meta);
+        // Cabeçalho, rodapé e modelo de capa do layout: sanitizados também
+        // aqui, na saída, e não só na gravação do layout (D5 da especificação
+        // do piloto; o app novo faz o mesmo). Uma linha gravada antes do
+        // sanitizador, por SQL ou por outra tela não injeta script no papel
+        // nem na cópia pública. Sem efeito numa linha já limpa: o sanitizador
+        // devolve o mesmo texto. Os placeholders entram depois (já escapados).
+        $headerHtml = self::placeholders(self::sanitizeHtml((string) ($layout['header_html'] ?? '')), $layout, $meta);
+        $footerHtml = self::placeholders(self::sanitizeHtml((string) ($layout['footer_html'] ?? '')), $layout, $meta);
         $repeatHead = $hh > 0 && $headerHtml !== '';
         $repeatFoot = $fh > 0 && $footerHtml !== '';
         $bgUrl      = !empty($layout['background_path']) ? core_url((string) $layout['background_path']) : '';
@@ -383,14 +389,14 @@ CSS;
         if ($hasCover) {
             $coverLay = $coverLay ?: $layout;
             if ($coverHtml === '') {
-                $coverHtml = self::placeholders((string) ($coverLay['cover_html'] ?? ''), $coverLay, $meta);
+                $coverHtml = self::placeholders(self::sanitizeHtml((string) ($coverLay['cover_html'] ?? '')), $coverLay, $meta);
             } else {
                 $coverHtml = self::placeholders($coverHtml, $coverLay, $meta);
             }
             $coverBg   = !empty($coverLay['cover_background_path']) ? core_url((string) $coverLay['cover_background_path'])
                        : (!empty($coverLay['background_path']) ? core_url((string) $coverLay['background_path']) : '');
-            $coverHead = self::placeholders((string) ($coverLay['header_html'] ?? ''), $coverLay, $meta);
-            $coverFoot = self::placeholders((string) ($coverLay['footer_html'] ?? ''), $coverLay, $meta);
+            $coverHead = self::placeholders(self::sanitizeHtml((string) ($coverLay['header_html'] ?? '')), $coverLay, $meta);
+            $coverFoot = self::placeholders(self::sanitizeHtml((string) ($coverLay['footer_html'] ?? '')), $coverLay, $meta);
             $cmt = (int) $coverLay['margin_top']; $cmr = (int) $coverLay['margin_right'];
             $cmb = (int) $coverLay['margin_bottom']; $cml = (int) $coverLay['margin_left'];
         }

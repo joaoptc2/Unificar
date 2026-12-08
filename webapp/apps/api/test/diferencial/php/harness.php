@@ -148,6 +148,13 @@ foreach ($entrada['consultas'] as $c) {
             $saida[] = Core\RateLimit::ipNaRede((string) $c['ip'], (string) $c['rede']);
             break;
 
+        // O usuário como o Moodle o lê (PARAM_USERNAME), que o login manda ao
+        // Moodle e usa na chave do limite de tentativas (achado da revisão de
+        // 08/12/2026, resto do L4).
+        case 'usuarioDoMoodle':
+            $saida[] = Core\MoodleAuth::usuarioDoMoodle((string) $c['login']);
+            break;
+
         // Menu do manifesto com um conjunto de permissões concedidas.
         case 'menu':
             $m = Modules::manifest((string) $c['module']);

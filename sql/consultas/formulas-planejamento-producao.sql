@@ -17,7 +17,7 @@
 -- ============================================================================
 
 -- Nomes de indicador e de plano com acento saem legíveis no cliente.
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- 1) Fórmulas de indicador com os padrões que davam valor errado SEM erro

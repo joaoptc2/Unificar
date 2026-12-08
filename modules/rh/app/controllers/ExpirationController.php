@@ -136,9 +136,16 @@ class ExpirationController
     public static function syncToSchedule(
         PDO $db, int $expirationId, int $employeeId, string $title, string $expiryDate, string $description = ''
     ): void {
-        $stmt = $db->prepare('SELECT id FROM rh_schedules WHERE expiration_id = ? LIMIT 1');
-        $stmt->execute([$expirationId]);
-        $existing = $stmt->fetchColumn();
+        // Sem vencimento cadastrado (0: o vencimento de treinamento do
+        // TrainingController::record): evento novo, sem expiration_id. Antes
+        // gravava expiration_id = 0, que a chave estrangeira recusa (erro 500
+        // depois de o treinamento já ter sido gravado).
+        $existing = false;
+        if ($expirationId > 0) {
+            $stmt = $db->prepare('SELECT id FROM rh_schedules WHERE expiration_id = ? LIMIT 1');
+            $stmt->execute([$expirationId]);
+            $existing = $stmt->fetchColumn();
+        }
 
         $eventTitle = 'Vencimento: ' . $title;
         $color      = '#dc3545'; // vermelho — é um prazo
@@ -159,7 +166,7 @@ class ExpirationController
             );
             $stmt->execute([
                 $employeeId, $eventTitle, $description, $expiryDate,
-                $expirationId, $color, Session::userId(),
+                $expirationId > 0 ? $expirationId : null, $color, Session::userId(),
             ]);
         }
     }

@@ -72,6 +72,12 @@ const EsquemaAmbiente = z
     MOODLE_URL: z.string().default(''),
     MOODLE_SERVICE: z.string().default('moodle_mobile_app'),
     MOODLE_ADMIN_TOKEN: z.string().default(''),
+    /**
+     * O extendedusernamechars do Moodle está ligado? (moodle.extended_username_chars
+     * do PHP). Desligado, o padrão do Moodle, o usuário vai ao Moodle e à chave
+     * do limite como o Moodle o lê: minúsculas, sem espaço, só [-.@_a-z0-9].
+     */
+    MOODLE_EXTENDED_USERNAME_CHARS: booleano.default(false),
     MOODLE_LINK_LABEL: z.string().default('Moodle'),
 
     /** Pasta do build do web (apps/web/dist). Sem ela, a API não serve o shell. */

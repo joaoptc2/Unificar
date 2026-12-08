@@ -294,6 +294,14 @@ return [
             'calendario_por_dose_mais_curto' => [['dose_schedule_days' => '0,30', 'dose_min_gap_days' => '0,28'], vac_esquema(2, '2026-06-01')],
             'calendario_por_dose_com_dose_sem_data' => [['dose_schedule_days' => '0,30,180', 'dose_min_gap_days' => '0,30,60',
                 'dose_min_from_first_days' => '0,30,120'], [vac_dose(1, null, 1), vac_dose(2, '2026-06-01', 2), vac_dose(3, '2026-06-20', 3)]],
+            // V10 sem o "Dia de cada dose": a próxima dose (prazo único) tem de
+            // respeitar o mínimo desde a dose inválida e o mínimo desde a 1ª.
+            'intervalo_minimo_sem_calendario_dose_invalida' => [['doses_total' => 2, 'next_dose_days' => 60,
+                'dose_min_gap_days' => '0,56'], [vac_dose(1, '2026-06-01', 1), vac_dose(2, '2026-06-21', 2)]],
+            'intervalo_minimo_sem_calendario_repeticao_na_data_antiga' => [['doses_total' => 2, 'next_dose_days' => 60,
+                'dose_min_gap_days' => '0,56'], [vac_dose(1, '2026-06-01', 1), vac_dose(2, '2026-06-21', 2), vac_dose(3, '2026-07-31', 2)]],
+            'minimo_desde_a_primeira_sem_calendario' => [['dose_min_from_first_days' => '0,0,120'],
+                [vac_dose(1, '2026-01-01', 1), vac_dose(2, '2026-01-31', 2)]],
             'intervalo_minimo_reforco_alem_do_esquema' => [['dose_min_gap_days' => '0,30,60', 'booster_months' => 12],
                 [vac_dose(1, '2026-01-01', 1), vac_dose(2, '2026-02-01', 2), vac_dose(3, '2026-04-01', 3), vac_dose(4, '2026-04-10', 4)]],
             'validade_informada_menor_que_aplicacao' => [['booster_months' => 12], [vac_dose(1, '2026-06-01', 1),

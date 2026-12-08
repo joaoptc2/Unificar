@@ -13,7 +13,10 @@
  *      (utf8mb4_unicode_ci) iguala a uma chave do catálogo por acento ou caixa
  *      fora do ASCII ('email.víew' = 'email.view' para o banco, não para o
  *      código): a negação não nega, e o índice único impede gravar a chave
- *      certa ao lado dela — são apontadas para regravar;
+ *      certa ao lado dela por SQL. São apontadas com o caminho pela ficha: a
+ *      gravação de um módulo (Perms::setUserGrants/setGroupGrants) apaga as
+ *      linhas do módulo pela mesma collation, inclusive esta, e grava a chave
+ *      certa;
  *   2. linhas em outra caixa ou com espaço no fim (PM5/PM6): passam a valer
  *      no módulo/chave em minúsculas — negação passa a NEGAR, concessão passa
  *      a CONCEDER;
@@ -23,9 +26,11 @@
  *      "Perfil do defeito" = membro de grupo que concede caixas do Meu
  *      espaço e com negações exatamente fora do que o grupo concede. Sem
  *      grupo, o defeito também atingia quem tinha concessões INDIVIDUAIS
- *      antigas no Meu espaço (o mesmo salvamento as apagava): negações só em
- *      caixas criadas depois da versão inicial (agenda, notas e tarefas) são
- *      apontadas como "possível defeito".
+ *      antigas no Meu espaço (o mesmo salvamento as apagava): quando as
+ *      negações estão só nas caixas criadas DEPOIS da versão inicial
+ *      (solicitações, e-mail, assistente, formulários...) e as da versão
+ *      inicial (agenda, notas e tarefas) ficaram livres, a pessoa é apontada
+ *      como "possível defeito".
  *
  * Uso: php scripts/permissoes-revisar.php
  *
@@ -98,7 +103,11 @@ foreach ($linhas as $r) {
             . ($keyBanco !== null
                 ? "\n        ATENÇÃO: o banco iguala esta linha a [{$slugBanco}] [{$keyBanco}] (acento ou caixa fora do ASCII), o código não:"
                   . ($nega ? ' a negação NÃO nega' : ' a concessão NÃO concede')
-                  . " e o índice único impede gravar a chave certa ao lado dela. Regravar pela ficha depois de apagar esta linha com o dono."
+                  . ". Não é preciso apagar por SQL: se a linha deve valer, abra a ficha "
+                  . ($r['subject_type'] === 'user' ? 'de permissões do usuário' : 'do grupo')
+                  . " em Administração, " . ($nega ? 'desmarque' : 'marque') . " essa caixa do módulo e salve —"
+                  . " a gravação do módulo apaga as linhas dele, inclusive esta, e grava a chave certa."
+                  . " Se não deve valer, nada a fazer: ela não tem efeito e a próxima gravação do módulo na ficha a apaga."
                 : '');
     } elseif ($slug !== $slugG || $key !== $keyG) {
         $caixa[] = $desc . "  — passa a valer como [{$slug}] [{$key}]: " . ($nega ? 'passa a NEGAR' : 'passa a CONCEDER');
@@ -137,8 +146,9 @@ foreach ($todos as $mod) {
             ? 'PERFIL DO DEFEITO (provável negação gravada pela ficha, não por decisão)'
             : ($doGrupo === []
                 ? ($negadas !== [] && $novas !== [] && array_diff($negadas, $novas) === []
-                    ? 'POSSÍVEL DEFEITO sem grupo: só caixas criadas depois da versão inicial (agenda, notas, tarefas) estão negadas — '
-                      . 'o efeito do defeito em quem tinha concessões individuais antigas; conferir com quem salvou'
+                    ? 'POSSÍVEL DEFEITO sem grupo: as negações estão só em caixas criadas depois da versão inicial '
+                      . '(agenda, notas e tarefas, as da versão inicial, ficaram livres) — o efeito do defeito em quem '
+                      . 'tinha concessões individuais antigas; conferir com quem salvou'
                     : 'sem grupo que conceda caixas aqui (provável negação intencional; conferir mesmo assim)')
                 : 'misto: conferir');
         printf("   usuário %d (%s) em '%s': %s\n      negadas (%d): %s\n      concedidas por grupo: %s\n"

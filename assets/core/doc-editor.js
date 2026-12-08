@@ -38,10 +38,18 @@
         registered = true;
     }
 
+    // Nome de fonte só com letras, números, espaço e hífen: a mesma regra do
+    // DocLayout::cleanFontName na gravação do layout. Uma linha gravada antes
+    // dessa regra (ex.: "x}body{background:url(//terceiro)}") não fecha a
+    // regra CSS do editor nem acrescenta outras.
+    function cleanFontName(s) {
+        return String(s).replace(/[^\p{L}\p{N} \-]/gu, '').trim();
+    }
+
     function injectCss(fonts, sizes) {
         var css = '';
         fonts.forEach(function (f) {
-            var s = fontSlug(f), name = String(f).replace(/'/g, '');
+            var s = fontSlug(f), name = cleanFontName(f);
             css += ".ql-font-" + s + "{font-family:'" + name + "'}\n"
                  + ".ql-snow .ql-picker.ql-font .ql-picker-label[data-value=\"" + s + "\"]::before,"
                  + ".ql-snow .ql-picker.ql-font .ql-picker-item[data-value=\"" + s + "\"]::before{content:'" + name + "';font-family:'" + name + "'}\n";

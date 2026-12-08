@@ -383,14 +383,15 @@ describe('limite de tentativas: variações do mesmo login contam juntas', () =>
   });
 
   it('a contagem de primeiro acesso roda também para login inexistente (sem diferença de tempo)', async () => {
-    const espiao = vi.spyOn(LimiteLogin.prototype, 'primeiroAcessoBloqueado');
+    // A contagem é a da reserva, que roda (e conta cada chave) para todo login.
+    const espiao = vi.spyOn(LimiteLogin.prototype, 'reservar');
     try {
       await entrar(amb.app, `${P}ninguem-com-esse-nome`, 'qualquer');
       await entrar(amb.app, `${P}comum`, 'errada');
       // sem conta, a chave é 'login:<texto>'; com conta, 'conta:<id>' (um contador por conta, como no PHP)
       expect(espiao.mock.calls.map((c) => c[0])).toEqual([
-        `login:${P}ninguem-com-esse-nome`,
-        `conta:${ids.comum}`,
+        [`login:${P}ninguem-com-esse-nome`],
+        [`conta:${ids.comum}`],
       ]);
     } finally {
       espiao.mockRestore();

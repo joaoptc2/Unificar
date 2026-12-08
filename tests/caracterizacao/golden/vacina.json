@@ -4,7 +4,7 @@
   "formato": 1,
   "php": "8.3",
   "datas_referencia": ["2027-01-31T10:00:00-03:00", "2027-02-28T10:00:00-03:00", "2027-04-30T10:00:00-03:00", "2027-12-31T23:30:00-03:00", "2028-01-01T00:30:00-03:00", "2028-02-29T10:00:00-03:00"],
-  "resumo": {"casos": 2573, "casos_com_hoje": 1878},
+  "resumo": {"casos": 2576, "casos_com_hoje": 1878},
   "fixtures": {
     "catalogo_seed": {
       "linhas": [
@@ -10536,6 +10536,64 @@
       }
     },
     {
+      "id": "evaluate/degenerada/intervalo_minimo_sem_calendario_dose_invalida",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-06-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "dose_min_gap_days": "0,56", "doses_total": 2, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 60}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 1,
+          "doses_total": 2,
+          "inactive": false,
+          "invalid_doses": [{"applied_at": "2026-06-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+          "last": {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": "2026-07-31",
+          "note": "1 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).",
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "incompleta",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/intervalo_minimo_sem_calendario_repeticao_na_data_antiga",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-06-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-06-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-07-31", "dose_number": 2, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "dose_min_gap_days": "0,56", "doses_total": 2, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 60}
+      },
+      "saida": {
+        "retorno": {
+          "alert_days": 60,
+          "doses": 2,
+          "doses_total": 2,
+          "inactive": false,
+          "invalid_doses": [{"applied_at": "2026-06-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}],
+          "last": {"applied_at": "2026-07-31", "dose_number": 2, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": null,
+          "note": "1 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).",
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "em_dia",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
       "id": "evaluate/degenerada/kind_desconhecido",
       "entrada": {
         "funcao": "Vaccine::evaluate",
@@ -10552,6 +10610,32 @@
           "records": "=entrada.registros",
           "serology": null,
           "status": "pendente",
+          "unverified": 0,
+          "vaccine": "=entrada.vacina",
+          "valid_until": null
+        }
+      }
+    },
+    {
+      "id": "evaluate/degenerada/minimo_desde_a_primeira_sem_calendario",
+      "entrada": {
+        "funcao": "Vaccine::evaluate",
+        "registros": [
+          {"applied_at": "2026-01-01", "dose_number": 1, "id": 1, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          {"applied_at": "2026-01-31", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}
+        ],
+        "vacina": {"active": 1, "applies_to_all": 1, "booster_months": null, "dose_min_from_first_days": "0,0,120", "doses_total": 3, "id": 900, "key": "regra_sintetica", "name": "Regra sintética", "next_dose_days": 30}
+      },
+      "saida": {
+        "retorno": {
+          "doses": 2,
+          "doses_total": 3,
+          "inactive": false,
+          "last": {"applied_at": "2026-01-31", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1},
+          "next_due": "2026-03-02",
+          "records": "=entrada.registros",
+          "serology": null,
+          "status": "incompleta",
           "unverified": 0,
           "vaccine": "=entrada.vacina",
           "valid_until": null

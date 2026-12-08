@@ -67,7 +67,10 @@ class EmployeeAccess
     /**
      * Garante o acesso padrão do funcionário:
      *  - já vinculado → nada a fazer;
-     *  - existe usuário com username = CPF → apenas vincula (senha intacta);
+     *  - existe usuário com username = CPF → apenas vincula (senha intacta),
+     *    se for uma conta do PORTAL (com senha própria, sem vínculo com o
+     *    Moodle); conta que veio do Moodle ou sem senha do portal é recusada
+     *    (ver contaQueNaoProvaIdentidade);
      *  - senão cria o usuário global com a senha padrão.
      *
      * @return array{status: 'exists'|'linked'|'created'|'error', user_id: int, username: string, password: ?string, message: string}
@@ -87,7 +90,11 @@ class EmployeeAccess
                     'password' => null, 'message' => 'O funcionário já possui acesso (login ' . $linked['username'] . ').'];
         }
 
-        $existing = Core\DB::queryOne('SELECT id, username FROM users WHERE username = ? LIMIT 1', [$cpf]);
+        $existing = Core\DB::queryOne(
+            'SELECT id, username, moodle_user_id, auth_source, password_hash IS NULL AS sem_senha
+             FROM users WHERE username = ? LIMIT 1',
+            [$cpf]
+        );
         if ($existing) {
             $other = Core\DB::queryOne('SELECT employee_id FROM rh_user_profile WHERE user_id = ? AND employee_id IS NOT NULL AND employee_id <> ?',
                 [(int)$existing['id'], $employeeId]);
@@ -95,7 +102,20 @@ class EmployeeAccess
                 return ['status' => 'error', 'user_id' => (int)$existing['id'], 'username' => $cpf, 'password' => null,
                         'message' => 'Já existe um usuário com o CPF ' . Sanitize::formatCpf($cpf) . ' vinculado a outro funcionário — acesso não criado.'];
             }
+            $motivo = self::contaQueNaoProvaIdentidade($existing);
+            if ($motivo !== null) {
+                // Só ids e o motivo (LGPD): nada de nome, CPF ou e-mail no registro.
+                Core\Audit::log('employee_access.link_refused', 'users', (string)$existing['id'],
+                    ['employee_id' => $employeeId, 'motivo' => $motivo], $by, 'rh');
+                return ['status' => 'error', 'user_id' => (int)$existing['id'], 'username' => $cpf, 'password' => null,
+                        'message' => 'Já existe um usuário com o CPF ' . Sanitize::formatCpf($cpf) . ', '
+                                   . ($motivo === 'conta_sem_senha_do_portal' ? 'sem senha do portal' : 'criado pelo login do Moodle')
+                                   . ', e ele NÃO foi vinculado ao funcionário: qualquer pessoa pode ter criado essa conta. '
+                                   . 'Confira com o funcionário se a conta é dele (nome e e-mail em Administração > Usuários) e, '
+                                   . 'se for, vincule pela ficha do funcionário ("Vincular usuário existente").'];
+            }
             self::link($employeeId, (int)$existing['id'], $employee['department_id'] ?? null, $by);
+            Core\Audit::log('employee_access.link', 'users', (string)$existing['id'], ['employee_id' => $employeeId, 'origem' => 'cpf'], $by, 'rh');
             return ['status' => 'linked', 'user_id' => (int)$existing['id'], 'username' => $cpf, 'password' => null,
                     'message' => 'Já existia um usuário com o CPF ' . Sanitize::formatCpf($cpf) . ' — vinculado ao funcionário (senha mantida).'];
         }
@@ -124,6 +144,32 @@ class EmployeeAccess
 
         return ['status' => 'created', 'user_id' => $userId, 'username' => $cpf, 'password' => $password,
                 'message' => 'Acesso criado: login ' . Sanitize::formatCpf($cpf) . ' / senha inicial ' . $password . ' (troca obrigatória no primeiro acesso).'];
+    }
+
+    /**
+     * A conta com username = CPF NÃO prova que é do funcionário? Devolve o
+     * motivo, ou null quando é uma conta do portal (com senha própria e sem
+     * vínculo com o Moodle), que continua sendo vinculada sozinha.
+     *
+     * Quem decide o nome de usuário no Moodle é quem se cadastra lá (com o
+     * autocadastro por e-mail, qualquer pessoa). Alguém criava no Moodle um
+     * usuário igual ao CPF de um funcionário ainda sem acesso, entrava no
+     * portal pelo Moodle (o que cria a conta local com username = CPF, sem
+     * senha) e, quando o RH cadastrava o funcionário, esta função vinculava a
+     * conta dele ao funcionário ("senha mantida"): o Meu espaço, as vacinas e
+     * as solicitações do funcionário passavam a quem tinha a senha do Moodle,
+     * e a redefinição de senha pelo RH não desfazia nada. O L6 fechava só a
+     * ordem inversa (conta do portal primeiro, Moodle depois).
+     */
+    private static function contaQueNaoProvaIdentidade(array $conta): ?string
+    {
+        if (!empty($conta['moodle_user_id']) || (string)($conta['auth_source'] ?? '') === 'moodle') {
+            return 'conta_do_moodle';
+        }
+        if (!empty($conta['sem_senha'])) {
+            return 'conta_sem_senha_do_portal';
+        }
+        return null;
     }
 
     /**

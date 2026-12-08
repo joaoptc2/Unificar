@@ -145,7 +145,9 @@ function core_admin_appearance_save(): void
             $errors[] = 'o CSS foi recusado inteiro pelo filtro de segurança '
                       . '(texto construído para escapar do filtro, como @import aninhado).';
         } elseif (CssSanitizer::wouldChange($cssEnviado)) {
-            $errors[] = 'parte do CSS foi removida pelo filtro de segurança (@import, endereço externo ou script).';
+            $errors[] = 'o filtro de segurança alterou o CSS (remove @import, endereço externo e script, e '
+                      . 'desfaz escapes com barra invertida, como \\: ou \\" — um seletor ou um texto escrito '
+                      . 'assim pode ter mudado de sentido). Confira o texto gravado abaixo.';
         }
     }
 
@@ -761,6 +763,13 @@ function core_admin_appearance(): string
                         impressão, aumentar a letra de uma tela vista de longe no centro cirúrgico, destacar um selo.
                         O texto é servido como folha de estilo própria e passa por um filtro que remove
                         <code>@import</code>, <code>expression()</code>, <code>javascript:</code> e endereços externos.</p>
+                        <?php if (Branding::customCssFiltradoAoServir()): ?>
+                        <div class="alert alert-warning small py-2" role="alert">
+                            O CSS gravado abaixo não passa inteiro pelo filtro de segurança atual: as páginas já recebem
+                            a versão filtrada (sem <code>@import</code>, endereço externo, <code>image-set()</code> ou
+                            escapes com barra invertida). Confira o texto e salve a aparência para gravar a versão filtrada.
+                        </div>
+                        <?php endif; ?>
                         <textarea class="form-control form-control-sm" name="custom_css" id="f_custom_css" rows="6"
                                   spellcheck="false" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace"
                                   placeholder=".portal-content { max-width: 1600px; }"><?= core_e($b['custom_css']) ?></textarea>

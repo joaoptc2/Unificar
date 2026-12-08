@@ -64,7 +64,13 @@ beforeAll(async () => {
       res.setHeader('content-type', 'application/json');
       const porToken = (t: string | null) => (t?.startsWith('tok-u:') ? t.slice(6) : '');
       if (req.url === '/login/token.php') {
-        const u = p.get('username') ?? '';
+        // Como o Moodle lê o usuário (PARAM_USERNAME + trim(strtolower())):
+        // minúsculas, sem espaço, só [-.@_a-z0-9]. Ver login-moodle-variantes.test.ts.
+        const u = (p.get('username') ?? '')
+          .trim()
+          .toLowerCase()
+          .replaceAll(' ', '')
+          .replace(/[^-.@_a-z0-9]/g, '');
         const ok = CONTAS_MOODLE[u]?.senha === p.get('password');
         res.end(JSON.stringify(ok ? { token: `tok-u:${u}` } : { error: 'Invalid login' }));
       } else if (
@@ -139,6 +145,22 @@ describe('login via Moodle', () => {
     const { res } = await entrar(amb.app, `${P}aluno`, 'errada');
     expect(res.statusCode).toBe(401);
     expect(res.json().mensagem).toBe(MENSAGENS_LOGIN.invalidas);
+  });
+
+  it('variantes que o Moodle limpa ("Aluno!", "alu no") vão ao Moodle como o usuário limpo e contam na conta', async () => {
+    const [u] = await amb.deps.banco.db.select().from(users).where(eq(users.moodleUserId, 9001));
+    pedidos.length = 0;
+    for (const v of [`${P}Aluno!`, `${P}alu no`]) {
+      expect((await entrar(amb.app, v, 'errada')).res.json().mensagem).toBe(MENSAGENS_LOGIN.invalidas);
+    }
+    expect(pedidos.filter((x) => x.startsWith('/login/token.php'))).toHaveLength(2);
+    const falhas = await amb.deps.banco.db
+      .select()
+      .from(loginAttempts)
+      .where(eq(loginAttempts.identifier, `conta:${u!.id}`));
+    expect(falhas.map((f) => f.success)).toEqual([false, false]);
+    // e com a senha certa entra na conta já vinculada
+    expect((await entrar(amb.app, `${P}ALUNO`, 'senha-do-moodle')).res.statusCode).toBe(200);
   });
 
   it('usuário local com senha local não consulta o Moodle', async () => {

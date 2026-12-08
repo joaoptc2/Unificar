@@ -11,24 +11,32 @@
  *  4. procura por e-mail OU usuário (a collation do banco ignora maiúsculas);
  *     se o e-mail de uma conta for o usuário de outra, vale o usuário;
  *  5. chave do limite = 'conta:<id>' (ou chaveDoTexto(texto), sem conta);
- *     chave OU IP bloqueado → recusa, sem contar tentativa;
- *  6. conta de primeiro acesso com 3 falhas na janela → conta a falha e
- *     recusa com a MESMA resposta da senha errada (mensagem, status e tempo:
- *     um bcrypt e, com o Moodle ligado, a ida ao Moodle);
- *  7. senha local confere: inativo → (ida ao Moodle, se ligado) conta a falha
+ *     com o Moodle ligado, também a chave do usuário como o Moodle o lê
+ *     (usuarioDoMoodle). A falha é RESERVADA (gravada) antes de conferir a
+ *     senha; alguma chave OU o IP no limite → recusa, e a reserva é desfeita;
+ *  6. conta de primeiro acesso com 3 falhas na janela → a falha fica e a
+ *     recusa é a MESMA da senha errada (mensagem, status e tempo: um bcrypt
+ *     e, com o Moodle ligado, a ida ao Moodle);
+ *  7. senha local confere: inativo → (ida ao Moodle, se ligado) a falha fica
  *     e recusa como senha errada; ativo → regrava o hash se o custo não é 12
- *     e entra;
- *  8. Moodle (se ligado): confere lá; vínculo automático só com conta sem
- *     senha local, sem outro vínculo e ativa (recusa auditada);
- *  9. senão, conta a falha: "Credenciais inválidas."
+ *     e entra (a reserva vira o sucesso);
+ *  8. Moodle (se ligado): confere lá o usuário limpo; vínculo automático só
+ *     com conta sem senha local, sem outro vínculo e ativa (recusa auditada);
+ *  9. senão, a falha (a reserva) fica: "Credenciais inválidas."
  */
 import { and, eq, or, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { settings, users, type Db } from '@unificar/db';
 import { normalizarLogin } from '@unificar/shared';
 import { registrarAuditoria } from './auditoria';
-import { chaveDoTexto, type LimiteLogin } from './limiteLogin';
-import { autenticarNoMoodle, provisionarDoMoodle, type ConfigMoodle, type LinhaUsuario } from './moodle';
+import { chaveDoTexto, TETO_PRIMEIRO_ACESSO, type LimiteLogin } from './limiteLogin';
+import {
+  autenticarNoMoodle,
+  provisionarDoMoodle,
+  usuarioDoMoodle,
+  type ConfigMoodle,
+  type LinhaUsuario,
+} from './moodle';
 import { conferirSenha, gerarHashSenha, hashPrecisaRegravar } from './senhas';
 
 export const MENSAGENS_LOGIN = {
@@ -70,9 +78,14 @@ function recusa(motivo: Exclude<ResultadoLogin, { ok: true }>['motivo']): Result
  * com a senha certa) fazem a mesma ida, com o resultado descartado: voltar
  * mais cedo dizia, pelo tempo, que o CPF é de primeiro acesso (L1) ou que a
  * senha da conta desativada é a certa (L2). Auth::igualarTempoDoMoodle no PHP.
+ * Recebe o usuário já como o Moodle o lê (null: o Moodle não seria consultado).
  */
-async function igualarTempoDoMoodle(deps: DependenciasLogin, login: string, senha: string): Promise<void> {
-  if (deps.moodle) await autenticarNoMoodle(deps.moodle, login, senha);
+async function igualarTempoDoMoodle(
+  deps: DependenciasLogin,
+  loginMoodle: string | null,
+  senha: string,
+): Promise<void> {
+  if (deps.moodle && loginMoodle !== null) await autenticarNoMoodle(deps.moodle, loginMoodle, senha);
 }
 
 /**
@@ -92,6 +105,17 @@ async function regravarHashSeAntigo(db: Db, usuario: LinhaUsuario, senha: string
     .where(and(eq(users.id, usuario.id), eq(users.passwordHash, antigo)));
 }
 
+/** A conta de um texto de login: por e-mail ou usuário; na colisão, vale o usuário (L5). */
+async function contaPeloLogin(db: Db, login: string): Promise<LinhaUsuario | undefined> {
+  const [usuario] = await db
+    .select()
+    .from(users)
+    .where(or(eq(users.email, login), eq(users.username, login)))
+    .orderBy(sql`(${users.username} = ${login}) DESC`, users.id)
+    .limit(1);
+  return usuario;
+}
+
 export async function tentarLogin(
   deps: DependenciasLogin,
   loginBruto: string,
@@ -105,29 +129,51 @@ export async function tentarLogin(
   // cair numa chave interna é chaveDoTexto() (o prefixo 'login:').
   if (login.includes(':')) return recusa('invalidas');
 
-  const [usuario] = await deps.db
-    .select()
-    .from(users)
-    .where(or(eq(users.email, login), eq(users.username, login)))
-    // e-mail de uma pessoa = usuário de outra: vale o usuário (L5)
-    .orderBy(sql`(${users.username} = ${login}) DESC`, users.id)
-    .limit(1);
+  const usuario = await contaPeloLogin(deps.db, login);
 
   // Um contador por CONTA (e-mail e usuário eram contadores separados) — a
   // mesma chave 'conta:<id>' do PHP, que divide a tabela. Sem conta, o texto
   // com o prefixo próprio 'login:'.
-  const chave = usuario ? `conta:${usuario.id}` : chaveDoTexto(login);
-  if (await deps.limite.bloqueado(chave, ip)) return recusa('bloqueado');
+  let chave = usuario ? `conta:${usuario.id}` : chaveDoTexto(login);
+  let chaves = [chave];
 
-  // A contagem roda para TODO login, exista a conta ou não, e a recusa é a da
-  // senha errada, com o tempo de um bcrypt (e da ida ao Moodle, se ligado): a
-  // mensagem própria (e a resposta mais rápida) diziam que o login existe e
-  // ainda usa a senha inicial.
-  const primeiroAcessoBloqueado = await deps.limite.primeiroAcessoBloqueado(chave);
+  // Com o Moodle ligado, o Moodle recebe o usuário como ele mesmo o lê
+  // (usuarioDoMoodle) e o palpite conta TAMBÉM na chave desse usuário (a
+  // conta local que ele casa, ou 'login:<usuário do Moodle>'): com o texto
+  // cru, "jsilva!" entrava no Moodle como "jsilva" numa chave nova a cada
+  // variante. Sem conta pelo texto digitado, só a chave do Moodle conta. A
+  // conta casada pelo usuário do Moodle é a que o vínculo automático
+  // considera. Auth::attempt no PHP.
+  let loginMoodle: string | null = null;
+  let existenteMoodle = usuario;
+  if (deps.moodle) {
+    const limpo = usuarioDoMoodle(login, deps.moodle.usuarioEstendido);
+    if (limpo !== '') {
+      loginMoodle = limpo;
+      existenteMoodle = limpo === login ? usuario : await contaPeloLogin(deps.db, limpo);
+      const chaveMoodle = existenteMoodle ? `conta:${existenteMoodle.id}` : chaveDoTexto(limpo);
+      if (!usuario) chave = chaveMoodle;
+      chaves = [...new Set([chave, chaveMoodle])];
+    }
+  }
+
+  // A falha é gravada ANTES de conferir a senha e a contagem vem depois, já
+  // com ela (reservar): conferindo antes e gravando depois, tentativas
+  // simultâneas passavam todas pela mesma contagem. Chave (qualquer uma) ou
+  // IP no limite → recusa sem contar. A tentativa errada deixa a reserva: ela
+  // é a falha.
+  const reserva = await deps.limite.reservar(chaves, ip);
+  if (reserva.bloqueado) return recusa('bloqueado');
+
+  // A contagem roda para TODO login, exista a conta ou não (é a da reserva),
+  // e a recusa é a da senha errada, com o tempo de um bcrypt (e da ida ao
+  // Moodle, se ligado): a mensagem própria (e a resposta mais rápida) diziam
+  // que o login existe e ainda usa a senha inicial. A reserva conta esta
+  // tentativa: mais de 3 = já havia 3.
+  const primeiroAcessoBloqueado = (reserva.falhas.get(chave) ?? 0) > TETO_PRIMEIRO_ACESSO;
   if (usuario?.forcePasswordChange && primeiroAcessoBloqueado) {
     await conferirSenha(senha, undefined);
-    await igualarTempoDoMoodle(deps, login, senha);
-    await deps.limite.registrar(chave, ip, false);
+    await igualarTempoDoMoodle(deps, loginMoodle, senha);
     return recusa('invalidas');
   }
 
@@ -136,19 +182,18 @@ export async function tentarLogin(
     if (!usuario!.active) {
       // "Usuário desativado" só aparecia com a senha CERTA e a confirmava;
       // a resposta também não pode chegar antes da de uma senha errada.
-      await igualarTempoDoMoodle(deps, login, senha);
-      await deps.limite.registrar(chave, ip, false);
+      await igualarTempoDoMoodle(deps, loginMoodle, senha);
       return recusa('invalidas');
     }
     await regravarHashSeAntigo(deps.db, usuario!, senha);
-    await deps.limite.registrar(chave, ip, true);
+    await deps.limite.sucesso(reserva, chave);
     return { ok: true, usuario: usuario! };
   }
 
-  if (deps.moodle) {
-    const m = await autenticarNoMoodle(deps.moodle, login, senha);
+  if (deps.moodle && loginMoodle !== null) {
+    const m = await autenticarNoMoodle(deps.moodle, loginMoodle, senha);
     if (m) {
-      const r = await provisionarDoMoodle(deps.db, m, usuario ?? null);
+      const r = await provisionarDoMoodle(deps.db, m, existenteMoodle ?? null);
       if (!r.ok) {
         // Sem senha, token ou e-mail no registro: só os números e o motivo.
         await registrarAuditoria(
@@ -192,19 +237,15 @@ export async function tentarLogin(
             deps.log,
           );
         }
-        if (!local.active) {
-          // Como a conta desativada local: mesma resposta, e a falha conta.
-          await deps.limite.registrar(chave, ip, false);
-          return recusa('invalidas');
-        }
+        // Como a conta desativada local: mesma resposta, e a falha (a reserva) conta.
+        if (!local.active) return recusa('invalidas');
         // O sucesso apaga as falhas da conta em que a pessoa ENTROU.
-        await deps.limite.registrar(`conta:${local.id}`, ip, true);
+        await deps.limite.sucesso(reserva, `conta:${local.id}`);
         return { ok: true, usuario: local };
       }
     }
   }
 
-  await deps.limite.registrar(chave, ip, false);
   return recusa('invalidas');
 }
 

@@ -5,6 +5,9 @@
  * Branding::name, strip_tags, core_e e o renderHtml INTEIRO, texto contra
  * texto, numa matriz de layouts × capas × fontes × barra (§6.2).
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import vm from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import {
@@ -30,6 +33,7 @@ import {
 } from '@unificar/documentos';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { consultarPhp } from '../apoio/php';
+import { RAIZ } from '../apoio/servidorPhp';
 import { nomeDaMarca } from '../../src/nucleo/marca';
 import { paletaDeImpressao } from '../../src/nucleo/documentos/paleta';
 import { hojeBr } from '../../src/nucleo/documentos/pagina';
@@ -296,6 +300,42 @@ describe('catálogos e contas', () => {
     expect(valores.map(nomeDeFonteLimpo)).toEqual(php);
   });
 
+  it('editor do PHP (assets/core/doc-editor.js): o CSS das fontes usa o nome limpo como DocLayout::cleanFontName', () => {
+    // Linha antiga (gravada antes do cleanFontName): o nome ia cru para o
+    // <style> do editor, e "}" fechava a regra e acrescentava outras.
+    const fontes = ['Arial', 'Times New Roman', "x'}body{background:url(//terceiro.exemplo/a.png)}", 'Ação 2'];
+    const estilos: string[] = [];
+    const elemento = () => ({
+      setAttribute() {},
+      appendChild() {},
+      style: { setProperty() {} },
+      set textContent(v: string) {
+        estilos.push(v);
+      },
+    });
+    const documento = {
+      head: { appendChild() {} },
+      createElement: elemento,
+      querySelector: (s: string) => (s.startsWith('style') ? null : { parentNode: { insertBefore() {} } }),
+    };
+    const Quill = Object.assign(
+      function Quill() {
+        throw new Error('para aqui: o CSS já foi montado');
+      },
+      { import: () => ({}), register() {} },
+    );
+    const janela: Record<string, unknown> = { Quill };
+    const ctx = vm.createContext({ window: janela, document: documento, Quill });
+    vm.runInContext(readFileSync(resolve(RAIZ, 'assets/core/doc-editor.js'), 'utf8'), ctx);
+    const editor = janela.DocEditor as { init: (s: string, o: unknown) => unknown };
+    expect(() => editor.init('#editor', { fonts: fontes, sizes: ['12pt'] })).toThrow('para aqui');
+    const css = estilos.join('');
+    const [php] = consultarPhp<string[]>([{ tipo: 'docCleanFontName', valores: fontes }]);
+    for (const nome of php!) expect(css).toContain(`{font-family:'${nome}'}`);
+    expect(css).not.toMatch(/terceiro\.exemplo\/|url\(|body\{/);
+    expect(css).toContain(".ql-font-times-new-roman{font-family:'Times New Roman'}");
+  });
+
   it('editorConfig: sem layout e cada tamanho/orientação', () => {
     const casos = [null, ...Object.values(LAYOUTS)];
     const php = consultarPhp<Record<string, unknown>>(
@@ -489,18 +529,39 @@ describe('renderHtml × renderizarPapel (texto inteiro)', () => {
     expect(php).toContain('.doc-content > p { margin: 0 }');
   });
 
-  it('D5 (só no app novo): cabeçalho malicioso gravado por fora do formulário sai sanitizado no app novo', () => {
+  it('D5 corrigido no PHP: cabeçalho, rodapé e modelo de capa maliciosos gravados por fora do formulário — o mesmo papel, sanitizado nos dois', () => {
     const mau = linha({
       header_html: '<img src=x onerror=alert(3)><script>alert(4)</script>{{titulo}}',
       header_height: 10,
+      footer_html: '<a href="javascript:alert(7)" onclick="alert(8)">{{versao}}</a><iframe src="//terceiro.exemplo"></iframe>',
+      footer_height: 8,
+      cover_html: '<h1 onmouseover="alert(9)">{{titulo}}</h1><script>alert(10)</script>',
     });
-    const opts = { title: 't', layout: mau, content_html: '<p>x</p>', meta: { date: '1' } };
-    const [php] = consultarPhp<string>([{ tipo: 'docRenderHtml', opts }]);
-    for (const n of [3, 4]) expect(php).toContain(`alert(${n})`);
-    const ts = renderizarPapel(
-      { titulo: 't', layout: paraTs(mau), conteudoHtml: '<p>x</p>', meta: { date: '1' } },
-      { org, paleta, urlDe, hoje: '1' },
-    );
-    expect(ts).not.toMatch(/<script>alert|onerror/);
+    const casos: { php: Record<string, unknown>; ts: OpcoesPapel }[] = [
+      {
+        php: { title: 't', layout: mau, content_html: '<p>x</p>', meta: { date: '1' } },
+        ts: { titulo: 't', layout: paraTs(mau), conteudoHtml: '<p>x</p>', meta: { date: '1' } },
+      },
+      {
+        php: { title: 't', layout: linha({}), content_html: '<p>x</p>', meta: { date: '1' }, cover: { layout: mau, html: '' } },
+        ts: {
+          titulo: 't',
+          layout: paraTs(linha({})),
+          conteudoHtml: '<p>x</p>',
+          meta: { date: '1' },
+          capa: { layout: paraTs(mau), html: '' },
+        },
+      },
+    ];
+    const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
+    casos.forEach((c, i) => {
+      const ts = renderizarPapel(c.ts, { org, paleta, urlDe, hoje: '1' });
+      expect(ts).toBe(php[i]);
+      expect(php[i]).not.toMatch(/<script>alert|onerror|onclick|onmouseover|javascript:|<iframe|terceiro/);
+      expect(php[i]).toContain('<p>x</p>');
+    });
+    // O texto e os placeholders continuam: só o que o sanitizador tira sai.
+    expect(php[0]).toMatch(/<img src="x">t|<img src="x" ?\/?>t/);
+    expect(php[1]).toContain('<h1>t</h1>');
   });
 });

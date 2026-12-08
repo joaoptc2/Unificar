@@ -25,6 +25,9 @@ são todas somente leitura.
 | [L9](analise-comportamentos-legado.md#login-chave-interna-2fa-no-campo-login) | "2fa:1" digitado no login travava o 2º fator do usuário 1 | O texto digitado que não é de conta nenhuma conta numa chave própria, `login:<texto>`, que nenhuma comparação do banco iguala às chaves internas (`conta:`, `2fa:`, `senha:`) nem a um IP — inclusive com o dois-pontos de largura total (U+FF1A) ou o pequeno (U+FE55), que a collation da tabela iguala a ":". Login com ":" (ou com bytes que não são UTF-8, que derrubavam o login com erro 500, ou com mais de 190 caracteres, idem) é recusado com "Credenciais inválidas."; a tela de usuários recusa ":" no nome de usuário |
 | [L5](analise-comportamentos-legado.md#login-email-ou-usuario-sem-order-by) | O e-mail de uma pessoa podia ser o usuário de outra; o login casava com a que o banco devolvesse | As telas (Administração > Usuários, acesso criado pelo RH, troca de CPF) recusam a colisão; numa colisão que já exista, vale o **usuário**. O e-mail substituto de conta sem e-mail (`<cpf>@sem-email.local` do RH, `<usuario>@moodle.local` do Moodle) também não pode ser o e-mail nem o usuário de outra conta: vira `<cpf>.2@sem-email.local`, `.3`... (antes, se fosse o e-mail de outra, a criação dava erro 500) |
 | [L6](analise-comportamentos-legado.md#login-moodle-vincula-por-usuario-email) | Com o Moodle ligado, quem tinha lá o mesmo usuário ou e-mail entrava na conta local de outra pessoa (inclusive o "admin") e trocava o nome e o e-mail dela | Vínculo automático só com conta local **sem senha própria, sem outro vínculo e ativa**. Conta já vinculada entra; usuário do Moodle sem conta local é criado como antes. A recusa responde "Credenciais inválidas." e fica na auditoria (`user.moodle_link_refused`, sem senha nem token). Nome e e-mail vindos do Moodle só em conta sem senha local |
+| L4 com o Moodle (revisão de 08/12/2026) | Com o Moodle ligado, "jsilva!", "j silva" ou "jsilva}" entravam no Moodle como "jsilva" (o Moodle limpa o usuário), mas cada variante contava numa chave nova: o limite de 5 por conta não valia para quem entra pelo Moodle, e a senha certa com uma variante entrava na conta bloqueada | O portal manda ao Moodle o usuário como o Moodle o lê (minúsculas, sem espaço, só letras sem acento, dígitos e `- . @ _`) e conta o palpite na conta desse usuário. Variantes passam a receber "Muitas tentativas…" junto com a conta. Quem digita o próprio usuário com maiúsculas ou espaço sobrando continua entrando |
+| Tentativas simultâneas (revisão de 08/12/2026) | 30 senhas erradas mandadas ao mesmo tempo contra uma conta tinham 17 conferidas (o limite é 5) | A falha é gravada antes de conferir a senha: no máximo 5 conferidas, as outras recebem "Muitas tentativas…". Vale também para o código do 2º fator e a senha atual na troca de senha |
+| L6, ordem inversa (revisão de 08/12/2026) | Uma conta criada pelo login do Moodle com o CPF de um funcionário novo era vinculada a ele quando o RH criava o acesso ("Já existia um usuário com o CPF … — vinculado ao funcionário (senha mantida)"), com o Meu espaço, as vacinas e as solicitações | O RH recusa vincular sozinho uma conta que veio do Moodle ou sem senha do portal: "Já existe um usuário com o CPF …, criado pelo login do Moodle, e ele NÃO foi vinculado ao funcionário: qualquer pessoa pode ter criado essa conta. Confira com o funcionário se a conta é dele … e, se for, vincule pela ficha do funcionário ("Vincular usuário existente")." A recusa fica na auditoria (`employee_access.link_refused`). Conta do portal com senha própria continua sendo vinculada (agora com auditoria `employee_access.link`) |
 
 **Efeito no uso (L6):** quem tem conta no portal com senha própria e ainda não
 estava vinculado deixa de entrar com a senha do Moodle e passa a usar a senha
@@ -44,6 +47,19 @@ Rodar os blocos 1 a 4 de `sql/consultas/login-producao.sql`:
    `true` (a decisão é manter ligado). No Moodle, conferir se o
    **autocadastro por e-mail** está ligado e restringi-lo: com ele, qualquer
    pessoa cria lá o usuário que quiser (inclusive o CPF de um funcionário).
+   Conferir também, em Administração do site > Segurança > Políticas do site,
+   se **"Permitir caracteres estendidos nos nomes de usuário"**
+   (`extendedusernamechars`) está desligado (o padrão): se estiver ligado,
+   gravar `'extended_username_chars' => true` no bloco `moodle` do
+   `config.php` e `MOODLE_EXTENDED_USERNAME_CHARS=1` no `webapp.env` (§3); sem
+   isso, o portal tiraria do usuário caracteres que o Moodle aceita. Vale
+   olhar ainda o **limite de bloqueio de conta** do Moodle
+   (`lockoutthreshold`, mesma página; 0 = sem bloqueio, o padrão): o portal
+   conta as falhas dele, mas quem vai direto ao Moodle não passa por aqui.
+   Depois da publicação, acompanhar os blocos **3h** (funcionários
+   vinculados a uma conta que veio do Moodle com usuário de 11 dígitos:
+   revisar um a um com a pessoa, e desfazer pela ficha do funcionário o que
+   não for dela) e **3i** (recusas novas do RH).
 4. **Vínculos já gravados** (blocos 3 a 3f) — vínculos antigos continuam
    valendo, inclusive os errados. Revisar **uma a uma**:
    - as contas com vínculo ao Moodle **e** senha própria (bloco 3),
@@ -101,8 +117,26 @@ prefixo maior que 32 (`::ffff:10.9.9.0/120`) ou noutra grafia do intervalo
 08/12/2026 o app novo lia `::ffff:10.9.9.0/24` como rede IPv6, que isentava
 todos os IPv4 (conferido em `webapp/apps/api/test/diferencial/login-ips-isentos.test.ts`).
 
+Uma rede IPv6 isenta só isenta IPv6, e uma rede IPv4 só IPv4, nos dois
+lados. Até a revisão de 08/12/2026, no app novo, `::/0`, `::/64` ou `0::/16`
+(qualquer `::/N` com N até 80, que contém o intervalo dos IPv4 mapeados)
+isentavam também **todos os IPv4**; no PHP, nenhum.
+
 Isentar o IP do hospital tira dele o teto do IP, mas não o limite por conta
 (5 falhas em 15 min por conta continuam valendo para todos).
+
+Com o Moodle ligado, um terceiro valor precisa ser igual nos dois lados: o
+`extendedusernamechars` do Moodle de produção (passo 3 da §2).
+
+```php
+// config.php, dentro de 'moodle'
+'extended_username_chars' => false,   // true só se o Moodle aceitar outros caracteres
+```
+
+```sh
+# webapp.env
+MOODLE_EXTENDED_USERNAME_CHARS=0
+```
 
 ## 4. Depois de publicar: etapa 2 (calibrar o teto do IP)
 
@@ -169,3 +203,18 @@ contas e não foi aprovado. Opções:
   lento) nos dois e confere que toda recusa faz a mesma ida a ele.
 - `php tests/caracterizacao/verificar.php`: os 7 alvos idênticos ao golden
   (o login não tem alvo de golden).
+- Revisão final (08/12/2026), PHP vivo antes (HEAD 0717bc4) e depois, com um
+  Moodle falso que limpa o usuário como o Moodle de verdade: 5 erradas com
+  "jsilva" e a senha certa com "jsilva!" → antes "OK" (sessão aberta na conta
+  bloqueada, 13 idas ao Moodle, 6 chaves `login:%`), depois "Muitas
+  tentativas…" (6 idas, nenhuma chave `login:%`, as 5 falhas na conta);
+  "jsilvá" com a senha do Moodle "jsilv" → antes a conta pré-cadastrada
+  "jsilva" ganhava o vínculo do outro (`moodle_user_id` 503), depois fica
+  intacta; 30 senhas erradas simultâneas (php -S com 16 workers) → antes 7 e
+  8 conferidas, depois 5 em três rodadas; a conta do Moodle com o CPF de um
+  funcionário novo → antes vinculada ("senha mantida", Meu espaço e vacinas
+  do funcionário abertos ao dono da senha do Moodle), depois recusada com a
+  orientação e `employee_access.link_refused` na auditoria. Testes:
+  `test/diferencial/login-moodle-variantes.test.ts` (PHP e app novo sobre a
+  mesma tabela, inclusive as tentativas simultâneas) e
+  `test/diferencial/php-revisao-final.test.ts` (RH).

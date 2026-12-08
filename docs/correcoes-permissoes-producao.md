@@ -41,8 +41,11 @@ Telas e textos novos (todos na Administração, só o administrador vê):
 
 1. Rodar os blocos 4, 5 e 6 de `sql/consultas/permissoes-producao.sql`
    (`mariadb --default-character-set=utf8mb4 <banco> < sql/consultas/permissoes-producao.sql`;
-   o arquivo também começa com `SET NAMES utf8mb4`, sem o que os nomes
-   acentuados saem trocados) e
+   o arquivo também começa com `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci`,
+   sem o que os nomes acentuados saem trocados; até 08/12/2026 era só
+   `SET NAMES utf8mb4`, e na MariaDB 10.11 o bloco 2 parava com "Illegal mix
+   of collations" e os blocos 2 a 7 não rodavam — confira que o arquivo
+   publicado tem a colação e que a saída chega ao bloco 7) e
    `php scripts/permissoes-revisar.php` (seções 1 e 2). O esperado é **tudo
    vazio**. Cada linha que aparecer muda de efeito no dia da publicação:
    - negação com maiúsculas ou espaço no fim **passa a negar** (a pessoa perde
@@ -126,8 +129,16 @@ pessoa por pessoa:
   PHP (e o app novo) não: uma linha assim, que só SQL manual grava, fica fora
   do catálogo e não conta — uma negação assim **não nega**, e o índice único
   impede gravar a chave certa ao lado dela. `php scripts/permissoes-revisar.php`
-  (seção 1) aponta essas linhas com "ATENÇÃO: o banco iguala esta linha a …";
-  apagar com o dono e regravar pela ficha. Igualar acentos no código também
+  (seção 1) aponta essas linhas com "ATENÇÃO: o banco iguala esta linha a …".
+  Não é preciso apagá-las por SQL: se a linha deve valer, abra a ficha do
+  usuário (ou do grupo), desmarque (ou marque) essa caixa do módulo e salve —
+  a gravação do módulo apaga as linhas dele pela mesma collation, inclusive
+  a acentuada, e grava a chave certa (conferido em 08/12/2026: a linha
+  `email.víew` sumiu e `email.view` foi gravada, sem erro de chave
+  duplicada). Se ela não deve valer, nada a fazer: não tem efeito, e a
+  próxima gravação do módulo na ficha a apaga. Quem preferir SQL tem o
+  modelo comentado no fim de `sql/consultas/permissoes-producao.sql`,
+  com o SELECT de conferência antes. Igualar acentos no código também
   seria possível, mas mexeria na regra de permissões de todo mundo por um
   caso que a tela não cria.
 - **`inheritedFor` lê como o cálculo de permissões** (chave normalizada e só
