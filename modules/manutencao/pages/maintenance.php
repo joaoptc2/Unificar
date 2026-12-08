@@ -24,6 +24,8 @@ if (manPostIsValid()) {
 
         if ($title === '' || $equipmentId < 1 || $nextDate === '') {
             flash('error', 'Título, equipamento e próxima data são obrigatórios.');
+        } elseif (!manDataValida($nextDate)) {
+            flash('error', 'Próxima data inválida. Confira o dia e o ano (4 dígitos, de 1900 a 2100).');
         } else {
             try {
                 db()->prepare("
@@ -50,6 +52,8 @@ if (manPostIsValid()) {
 
         if ($title === '' || $nextDate === '') {
             flash('error', 'Título e próxima data são obrigatórios.');
+        } elseif (!manDataValida($nextDate)) {
+            flash('error', 'Próxima data inválida. Confira o dia e o ano (4 dígitos, de 1900 a 2100).');
         } else {
             db()->prepare("
                 UPDATE man_maintenance_plans SET title=?, description=?, frequency=?, next_date=?, status=?
@@ -72,21 +76,43 @@ if (manPostIsValid()) {
             $plan = $stmt->fetch();
 
             if ($plan) {
+                // Plano sem próxima data válida (NULL ou 0000-00-00, vindos da
+                // migração do legado ou de SQL manual; ou ano fora de 1900..2100,
+                // como o 0027 do ano digitado com 2 dígitos): não cria OS. Antes
+                // a OS era criada e o plano não andava — cada clique criava mais
+                // uma (com NULL, ainda dava erro 500 depois de criar a OS). D9.
+                $atual = (string) ($plan['next_date'] ?? '');
+                if (!manDataValida($atual)) {
+                    flash('error', 'Este plano está sem uma próxima data válida. Edite o plano, informe a data e execute de novo.');
+                    redirect(url('maintenance'));
+                }
+                $nextDate = calcNextDate($atual, $plan['frequency']);
+
+                // OS e avanço do plano juntos: ou os dois, ou nenhum. O avanço
+                // vem primeiro e só vale se a próxima data ainda for a que foi
+                // lida (como no cron): dois cliques simultâneos não criam duas OS.
+                db()->beginTransaction();
+                $avanco = db()->prepare("UPDATE man_maintenance_plans SET last_executed = NOW(), next_date = ? WHERE id = ? AND hospital_id = ? AND next_date = ?");
+                $avanco->execute([$nextDate, $id, $hid, $atual]);
+                if ($avanco->rowCount() === 0) {
+                    db()->rollBack();
+                    flash('error', 'Este plano acabou de ser executado ou alterado por outra pessoa. Confira as OS e a próxima data antes de executar de novo.');
+                    redirect(url('maintenance'));
+                }
+
                 // Criar OS automaticamente
                 $osNumber = generateOsNumber();
                 db()->prepare("
                     INSERT INTO man_service_orders (hospital_id, equipment_id, os_number, type, priority, status, title, description, created_by)
                     VALUES (?, ?, ?, 'preventive', 'medium', 'open', ?, ?, ?)
                 ")->execute([$hid, $plan['equipment_id'], $osNumber, 'Manutenção: '.$plan['title'], $plan['description'], $_SESSION['user_id']]);
-
-                // Atualizar próxima data
-                $nextDate = calcNextDate($plan['next_date'], $plan['frequency']);
-                db()->prepare("UPDATE man_maintenance_plans SET last_executed = NOW(), next_date = ? WHERE id = ?")->execute([$nextDate, $id]);
+                db()->commit();
 
                 auditLog('execute', 'maintenance_plans', $id);
                 flash('success', "OS {$osNumber} criada! Próxima manutenção: {$nextDate}");
             }
-        } catch (Exception $ex) {
+        } catch (Throwable $ex) {
+            if (db()->inTransaction()) { db()->rollBack(); }
             error_log('manutencao: ' . $ex->getMessage()); flash('error', 'Não foi possível concluir a operação. Tente novamente.');
         }
         redirect(url('maintenance'));
@@ -276,7 +302,7 @@ ob_start();
                         </div>
                         <div class="col-md-6">
                             <label class="form-label required">Próxima Data</label>
-                            <input type="date" name="next_date" class="form-control" required>
+                            <input type="date" name="next_date" class="form-control" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" required>
                         </div>
                         <div class="col-12">
                             <label class="form-label">Descrição</label>
@@ -325,7 +351,7 @@ ob_start();
                         </div>
                         <div class="col-md-4">
                             <label class="form-label required">Próxima Data</label>
-                            <input type="date" name="next_date" class="form-control" value="<?php echo e($p['next_date']); ?>" required>
+                            <input type="date" name="next_date" class="form-control" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($p['next_date']); ?>" required>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Status</label>

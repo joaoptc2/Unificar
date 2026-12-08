@@ -305,7 +305,21 @@ describe("ordem das consultas no módulo 'todos' (PM1, corrigido no PHP em 07/12
 
 describe('Perms::norm × norm', () => {
   it('normaliza slug e chave igual ao PHP (strtolower ASCII + espaços do fim)', () => {
-    const textos = ['RH', 'Agenda.View', 'meu ', 'meu  ', ' meu', 'meu\t', 'MEU\n', 'ÇÃO.View', 'ǅ', 'İx', '\u212Aey', 'a b ', ''];
+    const textos = [
+      'RH',
+      'Agenda.View',
+      'meu ',
+      'meu  ',
+      ' meu',
+      'meu\t',
+      'MEU\n',
+      'ÇÃO.View',
+      'ǅ',
+      'İx',
+      '\u212Aey',
+      'a b ',
+      '',
+    ];
     const php = consultarPhp<string>(textos.map((t) => ({ tipo: 'permsNorm', texto: t })));
     expect(textos.map(norm)).toEqual(php);
   });

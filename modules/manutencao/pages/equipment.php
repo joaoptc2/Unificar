@@ -58,6 +58,8 @@ if (manPostIsValid()) {
             $error = 'Código de identificação inválido: informe 12 dígitos com dígito verificador correto (ou deixe em branco para gerar automaticamente).';
         } elseif ($assetInput !== '' && man_asset_code_exists($assetInput, $id)) {
             $error = 'O código de identificação ' . man_asset_code_format($assetInput) . ' já está em uso por outro equipamento.';
+        } elseif (($acqDate !== null && !manDataValida($acqDate)) || ($installationDate !== null && !manDataValida($installationDate))) {
+            $error = 'Data de aquisição ou de instalação inválida. Confira o dia e o ano (4 dígitos, de 1900 a 2100).';
         }
 
         if ($error !== null) {
@@ -272,7 +274,7 @@ elseif ($action === 'edit'):
                 <div class="col-md-4"><label class="form-label">Fabricante</label><input type="text" class="form-control" name="manufacturer" value="<?php echo e($eq['manufacturer'] ?? ''); ?>"></div>
                 <div class="col-md-4"><label class="form-label">Modelo</label><input type="text" class="form-control" name="model" value="<?php echo e($eq['model'] ?? ''); ?>"></div>
                 <div class="col-md-4"><label class="form-label">Nº Série</label><input type="text" class="form-control" name="serial_number" value="<?php echo e($eq['serial_number'] ?? ''); ?>"></div>
-                <div class="col-md-4"><label class="form-label">Data Aquisição</label><input type="date" class="form-control" name="acquisition_date" value="<?php echo e($eq['acquisition_date'] ?? ''); ?>"></div>
+                <div class="col-md-4"><label class="form-label">Data Aquisição</label><input type="date" class="form-control" name="acquisition_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($eq['acquisition_date'] ?? ''); ?>"></div>
                 <div class="col-md-4">
                     <label class="form-label">Setor</label>
                     <select class="form-select" name="sector_id"><option value="">Selecione...</option>
@@ -298,7 +300,7 @@ elseif ($action === 'edit'):
                     </select>
                 </div>
                 <div class="col-12"><label class="form-label">Descrição</label><textarea class="form-control" name="description" rows="3"><?php echo e($eq['description'] ?? ''); ?></textarea></div>
-                <div class="col-md-4"><label class="form-label">Data de Instalação</label><input type="date" class="form-control" name="installation_date" value="<?php echo e($eq['installation_date'] ?? ''); ?>"></div>
+                <div class="col-md-4"><label class="form-label">Data de Instalação</label><input type="date" class="form-control" name="installation_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($eq['installation_date'] ?? ''); ?>"></div>
                 <div class="col-md-4"><label class="form-label">Vida Útil (anos)</label><input type="number" class="form-control" name="useful_life_years" min="0" value="<?php echo e($eq['useful_life_years'] ?? ''); ?>"></div>
             </div>
             <button type="submit" class="btn btn-primary mt-3"><i class="bi bi-check-lg me-1"></i> Salvar</button>
@@ -507,7 +509,7 @@ else:
                         <div class="col-md-4"><label class="form-label">Fabricante</label><input type="text" class="form-control" name="manufacturer"></div>
                         <div class="col-md-4"><label class="form-label">Modelo</label><input type="text" class="form-control" name="model"></div>
                         <div class="col-md-4"><label class="form-label">Nº Série</label><input type="text" class="form-control" name="serial_number"></div>
-                        <div class="col-md-4"><label class="form-label">Data Aquisição</label><input type="date" class="form-control" name="acquisition_date"></div>
+                        <div class="col-md-4"><label class="form-label">Data Aquisição</label><input type="date" class="form-control" name="acquisition_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>"></div>
                         <div class="col-md-4">
                             <label class="form-label">Setor</label>
                             <select class="form-select" name="sector_id"><option value="">Selecione...</option>
@@ -532,7 +534,7 @@ else:
                                 <?php foreach ($statusLabels as $k=>$v): ?><option value="<?php echo $k; ?>"><?php echo $v; ?></option><?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-md-2"><label class="form-label">Instalação</label><input type="date" class="form-control" name="installation_date"></div>
+                        <div class="col-md-2"><label class="form-label">Instalação</label><input type="date" class="form-control" name="installation_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>"></div>
                         <div class="col-md-2"><label class="form-label">Vida útil (anos)</label><input type="number" class="form-control" name="useful_life_years" min="0"></div>
                         <div class="col-12"><label class="form-label">Descrição</label><textarea class="form-control" name="description" rows="3"></textarea></div>
                     </div>

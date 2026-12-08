@@ -12,7 +12,7 @@
                         <?= Csrf::field() ?>
                         <div class="row g-2">
                             <div class="col-md-6 mb-2"><label class="form-label small required">Categoria</label><select name="category" class="form-select form-select-sm" required><?php foreach (Complaint::CATEGORIES as $k => $l): ?><option value="<?= $k ?>"><?= Sanitize::e($l) ?></option><?php endforeach; ?></select></div>
-                            <div class="col-md-6 mb-2"><label class="form-label small">Quando ocorreu</label><input type="date" name="occurred_at" class="form-control form-control-sm" max="<?= date('Y-m-d') ?>"></div>
+                            <div class="col-md-6 mb-2"><label class="form-label small">Quando ocorreu</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" name="occurred_at" class="form-control form-control-sm" max="<?= date('Y-m-d') ?>"></div>
                         </div>
                         <div class="mb-2"><label class="form-label small required">Assunto</label><input name="subject" class="form-control form-control-sm" required maxlength="200"></div>
                         <div class="mb-2"><label class="form-label small required">Relato</label><textarea name="body" class="form-control form-control-sm" rows="6" required minlength="20" maxlength="20000" placeholder="Descreva o que aconteceu, com o máximo de detalhes que puder (o quê, quando, onde, quem presenciou)."></textarea></div>

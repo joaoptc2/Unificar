@@ -27,6 +27,8 @@ if (manPostIsValid()) {
 
         if ($title === '') {
             flash('error', 'Título é obrigatório.');
+        } elseif ($scheduledDate !== null && !manDataValida($scheduledDate)) {
+            flash('error', 'Data agendada inválida. Confira o dia e o ano (4 dígitos, de 1900 a 2100).');
         } else {
             try {
                 $osNumber = generateOsNumber();
@@ -68,6 +70,8 @@ if (manPostIsValid()) {
 
         if ($title === '') {
             flash('error', 'Título é obrigatório.');
+        } elseif ($scheduledDate !== null && !manDataValida($scheduledDate)) {
+            flash('error', 'Data agendada inválida. Confira o dia e o ano (4 dígitos, de 1900 a 2100).');
         } else {
             try {
                 $photoPath = null;
@@ -338,7 +342,7 @@ if ($action === 'edit'):
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Data Prevista</label>
-                    <input type="date" class="form-control" name="scheduled_date" value="<?php echo e($os['scheduled_date'] ?? ''); ?>">
+                    <input type="date" class="form-control" name="scheduled_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($os['scheduled_date'] ?? ''); ?>">
                 </div>
                 <div class="col-12">
                     <label class="form-label">Descrição</label>
@@ -820,7 +824,7 @@ else:
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Data Prevista</label>
-                            <input type="date" class="form-control" name="scheduled_date">
+                            <input type="date" class="form-control" name="scheduled_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>">
                         </div>
                         <div class="col-12">
                             <label class="form-label">Descrição</label>

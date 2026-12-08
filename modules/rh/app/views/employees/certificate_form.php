@@ -19,7 +19,7 @@
                     <div class="row g-3">
                         <div class="col-md-4">
                             <label class="form-label required">Data do Atestado</label>
-                            <input type="date" name="issue_date" class="form-control" required>
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="issue_date" class="form-control" required>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label required">Dias de Afastamento</label>

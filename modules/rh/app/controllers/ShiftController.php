@@ -153,8 +153,12 @@ class ShiftController
     private function buildMonthly(): array
     {
         $deptId = Sanitize::int($_GET['department'] ?? 0);
-        $mes = (string) ($_GET['mes'] ?? '');
-        if (!preg_match('/^\d{4}-\d{2}$/', $mes)) {
+        $mes = is_string($_GET['mes'] ?? null) ? $_GET['mes'] : '';
+        // Mês de calendário com ano de 4 dígitos a partir de 1900 (o campo
+        // type="month" manda 0027-01 quando se digita o ano com 2 dígitos, e
+        // 2027-13 caía em 01/1970). Itens D10/D11 da análise do legado.
+        if (!preg_match('/^(\d{4})-(\d{2})$/', $mes, $mm)
+            || (int) $mm[1] < 1900 || (int) $mm[2] < 1 || (int) $mm[2] > 12) {
             $mes = date('Y-m');
         }
         $primeiro = $mes . '-01';

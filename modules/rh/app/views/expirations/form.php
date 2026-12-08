@@ -67,12 +67,12 @@ $formAction = $isEdit ? 'index.php?m=rh&page=expirations&action=update' : 'index
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Data de Emissão</label>
-                            <input type="date" name="issue_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="issue_date" class="form-control"
                                    value="<?= Sanitize::e($expiration['issue_date'] ?? '') ?>">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label required">Data de Vencimento</label>
-                            <input type="date" name="expiry_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="expiry_date" class="form-control"
                                    value="<?= Sanitize::e($expiration['expiry_date'] ?? '') ?>" required>
                         </div>
                         <div class="col-md-4">

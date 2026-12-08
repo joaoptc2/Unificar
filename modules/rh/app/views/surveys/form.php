@@ -51,8 +51,8 @@ $qJson = array_map(fn ($q) => [
                                 <option value="encerrada" <?= ($survey['status'] ?? '') === 'encerrada' ? 'selected' : '' ?>>Encerrada</option>
                             </select>
                         </div>
-                        <div class="col-6"><label class="form-label">Início</label><input type="date" name="starts_at" class="form-control" value="<?= Sanitize::e($survey['starts_at'] ?? '') ?>"></div>
-                        <div class="col-6"><label class="form-label">Fim</label><input type="date" name="ends_at" class="form-control" value="<?= Sanitize::e($survey['ends_at'] ?? '') ?>"></div>
+                        <div class="col-6"><label class="form-label">Início</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="starts_at" class="form-control" value="<?= Sanitize::e($survey['starts_at'] ?? '') ?>"></div>
+                        <div class="col-6"><label class="form-label">Fim</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="ends_at" class="form-control" value="<?= Sanitize::e($survey['ends_at'] ?? '') ?>"></div>
                     </div>
                 </div>
             </div>

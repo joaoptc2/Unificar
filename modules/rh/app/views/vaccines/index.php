@@ -18,7 +18,7 @@ $visiveis = array_filter($catalog, fn ($v) => (int) $v['applies_to_all'] === 1);
 </div>
 
 <div class="row g-2 mb-3">
-    <?php foreach (['vencida' => 'danger', 'vencendo' => 'warning', 'incompleta' => 'info', 'pendente' => 'secondary', 'em_dia' => 'success'] as $k => $cor): ?>
+    <?php foreach (['vencida' => 'danger', 'vencendo' => 'warning', 'incompleta' => 'info', 'pendente' => 'secondary', 'em_dia' => 'success', 'nao_respondedor' => 'dark'] as $k => $cor): ?>
     <div class="col-6 col-md"><a class="card stat-card shadow-sm text-decoration-none" href="index.php?m=rh&page=vaccines&status=<?= $k ?>">
         <div class="card-body py-2 text-center"><div class="stat-value text-<?= $cor ?> fs-4"><?= (int) $totais[$k] ?></div><div class="stat-label"><?= Vaccine::STATUS_LABELS[$k] ?></div></div></a></div>
     <?php endforeach; ?>
@@ -47,11 +47,11 @@ $visiveis = array_filter($catalog, fn ($v) => (int) $v['applies_to_all'] === 1);
     <td class="text-nowrap"><a href="index.php?m=rh&page=employees&action=show&id=<?= (int) $e['id'] ?>#tabVacinas" class="fw-semibold text-decoration-none"><?= Sanitize::e($e['full_name']) ?></a>
         <?php if ($e['department_name']): ?><small class="text-muted d-block"><?= Sanitize::e($e['department_name']) ?></small><?php endif; ?></td>
     <?php foreach ($visiveis as $v): $ev = $r['eval'][(int) $v['id']]; ?>
-        <td class="text-center"><span class="badge <?= Vaccine::badge($ev['status']) ?>" title="<?= Sanitize::e(Vaccine::STATUS_LABELS[$ev['status']]) ?><?= $ev['valid_until'] ? ' · válida até ' . Sanitize::formatDate($ev['valid_until']) : '' ?>"><?= $ev['status'] === 'nao_aplica' ? 'n/a' : ($ev['status'] === 'incompleta' ? $ev['doses'] . '/' . $ev['doses_total'] : ($ev['status'] === 'em_dia' ? '✓' : ($ev['status'] === 'pendente' ? '—' : ($ev['status'] === 'vencendo' ? '!' : '✗')))) ?></span><?php if ($ev['unverified']): ?> <span class="badge bg-info text-dark" title="comprovante enviado pelo funcionário, aguardando validação">validar</span><?php endif; ?></td>
+        <td class="text-center"><span class="badge <?= Vaccine::badge($ev['status']) ?>" title="<?= Sanitize::e(Vaccine::STATUS_LABELS[$ev['status']]) ?><?= $ev['valid_until'] ? ' · válida até ' . Sanitize::formatDate($ev['valid_until']) : '' ?>"><?= $ev['status'] === 'nao_aplica' ? 'n/a' : ($ev['status'] === 'incompleta' ? $ev['doses'] . '/' . $ev['doses_total'] : ($ev['status'] === 'em_dia' ? '✓' : ($ev['status'] === 'pendente' ? '—' : ($ev['status'] === 'vencendo' ? '!' : ($ev['status'] === 'nao_respondedor' ? 'NR' : '✗'))))) ?></span><?php if ($ev['unverified']): ?> <span class="badge bg-info text-dark" title="comprovante enviado pelo funcionário, aguardando validação">validar</span><?php endif; ?></td>
     <?php endforeach; ?>
     <td class="text-center small text-muted"><?php $outras = array_filter($r['eval'], fn ($x) => (int) $x['vaccine']['applies_to_all'] === 0 && $x['status'] !== 'nao_aplica'); echo $outras ? count($outras) : '—'; ?></td>
 </tr>
 <?php endforeach; ?>
 <?php if (empty($rows)): ?><tr><td colspan="<?= count($visiveis) + 2 ?>" class="text-center text-muted py-4">Nenhum funcionário com esses filtros.</td></tr><?php endif; ?>
 </tbody></table></div></div>
-<div class="card-footer small text-muted">Legenda: ✓ em dia · ! vencendo (≤ <?= Vaccine::ALERT_DAYS ?> dias; reforços de 5/10 anos: ≤ <?= Vaccine::ALERT_DAYS_LONG ?>) · ✗ vencida · n/n esquema incompleto · — pendente · n/a não se aplica (dispensa).</div></div>
+<div class="card-footer small text-muted">Legenda: ✓ em dia · ! vencendo (≤ <?= Vaccine::ALERT_DAYS ?> dias; reforços de 5/10 anos: ≤ <?= Vaccine::ALERT_DAYS_LONG ?>) · ✗ vencida · n/n esquema incompleto (ou sorologia pendente) · — pendente · n/a não se aplica (dispensa) · NR não respondedor (suscetível: não vacinar mais; conduta pós-exposição em acidente).</div></div>

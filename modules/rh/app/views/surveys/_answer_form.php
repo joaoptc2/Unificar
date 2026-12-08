@@ -67,7 +67,7 @@
                     <input type="number" step="any" name="answers[<?= $qid ?>]" class="form-control" style="max-width:220px">
                     <?php break;
                 case 'date': ?>
-                    <input type="date" name="answers[<?= $qid ?>]" class="form-control" style="max-width:220px">
+                    <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="answers[<?= $qid ?>]" class="form-control" style="max-width:220px">
                     <?php break;
                 default: ?>
                     <textarea name="answers[<?= $qid ?>]" class="form-control" rows="3" maxlength="4000"></textarea>

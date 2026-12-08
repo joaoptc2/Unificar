@@ -55,7 +55,7 @@ $formAction = $isEdit ? 'index.php?m=rh&page=schedules&action=update' : 'index.p
                         </div>
                         <div class="col-md-4">
                             <label class="form-label required">Data</label>
-                            <input type="date" name="event_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="event_date" class="form-control"
                                    value="<?= Sanitize::e($schedule['event_date'] ?? date('Y-m-d')) ?>" required>
                         </div>
                         <div class="col-md-4">

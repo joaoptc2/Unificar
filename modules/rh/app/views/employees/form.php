@@ -37,7 +37,7 @@ $formAction = $isEdit ? 'index.php?m=rh&page=employees&action=update' : 'index.p
                         </div>
                         <div class="col-md-3">
                             <label class="form-label required">Data de Nascimento</label>
-                            <input type="date" name="birth_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="birth_date" class="form-control"
                                    value="<?= Sanitize::e($employee['birth_date'] ?? '') ?>" required>
                         </div>
                         <div class="col-md-2">
@@ -169,7 +169,7 @@ $formAction = $isEdit ? 'index.php?m=rh&page=employees&action=update' : 'index.p
                         </div>
                         <div class="col-md-3">
                             <label class="form-label required">Data de Admissão</label>
-                            <input type="date" name="admission_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="admission_date" class="form-control"
                                    value="<?= Sanitize::e($employee['admission_date'] ?? '') ?>" required>
                         </div>
                         <div class="col-md-3">
@@ -193,17 +193,17 @@ $formAction = $isEdit ? 'index.php?m=rh&page=employees&action=update' : 'index.p
                         </div>
                         <div class="col-md-3" id="terminationDateGroup" style="<?= ($employee['status'] ?? '') === 'desligado' ? '' : 'display:none' ?>">
                             <label class="form-label">Data de Desligamento</label>
-                            <input type="date" name="termination_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="termination_date" class="form-control"
                                    value="<?= Sanitize::e($employee['termination_date'] ?? '') ?>">
                         </div>
                         <div class="col-md-3" id="leaveDateGroup" style="<?= ($employee['status'] ?? '') === 'afastado' ? '' : 'display:none' ?>">
                             <label class="form-label">Data de Afastamento</label>
-                            <input type="date" name="leave_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="leave_date" class="form-control"
                                    value="<?= Sanitize::e($employee['leave_date'] ?? '') ?>">
                         </div>
                         <div class="col-md-3" id="returnDateGroup" style="<?= ($employee['status'] ?? '') === 'afastado' ? '' : 'display:none' ?>">
                             <label class="form-label">Data de Retorno</label>
-                            <input type="date" name="return_date" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="return_date" class="form-control"
                                    value="<?= Sanitize::e($employee['return_date'] ?? '') ?>">
                         </div>
                     </div>
@@ -239,7 +239,7 @@ $formAction = $isEdit ? 'index.php?m=rh&page=employees&action=update' : 'index.p
                         </div>
                         <div class="col-md-4" id="councilExpiryGroup" style="<?= $currentCouncil === 'N/A' ? 'display:none' : '' ?>">
                             <label class="form-label">Validade da Carteira</label>
-                            <input type="date" name="council_expiry" class="form-control"
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="council_expiry" class="form-control"
                                    value="<?= Sanitize::e($employee['council_expiry'] ?? '') ?>">
                             <small class="text-muted">Gera um vencimento automático ao cadastrar.</small>
                         </div>
@@ -258,12 +258,12 @@ $formAction = $isEdit ? 'index.php?m=rh&page=employees&action=update' : 'index.p
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label required">Último exame realizado</label>
-                            <input type="date" name="aso_admissional_date" class="form-control" required
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="aso_admissional_date" class="form-control" required
                                    value="<?= Sanitize::e($employee['aso_admissional_date'] ?? '') ?>">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label required">Próximo exame</label>
-                            <input type="date" name="aso_next_date" class="form-control" required
+                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="aso_next_date" class="form-control" required
                                    value="<?= Sanitize::e($employee['aso_next_date'] ?? '') ?>">
                             <small class="text-muted">Gera um vencimento automático ao cadastrar.</small>
                         </div>

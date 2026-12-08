@@ -187,10 +187,10 @@ require __DIR__ . '/_top.php';
                         <form method="POST" action="index.php?m=rh&page=vacations&action=request" id="vacForm">
                             <?= Csrf::field() ?>
                             <div class="row g-2">
-                                <div class="col-6"><label class="form-label small">Período aquisitivo — início</label><input type="date" name="period_start" class="form-control form-control-sm"></div>
-                                <div class="col-6"><label class="form-label small">Período aquisitivo — fim</label><input type="date" name="period_end" class="form-control form-control-sm"></div>
-                                <div class="col-6"><label class="form-label small required">Início das férias</label><input type="date" name="start_date" id="vacStart" class="form-control form-control-sm" required min="<?= $today ?>"></div>
-                                <div class="col-6"><label class="form-label small required">Fim das férias</label><input type="date" name="end_date" id="vacEnd" class="form-control form-control-sm" required min="<?= $today ?>"></div>
+                                <div class="col-6"><label class="form-label small">Período aquisitivo — início</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="period_start" class="form-control form-control-sm"></div>
+                                <div class="col-6"><label class="form-label small">Período aquisitivo — fim</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="period_end" class="form-control form-control-sm"></div>
+                                <div class="col-6"><label class="form-label small required">Início das férias</label><input type="date" max="<?= Sanitize::DATE_MAX ?>" name="start_date" id="vacStart" class="form-control form-control-sm" required min="<?= $today ?>"></div>
+                                <div class="col-6"><label class="form-label small required">Fim das férias</label><input type="date" max="<?= Sanitize::DATE_MAX ?>" name="end_date" id="vacEnd" class="form-control form-control-sm" required min="<?= $today ?>"></div>
                                 <div class="col-6"><label class="form-label small">Dias de gozo</label><input type="text" id="vacDays" class="form-control form-control-sm" value="—" readonly></div>
                                 <div class="col-6"><label class="form-label small">Vender dias (abono)</label><input type="number" name="sold_days" class="form-control form-control-sm" min="0" max="10" value="0"></div>
                                 <div class="col-12"><label class="form-label small">Observação</label><textarea name="notes" class="form-control form-control-sm" rows="2" maxlength="1000" placeholder="Ex.: viagem em família, preferência por parcelamento…"></textarea></div>

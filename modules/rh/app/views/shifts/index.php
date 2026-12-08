@@ -39,7 +39,7 @@
             <?php foreach ($employees as $e): ?><option value="<?= $e['id'] ?>"><?= Sanitize::e($e['full_name']) ?></option><?php endforeach; ?>
         </select>
     </div>
-    <div class="col-md-2"><label class="form-label small">Data</label><input type="date" name="shift_date" class="form-control form-control-sm" required value="<?= $weekStart ?>"></div>
+    <div class="col-md-2"><label class="form-label small">Data</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="shift_date" class="form-control form-control-sm" required value="<?= $weekStart ?>"></div>
     <div class="col-md-1"><label class="form-label small">Inicio</label><input type="time" name="start_time" class="form-control form-control-sm" required value="07:00"></div>
     <div class="col-md-1"><label class="form-label small">Fim</label><input type="time" name="end_time" class="form-control form-control-sm" required value="19:00"></div>
     <div class="col-md-2">

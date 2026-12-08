@@ -489,6 +489,10 @@ if ($action === 'plans') {
     $filterType   = $_GET['type'] ?? '';
     $filterFrom   = $_GET['from'] ?? date('Y-m-d', strtotime('-30 days'));
     $filterTo     = $_GET['to']   ?? date('Y-m-d');
+    // Data fora de AAAA-MM-DD de calendário (ano de 1900 a 2100) não filtra:
+    // vale como o campo em branco (itens D10/D11 da análise do legado).
+    $filterFrom   = is_string($filterFrom) && manDataValida($filterFrom) ? $filterFrom : '';
+    $filterTo     = is_string($filterTo) && manDataValida($filterTo) ? $filterTo : '';
 
     $where  = ['ce.hospital_id = ?'];
     $params = [$hid];
@@ -559,8 +563,8 @@ if ($action === 'plans') {
             <input type="hidden" name="m" value="manutencao"><input type="hidden" name="page" value="cleaning">
             <div class="col-md-3"><label class="form-label">Setor</label><select class="form-select" name="sector_id"><option value="0">Todos</option><?php foreach ($sectors as $s): ?><option value="<?php echo $s['id']; ?>" <?php echo $filterSector===(int)$s['id']?'selected':''; ?>><?php echo e($s['name']); ?></option><?php endforeach; ?></select></div>
             <div class="col-md-2"><label class="form-label">Tipo</label><select class="form-select" name="type"><option value="">Todos</option><?php foreach ($typeLabels as $k2 => $v): ?><option value="<?php echo $k2; ?>" <?php echo $filterType===$k2?'selected':''; ?>><?php echo $v; ?></option><?php endforeach; ?></select></div>
-            <div class="col-md-2"><label class="form-label">De</label><input type="date" class="form-control" name="from" value="<?php echo e($filterFrom); ?>"></div>
-            <div class="col-md-2"><label class="form-label">Até</label><input type="date" class="form-control" name="to" value="<?php echo e($filterTo); ?>"></div>
+            <div class="col-md-2"><label class="form-label">De</label><input type="date" class="form-control" name="from" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($filterFrom); ?>"></div>
+            <div class="col-md-2"><label class="form-label">Até</label><input type="date" class="form-control" name="to" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($filterTo); ?>"></div>
             <div class="col-md-3 d-flex gap-1"><button class="btn btn-primary btn-sm"><i class="bi bi-search"></i></button><a class="btn btn-outline-secondary btn-sm" href="<?php echo url('cleaning'); ?>"><i class="bi bi-x-lg"></i></a></div>
         </form>
     </div>

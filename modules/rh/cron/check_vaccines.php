@@ -42,14 +42,17 @@ try {
             $nome = $x['vaccine']['name'];
             $quando = $x['valid_until'] ? Sanitize::formatDate($x['valid_until']) : '';
             $titulo = ($x['status'] === 'vencida' ? 'Vacina vencida: ' : 'Vacina vencendo: ') . $nome;
-            $msg = $e['full_name'] . ' — ' . $nome . ($x['status'] === 'vencida' ? ' venceu em ' : ' vence em ') . $quando . '.';
+            // Sem validade (data da última dose inválida, D6): a nota diz o que corrigir.
+            $msg = $e['full_name'] . ' — ' . $nome . ($quando === ''
+                ? ': ' . ($x['note'] ?? 'confira o registro da última dose.')
+                : ($x['status'] === 'vencida' ? ' venceu em ' : ' vence em ') . $quando . '.');
             foreach ($rhUsers as $uid) {
                 Core\Notifications::add((int) $uid, $titulo, $msg, 'index.php?m=rh&page=employees&action=show&id=' . $eid . '#tabVacinas',
                     $x['status'] === 'vencida' ? 'warning' : 'info', 'rh');
                 $avisos++;
             }
             if (!empty($e['user_id'])) {
-                Core\Notifications::add((int) $e['user_id'], $titulo, 'Sua vacina ' . $nome . ($x['status'] === 'vencida' ? ' venceu em ' : ' vence em ') . $quando . '. Envie o comprovante da renovação pela Minha Área.',
+                Core\Notifications::add((int) $e['user_id'], $titulo, 'Sua vacina ' . $nome . ($quando === '' ? ' precisa ser conferida pelo RH' : ($x['status'] === 'vencida' ? ' venceu em ' : ' vence em ') . $quando) . '. Envie o comprovante da renovação pela Minha Área.',
                     'index.php?m=rh&page=my&tab=vacinas', 'warning', 'rh');
             }
             $db->prepare("UPDATE rh_employee_vaccines SET {$col} = NOW() WHERE id = ?")->execute([(int) $dose['id']]);

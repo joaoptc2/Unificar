@@ -234,7 +234,7 @@
                                         </div>
                                         <div class="col-sm-6">
                                             <label class="form-label small mb-1" for="sh_date">Vigência a partir de</label>
-                                            <input type="date" class="form-control form-control-sm" id="sh_date"
+                                            <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" class="form-control form-control-sm" id="sh_date"
                                                    name="effective_date" value="<?= date('Y-m-d') ?>" required>
                                         </div>
                                         <div class="col-12">

@@ -42,6 +42,10 @@ if (manPostIsValid()) {
             flash('error', 'Equipamento, data da calibração e próxima data são obrigatórios.');
             redirect(url('calibration'));
         }
+        if (!manDataValida($calibrationDate) || !manDataValida($nextDate)) {
+            flash('error', 'Data da calibração ou próxima calibração inválida. Confira o dia e o ano (4 dígitos, de 1900 a 2100).');
+            redirect(url('calibration'));
+        }
 
         // Valida que o equipamento pertence ao hospital
         $eq = db()->prepare("SELECT id FROM man_equipment WHERE id = ? AND hospital_id = ?");
@@ -229,8 +233,8 @@ if ($action === 'execute'):
                     <label class="form-label">Equipamento</label>
                     <input type="text" class="form-control" value="<?php echo e($execEq['name'] . ($execEq['code'] ? ' (' . $execEq['code'] . ')' : '')); ?>" readonly>
                 </div>
-                <div class="col-md-6"><label class="form-label required">Data da calibração</label><input type="date" class="form-control" name="calibration_date" value="<?php echo date('Y-m-d'); ?>" required></div>
-                <div class="col-md-6"><label class="form-label required">Próxima calibração</label><input type="date" class="form-control" name="next_date" required></div>
+                <div class="col-md-6"><label class="form-label required">Data da calibração</label><input type="date" class="form-control" name="calibration_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo date('Y-m-d'); ?>" required></div>
+                <div class="col-md-6"><label class="form-label required">Próxima calibração</label><input type="date" class="form-control" name="next_date" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" required></div>
                 <div class="col-md-6"><label class="form-label">Órgão/Empresa</label><input type="text" class="form-control" name="responsible_body"></div>
                 <div class="col-md-6"><label class="form-label">Responsável técnico</label><input type="text" class="form-control" name="responsible_person"></div>
                 <div class="col-md-6">
@@ -468,11 +472,11 @@ foreach ($rows as $r):
                         </div>
                         <div class="col-md-6">
                             <label class="form-label required">Data da calibração</label>
-                            <input type="date" name="calibration_date" class="form-control" required>
+                            <input type="date" name="calibration_date" class="form-control" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" required>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label required">Próxima calibração</label>
-                            <input type="date" name="next_date" class="form-control" required>
+                            <input type="date" name="next_date" class="form-control" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" required>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Órgão/Empresa</label>
@@ -543,11 +547,11 @@ foreach ($rows as $r):
                         </div>
                         <div class="col-md-6">
                             <label class="form-label required">Data da calibração</label>
-                            <input type="date" name="calibration_date" class="form-control" value="<?php echo e($r['calibration_date']); ?>" required>
+                            <input type="date" name="calibration_date" class="form-control" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($r['calibration_date']); ?>" required>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label required">Próxima calibração</label>
-                            <input type="date" name="next_date" class="form-control" value="<?php echo e($r['next_date']); ?>" required>
+                            <input type="date" name="next_date" class="form-control" min="<?php echo MAN_DATA_MIN; ?>" max="<?php echo MAN_DATA_MAX; ?>" value="<?php echo e($r['next_date']); ?>" required>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Órgão/Empresa</label>

@@ -34,7 +34,7 @@ $linkBase = 'index.php?m=rh&page=shifts&action=monthly&mes=';
             <input type="hidden" name="action" value="monthly">
             <div class="col-sm-4 col-md-3">
                 <label class="form-label small mb-1" for="f_mes">Mês</label>
-                <input type="month" class="form-control form-control-sm" id="f_mes" name="mes" value="<?= Sanitize::e($mes) ?>">
+                <input type="month" class="form-control form-control-sm" id="f_mes" name="mes" min="<?= substr(Sanitize::DATE_MIN, 0, 7) ?>" max="<?= substr(Sanitize::DATE_MAX, 0, 7) ?>" value="<?= Sanitize::e($mes) ?>">
             </div>
             <div class="col-sm-5 col-md-4">
                 <label class="form-label small mb-1" for="f_dept">Setor</label>

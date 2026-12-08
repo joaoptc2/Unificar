@@ -852,9 +852,13 @@ CREATE TABLE IF NOT EXISTS rh_vaccines (
     doses_total     TINYINT UNSIGNED NOT NULL DEFAULT 1,
     schedule        VARCHAR(200) NULL COMMENT 'esquema em texto (ex.: 3 doses: 0, 1 e 6 meses)',
     next_dose_days  SMALLINT UNSIGNED NULL COMMENT 'prazo padrão até a próxima dose do esquema',
+    dose_schedule_days       VARCHAR(100) NULL COMMENT 'dia recomendado de cada dose contado da 1ª (ex.: 0,30,180); vazio = prazo único',
+    dose_min_gap_days        VARCHAR(100) NULL COMMENT 'intervalo mínimo desde a dose anterior (ex.: 0,30,60)',
+    dose_min_from_first_days VARCHAR(100) NULL COMMENT 'intervalo mínimo desde a 1ª dose (ex.: 0,30,120)',
     booster_months  SMALLINT UNSIGNED NULL COMMENT 'validade/reforço; NULL = sem reforço',
     validity_rule   VARCHAR(255) NULL,
     serology        VARCHAR(120) NULL COMMENT 'sorologia associada (ex.: anti-HBs)',
+    serology_required TINYINT(1) NULL COMMENT '1 = esquema completo só fica em dia com sorologia reagente; NULL = não configurado (vale 0)',
     applies_to_all  TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '0 = só aparece se registrada',
     notes           TEXT         NULL,
     sources         TEXT         NULL,
@@ -866,12 +870,13 @@ CREATE TABLE IF NOT EXISTS rh_vaccines (
 
 -- ---- Vacinação: registros por funcionário ----------------------------------
 -- kind: dose (aplicação), dispensa (contraindicação/imune/não se aplica),
--- sorologia (resultado de exame, ex.: anti-HBs reagente).
+-- sorologia (resultado de exame, ex.: anti-HBs reagente), esquema_previo
+-- (esquema básico completo comprovado sem datas, ex.: dT da infância).
 CREATE TABLE IF NOT EXISTS rh_employee_vaccines (
     id                    INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     employee_id           INT UNSIGNED NOT NULL,
     vaccine_id            INT UNSIGNED NOT NULL,
-    kind                  ENUM('dose','dispensa','sorologia') NOT NULL DEFAULT 'dose',
+    kind                  ENUM('dose','dispensa','sorologia','esquema_previo') NOT NULL DEFAULT 'dose',
     dose_number           TINYINT UNSIGNED NULL,
     dose_label            VARCHAR(40)  NULL COMMENT 'ex.: 1ª dose, Reforço, Anual',
     applied_at            DATE         NULL,
@@ -1007,6 +1012,19 @@ INSERT IGNORE INTO rh_vaccines (`key`, name, category, target, doses_total, sche
  'Esquema completo = protegido; sem regra automática de vencimento.', NULL, 0,
  'Incluída por completude do calendário SBIm; não obrigatória nem ocupacional.',
  'SBIm adulto 2026/27', 14);
+
+-- Calendário por dose e sorologia obrigatória (os mesmos UPDATE da migração
+-- 022): hepatite B 0-1-6 meses com os mínimos do PNI (1, 2 e 4 meses), HPV
+-- 0, 2 e 6 meses (mínimos 1, 3 e 5 meses), anti-HBs obrigatório. Só onde
+-- ainda não foi configurado (a CCIH ajusta no catálogo).
+UPDATE rh_vaccines SET dose_schedule_days = '0,30,180', dose_min_gap_days = '0,30,60', dose_min_from_first_days = '0,30,120'
+ WHERE `key` = 'hepatite_b' AND doses_total = 3 AND (next_dose_days = 30 OR next_dose_days IS NULL)
+   AND dose_schedule_days IS NULL AND dose_min_gap_days IS NULL AND dose_min_from_first_days IS NULL;
+UPDATE rh_vaccines SET dose_schedule_days = '0,60,180', dose_min_gap_days = '0,30,90', dose_min_from_first_days = '0,30,150'
+ WHERE `key` = 'hpv' AND doses_total = 3 AND (next_dose_days = 60 OR next_dose_days IS NULL)
+   AND dose_schedule_days IS NULL AND dose_min_gap_days IS NULL AND dose_min_from_first_days IS NULL;
+UPDATE rh_vaccines SET serology_required = 1
+ WHERE `key` = 'hepatite_b' AND serology_required IS NULL AND serology IS NOT NULL AND TRIM(serology) <> '';
 
 
 SET FOREIGN_KEY_CHECKS = 1;

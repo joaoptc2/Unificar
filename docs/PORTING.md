@@ -22,7 +22,10 @@ O front controller (`/index.php?m=<slug>&...`) executa, nesta ordem:
 Variáveis de sessão garantidas pelo núcleo após login:
 `user_id`, `user_name`, `user_email`, `user_avatar`, `is_global_admin`,
 `hospital_id` (unidade padrão, para os módulos multi-unidade legados),
-`hospital_name`, `login_time`, `csrf_token`.
+`hospital_name`, `login_time`, `csrf_token`. `is_global_admin` é só uma
+cópia, refeita a cada requisição a partir do banco: para decidir acesso use
+`Core\Auth::isGlobalAdmin()` (lê a linha de `users` da requisição, então
+rebaixar ou promover alguém vale na hora).
 
 **A sessão NÃO contém `user_role`** — papel é por módulo, via
 `$GLOBALS['MODULE_ROLE']` (já definido a cada request).

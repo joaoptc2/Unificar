@@ -8,7 +8,7 @@ $abertas = array_filter($vaccineRequests, fn ($r) => in_array($r['status'], ['ab
     <?php if ($aguardando): ?><div class="alert alert-info py-2 small"><i class="bi bi-hourglass-split me-1"></i> <?= $aguardando ?> comprovante(s) enviado(s) pelo funcionário aguardando validação.</div><?php endif; ?>
     <?php if ($canEdit): ?>
     <div class="d-flex flex-wrap gap-2 mb-3">
-        <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#vacForm"><i class="bi bi-plus-lg me-1"></i> Registrar dose / dispensa / sorologia</button>
+        <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#vacForm"><i class="bi bi-plus-lg me-1"></i> Registrar dose / dispensa / sorologia / esquema anterior</button>
         <form method="POST" action="index.php?m=rh&page=vaccines&action=request_all" class="d-inline"><?= Csrf::field() ?><input type="hidden" name="employee_id" value="<?= $eid ?>"><input type="hidden" name="include_pending" value="1">
             <button class="btn btn-outline-warning btn-sm" data-confirm="Solicitar ao funcionário os comprovantes de todas as vacinas vencidas, vencendo ou pendentes?"><i class="bi bi-send me-1"></i> Solicitar regularização de tudo</button></form>
     </div>
@@ -17,22 +17,31 @@ $abertas = array_filter($vaccineRequests, fn ($r) => in_array($r['status'], ['ab
             <?= Csrf::field() ?><input type="hidden" name="employee_id" value="<?= $eid ?>">
             <div class="col-md-5"><label class="form-label small required">Vacina</label><select name="vaccine_id" class="form-select form-select-sm" required>
                 <?php foreach ($vaccineEval as $x): ?><option value="<?= (int) $x['vaccine']['id'] ?>"><?= Sanitize::e($x['vaccine']['name']) ?></option><?php endforeach; ?></select></div>
-            <div class="col-md-3"><label class="form-label small">Tipo</label><select name="kind" class="form-select form-select-sm" id="vacKind"><option value="dose">Dose aplicada</option><option value="sorologia">Sorologia (exame)</option><option value="dispensa">Dispensa / não se aplica</option></select></div>
-            <div class="col-md-2"><label class="form-label small">Data</label><input type="date" name="applied_at" class="form-control form-control-sm" max="<?= date('Y-m-d') ?>"></div>
+            <div class="col-md-3"><label class="form-label small">Tipo</label><select name="kind" class="form-select form-select-sm" id="vacKind"><option value="dose">Dose aplicada</option><option value="sorologia">Sorologia (exame)</option><option value="dispensa">Dispensa / não se aplica</option><option value="esquema_previo"><?= Sanitize::e(Vaccine::PRIOR_SCHEME_LABEL) ?></option></select></div>
+            <div class="col-md-2"><label class="form-label small">Data</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" name="applied_at" class="form-control form-control-sm" max="<?= date('Y-m-d') ?>"></div>
             <div class="col-md-2"><label class="form-label small">Dose nº</label><input type="number" name="dose_number" class="form-control form-control-sm" min="1" max="20" placeholder="auto"></div>
             <div class="col-md-3"><label class="form-label small">Lote</label><input name="batch" class="form-control form-control-sm" maxlength="60"></div>
             <div class="col-md-3"><label class="form-label small">Fabricante</label><input name="manufacturer" class="form-control form-control-sm" maxlength="80"></div>
-            <div class="col-md-3"><label class="form-label small">Validade (se diferente)</label><input type="date" name="valid_until" class="form-control form-control-sm"></div>
+            <div class="col-md-3"><label class="form-label small">Validade (se diferente)</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="valid_until" class="form-control form-control-sm"></div>
             <div class="col-md-3"><label class="form-label small">Rótulo (ex.: Reforço)</label><input name="dose_label" class="form-control form-control-sm" maxlength="40"></div>
-            <div class="col-md-3 vac-sorologia d-none"><label class="form-label small">Resultado</label><select name="result" class="form-select form-select-sm"><option value="reagente">Reagente (imune)</option><option value="nao_reagente">Não reagente</option></select></div>
-            <div class="col-md-6 vac-dispensa d-none"><label class="form-label small">Motivo da dispensa</label><input name="reason" class="form-control form-control-sm" maxlength="200" placeholder="ex.: já teve a doença / contraindicação médica"></div>
+            <div class="col-md-3 vac-sorologia d-none"><label class="form-label small required">Resultado</label><select name="result" class="form-select form-select-sm" id="vacResult"><option value="" selected>— escolha —</option><option value="reagente">Reagente (imune)</option><option value="nao_reagente">Não reagente</option></select></div>
+            <div class="col-md-6 vac-dispensa d-none"><label class="form-label small" id="vacReasonLabel">Motivo da dispensa</label><input name="reason" id="vacReason" class="form-control form-control-sm" maxlength="200" placeholder="ex.: já teve a doença / contraindicação médica"></div>
+            <div class="col-12 vac-previo d-none small text-muted">Use quando o comprovante mostra o esquema básico completo (ex.: dT da infância) sem as datas das doses: conta como esquema completo e o reforço segue a data da última dose registrada. Não precisa de data.</div>
             <div class="col-md-4"><label class="form-label small">Comprovante (PDF/imagem)</label><input type="file" name="file" class="form-control form-control-sm" accept=".pdf,.jpg,.jpeg,.png"></div>
             <div class="col-md-8"><label class="form-label small">Observações</label><input name="notes" class="form-control form-control-sm" maxlength="2000"></div>
             <div class="col-12"><button class="btn btn-primary btn-sm"><i class="bi bi-check-lg me-1"></i> Salvar</button></div>
         </form>
     </div></div>
     <script>
-    (function(){ var k=document.getElementById('vacKind'); if(!k) return; function sync(){ document.querySelectorAll('.vac-sorologia').forEach(function(e){e.classList.toggle('d-none',k.value!=='sorologia');}); document.querySelectorAll('.vac-dispensa').forEach(function(e){e.classList.toggle('d-none',k.value!=='dispensa');}); } k.addEventListener('change',sync); sync(); })();
+    (function(){ var k=document.getElementById('vacKind'); if(!k) return; var res=document.getElementById('vacResult'), lbl=document.getElementById('vacReasonLabel'), rs=document.getElementById('vacReason');
+        function sync(){ var previo=k.value==='esquema_previo';
+            document.querySelectorAll('.vac-sorologia').forEach(function(e){e.classList.toggle('d-none',k.value!=='sorologia');});
+            document.querySelectorAll('.vac-dispensa').forEach(function(e){e.classList.toggle('d-none',k.value!=='dispensa' && !previo);});
+            document.querySelectorAll('.vac-previo').forEach(function(e){e.classList.toggle('d-none',!previo);});
+            if(res){ res.required = k.value==='sorologia'; }
+            if(lbl){ lbl.textContent = previo ? 'Comprovação' : 'Motivo da dispensa'; }
+            if(rs){ rs.placeholder = previo ? 'ex.: cartão de vacina da infância' : 'ex.: já teve a doença / contraindicação médica'; } }
+        k.addEventListener('change',sync); sync(); })();
     </script>
     <?php endif; ?>
 
@@ -46,10 +55,12 @@ $abertas = array_filter($vaccineRequests, fn ($r) => in_array($r['status'], ['ab
             <tr>
                 <td><span class="fw-semibold"><?= Sanitize::e($v['name']) ?></span> <span class="badge <?= Vaccine::categoryBadge($v['category']) ?> ms-1" style="font-size:.65rem"><?= $v['category'] === 'obrigatoria' ? 'Obrigatória' : ($v['category'] === 'pni_rotina' ? 'PNI' : 'Recomendada') ?></span><?= !empty($x['inactive']) ? ' <span class="badge bg-light text-muted border" style="font-size:.65rem">inativa no catálogo</span>' : '' ?>
                     <small class="text-muted d-block"><?= Sanitize::e($v['schedule'] ?? '') ?></small>
-                    <?php if ($x['serology']): ?><small class="d-block <?= strtolower((string) $x['serology']['result']) === 'reagente' ? 'text-success' : 'text-danger' ?>">Sorologia <?= Sanitize::formatDate($x['serology']['applied_at']) ?>: <?= strtolower((string) $x['serology']['result']) === 'reagente' ? 'reagente (imune)' : 'não reagente — dose extra e nova sorologia' ?></small><?php endif; ?></td>
-                <td><?= $x['status'] === 'nao_aplica' ? '—' : ($x['doses'] > $x['doses_total'] ? $x['doses'] . ' <small class="text-muted">(esquema ' . $x['doses_total'] . ' + reforço)</small>' : $x['doses'] . ' / ' . $x['doses_total']) ?></td>
+                    <?php if ($x['serology']): ?><small class="d-block <?= strtolower((string) $x['serology']['result']) === 'reagente' ? 'text-success' : 'text-danger' ?>">Sorologia <?= Sanitize::formatDate($x['serology']['applied_at']) ?>: <?= strtolower((string) $x['serology']['result']) === 'reagente' ? 'reagente (imune)' : 'não reagente' ?></small><?php endif; ?>
+                    <?php if (!$x['serology'] && trim((string) ($v['serology'] ?? '')) === '' && array_filter($x['records'], fn ($r) => $r['kind'] === 'sorologia')): ?><small class="d-block text-muted">Sorologia registrada não conta: esta vacina não tem sorologia associada no catálogo.</small><?php endif; ?>
+                    <?php if (!empty($x['note'])): ?><small class="d-block <?= $x['status'] === 'nao_respondedor' ? 'fw-semibold text-danger' : 'text-danger' ?>"><?= Sanitize::e($x['note']) ?></small><?php endif; ?></td>
+                <td><?= $x['status'] === 'nao_aplica' ? '—' : (!empty($x['prior_scheme']) ? 'esquema anterior' . ($x['doses'] ? ' + ' . $x['doses'] . ' dose(s)' : '') : ($x['doses'] > $x['doses_total'] ? $x['doses'] . ' <small class="text-muted">(esquema ' . $x['doses_total'] . ((int) ($v['booster_months'] ?? 0) > 0 ? ' + reforço' : ' + dose(s) extra') . ')</small>' : $x['doses'] . ' / ' . $x['doses_total'])) ?></td>
                 <td class="small"><?= $x['last'] ? Sanitize::formatDate($x['last']['applied_at']) . ($x['last']['batch'] ? '<br><span class="text-muted">lote ' . Sanitize::e($x['last']['batch']) . '</span>' : '') : '—' ?></td>
-                <td class="small"><?= $x['valid_until'] ? 'válida até ' . Sanitize::formatDate($x['valid_until']) : ($x['next_due'] ? 'próxima dose: ' . Sanitize::formatDate($x['next_due']) : ($x['status'] === 'em_dia' ? 'sem reforço' : '—')) ?></td>
+                <td class="small"><?= array_key_exists('serology_due', $x) ? 'sorologia pendente' . ($x['serology_due'] ? ' (colher a partir de ' . Sanitize::formatDate($x['serology_due']) . ')' : '') : ($x['status'] === 'incompleta' && $x['next_due'] ? 'próxima dose: ' . Sanitize::formatDate($x['next_due']) : ($x['valid_until'] ? 'válida até ' . Sanitize::formatDate($x['valid_until']) : ($x['next_due'] ? 'próxima dose: ' . Sanitize::formatDate($x['next_due']) : ($x['status'] === 'em_dia' ? 'sem reforço' : ($x['status'] === 'nao_respondedor' ? 'não aplicar mais doses' : '—'))))) ?></td>
                 <td><span class="badge <?= Vaccine::badge($x['status']) ?>"><?= Vaccine::STATUS_LABELS[$x['status']] ?></span>
                     <?php if ($x['unverified']): ?><span class="badge bg-info text-dark" title="comprovante enviado pelo funcionário">validar</span><?php endif; ?>
                     <?php if ($req): ?><small class="d-block text-muted">solicitação: <?= VaccineRequest::STATUS_LABELS[$req['status']] ?></small><?php endif; ?></td>
@@ -64,16 +75,16 @@ $abertas = array_filter($vaccineRequests, fn ($r) => in_array($r['status'], ['ab
             <tr class="collapse" id="vacHist<?= (int) $vid ?>"><td colspan="6" class="bg-light small">
                 <?php if (!$x['records']): ?><span class="text-muted">Sem registros.</span><?php else: ?>
                 <table class="table table-sm mb-0"><tbody>
-                <?php foreach ($x['records'] as $r): ?>
+                <?php $foraIds = array_map(fn ($d) => (int) $d['id'], $x['invalid_doses'] ?? []); foreach ($x['records'] as $r): ?>
                     <tr>
-                        <td style="width:9rem"><?= $r['kind'] === 'dose' ? ($r['dose_label'] ?: ($r['dose_number'] . 'ª dose')) : ($r['kind'] === 'sorologia' ? 'Sorologia' : 'Dispensa') ?></td>
+                        <td style="width:9rem"><?= $r['kind'] === 'dose' ? Sanitize::e($r['dose_label'] ?: ($r['dose_number'] . 'ª dose')) : ($r['kind'] === 'sorologia' ? 'Sorologia' : ($r['kind'] === 'esquema_previo' ? 'Esquema anterior' : 'Dispensa')) ?></td>
                         <td><?= $r['applied_at'] ? Sanitize::formatDate($r['applied_at']) : '—' ?></td>
-                        <td><?= $r['kind'] === 'sorologia' ? Sanitize::e((string) $r['result']) : ($r['kind'] === 'dispensa' ? Sanitize::e((string) $r['reason']) : ($r['valid_until'] ? 'até ' . Sanitize::formatDate($r['valid_until']) : '')) ?><?= $r['batch'] ? ' · lote ' . Sanitize::e($r['batch']) : '' ?><?= $r['notes'] ? ' · ' . Sanitize::e($r['notes']) : '' ?></td>
+                        <td><?= $r['kind'] === 'sorologia' ? Sanitize::e((string) $r['result']) : (in_array($r['kind'], ['dispensa', 'esquema_previo'], true) ? Sanitize::e((string) $r['reason']) : ($r['valid_until'] ? 'até ' . Sanitize::formatDate($r['valid_until']) : '')) ?><?= in_array((int) $r['id'], $foraIds, true) ? ' <span class="badge bg-danger-subtle text-danger-emphasis border">não conta: antes do intervalo mínimo</span>' : '' ?><?= $r['batch'] ? ' · lote ' . Sanitize::e($r['batch']) : '' ?><?= $r['notes'] ? ' · ' . Sanitize::e($r['notes']) : '' ?></td>
                         <td class="text-end text-nowrap">
                             <?php if ($r['file_path']): ?><a class="btn btn-outline-secondary btn-action" href="index.php?m=rh&page=files&action=get&type=vaccine&id=<?= (int) $r['id'] ?>" title="Comprovante"><i class="bi bi-paperclip"></i></a><?php endif; ?>
                             <?php if ((int) $r['verified'] === 0 && $canEdit): ?>
                                 <form method="POST" action="index.php?m=rh&page=vaccines&action=verify_record" class="d-inline-flex gap-1 align-items-center"><?= Csrf::field() ?><input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
-                                    <input type="date" name="applied_at" class="form-control form-control-sm" value="<?= Sanitize::e($r['applied_at']) ?>" style="width:9rem" title="Data de aplicação">
+                                    <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="applied_at" class="form-control form-control-sm" value="<?= Sanitize::e($r['applied_at']) ?>" style="width:9rem" title="Data de aplicação">
                                     <input type="number" name="dose_number" class="form-control form-control-sm" value="<?= (int) $r['dose_number'] ?>" min="1" max="20" style="width:4.5rem" title="Dose nº">
                                     <button class="btn btn-success btn-action" title="Validar"><i class="bi bi-check-lg"></i></button>
                                     <button class="btn btn-outline-danger btn-action" name="reject" value="1" title="Recusar comprovante" data-confirm="Recusar este comprovante? O registro será apagado e a solicitação volta a aguardar."><i class="bi bi-x-lg"></i></button>

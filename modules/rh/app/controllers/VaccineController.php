@@ -4,7 +4,7 @@
  *
  *   page=vaccines                              painel: situação de todos (vaccines.view)
  *   page=vaccines&action=requests              solicitações de renovação (vaccines.view)
- *   page=vaccines&action=store_record          POST registra dose/dispensa/sorologia (vaccines.edit)
+ *   page=vaccines&action=store_record          POST registra dose/dispensa/sorologia/esquema anterior (vaccines.edit)
  *   page=vaccines&action=verify_record         POST valida comprovante enviado pelo funcionário (vaccines.edit)
  *   page=vaccines&action=delete_record         POST exclui registro (vaccines.delete)
  *   page=vaccines&action=request               POST solicita renovação/regularização (vaccines.edit)
@@ -83,10 +83,27 @@ class VaccineController
             Session::flash('error', 'Vacina ou funcionário inválido.');
             header('Location: ' . $back); exit;
         }
-        $kind = in_array($_POST['kind'] ?? '', ['dose', 'dispensa', 'sorologia'], true) ? (string) $_POST['kind'] : 'dose';
-        $applied = Sanitize::date($_POST['applied_at'] ?? null);
-        if ($kind !== 'dispensa' && !$applied) {
+        // esquema_previo (V13): "esquema anterior completo, comprovado sem
+        // datas" (ex.: dT da infância) — conta como esquema completo e o
+        // reforço segue a data da última dose registrada.
+        $kind = in_array($_POST['kind'] ?? '', ['dose', 'dispensa', 'sorologia', 'esquema_previo'], true) ? (string) $_POST['kind'] : 'dose';
+        $applied = $kind === 'esquema_previo' ? null : Sanitize::date($_POST['applied_at'] ?? null);
+        if (!in_array($kind, ['dispensa', 'esquema_previo'], true) && !$applied) {
             Session::flash('error', 'Informe a data.');
+            header('Location: ' . $back); exit;
+        }
+        // Sorologia sem resultado escolhido NÃO vira "reagente (imune)" (V9):
+        // um padrão que dá imunidade por omissão encerra a cobrança da vacina.
+        $result = (string) ($_POST['result'] ?? '');
+        if ($kind === 'sorologia' && !in_array($result, ['reagente', 'nao_reagente'], true)) {
+            Session::flash('error', 'Informe o resultado da sorologia.');
+            header('Location: ' . $back); exit;
+        }
+        // Sorologia só conta na vacina com sorologia associada no catálogo
+        // (V8): gravá-la em outra vacina não mudaria nada e esconderia o engano.
+        if ($kind === 'sorologia' && trim((string) ($vaccine['serology'] ?? '')) === '') {
+            Session::flash('error', 'Esta vacina não tem sorologia associada no catálogo: a sorologia não muda a situação dela. '
+                . 'Registre como dose, ou peça a quem cuida do catálogo para preencher "Sorologia associada".');
             header('Location: ' . $back); exit;
         }
         $doseNumber = max(0, min(20, Sanitize::int($_POST['dose_number'] ?? 0)));
@@ -96,7 +113,8 @@ class VaccineController
             $st->execute([$employeeId, $vaccineId]);
             $doseNumber = (int) $st->fetchColumn() + 1;
         }
-        [$validUntil] = $kind === 'dose' ? Vaccine::computeDates($vaccine, $doseNumber, (string) $applied) : [null, null];
+        $previo = $kind === 'dose' && $this->hasPriorScheme($employeeId, $vaccineId);
+        [$validUntil] = $kind === 'dose' ? Vaccine::computeDates($vaccine, $this->doseForDates($vaccine, $doseNumber, $previo), (string) $applied) : [null, null];
         $manual = Sanitize::date($_POST['valid_until'] ?? null);
         if ($manual) { $validUntil = $manual; }
 
@@ -116,12 +134,16 @@ class VaccineController
         )->execute([
             $employeeId, $vaccineId, $kind,
             $kind === 'dose' ? $doseNumber : null,
-            mb_substr(trim((string) ($_POST['dose_label'] ?? '')), 0, 40) ?: null,
+            mb_substr(trim((string) ($_POST['dose_label'] ?? '')), 0, 40) ?: ($previo ? 'Reforço' : null),
             $applied ?: null, $validUntil,
             mb_substr(trim((string) ($_POST['batch'] ?? '')), 0, 60) ?: null,
             mb_substr(trim((string) ($_POST['manufacturer'] ?? '')), 0, 80) ?: null,
-            $kind === 'sorologia' ? (in_array($_POST['result'] ?? '', ['reagente', 'nao_reagente'], true) ? (string) $_POST['result'] : 'reagente') : null,
-            $kind === 'dispensa' ? (mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 200) ?: 'Dispensa') : null,
+            $kind === 'sorologia' ? $result : null,
+            match ($kind) {
+                'dispensa'       => mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 200) ?: 'Dispensa',
+                'esquema_previo' => mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 200) ?: Vaccine::PRIOR_SCHEME_LABEL,
+                default          => null,
+            },
             $filePath, $fileName,
             mb_substr(trim((string) ($_POST['notes'] ?? '')), 0, 2000) ?: null,
             Session::userId(), Session::userId(),
@@ -154,7 +176,8 @@ class VaccineController
         }
         $applied = Sanitize::date($_POST['applied_at'] ?? null) ?: $r['applied_at'];
         $dose = max(1, Sanitize::int($_POST['dose_number'] ?? 0) ?: (int) ($r['dose_number'] ?: 1));
-        [$validUntil] = Vaccine::computeDates($r, $dose, (string) $applied);
+        $previo = $this->hasPriorScheme((int) $r['employee_id'], (int) $r['vaccine_id']);
+        [$validUntil] = Vaccine::computeDates($r, $this->doseForDates($r, $dose, $previo), (string) $applied);
         $manual = Sanitize::date($_POST['valid_until'] ?? null);
         if ($manual) { $validUntil = $manual; }
         $this->db->prepare('UPDATE rh_employee_vaccines SET applied_at = ?, dose_number = ?, valid_until = ?, verified = 1, verified_by = ? WHERE id = ?')
@@ -267,7 +290,7 @@ class VaccineController
         $st = $this->db->prepare("SELECT COUNT(*) FROM rh_employee_vaccines WHERE employee_id = ? AND vaccine_id = ? AND kind = 'dose'");
         $st->execute([$employeeId, $vaccineId]);
         $dose = (int) $st->fetchColumn() + 1;
-        [$validUntil] = Vaccine::computeDates($vaccine, $dose, $applied);
+        [$validUntil] = Vaccine::computeDates($vaccine, $this->doseForDates($vaccine, $dose, $this->hasPriorScheme($employeeId, $vaccineId)), $applied);
         $this->db->prepare(
             'INSERT INTO rh_employee_vaccines (employee_id, vaccine_id, kind, dose_number, applied_at, valid_until, file_path, file_original_name, notes, verified, submitted_by_employee, created_by)
              VALUES (?,?,\'dose\',?,?,?,?,?,?,0,1,?)'
@@ -289,15 +312,34 @@ class VaccineController
         header('Location: ' . $back); exit;
     }
 
+    /** O funcionário tem o "esquema anterior completo" (V13) validado nesta vacina? */
+    private function hasPriorScheme(int $employeeId, int $vaccineId): bool
+    {
+        $st = $this->db->prepare("SELECT 1 FROM rh_employee_vaccines WHERE employee_id = ? AND vaccine_id = ? AND kind = 'esquema_previo' AND verified = 1 LIMIT 1");
+        $st->execute([$employeeId, $vaccineId]);
+        return (bool) $st->fetchColumn();
+    }
+
+    /**
+     * Número de dose usado só para calcular a validade gravada: com o esquema
+     * anterior completo registrado, toda dose nova é REFORÇO e ganha a
+     * validade do catálogo (o número gravado no histórico não muda).
+     */
+    private function doseForDates(array $vaccine, int $doseNumber, bool $previo): int
+    {
+        return $previo ? max($doseNumber, (int) ($vaccine['doses_total'] ?? 1)) : $doseNumber;
+    }
+
     /** Fecha solicitações abertas desta vacina quando um registro verificado resolve o status. */
     private function closeRequestsIfResolved(int $employeeId, int $vaccineId, int $recId): void
     {
         $vaccine = Vaccine::find($vaccineId);
         if (!$vaccine) { return; }
         $ev = Vaccine::evaluate($vaccine, Vaccine::recordsOf($employeeId)[$vaccineId] ?? []);
-        if (in_array($ev['status'], ['em_dia', 'nao_aplica'], true) || ($ev['status'] === 'incompleta' && $ev['unverified'] === 0)) {
+        if (in_array($ev['status'], ['em_dia', 'nao_aplica', 'nao_respondedor'], true) || ($ev['status'] === 'incompleta' && $ev['unverified'] === 0)) {
             // 'incompleta' também fecha a solicitação de RENOVAÇÃO (a dose foi dada);
             // a de regularização ('pendente') só fecha quando o esquema completa.
+            // 'nao_respondedor' (V14) fecha tudo: não se pede mais dose.
             $this->db->prepare(
                 "UPDATE rh_vaccine_requests SET status = 'concluida', employee_vaccine_id = COALESCE(employee_vaccine_id, ?), closed_by = ?, closed_at = NOW()
                  WHERE employee_id = ? AND vaccine_id = ? AND status IN ('aberta','enviada')"
@@ -327,15 +369,31 @@ class VaccineController
         $back = core_admin_url('rh', 'vaccines');
         if ($name === '') { Session::flash('error', 'Informe o nome da vacina.'); header('Location: ' . $back); exit; }
         $cat = isset(Vaccine::CATEGORIES[$_POST['category'] ?? '']) ? (string) $_POST['category'] : 'recomendada';
+        // Calendário por dose (V1/V10): listas de dias separadas por vírgula,
+        // a 1ª posição é a 1ª dose. Vazio = prazo único (gravado como '' para
+        // a migração 022 não preencher de novo o que a CCIH deixou em branco).
+        $listas = [];
+        foreach (['dose_schedule_days' => 'Dia de cada dose', 'dose_min_gap_days' => 'Intervalo mínimo desde a anterior',
+                  'dose_min_from_first_days' => 'Intervalo mínimo desde a 1ª'] as $campo => $rotulo) {
+            $listas[$campo] = Vaccine::normalizeDayList((string) ($_POST[$campo] ?? ''));
+            if ($listas[$campo] === null) {
+                Session::flash('error', $rotulo . ': use dias separados por vírgula, um por dose (ex.: 0,30,180).');
+                header('Location: ' . $back . ($id ? '&id=' . $id : '')); exit;
+            }
+        }
         $data = [
             'name' => $name, 'category' => $cat,
             'target' => mb_substr(trim((string) ($_POST['target'] ?? '')), 0, 200) ?: null,
             'doses_total' => max(1, min(10, Sanitize::int($_POST['doses_total'] ?? 1))),
             'schedule' => mb_substr(trim((string) ($_POST['schedule'] ?? '')), 0, 200) ?: null,
             'next_dose_days' => Sanitize::int($_POST['next_dose_days'] ?? 0) ?: null,
+            'dose_schedule_days' => $listas['dose_schedule_days'],
+            'dose_min_gap_days' => $listas['dose_min_gap_days'],
+            'dose_min_from_first_days' => $listas['dose_min_from_first_days'],
             'booster_months' => Sanitize::int($_POST['booster_months'] ?? 0) ?: null,
             'validity_rule' => mb_substr(trim((string) ($_POST['validity_rule'] ?? '')), 0, 255) ?: null,
             'serology' => mb_substr(trim((string) ($_POST['serology'] ?? '')), 0, 120) ?: null,
+            'serology_required' => !empty($_POST['serology_required']) ? 1 : 0,
             'applies_to_all' => !empty($_POST['applies_to_all']) ? 1 : 0,
             'notes' => mb_substr(trim((string) ($_POST['notes'] ?? '')), 0, 2000) ?: null,
             'sort_order' => Sanitize::int($_POST['sort_order'] ?? 0),

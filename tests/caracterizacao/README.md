@@ -366,6 +366,23 @@ versão do PHP de referência. Nunca para "fazer passar" uma mudança do legado:
 essa é exatamente a mudança que o golden existe para pegar. Se a mudança no
 legado foi intencional e aprovada, ela vai para `excecoes.json`.
 
+**A exceção só cobre um caso com o mesmo id, a mesma entrada e o mesmo
+`hoje`** (item [D12](../../docs/analise-comportamentos-legado.md#verificar-nao-aprova-troca-de-id)).
+Uma correção no legado que faça um caso deixar de depender do relógio (ou
+passar a depender) troca o id do caso (o sufixo `@AAAA-MM-DD`), e o
+`verificar.php` acusa "sumiu" e "novo" — que nenhuma entrada de
+`excecoes.json` aprova. Por isso:
+
+1. escreva a correção de modo a **preservar a dependência de `hoje`** dos
+   casos existentes. Exemplo: a correção do estouro de mês do `calcNextDate`
+   (D1) só muda a conta para datas `AAAA-MM-DD` de calendário e deixa as
+   entradas vazias/relativas como estavam, e os 86 casos que mudam entram em
+   `excecoes.json`;
+2. quando não der (a correção muda a própria entrada do teste ou o id do
+   caso), o dono aprova a **regeneração daquele alvo no mesmo PR**, e o PR
+   registra o motivo e o resumo do golden antigo × novo (quantos casos
+   mudaram, sumiram e apareceram, e por quê).
+
 ## Versão do PHP
 
 Cada golden registra no campo `php` a versão maior.menor que o gerou. Rodar o
@@ -389,12 +406,30 @@ reproduzir até alguém aprovar a mudança.
 
 **Datas**
 
+> **Manutenção: corrigido no PHP em 07/12/2026** (aprovação do dono, decisões
+> 7, 19 e 21; passos de produção em
+> [docs/correcoes-datas-producao.md](../../docs/correcoes-datas-producao.md)):
+> o estouro de mês do `calcNextDate` (D1) muda **86 casos** de `manutencao`,
+> todos com o mesmo id, a mesma entrada e o mesmo `hoje`, e todos para o
+> último dia do mês de destino (a conta do `DATE_ADD` do MariaDB) —
+> registrados em `excecoes.json` com a saída nova; o golden não foi
+> regenerado. As entradas fora de `AAAA-MM-DD` (vazia, relativa, dd/mm, com
+> hora, `2027-02-30`, `0000-00-00`) seguem a conta antiga **no PHP** e não
+> mudaram (D3, D4 e D5: o porte as recusa). O "Executar" do plano (D9) e as
+> datas digitadas do RH e da manutenção (D10, D11: calendário real, ano com 4
+> dígitos — RH a partir de 1900, manutenção de 1900 a 2100 — e `min`/`max` nos
+> campos) são de tela e não mudam caso nenhum. O porte segue as saídas de
+> `excecoes.json` nesses ids. A validade de vacina (D2, D6) é da área de
+> vacinação.
+
 - **Estouro de mês** no `strtotime("+N months")`/`DateTime::modify`:
   31/01 + 1 mês = **03/03** (02/03 em ano bissexto); 30/01 + 1 mês = 02/03;
   31/08 + 6 meses = 02/03; 30/11 + 3 meses = 01/03; 29/02/2028 + 12 meses =
   01/03/2029. Afeta a validade de vacina (`computeDates/reforco_*`,
-  `evaluate/*/ultima_dose_em_31_01_2027`) e a próxima manutenção
-  (`calcNextDate/monthly/2027-01-31`, `quarterly`, `semiannual`, `annual`).
+  `evaluate/*/ultima_dose_em_31_01_2027`) e ~~a próxima manutenção~~
+  **(corrigido na manutenção, D1)**: `calcNextDate/monthly/2027-01-31` passa
+  a 2027-02-28, `quarterly/2027-11-30` a 2028-02-29, `annual/2028-02-29` a
+  2029-02-28; depois de fevereiro, um plano "fim de mês" fica no dia 28.
 - `calcNextDate` com data **vazia** parte de hoje (`calcNextDate/*/(vazia)@...`);
   com `01/02/2027` lê no formato americano (2 de janeiro); com `31/01/2027`
   lança `DateMalformedStringException`; `2027-02-30` é aceito (vira 02/03 antes
@@ -501,27 +536,50 @@ reproduzir até alguém aprovar a mudança.
 
 **Permissões**
 
-- **Resultado depende da ordem das consultas** no mesmo request: quem tem
-  concessão gravada no módulo `meu` (`todos` => true) recebe o conjunto
-  inteiro se `meu` for consultado primeiro, mas só as chaves gravadas se
-  outro módulo for consultado antes (o `loadAllFor` enche o cache de `meu`
-  e o atalho do módulo `todos` nunca roda). Ver `sequencia/*`.
+> **Corrigidos no PHP em 07/12/2026** (aprovação do dono; passos de produção
+> em [docs/correcoes-permissoes-producao.md](../../docs/correcoes-permissoes-producao.md)):
+> PM1, PM4, PM5, PM6 e PM7 mudam 25 casos de `perms`, todos registrados em
+> `excecoes.json` com a saída nova; o golden não foi regenerado. O porte
+> (`webapp/apps/api/src/nucleo/permissoes.ts`) segue as mesmas regras e as
+> saídas de `excecoes.json` nesses ids.
+
+- ~~**Resultado depende da ordem das consultas** no mesmo request~~
+  **(corrigido, PM1)**: quem tem concessão gravada no módulo `meu`
+  (`todos` => true) recebia só as chaves gravadas se outro módulo fosse
+  consultado antes (o `loadAllFor` enchia o cache de `meu`). Agora
+  `loadAllFor` não guarda módulo `todos`, e `sequencia/documentos_antes_de_meu`,
+  `meu_antes_de_documentos` e `rh_antes_de_meu` devolvem as 15 chaves. A ficha
+  de permissões (Administração > Usuários) também passou a gravar só o que o
+  administrador mudou na tela e a avisar o que foi revogado (fora do golden:
+  é tela).
 - `usersWith('meu', ...)` ignora o `todos`: lista só administradores e quem
   tem concessão explícita, embora todo mundo tenha a permissão
-  (`usersWith/meu/email.enviar`).
+  (`usersWith/meu/email.enviar`). **Mantido (PM2, só documentar):** nenhum
+  chamador consulta o Meu espaço.
 - `allowed = 2` numa linha individual funciona como **negação**
-  (`effective/9017_allowed_dois/documentos`).
-- O efetivo devolve chaves fora do catálogo como estão no banco (`*`,
-  `documents.*`, `documents.fly`), e `can(…, '*')` é verdadeiro para quem tem
-  essa linha; `usersWith('documentos', '*')` também o inclui.
-- Slug gravado em outra caixa (`RH`): a consulta SQL casa sem diferenciar
-  maiúsculas (collation), mas o cache do PHP diferencia — o efetivo de `rh`
-  fica vazio e o de `RH` tem a chave.
-- Para o usuário **logado**, o administrador global vem da **sessão**, não
-  do banco (`sessao/*`, `isGlobalAdmin/logado_*`); o `effective` não olha
-  `users.active` (só o `usersWith` olha).
-- Negação individual vinda de outra caixa (`MEU`/`Agenda.View`) não tem
-  efeito no módulo `todos`.
+  (`effective/9017_allowed_dois/documentos`). **Mantido (PM3).**
+- ~~O efetivo devolve chaves fora do catálogo como estão no banco~~
+  **(corrigido, PM4)**: `*`, `documents.*`, `documents.fly` e o módulo
+  `inexistente` do 9016 não contam mais — nem no `effective`, nem no `can`,
+  nem no `usersWith`, nem no `inheritedFor` (que passou a ler como o
+  `effective`, porque o `setUserGrants` decide por ele quando gravar uma
+  negação).
+- ~~Slug gravado em outra caixa (`RH`): o cache do PHP diferencia~~
+  **(corrigido, PM5)**: `module_slug` e `perm_key` são lidos como o banco os
+  compara (`Perms::norm`: minúsculas ASCII, espaços do fim fora; espaço no
+  começo conta, como no índice único). O efetivo de `rh` do 9016 passa a ter
+  `employees.view` e o de `RH` fica vazio; uma **negação** gravada assim
+  passa a negar.
+- ~~Para o usuário **logado**, o administrador global vem da **sessão**~~
+  **(corrigido, PM7)**: vem da linha de `users` relida a cada requisição
+  (`Auth::isGlobalAdmin` usa `Auth::user()`) — rebaixar e promover valem na
+  hora (`sessao/*`, `isGlobalAdmin/logado_*`). O `effective` de quem não está
+  logado continua sem olhar `users.active` (só o `usersWith` olha; PM8,
+  mantido).
+- ~~Negação individual vinda de outra caixa (`Agenda.View`) não tem efeito no
+  módulo `todos`~~ **(corrigido, PM6)**: a causa era a caixa da **chave** (com
+  o módulo `MEU` a negação já valia); `effective/9014_meu_negacao_outra_caixa/meu`
+  perde `agenda.view`.
 
 ## Pendências
 

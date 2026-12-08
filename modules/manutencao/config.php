@@ -276,6 +276,25 @@ function generateOsNumber(): string
     return "{$prefix}-{$date}-{$rand}";
 }
 
+/**
+ * Data digitada nas telas da manutenção (próxima data do plano, calibração,
+ * aquisição, instalação, agendamento da OS, filtros): só 'AAAA-MM-DD' de
+ * calendário real, com o ano de 1900 a 2100. Os campos são type="date", mas
+ * o Chrome manda 0027-01-31 quando a pessoa digita o ano com 2 dígitos
+ * (31/01/27) — o cron geraria a OS do plano no mesmo dia —, e um envio
+ * forjado com 2027-02-30 dava erro 500 ao editar o plano (itens D9 e D11 de
+ * docs/analise-comportamentos-legado.md). Os campos levam min/max iguais.
+ */
+if (!defined('MAN_DATA_MIN')) define('MAN_DATA_MIN', '1900-01-01');
+if (!defined('MAN_DATA_MAX')) define('MAN_DATA_MAX', '2100-12-31');
+
+function manDataValida(string $d): bool
+{
+    return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) === 1
+        && (int) $m[1] >= 1900 && (int) $m[1] <= 2100
+        && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+}
+
 function formatDate(?string $date, string $format = 'd/m/Y'): string
 {
     if (empty($date)) {
@@ -492,8 +511,30 @@ function paginate(string $baseQuery, array $params, int $perPage = 20): array
     ];
 }
 
+/**
+ * Próxima data de um plano preventivo. Para data 'Y-m-d' de calendário (o que
+ * a coluna DATE e o date('Y-m-d') do cron entregam), meses são de CALENDÁRIO,
+ * presos ao último dia quando o dia não existe no destino: 31/01 mensal =
+ * 28/02 (o "+1 month" do DateTime dava 03/03 e o plano pulava fevereiro;
+ * 31/03 dava 01/05 e pulava abril). É a conta do DATE_ADD do MariaDB. Efeito
+ * aceito: depois de fevereiro, um plano "fim de mês" fica no dia 28 (não há
+ * coluna para guardar o dia original).
+ * Qualquer outra entrada (vazia, relativa, dd/mm, com hora, 0000-00-00) não
+ * chega aqui em produção e segue a conta antiga, de propósito: o golden de
+ * caracterização a registra e o porte em TypeScript a recusa
+ * (docs/analise-comportamentos-legado.md, itens D1, D3, D4 e D5).
+ */
 function calcNextDate(string $currentDate, string $frequency): string
 {
+    $meses = ['monthly' => 1, 'quarterly' => 3, 'semiannual' => 6, 'annual' => 12];
+    $iso = DateTimeImmutable::createFromFormat('!Y-m-d', $currentDate, new DateTimeZone('UTC'));
+    $ehDia = $iso && $iso->format('Y-m-d') === $currentDate && (int) $iso->format('Y') >= 1;
+    if ($ehDia && !in_array($frequency, ['daily', 'weekly', 'biweekly'], true)) {
+        $n    = $meses[$frequency] ?? 1; // fora do mapa: mensal, como antes
+        $alvo = $iso->modify('first day of this month')->modify("+{$n} months");
+        $dia  = min((int) $iso->format('j'), (int) $alvo->format('t'));
+        return $alvo->setDate((int) $alvo->format('Y'), (int) $alvo->format('n'), $dia)->format('Y-m-d');
+    }
     $map = [
         'daily'      => '+1 day',
         'weekly'     => '+1 week',

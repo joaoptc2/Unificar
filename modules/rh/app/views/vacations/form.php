@@ -30,10 +30,10 @@
             <label class="form-label">Abono pecuniario (dias)</label>
             <input type="number" name="sold_days" class="form-control" min="0" max="10" value="<?= (int)($item['sold_days'] ?? 0) ?>">
         </div>
-        <div class="col-md-3"><label class="form-label required">Inicio gozo</label><input type="date" name="start_date" class="form-control" required value="<?= Sanitize::e($item['start_date'] ?? '') ?>"></div>
-        <div class="col-md-3"><label class="form-label required">Fim gozo</label><input type="date" name="end_date" class="form-control" required value="<?= Sanitize::e($item['end_date'] ?? '') ?>"></div>
-        <div class="col-md-3"><label class="form-label">Per. aquisitivo inicio</label><input type="date" name="period_start" class="form-control" value="<?= Sanitize::e($item['period_start'] ?? '') ?>"></div>
-        <div class="col-md-3"><label class="form-label">Per. aquisitivo fim</label><input type="date" name="period_end" class="form-control" value="<?= Sanitize::e($item['period_end'] ?? '') ?>"></div>
+        <div class="col-md-3"><label class="form-label required">Inicio gozo</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="start_date" class="form-control" required value="<?= Sanitize::e($item['start_date'] ?? '') ?>"></div>
+        <div class="col-md-3"><label class="form-label required">Fim gozo</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="end_date" class="form-control" required value="<?= Sanitize::e($item['end_date'] ?? '') ?>"></div>
+        <div class="col-md-3"><label class="form-label">Per. aquisitivo inicio</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="period_start" class="form-control" value="<?= Sanitize::e($item['period_start'] ?? '') ?>"></div>
+        <div class="col-md-3"><label class="form-label">Per. aquisitivo fim</label><input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="period_end" class="form-control" value="<?= Sanitize::e($item['period_end'] ?? '') ?>"></div>
         <div class="col-md-4">
             <label class="form-label">Status</label>
             <select name="status" class="form-select">

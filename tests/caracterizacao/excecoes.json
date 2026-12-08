@@ -1931,6 +1931,866 @@
       "aprovado_em": "2026-12-07",
       "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
       "saida_esperada": {"retorno": [1, 9001, 9010, 9016]}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2027-01-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 29/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2027-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 30/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 31/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 31/03/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 31/05/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 31/08/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 31/10/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2028-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 30/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 31/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/(vazia)/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência vazia (vale como mensal) com próxima data 31/08/2028 passa a 30/09/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2027-01-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 29/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2027-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 30/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 31/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 31/03/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 31/05/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 31/08/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 31/10/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2028-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 30/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 31/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/MONTHLY/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"MONTHLY\", vale como mensal) com próxima data 31/08/2028 passa a 30/09/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/annual/2024-02-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano anual com próxima data 29/02/2024 passa a 28/02/2025 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2025: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2025-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/annual/2028-02-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano anual com próxima data 29/02/2028 passa a 28/02/2029 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2029: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2029-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2027-01-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 29/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2027-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 30/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 31/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 31/03/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 31/05/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 31/08/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 31/10/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2028-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 30/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 31/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/espaco_antes/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\" monthly\", vale como mensal) com próxima data 31/08/2028 passa a 30/09/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2027-01-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 29/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2027-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 30/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 31/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 31/03/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 31/05/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 31/08/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 31/10/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2028-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 30/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 31/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/mensal/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"mensal\", vale como mensal) com próxima data 31/08/2028 passa a 30/09/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2027-01-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 29/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2027-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 30/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 31/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 31/03/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 31/05/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 31/08/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 31/10/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2028-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 30/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 31/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/monthly/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano mensal com próxima data 31/08/2028 passa a 30/09/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2027-01-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 29/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2027-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 30/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 31/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 31/03/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 31/05/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 31/08/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 31/10/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2028-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 30/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 31/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/on_demand/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"on_demand\", vale como mensal) com próxima data 31/08/2028 passa a 30/09/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/quarterly/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano trimestral com próxima data 31/01/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/quarterly/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano trimestral com próxima data 31/03/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/quarterly/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano trimestral com próxima data 31/08/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/quarterly/2027-11-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano trimestral com próxima data 30/11/2027 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/quarterly/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano trimestral com próxima data 31/01/2028 passa a 30/04/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/quarterly/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano trimestral com próxima data 31/08/2028 passa a 30/11/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2026-12-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/12/2026 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/03/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/05/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/08/2027 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/10/2027 passa a 30/04/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2027-12-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/12/2027 passa a 30/06/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/08/2028 passa a 28/02/2029 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2029: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2029-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/semiannual/2028-12-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano semestral com próxima data 31/12/2028 passa a 30/06/2029 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2029: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2029-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2027-01-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 29/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2027-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 30/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 31/01/2027 passa a 28/02/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 03/03/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-02-28"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2027-03-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 31/03/2027 passa a 30/04/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/05/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-04-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2027-05-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 31/05/2027 passa a 30/06/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/07/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-06-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2027-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 31/08/2027 passa a 30/09/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-09-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2027-10-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 31/10/2027 passa a 30/11/2027 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/12/2027: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2027-11-30"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2028-01-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 30/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2028-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 31/01/2028 passa a 29/02/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 02/03/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-02-29"}
+    },
+    {
+      "alvo": "manutencao",
+      "id": "calcNextDate/yearly/2028-08-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D1: plano de frequência fora do mapa (\"yearly\", vale como mensal) com próxima data 31/08/2028 passa a 30/09/2028 (último dia do mês de destino, a conta do DATE_ADD do MariaDB), não 01/10/2028: o \"+N month\" do DateTime estourava para o mês seguinte e o plano pulava um mês.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
+      "saida_esperada": {"retorno": "2028-09-30"}
     }
   ]
 }

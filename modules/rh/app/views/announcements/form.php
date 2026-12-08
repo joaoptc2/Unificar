@@ -103,7 +103,7 @@ $published = !empty($item['published_at']);
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Validade (exibir até)</label>
-                        <input type="date" name="expires_at" class="form-control" value="<?= Sanitize::e($item['expires_at'] ?? '') ?>">
+                        <input type="date" min="<?= Sanitize::DATE_MIN ?>" max="<?= Sanitize::DATE_MAX ?>" name="expires_at" class="form-control" value="<?= Sanitize::e($item['expires_at'] ?? '') ?>">
                     </div>
                     <div class="form-check form-switch mb-2">
                         <input class="form-check-input" type="checkbox" name="pinned" value="1" id="pinned" <?= !empty($item['pinned']) ? 'checked' : '' ?>>

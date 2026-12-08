@@ -111,16 +111,30 @@ class Sanitize
         return preg_replace('/[^0-9()\-\s+]/', '', $value ?? '');
     }
 
+    /** Limites das datas digitadas no RH (os campos type="date" levam min/max iguais). */
+    public const DATE_MIN = '1900-01-01';
+    public const DATE_MAX = '9999-12-31';
+
     /**
-     * Sanitiza data
+     * Sanitiza data: 'AAAA-MM-DD' ou 'dd/mm/aaaa' de calendário real, com ano
+     * de 4 dígitos a partir de 1900; devolve 'AAAA-MM-DD' ou null.
+     * O createFromFormat('d/m/Y') sozinho aceitava 31/02/2027 (virava 03/03),
+     * 00/00/0000 (virava -0001-11-30) e 99/99/2027; e o campo type="date" do
+     * Chrome manda 0027-01-31 quando a pessoa digita o ano com 2 dígitos
+     * (31/01/27). Itens D10 e D11 de docs/analise-comportamentos-legado.md.
      */
     public static function date(?string $value): ?string
     {
         if (empty($value)) return null;
-        $d = \DateTime::createFromFormat('Y-m-d', $value);
-        if ($d && $d->format('Y-m-d') === $value) return $value;
-        $d = \DateTime::createFromFormat('d/m/Y', $value);
-        if ($d) return $d->format('Y-m-d');
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m)
+            || preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', $value, $m)) {
+            [$a, $mes, $dia] = strlen($m[1]) === 4
+                ? [(int) $m[1], (int) $m[2], (int) $m[3]]
+                : [(int) $m[3], (int) $m[2], (int) $m[1]];
+            if ($a >= 1900 && checkdate($mes, $dia, $a)) {
+                return sprintf('%04d-%02d-%02d', $a, $mes, $dia);
+            }
+        }
         return null;
     }
 

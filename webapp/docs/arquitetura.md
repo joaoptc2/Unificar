@@ -406,7 +406,6 @@ operação calibrar o teto do IP depois de medir em produção
 | PHP                                                                                                                   | App novo                                                                  | Por quê                                                                                         |
 | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Com 2FA, `establish()` roda já na senha (audita `login`, grava `last_login_at`) e de novo no código                   | Só quando a sessão nasce, depois do 2º fator                              | Nenhuma sessão com usuário existe antes do 2º fator; auditoria sem duplicata                    |
-| `is_admin` vem da sessão (vale até o próximo login)                                                                   | `is_admin` da linha de `users` relida a cada requisição                   | Rebaixar um admin vale na hora                                                                  |
 | `security.login_ip_exempt` com item inválido é ignorado; `login_max_attempts_ip` zero ou negativo vale o padrão (100) | `LOGIN_IP_EXEMPT` inválido ou `LOGIN_MAX_ATTEMPTS_IP` < 1: a API não sobe | O erro de configuração aparece na partida (como todo o `config.ts`), não como isenção que falta |
 | Logout por GET, sem CSRF                                                                                              | POST com CSRF                                                             | Logout CSRF                                                                                     |
 | Código TOTP reutilizável na janela                                                                                    | Anti-replay no Redis                                                      | Phishing em tempo real / código visto por cima do ombro                                         |
@@ -414,6 +413,12 @@ operação calibrar o teto do IP depois de medir em produção
 | Regenera o ID a cada 15 min                                                                                           | Não regenera (só no login)                                                | Corridas no SPA (ver §4)                                                                        |
 | `moodle.default_access` concede papéis ao usuário criado                                                              | Não concede (F1)                                                          | Grava o RBAC antigo (`user_module_access`); o equivalente em micropermissões é decisão da F1    |
 | Na troca obrigatória, o portal não abre                                                                               | `/me` sem módulos e sem permissões                                        | O mesmo efeito do gate do `index.php`, para a API                                               |
+
+Saiu desta tabela em 07/12/2026: o `is_admin` do usuário logado, que o PHP
+lia da cópia gravada na sessão no login (um administrador rebaixado continuava
+administrador até o próximo login). O PHP passou a relê-lo da linha de `users`
+a cada requisição, como o app novo sempre fez (item PM7 de
+`docs/analise-comportamentos-legado.md`).
 
 ---
 
@@ -429,8 +434,16 @@ operação calibrar o teto do IP depois de medir em produção
    grupo não contam;
 3. demais: união das concessões `allowed = 1` dos grupos; por cima, os
    registros do usuário (`allowed = 1` concede, `allowed = 0` **nega** mesmo
-   que um grupo conceda). Registro de grupo com `allowed = 0` é ignorado, e
-   chaves fora do catálogo **não** são filtradas (o PHP também não filtra).
+   que um grupo conceda). Registro de grupo com `allowed = 0` é ignorado.
+
+Nas regras 2 e 3, `module_slug` e `perm_key` são lidos **como o banco os
+compara** (`norm()` = `Perms::norm()`: maiúsculas ASCII viram minúsculas e os
+espaços do fim saem; espaço no começo conta, como no índice único), e só
+contam chaves **do catálogo** do módulo — `'*'`, `'documents.*'` ou uma chave
+removida de um `module.php` não concedem nem abrem o módulo no menu.
+`inheritedFor` lê do mesmo jeito. É a regra do PHP corrigido em 07/12/2026
+(PM4, PM5 e PM6 de `docs/analise-comportamentos-legado.md`); antes, uma
+negação gravada à mão como `'RH'` ou `'Agenda.View'` não negava nada.
 
 Também portados: `can`, `hasAny`, `expand` (presets com curingas `*` e
 `recurso.*`, em `@unificar/shared`), `inheritedFor`, `groupIdsOf` e
@@ -439,25 +452,37 @@ ordem do PHP). A gravação de concessões (`setGroupGrants`/`setUserGrants`)
 fica para quando a tela de Administração > Permissões migrar.
 
 **Teste diferencial** (`test/diferencial/permissoes.test.ts`): monta no banco
-`unificar_webapp_test` 26 usuários e 12 grupos que exercitam cada regra (admin
+`unificar_webapp_test` 32 usuários e 13 grupos que exercitam cada regra (admin
 ativo/inativo/com negação/com `is_admin = 2`, grupo, grupo sem concessão,
 grupo sem membros, concessão e negação individuais, negação de grupo, módulo
-'todos' com e sem negação — inclusive gravada como `'MEU'` e `'meu '` —,
-`allowed = 2` em usuário e em grupo, chave e módulo fora do catálogo, slug em
-maiúsculas, inativo, todos os presets) e compara, **para todo usuário × todo módulo do
-catálogo + um inexistente**, o `effective()` do TypeScript com o
-`Perms::effective()` do PHP rodando de verdade (subprocesso `php` com o núcleo
-carregado como em `scripts/test_contraste.php` e
-`UNIFICAR_DB_NAME=unificar_webapp_test`). Faz o mesmo com `usersWith()` e com
-o `expand()` de todos os presets de todos os módulos.
+'todos' com e sem negação — inclusive gravada como `'MEU'`, `'meu '` e com a
+chave `'Agenda.View'` —, negação `'INTRANET'`/`'History.Restore'` sobre o
+grupo, concessão de grupo `'Intranet'`/`'Documents.Export'`, espaço no fim e
+no começo, `allowed = 2` em usuário e em grupo, chave e módulo fora do
+catálogo, slug em maiúsculas, inativo, todos os presets) e compara, **para
+todo usuário × todo módulo do catálogo + um inexistente**, o `effective()` do
+TypeScript com o `Perms::effective()` do PHP rodando de verdade (subprocesso
+`php` com o núcleo carregado como em `scripts/test_contraste.php` e
+`UNIFICAR_DB_NAME=unificar_webapp_test`). Faz o mesmo com `usersWith()`, com
+o `expand()` de todos os presets de todos os módulos, com sequências de
+módulos na mesma requisição e com o `norm()` (`Perms::norm`).
 
-**Peculiaridade encontrada no PHP**: o cache por requisição do `Perms` faz um
-módulo `'todos'` devolver só as concessões gravadas quando outro módulo foi
-resolvido antes na mesma requisição (`loadAllFor()` enche o cache de todos os
-slugs, e `effective()` consulta o cache antes de olhar `'todos'`). No portal
-isso acontece de verdade: o topo resolve vários módulos em sequência. O porte
-segue a regra declarada (independe da ordem); o teste diferencial compara com
-o cache limpo e **documenta** a peculiaridade num caso próprio.
+**Ordem das consultas (corrigida no PHP em 07/12/2026, item PM1)**: o cache
+por requisição do `Perms` fazia um módulo `'todos'` devolver só as concessões
+gravadas quando outro módulo era resolvido antes na mesma requisição
+(`loadAllFor()` enchia o cache de todos os slugs), e a ficha de permissões
+gravava o resto como negação. O porte sempre seguiu a regra declarada; agora o
+PHP também (`loadAllFor()` não guarda módulo `'todos'`), e o teste
+diferencial compara sequências de módulos na mesma requisição nos dois lados.
+A ficha do PHP, ao salvar, também passou a mudar só as caixas que o
+administrador mudou na tela e a avisar o que foi revogado — vale para a tela
+nova quando Administração > Permissões migrar.
+
+**Sem paridade de propósito (decisão 38 em aberto):** `allowed = 2` num
+registro de usuário continua negando no caminho comum e não negando no
+módulo `'todos'`, nos dois lados (PM3, mantido); `usersWith` de um módulo
+`'todos'` continua listando só administradores e concessões explícitas (PM2,
+só documentado; nenhum chamador consulta o Meu espaço).
 
 **PermKey**: `"<módulo>:<recurso>.<ação>"`, ex. `'intranet:documents.view'`.
 O tipo é uma união literal **gerada** de `modules/*/module.php`:
