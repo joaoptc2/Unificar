@@ -101,7 +101,23 @@ conferindo com o papel (ordem de serviço, carteira de vacina, contrato):
   "não informada" (mensagem de obrigatório, ou campo em branco nos opcionais),
   sem mensagem própria: é o comportamento que o filtro do RH já tinha para
   2027-02-30. Uma mensagem específica por campo exigiria mexer nos 14
-  controladores.
+  controladores. **Efeito a confirmar:** na edição, um campo opcional já
+  preenchido (ex.: data de desligamento) que receba uma data inválida
+  forjada (`0027-01-31` por fora do navegador) é gravado como vazio, sem
+  aviso — antes gravava `0027-01-31`. No uso normal o navegador bloqueia
+  (min/max); quem forja o envio também poderia mandar o campo vazio. Se o
+  dono preferir, a alternativa é recusar com mensagem quando o campo veio
+  preenchido e o filtro o rejeitou (nos 14 controladores).
+- O "Executar" recusa também quando a **próxima** data calculada sai da faixa
+  (plano de 31/12/2100: a próxima seria 30/06/2101): mensagem "A próxima
+  manutenção cairia em 30/06/2101, depois de 31/12/2100, o limite das datas
+  do sistema. Edite o plano antes de executar." e nenhuma OS (ajuste de
+  08/12/2026; antes gravava 2101 e o plano ficava preso).
+- As validações por expressão regular desta área usam `\z` no fim (não `$`):
+  `$` aceitava um "\n" no fim — `mes=2027-02%0A` na escala mensal caía em
+  01/1970 e o filtro da limpeza levava o "\n" para a consulta (ajuste de
+  08/12/2026). O `Sanitize::date` do RH devolve a data remontada
+  (`sprintf`), então um "\n" no fim não passa para o banco.
 - O "Executar" também recusa plano com data fora de 1900..2100 (não só vazia
   ou 0000-00-00), e trava contra dois cliques simultâneos (a mesma regra do
   cron: o plano só avança se a data ainda for a que foi lida).

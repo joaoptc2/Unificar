@@ -136,12 +136,18 @@ UNION ALL SELECT 'rh_complaints.occurred_at (só contagem)', COUNT(*) FROM rh_co
 
 -- 4b) Ids dos funcionários com alguma data da ficha fora da faixa (abrir em
 --     RH > Funcionários > ficha, endereço ...&page=employees&action=edit&id=<id>).
+--     As mesmas condições do bloco 4 (ano abaixo de 1900, mês ou dia zero).
 SELECT id, birth_date, admission_date, termination_date, leave_date, return_date,
        council_expiry, aso_admissional_date, aso_next_date
   FROM rh_employees
- WHERE YEAR(birth_date) < 1900 OR YEAR(admission_date) < 1900
-    OR YEAR(termination_date) < 1900 OR YEAR(leave_date) < 1900 OR YEAR(return_date) < 1900
-    OR YEAR(council_expiry) < 1900 OR YEAR(aso_admissional_date) < 1900 OR YEAR(aso_next_date) < 1900
+ WHERE YEAR(birth_date) < 1900 OR MONTH(birth_date) = 0 OR DAY(birth_date) = 0
+    OR YEAR(admission_date) < 1900 OR MONTH(admission_date) = 0 OR DAY(admission_date) = 0
+    OR YEAR(termination_date) < 1900 OR MONTH(termination_date) = 0 OR DAY(termination_date) = 0
+    OR YEAR(leave_date) < 1900 OR MONTH(leave_date) = 0 OR DAY(leave_date) = 0
+    OR YEAR(return_date) < 1900 OR MONTH(return_date) = 0 OR DAY(return_date) = 0
+    OR YEAR(council_expiry) < 1900 OR MONTH(council_expiry) = 0 OR DAY(council_expiry) = 0
+    OR YEAR(aso_admissional_date) < 1900 OR MONTH(aso_admissional_date) = 0 OR DAY(aso_admissional_date) = 0
+    OR YEAR(aso_next_date) < 1900 OR MONTH(aso_next_date) = 0 OR DAY(aso_next_date) = 0
  ORDER BY id;
 
 -- 4c) Doses de vacina com data de aplicação ou validade fora da faixa (a dose
@@ -150,6 +156,6 @@ SELECT id, birth_date, admission_date, termination_date, leave_date, return_date
 --     aba Vacinas. A validade calculada é assunto da área de vacinação (D2/D6).
 SELECT id, employee_id, vaccine_id, kind, dose_number, applied_at, valid_until, verified
   FROM rh_employee_vaccines
- WHERE YEAR(applied_at) < 1900 OR YEAR(valid_until) < 1900
-    OR MONTH(applied_at) = 0 OR DAY(applied_at) = 0
+ WHERE YEAR(applied_at) < 1900 OR MONTH(applied_at) = 0 OR DAY(applied_at) = 0
+    OR YEAR(valid_until) < 1900 OR MONTH(valid_until) = 0 OR DAY(valid_until) = 0
  ORDER BY employee_id, vaccine_id, id;

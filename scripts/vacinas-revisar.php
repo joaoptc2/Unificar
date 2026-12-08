@@ -12,7 +12,8 @@
  *      - não respondedor — suscetível (V14);
  *      - doses aplicadas antes do intervalo mínimo, que não contam (V10);
  *      - dose numerada como Nª sem as anteriores (V2);
- *      - data da última dose inválida, 0000-00-00 (D6);
+ *      - dose com data de aplicação inválida, 0000-00-00 (D6), com ou sem
+ *        validade gravada (o código antigo gravava 0000-11-30);
  *      - sorologias gravadas em vacina sem "Sorologia associada", que
  *        deixaram de contar (V8);
  *      - quantos já têm o "esquema anterior completo (sem datas)" (V13).
@@ -69,8 +70,15 @@ foreach ($emps as $eid) {
         if (str_contains($nota, 'sem as anteriores')) {
             $listas['numeracao'][] = sprintf('funcionário %d · %s · dose nº %d', $eid, $key, (int) ($x['last']['dose_number'] ?? 0));
         }
-        if (str_contains($nota, 'Data da última dose inválida')) {
-            $listas['data_invalida'][] = sprintf('funcionário %d · %s · registro %d', $eid, $key, (int) ($x['last']['id'] ?? 0));
+        // Data de aplicação inválida em qualquer dose (0000-00-00 gravado pelo
+        // código antigo, que também gravava a validade 0000-11-30): a nota do
+        // motor só sai quando a validade gravada é NULL, então confere-se a
+        // própria data (D6).
+        foreach ($x['records'] as $r) {
+            if ($r['kind'] === 'dose' && $r['applied_at'] !== null && !Vaccine::isCalendarDate((string) $r['applied_at'])) {
+                $listas['data_invalida'][] = sprintf('funcionário %d · %s · registro %d (aplicada em %s, validade gravada %s)',
+                    $eid, $key, (int) $r['id'], $r['applied_at'], $r['valid_until'] ?? 'NULL');
+            }
         }
         if (trim((string) ($v['serology'] ?? '')) === '') {
             foreach ($x['records'] as $r) {
@@ -99,7 +107,7 @@ $titulos = [
     'nao_respondedor'    => 'Não respondedor — suscetível (V14): não aplicar mais doses',
     'intervalo'          => 'Doses antes do intervalo mínimo, que não contam (V10)',
     'numeracao'          => 'Dose numerada como Nª sem as anteriores (V2): registrar as anteriores do comprovante',
-    'data_invalida'      => 'Data da última dose inválida (D6): excluir e lançar de novo com a data certa',
+    'data_invalida'      => 'Dose com data de aplicação inválida (D6): excluir e lançar de novo com a data certa',
     'sorologia_ignorada' => 'Sorologias em vacina sem "Sorologia associada", que deixaram de contar (V8)',
 ];
 $n = 2;

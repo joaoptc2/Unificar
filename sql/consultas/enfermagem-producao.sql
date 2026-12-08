@@ -89,14 +89,21 @@ SELECT id, data_cirurgia, protese, contato60_data, contato60_sinais,
  ORDER BY (classificacao IS NULL OR classificacao = 'em_investigacao') DESC, data_cirurgia;
 
 -- ----------------------------------------------------------------------------
--- 4) C8 — contato de 30 dias "realizado" só por uma tentativa de sucesso,
---    SEM questionário (nenhuma resposta, nunca teve alerta). A tela nova não
---    deixa mais registrar assim; estes continuam "Contato realizado". A CCIH
---    decide: ligar de novo e preencher o questionário, ou anotar.
+-- 4) C8 — contato de 30 dias fechado só por uma tentativa de sucesso, SEM
+--    questionário (nenhuma resposta, nunca teve alerta). A tela nova não
+--    deixa mais registrar assim. Com alguma tentativa de sucesso a partir do
+--    marco de 30 dias (so_antes_do_marco = 0), continuam "Contato realizado":
+--    a CCIH decide se liga de novo para preencher o questionário. Com todas
+--    as de sucesso ANTES do marco (so_antes_do_marco = 1), voltam para
+--    "Ligar" no dia da publicação (C10) — estes também entram no bloco 6.
 -- ----------------------------------------------------------------------------
 SELECT c.id, c.data_cirurgia,
        (SELECT MIN(t.data) FROM enf_tentativas t
-         WHERE t.cirurgia_id = c.id AND t.fase = 'd30' AND t.sucesso = 1) AS sucesso_em
+         WHERE t.cirurgia_id = c.id AND t.fase = 'd30' AND t.sucesso = 1) AS sucesso_em,
+       NOT EXISTS (SELECT 1 FROM enf_tentativas t
+                    WHERE t.cirurgia_id = c.id AND t.fase = 'd30' AND t.sucesso = 1
+                      AND (t.data >= DATE_ADD(c.data_cirurgia, INTERVAL 30 DAY)
+                           OR YEAR(t.data) = 0 OR MONTH(t.data) = 0 OR DAY(t.data) = 0)) AS so_antes_do_marco
   FROM enf_cirurgias c
  WHERE c.contato_data IS NULL
    AND EXISTS (SELECT 1 FROM enf_tentativas t WHERE t.cirurgia_id = c.id AND t.fase = 'd30' AND t.sucesso = 1)
@@ -124,16 +131,29 @@ SELECT id, data_cirurgia, contato_data,
 --    de sucesso depois do marco) e os retornos voltam para "Vencido". O
 --    alerta das respostas antecipadas continua valendo. Rode antes para a
 --    CCIH saber quantas ligações vão reaparecer na fila.
+--    Entram também os contatos sem questionário fechados só por tentativa de
+--    sucesso, quando todas elas são anteriores ao marco (motivo =
+--    'so_tentativa_antes_do_marco'; ver bloco 4). Data zerada ou ilegível
+--    ('0000-00-00') continua valendo como contato (C2) e fica de fora.
 -- ----------------------------------------------------------------------------
 SELECT c.id, c.data_cirurgia, c.contato_data,
+       IF(c.contato_data IS NULL, 'so_tentativa_antes_do_marco', 'questionario_antes_do_marco') AS motivo,
        DATE_ADD(c.data_cirurgia, INTERVAL 30 DAY) AS marco_30,
-       DATEDIFF(c.contato_data, c.data_cirurgia) AS contato_no_dia
+       DATEDIFF(COALESCE(c.contato_data,
+                (SELECT MAX(t.data) FROM enf_tentativas t
+                  WHERE t.cirurgia_id = c.id AND t.fase = 'd30' AND t.sucesso = 1)),
+                c.data_cirurgia) AS contato_no_dia
   FROM enf_cirurgias c
- WHERE c.contato_data IS NOT NULL
-   AND c.contato_data < DATE_ADD(c.data_cirurgia, INTERVAL 30 DAY)
+ WHERE ((c.contato_data IS NOT NULL
+         AND YEAR(c.contato_data) > 0 AND MONTH(c.contato_data) > 0 AND DAY(c.contato_data) > 0
+         AND c.contato_data < DATE_ADD(c.data_cirurgia, INTERVAL 30 DAY))
+     OR (c.contato_data IS NULL
+         AND EXISTS (SELECT 1 FROM enf_tentativas t
+                      WHERE t.cirurgia_id = c.id AND t.fase = 'd30' AND t.sucesso = 1)))
    AND NOT EXISTS (SELECT 1 FROM enf_tentativas t
                     WHERE t.cirurgia_id = c.id AND t.fase = 'd30' AND t.sucesso = 1
-                      AND t.data >= DATE_ADD(c.data_cirurgia, INTERVAL 30 DAY))
+                      AND (t.data >= DATE_ADD(c.data_cirurgia, INTERVAL 30 DAY)
+                           OR YEAR(t.data) = 0 OR MONTH(t.data) = 0 OR DAY(t.data) = 0))
  ORDER BY c.data_cirurgia;
 
 SELECT id, data_cirurgia, contato60_data, contato90_data,

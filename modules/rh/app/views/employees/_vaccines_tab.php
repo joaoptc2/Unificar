@@ -59,7 +59,16 @@ $abertas = array_filter($vaccineRequests, fn ($r) => in_array($r['status'], ['ab
                     <?php if (!$x['serology'] && trim((string) ($v['serology'] ?? '')) === '' && array_filter($x['records'], fn ($r) => $r['kind'] === 'sorologia')): ?><small class="d-block text-muted">Sorologia registrada não conta: esta vacina não tem sorologia associada no catálogo.</small><?php endif; ?>
                     <?php if (!empty($x['note'])): ?><small class="d-block <?= $x['status'] === 'nao_respondedor' ? 'fw-semibold text-danger' : 'text-danger' ?>"><?= Sanitize::e($x['note']) ?></small><?php endif; ?></td>
                 <td><?= $x['status'] === 'nao_aplica' ? '—' : (!empty($x['prior_scheme']) ? 'esquema anterior' . ($x['doses'] ? ' + ' . $x['doses'] . ' dose(s)' : '') : ($x['doses'] > $x['doses_total'] ? $x['doses'] . ' <small class="text-muted">(esquema ' . $x['doses_total'] . ((int) ($v['booster_months'] ?? 0) > 0 ? ' + reforço' : ' + dose(s) extra') . ')</small>' : $x['doses'] . ' / ' . $x['doses_total'])) ?></td>
-                <td class="small"><?= $x['last'] ? Sanitize::formatDate($x['last']['applied_at']) . ($x['last']['batch'] ? '<br><span class="text-muted">lote ' . Sanitize::e($x['last']['batch']) . '</span>' : '') : '—' ?></td>
+                <?php
+                // "Última" = a dose aplicada mais recente, mesmo a que não conta
+                // (V10, antes do intervalo mínimo), com o selo — antes a coluna
+                // mostrava a última VÁLIDA e a dose mais nova só aparecia no histórico.
+                $ultimaAplicada = $x['last']; $ultimaNaoConta = false;
+                foreach ($x['invalid_doses'] ?? [] as $inv) {
+                    if (!$ultimaAplicada || (string) $inv['applied_at'] > (string) $ultimaAplicada['applied_at']) { $ultimaAplicada = $inv; $ultimaNaoConta = true; }
+                }
+                ?>
+                <td class="small"><?= $ultimaAplicada ? Sanitize::formatDate($ultimaAplicada['applied_at']) . ($ultimaNaoConta ? ' <span class="badge bg-danger-subtle text-danger-emphasis border">não conta</span>' : '') . (!empty($ultimaAplicada['batch']) ? '<br><span class="text-muted">lote ' . Sanitize::e($ultimaAplicada['batch']) . '</span>' : '') : '—' ?></td>
                 <td class="small"><?= array_key_exists('serology_due', $x) ? 'sorologia pendente' . ($x['serology_due'] ? ' (colher a partir de ' . Sanitize::formatDate($x['serology_due']) . ')' : '') : ($x['status'] === 'incompleta' && $x['next_due'] ? 'próxima dose: ' . Sanitize::formatDate($x['next_due']) : ($x['valid_until'] ? 'válida até ' . Sanitize::formatDate($x['valid_until']) : ($x['next_due'] ? 'próxima dose: ' . Sanitize::formatDate($x['next_due']) : ($x['status'] === 'em_dia' ? 'sem reforço' : ($x['status'] === 'nao_respondedor' ? 'não aplicar mais doses' : '—'))))) ?></td>
                 <td><span class="badge <?= Vaccine::badge($x['status']) ?>"><?= Vaccine::STATUS_LABELS[$x['status']] ?></span>
                     <?php if ($x['unverified']): ?><span class="badge bg-info text-dark" title="comprovante enviado pelo funcionário">validar</span><?php endif; ?>

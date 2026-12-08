@@ -130,6 +130,24 @@ foreach ($entrada['consultas'] as $c) {
             $saida[] = Perms::norm((string) $c['texto']);
             break;
 
+        // Avaliador de fórmulas dos indicadores (modules/documentos/includes/
+        // formula.php), para comparar com assets/documentos/formula.js.
+        case 'formulaEvaluate':
+            require_once $raiz . '/modules/documentos/includes/formula.php';
+            try {
+                $v = formula_evaluate((string) $c['expr'], (array) $c['vars']);
+                $saida[] = ['ok' => is_float($v) && !is_finite($v) ? (string) $v : $v];
+            } catch (Throwable $e) {
+                $saida[] = ['erro' => $e->getMessage()];
+            }
+            break;
+
+        // Lista de IPs isentos do teto do IP no login (L3): um item da lista
+        // contra um IP, como o RateLimit::ipIsento lê cada item.
+        case 'ipNaRede':
+            $saida[] = Core\RateLimit::ipNaRede((string) $c['ip'], (string) $c['rede']);
+            break;
+
         // Menu do manifesto com um conjunto de permissões concedidas.
         case 'menu':
             $m = Modules::manifest((string) $c['module']);

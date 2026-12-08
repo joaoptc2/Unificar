@@ -156,8 +156,9 @@ class ShiftController
         $mes = is_string($_GET['mes'] ?? null) ? $_GET['mes'] : '';
         // Mês de calendário com ano de 4 dígitos a partir de 1900 (o campo
         // type="month" manda 0027-01 quando se digita o ano com 2 dígitos, e
-        // 2027-13 caía em 01/1970). Itens D10/D11 da análise do legado.
-        if (!preg_match('/^(\d{4})-(\d{2})$/', $mes, $mm)
+        // 2027-13 caía em 01/1970). Itens D10/D11 da análise do legado. \z (e
+        // não $): '$' aceitava "2027-02\n" (%0A na URL), que caía em 01/1970.
+        if (!preg_match('/^(\d{4})-(\d{2})\z/', $mes, $mm)
             || (int) $mm[1] < 1900 || (int) $mm[2] < 1 || (int) $mm[2] > 12) {
             $mes = date('Y-m');
         }

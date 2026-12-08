@@ -5,10 +5,21 @@
  */
 import { BlockList, isIP } from 'node:net';
 
+/** O intervalo dos IPv4 mapeados em IPv6 (::ffff:0:0/96). */
+const MAPEADOS = new BlockList();
+MAPEADOS.addSubnet('::ffff:0:0', 96, 'ipv6');
+
 /**
  * Lê LOGIN_IP_EXEMPT ("203.0.113.10, 198.51.100.0/24, 2001:db8::/32"): IPs
  * ou redes CIDR, IPv4 ou IPv6. Item inválido lança erro — a configuração
  * recusa subir (o PHP, sem validação na partida, ignora o item).
+ *
+ * IPv4 mapeado em IPv6, como o PHP (RateLimit::ipBinario): a forma
+ * "::ffff:a.b.c.d[/NN]" é lida como o IPv4 a.b.c.d, com o prefixo de 0 a 32
+ * ("::ffff:10.9.9.0/24" = 10.9.9.0/24; "/120" é recusado). Lida como rede
+ * IPv6, "::ffff:10.9.9.0/24" cobriria TODOS os IPv4 (os 24 primeiros bits do
+ * endereço mapeado são zero). Outra grafia do intervalo ::ffff:0:0/96
+ * ("0:0:0:0:0:ffff:…", "::ffff:a09:900") é recusada: no PHP ela nunca casa.
  */
 export function listaDeIpsIsentos(texto: string): BlockList {
   const lista = new BlockList();
@@ -16,8 +27,11 @@ export function listaDeIpsIsentos(texto: string): BlockList {
     const item = bruto.trim();
     if (item === '') continue;
     const partes = item.split('/');
-    const [endereco = '', bits] = partes;
-    const versao = partes.length > 2 ? 0 : isIP(endereco);
+    let [endereco = ''] = partes;
+    const bits = partes[1];
+    if (/^::ffff:/i.test(endereco) && endereco.includes('.')) endereco = endereco.slice(7);
+    let versao = partes.length > 2 ? 0 : isIP(endereco);
+    if (versao === 6 && MAPEADOS.check(endereco, 'ipv6')) versao = 0;
     if (versao === 0) throw new Error(`IP inválido em LOGIN_IP_EXEMPT: ${item}`);
     const tipo = versao === 4 ? 'ipv4' : 'ipv6';
     if (bits === undefined) {

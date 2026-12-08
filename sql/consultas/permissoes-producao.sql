@@ -16,9 +16,14 @@
 --  mais, '*', 'documents.*') está em scripts/permissoes-revisar.php, também
 --  somente leitura: o catálogo vive no código, não no banco.
 --
---  Rodar com:  mariadb <banco> < sql/consultas/permissoes-producao.sql
---  (ou bloco a bloco, no cliente do banco).
+--  Rodar com:
+--    mariadb --default-character-set=utf8mb4 <banco> < sql/consultas/permissoes-producao.sql
+--  (ou bloco a bloco, no cliente do banco). O arquivo começa com SET NAMES
+--  utf8mb4: sem isso o cliente padrão do MariaDB conecta em latin1 e os nomes
+--  acentuados dos blocos 1 e 4 saem trocados.
 -- ============================================================================
+
+SET NAMES utf8mb4;
 
 -- ----------------------------------------------------------------------------
 -- 1) PM1 — negações individuais gravadas no "Meu espaço" (módulo 'meu').
@@ -31,8 +36,13 @@
 --      - em_grupo_que_concede_meu = 1 e concedidas_por_grupo preenchido:
 --        perfil do defeito; se chaves_negadas são "tudo menos o que o grupo
 --        concede", é quase certo que foi a ficha (e não uma decisão);
---      - em_grupo_que_concede_meu = 0: a negação foi gravada com a ficha
---        mostrando todas as caixas — provavelmente intencional;
+--      - em_grupo_que_concede_meu = 0: NÃO exclui o defeito. O cálculo com
+--        defeito também partia das concessões INDIVIDUAIS no Meu espaço (o
+--        mesmo salvamento as apagava). Se chaves_negadas são só caixas
+--        criadas depois da versão inicial (agenda, notas e tarefas livres;
+--        solicitações, e-mail, assistente e formulários negados), é possível
+--        defeito — scripts/permissoes-revisar.php marca esses como
+--        "POSSÍVEL DEFEITO sem grupo". Os demais, provavelmente intencionais;
 --      - ultima_gravacao: setUserGrants apaga e regrava as linhas do módulo
 --        a cada salvamento, então é a data do último salvamento da ficha.
 -- ----------------------------------------------------------------------------

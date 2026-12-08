@@ -125,7 +125,7 @@ final class DocLayout
     private static function jsonList(mixed $raw): array
     {
         if (is_array($raw)) {
-            return array_values(array_filter(array_map('strval', $raw), fn ($v) => trim($v) !== ''));
+            return array_values(array_filter(array_map(self::comoTexto(...), $raw), fn ($v) => trim($v) !== ''));
         }
         if (!is_string($raw) || trim($raw) === '') {
             return [];
@@ -134,7 +134,18 @@ final class DocLayout
         if (!is_array($decoded)) {
             $decoded = array_map('trim', explode(',', $raw));
         }
-        return array_values(array_filter(array_map('strval', $decoded), fn ($v) => trim($v) !== ''));
+        return array_values(array_filter(array_map(self::comoTexto(...), $decoded), fn ($v) => trim($v) !== ''));
+    }
+
+    /**
+     * strval() sem o aviso "Array to string conversion": um item que é lista
+     * (JSON aninhado gravado à mão, ex.: [["Arial"]]) vira "Array", como o
+     * strval() já devolvia — o resultado não muda (o porte em TypeScript
+     * reproduz o mesmo "Array"), só deixa de sujar o log do PHP.
+     */
+    private static function comoTexto(mixed $v): string
+    {
+        return is_array($v) ? 'Array' : strval($v);
     }
 
     // ------------------------------------------------------------------

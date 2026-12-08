@@ -15,8 +15,8 @@
  *     allowed = 0 NEGA mesmo que um grupo conceda. Registros de grupo com
  *     allowed = 0 são ignorados.
  *
- * Linhas de permission_grants são lidas como o banco as compara (norm():
- * sem distinção de maiúsculas e sem espaço final), e só contam chaves do
+ * Linhas de permission_grants são lidas quase como o banco as compara (norm():
+ * sem distinção de maiúsculas ASCII e sem espaço final; acento conta), e só contam chaves do
  * catálogo do módulo. É a regra do PHP corrigido em 07/12/2026 (PM1, PM4,
  * PM5 e PM6 de docs/analise-comportamentos-legado.md): até então o PHP
  * dependia da ordem das consultas no módulo 'todos', contava chaves fora do
@@ -39,6 +39,9 @@ function moduloTodos(slug: string): boolean {
  * espaços): maiúsculas ASCII viram minúsculas (o `strtolower` do PHP 8.2+ só
  * mexe em ASCII; `toLowerCase()` mexeria em outras letras e divergiria) e os
  * espaços do FIM saem. Espaço no começo o banco não ignora, e aqui também não.
+ * Acento e caixa fora do ASCII o banco iguala ('email.víew' = 'email.view') e
+ * aqui não, como no PHP: a linha fica fora do catálogo e não conta
+ * (scripts/permissoes-revisar.php as aponta).
  */
 export function norm(v: string): string {
   return v.replace(/ +$/, '').replace(/[A-Z]/g, (c) => c.toLowerCase());

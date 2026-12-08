@@ -87,6 +87,14 @@ if (manPostIsValid()) {
                     redirect(url('maintenance'));
                 }
                 $nextDate = calcNextDate($atual, $plan['frequency']);
+                // A próxima data também tem de caber na faixa do sistema
+                // (1900..2100): executar um plano de 31/12/2100 gravava
+                // 2101-06-30, e o plano ficava preso (o Executar recusa e a
+                // edição não aceita a data).
+                if (!manDataValida($nextDate)) {
+                    flash('error', 'A próxima manutenção cairia em ' . formatDate($nextDate) . ', depois de 31/12/2100, o limite das datas do sistema. Edite o plano antes de executar.');
+                    redirect(url('maintenance'));
+                }
 
                 // OS e avanço do plano juntos: ou os dois, ou nenhum. O avanço
                 // vem primeiro e só vale se a próxima data ainda for a que foi

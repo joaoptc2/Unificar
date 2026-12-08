@@ -97,6 +97,14 @@ ações (ver a seção 6). O progresso gravado só muda quando algum item do pla
    fórmula ser corrigida: avise o gestor do indicador. Os da seção 2 dão valor
    errado hoje, sem aviso (o caso mais grave é `* 1.000` num indicador de
    infecção "quanto menor, melhor").
+   **Atenção — param já no dia da publicação:** os indicadores cuja fórmula
+   tem um número com **dois separadores** (`* 1.000.000`, `1.234,56`; coluna
+   `dois_separadores` do bloco 1, "dois separadores no número (F2)" na seção
+   2 do script) não esperam a próxima edição: a partir da publicação o
+   lançamento mensal e a importação desse indicador dão "Erro na fórmula:
+   Número inválido na fórmula: '12.000.000' (não use separador de milhar)." e
+   não gravam. Corrija essas fórmulas logo depois de publicar (passo 4.1) ou,
+   melhor, combine com o gestor a fórmula nova antes.
 2. **F7: valores suspeitos de ponto de milhar.** Rodar o bloco 4 da consulta
    (média) ou a seção 4 do script (mediana, erra menos). É heurística: não dá
    para saber com certeza se "1,25" gravado era "1.250" digitado. Separe a
@@ -176,6 +184,14 @@ Duas opções, à escolha do dono:
 
 ## 6. O que foi decidido por padrão (para o dono confirmar)
 
+- **Ação cancelada também sai da conta do plano** (P3, ajuste de
+  08/12/2026): antes só saía a ação de ramo cancelado (objetivo ou meta
+  cancelados acima dela); a própria ação cancelada continuava filtrando as
+  demais, e um plano com uma ação cancelada e trabalho real em outro ramo
+  ficava em 0%. Agora, sem nenhuma ação contável (todas canceladas), a conta
+  desce pelos itens de primeiro nível, como quando o objetivo é que foi
+  cancelado (ex.: objetivo ativo com só uma ação cancelada + objetivo ativo
+  com tarefa a 60% → 30%; ação cancelada no topo + meta a 60% → 60%).
 - **Plano com ação = média só das ações** (decisão 33, segunda parte).
   Mantido como estava: metas e tarefas fora de ação não entram na conta
   quando o plano tem alguma ação. A análise mostra que isso faz um objetivo
@@ -192,6 +208,13 @@ Duas opções, à escolha do dono:
   diff combinado do Apêndice A só conferia o resultado final e a raiz; a
   versão verificada do F5 confere cada passo (senão `1 / (10 ^ 400)` daria 0
   sem aviso). Um valor de variável infinito ("1e400") também vira erro.
+- **Espaço especial ou caractere invisível mostra o código** (F9, ajuste de
+  08/12/2026): "Caractere inválido na fórmula: ' ' (U+00A0, espaço especial
+  ou caractere invisível — apague e digite de novo)." — entre aspas, o
+  espaço sem quebra parecia um espaço comum e o BOM parecia vazio. Igual no
+  testador (`formula.js`), que também passou a tirar das pontas só o que o
+  servidor tira (o `trim()` do PHP): com um espaço sem quebra no fim, antes o
+  testador calculava e o Salvar recusava.
 - **Dica de nome de variável também na letra acentuada do começo** (F9):
   "índice * 2" mostra "Caractere inválido na fórmula: 'í' (nomes de variáveis
   só com letras sem acento, números e _)." — a versão corrigida do F9 só

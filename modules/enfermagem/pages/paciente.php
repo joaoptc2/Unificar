@@ -33,7 +33,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         return in_array($v, $ok, true) ? $v : null;
     };
     // Datas do formulário (contato, tentativa, retornos, diagnóstico): vazia →
-    // $padrao (hoje, onde já era assim; null no diagnóstico). Preenchida, tem
+    // $padrao (hoje, onde já era assim; null no diagnóstico) — e hoje também
+    // não pode ser antes da cirurgia: numa cirurgia marcada para o futuro não
+    // há ligação a registrar (a tela já impede, com min > max). Preenchida, tem
     // de ser AAAA-MM-DD de calendário real com ano de enf_ano_minimo() a
     // enf_ano_maximo() (validação única do módulo, enf_data_valida) e, por
     // ser algo que já aconteceu, ficar entre a data da cirurgia e hoje — uma
@@ -44,6 +46,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $dataPost = static function (string $k, string $rotulo, ?string $padrao) use ($voltar, $cirurgiaEm): ?string {
         $bruto = trim((string) ($_POST[$k] ?? ''));
         if ($bruto === '') {
+            if ($padrao !== null && enf_data_valida($cirurgiaEm) !== null && $padrao < $cirurgiaEm) {
+                Flash::set('error', 'A cirurgia está marcada para ' . enf_data_br($cirurgiaEm)
+                    . ': ainda não há ligação a registrar. Se a data da cirurgia estiver errada, corrija em Editar.');
+                core_redirect($voltar);
+            }
             return $padrao;
         }
         $v = enf_data_valida($bruto);
@@ -118,6 +125,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Flash::set('error', 'Responda as 7 perguntas do questionário antes de salvar. Se a ligação caiu, registre uma tentativa (PACIENTE DESLIGOU).');
             core_redirect($voltar);
         }
+        // Questionário com data ANTES do marco numa cirurgia cujo contato de 30
+        // dias já foi feito a partir do marco: não substitui esse contato (e
+        // apagaria as respostas dele). Para corrigir as respostas, usa-se a
+        // data do contato realizado.
+        $marco = enf_add_dias($cirurgiaEm, 30);
+        $antecipado = enf_antes_de($cd, $marco);
+        if ($antecipado) {
+            $tentsAgora = DB::query('SELECT * FROM enf_tentativas WHERE cirurgia_id = ? ORDER BY data, id', [$id]);
+            if (enf_status($cir, $tentsAgora) === 'realizado') {
+                $feitoEm = !empty($cir['contato_data']) && !enf_antes_de((string) $cir['contato_data'], $marco)
+                    ? (string) $cir['contato_data'] : '';
+                foreach ($tentsAgora as $t) {
+                    if ($feitoEm === '' && ($t['fase'] ?? '') === 'd30' && (int) $t['sucesso'] === 1
+                        && !enf_antes_de((string) $t['data'], $marco)) {
+                        $feitoEm = (string) $t['data'];
+                    }
+                }
+                Flash::set('error', 'O contato de 30 dias já foi realizado'
+                    . ($feitoEm !== '' && enf_data_valida($feitoEm) !== null ? ' em ' . enf_data_br($feitoEm) : '')
+                    . '. Um questionário com data antes do 30º dia (' . enf_data_br($marco)
+                    . ') não substitui esse contato; para corrigir as respostas, use a data do contato realizado.');
+                core_redirect($voltar);
+            }
+        }
         DB::execute(
             'UPDATE enf_cirurgias SET contato_data=?, contato_resultado=?, febre=?, vermelhidao=?, dor=?,
                     secrecao=?, ferida_abriu=?, antibiotico=?, retorno_medico=?, observacoes=? WHERE id=?',
@@ -131,8 +162,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // mesmo lado do marco de 30 dias: um questionário antecipado não fecha
         // a vigilância (enf_status), e o questionário feito depois do marco
         // precisa da sua própria tentativa.
-        $marco = enf_add_dias($cirurgiaEm, 30);
-        $antecipado = enf_antes_de($cd, $marco);
         $temSucesso = DB::queryOne(
             "SELECT id FROM enf_tentativas WHERE cirurgia_id=? AND fase='d30' AND sucesso=1 AND data "
             . ($antecipado ? '<' : '>=') . ' ? LIMIT 1',
@@ -154,6 +183,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($op === 'c60' || $op === 'c90') {
         core_require('ccih.manage');
         $dias = $op === 'c60' ? 60 : 90;
+        // Retornos de 60/90 dias são só da cirurgia com prótese (enf_derivar:
+        // 'na' sem prótese); a ficha nem mostra o formulário. Antes, um envio
+        // montado à mão gravava o retorno e dizia que ele "continua pendente".
+        if ((int) $cir['protese'] !== 1) {
+            Flash::set('error', "Cirurgia sem prótese: não há retorno de {$dias} dias (a vigilância é de 30 dias). Se a cirurgia tem prótese, corrija em Editar.");
+            core_redirect($voltar);
+        }
         $fase = 'd' . $dias;
         $pref = 'contato' . $dias;
         $res  = $enum('resultado', array_keys(enf_resultados())) ?? 'atendeu';

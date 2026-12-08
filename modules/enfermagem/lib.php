@@ -50,31 +50,65 @@ function enf_resultado_sucesso(string $chave): bool
  * novo. Padrão: óbito, recusa ("registre PACIENTE RECUSOU e não insista", diz
  * o roteiro) e cadastro duplicado. Configurável pela CCIH na chave
  * 'enf.resultados_encerram' da tabela settings (lista separada por vírgula;
- * vazio = nenhum resultado encerra, como era antes). Resultados de sucesso
- * nunca encerram: falar com o paciente é contato realizado.
+ * vazio = nenhum resultado encerra, como era antes). As chaves são as do
+ * sistema (enf_resultados), lidas sem diferença de maiúsculas e espaços
+ * ('Recusou , duplicado' vale). Resultados de sucesso nunca encerram: falar
+ * com o paciente é contato realizado. O que a lista tem e não vale aparece
+ * no relatório (enf_resultados_terminais_ignorados).
  *
  * @return string[]
  */
 function enf_resultados_terminais(): array
 {
-    $cfg = (string) (Settings::get('enf.resultados_encerram', 'faleceu,recusou,duplicado') ?? '');
-    $lista = array_map('trim', explode(',', $cfg));
     return array_values(array_filter(
-        $lista,
+        enf_resultados_terminais_lidos(),
         fn (string $k): bool => isset(enf_resultados()[$k]) && !enf_resultado_sucesso($k)
     ));
+}
+
+/** Os itens de 'enf.resultados_encerram', em minúsculas e sem espaços (sem filtrar). @return string[] */
+function enf_resultados_terminais_lidos(): array
+{
+    $cfg = (string) (Settings::get('enf.resultados_encerram', 'faleceu,recusou,duplicado') ?? '');
+    $lista = array_map(static fn (string $k): string => strtolower(trim($k)), explode(',', $cfg));
+    return array_values(array_unique(array_filter($lista, static fn (string $k): bool => $k !== '')));
+}
+
+/**
+ * Itens de 'enf.resultados_encerram' que não valem: chave que não existe no
+ * sistema ou resultado de sucesso (atendeu, whatsapp). O relatório avisa a
+ * CCIH em vez de ignorar em silêncio. @return string[]
+ */
+function enf_resultados_terminais_ignorados(): array
+{
+    return array_values(array_diff(enf_resultados_terminais_lidos(), enf_resultados_terminais()));
+}
+
+/** Rótulo da linha "Encerrado" do relatório, montado da lista em vigor. */
+function enf_rotulo_encerrado(): string
+{
+    $nomes = [
+        'faleceu' => 'faleceu', 'recusou' => 'recusou', 'duplicado' => 'duplicado',
+        'nao_atendeu' => 'não atendeu', 'caixa' => 'caixa postal', 'incorreto' => 'número incorreto',
+        'desligou' => 'desligou',
+    ];
+    $lista = array_map(static fn (string $k): string => $nomes[$k] ?? $k, enf_resultados_terminais());
+    return $lista === [] ? 'Encerrado (nenhum resultado encerra)' : 'Encerrado (' . implode(' / ', $lista) . ')';
 }
 
 /**
  * O questionário de 30 dias só é salvo com as 7 perguntas respondidas? Padrão:
  * sim (o roteiro manda fazer TODAS; pergunta sem resposta contava como "não" e
  * o alerta saía "Sem queixas"). A CCIH pode desligar na chave
- * 'enf.questionario_exige_todas' = '0' da tabela settings — o que traz de volta
- * o risco do "Sem queixas" com pergunta não feita.
+ * 'enf.questionario_exige_todas' da tabela settings com '0' (ou 'nao', 'não',
+ * 'false', 'off', sem diferença de maiúsculas) — o que traz de volta o risco
+ * do "Sem queixas" com pergunta não feita. Qualquer outro valor mantém a
+ * exigência (padrão conservador).
  */
 function enf_questionario_exige_todas(): bool
 {
-    return (string) Settings::get('enf.questionario_exige_todas', '1') !== '0';
+    $v = mb_strtolower(trim((string) Settings::get('enf.questionario_exige_todas', '1')), 'UTF-8');
+    return !in_array($v, ['0', 'nao', 'não', 'false', 'off'], true);
 }
 
 function enf_secrecao_opcoes(): array

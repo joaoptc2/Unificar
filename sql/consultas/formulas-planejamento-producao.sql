@@ -27,6 +27,9 @@ SET NAMES utf8mb4;
 --      milhar_1_000                F6  "* 1.000" valia * 1
 --      virgula_colada_funcao_1_arg F6  "round(x*100,2)" virava round(x*100.2)
 --      funcao_sem_parenteses       F3  "sqrt a * 100" valia sqrt(a) * 100
+--                                      (variável que só começa com o nome de
+--                                      uma função — absenteismo, minutos,
+--                                      maximo — não conta)
 --    Cada linha é um indicador cuja fórmula precisa ser corrigida na tela de
 --    edição (depois da publicação, a validação recusa "1.000", "round(x,2)",
 --    "max(1,5)" e função sem parênteses: o indicador não salva até corrigir)
@@ -38,7 +41,7 @@ SELECT id, name, formula,
        formula REGEXP '[0-9][.,][0-9]*[.,][0-9]'                            AS dois_separadores,
        formula REGEXP '(^|[^0-9.])[1-9][0-9]{0,2}([.,]000)+([^0-9.]|$)'     AS milhar_1_000,
        formula REGEXP '(abs|sqrt|round)[[:space:]]*\\([^()]*[0-9],[0-9]'   AS virgula_colada_funcao_1_arg,
-       formula REGEXP '(^|[^A-Za-z0-9_])(abs|sqrt|round|min|max)[[:space:]]*[^([:space:]]' AS funcao_sem_parenteses
+       formula REGEXP '(^|[^A-Za-z0-9_])(abs|sqrt|round|min|max)(?![A-Za-z0-9_])[[:space:]]*[^([:space:]]' AS funcao_sem_parenteses
   FROM doc_indicators
  WHERE deleted_at IS NULL AND formula IS NOT NULL AND formula <> ''
 HAVING menos_apos_div_ou_pot OR dois_separadores OR milhar_1_000 OR virgula_colada_funcao_1_arg OR funcao_sem_parenteses;
@@ -57,7 +60,7 @@ SELECT i.id AS indicador_id, i.name, i.formula,
         OR i.formula REGEXP '[0-9][.,][0-9]*[.,][0-9]'
         OR i.formula REGEXP '(^|[^0-9.])[1-9][0-9]{0,2}([.,]000)+([^0-9.]|$)'
         OR i.formula REGEXP '(abs|sqrt|round)[[:space:]]*\\([^()]*[0-9],[0-9]'
-        OR i.formula REGEXP '(^|[^A-Za-z0-9_])(abs|sqrt|round|min|max)[[:space:]]*[^([:space:]]')
+        OR i.formula REGEXP '(^|[^A-Za-z0-9_])(abs|sqrt|round|min|max)(?![A-Za-z0-9_])[[:space:]]*[^([:space:]]')
  GROUP BY i.id, i.name, i.formula
  ORDER BY lancamentos DESC;
 

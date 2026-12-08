@@ -176,6 +176,13 @@ function _formula_tokenize($expression, array $vars) {
             }
             $ch = $mm[0];
         }
+        // Espaço especial ou caractere invisível (espaço sem quebra e BOM,
+        // comuns ao colar do Word; caracteres de controle): entre aspas ele
+        // parece vazio ou um espaço comum, então a mensagem traz o código.
+        if (preg_match('/^[\p{Z}\p{C}]$/u', $ch) === 1) {
+            throw new InvalidArgumentException(sprintf("Caractere inválido na fórmula: '%s' (U+%04X, espaço especial ou "
+                . "caractere invisível — apague e digite de novo).", $ch, mb_ord($ch, 'UTF-8')));
+        }
         throw new InvalidArgumentException("Caractere inválido na fórmula: '$ch'");
     }
     return $tokens;
@@ -310,7 +317,17 @@ function _formula_eval_rpn(array $rpn, bool $check_values = true) {
                         $stack[] = fdiv($a, $b); break;
                     }
                     $stack[] = $a / $b; break;
-                case '^': $stack[] = pow($a, $b); break;
+                case '^':
+                    // Zero elevado a expoente negativo: o resultado IEEE (±INF)
+                    // sem chamar pow(), que o PHP 8.4 depreciou nesse caso
+                    // (aviso com debug ligado). A conferência abaixo dá o erro
+                    // de conta não finita, como antes.
+                    if ($a == 0 && $b < 0) {
+                        $negativo = fdiv(1.0, (float) $a) < 0 && floor((float) $b) == $b && fmod((float) $b, 2.0) != 0.0;
+                        $stack[] = $negativo ? -INF : INF;
+                        break;
+                    }
+                    $stack[] = pow($a, $b); break;
             }
             // Checa a cada passo, não só no fim: min(5, NAN) devolve 5 e
             // 1 / INF dá 0 — o NAN/INF sumiria no meio da conta.

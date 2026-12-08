@@ -166,3 +166,47 @@ describe('login: PHP corrigido e app novo dão a mesma resposta', () => {
     expect(Number(n)).toBe(2);
   });
 });
+
+describe('Administração > Usuários (PHP): nada com ":" vira texto de login (L9)', () => {
+  it('recusa ":" no nome de usuário e no e-mail, ao criar e ao editar; sem ":" grava', async () => {
+    const db = amb.deps.banco.db;
+    const [hash] = consultarPhp<string>([{ tipo: 'passwordHash', senha: SENHA }]);
+    await criarUsuario(db, { username: `${P}admin`, hash: hash!, admin: true });
+    const admin = new ClientePhp(php.url);
+    await admin.entrar(`${P}admin`, SENHA);
+    const salvar = async (campos: Record<string, string>) =>
+      (
+        await admin.postar('index.php?m=admin&a=user_save', {
+          name: 'Pessoa T5',
+          active: '1',
+          password: 'Senha@Forte9',
+          ...campos,
+        })
+      ).avisos.map((a) => `${a.tipo}: ${a.texto}`);
+    const contas = async () =>
+      (
+        (await db.execute(
+          sql`SELECT username, email FROM users WHERE username LIKE ${`${P}t5%`} ORDER BY id`,
+        )) as unknown as [{ username: string; email: string }[]]
+      )[0].map((u) => `${u.username} ${u.email}`);
+
+    expect(await salvar({ username: `${P}t5:x`, email: `${P}t5@exemplo.invalid` })).toEqual([
+      'danger: O nome de usuário não pode conter ":".',
+    ]);
+    expect(await salvar({ username: `${P}t5`, email: `${P}t5:x@exemplo.invalid` })).toEqual([
+      'danger: O e-mail não pode conter ":".',
+    ]);
+    expect(await contas()).toEqual([]);
+    expect(await salvar({ username: `${P}t5`, email: `${P}t5@exemplo.invalid` })).toEqual([
+      'success: Usuário salvo.',
+    ]);
+    const [[{ id }]] = (await db.execute(
+      sql`SELECT id FROM users WHERE username = ${`${P}t5`}`,
+    )) as unknown as [[{ id: number }]];
+    expect(await salvar({ id: String(id), username: `${P}t5`, email: `${P}t5:y@exemplo.invalid` })).toEqual([
+      'danger: O e-mail não pode conter ":".',
+    ]);
+    expect(await contas()).toEqual([`${P}t5 ${P}t5@exemplo.invalid`]);
+    expect(await loginPhp(`${P}t5@exemplo.invalid`, 'Senha@Forte9')).toBe('OK');
+  });
+});

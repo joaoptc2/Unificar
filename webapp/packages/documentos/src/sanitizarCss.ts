@@ -9,12 +9,18 @@
  * o porte reproduz porque é o comportamento da tela que ainda está no PHP.
  *
  * sanitizarCssDoLayout é o filtro aplicado ao custom_css dos layouts, na
- * gravação e na renderização: as mesmas regras, com '<' escapado e '>'
+ * gravação e na renderização: as mesmas voltas, com '<' escapado e '>'
  * mantido — o combinador de filhos é CSS legítimo e, sem '<', não fecha o
- * <style> —, e image-set()/-webkit-image-set() (e src()/image()) trocados por
- * "none", porque aceitam o endereço em string, sem url(). O PHP passou a fazer o mesmo (CssSanitizer::cleanLayout; antes o
+ * <style>. O PHP passou a fazer o mesmo (CssSanitizer::cleanLayout; antes o
  * custom_css entrava cru no <style>, divergência D3) e os dois são
  * comparados caso a caso no diferencial.
+ *
+ * As voltas (as duas funções, como no PHP desde 08/12/2026): todos os
+ * escapes decodificados, image-set()/-webkit-image-set() (e src()/image())
+ * trocados por "none", porque aceitam o endereço em string, sem url(), e
+ * url(...) lido também como o navegador lê. Antes o clean da Aparência só
+ * decodificava escapes hexadecimais e só trocava o url(...) da regex:
+ * "@\import", "u\rl(https://…)" e image-set("https://…") passavam.
  *
  * A troca de url(...) é percorrida à mão: a regex do PHP
  *   /url\(\s*(['"]?)([^'")]*)\1\s*\)/i
@@ -130,7 +136,7 @@ function trocarUrls(css: string): string {
 }
 
 /**
- * Segunda passada do filtro do layout sobre url(...), lendo como o
+ * Segunda passada sobre url(...), lendo como o
  * tokenizador CSS do navegador: entre aspas, o endereço vai até a aspa de
  * fechamento (um ')' no meio não encerra nada); sem aspas, até ')'; e o fim
  * do texto fecha a string e a função. A regex do PHP não vê dois casos que o
@@ -285,9 +291,7 @@ function decodificarHex(css: string): string {
 /**
  * Todos os escapes CSS, não só os hexadecimais: "\" + caractere comum vale o
  * próprio caractere para o navegador (u\rl( é url(, @\import é @import), e
- * "\" + quebra de linha some. O CssSanitizer::clean do PHP (Aparência) só
- * decodifica os hexadecimais — por isso "u\rl(http://terceiro/x)" passa por
- * ele. Usado só no filtro do layout (no PHP, cleanLayout).
+ * "\" + quebra de linha some (CssSanitizer::decodificarEscapes).
  */
 function decodificarTudo(css: string): string {
   return decodificarHex(css).replace(/\\(\r\n|[\s\S])?/g, (_m, c: string | undefined) =>
@@ -301,24 +305,24 @@ function tirarControles(css: string): string {
 }
 
 /**
- * As voltas do CssSanitizer::clean; devolve o texto e se estabilizou.
- * doLayout: os escapes são decodificados (todos) a cada volta — senão a
+ * As voltas do CssSanitizer::filtrar (clean e cleanLayout); devolve o texto e
+ * se estabilizou. Os escapes são decodificados (todos) a cada volta — senão a
  * remoção de um trecho bloqueado podia juntar "\" e "75rl(" num escape novo,
  * que o navegador leria como "url(".
  */
-function filtrar(entrada: string, doLayout: boolean): { css: string; estavel: boolean } {
+function filtrar(entrada: string): { css: string; estavel: boolean } {
   let css = tirarControles(decodificarHex(entrada));
   let antes: string | null = null;
   let voltas = 0;
   while (antes !== css && voltas++ < 60) {
     antes = css;
-    if (doLayout) css = tirarControles(decodificarTudo(css));
+    css = tirarControles(decodificarTudo(css));
     // eslint-disable-next-line no-control-regex
     css = css.replace(/@[ \t\n\x0B\f\r]*import(?![A-Za-z0-9_])[^;{}]*;?/gi, '');
     for (const proibido of BLOQUEADOS) css = tirarSemCaixa(css, proibido);
-    if (doLayout) css = neutralizarFuncoesDeEndereco(css);
+    css = neutralizarFuncoesDeEndereco(css);
     css = trocarUrls(css);
-    if (doLayout) css = neutralizarUrls(css);
+    css = neutralizarUrls(css);
   }
   return { css, estavel: antes === css };
 }
@@ -326,7 +330,7 @@ function filtrar(entrada: string, doLayout: boolean): { css: string; estavel: bo
 /** CssSanitizer::clean. */
 export function sanitizarCss(entrada: string): string {
   if (trimPhp(entrada) === '') return '';
-  const { css: filtrado, estavel } = filtrar(entrada, false);
+  const { css: filtrado, estavel } = filtrar(entrada);
   const css = filtrado.replace(/</g, '\\3c ').replace(/>/g, '\\3e ');
   // O PHP compara o texto da última volta com o texto JÁ escapado: qualquer
   // '<' ou '>' torna os dois diferentes e o resultado é vazio.
@@ -346,7 +350,7 @@ export function cssMudaria(css: string): boolean {
  */
 export function sanitizarCssDoLayout(entrada: string): string {
   if (trimPhp(entrada) === '') return '';
-  const { css, estavel } = filtrar(entrada, true);
+  const { css, estavel } = filtrar(entrada);
   if (!estavel) return '';
   return trimPhp(css.replace(/</g, '\\3c '));
 }

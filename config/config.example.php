@@ -114,6 +114,7 @@ return [
         // IPs ou redes (CIDR, IPv4 ou IPv6) sem o teto do IP — por exemplo, o
         // IP fixo de saída do hospital: ['203.0.113.10', '198.51.100.0/24'].
         // O limite por CONTA continua valendo para eles. Vazio = ninguém isento.
+        // IPv4 na forma '::ffff:a.b.c.d/NN' vale como o IPv4 (NN de 0 a 32).
         'login_ip_exempt' => [],
 
         // Proxy reverso à frente (Nginx, Cloudflare, balanceador)?

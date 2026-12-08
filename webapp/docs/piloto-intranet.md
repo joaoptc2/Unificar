@@ -1854,6 +1854,15 @@ cssString`) e `fonts[]`/`default_font` filtrados na gravação
    PHP: o D5 (cabeçalho, rodapé e modelo de capa do layout sanitizados só na
    gravação) e o `doc-editor.js` montando o CSS das fontes com o nome cru no
    editor (para as linhas antigas, até serem regravadas).
+   Também em 08/12/2026 (rodada de integração), o filtro do CSS livre da
+   Aparência (`CssSanitizer::clean` e o porte `sanitizarCss`) passou a usar
+   as mesmas voltas do filtro do layout: antes ele deixava passar
+   `@\import "https://…"`, `u\rl(https://…)`, `image-set("https://…")`,
+   `url('//host/x?)')` e `url(` sem fechamento — lacuna anterior às
+   correções, num CSS servido em todas as páginas, inclusive a de login. A
+   única diferença que sobra entre os dois filtros é o fim (o da Aparência
+   esvazia o texto com `<` ou `>`; o do layout escapa `<` e mantém `>`),
+   conferida em `test/diferencial/documentos-css.test.ts`.
 2. **PHP 8.4 no ambiente de desenvolvimento e na CI** para o diferencial
    exato do sanitizador no HTML malformado (§6.1): hoje esse caso aparece
    como teste pulado. Até lá, gerar o gabarito

@@ -13,6 +13,7 @@
  *   UnificarFormula.lerNumero(texto)     → número ou null, como o servidor lê
  *                                          um valor digitado (_indicators_parse_decimal)
  *   UnificarFormula.ambiguo(texto)       → true se for recusado pelo ponto de milhar
+ *   UnificarFormula.trimPhp(texto)       → o trim() do PHP (o testador tira do texto o mesmo que o servidor)
  *
  * round() segue o PHP 8.4 da produção (meio para longe do zero, sem o
  * pré-arredondamento do 8.3). Potências podem diferir do servidor no último
@@ -88,6 +89,12 @@
             if (ch.charCodeAt(0) >= 0x80) {
                 ch = String.fromCodePoint(expr.codePointAt(i));
                 if (/^\p{L}$/u.test(ch)) throw falha("Caractere inválido na fórmula: '" + ch + "'" + DICA_NOME);
+            }
+            // Espaço especial ou caractere invisível: a mensagem traz o código (como no PHP).
+            if (/^[\p{Z}\p{C}]$/u.test(ch)) {
+                var cp = ch.codePointAt(0).toString(16).toUpperCase();
+                throw falha("Caractere inválido na fórmula: '" + ch + "' (U+" + ('0000' + cp).slice(-Math.max(4, cp.length))
+                    + ', espaço especial ou caractere invisível — apague e digite de novo).');
             }
             throw falha("Caractere inválido na fórmula: '" + ch + "'");
         }
@@ -273,6 +280,9 @@
         avaliar: avaliar,
         validar: validar,
         lerNumero: function (texto) { return analisarNumero(texto).valor; },
-        ambiguo: function (texto) { return analisarNumero(texto).ambiguo; }
+        ambiguo: function (texto) { return analisarNumero(texto).ambiguo; },
+        // trim() do PHP (só espaço, \t, \n, \r, \0, \v): o String.trim() do
+        // JavaScript tira também espaço sem quebra e BOM, que o servidor recusa.
+        trimPhp: trimPhp
     };
 })(typeof window !== 'undefined' ? window : globalThis);

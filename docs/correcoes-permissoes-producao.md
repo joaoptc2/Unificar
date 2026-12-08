@@ -24,7 +24,7 @@ o nome da pessoa, sem CPF, e-mail ou usuário de login.
 |---|---|---|
 | [PM1](analise-comportamentos-legado.md#perms-ordem-consultas-todos) | Na ficha de permissões de quem é membro de um grupo que concede alguma caixa do **Meu espaço**, só essas caixas apareciam marcadas. Salvar a ficha (mesmo mudando outra coisa) gravava todas as outras como **negação** e respondia "Permissões do usuário atualizadas.": a pessoa perdia e-mail, tarefas, notas, formulários e solicitações | A ficha mostra as 15 caixas do Meu espaço como valem de verdade (todas, menos as negações gravadas). Ao salvar, a ficha muda **só as caixas que o administrador mudou na tela**, aplicadas sobre o estado do momento (uma permissão que um grupo ganhou depois de a ficha abrir não vira negação). O aviso diz quantas permissões foram concedidas e revogadas e lista as revogadas pelo nome; nada mudou → "Nenhuma permissão foi alterada." O registro de auditoria passa a guardar o que mudou |
 | [PM7](analise-comportamentos-legado.md#perms-admin-global-da-sessao) | Administrador rebaixado continuava administrador até o próximo login (e podia se promover de volta pela tela de usuários) | O papel é relido do banco a cada tela: rebaixar vale na próxima tela que a pessoa abrir, sem derrubar a sessão. **Promover também vale na hora** |
-| [PM5](analise-comportamentos-legado.md#perms-slug-outra-caixa) / [PM6](analise-comportamentos-legado.md#perms-negacao-outra-caixa-todos) | Permissão gravada à mão com maiúsculas ou espaço no fim (`RH`, `Agenda.View`, `rh `) não casava: uma **negação** assim não negava nada | Módulo e chave são lidos como o banco os compara (maiúsculas e espaço no fim não importam; espaço no começo importa, como no banco). A negação passa a negar; a concessão passa a conceder. O formulário de grupo mostra essas linhas marcadas no módulo certo |
+| [PM5](analise-comportamentos-legado.md#perms-slug-outra-caixa) / [PM6](analise-comportamentos-legado.md#perms-negacao-outra-caixa-todos) | Permissão gravada à mão com maiúsculas ou espaço no fim (`RH`, `Agenda.View`, `rh `) não casava: uma **negação** assim não negava nada | Módulo e chave são lidos quase como o banco os compara (maiúsculas ASCII e espaço no fim não importam; espaço no começo importa, como no banco; acento importa — ver §6). A negação passa a negar; a concessão passa a conceder. O formulário de grupo mostra essas linhas marcadas no módulo certo |
 | [PM4](analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo) | Linhas fora do catálogo (`*`, `documents.*`, chave removida de um módulo) contavam: o módulo aparecia no menu e a pessoa entrava em listas de "quem tem a permissão" | Só contam chaves que existem no catálogo do módulo. Nenhuma tela grava linhas assim; só SQL à mão, importação ou chave removida de um módulo |
 
 Telas e textos novos (todos na Administração, só o administrador vê):
@@ -39,7 +39,10 @@ Telas e textos novos (todos na Administração, só o administrador vê):
 
 ## 2. Antes de publicar
 
-1. Rodar os blocos 4, 5 e 6 de `sql/consultas/permissoes-producao.sql` e
+1. Rodar os blocos 4, 5 e 6 de `sql/consultas/permissoes-producao.sql`
+   (`mariadb --default-character-set=utf8mb4 <banco> < sql/consultas/permissoes-producao.sql`;
+   o arquivo também começa com `SET NAMES utf8mb4`, sem o que os nomes
+   acentuados saem trocados) e
    `php scripts/permissoes-revisar.php` (seções 1 e 2). O esperado é **tudo
    vazio**. Cada linha que aparecer muda de efeito no dia da publicação:
    - negação com maiúsculas ou espaço no fim **passa a negar** (a pessoa perde
@@ -73,8 +76,15 @@ pessoa por pessoa:
      membro de grupo que concede caixas do Meu espaço, com negações
      exatamente fora do que o grupo concede — quase certamente gravadas pela
      ficha, não por decisão;
-   - **sem grupo que conceda caixas** no Meu espaço: a ficha mostrava todas as
-     caixas quando a negação foi gravada — provavelmente intencional;
+   - **sem grupo que conceda caixas** no Meu espaço: **não exclui o defeito.**
+     O cálculo com defeito também partia das concessões **individuais** que a
+     pessoa tinha no Meu espaço (houve, por exemplo, gravadas pela ficha entre
+     16 e 17/09/2026), e o mesmo salvamento as apagava. O script marca como
+     **"POSSÍVEL DEFEITO sem grupo"** quem tem negadas só caixas criadas
+     depois da versão inicial do Meu espaço (agenda, notas e tarefas ficaram
+     livres; solicitações, e-mail, assistente e formulários, negados) — conferir
+     com quem salvou. Os demais sem grupo são provavelmente intencionais, mas
+     também valem a pergunta;
    - o bloco 2 mostra quem salvou a ficha e quando (pergunte a essa pessoa).
 2. Para cada pessoa a corrigir: abrir
    `index.php?m=admin&a=user_perms&id=<user_id>`, marcar de volta as caixas do
@@ -108,11 +118,18 @@ pessoa por pessoa:
   uma concessão individual para cada caixa de cada módulo.
 - **Promover também vale na hora** (o outro lado de PM7): marcar
   "administrador" dá o acesso na próxima tela, sem novo login.
-- **Normalização igual à do banco**: minúsculas só em letras ASCII e só os
-  espaços do fim (como a collation `utf8mb4_unicode_ci` compara e como o
-  índice único impede duplicatas). Espaço ou tabulação no começo não são
-  ignorados — duas linhas que o banco deixa coexistir nunca viram a mesma
-  chave.
+- **Normalização quase igual à do banco**: minúsculas só em letras ASCII e
+  só os espaços do fim. Espaço ou tabulação no começo não são ignorados —
+  duas linhas que o banco deixa coexistir nunca viram a mesma chave. **Não
+  é igual em tudo:** a collation `utf8mb4_unicode_ci` também ignora acento e
+  caixa fora do ASCII (`email.víew` = `email.view` para o índice único), e o
+  PHP (e o app novo) não: uma linha assim, que só SQL manual grava, fica fora
+  do catálogo e não conta — uma negação assim **não nega**, e o índice único
+  impede gravar a chave certa ao lado dela. `php scripts/permissoes-revisar.php`
+  (seção 1) aponta essas linhas com "ATENÇÃO: o banco iguala esta linha a …";
+  apagar com o dono e regravar pela ficha. Igualar acentos no código também
+  seria possível, mas mexeria na regra de permissões de todo mundo por um
+  caso que a tela não cria.
 - **`inheritedFor` lê como o cálculo de permissões** (chave normalizada e só
   do catálogo), porque a ficha decide por ele quando gravar uma negação.
   Isso muda 2 casos do golden além dos que a análise previa

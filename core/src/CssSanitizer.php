@@ -47,63 +47,74 @@ final class CssSanitizer
      * Limpa o CSS. Devolve '' quando o texto não estabiliza dentro do limite
      * de voltas: entregar um texto "quase limpo" seria pior do que recusar —
      * foi assim que um @import aninhado vinte vezes sobrou inteiro.
+     *
+     * As voltas são as mesmas do cleanLayout() (filtrar()): todos os escapes
+     * decodificados, image-set()/src()/image() neutralizados e url(...) lido
+     * como o navegador lê. Até 08/12/2026 o clean() só decodificava os
+     * escapes hexadecimais e só trocava o url(...) que a regex reconhecia:
+     * "@\import", "u\rl(https://…)", image-set("https://…" 1x),
+     * url('//host/x?)') e um url( sem fechamento passavam, e o CSS da
+     * Aparência é servido em todas as páginas, inclusive a de login.
      */
     public static function clean(string $css): string
     {
         if (trim($css) === '') {
             return '';
         }
-        // Normaliza escapes CSS (\40 import, \0040, etc.), que existem
-        // justamente para escrever a mesma palavra de outro jeito.
-        // Código de "surrogate" (\d800 a \dfff) não é caractere: o mb_chr
-        // devolvia false e a função, tipada string, lançava TypeError (erro 500
-        // na Aparência). Vira vazio, como os demais códigos inválidos.
-        $css = preg_replace_callback('/\\\\([0-9a-fA-F]{1,6})\s?/', static function (array $m): string {
-            return self::caractereDoEscape(hexdec($m[1]));
-        }, $css) ?? $css;
-
-        // Remove caracteres de controle e o nulo (usados para partir palavras).
-        $css = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $css) ?? $css;
-
-        $antes  = null;
-        $limite = 0;
-        while ($antes !== $css && $limite++ < 60) {
-            $antes = $css;
-
-            // A regra INTEIRA do @import sai primeiro — inclusive a forma em
-            // string, @import "url", que não passa por url(). Se a palavra
-            // fosse apagada antes, sobraria o endereço solto no arquivo.
-            $css = preg_replace('/@\s*import\b[^;{}]*;?/i', '', $css) ?? $css;
-
-            foreach (self::BLOQUEADOS as $proibido) {
-                $css = str_ireplace($proibido, '', $css);
-            }
-
-            // url(...) só para caminhos do próprio portal ou dados embutidos
-            // de imagem: url externa num CSS público conta o acesso de todo
-            // mundo para um terceiro.
-            $css = preg_replace_callback(
-                '/url\(\s*([\'"]?)([^\'")]*)\1\s*\)/i',
-                static fn (array $m): string => self::urlPermitida(trim($m[2]))
-                    ? 'url(\'' . trim($m[2]) . '\')'
-                    : 'none',
-                $css
-            ) ?? $css;
+        $filtrado = self::filtrar($css);
+        if ($filtrado === null) {
+            return '';
         }
 
         // Nenhum sinal de marcação sobrevive. Em CSS, '<' e '>' só aparecem
         // dentro de texto de content:, onde o escape \3c funciona igual —
         // então escapar é seguro e tira do caminho qualquer tentativa de
         // fazer o arquivo passar por HTML em algum navegador antigo.
-        $css = str_replace(['<', '>'], ['\\3c ', '\\3e '], $css);
+        $escapado = str_replace(['<', '>'], ['\\3c ', '\\3e '], $filtrado);
 
-        // Não estabilizou: o texto foi construído para enganar o filtro
-        // (palavra proibida aninhada em si mesma). Recusa tudo.
-        if ($antes !== $css) {
+        // Comportamento herdado (reproduzido pelo porte, sanitizarCss): o
+        // escape conta como "não estabilizou", então qualquer '<' ou '>' —
+        // até o combinador ".a > p" — esvazia o CSS inteiro.
+        if ($escapado !== $filtrado) {
             return '';
         }
 
-        return trim($css);
+        return trim($escapado);
+    }
+
+    /**
+     * As voltas comuns ao clean() e ao cleanLayout(), até o texto parar de
+     * mudar (um filtro de passe único é contornável escondendo a palavra
+     * dentro dela mesma: "@@importimport"). Devolve null quando não
+     * estabiliza em 60 voltas.
+     */
+    private static function filtrar(string $css): ?string
+    {
+        // Normaliza escapes CSS (\40 import, \0040, etc.), que existem
+        // justamente para escrever a mesma palavra de outro jeito, e tira
+        // caracteres de controle e o nulo (usados para partir palavras).
+        $css = self::semControles(self::decodificarHex($css));
+
+        $antes  = null;
+        $limite = 0;
+        while ($antes !== $css && $limite++ < 60) {
+            $antes = $css;
+            $css   = self::semControles(self::decodificarEscapes($css));
+            // A regra INTEIRA do @import sai primeiro — inclusive a forma em
+            // string, @import "url", que não passa por url(). Se a palavra
+            // fosse apagada antes, sobraria o endereço solto no arquivo.
+            $css   = preg_replace('/@[ \t\n\x0B\f\r]*import(?![A-Za-z0-9_])[^;{}]*;?/i', '', $css) ?? '';
+            foreach (self::BLOQUEADOS as $proibido) {
+                $css = str_ireplace($proibido, '', $css);
+            }
+            $css = self::neutralizarFuncoesDeEndereco($css);
+            // url(...) só para caminhos do próprio portal ou dados embutidos
+            // de imagem: url externa num CSS público conta o acesso de todo
+            // mundo para um terceiro.
+            $css = self::trocarUrls($css);
+            $css = self::neutralizarUrls($css);
+        }
+        return $antes === $css ? $css : null;
     }
 
     /**
@@ -176,17 +187,16 @@ final class CssSanitizer
      * Antes o custom_css entrava cru no <style> do papel: quem tinha
      * layouts.edit (não só o administrador global) fechava o <style> e abria um
      * <script> em todo documento daquele layout, inclusive na cópia pública.
-     * As mesmas regras do clean(), com quatro diferenças, todas no sentido de
-     * filtrar mais ou de não quebrar CSS legítimo:
+     * As mesmas voltas do clean() (filtrar()), com uma diferença no fim:
+     * '<' vira o escape \3c e '>' FICA — o combinador de filhos
+     * (.doc-content > p) é CSS legítimo e, sem '<', não fecha o <style> (no
+     * clean(), qualquer '<' ou '>' esvazia o texto inteiro). As voltas:
      *
-     *  - '<' vira o escape \3c e '>' FICA: o combinador de filhos
-     *    (.doc-content > p) é CSS legítimo e, sem '<', não fecha o <style>
-     *    (no clean(), qualquer '<' ou '>' esvazia o texto inteiro);
      *  - todos os escapes são decodificados, não só os hexadecimais: para o
      *    navegador "u\rl(" é "url(" e "@\import" é "@import";
      *  - url(...) é lido também como o tokenizador do navegador lê: ')' dentro
      *    de aspas não fecha nada e um url( sem fechamento no fim do texto ainda
-     *    busca o endereço — os dois passavam pela regex do clean();
+     *    busca o endereço;
      *  - a troca de url(...) é percorrida à mão, em tempo linear (a regex custa
      *    tempo quadrático com milhares de "url(" sem ')' e, se estourar o
      *    limite do PCRE, devolveria o texto sem filtrar). O filtro roda a cada
@@ -196,6 +206,9 @@ final class CssSanitizer
      *    navegador o busca. src() e image() (as outras funções da
      *    especificação que recebem endereço em string) entram na mesma regra,
      *    para o filtro não depender de nenhum navegador ainda não as ter.
+     *
+     * Até 08/12/2026 essas voltas eram só do filtro do layout; o clean() da
+     * Aparência passou a usá-las também.
      *
      * A cópia pública do PHP não tem CSP: este filtro é a única coisa entre o
      * CSS do layout e um terceiro que receberia o IP e o horário de cada
@@ -209,22 +222,8 @@ final class CssSanitizer
         if (trim($css) === '') {
             return '';
         }
-        $css = self::semControles(self::decodificarHex($css));
-
-        $antes  = null;
-        $limite = 0;
-        while ($antes !== $css && $limite++ < 60) {
-            $antes = $css;
-            $css   = self::semControles(self::decodificarEscapes($css));
-            $css   = preg_replace('/@[ \t\n\x0B\f\r]*import(?![A-Za-z0-9_])[^;{}]*;?/i', '', $css) ?? '';
-            foreach (self::BLOQUEADOS as $proibido) {
-                $css = str_ireplace($proibido, '', $css);
-            }
-            $css = self::neutralizarFuncoesDeEndereco($css);
-            $css = self::trocarUrls($css);
-            $css = self::neutralizarUrls($css);
-        }
-        if ($antes !== $css) {
+        $css = self::filtrar($css);
+        if ($css === null) {
             return '';
         }
         return trim(str_replace('<', '\\3c ', $css));

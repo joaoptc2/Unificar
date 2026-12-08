@@ -25,8 +25,8 @@ namespace Core;
  *   4. Registros individuais do usuário sobrepõem o grupo
  *      (allowed=1 concede; allowed=0 NEGA mesmo que um grupo conceda).
  *
- * Linhas de permission_grants são lidas como o banco as compara (collation
- * sem distinção de maiúsculas e com espaço final ignorado: ver norm()), e só
+ * Linhas de permission_grants são lidas quase como o banco as compara
+ * (maiúsculas ASCII e espaço final ignorados; acento não: ver norm()), e só
  * contam as chaves do catálogo do módulo (PM4, PM5, PM6 de
  * docs/analise-comportamentos-legado.md). O porte em TypeScript
  * (webapp/apps/api/src/nucleo/permissoes.ts) segue as mesmas regras.
@@ -234,12 +234,17 @@ final class Perms
     }
 
     /**
-     * module_slug/perm_key como o banco os compara (utf8mb4_unicode_ci, PAD
-     * SPACE): sem distinção de maiúsculas (só ASCII — os slugs e as chaves
-     * do catálogo são ASCII) e sem os espaços do fim. Espaço no começo o
-     * banco não ignora, e aqui também não: duas linhas que o índice único
-     * deixa coexistir nunca viram a mesma chave (a ordem das linhas, sem
-     * ORDER BY, não decide se uma concessão ou uma negação vence).
+     * module_slug/perm_key quase como o banco os compara (utf8mb4_unicode_ci,
+     * PAD SPACE): sem distinção de maiúsculas ASCII (os slugs e as chaves do
+     * catálogo são ASCII) e sem os espaços do fim. Espaço no começo o banco
+     * não ignora, e aqui também não: duas linhas que o índice único deixa
+     * coexistir nunca viram a mesma chave (a ordem das linhas, sem ORDER BY,
+     * não decide se uma concessão ou uma negação vence).
+     *
+     * Não é igual à collation em tudo: o banco também ignora acento e caixa
+     * fora do ASCII ('email.víew' = 'email.view' para o índice único), e aqui
+     * não. Uma linha assim (só por SQL manual) fica fora do catálogo e não
+     * conta — scripts/permissoes-revisar.php as aponta para regravar.
      */
     public static function norm(string $v): string
     {

@@ -162,41 +162,58 @@ describe('CssSanitizer::cleanLayout × sanitizarCssDoLayout (D3 corrigido no PHP
 });
 
 describe('filtro do CSS adicional do layout × CssSanitizer::clean (Aparência)', () => {
-  // Diferenças esperadas, todas no sentido de filtrar mais: '<' e '>' (o
-  // clean esvazia tudo), escapes não hexadecimais e url(...) que a regex do
-  // clean não reconhece (lidos como o navegador lê — ver o teste seguinte).
-  it('sem "<", ">", barra invertida nem url( fora do padrão, o resultado é o do clean', () => {
-    let comparados = 0;
-    // Só o corpus e os sorteados: os ESPECIAIS são justamente formas que o clean não lê.
-    entradas.slice(0, CORPUS_CSS.length + aleatorios.length).forEach((css, i) => {
-      const p = ok(php[i]!);
-      if (/[<>\\]/.test(css) || /url\((?!')/i.test(p) || /url\([^)]*$/i.test(css)) return;
-      // image-set(), src() e image() só são neutralizados no filtro do layout.
-      if (/image|src\(/i.test(css)) return;
-      comparados++;
-      expect(sanitizarCssDoLayout(css)).toBe(p);
+  // As voltas são as mesmas desde 08/12/2026 (CssSanitizer::filtrar). A única
+  // diferença é o fim: o layout escapa '<' e mantém '>'; o clean esvazia o
+  // texto que tiver qualquer um dos dois (comportamento herdado).
+  it('o clean é o filtro do layout, vazio quando sobra "<" ou ">"', () => {
+    entradas.forEach((css) => {
+      const layout = sanitizarCssDoLayout(css);
+      // O texto filtrado não tem barra invertida (os escapes são decodificados
+      // até estabilizar): "\3c" na saída do layout só vem de um '<' (o espaço
+      // do escape some no trim quando ele é o último).
+      const esperado = layout.includes('\\3c') || layout.includes('>') ? '' : layout;
+      expect(sanitizarCss(css)).toBe(esperado);
     });
-    expect(comparados).toBeGreaterThan(500);
   });
 
-  it('decodifica todos os escapes antes de decidir (no clean, u\\rl( e @\\import passam)', () => {
-    expect(sanitizarCss('a{background:u\\rl(http://terceiro.exemplo/x.png)}')).toContain('http://terceiro');
+  it('decodifica todos os escapes antes de decidir (u\\rl( e @\\import, também na Aparência)', () => {
+    expect(sanitizarCss('a{background:u\\rl(http://terceiro.exemplo/x.png)}')).toBe('a{background:none}');
     expect(sanitizarCssDoLayout('a{background:u\\rl(http://terceiro.exemplo/x.png)}')).toBe(
       'a{background:none}',
     );
+    expect(sanitizarCss('@\\import "http://x/a.css"; a{}')).toBe('a{}');
     expect(sanitizarCssDoLayout('@\\import "http://x/a.css"; a{}')).toBe('a{}');
     expect(sanitizarCssDoLayout('\\</style75rl(http://x)')).not.toMatch(/url\(\s*['"]?http/);
   });
 
   it('url( como o navegador lê: ")" dentro de aspas e url sem fechamento no fim do texto', () => {
-    // A regex do clean não casa nenhum dos dois, e o texto passa como está.
-    expect(sanitizarCss("a{background:url('//terceiro.exemplo/x?)')}")).toContain('//terceiro');
-    expect(sanitizarCss('a{background:url(//terceiro.exemplo/x.png')).toContain('//terceiro');
+    // A regex antiga do clean não casava nenhum dos dois, e o texto passava como estava.
+    expect(sanitizarCss("a{background:url('//terceiro.exemplo/x?)')}")).not.toContain('terceiro');
+    expect(sanitizarCss('a{background:url(//terceiro.exemplo/x.png')).toBe('a{background:none');
     expect(sanitizarCssDoLayout("a{background:url('//terceiro.exemplo/x?)')}")).not.toContain('terceiro');
     expect(sanitizarCssDoLayout('a{background:url(//terceiro.exemplo/x.png')).toBe('a{background:none');
     expect(sanitizarCssDoLayout("a{background:url('/uploads/x.png')}")).toBe(
       "a{background:url('/uploads/x.png')}",
     );
+  });
+
+  it('Aparência: as três formas do verificador (08/12/2026) não buscam mais nada fora, no PHP e no porte', () => {
+    const achados = [
+      '@\\import "https://ext.test/ap.css"; body{color:red}',
+      'body{background-image:image-set("https://ext.test/ap.png" 1x)}',
+      'body{background:u\\rl(https://ext.test/ap2.png)}',
+    ];
+    const esperado = ['body{color:red}', 'body{background-image:none}', 'body{background:none}'];
+    const [noPhp] = consultarPhp<RespostaPhp[]>([{ tipo: 'cssClean', valores: achados }]);
+    expect(noPhp!.map(ok)).toEqual(esperado);
+    expect(achados.map(sanitizarCss)).toEqual(esperado);
+    // CSS legítimo da Aparência continua igual.
+    for (const css of [
+      ":root{--cor:#0d5c8f} .navbar{background:var(--cor) url('/uploads/fundo.png')}",
+      '@media (max-width:600px){.x{display:none}}',
+    ]) {
+      expect(sanitizarCss(css)).toBe(css);
+    }
   });
 
   it('image-set() e tab no endereço (achados do verificador): nada externo passa; o clean da Aparência também barra o tab', () => {
@@ -233,16 +250,15 @@ describe('filtro do CSS adicional do layout × CssSanitizer::clean (Aparência)'
     expect(sanitizarCssDoLayout('a::before { content: "a<b" }')).toBe('a::before { content: "a\\3c b" }');
   });
 
-  it('nunca deixa passar </style, @import, expression( ou url() externa, por mais voltas que o texto dê', () => {
-    for (const css of entradas) {
-      const y = sanitizarCssDoLayout(css).toLowerCase();
+  it('nunca deixa passar </style, @import, expression( ou url() externa, por mais voltas que o texto dê (layout e Aparência)', () => {
+    for (const y of entradas.flatMap((css) => [sanitizarCssDoLayout(css), sanitizarCss(css)])) {
       expect(y).not.toContain('</style');
       expect(y).not.toContain('<');
       expect(y).not.toContain('@import');
       expect(y).not.toContain('expression(');
       expect(y).not.toContain('javascript:');
       // Funções em que uma string vale como endereço.
-      expect(y).not.toMatch(/(?:^|[^a-z0-9_\-\u0080-\uffff])(?:-[a-z0-9]+-)?(?:image-set|image|src)\(/);
+      expect(y).not.toMatch(/(?:^|[^a-z0-9_\-\u0080-\uffff])(?:-[a-z0-9]+-)?(?:image-set|image|src)\(/i);
       for (const u of urlsDoCss(y)) {
         // O leitor de endereços do navegador apaga tab e quebras de linha.
         expect(
@@ -259,6 +275,8 @@ describe('filtro do CSS adicional do layout × CssSanitizer::clean (Aparência)'
     for (const css of entradas) {
       const y = sanitizarCssDoLayout(css);
       expect(sanitizarCssDoLayout(y)).toBe(trimPhp(y));
+      const a = sanitizarCss(css);
+      expect(sanitizarCss(a)).toBe(trimPhp(a));
     }
   });
 });

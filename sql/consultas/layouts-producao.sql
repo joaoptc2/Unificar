@@ -39,7 +39,9 @@ SET NAMES utf8mb4;
 --    url(), literal ou escrita \9, \a, \d ("/<tab>/host/x" é "//host/x"
 --    para o navegador). tem_barra_invertida sozinho pode ser CSS legítimo
 --    (content: "\201C"), mas também é como se disfarça "u\rl(" e
---    "@\import": revisar.
+--    "@\import": revisar. O "\3c " que o próprio filtro grava no lugar de
+--    '<' não conta: um layout salvo pelo formulário depois da publicação sai
+--    da lista (antes de 08/12/2026 ele continuava listado para sempre).
 -- ----------------------------------------------------------------------------
 SELECT x.*
   FROM (SELECT l.id, l.name, l.active, l.is_default, CHAR_LENGTH(l.custom_css) AS tamanho,
@@ -53,7 +55,7 @@ SELECT x.*
                  OR LOWER(l.custom_css) REGEXP 'url\\([^)]*([\\t\\n\\r]|\\\\0{0,5}[9ad]([^0-9a-f]|$))'
                                                                               AS url_externa,
                LOWER(l.custom_css) REGEXP 'expression|javascript:|vbscript:|behavior|-moz-binding' AS tem_script_css,
-               l.custom_css LIKE '%\\\\%'                                     AS tem_barra_invertida,
+               REGEXP_REPLACE(l.custom_css, '\\\\3c( |$)', '') LIKE '%\\\\%'      AS tem_barra_invertida,
                (SELECT COUNT(*) FROM intra_documents d WHERE d.layout_id = l.id OR d.cover_layout_id = l.id) AS docs_intranet,
                (SELECT COUNT(*) FROM doc_documents d WHERE d.layout_id = l.id OR d.cover_layout_id = l.id)   AS docs_documentos,
                l.updated_at

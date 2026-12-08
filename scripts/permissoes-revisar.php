@@ -9,7 +9,11 @@
  *
  *   1. linhas fora do catálogo (PM4): '*', 'documents.*', chave removida de
  *      um module.php, módulo que não existe — deixam de conceder e de abrir o
- *      módulo no menu;
+ *      módulo no menu. Entre elas, as que a COLLATION do banco
+ *      (utf8mb4_unicode_ci) iguala a uma chave do catálogo por acento ou caixa
+ *      fora do ASCII ('email.víew' = 'email.view' para o banco, não para o
+ *      código): a negação não nega, e o índice único impede gravar a chave
+ *      certa ao lado dela — são apontadas para regravar;
  *   2. linhas em outra caixa ou com espaço no fim (PM5/PM6): passam a valer
  *      no módulo/chave em minúsculas — negação passa a NEGAR, concessão passa
  *      a CONCEDER;
@@ -17,7 +21,11 @@
  *      negado, o que os grupos dela concedem e as caixas que nem um nem
  *      outro cobre (em geral, criadas depois do último salvamento da ficha).
  *      "Perfil do defeito" = membro de grupo que concede caixas do Meu
- *      espaço e com negações exatamente fora do que o grupo concede.
+ *      espaço e com negações exatamente fora do que o grupo concede. Sem
+ *      grupo, o defeito também atingia quem tinha concessões INDIVIDUAIS
+ *      antigas no Meu espaço (o mesmo salvamento as apagava): negações só em
+ *      caixas criadas depois da versão inicial (agenda, notas e tarefas) são
+ *      apontadas como "possível defeito".
  *
  * Uso: php scripts/permissoes-revisar.php
  *
@@ -49,6 +57,25 @@ $noCatalogo = function (string $slug, string $key) use (&$catalogo): bool {
     $catalogo[$slug] ??= array_flip(Perms::allKeys($slug));
     return isset($catalogo[$slug][$key]);
 };
+/**
+ * A chave (ou o módulo) que o BANCO considera igual ao texto gravado, pela
+ * collation da coluna, sem ser igual para o código (Perms::norm só baixa
+ * ASCII e tira espaço do fim). null quando não há.
+ */
+$igualNoBanco = function (string $gravado, array $candidatos): ?string {
+    foreach ($candidatos as $c) {
+        $r = DB::queryOne(
+            'SELECT CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci AS igual',
+            [$gravado, $c]
+        );
+        if ($r !== null && (int) $r['igual'] === 1) {
+            return (string) $c;
+        }
+    }
+    return null;
+};
+/** As caixas da versão inicial do Meu espaço (2cb88a5, 16/09/2026). */
+const PR_MEU_ORIGINAIS = ['agenda.view', 'agenda.manage', 'notas.view', 'notas.manage', 'tarefas.view', 'tarefas.manage'];
 
 $linhas = DB::query('SELECT id, subject_type, subject_id, module_slug, perm_key, allowed, granted_at
                        FROM permission_grants ORDER BY subject_type, subject_id, module_slug, perm_key');
@@ -63,9 +90,16 @@ foreach ($linhas as $r) {
     $nega  = (int) $r['allowed'] !== 1;
     $desc  = sprintf('#%d %s: [%s] [%s] allowed=%d', $r['id'], $sujeito($r), $slugG, $keyG, $r['allowed']);
     if (!$noCatalogo($slug, $key)) {
+        $slugBanco = Modules::manifest($slug) !== null ? $slug : $igualNoBanco($slugG, array_keys(Modules::all()));
+        $keyBanco  = $slugBanco !== null ? $igualNoBanco($keyG, Perms::allKeys($slugBanco)) : null;
         $fora[] = $desc . ($nega
             ? '  — negação de chave que não existe: sem efeito antes e depois'
-            : '  — DEIXA de conceder' . (Modules::manifest($slug) === null ? " (módulo '{$slug}' não existe)" : ''));
+            : '  — DEIXA de conceder' . (Modules::manifest($slug) === null ? " (módulo '{$slug}' não existe)" : ''))
+            . ($keyBanco !== null
+                ? "\n        ATENÇÃO: o banco iguala esta linha a [{$slugBanco}] [{$keyBanco}] (acento ou caixa fora do ASCII), o código não:"
+                  . ($nega ? ' a negação NÃO nega' : ' a concessão NÃO concede')
+                  . " e o índice único impede gravar a chave certa ao lado dela. Regravar pela ficha depois de apagar esta linha com o dono."
+                : '');
     } elseif ($slug !== $slugG || $key !== $keyG) {
         $caixa[] = $desc . "  — passa a valer como [{$slug}] [{$key}]: " . ($nega ? 'passa a NEGAR' : 'passa a CONCEDER');
     }
@@ -98,9 +132,15 @@ foreach ($todos as $mod) {
         $doGrupo = array_keys(Perms::inheritedFor($uid, $mod));
         $negadas = array_values(array_intersect($chaves, $d['negadas']));
         $soltas  = array_values(array_diff($chaves, $negadas, $doGrupo));
+        $novas   = $mod === 'meu' ? array_values(array_diff($chaves, PR_MEU_ORIGINAIS)) : [];
         $perfil  = $doGrupo !== [] && array_intersect($negadas, $doGrupo) === []
             ? 'PERFIL DO DEFEITO (provável negação gravada pela ficha, não por decisão)'
-            : ($doGrupo === [] ? 'sem grupo que conceda caixas aqui (provável negação intencional)' : 'misto: conferir');
+            : ($doGrupo === []
+                ? ($negadas !== [] && $novas !== [] && array_diff($negadas, $novas) === []
+                    ? 'POSSÍVEL DEFEITO sem grupo: só caixas criadas depois da versão inicial (agenda, notas, tarefas) estão negadas — '
+                      . 'o efeito do defeito em quem tinha concessões individuais antigas; conferir com quem salvou'
+                    : 'sem grupo que conceda caixas aqui (provável negação intencional; conferir mesmo assim)')
+                : 'misto: conferir');
         printf("   usuário %d (%s) em '%s': %s\n      negadas (%d): %s\n      concedidas por grupo: %s\n"
             . "      nem negadas nem do grupo: %s\n      última gravação: %s — revisar em index.php?m=admin&a=user_perms&id=%d\n",
             $uid, $nomes['user'][$uid] ?? '?', $mod, $perfil, count($negadas), implode(', ', $negadas) ?: '—',

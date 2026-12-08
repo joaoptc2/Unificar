@@ -31,7 +31,7 @@ $linhas = [
     ['Pendente — já pode ligar', $M['ligar'], $A['ligar'], null, false],
     ['Aguardando os 30 dias', $M['aguardando'], $A['aguardando'], null, false],
     ['Não localizado após 3 tentativas', $M['nao_localizado'], $A['nao_localizado'], null, false],
-    ['Encerrado (faleceu / recusou / duplicado)', $M['encerrado'], $A['encerrado'], null, false],
+    [enf_rotulo_encerrado(), $M['encerrado'], $A['encerrado'], null, false],
     ['% de vigilância pós-alta realizada (indicador ANVISA)', enf_pct($M['pct_vigilancia']), enf_pct($A['pct_vigilancia']), null, false, true],
 
     ['3. TENTATIVAS DE LIGAÇÃO', null, null, null, true],
@@ -107,6 +107,14 @@ ob_start(); ?>
         </div>
     </div>
 </form>
+
+<?php $ignorados = enf_resultados_terminais_ignorados(); if ($ignorados !== []): ?>
+    <div class="alert alert-warning small d-print-none">
+        A configuração <code>enf.resultados_encerram</code> tem itens que não valem e foram ignorados:
+        <strong><?= core_e(implode(', ', $ignorados)) ?></strong>. Valem só as chaves do sistema de resultados sem sucesso
+        (nao_atendeu, caixa, incorreto, desligou, recusou, duplicado, faleceu).
+    </div>
+<?php endif; ?>
 
 <div class="card">
     <div class="card-header">

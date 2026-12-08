@@ -40,6 +40,7 @@
                         <div class="col-6 mb-2"><label class="form-label small">Próxima dose (dias)</label><input type="number" name="next_dose_days" class="form-control form-control-sm" min="0" value="<?= (int) ($v['next_dose_days'] ?? 0) ?: '' ?>"></div>
                         <div class="col-6 mb-2"><label class="form-label small">Reforço / validade (meses)</label><input type="number" name="booster_months" class="form-control form-control-sm" min="0" value="<?= (int) ($v['booster_months'] ?? 0) ?: '' ?>" placeholder="vazio = sem reforço"></div>
                     </div>
+                    <input type="hidden" name="calendario_por_dose" value="1">
                     <div class="small fw-semibold mt-1">Calendário por dose (opcional, em dias; um número por dose, a 1ª posição é a 1ª dose)</div>
                     <div class="row g-2">
                         <div class="col-4 mb-1"><label class="form-label small">Dia de cada dose, desde a 1ª</label><input name="dose_schedule_days" class="form-control form-control-sm" maxlength="100" pattern="[0-9, ]*" value="<?= Sanitize::e($v['dose_schedule_days'] ?? '') ?>" placeholder="ex.: 0,30,180"></div>

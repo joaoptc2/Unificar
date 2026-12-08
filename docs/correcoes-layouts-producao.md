@@ -22,7 +22,8 @@ mariadb --default-character-set=utf8mb4 <banco> < sql/consultas/layouts-producao
 (o arquivo também começa com `SET NAMES utf8mb4`; sem isso o cliente padrão
 do MariaDB conecta em latin1 e os textos acentuados saem trocados). A lista
 exata dos layouts cujo CSS o filtro muda vem de um script de linha de
-comando, também só de leitura:
+comando, também só de leitura, que usa o filtro novo — por isso só roda com
+o código novo (logo depois de publicar, §3; para rodar antes, ver §2):
 
 ```sh
 php scripts/layouts-css-filtrado.php            # só as linhas que mudam
@@ -36,6 +37,7 @@ php scripts/layouts-css-filtrado.php --completo # o CSS inteiro, antes e depois
 | D3 — CSS adicional do layout | Entrava cru no `<style>` do papel: quem tinha `layouts.edit` (não só o administrador geral) gravava `</style><script>…` e o script rodava em todo documento com aquele layout, inclusive na **cópia pública sem login**; `url()` externa, `@import` e `image-set("https://…")` faziam cada leitura chamar um endereço de terceiros | O CSS passa pelo filtro de segurança (`CssSanitizer::cleanLayout`, as regras do filtro da Aparência, com `<` escapado e `>` mantido) **ao gravar e ao imprimir**: layouts antigos com CSS malicioso também não injetam nada. Endereço externo vira `none`, inclusive nas formas que o navegador busca sem parecer externas: `image-set()`/`-webkit-image-set()` (endereço em string, sem `url()`; a função inteira vira `none`, mesmo com endereço interno) e tab ou quebra de linha no meio do `url()` (`url('/<tab>/host/x')` ou `url('/\9/host/x')`, que o navegador lê como `//host/x`). Ao salvar, se o filtro mudou o texto, o aviso é amarelo: "Layout salvo, mas o filtro de segurança alterou o CSS adicional (endereços externos, @import, expression, "<"…)."; ao abrir um layout antigo cujo CSS o filtro mudaria: "O CSS adicional tem trechos que não são aplicados por segurança (endereços externos, @import, expression…)." O mesmo filtro vale para o CSS extra do cartaz de aniversariantes do RH e do Planejamento |
 | D4 — nomes de fonte | As fontes marcadas e a fonte padrão do layout só passavam por `trim()` e saíam no papel com `addslashes`: `a'}</style><script>…` virava script | Ao gravar, todo nome de fonte (marcadas, "outras fontes" e padrão) fica só com letras, números, espaço e hífen (a regra que já valia para as "outras fontes"); ao imprimir, o nome é escapado como string CSS (`DocLayout::cssString`), o que protege também as linhas antigas |
 | D8 — salvar ao mesmo tempo | Dois salvamentos simultâneos do mesmo documento: o segundo dava erro 500; uma falha no meio da criação deixava documento sem versão | Criar, salvar e restaurar numa transação, com a linha do documento travada: duas gravações simultâneas viram duas versões em sequência |
+| CSS livre da Aparência (08/12/2026) | O filtro da Aparência (`CssSanitizer::clean`) deixava passar formas que o navegador busca em terceiros: `@\import "https://…"`, `u\rl(https://…)`, `image-set("https://…" 1x)`, `url('//host/x?)')` e `url(` sem fechamento. Esse CSS é servido em todas as páginas, inclusive a de login (só o administrador geral edita a Aparência) | As mesmas voltas do filtro dos layouts: todos os escapes decodificados, `image-set()`/`src()`/`image()` viram `none` e o `url(...)` é lido como o navegador lê. O CSS gravado é filtrado ao servir, então o efeito vale no dia da publicação; o aviso da Aparência ("o filtro alterou o CSS") aparece ao abrir a tela se o CSS gravado tiver uma dessas formas. Igual no porte (`sanitizarCss`), conferido no diferencial |
 | D9 — restaurar versão com layout excluído | Erro 500 **depois** de gravar a versão nova: o documento ficava com uma versão "órfã" e **todo salvamento seguinte dava erro 500** (documento travado) | O layout (ou a capa) que não existe mais vira "nenhum" e o documento cai no layout padrão, como já acontece quando se exclui um layout em uso; aviso normal "Versão vN restaurada como vM." |
 
 **Efeito no uso:** quem usa CSS adicional comum não nota diferença no papel.
@@ -67,8 +69,25 @@ O bloco 1 da consulta não acha esses casos (não são suspeitos); o
 ## 2. Antes de publicar (para saber o tamanho)
 
 Rodar os blocos 1 a 4 de `sql/consultas/layouts-producao.sql` (com
-`--default-character-set=utf8mb4`, ver acima) e o
-`php scripts/layouts-css-filtrado.php`, e guardar o resultado:
+`--default-character-set=utf8mb4`, ver acima) e guardar o resultado.
+
+O `scripts/layouts-css-filtrado.php` usa o filtro novo
+(`CssSanitizer::cleanLayout`), que o código em produção ainda não tem: da
+instalação de produção, ele só roda **depois** de publicar (§3, passo 1).
+Para ter a lista antes, rodá-lo de uma cópia do commit que vai ser
+publicado, apontando para a configuração de produção (o script só lê):
+
+```sh
+git -C /srv/unificar/repo fetch
+git -C /srv/unificar/repo worktree add /tmp/unificar-novo <commit>
+sudo -u unificar env UNIFICAR_CONFIG=/srv/unificar/portal-config/config.php \
+    php /tmp/unificar-novo/scripts/layouts-css-filtrado.php
+git -C /srv/unificar/repo worktree remove /tmp/unificar-novo
+```
+
+(a cópia fica numa pasta própria, com o próprio `index.php`, e o
+`scripts/_cli.php` aceita rodá-la; conferido em 08/12/2026 com uma cópia
+`git archive` e `UNIFICAR_CONFIG`.)
 
 1. **CSS suspeito** (bloco 1): layouts com `<`, `@import`, `url()` externa,
    `expression`/`javascript:`/`behavior`/`-moz-binding` ou barra invertida.
@@ -77,11 +96,9 @@ Rodar os blocos 1 a 4 de `sql/consultas/layouts-producao.sql` (com
    (Administração > Auditoria, ação `layout.update`/`layout.create`, e a
    coluna `updated_at`). `url_externa` marca também `image-set()` e tab ou
    quebra de linha dentro de `url()` (literal ou `\9`, `\a`, `\d`). Barra
-   invertida sozinha pode ser CSS legítimo.
-   **Layouts que mudam de aparência** (`scripts/layouts-css-filtrado.php`):
-   a lista exata dos layouts em que o filtro muda alguma coisa, com a linha
-   gravada e como ela sai no papel. "algo deixa de ser aplicado" é o caso a
-   olhar (inclui os legítimos da §1); "só normalização" não muda o papel.
+   invertida sozinha pode ser CSS legítimo; o `\3c ` que o próprio filtro
+   grava no lugar de `<` não conta, então um layout salvo pelo formulário
+   depois da publicação sai da lista.
 2. **Fontes suspeitas** (blocos 2a a 2d): nomes de fonte com caracteres fora
    de letras, números, espaço e hífen.
 3. **Documentos travados** (bloco 3): documentos com versão acima da atual,
@@ -91,14 +108,19 @@ Rodar os blocos 1 a 4 de `sql/consultas/layouts-producao.sql` (com
 
 ## 3. Depois de publicar
 
-1. **Layouts dos blocos 1 e 2 e da lista do script:** abrir cada um em Administração >
+1. **Layouts que mudam de aparência** (`php scripts/layouts-css-filtrado.php`,
+   da instalação, se não foi rodado antes pela cópia da §2): a lista exata
+   dos layouts em que o filtro muda alguma coisa, com a linha gravada e como
+   ela sai no papel. "algo deixa de ser aplicado" é o caso a olhar (inclui
+   os legítimos da §1); "só normalização" não muda o papel.
+2. **Layouts dos blocos 1 e 2 e da lista do script:** abrir cada um em Administração >
    Padronização > Layouts de documentos, conferir o CSS e as fontes e **salvar** — a
    gravação filtra e o aviso amarelo mostra que algo mudou. Até ser salvo, o
    layout já não injeta nada (o filtro roda também na impressão), mas a linha
    gravada continua com o texto antigo. Se o bloco 1 mostrou injeção de
    verdade, tratar como incidente: quem tem `layouts.edit` pode ter usado
    isso para rodar script na sessão de quem abriu um documento.
-2. **Documentos travados (bloco 3):** cada linha precisa ser destravada à
+3. **Documentos travados (bloco 3):** cada linha precisa ser destravada à
    mão, um documento por vez, com o modelo comentado no fim do arquivo:
    - fazer backup do banco;
    - conferir `igual_a_restaurada = 1` (a versão órfã é cópia exata da
@@ -110,7 +132,7 @@ Rodar os blocos 1 a 4 de `sql/consultas/layouts-producao.sql` (com
      linha (`SELECT *`) e decidir caso a caso.
    Depois disso, o documento volta a salvar normalmente (no PHP e no app
    novo, que calculam a próxima versão do mesmo jeito).
-3. **Bloco 3b** é informativo: versões que apontam para layouts excluídos.
+4. **Bloco 3b** é informativo: versões que apontam para layouts excluídos.
    Restaurar uma delas agora funciona e cai no layout padrão.
 
 ## 4. Como foi conferido
@@ -135,7 +157,7 @@ Rodar os blocos 1 a 4 de `sql/consultas/layouts-producao.sql` (com
     RH); a única diferença é a normalização de `url(data:…)` para
     `url('data:…')`, sem efeito no papel.
 - Documento travado pelo código antigo: o código novo sozinho continua com
-  erro 500 ao salvar (por isso o passo 2 da §3); depois do modelo comentado,
+  erro 500 ao salvar (por isso o passo 3 da §3); depois do modelo comentado,
   salva normalmente.
 - Ajuste depois da verificação independente (08/12/2026): o verificador
   mostrou, no Chromium, a cópia pública sem login buscando cinco endereços

@@ -93,6 +93,14 @@ As duas telas de login contam na mesma tabela; valores diferentes fariam uma
 bloquear antes da outra. O app novo recusa subir com `LOGIN_IP_EXEMPT`
 inválido; o PHP ignora o item inválido.
 
+Escreva IPv4 como IPv4 (`10.9.9.0/24`) e IPv6 nativo como IPv6
+(`2001:db8::/32`). Um IPv4 escrito na forma mapeada `::ffff:10.9.9.0/24` é
+lido nos dois lados como o IPv4 `10.9.9.0/24` (prefixo de 0 a 32); com
+prefixo maior que 32 (`::ffff:10.9.9.0/120`) ou noutra grafia do intervalo
+`::ffff:0:0/96`, o PHP ignora o item e o app novo recusa subir. Até
+08/12/2026 o app novo lia `::ffff:10.9.9.0/24` como rede IPv6, que isentava
+todos os IPv4 (conferido em `webapp/apps/api/test/diferencial/login-ips-isentos.test.ts`).
+
 Isentar o IP do hospital tira dele o teto do IP, mas não o limite por conta
 (5 falhas em 15 min por conta continuam valendo para todos).
 
@@ -125,6 +133,21 @@ O login certo regrava com custo 12 o hash de quem ainda tem outro custo
 sessões. Rodar o bloco 6 de `sql/consultas/login-producao.sql` de vez em
 quando: a linha `$2y$10$` deve diminuir. As contas que sobrarem ali por meses
 são de quem não entra mais; avaliar com o RH se devem ser desativadas.
+
+**Decisão pendente do dono (resíduo do L10).** Até o primeiro login certo de
+cada pessoa, a senha errada numa conta `$2y$10$` responde em ~55-60 ms,
+contra ~200-225 ms do login inexistente (medido na verificação de
+07/12/2026): de fora ainda dá para saber que essas contas existem. Ficou
+assim (opção a) porque fechar muda o tempo de resposta de todo login dessas
+contas e não foi aprovado. Opções:
+
+- (a) aceitar o resíduo, que some sozinho conforme as pessoas entram
+  (acompanhar pelo bloco 6) — o que está publicado;
+- (b) fechar já: quando o custo do hash gravado for menor que 12, completar
+  o tempo com verificações contra um hash descartável do mesmo custo (três de
+  custo 10 ≈ uma de custo 12), no PHP e no app novo;
+- (c) para as contas que sobrarem no bloco 6 por meses, desativar ou exigir
+  troca de senha com o RH.
 
 ## 6. Como foi conferido
 

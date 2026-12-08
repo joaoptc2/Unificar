@@ -541,7 +541,12 @@ function plan_recalc_progress(int $planId): int
         }
         return false;
     };
-    $actions = array_filter($byId, fn ($r) => $r['kind'] === 'action'
+    // A ação CANCELADA também sai do filtro (não só a de ramo cancelado):
+    // com todas as ações canceladas, a conta desce pelos itens de primeiro
+    // nível, como quando o objetivo/meta acima delas é que foi cancelado.
+    // Antes, uma só ação cancelada deixava o plano em 0% com trabalho real
+    // em outro ramo (decisão por padrão, a confirmar com o dono).
+    $actions = array_filter($byId, fn ($r) => $r['kind'] === 'action' && $r['status'] !== 'cancelled'
         && !$ancestorIs($r, fn ($a) => $a['status'] === 'cancelled' || $a['kind'] === 'action'));
     $pool    = $actions ?: array_filter($byId, fn ($r) => (int) ($r['parent_id'] ?? 0) === 0);
     foreach ($pool as $id => $r) {

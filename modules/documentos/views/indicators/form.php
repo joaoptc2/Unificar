@@ -357,7 +357,9 @@ $f = function($key, $default = '') use ($ind) {
     }
 
     function evaluateFormula() {
-        var expr = (formula.value || '').trim();
+        // O trim do PHP, não o do JavaScript (que tira também espaço sem quebra
+        // e BOM): o testador mostra o mesmo que o Salvar.
+        var expr = F ? F.trimPhp(formula.value || '') : '';
         if (!expr || !F) { result.className='mt-2 small text-muted'; result.textContent=''; return; }
         var vars = {};
         var codes = [];

@@ -290,7 +290,8 @@ if (!defined('MAN_DATA_MAX')) define('MAN_DATA_MAX', '2100-12-31');
 
 function manDataValida(string $d): bool
 {
-    return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) === 1
+    // \z (e não $): '$' aceitaria um "\n" no fim (2027-01-31%0A pela URL).
+    return preg_match('/^(\d{4})-(\d{2})-(\d{2})\z/', $d, $m) === 1
         && (int) $m[1] >= 1900 && (int) $m[1] <= 2100
         && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
 }

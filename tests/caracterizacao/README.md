@@ -507,6 +507,17 @@ reproduzir até alguém aprovar a mudança.
 >
 > A lista caso a caso sai da comparação do golden anterior (no histórico do
 > git) com o novo. O porte segue o golden novo.
+>
+> **Ajuste de 08/12/2026 (integração), sem regenerar:** a repetição de uma
+> dose inválida passa a contar o intervalo mínimo desde a dose inválida
+> (CDC), e o 2º esquema da hepatite B passa pela mesma conferência (V10).
+> Mudam **8 casos** de `vacina`, todos do HPV com esquema espaçado de 60
+> dias e uma dose a mais (`dose_extra_alem_do_esquema` nas 6 datas,
+> `sorologia_nao_reagente_apos_dose_extra` e
+> `sorologia_nao_reagente_apos_esquema_e_dose_extra`): a 4ª dose, 60 dias
+> depois da 3ª inválida (mínimo 90), também não conta — `em_dia` passa a
+> `incompleta 2/3` com `next_due`. Registrados em `excecoes.json` como
+> `bug_corrigido`; o porte segue essas saídas nesses ids.
 
 - ~~**Hepatite B — intervalo da 3ª dose**~~ **(corrigido, V1)**: o seed tinha
   `next_dose_days = 30` para todas as doses intermediárias, e a 3ª dose era
@@ -589,8 +600,10 @@ reproduzir até alguém aprovar a mudança.
 > **Corrigidos no PHP em 07/12/2026** (aprovação do dono, decisões 12, 13 e
 > 32; passos de produção em
 > [docs/correcoes-formulas-planejamento-producao.md](../../docs/correcoes-formulas-planejamento-producao.md)):
-> F1, F2, F3, F5, F6, F8, F9 e F11 mudam **34 casos** de `formula` (25 do
-> diff combinado da análise e 9 de F11, só de mensagem), todos com a mesma
+> F1, F2, F3, F5, F6, F8, F9 e F11 mudam **35 casos** de `formula` (25 do
+> diff combinado da análise, 9 de F11, só de mensagem, e `byte_nulo`, do
+> ajuste de 08/12/2026 que põe o código — U+0000, U+00A0 — na mensagem do
+> caractere invisível; `espaco_sem_quebra` teve a saída atualizada), todos com a mesma
 > entrada, registrados em `excecoes.json` com a saída nova; o golden não foi
 > regenerado. F6, F7 e F10 não mudam caso nenhum (F6 só recusa ao salvar,
 > com casos de `formula_validate` que o golden não tem; F7 é do controlador;
@@ -647,8 +660,10 @@ reproduzir até alguém aprovar a mudança.
   só no porte).
 - ~~Ação dentro de objetivo **cancelado** continua contando no progresso do
   plano~~ **(corrigido, P3)**: o ramo cancelado inteiro sai da conta
-  (`acao_dentro_de_objetivo_cancelado`: 25% → 0%; sem nenhuma ação contável a
-  conta desce pelos itens de primeiro nível).
+  (`acao_dentro_de_objetivo_cancelado`: 25% → 0%; sem nenhuma ação contável —
+  ação de ramo cancelado **ou a própria ação cancelada**, desde 08/12/2026 —
+  a conta desce pelos itens de primeiro nível; nenhum caso do golden muda
+  com esse ajuste).
 - **Ação dentro de ação conta uma vez (P4)** e **ramo concluído vale 100
   (P5)**: `acao_dentro_de_acao` 55% → 70%, `acao_dentro_de_acao_concluida`
   83% → 100%.
@@ -684,9 +699,10 @@ reproduzir até alguém aprovar a mudança.
   `effective`, porque o `setUserGrants` decide por ele quando gravar uma
   negação).
 - ~~Slug gravado em outra caixa (`RH`): o cache do PHP diferencia~~
-  **(corrigido, PM5)**: `module_slug` e `perm_key` são lidos como o banco os
-  compara (`Perms::norm`: minúsculas ASCII, espaços do fim fora; espaço no
-  começo conta, como no índice único). O efetivo de `rh` do 9016 passa a ter
+  **(corrigido, PM5)**: `module_slug` e `perm_key` são lidos quase como o
+  banco os compara (`Perms::norm`: minúsculas ASCII, espaços do fim fora;
+  espaço no começo conta, como no índice único; acento e caixa fora do ASCII,
+  que a collation iguala, o PHP não iguala — a linha fica fora do catálogo). O efetivo de `rh` do 9016 passa a ter
   `employees.view` e o de `RH` fica vazio; uma **negação** gravada assim
   passa a negar.
 - ~~Para o usuário **logado**, o administrador global vem da **sessão**~~

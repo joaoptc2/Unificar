@@ -89,7 +89,9 @@ function padroes_suspeitos(string $f): array {
         'dois separadores no número (F2)'       => '/\d[.,]\d*[.,]\d/',
         'separador de milhar, "1.000" (F6)'     => '/(^|[^0-9.])[1-9][0-9]{0,2}([.,]000)+([^0-9.]|$)/',
         'vírgula colada em abs/sqrt/round (F6)' => '/(abs|sqrt|round)\s*\([^()]*\d,\d/',
-        'função sem parênteses (F3)'            => '/(^|[^A-Za-z0-9_])(abs|sqrt|round|min|max)\s*[^(\s]/',
+        // O nome da função tem de terminar ali: "absenteismo", "minutos" e
+        // "maximo" são variáveis, não abs/min/max sem parênteses.
+        'função sem parênteses (F3)'            => '/(^|[^A-Za-z0-9_])(abs|sqrt|round|min|max)(?![A-Za-z0-9_])\s*[^(\s]/',
     ];
     return array_keys(array_filter($p, fn ($re) => (bool) preg_match($re, $f)));
 }

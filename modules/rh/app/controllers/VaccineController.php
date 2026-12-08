@@ -94,7 +94,7 @@ class VaccineController
         }
         // Sorologia sem resultado escolhido NÃO vira "reagente (imune)" (V9):
         // um padrão que dá imunidade por omissão encerra a cobrança da vacina.
-        $result = (string) ($_POST['result'] ?? '');
+        $result = is_string($_POST['result'] ?? null) ? $_POST['result'] : '';
         if ($kind === 'sorologia' && !in_array($result, ['reagente', 'nao_reagente'], true)) {
             Session::flash('error', 'Informe o resultado da sorologia.');
             header('Location: ' . $back); exit;
@@ -106,6 +106,13 @@ class VaccineController
                 . 'Registre como dose, ou peça a quem cuida do catálogo para preencher "Sorologia associada".');
             header('Location: ' . $back); exit;
         }
+        // "Esquema anterior completo" (V13) vale uma vez por vacina e não tem
+        // validade própria (o motor não a lê): um segundo registro ou uma
+        // validade digitada só confundiriam a ficha.
+        if ($kind === 'esquema_previo' && $this->hasPriorScheme($employeeId, $vaccineId)) {
+            Session::flash('error', 'Esta vacina já tem o registro "' . Vaccine::PRIOR_SCHEME_LABEL . '". Para trocar, exclua o registro antigo.');
+            header('Location: ' . $back); exit;
+        }
         $doseNumber = max(0, min(20, Sanitize::int($_POST['dose_number'] ?? 0)));
         if ($kind === 'dose' && $doseNumber === 0) {
             // Próxima dose: conta as já registradas (reforço/anual continua contando).
@@ -115,7 +122,7 @@ class VaccineController
         }
         $previo = $kind === 'dose' && $this->hasPriorScheme($employeeId, $vaccineId);
         [$validUntil] = $kind === 'dose' ? Vaccine::computeDates($vaccine, $this->doseForDates($vaccine, $doseNumber, $previo), (string) $applied) : [null, null];
-        $manual = Sanitize::date($_POST['valid_until'] ?? null);
+        $manual = $kind === 'esquema_previo' ? null : Sanitize::date(is_string($_POST['valid_until'] ?? null) ? $_POST['valid_until'] : null);
         if ($manual) { $validUntil = $manual; }
 
         $filePath = null; $fileName = null;
@@ -178,7 +185,7 @@ class VaccineController
         $dose = max(1, Sanitize::int($_POST['dose_number'] ?? 0) ?: (int) ($r['dose_number'] ?: 1));
         $previo = $this->hasPriorScheme((int) $r['employee_id'], (int) $r['vaccine_id']);
         [$validUntil] = Vaccine::computeDates($r, $this->doseForDates($r, $dose, $previo), (string) $applied);
-        $manual = Sanitize::date($_POST['valid_until'] ?? null);
+        $manual = Sanitize::date(is_string($_POST['valid_until'] ?? null) ? $_POST['valid_until'] : null);
         if ($manual) { $validUntil = $manual; }
         $this->db->prepare('UPDATE rh_employee_vaccines SET applied_at = ?, dose_number = ?, valid_until = ?, verified = 1, verified_by = ? WHERE id = ?')
                  ->execute([$applied, $dose, $validUntil, Session::userId(), $id]);
@@ -219,7 +226,7 @@ class VaccineController
             header('Location: ' . $back); exit;
         }
         $id = VaccineRequest::request($employeeId, $vaccineId, $kind, Session::userId(),
-            mb_substr(trim((string) ($_POST['message'] ?? '')), 0, 2000), Sanitize::date($_POST['due_date'] ?? null));
+            mb_substr(trim((string) ($_POST['message'] ?? '')), 0, 2000), Sanitize::date(is_string($_POST['due_date'] ?? null) ? $_POST['due_date'] : null));
         AuditLog::log('request', 'vaccine_requests', $id);
         Session::flash('success', 'Solicitação enviada ao funcionário.');
         header('Location: ' . $back); exit;
@@ -372,10 +379,16 @@ class VaccineController
         // Calendário por dose (V1/V10): listas de dias separadas por vírgula,
         // a 1ª posição é a 1ª dose. Vazio = prazo único (gravado como '' para
         // a migração 022 não preencher de novo o que a CCIH deixou em branco).
+        // Formulário aberto antes da publicação (sem os campos novos, que vêm
+        // com o marcador calendario_por_dose): não mexe no calendário nem na
+        // sorologia obrigatória — antes gravava '' e 0 por cima do que a
+        // migração 022 preencheu, e ela não preenche de novo.
+        $formNovo = isset($_POST['calendario_por_dose']);
         $listas = [];
         foreach (['dose_schedule_days' => 'Dia de cada dose', 'dose_min_gap_days' => 'Intervalo mínimo desde a anterior',
                   'dose_min_from_first_days' => 'Intervalo mínimo desde a 1ª'] as $campo => $rotulo) {
-            $listas[$campo] = Vaccine::normalizeDayList((string) ($_POST[$campo] ?? ''));
+            $bruto = $_POST[$campo] ?? '';
+            $listas[$campo] = is_string($bruto) ? Vaccine::normalizeDayList($bruto) : null;
             if ($listas[$campo] === null) {
                 Session::flash('error', $rotulo . ': use dias separados por vírgula, um por dose (ex.: 0,30,180).');
                 header('Location: ' . $back . ($id ? '&id=' . $id : '')); exit;
@@ -398,6 +411,9 @@ class VaccineController
             'notes' => mb_substr(trim((string) ($_POST['notes'] ?? '')), 0, 2000) ?: null,
             'sort_order' => Sanitize::int($_POST['sort_order'] ?? 0),
         ];
+        if ($id && !$formNovo) {
+            unset($data['dose_schedule_days'], $data['dose_min_gap_days'], $data['dose_min_from_first_days'], $data['serology_required']);
+        }
         if ($id) {
             Vaccine::update($id, $data);
             AuditLog::log('update', 'vaccines', $id);

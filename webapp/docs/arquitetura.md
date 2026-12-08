@@ -414,6 +414,11 @@ operação calibrar o teto do IP depois de medir em produção
 | `moodle.default_access` concede papéis ao usuário criado                                                              | Não concede (F1)                                                          | Grava o RBAC antigo (`user_module_access`); o equivalente em micropermissões é decisão da F1    |
 | Na troca obrigatória, o portal não abre                                                                               | `/me` sem módulos e sem permissões                                        | O mesmo efeito do gate do `index.php`, para a API                                               |
 
+Nos dois lados, um item `::ffff:a.b.c.d/NN` da lista de isentos é o IPv4
+`a.b.c.d/NN` (NN de 0 a 32; acima disso o PHP ignora o item e o app novo não
+sobe). Até 08/12/2026 o app novo o lia como rede IPv6, e `::ffff:10.9.9.0/24`
+isentava ali todos os IPv4 (`test/diferencial/login-ips-isentos.test.ts`).
+
 Saiu desta tabela em 07/12/2026: o `is_admin` do usuário logado, que o PHP
 lia da cópia gravada na sessão no login (um administrador rebaixado continuava
 administrador até o próximo login). O PHP passou a relê-lo da linha de `users`
@@ -436,9 +441,12 @@ a cada requisição, como o app novo sempre fez (item PM7 de
    registros do usuário (`allowed = 1` concede, `allowed = 0` **nega** mesmo
    que um grupo conceda). Registro de grupo com `allowed = 0` é ignorado.
 
-Nas regras 2 e 3, `module_slug` e `perm_key` são lidos **como o banco os
-compara** (`norm()` = `Perms::norm()`: maiúsculas ASCII viram minúsculas e os
-espaços do fim saem; espaço no começo conta, como no índice único), e só
+Nas regras 2 e 3, `module_slug` e `perm_key` são lidos **quase como o banco
+os compara** (`norm()` = `Perms::norm()`: maiúsculas ASCII viram minúsculas e
+os espaços do fim saem; espaço no começo conta, como no índice único; acento
+e caixa fora do ASCII, que a collation `utf8mb4_unicode_ci` iguala, os dois
+lados não igualam — a linha fica fora do catálogo e não conta, e
+`scripts/permissoes-revisar.php` a aponta para regravar), e só
 contam chaves **do catálogo** do módulo — `'*'`, `'documents.*'` ou uma chave
 removida de um `module.php` não concedem nem abrem o módulo no menu.
 `inheritedFor` lê do mesmo jeito. É a regra do PHP corrigido em 07/12/2026
@@ -478,7 +486,7 @@ A ficha do PHP, ao salvar, também passou a mudar só as caixas que o
 administrador mudou na tela e a avisar o que foi revogado — vale para a tela
 nova quando Administração > Permissões migrar.
 
-**Sem paridade de propósito (decisão 38 em aberto):** `allowed = 2` num
+**Mantidos de propósito nos dois lados (PM2, PM3; decisão 38 em aberto):** `allowed = 2` num
 registro de usuário continua negando no caminho comum e não negando no
 módulo `'todos'`, nos dois lados (PM3, mantido); `usersWith` de um módulo
 `'todos'` continua listando só administradores e concessões explícitas (PM2,
@@ -774,7 +782,8 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 - Vacinação do RH, quando migrar: portar o motor **já corrigido** no PHP
   (`Vaccine::evaluate`/`computeDates`; V1, V2, V7–V10, V13, V14, D2 e D6,
   corrigidos em 07/12/2026 — `docs/correcoes-vacinacao-producao.md`) e
-  conferir com o golden de `vacina`, regenerado em 08/12/2026; V3 e V6 entram
+  conferir com o golden de `vacina`, regenerado em 08/12/2026, mais as 8
+  saídas de `excecoes.json` do ajuste do V10; V3 e V6 entram
   só no porte, registrados em `tests/caracterizacao/excecoes.json` nessa hora.
 - Indicadores (Documentos) e Planejamento, quando migrarem: portar o
   avaliador de fórmulas **já corrigido** no PHP (F1–F3, F5, F6, F8, F9 e F11,
@@ -784,7 +793,7 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   22.421 expressões), a leitura dos valores digitados de F7 ("1.250"
   recusado, "1.250,5" = 1250,5) e o `plan_recalc_progress` com P3–P5;
   comparar com os goldens `formula` e `planejamento` mais `excecoes.json`
-  (37 saídas novas). O `round()` imita o PHP 8.4 da produção (P1); P2
+  (38 saídas novas). O `round()` imita o PHP 8.4 da produção (P1); P2
   (progresso dos contêineres limitado a 0..100) entra só no porte.
 - Piloto da Intranet: a revisão (última etapa); correções no PHP para fechar
   os dois lados das divergências D21 e D22 (D3, D4, D8, D9 e D18 já foram

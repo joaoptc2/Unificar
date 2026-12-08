@@ -2866,11 +2866,11 @@
       "alvo": "formula",
       "id": "evaluate/invalida/espaco_sem_quebra",
       "tipo": "bug_corrigido",
-      "motivo": "F9: caractere fora do ASCII (−, ×, ², espaço sem quebra, acento) gerava mensagem com meio caractere UTF-8, que a tela mostrava em branco; agora a mensagem traz o caractere inteiro (e a dica de nome de variável quando é letra acentuada).",
+      "motivo": "F9: a mensagem traz o caractere inteiro (antes só o 1º byte do espaço sem quebra, texto vazio na tela); desde 08/12/2026 também o código (U+00A0), porque entre aspas o espaço sem quebra parece um espaço comum.",
       "aprovado_por": "dono do sistema",
       "aprovado_em": "2026-12-07",
       "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
-      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: ' '"}}
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: ' ' (U+00A0, espaço especial ou caractere invisível — apague e digite de novo)."}}
     },
     {
       "alvo": "formula",
@@ -3161,6 +3161,96 @@
       "aprovado_em": "2026-12-07",
       "referencia": "docs/analise-comportamentos-legado.md#plan-acao-em-objetivo-cancelado",
       "saida_esperada": {"estado_depois": {"itens_progress": {"1": 0, "2": 50, "3": 0}, "plano_progress": 0}, "retorno": 0}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/dose_extra_alem_do_esquema@2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a 3ª dose do HPV, aplicada 120 dias após a 1ª (antes dos 150 mínimos), não conta; a 4ª, que a repete, veio 60 dias depois da dose inválida — antes do mínimo de 90 dias desde ela (a repetição respeita o mínimo desde a dose inválida, CDC) — e também não conta. Esquema 2/3, incompleto, com a próxima dose 90 dias após a última aplicada; antes contava a 4ª como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2026-11-22", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2027-01-21", "dose_number": 4, "id": 4, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2026-09-23", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2027-04-21", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/dose_extra_alem_do_esquema@2027-02-28",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a 3ª dose do HPV, aplicada 120 dias após a 1ª (antes dos 150 mínimos), não conta; a 4ª, que a repete, veio 60 dias depois da dose inválida — antes do mínimo de 90 dias desde ela (a repetição respeita o mínimo desde a dose inválida, CDC) — e também não conta. Esquema 2/3, incompleto, com a próxima dose 90 dias após a última aplicada; antes contava a 4ª como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2026-12-20", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2027-02-18", "dose_number": 4, "id": 4, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2026-10-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2027-05-19", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/dose_extra_alem_do_esquema@2027-04-30",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a 3ª dose do HPV, aplicada 120 dias após a 1ª (antes dos 150 mínimos), não conta; a 4ª, que a repete, veio 60 dias depois da dose inválida — antes do mínimo de 90 dias desde ela (a repetição respeita o mínimo desde a dose inválida, CDC) — e também não conta. Esquema 2/3, incompleto, com a próxima dose 90 dias após a última aplicada; antes contava a 4ª como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2027-02-19", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2027-04-20", "dose_number": 4, "id": 4, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2026-12-21", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2027-07-19", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/dose_extra_alem_do_esquema@2027-12-31",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a 3ª dose do HPV, aplicada 120 dias após a 1ª (antes dos 150 mínimos), não conta; a 4ª, que a repete, veio 60 dias depois da dose inválida — antes do mínimo de 90 dias desde ela (a repetição respeita o mínimo desde a dose inválida, CDC) — e também não conta. Esquema 2/3, incompleto, com a próxima dose 90 dias após a última aplicada; antes contava a 4ª como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2027-10-22", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2027-12-21", "dose_number": 4, "id": 4, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2027-08-23", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2028-03-20", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/dose_extra_alem_do_esquema@2028-01-01",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a 3ª dose do HPV, aplicada 120 dias após a 1ª (antes dos 150 mínimos), não conta; a 4ª, que a repete, veio 60 dias depois da dose inválida — antes do mínimo de 90 dias desde ela (a repetição respeita o mínimo desde a dose inválida, CDC) — e também não conta. Esquema 2/3, incompleto, com a próxima dose 90 dias após a última aplicada; antes contava a 4ª como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2027-10-23", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2027-12-22", "dose_number": 4, "id": 4, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2027-08-24", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2028-03-21", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/dose_extra_alem_do_esquema@2028-02-29",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a 3ª dose do HPV, aplicada 120 dias após a 1ª (antes dos 150 mínimos), não conta; a 4ª, que a repete, veio 60 dias depois da dose inválida — antes do mínimo de 90 dias desde ela (a repetição respeita o mínimo desde a dose inválida, CDC) — e também não conta. Esquema 2/3, incompleto, com a próxima dose 90 dias após a última aplicada; antes contava a 4ª como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2027-12-21", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2028-02-19", "dose_number": 4, "id": 4, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2027-10-22", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2028-05-19", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/sorologia_nao_reagente_apos_dose_extra",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a dose que repete a 3ª dose inválida do HPV veio antes do mínimo de 90 dias desde a dose inválida (CDC) e também não conta: esquema 2/3, incompleto, com a próxima dose calculada desde a última aplicada; antes contava como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2026-05-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2026-07-15", "dose_number": 4, "id": 9, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2026-03-02", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2026-10-13", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "vacina",
+      "id": "evaluate/hpv/sorologia_nao_reagente_apos_esquema_e_dose_extra",
+      "tipo": "bug_corrigido",
+      "motivo": "V10 (ajuste de 08/12/2026): a dose que repete a 3ª dose inválida do HPV veio antes do mínimo de 90 dias desde a dose inválida (CDC) e também não conta: esquema 2/3, incompleto, com a próxima dose calculada desde a última aplicada; antes contava como 3ª e dava em dia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
+      "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "invalid_doses": [{"applied_at": "2026-05-01", "dose_number": 3, "id": 3, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, {"applied_at": "2026-07-15", "dose_number": 4, "id": 9, "kind": "dose", "result": null, "valid_until": null, "verified": 1}], "last": {"applied_at": "2026-03-02", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2026-10-13", "note": "2 dose(s) aplicada(s) antes do intervalo mínimo não conta(m) e precisa(m) ser repetida(s).", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/byte_nulo",
+      "tipo": "bug_corrigido",
+      "motivo": "F9 (ajuste de 08/12/2026): caractere invisível na fórmula mostra o código (U+0000) na mensagem — entre aspas ele não aparecia na tela.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '\u0000' (U+0000, espaço especial ou caractere invisível — apague e digite de novo)."}}
     }
   ]
 }

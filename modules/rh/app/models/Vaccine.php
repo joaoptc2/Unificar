@@ -189,6 +189,22 @@ class Vaccine extends Model
         // Dose do esquema inicial aplicada antes do intervalo mínimo não conta
         // (V10). Com o esquema anterior registrado (V13), as doses são reforços.
         [$doses, $invalidas] = $previo ? [$doses, []] : self::splitByMinInterval($vaccine, $doses);
+
+        // Com sorologia obrigatória, uma sorologia não reagente depois do 1º
+        // esquema completo abre o 2º esquema: o alvo passa a 2 × doses_total
+        // e a próxima dose segue o calendário do 2º esquema (V7). As doses do
+        // 2º esquema passam pela mesma conferência do intervalo mínimo, com as
+        // posições contadas desde o início dele (antes, qualquer espaçamento
+        // valia — e 3 doses em 10 dias levavam a "não respondedor", V14).
+        $inicioSegundo = $exigeSorologia ? self::secondSeriesStart($sorologias, $doses, $total, $previo !== null) : null;
+        if ($inicioSegundo !== null) {
+            $doSegundo = array_filter($doses, fn ($d) => (string) $d['applied_at'] > $inicioSegundo);
+            $foraSegundo = self::foraDoIntervaloMinimo($vaccine, $doSegundo);
+            if ($foraSegundo !== []) {
+                $invalidas = array_merge($invalidas, array_values(array_intersect_key($doses, array_flip($foraSegundo))));
+                $doses = array_values(array_diff_key($doses, array_flip($foraSegundo)));
+            }
+        }
         $ultima = $doses ? $doses[count($doses) - 1] : null;
 
         $out = [
@@ -225,10 +241,6 @@ class Vaccine extends Model
         // O registro "esquema anterior completo" vale as doses do esquema.
         $contadas = count($doses) + ($previo ? $total : 0);
 
-        // Com sorologia obrigatória, uma sorologia não reagente depois do 1º
-        // esquema completo abre o 2º esquema: o alvo passa a 2 × doses_total
-        // e a próxima dose segue o calendário do 2º esquema (V7).
-        $inicioSegundo = $exigeSorologia ? self::secondSeriesStart($sorologias, $doses, $total, $previo !== null) : null;
         $serie = $inicioSegundo === null ? $doses
             : array_values(array_filter($doses, fn ($d) => (string) $d['applied_at'] > $inicioSegundo));
         // 2º esquema já começado e ainda incompleto: uma nova sorologia não
@@ -459,25 +471,41 @@ class Vaccine extends Model
 
     /**
      * Separa as doses do ESQUEMA INICIAL aplicadas antes do intervalo mínimo
-     * (V10): dose_min_gap_days desde a dose válida anterior e
-     * dose_min_from_first_days desde a 1ª válida, com a tolerância de
-     * MIN_INTERVAL_GRACE_DAYS. Essa dose não conta e precisa ser repetida. Sem
-     * as colunas, todas contam (comportamento antigo). Doses sem data (ou com
-     * data inválida) e reforços além do esquema não são conferidos: a dose sem
-     * data continua contando, mas não ocupa a posição de 1ª/2ª dose na
-     * conferência das demais. Confere na ordem das datas e devolve
-     * [válidas, inválidas] na ordem em que chegaram (a do banco: applied_at, id).
+     * (V10) e devolve [válidas, inválidas] na ordem em que chegaram (a do
+     * banco: applied_at, id). Ver foraDoIntervaloMinimo().
      */
     private static function splitByMinInterval(array $vaccine, array $doses): array
+    {
+        $fora = array_flip(self::foraDoIntervaloMinimo($vaccine, $doses));
+        return [array_values(array_diff_key($doses, $fora)), array_values(array_intersect_key($doses, $fora))];
+    }
+
+    /**
+     * Chaves (de $doses) das doses aplicadas antes do intervalo mínimo (V10):
+     * dose_min_gap_days desde a dose anterior e dose_min_from_first_days desde
+     * a 1ª válida, com a tolerância de MIN_INTERVAL_GRACE_DAYS. Essa dose não
+     * conta e precisa ser repetida — e a repetição também tem de respeitar o
+     * intervalo mínimo desde a dose inválida (CDC; antes só desde a última
+     * válida: uma repetição 21 dias depois da inválida contava). Sem as
+     * colunas, todas contam (comportamento antigo). Doses sem data (ou com
+     * data inválida) e doses além do esquema não são conferidas: a dose sem
+     * data continua contando, mas não ocupa a posição de 1ª/2ª dose na
+     * conferência das demais. Confere na ordem das datas; as posições contam
+     * desde a 1ª dose da lista recebida (o 2º esquema é conferido à parte,
+     * com as doses dele).
+     *
+     * @return array<int|string>
+     */
+    private static function foraDoIntervaloMinimo(array $vaccine, array $doses): array
     {
         $gap    = self::dayList($vaccine['dose_min_gap_days'] ?? null);
         $desde1 = self::dayList($vaccine['dose_min_from_first_days'] ?? null);
         if ($gap === null && $desde1 === null) {
-            return [$doses, []];
+            return [];
         }
         $porData = $doses;
         uasort($porData, fn ($x, $y) => [(string) $x['applied_at'], (int) ($x['id'] ?? 0)] <=> [(string) $y['applied_at'], (int) ($y['id'] ?? 0)]);
-        $ok = []; $fora = [];
+        $ok = []; $fora = []; $ultimaInvalida = null;
         foreach ($porData as $i => $d) {
             $data = (string) $d['applied_at'];
             if (self::parseDate($data) === null) {
@@ -485,18 +513,23 @@ class Vaccine extends Model
             }
             $k = count($ok);
             if ($k > 0) {
+                $base = (string) $ok[$k - 1]['applied_at'];
+                if ($ultimaInvalida !== null && $ultimaInvalida > $base) {
+                    $base = $ultimaInvalida;
+                }
                 $limites = array_filter([
-                    isset($gap[$k]) ? self::shiftDays((string) $ok[$k - 1]['applied_at'], $gap[$k] - self::MIN_INTERVAL_GRACE_DAYS) : null,
+                    isset($gap[$k]) ? self::shiftDays($base, $gap[$k] - self::MIN_INTERVAL_GRACE_DAYS) : null,
                     isset($desde1[$k]) ? self::shiftDays((string) $ok[0]['applied_at'], $desde1[$k] - self::MIN_INTERVAL_GRACE_DAYS) : null,
                 ]);
                 if ($limites && $data < max($limites)) {
-                    $fora[$i] = $d;
+                    $fora[] = $i;
+                    $ultimaInvalida = $data;
                     continue;
                 }
             }
             $ok[] = $d;
         }
-        return [array_values(array_diff_key($doses, $fora)), array_values($fora)];
+        return $fora;
     }
 
     /**
@@ -556,6 +589,12 @@ class Vaccine extends Model
     }
 
     /** 'Y-m-d' de calendário real → data (meia-noite UTC); qualquer outra coisa → null. */
+    /** 'Y-m-d' de calendário real (o que o motor aceita como data)? Usado pela revisão (D6). */
+    public static function isCalendarDate(string $date): bool
+    {
+        return self::parseDate($date) !== null;
+    }
+
     private static function parseDate(string $date): ?DateTimeImmutable
     {
         $d = DateTimeImmutable::createFromFormat('!Y-m-d', $date, new DateTimeZone('UTC'));
