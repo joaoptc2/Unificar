@@ -8,6 +8,9 @@
  * Implementação: tokenização → shunting-yard (infix → RPN) → avaliação.
  * NÃO usa eval() e bloqueia caracteres desconhecidos.
  *
+ * A prévia da tela de lançamento e o testador do cadastro usam a mesma regra,
+ * portada em assets/documentos/formula.js: uma mudança aqui vai para lá.
+ *
  * Uso:
  *   formula_evaluate('(a/b)*100', ['a' => 5, 'b' => 20]);  // 25.0
  *   formula_validate('(a+b)*c', ['a', 'b', 'c']);           // null ou string de erro
@@ -29,6 +32,8 @@ function formula_evaluate($expression, array $vars) {
  */
 function formula_validate($expression, array $allowed_vars) {
     if (trim($expression) === '') return null; // fórmula opcional
+    $ambigua = _formula_ambiguous_number((string) $expression);
+    if ($ambigua !== null) return $ambigua;
     try {
         $dummy = [];
         foreach ($allowed_vars as $v) $dummy[$v] = 1;
@@ -36,7 +41,11 @@ function formula_validate($expression, array $allowed_vars) {
         // preferimos falhar com variável não declarada.
         $tokens = _formula_tokenize($expression, $dummy);
         $rpn    = _formula_to_rpn($tokens);
-        _formula_eval_rpn($rpn);
+        // Só a ESTRUTURA: com todas as variáveis valendo 1, "a / (b - 1)"
+        // dava "Divisão por zero" e a fórmula válida era recusada. Divisão
+        // por zero, raiz de negativo e resultado não finito dependem dos
+        // dados reais: quem avisa é o lançamento.
+        _formula_eval_rpn($rpn, false);
         return null;
     } catch (Throwable $ex) {
         return $ex->getMessage();
@@ -60,6 +69,35 @@ function formula_extract_variables($expression) {
     return array_keys($vars);
 }
 
+/**
+ * Números que o avaliador lê de um jeito e quem escreveu quis outro. Só na
+ * validação (tela de salvar): fórmulas já gravadas continuam avaliando igual.
+ *  - "1.000", "10.000", "1,000": separador de milhar — o avaliador lê 1, 10, 1
+ *    (num indicador "por mil", o valor saía mil vezes menor, sem aviso);
+ *  - "max(1,5)", "round(x*100,2)": vírgula colada entre dígitos dentro de
+ *    função vira ponto decimal (max(1.5), round(x*100.2)).
+ */
+function _formula_ambiguous_number(string $expression): ?string {
+    if (preg_match('/(?<![\d.])[1-9]\d{0,2}(?:[.,]000)+(?![\d.])/', $expression, $m)) {
+        return "O número '{$m[0]}' parece ter separador de milhar; escreva sem separador (ex.: 1000).";
+    }
+    $stack = [];
+    $len = strlen($expression);
+    for ($i = 0; $i < $len; $i++) {
+        $ch = $expression[$i];
+        if ($ch === '(') {
+            $stack[] = (bool) preg_match('/(?<![A-Za-z0-9_])(?:abs|min|max|round|sqrt)\s*$/', substr($expression, 0, $i));
+        } elseif ($ch === ')') {
+            array_pop($stack);
+        } elseif ($ch === ',' && $stack && end($stack) && $i > 0 && $i + 1 < $len
+                  && ctype_digit($expression[$i - 1]) && ctype_digit($expression[$i + 1])) {
+            return 'Vírgula entre números dentro de função é ambígua: use ponto para decimais (1.5) '
+                 . 'e vírgula seguida de espaço para separar argumentos (max(a, 5)). round() aceita um argumento só.';
+        }
+    }
+    return null;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  Internos
 // ═══════════════════════════════════════════════════════════════════════════
@@ -67,8 +105,10 @@ function formula_extract_variables($expression) {
 function _formula_tokenize($expression, array $vars) {
     // Converte vírgulas decimais (ex.: 0,5) para pontos, MANTENDO a vírgula
     // de separação de argumentos (ex.: max(a, b)). Regra: vírgula entre
-    // dígitos ou após ponto → é decimal.
-    $expression = preg_replace('/(\d),(\d)/', '$1.$2', trim((string) $expression));
+    // dígitos ou após ponto → é decimal. A troca é byte a byte (mesmo
+    // tamanho): $original serve para mostrar o número como foi escrito.
+    $original   = trim((string) $expression);
+    $expression = preg_replace('/(\d),(\d)/', '$1.$2', $original);
     $len    = strlen($expression);
     $tokens = [];
     $i      = 0;
@@ -81,9 +121,16 @@ function _formula_tokenize($expression, array $vars) {
 
         // Número
         if (ctype_digit($ch) || ($ch === '.' && $i + 1 < $len && ctype_digit($expression[$i + 1]))) {
+            $inicio = $i;
             $num = '';
             while ($i < $len && (ctype_digit($expression[$i]) || $expression[$i] === '.')) {
                 $num .= $expression[$i++];
+            }
+            // "1.2.3", "1.234,56", "1,000,000": antes virava 1.2, 1.234, 1
+            // (o (float) para no segundo ponto), sem aviso.
+            if (substr_count($num, '.') > 1) {
+                $escrito = substr($original, $inicio, $i - $inicio);
+                throw new InvalidArgumentException("Número inválido na fórmula: '$escrito' (não use separador de milhar).");
             }
             $tokens[] = ['type' => 'num', 'value' => (float) $num];
             continue;
@@ -94,6 +141,11 @@ function _formula_tokenize($expression, array $vars) {
             $id = '';
             while ($i < $len && (ctype_alnum($expression[$i]) || $expression[$i] === '_')) {
                 $id .= $expression[$i++];
+            }
+            // "número": a leitura parava no "ú" e acusava a variável 'n'.
+            if ($i < $len && preg_match('/\G\p{L}/u', $expression, $mm, 0, $i)) {
+                throw new InvalidArgumentException("Caractere inválido na fórmula: '{$mm[0]}' "
+                    . "(nomes de variáveis só com letras sem acento, números e _).");
             }
             if (isset($functions[$id])) {
                 $tokens[] = ['type' => 'fn', 'value' => $id, 'argc' => $functions[$id]];
@@ -113,6 +165,17 @@ function _formula_tokenize($expression, array $vars) {
             continue;
         }
 
+        // Fora do ASCII (sinal de menos ou de vezes copiado do Word, "²", espaço
+        // sem quebra, letra acentuada): mostra o caractere inteiro, não só o
+        // primeiro byte — meio caractere UTF-8 fazia o e() da tela devolver
+        // texto vazio ("Fórmula inválida: " em branco).
+        if (ord($ch) >= 0x80 && preg_match('/\G./su', $expression, $mm, 0, $i)) {
+            if (preg_match('/^\p{L}$/u', $mm[0])) {
+                throw new InvalidArgumentException("Caractere inválido na fórmula: '{$mm[0]}' "
+                    . "(nomes de variáveis só com letras sem acento, números e _).");
+            }
+            $ch = $mm[0];
+        }
         throw new InvalidArgumentException("Caractere inválido na fórmula: '$ch'");
     }
     return $tokens;
@@ -124,8 +187,23 @@ function _formula_to_rpn(array $tokens) {
     $output = [];
     $stack  = [];
     $prev   = null;
+    // Shunting-yard não confere a ORDEM dos tokens: "a b +" (pós-fixa) e
+    // "round(a, b) +" passavam e davam a + b. Dois valores seguidos sem
+    // operador entre eles e argumentos demais numa função viram erro.
+    $after_operand = false;
+    $argcount      = [];   // nº de argumentos de cada '(' aberto, pela posição na pilha
 
     foreach ($tokens as $tok) {
+        // "abs 5 + 1" valia 6 e "sqrt a * 100" era sqrt(a) * 100 sem aviso.
+        if ($prev !== null && $prev['type'] === 'fn' && !($tok['type'] === 'op' && $tok['value'] === '(')) {
+            throw new InvalidArgumentException("Use parênteses depois de {$prev['value']}: {$prev['value']}(...).");
+        }
+        $starts_operand = $tok['type'] === 'num' || $tok['type'] === 'fn'
+            || ($tok['type'] === 'op' && $tok['value'] === '(');
+        if ($starts_operand && $after_operand) {
+            throw new InvalidArgumentException("Falta um operador entre dois valores.");
+        }
+        $after_operand = $tok['type'] === 'num' || ($tok['type'] === 'op' && $tok['value'] === ')');
         if ($tok['type'] === 'num') {
             $output[] = $tok;
         } elseif ($tok['type'] === 'fn') {
@@ -135,6 +213,7 @@ function _formula_to_rpn(array $tokens) {
                 $output[] = array_pop($stack);
             }
             if (empty($stack)) throw new InvalidArgumentException("Vírgula fora de função.");
+            $argcount[count($stack) - 1] = ($argcount[count($stack) - 1] ?? 1) + 1;
         } elseif ($tok['type'] === 'op' && in_array($tok['value'], ['+', '-', '*', '/', '^'], true)) {
             // Detecta operador unário (-x, +x)
             $is_unary = ($prev === null)
@@ -152,10 +231,14 @@ function _formula_to_rpn(array $tokens) {
             $op = $tok['value'];
             while (!empty($stack)) {
                 $top = end($stack);
+                // Menos unário vale mais que * e / (e menos que ^): em
+                // "1 / -2 * 4" ele tem de sair da pilha antes do "*", senão
+                // vira 1 / -(2 * 4). Mantém -2 ^ 2 = -(2 ^ 2).
+                $topPrec = !empty($top['unary']) ? 2.5 : ($prec[$top['value']] ?? null);
                 if ($top['type'] === 'op' && $top['value'] !== '('
-                    && isset($prec[$top['value']])
-                    && ( ($prec[$top['value']] > $prec[$op])
-                       || ($prec[$top['value']] === $prec[$op] && empty($rassoc[$op])) )) {
+                    && $topPrec !== null
+                    && ( ($topPrec > $prec[$op])
+                       || ($topPrec === $prec[$op] && empty($rassoc[$op])) )) {
                     $output[] = array_pop($stack);
                 } elseif ($top['type'] === 'fn') {
                     $output[] = array_pop($stack);
@@ -166,17 +249,26 @@ function _formula_to_rpn(array $tokens) {
             $stack[] = $tok;
         } elseif ($tok['value'] === '(') {
             $stack[] = $tok;
+            $argcount[count($stack) - 1] = 1;
         } elseif ($tok['value'] === ')') {
             while (!empty($stack) && end($stack)['value'] !== '(') {
                 $output[] = array_pop($stack);
             }
             if (empty($stack)) throw new InvalidArgumentException("Parênteses desbalanceados.");
+            $nargs = $argcount[count($stack) - 1] ?? 1;
+            unset($argcount[count($stack) - 1]);
             array_pop($stack); // descarta '('
             if (!empty($stack) && end($stack)['type'] === 'fn') {
+                if ($nargs > end($stack)['argc']) {
+                    throw new InvalidArgumentException("Argumentos demais para " . end($stack)['value'] . "().");
+                }
                 $output[] = array_pop($stack);
             }
         }
         $prev = $tok;
+    }
+    if ($prev !== null && $prev['type'] === 'fn') {
+        throw new InvalidArgumentException("Use parênteses depois de {$prev['value']}: {$prev['value']}(...).");
     }
     while (!empty($stack)) {
         $top = array_pop($stack);
@@ -188,10 +280,21 @@ function _formula_to_rpn(array $tokens) {
     return $output;
 }
 
-function _formula_eval_rpn(array $rpn) {
+/**
+ * $check_values = false (validação): só a estrutura — divisão por zero, raiz
+ * de negativo e resultado não finito não viram erro, porque com todas as
+ * variáveis valendo 1 não dizem nada dos dados reais.
+ */
+function _formula_eval_rpn(array $rpn, bool $check_values = true) {
+    $naoFinito = "Resultado inválido: a conta não dá um número finito.";
     $stack = [];
     foreach ($rpn as $tok) {
         if ($tok['type'] === 'num') {
+            // Número enorme escrito na fórmula ou valor de variável que já
+            // chega infinito (1e400): sem isto, 1 / INF dava 0 sem aviso.
+            if ($check_values && !is_finite((float) $tok['value'])) {
+                throw new InvalidArgumentException($naoFinito);
+            }
             $stack[] = $tok['value'];
         } elseif ($tok['type'] === 'op') {
             if (count($stack) < 2) throw new InvalidArgumentException("Expressão inválida.");
@@ -202,9 +305,17 @@ function _formula_eval_rpn(array $rpn) {
                 case '-': $stack[] = $a - $b; break;
                 case '*': $stack[] = $a * $b; break;
                 case '/':
-                    if ($b == 0) throw new InvalidArgumentException("Divisão por zero.");
+                    if ($b == 0) {
+                        if ($check_values) throw new InvalidArgumentException("Divisão por zero.");
+                        $stack[] = fdiv($a, $b); break;
+                    }
                     $stack[] = $a / $b; break;
                 case '^': $stack[] = pow($a, $b); break;
+            }
+            // Checa a cada passo, não só no fim: min(5, NAN) devolve 5 e
+            // 1 / INF dá 0 — o NAN/INF sumiria no meio da conta.
+            if ($check_values && !is_finite((float) end($stack))) {
+                throw new InvalidArgumentException($naoFinito);
             }
         } elseif ($tok['type'] === 'fn') {
             $argc = $tok['argc'];
@@ -213,13 +324,21 @@ function _formula_eval_rpn(array $rpn) {
             for ($k = 0; $k < $argc; $k++) array_unshift($args, array_pop($stack));
             switch ($tok['value']) {
                 case 'abs':   $stack[] = abs($args[0]); break;
-                case 'sqrt':  $stack[] = sqrt($args[0]); break;
+                case 'sqrt':
+                    if ($check_values && $args[0] < 0) throw new InvalidArgumentException("Raiz quadrada de número negativo.");
+                    $stack[] = sqrt($args[0]); break;
                 case 'round': $stack[] = round($args[0]); break;
                 case 'min':   $stack[] = min($args[0], $args[1]); break;
                 case 'max':   $stack[] = max($args[0], $args[1]); break;
             }
+            if ($check_values && !is_finite((float) end($stack))) {
+                throw new InvalidArgumentException($naoFinito);
+            }
         }
     }
     if (count($stack) !== 1) throw new InvalidArgumentException("Expressão inválida.");
+    if ($check_values && !is_finite((float) $stack[0])) {
+        throw new InvalidArgumentException($naoFinito);
+    }
     return (float) $stack[0];
 }

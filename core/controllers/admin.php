@@ -685,6 +685,14 @@ switch ($action) {
             Flash::set('error', 'O nome de usuário não pode conter ":".');
             core_redirect('index.php?m=admin&a=' . ($id ? 'user_form&id=' . $id : 'user_form'));
         }
+        // O e-mail também é texto de login: com ':' o login por ele seria
+        // sempre recusado (o bloco 1 de sql/consultas/login-producao.sql lista
+        // essas contas para corrigir). A conta que já tem um e-mail assim só
+        // salva depois de trocá-lo.
+        if (str_contains($email, ':')) {
+            Flash::set('error', 'O e-mail não pode conter ":".');
+            core_redirect('index.php?m=admin&a=' . ($id ? 'user_form&id=' . $id : 'user_form'));
+        }
 
         // Cruzado também: o usuário de uma conta igual ao e-mail de outra
         // deixava o mesmo texto de login casar com duas contas.

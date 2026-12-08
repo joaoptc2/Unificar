@@ -444,33 +444,40 @@ function indicators_store_data($param = null) {
     // Coleta valores de variáveis
     $var_values_in = $_POST['var_values'] ?? [];
     $var_values    = [];
+    $vars_ok       = true;
     foreach ($variables as $v) {
-        $raw = $var_values_in[$v['code']] ?? '';
-        $raw = is_string($raw) ? str_replace(',', '.', trim($raw)) : $raw;
-        if ($raw === '' || !is_numeric($raw)) {
-            $errors[] = 'Valor numérico obrigatório para: ' . e($v['label']) . '.';
+        $num = _indicators_parse_decimal($var_values_in[$v['code']] ?? '', $ambiguo);
+        if ($num === null) {
+            $vars_ok  = false;
+            $errors[] = $ambiguo
+                ? 'Valor com ponto de milhar para: ' . e($v['label']) . ' (' . e(trim((string) $var_values_in[$v['code']])) . '). '
+                  . _indicators_milhar_dica()
+                : 'Valor numérico obrigatório para: ' . e($v['label']) . '.';
         } else {
-            $var_values[$v['code']] = (float) $raw;
+            $var_values[$v['code']] = $num;
         }
     }
 
-    // Calcula valor final
+    // Calcula valor final (com alguma variável inválida, a fórmula nem é
+    // avaliada: o erro seria só "Variável 'x' não definida", que confunde)
     $calc_value = null;
-    if (!empty($indicator['formula']) && !empty($var_values)) {
-        try {
-            $calc_value = formula_evaluate($indicator['formula'], $var_values);
-        } catch (Throwable $ex) {
-            $errors[] = 'Erro na fórmula: ' . e($ex->getMessage());
+    if (!empty($indicator['formula']) && !empty($variables)) {
+        if ($vars_ok) {
+            try {
+                $calc_value = formula_evaluate($indicator['formula'], $var_values);
+            } catch (Throwable $ex) {
+                $errors[] = 'Erro na fórmula: ' . e($ex->getMessage());
+            }
         }
     } elseif (empty($variables)) {
         // Modo legado: valor direto
-        $raw_value = str_replace(',', '.', $raw_value);
-        if ($raw_value === '' || !is_numeric($raw_value)) {
-            $errors[] = 'Valor numérico é obrigatório.';
-        } else {
-            $calc_value = (float) $raw_value;
+        $calc_value = _indicators_parse_decimal($raw_value, $ambiguo);
+        if ($calc_value === null) {
+            $errors[] = $ambiguo
+                ? 'Valor com ponto de milhar (' . e(trim($raw_value)) . '). ' . _indicators_milhar_dica()
+                : 'Valor numérico é obrigatório.';
         }
-    } else {
+    } elseif ($vars_ok) {
         // Tem variáveis mas sem fórmula: somatório padrão
         $calc_value = array_sum($var_values);
     }
@@ -677,6 +684,37 @@ function _indicators_validate(array $input) {
     }
 
     return $errors;
+}
+
+/**
+ * Número digitado na tela ou vindo de planilha (vírgula ou ponto decimal).
+ * Devolve null se não for número, se não for finito ("1e400") ou se for
+ * AMBÍGUO: "1.250" / "6.000" tanto podem ser milhar pt-BR quanto 1,25 / 6 —
+ * antes viravam 1,25 / 6 sem aviso, e o indicador saía mil vezes maior ou
+ * menor. "1.250,5" (milhar e vírgula decimal, como o Excel em pt-BR exporta)
+ * é lido como 1250,5. $ambiguo diz se a recusa foi pelo ponto de milhar.
+ * A prévia da tela (assets/documentos/formula.js, lerNumero) segue a mesma
+ * regra.
+ */
+function _indicators_parse_decimal($raw, &$ambiguo = null): ?float {
+    $ambiguo = false;
+    if (!is_string($raw) && !is_int($raw) && !is_float($raw)) return null;
+    $s = trim((string) $raw);
+    if (preg_match('/^[-+]?\d{1,3}(?:\.\d{3})+,\d+$/', $s)) {
+        $s = str_replace('.', '', $s);
+    } elseif (preg_match('/^[-+]?[1-9]\d{0,2}(?:\.\d{3})+$/', $s)) {
+        $ambiguo = true;
+        return null;
+    }
+    $s = str_replace(',', '.', $s);
+    if ($s === '' || !is_numeric($s)) return null;
+    $n = (float) $s;
+    return is_finite($n) ? $n : null;
+}
+
+/** Como escrever um número sem o ponto de milhar (mensagens de F7). */
+function _indicators_milhar_dica(): string {
+    return 'Escreva sem o ponto de milhar (ex.: 1250) ou, se for decimal, com vírgula (ex.: 1,25); 1.250,5 também vale.';
 }
 
 /**
@@ -990,18 +1028,26 @@ function _import_csv($indicator, $variables) {
 
         $var_values = [];
         foreach ($var_map as $code => $idx) {
-            $raw = str_replace(',', '.', trim($row[$idx] ?? ''));
-            if (!is_numeric($raw)) { $errors[] = "Linha $line: valor inválido para '$code'."; continue 2; }
-            $var_values[$code] = (float) $raw;
+            $num = _indicators_parse_decimal($row[$idx] ?? '', $ambiguo);
+            if ($num === null) {
+                $errors[] = $ambiguo
+                    ? "Linha $line: valor com ponto de milhar para '$code' (" . trim((string) $row[$idx]) . "). " . _indicators_milhar_dica()
+                    : "Linha $line: valor inválido para '$code'.";
+                continue 2;
+            }
+            $var_values[$code] = $num;
         }
 
         $calc_value = null;
         if (!empty($indicator['formula']) && !empty($var_values)) {
             try { $calc_value = formula_evaluate($indicator['formula'], $var_values); }
-            catch (Throwable $ex) { $errors[] = "Linha $line: erro na fórmula."; continue; }
+            catch (Throwable $ex) { $errors[] = "Linha $line: erro na fórmula (" . $ex->getMessage() . ")"; continue; }
         } elseif ($value_col !== false) {
-            $raw = str_replace(',', '.', trim($row[$value_col] ?? ''));
-            $calc_value = is_numeric($raw) ? (float) $raw : null;
+            $calc_value = _indicators_parse_decimal($row[$value_col] ?? '', $ambiguo);
+            if ($calc_value === null && $ambiguo) {
+                $errors[] = "Linha $line: valor com ponto de milhar (" . trim((string) $row[$value_col]) . "). " . _indicators_milhar_dica();
+                continue;
+            }
         } else {
             $calc_value = array_sum($var_values);
         }

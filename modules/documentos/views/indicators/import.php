@@ -74,6 +74,8 @@
                         <tr><td><code>observacoes</code></td><td>Não</td></tr>
                     </tbody>
                 </table>
+                <p class="mb-2">Números sem ponto de milhar: <code>1250</code> ou <code>1250,5</code>
+                    (<code>1.250,5</code> também vale; <code>1.250</code> é recusado, porque pode ser 1250 ou 1,25).</p>
                 <p class="mb-1"><strong>Exemplo:</strong></p>
                 <pre class="bg-light p-2 rounded mb-0" style="font-size:.75rem">data;<?php
                     if (!empty($variables)) {

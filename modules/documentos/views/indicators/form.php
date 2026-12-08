@@ -166,12 +166,13 @@ $f = function($key, $default = '') use ($ind) {
                     <input type="text" name="formula" id="formula" class="form-control font-monospace"
                            value="<?php echo e($f('formula')); ?>" placeholder="Ex: (a/b)*100">
                     <div class="mt-2 small text-muted">
-                        <strong>Operadores:</strong> <code>+ − * / ^ ( )</code> &nbsp;
-                        <strong>Funções:</strong> <code>abs, sqrt, round, min, max</code><br>
+                        <strong>Operadores:</strong> <code>+ - * / ^ ( )</code> &nbsp;
+                        <strong>Funções:</strong> <code>abs, sqrt, round, min, max</code> (sempre com parênteses)<br>
                         <strong>Exemplos:</strong>
                         <code>(a/b)*100</code> taxa &nbsp;
                         <code>a-b</code> variação &nbsp;
-                        <code>(a+b+c)/3</code> média
+                        <code>(a+b+c)/3</code> média &nbsp;
+                        <code>(a/b)*1000</code> por mil (sem ponto de milhar)
                     </div>
                     <div class="mt-3">
                         <label class="form-label">Testar fórmula</label>
@@ -309,6 +310,7 @@ $f = function($key, $default = '') use ($ind) {
     </div>
 </template>
 
+<script src="<?php echo asset('formula.js'); ?>"></script>
 <script>
 (function() {
     var container = document.getElementById('varContainer');
@@ -317,7 +319,10 @@ $f = function($key, $default = '') use ($ind) {
     var testBox   = document.getElementById('formulaTestBox');
     var result    = document.getElementById('formulaResult');
     var formula   = document.getElementById('formula');
-    var FN_NAMES  = ['abs','sqrt','round','min','max'];
+    // Mesma regra do servidor (assets/documentos/formula.js ↔
+    // includes/formula.php): o testador mostra o que o "Salvar" vai dizer da
+    // fórmula e o valor que o lançamento vai gravar.
+    var F         = window.UnificarFormula;
 
     function bindRow(row) {
         row.querySelector('.btn-remove-var').addEventListener('click', function() {
@@ -353,29 +358,30 @@ $f = function($key, $default = '') use ($ind) {
 
     function evaluateFormula() {
         var expr = (formula.value || '').trim();
-        if (!expr) { result.className='mt-2 small text-muted'; result.textContent=''; return; }
+        if (!expr || !F) { result.className='mt-2 small text-muted'; result.textContent=''; return; }
         var vars = {};
+        var codes = [];
         var allFilled = true;
         testBox.querySelectorAll('.test-var').forEach(function(i) {
             var v = parseFloat(i.value);
             if (isNaN(v)) allFilled = false;
             vars[i.dataset.var] = v;
+            codes.push(i.dataset.var);
         });
+        // Primeiro o que o servidor diz ao salvar (estrutura, milhar, caractere)
+        var invalida = F.validar(expr, codes);
+        if (invalida !== null) {
+            result.className = 'mt-2 small text-danger';
+            result.textContent = 'Erro: ' + invalida;
+            return;
+        }
         if (!allFilled) {
             result.className='mt-2 small text-muted';
             result.textContent='Preencha as variáveis acima para testar.';
             return;
         }
         try {
-            var safe = expr.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, function(m) {
-                if (FN_NAMES.indexOf(m) !== -1) return 'Math.'+m;
-                if (!(m in vars)) throw new Error("Variável '"+m+"' não definida.");
-                return '('+vars[m]+')';
-            });
-            if (!/^[\d\s+\-*\/().,Math a-zA-Z_]+$/.test(safe)) throw new Error('Caractere inválido.');
-            var fn = new Function('return ('+safe+')');
-            var v = fn();
-            if (isNaN(v) || !isFinite(v)) throw new Error('Resultado inválido.');
+            var v = F.avaliar(expr, vars);
             result.className = 'mt-2 small text-success';
             result.innerHTML = '<i class="bi bi-check-circle me-1"></i>Resultado: <strong>' + (+v).toFixed(4) + '</strong>';
         } catch (err) {

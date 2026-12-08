@@ -771,6 +771,21 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   (hoje: nome, cores do tema claro e o ícone padrão).
 - Sino de notificações no topo.
 - Recuperação de senha por e-mail (no PHP, `forgot`/`reset`).
+- Vacinação do RH, quando migrar: portar o motor **já corrigido** no PHP
+  (`Vaccine::evaluate`/`computeDates`; V1, V2, V7–V10, V13, V14, D2 e D6,
+  corrigidos em 07/12/2026 — `docs/correcoes-vacinacao-producao.md`) e
+  conferir com o golden de `vacina`, regenerado em 08/12/2026; V3 e V6 entram
+  só no porte, registrados em `tests/caracterizacao/excecoes.json` nessa hora.
+- Indicadores (Documentos) e Planejamento, quando migrarem: portar o
+  avaliador de fórmulas **já corrigido** no PHP (F1–F3, F5, F6, F8, F9 e F11,
+  07/12/2026 — `docs/correcoes-formulas-planejamento-producao.md`) como **um
+  só calculador** no navegador e no servidor (o PHP já tem o par
+  `includes/formula.php` ↔ `assets/documentos/formula.js`, conferido em
+  22.421 expressões), a leitura dos valores digitados de F7 ("1.250"
+  recusado, "1.250,5" = 1250,5) e o `plan_recalc_progress` com P3–P5;
+  comparar com os goldens `formula` e `planejamento` mais `excecoes.json`
+  (37 saídas novas). O `round()` imita o PHP 8.4 da produção (P1); P2
+  (progresso dos contêineres limitado a 0..100) entra só no porte.
 - Piloto da Intranet: a revisão (última etapa); correções no PHP para fechar
   os dois lados das divergências D21 e D22 (D3, D4, D8, D9 e D18 já foram
   corrigidas também no PHP em 07/12/2026, com o ajuste do D3 de 08/12/2026:

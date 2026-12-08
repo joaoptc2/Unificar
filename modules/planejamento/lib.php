@@ -472,8 +472,11 @@ function plan_items_flat_ordered(array $flat): array
 /**
  * Recalcula o progresso do plano: média das ações ponderada pela prioridade
  * (baixa=1, média=2, alta=3). Ação com tarefas → média das tarefas; item
- * concluído = 100; cancelado não conta. Também grava o progresso calculado
- * nos itens com filhos (objetivos/metas/ações com tarefas).
+ * concluído = 100 (vale para o ramo: ação dentro de objetivo/meta/ação
+ * concluídos conta 100); cancelado não conta (também o ramo inteiro); ação
+ * dentro de ação conta uma vez, pela de cima. Sem nenhuma ação contável, a
+ * conta desce pelos itens de primeiro nível. Também grava o progresso
+ * calculado nos itens com filhos (objetivos/metas/ações com tarefas).
  */
 function plan_recalc_progress(int $planId): int
 {
@@ -516,10 +519,36 @@ function plan_recalc_progress(int $planId): int
 
     $sum = 0.0;
     $w   = 0;
-    $actions = array_filter($byId, fn ($r) => $r['kind'] === 'action');
+    // A conta pelas ações respeita o ramo, como a conta pelos contêineres:
+    //  - ação com algo CANCELADO acima sai da conta (filtro antes do "?:",
+    //    para cair nos itens de primeiro nível se todas saírem);
+    //  - ação dentro de outra ação já entra pela média da de cima (contar as
+    //    duas pesava a de dentro duas vezes);
+    //  - ação com algo CONCLUÍDO acima vale 100 ("item concluído = 100").
+    // Quando o plano tem alguma ação, o progresso continua sendo a média só
+    // das ações (metas e tarefas fora de ação não entram).
+    // Algum item acima de $r (pai, avô...) satisfaz $pred? Protegido contra
+    // ciclo e contra pai de outro plano (que não está em $byId).
+    $ancestorIs = function (array $r, callable $pred) use ($byId): bool {
+        $seen = [];
+        $p = (int) ($r['parent_id'] ?? 0);
+        while ($p && isset($byId[$p]) && !isset($seen[$p])) {
+            if ($pred($byId[$p])) {
+                return true;
+            }
+            $seen[$p] = true;
+            $p = (int) ($byId[$p]['parent_id'] ?? 0);
+        }
+        return false;
+    };
+    $actions = array_filter($byId, fn ($r) => $r['kind'] === 'action'
+        && !$ancestorIs($r, fn ($a) => $a['status'] === 'cancelled' || $a['kind'] === 'action'));
     $pool    = $actions ?: array_filter($byId, fn ($r) => (int) ($r['parent_id'] ?? 0) === 0);
     foreach ($pool as $id => $r) {
         $v = $calc((int) $id);
+        if ($v !== null && $ancestorIs($r, fn ($a) => $a['status'] === 'done')) {
+            $v = 100.0;
+        }
         if ($v === null) {
             continue;
         }

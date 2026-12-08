@@ -114,7 +114,7 @@ regenere e explique no PR.
 
 | golden | casos (com `hoje`) | o quê |
 |---|---|---|
-| `vacina.json` | 2.291 (1.680) | `Vaccine::evaluate` com as 14 vacinas **do seed real** (`sql/modules/rh.sql`, lido do banco) × ~45 cenários: sem registro, dispensa, sorologia reagente/não reagente (e antes/depois da última dose), doses parciais, esquema completo, dose extra, fora de ordem, registros não verificados, validade informada e calculada nas bordas da janela de alerta (60/180 dias), vacina inativada, `applies_to_all`. Mais 17 **regras e registros degenerados** (`evaluate/degenerada/*`) para os ramos que o seed não alcança. `Vaccine::computeDates` (reforço de 1 a 120 meses e próxima dose de 30 a 180 dias × datas difíceis, cada vacina do seed dose 0..n+1, regras degeneradas). `Vaccine::addDays`. |
+| `vacina.json` | 2.573 (1.878) | `Vaccine::evaluate` com as 14 vacinas **do seed real** (`sql/modules/rh.sql`, lido do banco: o INSERT da migração 021 e os UPDATE da 022 — calendário por dose da hepatite B e do HPV e anti-HBs obrigatório) × ~50 cenários: sem registro, dispensa, sorologia reagente/não reagente (e antes/depois da última dose, depois de dose extra), doses parciais, esquema completo, dose extra, fora de ordem, registros não verificados, validade informada e calculada nas bordas da janela de alerta (60/180 dias), doses antes do intervalo mínimo, data 0000-00-00, esquema anterior completo sem datas, dois esquemas com sorologia não reagente, vacina inativada, `applies_to_all`. Mais 27 **regras e registros degenerados** (`evaluate/degenerada/*`) para os ramos que o seed não alcança (inclusive calendário por dose fora do formato e sorologia obrigatória sem sorologia associada ou com reforço). `Vaccine::computeDates` (reforço de 1 a 120 meses e próxima dose de 30 a 180 dias × datas difíceis, cada vacina do seed dose 0..n+1, regras degeneradas). `Vaccine::addDays`. **Regenerado em 08/12/2026** com as correções de vacinação aprovadas (ver "Vacinação" em [Comportamentos que parecem bug](#comportamentos-que-parecem-bug-registrados-não-corrigidos)). |
 | `enf_alerta.json` | 17.514 (0) | `enf_alerta` **exaustivo**: produto cartesiano dos 8 campos que a função lê, nos valores que o banco aceita, com NULL — 3×3×3×3×4×3×3×6 = **17.496 combinações** —, mais 14 casos fora do domínio do banco (texto `'1'`, `2`, `true`, maiúsculas, `'0000-00-00'`) e 4 de chaves ausentes. Distribuição das combinações: 15.274 vermelho, 1.608 amarelo, 560 verde, 54 vazio. |
 | `enfermagem.json` | 387 (306) | `enf_add_dias`, `enf_status`, `enf_derivar` (em memória e sobre a fixture), `enf_contar` (sobre a fixture e, em `enf_contar/memoria/*`, com linhas em memória para os contadores que a fixture não alcança) e `enf_indicadores` (13 meses — de 2026-11 a 2028-02, mais os inválidos 2027-00 e 2027-13 e um sem cirurgias — × as datas em que o resultado muda) sobre a fixture `enf_base` (cirurgias e tentativas fictícias gravadas no banco). |
 | `formula.json` | 197 (0) | `formula_evaluate`: literais (vírgula e ponto decimal, notação científica, hex, muito grande), precedência e associatividade, parênteses, unários, funções (`abs`, `min`, `max`, `round`, `sqrt`, com e sem parênteses), variáveis (ausentes, de tipos variados, maiúsculas), divisão por zero, entradas inválidas e maliciosas (`;`, aspas, `$`, byte nulo, unicode). Mais `formula_validate` e `formula_extract_variables`. |
@@ -122,7 +122,7 @@ regenere e explique no PR.
 | `planejamento.json` | 27 (0) | `plan_recalc_progress` com planos gravados no banco: pesos por prioridade, concluído = 100, cancelado não conta, árvores (objetivo → meta → ação → tarefa), ação dentro de ação (inclusive concluída), ação sob objetivo cancelado, pai em outro plano, arredondamento (meio exato, dízimas, bordas de ponto flutuante), `progress` > 100, plano inexistente. A saída traz o retorno e o que ficou gravado no plano e em cada item. |
 | `perms.json` | 695 (0) | `Core\Perms`: catálogo (`allKeys`, `catalog` com rótulos) e curingas (`expand`, 22 padrões); **matriz módulo × preset** — os **29 presets** dos 8 `module.php`, cada um aplicado como a tela de grupos aplica (`expand` → `setGroupGrants`) e como o `migrate_role_grants.php` aplica (`expand` → `setUserGrants`), com o efetivo nos 8 módulos (58 casos); **chave a chave** — cada uma das **248 chaves** sozinha por concessão de grupo, concessão individual e negação individual (248 casos); `effective` de 21 usuários-cenário × 11 slugs (grupos, concessão individual, **negação individual sobre grupo**, `allowed=0` de grupo, administrador global ativo e inativo, módulo `todos`, chaves fora do catálogo, slug em outra caixa); sequências no mesmo request; administrador lido da sessão; `usersWith`, `can`, `hasAny`, `inheritedFor`, `grantsOf`, `groupIdsOf`, `isGlobalAdmin`, `setUserGrants`, `setGroupGrants`. |
 
-Total: 22.151 casos.
+Total: 22.433 casos.
 
 ### Sobre o `calcNextDate` e o `config.php` da manutenção
 
@@ -167,9 +167,28 @@ abaixo são prefixos (o `@data` fica de fora).
   "incompleta" (`degenerada/reforco_negativo_*`); validade informada, vazia,
   calculada e sem data (`validade_informada_*`, `validade_vazia_como_texto`,
   `ultima_dose_ha_*`, `ultima_dose_sem_data`); janela de 60 e de 180 dias;
-  `vencida`/`vencendo`/`em_dia` nas bordas.
-- **`Vaccine::computeDates` / `addDays`** — data inválida; dose intermediária
-  com e sem `next_dose_days`; dose final com e sem reforço; regras degeneradas.
+  `vencida`/`vencendo`/`em_dia` nas bordas. Depois das correções de
+  vacinação (golden regenerado em 08/12/2026): sorologia ignorada na vacina
+  sem sorologia associada (`influenza/sorologia_*`,
+  `degenerada/sorologia_reagente_sem_sorologia_associada`); calendário por
+  dose (`hepatite_b/faltando_uma_dose`, `hpv/faltando_uma_dose`, fora do
+  formato ou mais curto que o esquema: `degenerada/calendario_por_dose_*`);
+  próxima dose pela contagem com a nota (`uma_dose_digitada_como_ultima_do_esquema`);
+  dose antes do intervalo mínimo (`doses_de_10_em_10_dias`,
+  `hpv/esquema_completo_ha_10_dias`, dose sem data e reforço além do esquema:
+  `degenerada/calendario_por_dose_com_dose_sem_data`,
+  `degenerada/intervalo_minimo_reforco_alem_do_esquema`); sorologia
+  obrigatória pendente (`hepatite_b/esquema_completo_ha_10_dias`,
+  `degenerada/sorologia_obrigatoria_*` — sem sorologia associada ou com
+  reforço ela não vale); 2º esquema (`sorologia_nao_reagente_apos_esquema_e_dose_extra`,
+  `sorologia_nao_reagente_apos_dose_extra`); não respondedor
+  (`hepatite_b/dois_esquemas_e_duas_sorologias_nao_reagentes`); esquema
+  anterior completo (`esquema_anterior_*`, com e sem reforço); data
+  0000-00-00 (`ultima_dose_em_0000_00_00`, `degenerada/sorologia_nao_reagente_data_zero`).
+- **`Vaccine::computeDates` / `addDays`** — data inválida (no `computeDates`,
+  tudo que não é AAAA-MM-DD de calendário → `[null, null]`; o `addDays` ficou
+  como era); dose intermediária com e sem `next_dose_days`; dose final com e
+  sem reforço (meses de calendário presos ao fim do mês); regras degeneradas.
 - **Enfermagem** — `enf_add_dias` (válida/inválida); `enf_status` (contato,
   sucesso d30 inclusive como texto, ≥3 falhas, 1–2 falhas, fase ausente = d30,
   d60/d90 ignoradas, `ligar`/`aguardando` na borda dos 30 dias);
@@ -279,7 +298,7 @@ abaixo são prefixos (o `@data` fica de fora).
 
    | classe | onde | comparar |
    |---|---|---|
-   | `InvalidArgumentException` | fórmula (79 casos) | classe equivalente **e** mensagem — ela chega à tela |
+   | `InvalidArgumentException` | fórmula (79 casos no golden; 93 com as saídas de `excecoes.json`) | classe equivalente **e** mensagem — ela chega à tela |
    | `DateMalformedStringException` | `calcNextDate` (52 casos) | só "recusou a entrada" (a mensagem é do PHP e muda entre versões) |
    | `TypeError` | `enf_indicadores` com mês 13 | só "recusou a entrada" |
 5. **`avisos`**: o porte não emite warnings; ignore-os na comparação. Eles estão
@@ -425,8 +444,10 @@ reproduzir até alguém aprovar a mudança.
 - **Estouro de mês** no `strtotime("+N months")`/`DateTime::modify`:
   31/01 + 1 mês = **03/03** (02/03 em ano bissexto); 30/01 + 1 mês = 02/03;
   31/08 + 6 meses = 02/03; 30/11 + 3 meses = 01/03; 29/02/2028 + 12 meses =
-  01/03/2029. Afeta a validade de vacina (`computeDates/reforco_*`,
-  `evaluate/*/ultima_dose_em_31_01_2027`) e ~~a próxima manutenção~~
+  01/03/2029. Afetava ~~a validade de vacina~~ **(corrigido na vacinação,
+  D2: `computeDates/reforco_*` e `evaluate/*/ultima_dose_em_29_02_*` ficam no
+  último dia do mês — 29/02/2028 + 12 meses = 28/02/2029; os casos
+  `ultima_dose_em_31_01_2027` não eram afetados)** e ~~a próxima manutenção~~
   **(corrigido na manutenção, D1)**: `calcNextDate/monthly/2027-01-31` passa
   a 2027-02-28, `quarterly/2027-11-30` a 2028-02-29, `annual/2028-02-29` a
   2029-02-28; depois de fevereiro, um plano "fim de mês" fica no dia 28.
@@ -434,34 +455,85 @@ reproduzir até alguém aprovar a mudança.
   com `01/02/2027` lê no formato americano (2 de janeiro); com `31/01/2027`
   lança `DateMalformedStringException`; `2027-02-30` é aceito (vira 02/03 antes
   da soma: mensal = 02/04).
-- Data `0000-00-00` é aceita pelo `computeDates` (o `strtotime` devolve um
-  timestamp negativo, que é "verdadeiro"): reforço de 1 mês = `-0001-12-30`,
-  de 12 meses = `0000-11-30` (`computeDates/*/0000-00-00`).
+- ~~Data `0000-00-00` é aceita pelo `computeDates`~~ **(corrigido na
+  vacinação, D6)**: o `strtotime` devolvia um timestamp negativo, que é
+  "verdadeiro" (reforço de 1 mês = `-0001-12-30`, de 12 meses = `0000-11-30`).
+  Agora `0000-00-00`, `2027-02-30` e data com hora dão `[null, null]`
+  (`computeDates/*/0000-00-00`), e o `evaluate` mostra a vacina com reforço
+  como "vencida" com a nota "Data da última dose inválida: corrija o
+  registro." (`ultima_dose_em_0000_00_00`).
 - `enf_add_dias`/`Vaccine::addDays` com data inválida devolvem a própria
-  entrada / `null`, sem avisar.
+  entrada / `null`, sem avisar. **Mantido no PHP** (D7 e D8 são "corrigir só
+  no TS"): os chamadores do motor de vacina passam a usar uma conta própria
+  que devolve `null` para data inválida.
 
 **Vacinação**
 
-- **Hepatite B — intervalo da 3ª dose**: o seed tem `next_dose_days = 30`
-  para todas as doses intermediárias. A 2ª dose sai certa (30 dias), mas a
-  3ª também é cobrada 30 dias depois da 2ª, enquanto o próprio texto do seed
-  diz "3ª ≥ 2 meses após a 2ª e ≥ 4 meses após a 1ª" (esquema 0-1-6 meses).
-  Ver `evaluate/hepatite_b/faltando_uma_dose@*`. O mesmo vale para HPV
-  (`next_dose_days = 60`; o seed diz "0, 1–2 e 6 meses").
-- Dose digitada com o **número da última dose** sem as anteriores
-  (`uma_dose_digitada_como_ultima_do_esquema`): status `incompleta` com
-  `next_due = null` — a tela não mostra quando é a próxima.
+> **Corrigidos no PHP em 07/12/2026** (aprovação do dono, decisões 8 a 11,
+> 19 e 22 a 26; passos de produção em
+> [docs/correcoes-vacinacao-producao.md](../../docs/correcoes-vacinacao-producao.md)):
+> V1, V2, V7, V8, V9, V10, V13, V14, D2 e D6. **O golden de `vacina` foi
+> regenerado em 08/12/2026, com a aprovação do dono nesta rodada**, porque
+> `excecoes.json` não cobre o que mudou (item D12): o alvo passou a ler as
+> colunas novas do catálogo (`dose_schedule_days`, `dose_min_gap_days`,
+> `dose_min_from_first_days`, `serology`, `serology_required`, da migração
+> 022), o que muda a **entrada** de 1.994 casos, e 4 ids passaram a depender
+> de "hoje". Resumo do golden antigo (2.291 casos, 1.680 com `hoje`) × novo
+> (2.573, 1.878):
+>
+> - dos 2.287 ids que continuam, **437 mudaram a saída** (dos outros 1.850,
+>   1.610 só ganharam as colunas novas na linha do catálogo e 240 são
+>   idênticos): 53 de `computeDates` (D2: 23 por
+>   estouro de mês, todos para o último dia do mês; D6: 30 de data inválida
+>   — `0000-00-00`, `2027-02-30` e com hora — que passam a `[null, null]`) e
+>   384 de `evaluate`: hepatite B com esquema completo sem anti-HBs passa a
+>   `incompleta` com `serology_due` (V7: 70 casos), a 3ª dose de hepatite B e
+>   de HPV pelo calendário (V1: `faltando_uma_dose@2027-01-31` passa de
+>   2027-02-10 a 2027-05-11 e de 2027-03-12 a 2027-05-11), dose digitada como
+>   a última com `next_due` e a nota (V2: 54 casos, 9 vacinas × 6 datas), a
+>   3ª dose de HPV dos esquemas espaçados de 60 dias não conta (V10: esquema
+>   0-60-120 dias fica `incompleta 2/3`), sorologia em vacina sem sorologia
+>   associada deixa de contar (V8: `influenza/sorologia_reagente` passa de
+>   `em_dia` a `pendente`, `dt_dtpa/sorologia_nao_reagente_apos_esquema` de
+>   `incompleta` a `em_dia`) e as validades de 29/02 (D2). Nenhum `addDays`
+>   mudou (D7/D8 ficam para o porte);
+> - **4 ids sumiram e viraram 24** (um por data): `evaluate/{influenza,covid19}/sorologia_nao_reagente_apos_esquema`
+>   e `.../sorologia_nao_reagente_mesmo_dia_da_ultima_dose` — sem a sorologia
+>   (V8), o status passa a ser o da validade, que depende de "hoje";
+> - **262 casos novos** de cenários acrescentados ao alvo para os ramos novos
+>   (`doses_de_10_em_10_dias`, `esquema_anterior_*`, `dois_esquemas_e_duas_sorologias_nao_reagentes`,
+>   `sorologia_nao_reagente_apos_*dose_extra`, `ultima_dose_em_0000_00_00` e
+>   10 regras degeneradas).
+>
+> A lista caso a caso sai da comparação do golden anterior (no histórico do
+> git) com o novo. O porte segue o golden novo.
+
+- ~~**Hepatite B — intervalo da 3ª dose**~~ **(corrigido, V1)**: o seed tinha
+  `next_dose_days = 30` para todas as doses intermediárias, e a 3ª dose era
+  cobrada 30 dias depois da 2ª. Agora cada vacina pode ter um **calendário
+  por dose** no catálogo (dia recomendado desde a 1ª e mínimos desde a
+  anterior e desde a 1ª); a hepatite B vem com 0, 30 e 180 dias (mínimos
+  30/60 e 30/120) e o HPV com 0, 60 e 180 (mínimos 30/90 e 30/150).
+- ~~Dose digitada com o **número da última dose** sem as anteriores~~
+  **(corrigido, V2)**: a próxima dose sai pela contagem, com a nota "Dose
+  registrada como Nª sem as anteriores...".
 - **Última dose sem data** com reforço previsto (`dt_dtpa/ultima_dose_sem_data`):
-  a validade não é calculada e o status fica `em_dia` para sempre.
+  a validade não é calculada e o status fica `em_dia` para sempre. **Mantido
+  no PHP** (V3, "corrigir só no TS": inalcançável pelas telas).
 - Registro sem o campo `verified`: o laço de status trata como verificado,
   mas a contagem de `unverified` lê sem `??` e emite warning
-  (`registros_sem_campo_verified`).
+  (`registros_sem_campo_verified`). **Só documentado** (V4).
 - Sorologia: `' reagente'` (com espaço) não é reconhecida
-  (`sorologia_reagente_com_espaco` → `pendente`).
+  (`sorologia_reagente_com_espaco` → `pendente`). **Mantido** (V5).
 - Regra com `booster_months` negativo e esquema incompleto sai **`em_dia`**
   (`degenerada/reforco_negativo_esquema_incompleto`): os dois ramos de
   "incompleta" só olham reforço 0 ou positivo. Hoje é inalcançável (a coluna é
-  UNSIGNED), mas o porte não deve depender só do banco para isso.
+  UNSIGNED), mas o porte não deve depender só do banco para isso. **Mantido
+  no PHP** (V6, "corrigir só no TS").
+- Novos estados e campos do `evaluate` que o porte precisa ler: status
+  `nao_respondedor` (V14), `serology_due` (sorologia pendente, V7; nunca vai
+  em `next_due`), `invalid_doses` (V10), `prior_scheme` (registro
+  `esquema_previo`, V13) e `note` acumulando mais de uma regra.
 
 **Enfermagem (alerta da CCIH)**
 
@@ -514,25 +586,72 @@ reproduzir até alguém aprovar a mudança.
 
 **Fórmulas (documentos/indicadores)**
 
-- Menos unário depois de operador engole o produto seguinte:
-  `2 ^ -2 * 3` = 0,015625 (= 2^-6) e `1 / -2 * 4` = -0,125 (= 1/-8).
-- Vírgula decimal ambígua com separador de argumentos: `max(1,5)` falha
-  ("argumentos insuficientes") e `max(1, 5)` dá 5; `1.234,56` = 1,234;
-  `1,000,000` = 1.
-- Função **sem parênteses** é aceita: `abs 5 + 1` = 6; mas `abs -5` falha com
-  "Argumentos insuficientes para abs()" (o `-` depois de função não é unário).
+> **Corrigidos no PHP em 07/12/2026** (aprovação do dono, decisões 12, 13 e
+> 32; passos de produção em
+> [docs/correcoes-formulas-planejamento-producao.md](../../docs/correcoes-formulas-planejamento-producao.md)):
+> F1, F2, F3, F5, F6, F8, F9 e F11 mudam **34 casos** de `formula` (25 do
+> diff combinado da análise e 9 de F11, só de mensagem), todos com a mesma
+> entrada, registrados em `excecoes.json` com a saída nova; o golden não foi
+> regenerado. F6, F7 e F10 não mudam caso nenhum (F6 só recusa ao salvar,
+> com casos de `formula_validate` que o golden não tem; F7 é do controlador;
+> F10 é o JavaScript das telas). O porte segue as saídas de `excecoes.json`
+> nesses ids — e a prévia das telas já segue: `assets/documentos/formula.js`
+> é o mesmo avaliador em JavaScript.
+
+- ~~Menos unário depois de operador engole o produto seguinte~~
+  **(corrigido, F1)**: o menos unário vale mais que `*` e `/` e menos que
+  `^` — `2 ^ -2 * 3` = 0,75 e `1 / -2 * 4` = -2 (`unario/*_vezes`);
+  `-2 ^ 2` continua -4.
+- ~~Vírgula decimal ambígua com separador de argumentos~~ **(corrigido, F2 e
+  F6)**: número com dois separadores dá erro com o número como foi escrito
+  (`literal/virgula_e_ponto`: "Número inválido na fórmula: '1.234,56' (não
+  use separador de milhar)."; também `virgula_milhar`, `dois_pontos`,
+  `ponto_duplo`). Na **validação** (tela de salvar), "1.000", "1,000",
+  "10.000" e vírgula colada entre dígitos dentro de função (`max(1,5)`,
+  `round(x*100,2)`) são recusados; no cálculo de uma fórmula já gravada,
+  `max(1,5, 2,5)` continua 2,5 e `3,14` continua 3,14.
+- ~~Função **sem parênteses** é aceita~~ **(corrigido, F3)**: "Use
+  parênteses depois de abs: abs(...)." (`funcao/sem_parenteses*`,
+  `variavel/nome_de_funcao_como_variavel`).
 - Variável com texto: `"1,5"` vale 1 (literal `3,14` vale 3,14), `"abc"` e
-  `""` valem 0, sem erro. Nome acentuado (`número`) é lido como `n`.
-- `sqrt(-1)` devolve NAN em vez de erro.
+  `""` valem 0, sem erro (**mantido, F4**: os dois chamadores só passam
+  número). ~~Nome acentuado (`número`) é lido como `n`~~ **(corrigido, F9)**:
+  "Caractere inválido na fórmula: 'ú' (nomes de variáveis só com letras sem
+  acento, números e _)." (`variavel/acentuada`), e −, ×, ² e o espaço sem
+  quebra aparecem inteiros na mensagem (`invalida/*_unicode`,
+  `espaco_sem_quebra`), que antes saía em branco na tela.
+- ~~`sqrt(-1)` devolve NAN em vez de erro~~ **(corrigido, F5)**: "Raiz
+  quadrada de número negativo." e, para conta que estoura ou dá NAN (conferida
+  a cada passo e no número de entrada), "Resultado inválido: a conta não dá
+  um número finito." (`funcao/sqrt_negativo`, `literal/muito_grande`,
+  `zero/*`). Só no lançamento: a validação olha a estrutura (F8 —
+  `validate/divisao_por_zero_com_1` passa a aceitar "a / (b - 1)").
+- **Ordem dos valores (F11)**: dois valores sem operador entre eles dão "Falta
+  um operador entre dois valores." e argumentos demais, "Argumentos demais
+  para min()." (antes: "Expressão inválida.", ou aceito — `a b +` valia a + b).
 
 **Planejamento**
 
+> **Corrigidos no PHP em 07/12/2026** (aprovação do dono, decisão 33; passos
+> de produção em
+> [docs/correcoes-formulas-planejamento-producao.md](../../docs/correcoes-formulas-planejamento-producao.md)):
+> P3, P4 e P5 mudam **3 casos** de `planejamento` (só o `plano_progress`),
+> registrados em `excecoes.json`; o golden não foi regenerado. Quando o plano
+> tem alguma ação, o progresso continua sendo a média só das ações (decidido
+> por padrão; ver o documento).
+
 - Arredondamento do PHP 8.3 com pré-arredondamento: média de
-  40,49999999999999 vira **41** (`borda_flutuante_40_49999`); o progresso
-  gravado nos contêineres não é limitado a 0..100 (`progress_acima_de_100`
-  grava 228 no item).
-- Ação dentro de objetivo **cancelado** continua contando no progresso do
-  plano (`acao_dentro_de_objetivo_cancelado`: 25%).
+  40,49999999999999 vira **41** (`borda_flutuante_40_49999`; mantido, P1:
+  no PHP 8.4 da produção vira 40); o progresso gravado nos contêineres não é
+  limitado a 0..100 (`progress_acima_de_100` grava 228 no item; P2, corrigir
+  só no porte).
+- ~~Ação dentro de objetivo **cancelado** continua contando no progresso do
+  plano~~ **(corrigido, P3)**: o ramo cancelado inteiro sai da conta
+  (`acao_dentro_de_objetivo_cancelado`: 25% → 0%; sem nenhuma ação contável a
+  conta desce pelos itens de primeiro nível).
+- **Ação dentro de ação conta uma vez (P4)** e **ramo concluído vale 100
+  (P5)**: `acao_dentro_de_acao` 55% → 70%, `acao_dentro_de_acao_concluida`
+  83% → 100%.
 
 **Permissões**
 

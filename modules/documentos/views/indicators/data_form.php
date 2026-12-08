@@ -53,7 +53,8 @@ $default_date = !empty($data['reference_date']) ? $data['reference_date'] : date
                                    name="var_values[<?php echo e($v['code']); ?>]"
                                    data-var="<?php echo e($v['code']); ?>"
                                    class="form-control var-input" required
-                                   value="<?php echo e($val === '' ? '' : rtrim(rtrim(number_format($val, 4, '.', ''), '0'), '.')); ?>"
+                                   value="<?php /* vírgula decimal: com ponto, "1.234" voltaria como milhar ambíguo e o servidor recusaria ao salvar de novo */
+                                       echo e($val === '' ? '' : rtrim(rtrim(number_format((float) $val, 4, ',', ''), '0'), ',')); ?>"
                                    placeholder="0">
                         </div>
                         <?php endforeach; ?>
@@ -97,6 +98,7 @@ $default_date = !empty($data['reference_date']) ? $data['reference_date'] : date
                 <div class="card-body text-center">
                     <div id="previewValue" class="display-6 fw-bold text-muted">—</div>
                     <div class="small text-muted mt-1"><?php echo e($indicator['unit'] ?: 'unidade'); ?></div>
+                    <div id="previewAviso" class="small text-danger mt-1"></div>
 
                     <?php if (($indicator['goal_numeric'] ?? null) !== null): ?>
                         <hr>
@@ -132,6 +134,7 @@ $default_date = !empty($data['reference_date']) ? $data['reference_date'] : date
     </div>
 </form>
 
+<script src="<?php echo asset('formula.js'); ?>"></script>
 <script>
 (function() {
     var formula   = <?php echo json_encode($indicator['formula'] ?? ''); ?>;
@@ -139,38 +142,50 @@ $default_date = !empty($data['reference_date']) ? $data['reference_date'] : date
     var goalDir   = <?php echo json_encode($indicator['goal_direction'] ?? 'higher_better'); ?>;
     var goalTol   = <?php echo (float) ($indicator['goal_tolerance'] ?? 0); ?>;
     var decimals  = <?php echo (int) ($indicator['decimal_places'] ?? 2); ?>;
-    var FN_NAMES  = ['abs','sqrt','round','min','max'];
+    // Mesma conta e mesma leitura dos números do servidor
+    // (assets/documentos/formula.js ↔ includes/formula.php e
+    // _indicators_parse_decimal): a prévia mostra o valor que vai ser gravado,
+    // ou o motivo de o servidor recusar.
+    var F         = window.UnificarFormula;
+    var MILHAR    = 'Sem ponto de milhar: 1250 (ou 1,25 se for decimal; 1.250,5 também vale).';
 
     var previewEl = document.getElementById('previewValue');
+    var avisoEl   = document.getElementById('previewAviso');
     var statusEl  = document.getElementById('goalStatus');
 
+    // {valor, aviso}: valor null = nada a mostrar (campo vazio) ou recusa (aviso diz por quê)
     function compute() {
-        var vars = {};
+        if (!F) return { valor: null, aviso: '' };
+        var vars = {}, faltando = false, aviso = '';
         document.querySelectorAll('.var-input').forEach(function(inp) {
-            var v = parseFloat((inp.value || '').replace(',', '.'));
-            vars[inp.dataset.var] = isNaN(v) ? null : v;
+            var txt = inp.value || '';
+            var v = F.lerNumero(txt);
+            vars[inp.dataset.var] = v;
+            if (v === null) {
+                faltando = true;
+                if (!aviso && F.ambiguo(txt)) aviso = MILHAR;
+            }
         });
         if (formula) {
-            for (var k in vars) if (vars[k] === null) return null;
+            if (faltando) return { valor: null, aviso: aviso };
             try {
-                var safe = formula.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, function(m) {
-                    if (FN_NAMES.indexOf(m) !== -1) return 'Math.'+m;
-                    if (!(m in vars)) throw new Error();
-                    return '('+vars[m]+')';
-                });
-                var r = (new Function('return ('+safe+')'))();
-                return (isNaN(r) || !isFinite(r)) ? null : r;
-            } catch(e) { return null; }
+                return { valor: F.avaliar(formula, vars), aviso: '' };
+            } catch (e) {
+                return { valor: null, aviso: 'Erro na fórmula: ' + e.message };
+            }
         }
         var keys = Object.keys(vars);
         if (keys.length) {
-            var sum = 0, ok = true;
-            keys.forEach(function(k){ if (vars[k]===null) ok=false; else sum+=vars[k]; });
-            return ok ? sum : null;
+            var sum = 0;
+            keys.forEach(function(k){ if (vars[k] !== null) sum += vars[k]; });
+            return faltando ? { valor: null, aviso: aviso } : { valor: sum, aviso: '' };
         }
         var d = document.querySelector('input[name="value"]');
-        if (d) { var dv = parseFloat((d.value||'').replace(',','.')); return isNaN(dv)?null:dv; }
-        return null;
+        if (d) {
+            var dv = F.lerNumero(d.value || '');
+            return { valor: dv, aviso: dv === null && F.ambiguo(d.value || '') ? MILHAR : '' };
+        }
+        return { valor: null, aviso: '' };
     }
 
     function goalCheck(v) {
@@ -181,7 +196,9 @@ $default_date = !empty($data['reference_date']) ? $data['reference_date'] : date
     }
 
     function recalc() {
-        var v = compute();
+        var res = compute();
+        var v = res.valor;
+        avisoEl.textContent = res.aviso;
         if (v === null) {
             previewEl.textContent = '—'; previewEl.className = 'display-6 fw-bold text-muted';
             if (statusEl) { statusEl.className='badge bg-secondary'; statusEl.textContent='Aguardando valor'; }

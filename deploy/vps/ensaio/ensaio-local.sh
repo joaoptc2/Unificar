@@ -1129,7 +1129,9 @@ conferir_webapp_isolamento() {
 conferir_xff() {
     local rc=0 falso=203.0.113.$((RANDOM % 200 + 20)) cod
     msg "X-Forwarded-For forjado pelo cliente (o Node tem de ver o IP real)"
-    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('127.0.0.1', '$falso', 'ninguem-ensaio-xff')"
+    # A chave do login inexistente é 'login:<texto>' (L4/L9); a forma antiga
+    # sem prefixo fica no IN para limpar bancos de ensaio anteriores.
+    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('127.0.0.1', '$falso', 'ninguem-ensaio-xff', 'login:ninguem-ensaio-xff')"
     cod=$(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' \
         -H 'Content-Type: application/json' -H "Origin: $URL" -H "X-Forwarded-For: $falso" -H "X-Real-IP: $falso" \
         --data '{"login":"ninguem-ensaio-xff","senha":"errada"}' "$URL/app/api/auth/login" || true)
@@ -1145,7 +1147,7 @@ conferir_xff() {
     else
         aviso "nenhuma tentativa registrada (o teste não prova nada): $ips"; rc=1
     fi
-    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('127.0.0.1', 'ninguem-ensaio-xff')"
+    mariadb "$DB" -e "DELETE FROM login_attempts WHERE identifier IN ('127.0.0.1', 'ninguem-ensaio-xff', 'login:ninguem-ensaio-xff')"
     return $rc
 }
 

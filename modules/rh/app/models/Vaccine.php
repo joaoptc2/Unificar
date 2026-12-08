@@ -169,9 +169,11 @@ class Vaccine extends Model
         // Sorologia só conta para vacina que tem sorologia associada no
         // catálogo (V8): em influenza, COVID-19, dT etc. um "reagente" não diz
         // nada sobre a dose do ano/do reforço. Sorologia OBRIGATÓRIA (V7:
-        // anti-HBs do trabalhador da saúde) só vale onde há sorologia.
+        // anti-HBs do trabalhador da saúde) só vale onde há sorologia e em
+        // vacina sem reforço (com reforço, quem decide é a validade).
         $usaSorologia = trim((string) ($vaccine['serology'] ?? '')) !== '';
-        $exigeSorologia = $usaSorologia && (int) ($vaccine['serology_required'] ?? 0) === 1;
+        $exigeSorologia = $usaSorologia && (int) ($vaccine['serology_required'] ?? 0) === 1
+            && (int) ($vaccine['booster_months'] ?? 0) === 0;
 
         // Só registros VERIFICADOS contam para o status: um comprovante que o
         // funcionário acabou de enviar aparece como "aguardando validação",
@@ -223,11 +225,22 @@ class Vaccine extends Model
         // O registro "esquema anterior completo" vale as doses do esquema.
         $contadas = count($doses) + ($previo ? $total : 0);
 
+        // Com sorologia obrigatória, uma sorologia não reagente depois do 1º
+        // esquema completo abre o 2º esquema: o alvo passa a 2 × doses_total
+        // e a próxima dose segue o calendário do 2º esquema (V7).
+        $inicioSegundo = $exigeSorologia ? self::secondSeriesStart($sorologias, $doses, $total, $previo !== null) : null;
+        $serie = $inicioSegundo === null ? $doses
+            : array_values(array_filter($doses, fn ($d) => (string) $d['applied_at'] > $inicioSegundo));
+        // 2º esquema já começado e ainda incompleto: uma nova sorologia não
+        // reagente no meio dele (ex.: depois de 1 dose extra) não manda
+        // "refazer o esquema" — segue o 2º esquema, abaixo.
+        $segundoEmCurso = $inicioSegundo !== null && $serie !== [] && $contadas < 2 * $total;
+
         // Sorologia NÃO reagente depois da última dose = não respondedor:
         // continua cobrando (dose extra + nova sorologia), nunca "em dia".
         // Com sorologia obrigatória, depois de 2 esquemas completos a pessoa é
         // NÃO RESPONDEDORA (V14): suscetível, não se pede mais dose.
-        if ($sorologia && strtolower((string) $sorologia['result']) === 'nao_reagente'
+        if ($sorologia && strtolower((string) $sorologia['result']) === 'nao_reagente' && !$segundoEmCurso
             && (!$ultima || (string) $sorologia['applied_at'] >= (string) $ultima['applied_at'])) {
             if ($exigeSorologia && $contadas >= 2 * $total) {
                 $out['status'] = 'nao_respondedor';
@@ -236,9 +249,10 @@ class Vaccine extends Model
                 return $out;
             }
             $out['status'] = 'incompleta';
-            $out['next_due'] = (string) $sorologia['applied_at'] !== '' ? self::addDays((string) $sorologia['applied_at'], (int) ($vaccine['next_dose_days'] ?: 30)) : null;
+            // Data inválida da sorologia (0000-00-00) não inventa data (D6).
+            $out['next_due'] = self::shiftDays((string) $sorologia['applied_at'], (int) ($vaccine['next_dose_days'] ?: 30));
             self::addNote($out, $exigeSorologia
-                ? 'Sorologia não reagente: refazer o esquema (' . $total . ' doses) e repetir a sorologia ao final.'
+                ? 'Sorologia não reagente: ' . ($contadas > 0 ? 'refazer' : 'fazer') . ' o esquema (' . $total . ' doses) e repetir a sorologia ao final.'
                 : 'Sorologia não reagente: dose extra e nova sorologia.');
             return $out;
         }
@@ -248,16 +262,7 @@ class Vaccine extends Model
             return $out;
         }
 
-        // Com sorologia obrigatória, uma sorologia não reagente depois do 1º
-        // esquema completo abre o 2º esquema: o alvo passa a 2 × doses_total
-        // e a próxima dose segue o calendário do 2º esquema (V7).
-        $alvo = $total;
-        $inicioSegundo = $exigeSorologia ? self::secondSeriesStart($sorologias, $doses, $total, $previo !== null) : null;
-        if ($inicioSegundo !== null) {
-            $alvo = 2 * $total;
-        }
-        $serie = $inicioSegundo === null ? $doses
-            : array_values(array_filter($doses, fn ($d) => (string) $d['applied_at'] > $inicioSegundo));
+        $alvo = $inicioSegundo === null ? $total : 2 * $total;
 
         // Reforço/anual: cada dose recomeça a contagem — a última decide.
         // "Completa" é contar as doses: um número de dose digitado à mão não
@@ -294,7 +299,11 @@ class Vaccine extends Model
         // sorologia vai num campo próprio, nunca em "próxima dose".
         if ($exigeSorologia && $months === 0) {
             $out['status'] = 'incompleta';
-            $out['serology_due'] = $ultima ? self::shiftDays((string) $ultima['applied_at'], self::SEROLOGY_AFTER_DAYS) : null;
+            $out['valid_until'] = $ultima ? ($ultima['valid_until'] ?: null) : null;
+            // Conta da dose MAIS RECENTE (não da última da lista, que pode
+            // vir fora de ordem); sem dose com data válida, sem data.
+            $datas = self::validDates($doses);
+            $out['serology_due'] = $datas ? self::shiftDays(max($datas), self::SEROLOGY_AFTER_DAYS) : null;
             self::addNote($out, 'Esquema completo: falta a sorologia pós-vacinal' . ($inicioSegundo !== null ? ' do 2º esquema' : '')
                 . ' — ' . rtrim(trim((string) $vaccine['serology']), '.') . '.');
             return $out;

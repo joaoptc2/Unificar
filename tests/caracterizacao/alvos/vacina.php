@@ -209,6 +209,10 @@ return [
             // V7: sorologia não reagente depois do esquema e uma dose extra.
             $cen[] = ['sorologia_nao_reagente_apos_esquema_e_dose_extra', array_merge(vac_esquema($n, '2026-05-01'),
                 [vac_sorologia(8, '2026-06-15', 'nao_reagente'), vac_dose(9, '2026-07-15', $n + 1)]), false];
+            // V7: nova sorologia não reagente depois da dose extra (2º esquema em curso).
+            $cen[] = ['sorologia_nao_reagente_apos_dose_extra', array_merge(vac_esquema($n, '2026-05-01'),
+                [vac_sorologia(8, '2026-06-15', 'nao_reagente'), vac_dose(9, '2026-07-15', $n + 1),
+                 vac_sorologia(10, '2026-09-01', 'nao_reagente')]), false];
             // V14: dois esquemas completos, cada um seguido de sorologia não reagente.
             $dois = array_merge(vac_esquema($n, '2024-05-01'), [vac_sorologia(20, '2024-06-15', 'nao_reagente')]);
             foreach (vac_esquema($n, '2025-05-01') as $k => $dose) {
@@ -270,6 +274,8 @@ return [
                 vac_sorologia(2, '2026-07-01', 'inconclusivo')]],
             'sorologia_nao_reagente_sem_data_com_doses' => [['serology' => 'Sorologia sintética'], [vac_dose(1, '2026-06-01', 1),
                 vac_sorologia(2, null, 'nao_reagente')]],
+            // D6: sorologia com 0000-00-00 (SQL manual) não inventa data de próxima dose.
+            'sorologia_nao_reagente_data_zero' => [['serology' => 'Sorologia sintética'], [vac_sorologia(1, '0000-00-00', 'nao_reagente')]],
             'sorologia_nao_reagente_depois_de_esquema_sem_data' => [['serology' => 'Sorologia sintética'], [vac_dose(1, null, 1),
                 vac_sorologia(2, '2026-07-01', 'nao_reagente')]],
             'duas_dispensas_e_duas_sorologias' => [['serology' => 'Sorologia sintética'], [vac_sorologia(1, '2026-01-01', 'nao_reagente'), vac_dispensa(2, '2026-02-01'),

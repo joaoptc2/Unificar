@@ -95,6 +95,18 @@ SELECT a.id, a.created_at, a.entity_id AS conta, u.username, u.moodle_user_id AS
  ORDER BY a.id DESC
  LIMIT 200;
 
+-- 3g) L6 — contas locais SEM senha, SEM vínculo e ATIVAS. Pela regra nova,
+--     são as únicas que o login ainda vincula sozinho a quem entrar pelo
+--     Moodle com o mesmo usuário ou e-mail (com autocadastro no Moodle, vale
+--     também para administradores). São raras (a Administração exige senha e
+--     o Moodle sempre grava o vínculo), mas cada linha deve ser conferida:
+--     definir uma senha na Administração > Usuários tira a conta da regra.
+--     Administradores primeiro.
+SELECT id, username, email, name, is_admin, auth_source, created_at, last_login_at
+  FROM users
+ WHERE password_hash IS NULL AND moodle_user_id IS NULL AND active = 1
+ ORDER BY is_admin DESC, id;
+
 -- ----------------------------------------------------------------------------
 -- 4) L6 — o usuário "admin" do portal (recomendação: trocar o nome).
 -- ----------------------------------------------------------------------------

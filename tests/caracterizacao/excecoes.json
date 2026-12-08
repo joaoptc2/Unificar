@@ -2791,6 +2791,376 @@
       "aprovado_em": "2026-12-07",
       "referencia": "docs/analise-comportamentos-legado.md#datas-estouro-mes-manutencao",
       "saida_esperada": {"retorno": "2028-09-30"}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/funcao/abs_dois_argumentos",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Argumentos demais para abs()."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/funcao/min_tres_argumentos",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Argumentos demais para min()."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/funcao/sem_parenteses",
+      "tipo": "bug_corrigido",
+      "motivo": "F3: função sem parênteses era aceita (abs 5 + 1 = 6) ou dava mensagem confusa; agora função exige parênteses.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-funcao-sem-parenteses",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Use parênteses depois de abs: abs(...)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/funcao/sem_parenteses_com_operador",
+      "tipo": "bug_corrigido",
+      "motivo": "F3: função sem parênteses era aceita (abs 5 + 1 = 6) ou dava mensagem confusa; agora função exige parênteses.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-funcao-sem-parenteses",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Use parênteses depois de abs: abs(...)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/funcao/sem_parenteses_negativo",
+      "tipo": "bug_corrigido",
+      "motivo": "F3: função sem parênteses era aceita (abs 5 + 1 = 6) ou dava mensagem confusa; agora função exige parênteses.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-funcao-sem-parenteses",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Use parênteses depois de abs: abs(...)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/funcao/sem_parenteses_virgula",
+      "tipo": "bug_corrigido",
+      "motivo": "F3: função sem parênteses era aceita (abs 5 + 1 = 6) ou dava mensagem confusa; agora função exige parênteses.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-funcao-sem-parenteses",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Use parênteses depois de min: min(...)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/funcao/sqrt_negativo",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Raiz quadrada de número negativo."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/espaco_sem_quebra",
+      "tipo": "bug_corrigido",
+      "motivo": "F9: caractere fora do ASCII (−, ×, ², espaço sem quebra, acento) gerava mensagem com meio caractere UTF-8, que a tela mostrava em branco; agora a mensagem traz o caractere inteiro (e a dica de nome de variável quando é letra acentuada).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: ' '"}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/expoente_unicode",
+      "tipo": "bug_corrigido",
+      "motivo": "F9: caractere fora do ASCII (−, ×, ², espaço sem quebra, acento) gerava mensagem com meio caractere UTF-8, que a tela mostrava em branco; agora a mensagem traz o caractere inteiro (e a dica de nome de variável quando é letra acentuada).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '²'"}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/multiplicacao_implicita",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Falta um operador entre dois valores."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/multiplicacao_implicita_2",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Falta um operador entre dois valores."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/numeros_separados",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Falta um operador entre dois valores."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/sinal_de_menos_unicode",
+      "tipo": "bug_corrigido",
+      "motivo": "F9: caractere fora do ASCII (−, ×, ², espaço sem quebra, acento) gerava mensagem com meio caractere UTF-8, que a tela mostrava em branco; agora a mensagem traz o caractere inteiro (e a dica de nome de variável quando é letra acentuada).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '−'"}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/invalida/sinal_de_vezes_unicode",
+      "tipo": "bug_corrigido",
+      "motivo": "F9: caractere fora do ASCII (−, ×, ², espaço sem quebra, acento) gerava mensagem com meio caractere UTF-8, que a tela mostrava em branco; agora a mensagem traz o caractere inteiro (e a dica de nome de variável quando é letra acentuada).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: '×'"}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/literal/dois_pontos",
+      "tipo": "bug_corrigido",
+      "motivo": "F2: número com dois separadores (\"1.2.3\", \"1.234,56\", \"1,000,000\") era truncado no segundo ponto sem aviso; agora é erro que mostra o número como foi escrito.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-virgula-decimal",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Número inválido na fórmula: '1.2.3' (não use separador de milhar)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/literal/espaco_dentro_do_numero",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Falta um operador entre dois valores."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/literal/muito_grande",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Resultado inválido: a conta não dá um número finito."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/literal/ponto_duplo",
+      "tipo": "bug_corrigido",
+      "motivo": "F2: número com dois separadores (\"1.2.3\", \"1.234,56\", \"1,000,000\") era truncado no segundo ponto sem aviso; agora é erro que mostra o número como foi escrito.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-virgula-decimal",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Número inválido na fórmula: '1..2' (não use separador de milhar)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/literal/virgula_e_ponto",
+      "tipo": "bug_corrigido",
+      "motivo": "F2: número com dois separadores (\"1.2.3\", \"1.234,56\", \"1,000,000\") era truncado no segundo ponto sem aviso; agora é erro que mostra o número como foi escrito.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-virgula-decimal",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Número inválido na fórmula: '1.234,56' (não use separador de milhar)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/literal/virgula_milhar",
+      "tipo": "bug_corrigido",
+      "motivo": "F2: número com dois separadores (\"1.2.3\", \"1.234,56\", \"1,000,000\") era truncado no segundo ponto sem aviso; agora é erro que mostra o número como foi escrito.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-virgula-decimal",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Número inválido na fórmula: '1,000,000' (não use separador de milhar)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/unario/divide_negativo_vezes",
+      "tipo": "bug_corrigido",
+      "motivo": "F1: o menos unário depois de / ou ^ engolia o produto seguinte (1 / -2 * 4 era 1 / -(2 * 4)); agora vale mais que * e / e menos que ^.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-menos-unario",
+      "saida_esperada": {"retorno": -2.0}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/unario/potencia_negativa_vezes",
+      "tipo": "bug_corrigido",
+      "motivo": "F1: o menos unário depois de / ou ^ engolia o produto seguinte (1 / -2 * 4 era 1 / -(2 * 4)); agora vale mais que * e / e menos que ^.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-menos-unario",
+      "saida_esperada": {"retorno": 0.75}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/variavel/acentuada",
+      "tipo": "bug_corrigido",
+      "motivo": "F9: caractere fora do ASCII (−, ×, ², espaço sem quebra, acento) gerava mensagem com meio caractere UTF-8, que a tela mostrava em branco; agora a mensagem traz o caractere inteiro (e a dica de nome de variável quando é letra acentuada).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-mensagem-unicode-vazia",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Caractere inválido na fórmula: 'ú' (nomes de variáveis só com letras sem acento, números e _)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/variavel/colada_no_numero",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Falta um operador entre dois valores."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/variavel/nome_de_funcao_como_variavel",
+      "tipo": "bug_corrigido",
+      "motivo": "F3: função sem parênteses era aceita (abs 5 + 1 = 6) ou dava mensagem confusa; agora função exige parênteses.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-funcao-sem-parenteses",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Use parênteses depois de abs: abs(...)."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/vars/chave_com_espaco",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Falta um operador entre dois valores."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/vars/e_como_variavel",
+      "tipo": "bug_corrigido",
+      "motivo": "F11: o shunting-yard não conferia a ordem dos valores nem o número de argumentos (\"a b +\" valia a + b); agora dois valores sem operador e argumentos demais dão mensagem própria (este caso já era erro, só a mensagem muda).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-ordem-dos-tokens",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Falta um operador entre dois valores."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/zero/infinito_menos_infinito",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Resultado inválido: a conta não dá um número finito."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/zero/overflow_potencia",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Resultado inválido: a conta não dá um número finito."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/zero/overflow_produto",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Resultado inválido: a conta não dá um número finito."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/zero/potencia_fracionaria_negativa",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Resultado inválido: a conta não dá um número finito."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/zero/potencia_zero_negativa",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Resultado inválido: a conta não dá um número finito."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "evaluate/zero/raiz_negativa_vezes",
+      "tipo": "bug_corrigido",
+      "motivo": "F5: raiz de negativo e contas que estouram devolviam NAN/INF (o banco recusava ou gravava 0); agora são erro de fórmula no lançamento, conferido a cada passo da conta.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-sqrt-negativo-nan",
+      "saida_esperada": {"excecao": {"classe": "InvalidArgumentException", "mensagem": "Raiz quadrada de número negativo."}}
+    },
+    {
+      "alvo": "formula",
+      "id": "validate/divisao_por_zero_com_1",
+      "tipo": "bug_corrigido",
+      "motivo": "F8: a validação testava a fórmula com todas as variáveis valendo 1 e recusava \"a / (b - 1)\" por divisão por zero; agora só a estrutura é validada (o lançamento acusa a divisão por zero com os dados reais).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#formula-validate-divisao-falsa",
+      "saida_esperada": {"retorno": null}
+    },
+    {
+      "alvo": "planejamento",
+      "id": "plan_recalc_progress/acao_dentro_de_acao",
+      "tipo": "mudanca_de_regra",
+      "motivo": "P4: ação dentro de ação era contada duas vezes; regra aprovada (decisão 33): a de dentro entra uma vez, pela média da ação de cima.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#plan-acao-aninhada-dupla-contagem",
+      "saida_esperada": {"estado_depois": {"itens_progress": {"1": 70, "2": 40, "3": 0}, "plano_progress": 70}, "retorno": 70}
+    },
+    {
+      "alvo": "planejamento",
+      "id": "plan_recalc_progress/acao_dentro_de_acao_concluida",
+      "tipo": "mudanca_de_regra",
+      "motivo": "P4 e P5 (decisão 33): a ação de dentro não conta de novo (P4) e a ação concluída de cima vale 100 para o ramo (P5, \"item concluído = 100\"): o plano passa de 83 a 100.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#plan-acao-aninhada-dupla-contagem",
+      "saida_esperada": {"estado_depois": {"itens_progress": {"1": 10, "2": 30}, "plano_progress": 100}, "retorno": 100}
+    },
+    {
+      "alvo": "planejamento",
+      "id": "plan_recalc_progress/acao_dentro_de_objetivo_cancelado",
+      "tipo": "bug_corrigido",
+      "motivo": "P3: ação dentro de objetivo cancelado contava no progresso do plano; agora o ramo cancelado inteiro sai da conta (decisão 33).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#plan-acao-em-objetivo-cancelado",
+      "saida_esperada": {"estado_depois": {"itens_progress": {"1": 0, "2": 50, "3": 0}, "plano_progress": 0}, "retorno": 0}
     }
   ]
 }
