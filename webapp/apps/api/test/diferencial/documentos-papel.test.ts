@@ -10,16 +10,17 @@ import { sql } from 'drizzle-orm';
 import {
   configDoEditor,
   cssDeFontes,
-  cssDeFontesComoPhp,
   cssDoConteudo,
   dimensoes,
   escaparHtml,
   fontesDo,
+  nomeDeFonteLimpo,
   renderizarPapel,
   sanitizarHtml,
   semTagsPhp,
   slugFonte,
   slugTamanho,
+  stringCss,
   substituirVariaveis,
   tamanhosDo,
   type LayoutDocumento,
@@ -258,21 +259,41 @@ describe('catálogos e contas', () => {
     expect(valores.map((v) => [slugFonte(v), slugTamanho(v)])).toEqual(php);
   });
 
-  it('fontCss: padrões e nomes com aspas e barras (sem os caracteres que a D4 escapa)', () => {
+  it('fontCss: padrões e nomes com aspas e barras', () => {
     const fontes = ['Arial', 'Times New Roman', "O'Neil", 'Back\\slash', 'Aspas "duplas"', 'Ação'];
     const tamanhos = ['8pt', '10.5pt', '12PT', '1.5em', 'x<y'];
     const [php] = consultarPhp<string>([{ tipo: 'docFontCss', fonts: fontes, sizes: tamanhos }]);
-    expect(cssDeFontesComoPhp(fontes, tamanhos)).toBe(php);
     expect(cssDeFontes(fontes, tamanhos)).toBe(php);
   });
 
-  it('D4: nome de fonte com </style> ou quebra de linha não sai cru', () => {
-    const perigosa = ["a'}</style><script>alert(1)</script>", 'b\n}body{display:none'];
-    const [php] = consultarPhp<string>([{ tipo: 'docFontCss', fonts: perigosa, sizes: [] }]);
-    expect(php).toContain('</style><script>');
+  it('D4 corrigido no PHP: nome de fonte com </style>, nulo ou quebra de linha não sai cru, nos dois', () => {
+    const perigosa = ["a'}</style><script>alert(1)</script>", 'b\n}body{display:none', 'c\u0000d\u007fe\\'];
+    const [php, nomes] = consultarPhp<string | string[]>([
+      { tipo: 'docFontCss', fonts: perigosa, sizes: [] },
+      { tipo: 'docCssString', valores: perigosa },
+    ]);
     const ts = cssDeFontes(perigosa, []);
+    expect(ts).toBe(php);
+    expect(perigosa.map(stringCss)).toEqual(nomes);
     expect(ts).not.toContain('<');
     expect(ts).not.toMatch(/'b\n/);
+  });
+
+  it('nome de fonte na gravação: só letras, números, espaço e hífen (DocLayout::cleanFontName)', () => {
+    const valores = [
+      ' Arial ',
+      "x'}</style><script>alert(1)</script>",
+      'Ação 2',
+      'Fonte/Nova',
+      'Open-Sans',
+      '0',
+      '  ',
+      '日本語 フォント',
+      'a\u00a0b',
+      'Font\u200bX',
+    ];
+    const [php] = consultarPhp<string[]>([{ tipo: 'docCleanFontName', valores }]);
+    expect(valores.map(nomeDeFonteLimpo)).toEqual(php);
   });
 
   it('editorConfig: sem layout e cada tamanho/orientação', () => {
@@ -449,20 +470,37 @@ describe('renderHtml × renderizarPapel (texto inteiro)', () => {
     expect(com.match(/<script nonce="abc123">/g)).toHaveLength(2);
   });
 
-  it('D3, D4, D5: CSS adicional, nome de fonte e cabeçalho maliciosos não saem crus', () => {
+  it('D3 e D4 corrigidos no PHP: CSS adicional, extra_css e nomes de fonte maliciosos — o mesmo papel, sem nada cru', () => {
     const mau = linha({
-      custom_css: '</style><script>alert(1)</script><style>',
+      custom_css:
+        '</style><script>alert(1)</script><style>.doc-content > p { margin: 0 } a{background:url(http://terceiro.exemplo/x.png)} @import "//terceiro.exemplo/a.css";',
+      fonts: JSON.stringify(['Arial', "z'}</style><script>alert(5)</script>"]),
       default_font: "x'}</style><script>alert(2)</script>",
+    });
+    const extra = 'u\\rl(//terceiro.exemplo/y.png) </style><script>alert(6)</script>';
+    const opts = { title: 't', layout: mau, content_html: '<p>x</p>', meta: { date: '1' }, extra_css: extra };
+    const [php] = consultarPhp<string>([{ tipo: 'docRenderHtml', opts }]);
+    const ts = renderizarPapel(
+      { titulo: 't', layout: paraTs(mau), conteudoHtml: '<p>x</p>', meta: { date: '1' }, cssExtra: extra },
+      { org, paleta, urlDe, hoje: '1' },
+    );
+    expect(ts).toBe(php);
+    expect(php).not.toMatch(/<script>alert|<\/style><script|terceiro|@import/);
+    expect(php).toContain('.doc-content > p { margin: 0 }');
+  });
+
+  it('D5 (só no app novo): cabeçalho malicioso gravado por fora do formulário sai sanitizado no app novo', () => {
+    const mau = linha({
       header_html: '<img src=x onerror=alert(3)><script>alert(4)</script>{{titulo}}',
       header_height: 10,
     });
     const opts = { title: 't', layout: mau, content_html: '<p>x</p>', meta: { date: '1' } };
     const [php] = consultarPhp<string>([{ tipo: 'docRenderHtml', opts }]);
-    for (const n of [1, 2, 3, 4]) expect(php).toContain(`alert(${n})`);
+    for (const n of [3, 4]) expect(php).toContain(`alert(${n})`);
     const ts = renderizarPapel(
       { titulo: 't', layout: paraTs(mau), conteudoHtml: '<p>x</p>', meta: { date: '1' } },
       { org, paleta, urlDe, hoje: '1' },
     );
-    expect(ts).not.toMatch(/<script>alert|onerror|<\/style><script/);
+    expect(ts).not.toMatch(/<script>alert|onerror/);
   });
 });

@@ -10,11 +10,13 @@
  * com o módulo 'admin', como lá.
  *
  * A gravação é multipart (logo e imagens de fundo junto, como o formulário
- * do PHP). Divergências: o CSS adicional é filtrado na renderização (D3) e o
- * formulário recebe cssSeraFiltrado; PUT de layout inexistente é 404 (no PHP,
- * o mesmo POST com um id inexistente criava um layout novo); imagens só são
- * gravadas depois de as três passarem na conferência (no PHP, um erro no
- * fundo deixava o logo já gravado no disco).
+ * do PHP). O CSS adicional é gravado já filtrado (e filtrado de novo na
+ * renderização), os nomes de fonte só com letras, números, espaço e hífen,
+ * e o formulário recebe cssSeraFiltrado para as linhas antigas — como no PHP
+ * desde a correção das divergências D3 e D4. Divergências: PUT de layout
+ * inexistente é 404 (no PHP, o mesmo POST com um id inexistente criava um
+ * layout novo); imagens só são gravadas depois de as três passarem na
+ * conferência (no PHP, um erro no fundo deixava o logo já gravado no disco).
  */
 import multipart from '@fastify/multipart';
 import { asc, desc, eq, sql } from 'drizzle-orm';
@@ -25,7 +27,9 @@ import {
   cssDoLayoutSeraFiltrado,
   fontesDo,
   minusculasAscii,
+  nomeDeFonteLimpo,
   renderizarPapel,
+  sanitizarCssDoLayout,
   sanitizarHtml,
   tamanhosDo,
   trimPhp,
@@ -264,10 +268,13 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       return reply.code(422).send({ erro: 'validacao', mensagem: MENSAGENS_LAYOUTS.informeNome });
     if (id !== null && !(await acharLayout(db, id))) return naoEncontrado(reply);
 
-    // fonts[]: aparadas, sem vazias nem "0" (array_filter), únicas; + "outras fontes" filtradas
-    const fontes = [...new Set(c.fontes.map((f) => trimPhp(f)).filter((f) => f !== '' && f !== '0'))];
+    // fonts[] e "outras fontes": só letras, números, espaço e hífen, aparadas,
+    // sem vazias nem "0" (array_filter), únicas (DocLayout::cleanFontName).
+    const fontes = [
+      ...new Set(c.fontes.map((f) => nomeDeFonteLimpo(f)).filter((f) => f !== '' && f !== '0')),
+    ];
     for (const bruta of (c.fontesExtras ?? '').split(',')) {
-      const f = trimPhp(bruta.replace(/[^\p{L}\p{N} -]/gu, ''));
+      const f = nomeDeFonteLimpo(bruta);
       if (f !== '' && !fontes.includes(f)) fontes.push(f);
     }
     // font_sizes[]: [0-9a-z.] em minúsculas, sem vazios nem "0", únicos, em ordem numérica
@@ -278,6 +285,10 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
           .filter((t) => t !== '' && t !== '0'),
       ),
     ].sort((a, b) => floatPhp(a) - floatPhp(b));
+
+    // CSS adicional: gravado já filtrado (o papel filtra de novo na saída).
+    const cssDigitado = trimPhp(c.cssAdicional ?? '');
+    const cssLimpo = sanitizarCssDoLayout(cssDigitado);
 
     const opcional = (v: string) => (v !== '' && v !== '0' ? v : null); // o "?:" do PHP
     const margem = (v: string | undefined, padrao: number) =>
@@ -300,11 +311,10 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       headerHeight: altura(c.alturaCabecalho),
       footerHeight: altura(c.alturaRodape),
       coverHtml: opcional(sanitizarHtml(c.modeloCapaHtml ?? '')),
-      // Gravado como digitado (aparado): o filtro é na renderização (D3).
-      customCss: opcional(trimPhp(c.cssAdicional ?? '')),
+      customCss: opcional(cssLimpo),
       fonts: fontes.length ? jsonComoPhp(fontes) : null,
       fontSizes: tamanhos.length ? jsonComoPhp(tamanhos) : null,
-      defaultFont: opcional(trimPhp(c.fontePadrao ?? '')),
+      defaultFont: opcional(nomeDeFonteLimpo(c.fontePadrao ?? '')),
       defaultFontSize: opcional(
         minusculasAscii(trimPhp(c.tamanhoFontePadrao ?? '')).replace(/[^0-9a-z.]/g, ''),
       ),
@@ -371,7 +381,12 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
     await ctx.auditar(id !== null ? 'layout.update' : 'layout.create', 'intra_layouts', novoId, {
       name: nome,
     });
-    return { id: novoId, mensagem: MENSAGENS_LAYOUTS.salvo };
+    const cssFiltrado = cssLimpo !== cssDigitado;
+    return {
+      id: novoId,
+      mensagem: cssFiltrado ? MENSAGENS_LAYOUTS.salvoComCssFiltrado : MENSAGENS_LAYOUTS.salvo,
+      cssFiltrado,
+    };
   }
 
   app.post(

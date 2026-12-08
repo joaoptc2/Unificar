@@ -32,48 +32,111 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $v = (string) ($_POST[$k] ?? '');
         return in_array($v, $ok, true) ? $v : null;
     };
-    $dataPost = static function (string $k): ?string {
-        $v = trim((string) ($_POST[$k] ?? ''));
-        return ($v !== '' && strtotime($v)) ? date('Y-m-d', (int) strtotime($v)) : null;
+    // Datas do formulário (contato, tentativa, retornos, diagnóstico): vazia →
+    // $padrao (hoje, onde já era assim; null no diagnóstico). Preenchida, tem
+    // de ser AAAA-MM-DD de calendário real com ano de enf_ano_minimo() a
+    // enf_ano_maximo() (validação única do módulo, enf_data_valida) e, por
+    // ser algo que já aconteceu, ficar entre a data da cirurgia e hoje — uma
+    // data no futuro ou antes da cirurgia é ano/mês digitado errado e, no
+    // contato, fecharia a vigilância sem ninguém ter ligado. Senão, mensagem
+    // e nada é gravado.
+    $cirurgiaEm = (string) $cir['data_cirurgia'];
+    $dataPost = static function (string $k, string $rotulo, ?string $padrao) use ($voltar, $cirurgiaEm): ?string {
+        $bruto = trim((string) ($_POST[$k] ?? ''));
+        if ($bruto === '') {
+            return $padrao;
+        }
+        $v = enf_data_valida($bruto);
+        if ($v === null) {
+            Flash::set('error', "Data {$rotulo} inválida ({$bruto}). Confira o dia, o mês e o ano com 4 dígitos (de "
+                . enf_ano_minimo() . ' a ' . enf_ano_maximo() . ').');
+            core_redirect($voltar);
+        }
+        if ($v > date('Y-m-d') || (enf_data_valida($cirurgiaEm) !== null && $v < $cirurgiaEm)) {
+            Flash::set('error', "Data {$rotulo} fora do período ({$bruto}): precisa estar entre a data da cirurgia ("
+                . enf_data_br($cirurgiaEm) . ') e hoje. Se a data da cirurgia estiver errada, corrija em Editar.');
+            core_redirect($voltar);
+        }
+        return $v;
     };
+
+    // Óbito relatado: o alerta vai para AVISAR CCIH (enf_derivar) sempre; a
+    // vigilância só é encerrada se o óbito estiver em enf_resultados_terminais.
+    $avisoObito = 'Tentativa registrada: PACIENTE FALECEU. AVISAR CCIH no mesmo dia.'
+        . (in_array('faleceu', enf_resultados_terminais(), true) ? ' A vigilância deste paciente foi encerrada.' : '');
 
     if ($op === 'tentativa') {
         core_require('ccih.manage');
         $fase = in_array($_POST['fase'] ?? '', ['d30', 'd60', 'd90'], true) ? (string) $_POST['fase'] : 'd30';
         $res  = (string) ($_POST['resultado'] ?? '');
-        $data = $dataPost('data') ?? date('Y-m-d');
         if (!isset(enf_resultados()[$res])) {
             Flash::set('error', 'Escolha o resultado da tentativa.');
             core_redirect($voltar);
         }
+        // Falou com o paciente? Então é o questionário (que já grava a
+        // tentativa de sucesso) ou o formulário do retorno de 60/90 dias. Uma
+        // tentativa de sucesso avulsa deixava o status "realizado" sem nenhuma
+        // resposta: o paciente saía da fila de ligação e nunca recebia alerta.
+        if (enf_resultado_sucesso($res)) {
+            Flash::set('error', $fase === 'd30'
+                ? 'Conseguiu falar com o paciente? Preencha o questionário de 30 dias ao lado.'
+                : 'Conseguiu falar com o paciente? Registre pelo formulário do retorno de ' . substr($fase, 1) . ' dias.');
+            core_redirect($voltar);
+        }
+        $data = $dataPost('data', 'da tentativa', date('Y-m-d'));
         DB::execute(
             'INSERT INTO enf_tentativas (cirurgia_id, fase, data, resultado, sucesso, observacao, created_by)
              VALUES (?,?,?,?,?,?,?)',
-            [$id, $fase, $data, $res, enf_resultado_sucesso($res) ? 1 : 0,
+            [$id, $fase, $data, $res, 0,
              mb_substr(trim((string) ($_POST['observacao'] ?? '')), 0, 500) ?: null, enf_uid()]
         );
-        Flash::set('success', 'Tentativa registrada.');
+        if ($res === 'faleceu') {
+            Flash::set('warning', $avisoObito);
+        } elseif (in_array($res, enf_resultados_terminais(), true)) {
+            Flash::set('success', 'Tentativa registrada. A vigilância deste paciente foi encerrada (' . enf_resultados()[$res][0] . '): não é preciso ligar de novo.');
+        } else {
+            Flash::set('success', 'Tentativa registrada.');
+        }
         core_redirect($voltar);
     }
 
     if ($op === 'questionario') {
         core_require('ccih.manage');
         $res = $enum('contato_resultado', ['atendeu', 'whatsapp']) ?? 'atendeu';
-        $cd  = $dataPost('contato_data') ?? date('Y-m-d');
+        $cd  = $dataPost('contato_data', 'do contato', date('Y-m-d'));
+        $resp = [
+            $simNao('febre'), $simNao('vermelhidao'), $simNao('dor'),
+            $enum('secrecao', ['nao', 'clara', 'pus']), $simNao('ferida_abriu'), $simNao('antibiotico'),
+            $enum('retorno_medico', ['nao', 'rotina', 'extra', 'reinternacao', 'reoperacao']),
+        ];
+        // O roteiro manda fazer TODAS as perguntas. Pergunta sem resposta
+        // (NULL = "não perguntado") contava como "não" e o alerta saía "Sem
+        // queixas" sem ter perguntado. Ligação interrompida = tentativa
+        // ("PACIENTE DESLIGOU"), não questionário. (Regra configurável pela
+        // CCIH: enf_questionario_exige_todas.)
+        if (enf_questionario_exige_todas() && in_array(null, $resp, true)) {
+            Flash::set('error', 'Responda as 7 perguntas do questionário antes de salvar. Se a ligação caiu, registre uma tentativa (PACIENTE DESLIGOU).');
+            core_redirect($voltar);
+        }
         DB::execute(
             'UPDATE enf_cirurgias SET contato_data=?, contato_resultado=?, febre=?, vermelhidao=?, dor=?,
                     secrecao=?, ferida_abriu=?, antibiotico=?, retorno_medico=?, observacoes=? WHERE id=?',
             [
-                $cd, $res, $simNao('febre'), $simNao('vermelhidao'), $simNao('dor'),
-                $enum('secrecao', ['nao', 'clara', 'pus']), $simNao('ferida_abriu'), $simNao('antibiotico'),
-                $enum('retorno_medico', ['nao', 'rotina', 'extra', 'reinternacao', 'reoperacao']),
+                $cd, $res, ...$resp,
                 mb_substr(trim((string) ($_POST['observacoes'] ?? '')), 0, 5000) ?: null, $id,
             ]
         );
         // Garante uma tentativa de sucesso na fase d30 (para o histórico e a
-        // contagem de ligações do relatório), sem duplicar se já houver.
+        // contagem de ligações do relatório), sem duplicar se já houver uma do
+        // mesmo lado do marco de 30 dias: um questionário antecipado não fecha
+        // a vigilância (enf_status), e o questionário feito depois do marco
+        // precisa da sua própria tentativa.
+        $marco = enf_add_dias($cirurgiaEm, 30);
+        $antecipado = enf_antes_de($cd, $marco);
         $temSucesso = DB::queryOne(
-            "SELECT id FROM enf_tentativas WHERE cirurgia_id=? AND fase='d30' AND sucesso=1 LIMIT 1", [$id]
+            "SELECT id FROM enf_tentativas WHERE cirurgia_id=? AND fase='d30' AND sucesso=1 AND data "
+            . ($antecipado ? '<' : '>=') . ' ? LIMIT 1',
+            [$id, $marco]
         );
         if ($temSucesso === null) {
             DB::execute(
@@ -81,26 +144,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  VALUES (?, 'd30', ?, ?, 1, ?)", [$id, $cd, $res, enf_uid()]
             );
         }
-        Flash::set('success', 'Questionário de 30 dias registrado. Confira o alerta.');
+        Flash::set('success', $antecipado
+            ? 'Questionário registrado ANTES do 30º dia: o alerta já vale, mas a vigilância de 30 dias continua — ligue de novo a partir de '
+              . enf_data_br($marco) . '.'
+            : 'Questionário de 30 dias registrado. Confira o alerta.');
         core_redirect($voltar);
     }
 
     if ($op === 'c60' || $op === 'c90') {
         core_require('ccih.manage');
-        $fase = $op === 'c60' ? 'd60' : 'd90';
-        $pref = $op === 'c60' ? 'contato60' : 'contato90';
+        $dias = $op === 'c60' ? 60 : 90;
+        $fase = 'd' . $dias;
+        $pref = 'contato' . $dias;
         $res  = $enum('resultado', array_keys(enf_resultados())) ?? 'atendeu';
-        $cd   = $dataPost('data') ?? date('Y-m-d');
-        $sinais = $simNao('sinais') ?? 0;
-        DB::execute(
-            "UPDATE enf_cirurgias SET {$pref}_data=?, {$pref}_resultado=?, {$pref}_sinais=? WHERE id=?",
-            [$cd, $res, $sinais, $id]
-        );
+        $cd   = $dataPost('data', 'do retorno', date('Y-m-d'));
+        $falou = enf_resultado_sucesso($res);
+        // O retorno só é fechado quando alguém FALOU com o paciente: uma
+        // ligação sem sucesso vira só uma tentativa (o retorno continua
+        // pendente). Sinais sem resposta gravam NULL ("não perguntado"), não
+        // "Não".
+        if ($falou) {
+            DB::execute(
+                "UPDATE enf_cirurgias SET {$pref}_data=?, {$pref}_resultado=?, {$pref}_sinais=? WHERE id=?",
+                [$cd, $res, $simNao('sinais'), $id]
+            );
+        }
         DB::execute(
             'INSERT INTO enf_tentativas (cirurgia_id, fase, data, resultado, sucesso, created_by) VALUES (?,?,?,?,?,?)',
-            [$id, $fase, $cd, $res, enf_resultado_sucesso($res) ? 1 : 0, enf_uid()]
+            [$id, $fase, $cd, $res, $falou ? 1 : 0, enf_uid()]
         );
-        Flash::set('success', 'Retorno de ' . ($op === 'c60' ? '60' : '90') . ' dias registrado.');
+        $marco = enf_add_dias($cirurgiaEm, $dias);
+        if (!$falou) {
+            Flash::set($res === 'faleceu' ? 'warning' : 'success', $res === 'faleceu'
+                ? $avisoObito
+                : "Tentativa registrada; o retorno de {$dias} dias continua pendente.");
+        } elseif (enf_antes_de($cd, $marco)) {
+            Flash::set('success', "Retorno de {$dias} dias registrado ANTES do {$dias}º dia: continua pendente — ligue de novo a partir de "
+                . enf_data_br($marco) . '.');
+        } else {
+            Flash::set('success', "Retorno de {$dias} dias registrado.");
+        }
         core_redirect($voltar);
     }
 
@@ -110,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'UPDATE enf_cirurgias SET classificacao=?, data_diagnostico=?, notificado=?, responsavel_ccih=? WHERE id=?',
             [
                 $enum('classificacao', array_keys(enf_classificacoes())),
-                $dataPost('data_diagnostico'),
+                $dataPost('data_diagnostico', 'do diagnóstico', null),
                 $enum('notificado', ['sim', 'nao', 'na']),
                 mb_substr(trim((string) ($_POST['responsavel_ccih'] ?? '')), 0, 160) ?: null,
                 $id,
@@ -136,9 +219,19 @@ $podeCcih    = core_can('ccih.classify');
 $statusMeta  = enf_status_meta();
 $alertaMeta  = enf_alerta_meta();
 $temContato  = !empty($c['contato_data']);
+// Contato gravado antes do marco de 30 dias não fecha a vigilância
+// (enf_status): a ficha avisa e o campo de data volta para hoje, para a
+// ligação nova não herdar a data antiga.
+$contatoAntecipado = $temContato && enf_antes_de((string) $c['contato_data'], (string) $c['_ligar_a_partir']);
+$exige7      = enf_questionario_exige_todas();
+// Limites dos campos de data de algo que já aconteceu (contato, tentativa,
+// retornos, diagnóstico): da data da cirurgia até hoje — o navegador já avisa
+// ano digitado com 2 dígitos ou no futuro; o servidor confere de novo.
+$dataMin = enf_data_valida((string) $c['data_cirurgia']) ?? (enf_ano_minimo() . '-01-01');
+$limData = 'min="' . core_e($dataMin) . '" max="' . date('Y-m-d') . '"';
 
-$selNota = static function (?int $v, string $name, bool $enabled): string {
-    $dis = $enabled ? '' : 'disabled';
+$selNota = static function (?int $v, string $name, bool $enabled, bool $obrigatorio = false): string {
+    $dis = ($enabled ? '' : 'disabled') . ($obrigatorio ? ' required' : '');
     $o = static fn ($val, $lbl) => '<option value="' . $val . '"' . ($v === ($val === '' ? null : (int) $val) ? ' selected' : '') . '>' . $lbl . '</option>';
     return '<select class="form-select form-select-sm" name="' . $name . '" ' . $dis . '>'
         . $o('', '—') . $o('1', 'Sim') . $o('0', 'Não') . '</select>';
@@ -217,12 +310,12 @@ ob_start(); ?>
                     <input type="hidden" name="fase" value="d30">
                     <div class="col-5">
                         <label class="form-label small mb-1">Data</label>
-                        <input type="date" class="form-control form-control-sm" name="data" value="<?= date('Y-m-d') ?>">
+                        <input type="date" class="form-control form-control-sm" name="data" <?= $limData ?> value="<?= date('Y-m-d') ?>">
                     </div>
                     <div class="col-7">
                         <label class="form-label small mb-1">Resultado</label>
                         <select class="form-select form-select-sm" name="resultado">
-                            <?php foreach (enf_resultados() as $k => $r): ?>
+                            <?php foreach (enf_resultados() as $k => $r): if ($r[1]) { continue; } /* falou? use o questionário */ ?>
                                 <option value="<?= $k ?>"><?= core_e($r[0]) ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -246,7 +339,8 @@ ob_start(); ?>
         <div class="card mb-3">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <span><i class="bi bi-card-checklist me-1"></i>Questionário de 30 dias</span>
-                <?php if ($temContato): ?><span class="badge text-bg-success">Contato em <?= enf_data_br($c['contato_data']) ?></span><?php endif; ?>
+                <?php if ($contatoAntecipado): ?><span class="badge text-bg-warning">Contato antecipado em <?= enf_data_br($c['contato_data']) ?> — ligar de novo a partir de <?= enf_data_br($c['_ligar_a_partir']) ?></span>
+                <?php elseif ($temContato): ?><span class="badge text-bg-success">Contato em <?= enf_data_br($c['contato_data']) ?></span><?php endif; ?>
             </div>
             <div class="card-body">
                 <form method="post" class="row g-3">
@@ -254,8 +348,8 @@ ob_start(); ?>
                     <input type="hidden" name="op" value="questionario">
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">Data do contato</label>
-                        <input type="date" class="form-control form-control-sm" name="contato_data" <?= $podeMexer ? '' : 'disabled' ?>
-                               value="<?= core_e($c['contato_data'] ?: date('Y-m-d')) ?>">
+                        <input type="date" class="form-control form-control-sm" name="contato_data" <?= $limData ?> <?= $podeMexer ? '' : 'disabled' ?>
+                               value="<?= core_e($contatoAntecipado ? date('Y-m-d') : ($c['contato_data'] ?: date('Y-m-d'))) ?>">
                     </div>
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">Como falou</label>
@@ -268,19 +362,19 @@ ob_start(); ?>
 
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">1. Febre ≥ 37,8 °C</label>
-                        <?= $selNota($c['febre'] !== null ? (int) $c['febre'] : null, 'febre', $podeMexer) ?>
+                        <?= $selNota($c['febre'] !== null ? (int) $c['febre'] : null, 'febre', $podeMexer, $exige7) ?>
                     </div>
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">2. Vermelhidão/calor/inchaço</label>
-                        <?= $selNota($c['vermelhidao'] !== null ? (int) $c['vermelhidao'] : null, 'vermelhidao', $podeMexer) ?>
+                        <?= $selNota($c['vermelhidao'] !== null ? (int) $c['vermelhidao'] : null, 'vermelhidao', $podeMexer, $exige7) ?>
                     </div>
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">3. Dor piorando</label>
-                        <?= $selNota($c['dor'] !== null ? (int) $c['dor'] : null, 'dor', $podeMexer) ?>
+                        <?= $selNota($c['dor'] !== null ? (int) $c['dor'] : null, 'dor', $podeMexer, $exige7) ?>
                     </div>
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">4. Secreção (líquido)</label>
-                        <select class="form-select form-select-sm" name="secrecao" <?= $podeMexer ? '' : 'disabled' ?>>
+                        <select class="form-select form-select-sm" name="secrecao" <?= $exige7 ? 'required' : '' ?> <?= $podeMexer ? '' : 'disabled' ?>>
                             <option value="">—</option>
                             <?php foreach (enf_secrecao_opcoes() as $k => $lbl): ?>
                                 <option value="<?= $k ?>" <?= ($c['secrecao'] ?? '') === $k ? 'selected' : '' ?>><?= core_e($lbl) ?></option>
@@ -289,15 +383,15 @@ ob_start(); ?>
                     </div>
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">5. Ferida abriu</label>
-                        <?= $selNota($c['ferida_abriu'] !== null ? (int) $c['ferida_abriu'] : null, 'ferida_abriu', $podeMexer) ?>
+                        <?= $selNota($c['ferida_abriu'] !== null ? (int) $c['ferida_abriu'] : null, 'ferida_abriu', $podeMexer, $exige7) ?>
                     </div>
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold">6. Usou antibiótico</label>
-                        <?= $selNota($c['antibiotico'] !== null ? (int) $c['antibiotico'] : null, 'antibiotico', $podeMexer) ?>
+                        <?= $selNota($c['antibiotico'] !== null ? (int) $c['antibiotico'] : null, 'antibiotico', $podeMexer, $exige7) ?>
                     </div>
                     <div class="col-12 col-md-8">
                         <label class="form-label small fw-semibold">7. Voltou ao médico</label>
-                        <select class="form-select form-select-sm" name="retorno_medico" <?= $podeMexer ? '' : 'disabled' ?>>
+                        <select class="form-select form-select-sm" name="retorno_medico" <?= $exige7 ? 'required' : '' ?> <?= $podeMexer ? '' : 'disabled' ?>>
                             <option value="">—</option>
                             <?php foreach (enf_retorno_opcoes() as $k => $lbl): ?>
                                 <option value="<?= $k ?>" <?= ($c['retorno_medico'] ?? '') === $k ? 'selected' : '' ?>><?= core_e($lbl) ?></option>
@@ -327,8 +421,11 @@ ob_start(); ?>
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <span>Retorno de <?= $dias ?> dias</span>
                         <?php
-                        $badge = $estado === 'realizado' ? 'text-bg-success' : ($estado === 'vencido' ? 'text-bg-warning' : 'text-bg-light border');
-                        $txt   = $estado === 'realizado' ? 'Realizado' : ($estado === 'vencido' ? 'Vencido — ligar' : 'Aguardando');
+                        [$txt, $badge] = [
+                            'realizado' => ['Realizado', 'text-bg-success'],
+                            'vencido'   => ['Vencido — ligar', 'text-bg-warning'],
+                            'encerrado' => ['Encerrado', 'text-bg-dark'],
+                        ][$estado] ?? ['Aguardando', 'text-bg-light border'];
                         ?>
                         <span class="badge <?= $badge ?>"><?= $txt ?></span>
                     </div>
@@ -339,20 +436,20 @@ ob_start(); ?>
                             <div class="col-12 small text-muted">Ligar a partir de <?= enf_data_br($op === 'c60' ? $c['_ligar_60'] : $c['_ligar_90']) ?></div>
                             <div class="col-6">
                                 <label class="form-label small mb-1">Data do contato</label>
-                                <input type="date" class="form-control form-control-sm" name="data" <?= $podeMexer ? '' : 'disabled' ?>
-                                       value="<?= core_e($c[$pref . '_data'] ?: date('Y-m-d')) ?>">
+                                <input type="date" class="form-control form-control-sm" name="data" <?= $limData ?> <?= $podeMexer ? '' : 'disabled' ?>
+                                       value="<?= core_e($estado === 'realizado' && $c[$pref . '_data'] ? $c[$pref . '_data'] : date('Y-m-d')) ?>">
                             </div>
                             <div class="col-6">
                                 <label class="form-label small mb-1">Resultado</label>
                                 <select class="form-select form-select-sm" name="resultado" <?= $podeMexer ? '' : 'disabled' ?>>
                                     <?php foreach (enf_resultados() as $k => $r): ?>
-                                        <option value="<?= $k ?>" <?= ($c[$pref . '_resultado'] ?? 'atendeu') === $k ? 'selected' : '' ?>><?= core_e($r[0]) ?></option>
+                                        <option value="<?= $k ?>" <?= ($estado === 'realizado' ? ($c[$pref . '_resultado'] ?? 'atendeu') : 'atendeu') === $k ? 'selected' : '' ?>><?= core_e($r[0]) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
                             <div class="col-12">
                                 <label class="form-label small mb-1">Sinais de infecção relatados?</label>
-                                <?= $selNota($c[$pref . '_sinais'] !== null ? (int) $c[$pref . '_sinais'] : null, 'sinais', $podeMexer) ?>
+                                <?= $selNota($estado === 'realizado' && $c[$pref . '_sinais'] !== null ? (int) $c[$pref . '_sinais'] : null, 'sinais', $podeMexer) ?>
                             </div>
                             <?php if ($podeMexer): ?>
                             <div class="col-12"><button class="btn btn-outline-primary btn-sm w-100">Salvar retorno de <?= $dias ?> dias</button></div>
@@ -386,7 +483,7 @@ ob_start(); ?>
                     </div>
                     <div class="col-6 col-md-3">
                         <label class="form-label small fw-semibold">Data do diagnóstico</label>
-                        <input type="date" class="form-control form-control-sm" name="data_diagnostico" <?= $podeCcih ? '' : 'disabled' ?>
+                        <input type="date" class="form-control form-control-sm" name="data_diagnostico" <?= $limData ?> <?= $podeCcih ? '' : 'disabled' ?>
                                value="<?= core_e($c['data_diagnostico'] ?? '') ?>">
                     </div>
                     <div class="col-6 col-md-3">

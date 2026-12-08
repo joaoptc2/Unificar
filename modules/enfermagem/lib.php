@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 use Core\Auth;
 use Core\DB;
+use Core\Settings;
 
 // ── Vocabulários dos menus (aba LISTAS) ─────────────────────────────────────
 // Fixos porque são normativos (ANVISA). Procedimentos e médicos, que a CCIH
@@ -42,6 +43,38 @@ function enf_resultados(): array
 function enf_resultado_sucesso(string $chave): bool
 {
     return (bool) (enf_resultados()[$chave][1] ?? false);
+}
+
+/**
+ * Resultados que ENCERRAM a vigilância: não adianta (ou não se deve) ligar de
+ * novo. Padrão: óbito, recusa ("registre PACIENTE RECUSOU e não insista", diz
+ * o roteiro) e cadastro duplicado. Configurável pela CCIH na chave
+ * 'enf.resultados_encerram' da tabela settings (lista separada por vírgula;
+ * vazio = nenhum resultado encerra, como era antes). Resultados de sucesso
+ * nunca encerram: falar com o paciente é contato realizado.
+ *
+ * @return string[]
+ */
+function enf_resultados_terminais(): array
+{
+    $cfg = (string) (Settings::get('enf.resultados_encerram', 'faleceu,recusou,duplicado') ?? '');
+    $lista = array_map('trim', explode(',', $cfg));
+    return array_values(array_filter(
+        $lista,
+        fn (string $k): bool => isset(enf_resultados()[$k]) && !enf_resultado_sucesso($k)
+    ));
+}
+
+/**
+ * O questionário de 30 dias só é salvo com as 7 perguntas respondidas? Padrão:
+ * sim (o roteiro manda fazer TODAS; pergunta sem resposta contava como "não" e
+ * o alerta saía "Sem queixas"). A CCIH pode desligar na chave
+ * 'enf.questionario_exige_todas' = '0' da tabela settings — o que traz de volta
+ * o risco do "Sem queixas" com pergunta não feita.
+ */
+function enf_questionario_exige_todas(): bool
+{
+    return (string) Settings::get('enf.questionario_exige_todas', '1') !== '0';
 }
 
 function enf_secrecao_opcoes(): array
@@ -96,6 +129,7 @@ function enf_status_meta(): array
         'em_andamento'  => ['Em andamento',       'text-bg-info'],
         'realizado'     => ['Contato realizado',  'text-bg-success'],
         'nao_localizado'=> ['Não localizado',     'text-bg-secondary'],
+        'encerrado'     => ['Encerrado',          'text-bg-dark'],
     ];
 }
 
@@ -125,6 +159,81 @@ function enf_add_dias(string $data, int $dias): string
     return $ts ? date('Y-m-d', strtotime("+{$dias} days", $ts)) : $data;
 }
 
+/** Menor ano aceito nas datas digitadas da CCIH. */
+function enf_ano_minimo(): int
+{
+    return 2000;
+}
+
+/** Maior ano aceito: o ano que vem (admite cirurgia marcada para janeiro). */
+function enf_ano_maximo(): int
+{
+    return (int) date('Y') + 1;
+}
+
+/**
+ * Validação ÚNICA das datas digitadas da CCIH — data da cirurgia (cadastro e
+ * importação), contato de 30 dias, tentativas, retornos de 60/90 e data do
+ * diagnóstico: só AAAA-MM-DD de calendário real, com ano entre
+ * enf_ano_minimo() e enf_ano_maximo(). Devolve a data ou null.
+ *
+ * O strtotime de antes aceitava ano com 2 dígitos ('0026-12-07', que é o que o
+ * calendário do Chrome produz quando se digita "26"), lia '20226-12-07' (ano
+ * com 5 dígitos) como 2006-12-07, '2027-02-30' como 02/03 e '01/02/2027' como
+ * 2 de janeiro — gravando outra data sem avisar.
+ */
+function enf_data_valida(string $v): ?string
+{
+    $v = trim($v);
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m) !== 1) {
+        return null;
+    }
+    $ano = (int) $m[1];
+    if (!checkdate((int) $m[2], (int) $m[3], $ano) || $ano < enf_ano_minimo() || $ano > enf_ano_maximo()) {
+        return null;
+    }
+    return $v;
+}
+
+/**
+ * $data é ANTES do marco $marco? Só compara datas de calendário reais; com
+ * data vazia, zerada ('0000-00-00') ou ilegível devolve false — o registro
+ * continua valendo como antes (ver C2 na análise: contato com data zero é
+ * "contato feito sem data").
+ */
+function enf_antes_de(string $data, string $marco): bool
+{
+    $real = static fn (string $d): bool => preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) === 1
+        && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+    return $real($data) && $real($marco) && $data < $marco;
+}
+
+/**
+ * A cirurgia tem um resultado que encerra a vigilância (enf_resultados_terminais),
+ * em qualquer ligação: tentativas de qualquer fase ou o resultado gravado nos
+ * retornos de 60/90 dias.
+ */
+function enf_encerrada(array $c, array $tents): bool
+{
+    $terminais = enf_resultados_terminais();
+    if ($terminais === []) {
+        return false;
+    }
+    $resultados = array_merge(
+        array_map(fn ($t) => (string) ($t['resultado'] ?? ''), $tents),
+        [(string) ($c['contato60_resultado'] ?? ''), (string) ($c['contato90_resultado'] ?? '')]
+    );
+    return array_intersect($resultados, $terminais) !== [];
+}
+
+/** Óbito relatado em qualquer ligação (tentativa de qualquer fase ou retorno 60/90)? */
+function enf_obito_relatado(array $c, array $tents): bool
+{
+    return in_array('faleceu', array_map(fn ($t) => (string) ($t['resultado'] ?? ''), $tents), true)
+        || ($c['contato60_resultado'] ?? null) === 'faleceu'
+        || ($c['contato90_resultado'] ?? null) === 'faleceu';
+}
+
 /**
  * Enriquece a cirurgia com as datas e os estados derivados. Passe as
  * tentativas já carregadas para evitar consulta por linha em telas de lista
@@ -149,36 +258,71 @@ function enf_derivar(array $c, ?array $tents = null): array
 
     $c['_status'] = enf_status($c, $tents);
     $c['_alerta'] = enf_alerta($c);
-    // Retornos 60/90: só prótese; 'pendente' quando já venceu e não há contato.
+    // Óbito relatado em qualquer ligação: a CCIH precisa saber no mesmo dia
+    // (pode ser desfecho de uma ISC de órgão/cavidade dentro da janela).
+    if (enf_obito_relatado($c, $tents)) {
+        $c['_alerta'] = 'vermelho';
+    }
+    // Retornos 60/90: só prótese. 'realizado' só quando de fato FALOU com o
+    // paciente a partir do marco (data + 60 / + 90, o mesmo "Ligar a partir
+    // de" da ficha): uma ligação sem sucesso (NÃO ATENDEU, CAIXA POSTAL...)
+    // não fecha o retorno, e um retorno feito antes do marco não cobre o resto
+    // da janela. Resultado NULL com data (registro antigo, sem resultado)
+    // continua contando como contato. Sem contato: 'encerrado' se a
+    // vigilância foi encerrada (óbito, recusa, duplicado), senão 'vencido'
+    // quando já passou do marco e 'aguardando' antes dele.
     $hoje = date('Y-m-d');
-    $c['_r60'] = $protese
-        ? ($c['contato60_data'] ? 'realizado' : ($hoje >= $c['_ligar_60'] ? 'vencido' : 'aguardando'))
-        : 'na';
-    $c['_r90'] = $protese
-        ? ($c['contato90_data'] ? 'realizado' : ($hoje >= $c['_ligar_90'] ? 'vencido' : 'aguardando'))
-        : 'na';
+    $encerrada = enf_encerrada($c, $tents);
+    $retorno = static function (string $pref, string $marco) use ($c, $hoje, $encerrada): string {
+        $data = $c[$pref . '_data'] ?? null;
+        $res  = $c[$pref . '_resultado'] ?? null;
+        $falou = !empty($data) && ($res === null || enf_resultado_sucesso((string) $res));
+        if ($falou && !enf_antes_de((string) $data, $marco)) {
+            return 'realizado';
+        }
+        if ($encerrada) {
+            return 'encerrado';
+        }
+        return $hoje >= $marco ? 'vencido' : 'aguardando';
+    };
+    $c['_r60'] = $protese ? $retorno('contato60', $c['_ligar_60']) : 'na';
+    $c['_r90'] = $protese ? $retorno('contato90', $c['_ligar_90']) : 'na';
 
     return $c;
 }
 
 /**
  * STATUS do contato de 30 dias, calculado (nunca digitado):
- *   realizado      → já falou com o paciente (tentativa de sucesso na fase d30);
+ *   realizado      → já falou com o paciente a partir do 30º dia (questionário
+ *                    ou tentativa de sucesso na fase d30);
+ *   encerrado      → paciente faleceu, recusou ou é cadastro duplicado
+ *                    (enf_resultados_terminais): não adianta ligar de novo;
  *   nao_localizado → 3+ tentativas d30, nenhuma de sucesso;
  *   em_andamento   → há tentativa d30 sem sucesso, ainda dentro das 3;
  *   ligar          → já passou dos 30 dias e ninguém ligou;
  *   aguardando     → ainda não fez 30 dias da cirurgia.
+ *
+ * Contato e tentativas ANTES do marco de 30 dias (o "Ligar a partir de" da
+ * ficha, data + 30) não fecham a vigilância: um "sem queixas" no 10º dia não
+ * cobre os dias seguintes, e a cirurgia volta para a fila no marco. O alerta
+ * de uma queixa antecipada continua saindo (enf_alerta lê as respostas). A
+ * contagem do "dia 1" é a mesma de sempre (data + N) — ver C14 na análise.
  */
 function enf_status(array $c, array $tents): string
 {
-    if (!empty($c['contato_data'])) {
+    $marco = enf_add_dias((string) $c['data_cirurgia'], 30);
+    if (!empty($c['contato_data']) && !enf_antes_de((string) $c['contato_data'], $marco)) {
         return 'realizado';
     }
-    $d30 = array_filter($tents, fn ($t) => ($t['fase'] ?? 'd30') === 'd30');
+    $d30 = array_filter($tents, fn ($t) => ($t['fase'] ?? 'd30') === 'd30'
+        && !enf_antes_de((string) ($t['data'] ?? ''), $marco));
     foreach ($d30 as $t) {
         if ((int) $t['sucesso'] === 1) {
             return 'realizado';
         }
+    }
+    if (enf_encerrada($c, $tents)) {
+        return 'encerrado';
     }
     if (count($d30) >= 3) {
         return 'nao_localizado';
@@ -186,14 +330,33 @@ function enf_status(array $c, array $tents): string
     if (count($d30) > 0) {
         return 'em_andamento';
     }
-    $ligarEm = enf_add_dias((string) $c['data_cirurgia'], 30);
-    return date('Y-m-d') >= $ligarEm ? 'ligar' : 'aguardando';
+    return date('Y-m-d') >= $marco ? 'ligar' : 'aguardando';
+}
+
+/**
+ * O questionário de 30 dias foi preenchido? Há data de contato OU alguma das
+ * sete respostas gravada. Usado pelo alerta e pelos relatos do relatório, para
+ * os dois contarem o mesmo conjunto de cirurgias (antes o alerta olhava só 4
+ * das 7 respostas, e o relatório só a data de contato).
+ */
+function enf_questionario_preenchido(array $c): bool
+{
+    if (!empty($c['contato_data'])) {
+        return true;
+    }
+    foreach (['febre', 'vermelhidao', 'dor', 'secrecao', 'ferida_abriu', 'antibiotico', 'retorno_medico'] as $k) {
+        if (($c[$k] ?? null) !== null) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
  * ALERTA a partir do questionário de 30 dias. É TRIAGEM, não diagnóstico.
  *
- *   '' (vazio)  → questionário ainda não preenchido (sem contato);
+ *   '' (vazio)  → questionário ainda não preenchido (sem contato e nenhuma
+ *                 resposta gravada);
  *   verde       → nenhum sinal;
  *   amarelo     → um único sinal leve (ex.: secreção clara, consulta extra);
  *   vermelho    → qualquer sinal FORTE, ou dois ou mais sinais leves.
@@ -203,12 +366,22 @@ function enf_status(array $c, array $tents): string
  * secreção clara, uso de antibiótico após a alta, consulta extra por queixa.
  * A regra espelha o ROTEIRO ("OBSERVAR geralmente é secreção clara ou
  * consulta extra sem outros sinais") e as categorias do relatório.
+ *
+ * Sinais relatados nos retornos de 60/90 dias também são FORTES (vermelho),
+ * com ou sem o questionário de 30 dias e com ou sem prótese marcada (lado
+ * seguro): é a janela da ISC profunda/órgão-cavidade com implante, e o
+ * roteiro manda avisar a CCIH no mesmo dia quando há suspeita.
  */
 function enf_alerta(array $c): string
 {
-    // Sem contato/questionário: não há alerta ainda.
-    if (empty($c['contato_data']) && $c['febre'] === null && $c['secrecao'] === null
-        && $c['retorno_medico'] === null && $c['ferida_abriu'] === null) {
+    if ((int) ($c['contato60_sinais'] ?? 0) === 1 || (int) ($c['contato90_sinais'] ?? 0) === 1) {
+        return 'vermelho';
+    }
+
+    // Sem contato/questionário: não há alerta ainda. Qualquer resposta
+    // gravada (inclusive vermelhidão, dor ou antibiótico sozinhos) conta como
+    // questionário preenchido — sinal informado nunca fica sem alerta.
+    if (!enf_questionario_preenchido($c)) {
         return '';
     }
 
@@ -317,10 +490,10 @@ function enf_contar(array $rows): array
         // 1. cirurgias
         'cirurgias' => 0, 'com_protese' => 0, 'sem_protese' => 0, 'sem_info_protese' => 0,
         // 2. contato 30 dias
-        'realizado' => 0, 'em_andamento' => 0, 'ligar' => 0, 'aguardando' => 0, 'nao_localizado' => 0,
+        'realizado' => 0, 'em_andamento' => 0, 'ligar' => 0, 'aguardando' => 0, 'nao_localizado' => 0, 'encerrado' => 0,
         // 3. tentativas
         'tent_total' => 0,
-        // 4. relatos (sobre contatos realizados)
+        // 4. relatos (sobre questionários respondidos, mesmo antes do 30º dia)
         'febre' => 0, 'vermelhidao' => 0, 'dor' => 0, 'sec_pus' => 0, 'sec_clara' => 0,
         'ferida' => 0, 'antibiotico' => 0, 'extra' => 0, 'reinternacao' => 0, 'reoperacao' => 0,
         // 5. alertas
@@ -347,7 +520,9 @@ function enf_contar(array $rows): array
         $z[$c['_status']]++;
         $z['tent_total'] += count($c['_tentativas']);
 
-        if (!empty($c['contato_data'])) {
+        // Mesma regra do alerta: qualquer resposta gravada conta, para o
+        // relatório nunca mostrar um alerta vermelho sem o relato que o explica.
+        if (enf_questionario_preenchido($c)) {
             if ((int) ($c['febre'] ?? 0) === 1)       { $z['febre']++; }
             if ((int) ($c['vermelhidao'] ?? 0) === 1) { $z['vermelhidao']++; }
             if ((int) ($c['dor'] ?? 0) === 1)         { $z['dor']++; }

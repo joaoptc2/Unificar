@@ -31,12 +31,13 @@ $linhas = [
     ['Pendente — já pode ligar', $M['ligar'], $A['ligar'], null, false],
     ['Aguardando os 30 dias', $M['aguardando'], $A['aguardando'], null, false],
     ['Não localizado após 3 tentativas', $M['nao_localizado'], $A['nao_localizado'], null, false],
+    ['Encerrado (faleceu / recusou / duplicado)', $M['encerrado'], $A['encerrado'], null, false],
     ['% de vigilância pós-alta realizada (indicador ANVISA)', enf_pct($M['pct_vigilancia']), enf_pct($A['pct_vigilancia']), null, false, true],
 
     ['3. TENTATIVAS DE LIGAÇÃO', null, null, null, true],
     ['Total de ligações feitas', $M['tent_total'], $A['tent_total'], null, false],
 
-    ['4. RELATOS DOS PACIENTES (sobre contatos realizados)', null, null, null, true],
+    ['4. RELATOS DOS PACIENTES (sobre questionários respondidos)', null, null, null, true],
     ['Febre', $M['febre'], $A['febre'], null, false],
     ['Vermelhidão / calor / inchaço', $M['vermelhidao'], $A['vermelhidao'], null, false],
     ['Dor piorando', $M['dor'], $A['dor'], null, false],

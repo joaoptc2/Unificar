@@ -8,10 +8,12 @@
  * ".a > p", por exemplo) volta vazio. Na Aparência isso apaga o CSS inteiro;
  * o porte reproduz porque é o comportamento da tela que ainda está no PHP.
  *
- * sanitizarCssDoLayout é o filtro aplicado ao custom_css dos layouts na
- * renderização (no PHP ele entra cru no <style>, achado de segurança): as
- * mesmas regras, com '<' escapado e '>' mantido — o combinador de filhos é
- * CSS legítimo e, sem '<', não fecha o <style>.
+ * sanitizarCssDoLayout é o filtro aplicado ao custom_css dos layouts, na
+ * gravação e na renderização: as mesmas regras, com '<' escapado e '>'
+ * mantido — o combinador de filhos é CSS legítimo e, sem '<', não fecha o
+ * <style>. O PHP passou a fazer o mesmo (CssSanitizer::cleanLayout; antes o
+ * custom_css entrava cru no <style>, divergência D3) e os dois são
+ * comparados caso a caso no diferencial.
  *
  * A troca de url(...) é percorrida à mão: a regex do PHP
  *   /url\(\s*(['"]?)([^'")]*)\1\s*\)/i
@@ -19,7 +21,7 @@
  * filtro roda a cada renderização de documento. O resultado é o mesmo da
  * regex (conferido no diferencial com milhares de casos aleatórios).
  */
-import { ltrimPhp, trimPhp } from './php';
+import { ltrimPhp, minusculasAscii, trimPhp } from './php';
 
 const BLOQUEADOS = [
   '</style',
@@ -36,6 +38,8 @@ const BLOQUEADOS = [
 ];
 
 const ESPACO = new Set([' ', '\t', '\n', '\x0B', '\f', '\r']);
+/** Onde termina um url( sem aspas: ')', aspas, '(' ou espaço do CSS. */
+const FIM_URL_SEM_ASPAS = new Set([')', '"', "'", '(', ...ESPACO]);
 
 /** str_ireplace($busca, '', $texto) do PHP 8 (maiúsculas só ASCII). */
 function tirarSemCaixa(texto: string, busca: string): string {
@@ -127,14 +131,23 @@ function trocarUrls(css: string): string {
  * navegador busca: url('//terceiro/x?)') e um url( sem fechamento no fim do
  * CSS. Endereço externo, ou forma que o navegador não aceita → none.
  * (Sem efeito no que a primeira passada já trocou por url('interno').)
+ *
+ * A busca de "url(" usa minúsculas só ASCII, calculadas uma vez: o
+ * toLowerCase() do JavaScript muda o comprimento do texto em alguns
+ * caracteres ("İ" vira dois), e as posições achadas no texto em minúsculas
+ * deixavam de ser as do original — "İİa{background:url('//x/y?)')}" passava
+ * com o endereço externo. Também deixava o filtro quadrático. Os espaços são
+ * os do CSS (o \s do JavaScript inclui U+00A0 e outros). O mesmo que o
+ * CssSanitizer::cleanLayout do PHP, byte a byte.
  */
 function neutralizarUrls(css: string): string {
   const n = css.length;
+  const baixo = minusculasAscii(css);
   let saida = '';
   let copiadoAte = 0;
   let i = 0;
   while (true) {
-    const p = css.toLowerCase().indexOf('url(', i);
+    const p = baixo.indexOf('url(', i);
     if (p < 0) break;
     let j = p + 4;
     while (j < n && ESPACO.has(css[j]!)) j++;
@@ -159,7 +172,7 @@ function neutralizarUrls(css: string): string {
       }
     } else {
       let k = j;
-      while (k < n && !/[)"'(\s]/.test(css[k]!)) k++;
+      while (k < n && !FIM_URL_SEM_ASPAS.has(css[k]!)) k++;
       const conteudo = css.slice(j, k);
       let m = k;
       while (m < n && ESPACO.has(css[m]!)) m++;
@@ -183,9 +196,8 @@ function neutralizarUrls(css: string): string {
 
 /**
  * Escapes hexadecimais (\40 import, \0040...) viram o caractere, como no
- * PHP. Código de ponto de "surrogate" (\d800): no PHP o mb_chr devolve false
- * e o callback com retorno string lança TypeError (erro 500 na Aparência);
- * aqui vira vazio.
+ * PHP. Código de ponto de "surrogate" (\d800) vira vazio — no PHP também,
+ * desde a correção do TypeError (erro 500 na Aparência, divergência D18).
  */
 function decodificarHex(css: string): string {
   // eslint-disable-next-line no-control-regex
@@ -199,9 +211,9 @@ function decodificarHex(css: string): string {
 /**
  * Todos os escapes CSS, não só os hexadecimais: "\" + caractere comum vale o
  * próprio caractere para o navegador (u\rl( é url(, @\import é @import), e
- * "\" + quebra de linha some. O PHP só decodifica os hexadecimais — por isso
- * "u\rl(http://terceiro/x)" passa pelo CssSanitizer (achado registrado na
- * especificação). Usado só no filtro do layout.
+ * "\" + quebra de linha some. O CssSanitizer::clean do PHP (Aparência) só
+ * decodifica os hexadecimais — por isso "u\rl(http://terceiro/x)" passa por
+ * ele. Usado só no filtro do layout (no PHP, cleanLayout).
  */
 function decodificarTudo(css: string): string {
   return decodificarHex(css).replace(/\\(\r\n|[\s\S])?/g, (_m, c: string | undefined) =>
@@ -253,9 +265,9 @@ export function cssMudaria(css: string): boolean {
 }
 
 /**
- * Filtro do CSS adicional do layout (e do extra_css) na renderização do
- * papel — divergência D3. Mesmas regras do CssSanitizer; '<' escapado,
- * '>' preservado; texto que não estabiliza → vazio.
+ * Filtro do CSS adicional do layout (e do extra_css), na gravação e na
+ * renderização do papel — CssSanitizer::cleanLayout no PHP. Mesmas regras do
+ * CssSanitizer; '<' escapado, '>' preservado; texto que não estabiliza → vazio.
  */
 export function sanitizarCssDoLayout(entrada: string): string {
   if (trimPhp(entrada) === '') return '';

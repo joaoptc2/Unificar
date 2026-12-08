@@ -20,8 +20,14 @@ if ($id > 0 && $cir === null) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Csrf::check();
 
-    $data = trim((string) ($_POST['data_cirurgia'] ?? ''));
-    $data = ($data !== '' && strtotime($data)) ? date('Y-m-d', (int) strtotime($data)) : '';
+    // Mesma validação das outras datas da CCIH (enf_data_valida): só
+    // AAAA-MM-DD de calendário real, ano de enf_ano_minimo() ao ano que vem
+    // (admite cirurgia marcada para janeiro). O strtotime de antes gravava
+    // '0026-12-01' como está, lia '20261-12-01' como 2001-12-01, '2027-02-30'
+    // como 02/03 e '01/02/2027' como 2 de janeiro — e a data da cirurgia
+    // decide quando ligar, até quando vigiar e o mês do indicador.
+    $dataBruta = trim((string) ($_POST['data_cirurgia'] ?? ''));
+    $data = enf_data_valida($dataBruta) ?? '';
     $medico   = mb_substr(trim((string) ($_POST['medico'] ?? '')), 0, 160);
     $paciente = mb_substr(trim((string) ($_POST['paciente'] ?? '')), 0, 200);
     $celular  = mb_substr(enf_celular((string) ($_POST['celular'] ?? '')), 0, 20);
@@ -31,7 +37,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $prazo    = enf_prazo_dias($protese === 1);
 
     $erros = [];
-    if ($data === '')      { $erros[] = 'Informe a data da cirurgia.'; }
+    if ($data === '')      {
+        $erros[] = $dataBruta === '' ? 'Informe a data da cirurgia.'
+            : 'Data da cirurgia inválida (' . $dataBruta . '): confira o dia, o mês e o ano com 4 dígitos (de '
+              . enf_ano_minimo() . ' a ' . enf_ano_maximo() . ').';
+    }
     if ($paciente === '')  { $erros[] = 'Informe o nome do paciente.'; }
     if ($medico === '')    { $erros[] = 'Informe o médico.'; }
     if ($proc === '')      { $erros[] = 'Escolha o procedimento.'; }
@@ -86,6 +96,7 @@ ob_start(); ?>
             <div class="col-6 col-md-3">
                 <label class="form-label small fw-semibold" for="f_data">Data da cirurgia *</label>
                 <input type="date" class="form-control" id="f_data" name="data_cirurgia" required
+                       min="<?= enf_ano_minimo() ?>-01-01" max="<?= enf_ano_maximo() ?>-12-31"
                        value="<?= $v('data_cirurgia') ?>">
             </div>
             <div class="col-12 col-md-5">

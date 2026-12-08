@@ -113,13 +113,24 @@ export function tamanhoCss(tamanho: string): string {
 }
 
 /**
+ * Nome de fonte na gravação do layout: só letras, números, espaço e hífen,
+ * aparado — a regra das "outras fontes" (admin_layouts.php), que passou a
+ * valer também para as fontes marcadas e a fonte padrão (DocLayout::
+ * cleanFontName no PHP). Antes essas duas só passavam por trim().
+ */
+export function nomeDeFonteLimpo(nome: string): string {
+  return trimPhp(nome.replace(/[^\p{L}\p{N} -]/gu, ''));
+}
+
+/**
  * Nome de fonte dentro de uma string CSS entre aspas simples.
  *
- * O PHP usa addslashes() (DocLayout.php:201,361), e os nomes de fonte do
- * layout só passam por trim() na gravação: "a'}</style><script>..." saía
- * cru no papel (achado da especificação, divergência D4). Aqui: o mesmo
- * resultado do addslashes para um nome comum, e '<' e os caracteres de
- * controle (a quebra de linha encerraria a string CSS) viram escapes CSS.
+ * O PHP usava addslashes() e "a'}</style><script>..." saía cru no papel
+ * (achado da especificação, divergência D4). Aqui, e no PHP desde a correção
+ * (DocLayout::cssString): o mesmo resultado do addslashes para um nome comum,
+ * e '<' e os caracteres de controle (a quebra de linha encerraria a string
+ * CSS) viram escapes CSS. Vale para as linhas gravadas antes do filtro da
+ * gravação (nomeDeFonteLimpo).
  */
 // eslint-disable-next-line no-control-regex
 const PERIGOSOS_EM_STRING_CSS = /[<\x01-\x1F\x7F]/g;
@@ -138,14 +149,6 @@ export function stringCss(nome: string): string {
 export function cssDeFontes(fontes: readonly string[], tamanhos: readonly string[]): string {
   let css = '';
   for (const f of fontes) css += `.ql-font-${slugFonte(f)}{font-family:'${stringCss(f)}'}\n`;
-  for (const t of tamanhos) css += `.ql-size-${slugTamanho(t)}{font-size:${tamanhoCss(t)}}\n`;
-  return css;
-}
-
-/** O PHP antes da divergência D4 (addslashes puro), para o diferencial. */
-export function cssDeFontesComoPhp(fontes: readonly string[], tamanhos: readonly string[]): string {
-  let css = '';
-  for (const f of fontes) css += `.ql-font-${slugFonte(f)}{font-family:'${addslashes(f)}'}\n`;
   for (const t of tamanhos) css += `.ql-size-${slugTamanho(t)}{font-size:${tamanhoCss(t)}}\n`;
   return css;
 }

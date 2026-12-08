@@ -7,14 +7,15 @@
  * O texto gerado é o MESMO do PHP, byte a byte, para as mesmas entradas
  * (diferencial em apps/api/test/diferencial/documentos-papel.test.ts). Os
  * trechos estáticos foram copiados do DocLayout.php; o script da página é o
- * mesmo texto. Diferenças, todas registradas na especificação:
+ * mesmo texto. O custom_css do layout e o extra_css passam por
+ * sanitizarCssDoLayout, os nomes de fonte são escapados para string CSS
+ * (stringCss) e '<' sai dos valores da paleta — como no PHP desde a correção
+ * das divergências D3 e D4 (CssSanitizer::cleanLayout, DocLayout::cssString).
+ * Diferenças, todas registradas na especificação:
  *
  *   - nonce (opcional) nos <style> e <script>: a página é servida com CSP
  *     própria; um </style><script> que escapasse dos filtros não roda;
  *   - cspMeta (opcional): a CSP do PDF, num <meta> logo após o charset;
- *   - D3: custom_css do layout e extra_css passam por sanitizarCssDoLayout;
- *   - D4: nomes de fonte escapados para string CSS (stringCss), e '<' tirado
- *     dos valores da paleta;
  *   - D5: cabeçalho, rodapé e modelo de capa do layout sanitizados de novo
  *     (sem efeito em linhas já limpas: o sanitizador é idempotente).
  *

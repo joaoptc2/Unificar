@@ -16,6 +16,7 @@ use Core\AdminPanel;
 use Core\Audit;
 use Core\Auth;
 use Core\Csrf;
+use Core\CssSanitizer;
 use Core\DB;
 use Core\DocLayout;
 use Core\Flash;
@@ -236,7 +237,7 @@ function core_admin_layouts_form(): void
                                 <div class="col-6">
                                     <label class="form-check small">
                                         <input class="form-check-input" type="checkbox" name="fonts[]" value="<?= core_e($f) ?>" <?= in_array($f, $fontsSel, true) ? 'checked' : '' ?>>
-                                        <span class="form-check-label" style="font-family:'<?= core_e($f) ?>'"><?= core_e($f) ?></span>
+                                        <span class="form-check-label" style="font-family:'<?= core_e(DocLayout::cssString($f)) ?>'"><?= core_e($f) ?></span>
                                     </label>
                                 </div>
                             <?php endforeach; ?>
@@ -324,6 +325,9 @@ function core_admin_layouts_form(): void
                     <div class="card-header">CSS adicional (opcional)</div>
                     <div class="card-body">
                         <textarea class="form-control font-monospace" name="custom_css" rows="4" placeholder=".doc-content h1 { color: #0d5c8f; }"><?= core_e($layout['custom_css'] ?? '') ?></textarea>
+                        <?php if ($layout && CssSanitizer::layoutWouldChange((string) ($layout['custom_css'] ?? ''))): ?>
+                            <div class="alert alert-warning small mt-2 mb-0"><i class="bi bi-shield-exclamation me-1"></i><?= core_e('O CSS adicional tem trechos que não são aplicados por segurança (endereços externos, @import, expression…).') ?></div>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Salvar layout</button>
@@ -376,9 +380,15 @@ function core_admin_layouts_save(): void
     $existing = $id ? DocLayout::find($id) : null;
     $sizes    = array_keys(DocLayout::pageSizes());
 
-    $fonts = array_values(array_unique(array_filter(array_map('trim', array_map('strval', (array) ($_POST['fonts'] ?? []))))));
+    // Nomes de fonte só com letras, números, espaço e hífen — as marcadas, as
+    // "outras" e a padrão (antes as marcadas e a padrão só passavam por trim
+    // e chegavam cruas ao papel; ver DocLayout::cleanFontName).
+    $fonts = array_values(array_unique(array_filter(array_map(
+        fn ($f) => DocLayout::cleanFontName((string) $f),
+        array_map('strval', (array) ($_POST['fonts'] ?? []))
+    ))));
     foreach (explode(',', (string) ($_POST['fonts_extra'] ?? '')) as $f) {
-        $f = trim(preg_replace('/[^\p{L}\p{N} \-]/u', '', $f) ?? '');
+        $f = DocLayout::cleanFontName($f);
         if ($f !== '' && !in_array($f, $fonts, true)) {
             $fonts[] = $f;
         }
@@ -388,6 +398,10 @@ function core_admin_layouts_save(): void
         (array) ($_POST['font_sizes'] ?? [])
     ))));
     usort($fontSizes, fn ($a, $b) => (float) $a <=> (float) $b);
+
+    // CSS adicional: gravado já filtrado (o papel filtra de novo na saída).
+    $cssEnviado = trim((string) ($_POST['custom_css'] ?? ''));
+    $cssLimpo   = CssSanitizer::cleanLayout($cssEnviado);
 
     $data = [
         'name'              => $name,
@@ -404,10 +418,10 @@ function core_admin_layouts_save(): void
         'header_height'     => max(0, min(80, (int) ($_POST['header_height'] ?? 0))),
         'footer_height'     => max(0, min(80, (int) ($_POST['footer_height'] ?? 0))),
         'cover_html'        => DocLayout::sanitizeHtml((string) ($_POST['cover_html'] ?? '')) ?: null,
-        'custom_css'        => trim((string) ($_POST['custom_css'] ?? '')) ?: null,
+        'custom_css'        => $cssLimpo ?: null,
         'fonts'             => $fonts ? json_encode($fonts, JSON_UNESCAPED_UNICODE) : null,
         'font_sizes'        => $fontSizes ? json_encode($fontSizes) : null,
-        'default_font'      => trim((string) ($_POST['default_font'] ?? '')) ?: null,
+        'default_font'      => DocLayout::cleanFontName((string) ($_POST['default_font'] ?? '')) ?: null,
         'default_font_size' => preg_replace('/[^0-9a-z.]/', '', strtolower(trim((string) ($_POST['default_font_size'] ?? '')))) ?: null,
         'is_default'        => !empty($_POST['is_default']) ? 1 : 0,
         'active'            => !empty($_POST['active']) ? 1 : 0,
@@ -450,7 +464,11 @@ function core_admin_layouts_save(): void
         $id = DB::lastId();
         Audit::log('layout.create', DocLayout::TABLE, (string) $id, ['name' => $name], null, 'admin');
     }
-    Flash::set('success', 'Layout salvo.');
+    if ($cssLimpo !== $cssEnviado) {
+        Flash::set('warning', 'Layout salvo, mas o filtro de segurança alterou o CSS adicional (endereços externos, @import, expression, "<"…).');
+    } else {
+        Flash::set('success', 'Layout salvo.');
+    }
     core_redirect('index.php?m=admin&a=layout_form&id=' . $id);
 }
 

@@ -430,19 +430,49 @@ reproduzir até alguém aprovar a mudança.
 
 **Enfermagem (alerta da CCIH)**
 
-- O "questionário não preenchido" só olha `contato_data`, `febre`,
-  `secrecao`, `retorno_medico` e `ferida_abriu`. **Vermelhidão, dor e
-  antibiótico informados sozinhos são ignorados**: 38 das 17.496
-  combinações têm sinal leve informado e devolvem alerta vazio — inclusive
-  vermelhidão + dor, que com data de contato seria **vermelho**
-  (`combinacao/N-N-1-1-N-N-N-N`).
+> **Corrigidos no PHP em 07/12/2026** (aprovação do dono; passos de produção
+> em [docs/correcoes-enfermagem-producao.md](../../docs/correcoes-enfermagem-producao.md)):
+> C1/C4, C6, C10 e C11 mudam 168 casos do golden — 55 de `enf_alerta` e 113
+> de `enfermagem` —, todos registrados em `excecoes.json` com a saída nova;
+> o golden não foi regenerado. C7, C8, C9, C12 e C13 são de tela e não mudam
+> caso nenhum. O porte segue as saídas de `excecoes.json`, não as do golden,
+> nesses ids.
+
+- ~~O "questionário não preenchido" só olha `contato_data`, `febre`,
+  `secrecao`, `retorno_medico` e `ferida_abriu`~~ **(corrigido, C1)**:
+  **vermelhidão, dor e antibiótico informados sozinhos eram ignorados** (38
+  das 17.496 combinações devolviam alerta vazio, inclusive vermelhidão + dor,
+  `combinacao/N-N-1-1-N-N-N-N`). Agora "questionário preenchido" = data de
+  contato **ou qualquer** das 7 respostas gravada (`enf_questionario_preenchido`),
+  no alerta e nos relatos do relatório.
 - `contato_data = '0'` conta como sem contato (`empty('0')`), e
-  `'0000-00-00'` conta como contato feito.
-- `secrecao = 'PUS'` ou `retorno_medico = 'REINTERNACAO'` (maiúsculas, de um
-  import) não contam como sinal forte.
-- No relatório (`enf_contar`), sinais gravados **sem data de contato** entram
-  no alerta (seção 5: vermelho) mas não nos relatos (seção 4: zero) —
-  `enf_contar/memoria/sinais_sem_data_de_contato`.
+  `'0000-00-00'` conta como contato feito (mantido, C2; a tela agora recusa
+  essa data).
+- `secrecao = 'PUS'` ou `retorno_medico = 'REINTERNACAO'` (maiúsculas) não
+  contam como sinal forte — só em memória: a coluna ENUM do banco devolve
+  sempre minúsculas e a importação não traz esses campos (C3, só documentar).
+- ~~No relatório (`enf_contar`), sinais gravados **sem data de contato** entram
+  no alerta mas não nos relatos~~ **(corrigido, C4)** —
+  `enf_contar/memoria/sinais_sem_data_de_contato` agora conta os 7 relatos.
+- Sinais relatados nos retornos de 60/90 dias passam a dar alerta vermelho
+  (C6), com ou sem prótese marcada: `enf_contar/memoria/retorno_90_com_sinais`,
+  `sinais_60_90_sem_protese_nao_contam` (o nome do caso ficou histórico: agora
+  contam) e `protese_texto_e_sinais_texto`.
+- Contato ou tentativa **antes** do marco de 30 dias (o "Ligar a partir de",
+  data + 30) não encerra a vigilância (C10): `enf_status/contato_registrado`
+  passa de `realizado` a `ligar`. O mesmo vale para os retornos de 60/90
+  (marco data + 60 / + 90), que também só ficam `realizado` com resultado de
+  sucesso (C7).
+- Estado novo `encerrado` (C11): tentativa com resultado "faleceu", "recusou"
+  ou "duplicado" (lista configurável em `settings`, chave
+  `enf.resultados_encerram`) encerra a vigilância — `enf_derivar/fixture/cirurgia_17`
+  sai de `nao_localizado` — e `enf_contar` ganha a chave `encerrado`; óbito
+  relatado em qualquer ligação dá alerta vermelho.
+- **Contagem da janela (C14, só documentar):** "Ligar a partir de", "Vigiar
+  até" e os retornos são `data da cirurgia + N` (a cirurgia é o dia 0), e as
+  correções acima usam os mesmos marcos. O NHSN conta a cirurgia como dia 1
+  (data + N − 1). Até a CCIH decidir pela nota técnica vigente, o porte mantém
+  `data + N`; o prazo de 30 ou 90 dias continua decidido pela prótese.
 - `enf_indicadores` com mês 13 lança `TypeError` (o `strtotime` devolve false
   e o `lib.php` tem `strict_types`); com mês 0 monta o período invertido
   `2027-00-01` a `2026-12-31` e conta zero cirurgias no mês, sem erro.

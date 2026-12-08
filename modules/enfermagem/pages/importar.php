@@ -96,7 +96,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (trim($linhas[$n]) === '') { continue; }
         $row = str_getcsv($linhas[$n], $delim, '"', '');
 
-        $data = $parseData($col($row, $idx, ['datadacirurgia', 'datacirurgia', 'data']));
+        // Mesmo limite do cadastro (enf_data_valida): ano de enf_ano_minimo()
+        // ao ano que vem. Antes "01/12/2062" (dígitos trocados) entrava e a
+        // cirurgia ficava "aguardando" por décadas.
+        $dataBruta = $col($row, $idx, ['datadacirurgia', 'datacirurgia', 'data']);
+        $data = $parseData($dataBruta);
+        $data = $data !== null ? enf_data_valida($data) : null;
         $paciente = mb_substr($col($row, $idx, ['paciente', 'nome']), 0, 200);
         $medico = mb_substr($col($row, $idx, ['medico']), 0, 160);
         $proc = mb_substr($col($row, $idx, ['procedimento']), 0, 200);
@@ -105,6 +110,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $protRaw = mb_strtolower($col($row, $idx, ['colocouprotese', 'protese', 'colocouprotesesimou nao']));
         $protese = in_array($protRaw, ['sim', 's', '1', 'true', 'x'], true) ? 1 : 0;
 
+        if ($data === null && $dataBruta !== '') {
+            $pulados++;
+            if (count($erros) < 15) {
+                $erros[] = "Linha " . ($n + 1) . ": data da cirurgia inválida ({$dataBruta}) — use dd/mm/aaaa, com ano de "
+                    . enf_ano_minimo() . ' a ' . enf_ano_maximo() . '.';
+            }
+            continue;
+        }
         if ($data === null || $paciente === '' || $medico === '' || $proc === '') {
             $pulados++;
             if (count($erros) < 15) {
@@ -176,7 +189,7 @@ ob_start(); ?>
             <div class="card-body small">
                 <p>Na planilha atual, abra a aba <strong>PACIENTES</strong> e salve como <strong>CSV</strong> (ou monte um arquivo com estas colunas):</p>
                 <ul class="mb-2">
-                    <li>DATA DA CIRURGIA (dd/mm/aaaa)</li>
+                    <li>DATA DA CIRURGIA (dd/mm/aaaa, de <?= enf_ano_minimo() ?> a <?= enf_ano_maximo() ?>)</li>
                     <li>MEDICO</li>
                     <li>PACIENTE</li>
                     <li>CELULAR (só números, com DDD)</li>

@@ -226,12 +226,21 @@ test('excluir: em uso é desativado; livre é excluído', async ({ browser }) =>
   ).toBeVisible();
   await expect(linha.getByText('inativo')).toBeVisible();
 
-  // Um layout livre: excluído.
+  // Um layout livre, com CSS adicional que o filtro de segurança altera na
+  // gravação (como no PHP): aviso amarelo e o CSS gravado já filtrado.
   const livre = unico('Livre');
   await page.getByRole('link', { name: 'Novo layout' }).click();
   await page.getByLabel('Nome *').fill(livre);
+  await page
+    .locator('#lay-css')
+    .fill('@import url(//terceiro.exemplo/a.css); .doc-content > p { margin: 0 }');
   await page.getByRole('button', { name: 'Salvar layout' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Layout salvo.' })).toBeVisible();
+  const aviso = page
+    .getByRole('alert')
+    .filter({ hasText: 'Layout salvo, mas o filtro de segurança alterou o CSS adicional' });
+  await expect(aviso).toBeVisible();
+  await expect(aviso).toHaveClass(/alert-warning/);
+  await expect(page.locator('#lay-css')).toHaveValue('.doc-content > p { margin: 0 }');
   await page.getByRole('link', { name: 'Voltar' }).click();
   await page
     .getByRole('row')

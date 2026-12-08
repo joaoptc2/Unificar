@@ -59,6 +59,9 @@ export const MENSAGENS_LAYOUTS = {
   semPermissao: 'Você não tem permissão para gerenciar layouts de documentos.',
   informeNome: 'Informe o nome do layout.',
   salvo: 'Layout salvo.',
+  /** A gravação filtrou o CSS adicional (o texto gravado não é o digitado). Aviso, não sucesso. */
+  salvoComCssFiltrado:
+    'Layout salvo, mas o filtro de segurança alterou o CSS adicional (endereços externos, @import, expression, "<"…).',
   excluido: 'Layout excluído.',
   desativadoEmUso: 'Layout em uso por documentos — foi desativado em vez de excluído.',
   naoEncontrado: 'Layout não encontrado.',

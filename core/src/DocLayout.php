@@ -190,6 +190,34 @@ final class DocLayout
     }
 
     /**
+     * Nome de fonte na gravação do layout: só letras, números, espaço e hífen
+     * (a mesma regra que já valia para as "outras fontes"), aparado.
+     * Antes as fontes marcadas (fonts[]) e a fonte padrão só passavam por
+     * trim(): "a'}</style><script>..." chegava cru ao papel.
+     */
+    public static function cleanFontName(string $font): string
+    {
+        return trim(preg_replace('/[^\p{L}\p{N} \-]/u', '', $font) ?? '');
+    }
+
+    /**
+     * Nome de fonte dentro de uma string CSS entre aspas simples. Para um
+     * nome comum, o mesmo resultado do addslashes() de antes; '<' e os
+     * caracteres de controle (a quebra de linha encerraria a string CSS)
+     * viram escapes CSS, e o nulo some. Vale também para as linhas gravadas
+     * antes do filtro da gravação (cleanFontName). Igual ao stringCss() do
+     * app novo (webapp/packages/documentos/src/layout.ts).
+     */
+    public static function cssString(string $name): string
+    {
+        return preg_replace_callback(
+            '/[<\x01-\x1F\x7F]/',
+            static fn (array $m): string => '\\' . dechex(ord($m[0])) . ' ',
+            addslashes(str_replace("\0", '', $name))
+        ) ?? '';
+    }
+
+    /**
      * CSS das classes do editor (Quill) para fontes e tamanhos:
      *   .ql-font-arial { font-family: 'Arial' }  .ql-size-12pt { font-size: 12pt }
      * Deve ser incluído tanto no editor quanto na renderização/impressão.
@@ -198,7 +226,7 @@ final class DocLayout
     {
         $css = '';
         foreach ($fonts as $f) {
-            $css .= '.ql-font-' . self::fontSlug($f) . "{font-family:'" . addslashes($f) . "'}\n";
+            $css .= '.ql-font-' . self::fontSlug($f) . "{font-family:'" . self::cssString($f) . "'}\n";
         }
         foreach ($sizes as $s) {
             $css .= '.ql-size-' . self::sizeSlug($s) . '{font-size:' . preg_replace('/[^0-9a-z.]/', '', strtolower($s)) . "}\n";
@@ -358,7 +386,7 @@ CSS;
 
         $fontFamily = trim((string) ($opts['font_family'] ?? '')) ?: (string) ($layout['default_font'] ?? '');
         $fontSize   = trim((string) ($opts['font_size'] ?? '')) ?: (string) ($layout['default_font_size'] ?? '');
-        $fontFamily = $fontFamily !== '' ? "'" . addslashes($fontFamily) . "', Arial, Helvetica, sans-serif" : 'Arial, Helvetica, sans-serif';
+        $fontFamily = $fontFamily !== '' ? "'" . self::cssString($fontFamily) . "', Arial, Helvetica, sans-serif" : 'Arial, Helvetica, sans-serif';
         // Sem tamanho no documento nem no layout, o editor mostra 12pt
         // (.ql-container) — o papel usa o MESMO valor, senão o texto reflui.
         $fontSize   = $fontSize !== '' ? preg_replace('/[^0-9a-z.]/', '', strtolower($fontSize)) : '12pt';
@@ -370,6 +398,13 @@ CSS;
         $gap         = 4;
         $spaceTop    = $mt + ($repeatHead ? $hh + $gap : 0);
         $spaceBottom = $mb + ($repeatFoot ? $fh + $gap : 0);
+
+        // CSS adicional do layout e o extra_css de quem chama: filtrados aqui,
+        // na saída, e não só na gravação — layouts gravados antes do filtro
+        // (ou por outra via) não podem fechar o <style> nem buscar endereço
+        // externo. Ver CssSanitizer::cleanLayout.
+        $customCss = CssSanitizer::cleanLayout((string) ($layout['custom_css'] ?? ''));
+        $extraCss  = CssSanitizer::cleanLayout((string) ($opts['extra_css'] ?? ''));
 
         ob_start(); ?>
 <!DOCTYPE html>
@@ -383,6 +418,11 @@ CSS;
 // equipamento. Antes o texto, o fundo e a barra de ações eram cores fixas,
 // então o papel timbrado não acompanhava a identidade do hospital.
 $pal = Tokens::printPalette();
+// A fonte e as cores da paleta entram cruas no <style>: sem '<', nada fecha o
+// <style> (a fonte vem da Aparência; as cores já são validadas).
+foreach (['font', 'text', 'primary', 'on_primary'] as $_k) {
+    $pal[$_k] = str_replace('<', '', (string) $pal[$_k]);
+}
 ?>
 <style>
     @page { size: <?= $w ?>mm <?= $h ?>mm; margin: 0; }
@@ -492,8 +532,8 @@ $pal = Tokens::printPalette();
         .doc-content li, .doc-content tr, .doc-content img { break-inside: avoid; page-break-inside: avoid; }
         .doc-content h1, .doc-content h2, .doc-content h3, .doc-content h4 { break-after: avoid; page-break-after: avoid; }
     }
-    <?= (string) ($layout['custom_css'] ?? '') ?>
-    <?= (string) ($opts['extra_css'] ?? '') ?>
+    <?= $customCss ?>
+    <?= $extraCss ?>
 </style>
 </head>
 <body>

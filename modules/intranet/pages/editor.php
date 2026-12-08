@@ -41,52 +41,71 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($lf['layout_id'] === null) {
         Flash::set('error', 'Nenhum layout de documento ativo — cadastre um em Administração > Layouts de documentos.');
     } elseif ($doc) {
-        $changed = $title !== $doc['title']
-            || $content !== (string) $doc['content_html']
-            || $lf['layout_id'] !== ($doc['layout_id'] !== null ? (int) $doc['layout_id'] : null)
-            || $lf['cover_layout_id'] !== ($doc['cover_layout_id'] !== null ? (int) $doc['cover_layout_id'] : null)
-            || (string) $lf['cover_html'] !== (string) $doc['cover_html']
-            || (string) $lf['font_family'] !== (string) $doc['font_family']
-            || (string) $lf['font_size'] !== (string) $doc['font_size'];
+        // Numa transação, com a linha do documento travada (SELECT ... FOR
+        // UPDATE): dois salvamentos ao mesmo tempo viram duas versões em
+        // sequência, e não um erro 500 na chave única uq_intraver.
+        $salvo = DB::transaction(static function () use ($doc, $title, $content, $lf, $canPublish, $status, $isPublic, $note): ?array {
+            $doc = DB::queryOne('SELECT * FROM intra_documents WHERE id = ? FOR UPDATE', [$doc['id']]);
+            if (!$doc) {
+                return null;
+            }
+            $changed = $title !== $doc['title']
+                || $content !== (string) $doc['content_html']
+                || $lf['layout_id'] !== ($doc['layout_id'] !== null ? (int) $doc['layout_id'] : null)
+                || $lf['cover_layout_id'] !== ($doc['cover_layout_id'] !== null ? (int) $doc['cover_layout_id'] : null)
+                || (string) $lf['cover_html'] !== (string) $doc['cover_html']
+                || (string) $lf['font_family'] !== (string) $doc['font_family']
+                || (string) $lf['font_size'] !== (string) $doc['font_size'];
 
-        $version = (int) $doc['current_version'];
-        if ($changed) {
-            $version++;
+            $version = (int) $doc['current_version'];
+            if ($changed) {
+                $version++;
+                DB::execute(
+                    'INSERT INTO intra_document_versions
+                        (document_id, version, title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size, note, created_by)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$doc['id'], $version, $title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'],
+                     $lf['font_family'], $lf['font_size'], $note ?: null, Auth::id()]
+                );
+            }
             DB::execute(
-                'INSERT INTO intra_document_versions
-                    (document_id, version, title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size, note, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$doc['id'], $version, $title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'],
-                 $lf['font_family'], $lf['font_size'], $note ?: null, Auth::id()]
+                'UPDATE intra_documents SET title = ?, layout_id = ?, cover_layout_id = ?, content_html = ?, cover_html = ?,
+                        font_family = ?, font_size = ?, status = ?, is_public = ?, current_version = ?, updated_by = ?
+                 WHERE id = ?',
+                [$title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'], $lf['font_family'], $lf['font_size'],
+                 $canPublish ? $status : $doc['status'], $canPublish ? $isPublic : (int) $doc['is_public'],
+                 $version, Auth::id(), $doc['id']]
             );
+            return [$changed, $version];
+        });
+        if ($salvo === null) {
+            Flash::set('error', 'Documento não encontrado.');
+            core_redirect('index.php?m=intranet&page=documents');
         }
-        DB::execute(
-            'UPDATE intra_documents SET title = ?, layout_id = ?, cover_layout_id = ?, content_html = ?, cover_html = ?,
-                    font_family = ?, font_size = ?, status = ?, is_public = ?, current_version = ?, updated_by = ?
-             WHERE id = ?',
-            [$title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'], $lf['font_family'], $lf['font_size'],
-             $canPublish ? $status : $doc['status'], $canPublish ? $isPublic : (int) $doc['is_public'],
-             $version, Auth::id(), $doc['id']]
-        );
+        [$changed, $version] = $salvo;
         Audit::log('intranet.document_update', 'intra_documents', (string) $doc['id'], ['v' => $version, 'note' => $note]);
         Flash::set('success', $changed ? "Documento salvo — versão v{$version} registrada." : 'Documento salvo (sem alterações de conteúdo).');
         core_redirect('index.php?m=intranet&page=editor&id=' . $doc['id']);
     } else {
-        DB::execute(
-            'INSERT INTO intra_documents
-                (title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size, status, is_public, public_token, current_version, created_by, updated_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
-            [$title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'], $lf['font_family'], $lf['font_size'],
-             $status, $isPublic, bin2hex(random_bytes(16)), Auth::id(), Auth::id()]
-        );
-        $newId = DB::lastId();
-        DB::execute(
-            'INSERT INTO intra_document_versions
-                (document_id, version, title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size, note, created_by)
-             VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$newId, $title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'], $lf['font_family'], $lf['font_size'],
-             $note ?: 'Criação do documento', Auth::id()]
-        );
+        // Documento e versão 1 juntos: uma falha na versão não deixa documento sem histórico.
+        $newId = DB::transaction(static function () use ($title, $content, $lf, $status, $isPublic, $note): int {
+            DB::execute(
+                'INSERT INTO intra_documents
+                    (title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size, status, is_public, public_token, current_version, created_by, updated_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
+                [$title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'], $lf['font_family'], $lf['font_size'],
+                 $status, $isPublic, bin2hex(random_bytes(16)), Auth::id(), Auth::id()]
+            );
+            $newId = DB::lastId();
+            DB::execute(
+                'INSERT INTO intra_document_versions
+                    (document_id, version, title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size, note, created_by)
+                 VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$newId, $title, $lf['layout_id'], $lf['cover_layout_id'], $content, $lf['cover_html'], $lf['font_family'], $lf['font_size'],
+                 $note ?: 'Criação do documento', Auth::id()]
+            );
+            return $newId;
+        });
         Audit::log('intranet.document_create', 'intra_documents', (string) $newId, ['title' => $title]);
         Flash::set('success', 'Documento criado (v1).');
         core_redirect('index.php?m=intranet&page=editor&id=' . $newId);

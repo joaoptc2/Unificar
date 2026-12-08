@@ -86,7 +86,7 @@ function Formulario({ layout }: { layout: LayoutParaEdicao | null }) {
         ? await api.formulario('PUT', `/layouts/${layout.id}`, SalvarLayoutResposta, dados)
         : await api.formulario('POST', '/layouts', SalvarLayoutResposta, dados);
       const destino = `/admin/layouts/${r.id}`;
-      avisar('sucesso', r.mensagem, destino);
+      avisar(r.cssFiltrado ? 'aviso' : 'sucesso', r.mensagem, destino);
       await cliente.invalidateQueries({ queryKey: ['layouts'] });
       window.scrollTo(0, 0);
       // Volta ao formulário do layout gravado (R95): na edição, a consulta

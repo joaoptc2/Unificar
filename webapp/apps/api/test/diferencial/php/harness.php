@@ -244,6 +244,28 @@ foreach ($entrada['consultas'] as $c) {
             }, (array) $c['valores']);
             break;
 
+        case 'cssCleanLayout':
+            $saida[] = array_map(static function ($v): array {
+                try {
+                    return ['ok' => Core\CssSanitizer::cleanLayout((string) $v)];
+                } catch (Throwable $e) {
+                    return ['erro' => get_class($e)];
+                }
+            }, (array) $c['valores']);
+            break;
+
+        case 'cssLayoutWouldChange':
+            $saida[] = array_map(static fn ($v): bool => Core\CssSanitizer::layoutWouldChange((string) $v), (array) $c['valores']);
+            break;
+
+        case 'docCleanFontName':
+            $saida[] = array_map(static fn ($v): string => Core\DocLayout::cleanFontName((string) $v), (array) $c['valores']);
+            break;
+
+        case 'docCssString':
+            $saida[] = array_map(static fn ($v): string => Core\DocLayout::cssString((string) $v), (array) $c['valores']);
+            break;
+
         case 'stripTags':
             $saida[] = array_map(static fn ($v): string => strip_tags((string) $v), (array) $c['valores']);
             break;

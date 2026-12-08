@@ -22,23 +22,40 @@ if (!$doc) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'restore') {
     core_require('history.restore');
     Csrf::check();
-    $v   = (int) ($_POST['version'] ?? 0);
-    $row = DB::queryOne('SELECT * FROM intra_document_versions WHERE document_id = ? AND version = ?', [$id, $v]);
-    if ($row) {
-        $newVersion = (int) $doc['current_version'] + 1;
+    $v = (int) ($_POST['version'] ?? 0);
+    // Numa transação, com a linha do documento travada: uma falha no meio não
+    // deixa versão órfã, e duas gravações ao mesmo tempo viram versões em
+    // sequência (antes, a segunda dava erro 500 na chave única uq_intraver).
+    $newVersion = DB::transaction(static function () use ($id, $v): ?int {
+        $atual = DB::queryOne('SELECT current_version FROM intra_documents WHERE id = ? FOR UPDATE', [$id]);
+        $row   = $atual ? DB::queryOne('SELECT * FROM intra_document_versions WHERE document_id = ? AND version = ?', [$id, $v]) : null;
+        if (!$row) {
+            return null;
+        }
+        // Layout ou capa excluídos depois da versão: viram NULL e o documento
+        // cai no layout padrão, como o ON DELETE SET NULL faz no documento.
+        // Antes, o UPDATE violava fk_intrad_layout (erro 500) depois de já ter
+        // gravado a versão nova, e todo salvamento seguinte falhava.
+        $layoutOuNulo = static fn ($lid): ?int => $lid !== null && Core\DocLayout::find((int) $lid) ? (int) $lid : null;
+        $layoutId     = $layoutOuNulo($row['layout_id']);
+        $coverId      = $layoutOuNulo($row['cover_layout_id']);
+        $nova         = (int) $atual['current_version'] + 1;
         DB::execute(
             'INSERT INTO intra_document_versions
                 (document_id, version, title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size, note, created_by)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$id, $newVersion, $row['title'], $row['layout_id'], $row['cover_layout_id'], $row['content_html'], $row['cover_html'],
+            [$id, $nova, $row['title'], $layoutId, $coverId, $row['content_html'], $row['cover_html'],
              $row['font_family'], $row['font_size'], "Restauração da versão v{$v}", Auth::id()]
         );
         DB::execute(
             'UPDATE intra_documents SET title = ?, layout_id = ?, cover_layout_id = ?, content_html = ?, cover_html = ?,
                     font_family = ?, font_size = ?, current_version = ?, updated_by = ? WHERE id = ?',
-            [$row['title'], $row['layout_id'], $row['cover_layout_id'], $row['content_html'], $row['cover_html'],
-             $row['font_family'], $row['font_size'], $newVersion, Auth::id(), $id]
+            [$row['title'], $layoutId, $coverId, $row['content_html'], $row['cover_html'],
+             $row['font_family'], $row['font_size'], $nova, Auth::id(), $id]
         );
+        return $nova;
+    });
+    if ($newVersion !== null) {
         Audit::log('intranet.document_restore', 'intra_documents', (string) $id, ['restored' => $v, 'new' => $newVersion]);
         Flash::set('success', "Versão v{$v} restaurada como v{$newVersion}.");
     }

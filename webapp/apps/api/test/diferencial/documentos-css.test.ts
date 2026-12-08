@@ -1,11 +1,19 @@
 /**
  * Diferencial do filtro de CSS: sanitizarCss/cssMudaria × CssSanitizer::clean
- * e wouldChange do PHP, no corpus e em milhares de casos aleatórios com
- * semente fixa; e as propriedades do filtro do CSS adicional dos layouts
- * (sanitizarCssDoLayout, divergência D3).
+ * e wouldChange do PHP, e sanitizarCssDoLayout/cssDoLayoutSeraFiltrado ×
+ * CssSanitizer::cleanLayout e layoutWouldChange (o filtro do CSS adicional
+ * dos layouts, que o PHP passou a ter na correção da divergência D3), no
+ * corpus e em milhares de casos aleatórios com semente fixa; e as
+ * propriedades do filtro do layout.
  */
 import { describe, expect, it } from 'vitest';
-import { cssMudaria, sanitizarCss, sanitizarCssDoLayout, trimPhp } from '@unificar/documentos';
+import {
+  cssDoLayoutSeraFiltrado,
+  cssMudaria,
+  sanitizarCss,
+  sanitizarCssDoLayout,
+  trimPhp,
+} from '@unificar/documentos';
 import { consultarPhp } from '../apoio/php';
 import { CORPUS_CSS } from './corpus/css';
 import { Sorteio, cssAleatorio } from './corpus/gerador';
@@ -56,31 +64,54 @@ const aleatorios = (() => {
   const s = new Sorteio(31337);
   return Array.from({ length: 4000 }, () => cssAleatorio(s));
 })();
-const entradas = [...CORPUS_CSS, ...aleatorios];
-const [php] = consultarPhp<RespostaPhp[]>([{ tipo: 'cssClean', valores: entradas }]);
+/**
+ * Casos que pegaram diferenças de leitura entre o JavaScript e o PHP no
+ * filtro do layout: o toLowerCase() do JavaScript muda o comprimento de
+ * "İ" (as posições da busca de "url(" deixavam de ser as do texto), o \s do
+ * JavaScript inclui U+00A0, e escapes/urls sem fechamento no fim do texto.
+ */
+const ESPECIAIS = [
+  "İa{background:url('//terceiro.exemplo/x?)')}",
+  "İİa{background:url('//terceiro.exemplo/x?)')}",
+  'İİİa{background:url(//terceiro.exemplo/x?\u00a0)}',
+  'a{background:url(/x\u00a0y)}',
+  'a{background:url(//terceiro.exemplo\u00a0)}',
+  "a{b:url('/x'",
+  'a{b:url(/x',
+  'a{b:url(  "/x" )}',
+  '\\d800 a{}',
+  'a{}\\',
+  'a{}\\\\',
+  'url(' + 'url('.repeat(3000),
+];
+const entradas = [...CORPUS_CSS, ...aleatorios, ...ESPECIAIS];
+const [php, phpLayout, phpLayoutMudaria] = consultarPhp<unknown[]>([
+  { tipo: 'cssClean', valores: entradas },
+  { tipo: 'cssCleanLayout', valores: entradas },
+  { tipo: 'cssLayoutWouldChange', valores: entradas },
+]) as unknown as [RespostaPhp[], RespostaPhp[], boolean[]];
 
-/** Escape de "surrogate" (\d800...): no PHP o callback devolve false e lança TypeError. */
-const lancaNoPhp = (r: RespostaPhp) => 'erro' in r;
+/** O texto devolvido pelo PHP (o harness devolve { erro } se o PHP lançar). */
+const ok = (r: RespostaPhp) => ('ok' in r ? r.ok : `<<lançou ${r.erro}>>`);
 
 describe('CssSanitizer::clean × sanitizarCss', () => {
-  it(`${entradas.length} casos: texto idêntico (fora os que lançam TypeError no PHP)`, () => {
-    const diferencas: { i: number; entrada: string; ts: string; php: RespostaPhp }[] = [];
+  it(`${entradas.length} casos: texto idêntico`, () => {
+    const diferencas: { i: number; entrada: string; ts: string; php: string }[] = [];
     entradas.forEach((css, i) => {
-      const p = php![i]!;
-      if (lancaNoPhp(p)) return;
       const ts = sanitizarCss(css);
-      if (ts !== p.ok) diferencas.push({ i, entrada: css, ts, php: p });
+      if (ts !== ok(php[i]!)) diferencas.push({ i, entrada: css, ts, php: ok(php[i]!) });
     });
     expect(diferencas.slice(0, 3)).toEqual([]);
   });
 
-  it('escape de surrogate: o PHP lança TypeError (erro 500 na Aparência); o porte não lança', () => {
-    const lancam = entradas.filter((_c, i) => lancaNoPhp(php![i]!));
-    expect(lancam.length).toBeGreaterThan(0);
-    for (const css of lancam) {
-      expect(css.toLowerCase()).toMatch(/\\d[89a-f][0-9a-f]{2}/);
-      expect(() => sanitizarCss(css)).not.toThrow();
+  it('escape de surrogate: o PHP e o porte descartam o escape (antes o PHP lançava TypeError, D18)', () => {
+    const comSurrogate = entradas.filter((c) => /\\d[89a-f][0-9a-f]{2}/i.test(c));
+    expect(comSurrogate.length).toBeGreaterThan(0);
+    for (const css of comSurrogate) {
+      const i = entradas.indexOf(css);
+      expect(php[i]).toEqual({ ok: sanitizarCss(css) });
     }
+    expect(sanitizarCss('a{content:"\\d800"}')).toBe('a{content:""}');
   });
 
   it('qualquer "<" ou ">" esvazia o CSS no PHP — o porte reproduz', () => {
@@ -89,7 +120,7 @@ describe('CssSanitizer::clean × sanitizarCss', () => {
   });
 
   it('wouldChange', () => {
-    const amostra = entradas.filter((_c, i) => !lancaNoPhp(php![i]!)).slice(0, 1500);
+    const amostra = entradas.slice(0, 1500);
     const [w] = consultarPhp<boolean[]>([{ tipo: 'cssWouldChange', valores: amostra }]);
     expect(amostra.map(cssMudaria)).toEqual(w);
   });
@@ -101,22 +132,51 @@ describe('CssSanitizer::clean × sanitizarCss', () => {
   });
 });
 
-describe('filtro do CSS adicional do layout (D3)', () => {
-  // Diferenças esperadas, todas no sentido de filtrar mais: '<' e '>' (o PHP
-  // esvazia tudo), escapes não hexadecimais e url(...) que a regex do PHP não
-  // reconhece (lidos como o navegador lê — ver o teste seguinte).
-  it('sem "<", ">", barra invertida nem url( fora do padrão, o resultado é o do PHP', () => {
-    let comparados = 0;
+describe('CssSanitizer::cleanLayout × sanitizarCssDoLayout (D3 corrigido no PHP)', () => {
+  it(`${entradas.length} casos: texto idêntico`, () => {
+    const diferencas: { i: number; entrada: string; ts: string; php: string }[] = [];
     entradas.forEach((css, i) => {
-      const p = php![i]!;
-      if (lancaNoPhp(p) || /[<>\\]/.test(css) || /url\((?!')/i.test(p.ok) || /url\([^)]*$/i.test(css)) return;
+      const ts = sanitizarCssDoLayout(css);
+      if (ts !== ok(phpLayout[i]!)) diferencas.push({ i, entrada: css, ts, php: ok(phpLayout[i]!) });
+    });
+    expect(diferencas.slice(0, 3)).toEqual([]);
+  });
+
+  it('layoutWouldChange × cssDoLayoutSeraFiltrado', () => {
+    expect(entradas.map(cssDoLayoutSeraFiltrado)).toEqual(phpLayoutMudaria);
+  });
+
+  it('"İ" antes do url( não desloca a busca (toLowerCase do JavaScript muda o comprimento)', () => {
+    for (const css of ESPECIAIS.slice(0, 3)) {
+      expect(sanitizarCssDoLayout(css)).not.toContain('terceiro');
+    }
+  });
+
+  it('sem tempo quadrático: 30 mil "url(" sem fechamento', () => {
+    const t0 = Date.now();
+    sanitizarCssDoLayout('a{b:' + 'url('.repeat(30_000) + '}');
+    sanitizarCssDoLayout('İ'.repeat(5_000) + "url('".repeat(10_000));
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+});
+
+describe('filtro do CSS adicional do layout × CssSanitizer::clean (Aparência)', () => {
+  // Diferenças esperadas, todas no sentido de filtrar mais: '<' e '>' (o
+  // clean esvazia tudo), escapes não hexadecimais e url(...) que a regex do
+  // clean não reconhece (lidos como o navegador lê — ver o teste seguinte).
+  it('sem "<", ">", barra invertida nem url( fora do padrão, o resultado é o do clean', () => {
+    let comparados = 0;
+    // Só o corpus e os sorteados: os ESPECIAIS são justamente formas que o clean não lê.
+    entradas.slice(0, CORPUS_CSS.length + aleatorios.length).forEach((css, i) => {
+      const p = ok(php[i]!);
+      if (/[<>\\]/.test(css) || /url\((?!')/i.test(p) || /url\([^)]*$/i.test(css)) return;
       comparados++;
-      expect(sanitizarCssDoLayout(css)).toBe(p.ok);
+      expect(sanitizarCssDoLayout(css)).toBe(p);
     });
     expect(comparados).toBeGreaterThan(500);
   });
 
-  it('decodifica todos os escapes antes de decidir (no PHP, u\\rl( e @\\import passam)', () => {
+  it('decodifica todos os escapes antes de decidir (no clean, u\\rl( e @\\import passam)', () => {
     expect(sanitizarCss('a{background:u\\rl(http://terceiro.exemplo/x.png)}')).toContain('http://terceiro');
     expect(sanitizarCssDoLayout('a{background:u\\rl(http://terceiro.exemplo/x.png)}')).toBe(
       'a{background:none}',
@@ -126,7 +186,7 @@ describe('filtro do CSS adicional do layout (D3)', () => {
   });
 
   it('url( como o navegador lê: ")" dentro de aspas e url sem fechamento no fim do texto', () => {
-    // A regex do PHP não casa nenhum dos dois, e o texto passa como está.
+    // A regex do clean não casa nenhum dos dois, e o texto passa como está.
     expect(sanitizarCss("a{background:url('//terceiro.exemplo/x?)')}")).toContain('//terceiro');
     expect(sanitizarCss('a{background:url(//terceiro.exemplo/x.png')).toContain('//terceiro');
     expect(sanitizarCssDoLayout("a{background:url('//terceiro.exemplo/x?)')}")).not.toContain('terceiro');

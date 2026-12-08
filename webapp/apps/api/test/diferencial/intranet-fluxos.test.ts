@@ -428,6 +428,44 @@ describe('documentos: criar, salvar, versionar, restaurar e excluir — PHP × a
     expect(nada).toEqual([]);
   });
 
+  it('restaurar versão cujo layout foi excluído (D9 corrigido no PHP): layout NULL nos dois, sem erro e sem travar', async () => {
+    const db = amb.deps.banco.db;
+    const [t] = await db.insert(intraLayouts).values({ name: `${P}temporário`, kind: 'both' });
+    const temporario = t.insertId;
+    const g: Gravacao = {
+      titulo: `${P}Fluxo — "aspas" / barra`,
+      conteudo: '<p>no layout temporário</p>',
+      layoutId: temporario,
+      fonte: 'Arial',
+      tamanho: '12pt',
+    };
+    await passo('com o layout temporário', 'a', g, {
+      mensagemEsperada: 'Documento salvo — versão v6 registrada.',
+    });
+    await passo(
+      'de volta ao padrão',
+      'a',
+      { ...g, conteudo: '<p>no padrão</p>', layoutId: layoutPadrao },
+      { mensagemEsperada: 'Documento salvo — versão v7 registrada.' },
+    );
+    await db.delete(intraLayouts).where(eq(intraLayouts.id, temporario));
+    const a = await passo('restaurar v6 (layout excluído)', 'a', null, {
+      acao: 'restaurar',
+      versao: 6,
+      mensagemEsperada: 'Versão v6 restaurada como v8.',
+    });
+    expect(a.map((x) => x.details)).toEqual(['{"restored":6,"new":8}']);
+    expect(await documento(dTs)).toMatchObject({ layoutId: null, currentVersion: 8 });
+    expect((await versoes(dPhp)).at(-1)).toMatchObject({ version: 8, layoutId: null });
+    // o documento continua gravável (antes, todo salvamento seguinte dava erro 500)
+    await passo(
+      'salvar depois da restauração',
+      'a',
+      { ...g, conteudo: '<p>depois</p>', layoutId: layoutPadrao },
+      { mensagemEsperada: 'Documento salvo — versão v9 registrada.' },
+    );
+  });
+
   it('validação: título vazio → o mesmo aviso, nada gravado', async () => {
     const nada = await passo(
       'título vazio',
@@ -627,6 +665,43 @@ describe('layouts: gravar e excluir — PHP × app novo (módulo admin na audito
     expect(aPhp.map((x) => [x.action, x.details, x.module])).toEqual([
       ['layout.update', `{"name":"${P}Timbrado 2"}`, 'admin'],
     ]);
+  });
+
+  it('CSS adicional e nomes de fonte maliciosos (D3/D4 corrigidos no PHP): filtrados na gravação, a mesma linha e o mesmo aviso', async () => {
+    const campos: CamposLayout = {
+      nome: `${P}Malicioso`,
+      cssAdicional:
+        '</style><script>alert(1)</script><style>\n.doc-content > p { margin: 0 }\na{background:url(http://terceiro.exemplo/x.png)}\n@import url(//terceiro.exemplo/a.css);',
+      fontes: ['Arial', "x'}</style><script>alert(2)</script>", ' Times New Roman '],
+      fontesExtras: 'Montserrat, Fonte/Nova',
+      fontePadrao: "y'}</style><script>alert(3)</script>",
+      ativo: '1',
+    };
+    const marco = await marcoAuditoria();
+    const p = await layoutNoPhp(null, campos);
+    const t = await layoutNoTs(null, campos);
+    expect(t.mensagem).toBe(p.mensagem);
+    expect(p.mensagem).toBe(
+      'Layout salvo, mas o filtro de segurança alterou o CSS adicional (endereços externos, @import, expression, "<"…).',
+    );
+    const linhaPhp = await layout(p.id!);
+    expect(await layout(t.id!)).toEqual(linhaPhp);
+    expect(linhaPhp).toMatchObject({
+      fonts: '["Arial","xstylescriptalert2script","Times New Roman","Montserrat","FonteNova"]',
+      defaultFont: 'ystylescriptalert3script',
+    });
+    expect(linhaPhp!.customCss).toContain('.doc-content > p { margin: 0 }');
+    expect(linhaPhp!.customCss).not.toMatch(/<|terceiro|@import/);
+    const aPhp = await auditoria(marco, 'intra_layouts', p.id!);
+    expect(await auditoria(marco, 'intra_layouts', t.id!)).toEqual(aPhp);
+
+    // CSS comum: gravado como digitado, "Layout salvo." nos dois
+    const comum: CamposLayout = { nome: `${P}Comum`, cssAdicional: ' .doc-content > p { margin: 0 } ' };
+    const p2 = await layoutNoPhp(null, comum);
+    const t2 = await layoutNoTs(null, comum);
+    expect([p2.mensagem, t2.mensagem]).toEqual(['Layout salvo.', 'Layout salvo.']);
+    expect(await layout(t2.id!)).toEqual(await layout(p2.id!));
+    expect((await layout(p2.id!))!.customCss).toBe('.doc-content > p { margin: 0 }');
   });
 
   it('excluir em uso → desativa; livre → exclui; inexistente → "excluído" e auditoria', async () => {

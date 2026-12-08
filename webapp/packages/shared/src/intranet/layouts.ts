@@ -151,6 +151,8 @@ export type SalvarLayoutCampos = z.input<typeof SalvarLayoutCampos>;
 export const SalvarLayoutResposta = z.object({
   id: IdRegistro,
   mensagem: z.string(),
+  /** O CSS adicional gravado não é o digitado: a tela mostra a mensagem como aviso. */
+  cssFiltrado: z.boolean(),
 });
 export type SalvarLayoutResposta = z.infer<typeof SalvarLayoutResposta>;
 
