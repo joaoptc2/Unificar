@@ -19,9 +19,17 @@ namespace Core;
  *
  * Resolução do acesso de um usuário:
  *   1. Admin global (users.is_admin) → todas as permissões;
- *   2. União das permissões concedidas aos GRUPOS do usuário;
- *   3. Registros individuais do usuário sobrepõem o grupo
+ *   2. Módulo de uso pessoal ('todos' => true) → todas, menos as negações
+ *      individuais explícitas — em qualquer ordem de consulta (PM1);
+ *   3. União das permissões concedidas aos GRUPOS do usuário;
+ *   4. Registros individuais do usuário sobrepõem o grupo
  *      (allowed=1 concede; allowed=0 NEGA mesmo que um grupo conceda).
+ *
+ * Linhas de permission_grants são lidas como o banco as compara (collation
+ * sem distinção de maiúsculas e com espaço final ignorado: ver norm()), e só
+ * contam as chaves do catálogo do módulo (PM4, PM5, PM6 de
+ * docs/analise-comportamentos-legado.md). O porte em TypeScript
+ * (webapp/apps/api/src/nucleo/permissoes.ts) segue as mesmas regras.
  */
 final class Perms
 {
@@ -133,7 +141,10 @@ final class Perms
                 [$userId, $module]
             );
             foreach ($negados as $n) {
-                unset($set[$n['perm_key']]);
+                // O SQL casa o módulo pela collation ('MEU' nega no 'meu'); a
+                // chave tem de casar do mesmo jeito: 'Agenda.View' gravada à
+                // mão não negava nada (PM6).
+                unset($set[self::norm((string) $n['perm_key'])]);
             }
             return self::$effective[$userId][$module] = $set;
         }
@@ -158,6 +169,14 @@ final class Perms
         self::$loadedAll[$userId] = true;
 
         $sets = [];
+        // Só chaves do catálogo do módulo (o que a tela grava e o admin global
+        // recebe). Linha avulsa ('*', 'documents.*', chave removida de um
+        // module.php) não concede nada nem abre o módulo no menu (PM4).
+        $catalogo = [];
+        $valida = function (string $slug, string $key) use (&$catalogo): bool {
+            $catalogo[$slug] ??= array_flip(self::allKeys($slug));
+            return isset($catalogo[$slug][$key]);
+        };
 
         // 1) grupos
         $groupIds = self::groupIdsOf($userId);
@@ -169,7 +188,11 @@ final class Perms
                 $groupIds
             );
             foreach ($rows as $r) {
-                $sets[$r['module_slug']][$r['perm_key']] = true;
+                $slug = self::norm((string) $r['module_slug']);
+                $key  = self::norm((string) $r['perm_key']);
+                if ($valida($slug, $key)) {
+                    $sets[$slug][$key] = true;
+                }
             }
         }
 
@@ -180,16 +203,47 @@ final class Perms
             [$userId]
         );
         foreach ($rows as $r) {
+            // O banco compara module_slug/perm_key sem diferenciar maiúsculas
+            // e ignorando espaço final (collation); o array do PHP diferencia.
+            // Sem normalizar, uma NEGAÇÃO gravada como 'RH' não negava nada no
+            // 'rh' — o grupo continuava concedendo (PM5).
+            $slug = self::norm((string) $r['module_slug']);
+            $key  = self::norm((string) $r['perm_key']);
             if ((int) $r['allowed'] === 1) {
-                $sets[$r['module_slug']][$r['perm_key']] = true;
+                if ($valida($slug, $key)) {
+                    $sets[$slug][$key] = true;
+                }
             } else {
-                unset($sets[$r['module_slug']][$r['perm_key']]);
+                unset($sets[$slug][$key]);
             }
         }
 
         foreach ($sets as $slug => $set) {
+            // Módulo 'todos' é resolvido em effective() (tudo menos as
+            // negações explícitas). Gravar aqui as concessões cruas dele fazia
+            // o resultado depender da ordem das consultas no request:
+            // consultado depois de outro módulo, devolvia só o que um grupo
+            // concedeu — e a ficha de permissões gravava o resto como negação
+            // (PM1).
+            $mf = Modules::manifest((string) $slug);
+            if ($mf !== null && !empty($mf['todos'])) {
+                continue;
+            }
             self::$effective[$userId][(string) $slug] = $set;
         }
+    }
+
+    /**
+     * module_slug/perm_key como o banco os compara (utf8mb4_unicode_ci, PAD
+     * SPACE): sem distinção de maiúsculas (só ASCII — os slugs e as chaves
+     * do catálogo são ASCII) e sem os espaços do fim. Espaço no começo o
+     * banco não ignora, e aqui também não: duas linhas que o índice único
+     * deixa coexistir nunca viram a mesma chave (a ordem das linhas, sem
+     * ORDER BY, não decide se uma concessão ou uma negação vence).
+     */
+    public static function norm(string $v): string
+    {
+        return strtolower(rtrim($v, ' '));
     }
 
     public static function can(int $userId, string $module, string $permKey): bool
@@ -325,16 +379,11 @@ final class Perms
             }
         } catch (\Throwable) {
         }
-        $groupIds  = self::groupIdsOf($userId);
-        if ($groupIds) {
-            $in   = implode(',', array_fill(0, count($groupIds), '?'));
-            $rows = DB::query(
-                "SELECT DISTINCT perm_key FROM permission_grants
-                 WHERE subject_type = 'group' AND subject_id IN ({$in}) AND module_slug = ? AND allowed = 1",
-                [...$groupIds, $module]
-            );
-            $inherited += array_flip(array_column($rows, 'perm_key'));
-        }
+        // Herdado = o que effective() conta dos grupos (chave normalizada como
+        // o banco compara): com a chave crua, uma concessão de grupo gravada
+        // como 'Employees.View' não era vista como herdada, e desmarcar a
+        // caixa não gravava a negação — revogação ignorada.
+        $inherited += self::inheritedFor($userId, $module);
 
         DB::execute(
             "DELETE FROM permission_grants WHERE subject_type = 'user' AND subject_id = ? AND module_slug = ?",
@@ -356,7 +405,11 @@ final class Perms
         self::flush();
     }
 
-    /** Permissões herdadas dos grupos (sem overrides). @return array<string,bool> */
+    /**
+     * Permissões herdadas dos grupos (sem overrides), com a mesma leitura de
+     * effective(): chave normalizada (norm) e só as do catálogo do módulo.
+     * @return array<string,bool>
+     */
     public static function inheritedFor(int $userId, string $module): array
     {
         $groupIds = self::groupIdsOf($userId);
@@ -369,9 +422,13 @@ final class Perms
              WHERE subject_type = 'group' AND subject_id IN ({$in}) AND module_slug = ? AND allowed = 1",
             [...$groupIds, $module]
         );
+        $catalogo = array_flip(self::allKeys($module));
         $set = [];
         foreach ($rows as $r) {
-            $set[$r['perm_key']] = true;
+            $key = self::norm((string) $r['perm_key']);
+            if (isset($catalogo[$key])) {
+                $set[$key] = true;
+            }
         }
         return $set;
     }

@@ -8,22 +8,22 @@
  *     (módulo fora do catálogo → nenhuma);
  *  2. módulo 'todos' (uso pessoal) → todas as chaves, MENOS as negações
  *     explícitas do usuário (allowed = 0, module_slug comparado pela
- *     collation, como no SQL do PHP); concessões de grupo não contam;
+ *     collation, como no SQL do PHP; perm_key normalizada); concessões de
+ *     grupo não contam — em qualquer ordem de consulta;
  *  3. demais: união das concessões allowed = 1 dos grupos do usuário; por
  *     cima, os registros do próprio usuário — allowed = 1 concede,
  *     allowed = 0 NEGA mesmo que um grupo conceda. Registros de grupo com
- *     allowed = 0 são ignorados, e chaves fora do catálogo NÃO são filtradas
- *     (o PHP também não filtra).
+ *     allowed = 0 são ignorados.
+ *
+ * Linhas de permission_grants são lidas como o banco as compara (norm():
+ * sem distinção de maiúsculas e sem espaço final), e só contam chaves do
+ * catálogo do módulo. É a regra do PHP corrigido em 07/12/2026 (PM1, PM4,
+ * PM5 e PM6 de docs/analise-comportamentos-legado.md): até então o PHP
+ * dependia da ordem das consultas no módulo 'todos', contava chaves fora do
+ * catálogo e não casava 'RH'/'Agenda.View' com 'rh'/'agenda.view'.
  *
  * Uma instância por requisição, com o mesmo cache do PHP (duas consultas
  * carregam as concessões de todos os módulos de uma vez).
- *
- * Diferença deliberada: no PHP, o cache por requisição faz um módulo 'todos'
- * devolver só as concessões gravadas se outro módulo foi resolvido antes na
- * mesma requisição (loadAllFor() preenche o cache de todos os slugs, e
- * effective() consulta o cache antes de olhar 'todos'). Aqui as regras 1 e 2
- * valem sempre, na ordem declarada no comentário do próprio PHP. O teste
- * diferencial documenta a peculiaridade.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { permissionGrants, userGroupMembers, users, type Db } from '@unificar/db';
@@ -31,6 +31,25 @@ import { CATALOGO, chavesDoModulo, ehSlug } from '@unificar/shared';
 
 function moduloTodos(slug: string): boolean {
   return ehSlug(slug) && CATALOGO[slug].todos;
+}
+
+/**
+ * module_slug/perm_key como o banco os compara (utf8mb4_unicode_ci, PAD
+ * SPACE) — a mesma função do PHP (`Perms::norm`: strtolower + rtrim de
+ * espaços): maiúsculas ASCII viram minúsculas (o `strtolower` do PHP 8.2+ só
+ * mexe em ASCII; `toLowerCase()` mexeria em outras letras e divergiria) e os
+ * espaços do FIM saem. Espaço no começo o banco não ignora, e aqui também não.
+ */
+export function norm(v: string): string {
+  return v.replace(/ +$/, '').replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+const catalogos = new Map<string, Set<string>>();
+/** Chaves do catálogo do módulo, como Set (módulo fora do catálogo → vazio). */
+function catalogoDe(slug: string): Set<string> {
+  let c = catalogos.get(slug);
+  if (!c) catalogos.set(slug, (c = new Set(chavesDoModulo(slug))));
+  return c;
 }
 
 export class Permissoes {
@@ -96,7 +115,13 @@ export class Permissoes {
             eq(permissionGrants.allowed, true),
           ),
         );
-      for (const l of linhas) conjunto(concedidas, l.m).add(l.k);
+      for (const l of linhas) {
+        const m = norm(l.m);
+        const k = norm(l.k);
+        // Só chaves do catálogo: linha avulsa ('*', 'documents.*', chave
+        // removida de um module.php) não concede nem abre o módulo (PM4).
+        if (catalogoDe(m).has(k)) conjunto(concedidas, m).add(k);
+      }
     }
 
     // Sem ORDER BY, como no PHP: a ordem não altera o resultado, porque a
@@ -107,10 +132,15 @@ export class Permissoes {
       .from(permissionGrants)
       .where(and(eq(permissionGrants.subjectType, 'user'), eq(permissionGrants.subjectId, userId)));
     for (const l of individuais) {
+      // O banco compara slug/chave sem diferenciar maiúsculas e ignorando o
+      // espaço final; o Map diferencia. Sem normalizar, uma NEGAÇÃO gravada
+      // como 'RH' não negava nada no 'rh' (PM5).
+      const m = norm(l.m);
+      const k = norm(l.k);
       if (l.a) {
-        conjunto(concedidas, l.m).add(l.k);
+        if (catalogoDe(m).has(k)) conjunto(concedidas, m).add(k);
       } else {
-        concedidas.get(l.m)?.delete(l.k);
+        concedidas.get(m)?.delete(k);
       }
     }
 
@@ -125,7 +155,8 @@ export class Permissoes {
    *    como 'MEU' nega no 'meu'. O Map do cache compara o texto exato e
    *    deixava essa negação de fora — revogação ignorada;
    *  - o PHP pega só allowed = 0 aqui (no caminho comum, qualquer valor
-   *    diferente de 1 nega). Um allowed = 2 não nega no módulo 'todos'.
+   *    diferente de 1 nega). Um allowed = 2 não nega no módulo 'todos';
+   *  - a chave passa por norm(): 'Agenda.View' nega agenda.view (PM6).
    */
   private async negacoesNoModuloTodos(userId: number, modulo: string): Promise<Set<string>> {
     const chave = `${userId}:${modulo}`;
@@ -134,7 +165,7 @@ export class Permissoes {
     const linhas = await this.db.execute(sql`
       SELECT perm_key FROM permission_grants
        WHERE subject_type = 'user' AND subject_id = ${userId} AND module_slug = ${modulo} AND allowed = 0`);
-    const negadas = new Set(linhasDe<{ perm_key: string }>(linhas).map((l) => l.perm_key));
+    const negadas = new Set(linhasDe<{ perm_key: string }>(linhas).map((l) => norm(l.perm_key)));
     this.cacheNegacoesTodos.set(chave, negadas);
     return negadas;
   }
@@ -161,7 +192,10 @@ export class Permissoes {
     return (await this.efetivas(userId, modulo)).size > 0;
   }
 
-  /** Perms::inheritedFor — herdadas dos grupos, sem os registros individuais. */
+  /**
+   * Perms::inheritedFor — herdadas dos grupos, sem os registros individuais,
+   * lidas como efetivas() lê: chave normalizada e só as do catálogo.
+   */
   async herdadasDe(userId: number, modulo: string): Promise<Set<string>> {
     const grupos = await this.gruposDe(userId);
     if (grupos.length === 0) return new Set();
@@ -176,7 +210,8 @@ export class Permissoes {
           eq(permissionGrants.allowed, true),
         ),
       );
-    return new Set(linhas.map((l) => l.k));
+    const catalogo = catalogoDe(modulo);
+    return new Set(linhas.map((l) => norm(l.k)).filter((k) => catalogo.has(k)));
   }
 
   /**

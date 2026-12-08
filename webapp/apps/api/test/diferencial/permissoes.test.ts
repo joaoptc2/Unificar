@@ -16,13 +16,19 @@
  * module_slug em maiúsculas ou com espaço no fim (a collation casa, o texto
  * exato não); allowed = 2 em registro de usuário (no módulo 'todos' não
  * nega, nos demais nega) e em registro de grupo (ignorado); concessão com
- * module_slug em maiúsculas (o PHP não casa); usuário num grupo sem
- * concessão; grupo com concessões e nenhum membro.
+ * module_slug em maiúsculas; usuário num grupo sem concessão; grupo com
+ * concessões e nenhum membro.
+ *
+ * Correções de 07/12/2026 nos dois lados (PM1, PM4, PM5, PM6 de
+ * docs/analise-comportamentos-legado.md): chave fora do catálogo não conta;
+ * slug e chave são lidos como o banco os compara (maiúsculas e espaço final
+ * não importam, espaço no começo importa) — inclusive numa NEGAÇÃO, que
+ * antes não negava; e o módulo 'todos' independe da ordem das consultas.
  */
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SLUGS, chavesDoModulo, expandir, presetsDoModulo } from '@unificar/shared';
-import { Permissoes } from '../../src/nucleo/permissoes';
+import { Permissoes, norm } from '../../src/nucleo/permissoes';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { consultarPhp } from '../apoio/php';
@@ -60,7 +66,7 @@ beforeAll(async () => {
   await conceder(db, 'group', g.funcionarioRh, 'rh', preset('rh', 'funcionario'));
   await conceder(db, 'group', g.comissaoRh, 'rh', preset('rh', 'comissao'));
   await conceder(db, 'group', g.meuParcial, 'meu', ['agenda.view']);
-  // Chave fora do catálogo e módulo inexistente: o PHP não filtra.
+  // Chave fora do catálogo e módulo inexistente: não contam (PM4).
   await conceder(db, 'group', g.fantasma, 'intranet', ['documents.voar', 'documents.view']);
   await conceder(db, 'group', g.fantasma, 'inexistente', ['x.y']);
   // Registro de GRUPO com allowed = 0: effective() o ignora.
@@ -128,6 +134,26 @@ beforeAll(async () => {
   const semMembros = await criarGrupo(db, `${P}sem_membros`);
   await conceder(db, 'group', semMembros, 'intranet', ['documents.view', 'history.restore']);
   await conceder(db, 'group', semMembros, 'meu', ['agenda.view']);
+
+  // ---- correções de 07/12/2026 (PM4–PM6) ---------------------------------
+  // Negação com o módulo em maiúsculas sobre a concessão do grupo (PM5).
+  const negaMaiusc = await u('intranet_nega_maiusc');
+  await adicionarAoGrupo(db, g.editorIntranet, negaMaiusc);
+  await registro('user', negaMaiusc, 'INTRANET', 'documents.edit', 0);
+  // Negação com a CHAVE em maiúsculas, no módulo 'todos' e fora dele (PM6/PM5).
+  await registro('user', await u('meu_nega_chave_maiusc'), 'meu', 'Agenda.View', 0);
+  const negaChaveMaiusc = await u('intranet_nega_chave_maiusc');
+  await adicionarAoGrupo(db, g.editorIntranet, negaChaveMaiusc);
+  await registro('user', negaChaveMaiusc, 'intranet', 'History.Restore', 0);
+  // Espaço no fim conta como o banco conta; espaço no começo não (o índice
+  // único deixa ' x' e 'x' coexistirem, então não podem virar a mesma chave).
+  await registro('user', await u('intranet_espaco_fim'), 'intranet ', 'history.view ', 1);
+  await registro('user', await u('intranet_espaco_inicio'), 'intranet', ' documents.view', 1);
+  // Concessão de grupo com a chave em maiúsculas (vale) e curinga cru (não).
+  const grupoMaiusc = await criarGrupo(db, `${P}grupo_maiusc`);
+  await registro('group', grupoMaiusc, 'Intranet', 'Documents.Export', 1);
+  await registro('group', grupoMaiusc, 'intranet', '*', 1);
+  await adicionarAoGrupo(db, grupoMaiusc, await u('membro_grupo_maiusc'));
 });
 
 afterAll(async () => {
@@ -169,8 +195,8 @@ describe('Perms::effective × Permissoes.efetivas', () => {
     expect(await ef('admin_negado', 'intranet')).toEqual([...chavesDoModulo('intranet')].sort());
     expect(await ef('editor_negado', 'intranet')).not.toContain('documents.edit');
     expect(await ef('grupo_nega', 'intranet')).toContain('documents.view');
-    expect(await ef('fantasma', 'intranet')).toContain('documents.voar');
-    expect(await ef('fantasma', 'inexistente')).toEqual(['x.y']);
+    expect(await ef('fantasma', 'intranet')).toEqual(['documents.view']);
+    expect(await ef('fantasma', 'inexistente')).toEqual([]);
     expect(await ef('meu_grupo', 'meu')).toEqual([...chavesDoModulo('meu')].sort());
     expect(await ef('meu_nega_e_grupo', 'meu')).not.toContain('agenda.view');
     expect(await ef('vazio', 'meu')).toEqual([...chavesDoModulo('meu')].sort());
@@ -182,8 +208,20 @@ describe('Perms::effective × Permissoes.efetivas', () => {
     expect(await ef('meu_allowed2', 'meu')).toContain('agenda.view');
     expect(await ef('intranet_allowed2', 'intranet')).not.toContain('documents.edit');
     expect(await ef('membro_allowed2', 'intranet')).toEqual([]);
-    expect(await ef('intranet_maiusc', 'intranet')).toEqual([]);
+    expect(await ef('intranet_maiusc', 'intranet')).toEqual(['documents.view']);
     expect(await ef('grupo_sem_concessao', 'intranet')).toEqual([]);
+    // correções de 07/12/2026
+    expect(await ef('intranet_nega_maiusc', 'intranet')).not.toContain('documents.edit');
+    expect(await ef('intranet_nega_maiusc', 'intranet')).toContain('documents.view');
+    expect(await ef('meu_nega_chave_maiusc', 'meu')).not.toContain('agenda.view');
+    expect(await ef('intranet_nega_chave_maiusc', 'intranet')).not.toContain('history.restore');
+    expect(await ef('intranet_espaco_fim', 'intranet')).toEqual(['history.view']);
+    expect(await ef('intranet_espaco_inicio', 'intranet')).toEqual([]);
+    expect(await ef('membro_grupo_maiusc', 'intranet')).toEqual(['documents.export']);
+    const herdadas = async (nome: string, m: string) =>
+      [...(await new Permissoes(amb.deps.banco.db).herdadasDe(usuarios[nome]!, m))].sort();
+    expect(await herdadas('fantasma', 'intranet')).toEqual(['documents.view']);
+    expect(await herdadas('membro_grupo_maiusc', 'intranet')).toEqual(['documents.export']);
   });
 });
 
@@ -200,6 +238,10 @@ describe('Perms::usersWith × Permissoes.usuariosCom', () => {
     ['inexistente', 'x.y'],
     ['meu', 'notas.manage'],
     ['rh', 'my.view'],
+    ['intranet', 'history.view'],
+    ['intranet', 'documents.export'],
+    ['INTRANET', 'documents.view'],
+    ['intranet', '*'],
   ];
   it('devolve os mesmos usuários, na mesma ordem', async () => {
     const php = consultarPhp<number[]>(
@@ -238,18 +280,33 @@ describe('Perms::expand × expandir', () => {
   });
 });
 
-describe('peculiaridade documentada do cache do PHP', () => {
-  it("no PHP, um módulo 'todos' resolvido DEPOIS de outro devolve só as concessões gravadas", async () => {
-    const [seq] = consultarPhp<Record<string, string[]>>([
-      { tipo: 'effectiveSequencia', user: usuarios.meu_grupo, modules: ['intranet', 'meu'] },
-    ]);
-    // PHP: loadAllFor() da Intranet encheu o cache de 'meu' com o grupo.
-    expect(seq!.meu).toEqual(['agenda.view']);
-    // TS: a regra declarada ('todos' → tudo menos negações), em qualquer ordem.
-    const perms = new Permissoes(amb.deps.banco.db);
-    await perms.efetivas(usuarios.meu_grupo!, 'intranet');
-    expect([...(await perms.efetivas(usuarios.meu_grupo!, 'meu'))].sort()).toEqual(
-      [...chavesDoModulo('meu')].sort(),
+describe("ordem das consultas no módulo 'todos' (PM1, corrigido no PHP em 07/12/2026)", () => {
+  it("um módulo 'todos' resolvido DEPOIS de outro dá o mesmo que sozinho, nos dois lados", async () => {
+    const sequencias: { nome: string; modules: string[] }[] = [
+      { nome: 'meu_grupo', modules: ['intranet', 'meu'] },
+      { nome: 'meu_grupo', modules: ['meu', 'documentos', 'meu'] },
+      { nome: 'meu_nega_e_grupo', modules: ['rh', 'meu'] },
+      { nome: 'meu_nega_chave_maiusc', modules: ['intranet', 'meu'] },
+    ];
+    const php = consultarPhp<Record<string, string[]>>(
+      sequencias.map((s) => ({ tipo: 'effectiveSequencia', user: usuarios[s.nome], modules: s.modules })),
     );
+    for (const [i, s] of sequencias.entries()) {
+      // Antes da correção, o PHP devolvia só as concessões gravadas
+      // (['agenda.view']) para 'meu' depois da Intranet.
+      const perms = new Permissoes(amb.deps.banco.db);
+      const ts: Record<string, string[]> = {};
+      for (const m of s.modules) ts[m] = [...(await perms.efetivas(usuarios[s.nome]!, m))].sort();
+      expect(ts, `${s.nome} ${s.modules.join('→')}`).toEqual(php[i]);
+    }
+    expect(php[0]!.meu).toEqual([...chavesDoModulo('meu')].sort());
+  });
+});
+
+describe('Perms::norm × norm', () => {
+  it('normaliza slug e chave igual ao PHP (strtolower ASCII + espaços do fim)', () => {
+    const textos = ['RH', 'Agenda.View', 'meu ', 'meu  ', ' meu', 'meu\t', 'MEU\n', 'ÇÃO.View', 'ǅ', 'İx', '\u212Aey', 'a b ', ''];
+    const php = consultarPhp<string>(textos.map((t) => ({ tipo: 'permsNorm', texto: t })));
+    expect(textos.map(norm)).toEqual(php);
   });
 });

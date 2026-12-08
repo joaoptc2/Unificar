@@ -283,6 +283,10 @@ const PEDACOS_CSS = [
   '\u0000', '\u0001', '\u0008', '\t', '\u000b', '\u000c', '\r', '\u007f', '@font-face{src:url(http://x)}',
   'url(\\\\host/x)', 'url( "a.png" )', "url('b.png')", 'url(a"b)', 'é', '  ', 'assets/x.png', '../x.png',
   './x.png', 'uploads/x.png', 'a/b.png', 'url()', 'url(\'\')', 'data:image/svg+xml;base64,PHN2Zz4=',
+  // Endereço em string (image-set e afins), tab/quebra dentro do endereço e
+  // o que muda onde termina uma função: colchetes, chaves e comentários.
+  'image-set(', '-webkit-image-set(', 'IMAGE-SET(', 'src(', 'image(', ' 1x', '/\t/', '\\9', '\\a ', '\\d',
+  '[', ']', '/*', '*/', 'img/fundo.png', 'data:image/svg+xml,%3Csvg%3E',
 ];
 
 export function cssAleatorio(s: Sorteio): string {

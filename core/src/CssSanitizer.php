@@ -114,15 +114,21 @@ final class CssSanitizer
      * encontrado na revisão. Um CSS público carregado em todas as páginas
      * (inclusive a de login) pedindo um arquivo a terceiro entrega o IP e o
      * horário de cada visitante do hospital.
+     *
+     * O mesmo vale para tab e quebra de linha no meio: o leitor de endereços
+     * do navegador (WHATWG URL) os APAGA antes de tudo, então
+     * url('/<tab>/host/x') — escrito também como url('/\9/host/x') — vira
+     * "//host/x". Eles saem aqui antes da decisão, como no navegador.
      */
     private static function urlPermitida(string $url): bool
     {
         if ($url === '') {
             return true;
         }
-        // Barras invertidas e espaços no começo são truques para contornar a
-        // comparação; normaliza antes de decidir.
-        $u = ltrim(str_replace('\\', '/', $url));
+        // Tab e quebras de linha somem (como no navegador); barras invertidas
+        // e espaços no começo são truques para contornar a comparação;
+        // normaliza antes de decidir.
+        $u = ltrim(str_replace('\\', '/', str_replace(["\t", "\n", "\r"], '', $url)));
         if (str_starts_with($u, '//')) {
             return false;   // protocolo-relativo = externo
         }
@@ -184,7 +190,16 @@ final class CssSanitizer
      *  - a troca de url(...) é percorrida à mão, em tempo linear (a regex custa
      *    tempo quadrático com milhares de "url(" sem ')' e, se estourar o
      *    limite do PCRE, devolveria o texto sem filtrar). O filtro roda a cada
-     *    documento aberto.
+     *    documento aberto;
+     *  - image-set() e -webkit-image-set() viram "none" inteiros: eles aceitam
+     *    o endereço em string, sem url() ("https://host/x.png" 1x), e o
+     *    navegador o busca. src() e image() (as outras funções da
+     *    especificação que recebem endereço em string) entram na mesma regra,
+     *    para o filtro não depender de nenhum navegador ainda não as ter.
+     *
+     * A cópia pública do PHP não tem CSP: este filtro é a única coisa entre o
+     * CSS do layout e um terceiro que receberia o IP e o horário de cada
+     * leitor.
      *
      * Texto que não estabiliza volta vazio. O resultado é o mesmo do app novo
      * (sanitizarCssDoLayout), conferido caso a caso nos testes diferenciais.
@@ -205,6 +220,7 @@ final class CssSanitizer
             foreach (self::BLOQUEADOS as $proibido) {
                 $css = str_ireplace($proibido, '', $css);
             }
+            $css = self::neutralizarFuncoesDeEndereco($css);
             $css = self::trocarUrls($css);
             $css = self::neutralizarUrls($css);
         }
@@ -254,6 +270,82 @@ final class CssSanitizer
     private static function ehEspaco(string $c): bool
     {
         return $c !== '' && str_contains(self::ESPACOS, $c);
+    }
+
+    /** Caractere de nome CSS: letra ASCII, dígito, '_', '-' ou qualquer byte não ASCII. */
+    private static function ehCaractereDeNome(string $c): bool
+    {
+        $o = ord($c);
+        return ($o >= 0x30 && $o <= 0x39) || ($o >= 0x41 && $o <= 0x5A) || ($o >= 0x61 && $o <= 0x7A)
+            || $o === 0x5F || $o === 0x2D || $o >= 0x80;
+    }
+
+    /**
+     * image-set(...), -webkit-image-set(...), src(...) e image(...) viram
+     * "none", do nome ao parêntese que fecha a função. Nessas funções uma
+     * string vale como endereço — image-set("https://host/x.png" 1x) busca o
+     * arquivo sem nenhum url() —, então a regra dos url() não as alcança.
+     *
+     * O fim é lido como o navegador lê: strings e comentários não contam, e
+     * (), [] e {} aninhados fecham aos pares; sem fechamento, a função vai até
+     * o fim do texto. Errar para mais só apaga mais CSS: o nome já basta para
+     * neutralizar. Tempo linear.
+     */
+    private static function neutralizarFuncoesDeEndereco(string $css): string
+    {
+        $saida      = '';
+        $copiadoAte = 0;
+        $i          = 0;
+        while (($ini = strpos($css, '(', $i)) !== false) {
+            $p = $ini;
+            while ($p > $copiadoAte && self::ehCaractereDeNome($css[$p - 1])) {
+                $p--;
+            }
+            $nome = strtolower(substr($css, $p, $ini - $p));
+            if (preg_match('/^(?:-[a-z0-9]+-)?(?:image-set|image|src)$/', $nome) !== 1) {
+                $i = $ini + 1;
+                continue;
+            }
+            $fim        = self::fimDaFuncao($css, $ini + 1);
+            $saida     .= substr($css, $copiadoAte, $p - $copiadoAte) . 'none';
+            $copiadoAte = $fim;
+            $i          = $fim;
+        }
+        return $saida . substr($css, $copiadoAte);
+    }
+
+    /** Posição logo depois do ')' que fecha a função aberta antes de $j (ou o fim do texto). */
+    private static function fimDaFuncao(string $css, int $j): int
+    {
+        $n      = strlen($css);
+        $pilha  = [')'];
+        $pares  = ['(' => ')', '[' => ']', '{' => '}'];
+        while ($j < $n) {
+            $c = $css[$j];
+            if ($c === '"' || $c === "'") {
+                $k = $j + 1;
+                while ($k < $n && $css[$k] !== $c && $css[$k] !== "\n" && $css[$k] !== "\r" && $css[$k] !== "\f") {
+                    $k++;
+                }
+                $j = $k < $n && $css[$k] === $c ? $k + 1 : $k;
+                continue;
+            }
+            if ($c === '/' && $j + 1 < $n && $css[$j + 1] === '*') {
+                $f = strpos($css, '*/', $j + 2);
+                $j = $f === false ? $n : $f + 2;
+                continue;
+            }
+            if (isset($pares[$c])) {
+                $pilha[] = $pares[$c];
+            } elseif ($c === $pilha[count($pilha) - 1]) {
+                array_pop($pilha);
+                if ($pilha === []) {
+                    return $j + 1;
+                }
+            }
+            $j++;
+        }
+        return $n;
     }
 
     /**

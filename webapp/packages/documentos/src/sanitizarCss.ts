@@ -11,7 +11,8 @@
  * sanitizarCssDoLayout é o filtro aplicado ao custom_css dos layouts, na
  * gravação e na renderização: as mesmas regras, com '<' escapado e '>'
  * mantido — o combinador de filhos é CSS legítimo e, sem '<', não fecha o
- * <style>. O PHP passou a fazer o mesmo (CssSanitizer::cleanLayout; antes o
+ * <style> —, e image-set()/-webkit-image-set() (e src()/image()) trocados por
+ * "none", porque aceitam o endereço em string, sem url(). O PHP passou a fazer o mesmo (CssSanitizer::cleanLayout; antes o
  * custom_css entrava cru no <style>, divergência D3) e os dois são
  * comparados caso a caso no diferencial.
  *
@@ -47,10 +48,15 @@ function tirarSemCaixa(texto: string, busca: string): string {
   return texto.replace(padrao, '');
 }
 
-/** CssSanitizer::urlPermitida: o endereço aponta para dentro da própria instalação? */
+/**
+ * CssSanitizer::urlPermitida: o endereço aponta para dentro da própria
+ * instalação? Tab e quebras de linha saem antes da decisão, como no leitor de
+ * endereços do navegador (WHATWG URL), que os apaga: url('/<tab>/host/x') —
+ * ou url('/\9/host/x') — é "//host/x", externo.
+ */
 function urlInterna(url: string): boolean {
   if (url === '') return true;
-  const u = ltrimPhp(url.replace(/\\/g, '/'));
+  const u = ltrimPhp(url.replace(/[\t\n\r]/g, '').replace(/\\/g, '/'));
   if (u.startsWith('//')) return false;
   if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,/i.test(u);
   return (
@@ -194,6 +200,74 @@ function neutralizarUrls(css: string): string {
   return saida + css.slice(copiadoAte);
 }
 
+/** Caractere de nome CSS: letra ASCII, dígito, '_', '-' ou qualquer caractere não ASCII. */
+function caractereDeNome(c: string): boolean {
+  return /[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) >= 0x80;
+}
+
+const PARES: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+
+/** Posição logo depois do ')' que fecha a função aberta antes de j (ou o fim do texto). */
+function fimDaFuncao(css: string, inicio: number): number {
+  const n = css.length;
+  const pilha = [')'];
+  let j = inicio;
+  while (j < n) {
+    const c = css[j]!;
+    if (c === '"' || c === "'") {
+      let k = j + 1;
+      while (k < n && css[k] !== c && css[k] !== '\n' && css[k] !== '\r' && css[k] !== '\f') k++;
+      j = k < n && css[k] === c ? k + 1 : k;
+      continue;
+    }
+    if (c === '/' && css[j + 1] === '*') {
+      const f = css.indexOf('*/', j + 2);
+      j = f < 0 ? n : f + 2;
+      continue;
+    }
+    const fecha = PARES[c];
+    if (fecha !== undefined) {
+      pilha.push(fecha);
+    } else if (c === pilha[pilha.length - 1]) {
+      pilha.pop();
+      if (pilha.length === 0) return j + 1;
+    }
+    j++;
+  }
+  return n;
+}
+
+/**
+ * image-set(...), -webkit-image-set(...), src(...) e image(...) viram
+ * "none", do nome ao parêntese que fecha a função: nelas uma string vale como
+ * endereço — image-set("https://host/x.png" 1x) busca o arquivo sem nenhum
+ * url() —, então a regra dos url() não as alcança. O fim é lido como o
+ * navegador lê (strings e comentários não contam; (), [] e {} fecham aos
+ * pares; sem fechamento, vai até o fim do texto). Tempo linear. O mesmo que
+ * CssSanitizer::neutralizarFuncoesDeEndereco do PHP.
+ */
+function neutralizarFuncoesDeEndereco(css: string): string {
+  let saida = '';
+  let copiadoAte = 0;
+  let i = 0;
+  while (true) {
+    const ini = css.indexOf('(', i);
+    if (ini < 0) break;
+    let p = ini;
+    while (p > copiadoAte && caractereDeNome(css[p - 1]!)) p--;
+    const nome = minusculasAscii(css.slice(p, ini));
+    if (!/^(?:-[a-z0-9]+-)?(?:image-set|image|src)$/.test(nome)) {
+      i = ini + 1;
+      continue;
+    }
+    const fim = fimDaFuncao(css, ini + 1);
+    saida += css.slice(copiadoAte, p) + 'none';
+    copiadoAte = fim;
+    i = fim;
+  }
+  return saida + css.slice(copiadoAte);
+}
+
 /**
  * Escapes hexadecimais (\40 import, \0040...) viram o caractere, como no
  * PHP. Código de ponto de "surrogate" (\d800) vira vazio — no PHP também,
@@ -242,6 +316,7 @@ function filtrar(entrada: string, doLayout: boolean): { css: string; estavel: bo
     // eslint-disable-next-line no-control-regex
     css = css.replace(/@[ \t\n\x0B\f\r]*import(?![A-Za-z0-9_])[^;{}]*;?/gi, '');
     for (const proibido of BLOQUEADOS) css = tirarSemCaixa(css, proibido);
+    if (doLayout) css = neutralizarFuncoesDeEndereco(css);
     css = trocarUrls(css);
     if (doLayout) css = neutralizarUrls(css);
   }

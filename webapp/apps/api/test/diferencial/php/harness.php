@@ -125,6 +125,11 @@ foreach ($entrada['consultas'] as $c) {
             $saida[] = Perms::expand((string) $c['module'], (array) $c['patterns']);
             break;
 
+        // Como o Perms lê module_slug/perm_key do banco (PM5/PM6).
+        case 'permsNorm':
+            $saida[] = Perms::norm((string) $c['texto']);
+            break;
+
         // Menu do manifesto com um conjunto de permissões concedidas.
         case 'menu':
             $m = Modules::manifest((string) $c['module']);

@@ -1681,6 +1681,256 @@
       "aprovado_em": "2026-12-07",
       "referencia": "docs/analise-comportamentos-legado.md#enf-contato-antes-do-dia-30",
       "saida_esperada": {"retorno": "ligar"}
+    },
+    {
+      "alvo": "perms",
+      "id": "can/9014/meu/agenda.view",
+      "tipo": "bug_corrigido",
+      "motivo": "PM6: a negação individual meu/'Agenda.View' (chave em maiúsculas, gravada à mão) passa a negar agenda.view: a chave é lida como o banco a compara (sem distinção de maiúsculas, espaço final ignorado).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-negacao-outra-caixa-todos",
+      "saida_esperada": {"retorno": false}
+    },
+    {
+      "alvo": "perms",
+      "id": "can/9016/RH/employees.view",
+      "tipo": "bug_corrigido",
+      "motivo": "PM5: module_slug e perm_key lidos como o banco os compara (sem distinção de maiúsculas, espaço final ignorado). A concessão do grupo 806 gravada como 'RH'/employees.view passa a valer no módulo 'rh' (e não num 'RH' que não existe no catálogo) — o mesmo que já acontecia com uma NEGAÇÃO gravada assim, que antes não negava nada. can(9016, 'RH', employees.view) passa a falso ('RH' não é módulo do catálogo; os chamadores usam o slug em minúsculas).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
+      "saida_esperada": {"retorno": false}
+    },
+    {
+      "alvo": "perms",
+      "id": "can/9016/documentos/*",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. can(9016, documentos, '*') passa a falso.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": false}
+    },
+    {
+      "alvo": "perms",
+      "id": "can/9016/documentos/documents.fly",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. can(9016, documentos, 'documents.fly') passa a falso.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": false}
+    },
+    {
+      "alvo": "perms",
+      "id": "can/9016/rh/employees.view",
+      "tipo": "bug_corrigido",
+      "motivo": "PM5: module_slug e perm_key lidos como o banco os compara (sem distinção de maiúsculas, espaço final ignorado). A concessão do grupo 806 gravada como 'RH'/employees.view passa a valer no módulo 'rh' (e não num 'RH' que não existe no catálogo) — o mesmo que já acontecia com uma NEGAÇÃO gravada assim, que antes não negava nada. can(9016, rh, employees.view) passa a verdadeiro.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
+      "saida_esperada": {"retorno": true}
+    },
+    {
+      "alvo": "perms",
+      "id": "effective/9014_meu_negacao_outra_caixa/meu",
+      "tipo": "bug_corrigido",
+      "motivo": "PM6: a negação individual meu/'Agenda.View' (chave em maiúsculas, gravada à mão) passa a negar agenda.view: a chave é lida como o banco a compara (sem distinção de maiúsculas, espaço final ignorado).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-negacao-outra-caixa-todos",
+      "saida_esperada": {"retorno": ["agenda.manage", "assistente.usar", "email.enviar", "email.manage", "email.view", "formularios.manage", "formularios.view", "notas.manage", "notas.view", "solicitacoes.enviar", "solicitacoes.responder", "solicitacoes.view", "tarefas.manage", "tarefas.view"]}
+    },
+    {
+      "alvo": "perms",
+      "id": "effective/9016_chaves_fora_do_catalogo/RH",
+      "tipo": "bug_corrigido",
+      "motivo": "PM5: module_slug e perm_key lidos como o banco os compara (sem distinção de maiúsculas, espaço final ignorado). A concessão do grupo 806 gravada como 'RH'/employees.view passa a valer no módulo 'rh' (e não num 'RH' que não existe no catálogo) — o mesmo que já acontecia com uma NEGAÇÃO gravada assim, que antes não negava nada. O efetivo em 'RH' fica vazio.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
+      "saida_esperada": {"retorno": []}
+    },
+    {
+      "alvo": "perms",
+      "id": "effective/9016_chaves_fora_do_catalogo/documentos",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. O efetivo em documentos fica vazio.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": []}
+    },
+    {
+      "alvo": "perms",
+      "id": "effective/9016_chaves_fora_do_catalogo/inexistente",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. O efetivo no módulo 'inexistente' (sem catálogo) fica vazio.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": []}
+    },
+    {
+      "alvo": "perms",
+      "id": "effective/9016_chaves_fora_do_catalogo/rh",
+      "tipo": "bug_corrigido",
+      "motivo": "PM5: module_slug e perm_key lidos como o banco os compara (sem distinção de maiúsculas, espaço final ignorado). A concessão do grupo 806 gravada como 'RH'/employees.view passa a valer no módulo 'rh' (e não num 'RH' que não existe no catálogo) — o mesmo que já acontecia com uma NEGAÇÃO gravada assim, que antes não negava nada. O efetivo em rh passa a [employees.view].",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
+      "saida_esperada": {"retorno": ["employees.view"]}
+    },
+    {
+      "alvo": "perms",
+      "id": "inheritedFor/9016/RH",
+      "tipo": "bug_corrigido",
+      "motivo": "PM5: module_slug e perm_key lidos como o banco os compara (sem distinção de maiúsculas, espaço final ignorado). A concessão do grupo 806 gravada como 'RH'/employees.view passa a valer no módulo 'rh' (e não num 'RH' que não existe no catálogo) — o mesmo que já acontecia com uma NEGAÇÃO gravada assim, que antes não negava nada. inheritedFor() passa a ler como effective() (só chaves do catálogo do módulo pedido; 'RH' não tem catálogo); a lista fica vazia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
+      "saida_esperada": {"retorno": []}
+    },
+    {
+      "alvo": "perms",
+      "id": "inheritedFor/9016/documentos",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. inheritedFor() passa a ler como effective() (chave normalizada e só do catálogo), porque setUserGrants() usa o herdado para decidir quando gravar uma negação; a lista fica vazia.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": []}
+    },
+    {
+      "alvo": "perms",
+      "id": "isGlobalAdmin/logado_admin_sem_flag",
+      "tipo": "bug_corrigido",
+      "motivo": "PM7: o administrador global do usuário LOGADO passa a vir da linha de users relida do banco a cada requisição (Auth::user()), e não da cópia is_global_admin gravada na sessão no login. Logado como 9001 (is_admin = 1) sem a cópia na sessão: é administrador.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-admin-global-da-sessao",
+      "saida_esperada": {"retorno": true}
+    },
+    {
+      "alvo": "perms",
+      "id": "isGlobalAdmin/logado_comum_com_flag",
+      "tipo": "bug_corrigido",
+      "motivo": "PM7: o administrador global do usuário LOGADO passa a vir da linha de users relida do banco a cada requisição (Auth::user()), e não da cópia is_global_admin gravada na sessão no login. Logado como 9002 (is_admin = 0) com a cópia true na sessão: não é administrador — rebaixar vale na hora.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-admin-global-da-sessao",
+      "saida_esperada": {"retorno": false}
+    },
+    {
+      "alvo": "perms",
+      "id": "sequencia/documentos_antes_de_meu",
+      "tipo": "bug_corrigido",
+      "motivo": "PM1: o módulo 'todos' (Meu espaço) consultado depois de outro módulo no mesmo request devolvia só as concessões gravadas pelo grupo e pelo usuário (agenda.manage, agenda.view): o loadAllFor() enchia o cache do 'meu' e o atalho do 'todos' não rodava, e a ficha de permissões gravava o resto como negação. Agora devolve as 15 chaves menos as negações explícitas em qualquer ordem — o mesmo do request limpo e do app novo.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-ordem-consultas-todos",
+      "saida_esperada": {"retorno": [{"chamada": 1, "efetivo": ["dashboard.view", "documents.view", "indicators.view"], "modulo": "documentos"}, {"chamada": 2, "efetivo": ["agenda.manage", "agenda.view", "assistente.usar", "email.enviar", "email.manage", "email.view", "formularios.manage", "formularios.view", "notas.manage", "notas.view", "solicitacoes.enviar", "solicitacoes.responder", "solicitacoes.view", "tarefas.manage", "tarefas.view"], "modulo": "meu"}]}
+    },
+    {
+      "alvo": "perms",
+      "id": "sequencia/meu_antes_de_documentos",
+      "tipo": "bug_corrigido",
+      "motivo": "PM1: o módulo 'todos' (Meu espaço) consultado depois de outro módulo no mesmo request devolvia só as concessões gravadas pelo grupo e pelo usuário (agenda.manage, agenda.view): o loadAllFor() enchia o cache do 'meu' e o atalho do 'todos' não rodava, e a ficha de permissões gravava o resto como negação. Agora devolve as 15 chaves menos as negações explícitas em qualquer ordem — o mesmo do request limpo e do app novo. Aqui é a 3ª chamada ('meu' de novo, depois de 'documentos').",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-ordem-consultas-todos",
+      "saida_esperada": {"retorno": [{"chamada": 1, "efetivo": ["agenda.manage", "agenda.view", "assistente.usar", "email.enviar", "email.manage", "email.view", "formularios.manage", "formularios.view", "notas.manage", "notas.view", "solicitacoes.enviar", "solicitacoes.responder", "solicitacoes.view", "tarefas.manage", "tarefas.view"], "modulo": "meu"}, {"chamada": 2, "efetivo": ["dashboard.view", "documents.view", "indicators.view"], "modulo": "documentos"}, {"chamada": 3, "efetivo": ["agenda.manage", "agenda.view", "assistente.usar", "email.enviar", "email.manage", "email.view", "formularios.manage", "formularios.view", "notas.manage", "notas.view", "solicitacoes.enviar", "solicitacoes.responder", "solicitacoes.view", "tarefas.manage", "tarefas.view"], "modulo": "meu"}]}
+    },
+    {
+      "alvo": "perms",
+      "id": "sequencia/rh_antes_de_meu",
+      "tipo": "bug_corrigido",
+      "motivo": "PM1: o módulo 'todos' (Meu espaço) consultado depois de outro módulo no mesmo request devolvia só as concessões gravadas pelo grupo e pelo usuário (agenda.manage, agenda.view): o loadAllFor() enchia o cache do 'meu' e o atalho do 'todos' não rodava, e a ficha de permissões gravava o resto como negação. Agora devolve as 15 chaves menos as negações explícitas em qualquer ordem — o mesmo do request limpo e do app novo.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-ordem-consultas-todos",
+      "saida_esperada": {"retorno": [{"chamada": 1, "efetivo": [], "modulo": "rh"}, {"chamada": 2, "efetivo": ["agenda.manage", "agenda.view", "assistente.usar", "email.enviar", "email.manage", "email.view", "formularios.manage", "formularios.view", "notas.manage", "notas.view", "solicitacoes.enviar", "solicitacoes.responder", "solicitacoes.view", "tarefas.manage", "tarefas.view"], "modulo": "meu"}]}
+    },
+    {
+      "alvo": "perms",
+      "id": "sessao/logado_admin_do_banco_sem_flag_na_sessao",
+      "tipo": "bug_corrigido",
+      "motivo": "PM7: o administrador global do usuário LOGADO passa a vir da linha de users relida do banco a cada requisição (Auth::user()), e não da cópia is_global_admin gravada na sessão no login. 9001 (is_admin = 1) logado sem a cópia na sessão recebe todas as chaves de documentos.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-admin-global-da-sessao",
+      "saida_esperada": {"retorno": ["actions.create", "actions.delete", "actions.edit", "actions.view", "categories.create", "categories.delete", "categories.edit", "categories.view", "dashboard.view", "documents.acknowledge", "documents.approve", "documents.create", "documents.delete", "documents.edit", "documents.export", "documents.view", "indicators.create", "indicators.delete", "indicators.edit", "indicators.export", "indicators.import", "indicators.record", "indicators.view", "layouts.create", "layouts.delete", "layouts.edit", "layouts.view", "sectors.assign", "sectors.create", "sectors.delete", "sectors.edit", "sectors.view", "sectors.view_all"]}
+    },
+    {
+      "alvo": "perms",
+      "id": "sessao/logado_comum_com_flag_admin_na_sessao",
+      "tipo": "bug_corrigido",
+      "motivo": "PM7: o administrador global do usuário LOGADO passa a vir da linha de users relida do banco a cada requisição (Auth::user()), e não da cópia is_global_admin gravada na sessão no login. 9002 (is_admin = 0) com a cópia true na sessão (o administrador rebaixado com a sessão aberta) não recebe mais nada em documentos.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-admin-global-da-sessao",
+      "saida_esperada": {"retorno": []}
+    },
+    {
+      "alvo": "perms",
+      "id": "sessao/logado_inativo_admin_flag",
+      "tipo": "bug_corrigido",
+      "motivo": "PM7: o administrador global do usuário LOGADO passa a vir da linha de users relida do banco a cada requisição (Auth::user()), e não da cópia is_global_admin gravada na sessão no login. 9011 (administrador INATIVO) logado com a cópia true: Auth::user() não acha a linha ativa, derruba a sessão, e o efetivo no rh fica vazio (o caminho de PM8, sem login, continua igual).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-admin-global-da-sessao",
+      "saida_esperada": {"retorno": []}
+    },
+    {
+      "alvo": "perms",
+      "id": "usersWith/RH/employees.view",
+      "tipo": "bug_corrigido",
+      "motivo": "PM5: module_slug e perm_key lidos como o banco os compara (sem distinção de maiúsculas, espaço final ignorado). A concessão do grupo 806 gravada como 'RH'/employees.view passa a valer no módulo 'rh' (e não num 'RH' que não existe no catálogo) — o mesmo que já acontecia com uma NEGAÇÃO gravada assim, que antes não negava nada. O 9016 sai da lista de 'RH'/employees.view (os administradores continuam).",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
+      "saida_esperada": {"retorno": [1, 9001, 9010]}
+    },
+    {
+      "alvo": "perms",
+      "id": "usersWith/documentos/*",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. O 9016 sai da lista.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": [1, 9001, 9010]}
+    },
+    {
+      "alvo": "perms",
+      "id": "usersWith/documentos/documents.fly",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. O 9016 sai da lista.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": [1, 9001, 9010]}
+    },
+    {
+      "alvo": "perms",
+      "id": "usersWith/inexistente/x.view",
+      "tipo": "bug_corrigido",
+      "motivo": "PM4: só contam as chaves do catálogo do módulo. O grupo 806 do 9016 tem linhas que a tela nunca grava (documentos/'*', 'documents.*', 'documents.fly' e o módulo 'inexistente'): elas deixam de conceder, de abrir o módulo no menu e de pôr o 9016 nas listas de usersWith. O 9016 sai da lista.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-chaves-fora-do-catalogo",
+      "saida_esperada": {"retorno": [1, 9001, 9010]}
+    },
+    {
+      "alvo": "perms",
+      "id": "usersWith/rh/employees.view",
+      "tipo": "bug_corrigido",
+      "motivo": "PM5: module_slug e perm_key lidos como o banco os compara (sem distinção de maiúsculas, espaço final ignorado). A concessão do grupo 806 gravada como 'RH'/employees.view passa a valer no módulo 'rh' (e não num 'RH' que não existe no catálogo) — o mesmo que já acontecia com uma NEGAÇÃO gravada assim, que antes não negava nada. O 9016 entra na lista de rh/employees.view.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-07",
+      "referencia": "docs/analise-comportamentos-legado.md#perms-slug-outra-caixa",
+      "saida_esperada": {"retorno": [1, 9001, 9010, 9016]}
     }
   ]
 }

@@ -4,7 +4,8 @@
  * CssSanitizer::cleanLayout e layoutWouldChange (o filtro do CSS adicional
  * dos layouts, que o PHP passou a ter na correção da divergência D3), no
  * corpus e em milhares de casos aleatórios com semente fixa; e as
- * propriedades do filtro do layout.
+ * propriedades do filtro do layout (nada de url() externa, nem com tab no
+ * endereço, nem image-set()/src()/image(), que aceitam endereço em string).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -170,6 +171,8 @@ describe('filtro do CSS adicional do layout × CssSanitizer::clean (Aparência)'
     entradas.slice(0, CORPUS_CSS.length + aleatorios.length).forEach((css, i) => {
       const p = ok(php[i]!);
       if (/[<>\\]/.test(css) || /url\((?!')/i.test(p) || /url\([^)]*$/i.test(css)) return;
+      // image-set(), src() e image() só são neutralizados no filtro do layout.
+      if (/image|src\(/i.test(css)) return;
       comparados++;
       expect(sanitizarCssDoLayout(css)).toBe(p);
     });
@@ -196,6 +199,35 @@ describe('filtro do CSS adicional do layout × CssSanitizer::clean (Aparência)'
     );
   });
 
+  it('image-set() e tab no endereço (achados do verificador): nada externo passa; o clean da Aparência também barra o tab', () => {
+    const achados = [
+      'a{background-image:image-set("https://terceiro.exemplo/imgset.png" 1x)}',
+      "b{background-image:-webkit-image-set('//terceiro.exemplo/wk.png' 1x)}",
+      'i{background:url("/\t/terceiro.exemplo/tab.png")}',
+      "body{cursor:url('/\\9/terceiro.exemplo/cursor.cur'),auto}",
+      "@font-face{font-family:Vf;src:url('/\\9/terceiro.exemplo/fonte.woff')}",
+    ];
+    expect(achados.map(sanitizarCssDoLayout)).toEqual([
+      'a{background-image:none}',
+      'b{background-image:none}',
+      'i{background:none}',
+      'body{cursor:none,auto}',
+      '@font-face{font-family:Vf;src:none}',
+    ]);
+    // A mesma saída no PHP (o corpus inteiro é comparado no primeiro teste).
+    const [noPhp] = consultarPhp<RespostaPhp[]>([{ tipo: 'cssCleanLayout', valores: achados }]);
+    expect(noPhp!.map(ok)).toEqual(achados.map(sanitizarCssDoLayout));
+    expect(sanitizarCss("a{b:url('/\\9/terceiro.exemplo/x')}")).toBe('a{b:none}');
+    // Tab no meio de um endereço interno continua interno (o navegador o apaga).
+    expect(sanitizarCssDoLayout("a{background:url('/up\\9loads/x.png')}")).toBe(
+      "a{background:url('/up\tloads/x.png')}",
+    );
+    // image-set só com endereços internos também vira none (a função inteira sai).
+    expect(sanitizarCssDoLayout('a{background:image-set(url("/uploads/a.png") 1x)}b{color:red}')).toBe(
+      'a{background:none}b{color:red}',
+    );
+  });
+
   it('preserva o combinador ">" e escapa "<"', () => {
     expect(sanitizarCssDoLayout('.doc-content > p { margin: 0 }')).toBe('.doc-content > p { margin: 0 }');
     expect(sanitizarCssDoLayout('a::before { content: "a<b" }')).toBe('a::before { content: "a\\3c b" }');
@@ -209,8 +241,16 @@ describe('filtro do CSS adicional do layout × CssSanitizer::clean (Aparência)'
       expect(y).not.toContain('@import');
       expect(y).not.toContain('expression(');
       expect(y).not.toContain('javascript:');
+      // Funções em que uma string vale como endereço.
+      expect(y).not.toMatch(/(?:^|[^a-z0-9_\-\u0080-\uffff])(?:-[a-z0-9]+-)?(?:image-set|image|src)\(/);
       for (const u of urlsDoCss(y)) {
-        expect(u.replace(/\\\\/g, '/').trimStart()).not.toMatch(/^(\/\/|[a-z][a-z0-9+.-]*:(?!image\/))/);
+        // O leitor de endereços do navegador apaga tab e quebras de linha.
+        expect(
+          u
+            .replace(/[\t\n\r]/g, '')
+            .replace(/\\/g, '/')
+            .trimStart(),
+        ).not.toMatch(/^(\/\/|[a-z][a-z0-9+.-]*:(?!image\/))/);
       }
     }
   });

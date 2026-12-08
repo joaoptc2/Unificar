@@ -784,6 +784,12 @@ switch ($action) {
         <form method="post" action="<?= core_module_url('admin', ['a' => 'user_perms_save']) ?>">
             <?= Csrf::field() ?>
             <input type="hidden" name="id" value="<?= (int) $user['id'] ?>">
+            <?php // O que a ficha mostrou marcado, por módulo: ao salvar, só
+                  // muda o que o administrador mudou na tela (user_perms_save).
+            foreach ($checked as $slug => $set):
+                $mostradas = array_values(array_intersect(Perms::allKeys($slug), array_keys($set))); ?>
+            <input type="hidden" name="perms_mostradas[<?= core_e($slug) ?>]" value="<?= core_e(implode(',', $mostradas)) ?>">
+            <?php endforeach; ?>
             <?= admin_perm_tree($checked, $inherited, true) ?>
             <div class="d-flex gap-2">
                 <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Salvar permissões</button>
@@ -800,11 +806,76 @@ switch ($action) {
         if (!DB::queryOne('SELECT id FROM users WHERE id = ?', [$id])) {
             core_redirect('index.php?m=admin&a=users');
         }
+        // Salvar a ficha muda SÓ o que o administrador mudou na tela: as caixas
+        // que ele marcou ou desmarcou em relação ao que a ficha mostrou
+        // (perms_mostradas) são aplicadas sobre o efetivo de AGORA. Antes, o
+        // estado inteiro da tela era regravado, e qualquer caixa que a tela
+        // mostrasse desmarcada por engano (o caso do Meu espaço, PM1) ou que
+        // um grupo tivesse ganho depois de a ficha abrir virava negação
+        // individual gravada em silêncio. Formulário sem perms_mostradas
+        // (aberto antes da atualização) segue o comportamento antigo.
+        $mostradasPost = (array) ($_POST['perms_mostradas'] ?? []);
+        // Administrador global: o efetivo é "tudo" por causa do papel, não das
+        // linhas; a ficha avisa que a matriz não vale enquanto ele for admin.
+        // Ali o que a tela mostra continua sendo o estado desejado.
+        $alvoAdmin  = Perms::isGlobalAdmin($id);
+        $concedidas = $revogadas = [];
+        $gravados   = 0;
         foreach (admin_read_perms_post() as $slug => $keys) {
+            $validas = Perms::allKeys($slug);
+            Perms::flush();
+            $antes = array_values(array_intersect($validas, array_keys(Perms::effective($id, $slug))));
+            if (isset($mostradasPost[$slug])) {
+                $mostradas = array_filter(explode(',', (string) $mostradasPost[$slug]), fn ($k) => $k !== '');
+                $marcou    = array_diff($keys, $mostradas);
+                $desmarcou = array_diff($mostradas, $keys);
+                if (!$marcou && !$desmarcou) {
+                    continue; // nada mudou neste módulo: nenhuma linha é regravada
+                }
+                if (!$alvoAdmin) {
+                    $keys = array_values(array_diff(array_unique([...$antes, ...$marcou]), $desmarcou));
+                }
+            }
             Perms::setUserGrants($id, $slug, $keys, Auth::id());
+            $gravados++;
+            $depois = array_values(array_intersect($validas, array_keys(Perms::effective($id, $slug))));
+            if ($c = array_values(array_diff($depois, $antes))) {
+                $concedidas[$slug] = $c;
+            }
+            if ($r = array_values(array_diff($antes, $depois))) {
+                $revogadas[$slug] = $r;
+            }
         }
-        Audit::log('perms.user_update', 'users', (string) $id, null, null, 'admin');
-        Flash::set('success', 'Permissões do usuário atualizadas.');
+        // O registro guarda o que mudou (a revisão das negações antigas não
+        // tinha como saber se uma negação foi intencional).
+        Audit::log('perms.user_update', 'users', (string) $id,
+            ($concedidas || $revogadas) ? ['concedidas' => $concedidas, 'revogadas' => $revogadas] : null, null, 'admin');
+        if (!$concedidas && !$revogadas) {
+            Flash::set('info', $alvoAdmin && $gravados
+                ? 'Permissões individuais gravadas. Enquanto for administrador global, este usuário continua com todas as permissões.'
+                : 'Nenhuma permissão foi alterada.');
+        } else {
+            $resumo = function (array $porModulo): string {
+                $partes = [];
+                foreach ($porModulo as $slug => $chaves) {
+                    $cat = Perms::catalog($slug);
+                    $rotulos = array_map(function (string $k) use ($cat): string {
+                        [$res, $act] = explode('.', $k, 2) + [1 => ''];
+                        return isset($cat[$res]['actions'][$act])
+                            ? ($cat[$res]['label'] ?? $res) . ' — ' . $cat[$res]['actions'][$act]
+                            : $k;
+                    }, $chaves);
+                    $partes[] = (Modules::manifest($slug)['name'] ?? $slug) . ': ' . implode(', ', $rotulos);
+                }
+                return implode('; ', $partes);
+            };
+            $nC = array_sum(array_map('count', $concedidas));
+            $nR = array_sum(array_map('count', $revogadas));
+            Flash::set('success', "Permissões do usuário atualizadas: {$nC} concedida(s), {$nR} revogada(s).");
+            if ($revogadas) {
+                Flash::set('warning', 'Revogadas: ' . $resumo($revogadas) . '.');
+            }
+        }
         core_redirect('index.php?m=admin&a=user_perms&id=' . $id);
         break;
 
@@ -860,7 +931,10 @@ switch ($action) {
             foreach (Perms::grantsOf('group', $id) as $slug => $keys) {
                 foreach ($keys as $key => $allowed) {
                     if ($allowed) {
-                        $checked[$slug][$key] = true;
+                        // Como effective() lê (PM5): uma linha gravada à mão
+                        // como 'RH' / 'Employees.View' concede no 'rh', então
+                        // a caixa aparece marcada — e salvar o grupo a mantém.
+                        $checked[Perms::norm((string) $slug)][Perms::norm((string) $key)] = true;
                     }
                 }
             }

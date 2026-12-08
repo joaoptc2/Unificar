@@ -45,4 +45,30 @@ export const CORPUS_CSS: readonly string[] = [
   'a{x:url(}',
   'url(url(url(url(',
   'a { content: "\\d800" }',
+  // Achados do verificador (D3): o navegador busca estes endereços, que a
+  // regra dos url() não via — string dentro de image-set() e tab (literal ou
+  // \9) dentro de url(), que o leitor de endereços apaga ("/<tab>/host" é
+  // "//host").
+  'a{background-image:image-set("https://terceiro.exemplo/imgset.png" 1x)}',
+  "b{background-image:-webkit-image-set('//terceiro.exemplo/wk.png' 1x)}",
+  'i{background:url("/\t/terceiro.exemplo/tab.png")}',
+  "body{cursor:url('/\\9/terceiro.exemplo/cursor.cur'),auto}",
+  "@font-face{font-family:Vf;src:url('/\\9/terceiro.exemplo/fonte.woff')}",
+  'b{background:url("/\\a/terceiro.exemplo/d.png")}',
+  'b{background:url(/\\d/terceiro.exemplo/d.png)}',
+  'a{background:url("ht\\9tps://terceiro.exemplo/x")}',
+  'a{background:image-set(url("/uploads/a.png") 1x, url("/uploads/b.png") 2x)}',
+  'a{background:IMAGE-SET("/a.png" 1x)}b{color:red}',
+  'a{background:image-set("x" 1x}b{color:red}',
+  'a{background:image-set(/*)*/ "//terceiro.exemplo/x" 1x)}b{color:red}',
+  'a{background:image-set( [ ) ] "//terceiro.exemplo/x" )}b{color:red}',
+  'a{background:image\\-set("//terceiro.exemplo/x" 1x)}',
+  'a{background:\\69 mage-set("//terceiro.exemplo/x" 1x)}',
+  'a{background:src("//terceiro.exemplo/x")}',
+  'a{background:-moz-image("//terceiro.exemplo/x")}',
+  "a{background:url('/up\\9loads/x.png')}",
+  // CSS legítimo que o filtro troca por none (regra da Aparência): SVG sem
+  // base64 e caminho relativo com subpasta fora de uploads/ e assets/.
+  'a{background:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E")}',
+  'a{background:url(img/fundo.png)}',
 ];

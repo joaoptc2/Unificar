@@ -747,8 +747,10 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 - Sino de notificações no topo.
 - Recuperação de senha por e-mail (no PHP, `forgot`/`reset`).
 - Piloto da Intranet: a revisão (última etapa); correções no PHP para fechar
-  os dois lados das divergências D3, D4, D8, D9, D21 e D22; o cabeçalho da
-  capa sobre o conteúdo (R68), a corrigir no PHP e no app novo juntos; PHP
+  os dois lados das divergências D21 e D22 (D3, D4, D8, D9 e D18 já foram
+  corrigidas também no PHP em 07/12/2026, com o ajuste do D3 de 08/12/2026:
+  `piloto-intranet.md`, §4); o cabeçalho da capa sobre o conteúdo (R68), a
+  corrigir no PHP e no app novo juntos; PHP
   8.4 local e na CI para o diferencial exato do sanitizador no HTML
   malformado; Chromium, perfil AppArmor e fontes no VPS, e as medições do PDF
   refeitas lá; o menu da Administração sem a "Configuração dos módulos"

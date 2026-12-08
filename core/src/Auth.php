@@ -14,7 +14,9 @@ namespace Core;
  *
  * Variáveis de sessão definidas no login (superset usado pelos módulos):
  *  user_id, user_name, user_email, user_avatar, hospital_id, hospital_name,
- *  is_global_admin, login_time.
+ *  is_global_admin, login_time. is_global_admin é só uma cópia, atualizada
+ *  a cada requisição por user(): quem decide é isGlobalAdmin(), pela linha
+ *  de users relida do banco.
  */
 final class Auth
 {
@@ -460,7 +462,9 @@ final class Auth
         if (!self::check()) {
             return null;
         }
-        if (self::$cachedUser === null) {
+        // O cache é do usuário da sessão: se o user_id mudou no meio do
+        // request (testes que trocam $_SESSION), a linha é relida.
+        if (self::$cachedUser === null || (int) self::$cachedUser['id'] !== self::id()) {
             // Só consulta a época quando a coluna existe (migração 019). Sem
             // ela, um SELECT com UNIX_TIMESTAMP(password_changed_at) lançava
             // PDOException e derrubava TODA requisição autenticada com a tela
@@ -485,6 +489,10 @@ final class Auth
                 self::$cachedUser = null;
                 Session::destroy();
                 return null;
+            } else {
+                // Mantém a cópia da sessão igual ao banco (para quem ainda a
+                // lê); a decisão de acesso vem da linha relida (isGlobalAdmin).
+                $_SESSION['is_global_admin'] = !empty(self::$cachedUser['is_admin']);
             }
         }
         return self::$cachedUser;
@@ -492,7 +500,13 @@ final class Auth
 
     public static function isGlobalAdmin(): bool
     {
-        return self::check() && !empty($_SESSION['is_global_admin']);
+        // O papel vem da linha de users relida a cada requisição (user()), não
+        // da cópia gravada na sessão no login: rebaixar um administrador tem
+        // de valer na hora — antes ele continuava administrador (e podia se
+        // promover de volta) até o próximo login (PM7). Promover também vale
+        // na hora. O app novo (TS) já fazia assim.
+        $u = self::user();
+        return $u !== null && !empty($u['is_admin']);
     }
 
     public static function requireLogin(): void
