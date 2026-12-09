@@ -276,12 +276,28 @@
     // abertura é um ponto fixo). Só quando ele tem exatamente o mesmo
     // conteúdo do editor (o mesmo Delta: texto, imagens e formatos, a ordem
     // não conta): a abertura também tira espaços do começo e do fim da linha
-    // e junta espaços seguidos (piloto, §11, item 23); nesse caso grava-se o
+    // e junta espaços seguidos (piloto, §11, item 27); nesse caso grava-se o
     // HTML do editor, como antes, e nada do que foi digitado se perde ao
-    // salvar. É o mesmo passo do app novo (htmlParaGravar em
+    // salvar. Nos dois casos, sem o marcador de cursor (withoutCursorMarker,
+    // acima). É o mesmo passo do app novo (htmlParaGravar em
     // webapp/apps/web/src/componentes/editor/quill.ts).
+    //
+    // Uma conta por editor a cada salvar (verificação 2 de 09/12/2026): na
+    // Intranet e em Documentos, o campo do DocEditor.init e a página
+    // (editor.php, doc-form.js, pelo DocEditor.html) pedem o HTML no mesmo
+    // submit, e cada pedido montava outra cópia do Quill — 4 por salvar, com
+    // a capa; num documento de 2000 parágrafos, a página ficava parada cerca
+    // de 2,5 s. Aqui o último resultado de cada editor fica guardado junto
+    // com o HTML do editor de que saiu: o mesmo HTML no editor (nada mudou
+    // entre um pedido e outro), o mesmo resultado, sem nova conta. O Delta
+    // do editor é o do HTML dele (o Quill monta um a partir do outro), e a
+    // conversão só depende dele e da lista branca, que vale a página toda.
+    var savedHtml = new WeakMap();
     function htmlToSave(quill) {
-        var html = quill.root.innerHTML;
+        var raw = quill.root.innerHTML;
+        var saved = savedHtml.get(quill);
+        if (saved && saved.raw === raw) return saved.html;
+        var html = withoutCursorMarker(quill.root, raw);
         var copy;
         try {
             copy = new Quill(document.createElement('div'), {
@@ -291,7 +307,9 @@
         } catch (e) {
             return html;
         }
-        return quill.getContents().diff(copy.getContents()).ops.length === 0 ? copy.root.innerHTML : html;
+        var result = quill.getContents().diff(copy.getContents()).ops.length === 0 ? copy.root.innerHTML : html;
+        savedHtml.set(quill, { raw: raw, html: result });
+        return result;
     }
 
     // Itens da barra. Nome acessível = o título, menos nos seletores cujo

@@ -154,9 +154,55 @@ function estilosComoOQuill(estilo: CSSStyleDeclaration, delta: Delta, scroll: Sc
  *   o complemento fica como garantia e não muda nada quando elas foram lidas.
  * - Por último, a ordem dos formatos lidos do elemento volta a ser a do HTML
  *   de origem (ordemDoHtml, R31).
+ *
+ * Antes de tudo, o marcador de cursor do Quill sai (marcadorDeCursor, abaixo):
+ * um documento gravado com ele antes desta versão abria com um espaço comum
+ * no lugar do U+FEFF — o matchText do Quill troca todo espaço em branco,
+ * U+FEFF incluído, por " " —, e salvar sem mexer gravava esse espaço numa
+ * versão nova (verificação 2 de 09/12/2026). O mesmo passo está no editor do
+ * PHP (convertMatcher em assets/core/doc-editor.js).
  */
 export function complementarFormatos(no: Node, delta: Delta, scroll: Scroll): Delta {
+  if (marcadorDeCursor(no)) return new Delta();
   return ordemDoHtml(no, complementarEstiloEClasses(no, delta, scroll), scroll);
+}
+
+/**
+ * O marcador de cursor do Quill (Cursor em quill/blots/cursor.js: um
+ * `<span class="ql-cursor">` com um U+FEFF): o Quill o põe no editor quando
+ * alguém escolhe um formato (negrito, cor, tamanho...) com o cursor parado,
+ * sem seleção, para guardar o formato até a próxima letra. Não é conteúdo: o
+ * Delta do editor não o conta. Marcador "vazio" = só U+FEFF dentro dele (se o
+ * navegador empurrou texto ou outro nó para dentro, ele fica como está).
+ */
+const CONTEUDO_DO_CURSOR = '﻿';
+function marcadorDeCursor(no: Node): boolean {
+  return (
+    no instanceof HTMLElement &&
+    no.tagName === 'SPAN' &&
+    no.classList.contains('ql-cursor') &&
+    (no.textContent ?? '').replaceAll(CONTEUDO_DO_CURSOR, '') === '' &&
+    no.querySelector('*') === null
+  );
+}
+
+/**
+ * O HTML do editor sem o marcador de cursor (e sem o U+FEFF dele). O marcador
+ * fica no editor até a próxima letra ou o próximo clique: quem escolhia um
+ * formato com o cursor parado e salvava gravava
+ * `<strong><span class="ql-cursor">U+FEFF</span></strong>`; como o Delta do
+ * editor não conta o marcador e a cópia contava, o htmlParaGravar caía no
+ * HTML do editor, com o marcador, e a 1ª reabertura o trocava por um espaço
+ * (versão nova ao salvar sem mexer). O editor não é mexido: o formato
+ * escolhido continua valendo para a próxima letra. O mesmo passo do editor do
+ * PHP (withoutCursorMarker em assets/core/doc-editor.js).
+ */
+function htmlSemCursor(raiz: HTMLElement): string {
+  let html = raiz.innerHTML;
+  for (const cursor of raiz.querySelectorAll('span.ql-cursor')) {
+    html = html.split(cursor.outerHTML).join(cursor.innerHTML.replaceAll(CONTEUDO_DO_CURSOR, ''));
+  }
+  return html;
 }
 
 function complementarEstiloEClasses(no: Node, delta: Delta, scroll: Scroll): Delta {
@@ -313,13 +359,17 @@ export function ordemDoHtml(no: Node, delta: Delta, scroll: Scroll): Delta {
  * mesmo HTML (a forma da abertura é um ponto fixo). Só quando ele tem
  * exatamente o mesmo conteúdo do editor (o mesmo Delta: texto, imagens e
  * formatos, a ordem não conta): a abertura também tira espaços do começo e do
- * fim da linha e junta espaços seguidos (piloto, §11, item 23); nesse caso
+ * fim da linha e junta espaços seguidos (piloto, §11, item 27); nesse caso
  * grava-se o HTML do editor, como antes, e nada do que foi digitado se perde
- * ao salvar. É o mesmo passo do editor do PHP (htmlToSave em
- * assets/core/doc-editor.js, usado por DocEditor.html).
+ * ao salvar. Nos dois casos, sem o marcador de cursor (htmlSemCursor, acima).
+ * É o mesmo passo do editor do PHP (htmlToSave em assets/core/doc-editor.js,
+ * usado por DocEditor.html). Aqui a tela pede o HTML uma vez por editor a
+ * cada salvar (paginas/intranet/Editor.tsx); no PHP, onde o campo do
+ * DocEditor.init e a página o pedem no mesmo submit, o htmlToSave guarda o
+ * último resultado para não fazer a conta duas vezes.
  */
 export function htmlParaGravar(editor: Quill): string {
-  const html = editor.root.innerHTML;
+  const html = htmlSemCursor(editor.root);
   let copia: Quill;
   try {
     copia = new Quill(document.createElement('div'), { modules: { toolbar: false } });
