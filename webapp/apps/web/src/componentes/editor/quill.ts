@@ -47,8 +47,40 @@ function cssDosSeletores(fontes: readonly string[], tamanhos: readonly string[])
   return css;
 }
 
+interface ChavesDeClasse {
+  keys(node: HTMLElement): string[];
+  chavesCompostas?: true;
+}
+
+/**
+ * Fonte e tamanho de nome composto também no modelo do editor (D22,
+ * verificação de 09/12/2026). O Parchment do Quill 2.0.3 tira a chave de cada
+ * classe cortando o último pedaço depois do hífen (ClassAttributor.keys:
+ * "ql-font-times-new-roman" → "ql-font-times-new") e, sem achar o formato,
+ * esquece a fonte do trecho sempre que monta um trecho a partir do elemento —
+ * ao abrir (o complementarFormatos completava só isso) e ao dividir um trecho
+ * na edição. Times New Roman no parágrafo todo e depois cor na 1ª palavra
+ * tirava a fonte do resto do parágrafo na hora, e reabrir conteúdo assim
+ * perdia a fonte ou criava uma versão. Aqui ql-font-* e ql-size-* dão sempre a
+ * chave do formato ("ql-font", "ql-size"); as demais classes, como antes. É o
+ * mesmo passo do editor do PHP (keepCompoundClassKeys em
+ * assets/core/doc-editor.js).
+ */
+function chavesCompostas(): void {
+  const atributo = Parchment.ClassAttributor as unknown as ChavesDeClasse;
+  if (atributo.chavesCompostas) return;
+  atributo.keys = (node: HTMLElement): string[] =>
+    (node.getAttribute('class') ?? '').split(/\s+/).map((nome) => {
+      if (nome.startsWith('ql-font-')) return 'ql-font';
+      if (nome.startsWith('ql-size-')) return 'ql-size';
+      return nome.split('-').slice(0, -1).join('-');
+    });
+  atributo.chavesCompostas = true;
+}
+
 /** registerFormats + injectCss do doc-editor.js, uma vez por tela de editor. */
 export function prepararQuill(fontes: readonly string[], tamanhos: readonly string[]): void {
+  chavesCompostas();
   const fonte = Quill.import('attributors/class/font') as AtributoDeClasse;
   fonte.whitelist = fontes.map(slugFonte);
   Quill.register(fonte as never, true);
@@ -118,6 +150,8 @@ function estilosComoOQuill(estilo: CSSStyleDeclaration, delta: Delta, scroll: Sc
  *   "ql-font-times-new"), não acha o formato e descarta a fonte. No PHP é
  *   igual: reabrir um documento em Times New Roman, Courier New, Segoe UI,
  *   Trebuchet MS ou num tamanho "10.5pt" e salvar perdia a fonte (D22).
+ *   Desde o chavesCompostas (no prepararQuill) o Quill já lê essas classes;
+ *   o complemento fica como garantia e não muda nada quando elas foram lidas.
  * - Por último, a ordem dos formatos lidos do elemento volta a ser a do HTML
  *   de origem (ordemDoHtml, R31).
  */
@@ -180,17 +214,20 @@ const FORMATO_DO_ESTILO = new Map([
 ]);
 
 /**
- * Os formatos que o elemento escreve, na ordem em que aparecem nele: os
- * atributos na ordem do elemento (o `class` antes ou depois do `style`, como
- * estiver), as classes na ordem do atributo `class` e as propriedades na
- * ordem do atributo `style` (o texto do atributo, como o StyleAttributor.keys
- * do Quill: vale com ou sem a CSP), mais os atributos align/dir. O próprio
- * Quill grava o `style` antes do `class` quando a cor ou o fundo vem antes da
- * fonte ou do tamanho num pedaço do trecho (cor no texto todo, depois tamanho
- * na 1ª palavra): ler as classes sempre primeiro trocava essa ordem a cada
- * abertura (verificação de 09/12/2026). Nomes de formato (attrName), sem
- * repetir; ql-font-* e ql-size-* contam pelo prefixo (fonte de nome
- * composto, D22).
+ * Os formatos que o elemento escreve, na ordem em que aparecem nele e na
+ * sequência em que o matchAttributor do Quill os lê: atributos align/dir,
+ * as classes na ordem do atributo `class` e as propriedades na ordem do
+ * atributo `style` (o texto do atributo, como o StyleAttributor.keys do
+ * Quill: vale com ou sem a CSP). Nomes de formato (attrName), sem repetir;
+ * ql-font-* e ql-size-* contam pelo prefixo (fonte de nome composto, D22).
+ *
+ * Classes antes do `style` mesmo quando o elemento traz o `style` primeiro: é
+ * a ordem em que a abertura escreve o trecho. O Quill aplica a cor e o fundo
+ * pelo `style` do elemento (CSSOM) e o Chromium (Chrome, Edge) só põe o
+ * atributo `style` na lista do elemento quando alguém o lê; ao desenhar um
+ * trecho com classe e estilo de uma vez, o `class` entra primeiro, qualquer
+ * que seja a ordem do Delta. Quem decide a ordem do `class` e do `style` no
+ * HTML gravado é o htmlParaGravar, abaixo (verificação de 09/12/2026).
  */
 function ordemNoElemento(el: Element, scroll: Scroll): string[] {
   const ordem: string[] = [];
@@ -202,21 +239,15 @@ function ordemNoElemento(el: Element, scroll: Scroll): string[] {
     const a = scroll.query(chave, Parchment.Scope.ATTRIBUTE);
     return a instanceof Parchment.Attributor ? a.attrName : undefined;
   };
-  for (const { name, value } of Array.from(el.attributes)) {
-    if (name === 'class') {
-      for (const classe of Array.from(el.classList)) {
-        if (classe.startsWith('ql-font-')) anotar('font');
-        else if (classe.startsWith('ql-size-')) anotar('size');
-        else anotar(registrado(classe.split('-').slice(0, -1).join('-')));
-      }
-    } else if (name === 'style') {
-      for (const declaracao of value.split(';')) {
-        const propriedade = declaracao.split(':')[0]!.trim();
-        if (propriedade) anotar(registrado(propriedade) ?? FORMATO_DO_ESTILO.get(propriedade));
-      }
-    } else {
-      anotar(FORMATO_DO_ATRIBUTO.get(name));
-    }
+  for (const { name } of Array.from(el.attributes)) anotar(FORMATO_DO_ATRIBUTO.get(name));
+  for (const classe of Array.from(el.classList)) {
+    if (classe.startsWith('ql-font-')) anotar('font');
+    else if (classe.startsWith('ql-size-')) anotar('size');
+    else anotar(registrado(classe.split('-').slice(0, -1).join('-')));
+  }
+  for (const declaracao of (el.getAttribute('style') ?? '').split(';')) {
+    const propriedade = declaracao.split(':')[0]!.trim();
+    if (propriedade) anotar(registrado(propriedade) ?? FORMATO_DO_ESTILO.get(propriedade));
   }
   return ordem;
 }
@@ -262,24 +293,29 @@ export function ordemDoHtml(no: Node, delta: Delta, scroll: Scroll): Delta {
 
 /**
  * O HTML a gravar: a forma que a próxima abertura vai montar (R31,
- * verificação de 09/12/2026). Ao desenhar o conteúdo, o Quill põe o texto
- * novo dentro do trecho à esquerda e herda os formatos dele, então a ordem
- * das classes e do `style` de um trecho depende do vizinho e da ordem dos
- * cliques: "ql-font-georgia ql-size-14pt" ao lado de um trecho só
- * "ql-size-14pt" voltava como "ql-size-14pt ql-font-georgia" (o mesmo com
- * cor e fundo). Formatar pela barra em ordens comuns e salvar gravava uma
- * forma que a 1ª reabertura trocava: abrir e salvar sem mexer criava uma
- * versão.
+ * verificação de 09/12/2026). Formatar pela barra em ordens comuns e salvar
+ * gravava uma forma que a 1ª reabertura trocava, e abrir e salvar sem mexer
+ * criava uma versão, por dois motivos. (a) Pela barra, cada clique formata o
+ * trecho numa vez e o `style` já está no elemento quando a fonte ou o tamanho
+ * chega: cor no texto todo e depois tamanho na 1ª palavra grava
+ * `<span style="color: …" class="ql-size-14pt">`; a abertura desenha os
+ * formatos do trecho de uma vez e, no Chromium, o `class` entra antes do
+ * `style` (ver ordemNoElemento). (b) Ao desenhar o conteúdo, o Quill põe o
+ * texto novo dentro do trecho à esquerda e herda os formatos dele, então a
+ * ordem das classes e das propriedades do `style` depende do vizinho:
+ * "ql-font-georgia ql-size-14pt" ao lado de um trecho só "ql-size-14pt"
+ * voltava como "ql-size-14pt ql-font-georgia" (o mesmo com cor e fundo).
  *
  * Aqui o HTML do editor passa pelo mesmo caminho da abertura (o do
  * EditorDeDocumento: clipboard.convert do HTML + '<p><br></p>' e
  * setContents), num Quill fora da página com o mesmo complemento da
- * conversão, e o que se grava é o resultado. Só quando ele tem exatamente o
- * mesmo conteúdo do editor (o mesmo Delta: texto, imagens e formatos, a
- * ordem não conta): a abertura também tira espaços do começo e do fim da
- * linha e junta espaços seguidos (piloto, §11, item 23); nesse caso grava-se
- * o HTML do editor, como antes, e nada do que foi digitado se perde ao
- * salvar. É o mesmo passo do editor do PHP (htmlToSave em
+ * conversão, e o que se grava é o resultado: abrir esse resultado monta o
+ * mesmo HTML (a forma da abertura é um ponto fixo). Só quando ele tem
+ * exatamente o mesmo conteúdo do editor (o mesmo Delta: texto, imagens e
+ * formatos, a ordem não conta): a abertura também tira espaços do começo e do
+ * fim da linha e junta espaços seguidos (piloto, §11, item 23); nesse caso
+ * grava-se o HTML do editor, como antes, e nada do que foi digitado se perde
+ * ao salvar. É o mesmo passo do editor do PHP (htmlToSave em
  * assets/core/doc-editor.js, usado por DocEditor.html).
  */
 export function htmlParaGravar(editor: Quill): string {

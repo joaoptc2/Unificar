@@ -27,7 +27,10 @@ SET @padrao := (SELECT id FROM intra_layouts WHERE is_default = 1 AND active = 1
 --    altura do cabeçalho + 4 mm) e termina acima do rodapé: o título da capa
 --    desce e o espaço da capa diminui. Capa sem layout de capa usa o layout de
 --    página (como no PHP de sempre). Uma linha por layout de capa, com quantos
---    documentos o usam na Intranet e no módulo Documentos.
+--    documentos o usam na Intranet e no módulo Documentos. Exceção: layout de
+--    capa cujas margens + cabeçalho e rodapé com altura fixa (+ 4 mm cada)
+--    deixam menos de 40 mm na folha da capa — a capa dele fica como antes (o
+--    texto por baixo do cabeçalho), senão o título sumiria.
 -- ----------------------------------------------------------------------------
 SELECT l.id AS layout_capa, l.name AS layout, l.header_height AS altura_cabecalho_mm,
        l.footer_height AS altura_rodape_mm,

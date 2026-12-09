@@ -26,9 +26,36 @@
         return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     }
 
+    // Fonte e tamanho de nome composto também no modelo do editor (D22,
+    // verificação de 09/12/2026). O Parchment do Quill 2.0.3 tira a chave de
+    // cada classe cortando o último pedaço depois do hífen
+    // (ClassAttributor.keys: "ql-font-times-new-roman" → "ql-font-times-new")
+    // e, sem achar o formato, esquece a fonte do trecho sempre que monta um
+    // trecho a partir do elemento — ao abrir (o keepClassFormats abaixo
+    // completava só isso) e ao dividir um trecho na edição. Times New Roman
+    // no parágrafo todo e depois cor na 1ª palavra tirava a fonte do resto do
+    // parágrafo na hora, e reabrir conteúdo assim perdia a fonte ou criava
+    // uma versão. Aqui ql-font-* e ql-size-* dão sempre a chave do formato
+    // ("ql-font", "ql-size"); as demais classes, como antes. É o mesmo passo
+    // do app novo (prepararQuill em
+    // webapp/apps/web/src/componentes/editor/quill.ts).
+    function keepCompoundClassKeys() {
+        var ClassAttributor = Quill.import('parchment').ClassAttributor;
+        if (!ClassAttributor || ClassAttributor.docEditorCompoundKeys) return;
+        ClassAttributor.keys = function (node) {
+            return (node.getAttribute('class') || '').split(/\s+/).map(function (name) {
+                if (name.indexOf('ql-font-') === 0) return 'ql-font';
+                if (name.indexOf('ql-size-') === 0) return 'ql-size';
+                return name.split('-').slice(0, -1).join('-');
+            });
+        };
+        ClassAttributor.docEditorCompoundKeys = true;
+    }
+
     var registered = false;
     function registerFormats(fonts, sizes) {
         if (registered || !window.Quill) return;
+        keepCompoundClassKeys();
         var Font = Quill.import('attributors/class/font');
         Font.whitelist = fonts.map(fontSlug);
         Quill.register(Font, true);
@@ -75,6 +102,8 @@
     // HTML → Delta lê as classes ql-font-*/ql-size-* pela lista branca do
     // layout e só acrescenta o formato que faltou — o mesmo complemento do app
     // novo (complementarFormatos em webapp/apps/web/src/componentes/editor/quill.ts).
+    // Desde o keepCompoundClassKeys (acima) o Quill já lê essas classes; o
+    // complemento fica como garantia e não muda nada quando elas foram lidas.
     function keepClassFormats(node, delta) {
         if (!node || !node.classList || !node.classList.length) return delta;
         var fonts = Quill.import('attributors/class/font').whitelist || [];
@@ -107,16 +136,20 @@
         return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
     }
 
-    // Os formatos que o elemento escreve, na ordem em que aparecem nele: os
-    // atributos na ordem do elemento (o class antes ou depois do style, como
-    // estiver), as classes na ordem do atributo class e as propriedades na
-    // ordem do atributo style (o texto do atributo, como o StyleAttributor.keys
-    // do Quill), mais os atributos align/dir. O próprio Quill grava o style
-    // antes do class quando a cor ou o fundo vem antes da fonte ou do tamanho
-    // num pedaço do trecho (cor no texto todo, depois tamanho na 1ª palavra):
-    // ler as classes sempre primeiro trocava essa ordem a cada abertura
-    // (verificação de 09/12/2026). Nomes de formato (attrName), sem repetir;
-    // ql-font-* e ql-size-* contam pelo prefixo (fonte de nome composto, D22).
+    // Os formatos que o elemento escreve, na ordem em que aparecem nele e na
+    // sequência em que o matchAttributor do Quill os lê: atributos align/dir,
+    // as classes na ordem do atributo class e as propriedades na ordem do
+    // atributo style (o texto do atributo, como o StyleAttributor.keys do
+    // Quill). Nomes de formato (attrName), sem repetir; ql-font-* e ql-size-*
+    // contam pelo prefixo (fonte de nome composto, D22).
+    // Classes antes do style mesmo quando o elemento traz o style primeiro: é
+    // a ordem em que a abertura escreve o trecho. O Quill aplica a cor e o
+    // fundo pelo style do elemento (CSSOM) e o Chromium (Chrome, Edge) só põe
+    // o atributo style na lista do elemento quando alguém o lê; ao desenhar
+    // um trecho com classe e estilo de uma vez, o class entra primeiro,
+    // qualquer que seja a ordem do Delta. Quem decide a ordem do class e do
+    // style no HTML gravado é o htmlToSave, abaixo (verificação de
+    // 09/12/2026).
     function sourceFormatOrder(el, scroll) {
         var P = Quill.import('parchment'), order = [];
         function add(format) { if (format && order.indexOf(format) === -1) order.push(format); }
@@ -125,21 +158,15 @@
             var a = scroll.query(key, P.Scope.ATTRIBUTE);
             return a instanceof P.Attributor ? a.attrName : null;
         }
-        Array.prototype.forEach.call(el.attributes, function (a) {
-            if (a.name === 'class') {
-                Array.prototype.forEach.call(el.classList, function (c) {
-                    if (c.indexOf('ql-font-') === 0) add('font');
-                    else if (c.indexOf('ql-size-') === 0) add('size');
-                    else add(registered(c.split('-').slice(0, -1).join('-')));
-                });
-            } else if (a.name === 'style') {
-                a.value.split(';').forEach(function (d) {
-                    var prop = d.split(':')[0].trim();
-                    if (prop) add(registered(prop) || ownFormat(STYLE_FORMATS, prop));
-                });
-            } else {
-                add(ownFormat(ATTR_FORMATS, a.name));
-            }
+        Array.prototype.forEach.call(el.attributes, function (a) { add(ownFormat(ATTR_FORMATS, a.name)); });
+        Array.prototype.forEach.call(el.classList, function (c) {
+            if (c.indexOf('ql-font-') === 0) add('font');
+            else if (c.indexOf('ql-size-') === 0) add('size');
+            else add(registered(c.split('-').slice(0, -1).join('-')));
+        });
+        (el.getAttribute('style') || '').split(';').forEach(function (d) {
+            var prop = d.split(':')[0].trim();
+            if (prop) add(registered(prop) || ownFormat(STYLE_FORMATS, prop));
         });
         return order;
     }
@@ -187,30 +214,71 @@
         return new Delta(ops);
     }
 
-    // O passo da conversão HTML → Delta (ao abrir e ao colar): o complemento
-    // das classes (D22) e, por último, a ordem do HTML de origem (R31).
+    // O marcador de cursor do Quill (Cursor em quill/blots/cursor.js: um
+    // <span class="ql-cursor"> com um U+FEFF): o Quill o põe no editor quando
+    // alguém escolhe um formato (negrito, cor, tamanho...) com o cursor parado,
+    // sem seleção, para guardar o formato até a próxima letra. Não é
+    // conteúdo: o Delta do editor não o conta. Marcador "vazio" = só U+FEFF
+    // dentro dele (se o navegador empurrou texto ou outro nó para dentro, ele
+    // fica como está).
+    var CURSOR_CONTENTS = '﻿';
+    function isCursorMarker(node) {
+        return !!node && node.nodeType === 1 && node.tagName === 'SPAN' && node.classList.contains('ql-cursor')
+            && node.textContent.split(CURSOR_CONTENTS).join('') === '' && !node.querySelector('*');
+    }
+
+    // O passo da conversão HTML → Delta (ao abrir e ao colar): o marcador de
+    // cursor sai (verificação 2 de 09/12/2026: um documento gravado com ele
+    // antes desta versão abria com um espaço comum no lugar do U+FEFF — o
+    // matchText do Quill troca todo espaço em branco, U+FEFF incluído, por
+    // " " —, e salvar sem mexer gravava esse espaço numa versão nova); depois,
+    // o complemento das classes (D22) e, por último, a ordem do HTML de origem
+    // (R31). É o mesmo passo do app novo (complementarFormatos em
+    // webapp/apps/web/src/componentes/editor/quill.ts).
     function convertMatcher(node, delta, scroll) {
+        if (isCursorMarker(node)) return new (Quill.import('delta'))();
         return keepSourceOrder(node, keepClassFormats(node, delta), scroll);
     }
 
+    // O HTML do editor sem o marcador de cursor (e sem o U+FEFF dele). O
+    // marcador fica no editor até a próxima letra ou o próximo clique: quem
+    // escolhia um formato com o cursor parado e salvava gravava
+    // <strong><span class="ql-cursor">U+FEFF</span></strong>; como o Delta do
+    // editor não conta o marcador e a cópia contava, o htmlToSave caía no
+    // HTML do editor, com o marcador, e a 1ª reabertura o trocava por um
+    // espaço (versão nova ao salvar sem mexer). O editor não é mexido: o
+    // formato escolhido continua valendo para a próxima letra.
+    function withoutCursorMarker(root, html) {
+        Array.prototype.forEach.call(root.querySelectorAll('span.ql-cursor'), function (span) {
+            html = html.split(span.outerHTML).join(span.innerHTML.split(CURSOR_CONTENTS).join(''));
+        });
+        return html;
+    }
+
     // O HTML a gravar: a forma que a próxima abertura vai montar (R31,
-    // verificação de 09/12/2026). Ao desenhar o conteúdo, o Quill põe o texto
-    // novo dentro do trecho à esquerda e herda os formatos dele, então a
-    // ordem das classes e do style de um trecho depende do vizinho e da
-    // ordem dos cliques: "ql-font-georgia ql-size-14pt" ao lado de um trecho
-    // só "ql-size-14pt" voltava como "ql-size-14pt ql-font-georgia" (o mesmo
-    // com cor e fundo). Formatar pela barra em ordens comuns e salvar gravava
-    // uma forma que a 1ª reabertura trocava: abrir e salvar sem mexer criava
-    // uma versão. Aqui o HTML do editor passa pelo mesmo caminho da abertura
-    // (o que o construtor do Quill faz com o conteúdo do elemento:
+    // verificação de 09/12/2026). Formatar pela barra em ordens comuns e
+    // salvar gravava uma forma que a 1ª reabertura trocava, e abrir e salvar
+    // sem mexer criava uma versão, por dois motivos. (a) Pela barra, cada
+    // clique formata o trecho numa vez e o style já está no elemento quando
+    // a fonte ou o tamanho chega: cor no texto todo e depois tamanho na 1ª
+    // palavra grava <span style="color: …" class="ql-size-14pt">; a abertura
+    // desenha os formatos do trecho de uma vez e, no Chromium, o class entra
+    // antes do style (ver sourceFormatOrder). (b) Ao desenhar o conteúdo, o
+    // Quill põe o texto novo dentro do trecho à esquerda e herda os formatos
+    // dele, então a ordem das classes e das propriedades do style depende do
+    // vizinho: "ql-font-georgia ql-size-14pt" ao lado de um trecho só
+    // "ql-size-14pt" voltava como "ql-size-14pt ql-font-georgia" (o mesmo
+    // com cor e fundo). Aqui o HTML do editor passa pelo mesmo caminho da
+    // abertura (o que o construtor do Quill faz com o conteúdo do elemento:
     // clipboard.convert do HTML + '<p><br></p>' e setContents), num Quill
     // fora da página com o mesmo passo de conversão, e o que se grava é o
-    // resultado. Só quando ele tem exatamente o mesmo conteúdo do editor (o
-    // mesmo Delta: texto, imagens e formatos, a ordem não conta): a abertura
-    // também tira espaços do começo e do fim da linha e junta espaços
-    // seguidos (piloto, §11, item 23); nesse caso grava-se o HTML do editor,
-    // como antes, e nada do que foi digitado se perde ao salvar. É o mesmo
-    // passo do app novo (htmlParaGravar em
+    // resultado: abrir esse resultado monta o mesmo HTML (a forma da
+    // abertura é um ponto fixo). Só quando ele tem exatamente o mesmo
+    // conteúdo do editor (o mesmo Delta: texto, imagens e formatos, a ordem
+    // não conta): a abertura também tira espaços do começo e do fim da linha
+    // e junta espaços seguidos (piloto, §11, item 23); nesse caso grava-se o
+    // HTML do editor, como antes, e nada do que foi digitado se perde ao
+    // salvar. É o mesmo passo do app novo (htmlParaGravar em
     // webapp/apps/web/src/componentes/editor/quill.ts).
     function htmlToSave(quill) {
         var html = quill.root.innerHTML;

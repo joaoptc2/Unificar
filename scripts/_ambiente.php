@@ -42,10 +42,50 @@ const AMB_MARCA_COPIA = 'ambiente.copia_anonimizavel';
 /** Gravada pelo anonimizador ao terminar (data e hora). */
 const AMB_MARCA_ANONIMIZADO = 'ambiente.anonimizado_em';
 
+/**
+ * Fonte e tamanho padrão dos layouts e dos documentos semeados. Sem fonte no
+ * layout e no documento, o editor escolhe a 1ª opção da lista (Arial, 8pt) e
+ * o 1º "Salvar" de um documento semeado grava uma versão nova só por isso.
+ */
+const AMB_FONTE_PADRAO = 'Arial';
+const AMB_TAMANHO_PADRAO = '11pt';
+
 /** Nome de banco aceito (o mesmo do banco-local.php). */
 function amb_nome_valido(string $nome): bool
 {
     return (bool) preg_match('/^[A-Za-z0-9_]{1,64}$/', $nome);
+}
+
+/**
+ * Bancos do servidor cujo nome difere de $nome só nas maiúsculas/minúsculas.
+ * Com lower_case_table_names = 0 (o padrão no Linux) eles são OUTROS bancos,
+ * mas o InnoDB compara os nomes das chaves estrangeiras sem diferenciar
+ * maiúsculas: criar o esquema num deles falha no meio (errno 121) e deixa um
+ * banco pela metade. Nos outros modos, é o mesmo banco escrito de outro jeito.
+ * Os dois scripts recusam: o nome tem de ser escrito como está no servidor.
+ *
+ * @return list<string>
+ */
+function amb_variacoes_de_caixa(PDO $pdo, string $nome): array
+{
+    $achados = [];
+    foreach ($pdo->query('SELECT schema_name FROM information_schema.schemata')->fetchAll(PDO::FETCH_COLUMN) as $b) {
+        if ($b !== $nome && strcasecmp((string) $b, $nome) === 0) {
+            $achados[] = (string) $b;
+        }
+    }
+    return $achados;
+}
+
+/** Nome do portal escrito com outra caixa (ex.: UNIFICAR_TESTES para unificar_testes)? Devolve o nome do portal. */
+function amb_portal_com_outra_caixa(string $nome): ?string
+{
+    foreach (amb_bancos_do_portal() as $p) {
+        if ($p !== $nome && strcasecmp($p, $nome) === 0) {
+            return $p;
+        }
+    }
+    return null;
 }
 
 /**
@@ -158,6 +198,34 @@ function amb_marcado_como_semeado(PDO $pdo, string $banco): bool
     }
     $dados = json_decode($v, true);
     return is_array($dados) && ($dados['banco'] ?? null) === $banco;
+}
+
+/**
+ * A marca no COMENTÁRIO do banco (information_schema.schemata.schema_comment),
+ * gravada por scripts/ambiente-testes.php logo ao criar o banco, antes do
+ * esquema. Ela existe mesmo quando o semeio parou no meio (o banco ficou com
+ * algumas tabelas e sem a marca em `settings`), e é o que deixa o --recriar
+ * zerar esse banco pela metade. Vale só com o nome do próprio banco.
+ */
+function amb_comentario_semeado(string $banco): string
+{
+    return json_encode(['marca' => AMB_MARCA_SEMEADO, 'banco' => $banco, 'script' => 'scripts/ambiente-testes.php'], JSON_UNESCAPED_SLASHES);
+}
+
+function amb_comentario_marca_semeado(PDO $pdo, string $banco): bool
+{
+    try {
+        $st = $pdo->prepare('SELECT schema_comment FROM information_schema.schemata WHERE schema_name = ?');
+        $st->execute([$banco]);
+        $v = $st->fetchColumn();
+    } catch (Throwable) {
+        return false;   // servidor sem comentário de banco (MariaDB < 10.5): só vale a marca em settings
+    }
+    if (!is_string($v) || $v === '') {
+        return false;
+    }
+    $dados = json_decode($v, true);
+    return is_array($dados) && ($dados['marca'] ?? null) === AMB_MARCA_SEMEADO && ($dados['banco'] ?? null) === $banco;
 }
 
 /** O banco foi marcado (à mão) como cópia que pode ser anonimizada, com o nome dele mesmo? */

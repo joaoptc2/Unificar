@@ -5,34 +5,56 @@
  *
  * Uso:
  *   php tests/ambiente/testar.php [--banco=PREFIXO] [--porta=N] [--manter]
- *                                 [--so=semeador,tela,anonimizador]
+ *                                 [--so=semeador,tela,navegador,anonimizador]
  *
  *   --banco   prefixo dos bancos criados e apagados aqui (padrão unificar_teste_ambiente;
- *             são criados <prefixo>_portal, _alheio, _vazio, _sem, _copia...)
- *   --porta   porta do php -S para os testes pela tela (padrão 18740)
+ *             são criados <prefixo>_portal, _alheio, _vazio, _sem, _int, _copia...)
+ *   --porta   porta do php -S para os testes pela tela (padrão 18740; o Moodle
+ *             falso usa a seguinte)
  *   --manter  não apaga os bancos no fim (para inspecionar)
  *
  * Sai 0 quando tudo passa; 1 com a lista do que falhou.
  *
  * O que é conferido:
  *   SEMEADOR — recusa o banco do config.php (pelo valor com e sem a variável
- *   UNIFICAR_DB_NAME), recusa banco alheio mesmo com --recriar, recusa
- *   recriar sem --recriar, aceita banco vazio, --portal-de-testes só com a
- *   marca; semeia; --recriar dá o mesmo resultado (idempotente); os casos das
- *   correções saem como esperado pelas regras DO SISTEMA (vacinas, 29/02,
- *   revisão 31/08 + 6 meses, chamados nos dias 29 a 31, R68, R31); nenhum
- *   CPF fora do padrão 000.000.0XX-XX.
+ *   UNIFICAR_DB_NAME) e o nome dele com outra caixa (UNIFICAR_... no Linux é
+ *   outro banco e o esquema falhava no meio), recusa nome que difere de um
+ *   banco existente só na caixa, recusa banco alheio mesmo com --recriar,
+ *   recusa recriar sem --recriar, aceita banco vazio, --portal-de-testes só
+ *   com a marca; um semeio MORTO no meio do esquema (o processo é derrubado de
+ *   verdade) é reconhecido e zerado pelo --recriar; semeia; --recriar dá o
+ *   mesmo resultado (idempotente); os casos das correções saem como esperado
+ *   pelas regras DO SISTEMA (vacinas, 29/02, revisão 31/08 + 6 meses,
+ *   chamados nos dias 29 a 31, R68, R31); layouts e documentos com fonte e
+ *   tamanho; nenhum CPF fora do padrão 000.000.0XX-XX.
  *   TELA — com o PHP de verdade (php -S): cada perfil entra com a sua senha
  *   e percorre as páginas do menu de cada módulo sem erro de PHP; quem não
  *   pode, não entra (sem acesso, leitor da Intranet, conta do Moodle sem
- *   Moodle, conta desativada); a conta CPF + nascimento cai na troca de senha.
+ *   Moodle, conta desativada); a conta CPF + nascimento cai na troca de senha;
+ *   os roteiros do guia que dependem dos dados semeados (pedido de férias da
+ *   Gabriela em 29/02/2032; o que o leitor da Intranet vê) funcionam como o
+ *   guia diz.
+ *   NAVEGADOR — no Chromium do Playwright do webapp, com o Quill 2.0.3 local
+ *   (tests/ambiente/navegador.mjs): cada documento semeado da Intranet e do
+ *   Documentos é aberto e salvo sem mexer, duas vezes — nenhuma versão nova
+ *   (o que os testadores conferem no R31) —, e um documento novo nasce com a
+ *   fonte e o tamanho do layout. Precisa do webapp instalado (pnpm install
+ *   --frozen-lockfile --offline); sem ele, FALHA (para não passar sem rodar,
+ *   tire "navegador" do --so de propósito).
  *   ANONIMIZADOR — recusa o banco do portal e banco sem a marca de cópia; o
  *   catálogo cobre TODA coluna de texto de TODA tabela do esquema; numa cópia
- *   do banco semeado com um valor MARCADO em cada coluna de texto (uma linha
- *   nova por tabela), a prévia não grava nada nem mostra valor, e depois do
- *   --aplicar uma varredura em todas as colunas de texto de todas as tabelas
- *   não acha nenhum valor marcado, nem CPF, nome ou nascimento semeados;
- *   senhas = senha de teste; tabela nova com dado pessoal faz recusar.
+ *   do banco semeado com um valor MARCADO em TODAS as colunas de texto de
+ *   TODAS as tabelas (uma linha nova por tabela, sem olhar o catálogo —
+ *   inclusive denúncias, chat e auditoria), a prévia não grava nada nem
+ *   mostra valor, e depois do --aplicar as colunas onde sobrou valor marcado
+ *   são EXATAMENTE as da lista revisada e congelada aqui (MANTER_REVISADO);
+ *   nem CPF, nome ou nascimento semeados sobram; as datas de cada funcionário
+ *   andam todas o mesmo tanto (intervalos mantidos) e nenhuma fica igual;
+ *   cargo/setor, gênero e contrato são embaralhados; atestados, advertências,
+ *   elogios, pontuações e salários saem; a Busca Fonada tem datas deslocadas
+ *   e procedimento trocado; configurações: só chaves exatas conhecidas (uma
+ *   chave desconhecida sob cada prefixo antigo sai); senhas = senha de teste;
+ *   tabela nova com dado pessoal faz recusar.
  */
 
 declare(strict_types=1);
@@ -48,7 +70,7 @@ $opt = getopt('', ['banco:', 'porta:', 'manter', 'so:']);
 $P = (string) ($opt['banco'] ?? 'unificar_teste_ambiente');
 $PORTA = (int) ($opt['porta'] ?? 18740);
 $MANTER = isset($opt['manter']);
-$SO = isset($opt['so']) ? explode(',', (string) $opt['so']) : ['semeador', 'tela', 'anonimizador'];
+$SO = isset($opt['so']) ? explode(',', (string) $opt['so']) : ['semeador', 'tela', 'navegador', 'anonimizador'];
 if (!preg_match('/^[a-z0-9_]{1,40}$/', $P)) {
     fwrite(STDERR, "--banco: prefixo inválido\n");
     exit(2);
@@ -162,9 +184,18 @@ function registrar(string ...$bancos): void
 // ===========================================================================
 
 $SEM = $P . '_sem';
-registrar($P . '_portal', $P . '_alheio', $P . '_vazio', $SEM, $P . '_outro', $P . '_copia');
+$INT = $P . '_int';
+registrar($P . '_portal', $P . '_alheio', $P . '_vazio', $SEM, $INT, $P . '_outro', $P . '_copia',
+    strtoupper($P . '_portal'), strtoupper($P . '_vazio'));
 
-if (in_array('semeador', $SO, true) || in_array('tela', $SO, true) || in_array('anonimizador', $SO, true)) {
+/** Os bancos do servidor com exatamente este nome (sem a comparação sem maiúsculas do information_schema). */
+function banco_existe_exato(string $b): bool
+{
+    global $srv;
+    return in_array($b, $srv->query('SELECT schema_name FROM information_schema.schemata')->fetchAll(PDO::FETCH_COLUMN), true);
+}
+
+if (in_array('semeador', $SO, true) || in_array('tela', $SO, true) || in_array('navegador', $SO, true) || in_array('anonimizador', $SO, true)) {
     secao('Semeador: recusas');
 
     banco_sentinela($P . '_portal');
@@ -189,6 +220,16 @@ if (in_array('semeador', $SO, true) || in_array('tela', $SO, true) || in_array('
     [$rc, , $err] = semear($P . '_portal', ['--portal-de-testes']);
     ok($rc === 0 && amb_marcado_como_semeado($srv, $P . '_portal'), 'banco do portal vazio (o do provisionar.sh no servidor de testes): com --portal-de-testes, semeia' . ($rc ? " — {$err}" : ''));
 
+    // O nome do portal em maiúsculas passava por "é o portal" (comparação sem
+    // maiúsculas), mas no Linux é OUTRO banco: o esquema falhava no meio
+    // (errno 121 nas chaves estrangeiras) e deixava um banco pela metade.
+    $maiusc = strtoupper($P . '_portal');
+    $tabelasPortal = amb_qtd_tabelas($srv, $P . '_portal');
+    [$rc, , $err] = semear($maiusc, ['--recriar', '--portal-de-testes']);
+    ok($rc === 1 && str_contains($err, 'só nas maiúsculas') && !banco_existe_exato($maiusc)
+        && amb_qtd_tabelas($srv, $P . '_portal') === $tabelasPortal && amb_marcado_como_semeado($srv, $P . '_portal'),
+        'nome do portal em MAIÚSCULAS com --portal-de-testes: recusa, não cria banco nenhum e o portal fica intacto' . ($rc !== 1 ? " — rc {$rc}: {$err}" : ''));
+
     banco_sentinela($P . '_alheio');
     [$rc, , $err] = semear($P . '_alheio');
     ok($rc === 1 && str_contains($err, 'não foi criado por este script'), 'recusa banco existente que não foi criado pelo script');
@@ -202,6 +243,50 @@ if (in_array('semeador', $SO, true) || in_array('tela', $SO, true) || in_array('
     $srv->exec("CREATE DATABASE `{$P}_vazio` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
     [$rc, $out, $err] = semear($P . '_vazio');
     ok($rc === 0, 'aceita banco que existe vazio (criado pela TI)' . ($rc ? " — {$err}" : ''));
+    [$rc, , $err] = semear(strtoupper($P . '_vazio'));
+    ok($rc === 1 && str_contains($err, 'só nas maiúsculas') && !banco_existe_exato(strtoupper($P . '_vazio')),
+        'nome que difere de um banco existente (o recém-semeado) só na caixa: recusa e não cria nada');
+
+    secao('Semeador: semeio que para no meio');
+    // O semeador roda num grupo de processos próprio (setsid) e é derrubado,
+    // junto com o banco-local.php, quando o esquema já tem algumas tabelas —
+    // como uma queda de energia ou um Ctrl+C no meio.
+    apagar_banco($INT);
+    $envInt = getenv();
+    unset($envInt['UNIFICAR_DB_NAME']);
+    $envInt['UNIFICAR_CONFIG'] = $CONFIG;
+    $pInt = proc_open(['setsid', PHP_BINARY, 'scripts/ambiente-testes.php', $INT],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipesInt, $RAIZ, $envInt);
+    $pidInt = (int) proc_get_status($pInt)['pid'];
+    $derrubou = false;
+    for ($i = 0; $i < 3000; $i++) {
+        if (banco_existe_exato($INT) && amb_qtd_tabelas($srv, $INT) >= 3) {
+            posix_kill(-$pidInt, SIGKILL);
+            $derrubou = true;
+            break;
+        }
+        if (!proc_get_status($pInt)['running']) {
+            break;
+        }
+        usleep(5000);
+    }
+    proc_close($pInt);
+    $tInt = banco_existe_exato($INT) ? amb_qtd_tabelas($srv, $INT) : 0;
+    ok($derrubou && $tInt > 0 && !amb_marcado_como_semeado($srv, $INT),
+        "semeio derrubado no meio do esquema: o banco ficou pela metade ({$tInt} tabela(s), sem a marca em settings)");
+    [$rc, , $err] = semear($INT);
+    ok($rc === 1 && str_contains($err, 'parou no meio') && str_contains($err, '--recriar'),
+        'banco pela metade, sem --recriar: recusa e diz para rodar com --recriar' . ($rc !== 1 || !str_contains($err, 'parou no meio') ? " — {$err}" : ''));
+    [$rc, , $err] = semear($INT, ['--recriar']);
+    ok($rc === 0 && amb_marcado_como_semeado($srv, $INT), 'banco pela metade, com --recriar: zera e semeia' . ($rc ? " — {$err}" : ''));
+    apagar_banco($INT);
+    banco_sentinela($INT);
+    // A mesma marca que o semeador grava no comentário, mas com o nome de outro banco (veio de outro lugar).
+    $srv->exec("ALTER DATABASE `{$INT}` COMMENT " . $srv->quote(json_encode(['marca' => 'ambiente.testes', 'banco' => $P . '_outro_nome',
+        'script' => 'scripts/ambiente-testes.php'], JSON_UNESCAPED_SLASHES)));
+    [$rc, , $err] = semear($INT, ['--recriar']);
+    ok($rc === 1 && sentinela_intacta($INT), 'a marca do comentário com o nome de OUTRO banco não vale (banco alheio fica intacto)');
+    apagar_banco($INT);
 
     secao('Semeador: semear, recusar sem --recriar, recriar igual');
     apagar_banco($SEM);
@@ -257,6 +342,9 @@ if (in_array('semeador', $SO, true) || in_array('tela', $SO, true) || in_array('
     ok(($c['os_meses'] ?? 0) === 6, 'chamados em 6 meses seguidos (painel "OS por mês")');
     ok(!empty($c['r68']), 'Intranet: documento com capa de layout com cabeçalho (R68)');
     ok(!empty($c['r31']), 'Intranet: trecho com cor e fundo no mesmo span (R31)');
+    ok(($c['sem_fonte'] ?? -1) === 0 && !empty($c['capa_vazia_nula']),
+        'layouts, documentos e versões com fonte e tamanho; capa sem conteúdo próprio gravada como o editor grava (NULL)');
+    ok(($c['versoes_diferentes'] ?? 0) >= 2, 'Intranet: o documento com histórico tem versões com conteúdos diferentes (há o que comparar e restaurar)');
     ok(($c['escalas_29_31'] ?? 0) > 0 && ($c['agenda'] ?? 0) > 0 && ($c['chat'] ?? 0) > 0 && ($c['plano'] ?? 0) > 0 && ($c['busca_fonada'] ?? 0) >= 5,
         'escalas (inclui 29 a 31), agenda, chat, planejamento e Busca Fonada semeados');
     ok(($c['busca_fonada_alerta'] ?? 0) >= 1, 'Busca Fonada: há caso com sinais de infecção (AVISAR CCIH)');
@@ -476,6 +564,41 @@ if (in_array('tela', $SO, true) && amb_banco_existe($srv, $SEM)) {
         [, $corpo] = $c->entrar('00000000949', '08081993');
         ok(str_contains($corpo, 'Credenciais inválidas') || str_contains($corpo, 'desativad'), 'conta desativada (funcionária desligada) não entra');
 
+        // Guia, seção 5: "para testar o pedido de novo, entre como Gabriela e
+        // peça férias começando em 29/02/2032". O pedido de 29/02/2028 já
+        // está semeado: pedir o mesmo período de novo é recusado.
+        $gab = (int) $srv->query("SELECT id FROM `{$SEM}`.rh_employees WHERE cpf = '" . amb_cpf(7) . "'")->fetchColumn();
+        $c = new Cliente($base, $TMP);
+        [, , $url] = $c->entrar('000.000.007-87', '31121991');
+        $c->req('index.php?m=auth&a=security&force=1');
+        [, $pag] = $c->req('index.php?m=auth&a=password_save', ['_csrf_token' => $c->csrf, 'new_password' => 'Gabi@Teste26', 'confirm_password' => 'Gabi@Teste26']);
+        $c->req('index.php?m=rh&page=my');
+        [, $pag] = $c->req('index.php?m=rh&page=vacations&action=request',
+            ['_csrf_token' => $c->csrf, 'start_date' => '2028-02-29', 'end_date' => '2028-03-14', 'sold_days' => 0, 'notes' => 'Teste do guia']);
+        ok(str_contains($pag, 'já possui férias'), 'Gabriela: pedir de novo as férias de 29/02/2028 (já semeadas) é recusado — o guia não pode mandar pedir essa data');
+        $c->req('index.php?m=rh&page=my');
+        [, $pag] = $c->req('index.php?m=rh&page=vacations&action=request',
+            ['_csrf_token' => $c->csrf, 'start_date' => '2032-02-29', 'end_date' => '2032-03-14', 'sold_days' => 0, 'notes' => 'Teste do guia']);
+        $per = $srv->query("SELECT period_start FROM `{$SEM}`.rh_vacations WHERE employee_id = {$gab} AND start_date = '2032-02-29'")->fetchColumn();
+        ok(str_contains($pag, 'enviada para aprovação') && $per === '2031-02-28',
+            'guia, seção 5: Gabriela pede férias começando em 29/02/2032 e o período aquisitivo gravado começa em 28/02/2031' . ($per !== '2031-02-28' ? " (gravou: " . var_export($per, true) . ')' : ''));
+
+        // Guia, seção 4: o leitor da Intranet lê e exporta TAMBÉM os rascunhos
+        // (o módulo mostra todos a quem tem documents.view); não abre editor nem histórico.
+        $rasc = (int) $srv->query("SELECT id FROM `{$SEM}`.intra_documents WHERE status = 'draft' LIMIT 1")->fetchColumn();
+        $c = new Cliente($base, $TMP);
+        $c->entrar('teste.intranet.leitor', AMB_SENHA_TESTE);
+        [, $lista] = $c->req('index.php?m=intranet&page=documents');
+        $st = [];
+        foreach (['view', 'print', 'editor', 'history'] as $pg) {
+            [$st[$pg], $corpoPg] = $c->req("index.php?m=intranet&page={$pg}&id={$rasc}");
+            $temTexto[$pg] = str_contains($corpoPg, 'Este trecho tem cor de texto');
+        }
+        ok(str_contains($lista, 'Cor e fundo no mesmo trecho') && $st['view'] === 200 && $temTexto['view'] && $st['print'] === 200
+            && $st['editor'] === 403 && $st['history'] === 403,
+            'guia, seção 4: o leitor da Intranet vê o rascunho na lista e o abre em ver/imprimir; editor e histórico dão 403 ('
+            . implode(', ', array_map(fn ($k, $v) => "{$k} {$v}", array_keys($st), $st)) . ')');
+
         // Login pelo Moodle com o Moodle FALSO (tests/ambiente/moodle-falso.php) — nunca o da produção.
         $cfgMoodle = $TMP . '/config-moodle.php';
         file_put_contents($cfgMoodle, '<?php $c = require ' . var_export($CONFIG, true) . '; $c["moodle"] = ["enabled" => true, '
@@ -513,14 +636,161 @@ if (in_array('tela', $SO, true) && amb_banco_existe($srv, $SEM)) {
 }
 
 // ===========================================================================
+// NAVEGADOR (abrir e salvar sem mexer, com o editor de verdade)
+// ===========================================================================
+
+/** Roda tests/ambiente/navegador.mjs. @return array<string,mixed> o JSON dele, ou ['erro' => ...] */
+function navegador(array $pedido): array
+{
+    global $RAIZ, $PORTA;
+    $p = @proc_open(['node', $RAIZ . '/tests/ambiente/navegador.mjs', "http://127.0.0.1:{$PORTA}", json_encode($pedido)],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $RAIZ);
+    if (!is_resource($p)) {
+        return ['erro' => 'node não encontrado'];
+    }
+    $out = (string) stream_get_contents($pipes[1]);
+    $err = (string) stream_get_contents($pipes[2]);
+    $rc = proc_close($p);
+    $linhas = array_values(array_filter(explode("\n", trim($out))));
+    $j = json_decode((string) end($linhas), true);
+    if (!is_array($j)) {
+        return ['erro' => "navegador.mjs saiu com {$rc}: " . substr(trim($err . ' ' . $out), 0, 400)];
+    }
+    return $j;
+}
+
+if (in_array('navegador', $SO, true) && amb_banco_existe($srv, $SEM)) {
+    secao('Navegador: abrir e salvar cada documento semeado sem mexer (Chromium + Quill 2.0.3 do webapp)');
+    $versoes = fn () => $srv->query("SELECT CONCAT(
+            (SELECT GROUP_CONCAT(CONCAT(id, ':', current_version) ORDER BY id) FROM `{$SEM}`.intra_documents), '|',
+            (SELECT COUNT(*) FROM `{$SEM}`.intra_document_versions), '|',
+            (SELECT GROUP_CONCAT(CONCAT(id, ':', current_version) ORDER BY id) FROM `{$SEM}`.doc_documents), '|',
+            (SELECT COUNT(*) FROM `{$SEM}`.doc_document_versions))")->fetchColumn();
+    $intra = array_map('intval', $srv->query("SELECT id FROM `{$SEM}`.intra_documents ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+    $docs = array_map('intval', $srv->query("SELECT id FROM `{$SEM}`.doc_documents WHERE source = 'editor' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+    $layout = $srv->query("SELECT default_font, default_font_size FROM `{$SEM}`.intra_layouts WHERE is_default = 1 ORDER BY id LIMIT 1")->fetch();
+    $antes = $versoes();
+    subir_servidor($SEM);
+    try {
+        $rI = navegador(['login' => 'teste.intranet.editor', 'senha' => AMB_SENHA_TESTE, 'novo_intranet' => true,
+            'alvos' => array_map(fn ($id) => ['modulo' => 'intranet', 'id' => $id, 'vezes' => 2], $intra)]);
+        $rD = navegador(['login' => 'teste.qualidade', 'senha' => AMB_SENHA_TESTE,
+            'alvos' => array_map(fn ($id) => ['modulo' => 'documentos', 'id' => $id, 'vezes' => 2], $docs)]);
+    } finally {
+        parar_servidor();
+    }
+    $erro = $rI['erro'] ?? $rD['erro'] ?? null;
+    if (ok($erro === null, 'o navegador rodou' . ($erro !== null ? " — {$erro}" : ''))) {
+        $res = array_merge($rI['resultados'] ?? [], $rD['resultados'] ?? []);
+        $semQuill = array_filter($res, fn ($r) => empty($r['quill']));
+        ok($res !== [] && $semQuill === [], count($res) . ' abertura(s), todas com o editor Quill carregado (não o campo de texto de reserva)');
+        $mudou = array_filter($res, fn ($r) => $r['modulo'] === 'intranet'
+            ? !str_contains((string) $r['aviso'], 'sem alterações')
+            : (!str_contains((string) $r['aviso'], 'atualizado com sucesso') || str_contains((string) $r['aviso'], 'Nova versão')));
+        ok($mudou === [], 'abrir e salvar sem mexer: nenhum documento da Intranet (' . count($intra) . ') nem do Documentos (' . count($docs)
+            . ') registra versão nova, nem na 1ª nem na 2ª vez' . ($mudou ? ' — ' . implode('; ', array_map(fn ($r) => "{$r['modulo']} {$r['id']} abertura {$r['abertura']}: {$r['aviso']}", $mudou)) : ''));
+        ok($versoes() === $antes, 'o banco não ganhou versão nenhuma (contagem e versão atual de cada documento iguais)');
+        $fora = array_filter($res, fn ($r) => $r['fonte'] !== $layout['default_font'] || $r['tamanho'] !== $layout['default_font_size']);
+        ok($fora === [], "cada documento abre com a fonte e o tamanho do layout ({$layout['default_font']} {$layout['default_font_size']})");
+        $novo = $rI['novo'] ?? [];
+        ok(($novo['fonte'] ?? null) === $layout['default_font'] && ($novo['tamanho'] ?? null) === $layout['default_font_size'],
+            'documento novo da Intranet nasce com a fonte e o tamanho padrão do layout (' . ($novo['fonte'] ?? '?') . ' ' . ($novo['tamanho'] ?? '?') . ')');
+        $errosPag = array_merge($rI['erros_da_pagina'] ?? [], $rD['erros_da_pagina'] ?? []);
+        ok($errosPag === [], 'nenhum erro de JavaScript nas páginas' . ($errosPag ? ': ' . implode(' | ', array_slice($errosPag, 0, 3)) : ''));
+    }
+}
+
+// ===========================================================================
 // ANONIMIZADOR
 // ===========================================================================
+
+/**
+ * As colunas de texto em que um valor marcado PODE sobrar depois do --aplicar
+ * — a lista revisada à mão e congelada aqui, de propósito fora do catálogo do
+ * script: estrutura do sistema e dado institucional (nomes de setores,
+ * equipamentos, layouts, catálogos, títulos de documentos...). As que levam
+ * texto livre digitado também estão em REVISAR_A_MAO, no script, para a TI
+ * revisar à mão antes de liberar a cópia. Mudou o catálogo? Reveja esta lista
+ * coluna a coluna; nunca a copie do catálogo.
+ */
+const MANTER_REVISADO = [
+    'brand_themes' => 'description name values_json',
+    'chat_channel_categories' => 'name',
+    'chat_custom_emojis' => 'name',
+    'chat_teams' => 'color',
+    'doc_document_acknowledgments' => 'document_status',
+    'doc_document_categories' => 'description icon name',
+    'doc_document_history' => 'event from_status summary to_status',
+    'doc_document_versions' => 'file_type font_family font_size mime_type',
+    'doc_documents' => 'category document_code file_type font_family font_size issuing_body legal_basis mime_type title',
+    'doc_hospitals' => 'address cnpj name phone',
+    'doc_indicator_actions' => 'title',
+    'doc_indicator_variables' => 'code label unit',
+    'doc_indicators' => 'accreditation benchmark_source category description formula goal name template_slug unit variables',
+    'doc_sectors' => 'code description name',
+    'enf_cirurgias' => 'contato60_resultado contato90_resultado contato_resultado',
+    'enf_procedimentos' => 'nome',
+    'enf_tentativas' => 'resultado',
+    'intra_document_versions' => 'font_family font_size title',
+    'intra_documents' => 'font_family font_size title',
+    'intra_layouts' => 'background_path cover_background_path cover_html custom_css default_font default_font_size description font_sizes fonts footer_html header_html logo_path name page_size',
+    'man_cleaning_executions' => 'checked_items',
+    'man_cleaning_schedules' => 'checklist_items instructions title',
+    'man_equipment' => 'asset_code code description manufacturer model name serial_number',
+    'man_equipment_calibrations' => 'responsible_body',
+    'man_equipment_categories' => 'description name',
+    'man_hospitals' => 'address city cnpj name phone state',
+    'man_inspection_routes' => 'description locations title',
+    'man_maintenance_plans' => 'description title',
+    'man_os_attachments' => 'type',
+    'man_os_checklists' => 'items title',
+    'man_os_history' => 'action',
+    'man_parts' => 'code description location name supplier unit',
+    'man_qr_locations' => 'description name',
+    'man_sectors' => 'description name',
+    'man_service_orders' => 'checklist_checked os_number',
+    'man_technicians' => 'specialty',
+    'meu_eventos' => 'cor',
+    'meu_formulario_campos' => 'ajuda opcoes rotulo',
+    'meu_formularios' => 'titulo',
+    'meu_notas' => 'cor',
+    'meu_tarefas' => 'origem',
+    'modules' => 'custom_icon icon label name slug',
+    'permission_grants' => 'module_slug perm_key',
+    'plan_board_cards' => 'color labels',
+    'plan_board_columns' => 'color name',
+    'plan_boards' => 'labels name',
+    'plan_diagram_versions' => 'title',
+    'plan_diagrams' => 'title',
+    'plan_plan_items' => 'indicator title where_text',
+    'plan_plans' => 'sector title',
+    'plan_templates' => 'data description icon name',
+    'rh_candidates' => 'area',
+    'rh_departments' => 'description name',
+    'rh_employee_vaccines' => 'dose_label manufacturer result',
+    'rh_employees' => 'regional_council',
+    'rh_job_positions' => 'description title',
+    'rh_onboarding_template_items' => 'description responsible_role title',
+    'rh_onboarding_templates' => 'name',
+    'rh_recruitment_jobs' => 'description requirements title',
+    'rh_recruitment_steps' => 'description name',
+    'rh_rewards' => 'description name',
+    'rh_schedules' => 'color',
+    'rh_shift_templates' => 'color name',
+    'rh_survey_questions' => 'help_text options question',
+    'rh_surveys' => 'description title',
+    'rh_training_catalog' => 'category description title',
+    'rh_vaccines' => 'dose_min_from_first_days dose_min_gap_days dose_schedule_days key name notes schedule serology sources target validity_rule',
+    'schema_migrations' => 'filename notes',
+    'user_groups' => 'description name',
+    'user_module_access' => 'module_slug role',
+];
 
 /** Colunas de texto (nome => info) das tabelas de verdade de um banco. */
 function colunas_texto(string $b): array
 {
     global $srv;
-    $st = $srv->prepare("SELECT c.table_name t, c.column_name c, c.data_type d, c.character_maximum_length l, c.is_nullable n, c.column_type ct, c.extra x
+    $st = $srv->prepare("SELECT c.table_name t, c.column_name c, c.data_type d, c.character_maximum_length l, c.is_nullable n, c.column_type ct, c.extra x, c.column_key k
                            FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
                           WHERE c.table_schema = ? AND t.table_type = 'BASE TABLE' ORDER BY c.table_name, c.ordinal_position");
     $st->execute([$b]);
@@ -592,6 +862,15 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
         }
     }
     ok($suspeitos === [], '"manter" sem coluna com cara de dado pessoal fora da lista justificada' . ($suspeitos ? ': ' . implode(', ', $suspeitos) : ''));
+    $revisarErrado = array_values(array_filter(array_keys($cat['revisar_a_mao'] ?? []), function (string $tc) use ($cat) {
+        [$t, $c] = explode('.', $tc) + [1 => ''];
+        return !isset($cat['tabelas'][$t]['manter'][$c]);
+    }));
+    ok(($cat['revisar_a_mao'] ?? []) !== [] && $revisarErrado === [], 'a lista "revisar à mão" só cita colunas que ficam (manter)'
+        . ($revisarErrado ? ': ' . implode(', ', $revisarErrado) : ''));
+    $chavesCfg = $cat['config_manter']['settings']['chaves'] ?? [];
+    $prefixoNaLista = array_filter($chavesCfg, fn ($k) => str_ends_with((string) $k, '.') || str_ends_with((string) $k, '_'));
+    ok($chavesCfg !== [] && $prefixoNaLista === [], 'configurações que ficam: só chaves exatas (nenhum prefixo)' . ($prefixoNaLista ? ': ' . implode(', ', $prefixoNaLista) : ''));
 
     secao('Anonimizador: recusas');
     banco_sentinela($P . '_portal');
@@ -617,9 +896,29 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     ok($rc === 1, 'recusa marca de cópia com o nome de outro banco (veio num dump)');
     $srv->exec("UPDATE `{$COPIA}`.settings SET setting_value = '{$COPIA}' WHERE setting_key = 'ambiente.copia_anonimizavel'");
 
-    secao('Anonimizador: um valor marcado em cada coluna de texto');
-    // Uma linha nova por tabela com um valor marcado em cada coluna de texto
-    // que o catálogo manda trocar (e em todas, nas tabelas que ele apaga).
+    // Configurações: chaves desconhecidas sob cada prefixo que a versão
+    // anterior mantinha inteiro (têm de sair) e chaves exatas conhecidas (ficam).
+    $cfgDesconhecidas = ['backup.destino_senha', 'security.token_api', 'enf.email_ccih', 'chat.webhook_url', 'mail.layout.assinatura',
+        'rh.birthdays.intro_html', 'brand.login_message', 'brand.custom_css', 'brand.unit.1.login_message', 'cleanup.x_extra',
+        'cron.x_extra', 'notifications.poll_x', 'seguranca.x_extra', 'ambiente.x_extra', 'ia.chave', 'mail.pass'];
+    $cfgConhecidas = ['brand.primary' => '#123456', 'backup.keep_daily' => '9', 'security.session_epoch' => '1234567890',
+        'brand.unit.2.name' => 'Unidade 2 (teste)', 'enf.resultados_encerram' => '1'];
+    $insCfg = $srv->prepare("INSERT INTO `{$COPIA}`.settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+    foreach ($cfgDesconhecidas as $i => $k) {
+        $insCfg->execute([$k, 'QXZ9' . sprintf('%04d', $i)]);
+    }
+    foreach ($cfgConhecidas as $k => $v) {
+        $insCfg->execute([$k, $v]);
+    }
+
+    secao('Anonimizador: um valor marcado em TODAS as colunas de texto de TODAS as tabelas');
+    // Uma linha nova por tabela, com um valor marcado em CADA coluna de texto,
+    // sem olhar o catálogo do script (inclusive denúncias, chat e auditoria):
+    // se uma coluna ou tabela sensível for reclassificada como "manter", a
+    // marca sobra e a comparação com a lista revisada (MANTER_REVISADO, no fim
+    // deste arquivo) falha. Chaves estrangeiras apontam para linhas que
+    // existem (ou ficam vazias), e as linhas marcadas saem depois da
+    // conferência, para a cópia continuar abrindo na tela.
     $cols = colunas_texto($COPIA);
     $checks = [];
     foreach ($srv->query("SELECT table_name, constraint_name, check_clause FROM information_schema.check_constraints WHERE constraint_schema = '{$COPIA}'")->fetchAll() as $ck) {
@@ -628,43 +927,46 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
             $checks[$ck['table_name']][$mm[1]] = true;
         }
     }
+    $fks = [];
+    foreach ($srv->query("SELECT table_name, column_name, referenced_table_name, referenced_column_name FROM information_schema.key_column_usage
+                           WHERE table_schema = '{$COPIA}' AND referenced_table_name IS NOT NULL")->fetchAll() as $fk) {
+        $fk = array_change_key_case($fk, CASE_LOWER);
+        $fks[$fk['table_name']][$fk['column_name']] = [$fk['referenced_table_name'], $fk['referenced_column_name']];
+    }
     $marcas = [];       // [tabela, coluna, marca]
+    $inseridos = [];    // [tabela, [coluna da chave primária => valor]]
     $n = 0;
     $srv->exec('SET FOREIGN_KEY_CHECKS = 0');
     $srv->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES'");
     $falhouInserir = [];
     foreach ($cols as $t => $cc) {
-        $def = $cat['tabelas'][$t] ?? null;
-        if ($def === null) {
-            continue;
-        }
-        $apaga = isset($def['apagar']);
-        if (!$apaga && empty($def['regras'])) {
-            continue;
-        }
         $linha = [];
+        $marcasLinha = [];
         foreach ($cc as $col => $i) {
             if (str_contains((string) $i['x'], 'auto_increment')) {
                 continue;
             }
             $n++;
             $d = $i['d'];
-            $marcar = in_array($d, $tipos, true) && ($apaga || isset($def['regras'][$col]));
-            if ($marcar) {
+            if (in_array($d, $tipos, true)) {
                 $len = (int) ($i['l'] ?? 0);
                 $marca = 'QXZ' . sprintf('%05d', $n);
                 if ($len > 0 && $len < 8) {
                     $marca = substr('QZ' . $n, 0, $len);
                 }
-                $valor = isset($checks[$t][$col]) ? json_encode(['m' => $marca]) : $marca;
-                $marcas[] = [$t, $col, $marca];
-                $linha[$col] = $valor;
+                $linha[$col] = isset($checks[$t][$col]) ? json_encode(['m' => $marca]) : $marca;
+                $marcasLinha[] = [$t, $col, $marca];
+                continue;
+            }
+            if (isset($fks[$t][$col])) {
+                [$rt, $rcol] = $fks[$t][$col];
+                $existente = $srv->query("SELECT MIN(`{$rcol}`) FROM `{$COPIA}`.`{$rt}`")->fetchColumn();
+                $linha[$col] = $i['n'] === 'YES' ? null : ($existente !== null && $existente !== false ? $existente : 800000 + $n);
                 continue;
             }
             $linha[$col] = match (true) {
                 $d === 'enum'                                     => trim(explode(',', substr($i['ct'], 5, -1))[0], "'"),
                 $d === 'set'                                      => '',
-                in_array($d, $tipos, true)                        => isset($checks[$t][$col]) ? '[]' : substr('n' . $n, 0, max(1, (int) ($i['l'] ?? 8))),
                 $d === 'tinyint'                                  => 1,
                 $d === 'smallint'                                 => 20000 + $n % 10000,
                 in_array($d, ['int', 'mediumint', 'bigint'], true) => 800000 + $n,
@@ -685,17 +987,46 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
         }
         $sql = "INSERT INTO `{$COPIA}`.`{$t}` (`" . implode('`, `', array_keys($linha)) . '`) VALUES (' . implode(', ', array_fill(0, count($linha), '?')) . ')';
         try {
-            $srv->prepare($sql)->execute(array_values($linha));
+            try {
+                $srv->prepare($sql)->execute(array_values($linha));
+            } catch (PDOException $e) {
+                // Chave única com as chaves estrangeiras (ex.: canal + membro já existe): ids que não existem.
+                if ((int) ($e->errorInfo[1] ?? 0) !== 1062) {
+                    throw $e;
+                }
+                foreach (array_keys($fks[$t] ?? []) as $col) {
+                    if ($linha[$col] !== null) {
+                        $linha[$col] = 800000 + (++$n);
+                    }
+                }
+                $srv->prepare($sql)->execute(array_values($linha));
+            }
+            $pk = [];
+            foreach ($cc as $col => $i) {
+                if ($i['k'] === 'PRI') {
+                    $pk[$col] = str_contains((string) $i['x'], 'auto_increment') ? $srv->lastInsertId() : $linha[$col];
+                }
+            }
+            $inseridos[] = [$t, $pk];
+            array_push($marcas, ...$marcasLinha);
         } catch (Throwable $e) {
             $falhouInserir[] = "{$t}: " . $e->getMessage();
         }
     }
     $srv->exec('SET FOREIGN_KEY_CHECKS = 1');
-    ok($falhouInserir === [], count($marcas) . ' valor(es) marcado(s) inseridos em ' . count(array_unique(array_column($marcas, 0))) . ' tabela(s)'
+    ok($falhouInserir === [] && count(array_unique(array_column($inseridos, 0))) === count($cols),
+        count($marcas) . ' valor(es) marcado(s) em ' . count(array_unique(array_column($marcas, 0))) . ' tabela(s); uma linha em cada uma das ' . count($cols) . ' tabelas'
         . ($falhouInserir ? ' — falhou: ' . implode(' | ', array_slice($falhouInserir, 0, 4)) : ''));
+    // O procedimento marcado do catálogo fica inativo: o anonimizador sorteia o
+    // procedimento das cirurgias do catálogo ATIVO, e um nome marcado ali
+    // "sobraria" nas cirurgias por sorteio, não por falha.
+    $srv->exec("UPDATE `{$COPIA}`.enf_procedimentos SET ativo = 0 WHERE nome LIKE 'QXZ%'");
+    $sensiveis = ['rh_complaints', 'rh_complaint_messages', 'chat_messages', 'audit_log'];
+    $antesSens = array_map(fn ($t) => (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn(), $sensiveis);
+    ok(min($antesSens) >= 1, 'antes: denúncias, mensagens das denúncias, chat e auditoria TÊM linhas marcadas (a conferência de "vazios" não passa vazia)');
 
     /** Onde as marcas aparecem (tabela.coluna), em TODAS as colunas de texto de TODAS as tabelas. */
-    $varrer = function (string $b) use ($marcas, $tipos): array {
+    $varrer = function (string $b) use (&$marcas, $tipos): array {
         global $srv;
         $achou = [];
         foreach (colunas_texto($b) as $t => $cc) {
@@ -714,7 +1045,7 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
                 $st = $srv->prepare("SELECT COUNT(*) FROM `{$b}`.`{$t}` WHERE `{$col}` = ?");
                 $st->execute([$m]);
                 if ((int) $st->fetchColumn() > 0) {
-                    $achou[] = "{$t}.{$col} (marca curta)";
+                    $achou[] = "{$t}.{$col}";
                 }
             }
         }
@@ -726,10 +1057,12 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
         if ((int) $srv->query("SELECT COUNT(*) FROM `{$b}`.rh_salary_history WHERE salary = 98765.43")->fetchColumn() > 0) {
             $achou[] = 'rh_salary_history.salary';
         }
-        return array_values(array_unique($achou));
+        $achou = array_values(array_unique($achou));
+        sort($achou);
+        return $achou;
     };
     $antes = $varrer($COPIA);
-    ok(count($antes) >= 100, 'a varredura acha as marcas ANTES de anonimizar (' . count($antes) . ' coluna(s)) — o teste enxerga o que procura');
+    ok(count($antes) >= 400, 'a varredura acha as marcas ANTES de anonimizar (' . count($antes) . ' coluna(s)) — o teste enxerga o que procura');
 
     // Valores pessoais do banco semeado (fictícios) que também não podem sobrar.
     $sem = [];
@@ -741,14 +1074,33 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     foreach ($srv->query("SELECT paciente FROM `{$SEM}`.enf_cirurgias")->fetchAll(PDO::FETCH_COLUMN) as $pac) {
         $sem[] = $pac;
     }
+    // Retrato dos quase-identificadores ANTES (com a linha marcada), para conferir os embaralhamentos.
+    $multiconjunto = function (string $sql): array {
+        global $srv;
+        $v = $srv->query($sql)->fetchAll(PDO::FETCH_COLUMN);
+        sort($v);
+        return $v;
+    };
+    $tuplasAntes = $multiconjunto("SELECT CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-'), IFNULL(regional_council, '-')) FROM `{$COPIA}`.rh_employees");
+    $tuplaPorIdAntes = $srv->query("SELECT id, CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-')) FROM `{$COPIA}`.rh_employees")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $generosAntes = $multiconjunto("SELECT IFNULL(gender, '-') FROM `{$COPIA}`.rh_employees");
+    $contratosAntes = $multiconjunto("SELECT IFNULL(contract_type, '-') FROM `{$COPIA}`.rh_employees");
+    $vinculosAntes = $multiconjunto("SELECT employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL");
+    $vinculoPorContaAntes = $srv->query("SELECT user_id, employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $apagadas = ['rh_medical_certificates', 'rh_warnings', 'rh_employee_compliments', 'rh_employee_scores', 'rh_salary_history',
+                 'rh_reward_redemptions', 'rh_digital_signatures'];
+    $antesApagadas = array_map(fn ($t) => (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn(), $apagadas);
 
     secao('Anonimizador: prévia e --aplicar');
     $r0 = retrato($COPIA);
     [$rc, $out, $err] = anonimizar($COPIA);
     ok($rc === 0 && str_contains($out, 'PRÉVIA'), 'prévia roda' . ($rc ? " — {$err}" : ''));
-    ok(retrato($COPIA) === $r0 && count($varrer($COPIA)) === count($antes), 'prévia não grava nada');
+    ok(retrato($COPIA) === $r0 && $varrer($COPIA) === $antes, 'prévia não grava nada');
     $vazou = array_filter(array_merge(array_column($marcas, 2), $sem), fn ($v) => strlen($v) >= 8 && str_contains($out . $err, $v));
     ok($vazou === [], 'prévia não mostra nenhum valor (só nomes de tabela/coluna e contagens)');
+    $revisarNaPrevia = array_filter(array_keys($cat['revisar_a_mao'] ?? []), fn ($tc) => !str_contains($out, $tc));
+    ok(str_contains($out, 'revise à mão') && $revisarNaPrevia === [], 'a prévia lista as colunas de texto livre que ficam, para revisar à mão'
+        . ($revisarNaPrevia ? ' (faltam: ' . implode(', ', $revisarNaPrevia) . ')' : ''));
 
     [$rc, $out, $err] = anonimizar($COPIA, ['--aplicar']);
     ok($rc === 0 && str_contains($out, 'Cópia anonimizada'), '--aplicar roda' . ($rc ? " — {$err}" : ''));
@@ -756,8 +1108,20 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     ok($vazou === [], '--aplicar não mostra nenhum valor');
 
     $depois = $varrer($COPIA);
-    ok($depois === [], 'varredura em todas as colunas de texto de todas as tabelas: nenhum valor marcado sobrou'
-        . ($depois ? ' — sobrou em: ' . implode(', ', $depois) : ''));
+    $revisado = [];
+    foreach (MANTER_REVISADO as $t => $cs) {
+        foreach (preg_split('/\s+/', trim($cs)) as $c) {
+            $revisado[] = "{$t}.{$c}";
+        }
+    }
+    $aMais = array_values(array_diff($depois, $revisado));
+    $aMenos = array_values(array_diff($revisado, $depois));
+    ok($aMais === [], 'depois do --aplicar, valor marcado só sobra nas ' . count($revisado) . ' colunas da lista revisada (MANTER_REVISADO)'
+        . ($aMais ? ' — sobrou TAMBÉM em: ' . implode(', ', $aMais) : ''));
+    ok($aMenos === [], 'a lista revisada confere com o que o script mantém (se o script passou a trocar uma delas, tire-a da lista)'
+        . ($aMenos ? ': ' . implode(', ', $aMenos) : ''));
+    $depoisSens = array_map(fn ($t) => (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn(), $sensiveis);
+    ok(max($depoisSens) === 0, 'canal de denúncias (e mensagens), auditoria e mensagens do chat vazios (antes: ' . implode(', ', $antesSens) . ' linha(s))');
 
     $restos = [];
     foreach (colunas_texto($COPIA) as $t => $cc) {
@@ -778,22 +1142,118 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     $nascIguais = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employees c JOIN `{$SEM}`.rh_employees s ON s.id = c.id WHERE c.birth_date = s.birth_date")->fetchColumn();
     ok($nascIguais === 0, 'nenhuma data de nascimento ficou igual');
 
+    secao('Anonimizador: quase-identificadores (os colegas não reconhecem a pessoa)');
+    $off = $srv->query("SELECT c.id, DATEDIFF(c.admission_date, o.admission_date) FROM `{$COPIA}`.rh_employees c JOIN `{$SEM}`.rh_employees o ON o.id = c.id")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $foraFaixa = array_filter($off, fn ($d) => $d > -30 || $d < -400);
+    $nSem = (int) $srv->query("SELECT COUNT(*) FROM `{$SEM}`.rh_employees")->fetchColumn();
+    ok(count($off) === $nSem && $foraFaixa === [], "admissão de cada um dos {$nSem} funcionário(s) andou de 30 a 400 dias para trás (nenhuma igual à original)");
+    ok(count(array_unique($off)) > 1, 'o deslocamento é sorteado por pessoa (não é o mesmo para todos)');
+    // Toda data de toda tabela do funcionário anda o MESMO tanto que a admissão dele (os intervalos ficam).
+    $srv->exec("DROP TEMPORARY TABLE IF EXISTS `{$SEM}`.teste_desloc");
+    $srv->exec("CREATE TEMPORARY TABLE `{$SEM}`.teste_desloc (id INT UNSIGNED PRIMARY KEY, d INT NOT NULL)");
+    foreach ($off as $id => $d) {
+        $srv->exec("INSERT INTO `{$SEM}`.teste_desloc VALUES (" . (int) $id . ', ' . (int) $d . ')');
+    }
+    $conferidas = 0;
+    $erradas = [];
+    foreach (colunas_texto($COPIA) as $t => $cc) {
+        $chave = $t === 'rh_employees' ? 'id' : (isset($cc['employee_id']) && $t !== 'rh_user_profile' ? 'employee_id' : null);
+        if ($chave === null || !isset($cc['id'])) {
+            continue;
+        }
+        foreach ($cc as $col => $i) {
+            if (!in_array($i['d'], ['date', 'datetime', 'timestamp'], true) || str_contains(strtolower((string) $i['x']), 'on update')
+                || ($t === 'rh_employees' && $col === 'birth_date')) {
+                continue;
+            }
+            $r = $srv->query("SELECT COUNT(*) total, SUM(DATEDIFF(c.`{$col}`, o.`{$col}`) <> x.d) erradas
+                                FROM `{$COPIA}`.`{$t}` c JOIN `{$SEM}`.`{$t}` o ON o.id = c.id JOIN `{$SEM}`.teste_desloc x ON x.id = c.`{$chave}`
+                               WHERE c.`{$col}` IS NOT NULL AND o.`{$col}` IS NOT NULL")->fetch();
+            $conferidas += (int) $r['total'];
+            if ((int) $r['erradas'] > 0) {
+                $erradas[] = "{$t}.{$col} ({$r['erradas']})";
+            }
+        }
+    }
+    ok($conferidas >= 200 && $erradas === [], "{$conferidas} data(s) em todas as tabelas do funcionário andaram o mesmo tanto que a admissão dele (intervalos mantidos: vacinas, férias, escalas, vencimentos...)"
+        . ($erradas ? ' — diferentes em: ' . implode(', ', $erradas) : ''));
+    $combo = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employees c JOIN `{$SEM}`.rh_employees o ON o.id = c.id
+                                 WHERE c.admission_date = o.admission_date AND c.department_id <=> o.department_id AND c.job_position_id <=> o.job_position_id AND c.gender <=> o.gender")->fetchColumn();
+    ok($combo === 0, 'nenhum funcionário ficou com a combinação original (admissão, setor, cargo, gênero)');
+    $tuplasDepois = $multiconjunto("SELECT CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-'), IFNULL(regional_council, '-')) FROM `{$COPIA}`.rh_employees");
+    $tuplaPorIdDepois = $srv->query("SELECT id, CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-')) FROM `{$COPIA}`.rh_employees")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $mudaram = count(array_filter(array_keys($tuplaPorIdAntes), fn ($id) => ($tuplaPorIdDepois[$id] ?? null) !== $tuplaPorIdAntes[$id]));
+    ok($tuplasDepois === $tuplasAntes && $mudaram > 0, "cargo + setor + conselho embaralhados entre os funcionários (os mesmos valores, {$mudaram} funcionário(s) com outro)");
+    ok($multiconjunto("SELECT IFNULL(gender, '-') FROM `{$COPIA}`.rh_employees") === $generosAntes
+        && $multiconjunto("SELECT IFNULL(contract_type, '-') FROM `{$COPIA}`.rh_employees") === $contratosAntes, 'gênero e contrato embaralhados (os mesmos valores, redistribuídos)');
+    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.users WHERE job_title IS NOT NULL OR sector IS NOT NULL")->fetchColumn() === 0, 'cargo e setor digitados nas contas saíram');
+    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_shifts s JOIN `{$COPIA}`.rh_employees e ON e.id = s.employee_id WHERE NOT (s.department_id <=> e.department_id)")->fetchColumn() === 0
+        && (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_user_profile p JOIN `{$COPIA}`.rh_employees e ON e.id = p.employee_id WHERE NOT (p.department_id <=> e.department_id)")->fetchColumn() === 0,
+        'escalas e perfil da conta acompanham o setor novo do funcionário (não revelam o setor original)');
+    $vinculoPorContaDepois = $srv->query("SELECT user_id, employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL")->fetchAll(PDO::FETCH_KEY_PAIR);
+    ok($multiconjunto("SELECT employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL") === $vinculosAntes
+        && $vinculoPorContaDepois !== $vinculoPorContaAntes, 'vínculo conta ↔ funcionário embaralhado (as permissões de uma conta não levam mais à ficha original)');
+    $quemFezErrado = [];
+    foreach (colunas_texto($COPIA) as $t => $cc) {
+        $chave = $t === 'rh_employees' ? 'id' : (isset($cc['employee_id']) && $t !== 'rh_user_profile' ? 'employee_id' : null);
+        if ($chave === null) {
+            continue;
+        }
+        foreach ($cc as $col => $i) {
+            if (preg_match('/_by$/', $col) && in_array($i['d'], ['int', 'bigint', 'mediumint', 'smallint'], true)) {
+                $q = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` t LEFT JOIN `{$COPIA}`.rh_user_profile p ON p.employee_id = t.`{$chave}`
+                                         WHERE t.`{$col}` IS NOT NULL AND NOT (t.`{$col}` <=> p.user_id)")->fetchColumn();
+                if ($q > 0) {
+                    $quemFezErrado[] = "{$t}.{$col} ({$q})";
+                }
+            }
+        }
+    }
+    ok($quemFezErrado === [], '"quem fez" nas tabelas do funcionário: só a conta ligada a ele agora, ou vazio' . ($quemFezErrado ? ' — fora disso: ' . implode(', ', $quemFezErrado) : ''));
+    $depoisApagadas = array_map(fn ($t) => (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn(), $apagadas);
+    ok(min($antesApagadas) >= 1 && max($depoisApagadas) === 0, 'atestados, advertências, elogios, pontuações (e resgates), histórico salarial e assinaturas apagados');
+    $cir = $srv->query("SELECT c.id, DATEDIFF(c.data_cirurgia, o.data_cirurgia) d, DATEDIFF(c.contato_data, c.data_cirurgia) <=> DATEDIFF(o.contato_data, o.data_cirurgia) intervalo,
+                               c.procedimento IN (SELECT nome FROM `{$COPIA}`.enf_procedimentos) no_catalogo
+                          FROM `{$COPIA}`.enf_cirurgias c JOIN `{$SEM}`.enf_cirurgias o ON o.id = c.id")->fetchAll();
+    $cirRuim = array_filter($cir, fn ($r) => (int) $r['d'] > -15 || (int) $r['d'] < -120 || !(int) $r['intervalo'] || !(int) $r['no_catalogo']);
+    $tentRuim = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.enf_tentativas tc JOIN `{$SEM}`.enf_tentativas tor ON tor.id = tc.id
+                                     JOIN `{$COPIA}`.enf_cirurgias cc ON cc.id = tc.cirurgia_id JOIN `{$SEM}`.enf_cirurgias co ON co.id = tc.cirurgia_id
+                                    WHERE DATEDIFF(tc.data, tor.data) <> DATEDIFF(cc.data_cirurgia, co.data_cirurgia)")->fetchColumn();
+    ok(count($cir) >= 5 && $cirRuim === [] && $tentRuim === 0, 'Busca Fonada: datas de cada cirurgia andaram juntas 15 a 120 dias para trás (contatos e tentativas no mesmo intervalo) e o procedimento é do catálogo');
+    $cfgFicou = $srv->query("SELECT setting_key, setting_value FROM `{$COPIA}`.settings")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $desconhecidaFicou = array_values(array_intersect($cfgDesconhecidas, array_keys($cfgFicou)));
+    $conhecidaSumiu = array_keys(array_filter($cfgConhecidas, fn ($v, $k) => ($cfgFicou[$k] ?? null) !== $v, ARRAY_FILTER_USE_BOTH));
+    ok($desconhecidaFicou === [] && $conhecidaSumiu === [], 'configurações: chave desconhecida sob cada prefixo antigo sai (backup., security., chat., enf., mail.layout., rh.birthdays., brand.*...); chave exata conhecida fica'
+        . ($desconhecidaFicou ? ' — ficaram: ' . implode(', ', $desconhecidaFicou) : '') . ($conhecidaSumiu ? ' — sumiram: ' . implode(', ', $conhecidaSumiu) : ''));
+
     $hashes = $srv->query("SELECT password_hash FROM `{$COPIA}`.users WHERE password_hash IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN);
     $boas = array_filter($hashes, fn ($h) => password_verify(AMB_SENHA_TESTE, (string) $h));
     ok(count($hashes) > 0 && count($boas) === count($hashes), 'todas as senhas viraram a senha de teste (' . count($hashes) . ' conta(s))');
     ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.users WHERE two_factor_secret IS NOT NULL OR two_factor_enabled = 1")->fetchColumn() === 0, 'nenhum segredo de 2FA ficou');
-    $cfg = $srv->query("SELECT setting_key FROM `{$COPIA}`.settings")->fetchAll(PDO::FETCH_COLUMN);
-    ok(!array_filter($cfg, fn ($k) => preg_match('/^(mail\.(?!enabled$|layout\.)|ia\.chave)/', $k)) && in_array('mail.enabled', $cfg, true), 'configurações de e-mail e chave do assistente saíram; e-mail desligado');
-    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_complaints")->fetchColumn() === 0
-        && (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.audit_log")->fetchColumn() === 0
-        && (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.chat_messages")->fetchColumn() === 0, 'canal de denúncias, auditoria e mensagens do chat vazios');
-    $logins = $srv->query("SELECT u.username, e.cpf FROM `{$COPIA}`.users u JOIN `{$COPIA}`.rh_user_profile p ON p.user_id = u.id JOIN `{$COPIA}`.rh_employees e ON e.id = p.employee_id WHERE u.id <= 20")->fetchAll();
-    ok($logins !== [] && !array_filter($logins, fn ($l) => $l['username'] !== $l['cpf']), 'contas de funcionário: login = CPF fictício novo');
+    $cfg = array_keys($cfgFicou);
+    ok(!array_filter($cfg, fn ($k) => preg_match('/^(mail\.(?!enabled$)|ia\.chave)/', $k)) && ($cfgFicou['mail.enabled'] ?? null) === '0', 'configurações de e-mail e chave do assistente saíram; e-mail desligado');
+    $logins = $srv->query("SELECT u.username, e.cpf FROM `{$COPIA}`.users u JOIN `{$COPIA}`.rh_user_profile p ON p.user_id = u.id JOIN `{$COPIA}`.rh_employees e ON e.id = p.employee_id WHERE u.id <= 20 AND e.id <= 20")->fetchAll();
+    ok($logins !== [] && !array_filter($logins, fn ($l) => preg_match('/^\d{11}$/', (string) $l['username']) && $l['username'] !== $l['cpf']),
+        'contas de funcionário com login = CPF: o CPF fictício novo do funcionário ligado agora');
     ok(!array_filter($srv->query("SELECT cpf FROM `{$COPIA}`.rh_employees")->fetchAll(PDO::FETCH_COLUMN), fn ($c) => !preg_match('/^000\d{8}$/', (string) $c) || substr((string) $c, 9) !== amb_cpf_dv(substr((string) $c, 0, 9))),
         'CPFs fictícios da cópia começam com 000 e têm dígitos válidos');
 
-    [$rc, , $err] = anonimizar($COPIA, ['--aplicar']);
-    ok($rc === 0 && $varrer($COPIA) === [], 'rodar de novo não quebra (pode ser repetido)');
+    // As linhas marcadas saem (pela chave primária): o resto do teste usa a cópia como a TI usaria.
+    $srv->exec('SET FOREIGN_KEY_CHECKS = 0');
+    foreach ($inseridos as [$t, $pk]) {
+        if ($pk !== []) {
+            $srv->prepare("DELETE FROM `{$COPIA}`.`{$t}` WHERE " . implode(' AND ', array_map(fn ($c) => "`{$c}` <=> ?", array_keys($pk))))->execute(array_values($pk));
+        }
+    }
+    $srv->exec('SET FOREIGN_KEY_CHECKS = 1');
+
+    // Várias vezes seguidas: a numeração sorteada dos médicos fictícios trocava
+    // dois nomes de lugar e batia na chave única de enf_medicos.nome.
+    $rcs = [];
+    for ($i = 0; $i < 4; $i++) {
+        [$rcs[], , $err] = anonimizar($COPIA, ['--aplicar']);
+    }
+    ok($rcs === [0, 0, 0, 0], 'rodar de novo (4 vezes seguidas) não quebra (pode ser repetido)' . (array_sum($rcs) ? ' — rc ' . implode(',', $rcs) . ": {$err}" : ''));
 
     secao('Anonimizador: tabela nova com dado pessoal');
     $srv->exec("CREATE TABLE `{$COPIA}`.x_tabela_nova (id INT PRIMARY KEY, nome_paciente VARCHAR(100))");

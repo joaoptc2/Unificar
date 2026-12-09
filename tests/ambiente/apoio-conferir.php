@@ -61,6 +61,17 @@ foreach (DB::query('SELECT content_html FROM intra_documents') as $d) {
         $r['r31']++;
     }
 }
+// Fonte e tamanho em todo layout, documento e versão escritos no editor: sem
+// eles, o 1º "Salvar" sem mexer gravava uma versão (o editor escolhia Arial 8pt).
+$r['sem_fonte'] = (int) DB::queryOne("SELECT
+      (SELECT COUNT(*) FROM intra_layouts WHERE default_font IS NULL OR default_font_size IS NULL)
+    + (SELECT COUNT(*) FROM intra_documents WHERE font_family IS NULL OR font_size IS NULL)
+    + (SELECT COUNT(*) FROM intra_document_versions WHERE font_family IS NULL OR font_size IS NULL)
+    + (SELECT COUNT(*) FROM doc_documents WHERE source = 'editor' AND (font_family IS NULL OR font_size IS NULL))
+    + (SELECT COUNT(*) FROM doc_document_versions WHERE font_family IS NULL OR font_size IS NULL) n")['n'];
+$r['capa_vazia_nula'] = (int) DB::queryOne("SELECT COUNT(*) n FROM intra_documents WHERE cover_html = ''")['n'] === 0;
+$r['versoes_diferentes'] = (int) DB::queryOne("SELECT COUNT(DISTINCT v.content_html) n FROM intra_document_versions v
+                                                 JOIN intra_documents d ON d.id = v.document_id WHERE d.current_version > 1")['n'];
 $r['escalas_29_31'] = (int) DB::queryOne('SELECT COUNT(*) n FROM rh_shifts WHERE DAY(shift_date) IN (29, 30, 31)')['n'];
 $r['agenda'] = (int) DB::queryOne('SELECT (SELECT COUNT(*) FROM rh_schedules) + (SELECT COUNT(*) FROM meu_eventos) n')['n'];
 $r['chat'] = (int) DB::queryOne('SELECT COUNT(*) n FROM chat_messages')['n'];

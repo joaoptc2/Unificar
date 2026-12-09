@@ -93,6 +93,8 @@ export const LayoutParaEdicao = z.object({
    * Novo (D26): aviso quando as margens e as faixas fixas deixam menos de 40 mm de corpo por
    * folha (MENSAGENS_LAYOUTS.faixaGrandeDemais). Desde a correção do pdf-05 nos dois lados, a
    * faixa acima de ¼ da página não avisa mais: a impressão a leva para o padding da célula.
+   * A mesma conta vale para a capa com este layout (R68): abaixo dos 40 mm, a capa fica como
+   * antes, com o texto por baixo do cabeçalho — a mensagem diz isso também.
    */
   avisosDeFaixa: z.array(z.string()),
 });

@@ -7,7 +7,20 @@
  * testar com a estrutura real (setores, documentos, equipamentos, layouts):
  * troca por fictício todo dado pessoal e de saúde, apaga o que não serve a
  * teste nenhum (auditoria, logs, sessões, tokens, filas de e-mail, chat,
- * canal de denúncias) e redefine as senhas para a senha de teste.
+ * canal de denúncias, atestados, advertências, elogios, pontuações, salários)
+ * e redefine as senhas para a senha de teste.
+ *
+ * Sem nome, CPF e nascimento os colegas do hospital ainda reconheceriam a
+ * pessoa pelos QUASE-IDENTIFICADORES ("o enfermeiro da CCIH admitido em
+ * 01/06/2016"). Por isso (TRATAMENTOS, abaixo): as datas de cada funcionário
+ * andam todas para trás um mesmo número de dias sorteado por pessoa (os
+ * intervalos ficam: as regras de vacina continuam testáveis); cargo + setor,
+ * gênero e contrato são embaralhados entre os funcionários; o vínculo conta ↔
+ * funcionário é embaralhado (as permissões de uma conta revelam o papel da
+ * pessoa); na Busca Fonada as datas de cada cirurgia andam juntas e o
+ * procedimento é sorteado do catálogo. Os sorteios usam random_int e não
+ * ficam gravados em lugar nenhum. Texto livre que fica (títulos, papel
+ * timbrado...) sai listado em REVISAR_A_MAO: a TI revisa antes de liberar.
  *
  * NUNCA rode na produção. As recusas existem para isso:
  *   - o banco não pode ser o do config.php (o do portal);
@@ -27,6 +40,10 @@
  *   --esvaziar-desconhecidas   com --aplicar: apaga as linhas das tabelas que
  *                              não estão no catálogo abaixo (sem a opção, uma
  *                              tabela desconhecida faz o --aplicar recusar).
+ *
+ * Se o --aplicar parar no meio, rodar de novo termina o serviço, mas as
+ * tabelas já feitas ganham um segundo deslocamento de datas e as outras só
+ * um: para datas coerentes entre as tabelas, restaure a cópia e rode do zero.
  *
  * A prévia e o resultado mostram só nomes de tabela/coluna e contagens —
  * nenhum valor. Coluna de texto que o catálogo não conhece numa tabela
@@ -78,7 +95,8 @@ const REGRAS = [
     'email'                 => "'<prefixo><id>@teste.invalid' (domínio que não existe: nada é entregue)",
     'telefone'              => "'(00) 90000-<id>'",
     'texto'                 => "'[removido na anonimização]'",
-    'texto_curto'           => "rótulo genérico ('Registro anonimizado')",
+    'texto_curto'           => "rótulo genérico ('Registro anonimizado <id>')",
+    'procedimento'          => 'procedimento sorteado do catálogo da Busca Fonada (enf_procedimentos), com a mesma indicação de prótese',
     'html'                  => "'<p>[conteúdo removido na anonimização]</p>'",
     'nulo'                  => 'NULL (vazio em coluna obrigatória)',
     'arquivo'               => "NULL, ou 'anonimizado/arquivo-removido' em coluna obrigatória",
@@ -105,7 +123,49 @@ const REGRAS = [
     'canal_slug'            => "'canal-<id>'; 'geral' fica (é o canal padrão em chat_settings); conversas diretas 'dm-<id>'",
     'equipe_nome'           => "'Equipe <id>'",
     'equipe_slug'           => "'equipe-<id>'",
-    'config'                => 'só ficam as chaves de configuração conhecidas e sem segredo (lista CONFIG_MANTER); o resto sai',
+    'config'                => 'só ficam as chaves EXATAS de configuração conhecidas, sem segredo e sem texto livre (lista CONFIG_MANTER); o resto sai e o sistema volta ao padrão',
+];
+
+/** Quantos dias para trás as datas andam: sorteio por pessoa (funcionário ou conta) e por cirurgia. */
+const DESLOCAMENTO_PESSOA = [30, 400];
+const DESLOCAMENTO_CIRURGIA = [15, 120];
+
+/** O que o script faz além das regras por coluna: os quase-identificadores. */
+const TRATAMENTOS = [
+    'datas_por_funcionario' => 'todas as datas de cada funcionário — a ficha (admissão, desligamento, afastamento, retorno, ASO...) e toda tabela com employee_id (vacinas e sorologias, férias, escalas, vencimentos, treinamentos, solicitações...) — andam para trás o mesmo número de dias, sorteado por pessoa (30 a 400): os intervalos ficam e nenhuma data fica igual à original',
+    'embaralhar_funcionarios' => 'cargo + setor + sigla do conselho (juntos), gênero e tipo de contrato são embaralhados entre os funcionários; as escalas e o perfil da conta acompanham o setor novo',
+    'embaralhar_contas'     => 'o vínculo conta ↔ funcionário é embaralhado (as permissões e os setores de documentos de uma conta revelam o papel da pessoa, então a ficha ligada a ela passa a ser outra); nas tabelas do funcionário, "quem fez" (created_by, approved_by...) vira a conta nova da própria pessoa quando era ela, ou fica vazio quando era outra',
+    'datas_das_contas'      => 'criação, alteração e último acesso de cada conta andam para trás um número de dias sorteado por conta (30 a 400)',
+    'busca_fonada'          => 'as datas de cada cirurgia (cirurgia, contatos de 30/60/90 dias, diagnóstico, tentativas de contato) andam para trás juntas, um número de dias sorteado por cirurgia (15 a 120); o procedimento é sorteado do catálogo; a numeração dos médicos fictícios é sorteada',
+];
+
+/**
+ * Texto livre digitado pelos usuários que FICA na cópia (é dado institucional
+ * na maioria das vezes, mas alguém pode ter escrito um nome ali). A prévia e o
+ * resultado listam estas colunas com quantas linhas têm texto: a TI revisa à
+ * mão antes de liberar a cópia para os testadores.
+ */
+const REVISAR_A_MAO = [
+    'doc_documents.title'              => 'título do documento (pode citar paciente ou funcionário)',
+    'doc_indicator_actions.title'      => 'título do plano de ação do indicador',
+    'intra_documents.title'            => 'título do documento da Intranet',
+    'intra_document_versions.title'    => 'título nas versões da Intranet',
+    'intra_layouts.header_html'        => 'cabeçalho do papel timbrado (pode citar o responsável técnico)',
+    'intra_layouts.footer_html'        => 'rodapé do papel timbrado',
+    'intra_layouts.cover_html'         => 'modelo de capa',
+    'man_equipment.description'        => 'descrição do equipamento',
+    'man_maintenance_plans.title'      => 'título do plano de manutenção',
+    'man_maintenance_plans.description' => 'descrição do plano de manutenção',
+    'meu_formularios.titulo'           => 'título do formulário',
+    'meu_formulario_campos.rotulo'     => 'pergunta do formulário',
+    'plan_plans.title'                 => 'título do plano',
+    'plan_plan_items.title'            => 'título da ação do plano',
+    'plan_plan_items.where_text'       => '"onde" da ação do plano',
+    'plan_boards.name'                 => 'nome do quadro kanban',
+    'plan_diagrams.title'              => 'título do diagrama',
+    'plan_diagram_versions.title'      => 'título nas versões do diagrama',
+    'user_groups.name'                 => 'nome do grupo de permissões',
+    'user_groups.description'          => 'descrição do grupo de permissões',
 ];
 
 const CATALOGO = [
@@ -119,8 +179,9 @@ const CATALOGO = [
     'ia_uso'           => ['apagar' => 'uso do assistente por pessoa'],
     'users' => [
         'regras' => ['name' => 'nome', 'username' => 'login', 'email' => 'email', 'password_hash' => 'senha', 'avatar' => 'arquivo',
-                     'phone' => 'telefone', 'two_factor_secret' => 'segredo', 'moodle_user_id' => 'id_moodle'],
-        'manter' => ['job_title' => 'cargo (rótulo do hospital)', 'sector' => 'setor (rótulo do hospital)'],
+                     'phone' => 'telefone', 'two_factor_secret' => 'segredo', 'moodle_user_id' => 'id_moodle',
+                     // cargo e setor digitados na conta: quase-identificadores (e a ficha do funcionário é embaralhada)
+                     'job_title' => 'nulo', 'sector' => 'nulo'],
     ],
     'user_groups'         => ['manter' => ['name' => ESTR, 'description' => ESTR]],
     'user_group_members'  => ['manter' => []],
@@ -205,8 +266,8 @@ const CATALOGO = [
     // ---- Enfermagem / CCIH --------------------------------------------------
     'enf_cirurgias' => [
         'regras' => ['medico' => 'nome_medico', 'paciente' => 'nome_paciente', 'celular' => 'telefone', 'email' => 'email',
-                     'observacoes' => 'texto', 'responsavel_ccih' => 'nome'],
-        'manter' => ['procedimento' => 'procedimento do catálogo', 'contato_resultado' => COD, 'contato60_resultado' => COD, 'contato90_resultado' => COD],
+                     'observacoes' => 'texto', 'responsavel_ccih' => 'nome', 'procedimento' => 'procedimento'],
+        'manter' => ['contato_resultado' => COD, 'contato60_resultado' => COD, 'contato90_resultado' => COD],
     ],
     'enf_medicos'       => ['regras' => ['nome' => 'nome_medico']],
     'enf_procedimentos' => ['manter' => ['nome' => 'catálogo de procedimentos']],
@@ -242,8 +303,9 @@ const CATALOGO = [
     'man_os_checklists'      => ['manter' => ['title' => INST, 'items' => INST]],
     'man_service_orders' => [
         'regras' => ['description' => 'texto', 'solution' => 'texto', 'observation' => 'texto', 'photo_path' => 'arquivo',
-                     'signature_data' => 'nulo', 'anonymous_token' => 'token', 'tracking_token' => 'token'],
-        'manter' => ['os_number' => COD, 'title' => 'título do chamado (equipamento/serviço)', 'checklist_checked' => 'itens do checklist marcados'],
+                     'signature_data' => 'nulo', 'anonymous_token' => 'token', 'tracking_token' => 'token',
+                     'title' => 'texto_curto'],   // digitado por quem abre o chamado ("cadeira de rodas do paciente ...")
+        'manter' => ['os_number' => COD, 'checklist_checked' => 'itens do checklist marcados'],
     ],
     'man_os_attachments' => ['regras' => ['file_path' => 'arquivo', 'file_name' => 'arquivo_nome'], 'manter' => ['type' => COD]],
     'man_os_history'     => ['regras' => ['user_name' => 'nome', 'details' => 'texto'], 'manter' => ['action' => COD]],
@@ -285,8 +347,8 @@ const CATALOGO = [
     'plan_board_columns' => ['manter' => ['name' => ESTR, 'color' => ESTR]],
     'plan_board_members' => ['manter' => []],
     'plan_board_cards' => [
-        'regras' => ['description' => 'texto', 'checklist' => 'nulo'],
-        'manter' => ['title' => 'título do cartão', 'labels' => ESTR, 'color' => ESTR],
+        'regras' => ['description' => 'texto', 'checklist' => 'nulo', 'title' => 'texto_curto'],   // título digitado ("ligar para ...")
+        'manter' => ['labels' => ESTR, 'color' => ESTR],
     ],
     'plan_card_comments'    => ['regras' => ['body' => 'texto']],
     'plan_diagrams'         => ['regras' => ['description' => 'texto', 'data' => 'diagrama_vazio', 'thumbnail_svg' => 'nulo'], 'manter' => ['title' => INST]],
@@ -306,10 +368,10 @@ const CATALOGO = [
     ],
     'rh_user_profile'          => ['manter' => []],
     'rh_employee_dependents'   => ['regras' => ['full_name' => 'nome', 'cpf' => 'cpf_dependente', 'birth_date' => 'nascimento_dependente', 'notes' => 'texto']],
-    'rh_employee_documents'    => ['regras' => ['file_path' => 'arquivo', 'file_original_name' => 'arquivo_nome', 'notes' => 'texto'], 'manter' => ['title' => 'tipo de documento (RG, CTPS...)']],
+    'rh_employee_documents'    => ['regras' => ['file_path' => 'arquivo', 'file_original_name' => 'arquivo_nome', 'notes' => 'texto', 'title' => 'texto_curto']],
     'rh_employee_records'      => ['regras' => ['description' => 'texto', 'old_value' => 'texto', 'new_value' => 'texto']],
-    'rh_employee_scores'       => ['regras' => ['reason' => 'texto'], 'manter' => ['category' => COD]],
-    'rh_employee_compliments'  => ['regras' => ['message' => 'texto', 'compliment_from' => 'nome']],
+    'rh_employee_scores'       => ['apagar' => 'pontuações por pessoa (dado de RH; não servem a teste)'],
+    'rh_employee_compliments'  => ['apagar' => 'elogios: quem elogiou, o quê e quando (dado de RH; não servem a teste)'],
     'rh_employee_vaccines' => [
         'regras' => ['batch' => 'lote', 'reason' => 'texto', 'file_path' => 'arquivo', 'file_original_name' => 'arquivo_nome', 'notes' => 'texto'],
         'manter' => ['dose_label' => COD, 'manufacturer' => 'fabricante da vacina', 'result' => 'resultado da sorologia (código: reagente/não reagente)'],
@@ -317,13 +379,10 @@ const CATALOGO = [
     'rh_vaccines'          => ['manter' => ['key' => ESTR, 'name' => ESTR, 'target' => ESTR, 'schedule' => ESTR, 'dose_schedule_days' => ESTR,
         'dose_min_gap_days' => ESTR, 'dose_min_from_first_days' => ESTR, 'validity_rule' => ESTR, 'serology' => ESTR, 'notes' => ESTR, 'sources' => ESTR]],
     'rh_vaccine_requests'  => ['regras' => ['message' => 'texto', 'employee_note' => 'texto']],
-    'rh_medical_certificates' => ['regras' => ['cid' => 'nulo', 'doctor_name' => 'nome', 'doctor_crm' => 'nulo', 'notes' => 'texto', 'file_path' => 'arquivo']],
-    'rh_salary_history'    => ['regras' => ['salary' => 'salario', 'reason' => 'texto']],
-    'rh_warnings'          => ['regras' => ['reason' => 'texto', 'witnesses' => 'texto', 'file_path' => 'arquivo']],
-    'rh_digital_signatures' => [
-        'regras' => ['document_title' => 'texto_curto', 'signer_ip' => 'ip', 'signer_user_agent' => 'nulo'],
-        'manter' => ['document_type' => COD, 'content_hash' => HASH],
-    ],
+    'rh_medical_certificates' => ['apagar' => 'atestados: data, dias, CID e médico (dado de saúde; não servem a teste)'],
+    'rh_salary_history'    => ['apagar' => 'histórico salarial (não serve a teste)'],
+    'rh_warnings'          => ['apagar' => 'advertências: tipo e data (dado disciplinar; não servem a teste)'],
+    'rh_digital_signatures' => ['apagar' => 'assinaturas de documentos pessoais: o que a pessoa assinou, quando, IP e navegador'],
     'rh_candidates' => [
         'regras' => ['full_name' => 'nome', 'email' => 'email', 'phone' => 'telefone', 'cpf' => 'cpf_candidato', 'experience' => 'texto',
                      'resume_path' => 'arquivo', 'notes' => 'texto', 'access_token' => 'token', 'lgpd_consent_ip' => 'ip'],
@@ -339,7 +398,7 @@ const CATALOGO = [
                      'attachment_path' => 'arquivo', 'attachment_name' => 'arquivo_nome'],
     ],
     'rh_announcement_reads'   => ['manter' => []],
-    'rh_expirations'          => ['regras' => ['description' => 'texto', 'file_path' => 'arquivo'], 'manter' => ['title' => 'tipo de vencimento (ASO, conselho...)']],
+    'rh_expirations'          => ['regras' => ['description' => 'texto', 'file_path' => 'arquivo', 'title' => 'texto_curto']],   // título digitado ("ASO de ...")
     'rh_expiration_history'   => ['regras' => ['notes' => 'texto']],
     'rh_schedules'            => ['regras' => ['title' => 'texto_curto', 'description' => 'texto'], 'manter' => ['color' => ESTR]],
     'rh_shifts'               => ['regras' => ['notes' => 'texto']],
@@ -347,12 +406,12 @@ const CATALOGO = [
     'rh_vacations'            => ['regras' => ['notes' => 'texto']],
     'rh_requests'             => ['regras' => ['subject' => 'texto_curto', 'body' => 'texto', 'response' => 'texto']],
     'rh_training_catalog'     => ['manter' => ['title' => INST, 'description' => INST, 'category' => INST]],
-    'rh_training_records'     => ['regras' => ['certificate_path' => 'arquivo', 'notes' => 'texto'], 'manter' => ['title' => 'nome do treinamento']],
+    'rh_training_records'     => ['regras' => ['certificate_path' => 'arquivo', 'notes' => 'texto', 'title' => 'texto_curto']],   // digitado por registro
     'rh_onboarding_templates' => ['manter' => ['name' => INST]],
     'rh_onboarding_template_items' => ['manter' => ['title' => INST, 'description' => INST, 'responsible_role' => INST]],
     'rh_onboarding_progress'  => ['regras' => ['notes' => 'texto']],
     'rh_rewards'              => ['regras' => ['image_path' => 'arquivo'], 'manter' => ['name' => INST, 'description' => INST]],
-    'rh_reward_redemptions'   => ['regras' => ['notes' => 'texto', 'response' => 'texto']],
+    'rh_reward_redemptions'   => ['apagar' => 'resgates de brindes pagos com as pontuações apagadas'],
     'rh_surveys'              => ['manter' => ['title' => INST, 'description' => INST]],
     'rh_survey_questions'     => ['manter' => ['question' => 'pergunta da pesquisa', 'options' => 'opções da pergunta', 'help_text' => 'ajuda da pergunta']],
     'rh_survey_responses'     => ['regras' => ['answer' => 'texto']],
@@ -360,29 +419,66 @@ const CATALOGO = [
 ];
 
 /**
- * Chaves de configuração que ficam (as outras saem: e-mail, senhas, chave da
- * API do assistente, caixa IMAP e qualquer chave que o catálogo não conheça —
- * o sistema volta ao padrão de cada uma). Prefixo termina em '.' ou '_'.
+ * Chaves de configuração que ficam: só chaves EXATAS, tiradas do código
+ * (Core\Settings::get/set e as listas de Core\Branding, Core\Cleanup,
+ * Core\BackupRestore), sem segredo e sem texto livre. Todas as outras saem e
+ * o sistema volta ao padrão de cada uma: e-mail (mail.*, inclusive os modelos
+ * mail.layout.*), caixa IMAP, chave da API do assistente, os modelos de texto
+ * livre (rh.birthdays.*, brand.login_message, brand.login_footer,
+ * brand.home_title, brand.home_subtitle, brand.home_message, brand.custom_css)
+ * e QUALQUER chave que esta lista não cite — também uma chave nova sob um
+ * prefixo conhecido (backup.destino_senha, security.token_api...). 'padroes' é
+ * só para chaves numeradas de nome fixo (a unidade N da identidade visual).
  */
 const CONFIG_MANTER = [
-    'settings' => ['brand.', 'backup.', 'cleanup.', 'security.', 'seguranca.', 'notifications.poll_', 'chat.', 'enf.',
-                   'rh.birthdays.', 'cron.', 'mail.layout.', 'default_hospital_id', 'org_name', 'ia.modelo', 'ia.teto_centavos',
-                   'ambiente.'],
-    'chat_settings'       => ['max_upload_size', 'default_channel', 'delete_window_seconds', 'moderator_bypass'],
-    'doc_system_settings' => [],
+    'settings' => [
+        'chaves' => [
+            // identidade visual (Core\Branding::DEFAULTS, sem os textos livres)
+            'brand.name', 'brand.short_name', 'brand.logo', 'brand.logo_light', 'brand.favicon', 'brand.login_bg',
+            'brand.primary', 'brand.accent', 'brand.topbar_style', 'brand.topbar_bg', 'brand.sidebar_bg', 'brand.sidebar_text',
+            'brand.body_bg', 'brand.font', 'brand.radius', 'brand.density', 'brand.sidebar_width', 'brand.topbar_height',
+            'brand.font_size', 'brand.shadow', 'brand.sidebar_mode', 'brand.success', 'brand.warning', 'brand.danger', 'brand.info',
+            'brand.theme_mode', 'brand.theme_toggle', 'brand.dark_body_bg', 'brand.dark_sidebar_bg', 'brand.dark_primary',
+            'brand.home_greeting', 'brand.home_layout', 'brand.home_columns', 'brand.home_show_desc', 'brand.home_show_icons',
+            'brand.home_message_tone', 'brand.login_layout', 'brand.login_card_width', 'brand.preset', 'brand.theme_id',
+            // backup agendado (sem destino nem senha: esses ficam no config/env)
+            'backup.keep_daily', 'backup.keep_weekly', 'backup.keep_monthly', 'backup.max_mb', 'backup.schedule_enabled',
+            'backup.schedule_files', 'backup.schedule_hour', 'backup.schedule_minute',
+            // limpeza automática (Core\Cleanup::ALVOS)
+            'cleanup.enabled', 'cleanup.last_run_at', 'cleanup.last_run_count', 'cleanup.audit_days', 'cleanup.notifications_days',
+            'cleanup.mail_queue_days', 'cleanup.mail_tests_days', 'cleanup.login_attempts_days', 'cleanup.password_resets_days',
+            'cleanup.doc_history_days', 'cleanup.logs_days', 'cleanup.backup_tmp_days',
+            // demais ajustes de comportamento
+            'chat.delete_window_seconds', 'chat.moderator_bypass_delete_window', 'cron.last_run_at', 'cron.sem_isolamento',
+            'default_hospital_id', 'org_name', 'enf.questionario_exige_todas', 'enf.resultados_encerram', 'ia.modelo',
+            'ia.teto_centavos', 'notifications.poll_active', 'notifications.poll_idle', 'security.force_https',
+            'security.hsts_seconds', 'security.hsts_subdomains', 'security.session_epoch', 'seguranca.docroot',
+            'restauracao.ambiente',
+            // marcas do ambiente de testes (scripts/_ambiente.php)
+            'ambiente.testes', 'ambiente.copia_anonimizavel', 'ambiente.anonimizado_em',
+        ],
+        'padroes' => ['/^brand\.unit\.\d+\.(name|short_name|logo|logo_light|favicon|primary|accent)$/'],
+    ],
+    'chat_settings'       => ['chaves' => ['max_upload_size', 'default_channel', 'delete_window_seconds', 'moderator_bypass'], 'padroes' => []],
+    'doc_system_settings' => ['chaves' => [], 'padroes' => []],
 ];
 
 const TIPOS_TEXTO = ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'json',
                      'tinyblob', 'blob', 'mediumblob', 'longblob', 'binary', 'varbinary'];
 
-/** Ordem: funcionários antes de usuários (o login novo é o CPF novo); o resto em ordem alfabética. */
-const PRIMEIRAS = ['rh_employees', 'users'];
+/**
+ * Ordem: funcionários (embaralhados e com as datas deslocadas), depois o
+ * vínculo conta ↔ funcionário (embaralhado), depois as contas (o login novo é
+ * o CPF novo do funcionário ligado agora); o resto em ordem alfabética.
+ */
+const PRIMEIRAS = ['rh_employees', 'rh_user_profile', 'users'];
 
 // ---------------------------------------------------------------------------
 
 $args = array_slice($argv, 1);
 if ($args === ['--catalogo']) {
-    echo json_encode(['regras' => REGRAS, 'tabelas' => CATALOGO, 'config_manter' => CONFIG_MANTER, 'tipos_texto' => TIPOS_TEXTO],
+    echo json_encode(['regras' => REGRAS, 'tabelas' => CATALOGO, 'tratamentos' => TRATAMENTOS, 'revisar_a_mao' => REVISAR_A_MAO,
+        'config_manter' => CONFIG_MANTER, 'tipos_texto' => TIPOS_TEXTO],
         JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
     exit(0);
 }
@@ -474,18 +570,43 @@ foreach ($colunas as $tabela => $cols) {
     }
 }
 
-/** Quantas linhas a tabela tem. */
+/** Quantas linhas a tabela tem (0 se ela não existe nesta cópia). */
 function contar(PDO $pdo, string $tabela, string $where = '1'): int
 {
+    global $colunas;
+    if (!isset($colunas[$tabela])) {
+        return 0;
+    }
     return (int) $pdo->query("SELECT COUNT(*) FROM `{$tabela}` WHERE {$where}")->fetchColumn();
 }
 
-/** Linhas de uma tabela de configuração que saem (chave fora de CONFIG_MANTER). */
+/**
+ * As tabelas "do funcionário" (tabela => coluna com o id dele): a ficha e
+ * toda tabela que fica e tem employee_id. As datas delas andam juntas, por
+ * pessoa. Tabela nova com employee_id entra sozinha.
+ * @return array<string,string>
+ */
+function tabelas_por_funcionario(array $colunas): array
+{
+    $t = isset($colunas['rh_employees']) ? ['rh_employees' => 'id'] : [];
+    foreach ($colunas as $tabela => $cols) {
+        if ($tabela !== 'rh_user_profile' && isset($cols['employee_id']) && isset(CATALOGO[$tabela]) && !isset(CATALOGO[$tabela]['apagar'])) {
+            $t[$tabela] = 'employee_id';
+        }
+    }
+    return $t;
+}
+$porFuncionario = tabelas_por_funcionario($colunas);
+
+/** Linhas de uma tabela de configuração que saem (chave fora de CONFIG_MANTER: só chave exata ou padrão numerado). */
 function config_sai(string $tabela, string $chave): bool
 {
-    foreach (CONFIG_MANTER[$tabela] ?? [] as $p) {
-        $prefixo = str_ends_with($p, '.') || str_ends_with($p, '_');
-        if ($prefixo ? str_starts_with($chave, $p) : $chave === $p) {
+    $c = CONFIG_MANTER[$tabela] ?? ['chaves' => [], 'padroes' => []];
+    if (in_array($chave, $c['chaves'], true)) {
+        return false;
+    }
+    foreach ($c['padroes'] as $re) {
+        if (preg_match($re, $chave)) {
             return false;
         }
     }
@@ -541,6 +662,22 @@ foreach ($ordem as $tabela) {
     printf("  %-32s %d linha(s); trocar %s\n", $tabela, $n, implode(', ', $partes));
 }
 echo "\n  Total: {$totApagar} linha(s) a apagar; {$totValores} valor(es) a trocar por fictício.\n";
+
+echo "\n  Quase-identificadores (TRATAMENTOS):\n";
+printf("    datas de %d funcionário(s) andam para trás %d a %d dias (sorteio por pessoa), em %d tabela(s): %s\n",
+    contar($pdo, 'rh_employees'), DESLOCAMENTO_PESSOA[0], DESLOCAMENTO_PESSOA[1], count($porFuncionario), implode(', ', array_keys($porFuncionario)));
+printf("    cargo + setor, gênero e contrato embaralhados entre %d funcionário(s)\n", contar($pdo, 'rh_employees'));
+printf("    vínculo conta ↔ funcionário embaralhado em %d conta(s)\n", contar($pdo, 'rh_user_profile', 'employee_id IS NOT NULL'));
+printf("    datas de %d conta(s) andam para trás %d a %d dias\n", contar($pdo, 'users'), DESLOCAMENTO_PESSOA[0], DESLOCAMENTO_PESSOA[1]);
+printf("    Busca Fonada: datas de %d cirurgia(s) andam para trás %d a %d dias; procedimento sorteado do catálogo\n",
+    contar($pdo, 'enf_cirurgias'), DESLOCAMENTO_CIRURGIA[0], DESLOCAMENTO_CIRURGIA[1]);
+echo "\n  Texto livre que FICA na cópia — revise à mão antes de liberar (linhas com texto):\n";
+foreach (REVISAR_A_MAO as $tc => $motivo) {
+    [$t, $c] = explode('.', $tc);
+    if (isset($colunas[$t][$c])) {
+        printf("    %-36s %d — %s\n", $tc, contar($pdo, $t, "`{$c}` IS NOT NULL AND `{$c}` <> ''"), $motivo);
+    }
+}
 if ($desconhecidas) {
     echo "\n  Tabelas fora do catálogo (" . count($desconhecidas) . "):\n";
     foreach ($desconhecidas as $t) {
@@ -596,7 +733,7 @@ function expressao(string $regra, string $col, array $info, string $id): ?string
         'email'                 => $seVazio($corta("CONCAT('" . prefixo_email($col) . "', {$id}, '@teste.invalid')")),
         'telefone'              => $seVazio($corta("CONCAT('(00) 90000-', LPAD({$id} % 10000, 4, '0'))")),
         'texto'                 => $seVazio($corta("'[removido na anonimização]'")),
-        'texto_curto'           => $seVazio($corta("'Registro anonimizado'")),
+        'texto_curto'           => $seVazio($corta("CONCAT('Registro anonimizado ', {$id})")),
         'html'                  => $seVazio("'<p>[conteúdo removido na anonimização]</p>'"),
         'nulo', 'segredo'       => $nulo ? 'NULL' : "''",
         'arquivo'               => $nulo ? 'NULL' : $seVazio($corta("'anonimizado/arquivo-removido'")),
@@ -621,7 +758,7 @@ function expressao(string $regra, string $col, array $info, string $id): ?string
         'equipe_nome'           => $corta("CONCAT('Equipe ', {$id})"),
         'equipe_slug'           => $corta("CONCAT('equipe-', {$id})"),
         'diagrama_vazio'        => "'{\"v\":1,\"canvas\":{\"w\":1400,\"h\":900,\"grid\":20},\"nodes\":[],\"edges\":[]}'",
-        default                 => null,   // senha, login, cpf_*, nome_medico, config: em PHP
+        default                 => null,   // senha, login, cpf_*, nome_medico, procedimento, config: em PHP
     };
 }
 function prefixo_email(string $col): string
@@ -629,12 +766,112 @@ function prefixo_email(string $col): string
     return $col === 'to_email' ? 'destino' : 'contato';
 }
 
+/** Fisher-Yates com random_int (sorteio que não se repete nem se adivinha). */
+function embaralhar(array $lista): array
+{
+    $lista = array_values($lista);
+    for ($i = count($lista) - 1; $i > 0; $i--) {
+        $j = random_int(0, $i);
+        [$lista[$i], $lista[$j]] = [$lista[$j], $lista[$i]];
+    }
+    return $lista;
+}
+
+/** Tabela temporária (só desta conexão; some no fim) com um deslocamento sorteado por id. */
+function sortear_deslocamentos(PDO $pdo, string $tmp, array $ids, array $faixa): void
+{
+    $pdo->exec("CREATE TEMPORARY TABLE `{$tmp}` (pessoa BIGINT UNSIGNED PRIMARY KEY, dias INT NOT NULL)");
+    foreach (array_chunk(array_values(array_unique(array_map('intval', $ids))), 500) as $lote) {
+        $pdo->exec("INSERT INTO `{$tmp}` (pessoa, dias) VALUES "
+            . implode(', ', array_map(fn (int $id) => '(' . $id . ', ' . random_int($faixa[0], $faixa[1]) . ')', $lote)));
+    }
+}
+
+/**
+ * Todas as colunas de data/hora da tabela andam para trás o deslocamento da
+ * pessoa (a coluna $chave aponta para ela na tabela temporária $tmp).
+ * @param list<string> $exceto colunas que ficam como estão
+ */
+function deslocar_datas(PDO $pdo, string $tabela, array $cols, string $chave, string $tmp, array $exceto = []): int
+{
+    $datas = array_keys(array_filter($cols, fn (array $i, string $c) => in_array($i['data_type'], ['date', 'datetime', 'timestamp'], true)
+        && !in_array($c, $exceto, true), ARRAY_FILTER_USE_BOTH));
+    if ($datas === [] || !isset($cols[$chave])) {
+        return 0;
+    }
+    $sets = array_map(fn (string $c) => "t.`{$c}` = IF(t.`{$c}` IS NULL OR t.`{$c}` < '1000-01-01', t.`{$c}`, t.`{$c}` - INTERVAL d.dias DAY)", $datas);
+    return (int) $pdo->exec("UPDATE `{$tabela}` t JOIN `{$tmp}` d ON d.pessoa = t.`{$chave}` SET " . implode(', ', $sets));
+}
+
+/**
+ * "Quem fez" (created_by, approved_by, verified_by...) nas tabelas do
+ * funcionário: a conta da própria pessoa vira a conta ligada a ela agora;
+ * qualquer outra conta (o RH que aprovou, a chefia...) fica vazia — ela
+ * religaria a ficha à conta e ao papel de quem a atende.
+ */
+function remapear_quem_fez(PDO $pdo, string $tabela, array $cols, string $chave): void
+{
+    foreach ($cols as $c => $i) {
+        if (preg_match('/_by$/', $c) && in_array($i['data_type'], ['int', 'bigint', 'mediumint', 'smallint'], true)) {
+            $pdo->exec("UPDATE `{$tabela}` t LEFT JOIN anon_conta a ON a.employee_id = t.`{$chave}`
+                           SET t.`{$c}` = IF(a.antiga IS NOT NULL AND t.`{$c}` = a.antiga, a.nova, NULL)
+                         WHERE t.`{$c}` IS NOT NULL");
+        }
+    }
+}
+
+/** Cargo + setor + conselho (juntos), gênero e contrato: cada grupo embaralhado entre os funcionários. */
+function embaralhar_funcionarios(PDO $pdo, array $cols): void
+{
+    foreach ([['job_position_id', 'department_id', 'regional_council'], ['gender'], ['contract_type']] as $grupo) {
+        $grupo = array_values(array_filter($grupo, fn ($c) => isset($cols[$c])));
+        if ($grupo === []) {
+            continue;
+        }
+        $linhas = $pdo->query('SELECT id, `' . implode('`, `', $grupo) . '` FROM rh_employees ORDER BY id')->fetchAll();
+        $valores = embaralhar(array_map(fn (array $r) => array_map(fn ($c) => $r[$c], $grupo), $linhas));
+        $upd = $pdo->prepare('UPDATE rh_employees SET ' . implode(', ', array_map(fn ($c) => "`{$c}` = ?", $grupo)) . ' WHERE id = ?');
+        foreach ($linhas as $i => $r) {
+            $upd->execute([...$valores[$i], $r['id']]);
+        }
+    }
+}
+
+// Sorteios (só na memória e em tabelas temporárias desta conexão: nada disso
+// fica gravado na cópia, e não dá para desfazer o deslocamento).
+if (isset($colunas['rh_employees'])) {
+    sortear_deslocamentos($pdo, 'anon_pessoa', $pdo->query('SELECT id FROM rh_employees')->fetchAll(PDO::FETCH_COLUMN), DESLOCAMENTO_PESSOA);
+}
+if (isset($colunas['users'])) {
+    sortear_deslocamentos($pdo, 'anon_conta_dias', $pdo->query('SELECT id FROM users')->fetchAll(PDO::FETCH_COLUMN), DESLOCAMENTO_PESSOA);
+}
+if (isset($colunas['enf_cirurgias'])) {
+    sortear_deslocamentos($pdo, 'anon_cirurgia', $pdo->query('SELECT id FROM enf_cirurgias')->fetchAll(PDO::FETCH_COLUMN), DESLOCAMENTO_CIRURGIA);
+}
+// O vínculo conta ↔ funcionário embaralhado: anon_conta diz, por funcionário,
+// a conta que era dele (antiga) e a que passa a ser (nova).
+$pdo->exec('CREATE TEMPORARY TABLE anon_conta (employee_id INT UNSIGNED PRIMARY KEY, antiga INT UNSIGNED NULL, nova INT UNSIGNED NULL)');
+if (isset($colunas['rh_user_profile'])) {
+    $vinculos = $pdo->query('SELECT user_id, employee_id FROM rh_user_profile WHERE employee_id IS NOT NULL ORDER BY user_id')->fetchAll();
+    $novos = embaralhar(array_column($vinculos, 'employee_id'));
+    $conta = [];
+    foreach ($vinculos as $i => $v) {
+        $conta[(int) $v['employee_id']]['antiga'] = (int) $v['user_id'];
+        $conta[(int) $novos[$i]]['nova'] = (int) $v['user_id'];
+    }
+    $insConta = $pdo->prepare('INSERT INTO anon_conta (employee_id, antiga, nova) VALUES (?, ?, ?)');
+    foreach ($conta as $emp => $c) {
+        $insConta->execute([$emp, $c['antiga'] ?? null, $c['nova'] ?? null]);
+    }
+}
+
 $cpfNovo = [];   // employee_id => CPF novo (só na memória)
 $feitos = [];
 foreach ($ordem as $tabela) {
     $def = CATALOGO[$tabela];
     $cols = $colunas[$tabela];
-    if (!isset($def['apagar']) && empty($def['regras'])) {
+    $especial = isset($porFuncionario[$tabela]) || in_array($tabela, ['rh_user_profile', 'users', 'enf_cirurgias', 'enf_tentativas'], true);
+    if (!isset($def['apagar']) && empty($def['regras']) && !$especial) {
         continue;
     }
     $pdo->beginTransaction();
@@ -648,7 +885,7 @@ foreach ($ordem as $tabela) {
         $id = chave_numerica($cols);
         $sets = [];
         $emPhp = [];
-        foreach ($def['regras'] as $col => $regra) {
+        foreach ($def['regras'] ?? [] as $col => $regra) {
             if (!isset($cols[$col])) {
                 continue;
             }
@@ -672,7 +909,42 @@ foreach ($ordem as $tabela) {
         foreach ($emPhp as $col => $regra) {
             regra_em_php($pdo, $tabela, $col, $regra, $cols, $id);
         }
-        $feitos[] = sprintf('%-32s %d linha(s) reescrita(s)', $tabela, contar($pdo, $tabela));
+        // Quase-identificadores (TRATAMENTOS).
+        $extra = '';
+        if ($tabela === 'rh_employees') {
+            embaralhar_funcionarios($pdo, $cols);
+            $extra .= '; cargo/setor, gênero e contrato embaralhados';
+        }
+        if ($tabela === 'rh_user_profile') {
+            $pdo->exec('UPDATE rh_user_profile SET employee_id = NULL WHERE employee_id IS NOT NULL');
+            $pdo->exec('UPDATE rh_user_profile p JOIN anon_conta a ON a.nova = p.user_id SET p.employee_id = a.employee_id');
+            if (isset($cols['department_id'])) {
+                $pdo->exec('UPDATE rh_user_profile p JOIN rh_employees e ON e.id = p.employee_id SET p.department_id = e.department_id');
+            }
+            $extra .= '; vínculo conta ↔ funcionário embaralhado';
+        }
+        if ($tabela === 'users') {
+            // password_changed_at fica em "agora" (a senha de teste acabou de ser gravada).
+            deslocar_datas($pdo, 'users', $cols, 'id', 'anon_conta_dias', ['password_changed_at']);
+            $extra .= '; datas deslocadas';
+        }
+        if (isset($porFuncionario[$tabela])) {
+            remapear_quem_fez($pdo, $tabela, $cols, $porFuncionario[$tabela]);
+            if ($tabela === 'rh_shifts' && isset($cols['department_id'])) {
+                $pdo->exec('UPDATE rh_shifts s JOIN rh_employees e ON e.id = s.employee_id SET s.department_id = e.department_id');
+            }
+            deslocar_datas($pdo, $tabela, $cols, $porFuncionario[$tabela], 'anon_pessoa');
+            $extra .= '; datas deslocadas por funcionário';
+        }
+        if ($tabela === 'enf_cirurgias') {
+            deslocar_datas($pdo, $tabela, $cols, 'id', 'anon_cirurgia');
+            $extra .= '; datas deslocadas por cirurgia';
+        }
+        if ($tabela === 'enf_tentativas') {
+            deslocar_datas($pdo, $tabela, $cols, 'cirurgia_id', 'anon_cirurgia');
+            $extra .= '; datas deslocadas com a cirurgia';
+        }
+        $feitos[] = sprintf('%-32s %d linha(s) reescrita(s)%s', $tabela, contar($pdo, $tabela), $extra);
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
@@ -716,6 +988,9 @@ function regra_em_php(PDO $pdo, string $tabela, string $col, string $regra, arra
             return;
         case 'nome_medico':
             medicos_ficticios($pdo);
+            return;
+        case 'procedimento':
+            procedimentos_ficticios($pdo, $tabela, $col, $cols, $id);
             return;
         case 'config':
             $k = coluna_chave_config($tabela);
@@ -801,12 +1076,46 @@ function medicos_ficticios(PDO $pdo): void
     }
     $lista = array_keys($nomes);
     sort($lista);
-    $mapa = array_combine($lista, array_map(fn ($i) => 'Médico Fictício ' . ($i + 1), array_keys($lista))) ?: [];
+    // Numeração sorteada: em ordem alfabética, "Médico Fictício 1" seria o primeiro nome real da lista.
+    $mapa = array_combine($lista, array_map(fn ($i) => 'Médico Fictício ' . ($i + 1), embaralhar(array_keys($lista)))) ?: [];
     foreach ($tabelas as $t => $c) {
+        // Provisório único antes (enf_medicos.nome é UNIQUE e a numeração
+        // sorteada pode trocar dois nomes de lugar numa segunda rodada).
+        $pdo->exec("UPDATE `{$t}` SET `{$c}` = CONCAT('tmp-anon-', id) WHERE `{$c}` IS NOT NULL AND `{$c}` <> ''");
         $upd = $pdo->prepare("UPDATE `{$t}` SET `{$c}` = ? WHERE id = ?");
         foreach ($linhas[$t] ?? [] as $rid => $n) {
             $upd->execute([$mapa[$n], $rid]);
         }
+    }
+}
+
+/**
+ * Procedimento da Busca Fonada sorteado do catálogo ativo (enf_procedimentos), com a
+ * mesma indicação de prótese da cirurgia (o prazo de vigilância continua
+ * fazendo sentido); sem catálogo, um rótulo genérico.
+ */
+function procedimentos_ficticios(PDO $pdo, string $tabela, string $col, array $cols, ?string $id): void
+{
+    global $colunas;
+    if ($id === null) {
+        throw new LogicException('procedimento sem chave numérica');
+    }
+    $cat = [0 => [], 1 => []];
+    if (isset($colunas['enf_procedimentos'])) {
+        $temProt = isset($colunas['enf_procedimentos']['protese_padrao']);
+        $soAtivos = isset($colunas['enf_procedimentos']['ativo']) ? ' WHERE ativo = 1' : '';
+        foreach ($pdo->query('SELECT nome' . ($temProt ? ', protese_padrao' : '') . ' FROM enf_procedimentos' . $soAtivos)->fetchAll() as $r) {
+            $cat[(int) ($r['protese_padrao'] ?? 0) ? 1 : 0][] = (string) $r['nome'];
+        }
+    }
+    $todos = array_merge($cat[0], $cat[1]);
+    $len = (int) ($cols[$col]['character_maximum_length'] ?? 0);
+    $upd = $pdo->prepare("UPDATE `{$tabela}` SET `{$col}` = ? WHERE `{$id}` = ?");
+    $temProtese = isset($cols['protese']);
+    foreach ($pdo->query("SELECT `{$id}` AS id" . ($temProtese ? ', protese' : '') . " FROM `{$tabela}`")->fetchAll() as $r) {
+        $lista = $cat[(int) ($r['protese'] ?? 0) ? 1 : 0] ?: $todos;
+        $novo = $lista ? $lista[random_int(0, count($lista) - 1)] : 'Procedimento anonimizado';
+        $upd->execute([$len > 0 ? mb_substr($novo, 0, $len) : $novo, $r['id']]);
     }
 }
 
@@ -828,4 +1137,6 @@ foreach ($feitos as $f) {
     echo "  {$f}\n";
 }
 echo "\nCópia anonimizada. Senha de todas as contas com senha do portal: " . AMB_SENHA_TESTE . " (só vale no ambiente de testes).\n"
-   . "Logins: 'admin' (o primeiro administrador), 'usuario<id>', 'moodle<id>' e, para funcionários, o CPF fictício novo.\n";
+   . "Logins: 'admin' (o primeiro administrador), 'usuario<id>', 'moodle<id>' e, para funcionários, o CPF fictício novo\n"
+   . "(o vínculo conta ↔ funcionário foi embaralhado: a ficha ligada a cada conta é outra).\n"
+   . "ANTES de liberar para os testadores: revise à mão as colunas de texto livre listadas acima (\"revise à mão\").\n";

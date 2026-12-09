@@ -229,8 +229,8 @@ const CAMPOS_HTML: readonly CampoHtmlDoLayout[] = ['headerHtml', 'footerHtml', '
  * fecha o caso que o updated_at não pega: o PHP gravar o layout duas vezes no
  * MESMO segundo, com a parte do mesmo tamanho, e o app novo ler entre as duas
  * gravações — com só o tamanho na chave, o cabeçalho anterior ficava no papel
- * até a chave sair do cache. O resumo de 15 MB custa ~25 ms, muito abaixo da
- * sanitização que ele evita (~2 s). Devolve o layout com as partes
+ * até a chave sair do cache. O resumo de 15 MB custa ~35 ms (medido: 32 a
+ * 43 ms), uma fração da sanitização que ele evita. Devolve o layout com as partes
  * sanitizadas em partesSanitizadas: o papel não sanitiza de novo, e os campos
  * crus continuam para as regras que olham o texto gravado (R68). Parte vazia
  * (ou só espaços) dá '' sem passar pelo cache, como o sanitizador.

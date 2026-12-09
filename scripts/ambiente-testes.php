@@ -27,12 +27,19 @@
  *
  * Recusas (nada é criado nem apagado):
  *   - o banco é o do config.php (o do portal), sem --portal-de-testes;
+ *   - o nome difere do banco do portal, ou de um banco que já existe no
+ *     servidor, só nas maiúsculas/minúsculas (no Linux seria OUTRO banco e o
+ *     esquema falharia no meio, errno 121): escreva o nome como está;
  *   - o banco existe, tem tabelas e não tem a marca deste script;
  *   - o banco existe com a marca e faltou --recriar.
  *   Um banco que existe VAZIO (criado pela TI, sem tabelas) é aceito.
  *
- * A marca: settings.setting_key = 'ambiente.testes', com o nome do banco no
- * valor (JSON). A senha de teste é AMB_SENHA_TESTE (scripts/_ambiente.php) —
+ * As marcas: (1) o comentário do banco (CREATE/ALTER DATABASE ... COMMENT),
+ * gravado logo ao criá-lo, ANTES do esquema — se o semeio parar no meio, o
+ * banco pela metade ainda é reconhecido e o --recriar o zera; (2) depois do
+ * esquema, settings.setting_key = 'ambiente.testes', com o nome do banco no
+ * valor (JSON). As duas valem só com o nome do próprio banco.
+ * A senha de teste é AMB_SENHA_TESTE (scripts/_ambiente.php) —
  * só vale aqui. E-mail fica desligado no banco (settings mail.enabled = 0,
  * que vale sobre o config.php, a menos que ele tenha mail.lock).
  *
@@ -87,9 +94,26 @@ function recusar(string $msg): never
 }
 
 $srv = amb_pdo();
+
+// O nome do portal com outra caixa (UNIFICAR_TESTES para unificar_testes)
+// passava por "é o portal" (comparação sem maiúsculas) mas, no Linux, é outro
+// banco; e qualquer nome que difere de um banco existente só na caixa faz o
+// esquema falhar no meio (errno 121 nas chaves estrangeiras).
+if (($portal = amb_portal_com_outra_caixa($banco)) !== null) {
+    recusar("'{$banco}' difere do banco do portal ('{$portal}') só nas maiúsculas/minúsculas. Escreva o nome exatamente\n"
+        . "  como está no config.php ('{$portal}', com --portal-de-testes no servidor de testes) ou escolha outro nome.");
+}
+if ($parecidos = amb_variacoes_de_caixa($srv, $banco)) {
+    recusar("já existe o banco '" . implode("', '", $parecidos) . "', que difere de '{$banco}' só nas maiúsculas/minúsculas.\n"
+        . "  Escreva o nome exatamente como está no servidor ou escolha outro nome.");
+}
+
 $existe = amb_banco_existe($srv, $banco);
 $tabelas = $existe ? amb_qtd_tabelas($srv, $banco) : 0;
 $marcado = $existe && $tabelas > 0 && amb_marcado_como_semeado($srv, $banco);
+// Semeio que parou no meio: o banco tem a marca no comentário (gravada ao
+// criá-lo, antes do esquema) mas não chegou a ter a marca em settings.
+$interrompido = $existe && $tabelas > 0 && !$marcado && amb_comentario_marca_semeado($srv, $banco);
 
 if (amb_e_banco_do_portal($banco)) {
     if (!$portalDeTestes) {
@@ -97,12 +121,16 @@ if (amb_e_banco_do_portal($banco)) {
             . "  No servidor de TESTES, para semear o banco do próprio portal, use --portal-de-testes (e --recriar\n"
             . "  para zerá-lo); só funciona com o banco vazio ou já criado por este script.");
     }
-    if (!$marcado && $tabelas > 0) {
+    if (!$marcado && !$interrompido && $tabelas > 0) {
         recusar("'{$banco}' é o banco do portal, tem {$tabelas} tabela(s) e NÃO foi criado por este script; --portal-de-testes não vale para ele.");
     }
 }
-if ($existe && $tabelas > 0 && !$marcado) {
+if ($existe && $tabelas > 0 && !$marcado && !$interrompido) {
     recusar("o banco '{$banco}' já existe, tem {$tabelas} tabela(s) e não foi criado por este script.");
+}
+if ($interrompido && !$recriar) {
+    recusar("o banco '{$banco}' foi criado por este script, mas o semeio anterior parou no meio ({$tabelas} tabela(s)).\n"
+        . "  Para zerá-lo e semear de novo: --recriar.");
 }
 if ($marcado && !$recriar) {
     recusar("o banco '{$banco}' já existe (criado por este script). Para zerá-lo: --recriar.");
@@ -111,19 +139,30 @@ if ($marcado && !$recriar) {
 amb_avisos_do_config();
 
 // ---------------------------------------------------------------------------
-// Banco: o banco-local.php cria (ou recria) schema, módulos e migrações
+// Banco: criado (ou zerado) aqui, já com a marca no comentário; o
+// banco-local.php aplica schema, módulos e migrações no banco vazio.
 // ---------------------------------------------------------------------------
 
-$cmd = [PHP_BINARY, __DIR__ . '/banco-local.php', $banco, '--admin-usuario=admin', '--admin-senha=' . AMB_SENHA_TESTE];
-if ($marcado) {
-    $cmd[] = '--recriar';
+$comentario = $srv->quote(amb_comentario_semeado($banco));
+if (($marcado || $interrompido) && $recriar) {
+    $srv->exec("DROP DATABASE `{$banco}`");
+    $existe = false;
 }
+if (!$existe) {
+    $srv->exec("CREATE DATABASE `{$banco}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT {$comentario}");
+} else {
+    // Existe vazio (criado pela TI ou pelo provisionar.sh): só ganha a marca.
+    $srv->exec("ALTER DATABASE `{$banco}` COMMENT {$comentario}");
+}
+
+$cmd = [PHP_BINARY, __DIR__ . '/banco-local.php', $banco, '--admin-usuario=admin', '--admin-senha=' . AMB_SENHA_TESTE];
 $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
 $saida = stream_get_contents($pipes[1]);
 $erro = stream_get_contents($pipes[2]);
 $rc = proc_close($proc);
 if ($rc !== 0) {
-    fwrite(STDERR, "banco-local.php falhou (código {$rc}):\n{$erro}{$saida}");
+    fwrite(STDERR, "banco-local.php falhou (código {$rc}):\n{$erro}{$saida}"
+        . "\nO banco '{$banco}' ficou pela metade, com a marca deste script: corrija a causa e rode de novo com --recriar.\n");
     exit(1);
 }
 
@@ -141,8 +180,8 @@ Core\Config::load(array_replace_recursive(Core\Config::all(), [
 require_once dirname(__DIR__) . '/modules/rh/app/helpers/Autoloader.php';
 Autoloader::register();
 
-// A marca vem antes dos dados: um semeio interrompido ainda pode ser zerado
-// com --recriar.
+// A marca em settings vem antes dos dados (a do comentário do banco veio
+// antes do esquema): um semeio interrompido ainda pode ser zerado com --recriar.
 DB::execute('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
     [AMB_MARCA_SEMEADO, json_encode(['banco' => $banco, 'script' => 'scripts/ambiente-testes.php',
@@ -592,26 +631,44 @@ ins('rh_announcements', [
 // Documentos controlados (todos escritos no editor: nenhum arquivo em uploads/)
 // ---------------------------------------------------------------------------
 
+// Os documentos semeados ficam como o editor os grava: fonte e tamanho do
+// layout (que ganha fonte e tamanho padrão, como a TI configura) e o HTML na
+// forma que o editor posta (listas do Quill 2: <ol><li data-list=...> com o
+// <span class="ql-ui">). Assim, abrir e salvar sem mexer não gera versão — o
+// que os testadores conferem (R31); tests/ambiente/testar.php confere no
+// navegador. Sem fonte no layout e no documento, o editor escolhia a 1ª opção
+// da lista (Arial 8pt), o 1º "Salvar" de cada documento semeado gravava uma
+// versão nova e todo documento novo nascia em 8pt.
 $layoutPadrao = (int) DB::queryOne('SELECT id FROM intra_layouts WHERE is_default = 1 ORDER BY id LIMIT 1')['id'];
+DB::execute('UPDATE intra_layouts SET default_font = ?, default_font_size = ? WHERE id = ?',
+    [AMB_FONTE_PADRAO, AMB_TAMANHO_PADRAO, $layoutPadrao]);
 function documento(array $d): int
 {
     global $layoutPadrao;
     $id = ins('doc_documents', array_merge([
         'hospital_id' => 1, 'is_controlled' => 1, 'category' => 'Procedimento Operacional Padrão (POP)',
         'responsible' => 'Qualidade (fictício)', 'confidentiality' => 'internal', 'notify_days_before' => 30,
-        'source' => 'editor', 'layout_id' => $layoutPadrao, 'current_version' => 1, 'ack_cycle' => 1,
+        'source' => 'editor', 'layout_id' => $layoutPadrao, 'font_family' => AMB_FONTE_PADRAO, 'font_size' => AMB_TAMANHO_PADRAO,
+        'current_version' => 1, 'ack_cycle' => 1,
     ], $d));
     $doc = DB::queryOne('SELECT * FROM doc_documents WHERE id = ?', [$id]);
-    DB::execute('INSERT INTO doc_document_versions (document_id, version, content_html, layout_id, expiration_date, notes, created_by)
-                 VALUES (?, 1, ?, ?, ?, ?, ?)',
-        [$id, $doc['content_html'], $doc['layout_id'], $doc['expiration_date'], 'Versão inicial (fictícia)', $doc['created_by']]);
+    DB::execute('INSERT INTO doc_document_versions (document_id, version, content_html, layout_id, font_family, font_size, expiration_date, notes, created_by)
+                 VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)',
+        [$id, $doc['content_html'], $doc['layout_id'], $doc['font_family'], $doc['font_size'], $doc['expiration_date'],
+         'Versão inicial (fictícia)', $doc['created_by']]);
     DB::execute("INSERT INTO doc_document_history (document_id, event, to_status, version, cycle, summary, user_id)
                  VALUES (?, 'created', ?, 1, 1, 'Documento cadastrado', ?)", [$id, $doc['status'], $doc['created_by']]);
     return $id;
 }
+/** Lista na forma que o editor (Quill 2) grava: $tipo 'ordered' ou 'bullet'. */
+function lista_do_editor(string $tipo, array $itens): string
+{
+    return '<ol>' . implode('', array_map(fn (string $i) => '<li data-list="' . $tipo . '"><span class="ql-ui"></span>'
+        . htmlspecialchars($i, ENT_QUOTES) . '</li>', $itens)) . '</ol>';
+}
 $texto = fn (string $t) => '<h2>' . htmlspecialchars($t) . '</h2><p>Conteúdo fictício do ambiente de testes. '
     . 'Objetivo, responsabilidades e passo a passo inventados para conferir a tela.</p>'
-    . '<ol><li>Primeiro passo de exemplo.</li><li>Segundo passo de exemplo.</li></ol>';
+    . lista_do_editor('ordered', ['Primeiro passo de exemplo.', 'Segundo passo de exemplo.']);
 
 // Validade 31/08 com revisão a cada 6 meses: próxima revisão em 28 ou 29/02.
 $validadeFimDeMes = (date('Y') + 1) . '-08-31';
@@ -742,34 +799,43 @@ $layoutCapa = ins('intra_layouts', [
     'header_height' => 18, 'footer_height' => 10,
     'cover_html' => '<div style="text-align:center;padding-top:10px;"><h1 style="font-size:28pt;color:#0d5c8f;margin:0;">{{titulo}}</h1>'
         . '<p style="font-size:14pt;">{{org}}</p><p>Versão {{versao}} — {{data}}</p></div>',
+    'default_font' => AMB_FONTE_PADRAO, 'default_font_size' => AMB_TAMANHO_PADRAO,
     'is_default' => 0, 'active' => 1, 'created_by' => $adminId,
 ]);
-function intranet(string $titulo, string $html, string $status, int $layout, ?int $capa, array $versoes = [], int $publico = 0): int
+/**
+ * Documento da Intranet com as versões dadas ([html, nota], da 1ª à atual). O
+ * conteúdo do documento é o da última versão; a capa sem conteúdo próprio
+ * fica NULL, como o editor grava ("vazio = modelo de capa do layout").
+ */
+function intranet(string $titulo, array $versoes, string $status, int $layout, ?int $capa, int $publico = 0): int
 {
     global $usr;
     $autor = $usr['teste.intranet.editor'];
+    $fonte = ['font_family' => AMB_FONTE_PADRAO, 'font_size' => AMB_TAMANHO_PADRAO];
     $id = ins('intra_documents', [
-        'title' => $titulo, 'layout_id' => $layout, 'cover_layout_id' => $capa, 'content_html' => $html, 'cover_html' => $capa ? '' : null,
+        'title' => $titulo, 'layout_id' => $layout, 'cover_layout_id' => $capa, 'content_html' => end($versoes)[0], 'cover_html' => null,
         'status' => $status, 'is_public' => $publico, 'public_token' => bin2hex(random_bytes(16)),
-        'current_version' => 1 + count($versoes), 'created_by' => $autor, 'updated_by' => $autor,
-    ]);
+        'current_version' => count($versoes), 'created_by' => $autor, 'updated_by' => $autor,
+    ] + $fonte);
     $v = 1;
-    foreach (array_merge([[$html, 'Criação do documento']], $versoes) as [$conteudo, $nota]) {
+    foreach ($versoes as [$conteudo, $nota]) {
         ins('intra_document_versions', ['document_id' => $id, 'version' => $v++, 'title' => $titulo, 'layout_id' => $layout,
-            'cover_layout_id' => $capa, 'content_html' => $conteudo, 'cover_html' => $capa ? '' : null, 'note' => $nota, 'created_by' => $autor]);
+            'cover_layout_id' => $capa, 'content_html' => $conteudo, 'cover_html' => null, 'note' => $nota, 'created_by' => $autor] + $fonte);
     }
     return $id;
 }
 $manual1 = '<h1>Manual de boas-vindas</h1><p>Texto fictício da primeira versão.</p>';
 $manual2 = '<h1>Manual de boas-vindas</h1><p>Texto fictício revisado: horários, ramais e regras da casa (todos inventados).</p>'
-    . '<ul><li>Ramal da recepção: 0000 (fictício)</li><li>Ramal da TI: 0001 (fictício)</li></ul>';
-intranet('Manual de boas-vindas (capa com cabeçalho)', $manual2, 'published', $layoutPadrao, $layoutCapa, [[$manual2, 'Revisão de exemplo']]);
-intranet('Cor e fundo no mesmo trecho (teste)',
+    . lista_do_editor('bullet', ['Ramal da recepção: 0000 (fictício)', 'Ramal da TI: 0001 (fictício)']);
+intranet('Manual de boas-vindas (capa com cabeçalho)', [[$manual1, 'Criação do documento'], [$manual2, 'Revisão de exemplo']],
+    'published', $layoutPadrao, $layoutCapa);
+intranet('Cor e fundo no mesmo trecho (teste)', [[
     '<p>Abra e salve sem mexer em nada: não pode surgir versão nova.</p>'
     . '<p><span style="background-color: rgb(255, 255, 0); color: rgb(230, 0, 0);">Este trecho tem cor de texto e cor de fundo.</span> '
-    . 'E este outro, <span style="color: rgb(0, 102, 204);">só cor</span>.</p>',
+    . 'E este outro, <span style="color: rgb(0, 102, 204);">só cor</span>.</p>', 'Criação do documento']],
     'draft', $layoutPadrao, null);
-intranet('Comunicado — Horário de visitas (exemplo)', '<p>Visitas das 14h às 16h (horário fictício).</p>', 'published', $layoutPadrao, null, [], 1);
+intranet('Comunicado — Horário de visitas (exemplo)', [['<p>Visitas das 14h às 16h (horário fictício).</p>', 'Criação do documento']],
+    'published', $layoutPadrao, null, 1);
 
 // ---------------------------------------------------------------------------
 // Chat

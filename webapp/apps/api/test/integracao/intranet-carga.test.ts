@@ -378,14 +378,55 @@ describe('gravação grande também pega vaga (seg-08)', () => {
       headers: { ...comSessao(s.outro).headers, 'content-type': 'application/json' },
       payload: JSON.stringify({ titulo, conteudoHtml }),
     });
-    const [a, b] = await Promise.all([
-      amb.app.inject(corpo(`${P}gravar a`, GRANDE)),
-      amb.app.inject(corpo(`${P}gravar b`, GRANDE)),
-    ]);
-    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 503]);
-    const recusa = [a, b].find((r) => r.statusCode === 503)!;
-    expect(recusa.headers['retry-after']).toBe('5');
-    expect(recusa.json()).toEqual({ erro: 'ocupado', mensagem: MENSAGENS_INTRANET.documentoOcupado });
+    // A 1ª gravação fica parada logo DEPOIS de reservar (no hook onRequest,
+    // antes de ler o corpo) até o teste mandar seguir; a 2ª só sai depois
+    // disso. Antes as duas saíam juntas (Promise.all), com a mesma disputa do
+    // teste de leitura acima: se a 1ª terminasse e devolvesse a vaga antes de
+    // a 2ª reservar, saía [200, 200].
+    const carga = amb.app.cargaDocumentos;
+    const reservar = carga.reservar.bind(carga);
+    let entrou!: () => void;
+    const dentro = new Promise<void>((r) => (entrou = r));
+    let seguir!: () => void;
+    const solto = new Promise<void>((r) => (seguir = r));
+    const recusas: string[] = [];
+    let segurar = true;
+    carga.reservar = async (chave, bytes) => {
+      let liberar: Awaited<ReturnType<typeof reservar>>;
+      try {
+        liberar = await reservar(chave, bytes);
+      } catch (e) {
+        if (e instanceof Lotado) recusas.push(e.motivo);
+        throw e;
+      }
+      if (segurar && bytes > carga.o.pesadoBytes) {
+        segurar = false;
+        entrou();
+        await solto;
+      }
+      return liberar;
+    };
+    let pa: ReturnType<typeof pedir> | undefined; // a mesma resposta do inject
+    try {
+      pa = amb.app.inject(corpo(`${P}gravar a`, GRANDE));
+      const primeiro = await Promise.race([
+        dentro.then(() => 'parada com a vaga'),
+        pa.then((r) => `terminou (${r.statusCode}) sem reservar`),
+      ]);
+      expect(primeiro, '1ª gravação').toBe('parada com a vaga');
+      const b = await amb.app.inject(corpo(`${P}gravar b`, GRANDE));
+      expect(b.statusCode).toBe(503);
+      expect(b.headers['retry-after']).toBe('5');
+      expect(b.json()).toEqual({ erro: 'ocupado', mensagem: MENSAGENS_INTRANET.documentoOcupado });
+      // recusada pelo teto da PESSOA, na hora (não pela vaga, que também está tomada)
+      expect(recusas).toEqual(['pessoa']);
+      seguir();
+      expect((await pa).statusCode).toBe(200);
+    } finally {
+      seguir();
+      carga.reservar = reservar;
+      await pa; // mesmo numa falha acima: a 1ª devolve a vaga antes do próximo teste
+    }
     expect(amb.app.cargaDocumentos.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 });
     const pequenas = await Promise.all(
       [1, 2, 3].map((i) => amb.app.inject(corpo(`${P}gravar pequena ${i}`, '<p>x</p>'))),
