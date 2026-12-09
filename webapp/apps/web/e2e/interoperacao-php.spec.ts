@@ -731,12 +731,14 @@ async function abrirESalvarSemMexer(id: number, vezes: number, rotulo: string): 
 
 test('reabrir conteúdo com formatação escrita como estilo: o mesmo HTML nos dois editores, sem versão nova', async () => {
   // Conteúdo que o sanitizador aceita com estilo e classes. `editor`: já é o
-  // HTML que os editores gravam (o Quill escreve a classe antes do estilo, e
-  // cor, fundo, fonte, tamanho, alinhamento e recuo na ordem em que foram
-  // escolhidos) — abrir e salvar sem mexer não pode criar versão em nenhum
-  // dos lados. Os demais vêm de outra tela ou de um colar antigo: a primeira
-  // abertura os converte para a forma do editor (o mesmo HTML nos dois) e,
-  // dali em diante, também não há versão nova.
+  // HTML que os editores gravam (cor, fundo, fonte, tamanho, alinhamento e
+  // recuo na ordem em que foram escolhidos; o `class` antes ou depois do
+  // `style`, conforme a ordem dos cliques: cor no texto todo e depois tamanho
+  // num pedaço grava o `style` primeiro) — abrir e salvar sem mexer não pode
+  // criar versão em nenhum dos lados. Os demais (formatação escrita só como
+  // estilo) vêm de outra tela ou de um colar antigo: a primeira abertura os
+  // converte para a forma do editor (o mesmo HTML nos dois) e, dali em
+  // diante, também não há versão nova.
   const casos: Record<string, { html: string; editor: boolean }> = {
     'fundo e cor': {
       html: '<p><span style="background-color: rgb(255, 255, 0); color: rgb(230, 0, 0);">marcado</span></p>',
@@ -774,9 +776,15 @@ test('reabrir conteúdo com formatação escrita como estilo: o mesmo HTML nos d
       html: '<p><span style="font-style: italic; text-decoration: underline;">ênfase</span></p>',
       editor: false,
     },
-    'classe e cor': {
+    'estilo antes da classe (cor e depois fonte e tamanho)': {
       html: '<p><span style="color: rgb(230, 0, 0);" class="ql-font-georgia ql-size-14pt">fonte</span></p>',
-      editor: false,
+      editor: true,
+    },
+    'cor no texto todo e tamanho na 1ª palavra (o que a barra grava)': {
+      html:
+        '<p><span style="color: rgb(230, 0, 0);" class="ql-size-14pt">Aviso</span>' +
+        '<span style="color: rgb(230, 0, 0);"> importante</span></p>',
+      editor: true,
     },
   };
   for (const [caso, { html, editor }] of Object.entries(casos)) {
@@ -786,14 +794,11 @@ test('reabrir conteúdo com formatação escrita como estilo: o mesmo HTML nos d
     expect(noApp, caso).toBe(noPhp);
     if (caso === 'alinhamento e negrito')
       expect(noApp).toBe('<p class="ql-align-center"><strong>centralizado</strong></p>');
-    if (caso === 'classe e cor')
-      expect(noApp).toBe(
-        '<p><span class="ql-font-georgia ql-size-14pt" style="color: rgb(230, 0, 0);">fonte</span></p>',
-      );
     if (editor) {
       // R31 corrigido nos dois em 09/12/2026: até ali o Quill invertia a
       // ordem (de cor e fundo, de fonte e tamanho, de alinhamento e recuo) a
-      // cada abertura, e salvar sem mexer gravava uma versão nos dois lados.
+      // cada abertura, e salvar sem mexer gravava uma versão nos dois lados;
+      // o `style` antes do `class` voltava com o `class` primeiro.
       expect(noPhp, caso).toBe(html);
       await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
       await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
@@ -873,6 +878,245 @@ test('R31: o colar do Google Docs (fundo transparente em todo trecho colorido) g
   vigia.conferir();
 });
 
+/** Escolhe um item de um seletor da barra com cliques de verdade (rótulo, depois o item). */
+async function escolherNaBarra(barra: Locator, seletor: string, valor: string): Promise<void> {
+  await barra.locator(`.ql-picker.${seletor} .ql-picker-label`).click();
+  await barra.locator(`.ql-picker.${seletor} .ql-picker-item[data-value="${valor}"]`).click();
+}
+
+async function selecionar(page: Page, letras: number, direcao: 'Left' | 'Right' = 'Right'): Promise<void> {
+  for (let i = 0; i < letras; i++) await page.keyboard.press(`Shift+Arrow${direcao}`);
+}
+
+/**
+ * Formatações pela barra em ordens comuns (R31, verificação de 09/12/2026).
+ * Nas quatro primeiras, o Quill grava o trecho numa forma que a abertura
+ * monta em outra ordem: o `style` antes do `class` quando a cor ou o fundo
+ * vem antes da fonte ou do tamanho num pedaço do trecho, e a ordem que o
+ * trecho vizinho impõe (ao desenhar, o Quill põe o texto dentro do trecho à
+ * esquerda e herda os formatos dele). A última é o controle (já era estável).
+ */
+const FORMATADOS_PELA_BARRA: Record<string, (page: Page, barra: Locator) => Promise<void>> = {
+  'cor no texto todo, depois tamanho na 1ª palavra': async (page, barra) => {
+    await page.keyboard.type('Aviso importante');
+    await page.keyboard.press('Control+A');
+    await escolherNaBarra(barra, 'ql-color', '#e60000');
+    await page.keyboard.press('Home');
+    await selecionar(page, 5);
+    await escolherNaBarra(barra, 'ql-size', '14pt');
+  },
+  'fundo no texto todo, depois fonte na 1ª palavra': async (page, barra) => {
+    await page.keyboard.type('Aviso importante');
+    await page.keyboard.press('Control+A');
+    await escolherNaBarra(barra, 'ql-background', '#ffff00');
+    await page.keyboard.press('Home');
+    await selecionar(page, 5);
+    await escolherNaBarra(barra, 'ql-font', 'georgia');
+  },
+  'dois trechos com cor e fundo escolhidos em ordens trocadas': async (page, barra) => {
+    await page.keyboard.type('abcdef');
+    await page.keyboard.press('Home');
+    await selecionar(page, 3);
+    await escolherNaBarra(barra, 'ql-color', '#e60000');
+    await escolherNaBarra(barra, 'ql-background', '#ffff00');
+    await page.keyboard.press('End');
+    await selecionar(page, 3, 'Left');
+    await escolherNaBarra(barra, 'ql-background', '#ffff00');
+    await escolherNaBarra(barra, 'ql-color', '#0066cc');
+  },
+  'fonte na 2ª palavra, depois tamanho na linha toda': async (page, barra) => {
+    await page.keyboard.type('Aviso importante');
+    await page.keyboard.press('End');
+    await selecionar(page, 10, 'Left');
+    await escolherNaBarra(barra, 'ql-font', 'georgia');
+    await page.keyboard.press('Control+A');
+    await escolherNaBarra(barra, 'ql-size', '14pt');
+  },
+  'tamanho e depois cor no texto todo (controle)': async (page, barra) => {
+    await page.keyboard.type('Aviso importante');
+    await page.keyboard.press('Control+A');
+    await escolherNaBarra(barra, 'ql-size', '14pt');
+    await escolherNaBarra(barra, 'ql-color', '#e60000');
+  },
+};
+
+/** Abre no PHP, confere que o editor monta o conteúdo gravado e salva sem mexer. */
+async function reabrirESalvarNoPhp(id: number, gravado: string, rotulo: string): Promise<void> {
+  expect(await abertoNoPhp(id), rotulo).toBe(gravado);
+  await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+}
+async function reabrirESalvarNoApp(id: number, gravado: string, rotulo: string): Promise<void> {
+  expect(await abertoNoApp(id), rotulo).toBe(gravado);
+  await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+}
+
+test('R31: formatado pela barra em ordens comuns, abrir e salvar sem mexer não cria versão já na 1ª vez (nos dois lados e no cruzado)', async () => {
+  for (const [caso, formatar] of Object.entries(FORMATADOS_PELA_BARRA)) {
+    // No PHP: digitado e formatado pela barra, salvo (v1).
+    await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+    await php.locator('input[name="title"]').fill(unico(`Interop barra no PHP ${caso}`));
+    await editorDoPhp(php).area.click();
+    await formatar(php, editorDoPhp(php).barra);
+    await salvarNoPhp('Documento criado (v1).');
+    const idPhp = Number(new URL(php.url()).searchParams.get('id'));
+
+    // No app novo: os mesmos cliques.
+    await app.goto('/app/intranet/editor');
+    await app.getByLabel('Título *').fill(unico(`Interop barra no app ${caso}`));
+    await editorDoApp(app).area.click();
+    await formatar(app, editorDoApp(app).barra);
+    await salvarNoApp('Documento criado (v1).');
+    const idApp = Number(app.url().split('/').pop());
+
+    // Os dois editores gravam o mesmo HTML para os mesmos cliques.
+    const gravado = (await linhaDoBanco(idPhp)).content_html;
+    expect((await linhaDoBanco(idApp)).content_html, caso).toBe(gravado);
+
+    // Reaberto e salvo sem mexer, primeiro no lado em que nasceu, depois no
+    // outro, e de novo no primeiro: o editor monta o que foi gravado e nenhum
+    // salvar cria versão (antes, a 1ª reabertura gravava a v2).
+    await reabrirESalvarNoPhp(idPhp, gravado, `${caso}: nascido no PHP, 1ª abertura no PHP`);
+    await reabrirESalvarNoApp(idPhp, gravado, `${caso}: nascido no PHP, aberto no app`);
+    await reabrirESalvarNoPhp(idPhp, gravado, `${caso}: nascido no PHP, de volta no PHP`);
+    await reabrirESalvarNoApp(idApp, gravado, `${caso}: nascido no app, 1ª abertura no app`);
+    await reabrirESalvarNoPhp(idApp, gravado, `${caso}: nascido no app, aberto no PHP`);
+    await reabrirESalvarNoApp(idApp, gravado, `${caso}: nascido no app, de volta no app`);
+    for (const id of [idPhp, idApp]) {
+      const linha = await linhaDoBanco(id);
+      expect(linha.content_html, caso).toBe(gravado);
+      expect(linha.current_version, caso).toBe(1);
+      expect(await versoesDoBanco(id), caso).toHaveLength(1);
+    }
+  }
+  vigia.conferir();
+});
+
+test('R31: a capa formatada pela barra também reabre sem versão (nos dois lados)', async () => {
+  const formatar = FORMATADOS_PELA_BARRA['fonte na 2ª palavra, depois tamanho na linha toda']!;
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+  await php.locator('input[name="title"]').fill(unico('Interop capa pela barra no PHP'));
+  await php.locator('#coverLayoutSelect').selectOption({ label: 'Padrão A4 (retrato)' });
+  await php.locator('#coverEditor .ql-editor').click();
+  await formatar(php, php.locator('#coverBox .ql-toolbar'));
+  await salvarNoPhp('Documento criado (v1).');
+  const idPhp = Number(new URL(php.url()).searchParams.get('id'));
+
+  await app.goto('/app/intranet/editor');
+  await app.getByLabel('Título *').fill(unico('Interop capa pela barra no app'));
+  await app.getByLabel('Capa (opcional)').selectOption({ label: 'Padrão A4 (retrato)' });
+  const capa = app.getByRole('textbox', { name: 'Conteúdo da capa' });
+  await capa.click();
+  await formatar(app, app.locator('.doc-editor-wrap').filter({ has: capa }).locator('.ql-toolbar'));
+  await salvarNoApp('Documento criado (v1).');
+  const idApp = Number(app.url().split('/').pop());
+
+  const capaGravada = (await linhaDoBanco(idPhp)).cover_html;
+  expect(capaGravada).toContain('ql-font-georgia');
+  expect((await linhaDoBanco(idApp)).cover_html).toBe(capaGravada);
+  for (const id of [idPhp, idApp]) {
+    await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+    expect(await php.locator('#coverEditor .ql-editor').evaluate((el) => el.innerHTML)).toBe(capaGravada);
+    await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+    await app.goto(`/app/intranet/editor/${id}`);
+    await expect(capa).toContainText('Aviso');
+    expect(await capa.evaluate((el) => el.innerHTML)).toBe(capaGravada);
+    await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+    expect((await linhaDoBanco(id)).current_version).toBe(1);
+  }
+  vigia.conferir();
+});
+
+test('R31 no PHP fora da Intranet: Documentos e Comunicados do RH formatados pela barra reabrem sem mudar', async () => {
+  const casos = [
+    FORMATADOS_PELA_BARRA['cor no texto todo, depois tamanho na 1ª palavra']!,
+    FORMATADOS_PELA_BARRA['fonte na 2ª palavra, depois tamanho na linha toda']!,
+  ];
+  for (const [i, formatar] of casos.entries()) {
+    // Documentos (assets/documentos/doc-form.js): um documento escrito no
+    // sistema, com dados fictícios, editado pela barra e salvo; depois aberto
+    // e salvo sem mexer, duas vezes.
+    await banco.pool.query(
+      `INSERT INTO doc_documents (hospital_id, sector_id, status, is_controlled, title, category, confidentiality,
+         expiration_date, source, content_html, layout_id, created_by, created_at, updated_at)
+       VALUES (1, 1, 'approved', 1, ?, 'Procedimento', 'internal', '2027-12-31', 'editor', '<p>corpo</p>',
+         (SELECT id FROM intra_layouts WHERE is_default = 1 LIMIT 1), 1, NOW(), NOW())`,
+      [unico(`Interop Documentos pela barra ${i}`)],
+    );
+    const [[{ idDoc }]] = (await banco.pool.query(
+      'SELECT MAX(id) AS idDoc FROM doc_documents',
+    )) as unknown as [[{ idDoc: number }]];
+    const editar = `${PHP}/index.php?m=documentos&url=documents/edit&id=${idDoc}`;
+    const salvarDocumento = async (): Promise<string> => {
+      await php.locator('form button[type="submit"].btn-primary').last().click();
+      const aviso = avisosDoPhp(php).filter({ hasText: 'Documento atualizado com sucesso!' });
+      await expect(aviso).toBeVisible();
+      return aviso.innerText();
+    };
+    await php.goto(editar);
+    await editorDoPhp(php).area.click();
+    await php.keyboard.press('Control+A');
+    await php.keyboard.press('Delete');
+    await formatar(php, editorDoPhp(php).barra);
+    expect(await salvarDocumento()).toContain('Nova versão registrada.');
+    const [[documento]] = (await banco.pool.query(
+      'SELECT content_html, current_version FROM doc_documents WHERE id = ?',
+      [idDoc],
+    )) as unknown as [[{ content_html: string; current_version: number }]];
+    for (let vez = 1; vez <= 2; vez++) {
+      await php.goto(editar);
+      expect(
+        await editorDoPhp(php).area.evaluate((el) => el.innerHTML),
+        `Documentos ${i}: ${vez}ª abertura`,
+      ).toBe(documento.content_html);
+      expect(await salvarDocumento(), `Documentos ${i}: ${vez}º salvar sem mexer`).not.toContain(
+        'Nova versão',
+      );
+    }
+    const [[depois]] = (await banco.pool.query(
+      'SELECT content_html, current_version FROM doc_documents WHERE id = ?',
+      [idDoc],
+    )) as unknown as [[{ content_html: string; current_version: number }]];
+    expect(depois).toEqual(documento);
+
+    // Comunicados do RH (o campo do DocEditor.init): o corpo gravado não muda
+    // ao abrir e salvar sem mexer.
+    await banco.pool.query(
+      `INSERT INTO rh_announcements (title, body, body_html, type, show_in_portal, created_by)
+       VALUES (?, 'texto', '<p>texto</p>', 'informativo', 1, 1)`,
+      [unico(`Interop comunicado pela barra ${i}`)],
+    );
+    const [[{ idRh }]] = (await banco.pool.query(
+      'SELECT MAX(id) AS idRh FROM rh_announcements',
+    )) as unknown as [[{ idRh: number }]];
+    const editarRh = `${PHP}/index.php?m=rh&page=announcements&action=edit&id=${idRh}`;
+    const corpo = async () =>
+      (
+        (await banco.pool.query('SELECT body_html FROM rh_announcements WHERE id = ?', [
+          idRh,
+        ])) as unknown as [[{ body_html: string }]]
+      )[0][0].body_html;
+    const salvarComunicado = () =>
+      Promise.all([php.waitForEvent('load'), php.getByRole('button', { name: 'Salvar alterações' }).click()]);
+    await php.goto(editarRh);
+    await editorDoPhp(php).area.click();
+    await php.keyboard.press('Control+A');
+    await php.keyboard.press('Delete');
+    await formatar(php, editorDoPhp(php).barra);
+    await salvarComunicado();
+    const gravado = await corpo();
+    expect(gravado).toContain('Aviso');
+    for (let vez = 1; vez <= 2; vez++) {
+      await php.goto(editarRh);
+      expect(await editorDoPhp(php).area.evaluate((el) => el.innerHTML), `RH ${i}: ${vez}ª abertura`).toBe(
+        gravado,
+      );
+      await salvarComunicado();
+      expect(await corpo(), `RH ${i}: ${vez}º salvar sem mexer`).toBe(gravado);
+    }
+  }
+  vigia.conferir();
+});
+
 test('web-09 no PHP: a barra do editor com os mesmos nomes acessíveis e rótulos em português do app novo', async () => {
   await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
   await app.goto('/app/intranet/editor');
@@ -912,6 +1156,31 @@ test('web-09 no PHP: a barra do editor com os mesmos nomes acessíveis e rótulo
   }
   // A árvore de acessibilidade das duas barras é a mesma.
   expect(await barras.PHP.ariaSnapshot()).toBe(await barras['app novo'].ariaSnapshot());
+  // Os rótulos dos seletores são o botão do Quill (aria-expanded e
+  // aria-controls apontando para as opções), sem aria-haspopup: as opções
+  // são botões, não uma lista nem um menu.
+  for (const [lado, barra] of Object.entries(barras)) {
+    const rotulos = await barra.locator('.ql-picker-label').evaluateAll((els) =>
+      els.map((e) => ({
+        papel: e.getAttribute('role'),
+        haspopup: e.getAttribute('aria-haspopup'),
+        expandido: e.getAttribute('aria-expanded'),
+        opcoes: document
+          .getElementById(e.getAttribute('aria-controls') ?? '')
+          ?.querySelectorAll('[role="button"]').length,
+      })),
+    );
+    expect(rotulos.length, lado).toBe(6);
+    for (const r of rotulos) {
+      expect(r, lado).toEqual({
+        papel: 'button',
+        haspopup: null,
+        expandido: 'false',
+        opcoes: expect.any(Number),
+      });
+      expect(r.opcoes, lado).toBeGreaterThan(0);
+    }
+  }
 
   // Os itens de cada seletor: com nome, os mesmos nos dois lados.
   const itens = (barra: Locator, classe: string) =>
@@ -940,6 +1209,29 @@ test('web-09 no PHP: a barra do editor com os mesmos nomes acessíveis e rótulo
     'Alinhar à direita',
     'Justificar',
   ]);
+  // As cores com nome em português, não o código (antes: "#e60000"...).
+  const TONS = ['muito claro', 'claro', 'escuro', 'muito escuro'];
+  const MATIZES = ['Vermelho', 'Laranja', 'Amarelo', 'Verde', 'Azul', 'Roxo'];
+  const paleta = (padrao: string, branco: string) => [
+    padrao,
+    ...MATIZES,
+    branco,
+    ...MATIZES.map((m) => `${m} ${TONS[0]}`),
+    'Cinza claro',
+    ...MATIZES.map((m) => `${m} ${TONS[1]}`),
+    'Cinza',
+    ...MATIZES.map((m) => `${m} ${TONS[2]}`),
+    'Cinza escuro',
+    ...MATIZES.map((m) => `${m} ${TONS[3]}`),
+  ];
+  expect(await itens(barras.PHP, 'ql-color')).toEqual(paleta('Padrão (preto)', 'Branco'));
+  expect(await itens(barras.PHP, 'ql-background')).toEqual([
+    'Preto',
+    ...paleta('', 'Padrão (sem fundo)').slice(1),
+  ]);
+  await expect(
+    barras.PHP.locator('.ql-picker.ql-color .ql-picker-item[data-value="#e60000"]'),
+  ).toHaveAccessibleName('Vermelho');
 
   // Os níveis de título em português no PHP (o Quill escreve "Heading 1…4").
   const barra = barras.PHP;

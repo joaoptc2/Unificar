@@ -6,7 +6,8 @@
  *     nem à do rodapé do layout de capa — na tela, na mídia de impressão e no
  *     PDF (page.pdf; as palavras pelo pdftotext -bbox). Com o layout semeado
  *     "Padrão A4 (retrato)" como capa (uso "both", cabeçalho de 18 mm), o
- *     título ficava embaixo do cabeçalho;
+ *     título ficava embaixo do cabeçalho; e, no layout de capa degenerado
+ *     (margens, cabeçalho e rodapé ocupando a folha), o título não some;
  *  2. pdf-05, faixa acima de ¼ da página: na 2ª e na 3ª folhas do PDF, o
  *     texto do corpo começa abaixo do cabeçalho fixo e termina acima do
  *     rodapé (antes subia por cima do cabeçalho, ou descia sob o rodapé);
@@ -274,6 +275,62 @@ describe('R68: a caixa do conteúdo da capa não se sobrepõe à do cabeçalho n
           );
         if (doRodape.length)
           expect(linhaCapa.y1, `${lado}: PDF, rodapé`).toBeLessThan(Math.min(...doRodape.map((p) => p.y0)));
+        await page.close();
+      }
+    }, 60_000);
+  }
+});
+
+describe('R68, layout de capa degenerado: o título da capa não some e o rodapé fica na margem', () => {
+  // Margens + cabeçalho + rodapé fixos que ocupam a folha (dentro dos limites
+  // do formulário: margens até 60 mm, alturas até 80 mm). Com o conteúdo
+  // ENTRE o cabeçalho e o rodapé, a caixa dele ficava com altura 0 — o título
+  // da capa sumia — e o rodapé passava da margem inferior; nesse layout a capa
+  // fica como antes da correção do R68 (o título por baixo do cabeçalho).
+  const META = { title: 'TITULODOC', author: 'Pessoa Fictícia', date: '01/12/2026', version: 3 };
+  const CAPA = '<h1>CAPATITULO</h1>';
+  const fixos = { header_html: '<p>CABCAPA</p>', footer_html: '<p>RODCAPA</p>' };
+  const casos: Record<string, { pagina: LinhaPhp; capa: LinhaPhp; h: number }> = {
+    'A4 paisagem, margens 40/40, cabeçalho de 70 mm e rodapé de 60 mm': {
+      pagina: linha({ id: 31, orientation: 'landscape' }),
+      capa: linha({ id: 32, orientation: 'landscape', margin_top: 40, margin_bottom: 40, header_height: 70, footer_height: 60, ...fixos }),
+      h: 210,
+    },
+    'A5, margens 60/60, cabeçalho e rodapé de 80 mm': {
+      pagina: linha({ id: 33, page_size: 'A5' }),
+      capa: linha({ id: 34, page_size: 'A5', margin_top: 60, margin_bottom: 60, header_height: 80, footer_height: 80, ...fixos }),
+      h: 210,
+    },
+  }; // prettier-ignore
+
+  for (const [nome, c] of Object.entries(casos)) {
+    it(`${nome}: tela, impressão e PDF, nos dois lados`, async () => {
+      const lados = nosDoisLados(
+        { title: META.title, layout: c.pagina, content_html: '<p>Corpo.</p>', meta: META, cover: { layout: c.capa, html: CAPA } },
+        { titulo: META.title, layout: paraTs(c.pagina), conteudoHtml: '<p>Corpo.</p>', meta: META, capa: { layout: paraTs(c.capa), html: CAPA } },
+      ); // prettier-ignore
+      expect(lados[1]!.html).toBe(lados[0]!.html);
+      const pe = c.h - Number(c.capa.margin_bottom); // onde começa a margem inferior
+      for (const { lado, html } of lados) {
+        const page = await abrir(html);
+        for (const midia of ['screen', 'print'] as const) {
+          await page.emulateMedia({ media: midia });
+          const m = await page.evaluate<Record<string, Caixa>>(MEDIR_CAPA);
+          const onde = `${lado}, ${nome}, ${midia}`;
+          // a caixa do conteúdo tem altura e o título cabe nela (antes: altura 0, título cortado)
+          expect(m.conteudo!.base - m.conteudo!.topo, onde).toBeGreaterThan(20);
+          expect(m.texto!.base, onde).toBeLessThanOrEqual(m.conteudo!.base);
+          // o rodapé termina na margem inferior (antes passava dela, ou da folha)
+          expect(m.rodape!.base, onde).toBeLessThanOrEqual(pe + 0.05);
+        }
+        const pagina1 = await palavras(await pdfDe(page), 1);
+        const titulo = pagina1.find((p) => p.t === 'CAPATITULO');
+        expect(titulo, `${lado}: título da capa no PDF`).toBeDefined();
+        const rodape = pagina1.filter((p) => p.t === 'RODCAPA');
+        expect(rodape.length, `${lado}: rodapé da capa no PDF`).toBe(1);
+        expect(rodape[0]!.y1, `${lado}: rodapé do PDF acima da margem inferior`).toBeLessThanOrEqual(
+          pe + 0.5,
+        );
         await page.close();
       }
     }, 60_000);

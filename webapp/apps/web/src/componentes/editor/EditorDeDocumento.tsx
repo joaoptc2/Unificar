@@ -10,9 +10,18 @@
  * - Sem o Quill (falha ao iniciar), vira uma caixa de texto com o HTML, como
  *   o fallbackTextarea do editor.php.
  * - "Sujo": só alterações do usuário (o text-change com source 'user').
+ * - O HTML entregue para salvar é o do editor na forma que a próxima
+ *   abertura monta (htmlParaGravar, R31), como o DocEditor.html do PHP.
  */
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { complementarFormatos, montarBarra, nomearControles, prepararQuill, Quill } from './quill';
+import {
+  complementarFormatos,
+  htmlParaGravar,
+  montarBarra,
+  nomearControles,
+  prepararQuill,
+  Quill,
+} from './quill';
 
 export interface LayoutDaFolha {
   larguraFolhaMm: number;
@@ -144,7 +153,8 @@ export function EditorDeDocumento({
   useImperativeHandle(
     ref,
     () => ({
-      html: () => (quill.current ? quill.current.root.innerHTML : textoAtual.current),
+      // Na forma que a próxima abertura monta (R31): htmlParaGravar em ./quill.
+      html: () => (quill.current ? htmlParaGravar(quill.current) : textoAtual.current),
       sujo: () => sujo.current,
       marcarLimpo: () => {
         sujo.current = false;

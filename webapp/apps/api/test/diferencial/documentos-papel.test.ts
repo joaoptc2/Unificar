@@ -3,8 +3,10 @@
  * rodando de verdade — catálogos e contas (dims, fontsOf/sizesOf, slugs,
  * fontCss, editorConfig, contentCss, placeholders), Tokens::printPalette,
  * Branding::name, strip_tags, core_e e o renderHtml INTEIRO, texto contra
- * texto, numa matriz de layouts × capas × fontes × barra (§6.2).
+ * texto, numa matriz de layouts × capas × fontes × barra (§6.2) — e a
+ * consulta de produção sql/consultas/papel-producao.sql no mariadb de verdade.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -674,6 +676,53 @@ describe('R68 corrigido nos dois lados: o conteúdo da capa entre o cabeçalho e
     expect(variadoPhp).toContain('margin-bottom: 4mm; height: 40mm; overflow: hidden;');
     expect(variadoPhp).toContain('margin-top: 4mm; height: 6mm; overflow: hidden;');
   });
+
+  it('layout de capa degenerado (sobram menos de 40 mm para o conteúdo, a conta do corpo): a capa fica como antes, nos dois', () => {
+    // A folha da capa tem a altura da página do DOCUMENTO; as margens e o
+    // cabeçalho/rodapé fixos são os do layout de capa. Entre os dois, a caixa
+    // do conteúdo ficava com altura 0 e o título da capa sumia.
+    const paisagem = linha({ id: 29, orientation: 'landscape' });
+    const deg = (extra: LinhaPhp) =>
+      linha({ id: 30, header_html: CABECALHO, footer_html: RODAPE, cover_html: MODELO_CAPA, ...extra });
+    const casos: { nome: string; pagina: LinhaPhp; capa: LinhaPhp; degenerado: boolean }[] = [
+      // A4 retrato (297): 297 − (60 + 64 + 4) − (60 + 64 + 4) − 2 = 39 mm
+      { nome: 'A4, 39 mm', pagina: LAYOUTS.fixo!, capa: deg({ margin_top: 60, margin_bottom: 60, header_height: 64, footer_height: 64 }), degenerado: true },
+      // ... e 40 mm: o limite continua com o conteúdo entre o cabeçalho e o rodapé
+      { nome: 'A4, 40 mm', pagina: LAYOUTS.fixo!, capa: deg({ margin_top: 60, margin_bottom: 60, header_height: 64, footer_height: 63 }), degenerado: false },
+      // documento em A4 paisagem (210): margens 40/40, cabeçalho 70 e rodapé 60 (dentro dos limites do formulário)
+      { nome: 'A4 paisagem', pagina: paisagem, capa: deg({ orientation: 'landscape', margin_top: 40, margin_bottom: 40, header_height: 70, footer_height: 60 }), degenerado: true },
+      // o mesmo layout de capa num documento em A4 retrato: cabe (297 − 114 − 104 − 2 = 77 mm)
+      { nome: 'A4 paisagem como capa de documento retrato', pagina: LAYOUTS.fixo!, capa: deg({ orientation: 'landscape', margin_top: 40, margin_bottom: 40, header_height: 70, footer_height: 60 }), degenerado: false },
+      // altura sem texto não conta (o elemento nem existe), como nas folhas do corpo
+      { nome: 'cabeçalho de 80 mm sem texto', pagina: LAYOUTS.fixo!, capa: deg({ margin_top: 60, margin_bottom: 60, header_html: '', header_height: 80, footer_height: 64 }), degenerado: false },
+      // cabeçalho em fluxo (altura 0) não entra na conta (a altura dele só se sabe no navegador)
+      { nome: 'em fluxo', pagina: LAYOUTS.fixo!, capa: deg({ margin_top: 60, margin_bottom: 60, header_height: 0, footer_height: 80 }), degenerado: false },
+    ]; // prettier-ignore
+    const opts = (c: (typeof casos)[number], html: string) => ({
+      php: { title: META.title, layout: c.pagina, content_html: '<p>corpo</p>', meta: META, cover: { layout: c.capa, html } },
+      ts: renderizarPapel(
+        { titulo: META.title, layout: paraTs(c.pagina), conteudoHtml: '<p>corpo</p>', meta: META, capa: { layout: paraTs(c.capa), html } },
+        { org, paleta, urlDe, hoje: '01/01/2000' },
+      ),
+    }); // prettier-ignore
+    const todos = casos.flatMap((c) => ['', '<h1>{{titulo}}</h1>'].map((html) => ({ c, ...opts(c, html) })));
+    const php = consultarPhp<string>(todos.map((t) => ({ tipo: 'docRenderHtml', opts: t.php })));
+    expect(todos.filter((t, i) => t.ts !== php[i]).map((t) => t.c.nome)).toEqual([]);
+    todos.forEach(({ c }, i) => {
+      const h = php[i]!;
+      const m = c.capa;
+      if (c.degenerado) {
+        expect(h, c.nome).toContain('/* Capa de layout degenerado:');
+        expect(h, c.nome).toContain(
+          `.cover-content { position: absolute; top: ${m.margin_top}mm; bottom: ${m.margin_bottom}mm; left: 15mm; right: 15mm; overflow: hidden; }`,
+        );
+        expect(h, c.nome).not.toContain('.sheet-cover { display: flex;');
+      } else {
+        expect(h, c.nome).not.toContain('Capa de layout degenerado');
+        expect(h, c.nome).toContain('.cover-content { flex: 1 1 auto; min-height: 0; overflow: hidden; }');
+      }
+    });
+  });
 });
 
 describe('pdf-05 corrigido nos dois lados: faixa acima de ¼ da página vai para o padding clonado da célula', () => {
@@ -900,5 +949,102 @@ describe('D24 corrigido no PHP: variável do layout dentro de atributo é confer
     );
     for (const h of php) expect(h).not.toMatch(/href="\s*javascript:|src="data:text/i);
     if (dom === 'libxml') expect(php[0]).toContain('href="%7B%7Btitulo%7D%7D"');
+  });
+});
+
+describe('sql/consultas/papel-producao.sql (mariadb de verdade): quem avisar antes de publicar', () => {
+  // Dados fictícios, com prefixo próprio, apagados no fim.
+  const P = 'tpapelsql_';
+  const banco = process.env.DB_NAME ?? 'unificar_webapp_test';
+  const conexao = [
+    ...(process.env.DB_HOST ? ['-h', process.env.DB_HOST, '-P', process.env.DB_PORT ?? '3306'] : []),
+    '-u',
+    process.env.DB_USER ?? 'root',
+    ...(process.env.DB_PASSWORD ? [`-p${process.env.DB_PASSWORD}`] : []),
+  ];
+  const rodar = () =>
+    execFileSync('mariadb', ['--default-character-set=utf8mb4', ...conexao, banco], {
+      input: readFileSync(resolve(RAIZ, 'sql/consultas/papel-producao.sql')),
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  /** As linhas (colunas) do resultado que vem logo depois do cabeçalho `cab` (a n-ésima ocorrência). */
+  const resultado = (saida: string, cab: string, n = 1): string[][] => {
+    const linhas = saida.split('\n');
+    let i = -1;
+    for (let k = 0; k < n; k++) i = linhas.indexOf(cab, i + 1);
+    expect(i, `cabeçalho ${cab} (${n}ª vez) na saída`).toBeGreaterThanOrEqual(0);
+    const out: string[][] = [];
+    for (const l of linhas.slice(i + 1)) {
+      if (l === '' || /^(id|origem|layout_capa)\t/.test(l)) break;
+      out.push(l.split('\t'));
+    }
+    return out;
+  };
+  const ids: Record<string, string> = {};
+  const limpar = async () => {
+    const { db } = ambiente.deps.banco;
+    await db.execute(sql`DELETE FROM intra_documents WHERE title LIKE ${`${P}%`}`);
+    await db.execute(sql`DELETE FROM intra_layouts WHERE name LIKE ${`${P}%`}`);
+  };
+
+  beforeAll(async () => {
+    await limpar();
+    const { db } = ambiente.deps.banco;
+    const layouts: [string, string | null, string | null, string | null][] = [
+      // D24 e D25 no mesmo cabeçalho: o bloco 3 e o bloco 4 listam
+      [
+        'cabecalho',
+        `<p><a href="{{titulo}}">abrir</a> <span style="background-image:image-set('https://terceiro.exemplo/is.png' 1x)">i</span></p>`,
+        null,
+        null,
+      ],
+      ['rodape', null, '<p><span style="background:url(data:image/png;base64,AAAA)">r</span></p>', null],
+      ['capa', null, null, '<h1 style="background:-webkit-image-set(url(a.png) 1x)">{{titulo}}</h1>'],
+      // estilo e variável comuns: nenhum dos dois blocos lista
+      [
+        'comum',
+        '<p style="color:#0d5c8f">{{org}} — {{titulo}}</p>',
+        '<p>v{{versao}}</p>',
+        '<h1>{{titulo}}</h1>',
+      ],
+    ];
+    for (const [k, cab, rod, capa] of layouts) {
+      await db.execute(sql`INSERT INTO intra_layouts (name, header_html, footer_html, cover_html)
+        VALUES (${`${P}${k}`}, ${cab}, ${rod}, ${capa})`);
+      const [[l]] = (await db.execute(
+        sql`SELECT id FROM intra_layouts WHERE name = ${`${P}${k}`}`,
+      )) as unknown as [{ id: number }[]];
+      ids[k] = String(l!.id);
+    }
+    await db.execute(sql`INSERT INTO intra_documents (title, public_token, content_html)
+      VALUES (${`${P}doc`}, ${'f'.repeat(24) + '00000001'}, ${'<p style="background:cross-fade(url(a.png), url(b.png), 50%)">x</p>'})`);
+    const [[d]] = (await db.execute(
+      sql`SELECT id FROM intra_documents WHERE title = ${`${P}doc`}`,
+    )) as unknown as [{ id: number }[]];
+    ids.doc = String(d!.id);
+  });
+  afterAll(limpar);
+
+  it('bloco 4 (D25): os layouts com image-set()/data: no cabeçalho, no rodapé ou no modelo de capa, e os documentos', () => {
+    const saida = rodar();
+    const nossos = (linhas: string[][]) => linhas.filter((c) => Object.values(ids).includes(c[0]!));
+    // bloco 3 (D24): só o layout com a variável dentro da tag
+    expect(nossos(resultado(saida, 'id\tname\tno_cabecalho\tno_rodape\tno_modelo_de_capa'))).toEqual([
+      [ids.cabecalho, `${P}cabecalho`, '1', '0', '0'],
+    ]);
+    // bloco 4 (D25): os três layouts, cada um com a parte certa (antes, o bloco
+    // olhava só o conteúdo e a capa dos documentos e não listava nenhum)
+    expect(
+      nossos(resultado(saida, 'id\tname\testilo_no_cabecalho\testilo_no_rodape\testilo_no_modelo_de_capa')),
+    ).toEqual([
+      [ids.cabecalho, `${P}cabecalho`, '1', '0', '0'],
+      [ids.rodape, `${P}rodape`, '0', '1', '0'],
+      [ids.capa, `${P}capa`, '0', '0', '1'],
+    ]);
+    // e continua contando os documentos (a 2ª lista "origem/documentos/ids" da saída é a do bloco 4)
+    const docs = resultado(saida, 'origem\tdocumentos\tids', 2);
+    expect(docs.map((c) => c[0])).toEqual(['intranet', 'documentos']);
+    expect(docs[0]![2]!.split(',')).toContain(ids.doc);
   });
 });

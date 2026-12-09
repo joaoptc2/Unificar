@@ -441,16 +441,55 @@ export function parteDoLayout(l: LayoutDocumento, campo: CampoHtmlDoLayout): str
   return l.partesSanitizadas ? l.partesSanitizadas[campo] : sanitizarHtml(l[campo] ?? '');
 }
 
+/** O que a capa precisa do layout de capa para o CSS (as partes já com as variáveis). */
+interface CapaDoPapel {
+  cabecalho: string;
+  rodape: string;
+  mt: number;
+  mr: number;
+  mb: number;
+  ml: number;
+  hh: number;
+  fh: number;
+}
+
+/**
+ * A conta do corpoCabe (faixasNaCelula) para a capa: as margens e o
+ * cabeçalho/rodapé fixos do layout de capa na folha da capa (a altura da
+ * página do documento). Com menos de 40 mm para o conteúdo, ele ficaria com
+ * altura 0 entre o cabeçalho e o rodapé (o título da capa sumia e o rodapé
+ * passava da margem inferior): nesse layout degenerado a capa fica como
+ * antes da correção do R68, e o cadastro avisa (D26). Mesma conta do
+ * DocLayout.php ($capaCabe).
+ */
+function capaCabe(c: CapaDoPapel, h: number): boolean {
+  const topo = c.mt + (c.hh > 0 && c.cabecalho !== '' ? c.hh + RESPIRO : 0);
+  const base = c.mb + (c.fh > 0 && c.rodape !== '' ? c.fh + RESPIRO : 0);
+  return h - topo - base - 2 >= CORPO_MINIMO_MM;
+}
+
 /**
  * A capa (R68): dentro das margens do layout de capa, o cabeçalho no alto, o
  * rodapé no pé e o conteúdo ENTRE os dois, com o mesmo respiro das folhas do
  * corpo (a conta do .doc-space-top: margem + cabeçalho + respiro). Cabeçalho
  * e rodapé com altura no layout ocupam essa altura, como os fixos do corpo;
  * sem altura, a do próprio conteúdo. Antes, cabeçalho e conteúdo começavam os
- * dois na margem superior (o título da capa ficava embaixo do cabeçalho).
- * Mesmo texto do DocLayout.php.
+ * dois na margem superior (o título da capa ficava embaixo do cabeçalho) — o
+ * que volta só no layout degenerado (capaCabe). Mesmo texto do DocLayout.php.
  */
-function cssDaCapa(c: { mt: number; mr: number; mb: number; ml: number; hh: number; fh: number }): string {
+function cssDaCapa(c: CapaDoPapel, h: number): string {
+  if (!capaCabe(c, h))
+    return (
+      String.raw`    /* Capa de layout degenerado: as margens, o cabeçalho e o rodapé fixos
+       ocupam a folha e sobram menos de 40 mm para o conteúdo (a conta das
+       folhas do corpo). Entre os dois, o conteúdo ficaria com altura 0 e o
+       título da capa sumiria; fica como antes da correção do R68 — o
+       conteúdo de margem a margem, por baixo do cabeçalho e do rodapé. */
+` +
+      `    .cover-header { position: absolute; top: ${c.mt}mm; left: ${c.ml}mm; right: ${c.mr}mm; }\n` +
+      `    .cover-footer { position: absolute; bottom: ${c.mb}mm; left: ${c.ml}mm; right: ${c.mr}mm; }\n` +
+      `    .cover-content { position: absolute; top: ${c.mt}mm; bottom: ${c.mb}mm; left: ${c.ml}mm; right: ${c.mr}mm; overflow: hidden; }\n`
+    );
   const altura = (mm: number) => (mm > 0 ? ` height: ${mm}mm; overflow: hidden;` : '');
   return (
     String.raw`    /* Capa: dentro das margens do layout de capa, o cabeçalho no alto, o
@@ -650,7 +689,7 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
 `,
     '    ' +
       (capa
-        ? cssDaCapa(capa) +
+        ? cssDaCapa(capa, h) +
           // o recuo da linha do endif só sai quando o bloco do if sai
           '    '
         : ''),

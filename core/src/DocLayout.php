@@ -458,6 +458,14 @@ CSS;
         $corpoCabe   = $h - $spaceTop - $spaceBottom - 2 >= 40;
         $faixaTopo   = $corpoCabe && $spaceTop * 4 > $h;
         $faixaBase   = $corpoCabe && $spaceBottom * 4 > $h;
+        // A mesma conta para a capa, com as margens e o cabeçalho/rodapé fixos
+        // do layout de capa na folha da capa (a altura da página do documento):
+        // quando sobram menos de 40 mm, o conteúdo ENTRE o cabeçalho e o rodapé
+        // ficava com altura 0 — o título da capa sumia e o rodapé passava da
+        // margem inferior. Nesse layout degenerado a capa fica como antes da
+        // correção do R68, e o cadastro do app novo avisa (D26).
+        $capaCabe    = !$hasCover || $h - $cmt - $cmb - ($chh > 0 && $coverHead !== '' ? $chh + $gap : 0)
+                     - ($cfh > 0 && $coverFoot !== '' ? $cfh + $gap : 0) - 2 >= 40;
 
         // CSS adicional do layout e o extra_css de quem chama: filtrados aqui,
         // na saída, e não só na gravação — layouts gravados antes do filtro
@@ -532,7 +540,7 @@ foreach (['font', 'text', 'primary', 'on_primary'] as $_k) {
         height: <?= $h ?>mm; z-index: 10;
         <?= $hasCover && $coverBg !== '' ? 'background: #fff url(' . core_e($coverBg) . ') center / 100% 100% no-repeat;' : 'background: #fff;' ?>
     }
-    <?php if ($hasCover): ?>
+    <?php if ($hasCover && $capaCabe): ?>
     /* Capa: dentro das margens do layout de capa, o cabeçalho no alto, o
        rodapé no pé e o conteúdo ENTRE os dois, com o respiro das folhas do
        corpo — margem + cabeçalho + respiro até o conteúdo, e conteúdo +
@@ -544,6 +552,15 @@ foreach (['font', 'text', 'primary', 'on_primary'] as $_k) {
     .cover-header { flex: none; margin-bottom: <?= $gap ?>mm;<?= $chh > 0 ? ' height: ' . $chh . 'mm; overflow: hidden;' : '' ?> }
     .cover-footer { flex: none; margin-top: <?= $gap ?>mm;<?= $cfh > 0 ? ' height: ' . $cfh . 'mm; overflow: hidden;' : '' ?> }
     .cover-content { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+    <?php elseif ($hasCover): ?>
+    /* Capa de layout degenerado: as margens, o cabeçalho e o rodapé fixos
+       ocupam a folha e sobram menos de 40 mm para o conteúdo (a conta das
+       folhas do corpo). Entre os dois, o conteúdo ficaria com altura 0 e o
+       título da capa sumiria; fica como antes da correção do R68 — o
+       conteúdo de margem a margem, por baixo do cabeçalho e do rodapé. */
+    .cover-header { position: absolute; top: <?= $cmt ?>mm; left: <?= $cml ?>mm; right: <?= $cmr ?>mm; }
+    .cover-footer { position: absolute; bottom: <?= $cmb ?>mm; left: <?= $cml ?>mm; right: <?= $cmr ?>mm; }
+    .cover-content { position: absolute; top: <?= $cmt ?>mm; bottom: <?= $cmb ?>mm; left: <?= $cml ?>mm; right: <?= $cmr ?>mm; overflow: hidden; }
     <?php endif; ?>
 
     /* --------- pré-visualização PAGINADA na tela ---------

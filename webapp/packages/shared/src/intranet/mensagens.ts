@@ -116,12 +116,15 @@ export const MENSAGENS_LAYOUTS = {
    * deixam menos que os 40 mm de corpo que o papel supõe. Desde a correção do
    * pdf-05 (nos dois lados), uma faixa acima de ¼ da página vai para o padding
    * clonado da célula e o texto não fica mais sob o cabeçalho; só neste layout
-   * degenerado o papel fica como antes. Aviso na gravação e no formulário.
+   * degenerado o papel fica como antes — e a capa também (a mesma conta, R68):
+   * o texto da capa começa na margem, por baixo do cabeçalho. Aviso na
+   * gravação e no formulário.
    */
   faixaGrandeDemais: (corpoMm: number) =>
     `As margens e as alturas do cabeçalho e do rodapé deixam só ${formatarMm(Math.max(0, corpoMm))} mm ` +
     `para o texto em cada folha (o mínimo é 40 mm): da 2ª folha em diante, o texto pode ficar por cima ` +
-    `do cabeçalho ou por baixo do rodapé. Diminua as margens ou as alturas do cabeçalho e do rodapé.`,
+    `do cabeçalho ou por baixo do rodapé e, numa capa com este layout, o texto da capa fica por baixo ` +
+    `do cabeçalho. Diminua as margens ou as alturas do cabeçalho e do rodapé.`,
   // Novo: aviso no formulário quando o CSS adicional tem trechos que o renderizador descarta
   cssSeraFiltrado:
     'O CSS adicional tem trechos que não são aplicados por segurança (endereços externos, @import, expression…).',

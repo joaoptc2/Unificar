@@ -23,6 +23,7 @@
  *     ocupa sozinho as vagas de todos.
  */
 
+import { createHash } from 'node:crypto';
 import { trimPhp, type CampoHtmlDoLayout, type LayoutDocumento } from '@unificar/documentos';
 import type { Config } from '../../config';
 
@@ -224,10 +225,15 @@ const CAMPOS_HTML: readonly CampoHtmlDoLayout[] = ['headerHtml', 'footerHtml', '
  *
  * A chave é o id, a geração (trocada quando o app novo grava ou exclui o
  * layout), o updated_at (uma gravação pelo PHP o muda — ON UPDATE
- * CURRENT_TIMESTAMP), o campo e o tamanho do texto. Devolve o layout com as
- * partes sanitizadas em partesSanitizadas: o papel não sanitiza de novo, e os
- * campos crus continuam para as regras que olham o texto gravado (R68).
- * Parte vazia (ou só espaços) dá '' sem passar pelo cache, como o sanitizador.
+ * CURRENT_TIMESTAMP), o campo e um resumo (SHA-256) do texto cru. O resumo
+ * fecha o caso que o updated_at não pega: o PHP gravar o layout duas vezes no
+ * MESMO segundo, com a parte do mesmo tamanho, e o app novo ler entre as duas
+ * gravações — com só o tamanho na chave, o cabeçalho anterior ficava no papel
+ * até a chave sair do cache. O resumo de 15 MB custa ~25 ms, muito abaixo da
+ * sanitização que ele evita (~2 s). Devolve o layout com as partes
+ * sanitizadas em partesSanitizadas: o papel não sanitiza de novo, e os campos
+ * crus continuam para as regras que olham o texto gravado (R68). Parte vazia
+ * (ou só espaços) dá '' sem passar pelo cache, como o sanitizador.
  */
 export async function layoutComPartesSanitizadas<L extends LayoutComPartes>(
   cache: CacheDeSanitizados,
@@ -239,7 +245,8 @@ export async function layoutComPartesSanitizadas<L extends LayoutComPartes>(
     CAMPOS_HTML.map(async (campo) => {
       const texto = l[campo] ?? '';
       if (trimPhp(texto) === '') return '';
-      return cache.obter(`${grupo}:g${geracao}:${l.updatedAt}:${campo}:${texto.length}`, async () => texto);
+      const resumo = createHash('sha256').update(texto).digest('base64url');
+      return cache.obter(`${grupo}:g${geracao}:${l.updatedAt}:${campo}:${resumo}`, async () => texto);
     }),
   );
   return { ...l, partesSanitizadas: { headerHtml, footerHtml, coverHtml } };

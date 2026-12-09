@@ -80,9 +80,11 @@ type Acao = 'view' | 'create' | 'edit' | 'delete';
  * papel supõe. Desde a correção do pdf-05 nos dois lados, a faixa acima de ¼
  * da página vai para o padding clonado da célula e o texto não sobe mais por
  * cima do cabeçalho; só nesse layout degenerado o papel fica como antes
- * (faixasNaCelula). Com corpo abaixo do piso, alguma faixa passa de ¼ (com as
- * duas até ¼, sobra ao menos metade da página). Aviso, não recusa: a linha
- * gravada é a mesma do PHP, que aceita esses valores.
+ * (faixasNaCelula), e a capa também (a mesma conta com o layout de capa,
+ * R68: o conteúdo da capa ficaria com altura 0 entre o cabeçalho e o rodapé).
+ * Com corpo abaixo do piso, alguma faixa passa de ¼ (com as duas até ¼, sobra
+ * ao menos metade da página). Aviso, não recusa: a linha gravada é a mesma do
+ * PHP, que aceita esses valores.
  */
 function avisosDeFaixaDo(l: Parameters<typeof faixasDoPapel>[0]): string[] {
   const f = faixasDoPapel(l);
@@ -448,8 +450,10 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       const [r] = await tx.insert(intraLayouts).values({ ...dados, ...caminhos, createdBy: ctx.usuario.id });
       return r.insertId;
     });
-    // item 26: as partes sanitizadas guardadas deste layout saem do cache (a
-    // chave também tem o updated_at, que o banco muda — mas não dentro do mesmo segundo)
+    // item 26: as partes sanitizadas guardadas deste layout saem do cache e a
+    // geração troca (uma sanitização da versão anterior ainda em curso fica
+    // numa chave que ninguém mais pede); a chave também tem um resumo do texto
+    // cru, que pega a gravação pelo PHP no mesmo segundo (layoutComPartesSanitizadas)
     app.cargaDocumentos.cache.esquecer(grupoDoLayout(novoId));
     await ctx.auditar(id !== null ? 'layout.update' : 'layout.create', 'intra_layouts', novoId, {
       name: nome,

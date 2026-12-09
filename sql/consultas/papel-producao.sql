@@ -100,11 +100,22 @@ FROM doc_documents WHERE deleted_at IS NULL AND COALESCE(cover_html, '') REGEXP 
 
 -- ----------------------------------------------------------------------------
 -- 4) seg-02 (D25) — style com image-set(), cross-fade(), element(), image(),
---    src() ou data: no conteúdo ou na capa (lista aproximada). O editor não
+--    src() ou data: (lista aproximada) no cabeçalho, no rodapé ou no modelo de
+--    capa dos layouts — o papel sanitiza essas partes de novo na hora de
+--    montar — e no conteúdo ou na capa própria dos documentos. O editor não
 --    gera isso (só HTML colado ou importado); desde a correção, o atributo
 --    style inteiro sai na tela, na impressão e no PDF (a cor e o negrito do
 --    mesmo trecho também, se estiverem no mesmo style).
 -- ----------------------------------------------------------------------------
+SELECT id, name,
+       COALESCE(header_html, '') REGEXP 'style[[:space:]]*=[^>]*(image-set[(]|cross-fade[(]|element[(]|image[(]|src[(]|data:)' AS estilo_no_cabecalho,
+       COALESCE(footer_html, '') REGEXP 'style[[:space:]]*=[^>]*(image-set[(]|cross-fade[(]|element[(]|image[(]|src[(]|data:)' AS estilo_no_rodape,
+       COALESCE(cover_html, '') REGEXP 'style[[:space:]]*=[^>]*(image-set[(]|cross-fade[(]|element[(]|image[(]|src[(]|data:)' AS estilo_no_modelo_de_capa
+FROM intra_layouts
+WHERE CONCAT_WS(' ', header_html, footer_html, cover_html) REGEXP 'style[[:space:]]*=[^>]*(image-set[(]|cross-fade[(]|element[(]|image[(]|src[(]|data:)'
+ORDER BY id;
+
+-- O mesmo no conteúdo e na capa própria dos documentos (só a contagem e os ids).
 SELECT 'intranet' AS origem, COUNT(*) AS documentos, GROUP_CONCAT(id ORDER BY id SEPARATOR ',') AS ids
 FROM intra_documents
 WHERE CONCAT_WS(' ', content_html, cover_html) REGEXP 'style[[:space:]]*=[^>]*(image-set[(]|cross-fade[(]|element[(]|image[(]|src[(]|data:)'

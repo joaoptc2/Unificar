@@ -5,7 +5,8 @@
  *  - cada versão é sanitizada UMA vez (cache por versão): a 2ª leitura da
  *    cópia pública, do papel e do editor não lê o conteúdo nem sanitiza de
  *    novo; uma versão nova (inclusive gravada pelo PHP, direto no banco)
- *    troca a chave; a visualização (metadados) nem sanitiza;
+ *    troca a chave; a visualização (metadados) nem sanitiza; as partes do
+ *    layout também (item 26), inclusive com o PHP gravando no mesmo segundo;
  *  - rajada de 20 pedidos anônimos a um documento grande: no máximo uma
  *    sanitização, todos respondidos (200 ou 503 com Retry-After), a API de pé;
  *  - PDF: teto por pessoa (seg-04), recusa barata pelo tamanho do texto antes
@@ -23,6 +24,7 @@ import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
 import { MENSAGENS_INTRANET } from '@unificar/shared';
+import { Lotado } from '../../src/nucleo/documentos/carga';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -208,11 +210,59 @@ describe('cache de sanitizados (seg-03, pdf-03)', () => {
   it('a mesma pessoa não abre dois documentos grandes ao mesmo tempo; documento pequeno não conta', async () => {
     const a = await criarDocumento({ contentHtml: GRANDE });
     const b = await criarDocumento({ contentHtml: GRANDE });
-    const [ra, rb] = await Promise.all([
-      pedir(amb, s.leitor, `/intranet/documentos/${a.id}/pagina`),
-      pedir(amb, s.leitor, `/intranet/documentos/${b.id}/pagina`),
-    ]);
-    expect([ra.statusCode, rb.statusCode].sort()).toEqual([200, 503]);
+    // O 1º pedido fica parado DENTRO da reserva — na leitura do conteúdo pelo
+    // cache, que vem depois de reservar — até o teste mandar seguir; o 2º só
+    // sai depois disso. Antes os dois saíam juntos (Promise.all) e, numa
+    // máquina carregada, o 1º às vezes terminava e devolvia a vaga antes de o
+    // 2º pedir: [200, 200] de vez em quando.
+    const carga = amb.app.cargaDocumentos;
+    const { cache } = carga;
+    const obter = cache.obter.bind(cache);
+    const reservar = carga.reservar.bind(carga);
+    let entrou!: () => void;
+    const dentro = new Promise<void>((r) => (entrou = r));
+    let seguir!: () => void;
+    const solto = new Promise<void>((r) => (seguir = r));
+    const recusas: string[] = [];
+    cache.obter = async (chave, ler) => {
+      if (chave.startsWith(`d:${a.id}:`)) {
+        entrou();
+        await solto;
+      }
+      return obter(chave, ler);
+    };
+    carga.reservar = async (chave, bytes) => {
+      try {
+        return await reservar(chave, bytes);
+      } catch (e) {
+        if (e instanceof Lotado) recusas.push(e.motivo);
+        throw e;
+      }
+    };
+    let pa: ReturnType<typeof pedir> | undefined;
+    try {
+      pa = pedir(amb, s.leitor, `/intranet/documentos/${a.id}/pagina`);
+      const primeiro = await Promise.race([
+        dentro.then(() => 'parado na leitura do conteúdo'),
+        pa.then((r) => `terminou (${r.statusCode}) sem passar pela leitura do conteúdo`),
+      ]);
+      expect(primeiro, '1º pedido').toBe('parado na leitura do conteúdo');
+      const rb = await pedir(amb, s.leitor, `/intranet/documentos/${b.id}/pagina`);
+      expect(rb.statusCode).toBe(503);
+      expect(rb.headers['retry-after']).toBe('5');
+      expect(rb.json()).toEqual({ erro: 'ocupado', mensagem: MENSAGENS_INTRANET.documentoOcupado });
+      // recusado pelo teto da PESSOA (não pela vaga, que também está tomada)
+      expect(recusas).toEqual(['pessoa']);
+      seguir();
+      expect((await pa).statusCode).toBe(200);
+    } finally {
+      seguir();
+      cache.obter = obter;
+      carga.reservar = reservar;
+      await pa; // mesmo numa falha acima: o 1º devolve a vaga antes do próximo teste
+    }
+    // terminado o 1º, a vaga e o teto voltam: o 2º abre
+    expect((await pedir(amb, s.leitor, `/intranet/documentos/${b.id}/pagina`)).statusCode).toBe(200);
     const pequeno = await criarDocumento();
     const rp = await Promise.all(
       Array.from({ length: 5 }, () => pedir(amb, s.leitor, `/intranet/documentos/${pequeno.id}/pagina`)),
@@ -301,6 +351,21 @@ describe('cabeçalho, rodapé e modelo de capa do layout pelo cache de sanitizad
     const p3 = await papel();
     expect(p3).toContain('CAB-V3');
     expect(cache.sanitizacoes).toBe(antes + 4 + 3 + 3);
+
+    // gravado pelo PHP de novo no MESMO segundo, com o cabeçalho do mesmo
+    // tamanho: o updated_at fica o mesmo (aqui, posto no valor atual — o que o
+    // ON UPDATE CURRENT_TIMESTAMP gravaria dentro do mesmo segundo). A chave
+    // tem um resumo do texto: o papel usa o cabeçalho novo (antes, com só o
+    // tamanho na chave, o CAB-V3 ficava até a chave sair do cache) e só ele é
+    // sanitizado de novo
+    await db
+      .update(intraLayouts)
+      .set({ headerHtml: '<p>CAB-V4</p>', updatedAt: sql`${intraLayouts.updatedAt}` })
+      .where(eq(intraLayouts.id, layoutId));
+    const p4 = await papel();
+    expect(p4).toContain('CAB-V4');
+    expect(p4).not.toContain('CAB-V3');
+    expect(cache.sanitizacoes).toBe(antes + 4 + 3 + 3 + 1);
   }, 60_000);
 });
 

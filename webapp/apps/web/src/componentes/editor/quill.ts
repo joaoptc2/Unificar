@@ -180,12 +180,17 @@ const FORMATO_DO_ESTILO = new Map([
 ]);
 
 /**
- * Os formatos que o elemento escreve, na ordem em que aparecem nele e na
- * sequência em que o matchAttributor do Quill os lê: atributos align/dir,
- * as classes na ordem do atributo `class` e as propriedades na ordem do
- * atributo `style` (o texto do atributo, como o StyleAttributor.keys do
- * Quill: vale com ou sem a CSP). Nomes de formato (attrName), sem repetir;
- * ql-font-* e ql-size-* contam pelo prefixo (fonte de nome composto, D22).
+ * Os formatos que o elemento escreve, na ordem em que aparecem nele: os
+ * atributos na ordem do elemento (o `class` antes ou depois do `style`, como
+ * estiver), as classes na ordem do atributo `class` e as propriedades na
+ * ordem do atributo `style` (o texto do atributo, como o StyleAttributor.keys
+ * do Quill: vale com ou sem a CSP), mais os atributos align/dir. O próprio
+ * Quill grava o `style` antes do `class` quando a cor ou o fundo vem antes da
+ * fonte ou do tamanho num pedaço do trecho (cor no texto todo, depois tamanho
+ * na 1ª palavra): ler as classes sempre primeiro trocava essa ordem a cada
+ * abertura (verificação de 09/12/2026). Nomes de formato (attrName), sem
+ * repetir; ql-font-* e ql-size-* contam pelo prefixo (fonte de nome
+ * composto, D22).
  */
 function ordemNoElemento(el: Element, scroll: Scroll): string[] {
   const ordem: string[] = [];
@@ -197,15 +202,21 @@ function ordemNoElemento(el: Element, scroll: Scroll): string[] {
     const a = scroll.query(chave, Parchment.Scope.ATTRIBUTE);
     return a instanceof Parchment.Attributor ? a.attrName : undefined;
   };
-  for (const { name } of Array.from(el.attributes)) anotar(FORMATO_DO_ATRIBUTO.get(name));
-  for (const classe of Array.from(el.classList)) {
-    if (classe.startsWith('ql-font-')) anotar('font');
-    else if (classe.startsWith('ql-size-')) anotar('size');
-    else anotar(registrado(classe.split('-').slice(0, -1).join('-')));
-  }
-  for (const declaracao of (el.getAttribute('style') ?? '').split(';')) {
-    const propriedade = declaracao.split(':')[0]!.trim();
-    if (propriedade) anotar(registrado(propriedade) ?? FORMATO_DO_ESTILO.get(propriedade));
+  for (const { name, value } of Array.from(el.attributes)) {
+    if (name === 'class') {
+      for (const classe of Array.from(el.classList)) {
+        if (classe.startsWith('ql-font-')) anotar('font');
+        else if (classe.startsWith('ql-size-')) anotar('size');
+        else anotar(registrado(classe.split('-').slice(0, -1).join('-')));
+      }
+    } else if (name === 'style') {
+      for (const declaracao of value.split(';')) {
+        const propriedade = declaracao.split(':')[0]!.trim();
+        if (propriedade) anotar(registrado(propriedade) ?? FORMATO_DO_ESTILO.get(propriedade));
+      }
+    } else {
+      anotar(FORMATO_DO_ATRIBUTO.get(name));
+    }
   }
   return ordem;
 }
@@ -247,6 +258,41 @@ export function ordemDoHtml(no: Node, delta: Delta, scroll: Scroll): Delta {
     return { ...op, attributes: Object.fromEntries(novas.map((c) => [c, atributos[c]])) };
   });
   return mudou ? new Delta(ops) : delta;
+}
+
+/**
+ * O HTML a gravar: a forma que a próxima abertura vai montar (R31,
+ * verificação de 09/12/2026). Ao desenhar o conteúdo, o Quill põe o texto
+ * novo dentro do trecho à esquerda e herda os formatos dele, então a ordem
+ * das classes e do `style` de um trecho depende do vizinho e da ordem dos
+ * cliques: "ql-font-georgia ql-size-14pt" ao lado de um trecho só
+ * "ql-size-14pt" voltava como "ql-size-14pt ql-font-georgia" (o mesmo com
+ * cor e fundo). Formatar pela barra em ordens comuns e salvar gravava uma
+ * forma que a 1ª reabertura trocava: abrir e salvar sem mexer criava uma
+ * versão.
+ *
+ * Aqui o HTML do editor passa pelo mesmo caminho da abertura (o do
+ * EditorDeDocumento: clipboard.convert do HTML + '<p><br></p>' e
+ * setContents), num Quill fora da página com o mesmo complemento da
+ * conversão, e o que se grava é o resultado. Só quando ele tem exatamente o
+ * mesmo conteúdo do editor (o mesmo Delta: texto, imagens e formatos, a
+ * ordem não conta): a abertura também tira espaços do começo e do fim da
+ * linha e junta espaços seguidos (piloto, §11, item 23); nesse caso grava-se
+ * o HTML do editor, como antes, e nada do que foi digitado se perde ao
+ * salvar. É o mesmo passo do editor do PHP (htmlToSave em
+ * assets/core/doc-editor.js, usado por DocEditor.html).
+ */
+export function htmlParaGravar(editor: Quill): string {
+  const html = editor.root.innerHTML;
+  let copia: Quill;
+  try {
+    copia = new Quill(document.createElement('div'), { modules: { toolbar: false } });
+    copia.clipboard.addMatcher(Node.ELEMENT_NODE, complementarFormatos);
+    copia.setContents(copia.clipboard.convert({ html: `${html}<p><br></p>`, text: '\n' }), 'silent');
+  } catch {
+    return html;
+  }
+  return editor.getContents().diff(copia.getContents()).ops.length === 0 ? copia.root.innerHTML : html;
 }
 
 /** Itens da barra (buildToolbar do doc-editor.js), com os títulos e os nomes acessíveis em português. */
@@ -372,6 +418,59 @@ const NOMES_ALINHAMENTO: Record<string, string> = {
 };
 
 /**
+ * Nome em português de cada cor da paleta padrão do Quill 2.0.3 (COLORS em
+ * quill/themes/base.js: a 1ª linha são as cores puras e as outras quatro, os
+ * tons muito claro, claro, escuro e muito escuro de cada uma). Mapa, e não
+ * objeto: um valor colado como "constructor" não acha nada. O mesmo mapa do
+ * editor do PHP (COLOR_NAMES em assets/core/doc-editor.js).
+ */
+const NOMES_DAS_CORES = new Map([
+  ['#000000', 'Preto'],
+  ['#e60000', 'Vermelho'],
+  ['#ff9900', 'Laranja'],
+  ['#ffff00', 'Amarelo'],
+  ['#008a00', 'Verde'],
+  ['#0066cc', 'Azul'],
+  ['#9933ff', 'Roxo'],
+  ['#ffffff', 'Branco'],
+  ['#facccc', 'Vermelho muito claro'],
+  ['#ffebcc', 'Laranja muito claro'],
+  ['#ffffcc', 'Amarelo muito claro'],
+  ['#cce8cc', 'Verde muito claro'],
+  ['#cce0f5', 'Azul muito claro'],
+  ['#ebd6ff', 'Roxo muito claro'],
+  ['#bbbbbb', 'Cinza claro'],
+  ['#f06666', 'Vermelho claro'],
+  ['#ffc266', 'Laranja claro'],
+  ['#ffff66', 'Amarelo claro'],
+  ['#66b966', 'Verde claro'],
+  ['#66a3e0', 'Azul claro'],
+  ['#c285ff', 'Roxo claro'],
+  ['#888888', 'Cinza'],
+  ['#a10000', 'Vermelho escuro'],
+  ['#b26b00', 'Laranja escuro'],
+  ['#b2b200', 'Amarelo escuro'],
+  ['#006100', 'Verde escuro'],
+  ['#0047b2', 'Azul escuro'],
+  ['#6b24b2', 'Roxo escuro'],
+  ['#444444', 'Cinza escuro'],
+  ['#5c0000', 'Vermelho muito escuro'],
+  ['#663d00', 'Laranja muito escuro'],
+  ['#666600', 'Amarelo muito escuro'],
+  ['#003700', 'Verde muito escuro'],
+  ['#002966', 'Azul muito escuro'],
+  ['#3d1466', 'Roxo muito escuro'],
+]);
+/**
+ * O item sem valor é o padrão de cada seletor (o Quill deixa sem valor o
+ * preto na cor do texto e o branco no fundo): escolhê-lo tira o formato.
+ */
+const NOMES_DA_COR_PADRAO = new Map([
+  ['ql-color', 'Padrão (preto)'],
+  ['ql-background', 'Padrão (sem fundo)'],
+]);
+
+/**
  * Nomes acessíveis da barra depois do new Quill() (web-09). O Picker do
  * Quill troca cada <select> por <span class="ql-picker"> e copia os
  * atributos para esse span, que não tem papel; o controle de verdade (o
@@ -379,8 +478,13 @@ const NOMES_ALINHAMENTO: Record<string, string> = {
  * "Arial", "8pt", "Normal" ou nada (cor, fundo, alinhamento). Aqui o nome do
  * select vai para o rótulo, cada item ganha o seu e a caixa de link ganha
  * rótulo e um exemplo em português no lugar do "https://quilljs.com". O
- * editor do PHP faz o mesmo, com os mesmos nomes (nameControls em
- * assets/core/doc-editor.js; o e2e "web-09 no PHP" compara as duas barras).
+ * rótulo continua o botão que o Quill monta (role="button" com aria-expanded
+ * e aria-controls apontando para as opções): sem aria-haspopup, que
+ * anunciaria uma lista ou um menu que não existem — cada opção é um botão
+ * (ui/picker.js do Quill 2.0.3). As cores têm nome em português, não o
+ * código ("#e60000" → "Vermelho"). O editor do PHP faz o mesmo, com os
+ * mesmos nomes (nameControls em assets/core/doc-editor.js; o e2e "web-09 no
+ * PHP" compara as duas barras).
  */
 export function nomearControles(barra: HTMLElement, editor: HTMLElement): void {
   for (const picker of barra.querySelectorAll<HTMLElement>('.ql-picker')) {
@@ -388,16 +492,18 @@ export function nomearControles(barra: HTMLElement, editor: HTMLElement): void {
     const rotulo = picker.querySelector<HTMLElement>('.ql-picker-label');
     if (rotulo && nome) {
       rotulo.setAttribute('aria-label', nome);
-      rotulo.setAttribute('aria-haspopup', 'listbox');
       rotulo.title = picker.getAttribute('title') ?? nome;
     }
+    const cores = ['ql-color', 'ql-background'].find((c) => picker.classList.contains(c));
     for (const item of picker.querySelectorAll<HTMLElement>('.ql-picker-item')) {
       const valor = item.getAttribute('data-value') ?? '';
       let texto = item.getAttribute('data-label') ?? '';
       if (picker.classList.contains('ql-header')) texto = valor ? `Título ${valor}` : 'Normal';
       else if (picker.classList.contains('ql-align')) texto = NOMES_ALINHAMENTO[valor] ?? valor;
-      else if (picker.classList.contains('ql-color') || picker.classList.contains('ql-background'))
-        texto = valor || 'Padrão';
+      else if (cores)
+        texto = valor
+          ? (NOMES_DAS_CORES.get(valor.toLowerCase()) ?? valor)
+          : (NOMES_DA_COR_PADRAO.get(cores) ?? '');
       if (texto) item.setAttribute('aria-label', texto);
     }
   }

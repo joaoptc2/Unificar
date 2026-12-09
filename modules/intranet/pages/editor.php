@@ -378,9 +378,10 @@ $scripts = Core\DocLayout::editorScripts() . '
     if (sizeSelect) sizeSelect.addEventListener("change", applyFont);
     if (coverSelect) coverSelect.addEventListener("change", toggleCover);
 
+    // DocEditor.html: o HTML na forma que a próxima abertura monta (R31).
     form.addEventListener("submit", function () {
-        if (quill) contentField.value = quill.root.innerHTML;
-        if (coverQuill) coverField.value = coverSelect && coverSelect.value !== "" ? coverQuill.root.innerHTML : "";
+        if (quill) contentField.value = DocEditor.html(quill);
+        if (coverQuill) coverField.value = coverSelect && coverSelect.value !== "" ? DocEditor.html(coverQuill) : "";
     });
 })();
 </script>';

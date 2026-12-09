@@ -10,6 +10,9 @@ import {
   Lotado,
   PorChave,
   Vagas,
+  grupoDoLayout,
+  layoutComPartesSanitizadas,
+  type LayoutComPartes,
 } from '../../src/nucleo/documentos/carga';
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -55,6 +58,59 @@ describe('CacheDeSanitizados', () => {
       }),
     ).rejects.toThrow('banco fora');
     expect(await cache.obter('x', async () => 'ok')).toBe('ok');
+  });
+});
+
+describe('layoutComPartesSanitizadas (item 26): as partes do layout pelo cache', () => {
+  const layout: LayoutComPartes = {
+    id: 7,
+    pageSize: 'A4',
+    orientation: 'portrait',
+    marginTop: 25,
+    marginRight: 15,
+    marginBottom: 20,
+    marginLeft: 15,
+    headerHtml: '<p>Cabeçalho A {{titulo}}</p>',
+    footerHtml: '<p>Rodapé v{{versao}}</p>',
+    coverHtml: '   ',
+    updatedAt: '2026-12-09 10:00:05',
+  };
+  const partes = async (cache: CacheDeSanitizados, l: LayoutComPartes) =>
+    (await layoutComPartesSanitizadas(cache, l)).partesSanitizadas;
+
+  it('o PHP grava a parte de novo no MESMO segundo e com o mesmo tamanho: o papel usa a parte nova', async () => {
+    const cache = new CacheDeSanitizados(1024 * 1024, (h) => `[${h}]`);
+    expect(await partes(cache, layout)).toEqual({
+      headerHtml: '[<p>Cabeçalho A {{titulo}}</p>]',
+      footerHtml: '[<p>Rodapé v{{versao}}</p>]',
+      coverHtml: '', // só espaços: '' sem passar pelo cache
+    });
+    expect(cache.sanitizacoes).toBe(2);
+    // a 2ª leitura da mesma versão não sanitiza
+    await partes(cache, layout);
+    expect(cache.sanitizacoes).toBe(2);
+    // gravado pelo PHP de novo no mesmo segundo (o updated_at não muda), com
+    // uma letra trocada (o mesmo tamanho), sem passar pelo app novo (nada de
+    // esquecer): antes, a chave era id, geração, updated_at, campo e TAMANHO,
+    // e o papel continuava com o "Cabeçalho A" até a chave sair do cache
+    const mesmoSegundo = { ...layout, headerHtml: '<p>Cabeçalho B {{titulo}}</p>' };
+    expect(mesmoSegundo.headerHtml.length).toBe(layout.headerHtml!.length);
+    expect((await partes(cache, mesmoSegundo))?.headerHtml).toBe('[<p>Cabeçalho B {{titulo}}</p>]');
+    // só a parte que mudou é sanitizada de novo; o rodapé continua no cache
+    expect(cache.sanitizacoes).toBe(3);
+    // e a volta ao texto anterior (outra gravação no mesmo segundo) também é vista
+    expect((await partes(cache, layout))?.headerHtml).toBe('[<p>Cabeçalho A {{titulo}}</p>]');
+  });
+
+  it('gravação pelo app novo (esquecer) e pelo PHP com outro updated_at trocam a chave', async () => {
+    const cache = new CacheDeSanitizados(1024 * 1024, (h) => `[${h}]`);
+    await partes(cache, layout);
+    cache.esquecer(grupoDoLayout(7));
+    expect(cache.estado().itens).toBe(0);
+    await partes(cache, layout);
+    expect(cache.sanitizacoes).toBe(4);
+    await partes(cache, { ...layout, updatedAt: '2026-12-09 10:00:06' });
+    expect(cache.sanitizacoes).toBe(6);
   });
 });
 

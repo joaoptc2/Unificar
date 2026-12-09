@@ -107,12 +107,16 @@
         return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
     }
 
-    // Os formatos que o elemento escreve, na ordem em que aparecem nele e na
-    // sequência em que o matchAttributor do Quill os lê: atributos align/dir,
-    // as classes na ordem do atributo class e as propriedades na ordem do
-    // atributo style (o texto do atributo, como o StyleAttributor.keys do
-    // Quill). Nomes de formato (attrName), sem repetir; ql-font-* e ql-size-*
-    // contam pelo prefixo (fonte de nome composto, D22).
+    // Os formatos que o elemento escreve, na ordem em que aparecem nele: os
+    // atributos na ordem do elemento (o class antes ou depois do style, como
+    // estiver), as classes na ordem do atributo class e as propriedades na
+    // ordem do atributo style (o texto do atributo, como o StyleAttributor.keys
+    // do Quill), mais os atributos align/dir. O próprio Quill grava o style
+    // antes do class quando a cor ou o fundo vem antes da fonte ou do tamanho
+    // num pedaço do trecho (cor no texto todo, depois tamanho na 1ª palavra):
+    // ler as classes sempre primeiro trocava essa ordem a cada abertura
+    // (verificação de 09/12/2026). Nomes de formato (attrName), sem repetir;
+    // ql-font-* e ql-size-* contam pelo prefixo (fonte de nome composto, D22).
     function sourceFormatOrder(el, scroll) {
         var P = Quill.import('parchment'), order = [];
         function add(format) { if (format && order.indexOf(format) === -1) order.push(format); }
@@ -121,15 +125,21 @@
             var a = scroll.query(key, P.Scope.ATTRIBUTE);
             return a instanceof P.Attributor ? a.attrName : null;
         }
-        Array.prototype.forEach.call(el.attributes, function (a) { add(ownFormat(ATTR_FORMATS, a.name)); });
-        Array.prototype.forEach.call(el.classList, function (c) {
-            if (c.indexOf('ql-font-') === 0) add('font');
-            else if (c.indexOf('ql-size-') === 0) add('size');
-            else add(registered(c.split('-').slice(0, -1).join('-')));
-        });
-        (el.getAttribute('style') || '').split(';').forEach(function (d) {
-            var prop = d.split(':')[0].trim();
-            if (prop) add(registered(prop) || ownFormat(STYLE_FORMATS, prop));
+        Array.prototype.forEach.call(el.attributes, function (a) {
+            if (a.name === 'class') {
+                Array.prototype.forEach.call(el.classList, function (c) {
+                    if (c.indexOf('ql-font-') === 0) add('font');
+                    else if (c.indexOf('ql-size-') === 0) add('size');
+                    else add(registered(c.split('-').slice(0, -1).join('-')));
+                });
+            } else if (a.name === 'style') {
+                a.value.split(';').forEach(function (d) {
+                    var prop = d.split(':')[0].trim();
+                    if (prop) add(registered(prop) || ownFormat(STYLE_FORMATS, prop));
+                });
+            } else {
+                add(ownFormat(ATTR_FORMATS, a.name));
+            }
         });
         return order;
     }
@@ -183,6 +193,39 @@
         return keepSourceOrder(node, keepClassFormats(node, delta), scroll);
     }
 
+    // O HTML a gravar: a forma que a próxima abertura vai montar (R31,
+    // verificação de 09/12/2026). Ao desenhar o conteúdo, o Quill põe o texto
+    // novo dentro do trecho à esquerda e herda os formatos dele, então a
+    // ordem das classes e do style de um trecho depende do vizinho e da
+    // ordem dos cliques: "ql-font-georgia ql-size-14pt" ao lado de um trecho
+    // só "ql-size-14pt" voltava como "ql-size-14pt ql-font-georgia" (o mesmo
+    // com cor e fundo). Formatar pela barra em ordens comuns e salvar gravava
+    // uma forma que a 1ª reabertura trocava: abrir e salvar sem mexer criava
+    // uma versão. Aqui o HTML do editor passa pelo mesmo caminho da abertura
+    // (o que o construtor do Quill faz com o conteúdo do elemento:
+    // clipboard.convert do HTML + '<p><br></p>' e setContents), num Quill
+    // fora da página com o mesmo passo de conversão, e o que se grava é o
+    // resultado. Só quando ele tem exatamente o mesmo conteúdo do editor (o
+    // mesmo Delta: texto, imagens e formatos, a ordem não conta): a abertura
+    // também tira espaços do começo e do fim da linha e junta espaços
+    // seguidos (piloto, §11, item 23); nesse caso grava-se o HTML do editor,
+    // como antes, e nada do que foi digitado se perde ao salvar. É o mesmo
+    // passo do app novo (htmlParaGravar em
+    // webapp/apps/web/src/componentes/editor/quill.ts).
+    function htmlToSave(quill) {
+        var html = quill.root.innerHTML;
+        var copy;
+        try {
+            copy = new Quill(document.createElement('div'), {
+                modules: { toolbar: false, clipboard: { matchers: [[1 /* Node.ELEMENT_NODE */, convertMatcher]] } }
+            });
+            copy.setContents(copy.clipboard.convert({ html: html + '<p><br></p>', text: '\n' }), 'silent');
+        } catch (e) {
+            return html;
+        }
+        return quill.getContents().diff(copy.getContents()).ops.length === 0 ? copy.root.innerHTML : html;
+    }
+
     // Itens da barra. Nome acessível = o título, menos nos seletores cujo
     // título repetiria o de um campo da tela ("Fonte", "Tamanho"): os mesmos
     // nomes do app novo (montarBarra em componentes/editor/quill.ts, web-09).
@@ -216,6 +259,28 @@
 
     var ALIGN_NAMES = { '': 'Alinhar à esquerda', 'center': 'Centralizar', 'right': 'Alinhar à direita', 'justify': 'Justificar' };
 
+    // Nome em português de cada cor da paleta padrão do Quill 2.0.3 (COLORS
+    // em quill/themes/base.js: a 1ª linha são as cores puras e as outras
+    // quatro, os tons muito claro, claro, escuro e muito escuro de cada uma).
+    // O mesmo mapa do app novo (NOMES_DAS_CORES em componentes/editor/quill.ts).
+    var COLOR_NAMES = {
+        '#000000': 'Preto', '#e60000': 'Vermelho', '#ff9900': 'Laranja', '#ffff00': 'Amarelo',
+        '#008a00': 'Verde', '#0066cc': 'Azul', '#9933ff': 'Roxo',
+        '#ffffff': 'Branco', '#facccc': 'Vermelho muito claro', '#ffebcc': 'Laranja muito claro',
+        '#ffffcc': 'Amarelo muito claro', '#cce8cc': 'Verde muito claro', '#cce0f5': 'Azul muito claro',
+        '#ebd6ff': 'Roxo muito claro',
+        '#bbbbbb': 'Cinza claro', '#f06666': 'Vermelho claro', '#ffc266': 'Laranja claro',
+        '#ffff66': 'Amarelo claro', '#66b966': 'Verde claro', '#66a3e0': 'Azul claro', '#c285ff': 'Roxo claro',
+        '#888888': 'Cinza', '#a10000': 'Vermelho escuro', '#b26b00': 'Laranja escuro',
+        '#b2b200': 'Amarelo escuro', '#006100': 'Verde escuro', '#0047b2': 'Azul escuro', '#6b24b2': 'Roxo escuro',
+        '#444444': 'Cinza escuro', '#5c0000': 'Vermelho muito escuro', '#663d00': 'Laranja muito escuro',
+        '#666600': 'Amarelo muito escuro', '#003700': 'Verde muito escuro', '#002966': 'Azul muito escuro',
+        '#3d1466': 'Roxo muito escuro'
+    };
+    // O item sem valor é o padrão de cada seletor (o Quill deixa sem valor o
+    // preto na cor do texto e o branco no fundo): escolhê-lo tira o formato.
+    var DEFAULT_COLOR_NAMES = { 'ql-color': 'Padrão (preto)', 'ql-background': 'Padrão (sem fundo)' };
+
     // Nomes acessíveis da barra depois do new Quill() (web-09 do piloto; o
     // mesmo nomearControles do app novo). O Picker do Quill troca cada
     // <select> por <span class="ql-picker"> e copia os atributos para esse
@@ -223,22 +288,28 @@
     // role="button") ficava sem nome — o leitor de tela lia "Arial", "12pt",
     // "Normal" ou nada (cor, fundo, alinhamento). Aqui o nome do select vai
     // para o rótulo, cada item ganha o seu e a caixa de link ganha rótulo e
-    // um exemplo em português no lugar do "https://quilljs.com".
+    // um exemplo em português no lugar do "https://quilljs.com". O rótulo
+    // continua o botão que o Quill monta (role="button" com aria-expanded e
+    // aria-controls apontando para as opções): sem aria-haspopup, que
+    // anunciaria uma lista ou um menu que não existem — cada opção é um botão
+    // (ui/picker.js do Quill 2.0.3). As cores têm nome em português, não o
+    // código ("#e60000" → "Vermelho").
     function nameControls(toolbar, container) {
         Array.prototype.forEach.call(toolbar.querySelectorAll('.ql-picker'), function (picker) {
             var name = picker.getAttribute('aria-label') || picker.getAttribute('title') || '';
             var label = picker.querySelector('.ql-picker-label');
             if (label && name) {
                 label.setAttribute('aria-label', name);
-                label.setAttribute('aria-haspopup', 'listbox');
                 label.title = picker.getAttribute('title') || name;
             }
+            var colors = picker.classList.contains('ql-color') ? 'ql-color'
+                : (picker.classList.contains('ql-background') ? 'ql-background' : '');
             Array.prototype.forEach.call(picker.querySelectorAll('.ql-picker-item'), function (item) {
                 var value = item.getAttribute('data-value') || '';
                 var text = item.getAttribute('data-label') || '';
                 if (picker.classList.contains('ql-header')) text = value ? 'Título ' + value : 'Normal';
                 else if (picker.classList.contains('ql-align')) text = ownFormat(ALIGN_NAMES, value) || value;
-                else if (picker.classList.contains('ql-color') || picker.classList.contains('ql-background')) text = value || 'Padrão';
+                else if (colors) text = value ? (ownFormat(COLOR_NAMES, value.toLowerCase()) || value) : DEFAULT_COLOR_NAMES[colors];
                 if (text) item.setAttribute('aria-label', text);
             });
         });
@@ -291,7 +362,7 @@
             quill.on('text-change', function (d, o, source) { if (source === 'user') dirty = true; });
             if (form) {
                 form.addEventListener('submit', function () {
-                    if (hidden) hidden.value = quill.root.innerHTML;
+                    if (hidden) hidden.value = htmlToSave(quill);
                     dirty = false;
                 });
             }
@@ -319,7 +390,10 @@
             root.style.fontSize = cfg.defaultSize || '';
         },
 
-        /** HTML atual do editor. */
-        html: function (quill) { return quill ? quill.root.innerHTML : ''; }
+        /**
+         * HTML a gravar: o do editor na forma que a próxima abertura monta
+         * (R31). Toda tela que copia o editor para um campo no submit usa este.
+         */
+        html: function (quill) { return quill ? htmlToSave(quill) : ''; }
     };
 })();

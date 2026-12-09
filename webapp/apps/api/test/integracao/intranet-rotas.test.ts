@@ -1113,6 +1113,8 @@ describe('cadastro de layouts (R89-R96)', () => {
     const aviso = MENSAGENS_LAYOUTS.faixaGrandeDemais(148 - 144 - 20 - 2);
     expect(degenerado).toMatchObject({ mensagem: `Layout salvo. ${aviso}`, avisosDeFaixa: [aviso] });
     expect(aviso).toContain('deixam só 0 mm para o texto em cada folha (o mínimo é 40 mm)');
+    // a mesma conta vale para a capa com este layout (R68, layout degenerado): o aviso diz
+    expect(aviso).toContain('numa capa com este layout, o texto da capa fica por baixo do cabeçalho');
     // A4: 60 + 80 + 4 no alto e no pé deixam 297 − 288 − 2 = 7 mm
     const osDois = await gravarLayout({
       margemSuperior: '60',

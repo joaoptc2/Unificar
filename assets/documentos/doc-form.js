@@ -137,11 +137,12 @@
     toggleSource();
     toggleCover();
 
-    // Garante os campos ocultos no submit (quando o editor está ativo)
+    // Garante os campos ocultos no submit (quando o editor está ativo), com o
+    // HTML na forma que a próxima abertura monta (DocEditor.html, R31).
     form.addEventListener('submit', function () {
         if (srcEditor && srcEditor.checked) {
-            if (quill && contentHidden) contentHidden.value = quill.root.innerHTML;
-            if (coverQuill && coverHidden) coverHidden.value = coverSelect && coverSelect.value !== '' ? coverQuill.root.innerHTML : '';
+            if (quill && contentHidden) contentHidden.value = DocEditor.html(quill);
+            if (coverQuill && coverHidden) coverHidden.value = coverSelect && coverSelect.value !== '' ? DocEditor.html(coverQuill) : '';
         }
     });
 })();
