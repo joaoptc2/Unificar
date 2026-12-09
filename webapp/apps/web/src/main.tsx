@@ -17,7 +17,8 @@ import { createBrowserRouter, Navigate, useParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { registerSW } from 'virtual:pwa-register';
-import { BASE, ErroDaApi } from './api';
+import { BASE, definirAo401, ErroDaApi } from './api';
+import { AvisoDeVersao, avisarVersaoNova } from './componentes/AvisoDeVersao';
 import { Carregando } from './componentes/Estados';
 import { Shell } from './componentes/Shell';
 import { Entrar } from './paginas/Entrar';
@@ -107,13 +108,24 @@ const cliente = new QueryClient({
   },
 });
 
-// Service worker só no build de produção (em dev o Vite serve tudo).
-if (import.meta.env.PROD) registerSW({ immediate: true });
+// Um 401 de qualquer consulta ou gravação revalida o /me: a sessão acabou, e
+// o shell mostra a faixa "Sua sessão terminou" sem desmontar a tela (web-06).
+definirAo401(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
+
+// Service worker só no build de produção (em dev o Vite serve tudo). Modo
+// "prompt": a versão nova espera a pessoa clicar em "Atualizar" (web-11).
+if (import.meta.env.PROD) {
+  const trocar = registerSW({
+    immediate: true,
+    onNeedRefresh: () => avisarVersaoNova(() => trocar(true)),
+  });
+}
 
 createRoot(document.getElementById('raiz')!).render(
   <StrictMode>
     <QueryClientProvider client={cliente}>
       <RouterProvider router={roteador} />
+      <AvisoDeVersao />
     </QueryClientProvider>
   </StrictMode>,
 );

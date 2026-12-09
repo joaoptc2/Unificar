@@ -1020,7 +1020,7 @@ webapp_testar() {
 
     msg "smoke-test.sh --app contra $URL"
     bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
-        --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app "$URL" || rc=1
+        --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app --app-porta "$WEBAPP_PORTA" "$URL" || rc=1
 
     conferir_webapp_isolamento || rc=1
     conferir_xff || rc=1

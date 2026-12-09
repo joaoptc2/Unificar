@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, desc, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, intraDocumentVersions, intraDocuments, intraLayouts, modules } from '@unificar/db';
+import { auditLog, intraDocumentVersions, intraDocuments, intraLayouts, modules, users } from '@unificar/db';
 import { MENSAGENS_INTRANET, MENSAGENS_LAYOUTS } from '@unificar/shared';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
@@ -449,6 +449,27 @@ describe('validações e limites (R26, D10)', () => {
     expect(abuso.statusCode).toBe(400);
   });
 
+  it('fonte ou tamanho da lista do layout maiores que a coluna → 422 com mensagem; nada gravado (D10, fid-04)', async () => {
+    const fonteLonga = `Fonte ${'Longa'.repeat(16)}`; // 86 caracteres: a lista do layout aceita, a coluna (80) não
+    const layout = await criarLayout({
+      fonts: JSON.stringify(['Arial', fonteLonga]),
+      fontSizes: JSON.stringify(['12pt', '123456789012pt']),
+    });
+    const titulo = `${P}fonte longa`;
+    const base = { titulo, conteudoHtml: '<p>x</p>', layoutId: layout };
+    const rf = await salvar(adminSessao, null, { ...base, fonte: fonteLonga, tamanho: '12pt' });
+    expect(rf.statusCode).toBe(422);
+    expect(rf.json()).toEqual({ erro: 'validacao', mensagem: MENSAGENS_INTRANET.fonteLonga });
+    const rt = await salvar(adminSessao, null, { ...base, fonte: 'Arial', tamanho: '123456789012pt' });
+    expect(rt.statusCode).toBe(422);
+    expect(rt.json()).toEqual({ erro: 'validacao', mensagem: MENSAGENS_INTRANET.tamanhoLongo });
+    const n = await amb.deps.banco.db.select().from(intraDocuments).where(eq(intraDocuments.title, titulo));
+    expect(n).toHaveLength(0);
+    // as da lista que cabem continuam valendo
+    const ok = await salvar(adminSessao, null, { ...base, fonte: 'Arial', tamanho: '12pt' });
+    expect(ok.statusCode).toBe(200);
+  });
+
   it('conteúdo acima de 16 MB em UTF-8 → 422 conteudoGrande; nada gravado', async () => {
     const titulo = `${P}grande`;
     const res = await salvar(adminSessao, null, { titulo, conteudoHtml: 'ç'.repeat(8_400_000) });
@@ -806,6 +827,26 @@ describe('lista (R10-R13)', () => {
   });
 });
 
+describe('lista: "por" e busca aparada (R10, R13; fid-03)', () => {
+  it('"por" é quem salvou por último; sem ele (conta excluída), quem criou; busca com espaços em volta acha', async () => {
+    const db = amb.deps.banco.db;
+    const criou = await criarUsuario(db, { username: `${P}criou`, hash, nome: 'Quem Criou' });
+    const salvou = await criarUsuario(db, { username: `${P}salvou`, hash, nome: 'Quem Salvou' });
+    const id = await criarDocumento({ title: `${P}Por quem`, createdBy: criou, updatedBy: salvou });
+    const lista = async (q: string) =>
+      (await pedir(adminSessao, 'GET', `/intranet/documentos?q=${encodeURIComponent(q)}`)).json().itens as {
+        id: number;
+        atualizadoPor: string | null;
+      }[];
+    expect((await lista(`${P}Por quem`)).find((i) => i.id === id)?.atualizadoPor).toBe('Quem Salvou');
+    // documents.php:28 — trim() na busca (M28)
+    expect((await lista(`  ${P}Por quem \n`)).map((i) => i.id)).toEqual([id]);
+    // documents.php:115 — o atualizador some (ON DELETE SET NULL): vale quem criou (M10/M27)
+    await db.delete(users).where(eq(users.id, salvou));
+    expect((await lista(`${P}Por quem`)).find((i) => i.id === id)?.atualizadoPor).toBe('Quem Criou');
+  });
+});
+
 describe('ordem, editor e falta de layout (R12, R13, D2, R50)', () => {
   it('lista em updated_at DESC, com autor de updated_by (senão created_by)', async () => {
     const db = amb.deps.banco.db;
@@ -869,6 +910,53 @@ describe('cadastro de layouts (R89-R96)', () => {
     expect(contagem(capa)).toBe(0);
   });
 
+  it('margem + cabeçalho/rodapé fixo acima de ¼ da página: gravado, com aviso na resposta e no formulário (pdf-05, D26)', async () => {
+    const gravarLayout = async (campos: Record<string, string>) => {
+      const m = multipart({ nome: `${P}Faixa`, ativo: '0', ...campos });
+      const r = await pedir(adminSessao, 'POST', '/layouts', { payload: m.payload, headers: m.headers });
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<{ id: number; mensagem: string; avisosDeFaixa: string[] }>();
+    };
+    // A4 retrato: ¼ = 74,25 mm. 25 + 45 + 4 = 74 cabe; 25 + 50 + 4 = 79 não.
+    const cabe = await gravarLayout({
+      margemSuperior: '25',
+      alturaCabecalho: '45',
+      cabecalhoHtml: '<p>CAB</p>',
+    });
+    expect(cabe).toMatchObject({ mensagem: 'Layout salvo.', avisosDeFaixa: [] });
+    const passa = await gravarLayout({
+      margemSuperior: '25',
+      alturaCabecalho: '50',
+      cabecalhoHtml: '<p>CAB</p>',
+    });
+    const aviso = MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 79, 74.25);
+    expect(passa).toMatchObject({ mensagem: `Layout salvo. ${aviso}`, avisosDeFaixa: [aviso] });
+    expect(aviso).toContain('(79 mm) passam de ¼ da altura da página (74,3 mm)');
+    // A4 paisagem: ¼ = 52,5 mm; margem 25 + cabeçalho 25 + 4 = 54 já passa (o caso do achado)
+    const paisagem = await gravarLayout({
+      orientacao: 'landscape',
+      margemSuperior: '25',
+      alturaCabecalho: '25',
+      cabecalhoHtml: '<p>CAB</p>',
+    });
+    expect(paisagem.avisosDeFaixa).toEqual([MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 54, 52.5)]);
+    // rodapé, e cabeçalho sem texto (não se repete: só a margem conta)
+    const rodape = await gravarLayout({
+      margemInferior: '30',
+      alturaRodape: '45',
+      rodapeHtml: '<p>ROD</p>',
+      alturaCabecalho: '70',
+      cabecalhoHtml: '',
+    });
+    expect(rodape.avisosDeFaixa).toEqual([MENSAGENS_LAYOUTS.faixaGrandeDemais('inferior', 79, 74.25)]);
+    // o formulário de edição mostra o mesmo aviso para a linha gravada (inclusive as do PHP)
+    const f = await pedir(adminSessao, 'GET', `/layouts/${passa.id}`);
+    expect(f.json()).toMatchObject({ avisosDeFaixa: [aviso] });
+    expect((await pedir(adminSessao, 'GET', `/layouts/${cabe.id}`)).json()).toMatchObject({
+      avisosDeFaixa: [],
+    });
+  });
+
   it('gravação com a normalização do PHP, imagens, padrão único e auditoria com módulo admin', async () => {
     const db = amb.deps.banco.db;
     const m = multipart(
@@ -897,7 +985,10 @@ describe('cadastro de layouts (R89-R96)', () => {
     );
     const r = await pedir(adminSessao, 'POST', '/layouts', { payload: m.payload, headers: m.headers });
     expect(r.statusCode, r.body).toBe(200);
-    expect(r.json().mensagem).toBe('Layout salvo.');
+    // D26: margem 0 + cabeçalho 80 + 4 mm passam de ¼ do A4 paisagem (52,5 mm) — gravado, com aviso
+    const aviso = MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 84, 52.5);
+    expect(r.json().mensagem).toBe(`Layout salvo. ${aviso}`);
+    expect(r.json().avisosDeFaixa).toEqual([aviso]);
     const id = r.json().id as number;
     const [l] = await db.select().from(intraLayouts).where(eq(intraLayouts.id, id));
     expect(l).toMatchObject({

@@ -12,12 +12,18 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { intraDocuments } from '@unificar/db';
-import { renderizarPapel, sanitizarHtml } from '@unificar/documentos';
+import { renderizarPapel } from '@unificar/documentos';
 import { ConsultaCopiaPublica, CopiaPublicaResposta, ErroApi, MENSAGENS_INTRANET } from '@unificar/shared';
-import { layoutOuPadrao } from '../../nucleo/documentos/layouts';
-import { ambienteDoPapel, dataBr, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
-import { autorDo, type LinhaDocumento } from './papel';
-import { capaDo } from './regras';
+import { ipDoCliente } from '../../nucleo/auditoria';
+import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
+import {
+  Recusa,
+  acharDocumentoLeve,
+  opcoesDoPapel,
+  papelPublico,
+  reservarCarga,
+  type DocumentoLeve,
+} from './papel';
 
 const INDISPONIVEL = { erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.copiaIndisponivelTexto } as const;
 
@@ -26,24 +32,27 @@ export const rotasPublicasDaIntranet: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
 
   /** render.php:47-52: token filtrado a [a-f0-9] (o resto é removido, não recusado). */
-  async function documentoPublico(token: string): Promise<LinhaDocumento | null> {
+  async function documentoPublico(token: string): Promise<DocumentoLeve | null> {
     const t = token.replace(/[^a-f0-9]/g, '');
-    const [d] = await db
-      .select()
-      .from(intraDocuments)
-      .where(
-        and(
-          eq(intraDocuments.publicToken, t),
-          sql`${intraDocuments.isPublic} = 1`,
-          eq(intraDocuments.status, 'published'),
-        ),
-      )
-      .limit(1);
+    // Sem o conteúdo (até 16 MB): ele só é lido se a versão não estiver no cache (seg-03).
+    const d = await acharDocumentoLeve(
+      db,
+      and(
+        eq(intraDocuments.publicToken, t),
+        sql`${intraDocuments.isPublic} = 1`,
+        eq(intraDocuments.status, 'published'),
+      )!,
+    );
     // Token vazio também consulta (com ''), para o tempo de resposta não separar os casos.
     return t !== '' && d ? d : null;
   }
 
   const indisponivel = (reply: FastifyReply) => reply.code(404).send(INDISPONIVEL);
+
+  // D15/seg-07: o JSON público também não é para buscadores.
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('x-robots-tag', 'noindex, nofollow');
+  });
 
   app.get(
     '/documento',
@@ -60,38 +69,30 @@ export const rotasPublicasDaIntranet: FastifyPluginAsyncZod = async (app) => {
 
   app.get(
     '/documento/pagina',
-    { config: { public: true }, schema: { querystring: ConsultaCopiaPublica } },
+    {
+      // Teto próprio, menor que o do resto do contexto público (seg-03).
+      config: {
+        public: true,
+        rateLimit: { max: config.RATE_LIMIT_PAPEL_PUBLICO_PER_MIN, timeWindow: '1 minute' },
+      },
+      schema: { querystring: ConsultaCopiaPublica },
+    },
     async (req: FastifyRequest<{ Querystring: { token: string } }>, reply) => {
       const doc = await documentoPublico(req.query.token);
       if (!doc) return indisponivel(reply);
-      // R56: sempre a versão ATUAL, com o layout do documento ou o padrão.
-      const layout = await layoutOuPadrao(db, doc.layoutId);
-      if (!layout) {
-        return reply
-          .code(500)
-          .send({ erro: 'sem_layout', mensagem: MENSAGENS_INTRANET.nenhumLayoutCadastrado });
+      try {
+        // R56: sempre a versão ATUAL, com o layout do documento ou o padrão.
+        const p = await papelPublico(req, doc);
+        // Documento grande: vaga e teto por IP (sem sessão, o IP é quem pede).
+        await reservarCarga(req, reply, `ip:${ipDoCliente(req.ip)}`, p.conteudo.bytes + p.capa.bytes);
+        const opcoes = await opcoesDoPapel(req, p);
+        const nonce = novoNonce();
+        const amb = await ambienteDoPapel(app.deps, null, { nonce });
+        return enviarPapel(reply, config, renderizarPapel(opcoes, amb), nonce, { publico: true });
+      } catch (e) {
+        if (e instanceof Recusa) return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
+        throw e;
       }
-      const capa = await capaDo(db, doc);
-      const nonce = novoNonce();
-      const amb = await ambienteDoPapel(app.deps, null, { nonce });
-      const html = renderizarPapel(
-        {
-          titulo: doc.title,
-          layout,
-          conteudoHtml: sanitizarHtml(doc.contentHtml ?? ''),
-          capa: capa ? { layout: capa.layout ?? null, html: sanitizarHtml(capa.html ?? '') } : null,
-          fonte: doc.fontFamily,
-          tamanho: doc.fontSize,
-          meta: {
-            title: doc.title,
-            author: await autorDo(db, doc),
-            date: dataBr(doc.updatedAt),
-            version: doc.currentVersion,
-          },
-        },
-        amb,
-      );
-      return enviarPapel(reply, config, html, nonce, { publico: true });
     },
   );
 };

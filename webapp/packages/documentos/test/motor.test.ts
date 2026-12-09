@@ -123,6 +123,57 @@ describe('papel', () => {
     );
   });
 
+  it('variável num atributo do layout não vira href "javascript:" nem style fora da regra (seg-06, D24)', () => {
+    const layout = {
+      ...LAYOUT,
+      headerHtml: '<p><a href="{{titulo}}">abrir</a> <span style="{{autor}}">{{org}}</span></p>',
+      footerHtml:
+        '<p><img src="{{autor}}" alt="{{titulo}}"> <a class="{{titulo}}" href="/x">v{{versao}}</a></p>',
+      coverHtml: '<h1><a href="{{titulo}}">{{titulo}}</a></h1>',
+    };
+    const ataque = renderizarPapel(
+      {
+        titulo: 'T',
+        layout,
+        conteudoHtml: '',
+        capa: { layout, html: '' },
+        meta: { title: 'javascript:alert(document.domain)//', author: 'background:url(//terceiro/x)' },
+      },
+      AMB,
+    );
+    expect(ataque).not.toMatch(/href="javascript:/i);
+    expect(ataque).not.toMatch(/src="background/);
+    expect(ataque).not.toContain('url(//terceiro');
+    // o texto do título continua no papel (só o atributo sai)
+    expect(ataque).toContain('>javascript:alert(document.domain)//</a>');
+
+    // capa do documento (escrita por quem cria o documento) com a variável no href
+    const capaDoc = renderizarPapel(
+      {
+        titulo: 'T',
+        layout: LAYOUT,
+        conteudoHtml: '',
+        capa: { layout: null, html: '<p><a href="{{titulo}}">x</a></p>' },
+        meta: { title: ' JaVaScRiPt:alert(1)' },
+      },
+      AMB,
+    );
+    expect(capaDoc).not.toMatch(/href="\s*javascript:/i);
+
+    // valores comuns: a saída é a de sempre (a mesma do PHP), byte a byte
+    const meta = { title: "Relatório d'água & cia", author: 'Ana Souza' };
+    const comum = renderizarPapel(
+      { titulo: 'T', layout, conteudoHtml: '', capa: { layout, html: '' }, meta },
+      AMB,
+    );
+    const esperado = substituirVariaveis(sanitizarHtml(layout.headerHtml), layout, meta, AMB);
+    expect(esperado).toContain('href="Relatório d&#039;água &amp; cia"');
+    expect(comum).toContain(esperado);
+    expect(comum).toContain(
+      '<h1><a href="Relatório d&#039;água &amp; cia">Relatório d&#039;água &amp; cia</a></h1>',
+    );
+  });
+
   it('nome de fonte malicioso não fecha o <style> (D4)', () => {
     const html = renderizarPapel(
       {
@@ -141,6 +192,20 @@ describe('catálogos e contas', () => {
     expect(dimensoes('A4', 'portrait')).toEqual([210, 297]);
     expect(dimensoes('Oficio', 'landscape')).toEqual([330, 216]);
     expect(dimensoes('B5', 'portrait')).toEqual([210, 297]);
+  });
+
+  it('tamanho com nome do protótipo cai no A4, como o DocLayout::dims() (fid-01)', () => {
+    for (const t of ['toString', 'valueOf', '__proto__', 'isPrototypeOf', 'constructor', 'hasOwnProperty']) {
+      expect(dimensoes(t, 'portrait')).toEqual([210, 297]);
+      expect(dimensoes(t, 'landscape')).toEqual([297, 210]);
+    }
+    const html = renderizarPapel(
+      { titulo: 'T', layout: { ...LAYOUT, pageSize: 'toString' }, conteudoHtml: '' },
+      AMB,
+    );
+    expect(html).toContain('@page { size: 210mm 297mm; margin: 0; }');
+    expect(html).not.toContain('undefined');
+    expect(configDoEditor({ ...LAYOUT, pageSize: '__proto__' }).larguraFolhaMm).toBe(210);
   });
 
   it('fontes e tamanhos: JSON, CSV e padrões', () => {

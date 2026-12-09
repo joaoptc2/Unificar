@@ -7,8 +7,11 @@
  *
  * Carregado sob demanda (o Quill pesa ~200 kB e só esta tela o usa).
  */
-import '../../estilos/doc-editor.css';
+// O quill.snow.css ANTES do doc-editor.css: as regras do editor (a caixa de
+// link em português, as fontes e tamanhos) têm a mesma especificidade das do
+// Quill e só valem se vierem depois (web-10).
 import 'quill/dist/quill.snow.css';
+import '../../estilos/doc-editor.css';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,9 +28,10 @@ import { BotaoCopiar } from '../../componentes/BotaoCopiar';
 import { EditorDeDocumento, type ControleDoEditor } from '../../componentes/editor/EditorDeDocumento';
 import { Carregando, FalhaAoCarregar, PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
 import { orientacaoBr } from '../../formatos';
+import { AVISO_ALTERACOES, haAlteracoesNaoSalvas, registrarAlteracoes } from '../../sessao';
 import { useIntranet } from './AreaDaIntranet';
 
-const AVISO_SAIDA = 'Há alterações não salvas no documento. Sair mesmo assim?';
+const AVISO_SAIDA = AVISO_ALTERACOES;
 
 /** fillSelect do editor.php: o desejado se estiver na lista; senão a reserva; senão o primeiro. */
 function escolher(lista: readonly string[], desejado: string, reserva: string): string {
@@ -124,13 +128,15 @@ function FormularioDoEditor({ dados }: { dados: DadosEditor }) {
   // Aviso ao sair com alterações não salvas (só o editor do conteúdo, como o noWarn da capa).
   const bloqueio = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      (conteudo.current?.sujo() ?? false) && currentLocation.pathname !== nextLocation.pathname,
+      haAlteracoesNaoSalvas() && currentLocation.pathname !== nextLocation.pathname,
   );
   useEffect(() => {
     if (bloqueio.state !== 'blocked') return;
     if (window.confirm(AVISO_SAIDA)) bloqueio.proceed();
     else bloqueio.reset();
   }, [bloqueio]);
+  // O shell pergunta antes de Sair (e a faixa de sessão, antes de ir para a entrada) — web-03.
+  useEffect(() => registrarAlteracoes(() => conteudo.current?.sujo() ?? false), []);
   useEffect(() => {
     function antesDeSair(e: BeforeUnloadEvent) {
       if (conteudo.current?.sujo()) {

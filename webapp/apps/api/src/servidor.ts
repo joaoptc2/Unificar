@@ -23,11 +23,13 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import { sanitizarHtml } from '@unificar/documentos';
 import { exigirDeclaracaoDeAcesso } from './contextos/acesso';
 import { contextoAutenticado } from './contextos/autenticado';
 import { contextoEstatico } from './contextos/estatico';
 import { contextoPublico } from './contextos/publico';
 import { contextoSemRastro } from './contextos/semRastro';
+import { CargaDeDocumentos, opcoesDaCarga } from './nucleo/documentos/carga';
 import { MotorPdf, opcoesDoMotorPdf } from './nucleo/documentos/pdf/motor';
 import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro';
 import type { ModuloDefinido } from './nucleo/modulos';
@@ -74,6 +76,7 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
   const motorPdf = new MotorPdf(opcoesDoMotorPdf(config), app.log);
   app.decorate('motorPdf', motorPdf);
   app.addHook('onClose', async () => motorPdf.encerrar());
+  app.decorate('cargaDocumentos', new CargaDeDocumentos(opcoesDaCarga(config), sanitizarHtml));
 
   // Antes de qualquer register: o hook vale para as rotas de todos os filhos.
   app.addHook('onRoute', exigirDeclaracaoDeAcesso);

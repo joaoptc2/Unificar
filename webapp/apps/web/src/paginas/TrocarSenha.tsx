@@ -5,17 +5,21 @@
  * aparece antes do envio com o mesmo texto que o servidor devolveria.
  */
 import { useEffect, useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { OkResposta, problemaNaNovaSenha } from '@unificar/shared';
 import { api, ErroDaApi } from '../api';
 import { useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
+import { voltaValida } from '../sessao';
 
 export function TrocarSenha() {
   const { data: me, error, isPending } = useMe();
   const navegar = useNavigate();
   const cliente = useQueryClient();
+  // Para onde ir depois da troca obrigatória: o endereço pedido antes de entrar (web-07).
+  const [params] = useSearchParams();
+  const volta = voltaValida(params.get('volta'));
   const [atual, setAtual] = useState('');
   const [nova, setNova] = useState('');
   const [confirmacao, setConfirmacao] = useState('');
@@ -29,7 +33,8 @@ export function TrocarSenha() {
     if (me) aplicarMarca(me.marca, 'Senha');
   }, [me]);
 
-  if (error instanceof ErroDaApi && error.status === 401) return <Navigate to="/entrar" replace />;
+  if (error instanceof ErroDaApi && error.status === 401)
+    return <Navigate to={volta === '/' ? '/entrar' : `/entrar?volta=${encodeURIComponent(volta)}`} replace />;
   if (isPending || !me) return null;
   const obrigatoria = me.usuario.trocarSenha;
 
@@ -49,7 +54,7 @@ export function TrocarSenha() {
         confirmacao,
       });
       await cliente.invalidateQueries({ queryKey: ['me'] });
-      await navegar('/', { replace: true });
+      await navegar(volta, { replace: true });
     } catch (falha) {
       setErro(falha instanceof ErroDaApi ? falha.message : 'Não foi possível alterar a senha.');
     } finally {

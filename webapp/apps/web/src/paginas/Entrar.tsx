@@ -4,12 +4,13 @@
  * textos da tela de login do PHP (core/controllers/auth.php).
  */
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { DoisFatoresResposta, LoginResposta } from '@unificar/shared';
 import { api, definirCsrf, ErroDaApi } from '../api';
 import { useMarcaPublica } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
+import { voltaValida } from '../sessao';
 
 /** Orientação fixa da tela de entrada (core/controllers/auth.php tem o mesmo texto). */
 export const AJUDA_LOGIN =
@@ -18,6 +19,9 @@ export const AJUDA_LOGIN =
 export function Entrar() {
   const navegar = useNavigate();
   const cliente = useQueryClient();
+  // O endereço pedido sem sessão (o intended_url do PHP, core/src/Auth.php): validado, interno (web-07).
+  const [params] = useSearchParams();
+  const volta = voltaValida(params.get('volta'));
   const { data: publica } = useMarcaPublica();
   const [etapa, setEtapa] = useState<'senha' | '2fa'>('senha');
   const [login, setLogin] = useState('');
@@ -36,7 +40,8 @@ export function Entrar() {
   async function concluir(resposta: { csrf: string; trocarSenha: boolean }) {
     definirCsrf(resposta.csrf);
     await cliente.invalidateQueries({ queryKey: ['me'] });
-    await navegar(resposta.trocarSenha ? '/trocar-senha' : '/', { replace: true });
+    const troca = volta === '/' ? '/trocar-senha' : `/trocar-senha?volta=${encodeURIComponent(volta)}`;
+    await navegar(resposta.trocarSenha ? troca : volta, { replace: true });
   }
 
   async function enviarSenha(e: FormEvent) {

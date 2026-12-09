@@ -4,8 +4,27 @@
  */
 import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { MarcaPublica, SaudeResposta } from '@unificar/shared';
+import { ErroPdf } from '../nucleo/documentos/pdf/erros';
 import { carregarMarca } from '../nucleo/marca';
+
+/** Só quem fala direto com o Node na própria máquina (o publicar e o smoke), nunca pelo Nginx. */
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+const SaudePdf = z.object({
+  ok: z.boolean(),
+  paginas: z.number().int().optional(),
+  ms: z.number().int().optional(),
+  erro: z.string().optional(),
+});
+
+/** Um papel mínimo, com a mesma CSP do PDF dos documentos: o motor inteiro, sem banco. */
+const AMOSTRA_PDF =
+  '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">' +
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; font-src data:">' +
+  '<style>@page { size: 210mm 297mm; margin: 0; } body { font-family: Arial, sans-serif; }</style>' +
+  '</head><body><p>Conferência do gerador de PDF.</p></body></html>';
 
 export const rotasPublicasDoNucleo: FastifyPluginAsyncZod = async (app) => {
   const { banco, redis, config } = app.deps;
@@ -27,6 +46,35 @@ export const rotasPublicasDoNucleo: FastifyPluginAsyncZod = async (app) => {
       ]);
       const ok = bancoOk && redisOk;
       return reply.code(ok ? 200 : 503).send({ ok, banco: bancoOk, redis: redisOk });
+    },
+  );
+
+  /**
+   * O gerador de PDF funciona? Abre o Chromium (com o sandbox da produção) e
+   * gera uma página de amostra (achado pdf-07: o /healthz só olha banco e
+   * Redis, e uma versão com o Chromium quebrado — sandbox, AppArmor,
+   * bibliotecas — era publicada como saudável). Só pelo loopback, sem
+   * X-Forwarded-For de outro IP: o Nginx também nega o caminho
+   * (unificar-app.conf). Usado pelo publicar.sh (7b) e pelo smoke-test --app.
+   */
+  app.get(
+    '/healthz/pdf',
+    { config: { public: true }, schema: { response: { 200: SaudePdf, 404: SaudePdf, 503: SaudePdf } } },
+    async (req, reply) => {
+      if (!LOOPBACK.has(req.ip)) return reply.code(404).send({ ok: false, erro: 'nao_encontrado' });
+      try {
+        const r = await app.motorPdf.gerar({
+          html: AMOSTRA_PDF,
+          promover: '',
+          titulo: 'saude',
+          criador: 'Unificar',
+        });
+        const ok = Buffer.from(r.pdf.subarray(0, 5)).toString('latin1') === '%PDF-' && r.paginas === 1;
+        return reply.code(ok ? 200 : 503).send({ ok, paginas: r.paginas, ms: r.ms });
+      } catch (e) {
+        const motivo = e instanceof ErroPdf ? e.motivo : 'falha';
+        return reply.code(503).send({ ok: false, erro: `pdf_${motivo}` });
+      }
     },
   );
 

@@ -9,7 +9,13 @@ import { API } from '../apoio/http';
 
 let amb: AmbienteTeste;
 beforeAll(async () => {
-  amb = await montarAmbiente({ extra: { RATE_LIMIT_LOGIN_PER_MIN: '3', RATE_LIMIT_PUBLIC_PER_MIN: '5' } });
+  amb = await montarAmbiente({
+    extra: {
+      RATE_LIMIT_LOGIN_PER_MIN: '3',
+      RATE_LIMIT_PUBLIC_PER_MIN: '5',
+      RATE_LIMIT_PAPEL_PUBLICO_PER_MIN: '2',
+    },
+  });
   await limparTentativas(amb.deps);
 });
 afterAll(async () => {
@@ -34,6 +40,26 @@ describe('teto por IP', () => {
       mensagem: 'Muitas requisições. Aguarde um minuto e tente novamente.',
     });
     expect((await tentar('192.0.2.2')).statusCode).toBe(400);
+  });
+
+  it('a página da cópia pública tem teto próprio, menor (seg-03)', async () => {
+    const pagina = () =>
+      amb.app.inject({
+        method: 'GET',
+        url: `${API}/publico/intranet/documento/pagina?token=00`,
+        headers: { 'x-forwarded-for': '192.0.2.30' },
+      });
+    const json = () =>
+      amb.app.inject({
+        method: 'GET',
+        url: `${API}/publico/intranet/documento?token=00`,
+        headers: { 'x-forwarded-for': '192.0.2.30' },
+      });
+    const codigos = [];
+    for (let i = 0; i < 3; i++) codigos.push((await pagina()).statusCode);
+    expect(codigos).toEqual([404, 404, 429]);
+    // o JSON da cópia (leve) continua no teto comum do contexto público
+    expect((await json()).statusCode).toBe(404);
   });
 
   it('o X-Forwarded-For só vale vindo do proxy local (127.0.0.1)', async () => {

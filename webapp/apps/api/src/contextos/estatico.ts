@@ -32,6 +32,11 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
   const { config, banco } = app.deps;
   const base = config.BASE_PATH;
   app.addHook('onRoute', exigirRotaPublica);
+  // Nada sob o /app é para buscadores (seg-07): o shell abre a cópia
+  // pública com o token na URL e o título do documento na aba (D15).
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('x-robots-tag', 'noindex, nofollow');
+  });
 
   /**
    * Manifesto do PWA gerado a partir da marca (como Branding::manifest no
@@ -79,6 +84,16 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
     // shell no lugar de uma resposta de API.
     if (pedido === 'api' || pedido.startsWith('api/')) {
       return reply.code(404).header('cache-control', 'no-store').send(NAO_ENCONTRADO_API);
+    }
+    // Mapas de código (.map): nunca servidos — levam o código-fonte inteiro,
+    // com os comentários e caminhos internos (pdf-08). O build os gera
+    // "hidden" e a publicação não os copia; esta é a última barreira.
+    if (/\.map$/i.test(pedido)) {
+      return reply
+        .code(404)
+        .header('cache-control', 'no-store')
+        .type('text/plain; charset=utf-8')
+        .send('Não encontrado.');
     }
     const caminho = resolve(raiz, pedido);
     if ((caminho === raiz || caminho.startsWith(raiz + sep)) && (await arquivoExiste(caminho))) {

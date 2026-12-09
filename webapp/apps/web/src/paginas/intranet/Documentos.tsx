@@ -6,6 +6,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { vazioPhp } from '@unificar/documentos/layout';
 import {
   ExclusaoDocumentoResposta,
   ListaDocumentosResposta,
@@ -188,7 +189,8 @@ export function Documentos() {
                   </td>
                   <td className="small text-muted" data-rotulo="Layout">
                     {d.layout?.nome ?? '—'}{' '}
-                    {d.layout && (
+                    {/* documents.php:101 testa o nome como verdadeiro: o layout "0" fica sem o selo (fid-05) */}
+                    {d.layout && !vazioPhp(d.layout.nome) && (
                       <span className="badge text-bg-light border">
                         {d.layout.tamanhoPagina} {orientacaoBr(d.layout.orientacao)}
                       </span>

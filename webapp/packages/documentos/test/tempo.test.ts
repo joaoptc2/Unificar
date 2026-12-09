@@ -100,3 +100,45 @@ describe('tempo linear com 64 mil espaços internos (seg-01)', () => {
     expect(melhorTempo(papel)).toBeLessThan(LIMITE_MS * 2);
   });
 });
+
+describe('a regex "javascript:" reescrita casa o mesmo que a do PHP', () => {
+  // A forma do PHP (#\s(href|src)\s*=\s*(["']?)\s*javascript:[^"'>\s]*\2#i), só
+  // para comparar em textos curtos — nela o tempo quadrático não aparece.
+  const S = '[ \\t\\n\\x0B\\f\\r]';
+  const ANTIGA = new RegExp(
+    `${S}(href|src)${S}*=${S}*(["']?)${S}*javascript:[^"'> \\t\\n\\x0B\\f\\r]*\\2`,
+    'gi',
+  );
+  const PEDACOS = [
+    ' ',
+    '\t',
+    '\n',
+    'href',
+    'SRC',
+    'src',
+    '=',
+    '"',
+    "'",
+    'javascript:',
+    'JavaScript:',
+    'x',
+    '>',
+    'a',
+  ];
+
+  it('em 20 mil textos aleatórios, a saída do filtro rápido é a da regex antiga', () => {
+    let semente = 12345;
+    const aleatorio = () => {
+      semente = (semente * 1103515245 + 12345) & 0x7fffffff;
+      return semente;
+    };
+    for (let i = 0; i < 20_000; i++) {
+      let t = '<a';
+      const n = 1 + (aleatorio() % 12);
+      for (let j = 0; j < n; j++) t += PEDACOS[aleatorio() % PEDACOS.length];
+      // filtroRapido(t) aplica as quatro regex; num texto sem "<script" etc. e
+      // sem " on…=", só a quarta muda alguma coisa.
+      expect(filtroRapido(t)).toBe(t.replace(ANTIGA, ' $1="#"'));
+    }
+  });
+});

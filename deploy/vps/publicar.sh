@@ -223,8 +223,11 @@ main() {
         ln -sfn "versoes/$novo" "$WEBAPP_BASE/atual.novo"
         mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
         sudo /usr/bin/systemctl restart unificar-webapp.service
-        if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 40; then
-            ok "app novo no ar (/app/api/healthz ok)"
+        # /healthz (banco e Redis) E o gerador de PDF (abre o Chromium com o
+        # sandbox): uma versão com o navegador quebrado não fica no ar (pdf-07).
+        if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 40 \
+            && webapp_conferir_pdf "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/pdf"; then
+            ok "app novo no ar (/app/api/healthz ok, gerador de PDF ok)"
             webapp_limpar_versoes "$WEBAPP_BASE/versoes" "$WEBAPP_BASE/atual" 3
         else
             if [[ -n $wanterior && $wanterior != "versoes/$novo" && -d $WEBAPP_BASE/$wanterior ]]; then
@@ -233,7 +236,7 @@ main() {
                 sudo /usr/bin/systemctl restart unificar-webapp.service || true
                 aviso "o app novo NÃO subiu na versão nova: o link voltou para $wanterior e o serviço foi reiniciado nela."
             fi
-            erro "o app novo não respondeu no /healthz (journalctl -u unificar-webapp -n 80). O PHP desta versão JÁ está publicado; o app novo ficou na anterior."
+            erro "o app novo não respondeu no /healthz ou o gerador de PDF falhou (journalctl -u unificar-webapp -n 80). O PHP desta versão JÁ está publicado; o app novo ficou na anterior."
         fi
     fi
 
@@ -245,7 +248,7 @@ main() {
     if [[ $sem_smoke -eq 0 ]]; then
         msg "Smoke test em https://$DOMINIO"
         local smoke_app=()
-        [[ ${WEBAPP:-0} == 1 ]] && smoke_app=(--app)
+        [[ ${WEBAPP:-0} == 1 ]] && smoke_app=(--app --app-porta "$WEBAPP_PORTA")
         if ! /usr/local/bin/unificar-smoke-test "${smoke_app[@]}" "https://$DOMINIO"; then
             aviso "o smoke test falhou. Para voltar o código: unificar-publicar --ref ${atual:-<commit anterior>}"
             exit 1

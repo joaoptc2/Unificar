@@ -108,6 +108,29 @@ const EsquemaAmbiente = z
      * namespaces): desliga o sandbox do Chromium. Recusado em produção.
      */
     PDF_SEM_SANDBOX: booleano.default(false),
+    /**
+     * Recusa barata, ANTES de abrir o navegador: papel com mais que isto de
+     * HTML fora das imagens data: (1,5 MB de texto corrido a 12pt ≈ 600 páginas, pico de ~370 MB no Chromium)
+     * → 422 pdf_grande. O teto de páginas só é conferido depois de o Chromium
+     * paginar tudo, e um texto de 3 MB já levava o conjunto a ~875 MB.
+     */
+    PDF_HTML_MAX_MB: z.coerce.number().positive().default(1.5),
+    /** PDFs em andamento (gerando ou na fila) por pessoa: ninguém ocupa sozinho a fila de todos. */
+    PDF_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),
+
+    // Páginas pesadas de documento (papel, cópia pública, editor) —
+    // nucleo/documentos/carga.ts e docs/piloto-intranet.md, §5.3.
+    /** Teto da memória do conteúdo já sanitizado, reaproveitado entre pedidos (LRU). */
+    PAPEL_CACHE_MB: z.coerce.number().min(0).default(64),
+    /** Acima disto (conteúdo + capa), o documento conta como grande: vagas e teto por pessoa. */
+    PAPEL_PESADO_KB: z.coerce.number().int().min(0).default(1024),
+    PAPEL_PESADOS_SIMULTANEOS: z.coerce.number().int().min(1).max(64).default(3),
+    PAPEL_PESADOS_FILA: z.coerce.number().int().min(0).max(500).default(12),
+    PAPEL_PESADOS_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
+    /** Documentos grandes abertos ao mesmo tempo por pessoa (por IP, na cópia pública). */
+    PAPEL_PESADOS_POR_PESSOA: z.coerce.number().int().min(1).max(64).default(2),
+    /** Teto próprio, menor, da página da cópia pública (por IP e por minuto). */
+    RATE_LIMIT_PAPEL_PUBLICO_PER_MIN: z.coerce.number().int().positive().default(60),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

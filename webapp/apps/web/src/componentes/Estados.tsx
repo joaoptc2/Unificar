@@ -3,8 +3,9 @@
  * erro no formato da Layout::renderError do PHP ("Acesso negado",
  * "Página não encontrada", "Erro interno" + botão Início).
  */
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { ErroDaApi } from '../api';
+import { entradaComVolta } from '../sessao';
 
 export function Carregando({ texto = 'Carregando…' }: { texto?: string }) {
   return (
@@ -16,6 +17,7 @@ export function Carregando({ texto = 'Carregando…' }: { texto?: string }) {
 }
 
 const TITULOS: Record<number, string> = {
+  401: 'Sessão encerrada',
   403: 'Acesso negado',
   404: 'Página não encontrada',
   500: 'Erro interno',
@@ -23,7 +25,23 @@ const TITULOS: Record<number, string> = {
 
 /** Layout::renderError dentro do shell. */
 export function PaginaDeErro({ status, mensagem }: { status: number; mensagem: string }) {
+  const local = useLocation();
   const titulo = TITULOS[status] ?? (status ? `Erro ${status}` : 'Sem conexão');
+  // 401: o caminho é entrar de novo (e voltar aqui), não o Início com o topo de logado (web-06).
+  if (status === 401) {
+    return (
+      <div className="text-center py-5">
+        <div className="display-1 text-secondary">
+          <i className="bi bi-person-lock" aria-hidden="true" />
+        </div>
+        <h1 className="h3 mt-3">{titulo}</h1>
+        <p className="text-muted">{mensagem}</p>
+        <Link className="btn btn-primary" to={entradaComVolta(local)} replace>
+          <i className="bi bi-box-arrow-in-right me-1" aria-hidden="true" /> Entrar de novo
+        </Link>
+      </div>
+    );
+  }
   return (
     <div className="text-center py-5">
       <div className="display-1 text-secondary">

@@ -89,6 +89,8 @@ export const LayoutParaEdicao = z.object({
   ativo: z.boolean(),
   /** Novo: o CSS adicional tem trechos que o renderizador descarta (MENSAGENS_LAYOUTS.cssSeraFiltrado). */
   cssSeraFiltrado: z.boolean(),
+  /** Novo (D26): avisos de faixa acima de ¼ da página (MENSAGENS_LAYOUTS.faixaGrandeDemais). */
+  avisosDeFaixa: z.array(z.string()),
 });
 export type LayoutParaEdicao = z.infer<typeof LayoutParaEdicao>;
 
@@ -153,6 +155,8 @@ export const SalvarLayoutResposta = z.object({
   mensagem: z.string(),
   /** O CSS adicional gravado não é o digitado: a tela mostra a mensagem como aviso. */
   cssFiltrado: z.boolean(),
+  /** Novo (D26): margem + cabeçalho/rodapé acima de ¼ da página; a tela mostra como aviso. */
+  avisosDeFaixa: z.array(z.string()),
 });
 export type SalvarLayoutResposta = z.infer<typeof SalvarLayoutResposta>;
 

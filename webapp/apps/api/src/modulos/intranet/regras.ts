@@ -34,9 +34,9 @@ export interface CamposLayout {
   layout: LinhaLayout | null;
 }
 
-/** Colunas font_family VARCHAR(80) e font_size VARCHAR(10). */
-const MAX_FONTE = 80;
-const MAX_TAMANHO = 10;
+/** Colunas font_family VARCHAR(80) e font_size VARCHAR(10) (D10: a gravação recusa o que não cabe). */
+export const MAX_FONTE = 80;
+export const MAX_TAMANHO = 10;
 
 /** intra_collect_layout_fields (modules/intranet/lib.php:79-112). */
 export async function coletarCamposLayout(db: Db, e: EntradaCamposLayout): Promise<CamposLayout> {
@@ -58,9 +58,8 @@ export async function coletarCamposLayout(db: Db, e: EntradaCamposLayout): Promi
   let tamanho = trimPhp(e.tamanho ?? '');
   if (fonte !== '' && !fontesDo(layout).includes(fonte)) fonte = '';
   if (tamanho !== '' && !tamanhosDo(layout).includes(tamanho)) tamanho = '';
-  // D10: um nome da lista do layout maior que a coluna não cabe (no PHP, erro 500).
-  if ([...fonte].length > MAX_FONTE) fonte = '';
-  if ([...tamanho].length > MAX_TAMANHO) tamanho = '';
+  // Um nome da lista do layout maior que a coluna sai como veio, como no PHP;
+  // quem grava recusa com mensagem (D10) — antes era descartado sem aviso (fid-04).
 
   // conteúdo da capa: sanitizado; gravado só se tiver texto ou imagem
   const capaHtml = capaLayoutId ? sanitizarHtml(e.capaHtml ?? '') : '';

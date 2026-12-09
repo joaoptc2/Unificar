@@ -16,6 +16,16 @@ export function definirCsrf(token: string): void {
   tokenCsrf = token;
 }
 
+/**
+ * Chamado quando uma consulta ou gravação recebe 401 (a sessão acabou): o
+ * main.tsx revalida o /me, e o shell mostra a faixa "Sua sessão terminou"
+ * em vez de deixar cada tela num "Erro 401" solto (web-06).
+ */
+let ao401: () => void = () => undefined;
+export function definirAo401(f: () => void): void {
+  ao401 = f;
+}
+
 export class ErroDaApi extends Error {
   constructor(
     readonly status: number,
@@ -47,17 +57,54 @@ async function enviar(metodo: string, caminho: string, corpo?: unknown): Promise
 }
 
 async function erroDe(resposta: Response): Promise<ErroDaApi> {
-  const json: unknown = await resposta.json().catch(() => null);
+  const texto = await resposta.text().catch(() => '');
+  let json: unknown = null;
+  try {
+    json = JSON.parse(texto);
+  } catch {
+    // não é JSON: o 502/503/504 que o Nginx devolve em text/plain (web-02)
+  }
   const erro = ErroApi.safeParse(json);
+  if (erro.success) return new ErroDaApi(resposta.status, erro.data.erro, erro.data.mensagem);
+  const simples = (resposta.headers.get('content-type') ?? '').startsWith('text/plain') ? texto.trim() : '';
   return new ErroDaApi(
     resposta.status,
-    erro.success ? erro.data.erro : 'desconhecido',
-    erro.success ? erro.data.mensagem : `Erro ${resposta.status}.`,
+    'desconhecido',
+    simples && simples.length <= 200 ? simples : `Erro ${resposta.status}.`,
   );
 }
 
+/**
+ * O token CSRF da aba ficou velho (entrou-se de novo em outra aba depois de a
+ * sessão acabar): busca o /me uma vez, que traz o token da sessão nova
+ * (web-05). Sem sessão, nada muda.
+ */
+async function renovarCsrf(): Promise<boolean> {
+  try {
+    const r = await fetch(`${PREFIXO_API}/auth/me`, { headers: { accept: 'application/json' } });
+    if (!r.ok) return false;
+    const { csrf } = (await r.json()) as { csrf?: unknown };
+    if (typeof csrf !== 'string' || csrf === '') return false;
+    definirCsrf(csrf);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function responder(metodo: string, caminho: string, corpo?: unknown): Promise<Response> {
+  let resposta = await enviar(metodo, caminho, corpo);
+  if (resposta.status === 403 && metodo !== 'GET') {
+    const erro = await erroDe(resposta.clone());
+    // Repete UMA vez com o token renovado; um 403 de permissão sai como veio.
+    if (erro.codigo === 'csrf' && (await renovarCsrf())) resposta = await enviar(metodo, caminho, corpo);
+  }
+  if (resposta.status === 401 && !caminho.startsWith('/auth/')) ao401();
+  return resposta;
+}
+
 async function pedir<T>(metodo: string, caminho: string, esquema: z.ZodType<T>, corpo?: unknown): Promise<T> {
-  const resposta = await enviar(metodo, caminho, corpo);
+  const resposta = await responder(metodo, caminho, corpo);
   if (!resposta.ok) throw await erroDe(resposta);
   return esquema.parse(await resposta.json());
 }
@@ -92,7 +139,7 @@ export const api = {
    * ErroDaApi com a mensagem pronta, em vez de virar um arquivo .json.
    */
   async baixar(caminho: string, nomeReserva: string, tipoEsperado: string): Promise<void> {
-    const resposta = await enviar('GET', caminho);
+    const resposta = await responder('GET', caminho);
     if (!resposta.ok) throw await erroDe(resposta);
     const tipo = resposta.headers.get('content-type') ?? '';
     if (!tipo.startsWith(tipoEsperado)) throw new ErroDaApi(resposta.status, 'tipo', 'Resposta inesperada.');

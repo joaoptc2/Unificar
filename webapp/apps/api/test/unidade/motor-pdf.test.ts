@@ -38,4 +38,46 @@ describe('motor do PDF', () => {
     expect(carga.vezes).toBe(1);
     await motor.encerrar();
   });
+
+  it('o pedido na fila só monta o papel quando ganha a vaga (pdf-03); erro da montagem sai como veio', async () => {
+    const motor = new MotorPdf({
+      executavel: '',
+      concorrencia: 1,
+      filaMax: 2,
+      esperaMaxMs: 5000,
+      tempoMaxMs: 5000,
+      tamanhoMaxBytes: 1024 * 1024,
+      paginasMax: 10,
+      renderizacoesPorNavegador: 100,
+      ociosoMs: 60_000,
+      semSandbox: true,
+    });
+    const pedido = { html: '<p>x</p>', promover: '', titulo: 't', criador: 'c' };
+    let soltarPrimeiro!: () => void;
+    const montados: string[] = [];
+    const primeiro = motor.gerar(async () => {
+      montados.push('primeiro');
+      await new Promise<void>((r) => (soltarPrimeiro = r));
+      return pedido;
+    });
+    const segundo = motor.gerar(async () => {
+      montados.push('segundo');
+      return pedido;
+    });
+    const terceiro = motor.gerar(async () => {
+      montados.push('terceiro');
+      throw new Error('documento não encontrado');
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    // o primeiro tem a vaga e está montando; os da fila ainda não leram nada
+    expect(montados).toEqual(['primeiro']);
+    expect(motor.estado()).toEqual({ gerando: 1, naFila: 2 });
+    soltarPrimeiro();
+    await expect(primeiro).rejects.toMatchObject({ motivo: 'indisponivel' }); // navegador falso
+    await expect(segundo).rejects.toMatchObject({ motivo: 'indisponivel' });
+    await expect(terceiro).rejects.toThrow('documento não encontrado'); // não vira 503
+    expect(montados).toEqual(['primeiro', 'segundo', 'terceiro']);
+    expect(motor.estado()).toEqual({ gerando: 0, naFila: 0 });
+    await motor.encerrar();
+  });
 });

@@ -20,6 +20,7 @@
 import { and, desc, eq, gt, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLog, intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
+import { MENSAGENS_LAYOUTS } from '@unificar/shared';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -506,6 +507,34 @@ describe('documentos: criar, salvar, versionar, restaurar e excluir — PHP × a
   });
 });
 
+describe('R31 sem outro teste (fid-02, M04): só o tamanho, só a fonte', () => {
+  it('cada um conta como alteração e cria versão nos dois lados', async () => {
+    const base: Gravacao = {
+      titulo: `${P}Ramo R31`,
+      conteudo: '<p>texto</p>',
+      layoutId: layoutPadrao,
+      fonte: 'Arial',
+      tamanho: '12pt',
+    };
+    const marco0 = await marcoAuditoria();
+    const p = await salvarNoPhp('a', null, base);
+    const t = await salvarNoTs('a', null, base);
+    await conferirGemeos(p.id!, t.id!, marco0, 'criação');
+    const passos: [string, Gravacao, number][] = [
+      ['só o tamanho', { ...base, tamanho: '14pt' }, 2],
+      ['só a fonte', { ...base, tamanho: '14pt', fonte: 'Times New Roman' }, 3],
+    ];
+    for (const [nome, g, v] of passos) {
+      const marco = await marcoAuditoria();
+      const mPhp = (await salvarNoPhp('a', p.id, g)).mensagem;
+      const mTs = (await salvarNoTs('a', t.id, g)).mensagem;
+      expect(mTs, nome).toBe(mPhp);
+      expect(mPhp, nome).toBe(`Documento salvo — versão v${v} registrada.`);
+      await conferirGemeos(p.id!, t.id!, marco, nome);
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Cadastro de layouts
 // ---------------------------------------------------------------------------
@@ -619,8 +648,9 @@ describe('layouts: gravar e excluir — PHP × app novo (módulo admin na audito
       .select({ id: intraLayouts.id })
       .from(intraLayouts)
       .where(sql`${intraLayouts.isDefault} = 1`);
-    expect(t.mensagem).toBe(p.mensagem);
+    // D26: a mesma linha; o app novo avisa que margem 0 (o '' vira 0) + cabeçalho 80 + 4 mm passam de ¼ do A4 paisagem
     expect(p.mensagem).toBe('Layout salvo.');
+    expect(t.mensagem).toBe(`Layout salvo. ${MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 84, 52.5)}`);
     expect(await layout(lTs)).toEqual(linhaPhp);
     // padrão único: depois de cada gravação, só o recém-gravado é padrão
     expect(padroesPhp.map((x) => x.id)).toEqual([lPhp]);
@@ -667,7 +697,10 @@ describe('layouts: gravar e excluir — PHP × app novo (módulo admin na audito
       expect([linhaTs!.isDefault, linhaTs!.active]).toEqual([esperado, esperado]);
     }
     // devolve o padrão ao layout semeado (os testes seguintes contam com ele)
-    await amb.deps.banco.db.update(intraLayouts).set({ isDefault: false }).where(like(intraLayouts.name, `${P}Marcado%`));
+    await amb.deps.banco.db
+      .update(intraLayouts)
+      .set({ isDefault: false })
+      .where(like(intraLayouts.name, `${P}Marcado%`));
     await amb.deps.banco.db
       .update(intraLayouts)
       .set({ isDefault: true, active: true })

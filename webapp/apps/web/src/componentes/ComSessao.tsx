@@ -4,11 +4,13 @@
  * vai para a troca — sem o topo e o menu lateral.
  */
 import { useEffect, type ReactNode } from 'react';
-import { Navigate } from 'react-router';
+import { Navigate, useLocation } from 'react-router';
 import type { MeResposta } from '@unificar/shared';
 import { ErroDaApi } from '../api';
 import { useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
+import { comVolta, entradaComVolta } from '../sessao';
+import { AvisoDeSessao } from './AvisoDeSessao';
 import { FalhaAoCarregar } from './Estados';
 
 export function ComSessao({
@@ -18,22 +20,37 @@ export function ComSessao({
   titulo?: string;
   children: (me: MeResposta) => ReactNode;
 }) {
-  const { data: me, error, isPending } = useMe();
+  const { data: me, error } = useMe();
+  const local = useLocation();
 
   useEffect(() => {
     if (me) aplicarMarca(me.marca, titulo);
   }, [me, titulo]);
 
-  if (error instanceof ErroDaApi && error.status === 401) return <Navigate to="/entrar" replace />;
-  if (error)
-    return (
-      <TelaSimples>
-        <FalhaAoCarregar erro={error} />
-      </TelaSimples>
-    );
-  if (isPending) return null;
-  if (me.usuario.trocarSenha) return <Navigate to="/trocar-senha" replace />;
-  return children(me);
+  if (!me) {
+    // Sem /me na memória: sem sessão → entrada, com a volta (web-07); outra falha → erro.
+    if (error instanceof ErroDaApi && error.status === 401)
+      return <Navigate to={entradaComVolta(local)} replace />;
+    if (error)
+      return (
+        <TelaSimples>
+          <FalhaAoCarregar erro={error} />
+        </TelaSimples>
+      );
+    return null; // carregando
+  }
+  if (me.usuario.trocarSenha) return <Navigate to={comVolta('/trocar-senha', local)} replace />;
+  return (
+    <>
+      {/* Falha em segundo plano com a tela montada: a faixa, sem desmontar nada (web-01, web-02). */}
+      {error && (
+        <div className="container pt-3">
+          <AvisoDeSessao erro={error} />
+        </div>
+      )}
+      {children(me)}
+    </>
+  );
 }
 
 /** Moldura mínima (fundo do portal) para erros e recusas fora do shell. */

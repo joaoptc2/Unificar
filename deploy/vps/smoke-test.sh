@@ -29,6 +29,9 @@
 #                       (a CSP é a do Node, o HSTS é o do Nginx), cache, saúde
 #                       da API, a negação de caminhos que escapam de /app/ e,
 #                       com --log-acesso, o canal sem rastro fora do log.
+#    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
+#                       WEBAPP_PORTA): confere o gerador de PDF de verdade
+#                       (/app/api/healthz/pdf, que pelo domínio dá 404).
 #
 #  Sai com 0 se tudo passou e 1 se qualquer conferência falhou.
 #
@@ -54,6 +57,7 @@ HTTP_BASE=""
 RAIZ=""
 LOG_ACESSO=""
 APP=0
+APP_PORTA=""
 BASE=""
 
 uso() {
@@ -69,6 +73,7 @@ while [[ $# -gt 0 ]]; do
         --raiz) RAIZ=${2:?--raiz precisa de uma pasta}; shift 2 ;;
         --log-acesso) LOG_ACESSO=${2:?--log-acesso precisa de um arquivo}; shift 2 ;;
         --app) APP=1; shift ;;
+        --app-porta) APP_PORTA=${2:?--app-porta precisa de uma porta}; shift 2 ;;
         -h|--help) uso ;;
         -*) echo "opção desconhecida: $1" >&2; uso ;;
         *) BASE=$1; shift ;;
@@ -510,6 +515,20 @@ if [[ $APP -eq 1 ]]; then
         falha "/app/api/healthz → HTTP $COD: $(tr -d '\n' <"$TMP/corpo" | head -c 120)"
     fi
     if [[ $(cabecalho Cache-Control) == *no-store* ]]; then ok "API com Cache-Control no-store"; else falha "API sem no-store: '$(cabecalho Cache-Control)'"; fi
+
+    # O gerador de PDF (pdf-07): pelo domínio, a conferência não existe (o
+    # Nginx nega); direto no Node, abre o Chromium e gera uma página.
+    buscar "$BASE/app/api/healthz/pdf"
+    if [[ $COD == 404 ]]; then ok "/app/api/healthz/pdf pelo domínio → 404 (só no loopback)"; else falha "/app/api/healthz/pdf pelo domínio → HTTP $COD (esperado 404)"; fi
+    if [[ -n $APP_PORTA ]]; then
+        pdf=$(curl -sS --noproxy '*' --max-time 40 "http://127.0.0.1:$APP_PORTA/app/api/healthz/pdf" 2>&1 || true)
+        if [[ $pdf == *'"ok":true'* ]]; then ok "gerador de PDF do Node responde ($pdf)"; else falha "gerador de PDF do Node: ${pdf:0:160} (journalctl -u unificar-webapp)"; fi
+    fi
+    # Mapas de código (.map) não saem (pdf-08)
+    if [[ -n $ativo ]]; then
+        buscar "$BASE$ativo.map"
+        if [[ $COD == 404 ]]; then ok "$ativo.map → 404"; else falha "$ativo.map → HTTP $COD (o código-fonte sairia sem login)"; fi
+    fi
 
     buscar "$BASE/app/api/rota-que-nao-existe-$RANDOM"
     if [[ $COD == 404 ]] && grep -q '"erro"' "$TMP/corpo"; then ok "API desconhecida → 404 em JSON"; else falha "API desconhecida → HTTP $COD"; fi

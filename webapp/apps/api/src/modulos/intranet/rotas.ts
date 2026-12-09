@@ -56,19 +56,36 @@ import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
 import { conferirImagens } from '../../nucleo/documentos/pdf/imagens';
 import {
   Recusa,
-  acharDocumento,
+  acharDocumentoLeve,
   amostraDaIntranet,
   documentoParaPapel,
   exigirNaIntranet,
+  opcoesDoPapel,
   podeNaIntranet,
+  porId,
+  reservarCarga,
+  resolverPapel,
+  sanitizadoDo,
+  textosAtuais,
+  type DocumentoLeve,
 } from './papel';
-import { bytesUtf8, caracteres, coletarCamposLayout, linkPublico } from './regras';
+import { MAX_FONTE, MAX_TAMANHO, bytesUtf8, caracteres, coletarCamposLayout, linkPublico } from './regras';
 
 /** Conteúdo e capa podem ter 16 MB cada; o JSON escapa aspas e barras. */
 export const LIMITE_CORPO_GRAVACAO = 72 * 1024 * 1024;
 
 /** CSP do <meta> do PDF: só data: em imagens e fontes, sem script (§5.2). */
 const CSP_DO_PDF = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
+
+/**
+ * Só no PDF do servidor (recurso novo, sem paridade a manter): um link ou
+ * token longo sem ponto de quebra alargava a tabela de moldura e cortava à
+ * direita TODAS as linhas do documento (achado pdf-04, herdado do PHP). O
+ * "anywhere" entra na largura mínima da célula, o "break-word" não. Na
+ * impressão do navegador o papel continua igual ao do PHP até a correção
+ * dos dois lados juntos (docs/piloto-intranet.md, §11).
+ */
+const CSS_SO_DO_PDF = '.doc-content { overflow-wrap: anywhere; }';
 
 function responderRecusa(reply: FastifyReply, erro: unknown): FastifyReply {
   if (erro instanceof Recusa)
@@ -104,7 +121,7 @@ function disposicaoDoPdf(titulo: string, versao: number): string {
   return `attachment; filename="${ascii}.pdf"; filename*=UTF-8''${utf8}.pdf`;
 }
 
-const erros = { 403: ErroApi, 404: ErroApi, 422: ErroApi, 500: ErroApi } as const;
+const erros = { 403: ErroApi, 404: ErroApi, 422: ErroApi, 500: ErroApi, 503: ErroApi } as const;
 
 export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
   const { config } = app.deps;
@@ -176,7 +193,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       } catch (e) {
         return responderRecusa(reply, e);
       }
-      const doc = await acharDocumento(db, req.params.id);
+      const doc = await acharDocumentoLeve(db, porId(req.params.id));
       if (!doc) return { excluido: false, mensagem: null };
       // As versões vão junto (ON DELETE CASCADE).
       await db.delete(intraDocuments).where(eq(intraDocuments.id, doc.id));
@@ -190,9 +207,21 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------------------
   // Editor (editor.php)
   // ---------------------------------------------------------------------
-  async function dadosDoEditor(doc: Awaited<ReturnType<typeof acharDocumento>>) {
+  async function dadosDoEditor(req: Parameters<typeof autenticado>[0], doc: DocumentoLeve | null) {
     const [pagina, capa] = await Promise.all([layoutsAtivos(db, 'page'), layoutsAtivos(db, 'cover')]);
     const atual = await layoutOuPadrao(db, doc ? doc.layoutId : null);
+    // D2: sai sanitizado (o PHP entrega ao editor como está no banco) — pelo
+    // cache da versão, o mesmo do papel (seg-03): abrir de novo não sanitiza de novo.
+    const textos = doc ? textosAtuais(db, doc) : null;
+    const [conteudoHtml, capaHtml] = textos
+      ? await Promise.all([
+          sanitizadoDo(req, textos.conteudo),
+          // a capa no editor é o texto da coluna sanitizado, sem o trim do intra_cover_for
+          textos.capa.bytes === 0
+            ? ''
+            : req.server.cargaDocumentos.cache.obter(`editor:${textos.capa.chave}`, textos.capa.ler),
+        ])
+      : ['', ''];
     return {
       documento: doc
         ? {
@@ -200,9 +229,8 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
             titulo: doc.title,
             layoutId: doc.layoutId,
             capaLayoutId: doc.coverLayoutId,
-            // D2: sai sanitizado (o PHP entrega ao editor como está no banco).
-            conteudoHtml: sanitizarHtml(doc.contentHtml ?? ''),
-            capaHtml: sanitizarHtml(doc.coverHtml ?? ''),
+            conteudoHtml,
+            capaHtml,
             fonte: doc.fontFamily,
             tamanho: doc.fontSize,
             status: doc.status,
@@ -221,7 +249,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/editor',
     { config: { perm: 'intranet:documents.create' }, schema: { response: { 200: DadosEditor } } },
-    async () => dadosDoEditor(null),
+    async (req) => dadosDoEditor(req, null),
   );
 
   app.get(
@@ -231,12 +259,23 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       schema: { params: ParamId, response: { 200: DadosEditor, ...erros } },
     },
     async (req, reply) => {
-      const doc = await acharDocumento(db, req.params.id);
+      const doc = await acharDocumentoLeve(db, porId(req.params.id));
       if (!doc)
         return reply
           .code(404)
           .send({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.documentoNaoEncontrado });
-      return dadosDoEditor(doc);
+      try {
+        // documento grande: teto por pessoa e vaga, até a resposta sair
+        await reservarCarga(
+          req,
+          reply,
+          `pessoa:${autenticado(req).usuario.id}`,
+          doc.bytesConteudo + doc.bytesCapa,
+        );
+      } catch (e) {
+        return responderRecusa(reply, e);
+      }
+      return dadosDoEditor(req, doc);
     },
   );
 
@@ -266,6 +305,9 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     if (campos.capaHtml !== null && bytesUtf8(campos.capaHtml) > BYTES_MAX_MEDIUMTEXT) {
       throw recusa(MENSAGENS_INTRANET.capaGrande);
     }
+    // D10 (fid-04): fonte ou tamanho da lista do layout que não cabem na coluna — no PHP, erro 500.
+    if (caracteres(campos.fonte ?? '') > MAX_FONTE) throw recusa(MENSAGENS_INTRANET.fonteLonga);
+    if (caracteres(campos.tamanho ?? '') > MAX_TAMANHO) throw recusa(MENSAGENS_INTRANET.tamanhoLongo);
     const podePublicar = await podeNaIntranet(req, 'documents.publish');
     return {
       titulo,
@@ -346,7 +388,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const ctx = autenticado(req);
-      if (!(await acharDocumento(db, req.params.id))) {
+      if (!(await acharDocumentoLeve(db, porId(req.params.id)))) {
         return reply
           .code(404)
           .send({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.documentoNaoEncontrado });
@@ -440,7 +482,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       schema: { params: ParamId, response: { 200: HistoricoResposta, ...erros } },
     },
     async (req, reply) => {
-      const doc = await acharDocumento(db, req.params.id);
+      const doc = await acharDocumentoLeve(db, porId(req.params.id));
       if (!doc)
         return reply
           .code(404)
@@ -570,7 +612,8 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       try {
-        const p = await documentoParaPapel(req, req.params.id, req.query.modo, req.query.v);
+        // Só metadados: nem lê nem sanitiza o conteúdo (pdf-03).
+        const p = await resolverPapel(req, req.params.id, req.query.modo, req.query.v);
         return {
           id: p.doc.id,
           titulo: p.titulo,
@@ -591,7 +634,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     { config: { perm: permVer }, schema: { params: ParamId, querystring: ConsultaPaginaDocumento } },
     async (req, reply) => {
       try {
-        const p = await documentoParaPapel(req, req.params.id, req.query.modo, req.query.v);
+        const p = await documentoParaPapel(req, reply, req.params.id, req.query.modo, req.query.v);
         const nonce = novoNonce();
         const amb = await ambienteDoPapel(app.deps, autenticado(req).sessao.hospitalId, { nonce });
         // Sem barra e sem autoimpressão: as duas ficam na tela (D7).
@@ -610,47 +653,64 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const ctx = autenticado(req);
+      // seg-04: no máximo PDF_POR_PESSOA pedidos em andamento por pessoa
+      // (gerando ou na fila) — uma pessoa não ocupa sozinha a fila de todos.
+      const daPessoa = app.cargaDocumentos.pdfPorPessoa.tentar(`pessoa:${ctx.usuario.id}`);
       try {
+        if (!daPessoa) throw new ErroPdf('ocupado');
         // Fila cheia: recusa antes de ler o documento e montar o papel.
         if (app.motorPdf.lotado()) throw new ErroPdf('ocupado');
-        const p = await documentoParaPapel(req, req.params.id, 'imprimir', req.query.v);
-        // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
-        const caminhos = new Set<string>();
-        for (const l of [p.layout, p.opcoes.capa?.layout]) {
-          for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath]) if (c) caminhos.add(c);
-        }
-        const embutidas = new Map<string, string>();
-        await Promise.all([...caminhos].map(async (c) => embutidas.set(c, await dataUriDoUpload(config, c))));
-        const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, {
-          cspMeta: CSP_DO_PDF,
-          urlDe: (c) => embutidas.get(c) ?? '',
-        });
-        const { html, geometria } = montarPapel(p.opcoes, amb);
-        conferirImagens(html, {
-          megapixelsPorImagem: config.PDF_IMAGEM_MAX_MP,
-          megapixelsNoTotal: config.PDF_IMAGENS_MAX_MP,
-        });
-        const r = await app.motorPdf.gerar({
-          html,
-          promover: scriptPromover(geometria),
-          titulo: p.titulo,
-          criador: amb.org,
+        let titulo = '';
+        let versao = 0;
+        let documento = 0;
+        // pdf-03: o papel só é montado DEPOIS de conseguir a vaga do motor.
+        const r = await app.motorPdf.gerar(async () => {
+          const p = await resolverPapel(req, req.params.id, 'imprimir', req.query.v);
+          ({ titulo, versao } = p);
+          documento = p.doc.id;
+          const opcoes = await opcoesDoPapel(req, p);
+          // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
+          const caminhos = new Set<string>();
+          for (const l of [p.layout, opcoes.capa?.layout]) {
+            for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath]) if (c) caminhos.add(c);
+          }
+          const embutidas = new Map<string, string>();
+          await Promise.all(
+            [...caminhos].map(async (c) => embutidas.set(c, await dataUriDoUpload(config, c))),
+          );
+          const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, {
+            cspMeta: CSP_DO_PDF,
+            urlDe: (c) => embutidas.get(c) ?? '',
+          });
+          const { html, geometria } = montarPapel({ ...opcoes, cssExtra: CSS_SO_DO_PDF }, amb);
+          const { bytesFora } = conferirImagens(html, {
+            megapixelsPorImagem: config.PDF_IMAGEM_MAX_MP,
+            megapixelsNoTotal: config.PDF_IMAGENS_MAX_MP,
+          });
+          // pdf-01: recusa barata pelo tamanho do texto, antes de abrir o navegador.
+          if (bytesFora > config.PDF_HTML_MAX_MB * 1024 * 1024) throw new ErroPdf('grande');
+          return { html, promover: scriptPromover(geometria), titulo: p.titulo, criador: amb.org };
         });
         // Log de operação: sem o título (pode ter dado pessoal).
-        req.log.info(
-          { documento: p.doc.id, paginas: r.paginas, bytes: r.pdf.length, ms: r.ms },
-          'pdf gerado',
-        );
+        req.log.info({ documento, paginas: r.paginas, bytes: r.pdf.length, ms: r.ms }, 'pdf gerado');
         return reply
           .type('application/pdf')
-          .header('content-disposition', disposicaoDoPdf(p.titulo, p.versao))
+          .header('content-disposition', disposicaoDoPdf(titulo, versao))
           .send(Buffer.from(r.pdf));
       } catch (e) {
         if (e instanceof ErroPdf) {
-          if (e.motivo === 'ocupado') reply.header('retry-after', '5');
+          if (e.motivo === 'ocupado') {
+            reply.header('retry-after', '5');
+            req.log.warn(
+              { ...app.motorPdf.estado(), daPessoa: daPessoa === null ? 'no teto' : 'livre' },
+              'pdf recusado: ocupado',
+            );
+          }
           return reply.code(e.status).send({ erro: `pdf_${e.motivo}`, mensagem: e.message });
         }
         return responderRecusa(reply, e);
+      } finally {
+        daPessoa?.();
       }
     },
   );

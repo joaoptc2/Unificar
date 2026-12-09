@@ -44,6 +44,11 @@ export const MENSAGENS_INTRANET = {
   notaLonga: 'O registro da edição pode ter no máximo 255 caracteres.',
   conteudoGrande: 'O conteúdo do documento passa do tamanho máximo de 16 MB.',
   capaGrande: 'O conteúdo da capa passa do tamanho máximo de 16 MB.',
+  /** D10 (fid-04): fonte ou tamanho da lista do layout maiores que a coluna (no PHP, erro 500). */
+  fonteLonga:
+    'O nome da fonte escolhida passa de 80 caracteres e não cabe no documento. Escolha outra fonte.',
+  tamanhoLongo:
+    'O tamanho de fonte escolhido passa de 10 caracteres e não cabe no documento. Escolha outro tamanho.',
 
   // Novo: PDF gerado no servidor
   pdfOcupado: 'O gerador de PDF está ocupado. Tente novamente em instantes.',
@@ -52,7 +57,14 @@ export const MENSAGENS_INTRANET = {
     'O documento tem imagens grandes demais para gerar o PDF no servidor. Use "Salvar em PDF / Imprimir".',
   pdfGrandeDemais: 'O PDF ficou grande demais para ser gerado no servidor. Use "Salvar em PDF / Imprimir".',
   pdfIndisponivel: 'Não foi possível gerar o PDF agora. Use "Salvar em PDF / Imprimir".',
+  /** Novo: documento grande com as vagas (ou o teto da pessoa) tomadas — 503 com Retry-After. */
+  documentoOcupado: 'Muitos documentos grandes sendo abertos agora. Tente de novo em alguns segundos.',
 } as const;
+
+/** "52,5" — milímetros com vírgula, até uma casa. */
+function formatarMm(mm: number): string {
+  return (Math.round(mm * 10) / 10).toString().replace('.', ',');
+}
 
 export const MENSAGENS_LAYOUTS = {
   // core/controllers/admin_layouts.php
@@ -72,6 +84,16 @@ export const MENSAGENS_LAYOUTS = {
   imagemGrande: (campoPhp: string, megabytes: number) =>
     `Imagem "${campoPhp}" excede o tamanho máximo de ${megabytes} MB.`,
   falhaAoSalvarImagem: 'Falha ao salvar a imagem.',
+  /**
+   * Novo (divergência D26): margem + cabeçalho (ou rodapé) fixo + 4 mm acima
+   * de ¼ da altura da página — o Chromium não repete a faixa e, da 2ª folha em
+   * diante, o texto fica por cima do cabeçalho. Aviso na gravação e no formulário.
+   */
+  faixaGrandeDemais: (onde: 'superior' | 'inferior', mm: number, limite: number) =>
+    `A margem ${onde} mais a altura do ${onde === 'superior' ? 'cabeçalho' : 'rodapé'} e o respiro de 4 mm ` +
+    `(${formatarMm(mm)} mm) passam de ¼ da altura da página (${formatarMm(limite)} mm): da 2ª folha em diante, ` +
+    `o texto começa ${onde === 'superior' ? 'no alto da folha, por cima do cabeçalho' : 'por baixo do rodapé'}. ` +
+    `Diminua a margem ou a altura do ${onde === 'superior' ? 'cabeçalho' : 'rodapé'}.`,
   // Novo: aviso no formulário quando o CSS adicional tem trechos que o renderizador descarta
   cssSeraFiltrado:
     'O CSS adicional tem trechos que não são aplicados por segurança (endereços externos, @import, expression…).',

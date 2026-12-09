@@ -132,10 +132,10 @@ test.describe('celular (375 px)', () => {
     );
     await semRolagemHorizontal(page);
 
-    // Menu lateral (offcanvas) pelo botão do topo.
+    // Menu lateral (offcanvas) pelo botão do topo: aberto, é um diálogo modal.
     await page.goto('/app/intranet/documentos');
     await page.getByRole('button', { name: 'Menu do módulo' }).click();
-    const lateral = page.getByRole('complementary', { name: 'Menu: Intranet' });
+    const lateral = page.getByRole('dialog', { name: 'Menu: Intranet' });
     await expect(lateral.getByRole('link', { name: 'Novo documento' })).toBeVisible();
     await lateral.getByRole('link', { name: 'Novo documento' }).click();
     await expect(page.getByRole('heading', { name: 'Novo documento' })).toBeVisible();

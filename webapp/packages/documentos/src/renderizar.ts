@@ -17,7 +17,9 @@
  *     própria; um </style><script> que escapasse dos filtros não roda;
  *   - cspMeta (opcional): a CSP do PDF, num <meta> logo após o charset;
  *   - D5: cabeçalho, rodapé e modelo de capa do layout sanitizados de novo
- *     (sem efeito em linhas já limpas: o sanitizador é idempotente).
+ *     (sem efeito em linhas já limpas: o sanitizador é idempotente);
+ *   - D24: variável dentro de um valor de atributo → o trecho passa de novo
+ *     pela lista de atributos depois da substituição (comVariaveis).
  *
  * O conteúdo e a capa do documento NÃO são sanitizados aqui, como no PHP:
  * quem chama sanitiza (render.php:123-125) — a Intranet faz isso na rota.
@@ -35,7 +37,7 @@ import {
 } from './layout';
 import { escaparHtml, trimPhp } from './php';
 import { sanitizarCssDoLayout } from './sanitizarCss';
-import { sanitizarHtml } from './sanitizarHtml';
+import { refiltrarAtributos, sanitizarHtml, variavelDentroDeTag } from './sanitizarHtml';
 import { substituirVariaveis, type ContextoVariaveis, type MetaPapel } from './variaveis';
 
 /** Tokens::printPalette(): as cores e a fonte do papel (o que o renderHtml usa). */
@@ -79,6 +81,27 @@ export interface AmbientePapel extends ContextoVariaveis {
 
 /** Um único respiro (mm) entre cabeçalho/rodapé e o corpo, no papel e na tela. */
 const RESPIRO = 4;
+
+/**
+ * O que o papel reserva no alto e no pé de CADA folha (mm) — os espaçadores
+ * do thead/tfoot: margem + cabeçalho/rodapé fixo + respiro — e o limite que o
+ * Chromium aceita para repetir o thead e o tfoot: ¼ da altura da página.
+ * Acima disso eles não se repetem e, da 2ª folha em diante, o texto começa
+ * no alto da folha, por cima do cabeçalho fixo (achado pdf-05, herdado do
+ * PHP). O cadastro de layouts avisa (divergência D26).
+ */
+export function faixasDoPapel(layout: LayoutDocumento): { topo: number; base: number; limite: number } {
+  const [, h] = dimensoes(layout.pageSize, layout.orientation);
+  const hh = layout.headerHeight ?? 0;
+  const fh = layout.footerHeight ?? 0;
+  const repeteCabecalho = hh > 0 && sanitizarHtml(layout.headerHtml ?? '') !== '';
+  const repeteRodape = fh > 0 && sanitizarHtml(layout.footerHtml ?? '') !== '';
+  return {
+    topo: layout.marginTop + (repeteCabecalho ? hh + RESPIRO : 0),
+    base: layout.marginBottom + (repeteRodape ? fh + RESPIRO : 0),
+    limite: h / 4,
+  };
+}
 
 /** A geometria que o script da página recebe (o objeto C do PHP). */
 export interface GeometriaPapel {
@@ -374,6 +397,18 @@ export function renderizarPapel(o: OpcoesPapel, amb: AmbientePapel): string {
   return montarPapel(o, amb).html;
 }
 
+/**
+ * As variáveis do layout num trecho já sanitizado. Quando alguma delas está
+ * dentro de uma tag (num valor de atributo), o resultado passa de novo pela
+ * lista de atributos: o valor substituído (o título, o nome do autor) não
+ * pode virar um href "javascript:" nem um style fora da regra (seg-06,
+ * divergência D24). Variável no texto, o caso comum, sai como sempre.
+ */
+function comVariaveis(html: string, layout: LayoutDocumento, meta: MetaPapel, amb: AmbientePapel): string {
+  const s = substituirVariaveis(html, layout, meta, amb);
+  return s !== html && variavelDentroDeTag(html) ? refiltrarAtributos(s) : s;
+}
+
 export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizado {
   const layout = o.layout;
   const [w, h] = dimensoes(layout.pageSize, layout.orientation);
@@ -387,8 +422,8 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
   const meta = o.meta ?? {};
   // D5: as partes HTML do layout passam pelo sanitizador também na saída.
   const parte = (v: string | null | undefined) => sanitizarHtml(v ?? '');
-  const cabecalho = substituirVariaveis(parte(layout.headerHtml), layout, meta, amb);
-  const rodape = substituirVariaveis(parte(layout.footerHtml), layout, meta, amb);
+  const cabecalho = comVariaveis(parte(layout.headerHtml), layout, meta, amb);
+  const rodape = comVariaveis(parte(layout.footerHtml), layout, meta, amb);
   const repeteCabecalho = hh > 0 && cabecalho !== '';
   const repeteRodape = fh > 0 && rodape !== '';
   const fundo = vazioPhp(layout.backgroundPath) ? '' : amb.urlDe(layout.backgroundPath!);
@@ -411,14 +446,14 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
       const lc = layoutPedido ?? layout;
       const modelo = htmlCapa === '' ? parte(lc.coverHtml) : htmlCapa;
       capa = {
-        html: substituirVariaveis(modelo, lc, meta, amb),
+        html: comVariaveis(modelo, lc, meta, amb),
         fundo: !vazioPhp(lc.coverBackgroundPath)
           ? amb.urlDe(lc.coverBackgroundPath!)
           : !vazioPhp(lc.backgroundPath)
             ? amb.urlDe(lc.backgroundPath!)
             : '',
-        cabecalho: substituirVariaveis(parte(lc.headerHtml), lc, meta, amb),
-        rodape: substituirVariaveis(parte(lc.footerHtml), lc, meta, amb),
+        cabecalho: comVariaveis(parte(lc.headerHtml), lc, meta, amb),
+        rodape: comVariaveis(parte(lc.footerHtml), lc, meta, amb),
         mt: lc.marginTop,
         mr: lc.marginRight,
         mb: lc.marginBottom,

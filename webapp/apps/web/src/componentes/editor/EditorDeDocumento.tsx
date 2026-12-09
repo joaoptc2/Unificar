@@ -12,7 +12,7 @@
  * - "Sujo": só alterações do usuário (o text-change com source 'user').
  */
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { complementarFormatos, montarBarra, prepararQuill, Quill } from './quill';
+import { complementarFormatos, montarBarra, nomearControles, prepararQuill, Quill } from './quill';
 
 export interface LayoutDaFolha {
   larguraFolhaMm: number;
@@ -105,6 +105,7 @@ export function EditorDeDocumento({
       setSemQuill(true);
       return;
     }
+    nomearControles(elBarra, q.container);
     q.clipboard.addMatcher(Node.ELEMENT_NODE, complementarFormatos);
     const conteudo = html.trim();
     if (conteudo) {

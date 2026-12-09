@@ -11,8 +11,11 @@
  *    offline, CSP no <meta> (só data: em imagens e fontes) e o Chromium com
  *    DNS morto (--host-resolver-rules) e proxy apontando para uma porta
  *    fechada (inclusive para o loopback: <-loopback>);
- *  - tempo máximo para setContent + evaluate + pdf; estourou → contexto
- *    destruído e, se ele não fechar, o navegador é morto e reaberto;
+ *  - tempo máximo para setContent + evaluate + pdf; estourou → o navegador
+ *    é aposentado (o próximo PDF abre outro) e, se não fechar em 5 s, morto
+ *    com SIGKILL; o trabalho abandonado confere o prazo a cada passo e fecha
+ *    o próprio contexto (achado pdf-02: um navegador travado ficava como o
+ *    atual e todo PDF seguinte esperava o prazo inteiro);
  *  - fila FIFO com espera máxima; páginas e tamanho máximos na saída;
  *  - contexto novo por PDF (sem cookie, cache ou armazenamento comum) e
  *    navegador reciclado a cada N PDFs, ao cair ou ocioso;
@@ -70,9 +73,23 @@ export interface ResultadoPdf {
 
 interface Instancia {
   navegador: Promise<Browser>;
+  /** PID do processo do navegador, lido logo depois de abrir (para o SIGKILL de um navegador travado). */
+  pid?: number;
   usos: number;
   emUso: number;
   aposentada: boolean;
+}
+
+/** PID do processo "browser" pelo próprio Chromium (o Browser do playwright não expõe o processo). */
+async function pidDe(b: Browser): Promise<number | undefined> {
+  try {
+    const cdp = await b.newBrowserCDPSession();
+    const r = await cdp.send('SystemInfo.getProcessInfo');
+    await cdp.detach().catch(() => undefined);
+    return r.processInfo.find((x) => x.type === 'browser')?.id;
+  } catch {
+    return undefined;
+  }
 }
 
 const ARGUMENTOS = [
@@ -167,15 +184,20 @@ export class MotorPdf {
 
   private lancar(): Instancia {
     const inst: Instancia = {
-      navegador: carregarPlaywright().then(({ chromium }) =>
-        chromium.launch({
-          headless: true,
-          ...(this.o.executavel ? { executablePath: this.o.executavel } : {}),
-          chromiumSandbox: !this.o.semSandbox,
-          args: ARGUMENTOS,
-          timeout: 15_000,
+      navegador: carregarPlaywright()
+        .then(({ chromium }) =>
+          chromium.launch({
+            headless: true,
+            ...(this.o.executavel ? { executablePath: this.o.executavel } : {}),
+            chromiumSandbox: !this.o.semSandbox,
+            args: ARGUMENTOS,
+            timeout: 15_000,
+          }),
+        )
+        .then(async (b) => {
+          inst.pid = await pidDe(b);
+          return b;
         }),
-      ),
       usos: 0,
       emUso: 0,
       aposentada: false,
@@ -226,15 +248,51 @@ export class MotorPdf {
     }
   }
 
-  async gerar(p: PedidoPdf): Promise<ResultadoPdf> {
+  /** PID do processo do navegador atual (log de operação e testes); undefined se não há. */
+  async pidDoNavegador(): Promise<number | undefined> {
+    const inst = this.atual;
+    if (!inst) return undefined;
+    try {
+      await inst.navegador;
+    } catch {
+      return undefined;
+    }
+    return inst.pid;
+  }
+
+  /**
+   * Gera o PDF. `p` pode ser uma função que monta o pedido: ela só roda
+   * DEPOIS de conseguir a vaga (achado pdf-03) — os pedidos na fila não
+   * guardam documentos inteiros na memória, só a promessa de montá-los. Um
+   * erro dela (documento inexistente, sem permissão, imagens grandes) sai
+   * como veio, e a vaga é devolvida.
+   */
+  async gerar(p: PedidoPdf | (() => Promise<PedidoPdf>)): Promise<ResultadoPdf> {
     const t0 = Date.now();
     await this.vaga();
+    let pedido: PedidoPdf;
+    try {
+      pedido = typeof p === 'function' ? await p() : p;
+    } catch (erro) {
+      this.soltar();
+      throw erro;
+    }
     const inst = this.obter();
     const estado: { contexto: BrowserContext | null; bloqueadas: number } = { contexto: null, bloqueadas: 0 };
     let estourou = false;
     try {
+      // O trabalho confere o prazo depois de cada passo: abandonado (o prazo
+      // venceu enquanto o navegador estava preso), ele fecha o contexto que
+      // acabou de abrir e para — antes, ao destravar, ele seguia até o fim e
+      // deixava um renderizador vivo por pedido abandonado.
+      const conferirPrazo = async (ctx: BrowserContext | null) => {
+        if (!estourou) return;
+        if (ctx) await ctx.close().catch(() => undefined);
+        throw new ErroPdf('demorou');
+      };
       const trabalho = (async () => {
         const navegador = await inst.navegador;
+        await conferirPrazo(null);
         const ctx = await navegador.newContext({
           javaScriptEnabled: false,
           offline: true,
@@ -242,13 +300,17 @@ export class MotorPdf {
           acceptDownloads: false,
         });
         estado.contexto = ctx;
+        await conferirPrazo(ctx);
         await ctx.route('**/*', (rota) => {
           estado.bloqueadas++;
           return rota.abort('blockedbyclient');
         });
         const pagina = await ctx.newPage();
-        await pagina.setContent(p.html, { waitUntil: 'load', timeout: this.o.tempoMaxMs });
-        await pagina.evaluate(p.promover);
+        await conferirPrazo(ctx);
+        await pagina.setContent(pedido.html, { waitUntil: 'load', timeout: this.o.tempoMaxMs });
+        await conferirPrazo(ctx);
+        await pagina.evaluate(pedido.promover);
+        await conferirPrazo(ctx);
         return pagina.pdf({ preferCSSPageSize: true, printBackground: true });
       })();
       let timer: NodeJS.Timeout | undefined;
@@ -271,8 +333,8 @@ export class MotorPdf {
       const paginas = doc.getPageCount();
       if (paginas > this.o.paginasMax) throw new ErroPdf('grande');
       // Metadados mínimos: sem autor (minimização; o rodapé já mostra o que o layout mandar).
-      doc.setTitle(p.titulo);
-      doc.setCreator(p.criador);
+      doc.setTitle(pedido.titulo);
+      doc.setCreator(pedido.criador);
       doc.setProducer('Unificar');
       const pdf = await doc.save();
       if (pdf.length > this.o.tamanhoMaxBytes) throw new ErroPdf('grande');
@@ -282,6 +344,10 @@ export class MotorPdf {
       this.log?.error({ err: erro }, 'falha ao gerar PDF');
       throw new ErroPdf('indisponivel');
     } finally {
+      // Prazo vencido: o navegador é aposentado SEMPRE, com ou sem contexto
+      // aberto — o caso do navegador travado é justamente o newContext que
+      // nunca volta (pdf-02). O próximo pedido abre outro navegador.
+      if (estourou) inst.aposentada = true;
       const ctx = estado.contexto;
       if (ctx) {
         const fechou = await Promise.race([
@@ -291,11 +357,8 @@ export class MotorPdf {
           ),
           new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref()),
         ]);
-        if (!fechou || estourou) {
-          // Um contexto que não fecha (ou um renderizador preso numa página
-          // pesada): o navegador inteiro é aposentado e fechado.
-          inst.aposentada = true;
-        }
+        // Um contexto que não fecha: o navegador inteiro é aposentado e fechado.
+        if (!fechou) inst.aposentada = true;
       }
       this.devolver(inst);
       this.soltar();
@@ -312,11 +375,36 @@ export class MotorPdf {
   }
 }
 
+/**
+ * Fecha o navegador; se ele não responder em 5 s (travado), o processo é
+ * morto com SIGKILL — o close() do playwright espera o navegador responder,
+ * e um navegador preso ficava vivo para sempre (pdf-02). O launch também
+ * tem prazo: um navegador que nem abriu não segura o fechamento.
+ */
 async function fechar(inst: Instancia): Promise<void> {
+  let b: Browser;
   try {
-    const b = await inst.navegador;
-    await Promise.race([b.close(), new Promise((r) => setTimeout(r, 5000).unref())]);
+    b = await Promise.race([
+      inst.navegador,
+      new Promise<never>((_r, rejeitar) =>
+        setTimeout(() => rejeitar(new Error('sem navegador')), 20_000).unref(),
+      ),
+    ]);
   } catch {
-    // já caiu
+    return; // nem abriu (ou já caiu)
+  }
+  const fechou = await Promise.race([
+    b.close().then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 5000).unref()),
+  ]);
+  if (!fechou && inst.pid) {
+    try {
+      process.kill(inst.pid, 'SIGKILL');
+    } catch {
+      // já saiu
+    }
   }
 }

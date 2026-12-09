@@ -231,6 +231,10 @@ webapp_construir() {
             "$NODE_DIR/bin/node" "$PNPM_CJS" --filter @unificar/api deploy --legacy --prod "$trab/api" --reporter=append-only
     ) || { rm -rf -- "$trab"; erro "o build do app novo falhou (acima): nada foi publicado."; }
     cp -a -- "$fonte/apps/web/dist" "$trab/web"
+    # Os mapas de código ficam na pasta de construção, fora do que é servido
+    # (o build os gera "hidden"; servidos, levariam o código-fonte com os
+    # comentários — pdf-08). A API e o Nginx também os negam.
+    find "$trab/web" -type f -name '*.map' -delete
     [[ -f $trab/api/dist/index.js && -f $trab/web/index.html ]] || { rm -rf -- "$trab"; erro "o build não gerou api/dist/index.js e web/index.html"; }
     chmod -R u+rwX,go+rX,go-w -- "$trab"
     mv -T -- "$trab" "$destino"
@@ -268,6 +272,19 @@ webapp_esperar_saude() {
         sleep 0.5
     done
     printf '    última resposta: %s\n' "${corpo:-nenhuma}" >&2
+    return 1
+}
+
+# webapp_conferir_pdf URL — o gerador de PDF da versão no ar abre o Chromium e
+# gera uma página (/app/api/healthz/pdf, só no loopback). Até 40 s: o
+# primeiro PDF carrega o playwright-core e abre o navegador.
+webapp_conferir_pdf() {
+    local url=$1 corpo
+    corpo=$(curl -sS --noproxy '*' --max-time 40 "$url" 2>&1 || true)
+    if [[ $corpo == *'"ok":true'* ]]; then
+        return 0
+    fi
+    printf '    gerador de PDF: %s\n' "${corpo:-sem resposta}" >&2
     return 1
 }
 

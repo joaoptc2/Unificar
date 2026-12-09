@@ -25,6 +25,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { intraDocuments, intraLayouts } from '@unificar/db';
 import {
   cssDoLayoutSeraFiltrado,
+  faixasDoPapel,
   fontesDo,
   minusculasAscii,
   nomeDeFonteLimpo,
@@ -70,6 +71,20 @@ import { amostraDaAdministracao } from '../modulos/intranet/papel';
 type Acao = 'view' | 'create' | 'edit' | 'delete';
 
 /** <slug>:layouts.<ação> de todo módulo do catálogo que declara o recurso 'layouts'. */
+/**
+ * D26: margem + cabeçalho/rodapé fixo + respiro acima de ¼ da página (o
+ * Chromium não repete a faixa; da 2ª folha em diante o texto sobe por cima do
+ * cabeçalho — pdf-05, herdado do PHP). Aviso, não recusa: a linha gravada é a
+ * mesma do PHP, que aceita esses valores.
+ */
+function avisosDeFaixaDo(l: Parameters<typeof faixasDoPapel>[0]): string[] {
+  const f = faixasDoPapel(l);
+  const avisos: string[] = [];
+  if (f.topo > f.limite) avisos.push(MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', f.topo, f.limite));
+  if (f.base > f.limite) avisos.push(MENSAGENS_LAYOUTS.faixaGrandeDemais('inferior', f.base, f.limite));
+  return avisos;
+}
+
 export function permissoesDeLayouts(acao: Acao): PermKey[] {
   return SLUGS.filter((s) => 'layouts' in CATALOGO[s].permissoes).map(
     (s) => `${s}:layouts.${acao}` as PermKey,
@@ -247,6 +262,7 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
         padrao: l.isDefault,
         ativo: l.active,
         cssSeraFiltrado: cssDoLayoutSeraFiltrado(l.customCss ?? ''),
+        avisosDeFaixa: avisosDeFaixaDo(l),
       };
     },
   );
@@ -388,10 +404,14 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       name: nome,
     });
     const cssFiltrado = cssLimpo !== cssDigitado;
+    const avisosDeFaixa = avisosDeFaixaDo(dados);
+    const mensagem = cssFiltrado ? MENSAGENS_LAYOUTS.salvoComCssFiltrado : MENSAGENS_LAYOUTS.salvo;
     return {
       id: novoId,
-      mensagem: cssFiltrado ? MENSAGENS_LAYOUTS.salvoComCssFiltrado : MENSAGENS_LAYOUTS.salvo,
+      // D26: o PHP grava sem aviso; aqui a gravação é a mesma e o aviso vai junto.
+      mensagem: [mensagem, ...avisosDeFaixa].join(' '),
       cssFiltrado,
+      avisosDeFaixa,
     };
   }
 

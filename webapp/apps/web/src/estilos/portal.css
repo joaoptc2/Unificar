@@ -16,6 +16,7 @@
   --portal-sidebar-w: 248px;
   --portal-primary: #0d5c8f;
   --portal-primary-dark: #0a4a74;
+  --portal-primary-soft: #e2ebf2;
   --portal-primary-rgb: 13, 92, 143;
   --portal-on-primary: #ffffff;
   --portal-accent: #0f9d8f;
@@ -351,6 +352,34 @@ body.portal-bare {
   --bs-alert-bg: var(--portal-primary-soft);
   --bs-alert-border-color: var(--portal-primary-light);
 }
+
+/* Linhas destacadas de tabela (.table-primary e companhia) — o mesmo bloco
+   do assets/core/app.css: a linha da versão atual no histórico usa o
+   --portal-primary-soft da marca, não o azul padrão do Bootstrap (web-14). */
+.table-primary {
+  --bs-table-bg: var(--portal-primary-soft);
+  --bs-table-color: var(--portal-text);
+}
+.table-success {
+  --bs-table-bg: var(--portal-success-soft);
+  --bs-table-color: var(--portal-text);
+}
+.table-warning {
+  --bs-table-bg: var(--portal-warning-soft);
+  --bs-table-color: var(--portal-text);
+}
+.table-danger {
+  --bs-table-bg: var(--portal-danger-soft);
+  --bs-table-color: var(--portal-text);
+}
+.table-info {
+  --bs-table-bg: var(--portal-info-soft);
+  --bs-table-color: var(--portal-text);
+}
+.portal-body .table-light {
+  --bs-table-bg: var(--portal-surface-2);
+  --bs-table-color: var(--portal-text);
+}
 .btn {
   border-radius: var(--portal-radius-sm);
 }
@@ -366,4 +395,13 @@ body.portal-bare {
 }
 .portal-body .text-muted {
   color: var(--portal-muted) !important;
+}
+
+/* Aviso de versão nova (web-11): no canto, sem cobrir o conteúdo. */
+.portal-aviso-versao {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1080;
+  max-width: calc(100vw - 2rem);
 }

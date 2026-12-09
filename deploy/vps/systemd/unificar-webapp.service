@@ -57,9 +57,12 @@ SyslogIdentifier=unificar-webapp
 # Medido na etapa Integrar (docs/piloto-intranet.md, §12): ~120 MB parado;
 # ~240–310 MB depois de gerar PDFs; o Chromium soma ~150–250 MB enquanto está
 # aberto; pico de ~560 MB com 12 pedidos simultâneos de 50 páginas (fila e
-# concorrência do .env). MemoryHigh faz o kernel apertar antes; MemoryMax é
-# a parede (o OOM mata dentro do cgroup — normalmente o Chromium — e o
-# Restart= devolve o serviço). O PHP e o MariaDB ficam com o resto dos 8 GB.
+# concorrência do .env). Documento de texto puro enorme pesava muito mais
+# (~875 MB com 3 MB de texto): a API recusa antes de abrir o navegador acima
+# de PDF_HTML_MAX_MB (1,5 MB fora das imagens). MemoryHigh faz o kernel
+# apertar antes; MemoryMax é a parede (o OOM mata dentro do cgroup — o
+# renderizador, pelo OOMScoreAdjust abaixo). O PHP e o MariaDB ficam com o
+# resto dos 8 GB.
 MemoryHigh=@@WEBAPP_MEMORIA_ALTA@@
 MemoryMax=@@WEBAPP_MEMORIA_MAX@@
 MemorySwapMax=256M
@@ -72,8 +75,17 @@ LimitNOFILE=8192
 # saúde. Um core gravado em disco seria uma cópia que ninguém audita.
 LimitCORE=0
 # Num aperto de memória da MÁQUINA, o kernel mata este serviço antes do
-# MariaDB e do PHP-FPM (o portal inteiro depende deles; o app novo, não).
-OOMScoreAdjust=300
+# MariaDB e do PHP-FPM (o portal inteiro depende deles; o app novo, não). E
+# DENTRO do cgroup (MemoryMax), o renderizador do Chromium antes do Node: o
+# Chromium sobe os renderizadores para oom_score_adj >= 300; com o Node também
+# em 300, o OOM escolhia o próprio Node com dois PDFs pesados simultâneos e a
+# API inteira caía (achado pdf-01). Com 100, morre o renderizador do PDF que
+# estourou (503 para quem pediu) e a API fica de pé.
+OOMScoreAdjust=100
+# O OOM matar UM processo (um renderizador) não para o serviço: com o padrão
+# do systemd (DefaultOOMPolicy=stop), a morte de um renderizador derrubaria a
+# unit inteira. Se for o próprio Node, o Restart=on-failure o traz de volta.
+OOMPolicy=continue
 # Gerar PDF é CPU pura; o PHP, que atende o hospital inteiro, tem prioridade.
 CPUWeight=50
 

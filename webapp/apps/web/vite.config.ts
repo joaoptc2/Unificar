@@ -25,7 +25,12 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // "prompt": o worker novo espera; a tela oferece "Atualizar" e só então
+      // manda o SKIP_WAITING e recarrega — nunca no meio de uma edição. Com
+      // "autoUpdate" e injectRegister: false, o plugin não liga o skipWaiting
+      // e ninguém mandava a mensagem: a versão nova só valia depois de fechar
+      // todas as abas (web-11).
+      registerType: 'prompt',
       injectRegister: false,
       manifest: false,
       workbox: {
@@ -53,7 +58,11 @@ export default defineConfig({
     },
   },
   build: {
-    sourcemap: true,
+    // "hidden": os .map são gerados (para depurar um erro de produção com o
+    // build em mãos), mas o JS não aponta para eles, e a publicação não os
+    // copia nem a API os serve (pdf-08: o código-fonte com os comentários
+    // saía sem login em /app/assets/*.map).
+    sourcemap: 'hidden',
     // As fontes do Bootstrap Icons entram como arquivo (font-src 'self'),
     // nunca como data: embutido no CSS.
     assetsInlineLimit: 0,

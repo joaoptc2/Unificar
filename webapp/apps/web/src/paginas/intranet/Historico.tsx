@@ -5,6 +5,7 @@
  */
 import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { vazioPhp } from '@unificar/documentos/layout';
 import { HistoricoResposta, MENSAGENS_INTRANET, RestauracaoResposta } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisar, VoltarComAviso } from '../../avisos';
@@ -106,14 +107,15 @@ export function Historico() {
                     </td>
                     <td className="small text-muted" data-rotulo="Layout / capa / fonte">
                       {v.layoutNome ?? 'Layout padrão'}
-                      {v.capaNome && (
+                      {/* history.php:103-104 usa !empty(): "0" conta como vazio (fid-05) */}
+                      {!vazioPhp(v.capaNome) && (
                         <>
                           <br />
                           <i className="bi bi-file-earmark-break me-1" aria-hidden="true" />
                           capa: {v.capaNome}
                         </>
                       )}
-                      {(v.fonte || v.tamanho) && (
+                      {(!vazioPhp(v.fonte) || !vazioPhp(v.tamanho)) && (
                         <>
                           <br />
                           <i className="bi bi-fonts me-1" aria-hidden="true" />

@@ -8,13 +8,22 @@
  * duas rotas: os dados da barra (JSON) e o documento (text/html).
  */
 import { z } from 'zod';
-import { IdRegistro } from './comum';
+import { IdRegistro, inteiroPhp } from './comum';
 
 /**
  * (int) $_GET['v'] do PHP: ausente, lixo ou ≤ 0 = a versão atual. Igual à
- * atual também é "a atual" (não exige history.view).
+ * atual também é "a atual" (não exige history.view). A leitura é a do PHP
+ * (inteiroPhp, conferido contra o PHP): "1abc" é 1, "1.5" é 1, "0x1" é 0 —
+ * o Number() do JavaScript lia "0x1" como 1 e "1abc" como lixo (fid-06).
+ * Parâmetro repetido (?v=1&v=2): vale o último, como no $_GET.
  */
-export const VersaoPedida = z.coerce.number().int().catch(0);
+export const VersaoPedida = z
+  .preprocess((v: unknown) => {
+    const texto: unknown = Array.isArray(v) ? (v as unknown[])[v.length - 1] : v;
+    if (typeof texto === 'string') return inteiroPhp(texto);
+    return typeof texto === 'number' ? inteiroPhp(String(texto)) : 0;
+  }, z.number().int())
+  .catch(0);
 
 /** 'ver' = page=view (documents.view); 'imprimir' = page=print (documents.export) e imprime sozinho. */
 export const ModoPagina = z.enum(['ver', 'imprimir']);

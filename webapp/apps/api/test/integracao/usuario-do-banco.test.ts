@@ -25,7 +25,8 @@ import { eq, sql } from 'drizzle-orm';
 import { getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { intraLayouts, schema } from '@unificar/db';
+import { intraLayouts, schema, users } from '@unificar/db';
+import { provisionarDoMoodle } from '../../src/nucleo/moodle';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -206,6 +207,52 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     });
     expect(del.json()).toMatchObject({ resultado: 'excluido' });
     expect(await db.select().from(intraLayouts).where(eq(intraLayouts.id, r.insertId))).toEqual([]);
+  });
+
+  it('em users, só as colunas que a API grava: is_admin, active e o 2FA ficam de fora (pdf-06)', async () => {
+    const db = raiz.deps.banco.db;
+    const id = await criarUsuario(db, { username: `${P}alvo`, hash: null });
+    for (const coluna of [
+      'is_admin = 1',
+      'two_factor_enabled = 0',
+      'two_factor_secret = NULL',
+      'active = 1',
+    ]) {
+      await expect(
+        conexao.query(`UPDATE users SET ${coluna} WHERE id = ?`, [id]),
+        coluna,
+      ).rejects.toMatchObject({
+        code: 'ER_COLUMNACCESS_DENIED_ERROR',
+      });
+    }
+    await expect(
+      conexao.query(
+        "INSERT INTO users (name, username, email, is_admin, active, auth_source) VALUES ('x', ?, 'x@x.invalid', 1, 1, 'local')",
+        [`${P}sonda_admin`],
+      ),
+    ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
+    // o que a API grava continua passando
+    await conexao.query(
+      'UPDATE users SET last_login_at = NOW(), password_hash = password_hash, force_password_change = 0, password_changed_at = NOW() WHERE id = ?',
+      [id],
+    );
+    const [u] = await db.select().from(users).where(eq(users.id, id));
+    expect(u).toMatchObject({ isAdmin: false, active: true });
+  });
+
+  it('o primeiro login pelo Moodle cria a conta com esse usuário (INSERT só nas colunas permitidas)', async () => {
+    const r = await provisionarDoMoodle(
+      restrito.deps.banco.db,
+      { id: 990_001, username: `${P}moodle`, fullname: 'Pessoa Moodle', email: `${P}moodle@x.invalid` },
+      null,
+    );
+    expect(r).toMatchObject({ ok: true, criado: true });
+    if (r.ok)
+      expect([r.usuario.isAdmin, r.usuario.authSource, r.usuario.moodleUserId]).toEqual([
+        false,
+        'moodle',
+        990_001,
+      ]);
   });
 
   it('permissão negada não é "tabela ausente": sem SELECT em doc_documents, o layout NÃO é apagado', async () => {

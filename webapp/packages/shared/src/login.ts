@@ -12,9 +12,20 @@
  * (com NBSP) viraria outro identificador aqui.
  */
 export function trimPhp(valor: string): string {
-  // \0 e \x0B são de propósito: fazem parte da lista do trim() do PHP.
-  // eslint-disable-next-line no-control-regex
-  return valor.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
+  // Laço pelas duas pontas, e não a regex /^[...]+|[...]+$/: o ramo "[...]+$"
+  // é tentado em CADA espaço do texto e custa tempo quadrático diante de uma
+  // sequência longa de espaços que não está no fim (64 mil espaços no meio
+  // de um documento travavam a API por ~2 s a cada renderização).
+  let inicio = 0;
+  let fim = valor.length;
+  while (inicio < fim && espacoDoTrim(valor.charCodeAt(inicio))) inicio++;
+  while (fim > inicio && espacoDoTrim(valor.charCodeAt(fim - 1))) fim--;
+  return inicio === 0 && fim === valor.length ? valor : valor.slice(inicio, fim);
+}
+
+/** A lista do trim() do PHP: espaço, \t, \n, \r, \0 e \x0B (de propósito: nada de NBSP). */
+function espacoDoTrim(c: number): boolean {
+  return c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d || c === 0x00 || c === 0x0b;
 }
 
 /**

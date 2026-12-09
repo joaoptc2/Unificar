@@ -1,0 +1,344 @@
+/**
+ * Carga das páginas pesadas de documento e do PDF (achados seg-03, seg-04,
+ * seg-07, pdf-01, pdf-02 e pdf-03 da verificação do piloto):
+ *
+ *  - cada versão é sanitizada UMA vez (cache por versão): a 2ª leitura da
+ *    cópia pública, do papel e do editor não lê o conteúdo nem sanitiza de
+ *    novo; uma versão nova (inclusive gravada pelo PHP, direto no banco)
+ *    troca a chave; a visualização (metadados) nem sanitiza;
+ *  - rajada de 20 pedidos anônimos a um documento grande: no máximo uma
+ *    sanitização, todos respondidos (200 ou 503 com Retry-After), a API de pé;
+ *  - PDF: teto por pessoa (seg-04), recusa barata pelo tamanho do texto antes
+ *    de abrir o navegador (pdf-01) e navegador travado aposentado e morto
+ *    (pdf-02);
+ *  - noindex no shell/manifesto e no JSON público (seg-07).
+ */
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
+import { MENSAGENS_INTRANET } from '@unificar/shared';
+import { gerarHashSenha } from '../../src/nucleo/senhas';
+import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
+import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { API, comSessao, entrar, type Sessao } from '../apoio/http';
+import { limparDocumentosELayouts } from '../apoio/intranet';
+
+const P = 'tcarga_';
+const SENHA = 'Senha@Forte1';
+let amb: AmbienteTeste;
+let uploads: string;
+let layoutPadrao: number;
+let seq = 0;
+const s: Record<'admin' | 'leitor' | 'outro', Sessao> = {} as never;
+
+const TODAS = [
+  'documents.view', 'documents.create', 'documents.edit', 'documents.publish', 'documents.export',
+  'history.view',
+]; // prettier-ignore
+
+/** ~2 MB de parágrafos comuns: acima do PAPEL_PESADO_KB destes testes. */
+const GRANDE = Array.from(
+  { length: 11_000 },
+  (_, i) => `<p>Parágrafo ${i} com texto corrido de um comunicado interno do hospital.</p>`,
+).join('');
+
+function token(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function criarDocumento(campos: Partial<typeof intraDocuments.$inferInsert> = {}) {
+  const db = amb.deps.banco.db;
+  const [r] = await db.insert(intraDocuments).values({
+    title: `${P}doc ${++seq}`,
+    contentHtml: '<p>conteúdo</p>',
+    publicToken: token(),
+    layoutId: layoutPadrao,
+    ...campos,
+  });
+  await db.insert(intraDocumentVersions).values({
+    documentId: r.insertId,
+    version: 1,
+    title: `${P}doc ${seq}`,
+    contentHtml: campos.contentHtml ?? '<p>conteúdo</p>',
+    layoutId: layoutPadrao,
+  });
+  const [d] = await db.select().from(intraDocuments).where(eq(intraDocuments.id, r.insertId));
+  return d!;
+}
+
+const publica = (a: AmbienteTeste, t: string, pagina = true) =>
+  a.app.inject({
+    method: 'GET',
+    url: `${API}/publico/intranet/documento${pagina ? '/pagina' : ''}?token=${t}`,
+  });
+const pedir = (a: AmbienteTeste, quem: Sessao, url: string) =>
+  a.app.inject({ method: 'GET', url: `${API}${url}`, ...comSessao(quem) });
+
+async function preparar(a: AmbienteTeste, login: string): Promise<Sessao> {
+  await limparTentativas(a.deps);
+  return (await entrar(a.app, login, SENHA)).sessao!;
+}
+
+beforeAll(async () => {
+  uploads = await mkdtemp(join(tmpdir(), 'unificar-carga-'));
+  amb = await montarAmbiente({
+    extra: {
+      UPLOADS_DIR: uploads,
+      PDF_SEM_SANDBOX: '1',
+      PAPEL_PESADO_KB: '64',
+      PAPEL_PESADOS_SIMULTANEOS: '1',
+      PAPEL_PESADOS_FILA: '0',
+      PAPEL_PESADOS_POR_PESSOA: '1',
+      PDF_POR_PESSOA: '1',
+      PDF_HTML_MAX_MB: '0.5',
+    },
+  });
+  const db = amb.deps.banco.db;
+  await limparFixtures(db, P);
+  await limparDocumentosELayouts(db, P);
+  const [padrao] = await db
+    .select()
+    .from(intraLayouts)
+    .where(sql`${intraLayouts.isDefault} = 1 AND ${intraLayouts.active} = 1`);
+  layoutPadrao = padrao!.id;
+  const hash = await gerarHashSenha(SENHA);
+  for (const quem of ['admin', 'leitor', 'outro'] as const) {
+    const id = await criarUsuario(db, { username: `${P}${quem}`, hash, nome: `Pessoa ${quem}` });
+    await conceder(db, 'user', id, 'intranet', TODAS);
+    s[quem] = await preparar(amb, `${P}${quem}`);
+  }
+}, 60_000);
+
+afterAll(async () => {
+  await limparDocumentosELayouts(amb.deps.banco.db, P);
+  await limparFixtures(amb.deps.banco.db, P);
+  await amb.encerrar();
+  await rm(uploads, { recursive: true, force: true });
+});
+
+describe('cache de sanitizados (seg-03, pdf-03)', () => {
+  it('cada versão é sanitizada uma vez; a visualização nem sanitiza; versão nova troca a chave', async () => {
+    const cache = amb.app.cargaDocumentos.cache;
+    const doc = await criarDocumento({
+      contentHtml: `${GRANDE}<p>MARCA-V1 <img src=x onerror=alert(1)></p>`,
+      status: 'published',
+      isPublic: true,
+    });
+    const antes = cache.sanitizacoes;
+    const r1 = await publica(amb, doc.publicToken);
+    expect(r1.statusCode).toBe(200);
+    expect(r1.body).toContain('MARCA-V1');
+    expect(r1.body).not.toContain('onerror');
+    expect(cache.sanitizacoes).toBe(antes + 1);
+    // a mesma versão de novo: pela cópia pública, pelo papel e pelo editor — nenhuma sanitização nova
+    expect((await publica(amb, doc.publicToken)).statusCode).toBe(200);
+    expect((await pedir(amb, s.admin, `/intranet/documentos/${doc.id}/pagina`)).statusCode).toBe(200);
+    const ed = await pedir(amb, s.admin, `/intranet/editor/${doc.id}`);
+    expect(ed.statusCode).toBe(200);
+    expect(ed.json<{ documento: { conteudoHtml: string } }>().documento.conteudoHtml).toContain('MARCA-V1');
+    expect((await pedir(amb, s.admin, `/intranet/documentos/${doc.id}/visualizacao`)).statusCode).toBe(200);
+    expect(cache.sanitizacoes).toBe(antes + 1);
+
+    // versão nova gravada por fora (como o PHP grava): conteúdo, versão e updated_at mudam
+    await amb.deps.banco.db
+      .update(intraDocuments)
+      .set({ contentHtml: `${GRANDE}<p>MARCA-V2</p>`, currentVersion: 2 })
+      .where(eq(intraDocuments.id, doc.id));
+    const r2 = await publica(amb, doc.publicToken);
+    expect(r2.body).toContain('MARCA-V2');
+    expect(r2.body).not.toContain('MARCA-V1');
+    expect(cache.sanitizacoes).toBe(antes + 2);
+    // a versão antiga (histórico) tem chave própria e continua certa
+    const v1 = await pedir(amb, s.admin, `/intranet/documentos/${doc.id}/pagina?v=1`);
+    expect(v1.statusCode).toBe(200);
+  });
+
+  it('rajada de 20 pedidos anônimos ao documento grande: uma sanitização, todos respondidos, a API de pé', async () => {
+    const cache = amb.app.cargaDocumentos.cache;
+    const doc = await criarDocumento({
+      contentHtml: `${GRANDE}<p>RAJADA</p>`,
+      status: 'published',
+      isPublic: true,
+    });
+    const antes = cache.sanitizacoes;
+    const rs = await Promise.all(Array.from({ length: 20 }, () => publica(amb, doc.publicToken)));
+    const status = rs.map((r) => r.statusCode);
+    expect(status.every((c) => c === 200 || c === 503)).toBe(true);
+    expect(status).toContain(200);
+    expect(status).toContain(503); // uma vaga, sem fila, uma por IP: o resto é recusado na hora
+    const recusa = rs.find((r) => r.statusCode === 503)!;
+    expect(recusa.headers['retry-after']).toBe('5');
+    expect(recusa.json()).toEqual({ erro: 'ocupado', mensagem: MENSAGENS_INTRANET.documentoOcupado });
+    expect(cache.sanitizacoes - antes).toBeLessThanOrEqual(1);
+    expect(amb.app.cargaDocumentos.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+    expect((await amb.app.inject({ method: 'GET', url: `${API}/healthz` })).statusCode).toBe(200);
+    // depois da rajada, abre normalmente (a vaga foi devolvida ao fim de cada resposta)
+    expect((await publica(amb, doc.publicToken)).statusCode).toBe(200);
+  });
+
+  it('a mesma pessoa não abre dois documentos grandes ao mesmo tempo; documento pequeno não conta', async () => {
+    const a = await criarDocumento({ contentHtml: GRANDE });
+    const b = await criarDocumento({ contentHtml: GRANDE });
+    const [ra, rb] = await Promise.all([
+      pedir(amb, s.leitor, `/intranet/documentos/${a.id}/pagina`),
+      pedir(amb, s.leitor, `/intranet/documentos/${b.id}/pagina`),
+    ]);
+    expect([ra.statusCode, rb.statusCode].sort()).toEqual([200, 503]);
+    const pequeno = await criarDocumento();
+    const rp = await Promise.all(
+      Array.from({ length: 5 }, () => pedir(amb, s.leitor, `/intranet/documentos/${pequeno.id}/pagina`)),
+    );
+    expect(rp.map((r) => r.statusCode)).toEqual([200, 200, 200, 200, 200]);
+  });
+});
+
+describe('PDF (seg-04, pdf-01)', () => {
+  it('teto por pessoa: o 2º PDF simultâneo da mesma pessoa é recusado na hora; o de outra pessoa sai', async () => {
+    const doc = await criarDocumento({ contentHtml: '<p>pdf</p>'.repeat(500) });
+    const url = `/intranet/documentos/${doc.id}/pdf`;
+    const t0 = Date.now();
+    const [r1, r2, r3] = await Promise.all([
+      pedir(amb, s.leitor, url),
+      (async () => {
+        await new Promise((r) => setTimeout(r, 30));
+        const r = await pedir(amb, s.leitor, url);
+        return { r, ms: Date.now() - t0 };
+      })(),
+      pedir(amb, s.outro, url),
+    ]);
+    expect(r1.statusCode).toBe(200);
+    expect(r3.statusCode).toBe(200);
+    expect(r2.r.statusCode).toBe(503);
+    expect(r2.r.headers['retry-after']).toBe('5');
+    expect(r2.r.json()).toEqual({ erro: 'pdf_ocupado', mensagem: MENSAGENS_INTRANET.pdfOcupado });
+    // depois, a mesma pessoa volta a gerar
+    expect((await pedir(amb, s.leitor, url)).statusCode).toBe(200);
+  }, 60_000);
+
+  it('texto acima de PDF_HTML_MAX_MB → 422 pdf_grande antes de abrir o navegador', async () => {
+    const limpo = await montarAmbiente({
+      extra: { UPLOADS_DIR: uploads, PDF_SEM_SANDBOX: '1', PDF_HTML_MAX_MB: '0.5' },
+    });
+    try {
+      const quem = await preparar(limpo, `${P}admin`);
+      const doc = await criarDocumento({ contentHtml: GRANDE }); // ~0,9 MB fora de imagens
+      const t0 = Date.now();
+      const r = await pedir(limpo, quem, `/intranet/documentos/${doc.id}/pdf`);
+      expect(r.statusCode).toBe(422);
+      expect(r.json()).toEqual({ erro: 'pdf_grande', mensagem: MENSAGENS_INTRANET.pdfGrandeDemais });
+      expect(Date.now() - t0).toBeLessThan(3000);
+      // nenhum navegador foi aberto por este pedido
+      expect(await limpo.app.motorPdf.pidDoNavegador()).toBeUndefined();
+    } finally {
+      await limpo.encerrar();
+    }
+  }, 60_000);
+});
+
+/** Estado do processo em /proc ('Z' = zumbi; null = não existe mais). */
+function estadoDoProcesso(pid: number): string | null {
+  try {
+    return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.slice(0, 1);
+  } catch {
+    return null;
+  }
+}
+
+describe('navegador travado (pdf-02)', () => {
+  it('é aposentado no prazo: o PDF seguinte abre outro navegador, e o travado é morto', async () => {
+    const lento = await montarAmbiente({
+      extra: { UPLOADS_DIR: uploads, PDF_SEM_SANDBOX: '1', PDF_TEMPO_MAX_MS: '1500' },
+    });
+    let pid1: number | undefined;
+    try {
+      const quem = await preparar(lento, `${P}admin`);
+      const doc = await criarDocumento({ contentHtml: '<p>leve</p>' });
+      const url = `/intranet/documentos/${doc.id}/pdf`;
+      expect((await pedir(lento, quem, url)).statusCode).toBe(200);
+      pid1 = await lento.app.motorPdf.pidDoNavegador();
+      expect(pid1).toBeGreaterThan(0);
+      process.kill(pid1!, 'SIGSTOP');
+      const t0 = Date.now();
+      const preso = await pedir(lento, quem, url);
+      expect(preso.statusCode).toBe(503);
+      expect(preso.json()).toMatchObject({ erro: 'pdf_demorou' });
+      expect(Date.now() - t0).toBeLessThan(5000);
+      // com o defeito, este também esperava o prazo e dava 503 (o mesmo navegador preso)
+      const depois = await pedir(lento, quem, url);
+      expect(depois.statusCode).toBe(200);
+      const pid2 = await lento.app.motorPdf.pidDoNavegador();
+      expect(pid2).not.toBe(pid1);
+      // o travado não responde ao close(): morto com SIGKILL depois de 5 s
+      const limite = Date.now() + 12_000;
+      while (Date.now() < limite && !['Z', null].includes(estadoDoProcesso(pid1!))) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      expect(['Z', null]).toContain(estadoDoProcesso(pid1!));
+    } finally {
+      if (pid1) {
+        try {
+          process.kill(pid1, 'SIGCONT');
+        } catch {
+          // já morto
+        }
+      }
+      await lento.encerrar();
+    }
+  }, 60_000);
+});
+
+describe('noindex (seg-07)', () => {
+  it('manifesto (contexto estático) e JSON público com X-Robots-Tag', async () => {
+    const m = await amb.app.inject({ method: 'GET', url: '/app/manifest.webmanifest' });
+    expect(m.statusCode).toBe(200);
+    expect(m.headers['x-robots-tag']).toBe('noindex, nofollow');
+    const doc = await criarDocumento({ status: 'published', isPublic: true });
+    const j = await publica(amb, doc.publicToken, false);
+    expect(j.statusCode).toBe(200);
+    expect(j.headers['x-robots-tag']).toBe('noindex, nofollow');
+    const nada = await publica(amb, '00', false);
+    expect(nada.statusCode).toBe(404);
+    expect(nada.headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+});
+
+describe('conferência do gerador de PDF (pdf-07)', () => {
+  it('/healthz/pdf só no loopback: gera uma página; Chromium inutilizável → 503 (o /healthz continua 200)', async () => {
+    const r = await amb.app.inject({ method: 'GET', url: `${API}/healthz/pdf` });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ ok: true, paginas: 1 });
+    // de fora (direto ou pelo Nginx, com o IP do cliente no X-Forwarded-For): não existe
+    const fora = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/healthz/pdf`,
+      remoteAddress: '198.51.100.20',
+    });
+    expect(fora.statusCode).toBe(404);
+    const peloNginx = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/healthz/pdf`,
+      headers: { 'x-forwarded-for': '198.51.100.21' },
+    });
+    expect(peloNginx.statusCode).toBe(404);
+
+    const quebrado = await montarAmbiente({
+      extra: {
+        UPLOADS_DIR: uploads,
+        PDF_SEM_SANDBOX: '1',
+        PDF_CHROMIUM_PATH: '/nao/existe/chrome-headless-shell',
+      },
+    });
+    try {
+      const rq = await quebrado.app.inject({ method: 'GET', url: `${API}/healthz/pdf` });
+      expect(rq.statusCode).toBe(503);
+      expect(rq.json()).toEqual({ ok: false, erro: 'pdf_indisponivel' });
+      expect((await quebrado.app.inject({ method: 'GET', url: `${API}/healthz` })).statusCode).toBe(200);
+    } finally {
+      await quebrado.encerrar();
+    }
+  }, 60_000);
+});

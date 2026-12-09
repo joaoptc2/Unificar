@@ -182,6 +182,16 @@ export function urlPermitida(valor: string, ehSrc = false): string | null {
   return v.replace(CONTROLES, '');
 }
 
+/**
+ * Além da lista do PHP: as funções que buscam ou desenham uma imagem sem
+ * url() — image-set()/-webkit-image-set() aceitam o endereço em string,
+ * cross-fade(), element(), image() e src() também — e qualquer "data:".
+ * Nenhum formato do editor usa isso; um style com image-set('data:...')
+ * passava pela conferência de megapixels do PDF e fazia o Chromium
+ * decodificar uma imagem de 400 MP (achado seg-02, divergência D25).
+ */
+const ESTILO_PROIBIDO_ALEM_DO_PHP = /(image-set\(|cross-fade\(|element\(|image\(|src\(|data:)/;
+
 /** HtmlSanitizer::style: '' = atributo removido. */
 export function estiloPermitido(valor: string): string {
   const v = trimPhp(valor.replace(CONTROLES, ''));
@@ -189,6 +199,7 @@ export function estiloPermitido(valor: string): string {
   // eslint-disable-next-line no-control-regex
   const sonda = minusculasAscii(v.replace(/[ \t\n\x0B\f\r]+/g, ''));
   if (/(url\(|expression|javascript:|vbscript:|@import|behavior|binding|<|>|\\)/.test(sonda)) return '';
+  if (ESTILO_PROIBIDO_ALEM_DO_PHP.test(sonda)) return '';
   return v;
 }
 
@@ -355,4 +366,51 @@ export function sanitizarHtml(html: string): string {
   const corpo = corpoDoDocumento(filtroRapido(html));
   percorrer(corpo);
   return serializarFilhos(corpo);
+}
+
+/**
+ * Há "{{" dentro de alguma tag? Lê o HTML que o próprio sanitizador
+ * serializou: no texto, '<' sai como "&lt;"; dentro da tag, só os valores
+ * entre aspas duplas podem ter '>' (o '"' do valor sai como "&quot;").
+ */
+export function variavelDentroDeTag(html: string): boolean {
+  if (!html.includes('{{')) return false;
+  let dentro = false;
+  let aspas = false;
+  for (let k = 0; k < html.length; k++) {
+    const c = html[k];
+    if (!dentro) {
+      if (c === '<') dentro = true;
+    } else if (c === '{' && html[k + 1] === '{') {
+      return true;
+    } else if (aspas) {
+      if (c === '"') aspas = false;
+    } else if (c === '"') {
+      aspas = true;
+    } else if (c === '>') {
+      dentro = false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Confere de novo os elementos e atributos de um HTML que já passou pelo
+ * sanitizador e depois recebeu texto de fora — as variáveis do layout
+ * ({{titulo}}, {{autor}}...), substituídas DEPOIS da sanitização, como no
+ * DocLayout do PHP. Um cabeçalho <a href="{{titulo}}"> passa pelo filtro
+ * ("{{titulo}}" parece endereço relativo) e um documento intitulado
+ * "javascript:alert(1)//" virava href="javascript:..." no papel (achado
+ * seg-06; só a CSP do papel impedia a execução).
+ *
+ * Devolve o PRÓPRIO texto quando a caminhada não muda nada — a saída de
+ * sempre, byte a byte igual à do PHP —, ou o resultado da caminhada (o
+ * atributo que não passa sai, como em qualquer outro caminho).
+ */
+export function refiltrarAtributos(html: string): string {
+  const corpo = corpoDoDocumento(html);
+  const antes = serializarFilhos(corpo);
+  percorrer(corpo);
+  const depois = serializarFilhos(corpo);
+  return antes === depois ? html : depois;
 }

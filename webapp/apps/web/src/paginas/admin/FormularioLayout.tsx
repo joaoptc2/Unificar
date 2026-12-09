@@ -86,7 +86,7 @@ function Formulario({ layout }: { layout: LayoutParaEdicao | null }) {
         ? await api.formulario('PUT', `/layouts/${layout.id}`, SalvarLayoutResposta, dados)
         : await api.formulario('POST', '/layouts', SalvarLayoutResposta, dados);
       const destino = `/admin/layouts/${r.id}`;
-      avisar(r.cssFiltrado ? 'aviso' : 'sucesso', r.mensagem, destino);
+      avisar(r.cssFiltrado || r.avisosDeFaixa.length > 0 ? 'aviso' : 'sucesso', r.mensagem, destino);
       await cliente.invalidateQueries({ queryKey: ['layouts'] });
       window.scrollTo(0, 0);
       // Volta ao formulário do layout gravado (R95): na edição, a consulta
@@ -590,6 +590,12 @@ function Formulario({ layout }: { layout: LayoutParaEdicao | null }) {
                 )}
               </div>
             </div>
+            {(layout?.avisosDeFaixa ?? []).map((a) => (
+              <div key={a} className="alert alert-warning small" data-teste="aviso-faixa">
+                <i className="bi bi-exclamation-triangle me-1" aria-hidden="true" />
+                {a}
+              </div>
+            ))}
             <button className="btn btn-primary" disabled={salvando}>
               {salvando ? (
                 <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />

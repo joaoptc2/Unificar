@@ -25,9 +25,13 @@
 # ============================================================================
 
 # ---- Núcleo ---------------------------------------------------------------
-# login (senha, 2FA, época da senha), troca de senha, último acesso; INSERT
-# só para o primeiro login pelo Moodle (nucleo/moodle.ts cria o usuário).
-users                     SELECT,INSERT,UPDATE           drizzle
+# Login (lê tudo da conta), último acesso, troca de senha e o rehash, o
+# vínculo pelo Moodle (moodle_user_id, auth_source, nome, e-mail) e o INSERT
+# do primeiro login pelo Moodle (nucleo/moodle.ts) — por COLUNA: nenhum
+# UPDATE em is_admin, active ou two_factor_*, nenhum INSERT em is_admin ou
+# two_factor_*. Quem tivesse SQL no Node não se promove a administrador do
+# PHP nem desliga o 2FA de um admin (achado pdf-06). O padrão de is_admin é 0.
+users                     SELECT,INSERT(name,username,email,password_hash,active,auth_source,moodle_user_id),UPDATE(last_login_at,password_hash,force_password_change,password_changed_at,moodle_user_id,auth_source,name,email) drizzle
 # Declarada no schema, mas a API não lê: as permissões vêm de
 # user_group_members + permission_grants.
 user_groups               -                              drizzle

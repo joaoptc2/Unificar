@@ -121,3 +121,23 @@
 .ql-snow .ql-tooltip.ql-editing a.ql-action::after {
   content: 'Salvar';
 }
+
+/* Os níveis de título da barra em português (o Quill escreve "Heading 1…4").
+   Mesma especificidade da regra do Quill: vale porque este arquivo vem
+   depois do quill.snow.css (web-09, web-10). */
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='1']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='1']::before {
+  content: 'Título 1';
+}
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='2']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='2']::before {
+  content: 'Título 2';
+}
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='3']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='3']::before {
+  content: 'Título 3';
+}
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='4']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='4']::before {
+  content: 'Título 4';
+}

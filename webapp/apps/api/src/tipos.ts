@@ -9,6 +9,7 @@ import type { LinhaUsuario } from './nucleo/moodle';
 import type { ArmazemSessoes, DadosSessao } from './nucleo/sessao';
 import type { Permissoes } from './nucleo/permissoes';
 import type { RegistroAuditoria } from './nucleo/auditoria';
+import type { CargaDeDocumentos } from './nucleo/documentos/carga';
 import type { MotorPdf } from './nucleo/documentos/pdf/motor';
 
 /**
@@ -68,6 +69,8 @@ declare module 'fastify' {
     deps: Dependencias;
     /** Gerador de PDF do processo (Chromium sob demanda, fila limitada). */
     motorPdf: MotorPdf;
+    /** Cache de sanitizados, vagas e tetos por pessoa das páginas pesadas de documento. */
+    cargaDocumentos: CargaDeDocumentos;
   }
 
   interface FastifyRequest {

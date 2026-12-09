@@ -270,3 +270,46 @@ export function montarBarra(
     destino.appendChild(span);
   }
 }
+
+const NOMES_ALINHAMENTO: Record<string, string> = {
+  '': 'Alinhar à esquerda',
+  center: 'Centralizar',
+  right: 'Alinhar à direita',
+  justify: 'Justificar',
+};
+
+/**
+ * Nomes acessíveis da barra depois do new Quill() (web-09). O Picker do
+ * Quill troca cada <select> por <span class="ql-picker"> e copia os
+ * atributos para esse span, que não tem papel; o controle de verdade (o
+ * .ql-picker-label, role="button") ficava sem nome — o leitor de tela lia
+ * "Arial", "8pt", "Normal" ou nada (cor, fundo, alinhamento). Aqui o nome do
+ * select vai para o rótulo, cada item ganha o seu e a caixa de link ganha
+ * rótulo e um exemplo em português no lugar do "https://quilljs.com".
+ */
+export function nomearControles(barra: HTMLElement, editor: HTMLElement): void {
+  for (const picker of barra.querySelectorAll<HTMLElement>('.ql-picker')) {
+    const nome = picker.getAttribute('aria-label') ?? picker.getAttribute('title') ?? '';
+    const rotulo = picker.querySelector<HTMLElement>('.ql-picker-label');
+    if (rotulo && nome) {
+      rotulo.setAttribute('aria-label', nome);
+      rotulo.setAttribute('aria-haspopup', 'listbox');
+      rotulo.title = picker.getAttribute('title') ?? nome;
+    }
+    for (const item of picker.querySelectorAll<HTMLElement>('.ql-picker-item')) {
+      const valor = item.getAttribute('data-value') ?? '';
+      let texto = item.getAttribute('data-label') ?? '';
+      if (picker.classList.contains('ql-header')) texto = valor ? `Título ${valor}` : 'Normal';
+      else if (picker.classList.contains('ql-align')) texto = NOMES_ALINHAMENTO[valor] ?? valor;
+      else if (picker.classList.contains('ql-color') || picker.classList.contains('ql-background'))
+        texto = valor || 'Padrão';
+      if (texto) item.setAttribute('aria-label', texto);
+    }
+  }
+  const campoLink = editor.querySelector<HTMLInputElement>('.ql-tooltip input[type="text"]');
+  if (campoLink) {
+    campoLink.setAttribute('aria-label', 'Endereço do link');
+    campoLink.setAttribute('data-link', 'https://exemplo.org.br');
+    campoLink.placeholder = 'https://exemplo.org.br';
+  }
+}

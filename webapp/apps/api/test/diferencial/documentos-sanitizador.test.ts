@@ -219,6 +219,21 @@ describe('url e style × PHP', () => {
   });
 });
 
+/**
+ * D25 (seg-02): o porte recusa no style o que busca ou desenha imagem sem
+ * url() (image-set(), cross-fade(), element(), image(), src()) e qualquer
+ * "data:"; o PHP ainda aceita (correção pendente, docs/piloto-intranet.md
+ * §11, item 18). A divergência é a única aceita: aplicada ao resultado do PHP,
+ * os dois têm de ficar iguais — qualquer outra diferença continua falhando.
+ */
+function comD25(nos: NoJson[]): NoJson[] {
+  return nos.map((n) =>
+    n.t === 'e'
+      ? { ...n, a: n.a.filter(([nome, v]) => nome !== 'style' || estiloPermitido(v) !== ''), c: comD25(n.c) }
+      : n,
+  );
+}
+
 describe('caminhada (walk/attrs) sobre a MESMA árvore × PHP', () => {
   const entradas = [...CORPUS_HTML.map((c) => c.html), ...livres, ...estaveis];
 
@@ -232,7 +247,7 @@ describe('caminhada (walk/attrs) sobre a MESMA árvore × PHP', () => {
       depois.push(exportarArvore(corpo));
     }
     const [php] = consultarPhp<NoJson[][]>([{ tipo: 'htmlWalk', arvores: antes }]);
-    expect(primeiraDiferenca(entradas, depois, php!)).toBeNull();
+    expect(primeiraDiferenca(entradas, depois, php!.map(comD25))).toBeNull();
   });
 });
 

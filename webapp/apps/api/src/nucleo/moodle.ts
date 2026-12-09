@@ -249,16 +249,15 @@ export async function provisionarDoMoodle(
   }
 
   const email = m.email || (await emailSubstituto(db, m.username, '@moodle.local'));
-  const [res] = await db.insert(users).values({
-    name: m.fullname || m.username,
-    username: m.username,
-    email,
-    passwordHash: null,
-    isAdmin: false,
-    active: true,
-    authSource: 'moodle',
-    moodleUserId: m.id,
-  });
+  // SQL com as colunas nomeadas, e não db.insert(users): o Drizzle lista TODAS
+  // as colunas (com DEFAULT nas não informadas), e o usuário do banco do Node
+  // só tem INSERT nestas — nunca em is_admin nem nas do 2FA (pdf-06,
+  // deploy/vps/mariadb/webapp-privilegios.txt). is_admin fica no padrão (0).
+  const [res] = (await db.execute(sql`
+    INSERT INTO users (name, username, email, password_hash, active, auth_source, moodle_user_id)
+    VALUES (${m.fullname || m.username}, ${m.username}, ${email}, NULL, 1, 'moodle', ${m.id})`)) as unknown as [
+    { insertId: number },
+  ];
   const [novo] = await db.select().from(users).where(eq(users.id, res.insertId)).limit(1);
   return { ok: true, usuario: novo!, criado: true, vinculadoAgora: null };
 }

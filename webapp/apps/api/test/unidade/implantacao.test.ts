@@ -138,3 +138,30 @@ describe('Nginx do app novo (deploy/vps/nginx/unificar-app.conf)', () => {
     expect(conf).not.toMatch(/Content-Security-Policy/i);
   });
 });
+
+describe('achados da 1ª verificação do piloto no deploy', () => {
+  it('pdf-01: dentro do cgroup, o OOM escolhe o renderizador, não o Node; e a morte de um renderizador não para a unit', () => {
+    const unit = ler('systemd/unificar-webapp.service');
+    const adj = Number(/^OOMScoreAdjust=(-?\d+)$/m.exec(unit)?.[1]);
+    // o Chromium sobe os renderizadores para 300 ou mais
+    expect(adj).toBeLessThan(300);
+    expect(adj).toBeGreaterThan(0); // e, numa falta da máquina, ainda antes do MariaDB e do PHP (0)
+    expect(unit).toMatch(/^OOMPolicy=continue$/m);
+  });
+
+  it('pdf-07: o publicar confere o gerador de PDF e o Nginx não expõe a conferência', () => {
+    expect(ler('publicar.sh')).toContain(
+      'webapp_conferir_pdf "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/pdf"',
+    );
+    expect(ler('lib/webapp.sh')).toMatch(/^webapp_conferir_pdf\(\) \{/m);
+    expect(ler('nginx/unificar-app.conf')).toMatch(/location = \/app\/api\/healthz\/pdf \{\s*return 404;/);
+    expect(ler('smoke-test.sh')).toContain('--app-porta');
+  });
+
+  it('pdf-08: mapas de código gerados "hidden", fora da versão publicada e negados no Nginx', () => {
+    const vite = readFileSync(new URL('../../../web/vite.config.ts', import.meta.url), 'utf8');
+    expect(vite).toMatch(/sourcemap: 'hidden'/);
+    expect(ler('lib/webapp.sh')).toContain('find "$trab/web" -type f -name \'*.map\' -delete');
+    expect(ler('nginx/unificar-app.conf')).toMatch(/location ~ \\\.map\$ \{\s*return 404;/);
+  });
+});

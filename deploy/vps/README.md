@@ -1135,8 +1135,10 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
   Chromium cria (o ensaio conferiu nos processos);
 - `MemoryHigh=1G`, `MemoryMax=1536M` (Node + Chromium; `.env`),
   `TasksMax=512`, `LimitCORE=0` (core dump teria dados de saúde),
-  `OOMScoreAdjust=300` (num aperto da máquina, morre antes do MariaDB e do
-  PHP), `CPUWeight=50`;
+  `OOMScoreAdjust=100` (num aperto da máquina, morre antes do MariaDB e do
+  PHP; dentro do cgroup, o renderizador do Chromium — que fica em 300 ou
+  mais — morre antes do Node), `OOMPolicy=continue` (a morte de um
+  renderizador não para a unit), `CPUWeight=50`;
 - com o Moodle desligado no `webapp.env`, `IPAddressDeny=any` +
   `IPAddressAllow=localhost`: o Node não fala com nada fora da máquina;
 - de fora, de propósito (motivo na unit): `MemoryDenyWriteExecute` (o JIT do
@@ -1211,9 +1213,13 @@ Com `WEBAPP=1` no `publicar.conf`, o `unificar-publicar` ganha dois passos:
 **2b** constrói `versoes/<commit>` ANTES de tocar em qualquer coisa (build
 quebrado = nada publicado, nem o PHP; versão já construída é reaproveitada) e
 confere que o Chromium que ela pede está instalado; **7b**, depois do PHP,
-troca o link `atual`, reinicia o `unificar-webapp` e espera o `/healthz` —
-se não subir, o link volta para a versão anterior e o serviço é reiniciado
-nela. O smoke test do fim ganha `--app`. O Node nunca migra banco.
+troca o link `atual`, reinicia o `unificar-webapp` e espera o `/healthz` E a
+conferência do gerador de PDF (`/app/api/healthz/pdf`, só no loopback: abre o
+Chromium com o sandbox e gera uma página) — se um dos dois falhar, o link
+volta para a versão anterior e o serviço é reiniciado nela. O smoke test do
+fim ganha `--app --app-porta`. O Node nunca migra banco. Os mapas de código
+(`*.map`) do build ficam fora da versão publicada (e o Node e o Nginx os
+negam).
 
 - **Só o PHP desta vez**: `unificar-publicar --sem-webapp`.
 - **Voltar o app novo**: `unificar-publicar --ref <commit anterior>` (a
@@ -1268,7 +1274,7 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 |---|---|
 | e2e do Playwright (os 40 testes do `pnpm e2e`, `E2E_URL`) | as telas da Intranet e dos layouts, o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` 404 pelo domínio e (com `--app-porta`) o gerador de PDF de verdade no loopback, nenhum `.map` servido |
 | isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts` e em nenhuma outra pasta; o banco recusa RH e o conteúdo dos documentos |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
 | canal sem rastro × error_log | 413 (corpo > 1 MB) e 502 (Node derrubado de propósito) no canal: nada no error_log nem no access log; os controles na rota comum aparecem |

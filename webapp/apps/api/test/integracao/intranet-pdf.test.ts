@@ -486,6 +486,25 @@ describe('imagens do layout no PDF', () => {
   }, 60_000);
 });
 
+describe('token longo sem ponto de quebra (pdf-04)', () => {
+  it('não alarga a moldura nem corta as linhas à direita no PDF do servidor', async () => {
+    const comum = (marca: string) =>
+      `<p>Texto corrido de um parágrafo comum, com palavras de tamanho normal, conforme o protocolo ` +
+      `institucional vigente e as orientações da comissão ${marca}</p>`;
+    const token = 'Q'.repeat(200);
+    const id = await criarDocumento({
+      conteudoHtml: `${comum('ALFAFIM')}<p>Protocolo: https://sei.exemplo.gov.br/sei/controlador.php?id=${token}</p>${comum('BETAFIM')}`,
+    });
+    const r = await pedirPdf(amb, admin, id);
+    expect(r.statusCode).toBe(200);
+    const texto = (await textoPorPagina(r.rawPayload)).join('\n');
+    // com o defeito, o fim dos dois parágrafos comuns e o fim do token ficavam fora da folha
+    expect(texto).toContain('ALFAFIM');
+    expect(texto).toContain('BETAFIM');
+    expect(texto.replace(/[^Q]/g, '').length).toBe(200);
+  }, 60_000);
+});
+
 describe('limites', () => {
   it('imagem de 20 000 × 20 000 → 422 antes de abrir o navegador', async () => {
     // PNG com o cabeçalho IHDR declarando 20000×20000 (o image-size lê só o cabeçalho)
@@ -503,11 +522,29 @@ describe('limites', () => {
     const r = await pedirPdf(amb, admin, id);
     expect(r.statusCode).toBe(422);
     expect(r.json()).toEqual({ erro: 'pdf_imagens', mensagem: MENSAGENS_INTRANET.pdfImagensGrandes });
+
+    // seg-02: a mesma imagem por outros caminhos — style com image-set (sai no sanitizador) e o
+    // CSS adicional do layout com %XX no base64 (contado pela conferência) — também não chega ao Chromium
+    const b64 = png.toString('base64');
+    const viaStyle = await criarDocumento({
+      conteudoHtml: `<p style="background-image:image-set('data:image/png;x=y;base64,${b64}' 1x)">x</p>`,
+    });
+    const rs = await pedirPdf(amb, admin, viaStyle);
+    expect(rs.statusCode).toBe(200);
+    const escapado = `%${b64.charCodeAt(0).toString(16)}${b64.slice(1)}`;
+    const layoutCss = await criarLayout({
+      customCss: `.doc-content{background:url('data:image/png;base64,${escapado}')}`,
+    });
+    const viaCss = await criarDocumento({ layoutId: layoutCss, conteudoHtml: '<p>x</p>' });
+    const rc = await pedirPdf(amb, admin, viaCss);
+    expect(rc.statusCode).toBe(422);
+    expect(rc.json()).toEqual({ erro: 'pdf_imagens', mensagem: MENSAGENS_INTRANET.pdfImagensGrandes });
   });
 
   it('tempo máximo: documento pesado → 503 no prazo, e o motor se recupera', async () => {
     const lento = await montarAmbiente({
-      extra: { UPLOADS_DIR: uploads, PDF_SEM_SANDBOX: '1', PDF_TEMPO_MAX_MS: '1500' },
+      // PDF_HTML_MAX_MB alto: aqui se quer o documento pesado CHEGANDO ao navegador (o prazo)
+      extra: { UPLOADS_DIR: uploads, PDF_SEM_SANDBOX: '1', PDF_TEMPO_MAX_MS: '1500', PDF_HTML_MAX_MB: '50' },
     });
     try {
       await limparTentativas(lento.deps);

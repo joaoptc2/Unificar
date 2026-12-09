@@ -48,10 +48,22 @@ async function consulta(q: ReturnType<typeof sql>): Promise<Linha[]> {
 const textos = (r: RespostaPhp) =>
   r.avisos.map((a) => `${a.tipo}: ${a.texto.replace(/<[^>]+>/g, '').trim()}`);
 
+/**
+ * A data de hoje (± dias) no fuso do PHP (America/Sao_Paulo), e não no do
+ * processo: num contêiner em UTC, entre 0 h e 3 h os dois dias diferem e o
+ * PHP recusava a tentativa "de hoje" como data futura (falha que dependia do
+ * horário em que a suíte rodava).
+ */
 function dia(deslocamento: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + deslocamento);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const v = (t: string) => Number(p.find((x) => x.type === t)!.value);
+  const d = new Date(Date.UTC(v('year'), v('month') - 1, v('day') + deslocamento));
+  return d.toISOString().slice(0, 10);
 }
 
 beforeAll(async () => {

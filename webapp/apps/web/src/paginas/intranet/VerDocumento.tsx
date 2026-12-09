@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { VisualizacaoDocumento, type ModoPagina } from '@unificar/shared';
+import { VisualizacaoDocumento, inteiroPhp, type ModoPagina } from '@unificar/shared';
 import { api, PREFIXO_API } from '../../api';
 import { ComSessao, TelaSimples } from '../../componentes/ComSessao';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
@@ -22,7 +22,8 @@ import { mensagemDoErro, useBaixarPdf } from './pdf';
 export function VerDocumento({ modo }: { modo: ModoPagina }) {
   const id = Number(useParams().id);
   const [params] = useSearchParams();
-  const v = Math.trunc(Number(params.get('v') ?? '0')) || 0;
+  // (int) $_GET['v'] do PHP: os links antigos redirecionados (§3.6) trazem o v como veio (fid-06)
+  const v = inteiroPhp(params.get('v') ?? undefined);
   return <ComSessao>{() => <Conteudo id={id} modo={modo} v={v} />}</ComSessao>;
 }
 

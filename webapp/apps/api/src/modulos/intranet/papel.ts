@@ -3,11 +3,10 @@
  * modules/intranet/pages/render.php (R48-R53) — e as amostras das
  * pré-visualizações de layout (R58, R97).
  */
-import { and, eq } from 'drizzle-orm';
-import type { FastifyRequest } from 'fastify';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { intraDocumentVersions, intraDocuments, users, type Db } from '@unificar/db';
 import {
-  sanitizarHtml,
   trimPhp,
   type CapaPapel,
   type LayoutDocumento,
@@ -16,9 +15,9 @@ import {
 } from '@unificar/documentos';
 import { MENSAGENS_INTRANET, type ModoPagina } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
-import { layoutOuPadrao, type LinhaLayout } from '../../nucleo/documentos/layouts';
+import { Lotado } from '../../nucleo/documentos/carga';
+import { acharLayout, layoutOuPadrao, type LinhaLayout } from '../../nucleo/documentos/layouts';
 import { dataBr } from '../../nucleo/documentos/pagina';
-import { capaDo } from './regras';
 
 export type LinhaDocumento = typeof intraDocuments.$inferSelect;
 
@@ -51,90 +50,298 @@ export async function acharDocumento(db: Db, id: number): Promise<LinhaDocumento
   return d ?? null;
 }
 
+/**
+ * As colunas do documento SEM o conteúdo e a capa (até 16 MB cada), e os
+ * tamanhos dos dois. A leitura do papel, da cópia pública e do editor parte
+ * daqui: o conteúdo só é lido do banco quando a versão ainda não está no
+ * cache de sanitizados (seg-03, pdf-03).
+ */
+const COLUNAS_LEVES = {
+  id: intraDocuments.id,
+  title: intraDocuments.title,
+  layoutId: intraDocuments.layoutId,
+  coverLayoutId: intraDocuments.coverLayoutId,
+  fontFamily: intraDocuments.fontFamily,
+  fontSize: intraDocuments.fontSize,
+  status: intraDocuments.status,
+  isPublic: intraDocuments.isPublic,
+  publicToken: intraDocuments.publicToken,
+  currentVersion: intraDocuments.currentVersion,
+  createdBy: intraDocuments.createdBy,
+  updatedBy: intraDocuments.updatedBy,
+  createdAt: intraDocuments.createdAt,
+  updatedAt: intraDocuments.updatedAt,
+  bytesConteudo: sql<number>`COALESCE(OCTET_LENGTH(${intraDocuments.contentHtml}), 0)`.mapWith(Number),
+  bytesCapa: sql<number>`COALESCE(OCTET_LENGTH(${intraDocuments.coverHtml}), 0)`.mapWith(Number),
+};
+
+export type DocumentoLeve = Omit<LinhaDocumento, 'contentHtml' | 'coverHtml'> & {
+  bytesConteudo: number;
+  bytesCapa: number;
+};
+
+export async function acharDocumentoLeve(db: Db, onde: SQL): Promise<DocumentoLeve | null> {
+  const [d] = await db.select(COLUNAS_LEVES).from(intraDocuments).where(onde).limit(1);
+  return d ?? null;
+}
+
+export const porId = (id: number): SQL => eq(intraDocuments.id, id);
+
 /** Nome de updated_by, senão de created_by; '' se nenhum (render.php:138). */
-export async function autorDo(db: Db, doc: LinhaDocumento): Promise<string> {
+export async function autorDo(db: Db, doc: Pick<LinhaDocumento, 'updatedBy' | 'createdBy'>): Promise<string> {
   const id = doc.updatedBy ?? doc.createdBy;
   if (id === null) return '';
   const [u] = await db.select({ nome: users.name }).from(users).where(eq(users.id, id)).limit(1);
   return u?.nome ?? '';
 }
 
-export interface DocumentoParaPapel {
-  doc: LinhaDocumento;
+/** Um texto grande do documento (conteúdo ou capa): a chave da versão no cache e como lê-lo. */
+interface TextoDoDocumento {
+  chave: string;
+  bytes: number;
+  ler: () => Promise<string>;
+}
+
+const lerColuna = async (
+  db: Db,
+  coluna: 'contentHtml' | 'coverHtml',
+  onde: SQL,
+  tabela: 'doc' | 'versao',
+) => {
+  const t = tabela === 'doc' ? intraDocuments : intraDocumentVersions;
+  const [r] = await db.select({ v: t[coluna] }).from(t).where(onde).limit(1);
+  return r?.v ?? '';
+};
+
+/** Conteúdo e capa da versão ATUAL (a linha de intra_documents). */
+export function textosAtuais(
+  db: Db,
+  doc: DocumentoLeve,
+): { conteudo: TextoDoDocumento; capa: TextoDoDocumento } {
+  const base = `${doc.id}:${doc.currentVersion}:${doc.updatedAt}`;
+  return {
+    conteudo: {
+      chave: `d:${base}:${doc.bytesConteudo}`,
+      bytes: doc.bytesConteudo,
+      ler: () => lerColuna(db, 'contentHtml', porId(doc.id), 'doc'),
+    },
+    capa: {
+      chave: `dc:${base}:${doc.bytesCapa}`,
+      bytes: doc.bytesCapa,
+      ler: () => lerColuna(db, 'coverHtml', porId(doc.id), 'doc'),
+    },
+  };
+}
+
+export interface PapelResolvido {
+  doc: DocumentoLeve;
   titulo: string;
   versao: number;
   layout: LinhaLayout;
-  opcoes: OpcoesPapel;
+  capaLayoutId: number | null;
+  fonte: string | null;
+  tamanho: string | null;
+  conteudo: TextoDoDocumento;
+  capa: TextoDoDocumento;
 }
 
 /**
- * render.php:84-125 — permissão do modo, existência, versão pedida (exige
- * history.view; inexistente = a atual, sem aviso), layout (nenhum → 500),
- * conteúdo e capa sanitizados na saída.
+ * render.php:84-118 — permissão do modo, existência, versão pedida (exige
+ * history.view; inexistente = a atual, sem aviso) e layout (nenhum → 500).
+ * Não lê o conteúdo: a visualização (metadados) para aqui.
  */
-export async function documentoParaPapel(
+export async function resolverPapel(
   req: FastifyRequest,
   id: number,
   modo: ModoPagina,
   versaoPedida: number,
-): Promise<DocumentoParaPapel> {
+): Promise<PapelResolvido> {
   const { db } = req.server.deps.banco;
   await exigirNaIntranet(req, modo === 'imprimir' ? 'documents.export' : 'documents.view');
-  const doc = await acharDocumento(db, id);
+  const doc = await acharDocumentoLeve(db, porId(id));
   if (!doc) throw naoEncontrado(MENSAGENS_INTRANET.documentoNaoEncontrado);
+  return resolverVersao(req, doc, versaoPedida);
+}
 
-  let titulo = doc.title;
-  let conteudo = doc.contentHtml ?? '';
-  let versao = doc.currentVersion;
-  let layoutId = doc.layoutId;
-  let capa: CapaPapel | null = await capaDo(db, doc);
-  let fonte = doc.fontFamily;
-  let tamanho = doc.fontSize;
+async function resolverVersao(
+  req: FastifyRequest,
+  doc: DocumentoLeve,
+  versaoPedida: number,
+): Promise<PapelResolvido> {
+  const { db } = req.server.deps.banco;
+  const atuais = textosAtuais(db, doc);
+  let r: Omit<PapelResolvido, 'layout'> & { layoutId: number | null } = {
+    doc,
+    titulo: doc.title,
+    versao: doc.currentVersion,
+    layoutId: doc.layoutId,
+    capaLayoutId: doc.coverLayoutId,
+    fonte: doc.fontFamily,
+    tamanho: doc.fontSize,
+    conteudo: atuais.conteudo,
+    capa: atuais.capa,
+  };
 
   if (versaoPedida > 0 && versaoPedida !== doc.currentVersion) {
     await exigirNaIntranet(req, 'history.view');
+    const t = intraDocumentVersions;
     const [v] = await db
-      .select()
-      .from(intraDocumentVersions)
-      .where(
-        and(eq(intraDocumentVersions.documentId, doc.id), eq(intraDocumentVersions.version, versaoPedida)),
-      )
+      .select({
+        id: t.id,
+        title: t.title,
+        version: t.version,
+        layoutId: t.layoutId,
+        coverLayoutId: t.coverLayoutId,
+        fontFamily: t.fontFamily,
+        fontSize: t.fontSize,
+        bytesConteudo: sql<number>`COALESCE(OCTET_LENGTH(${t.contentHtml}), 0)`.mapWith(Number),
+        bytesCapa: sql<number>`COALESCE(OCTET_LENGTH(${t.coverHtml}), 0)`.mapWith(Number),
+      })
+      .from(t)
+      .where(and(eq(t.documentId, doc.id), eq(t.version, versaoPedida)))
       .limit(1);
     if (v) {
-      titulo = v.title;
-      conteudo = v.contentHtml ?? '';
-      versao = v.version;
-      layoutId = v.layoutId ?? layoutId;
-      capa = await capaDo(db, v);
-      fonte = v.fontFamily;
-      tamanho = v.fontSize;
+      const daVersao = eq(t.id, v.id);
+      r = {
+        ...r,
+        titulo: v.title,
+        versao: v.version,
+        // render.php:109: versão sem layout herda o do documento
+        layoutId: v.layoutId ?? r.layoutId,
+        capaLayoutId: v.coverLayoutId,
+        fonte: v.fontFamily,
+        tamanho: v.fontSize,
+        // as versões não mudam depois de gravadas: a chave é a linha
+        conteudo: {
+          chave: `v:${v.id}:${v.bytesConteudo}`,
+          bytes: v.bytesConteudo,
+          ler: () => lerColuna(db, 'contentHtml', daVersao, 'versao'),
+        },
+        capa: {
+          chave: `vc:${v.id}:${v.bytesCapa}`,
+          bytes: v.bytesCapa,
+          ler: () => lerColuna(db, 'coverHtml', daVersao, 'versao'),
+        },
+      };
     }
   }
 
-  const layout = await layoutOuPadrao(db, layoutId);
+  const layout = await layoutOuPadrao(db, r.layoutId);
   if (!layout) throw new Recusa(500, 'sem_layout', MENSAGENS_INTRANET.nenhumLayoutCadastrado);
+  const { layoutId: _l, ...resto } = r;
+  return { ...resto, layout };
+}
 
-  // Defesa em profundidade: sanitiza também na saída (conteúdo antigo/importado).
+/** Conteúdo sanitizado pelo cache (a mesma versão é sanitizada uma vez só). */
+export function sanitizadoDo(req: FastifyRequest, texto: TextoDoDocumento): Promise<string> {
+  if (texto.bytes === 0) return Promise.resolve('');
+  return req.server.cargaDocumentos.cache.obter(texto.chave, texto.ler);
+}
+
+/** Capa sanitizada (intra_cover_for: o texto aparado; vazio e sem layout = sem capa). */
+export async function capaSanitizada(
+  req: FastifyRequest,
+  coverLayoutId: number | null,
+  texto: TextoDoDocumento,
+): Promise<CapaPapel | null> {
+  const { db } = req.server.deps.banco;
+  const layout = coverLayoutId ? await acharLayout(db, coverLayoutId) : null;
+  const html =
+    texto.bytes === 0
+      ? ''
+      : await req.server.cargaDocumentos.cache.obter(texto.chave, async () => trimPhp(await texto.ler()));
+  if (layout === null && html === '') return null;
+  return { layout, html };
+}
+
+/**
+ * Reserva de carga de um documento grande (conteúdo + capa acima de
+ * PAPEL_PESADO_KB): teto por pessoa e vaga. A reserva vale até a resposta
+ * terminar (a resposta inteira fica na memória até sair pelo socket).
+ */
+export async function reservarCarga(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  chavePessoa: string,
+  bytes: number,
+): Promise<void> {
+  let liberar: () => void;
+  try {
+    liberar = await req.server.cargaDocumentos.reservar(chavePessoa, bytes);
+  } catch (e) {
+    if (e instanceof Lotado) {
+      const { ocupadas, naFila } = req.server.cargaDocumentos.vagas.estado();
+      req.log.warn({ motivo: e.motivo, bytes, ocupadas, naFila }, 'documento grande recusado: lotado');
+      reply.header('retry-after', '5');
+      throw new Recusa(503, 'ocupado', MENSAGENS_INTRANET.documentoOcupado);
+    }
+    throw e;
+  }
+  reply.raw.once('finish', liberar);
+  reply.raw.once('close', liberar);
+}
+
+export interface DocumentoParaPapel extends PapelResolvido {
+  opcoes: OpcoesPapel;
+}
+
+/** As opções do papel: conteúdo e capa sanitizados (D2/R51, pelo cache) e os metadados. */
+export async function opcoesDoPapel(req: FastifyRequest, p: PapelResolvido): Promise<OpcoesPapel> {
+  const { db } = req.server.deps.banco;
+  const [conteudoHtml, capa, autor] = await Promise.all([
+    sanitizadoDo(req, p.conteudo),
+    capaSanitizada(req, p.capaLayoutId, p.capa),
+    autorDo(db, p.doc),
+  ]);
   const meta: MetaPapel = {
-    title: titulo,
-    author: await autorDo(db, doc),
-    date: dataBr(doc.updatedAt),
-    version: versao,
+    title: p.titulo,
+    author: autor,
+    date: dataBr(p.doc.updatedAt),
+    version: p.versao,
   };
   return {
+    titulo: p.titulo,
+    layout: p.layout,
+    conteudoHtml,
+    capa: capa ? { layout: capa.layout ?? null, html: capa.html ?? '' } : null,
+    fonte: p.fonte,
+    tamanho: p.tamanho,
+    meta,
+  };
+}
+
+/**
+ * render.php:84-125 — resolverPapel + reserva de carga (documento grande) +
+ * conteúdo e capa sanitizados na saída (pelo cache).
+ */
+export async function documentoParaPapel(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  id: number,
+  modo: ModoPagina,
+  versaoPedida: number,
+): Promise<DocumentoParaPapel> {
+  const p = await resolverPapel(req, id, modo, versaoPedida);
+  await reservarCarga(req, reply, `pessoa:${autenticado(req).usuario.id}`, p.conteudo.bytes + p.capa.bytes);
+  return { ...p, opcoes: await opcoesDoPapel(req, p) };
+}
+
+/** A cópia pública: o documento já achado pelo token, sempre a versão ATUAL (R56). */
+export async function papelPublico(req: FastifyRequest, doc: DocumentoLeve): Promise<PapelResolvido> {
+  const { db } = req.server.deps.banco;
+  const atuais = textosAtuais(db, doc);
+  const layout = await layoutOuPadrao(db, doc.layoutId);
+  if (!layout) throw new Recusa(500, 'sem_layout', MENSAGENS_INTRANET.nenhumLayoutCadastrado);
+  return {
     doc,
-    titulo,
-    versao,
+    titulo: doc.title,
+    versao: doc.currentVersion,
     layout,
-    opcoes: {
-      titulo,
-      layout,
-      conteudoHtml: sanitizarHtml(conteudo),
-      capa: capa ? { layout: capa.layout ?? null, html: sanitizarHtml(capa.html ?? '') } : null,
-      fonte,
-      tamanho,
-      meta,
-    },
+    capaLayoutId: doc.coverLayoutId,
+    fonte: doc.fontFamily,
+    tamanho: doc.fontSize,
+    conteudo: atuais.conteudo,
+    capa: atuais.capa,
   };
 }
 

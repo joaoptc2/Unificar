@@ -139,6 +139,63 @@ const CONTEUDO =
   '<table><tbody><tr><td colspan="2">a</td></tr><tr><td>b</td><td>c</td></tr></tbody></table>' +
   '<p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="></p>';
 
+describe('ramos do papel sem outro teste (fid-02): autor, data e layout herdado', () => {
+  it('autor de updated_by, data do updated_at e versão sem layout herdando o do documento — o mesmo papel do PHP', async () => {
+    const db = amb.deps.banco.db;
+    const outra = await criarUsuario(db, { username: `${P}outra`, hash: null, nome: 'Outra Pessoa G' });
+    const [a5] = await db.insert(intraLayouts).values({
+      name: `${P}A5`,
+      kind: 'page',
+      pageSize: 'A5',
+      orientation: 'portrait',
+      footerHtml: '<p>{{autor}}|{{data}}|v{{versao}}</p>',
+    });
+    const [d] = await db.insert(intraDocuments).values({
+      title: `${P}Ramos do papel`,
+      layoutId: a5.insertId,
+      contentHtml: '<p>versão dois</p>',
+      publicToken: [...crypto.getRandomValues(new Uint8Array(16))]
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join(''),
+      currentVersion: 2,
+      createdBy: pessoaId,
+      updatedBy: outra,
+    });
+    const id = d.insertId;
+    // v1 sem layout (NULL): o papel da v1 usa o layout do documento (render.php:109, M13)
+    await db.insert(intraDocumentVersions).values([
+      {
+        documentId: id,
+        version: 1,
+        title: `${P}Ramos do papel`,
+        layoutId: null,
+        contentHtml: '<p>versão um</p>',
+      },
+      {
+        documentId: id,
+        version: 2,
+        title: `${P}Ramos do papel`,
+        layoutId: a5.insertId,
+        contentHtml: '<p>versão dois</p>',
+      },
+    ]);
+    // data antiga: o papel mostra o updated_at, não a data de hoje (M23)
+    await db.execute(sql`UPDATE intra_documents SET updated_at = '2020-03-04 10:00:00' WHERE id = ${id}`);
+
+    for (const v of [0, 1]) {
+      const html = await papelTs(`/intranet/documentos/${id}/pagina${v ? `?v=${v}` : ''}`);
+      // autor = updated_by antes de created_by (render.php:121, M14)
+      expect(html).toContain(`<p>Outra Pessoa G|04/03/2020|v${v || 2}</p>`);
+      expect(html).toContain('@page { size: 148mm 210mm; margin: 0; }');
+      mesmoHtml(
+        html,
+        await papelPhp(cliente, `index.php?m=intranet&page=view&id=${id}${v ? `&v=${v}` : ''}`),
+        `ramos v${v}`,
+      );
+    }
+  });
+});
+
 describe('gravado pelo app novo → aberto e renderizado pelo PHP com o mesmo HTML', () => {
   let id: number;
   let token: string;

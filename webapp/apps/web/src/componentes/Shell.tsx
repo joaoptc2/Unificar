@@ -5,9 +5,17 @@
  *
  * Os módulos já migrados abrem aqui dentro (React Router); os que ainda
  * vivem no PHP são links normais para lá. Os menus abrem por estado do
- * React — sem o JavaScript do Bootstrap.
+ * React — sem o JavaScript do Bootstrap, mas com o comportamento dele
+ * (web-08): Esc e clique fora fecham o menu do usuário e o do topo, e o
+ * lateral do celular é um diálogo (role="dialog", aria-modal) com o foco
+ * dentro, Esc para fechar e o foco devolvido ao botão.
+ *
+ * Sessão (web-01, web-02, web-07): sem /me na memória, a falha leva à
+ * entrada (com a volta) ou à página de erro; com o /me na memória, uma
+ * falha da busca em segundo plano mostra a faixa de sessão e NÃO desmonta a
+ * tela (o editor, com o texto digitado).
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResposta, ModuloNoMenu } from '@unificar/shared';
@@ -17,6 +25,14 @@ import { Avisos } from '../avisos';
 import { useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
 import { chaveAtiva, menuDaAdministracao, type SecaoLateral } from '../menus';
+import {
+  AVISO_ALTERACOES,
+  comVolta,
+  confirmarSaida,
+  entradaComVolta,
+  haAlteracoesNaoSalvas,
+} from '../sessao';
+import { AvisoDeSessao } from './AvisoDeSessao';
 
 export interface ContextoShell {
   me: MeResposta;
@@ -44,7 +60,7 @@ function LinkDeModulo({
 }
 
 export function Shell() {
-  const { data: me, error, isPending } = useMe();
+  const { data: me, error } = useMe();
   const local = useLocation();
   const navegar = useNavigate();
   const cliente = useQueryClient();
@@ -69,18 +85,102 @@ export function Shell() {
     setLateralAberta(false);
   }, [local.pathname]);
 
-  if (error instanceof ErroDaApi && error.status === 401) return <Navigate to="/entrar" replace />;
-  if (error) {
-    return (
-      <div className="container py-5">
-        <div className="alert alert-danger">{error.message}</div>
-      </div>
-    );
-  }
-  if (isPending) return null;
-  if (me.usuario.trocarSenha) return <Navigate to="/trocar-senha" replace />;
+  // Menu do usuário e colapso do topo: Esc fecha (o foco volta ao botão) e
+  // clique fora fecha — como o dropdown do Bootstrap no PHP.
+  const botaoUsuario = useRef<HTMLButtonElement>(null);
+  const areaUsuario = useRef<HTMLLIElement>(null);
+  const areaTopo = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuUsuario && !topoAberto) return;
+    function tecla(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      if (menuUsuario) {
+        setMenuUsuario(false);
+        botaoUsuario.current?.focus();
+      } else {
+        setTopoAberto(false);
+      }
+    }
+    function fora(e: PointerEvent) {
+      const alvo = e.target as Node;
+      if (menuUsuario && !areaUsuario.current?.contains(alvo)) setMenuUsuario(false);
+      if (topoAberto && !areaTopo.current?.contains(alvo)) setTopoAberto(false);
+    }
+    document.addEventListener('keydown', tecla);
+    document.addEventListener('pointerdown', fora);
+    return () => {
+      document.removeEventListener('keydown', tecla);
+      document.removeEventListener('pointerdown', fora);
+    };
+  }, [menuUsuario, topoAberto]);
 
+  // Menu lateral do celular como diálogo: foco dentro ao abrir, Tab preso
+  // nele, Esc fecha e devolve o foco ao botão "Menu do módulo".
+  const botaoLateral = useRef<HTMLButtonElement>(null);
+  const lateral = useRef<HTMLElement>(null);
+  const lateralFoiAberta = useRef(false);
+  useEffect(() => {
+    if (!lateralAberta) {
+      if (lateralFoiAberta.current) botaoLateral.current?.focus();
+      lateralFoiAberta.current = false;
+      return;
+    }
+    lateralFoiAberta.current = true;
+    const caixa = lateral.current;
+    caixa?.querySelector<HTMLElement>('.btn-close')?.focus();
+    function tecla(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setLateralAberta(false);
+        return;
+      }
+      if (e.key !== 'Tab' || !caixa) return;
+      const focaveis = [...caixa.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')].filter(
+        (el) => el.offsetParent !== null,
+      );
+      const primeiro = focaveis[0];
+      const ultimo = focaveis[focaveis.length - 1];
+      if (!primeiro || !ultimo) return;
+      if (e.shiftKey && (document.activeElement === primeiro || !caixa.contains(document.activeElement))) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (
+        !e.shiftKey &&
+        (document.activeElement === ultimo || !caixa.contains(document.activeElement))
+      ) {
+        e.preventDefault();
+        primeiro.focus();
+      }
+    }
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [lateralAberta]);
+
+  if (!me) {
+    // Ainda sem /me na memória (a primeira carga): aqui uma falha decide a tela.
+    if (error instanceof ErroDaApi && error.status === 401)
+      return <Navigate to={entradaComVolta(local)} replace />;
+    if (error) {
+      return (
+        <div className="container py-5">
+          <div className="alert alert-danger">{error.message}</div>
+        </div>
+      );
+    }
+    return null; // carregando
+  }
+  if (me.usuario.trocarSenha) return <Navigate to={comVolta('/trocar-senha', local)} replace />;
+
+  /**
+   * Sair com texto não salvo pergunta ANTES de encerrar a sessão (web-03): no
+   * PHP o Sair é um link e o beforeunload do editor pergunta; Cancelar deixa
+   * a pessoa no editor, com o texto e a sessão.
+   */
   async function sair() {
+    setMenuUsuario(false);
+    if (haAlteracoesNaoSalvas()) {
+      if (!window.confirm(AVISO_ALTERACOES)) return;
+      confirmarSaida();
+    }
     try {
       await api.post('/auth/logout', OkResposta);
     } finally {
@@ -109,8 +209,10 @@ export function Shell() {
         <div className="container-fluid">
           {temLateral && (
             <button
+              ref={botaoLateral}
               className="btn btn-link d-lg-none px-2"
               aria-label="Menu do módulo"
+              aria-expanded={lateralAberta}
               onClick={() => setLateralAberta(true)}
             >
               <i className="bi bi-list fs-4" aria-hidden="true" />
@@ -130,7 +232,7 @@ export function Shell() {
             <span className="navbar-toggler-icon" />
           </button>
 
-          <div className={`collapse navbar-collapse${topoAberto ? ' show' : ''}`}>
+          <div ref={areaTopo} className={`collapse navbar-collapse${topoAberto ? ' show' : ''}`}>
             <ul className="navbar-nav portal-module-nav me-auto">
               {me.modulos
                 .filter((m) => m.noTopo)
@@ -153,11 +255,13 @@ export function Shell() {
             </ul>
 
             <ul className="navbar-nav align-items-lg-center">
-              <li className="nav-item dropdown ms-lg-2">
+              <li ref={areaUsuario} className="nav-item dropdown ms-lg-2">
                 <button
+                  ref={botaoUsuario}
                   type="button"
                   className="nav-link dropdown-toggle d-flex align-items-center gap-2 btn btn-link"
                   aria-expanded={menuUsuario}
+                  aria-haspopup="true"
                   onClick={() => setMenuUsuario((v) => !v)}
                 >
                   <span className="portal-avatar" aria-hidden="true">
@@ -196,9 +300,11 @@ export function Shell() {
         {temLateral && (
           <>
             <aside
+              ref={lateral}
               className={`portal-sidebar offcanvas-lg offcanvas-start${lateralAberta ? ' show' : ''}`}
               tabIndex={-1}
               aria-label={`Menu: ${tituloLateral}`}
+              {...(lateralAberta ? { role: 'dialog', 'aria-modal': true } : {})}
             >
               <div className="offcanvas-header d-lg-none">
                 <strong>{tituloLateral}</strong>
@@ -260,6 +366,7 @@ export function Shell() {
 
         <main className="portal-main">
           <div id="portal-conteudo" className="portal-content">
+            {error && <AvisoDeSessao erro={error} />}
             <Avisos />
             <Outlet context={{ me, modulo } satisfies ContextoShell} />
           </div>
