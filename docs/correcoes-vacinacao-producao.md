@@ -15,8 +15,9 @@ documentados; V11 se resolve por configuração, passo 4.8) e V5 (mantido).
 O app novo (TypeScript) ainda não porta a vacinação: quando a tela migrar, o
 porte segue o **golden de `vacina` regenerado** em 08/12/2026
 ([`tests/caracterizacao/README.md`](../tests/caracterizacao/README.md), seção
-"Vacinação") mais as 8 saídas de `excecoes.json` do ajuste do V10 (mesma
-data), com V3 e V6 registrados em `excecoes.json` nessa hora.
+"Vacinação") mais as 11 saídas de `excecoes.json` do V10 (8 do ajuste da
+integração e 3 da revisão final, mesma data), com V3 e V6 registrados em
+`excecoes.json` nessa hora.
 
 **O que muda no código:**
 

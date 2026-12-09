@@ -269,7 +269,8 @@ test('a mesma digitação nos dois editores grava o mesmo HTML', async () => {
   expect(a.public_token).toMatch(/^[a-f0-9]{32}$/);
   expect(b.public_token).toMatch(/^[a-f0-9]{32}$/);
 
-  // C — no app novo, só com fontes de uma palavra (para o teste do PHP sem D22).
+  // C — no app novo, só com fontes de uma palavra (a volta pelo Quill do PHP
+  // sem depender do complemento do D22).
   await app.goto('/app/intranet/editor');
   await app.getByLabel('Título *').fill(doc.c.titulo);
   await digitar(app, editorDoApp(app), false);
@@ -367,19 +368,28 @@ test('nascido no app novo: aberto e editado no PHP; histórico com os dois; de v
   vigia.conferir();
 });
 
-test('D22: o PHP perde a fonte de nome composto ao reabrir; o app novo não', async () => {
+test('D22 e D21 corrigidos nos dois: a fonte de nome composto continua ao reabrir e a barra fica no alto da folha', async () => {
   const { id } = doc.b;
-  const antes = (await linhaDoBanco(id)).content_html;
+  const antes = await linhaDoBanco(id);
   // No app novo, reabrir e salvar não muda nada (já conferido com o A).
   await app.goto(`/app/intranet/editor/${id}`);
   await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
-  expect((await linhaDoBanco(id)).content_html).toBe(antes);
-  // No PHP, o Quill descarta a classe ql-font-times-new-roman ao abrir e
-  // salvar sem mexer grava uma versão sem ela (defeito do PHP, §11).
+  expect((await linhaDoBanco(id)).content_html).toBe(antes.content_html);
+  // No PHP, o Quill descartava a classe ql-font-times-new-roman ao abrir, e
+  // salvar sem mexer gravava uma versão sem ela. Desde 08/12/2026 o
+  // doc-editor.js tem o mesmo complemento da conversão que o app novo.
   await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
-  await expect(editorDoPhp(php).area.locator('.ql-font-times-new-roman')).toHaveCount(0);
-  await salvarNoPhp('Documento salvo — versão v2 registrada.');
-  expect((await linhaDoBanco(id)).content_html).not.toContain('ql-font-times-new-roman');
+  await expect(editorDoPhp(php).area.locator('.ql-font-times-new-roman')).toHaveText(
+    'Trecho com fonte própria.',
+  );
+  // D21, também corrigido no PHP: a barra do editor fica no alto da folha
+  // (antes descia a altura do topo do portal e cobria a primeira linha).
+  await expect(editorDoPhp(php).barra).toHaveCSS('top', '0px');
+  await expect(editorDoApp(app).barra).toHaveCSS('top', '0px');
+  await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+  const depois = await linhaDoBanco(id);
+  expect(depois.content_html).toBe(antes.content_html);
+  expect(depois.current_version).toBe(antes.current_version);
 });
 
 test('publicar num lado e abrir a cópia pública do outro; despublicar fecha as duas', async ({ browser }) => {

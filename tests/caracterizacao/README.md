@@ -114,7 +114,7 @@ regenere e explique no PR.
 
 | golden | casos (com `hoje`) | o quê |
 |---|---|---|
-| `vacina.json` | 2.573 (1.878) | `Vaccine::evaluate` com as 14 vacinas **do seed real** (`sql/modules/rh.sql`, lido do banco: o INSERT da migração 021 e os UPDATE da 022 — calendário por dose da hepatite B e do HPV e anti-HBs obrigatório) × ~50 cenários: sem registro, dispensa, sorologia reagente/não reagente (e antes/depois da última dose, depois de dose extra), doses parciais, esquema completo, dose extra, fora de ordem, registros não verificados, validade informada e calculada nas bordas da janela de alerta (60/180 dias), doses antes do intervalo mínimo, data 0000-00-00, esquema anterior completo sem datas, dois esquemas com sorologia não reagente, vacina inativada, `applies_to_all`. Mais 27 **regras e registros degenerados** (`evaluate/degenerada/*`) para os ramos que o seed não alcança (inclusive calendário por dose fora do formato e sorologia obrigatória sem sorologia associada ou com reforço). `Vaccine::computeDates` (reforço de 1 a 120 meses e próxima dose de 30 a 180 dias × datas difíceis, cada vacina do seed dose 0..n+1, regras degeneradas). `Vaccine::addDays`. **Regenerado em 08/12/2026** com as correções de vacinação aprovadas (ver "Vacinação" em [Comportamentos que parecem bug](#comportamentos-que-parecem-bug-registrados-não-corrigidos)). |
+| `vacina.json` | 2.576 (1.878) | `Vaccine::evaluate` com as 14 vacinas **do seed real** (`sql/modules/rh.sql`, lido do banco: o INSERT da migração 021 e os UPDATE da 022 — calendário por dose da hepatite B e do HPV e anti-HBs obrigatório) × ~50 cenários: sem registro, dispensa, sorologia reagente/não reagente (e antes/depois da última dose, depois de dose extra), doses parciais, esquema completo, dose extra, fora de ordem, registros não verificados, validade informada e calculada nas bordas da janela de alerta (60/180 dias), doses antes do intervalo mínimo, data 0000-00-00, esquema anterior completo sem datas, dois esquemas com sorologia não reagente, vacina inativada, `applies_to_all`. Mais 30 **regras e registros degenerados** (`evaluate/degenerada/*`) para os ramos que o seed não alcança (inclusive calendário por dose fora do formato e sorologia obrigatória sem sorologia associada ou com reforço). `Vaccine::computeDates` (reforço de 1 a 120 meses e próxima dose de 30 a 180 dias × datas difíceis, cada vacina do seed dose 0..n+1, regras degeneradas). `Vaccine::addDays`. **Regenerado em 08/12/2026** com as correções de vacinação aprovadas, e de novo na revisão final do mesmo dia só para receber 3 casos novos (ver "Vacinação" em [Comportamentos que parecem bug](#comportamentos-que-parecem-bug-registrados-não-corrigidos)). |
 | `enf_alerta.json` | 17.514 (0) | `enf_alerta` **exaustivo**: produto cartesiano dos 8 campos que a função lê, nos valores que o banco aceita, com NULL — 3×3×3×3×4×3×3×6 = **17.496 combinações** —, mais 14 casos fora do domínio do banco (texto `'1'`, `2`, `true`, maiúsculas, `'0000-00-00'`) e 4 de chaves ausentes. Distribuição das combinações: 15.274 vermelho, 1.608 amarelo, 560 verde, 54 vazio. |
 | `enfermagem.json` | 387 (306) | `enf_add_dias`, `enf_status`, `enf_derivar` (em memória e sobre a fixture), `enf_contar` (sobre a fixture e, em `enf_contar/memoria/*`, com linhas em memória para os contadores que a fixture não alcança) e `enf_indicadores` (13 meses — de 2026-11 a 2028-02, mais os inválidos 2027-00 e 2027-13 e um sem cirurgias — × as datas em que o resultado muda) sobre a fixture `enf_base` (cirurgias e tentativas fictícias gravadas no banco). |
 | `formula.json` | 197 (0) | `formula_evaluate`: literais (vírgula e ponto decimal, notação científica, hex, muito grande), precedência e associatividade, parênteses, unários, funções (`abs`, `min`, `max`, `round`, `sqrt`, com e sem parênteses), variáveis (ausentes, de tipos variados, maiúsculas), divisão por zero, entradas inválidas e maliciosas (`;`, aspas, `$`, byte nulo, unicode). Mais `formula_validate` e `formula_extract_variables`. |
@@ -419,6 +419,29 @@ referência do 8.4. Ao trocar de versão:
 
 Análise de cada item (alcance em produção, severidade, recomendação e correção proposta): [docs/analise-comportamentos-legado.md](../../docs/analise-comportamentos-legado.md).
 
+> **Corrigidos no PHP em 07 e 08/12/2026** (decisão do dono de 07/12/2026:
+> "Corrija todos os erros de php."): todos os itens que a análise mandava
+> corrigir no PHP. O resumo para o dono — item a item, o que mudou, a
+> migração, as configurações, o que fazer na produção e o que ficou de
+> fora — está em [docs/correcoes-legado.md](../../docs/correcoes-legado.md).
+> Abaixo, cada item corrigido está riscado ou marcado **(corrigido, …)**, e o
+> que continua igual no PHP está marcado **Mantido** ou **Só documentado**
+> (o título da seção ficou o mesmo porque outros documentos apontam para
+> ele). O golden não foi editado: as saídas novas estão em `excecoes.json`
+> (328 casos em 7 alvos), e só o de `vacina` foi regenerado (ver
+> "Vacinação").
+>
+> **Regra para corrigir um destes comportamentos (decisão 37 da análise,
+> item [D12](../../docs/analise-comportamentos-legado.md#verificar-nao-aprova-troca-de-id)):**
+> a correção deve **preservar a dependência de `hoje`** de cada caso — um
+> caso que dependia do relógio continua dependendo, e um que não dependia
+> continua não dependendo —, porque só assim o id, a entrada e o `hoje`
+> ficam iguais e a saída nova cabe em `excecoes.json`. Quando não der (a
+> correção muda a entrada do teste ou o id do caso), a regeneração daquele
+> alvo é aprovada pelo dono **no mesmo PR**, com o motivo e o resumo do
+> golden antigo × novo (quantos casos mudaram, sumiram e apareceram). Ver
+> [Divergência aprovada pelo dono](#divergência-aprovada-pelo-dono).
+
 O golden registra o que o legado faz. Estes pontos merecem decisão do dono
 antes ou durante o porte — cada um tem casos no golden que o porte vai
 reproduzir até alguém aprovar a mudança.
@@ -518,6 +541,18 @@ reproduzir até alguém aprovar a mudança.
 > depois da 3ª inválida (mínimo 90), também não conta — `em_dia` passa a
 > `incompleta 2/3` com `next_due`. Registrados em `excecoes.json` como
 > `bug_corrigido`; o porte segue essas saídas nesses ids.
+>
+> **Revisão final de 08/12/2026, golden regenerado de novo (rodada aprovada)**
+> só para receber **3 casos novos**, porque caso novo não cabe em exceção: a
+> próxima dose quando o catálogo tem os intervalos mínimos mas não o "dia de
+> cada dose" (V10: a data do prazo único passa a respeitar o mínimo desde a
+> dose anterior, inclusive a que não conta, e desde a 1ª). Gerado com o
+> mesmo código que gerou o golden anterior mais o alvo novo: 2.573 → 2.576
+> casos, **nenhum** mudou, nenhum sumiu; novos
+> `evaluate/degenerada/intervalo_minimo_sem_calendario_dose_invalida`,
+> `…_repeticao_na_data_antiga` e `minimo_desde_a_primeira_sem_calendario`.
+> A saída corrigida desses 3 está em `excecoes.json` (`bug_corrigido`), o
+> que soma **11 exceções** de `vacina`.
 
 - ~~**Hepatite B — intervalo da 3ª dose**~~ **(corrigido, V1)**: o seed tinha
   `next_dose_days = 30` para todas as doses intermediárias, e a 3ª dose era
@@ -594,6 +629,8 @@ reproduzir até alguém aprovar a mudança.
 - `enf_indicadores` com mês 13 lança `TypeError` (o `strtotime` devolve false
   e o `lib.php` tem `strict_types`); com mês 0 monta o período invertido
   `2027-00-01` a `2026-12-31` e conta zero cirurgias no mês, sem erro.
+  **Mantido no PHP** (C5, "corrigir só no TS"; os 6 casos `2027-00@*` só
+  ganharam a contagem `encerrado` do C11, em `excecoes.json`).
 
 **Fórmulas (documentos/indicadores)**
 

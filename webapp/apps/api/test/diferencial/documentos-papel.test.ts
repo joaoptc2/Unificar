@@ -303,7 +303,12 @@ describe('catálogos e contas', () => {
   it('editor do PHP (assets/core/doc-editor.js): o CSS das fontes usa o nome limpo como DocLayout::cleanFontName', () => {
     // Linha antiga (gravada antes do cleanFontName): o nome ia cru para o
     // <style> do editor, e "}" fechava a regra e acrescentava outras.
-    const fontes = ['Arial', 'Times New Roman', "x'}body{background:url(//terceiro.exemplo/a.png)}", 'Ação 2'];
+    const fontes = [
+      'Arial',
+      'Times New Roman',
+      "x'}body{background:url(//terceiro.exemplo/a.png)}",
+      'Ação 2',
+    ];
     const estilos: string[] = [];
     const elemento = () => ({
       setAttribute() {},
@@ -533,22 +538,29 @@ describe('renderHtml × renderizarPapel (texto inteiro)', () => {
     const mau = linha({
       header_html: '<img src=x onerror=alert(3)><script>alert(4)</script>{{titulo}}',
       header_height: 10,
-      footer_html: '<a href="javascript:alert(7)" onclick="alert(8)">{{versao}}</a><iframe src="//terceiro.exemplo"></iframe>',
+      footer_html:
+        '<a href="javascript:alert(7)" onclick="alert(8)">{{versao}}</a><iframe src="//terceiro.exemplo"></iframe>',
       footer_height: 8,
       cover_html: '<h1 onmouseover="alert(9)">{{titulo}}</h1><script>alert(10)</script>',
     });
     const casos: { php: Record<string, unknown>; ts: OpcoesPapel }[] = [
       {
-        php: { title: 't', layout: mau, content_html: '<p>x</p>', meta: { date: '1' } },
-        ts: { titulo: 't', layout: paraTs(mau), conteudoHtml: '<p>x</p>', meta: { date: '1' } },
+        php: { title: 't', layout: mau, content_html: '<p>x</p>', meta: { title: 't', date: '1' } },
+        ts: { titulo: 't', layout: paraTs(mau), conteudoHtml: '<p>x</p>', meta: { title: 't', date: '1' } },
       },
       {
-        php: { title: 't', layout: linha({}), content_html: '<p>x</p>', meta: { date: '1' }, cover: { layout: mau, html: '' } },
+        php: {
+          title: 't',
+          layout: linha({}),
+          content_html: '<p>x</p>',
+          meta: { title: 't', date: '1' },
+          cover: { layout: mau, html: '' },
+        },
         ts: {
           titulo: 't',
           layout: paraTs(linha({})),
           conteudoHtml: '<p>x</p>',
-          meta: { date: '1' },
+          meta: { title: 't', date: '1' },
           capa: { layout: paraTs(mau), html: '' },
         },
       },

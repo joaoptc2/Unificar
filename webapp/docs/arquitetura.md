@@ -808,8 +808,8 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 - Vacinação do RH, quando migrar: portar o motor **já corrigido** no PHP
   (`Vaccine::evaluate`/`computeDates`; V1, V2, V7–V10, V13, V14, D2 e D6,
   corrigidos em 07/12/2026 — `docs/correcoes-vacinacao-producao.md`) e
-  conferir com o golden de `vacina`, regenerado em 08/12/2026, mais as 8
-  saídas de `excecoes.json` do ajuste do V10; V3 e V6 entram
+  conferir com o golden de `vacina`, regenerado em 08/12/2026, mais as 11
+  saídas de `excecoes.json` do V10; V3 e V6 entram
   só no porte, registrados em `tests/caracterizacao/excecoes.json` nessa hora.
 - Indicadores (Documentos) e Planejamento, quando migrarem: portar o
   avaliador de fórmulas **já corrigido** no PHP (F1–F3, F5, F6, F8, F9 e F11,
@@ -821,11 +821,19 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   comparar com os goldens `formula` e `planejamento` mais `excecoes.json`
   (38 saídas novas). O `round()` imita o PHP 8.4 da produção (P1); P2
   (progresso dos contêineres limitado a 0..100) entra só no porte.
-- Piloto da Intranet: a revisão (última etapa); correções no PHP para fechar
-  os dois lados das divergências D21 e D22 (D3, D4, D8, D9 e D18 já foram
-  corrigidas também no PHP em 07/12/2026, com o ajuste do D3 de 08/12/2026:
-  `piloto-intranet.md`, §4); o cabeçalho da capa sobre o conteúdo (R68), a
-  corrigir no PHP e no app novo juntos; PHP
+- Enfermagem/CCIH, manutenção e as datas do RH, quando migrarem: portar as
+  regras **já corrigidas** no PHP (C1, C4, C6–C13; D1, D9, D10 e D11 —
+  `docs/correcoes-enfermagem-producao.md` e
+  `docs/correcoes-datas-producao.md`) e conferir com os goldens
+  `enf_alerta`, `enfermagem` e `manutencao` mais as saídas de
+  `excecoes.json`; D3–D5, D7, D8 e C5 entram só no porte (recusa de data
+  inválida), registrados em `excecoes.json` nessa hora. O resumo de todas as
+  correções está em `docs/correcoes-legado.md`.
+- Piloto da Intranet: a revisão (última etapa); o cabeçalho da capa sobre o
+  conteúdo (R68) e a ordem de cor e fundo invertida a cada abertura (R31), a
+  corrigir no PHP e no app novo juntos (as divergências D3, D4, D8, D9 e D18
+  foram corrigidas também no PHP em 07/12/2026, com o ajuste do D3 de
+  08/12/2026, e D5, D21 e D22 em 08/12/2026: `piloto-intranet.md`, §4); PHP
   8.4 local e na CI para o diferencial exato do sanitizador no HTML
   malformado; Chromium, perfil AppArmor e fontes no VPS, e as medições do PDF
   refeitas lá; o menu da Administração sem a "Configuração dos módulos"

@@ -66,6 +66,37 @@
         document.head.appendChild(st);
     }
 
+    // Fonte e tamanho com nome composto (D22 do piloto da Intranet): o Quill 2
+    // tira a chave da classe cortando o último pedaço depois do hífen
+    // ("ql-font-times-new-roman" → "ql-font-times-new"), não acha o formato e
+    // descarta a fonte. Reabrir um documento em Times New Roman, Courier New,
+    // Segoe UI, Trebuchet MS ou num tamanho "10.5pt" e salvar sem mexer
+    // perdia a fonte (e criava uma versão nova). Este passo da conversão
+    // HTML → Delta lê as classes ql-font-*/ql-size-* pela lista branca do
+    // layout e só acrescenta o formato que faltou — o mesmo complemento do app
+    // novo (complementarFormatos em webapp/apps/web/src/componentes/editor/quill.ts).
+    function keepClassFormats(node, delta) {
+        if (!node || !node.classList || !node.classList.length) return delta;
+        var fonts = Quill.import('attributors/class/font').whitelist || [];
+        var sizes = Quill.import('attributors/class/size').whitelist || [];
+        var fmt = {}, has = false;
+        Array.prototype.forEach.call(node.classList, function (c) {
+            if (c.indexOf('ql-font-') === 0 && fonts.indexOf(c.slice(8)) !== -1) { fmt.font = c.slice(8); has = true; }
+            if (c.indexOf('ql-size-') === 0 && sizes.indexOf(c.slice(8)) !== -1) { fmt.size = c.slice(8); has = true; }
+        });
+        if (!has) return delta;
+        var Delta = Quill.import('delta');
+        return delta.ops.reduce(function (novo, op) {
+            if (op.insert === undefined) return novo;
+            var attrs = {};
+            Object.keys(op.attributes || {}).forEach(function (k) { attrs[k] = op.attributes[k]; });
+            Object.keys(fmt).forEach(function (k) {
+                if (attrs[k] === undefined || attrs[k] === null || attrs[k] === '') attrs[k] = fmt[k];
+            });
+            return novo.insert(op.insert, attrs);
+        }, new Delta());
+    }
+
     function buildToolbar(container, fonts, sizes, full) {
         var fontOpts = fonts.map(function (f) { return '<option value="' + escAttr(fontSlug(f)) + '">' + escAttr(f) + '</option>'; }).join('');
         var sizeOpts = sizes.map(function (z) { return '<option value="' + escAttr(sizeSlug(z)) + '">' + escAttr(z) + '</option>'; }).join('');
@@ -113,7 +144,10 @@
                 theme: 'snow',
                 placeholder: opts.placeholder || 'Escreva o conteúdo do documento...',
                 readOnly: !!opts.readOnly,
-                modules: { toolbar: toolbar }
+                // O complemento entra na configuração (e não por addMatcher
+                // depois): o conteúdo inicial do elemento é convertido já no
+                // construtor do Quill.
+                modules: { toolbar: toolbar, clipboard: { matchers: [[1 /* Node.ELEMENT_NODE */, keepClassFormats]] } }
             });
 
             this.applyLayout(quill, opts);

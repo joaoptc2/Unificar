@@ -326,9 +326,7 @@ describe('Manutenção e escala do RH (PHP)', () => {
     const [{ id: eid }] = (await consulta(sql`SELECT id FROM rh_employees WHERE cpf = ${CPF_TREINO}`)) as [
       { id: number },
     ];
-    await consulta(
-      sql`INSERT INTO rh_training_catalog (title, validity_months) VALUES (${`${P}NR-32`}, 6)`,
-    );
+    await consulta(sql`INSERT INTO rh_training_catalog (title, validity_months) VALUES (${`${P}NR-32`}, 6)`);
     const [{ id: cat }] = (await consulta(
       sql`SELECT id FROM rh_training_catalog WHERE title = ${`${P}NR-32`}`,
     )) as [{ id: number }];

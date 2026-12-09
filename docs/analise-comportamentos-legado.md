@@ -1,5 +1,15 @@
 # Comportamentos do legado que parecem bug: análise e recomendações
 
+> **Correções feitas (07 e 08/12/2026).** Por decisão do dono ("O login do Moodle pode
+> ficar ligado em produção. Corrija todos os erros de php."), os 52 itens desta análise
+> com recomendação "Corrigir já no PHP" ou "Corrigir no PHP e no TS quando a tela
+> migrar" foram corrigidos no PHP (e no app novo, onde a tela já existe). O que mudou em
+> cada item, a migração, as configurações, o que fazer na produção e o que ficou de fora
+> estão em [`correcoes-legado.md`](correcoes-legado.md). Este documento continua como a
+> análise de origem: os diffs propostos abaixo foram o ponto de partida, e o código
+> publicado pode ter ajustes feitos nas verificações (registrados em cada item e nos
+> documentos `correcoes-*-producao.md`).
+
 **Data da análise:** 03/12/2026 (as verificações foram refeitas até 07/12/2026).
 **Escopo:** os comportamentos listados em [`tests/caracterizacao/README.md`](../tests/caracterizacao/README.md#comportamentos-que-parecem-bug-registrados-não-corrigidos), na seção "Comportamentos que parecem bug (registrados, não corrigidos)". Também entram os sete riscos de login herdados do PHP que [`webapp/docs/arquitetura.md`](../webapp/docs/arquitetura.md) registra como "mantidos por paridade" e os defeitos parecidos encontrados de passagem nas mesmas funções.
 **Limitação principal:** o golden foi gerado com PHP 8.3, mas a produção roda PHP 8.4 (ver [seção 7](#7-data-e-limitações)).

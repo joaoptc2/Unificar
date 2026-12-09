@@ -4,7 +4,8 @@ Correções aprovadas pelo dono em 07/12/2026 ("Corrija todos os erros de
 php."), para as falhas de segurança e de integridade que a especificação do
 piloto da Intranet achou no PHP: divergências D3, D4, D8 e D9 de
 [`webapp/docs/piloto-intranet.md`](../webapp/docs/piloto-intranet.md#4-divergências-deliberadas)
-(achados R35, R47, R75, R76 e R88). O PHP passou a fazer o mesmo que o app
+(achados R35, R47, R75, R76 e R88) e, em 08/12/2026, D5, D21 e D22 e o CSS
+das fontes no editor. O PHP passou a fazer o mesmo que o app
 novo (TypeScript) já fazia, com as mesmas regras e as mesmas mensagens; os
 testes diferenciais do `webapp/` comparam os dois caso a caso.
 
@@ -41,6 +42,10 @@ php scripts/layouts-css-filtrado.php --completo # o CSS inteiro, antes e depois
 | D4 — nomes de fonte | As fontes marcadas e a fonte padrão do layout só passavam por `trim()` e saíam no papel com `addslashes`: `a'}</style><script>…` virava script | Ao gravar, todo nome de fonte (marcadas, "outras fontes" e padrão) fica só com letras, números, espaço e hífen (a regra que já valia para as "outras fontes"); ao imprimir, o nome é escapado como string CSS (`DocLayout::cssString`), o que protege também as linhas antigas |
 | D8 — salvar ao mesmo tempo | Dois salvamentos simultâneos do mesmo documento: o segundo dava erro 500; uma falha no meio da criação deixava documento sem versão | Criar, salvar e restaurar numa transação, com a linha do documento travada: duas gravações simultâneas viram duas versões em sequência |
 | CSS livre da Aparência (08/12/2026) | O filtro da Aparência (`CssSanitizer::clean`) deixava passar formas que o navegador busca em terceiros: `@\import "https://…"`, `u\rl(https://…)`, `image-set("https://…" 1x)`, `url('//host/x?)')` e `url(` sem fechamento. Esse CSS é servido em todas as páginas, inclusive a de login (só o administrador geral edita a Aparência) | As mesmas voltas do filtro dos layouts: todos os escapes decodificados, `image-set()`/`src()`/`image()` viram `none` e o `url(...)` é lido como o navegador lê. O filtro roda ao gravar **e ao servir** (`Branding::customCss`, desde a revisão de 08/12/2026; antes só ao gravar, e o CSS antigo continuava indo a terceiros até alguém salvar a Aparência), então o efeito vale no dia da publicação. Ao abrir a Aparência com um CSS gravado que o filtro muda, a tela avisa em amarelo: "O CSS gravado abaixo não passa inteiro pelo filtro de segurança atual: as páginas já recebem a versão filtrada…"; ao salvar, o aviso diz que o filtro alterou o CSS. Igual no porte (`sanitizarCss`), conferido no diferencial |
+| D5 — cabeçalho, rodapé e capa do layout (08/12/2026) | Sanitizados só na gravação do layout: uma linha gravada antes do sanitizador, por SQL ou por outra tela, levava `<script>`, `onerror` ou `<iframe>` ao papel e à cópia pública | Sanitizados também ao imprimir (`DocLayout::renderHtml`), como o app novo: o mesmo papel nos dois. Sem efeito numa linha já limpa |
+| Fontes no editor (08/12/2026) | O editor (`doc-editor.js`) montava o CSS das fontes com o nome gravado cru: um nome antigo como `x}body{background:url(//terceiro)}` acrescentava regras ao editor | O nome passa pela mesma regra do `cleanFontName` (letras, números, espaço e hífen) |
+| D21 — barra do editor (08/12/2026) | A barra de ferramentas descia 56 px por cima da folha e escondia a primeira linha do texto | Fica no alto da folha, como no app novo |
+| D22 — fonte de nome composto (08/12/2026) | Reabrir um documento em Times New Roman, Courier New, Segoe UI, Trebuchet MS (ou tamanho "10.5pt") perdia a fonte; salvar sem mexer criava uma versão nova sem ela | A fonte continua; salvar sem mexer não cria versão (o mesmo complemento do app novo) |
 | D9 — restaurar versão com layout excluído | Erro 500 **depois** de gravar a versão nova: o documento ficava com uma versão "órfã" e **todo salvamento seguinte dava erro 500** (documento travado) | O layout (ou a capa) que não existe mais vira "nenhum" e o documento cai no layout padrão, como já acontece quando se exclui um layout em uso; aviso normal "Versão vN restaurada como vM." |
 
 **Efeito no uso:** quem usa CSS adicional comum não nota diferença no papel.
