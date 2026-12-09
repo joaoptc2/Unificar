@@ -18,10 +18,12 @@
  *   --recriar            zera e recria um banco que ESTE script criou antes
  *                        (é assim que se "zera o ambiente"; o resultado é
  *                        sempre o mesmo, com as datas relativas ao dia de hoje)
- *   --portal-de-testes   só no servidor de testes: permite recriar o banco que
- *                        o config.php do próprio portal usa, DESDE QUE ele já
- *                        tenha a marca deste script (nunca vale para um banco
- *                        que não foi criado aqui — a produção não tem a marca)
+ *   --portal-de-testes   só no servidor de testes: permite semear o banco que
+ *                        o config.php do próprio portal usa, DESDE QUE ele
+ *                        esteja vazio (o banco recém-criado pelo provisionar.sh)
+ *                        ou já tenha a marca deste script. Nunca vale para um
+ *                        banco com tabelas que não foi criado aqui — a produção
+ *                        não tem a marca e não está vazia.
  *
  * Recusas (nada é criado nem apagado):
  *   - o banco é o do config.php (o do portal), sem --portal-de-testes;
@@ -92,11 +94,11 @@ $marcado = $existe && $tabelas > 0 && amb_marcado_como_semeado($srv, $banco);
 if (amb_e_banco_do_portal($banco)) {
     if (!$portalDeTestes) {
         recusar("'{$banco}' é o banco configurado em config.php (o do portal). Escolha outro nome.\n"
-            . "  No servidor de TESTES, para zerar o banco do próprio portal, use --recriar --portal-de-testes\n"
-            . "  (só funciona se o banco já tiver sido criado por este script).");
+            . "  No servidor de TESTES, para semear o banco do próprio portal, use --portal-de-testes (e --recriar\n"
+            . "  para zerá-lo); só funciona com o banco vazio ou já criado por este script.");
     }
-    if (!$marcado) {
-        recusar("'{$banco}' é o banco do portal e NÃO foi criado por este script; --portal-de-testes não vale para ele.");
+    if (!$marcado && $tabelas > 0) {
+        recusar("'{$banco}' é o banco do portal, tem {$tabelas} tabela(s) e NÃO foi criado por este script; --portal-de-testes não vale para ele.");
     }
 }
 if ($existe && $tabelas > 0 && !$marcado) {

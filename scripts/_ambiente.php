@@ -16,6 +16,11 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 /**
  * A senha de teste. Só vale no ambiente de testes: nenhuma conta da produção
  * tem esta senha, e o guia do ambiente avisa que ela nunca deve ser usada lá.

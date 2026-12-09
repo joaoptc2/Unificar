@@ -17,6 +17,12 @@
 
 declare(strict_types=1);
 
+// Só no servidor embutido do PHP (php -S), nunca atrás do Nginx/Apache do portal.
+if (PHP_SAPI !== 'cli-server') {
+    http_response_code(404);
+    exit;
+}
+
 const MOODLE_FALSO_SENHA = 'Moodle@2026';
 const MOODLE_FALSO_CONTAS = [
     'aluno.moodle' => ['id' => 900001, 'fullname' => 'Aluno Moodle (conta fictícia)', 'email' => 'aluno.moodle@moodle-falso.invalid'],

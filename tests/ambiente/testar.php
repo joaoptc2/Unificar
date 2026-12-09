@@ -182,6 +182,13 @@ if (in_array('semeador', $SO, true) || in_array('tela', $SO, true) || in_array('
     [$rc, , $err] = semear($P . '_portal', ['--recriar', '--portal-de-testes']);
     ok($rc === 1 && sentinela_intacta($P . '_portal'), '--portal-de-testes não vale para banco do portal sem a marca do script');
 
+    apagar_banco($P . '_portal');
+    $srv->exec("CREATE DATABASE `{$P}_portal` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    [$rc, , $err] = semear($P . '_portal');
+    ok($rc === 1 && amb_qtd_tabelas($srv, $P . '_portal') === 0, 'banco do portal vazio: sem --portal-de-testes, recusa');
+    [$rc, , $err] = semear($P . '_portal', ['--portal-de-testes']);
+    ok($rc === 0 && amb_marcado_como_semeado($srv, $P . '_portal'), 'banco do portal vazio (o do provisionar.sh no servidor de testes): com --portal-de-testes, semeia' . ($rc ? " — {$err}" : ''));
+
     banco_sentinela($P . '_alheio');
     [$rc, , $err] = semear($P . '_alheio');
     ok($rc === 1 && str_contains($err, 'não foi criado por este script'), 'recusa banco existente que não foi criado pelo script');
