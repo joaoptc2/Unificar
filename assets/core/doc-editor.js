@@ -315,9 +315,17 @@
     // Itens da barra. Nome acessível = o título, menos nos seletores cujo
     // título repetiria o de um campo da tela ("Fonte", "Tamanho"): os mesmos
     // nomes do app novo (montarBarra em componentes/editor/quill.ts, web-09).
+    //
+    // Fonte e tamanho começam por "Padrão" (sem valor, selected: a fonte e o
+    // tamanho do documento). Sem ela o Quill mostrava no rótulo a primeira
+    // opção ("8pt") com o texto em 11pt e, depois de um tamanho escolhido,
+    // ficava nele em qualquer trecho (o Quill 2 não limpa o rótulo quando o
+    // trecho não tem o formato). Escolher "Padrão" tira o formato do trecho.
+    // A mesma opção no app novo (montarBarra em componentes/editor/quill.ts).
     function buildToolbar(container, fonts, sizes, full) {
-        var fontOpts = fonts.map(function (f) { return '<option value="' + escAttr(fontSlug(f)) + '">' + escAttr(f) + '</option>'; }).join('');
-        var sizeOpts = sizes.map(function (z) { return '<option value="' + escAttr(sizeSlug(z)) + '">' + escAttr(z) + '</option>'; }).join('');
+        var padrao = '<option selected>Padrão</option>';
+        var fontOpts = padrao + fonts.map(function (f) { return '<option value="' + escAttr(fontSlug(f)) + '">' + escAttr(f) + '</option>'; }).join('');
+        var sizeOpts = padrao + sizes.map(function (z) { return '<option value="' + escAttr(sizeSlug(z)) + '">' + escAttr(z) + '</option>'; }).join('');
         function btn(cls, title, value) {
             return '<button type="button" class="' + cls + '"' + (value ? ' value="' + value + '"' : '')
                  + ' title="' + title + '" aria-label="' + title + '"></button>';

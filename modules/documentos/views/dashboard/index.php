@@ -6,6 +6,12 @@
  */
 $sector_label = get_sector_id() > 0 ? get_sector_name() : 'Todos os setores';
 $pct_color = function ($pct) { return $pct >= 80 ? 'success' : ($pct >= 50 ? 'warning' : 'danger'); };
+// O Dashboard (dashboard.view) mostra os números de indicadores e planos de
+// ação, mas as telas deles exigem indicators.view / actions.view: para quem
+// não as tem, os cartões e nomes ficam sem link (antes levavam a um 403 —
+// todo funcionário com o acesso padrão via os dois cartões).
+$pode_indicadores = core_can('indicators.view');
+$pode_acoes       = core_can('actions.view');
 ?>
 <div class="page-header">
     <h1><i class="bi bi-speedometer2 me-2"></i>Dashboard</h1>
@@ -79,7 +85,7 @@ $pct_color = function ($pct) { return $pct >= 80 ? 'success' : ($pct >= 50 ? 'wa
         </a>
     </div>
     <div class="col-6 col-md-4 col-xl-2">
-        <a class="kpi-link" href="<?php echo url('indicators'); ?>">
+        <?php if ($pode_indicadores): ?><a class="kpi-link" href="<?php echo url('indicators'); ?>"><?php else: ?><div class="kpi-link"><?php endif; ?>
         <div class="card stat-card shadow-sm h-100">
             <div class="card-body d-flex align-items-center">
                 <div class="stat-icon bg-success-bg-opacity-10 text-success me-3"><i class="bi bi-graph-up"></i></div>
@@ -89,10 +95,10 @@ $pct_color = function ($pct) { return $pct >= 80 ? 'success' : ($pct >= 50 ? 'wa
                 </div>
             </div>
         </div>
-        </a>
+        <?php echo $pode_indicadores ? '</a>' : '</div>'; ?>
     </div>
     <div class="col-6 col-md-4 col-xl-2">
-        <a class="kpi-link" href="<?php echo url('indicators/actions'); ?>">
+        <?php if ($pode_acoes): ?><a class="kpi-link" href="<?php echo url('indicators/actions'); ?>"><?php else: ?><div class="kpi-link"><?php endif; ?>
         <div class="card stat-card shadow-sm h-100">
             <div class="card-body d-flex align-items-center">
                 <div class="stat-icon bg-info-bg-opacity-10 text-info me-3"><i class="bi bi-list-check"></i></div>
@@ -102,7 +108,7 @@ $pct_color = function ($pct) { return $pct >= 80 ? 'success' : ($pct >= 50 ? 'wa
                 </div>
             </div>
         </div>
-        </a>
+        <?php echo $pode_acoes ? '</a>' : '</div>'; ?>
     </div>
 </div>
 
@@ -346,10 +352,10 @@ $pct_color = function ($pct) { return $pct >= 80 ? 'success' : ($pct >= 50 ? 'wa
                     <?php if (($actions_open + $actions_overdue) > 0): ?>
                     <hr>
                     <div class="small text-center text-muted">
-                        <a href="<?php echo url('indicators/actions'); ?>" class="text-decoration-none">
+                        <?php if ($pode_acoes): ?><a href="<?php echo url('indicators/actions'); ?>" class="text-decoration-none"><?php endif; ?>
                             <?php echo (int) $actions_open; ?> plano(s) de ação em aberto
                             <?php if ($actions_overdue > 0): ?> · <span class="text-danger"><?php echo (int) $actions_overdue; ?> atrasado(s)</span><?php endif; ?>
-                        </a>
+                        <?php if ($pode_acoes): ?></a><?php endif; ?>
                     </div>
                     <?php endif; ?>
                 </div>
@@ -370,12 +376,12 @@ $pct_color = function ($pct) { return $pct >= 80 ? 'success' : ($pct >= 50 ? 'wa
                     <tbody>
                     <?php foreach ($ind_missed_list as $mi): ?>
                         <tr>
-                            <td><a href="<?php echo url('indicators/view?id=' . $mi['id']); ?>" class="text-decoration-none"><?php echo e($mi['name']); ?></a></td>
+                            <td><?php if ($pode_indicadores): ?><a href="<?php echo url('indicators/view?id=' . $mi['id']); ?>" class="text-decoration-none"><?php echo e($mi['name']); ?></a><?php else: ?><?php echo e($mi['name']); ?><?php endif; ?></td>
                             <td><span class="badge bg-secondary"><?php echo e($mi['category'] ?: 'Sem categoria'); ?></span></td>
                             <td class="text-end fw-bold text-danger"><?php echo format_number($mi['last'], $mi['decimal_places']); ?> <small class="text-muted"><?php echo e($mi['unit']); ?></small></td>
                             <td class="text-end text-muted"><?php echo format_number($mi['goal'], $mi['decimal_places']); ?></td>
                             <td class="text-end text-nowrap">
-                                <?php if (core_can('actions.view')): ?>
+                                <?php if ($pode_acoes): ?>
                                 <a href="<?php echo url('indicators/actions?indicator_id=' . $mi['id']); ?>" class="btn btn-outline-primary btn-action" title="Planos de ação"><i class="bi bi-list-check"></i></a>
                                 <?php endif; ?>
                             </td>

@@ -43,7 +43,8 @@
     </div>
 </div>
 
-<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet">
+<?php // FullCalendar 6: o CSS vem dentro do JS (não existe index.global.min.css no
+      // pacote; o <link> que havia aqui dava 404 a cada abertura da agenda). ?>
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {

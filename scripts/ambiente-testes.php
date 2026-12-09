@@ -1000,7 +1000,7 @@ foreach (['teste.rh', 'teste.enfermagem', 'ana', 'carla'] as $l) {
         'inicio' => $amanha . ' 09:00:00', 'fim' => $amanha . ' 10:00:00', 'dia_inteiro' => 0, 'cor' => '#0d6efd', 'lembrete_min' => 15]);
     ins('meu_eventos', ['user_id' => $usr[$l], 'titulo' => 'Fechamento do mês (exemplo)', 'descricao' => 'Último dia do mês',
         'inicio' => date('Y-m-t') . ' 00:00:00', 'fim' => date('Y-m-t') . ' 23:59:00', 'dia_inteiro' => 1, 'cor' => '#dc3545']);
-    ins('meu_notas', ['user_id' => $usr[$l], 'titulo' => 'Nota de teste', 'conteudo' => '<p>Anotação fictícia.</p>', 'cor' => '#fff3cd', 'fixada' => 1]);
+    ins('meu_notas', ['user_id' => $usr[$l], 'titulo' => 'Nota de teste', 'conteudo' => '<p>Anotação fictícia.</p>', 'cor' => '#fff8c5', 'fixada' => 1]);
     ins('meu_tarefas', ['user_id' => $usr[$l], 'titulo' => 'Tarefa de teste', 'detalhe' => 'Tarefa fictícia', 'prazo' => dia('+3 days'),
         'prioridade' => 'normal', 'situacao' => 'aberta', 'ordem' => 1]);
 }

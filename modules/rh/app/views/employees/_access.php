@@ -40,7 +40,10 @@ $senhaPadrao = EmployeeAccess::defaultPassword($employee);
                             <i class="bi bi-key me-1"></i> Redefinir senha padrão
                         </button>
                     </form>
-                    <?php if (core_can('employee_access.manage') || Core\Auth::isGlobalAdmin()): ?>
+                    <?php // A tela de usuários da administração central é só do administrador
+                          // global (core/controllers/admin.php, $coreActions): com
+                          // employee_access.manage o botão aparecia e levava a um 403. ?>
+                    <?php if (Core\Auth::isGlobalAdmin()): ?>
                         <a href="<?= core_url('index.php?m=admin&a=user_form&id=' . (int)$portalUser['id']) ?>" class="btn btn-outline-secondary btn-sm">
                             <i class="bi bi-shield-lock me-1"></i> Usuário na administração central
                         </a>

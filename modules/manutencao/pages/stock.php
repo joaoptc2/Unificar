@@ -122,12 +122,29 @@ if (manPostIsValid()) {
     if ($act === 'delete') {
         core_require('stock.delete');
         $id = (int)($_POST['id'] ?? 0);
+        // Peça usada em OS não pode sair (man_os_parts → man_parts é RESTRICT:
+        // o histórico da OS depende dela). Antes o código apagava primeiro as
+        // movimentações e só então tentava apagar a peça: a peça ficava, as
+        // movimentações sumiam, e a tela dizia "Tente novamente".
+        $usos = db()->prepare("SELECT COUNT(*) FROM man_os_parts op JOIN man_parts p ON p.id = op.part_id
+                                WHERE op.part_id = ? AND p.hospital_id = ?");
+        $usos->execute([$id, $hid]);
+        if ((int) $usos->fetchColumn() > 0) {
+            flash('error', 'Esta peça já foi usada em ordens de serviço e não pode ser excluída. '
+                . 'Para tirá-la de uso, edite a peça e mude a situação para Inativo.');
+            redirect(url('stock'));
+        }
         try {
+            db()->beginTransaction();
             db()->prepare("DELETE FROM man_stock_movements WHERE part_id = ? AND hospital_id = ?")->execute([$id, $hid]);
             db()->prepare("DELETE FROM man_parts WHERE id = ? AND hospital_id = ?")->execute([$id, $hid]);
+            db()->commit();
             auditLog('delete', 'parts', $id);
             flash('success', 'Peça removida do estoque.');
         } catch (Exception $ex) {
+            if (db()->inTransaction()) {
+                db()->rollBack();
+            }
             error_log('manutencao: ' . $ex->getMessage()); flash('error', 'Não foi possível concluir a operação. Tente novamente.');
         }
         redirect(url('stock'));

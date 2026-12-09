@@ -40,11 +40,21 @@ if ($page === 'profile') {
     core_redirect('index.php?m=auth&a=profile');
 }
 
-// Raiz do módulo (?m=rh sem page): quem não enxerga o dashboard mas tem o
-// portal do funcionário (my.view) vai direto para a Minha Área.
-if (!isset($_GET['page']) && !core_can('dashboard.view') && core_can('my.view')) {
-    header('Location: index.php?m=rh&page=my');
-    exit;
+// Raiz do módulo (?m=rh sem page): quem não enxerga o dashboard vai para a
+// primeira tela do menu lateral que pode abrir — a Minha Área (my.view),
+// que vem primeiro, ou a primeira do RH (Funcionários, Escalas, Vacinas...).
+// Antes só a Minha Área era tratada: a CCIH com as vacinas e a enfermagem
+// com escalas e agenda clicavam em "RH" no menu de cima e recebiam 403.
+// Sem nenhum item no menu, segue para o dashboard (e o 403 de sempre).
+if (!isset($_GET['page']) && !core_can('dashboard.view')) {
+    $menuRh = Core\Modules::manifest('rh')['menu'] ?? null;
+    $secoesRh = is_callable($menuRh) ? $menuRh(fn (string $k): bool => core_can($k)) : [];
+    foreach ($secoesRh as $secaoRh) {
+        foreach ($secaoRh['items'] ?? [] as $itemRh) {
+            header('Location: ' . $itemRh['url']);
+            exit;
+        }
+    }
 }
 
 // A aba "Vínculos de usuários" foi descontinuada: o vínculo é feito no

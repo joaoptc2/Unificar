@@ -53,6 +53,10 @@ class DepartmentController
             Session::flash('error', 'Nome é obrigatório.');
             core_redirect(core_admin_url('rh', 'departments', ['action' => 'create']));
         }
+        if ($this->nomeEmUso($name)) {
+            Session::flash('error', 'Já existe um departamento com este nome.');
+            core_redirect(core_admin_url('rh', 'departments', ['action' => 'create']));
+        }
 
         $stmt = $this->db->prepare('INSERT INTO rh_departments (name, description, active) VALUES (?, ?, ?)');
         $stmt->execute([$name, $description, $active]);
@@ -93,6 +97,15 @@ class DepartmentController
         $description = Sanitize::post('description');
         $active = isset($_POST['active']) ? 1 : 0;
 
+        if (empty($name)) {
+            Session::flash('error', 'Nome é obrigatório.');
+            core_redirect(core_admin_url('rh', 'departments', ['action' => 'edit', 'id' => $id]));
+        }
+        if ($this->nomeEmUso($name, $id)) {
+            Session::flash('error', 'Já existe um departamento com este nome.');
+            core_redirect(core_admin_url('rh', 'departments', ['action' => 'edit', 'id' => $id]));
+        }
+
         $stmt = $this->db->prepare('UPDATE rh_departments SET name=?, description=?, active=? WHERE id=?');
         $stmt->execute([$name, $description, $active, $id]);
         AuditLog::log('update', 'departments', $id);
@@ -121,5 +134,17 @@ class DepartmentController
 
         Session::flash('success', 'Departamento excluído.');
         core_redirect(core_admin_url('rh', 'departments'));
+    }
+
+    /**
+     * Outro departamento já usa este nome? (rh_departments.name é UNIQUE, na
+     * collation do banco — sem esta conferência o INSERT/UPDATE estourava a
+     * chave e a pessoa via "Erro interno".)
+     */
+    private function nomeEmUso(string $name, int $exceto = 0): bool
+    {
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM rh_departments WHERE name = ? AND id <> ?');
+        $stmt->execute([$name, $exceto]);
+        return (int) $stmt->fetchColumn() > 0;
     }
 }

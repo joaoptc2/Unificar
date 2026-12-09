@@ -392,6 +392,8 @@ type Controle =
       titulo: string;
       opcoes?: { valor: string; texto: string }[];
       vazia?: true;
+      /** Primeira opção "Padrão" (sem valor, selected): a fonte ou o tamanho do documento. */
+      padrao?: true;
     };
 
 function grupos(fontes: readonly string[], tamanhos: readonly string[]): Controle[][] {
@@ -403,6 +405,7 @@ function grupos(fontes: readonly string[], tamanhos: readonly string[]): Control
         titulo: 'Fonte',
         nome: 'Fonte do trecho',
         opcoes: fontes.map((f) => ({ valor: slugFonte(f), texto: f })),
+        padrao: true,
       },
       {
         tipo: 'lista',
@@ -410,6 +413,7 @@ function grupos(fontes: readonly string[], tamanhos: readonly string[]): Control
         titulo: 'Tamanho',
         nome: 'Tamanho do trecho',
         opcoes: tamanhos.map((t) => ({ valor: slugTamanho(t), texto: t })),
+        padrao: true,
       },
     ],
     [{ tipo: 'lista', classe: 'ql-header', titulo: 'Título', nome: 'Nível de título', vazia: true }],
@@ -472,6 +476,17 @@ export function montarBarra(
         s.className = c.classe;
         s.title = c.titulo;
         s.setAttribute('aria-label', c.nome ?? c.titulo);
+        if (c.padrao) {
+          // "Padrão" (sem valor, selected), como no buildToolbar do PHP: sem
+          // ela o Quill mostrava a primeira opção ("8pt") com o texto em 11pt
+          // e, depois de um tamanho escolhido, ficava nele em qualquer trecho
+          // (o Quill 2 não limpa o rótulo quando o trecho não tem o formato).
+          // Escolher "Padrão" tira o formato do trecho.
+          const op = document.createElement('option');
+          op.setAttribute('selected', '');
+          op.textContent = 'Padrão';
+          s.appendChild(op);
+        }
         for (const o of c.opcoes ?? []) {
           const op = document.createElement('option');
           op.value = o.valor;

@@ -32,7 +32,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Flash::set('error', 'A nota está vazia.');
             core_redirect(core_module_url('meu', ['page' => 'notas']));
         }
-        $cor = in_array($_POST['cor'] ?? '', MEU_NOTA_CORES, true) ? (string) $_POST['cor'] : '';
+        // '' (sem cor) está na lista: sem nenhuma cor marcada (nota antiga com cor
+        // fora da paleta), $_POST['cor'] nem vem — antes isso dava "Undefined
+        // array key" no log a cada salvar.
+        $corPost = is_string($_POST['cor'] ?? null) ? $_POST['cor'] : '';
+        $cor = in_array($corPost, MEU_NOTA_CORES, true) ? $corPost : '';
 
         if ($op === 'criar') {
             DB::execute(
