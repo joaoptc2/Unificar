@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
@@ -25,7 +26,7 @@ import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
-import { limparDocumentosELayouts } from '../apoio/intranet';
+import { PNG_1PX, limparDocumentosELayouts } from '../apoio/intranet';
 
 const P = 'tcarga_';
 const SENHA = 'Senha@Forte1';
@@ -45,6 +46,16 @@ const GRANDE = Array.from(
   { length: 11_000 },
   (_, i) => `<p>Parágrafo ${i} com texto corrido de um comunicado interno do hospital.</p>`,
 ).join('');
+
+/** O PNG de 1 pixel com um bloco tEXt de `bytes` (CRC certo): imagem válida e grande em bytes. */
+function pngComTexto(bytes: number): Buffer {
+  const dados = Buffer.concat([Buffer.from('tEXt'), Buffer.from('Comment\0'), Buffer.alloc(bytes, 0x61)]);
+  const tamanho = Buffer.alloc(4);
+  tamanho.writeUInt32BE(dados.length - 4);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(dados));
+  return Buffer.concat([PNG_1PX.subarray(0, 33), tamanho, dados, crc, PNG_1PX.subarray(33)]);
+}
 
 function token(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -233,6 +244,18 @@ describe('PDF (seg-04, pdf-01)', () => {
       expect(Date.now() - t0).toBeLessThan(3000);
       // nenhum navegador foi aberto por este pedido
       expect(await limpo.app.motorPdf.pidDoNavegador()).toBeUndefined();
+      // pdf2-03: a recusa vem do texto cru, ANTES de sanitizar e montar o papel
+      // (antes, cada 422 de uma versão de 15 MB parava o laço por 1,7–3,5 s)
+      expect(limpo.app.cargaDocumentos.cache.sanitizacoes).toBe(0);
+      expect((await pedir(limpo, quem, `/intranet/documentos/${doc.id}/pdf?v=1`)).statusCode).toBe(422);
+      expect(limpo.app.cargaDocumentos.cache.sanitizacoes).toBe(0);
+      // documento grande por causa de uma imagem (pouco texto): a recusa barata não o pega
+      const comImagem = await criarDocumento({
+        contentHtml: `<p>Com imagem</p><img src="data:image/png;base64,${pngComTexto(700_000).toString('base64')}">`,
+      });
+      const ri = await pedir(limpo, quem, `/intranet/documentos/${comImagem.id}/pdf`);
+      expect(ri.statusCode).toBe(200);
+      expect(ri.headers['content-type']).toBe('application/pdf');
     } finally {
       await limpo.encerrar();
     }

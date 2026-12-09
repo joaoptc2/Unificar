@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { and, desc, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLog, intraDocumentVersions, intraDocuments, intraLayouts, modules, users } from '@unificar/db';
+import { NOS_HTML_MAX } from '@unificar/documentos';
 import { MENSAGENS_INTRANET, MENSAGENS_LAYOUTS } from '@unificar/shared';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
@@ -444,8 +445,14 @@ describe('validações e limites (R26, D10)', () => {
     } finally {
       await db.update(intraLayouts).set({ active: true }).where(eq(intraLayouts.id, layoutPadrao));
     }
-    // fora do Zod (abuso): título absurdo → 400 genérico
-    const abuso = await salvar(adminSessao, null, { titulo: 'x'.repeat(5000) });
+    // fid-09: título acima do antigo teto do Zod (4096) também recebe a mensagem do D10
+    val(await salvar(adminSessao, null, { titulo: 'x'.repeat(4097) }), MENSAGENS_INTRANET.tituloLongo);
+    val(
+      await salvar(adminSessao, null, { titulo: `${P}n`, nota: 'n'.repeat(5000) }),
+      MENSAGENS_INTRANET.notaLonga,
+    );
+    // fora do Zod (abuso, acima de 1 milhão de caracteres): 400 genérico
+    const abuso = await salvar(adminSessao, null, { titulo: 'x'.repeat(1_000_001) });
     expect(abuso.statusCode).toBe(400);
   });
 
@@ -477,6 +484,96 @@ describe('validações e limites (R26, D10)', () => {
     expect(res.json().mensagem).toBe(MENSAGENS_INTRANET.conteudoGrande);
     const n = await amb.deps.banco.db.select().from(intraDocuments).where(eq(intraDocuments.title, titulo));
     expect(n).toHaveLength(0);
+  }, 60_000);
+
+  it('conteúdo e capa só ASCII (imagem colada em base64) acima de 16 MB → a mensagem do D10, não o 400 genérico (fid-09)', async () => {
+    const titulo = `${P}grande ascii`;
+    const imagem = `<p><img src="data:image/png;base64,${'A'.repeat(16_777_216)}"></p>`;
+    const rc = await salvar(adminSessao, null, { titulo, conteudoHtml: imagem });
+    expect(rc.statusCode).toBe(422);
+    expect(rc.json()).toEqual({ erro: 'validacao', mensagem: MENSAGENS_INTRANET.conteudoGrande });
+    const capa = await criarLayout({ kind: 'cover' });
+    const rk = await salvar(adminSessao, null, {
+      titulo,
+      conteudoHtml: '<p>x</p>',
+      capaLayoutId: capa,
+      capaHtml: imagem,
+    });
+    expect(rk.statusCode).toBe(422);
+    expect(rk.json()).toEqual({ erro: 'validacao', mensagem: MENSAGENS_INTRANET.capaGrande });
+    const n = await amb.deps.banco.db.select().from(intraDocuments).where(eq(intraDocuments.title, titulo));
+    expect(n).toHaveLength(0);
+  }, 120_000);
+
+  it('marcação densa (8 MB de <p>a</p>) → 422 conteudoDenso em vez de esgotar o heap; a API continua de pé (seg-08)', async () => {
+    const titulo = `${P}denso`;
+    const t0 = Date.now();
+    const res = await salvar(adminSessao, null, { titulo, conteudoHtml: '<p>a</p>'.repeat(1_048_576) });
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toEqual({
+      erro: 'validacao',
+      mensagem: MENSAGENS_INTRANET.conteudoDenso(NOS_HTML_MAX),
+    });
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    const capa = await criarLayout({ kind: 'cover' });
+    const rk = await salvar(adminSessao, null, {
+      titulo,
+      conteudoHtml: '<p>x</p>',
+      capaLayoutId: capa,
+      capaHtml: '<p>a</p>'.repeat(1_048_576),
+    });
+    expect(rk.statusCode).toBe(422);
+    expect(rk.json().mensagem).toBe(MENSAGENS_INTRANET.capaDensa(NOS_HTML_MAX));
+    expect((await amb.app.inject({ method: 'GET', url: `${API}/healthz` })).statusCode).toBe(200);
+    const n = await amb.deps.banco.db.select().from(intraDocuments).where(eq(intraDocuments.title, titulo));
+    expect(n).toHaveLength(0);
+  }, 60_000);
+
+  it('o mesmo documento denso gravado por fora (SQL/PHP): 422 html_pesado na leitura, inclusive na cópia pública (seg-08)', async () => {
+    const db = amb.deps.banco.db;
+    const token = 'd'.repeat(32);
+    const [r] = await db.insert(intraDocuments).values({
+      title: `${P}denso por fora`,
+      contentHtml: '<p>a</p>'.repeat(1_048_576),
+      publicToken: token,
+      layoutId: layoutPadrao,
+      status: 'published',
+      isPublic: true,
+    });
+    const recusa = { erro: 'html_pesado', mensagem: MENSAGENS_INTRANET.documentoDenso(NOS_HTML_MAX) };
+    const pub = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/publico/intranet/documento/pagina?token=${token}`,
+    });
+    expect(pub.statusCode).toBe(422);
+    expect(pub.json()).toEqual(recusa);
+    const pag = await pedir(adminSessao, 'GET', `/intranet/documentos/${r.insertId}/pagina`);
+    expect(pag.statusCode).toBe(422);
+    expect(pag.json()).toEqual(recusa);
+    expect((await pedir(adminSessao, 'GET', `/intranet/editor/${r.insertId}`)).statusCode).toBe(422);
+    expect((await amb.app.inject({ method: 'GET', url: `${API}/healthz` })).statusCode).toBe(200);
+  }, 60_000);
+
+  it('aninhamento profundo (20 000 <div>) grava e abre — antes, 500 com a pilha estourada (seg-13)', async () => {
+    const titulo = `${P}profundo`;
+    const fundo = `${'<div>'.repeat(20_000)}FUNDO`;
+    const res = await salvar(adminSessao, null, { titulo, conteudoHtml: fundo });
+    expect(res.statusCode).toBe(200);
+    const id = res.json<{ id: number }>().id;
+    const [d] = await amb.deps.banco.db.select().from(intraDocuments).where(eq(intraDocuments.id, id));
+    expect(d!.contentHtml!.match(/<div>/g)).toHaveLength(20_000);
+    // gravado por fora, com a cópia pública ligada: a leitura anônima também abre
+    const token = 'e'.repeat(32);
+    await amb.deps.banco.db
+      .update(intraDocuments)
+      .set({ contentHtml: `${'<div>'.repeat(20_000)}POR FORA`, status: 'published', isPublic: true, publicToken: token })
+      .where(eq(intraDocuments.id, id));
+    const pub = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/publico/intranet/documento/pagina?token=${token}`,
+    });
+    expect(pub.statusCode).toBe(200);
+    expect(pub.body).toContain('POR FORA');
   }, 60_000);
 
   it('documento inexistente: 404 no editor, na gravação, no histórico e na visualização (depois da permissão — D1)', async () => {

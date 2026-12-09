@@ -30,6 +30,23 @@ export type StatusDocumento = z.infer<typeof StatusDocumento>;
 export const BYTES_MAX_MEDIUMTEXT = 16_777_215;
 
 /**
+ * Barreira de abuso dos contratos para os textos que vão a uma MEDIUMTEXT:
+ * o DOBRO do limite da coluna, em unidades UTF-16. O limite de verdade
+ * (16 MB em bytes UTF-8, como o MariaDB conta) é conferido no servidor,
+ * com a mensagem própria (D10). Com o teto do Zod igual ao da coluna, um
+ * texto só ASCII — a imagem colada em base64, o caso comum de documento
+ * grande — era recusado antes, com o genérico "Dados inválidos na
+ * requisição." (achados fid-08 e fid-09).
+ */
+export const CARACTERES_MAX_CONTRATO_MEDIUMTEXT = 2 * (BYTES_MAX_MEDIUMTEXT + 1);
+
+/**
+ * Barreira de abuso dos textos curtos (título, nota, nome): bem acima das
+ * colunas; o limite de cada coluna é decidido no servidor, com mensagem.
+ */
+export const CARACTERES_MAX_CONTRATO_CURTO = 1_000_000;
+
+/**
  * (int) do PHP 8 sobre um texto de formulário: espaços iniciais, sinal,
  * dígitos, fração e expoente opcionais ("12abc" → 12, "1e2" → 100,
  * "abc" → 0, "" → 0). Serve aos campos numéricos do formulário multipart de

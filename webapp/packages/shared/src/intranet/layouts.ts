@@ -13,7 +13,7 @@
  */
 import { z } from 'zod';
 import { Orientacao, UsoLayout } from './catalogo';
-import { IdRegistro } from './comum';
+import { CARACTERES_MAX_CONTRATO_MEDIUMTEXT, IdRegistro } from './comum';
 
 // ---------------------------------------------------------------------------
 // Lista (GET /layouts)
@@ -126,10 +126,16 @@ export const SalvarLayoutCampos = z.object({
   margemDireita: Texto(32),
   margemInferior: Texto(32),
   margemEsquerda: Texto(32),
-  /** Sanitizados (HtmlSanitizer); vazio → NULL. */
-  cabecalhoHtml: Texto(1_000_000),
-  rodapeHtml: Texto(1_000_000),
-  modeloCapaHtml: Texto(1_000_000),
+  /**
+   * Sanitizados (HtmlSanitizer); vazio → NULL. Sem teto próprio no PHP: a
+   * coluna (MEDIUMTEXT, 16 MB em bytes) é conferida no servidor, com mensagem
+   * que diz qual campo passou; o teto daqui é só barreira de abuso (fid-08:
+   * com 1 milhão de caracteres, uma capa com imagem embutida gravada pelo PHP
+   * não podia mais ser salva no app novo, nem só para desativar o layout).
+   */
+  cabecalhoHtml: Texto(CARACTERES_MAX_CONTRATO_MEDIUMTEXT),
+  rodapeHtml: Texto(CARACTERES_MAX_CONTRATO_MEDIUMTEXT),
+  modeloCapaHtml: Texto(CARACTERES_MAX_CONTRATO_MEDIUMTEXT),
   alturaCabecalho: Texto(32),
   alturaRodape: Texto(32),
   /** Gravado como digitado (aparado); filtrado só na renderização (divergência D3). TEXT: até 65 535 bytes. */

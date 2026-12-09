@@ -24,6 +24,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { intraDocuments, intraLayouts } from '@unificar/db';
 import {
+  HtmlPesadoDemais,
   cssDoLayoutSeraFiltrado,
   faixasDoPapel,
   fontesDo,
@@ -36,6 +37,7 @@ import {
   trimPhp,
 } from '@unificar/documentos';
 import {
+  BYTES_MAX_MEDIUMTEXT,
   CATALOGO,
   ErroApi,
   ExclusaoLayoutResposta,
@@ -66,7 +68,7 @@ import {
 import { acharLayout } from '../nucleo/documentos/layouts';
 import { tabelaAusente } from '../nucleo/errosBanco';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../nucleo/documentos/pagina';
-import { amostraDaAdministracao } from '../modulos/intranet/papel';
+import { amostraDaAdministracao, reservarGravacaoGrande } from '../modulos/intranet/papel';
 
 type Acao = 'view' | 'create' | 'edit' | 'delete';
 
@@ -118,15 +120,38 @@ const COLUNA_IMAGEM = {
 const REMOVER_IMAGEM = { logo: 'removerLogo', fundo: 'removerFundo', fundoCapa: 'removerFundoCapa' } as const;
 const BYTES_MAX_ARQUIVO = Math.max(...Object.values(IMAGENS_LAYOUT).map((i) => i.bytesMax));
 
+/** Os HTMLs do layout (MEDIUMTEXT) e o nome de cada um nas mensagens. */
+const CAMPOS_HTML = [
+  ['cabecalhoHtml', 'cabeçalho'],
+  ['rodapeHtml', 'rodapé'],
+  ['modeloCapaHtml', 'modelo de capa'],
+] as const;
+type CampoHtml = (typeof CAMPOS_HTML)[number][0];
+
+/**
+ * Teto de cada campo de texto do multipart: cabe um HTML do tamanho da
+ * coluna (o PHP grava até o post_max_size, e a coluna aceita 16 MB) e um
+ * byte a mais, para o servidor dizer "passa de 16 MB" em vez de gravar um
+ * campo cortado (fid-08: com 4 MiB, um campo maior chegava cortado e só o
+ * teto do Zod escondia isso).
+ */
+const BYTES_MAX_CAMPO = BYTES_MAX_MEDIUMTEXT + 1;
+/** Soma dos campos de texto: os três HTMLs cheios e folga para o resto. */
+const BYTES_MAX_CAMPOS = 3 * BYTES_MAX_CAMPO + 1024 * 1024;
+
 interface FormularioLayout {
   campos: Record<string, string | string[]>;
   arquivos: Partial<Record<ImagemLayout, { bytes: Buffer; truncado: boolean }>>;
+  /** Campos que passaram de BYTES_MAX_CAMPO (chegaram cortados). */
+  cortados: Set<string>;
 }
 
 async function lerFormulario(req: FastifyRequest): Promise<FormularioLayout | null> {
   if (!req.isMultipart()) return null;
   const campos: Record<string, string | string[]> = {};
   const arquivos: FormularioLayout['arquivos'] = {};
+  const cortados = new Set<string>();
+  let bytesDosCampos = 0;
   for await (const parte of req.parts()) {
     if (parte.type === 'file') {
       const bytes = await parte.toBuffer();
@@ -138,11 +163,14 @@ async function lerFormulario(req: FastifyRequest): Promise<FormularioLayout | nu
     } else {
       const nome = parte.fieldname.replace(/\[\]$/, '');
       const valor = String(parte.value);
+      if (parte.valueTruncated) cortados.add(nome);
+      bytesDosCampos += Buffer.byteLength(valor);
+      if (bytesDosCampos > BYTES_MAX_CAMPOS) return null;
       const atual = campos[nome];
       campos[nome] = atual === undefined ? valor : Array.isArray(atual) ? [...atual, valor] : [atual, valor];
     }
   }
-  return { campos, arquivos };
+  return { campos, arquivos, cortados };
 }
 
 export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
@@ -155,7 +183,7 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       fileSize: BYTES_MAX_ARQUIVO + 1,
       files: 3,
       fields: 200,
-      fieldSize: 4 * 1024 * 1024,
+      fieldSize: BYTES_MAX_CAMPO,
       parts: 210,
     },
   });
@@ -273,6 +301,13 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
   async function gravar(req: FastifyRequest, reply: FastifyReply, id: number | null) {
     const ctx = autenticado(req);
     const form = await lerFormulario(req);
+    // fid-08: um HTML maior que a coluna chega cortado pelo multipart; nunca
+    // gravar o campo cortado — a recusa diz qual campo passou.
+    for (const [campo, rotulo] of CAMPOS_HTML) {
+      if (form?.cortados.has(campo)) {
+        return reply.code(422).send({ erro: 'validacao', mensagem: MENSAGENS_LAYOUTS.htmlGrande(rotulo) });
+      }
+    }
     const lidos = form ? SalvarLayoutCampos.safeParse(form.campos) : null;
     if (!form || !lidos?.success) {
       return reply.code(400).send({ erro: 'validacao', mensagem: 'Dados inválidos na requisição.' });
@@ -306,6 +341,23 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
     const cssDigitado = trimPhp(c.cssAdicional ?? '');
     const cssLimpo = sanitizarCssDoLayout(cssDigitado);
 
+    // Cabeçalho, rodapé e modelo de capa: sanitizados (com o teto de nós,
+    // seg-08) e conferidos em bytes contra a coluna (fid-08), com mensagem.
+    const htmls = {} as Record<CampoHtml, string>;
+    for (const [campo, rotulo] of CAMPOS_HTML) {
+      try {
+        htmls[campo] = sanitizarHtml(c[campo] ?? '');
+      } catch (erro) {
+        if (!(erro instanceof HtmlPesadoDemais)) throw erro;
+        return reply
+          .code(422)
+          .send({ erro: 'validacao', mensagem: MENSAGENS_LAYOUTS.htmlDenso(rotulo, erro.teto) });
+      }
+      if (Buffer.byteLength(htmls[campo]) > BYTES_MAX_MEDIUMTEXT) {
+        return reply.code(422).send({ erro: 'validacao', mensagem: MENSAGENS_LAYOUTS.htmlGrande(rotulo) });
+      }
+    }
+
     const opcional = (v: string) => (v !== '' && v !== '0' ? v : null); // o "?:" do PHP
     const margem = (v: string | undefined, padrao: number) =>
       Math.max(0, Math.min(LIMITES_LAYOUT.margemMaxMm, v === undefined ? padrao : inteiroPhp(v)));
@@ -328,11 +380,11 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       marginRight: margem(c.margemDireita, p.direita),
       marginBottom: margem(c.margemInferior, p.inferior),
       marginLeft: margem(c.margemEsquerda, p.esquerda),
-      headerHtml: opcional(sanitizarHtml(c.cabecalhoHtml ?? '')),
-      footerHtml: opcional(sanitizarHtml(c.rodapeHtml ?? '')),
+      headerHtml: opcional(htmls.cabecalhoHtml),
+      footerHtml: opcional(htmls.rodapeHtml),
       headerHeight: altura(c.alturaCabecalho),
       footerHeight: altura(c.alturaRodape),
-      coverHtml: opcional(sanitizarHtml(c.modeloCapaHtml ?? '')),
+      coverHtml: opcional(htmls.modeloCapaHtml),
       customCss: opcional(cssLimpo),
       fonts: fontes.length ? jsonComoPhp(fontes) : null,
       fontSizes: tamanhos.length ? jsonComoPhp(tamanhos) : null,
@@ -417,7 +469,12 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/',
-    { config: configDe('create'), schema: { response: { 200: SalvarLayoutResposta, ...erros } } },
+    {
+      config: configDe('create'),
+      // vaga de documento grande antes de ler o corpo (seg-08)
+      onRequest: reservarGravacaoGrande,
+      schema: { response: { 200: SalvarLayoutResposta, ...erros } },
+    },
     async (req, reply) => gravar(req, reply, null),
   );
 
@@ -425,6 +482,7 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
     '/:id',
     {
       config: configDe('edit'),
+      onRequest: reservarGravacaoGrande,
       schema: { params: ParamId, response: { 200: SalvarLayoutResposta, ...erros } },
     },
     async (req, reply) => gravar(req, reply, req.params.id),

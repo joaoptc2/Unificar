@@ -23,7 +23,8 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
-import { sanitizarHtml } from '@unificar/documentos';
+import { HtmlPesadoDemais, sanitizarHtml } from '@unificar/documentos';
+import { MENSAGENS_INTRANET } from '@unificar/shared';
 import { exigirDeclaracaoDeAcesso } from './contextos/acesso';
 import { contextoAutenticado } from './contextos/autenticado';
 import { contextoEstatico } from './contextos/estatico';
@@ -112,6 +113,16 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
   app.setErrorHandler((erro: FastifyError, req, reply) => {
     if (hasZodFastifySchemaValidationErrors(erro)) {
       return reply.code(400).send({ erro: 'validacao', mensagem: 'Dados inválidos na requisição.' });
+    }
+    // seg-08: HTML com nós demais (lido do banco, gravado por outro caminho):
+    // a montagem parou no teto e a resposta é uma recusa, não um 500 — e,
+    // sobretudo, não a queda do processo com todos os pedidos em andamento.
+    const qualquer: unknown = erro;
+    if (qualquer instanceof HtmlPesadoDemais) {
+      req.log.warn({ teto: qualquer.teto }, 'html recusado: nós demais');
+      return reply
+        .code(422)
+        .send({ erro: 'html_pesado', mensagem: MENSAGENS_INTRANET.documentoDenso(qualquer.teto) });
     }
     if (erro.statusCode === 429) {
       return reply.code(429).send({

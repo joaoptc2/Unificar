@@ -10,7 +10,13 @@
  */
 import { z } from 'zod';
 import { Orientacao, UsoLayout } from './catalogo';
-import { BYTES_MAX_MEDIUMTEXT, DataHoraBanco, IdRegistro, StatusDocumento } from './comum';
+import {
+  CARACTERES_MAX_CONTRATO_CURTO,
+  CARACTERES_MAX_CONTRATO_MEDIUMTEXT,
+  DataHoraBanco,
+  IdRegistro,
+  StatusDocumento,
+} from './comum';
 
 // ---------------------------------------------------------------------------
 // Lista (GET /intranet/documentos)
@@ -141,18 +147,22 @@ export type DadosEditor = z.infer<typeof DadosEditor>;
 // ---------------------------------------------------------------------------
 
 export const SalvarDocumentoEntrada = z.object({
-  /** Aparado no servidor (trim do PHP); vazio → MENSAGENS_INTRANET.informeTitulo. */
-  titulo: z.string().max(4096),
+  /**
+   * Aparado no servidor (trim do PHP); vazio → MENSAGENS_INTRANET.informeTitulo.
+   * Os tetos de título, nota, conteúdo e capa aqui são só barreira de abuso:
+   * a coluna é conferida no servidor com a mensagem do D10 (fid-09).
+   */
+  titulo: z.string().max(CARACTERES_MAX_CONTRATO_CURTO),
   /** "O que mudou nesta edição?" (opcional); aparado; vazio → NULL na versão. */
-  nota: z.string().max(4096).default(''),
+  nota: z.string().max(CARACTERES_MAX_CONTRATO_CURTO).default(''),
   /** HTML do editor; sanitizado no servidor antes de comparar e gravar. */
-  conteudoHtml: z.string().max(BYTES_MAX_MEDIUMTEXT).default(''),
+  conteudoHtml: z.string().max(CARACTERES_MAX_CONTRATO_MEDIUMTEXT).default(''),
   /** 0 ou null → layout padrão; inexistente ou inativo → layout padrão. */
   layoutId: z.number().int().nullable().default(null),
   /** Sem capa: null. Inexistente, inativo ou só de páginas → sem capa. */
   capaLayoutId: z.number().int().nullable().default(null),
   /** Ignorado sem capa; vazio (sem texto nem imagem) → modelo de capa do layout. */
-  capaHtml: z.string().max(BYTES_MAX_MEDIUMTEXT).default(''),
+  capaHtml: z.string().max(CARACTERES_MAX_CONTRATO_MEDIUMTEXT).default(''),
   /** Fora da lista do layout → NULL (fonte padrão do layout). */
   fonte: z.string().max(255).default(''),
   tamanho: z.string().max(255).default(''),

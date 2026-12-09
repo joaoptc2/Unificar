@@ -85,6 +85,38 @@ function* urlsDeImagem(html: string): Generator<UrlDeImagem> {
 }
 
 /**
+ * O tamanho do texto FORA dos corpos das imagens data: (em caracteres), sem
+ * decodificar nada: a mesma medida de `bytesFora`, barata o bastante para o
+ * texto cru do banco, antes de sanitizar (pdf2-03).
+ */
+export function bytesForaDasImagens(html: string): number {
+  let fora = html.length;
+  const baixo = html.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+  let i = 0;
+  for (;;) {
+    const p = baixo.indexOf('data:', i);
+    if (p < 0) return fora;
+    i = p + 5;
+    let virgula = -1;
+    for (let k = i; k < Math.min(baixo.length, i + TIPO_MAX); k++) {
+      const c = baixo[k]!;
+      if (c === ',') {
+        virgula = k;
+        break;
+      }
+      if (FIM_DO_CORPO.has(c) || c === '\n') break;
+    }
+    if (virgula < 0) continue;
+    const tipo = baixo.slice(i, virgula).replace(ESPACO_ASCII, '');
+    if (!tipo.split(';')[0]!.startsWith('image/') && !/;base64$/.test(tipo)) continue;
+    let fim = virgula + 1;
+    while (fim < html.length && !FIM_DO_CORPO.has(html[fim]!)) fim++;
+    fora -= fim - virgula - 1;
+    i = fim;
+  }
+}
+
+/**
  * Confere as imagens e devolve também `bytesFora`: o tamanho do texto do
  * papel FORA dos corpos das imagens data: (em caracteres) — a medida barata
  * do quanto o Chromium vai paginar, usada para recusar antes de abrir o

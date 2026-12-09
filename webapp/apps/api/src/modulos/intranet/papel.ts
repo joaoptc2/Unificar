@@ -281,6 +281,25 @@ export async function reservarCarga(
   reply.raw.once('close', liberar);
 }
 
+/**
+ * Hook onRequest das gravações grandes (POST/PUT de documento e de layout):
+ * a mesma vaga e o mesmo teto por pessoa da leitura, reservados ANTES de ler
+ * o corpo — pelo Content-Length; sem ele (corpo em partes), conta como
+ * grande. Antes, só a leitura tinha vaga: dez gravações de 16 MB ao mesmo
+ * tempo, cada uma com o corpo, o JSON e a sanitização na memória, não tinham
+ * fila nenhuma (achado seg-08).
+ */
+export async function reservarGravacaoGrande(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const declarado = Number(req.headers['content-length']);
+  const bytes = Number.isFinite(declarado) ? declarado : Number.MAX_SAFE_INTEGER;
+  try {
+    await reservarCarga(req, reply, `pessoa:${autenticado(req).usuario.id}`, bytes);
+  } catch (e) {
+    if (!(e instanceof Recusa)) throw e;
+    await reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
+  }
+}
+
 export interface DocumentoParaPapel extends PapelResolvido {
   opcoes: OpcoesPapel;
 }

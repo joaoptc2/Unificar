@@ -17,6 +17,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
 import { intraDocumentVersions, intraDocuments, intraLayouts, users } from '@unificar/db';
 import {
+  HtmlPesadoDemais,
   configDoEditor,
   montarPapel,
   renderizarPapel,
@@ -53,7 +54,7 @@ import {
 import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
-import { conferirImagens } from '../../nucleo/documentos/pdf/imagens';
+import { bytesForaDasImagens, conferirImagens } from '../../nucleo/documentos/pdf/imagens';
 import {
   Recusa,
   acharDocumentoLeve,
@@ -64,6 +65,7 @@ import {
   podeNaIntranet,
   porId,
   reservarCarga,
+  reservarGravacaoGrande,
   resolverPapel,
   sanitizadoDo,
   textosAtuais,
@@ -288,15 +290,28 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
   async function prepararGravacao(req: Parameters<typeof autenticado>[0], e: Entrada) {
     const titulo = trimPhp(e.titulo);
     const nota = trimPhp(e.nota);
-    const conteudo = sanitizarHtml(e.conteudoHtml);
+    const recusa = (mensagem: string) => new Recusa(422, 'validacao', mensagem);
+    // seg-08: marcação densa demais é recusada antes de a árvore passar do
+    // teto (antes, 8 MB de '<p>a</p>' derrubavam o processo inteiro).
+    const denso = (mensagem: (teto: number) => string) => (erro: unknown) => {
+      if (erro instanceof HtmlPesadoDemais) return recusa(mensagem(erro.teto));
+      return erro;
+    };
+    let conteudo: string;
+    try {
+      conteudo = sanitizarHtml(e.conteudoHtml);
+    } catch (erro) {
+      throw denso(MENSAGENS_INTRANET.conteudoDenso)(erro);
+    }
     const campos = await coletarCamposLayout(db, {
       layoutId: e.layoutId,
       capaLayoutId: e.capaLayoutId,
       fonte: e.fonte,
       tamanho: e.tamanho,
       capaHtml: e.capaHtml,
+    }).catch((erro: unknown) => {
+      throw denso(MENSAGENS_INTRANET.capaDensa)(erro);
     });
-    const recusa = (mensagem: string) => new Recusa(422, 'validacao', mensagem);
     if (titulo === '') throw recusa(MENSAGENS_INTRANET.informeTitulo);
     if (campos.layoutId === null) throw recusa(MENSAGENS_INTRANET.semLayoutAtivo);
     if (caracteres(titulo) > 200) throw recusa(MENSAGENS_INTRANET.tituloLongo);
@@ -328,6 +343,8 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     {
       config: { perm: 'intranet:documents.create' },
       bodyLimit: LIMITE_CORPO_GRAVACAO,
+      // depois da permissão (hooks do contexto) e antes de ler o corpo (seg-08)
+      onRequest: reservarGravacaoGrande,
       schema: { body: SalvarDocumentoEntrada, response: { 200: SalvarDocumentoResposta, ...erros } },
     },
     async (req, reply) => {
@@ -380,6 +397,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     {
       config: { perm: 'intranet:documents.edit' },
       bodyLimit: LIMITE_CORPO_GRAVACAO,
+      onRequest: reservarGravacaoGrande,
       schema: {
         params: ParamId,
         body: SalvarDocumentoEntrada,
@@ -664,10 +682,26 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
         let versao = 0;
         let documento = 0;
         // pdf-03: o papel só é montado DEPOIS de conseguir a vaga do motor.
+        const limiteDoTexto = config.PDF_HTML_MAX_MB * 1024 * 1024;
         const r = await app.motorPdf.gerar(async () => {
           const p = await resolverPapel(req, req.params.id, 'imprimir', req.query.v);
           ({ titulo, versao } = p);
           documento = p.doc.id;
+          // pdf2-03: documento grande cuja versão ainda não foi sanitizada —
+          // mede o texto cru fora das imagens ANTES de sanitizar e montar o
+          // papel. Sem isto, cada 422 pdf_grande de uma versão de 15 MB
+          // parava o laço de eventos por 1,7–3,5 s (sanitização inteira
+          // jogada fora), e alternar versões refazia tudo a cada pedido.
+          const { cache } = app.cargaDocumentos;
+          if (p.conteudo.bytes + p.capa.bytes > limiteDoTexto && !cache.tem(p.conteudo.chave)) {
+            const [conteudo, capa] = await Promise.all([
+              p.conteudo.bytes > 0 ? p.conteudo.ler() : '',
+              p.capa.bytes > 0 ? p.capa.ler() : '',
+            ]);
+            if (bytesForaDasImagens(conteudo) + bytesForaDasImagens(capa) > limiteDoTexto) {
+              throw new ErroPdf('grande');
+            }
+          }
           const opcoes = await opcoesDoPapel(req, p);
           // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
           const caminhos = new Set<string>();

@@ -5,6 +5,12 @@
  * existem só no app novo (divergências registradas ou o PDF do servidor).
  */
 
+/** 600000 → "600 mil"; 1500 → "1.500". */
+function milhares(n: number): string {
+  if (n >= 1000 && n % 1000 === 0) return `${milhares(n / 1000)} mil`;
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
 export const MENSAGENS_INTRANET = {
   // Lista e exclusão (modules/intranet/pages/documents.php)
   documentoExcluido: 'Documento excluído.',
@@ -44,6 +50,19 @@ export const MENSAGENS_INTRANET = {
   notaLonga: 'O registro da edição pode ter no máximo 255 caracteres.',
   conteudoGrande: 'O conteúdo do documento passa do tamanho máximo de 16 MB.',
   capaGrande: 'O conteúdo da capa passa do tamanho máximo de 16 MB.',
+  /**
+   * Novo (divergência D27, seg-08): HTML com nós demais (elementos, textos e
+   * atributos) — no PHP, erro 500 de memória; aqui, 422 antes de a árvore
+   * passar do teto.
+   */
+  conteudoDenso: (teto: number) =>
+    `O conteúdo do documento tem marcação demais (mais de ${milhares(teto)} elementos, textos e atributos). ` +
+    'Divida-o em documentos menores.',
+  capaDensa: (teto: number) =>
+    `O conteúdo da capa tem marcação demais (mais de ${milhares(teto)} elementos, textos e atributos).`,
+  documentoDenso: (teto: number) =>
+    `O documento tem marcação demais (mais de ${milhares(teto)} elementos, textos e atributos) ` +
+    'e não pode ser aberto aqui.',
   /** D10 (fid-04): fonte ou tamanho da lista do layout maiores que a coluna (no PHP, erro 500). */
   fonteLonga:
     'O nome da fonte escolhida passa de 80 caracteres e não cabe no documento. Escolha outra fonte.',
@@ -84,6 +103,14 @@ export const MENSAGENS_LAYOUTS = {
   imagemGrande: (campoPhp: string, megabytes: number) =>
     `Imagem "${campoPhp}" excede o tamanho máximo de ${megabytes} MB.`,
   falhaAoSalvarImagem: 'Falha ao salvar a imagem.',
+  /**
+   * Novo (fid-08): cabeçalho, rodapé ou modelo de capa maior que a coluna
+   * (MEDIUMTEXT, 16 MB em bytes UTF-8) — no PHP, erro 500 do banco.
+   */
+  htmlGrande: (campo: string) => `O ${campo} passa do tamanho máximo de 16 MB.`,
+  /** Novo (D27, seg-08): cabeçalho, rodapé ou modelo de capa com nós demais. */
+  htmlDenso: (campo: string, teto: number) =>
+    `O ${campo} tem marcação demais (mais de ${milhares(teto)} elementos, textos e atributos).`,
   /**
    * Novo (divergência D26): margem + cabeçalho (ou rodapé) fixo + 4 mm acima
    * de ¼ da altura da página — o Chromium não repete a faixa e, da 2ª folha em

@@ -27,7 +27,13 @@
  * outra árvore para HTML malformado: ali a comparação fim a fim só vale para
  * HTML bem formado (docs/piloto-intranet.md, §6.1).
  */
-import { parse, type DefaultTreeAdapterTypes as T } from 'parse5';
+import {
+  defaultTreeAdapter,
+  parse,
+  type DefaultTreeAdapterMap,
+  type DefaultTreeAdapterTypes as T,
+  type TreeAdapter,
+} from 'parse5';
 import { minusculasAscii, trimPhp } from './php';
 
 // prettier-ignore
@@ -214,84 +220,106 @@ function ehElemento(n: No): n is T.Element {
   return 'tagName' in n;
 }
 
-function remover(pai: Pai, filho: No): void {
-  const i = pai.childNodes.indexOf(filho);
-  if (i >= 0) pai.childNodes.splice(i, 1);
-  filho.parentNode = null;
+/** Um elemento esperando os filhos serem percorridos (a caminhada é em pós-ordem). */
+interface Quadro {
+  pai: Pai;
+  filhos: readonly No[];
+  i: number;
+  /** A nova lista de filhos do pai, montada numa passada só. */
+  novos: No[];
+  /** O que fazer com o pai quando os filhos acabarem (null = a raiz). */
+  fim: { tag: string; desembrulhar: boolean } | null;
 }
 
-/** HtmlSanitizer::walk — pós-ordem: os filhos antes, para poder remover e desembrulhar. */
-export function percorrer(no: Pai): void {
-  for (const filho of [...no.childNodes]) {
-    if (ehElemento(filho)) {
-      const tag = minusculasAscii(filho.tagName);
-      if (REMOVIDOS.has(tag) || tag.includes(':')) {
-        remover(no, filho);
-        continue;
-      }
-      if (!PERMITIDOS.has(tag)) {
-        percorrer(filho);
-        const i = no.childNodes.indexOf(filho);
-        const netos = filho.childNodes;
-        for (const n of netos) n.parentNode = no;
-        no.childNodes.splice(i, 1, ...netos);
-        filho.childNodes = [];
+/**
+ * HtmlSanitizer::walk — pós-ordem: os filhos antes, para poder remover e
+ * desembrulhar. A mesma decisão nó a nó do PHP, com duas diferenças só de
+ * forma (a saída é a mesma):
+ *
+ *  - pilha explícita em vez de recursão: 5 000 '<div>' aninhados (25 KB)
+ *    estouravam a pilha do JavaScript ("Maximum call stack size exceeded")
+ *    e davam erro 500 na gravação e em toda leitura do documento, inclusive
+ *    na cópia pública (achado seg-13);
+ *  - a lista de filhos de cada elemento é montada de novo numa passada, em
+ *    vez de remover ou desembrulhar cada filho no lugar (indexOf + splice):
+ *    com centenas de milhares de irmãos removidos (comentários, por exemplo),
+ *    aquilo era tempo quadrático.
+ */
+export function percorrer(raiz: Pai): void {
+  const pilha: Quadro[] = [{ pai: raiz, filhos: raiz.childNodes, i: 0, novos: [], fim: null }];
+  while (pilha.length > 0) {
+    const q = pilha[pilha.length - 1]!;
+    if (q.i < q.filhos.length) {
+      const filho = q.filhos[q.i++]!;
+      if (ehElemento(filho)) {
+        const tag = minusculasAscii(filho.tagName);
+        if (REMOVIDOS.has(tag) || tag.includes(':')) {
+          filho.parentNode = null;
+          continue;
+        }
+        pilha.push({
+          pai: filho,
+          filhos: filho.childNodes,
+          i: 0,
+          novos: [],
+          fim: { tag, desembrulhar: !PERMITIDOS.has(tag) },
+        });
+      } else if (filho.nodeName === '#comment') {
         filho.parentNode = null;
-        continue;
+      } else {
+        q.novos.push(filho);
       }
-      percorrer(filho);
-      filtrarAtributos(filho, tag);
-    } else if (filho.nodeName === '#comment') {
-      remover(no, filho);
+      continue;
+    }
+    // Os filhos de q.pai acabaram: a lista nova entra no lugar da antiga.
+    pilha.pop();
+    q.pai.childNodes = q.novos;
+    for (const n of q.novos) n.parentNode = q.pai;
+    const acima = pilha[pilha.length - 1];
+    if (!q.fim || !acima) continue;
+    const el = q.pai as T.Element;
+    if (q.fim.desembrulhar) {
+      // os netos (já percorridos) sobem para o lugar do elemento
+      for (const n of el.childNodes) acima.novos.push(n);
+      el.childNodes = [];
+      el.parentNode = null;
+    } else {
+      filtrarAtributos(el, q.fim.tag);
+      acima.novos.push(el);
     }
   }
 }
 
-/** HtmlSanitizer::attrs. */
+/** HtmlSanitizer::attrs — numa passada (a lista nova substitui a antiga, na mesma ordem). */
 function filtrarAtributos(el: T.Element, tag: string): void {
   const aceitos = [...ATRIBUTOS_GLOBAIS, ...(ATRIBUTOS[tag] ?? [])];
-  for (const { name, value } of [...el.attrs]) {
+  const mantidos: T.Element['attrs'] = [];
+  for (const a of el.attrs) {
+    const { name, value } = a;
     const nome = minusculasAscii(name);
-    const tirar = () => {
-      el.attrs = el.attrs.filter((a) => a.name !== name);
-    };
-    if (!aceitos.includes(nome) || nome.startsWith('on')) {
-      tirar();
-      continue;
-    }
+    if (!aceitos.includes(nome) || nome.startsWith('on')) continue;
     let novo: string;
     if (nome === 'href' || nome === 'src') {
       const u = urlPermitida(value, nome === 'src');
-      if (u === null) {
-        tirar();
-        continue;
-      }
+      if (u === null) continue;
       novo = u;
     } else if (nome === 'style') {
       novo = estiloPermitido(value);
-      if (novo === '') {
-        tirar();
-        continue;
-      }
+      if (novo === '') continue;
     } else if (nome === 'class') {
       novo = trimPhp(value.replace(/[^A-Za-z0-9_\- ]+/g, ''));
-      if (novo === '') {
-        tirar();
-        continue;
-      }
+      if (novo === '') continue;
     } else if (nome === 'target') {
       novo = value === '_blank' || value === '_self' ? value : '_blank';
     } else if (NUMERICOS.has(nome)) {
       novo = value.replace(/[^0-9%.]/g, '');
-      if (novo === '') {
-        tirar();
-        continue;
-      }
+      if (novo === '') continue;
     } else {
       novo = value.replace(CONTROLES, '');
     }
-    if (novo !== value) definirAtributo(el, name, novo);
+    mantidos.push(novo === value ? a : { ...a, value: novo });
   }
+  el.attrs = mantidos;
   if (tag === 'a' && el.attrs.find((a) => a.name === 'target')?.value === '_blank') {
     definirAtributo(el, 'rel', 'noopener noreferrer');
   }
@@ -325,45 +353,188 @@ function escaparAtributo(t: string): string {
   return t.replace(/[&\u00A0"]/g, (c) => (c === '&' ? '&amp;' : c === '\u00A0' ? '&nbsp;' : '&quot;'));
 }
 
-/** Serialização de fragmento (HTML Standard, "serializing HTML fragments"). */
+/** Um elemento aberto na serialização: os filhos que faltam e a tag de fechamento. */
+interface Aberto {
+  filhos: readonly No[];
+  i: number;
+  tagPai: string;
+  fechar: string;
+}
+
+/**
+ * Serialização de fragmento (HTML Standard, "serializing HTML fragments"),
+ * com pilha explícita (seg-13: a recursão estourava a pilha a partir de
+ * ~5 000 níveis) e os pedaços juntados uma vez no fim.
+ */
 export function serializarFilhos(pai: Pai): string {
-  let s = '';
-  const tagPai = 'tagName' in pai ? pai.tagName : '';
-  for (const n of pai.childNodes) {
+  const partes: string[] = [];
+  const pilha: Aberto[] = [
+    { filhos: pai.childNodes, i: 0, tagPai: 'tagName' in pai ? pai.tagName : '', fechar: '' },
+  ];
+  while (pilha.length > 0) {
+    const q = pilha[pilha.length - 1]!;
+    if (q.i >= q.filhos.length) {
+      pilha.pop();
+      partes.push(q.fechar);
+      continue;
+    }
+    const n = q.filhos[q.i++]!;
     if (ehElemento(n)) {
       const nome = n.tagName;
-      s += `<${nome}`;
-      for (const a of n.attrs) s += ` ${a.name}="${escaparAtributo(a.value)}"`;
-      s += '>';
+      let abre = `<${nome}`;
+      for (const a of n.attrs) abre += ` ${a.name}="${escaparAtributo(a.value)}"`;
+      partes.push(`${abre}>`);
       if (VAZIOS.has(nome)) continue;
-      s += serializarFilhos((n as Partial<T.Template>).content ?? n);
-      s += `</${nome}>`;
+      const conteudo = (n as Partial<T.Template>).content;
+      pilha.push({
+        filhos: (conteudo ?? n).childNodes,
+        i: 0,
+        // o conteúdo de um <template> é um fragmento: sem tag de pai
+        tagPai: conteudo ? '' : nome,
+        fechar: `</${nome}>`,
+      });
     } else if (n.nodeName === '#text') {
       const v = n.value;
-      s += TEXTO_CRU.has(tagPai) ? v : escaparTexto(v);
+      partes.push(TEXTO_CRU.has(q.tagPai) ? v : escaparTexto(v));
     } else if (n.nodeName === '#comment') {
-      s += `<!--${n.data}-->`;
+      partes.push(`<!--${n.data}-->`);
     }
   }
-  return s;
+  return partes.join('');
+}
+
+/**
+ * Teto de nós que o parser pode criar num HTML (elementos, textos,
+ * comentários e atributos): ~1 milhão de nós são ~180 MB de árvore no heap.
+ * O parse5 monta a árvore inteira na memória e, ao contrário do PHP-FPM (um
+ * processo por pedido, memory_limit), aqui um processo atende todo mundo:
+ * 8 MB de '<p>a</p>' passavam dos 512 MB de heap da unit e DERRUBAVAM a API
+ * com todos os pedidos em andamento (achado seg-08), na gravação e na
+ * leitura (a cópia pública sem login, inclusive). O que pesa é a densidade
+ * de nós, não o tamanho: 15 MB de texto corrido são um nó só. E o tamanho da
+ * entrada não serve de medida: a reconstrução dos elementos de formatação
+ * do HTML5 cria nós que não estão no texto (1 000 '<b>' abertos repetidos a
+ * cada '<div>x</div>'). Por isso a conta é feita pelo próprio parser, nó a
+ * nó, e a montagem para no primeiro nó acima do teto.
+ *
+ * No PHP o mesmo documento estoura o memory_limit (256 MB) e dá erro 500 só
+ * naquele pedido: o PHP 8.3 com libxml aguenta ~900 mil nós. Aqui, acima de
+ * 600 mil (~170 MB de heap no pico), a recusa vira 422 com mensagem
+ * (divergência D27). Um documento do Quill desse tamanho teria milhares de
+ * páginas: nem o editor o abriria.
+ */
+export const NOS_HTML_MAX = 600_000;
+
+/** O HTML passa do teto de nós: a gravação recusa com 422, a leitura também. */
+export class HtmlPesadoDemais extends Error {
+  constructor(readonly teto: number) {
+    super(`HTML com mais de ${teto} nós`);
+    this.name = 'HtmlPesadoDemais';
+  }
+}
+
+const ehLetra = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+const ehEspaco = (c: number) => c === 32 || c === 9 || c === 10 || c === 12 || c === 13;
+
+/**
+ * Estimativa por cima, numa passada e sem montar nada, das aberturas de tag
+ * e dos atributos: o tokenizador do parse5 junta TODOS os atributos de uma
+ * tag antes de entregá-la ao adaptador, então '<p a0 a1 a2 ...>' com milhões
+ * de nomes ocuparia centenas de MB antes da primeira conta do adaptador.
+ * Conta cada '<' seguido de letra, '!', '/' ou '?' e, dentro de uma tag de
+ * abertura, cada palavra separada por espaço fora de aspas.
+ */
+export function estimarNos(html: string): number {
+  let nos = 0;
+  const n = html.length;
+  let i = 0;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0 || lt + 1 >= n) break;
+    const c = html.charCodeAt(lt + 1);
+    i = lt + 1;
+    if (!ehLetra(c) && c !== 33 && c !== 47 && c !== 63) continue;
+    nos++;
+    if (!ehLetra(c)) continue;
+    // dentro da tag de abertura, até o '>' fora de aspas
+    let antesEspaco = false;
+    while (i < n) {
+      const d = html.charCodeAt(i);
+      if (d === 62) break; // '>'
+      if (d === 34 || d === 39) {
+        const fim = html.indexOf(d === 34 ? '"' : "'", i + 1);
+        i = fim < 0 ? n : fim + 1;
+        antesEspaco = false;
+        continue;
+      }
+      if (ehEspaco(d) || d === 47) antesEspaco = true;
+      else if (antesEspaco) {
+        nos++;
+        antesEspaco = false;
+      }
+      i++;
+    }
+  }
+  return nos;
+}
+
+/** O adaptador de árvore padrão do parse5, contando os nós que cria. */
+function adaptadorComTeto(teto: number): TreeAdapter<DefaultTreeAdapterMap> {
+  const base = defaultTreeAdapter;
+  let nos = 0;
+  const contar = (n: number) => {
+    nos += n;
+    if (nos > teto) throw new HtmlPesadoDemais(teto);
+  };
+  return {
+    ...base,
+    createElement(tagName, namespaceURI, attrs) {
+      contar(1 + attrs.length);
+      return base.createElement(tagName, namespaceURI, attrs);
+    },
+    createCommentNode(data) {
+      contar(1);
+      return base.createCommentNode(data);
+    },
+    insertText(pai, texto) {
+      // texto colado ao texto anterior não cria nó (o parser junta)
+      const ultimo = pai.childNodes[pai.childNodes.length - 1];
+      if (!ultimo || !base.isTextNode(ultimo)) contar(1);
+      base.insertText(pai, texto);
+    },
+    insertTextBefore(pai, texto, referencia) {
+      const anterior = pai.childNodes[pai.childNodes.indexOf(referencia) - 1];
+      if (!anterior || !base.isTextNode(anterior)) contar(1);
+      base.insertTextBefore(pai, texto, referencia);
+    },
+    adoptAttributes(recebe, attrs) {
+      contar(attrs.length);
+      base.adoptAttributes(recebe, attrs);
+    },
+  };
 }
 
 /**
  * Árvore do PHP: '<!DOCTYPE html><html><body>' + html + '</body></html>'
  * num documento HTML5, e o body dela. Scripting desligado: o conteúdo de
  * <noscript> vira marcação (e sai inteiro com ele), como num documento
- * montado por parser sem execução de script.
+ * montado por parser sem execução de script. Lança HtmlPesadoDemais acima
+ * de `teto` nós.
  */
-export function corpoDoDocumento(html: string): T.Element {
-  const doc = parse(`<!DOCTYPE html><html><body>${html}</body></html>`, { scriptingEnabled: false });
+export function corpoDoDocumento(html: string, teto = NOS_HTML_MAX): T.Element {
+  if (estimarNos(html) > teto) throw new HtmlPesadoDemais(teto);
+  const doc = parse(`<!DOCTYPE html><html><body>${html}</body></html>`, {
+    scriptingEnabled: false,
+    treeAdapter: adaptadorComTeto(teto),
+  });
   const raiz = doc.childNodes.find((n): n is T.Element => ehElemento(n) && n.tagName === 'html')!;
   return raiz.childNodes.find((n): n is T.Element => ehElemento(n) && n.tagName === 'body')!;
 }
 
-/** HtmlSanitizer::clean. */
-export function sanitizarHtml(html: string): string {
+/** HtmlSanitizer::clean. Lança HtmlPesadoDemais acima de `teto` nós (seg-08). */
+export function sanitizarHtml(html: string, teto = NOS_HTML_MAX): string {
   if (trimPhp(html) === '') return '';
-  const corpo = corpoDoDocumento(filtroRapido(html));
+  const corpo = corpoDoDocumento(filtroRapido(html), teto);
   percorrer(corpo);
   return serializarFilhos(corpo);
 }
