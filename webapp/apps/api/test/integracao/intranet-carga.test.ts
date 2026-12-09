@@ -27,7 +27,7 @@ import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
-import { PNG_1PX, limparDocumentosELayouts } from '../apoio/intranet';
+import { PNG_1PX, limparDocumentosELayouts, multipart } from '../apoio/intranet';
 
 const P = 'tcarga_';
 const SENHA = 'Senha@Forte1';
@@ -95,6 +95,17 @@ async function preparar(a: AmbienteTeste, login: string): Promise<Sessao> {
   return (await entrar(a.app, login, SENHA)).sessao!;
 }
 
+/**
+ * Item 26: o cabeçalho, o rodapé e o modelo de capa do layout entram no mesmo
+ * cache (e na mesma contagem). Os testes que contam a sanitização do
+ * CONTEÚDO abrem antes um documento pequeno com o layout padrão, para as
+ * partes dele já estarem guardadas.
+ */
+async function aquecerLayoutPadrao(): Promise<void> {
+  const d = await criarDocumento({ status: 'published', isPublic: true });
+  expect((await publica(amb, d.publicToken)).statusCode).toBe(200);
+}
+
 beforeAll(async () => {
   uploads = await mkdtemp(join(tmpdir(), 'unificar-carga-'));
   amb = await montarAmbiente({
@@ -135,6 +146,7 @@ afterAll(async () => {
 describe('cache de sanitizados (seg-03, pdf-03)', () => {
   it('cada versão é sanitizada uma vez; a visualização nem sanitiza; versão nova troca a chave', async () => {
     const cache = amb.app.cargaDocumentos.cache;
+    await aquecerLayoutPadrao();
     const doc = await criarDocumento({
       contentHtml: `${GRANDE}<p>MARCA-V1 <img src=x onerror=alert(1)></p>`,
       status: 'published',
@@ -171,6 +183,7 @@ describe('cache de sanitizados (seg-03, pdf-03)', () => {
 
   it('rajada de 20 pedidos anônimos ao documento grande: uma sanitização, todos respondidos, a API de pé', async () => {
     const cache = amb.app.cargaDocumentos.cache;
+    await aquecerLayoutPadrao();
     const doc = await criarDocumento({
       contentHtml: `${GRANDE}<p>RAJADA</p>`,
       status: 'published',
@@ -206,6 +219,83 @@ describe('cache de sanitizados (seg-03, pdf-03)', () => {
     );
     expect(rp.map((r) => r.statusCode)).toEqual([200, 200, 200, 200, 200]);
   });
+});
+
+describe('cabeçalho, rodapé e modelo de capa do layout pelo cache de sanitizados (item 26)', () => {
+  it('a 2ª renderização não sanitiza o layout de novo (papel, cópia pública e PDF); gravar o layout no app novo ou pelo PHP invalida', async () => {
+    const db = amb.deps.banco.db;
+    const cache = amb.app.cargaDocumentos.cache;
+    const hash = await gerarHashSenha(SENHA);
+    const idEditor = await criarUsuario(db, { username: `${P}layouts`, hash, nome: 'Pessoa Layouts' });
+    await conceder(db, 'user', idEditor, 'intranet', [...TODAS, 'layouts.view', 'layouts.edit']);
+    const editor = await preparar(amb, `${P}layouts`);
+    // ~270 KB de imagem embutida no cabeçalho (o caso do achado tinha 15 MB)
+    const imagem = `data:image/png;base64,${pngComTexto(200_000).toString('base64')}`;
+    const [r] = await db.insert(intraLayouts).values({
+      name: `${P}layout do cache`,
+      kind: 'both',
+      isDefault: false,
+      active: true,
+      headerHtml: `<p>CAB-V1 <img src="${imagem}"></p>`,
+      headerHeight: 20,
+      footerHtml: '<p>ROD-V1 v{{versao}}</p>',
+      footerHeight: 10,
+      coverHtml: '<h1>CAPA-V1 {{titulo}}</h1>',
+    });
+    const layoutId = r.insertId;
+    const doc = await criarDocumento({ layoutId, coverLayoutId: layoutId, status: 'published', isPublic: true });
+    const papel = async () => {
+      const p = await pedir(amb, editor, `/intranet/documentos/${doc.id}/pagina`);
+      expect(p.statusCode).toBe(200);
+      return p.body;
+    };
+
+    const antes = cache.sanitizacoes;
+    const p1 = await papel();
+    expect(p1).toContain('CAB-V1');
+    expect(p1).toContain('CAPA-V1');
+    // o conteúdo + as três partes do layout (o mesmo layout nas páginas e na capa: as mesmas chaves)
+    expect(cache.sanitizacoes).toBe(antes + 4);
+    // a 2ª renderização, a cópia pública e o PDF: nenhuma sanitização nova
+    expect(await papel()).toBe(p1);
+    expect((await publica(amb, doc.publicToken)).statusCode).toBe(200);
+    const pdf = await pedir(amb, editor, `/intranet/documentos/${doc.id}/pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(cache.sanitizacoes).toBe(antes + 4);
+
+    // gravado pelo app novo (mesmo segundo: o updated_at pode nem mudar) → as partes saem do cache
+    const m = multipart({
+      nome: `${P}layout do cache`,
+      ativo: '1',
+      cabecalhoHtml: `<p>CAB-V2 <img src="${imagem}"></p>`,
+      alturaCabecalho: '20',
+      rodapeHtml: '<p>ROD-V1 v{{versao}}</p>',
+      alturaRodape: '10',
+      modeloCapaHtml: '<h1>CAPA-V1 {{titulo}}</h1>',
+    });
+    const g = await amb.app.inject({
+      method: 'PUT',
+      url: `${API}/layouts/${layoutId}`,
+      ...comSessao(editor, m.headers),
+      payload: m.payload,
+    });
+    expect(g.statusCode, g.body).toBe(200);
+    const p2 = await papel();
+    expect(p2).toContain('CAB-V2');
+    expect(p2).not.toContain('CAB-V1');
+    expect(cache.sanitizacoes).toBe(antes + 4 + 3);
+    expect(await papel()).toBe(p2);
+    expect(cache.sanitizacoes).toBe(antes + 4 + 3);
+
+    // gravado pelo PHP (direto no banco; o ON UPDATE CURRENT_TIMESTAMP muda o updated_at)
+    await db
+      .update(intraLayouts)
+      .set({ headerHtml: '<p>CAB-V3</p>', updatedAt: sql`NOW() + INTERVAL 2 SECOND` })
+      .where(eq(intraLayouts.id, layoutId));
+    const p3 = await papel();
+    expect(p3).toContain('CAB-V3');
+    expect(cache.sanitizacoes).toBe(antes + 4 + 3 + 3);
+  }, 60_000);
 });
 
 describe('gravação grande também pega vaga (seg-08)', () => {

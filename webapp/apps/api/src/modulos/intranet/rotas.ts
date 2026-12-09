@@ -52,6 +52,7 @@ import {
   type LayoutDoEditor,
 } from '../../nucleo/documentos/layouts';
 import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
+import { layoutComPartesSanitizadas } from '../../nucleo/documentos/carga';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
 import { bytesForaDasImagens, conferirImagens } from '../../nucleo/documentos/pdf/imagens';
@@ -79,16 +80,6 @@ export const LIMITE_CORPO_GRAVACAO = 72 * 1024 * 1024;
 
 /** CSP do <meta> do PDF: só data: em imagens e fontes, sem script (§5.2). */
 const CSP_DO_PDF = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
-
-/**
- * Só no PDF do servidor (recurso novo, sem paridade a manter): um link ou
- * token longo sem ponto de quebra alargava a tabela de moldura e cortava à
- * direita TODAS as linhas do documento (achado pdf-04, herdado do PHP). O
- * "anywhere" entra na largura mínima da célula, o "break-word" não. Na
- * impressão do navegador o papel continua igual ao do PHP até a correção
- * dos dois lados juntos (docs/piloto-intranet.md, §11).
- */
-const CSS_SO_DO_PDF = '.doc-content { overflow-wrap: anywhere; }';
 
 /** Elementos (tags de abertura) do papel: a medida do trabalho do Chromium (pdf2-01). */
 function contarElementos(html: string): number {
@@ -698,7 +689,9 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
               cspMeta: CSP_DO_PDF,
               urlDe: (c) => embutidas.get(c) ?? '',
             });
-            const montado = montarPapel({ ...opcoes, cssExtra: CSS_SO_DO_PDF }, amb);
+            // pdf-04: o overflow-wrap: anywhere que só o PDF tinha agora é do papel
+            // (tela, impressão e PDF, nos dois lados) — conteudoCss.ts.
+            const montado = montarPapel(opcoes, amb);
             const { geometria } = montado;
             // seg-10/pdf2-02: só no PDF do servidor, os styles do papel sem as
             // propriedades caras e sem as medidas absurdas (height:3000000mm).
@@ -758,10 +751,12 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       const nonce = novoNonce();
       const ctx = autenticado(req);
       const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
+      // item 26: as partes HTML do layout pelo cache de sanitizados
+      const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, layout);
       return enviarPapel(
         reply,
         config,
-        renderizarPapel(amostraDaIntranet(layout, ctx.usuario.name), amb),
+        renderizarPapel(amostraDaIntranet(comPartes, ctx.usuario.name), amb),
         nonce,
       );
     },

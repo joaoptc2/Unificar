@@ -186,6 +186,25 @@ final class DocLayout
         return strtr($html, $map);
     }
 
+    /**
+     * As variáveis num trecho JÁ sanitizado (cabeçalho, rodapé, capa). Quando
+     * alguma delas está dentro de uma tag — num valor de atributo, como
+     * <a href="{{titulo}}"> ou <span style="{{autor}}"> —, o resultado passa
+     * de novo pela regra dos atributos (HtmlSanitizer::recheck): o valor
+     * substituído (o título, o nome do autor) não vira href "javascript:"
+     * nem style com url() de terceiros. Antes as variáveis entravam depois
+     * da sanitização, só com core_e(): no PHP 8.4 um documento intitulado
+     * "javascript:alert(1)//" montava o href e o script rodava no papel
+     * (sem CSP), inclusive na cópia pública sem login (achado seg-06 do
+     * piloto). Variável no texto, o caso comum, sai como sempre. Igual ao
+     * comVariaveis() do app novo (renderizar.ts).
+     */
+    private static function fill(string $html, array $layout, array $meta): string
+    {
+        $s = self::placeholders($html, $layout, $meta);
+        return $s !== $html && HtmlSanitizer::placeholderInTag($html) ? HtmlSanitizer::recheck($s) : $s;
+    }
+
     /** Slug de classe CSS para uma fonte ("Times New Roman" → "times-new-roman"). */
     public static function fontSlug(string $font): string
     {
@@ -293,8 +312,16 @@ final class DocLayout
      */
     public static function contentCss(): string
     {
+        // overflow-wrap: anywhere — link ou token longo sem ponto de quebra
+        // quebra em qualquer ponto. O "anywhere" entra na largura mínima da
+        // célula da moldura, o "break-word" (word-wrap) não: sem ele, a linha
+        // longa alargava a tabela da moldura e cortava à direita TODAS as
+        // linhas do documento, na tela e na impressão (achado pdf-04 do
+        // piloto). O word-wrap fica antes, para o navegador antigo que não
+        // conhece o "anywhere". No editor (bloco de largura fixa) os dois
+        // quebram igual: papel = tela = editor.
         $css = <<<'CSS'
-    .doc-content { word-wrap: break-word; tab-size: 4; counter-reset: list-0 list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9; }
+    .doc-content { word-wrap: break-word; overflow-wrap: anywhere; tab-size: 4; counter-reset: list-0 list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9; }
     /* Espaços/quebras preservados só DENTRO dos blocos (como o Quill grava):
        no contêiner, pre-wrap transformaria as quebras de linha do código-fonte
        de capas e HTML legado em linhas em branco. */
@@ -374,9 +401,10 @@ CSS;
         // do piloto; o app novo faz o mesmo). Uma linha gravada antes do
         // sanitizador, por SQL ou por outra tela não injeta script no papel
         // nem na cópia pública. Sem efeito numa linha já limpa: o sanitizador
-        // devolve o mesmo texto. Os placeholders entram depois (já escapados).
-        $headerHtml = self::placeholders(self::sanitizeHtml((string) ($layout['header_html'] ?? '')), $layout, $meta);
-        $footerHtml = self::placeholders(self::sanitizeHtml((string) ($layout['footer_html'] ?? '')), $layout, $meta);
+        // devolve o mesmo texto. Os placeholders entram depois (já escapados;
+        // variável dentro de atributo é conferida de novo — ver fill()).
+        $headerHtml = self::fill(self::sanitizeHtml((string) ($layout['header_html'] ?? '')), $layout, $meta);
+        $footerHtml = self::fill(self::sanitizeHtml((string) ($layout['footer_html'] ?? '')), $layout, $meta);
         $repeatHead = $hh > 0 && $headerHtml !== '';
         $repeatFoot = $fh > 0 && $footerHtml !== '';
         $bgUrl      = !empty($layout['background_path']) ? core_url((string) $layout['background_path']) : '';
@@ -389,16 +417,19 @@ CSS;
         if ($hasCover) {
             $coverLay = $coverLay ?: $layout;
             if ($coverHtml === '') {
-                $coverHtml = self::placeholders(self::sanitizeHtml((string) ($coverLay['cover_html'] ?? '')), $coverLay, $meta);
+                $coverHtml = self::fill(self::sanitizeHtml((string) ($coverLay['cover_html'] ?? '')), $coverLay, $meta);
             } else {
-                $coverHtml = self::placeholders($coverHtml, $coverLay, $meta);
+                $coverHtml = self::fill($coverHtml, $coverLay, $meta);
             }
             $coverBg   = !empty($coverLay['cover_background_path']) ? core_url((string) $coverLay['cover_background_path'])
                        : (!empty($coverLay['background_path']) ? core_url((string) $coverLay['background_path']) : '');
-            $coverHead = self::placeholders(self::sanitizeHtml((string) ($coverLay['header_html'] ?? '')), $coverLay, $meta);
-            $coverFoot = self::placeholders(self::sanitizeHtml((string) ($coverLay['footer_html'] ?? '')), $coverLay, $meta);
+            $coverHead = self::fill(self::sanitizeHtml((string) ($coverLay['header_html'] ?? '')), $coverLay, $meta);
+            $coverFoot = self::fill(self::sanitizeHtml((string) ($coverLay['footer_html'] ?? '')), $coverLay, $meta);
             $cmt = (int) $coverLay['margin_top']; $cmr = (int) $coverLay['margin_right'];
             $cmb = (int) $coverLay['margin_bottom']; $cml = (int) $coverLay['margin_left'];
+            // Alturas do cabeçalho/rodapé do layout de capa: a mesma regra das
+            // folhas do corpo (altura > 0 = caixa dessa altura; 0 = a do conteúdo).
+            $chh = (int) ($coverLay['header_height'] ?? 0); $cfh = (int) ($coverLay['footer_height'] ?? 0);
         }
 
         $fontFamily = trim((string) ($opts['font_family'] ?? '')) ?: (string) ($layout['default_font'] ?? '');
@@ -415,6 +446,18 @@ CSS;
         $gap         = 4;
         $spaceTop    = $mt + ($repeatHead ? $hh + $gap : 0);
         $spaceBottom = $mb + ($repeatFoot ? $fh + $gap : 0);
+        // Na impressão, o Chromium só repete um thead/tfoot de até 1/4 da
+        // altura da página (medido: no A4, 74,25 mm repete e 74,3 mm não).
+        // Faixa acima disso vai para o padding da célula do corpo, clonado em
+        // cada folha (pdf-05) — ver o @media print. Só quando sobra para o
+        // corpo o mínimo que o papel já supõe (os 40 mm do --doc-body-h):
+        // com menos, o padding clonado deixava ~1 mm por folha, o Chromium
+        // fatiava as imagens em centenas de folhas e, com as faixas maiores
+        // que a página, a impressão travava. Nesse layout degenerado fica
+        // como antes, e o cadastro avisa (D26).
+        $corpoCabe   = $h - $spaceTop - $spaceBottom - 2 >= 40;
+        $faixaTopo   = $corpoCabe && $spaceTop * 4 > $h;
+        $faixaBase   = $corpoCabe && $spaceBottom * 4 > $h;
 
         // CSS adicional do layout e o extra_css de quem chama: filtrados aqui,
         // na saída, e não só na gravação — layouts gravados antes do filtro
@@ -471,6 +514,10 @@ foreach (['font', 'text', 'primary', 'on_primary'] as $_k) {
     .doc-header-flow, .doc-footer-flow, .doc-hf { display: flow-root; }
     .doc-hf > :first-child { margin-top: 0; } .doc-hf > :last-child { margin-bottom: 0; }
     .doc-screen-pages .doc-page-head > :first-child, .doc-screen-pages .doc-page-foot > :first-child { margin-top: 0; }
+    /* Token longo no cabeçalho/rodapé (um título sem espaço em {{titulo}}):
+       quebra como no conteúdo — no thead/tfoot em fluxo ele também alargava
+       a moldura (pdf-04). */
+    .doc-hf, .doc-screen-pages .doc-page-head, .doc-screen-pages .doc-page-foot, .cover-header, .cover-footer { overflow-wrap: anywhere; }
 
     /* --------- folhas na tela (emulam o papel) --------- */
     .sheet {
@@ -486,9 +533,17 @@ foreach (['font', 'text', 'primary', 'on_primary'] as $_k) {
         <?= $hasCover && $coverBg !== '' ? 'background: #fff url(' . core_e($coverBg) . ') center / 100% 100% no-repeat;' : 'background: #fff;' ?>
     }
     <?php if ($hasCover): ?>
-    .cover-header { position: absolute; top: <?= $cmt ?>mm; left: <?= $cml ?>mm; right: <?= $cmr ?>mm; }
-    .cover-footer { position: absolute; bottom: <?= $cmb ?>mm; left: <?= $cml ?>mm; right: <?= $cmr ?>mm; }
-    .cover-content { position: absolute; top: <?= $cmt ?>mm; bottom: <?= $cmb ?>mm; left: <?= $cml ?>mm; right: <?= $cmr ?>mm; overflow: hidden; }
+    /* Capa: dentro das margens do layout de capa, o cabeçalho no alto, o
+       rodapé no pé e o conteúdo ENTRE os dois, com o respiro das folhas do
+       corpo — margem + cabeçalho + respiro até o conteúdo, e conteúdo +
+       respiro + rodapé + margem até o pé. Cabeçalho/rodapé com altura no
+       layout ocupam essa altura (como os fixos do corpo); sem altura, a do
+       próprio conteúdo. Antes o conteúdo começava na margem superior, embaixo
+       do cabeçalho, e terminava na inferior, embaixo do rodapé (R68). */
+    .sheet-cover { display: flex; flex-direction: column; padding: <?= $cmt ?>mm <?= $cmr ?>mm <?= $cmb ?>mm <?= $cml ?>mm; }
+    .cover-header { flex: none; margin-bottom: <?= $gap ?>mm;<?= $chh > 0 ? ' height: ' . $chh . 'mm; overflow: hidden;' : '' ?> }
+    .cover-footer { flex: none; margin-top: <?= $gap ?>mm;<?= $cfh > 0 ? ' height: ' . $cfh . 'mm; overflow: hidden;' : '' ?> }
+    .cover-content { flex: 1 1 auto; min-height: 0; overflow: hidden; }
     <?php endif; ?>
 
     /* --------- pré-visualização PAGINADA na tela ---------
@@ -540,6 +595,16 @@ foreach (['font', 'text', 'primary', 'on_primary'] as $_k) {
            inclusive o "em fluxo" que o JS promove a fixo depois de medir. */
         .doc-header-fixed { position: fixed; top: <?= $mt ?>mm; left: 0; right: 0; width: <?= $w ?>mm; }
         .doc-footer-fixed { position: fixed; bottom: <?= $mb ?>mm; left: 0; right: 0; width: <?= $w ?>mm; }
+<?php if ($faixaTopo || $faixaBase): ?>
+        /* Faixa (margem + cabeçalho fixo + respiro, ou o mesmo no pé) acima de
+           1/4 da página: o Chromium não repete o espaçador e, da 2ª folha em
+           diante, o texto subia por cima do cabeçalho ou descia sob o rodapé
+           (pdf-05). A faixa sai do espaçador e vai para o padding da célula do
+           corpo, que se repete em cada folha (box-decoration-break: clone). */
+        .doc-space-top { height: <?= $faixaTopo ? 0 : $spaceTop ?>mm; }
+        .doc-space-bottom { height: <?= $faixaBase ? 0 : $spaceBottom ?>mm; }
+        .doc-table > tbody > tr > td.doc-cell { padding-top: <?= $faixaTopo ? $spaceTop : 0 ?>mm; padding-bottom: <?= $faixaBase ? $spaceBottom : 0 ?>mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+<?php endif; ?>
         /* PARIDADE DE PAGINAÇÃO com a tela: o paginador JS move blocos
            inteiros e, em listas/tabelas, itens/linhas inteiros. Sem isto o
            Chromium partia parágrafos entre páginas e o papel ficava com

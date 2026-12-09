@@ -18,6 +18,7 @@ import {
   escaparHtml,
   fontesDo,
   nomeDeFonteLimpo,
+  refiltrarAtributos,
   renderizarPapel,
   sanitizarHtml,
   semTagsPhp,
@@ -26,6 +27,7 @@ import {
   stringCss,
   substituirVariaveis,
   tamanhosDo,
+  variavelDentroDeTag,
   type LayoutDocumento,
   type MetaPapel,
   type OpcoesPapel,
@@ -575,5 +577,306 @@ describe('renderHtml × renderizarPapel (texto inteiro)', () => {
     // O texto e os placeholders continuam: só o que o sanitizador tira sai.
     expect(php[0]).toMatch(/<img src="x">t|<img src="x" ?\/?>t/);
     expect(php[1]).toContain('<h1>t</h1>');
+  });
+});
+
+describe('R68 corrigido nos dois lados: o conteúdo da capa entre o cabeçalho e o rodapé do layout de capa', () => {
+  // O layout semeado "Padrão A4 (retrato)" (sql/modules/intranet.sql): uso
+  // "both" — aparece na lista de capas —, cabeçalho de 18 mm e rodapé de 12 mm.
+  const semeado = linha({
+    id: 21,
+    margin_top: 25,
+    margin_bottom: 20,
+    header_html: CABECALHO,
+    footer_html: RODAPE,
+    header_height: 18,
+    footer_height: 12,
+  });
+  const capas: Record<string, LinhaPhp> = {
+    semCabecalhoNemRodape: linha({ id: 22, cover_html: MODELO_CAPA }),
+    cabecalhoFixo: linha({ id: 23, header_html: CABECALHO, header_height: 18, cover_html: MODELO_CAPA }),
+    cabecalhoEmFluxo: linha({ id: 24, header_html: CABECALHO, header_height: 0, cover_html: MODELO_CAPA }),
+    rodapeFixo: linha({ id: 25, footer_html: RODAPE, footer_height: 12, cover_html: MODELO_CAPA }),
+    rodapeEmFluxo: linha({ id: 26, footer_html: RODAPE, footer_height: 0, cover_html: MODELO_CAPA }),
+    osDoisSemeado: semeado,
+    alturasDiferentes: linha({
+      id: 27,
+      page_size: 'A5',
+      margin_top: 10,
+      margin_right: 5,
+      margin_bottom: 35,
+      margin_left: 25,
+      header_html: CABECALHO,
+      header_height: 40,
+      footer_html: RODAPE,
+      footer_height: 6,
+      cover_html: MODELO_CAPA,
+    }),
+    alturaSemTexto: linha({ id: 28, header_html: '', header_height: 30, cover_html: MODELO_CAPA }),
+  };
+  const casos = Object.entries(capas).flatMap(([nome, lc]) => [
+    { nome: `${nome} × modelo`, capa: { layout: lc, html: '' } },
+    { nome: `${nome} × HTML próprio`, capa: { layout: lc, html: '<h1>{{titulo}}</h1><p>Capa própria</p>' } },
+  ]);
+  const papelPhp = (capa: { layout: LinhaPhp; html: string }) => ({
+    title: META.title,
+    layout: LAYOUTS.fixo,
+    content_html: '<p>corpo</p>',
+    meta: META,
+    cover: capa,
+  });
+  const papelTs = (capa: { layout: LinhaPhp; html: string }) =>
+    renderizarPapel(
+      {
+        titulo: META.title,
+        layout: paraTs(LAYOUTS.fixo!),
+        conteudoHtml: '<p>corpo</p>',
+        meta: META,
+        capa: { layout: paraTs(capa.layout), html: capa.html },
+      },
+      { org, paleta, urlDe, hoje: '01/01/2000' },
+    );
+
+  it(`${casos.length} capas (sem cabeçalho/rodapé, com cabeçalho fixo e em fluxo, com rodapé, com os dois, alturas diferentes): o mesmo HTML`, () => {
+    const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: papelPhp(c.capa) })));
+    const diferentes = casos.filter((c, i) => papelTs(c.capa) !== php[i]).map((c) => c.nome);
+    expect(diferentes).toEqual([]);
+    // a regra antiga (cabeçalho e conteúdo absolutos na margem superior) sumiu dos dois
+    for (const h of php) expect(h).not.toMatch(/\.cover-content \{ position: absolute; top:/);
+  });
+
+  it('a mesma conta das folhas do corpo: margem + cabeçalho + 4 mm até o conteúdo; conteúdo + 4 mm + rodapé + margem até o pé', () => {
+    const [semeadoPhp, fluxoPhp, nadaPhp, variadoPhp] = consultarPhp<string>(
+      [capas.osDoisSemeado!, capas.cabecalhoEmFluxo!, capas.semCabecalhoNemRodape!, capas.alturasDiferentes!].map(
+        (l) => ({ tipo: 'docRenderHtml', opts: papelPhp({ layout: l, html: '<h1>T</h1>' }) }),
+      ),
+    );
+    // folha da capa com as margens do layout de capa, e as caixas fixas de 18 e 12 mm (como os fixos do corpo)
+    expect(semeadoPhp).toContain(
+      '.sheet-cover { display: flex; flex-direction: column; padding: 25mm 15mm 20mm 15mm; }',
+    );
+    expect(semeadoPhp).toContain('.cover-header { flex: none; margin-bottom: 4mm; height: 18mm; overflow: hidden; }');
+    expect(semeadoPhp).toContain('.cover-footer { flex: none; margin-top: 4mm; height: 12mm; overflow: hidden; }');
+    expect(semeadoPhp).toContain('.cover-content { flex: 1 1 auto; min-height: 0; overflow: hidden; }');
+    // em fluxo (altura 0): a altura do próprio cabeçalho, mais o mesmo respiro
+    expect(fluxoPhp).toContain('.cover-header { flex: none; margin-bottom: 4mm; }');
+    // sem cabeçalho nem rodapé: o elemento nem existe, o conteúdo vai de margem a margem
+    expect(nadaPhp).not.toContain('<div class="cover-header">');
+    expect(nadaPhp).not.toContain('<div class="cover-footer">');
+    expect(variadoPhp).toContain('padding: 10mm 5mm 35mm 25mm;');
+    expect(variadoPhp).toContain('margin-bottom: 4mm; height: 40mm; overflow: hidden;');
+    expect(variadoPhp).toContain('margin-top: 4mm; height: 6mm; overflow: hidden;');
+  });
+});
+
+describe('pdf-05 corrigido nos dois lados: faixa acima de ¼ da página vai para o padding clonado da célula', () => {
+  const faixas: Record<string, LinhaPhp> = {
+    // A4 retrato: ¼ = 74,25 mm
+    cabeA4: linha({ id: 31, margin_top: 25, header_html: CABECALHO, header_height: 45 }), // 74: o Chromium repete
+    topoA4: linha({ id: 32, margin_top: 25, header_html: CABECALHO, header_height: 50 }), // 79
+    baseA4: linha({ id: 33, margin_bottom: 30, footer_html: RODAPE, footer_height: 45 }), // 79
+    osDoisA5Paisagem: linha({
+      id: 34,
+      page_size: 'A5',
+      orientation: 'landscape',
+      margin_top: 20,
+      margin_bottom: 20,
+      header_html: CABECALHO,
+      header_height: 15,
+      footer_html: RODAPE,
+      footer_height: 15,
+    }), // 39 e 39 > 37; corpo 148 − 78 − 2 = 68
+    exatoA3: linha({ id: 35, page_size: 'A3', margin_top: 25, header_html: CABECALHO, header_height: 76 }), // 105 = 420/4: repete
+    soMargem: linha({ id: 36, orientation: 'landscape', margin_top: 60 }), // 60 > 52,5, sem cabeçalho
+    degenerado: linha({
+      id: 37,
+      page_size: 'A5',
+      orientation: 'landscape',
+      margin_top: 60,
+      header_html: CABECALHO,
+      header_height: 80,
+    }), // corpo 148 − 144 − 20 − 2 < 40: fica como antes (e o cadastro do app novo avisa)
+    alturaSemTexto: linha({ id: 38, margin_top: 25, header_html: '', header_height: 70 }), // não repete: só a margem
+  };
+  const papel = (l: LinhaPhp) => ({
+    php: { title: 't', layout: l, content_html: CONTEUDO, meta: META },
+    ts: renderizarPapel(
+      { titulo: 't', layout: paraTs(l), conteudoHtml: CONTEUDO, meta: META },
+      { org, paleta, urlDe, hoje: '01/01/2000' },
+    ),
+  });
+  /** A regra da faixa no @media print (vazia quando não há). */
+  const regra = (h: string) => /\/\* Faixa \(margem[\s\S]*?box-decoration-break: clone; \}/.exec(h)?.[0] ?? '';
+
+  it(`${Object.keys(faixas).length} layouts: o mesmo HTML nos dois; a faixa só sai do espaçador acima de ¼`, () => {
+    const nomes = Object.keys(faixas);
+    const casos = Object.values(faixas).map(papel);
+    const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
+    expect(nomes.filter((_, i) => casos[i]!.ts !== php[i])).toEqual([]);
+    const r = Object.fromEntries(nomes.map((n, i) => [n, regra(php[i]!)]));
+    for (const n of ['cabeA4', 'exatoA3', 'degenerado', 'alturaSemTexto']) expect(r[n], n).toBe('');
+    expect(r.topoA4).toContain('.doc-space-top { height: 0mm; }');
+    expect(r.topoA4).toContain('.doc-space-bottom { height: 20mm; }');
+    expect(r.topoA4).toContain('td.doc-cell { padding-top: 79mm; padding-bottom: 0mm;');
+    expect(r.baseA4).toContain('.doc-space-top { height: 20mm; }');
+    expect(r.baseA4).toContain('padding-top: 0mm; padding-bottom: 79mm;');
+    expect(r.osDoisA5Paisagem).toContain('padding-top: 39mm; padding-bottom: 39mm;');
+    expect(r.soMargem).toContain('padding-top: 60mm; padding-bottom: 0mm;');
+    // só na impressão: a tela (folha contínua e folhas paginadas) continua com o espaçador inteiro
+    const topo = php[nomes.indexOf('topoA4')]!;
+    expect(topo).toContain('    .doc-space-top { height: 79mm; }\n');
+    expect(topo.indexOf(r.topoA4!)).toBeGreaterThan(topo.indexOf('@media print {'));
+  });
+});
+
+describe('pdf-04 corrigido nos dois lados: link ou token longo quebra em qualquer ponto', () => {
+  it('overflow-wrap: anywhere no conteúdo e nos cabeçalhos/rodapés, o mesmo texto nos dois', () => {
+    const [css, pagina] = consultarPhp<string>([
+      { tipo: 'docContentCss' },
+      { tipo: 'docRenderHtml', opts: { title: 't', layout: LAYOUTS.fluxo, content_html: '<p>x</p>', meta: META } },
+    ]);
+    expect(css).toContain('.doc-content { word-wrap: break-word; overflow-wrap: anywhere; tab-size: 4;');
+    expect(pagina).toContain(
+      '.doc-hf, .doc-screen-pages .doc-page-head, .doc-screen-pages .doc-page-foot, .cover-header, .cover-footer { overflow-wrap: anywhere; }',
+    );
+    expect(cssDoConteudo()).toBe(css);
+  });
+});
+
+describe('D24 corrigido no PHP: variável do layout dentro de atributo é conferida de novo, nos dois lados', () => {
+  const [dom] = consultarPhp<string>([{ tipo: 'htmlDom' }]);
+
+  it('HtmlSanitizer::recheck × refiltrarAtributos e placeholderInTag × variavelDentroDeTag, caso a caso', () => {
+    const substituidos = [
+      '<p><a href="javascript:alert(document.domain)//">abrir</a></p>',
+      '<p><a href=" JaVaScRiPt:alert(1)">x</a> fim</p>',
+      '<p><span style="background:url(//terceiro.exemplo/x.png)">Org</span></p>',
+      '<div style="color: red; background-image: image-set(\'https://terceiro.exemplo/x.png\' 1x)">a</div>',
+      '<p><img src="background:url(//terceiro.exemplo/x)" alt="t"></p>',
+      '<p><a href="Relatório d&#039;água &amp; cia">Relatório d&#039;água &amp; cia</a></p>',
+      '<p class="ok &quot;x">a</p>',
+      '<p title="javascript:alert(1)">t</p>',
+      '<p><span style="x:url(a)">Ação&nbsp;é</span> fim</p>',
+      '<h1 class="ql-align-center">Título</h1><p>{{titulo}} sem variável no atributo</p>',
+      '',
+      '   ',
+    ];
+    const deteccao = [
+      '<p>{{titulo}}</p>',
+      '<a href="{{titulo}}">x</a>',
+      '<p title="a>b">{{x}}</p>',
+      '<p title="a>b{{x}}">y</p>',
+      '<p>a &lt;b {{x}}</p>',
+      '<p>sem variável</p>',
+      '',
+      '<img alt="{{titulo}}">',
+      '<p><span style="{{autor}}">{{org}}</span></p>',
+      '<p>{</p><p>{x}</p>',
+    ];
+    const [re, det] = consultarPhp<(string | boolean)[]>([
+      { tipo: 'htmlRecheck', valores: substituidos },
+      { tipo: 'htmlPlaceholderInTag', valores: deteccao },
+    ]);
+    // O serializador do libxml (PHP 8.3, só o ambiente local) escreve o U+00A0
+    // cru; o do PHP 8.4 (produção) escreve &nbsp;, como o porte (§6.7).
+    const doPhp = (re as string[]).map((h) => (dom === 'libxml' ? h.replace(/\u00a0/g, '&nbsp;') : h));
+    expect(substituidos.map(refiltrarAtributos)).toEqual(doPhp);
+    expect(deteccao.map(variavelDentroDeTag)).toEqual(det);
+    expect(re!.join('')).not.toMatch(/javascript:alert\(document|href=" JaVaScRiPt|terceiro\.exemplo/);
+    // sem mudança na caminhada, o PRÓPRIO texto volta (byte a byte)
+    expect(re![5]).toBe(substituidos[5]);
+  });
+
+  const ataque = linha({
+    id: 41,
+    header_html:
+      '<p><span style="{{autor}}" title="{{titulo}}" class="{{setor}}">{{org}}</span> <img alt="{{titulo}}" src="/uploads/layouts/logo.png"></p>',
+    header_height: 15,
+    footer_html: '<p><span style="{{titulo}}">v{{versao}}</span></p>',
+    footer_height: 10,
+    cover_html: '<h1 style="{{autor}}">{{titulo}}</h1>',
+  });
+  const metas: MetaPapel[] = [
+    {
+      title: 'background-image:url(http://terceiro.exemplo/rastreio.png)',
+      author: 'background:url(//terceiro.exemplo/a.png)',
+      sector: 'a b!c',
+      date: '1',
+    },
+    { title: 'Procedimento: limpeza & "x"', author: 'color: red', sector: 'qualidade', date: '1' },
+    { title: "Relatório d'água", author: 'Pessoa Fictícia', date: '1' },
+  ];
+
+  it('papel com a variável em style, class, title e alt (cabeçalho, rodapé, modelo de capa e capa do documento): a mesma saída, sem url() de terceiros', () => {
+    const casos = metas.flatMap((meta) => [
+      {
+        php: { title: 't', layout: ataque, content_html: '<p>x</p>', meta, cover: { layout: ataque, html: '' } },
+        ts: {
+          titulo: 't',
+          layout: paraTs(ataque),
+          conteudoHtml: '<p>x</p>',
+          meta,
+          capa: { layout: paraTs(ataque), html: '' },
+        },
+      },
+      {
+        php: {
+          title: 't',
+          layout: linha({}),
+          content_html: '<p>x</p>',
+          meta,
+          cover: { layout: null, html: '<p><span style="{{titulo}}">texto da capa</span></p>' },
+        },
+        ts: {
+          titulo: 't',
+          layout: paraTs(linha({})),
+          conteudoHtml: '<p>x</p>',
+          meta,
+          capa: { layout: null, html: '<p><span style="{{titulo}}">texto da capa</span></p>' },
+        },
+      },
+    ]);
+    const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
+    casos.forEach((c, i) => {
+      expect(renderizarPapel(c.ts, { org, paleta, urlDe, hoje: '1' }), `caso ${i}`).toBe(php[i]);
+      // o endereço de terceiros não sobra em nenhum style (no title e no alt é só texto)
+      expect(php[i]).not.toMatch(/style="[^"]*terceiro\.exemplo/);
+    });
+    // valores comuns continuam no atributo
+    expect(php[2]).toContain('style="color: red"');
+    expect(php[4]).toContain('title="Relatório d&#039;água"');
+  });
+
+  const comHref = linha({
+    id: 42,
+    header_html: '<p><a href="{{titulo}}">abrir</a> <img src="{{autor}}" alt="x"></p>',
+    header_height: 12,
+  });
+  const papelComHref = (meta: MetaPapel) => ({
+    php: { title: 't', layout: comHref, content_html: '<p>x</p>', meta },
+    ts: renderizarPapel(
+      { titulo: 't', layout: paraTs(comHref), conteudoHtml: '<p>x</p>', meta },
+      { org, paleta, urlDe, hoje: '1' },
+    ),
+  });
+  const hrefs: MetaPapel[] = [
+    { title: 'javascript:alert(document.domain)//', author: 'data:text/html,x', date: '1' },
+    { title: '/intranet/documentos', author: '/uploads/layouts/a.png', date: '1' },
+  ];
+
+  it.skipIf(dom !== 'html5')('papel com a variável em href/src (PHP 8.4): a mesma saída, sem javascript:', () => {
+    const casos = hrefs.map(papelComHref);
+    const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
+    casos.forEach((c, i) => expect(c.ts).toBe(php[i]));
+    expect(php[0]).not.toMatch(/javascript:|data:text/);
+  });
+
+  it('href/src com variável: no app novo (e no PHP 8.4) o atributo perigoso sai; no PHP 8.3 local o libxml já codifica as chaves (%7B%7B) e nunca monta javascript:', () => {
+    const casos = hrefs.map(papelComHref);
+    const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
+    expect(casos[0]!.ts).toContain('<a>abrir</a> <img alt="x">');
+    expect(casos[1]!.ts).toContain('<a href="/intranet/documentos">abrir</a> <img src="/uploads/layouts/a.png" alt="x">');
+    for (const h of php) expect(h).not.toMatch(/href="\s*javascript:|src="data:text/i);
+    if (dom === 'libxml') expect(php[0]).toContain('href="%7B%7Btitulo%7D%7D"');
   });
 });

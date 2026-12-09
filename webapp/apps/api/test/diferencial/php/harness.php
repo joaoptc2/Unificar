@@ -236,6 +236,18 @@ foreach ($entrada['consultas'] as $c) {
             $saida[] = array_map(static fn ($v): string => Core\HtmlSanitizer::style((string) $v), (array) $c['valores']);
             break;
 
+        // D24 no PHP: a reconferência dos atributos depois das variáveis do
+        // layout (HtmlSanitizer::recheck) e o "há {{ dentro de tag?"
+        // (placeholderInTag) — os portes são refiltrarAtributos e
+        // variavelDentroDeTag.
+        case 'htmlRecheck':
+            $saida[] = array_map(static fn ($v): string => Core\HtmlSanitizer::recheck((string) $v), (array) $c['valores']);
+            break;
+
+        case 'htmlPlaceholderInTag':
+            $saida[] = array_map(static fn ($v): bool => Core\HtmlSanitizer::placeholderInTag((string) $v), (array) $c['valores']);
+            break;
+
         // A caminhada (walk + attrs, privados) sobre uma árvore montada aqui a
         // partir do JSON do teste: a MESMA árvore que o parse5 montou do lado
         // do TypeScript. Compara a lógica do sanitizador independentemente do

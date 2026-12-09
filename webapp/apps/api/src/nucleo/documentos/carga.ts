@@ -13,7 +13,9 @@
  *  1. CacheDeSanitizados — o conteúdo sanitizado fica em memória (LRU com
  *     teto em bytes), com a chave da versão (documento, versão, updated_at,
  *     tamanho): cada versão é sanitizada UMA vez, e pedidos simultâneos da
- *     mesma versão esperam a mesma sanitização (sem trabalho repetido);
+ *     mesma versão esperam a mesma sanitização (sem trabalho repetido). O
+ *     cabeçalho, o rodapé e o modelo de capa do layout também passam por ele
+ *     (layoutComPartesSanitizadas, item 26), invalidados na gravação;
  *  2. Vagas — semáforo com fila curta e espera máxima para os documentos
  *     grandes: no máximo N montados ao mesmo tempo (a resposta inteira na
  *     memória), o resto espera ou recebe 503 com Retry-After;
@@ -21,6 +23,7 @@
  *     ocupa sozinho as vagas de todos.
  */
 
+import { trimPhp, type CampoHtmlDoLayout, type LayoutDocumento } from '@unificar/documentos';
 import type { Config } from '../../config';
 
 /** Erro de lotação: a rota responde 503 com Retry-After. */
@@ -142,6 +145,29 @@ export class CacheDeSanitizados {
     return this.itens.has(chave);
   }
 
+  private readonly geracoes = new Map<string, number>();
+
+  /**
+   * A geração de um grupo de chaves (as partes de um layout): entra na chave
+   * e muda a cada esquecer(grupo) — uma sanitização da versão anterior ainda
+   * em curso, que termine depois da gravação, fica numa chave que ninguém
+   * mais pede.
+   */
+  geracao(grupo: string): number {
+    return this.geracoes.get(grupo) ?? 0;
+  }
+
+  /** Invalida o grupo (a gravação de um layout): apaga as chaves dele e troca a geração. */
+  esquecer(grupo: string): void {
+    this.geracoes.set(grupo, this.geracao(grupo) + 1);
+    const prefixo = `${grupo}:`;
+    for (const [chave, valor] of this.itens) {
+      if (!chave.startsWith(prefixo)) continue;
+      this.itens.delete(chave);
+      this.bytes -= CacheDeSanitizados.tamanho(valor);
+    }
+  }
+
   async obter(chave: string, ler: () => Promise<string>): Promise<string> {
     const pronto = this.itens.get(chave);
     if (pronto !== undefined) {
@@ -180,6 +206,43 @@ export class CacheDeSanitizados {
     this.itens.set(chave, valor);
     this.bytes += t;
   }
+}
+
+/** As colunas do layout que a chave do cache e as partes HTML precisam. */
+export type LayoutComPartes = LayoutDocumento & { id: number; updatedAt: string };
+
+/** O grupo das chaves das partes de um layout no cache (esquecido na gravação). */
+export const grupoDoLayout = (id: number) => `layout:${id}`;
+
+const CAMPOS_HTML: readonly CampoHtmlDoLayout[] = ['headerHtml', 'footerHtml', 'coverHtml'];
+
+/**
+ * Item 26 do piloto: o cabeçalho, o rodapé e o modelo de capa do layout pelo
+ * MESMO cache de sanitizados do conteúdo — antes eram sanitizados de novo em
+ * cada visualização, impressão, PDF e cópia pública (D5), e um cabeçalho com
+ * 15 MB de imagem embutida custava ~0,5 s de laço de eventos por papel.
+ *
+ * A chave é o id, a geração (trocada quando o app novo grava ou exclui o
+ * layout), o updated_at (uma gravação pelo PHP o muda — ON UPDATE
+ * CURRENT_TIMESTAMP), o campo e o tamanho do texto. Devolve o layout com as
+ * partes sanitizadas em partesSanitizadas: o papel não sanitiza de novo, e os
+ * campos crus continuam para as regras que olham o texto gravado (R68).
+ * Parte vazia (ou só espaços) dá '' sem passar pelo cache, como o sanitizador.
+ */
+export async function layoutComPartesSanitizadas<L extends LayoutComPartes>(
+  cache: CacheDeSanitizados,
+  l: L,
+): Promise<L> {
+  const grupo = grupoDoLayout(l.id);
+  const geracao = cache.geracao(grupo);
+  const [headerHtml, footerHtml, coverHtml] = await Promise.all(
+    CAMPOS_HTML.map((campo) => {
+      const texto = l[campo] ?? '';
+      if (trimPhp(texto) === '') return '';
+      return cache.obter(`${grupo}:g${geracao}:${l.updatedAt}:${campo}:${texto.length}`, async () => texto);
+    }),
+  );
+  return { ...l, partesSanitizadas: { headerHtml: headerHtml!, footerHtml: footerHtml!, coverHtml: coverHtml! } };
 }
 
 export interface OpcoesCarga {

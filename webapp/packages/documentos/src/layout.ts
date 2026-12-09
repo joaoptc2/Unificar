@@ -34,7 +34,18 @@ export interface LayoutDocumento {
   logoPath?: string | null;
   backgroundPath?: string | null;
   coverBackgroundPath?: string | null;
+  /**
+   * Cabeçalho, rodapé e modelo de capa JÁ sanitizados por quem chama (o cache
+   * de sanitizados da API, item 26 do piloto): o papel usa estes, sem
+   * sanitizar de novo. Os campos crus continuam valendo para as regras que
+   * olham o texto gravado (o "!empty(cover_html)" da capa, R68). Ausente = o
+   * papel sanitiza (D5), como sempre.
+   */
+  partesSanitizadas?: Readonly<Record<CampoHtmlDoLayout, string>>;
 }
+
+/** As partes HTML do layout que passam pelo sanitizador (D5). */
+export type CampoHtmlDoLayout = 'headerHtml' | 'footerHtml' | 'coverHtml';
 
 /** !empty() do PHP para um valor de coluna de texto: null, '' e '0' são vazios. */
 export function vazioPhp(v: string | null | undefined): boolean {

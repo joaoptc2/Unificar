@@ -3,8 +3,15 @@
  * editor (Quill "snow") — margens zeradas, listas com data-list desenhadas
  * por contadores, recuos ql-indent-1..9, alinhamentos. O texto é o mesmo do
  * PHP, byte a byte (conferido no diferencial).
+ *
+ * overflow-wrap: anywhere — link ou token longo sem ponto de quebra quebra
+ * em qualquer ponto. O "anywhere" entra na largura mínima da célula da
+ * moldura, o "break-word" não: sem ele a linha longa alargava a tabela da
+ * moldura e cortava à direita TODAS as linhas, na tela, na impressão e (até
+ * aqui só ali havia a correção) no PDF do servidor — achado pdf-04, corrigido
+ * nos dois lados juntos.
  */
-const BASE = String.raw`    .doc-content { word-wrap: break-word; tab-size: 4; counter-reset: list-0 list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9; }
+const BASE = String.raw`    .doc-content { word-wrap: break-word; overflow-wrap: anywhere; tab-size: 4; counter-reset: list-0 list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9; }
     /* Espaços/quebras preservados só DENTRO dos blocos (como o Quill grava):
        no contêiner, pre-wrap transformaria as quebras de linha do código-fonte
        de capas e HTML legado em linhas em branco. */

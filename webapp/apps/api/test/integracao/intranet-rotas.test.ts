@@ -1085,49 +1085,57 @@ describe('cadastro de layouts (R89-R96)', () => {
     expect(contagem(capa)).toBe(0);
   });
 
-  it('margem + cabeçalho/rodapé fixo acima de ¼ da página: gravado, com aviso na resposta e no formulário (pdf-05, D26)', async () => {
+  it('faixa acima de ¼ da página: gravada sem aviso (a impressão leva a faixa para o padding clonado, pdf-05); aviso só quando o corpo fica abaixo de 40 mm (D26)', async () => {
     const gravarLayout = async (campos: Record<string, string>) => {
       const m = multipart({ nome: `${P}Faixa`, ativo: '0', ...campos });
       const r = await pedir(adminSessao, 'POST', '/layouts', { payload: m.payload, headers: m.headers });
       expect(r.statusCode, r.body).toBe(200);
       return r.json<{ id: number; mensagem: string; avisosDeFaixa: string[] }>();
     };
-    // A4 retrato: ¼ = 74,25 mm. 25 + 45 + 4 = 74 cabe; 25 + 50 + 4 = 79 não.
-    const cabe = await gravarLayout({
-      margemSuperior: '25',
-      alturaCabecalho: '45',
-      cabecalhoHtml: '<p>CAB</p>',
-    });
-    expect(cabe).toMatchObject({ mensagem: 'Layout salvo.', avisosDeFaixa: [] });
+    // A4 retrato: ¼ = 74,25 mm; 25 + 50 + 4 = 79 passa de ¼, mas sobram 297 − 79 − 20 − 2 = 196 mm para o corpo
     const passa = await gravarLayout({
       margemSuperior: '25',
       alturaCabecalho: '50',
       cabecalhoHtml: '<p>CAB</p>',
     });
-    const aviso = MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 79, 74.25);
-    expect(passa).toMatchObject({ mensagem: `Layout salvo. ${aviso}`, avisosDeFaixa: [aviso] });
-    expect(aviso).toContain('(79 mm) passam de ¼ da altura da página (74,3 mm)');
-    // A4 paisagem: ¼ = 52,5 mm; margem 25 + cabeçalho 25 + 4 = 54 já passa (o caso do achado)
-    const paisagem = await gravarLayout({
+    expect(passa).toMatchObject({ mensagem: 'Layout salvo.', avisosDeFaixa: [] });
+    // e a prévia do papel já traz a regra da impressão (a faixa no padding da célula, clonado em cada folha)
+    const previa = await pedir(adminSessao, 'GET', `/layouts/${passa.id}/previa`);
+    expect(previa.body).toContain('td.doc-cell { padding-top: 79mm; padding-bottom: 0mm;');
+    // A5 paisagem (148 mm): margem 60 + cabeçalho 80 + 4 = 144 — não sobra corpo: o papel fica como antes, e avisa
+    const degenerado = await gravarLayout({
+      tamanhoPagina: 'A5',
       orientacao: 'landscape',
-      margemSuperior: '25',
-      alturaCabecalho: '25',
+      margemSuperior: '60',
+      alturaCabecalho: '80',
       cabecalhoHtml: '<p>CAB</p>',
     });
-    expect(paisagem.avisosDeFaixa).toEqual([MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 54, 52.5)]);
-    // rodapé, e cabeçalho sem texto (não se repete: só a margem conta)
-    const rodape = await gravarLayout({
-      margemInferior: '30',
-      alturaRodape: '45',
+    const aviso = MENSAGENS_LAYOUTS.faixaGrandeDemais(148 - 144 - 20 - 2);
+    expect(degenerado).toMatchObject({ mensagem: `Layout salvo. ${aviso}`, avisosDeFaixa: [aviso] });
+    expect(aviso).toContain('deixam só 0 mm para o texto em cada folha (o mínimo é 40 mm)');
+    // A4: 60 + 80 + 4 no alto e no pé deixam 297 − 288 − 2 = 7 mm
+    const osDois = await gravarLayout({
+      margemSuperior: '60',
+      alturaCabecalho: '80',
+      cabecalhoHtml: '<p>CAB</p>',
+      margemInferior: '60',
+      alturaRodape: '80',
       rodapeHtml: '<p>ROD</p>',
-      alturaCabecalho: '70',
+    });
+    expect(osDois.avisosDeFaixa).toEqual([MENSAGENS_LAYOUTS.faixaGrandeDemais(7)]);
+    // cabeçalho sem texto não se repete: só a margem conta (60 + 20 + 2 deixam 66 mm no A5 paisagem)
+    const semTexto = await gravarLayout({
+      tamanhoPagina: 'A5',
+      orientacao: 'landscape',
+      margemSuperior: '60',
+      alturaCabecalho: '80',
       cabecalhoHtml: '',
     });
-    expect(rodape.avisosDeFaixa).toEqual([MENSAGENS_LAYOUTS.faixaGrandeDemais('inferior', 79, 74.25)]);
+    expect(semTexto.avisosDeFaixa).toEqual([]);
     // o formulário de edição mostra o mesmo aviso para a linha gravada (inclusive as do PHP)
-    const f = await pedir(adminSessao, 'GET', `/layouts/${passa.id}`);
+    const f = await pedir(adminSessao, 'GET', `/layouts/${degenerado.id}`);
     expect(f.json()).toMatchObject({ avisosDeFaixa: [aviso] });
-    expect((await pedir(adminSessao, 'GET', `/layouts/${cabe.id}`)).json()).toMatchObject({
+    expect((await pedir(adminSessao, 'GET', `/layouts/${passa.id}`)).json()).toMatchObject({
       avisosDeFaixa: [],
     });
   });
@@ -1160,10 +1168,10 @@ describe('cadastro de layouts (R89-R96)', () => {
     );
     const r = await pedir(adminSessao, 'POST', '/layouts', { payload: m.payload, headers: m.headers });
     expect(r.statusCode, r.body).toBe(200);
-    // D26: margem 0 + cabeçalho 80 + 4 mm passam de ¼ do A4 paisagem (52,5 mm) — gravado, com aviso
-    const aviso = MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 84, 52.5);
-    expect(r.json().mensagem).toBe(`Layout salvo. ${aviso}`);
-    expect(r.json().avisosDeFaixa).toEqual([aviso]);
+    // margem 0 + cabeçalho 80 + 4 mm passam de ¼ do A4 paisagem (52,5 mm), mas sobram 104 mm de corpo:
+    // a impressão leva a faixa para o padding clonado (pdf-05) e não há aviso (D26)
+    expect(r.json().mensagem).toBe('Layout salvo.');
+    expect(r.json().avisosDeFaixa).toEqual([]);
     const id = r.json().id as number;
     const [l] = await db.select().from(intraLayouts).where(eq(intraLayouts.id, id));
     expect(l).toMatchObject({

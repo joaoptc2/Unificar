@@ -33,6 +33,7 @@ import {
   tamanhoCss,
   tamanhosDo,
   vazioPhp,
+  type CampoHtmlDoLayout,
   type LayoutDocumento,
 } from './layout';
 import { escaparHtml, trimPhp } from './php';
@@ -84,23 +85,44 @@ const RESPIRO = 4;
 
 /**
  * O que o papel reserva no alto e no pé de CADA folha (mm) — os espaçadores
- * do thead/tfoot: margem + cabeçalho/rodapé fixo + respiro — e o limite que o
- * Chromium aceita para repetir o thead e o tfoot: ¼ da altura da página.
- * Acima disso eles não se repetem e, da 2ª folha em diante, o texto começa
- * no alto da folha, por cima do cabeçalho fixo (achado pdf-05, herdado do
- * PHP). O cadastro de layouts avisa (divergência D26).
+ * do thead/tfoot: margem + cabeçalho/rodapé fixo + respiro —, o que sobra
+ * para o corpo (a conta do --doc-body-h, antes do piso de 40 mm) e o limite
+ * que o Chromium aceita para repetir o thead e o tfoot: ¼ da altura da
+ * página (medido: no A4, 74,25 mm repete e 74,3 mm não). Acima do limite, o
+ * papel leva a faixa para o padding da célula do corpo, clonado em cada folha
+ * (achado pdf-05, corrigido nos dois lados) — desde que sobrem para o corpo
+ * os 40 mm que o papel já supõe (corpoCabe). Sem isso, o padding clonado
+ * deixava ~1 mm por folha, o Chromium fatiava as imagens em centenas de
+ * folhas e, com as faixas maiores que a página, a impressão travava: nesse
+ * layout degenerado o papel fica como antes e o cadastro avisa (D26).
  */
-export function faixasDoPapel(layout: LayoutDocumento): { topo: number; base: number; limite: number } {
+export function faixasDoPapel(layout: LayoutDocumento): {
+  topo: number;
+  base: number;
+  limite: number;
+  corpo: number;
+} {
   const [, h] = dimensoes(layout.pageSize, layout.orientation);
   const hh = layout.headerHeight ?? 0;
   const fh = layout.footerHeight ?? 0;
-  const repeteCabecalho = hh > 0 && sanitizarHtml(layout.headerHtml ?? '') !== '';
-  const repeteRodape = fh > 0 && sanitizarHtml(layout.footerHtml ?? '') !== '';
-  return {
-    topo: layout.marginTop + (repeteCabecalho ? hh + RESPIRO : 0),
-    base: layout.marginBottom + (repeteRodape ? fh + RESPIRO : 0),
-    limite: h / 4,
-  };
+  const repeteCabecalho = hh > 0 && parteDoLayout(layout, 'headerHtml') !== '';
+  const repeteRodape = fh > 0 && parteDoLayout(layout, 'footerHtml') !== '';
+  const topo = layout.marginTop + (repeteCabecalho ? hh + RESPIRO : 0);
+  const base = layout.marginBottom + (repeteRodape ? fh + RESPIRO : 0);
+  return { topo, base, limite: h / 4, corpo: h - topo - base - 2 };
+}
+
+/** O piso do corpo que o papel supõe (o max(40, ...) do --doc-body-h), em mm. */
+export const CORPO_MINIMO_MM = 40;
+
+/**
+ * Quais faixas vão para o padding clonado da célula na impressão: as acima
+ * de ¼ da página, se o corpo ainda tiver o piso de 40 mm. Mesma conta do
+ * DocLayout.php ($corpoCabe, $faixaTopo, $faixaBase).
+ */
+export function faixasNaCelula(topo: number, base: number, h: number): { topo: boolean; base: boolean } {
+  const corpoCabe = h - topo - base - 2 >= CORPO_MINIMO_MM;
+  return { topo: corpoCabe && topo * 4 > h, base: corpoCabe && base * 4 > h };
 }
 
 /** A geometria que o script da página recebe (o objeto C do PHP). */
@@ -409,6 +431,66 @@ function comVariaveis(html: string, layout: LayoutDocumento, meta: MetaPapel, am
   return s !== html && variavelDentroDeTag(html) ? refiltrarAtributos(s) : s;
 }
 
+/**
+ * Cabeçalho, rodapé ou modelo de capa do layout, sanitizado: D5, as partes
+ * HTML do layout passam pelo sanitizador também na saída — a não ser que
+ * quem chama já as tenha sanitizado (o cache da API, item 26: um cabeçalho
+ * com 15 MB de imagem embutida custava ~0,5 s de laço de eventos a cada papel).
+ */
+export function parteDoLayout(l: LayoutDocumento, campo: CampoHtmlDoLayout): string {
+  return l.partesSanitizadas ? l.partesSanitizadas[campo] : sanitizarHtml(l[campo] ?? '');
+}
+
+/**
+ * A capa (R68): dentro das margens do layout de capa, o cabeçalho no alto, o
+ * rodapé no pé e o conteúdo ENTRE os dois, com o mesmo respiro das folhas do
+ * corpo (a conta do .doc-space-top: margem + cabeçalho + respiro). Cabeçalho
+ * e rodapé com altura no layout ocupam essa altura, como os fixos do corpo;
+ * sem altura, a do próprio conteúdo. Antes, cabeçalho e conteúdo começavam os
+ * dois na margem superior (o título da capa ficava embaixo do cabeçalho).
+ * Mesmo texto do DocLayout.php.
+ */
+function cssDaCapa(c: { mt: number; mr: number; mb: number; ml: number; hh: number; fh: number }): string {
+  const altura = (mm: number) => (mm > 0 ? ` height: ${mm}mm; overflow: hidden;` : '');
+  return (
+    String.raw`    /* Capa: dentro das margens do layout de capa, o cabeçalho no alto, o
+       rodapé no pé e o conteúdo ENTRE os dois, com o respiro das folhas do
+       corpo — margem + cabeçalho + respiro até o conteúdo, e conteúdo +
+       respiro + rodapé + margem até o pé. Cabeçalho/rodapé com altura no
+       layout ocupam essa altura (como os fixos do corpo); sem altura, a do
+       próprio conteúdo. Antes o conteúdo começava na margem superior, embaixo
+       do cabeçalho, e terminava na inferior, embaixo do rodapé (R68). */
+` +
+    `    .sheet-cover { display: flex; flex-direction: column; padding: ${c.mt}mm ${c.mr}mm ${c.mb}mm ${c.ml}mm; }\n` +
+    `    .cover-header { flex: none; margin-bottom: ${RESPIRO}mm;${altura(c.hh)} }\n` +
+    `    .cover-footer { flex: none; margin-top: ${RESPIRO}mm;${altura(c.fh)} }\n` +
+    `    .cover-content { flex: 1 1 auto; min-height: 0; overflow: hidden; }\n`
+  );
+}
+
+/**
+ * Na impressão, a faixa acima de ¼ da página sai do espaçador (que o
+ * Chromium não repetiria: da 2ª folha em diante o texto subia por cima do
+ * cabeçalho ou descia sob o rodapé, achado pdf-05) e vai para o padding da
+ * célula do corpo, que se repete em cada folha (box-decoration-break:
+ * clone). Até ¼, nada muda. Mesmo texto do DocLayout.php.
+ */
+function cssDaFaixaNaImpressao(topo: number, base: number, h: number): string {
+  const { topo: altoTopo, base: altoBase } = faixasNaCelula(topo, base, h);
+  if (!altoTopo && !altoBase) return '';
+  return (
+    String.raw`        /* Faixa (margem + cabeçalho fixo + respiro, ou o mesmo no pé) acima de
+           1/4 da página: o Chromium não repete o espaçador e, da 2ª folha em
+           diante, o texto subia por cima do cabeçalho ou descia sob o rodapé
+           (pdf-05). A faixa sai do espaçador e vai para o padding da célula do
+           corpo, que se repete em cada folha (box-decoration-break: clone). */
+` +
+    `        .doc-space-top { height: ${altoTopo ? 0 : topo}mm; }\n` +
+    `        .doc-space-bottom { height: ${altoBase ? 0 : base}mm; }\n` +
+    `        .doc-table > tbody > tr > td.doc-cell { padding-top: ${altoTopo ? topo : 0}mm; padding-bottom: ${altoBase ? base : 0}mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }\n`
+  );
+}
+
 export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizado {
   const layout = o.layout;
   const [w, h] = dimensoes(layout.pageSize, layout.orientation);
@@ -420,10 +502,8 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
   const fh = layout.footerHeight ?? 0;
 
   const meta = o.meta ?? {};
-  // D5: as partes HTML do layout passam pelo sanitizador também na saída.
-  const parte = (v: string | null | undefined) => sanitizarHtml(v ?? '');
-  const cabecalho = comVariaveis(parte(layout.headerHtml), layout, meta, amb);
-  const rodape = comVariaveis(parte(layout.footerHtml), layout, meta, amb);
+  const cabecalho = comVariaveis(parteDoLayout(layout, 'headerHtml'), layout, meta, amb);
+  const rodape = comVariaveis(parteDoLayout(layout, 'footerHtml'), layout, meta, amb);
   const repeteCabecalho = hh > 0 && cabecalho !== '';
   const repeteRodape = fh > 0 && rodape !== '';
   const fundo = vazioPhp(layout.backgroundPath) ? '' : amb.urlDe(layout.backgroundPath!);
@@ -438,13 +518,15 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
     mr: number;
     mb: number;
     ml: number;
+    hh: number;
+    fh: number;
   } | null = null;
   if (o.capa) {
     const htmlCapa = trimPhp(o.capa.html ?? '');
     const layoutPedido = o.capa.layout ?? null;
     if (htmlCapa !== '' || !vazioPhp(layoutPedido?.coverHtml)) {
       const lc = layoutPedido ?? layout;
-      const modelo = htmlCapa === '' ? parte(lc.coverHtml) : htmlCapa;
+      const modelo = htmlCapa === '' ? parteDoLayout(lc, 'coverHtml') : htmlCapa;
       capa = {
         html: comVariaveis(modelo, lc, meta, amb),
         fundo: !vazioPhp(lc.coverBackgroundPath)
@@ -452,12 +534,14 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
           : !vazioPhp(lc.backgroundPath)
             ? amb.urlDe(lc.backgroundPath!)
             : '',
-        cabecalho: comVariaveis(parte(lc.headerHtml), lc, meta, amb),
-        rodape: comVariaveis(parte(lc.footerHtml), lc, meta, amb),
+        cabecalho: comVariaveis(parteDoLayout(lc, 'headerHtml'), lc, meta, amb),
+        rodape: comVariaveis(parteDoLayout(lc, 'footerHtml'), lc, meta, amb),
         mt: lc.marginTop,
         mr: lc.marginRight,
         mb: lc.marginBottom,
         ml: lc.marginLeft,
+        hh: lc.headerHeight ?? 0,
+        fh: lc.footerHeight ?? 0,
       };
     }
   }
@@ -542,6 +626,10 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
     .doc-header-flow, .doc-footer-flow, .doc-hf { display: flow-root; }
     .doc-hf > :first-child { margin-top: 0; } .doc-hf > :last-child { margin-bottom: 0; }
     .doc-screen-pages .doc-page-head > :first-child, .doc-screen-pages .doc-page-foot > :first-child { margin-top: 0; }
+    /* Token longo no cabeçalho/rodapé (um título sem espaço em {{titulo}}):
+       quebra como no conteúdo — no thead/tfoot em fluxo ele também alargava
+       a moldura (pdf-04). */
+    .doc-hf, .doc-screen-pages .doc-page-head, .doc-screen-pages .doc-page-foot, .cover-header, .cover-footer { overflow-wrap: anywhere; }
 
     /* --------- folhas na tela (emulam o papel) --------- */
     .sheet {
@@ -562,7 +650,7 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
 `,
     '    ' +
       (capa
-        ? `    .cover-header { position: absolute; top: ${capa.mt}mm; left: ${capa.ml}mm; right: ${capa.mr}mm; }\n    .cover-footer { position: absolute; bottom: ${capa.mb}mm; left: ${capa.ml}mm; right: ${capa.mr}mm; }\n    .cover-content { position: absolute; top: ${capa.mt}mm; bottom: ${capa.mb}mm; left: ${capa.ml}mm; right: ${capa.mr}mm; overflow: hidden; }\n` +
+        ? cssDaCapa(capa) +
           // o recuo da linha do endif só sai quando o bloco do if sai
           '    '
         : ''),
@@ -624,6 +712,7 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
 `,
     `        .doc-header-fixed { position: fixed; top: ${mt}mm; left: 0; right: 0; width: ${w}mm; }\n`,
     `        .doc-footer-fixed { position: fixed; bottom: ${mb}mm; left: 0; right: 0; width: ${w}mm; }\n`,
+    cssDaFaixaNaImpressao(espacoTopo, espacoBase, h),
     String.raw`        /* PARIDADE DE PAGINAÇÃO com a tela: o paginador JS move blocos
            inteiros e, em listas/tabelas, itens/linhas inteiros. Sem isto o
            Chromium partia parágrafos entre páginas e o papel ficava com

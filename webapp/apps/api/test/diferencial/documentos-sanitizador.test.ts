@@ -184,6 +184,21 @@ describe('url e style × PHP', () => {
       'Expression(x)',
       'ÉXPRESSION',
       'color: rgb(230, 0, 0);',
+      // D25 (seg-02), desde 09/12/2026 também no PHP: o que busca ou desenha
+      // imagem sem url() e qualquer "data:" tira o atributo inteiro
+      "background-image:image-set('data:image/png;x=y;base64,iVBORw0KGgo=' 1x)",
+      'background-image:-webkit-image-set("https://terceiro.exemplo/a.png" 1x)',
+      'background: IMAGE-SET( "x.png" 1x )',
+      'background:cross-fade(50% , "a.png", "b.png")',
+      'background:element(#id)',
+      'list-style-image: image("a.png")',
+      'content: src("a.png")',
+      'x: data:text/html,1',
+      'x: DaTa :y',
+      'color: red; background-image: image-set(\'//terceiro/x\' 1x)',
+      'width: 10px; image -set(x)',
+      'imageset(x); imagery: 1',
+      'element (x)',
       ...Array.from({ length: 1000 }, () =>
         s.varios(s.int(1, 4), () =>
           s.um([
@@ -210,6 +225,14 @@ describe('url e style × PHP', () => {
             '\u00A0',
             '\u000b',
             ';',
+            'image-set(',
+            '-webkit-',
+            'cross-fade(',
+            'element(',
+            'image(',
+            'src(',
+            'data:',
+            'DATA',
           ]),
         ),
       ),
@@ -218,21 +241,6 @@ describe('url e style × PHP', () => {
     expect(primeiraDiferenca(estilos, estilos.map(estiloPermitido), php!)).toBeNull();
   });
 });
-
-/**
- * D25 (seg-02): o porte recusa no style o que busca ou desenha imagem sem
- * url() (image-set(), cross-fade(), element(), image(), src()) e qualquer
- * "data:"; o PHP ainda aceita (correção pendente, docs/piloto-intranet.md
- * §11, item 18). A divergência é a única aceita: aplicada ao resultado do PHP,
- * os dois têm de ficar iguais — qualquer outra diferença continua falhando.
- */
-function comD25(nos: NoJson[]): NoJson[] {
-  return nos.map((n) =>
-    n.t === 'e'
-      ? { ...n, a: n.a.filter(([nome, v]) => nome !== 'style' || estiloPermitido(v) !== ''), c: comD25(n.c) }
-      : n,
-  );
-}
 
 describe('caminhada (walk/attrs) sobre a MESMA árvore × PHP', () => {
   const entradas = [...CORPUS_HTML.map((c) => c.html), ...livres, ...estaveis];
@@ -247,7 +255,8 @@ describe('caminhada (walk/attrs) sobre a MESMA árvore × PHP', () => {
       depois.push(exportarArvore(corpo));
     }
     const [php] = consultarPhp<NoJson[][]>([{ tipo: 'htmlWalk', arvores: antes }]);
-    expect(primeiraDiferenca(entradas, depois, php!.map(comD25))).toBeNull();
+    // D25 corrigido no PHP: sem desconto nenhum — a mesma regra do style nos dois
+    expect(primeiraDiferenca(entradas, depois, php!)).toBeNull();
   });
 });
 

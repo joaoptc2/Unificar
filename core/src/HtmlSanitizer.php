@@ -54,6 +54,90 @@ final class HtmlSanitizer
         // 1ª passada: filtro rápido por regex (script/iframe/object/embed/form/style, on*, javascript:)
         $html = self::quickFilter($html);
 
+        $doc = self::parse($html, $legacyDom);
+        if ($doc === null) {
+            return strip_tags($html, '<p><br><strong><b><em><i><u><s><ul><ol><li><h1><h2><h3><h4><h5><h6><blockquote><pre><code><table><thead><tbody><tr><td><th><span><div><sub><sup><hr>');
+        }
+
+        self::walk($doc[1]);
+
+        return self::serialize($doc);
+    }
+
+    /**
+     * Confere de novo os elementos e atributos de um HTML que JÁ passou pelo
+     * clean() e depois recebeu texto de fora — as variáveis do layout
+     * ({{titulo}}, {{autor}}...), que o DocLayout substitui DEPOIS da
+     * sanitização. Um <a href="{{titulo}}"> passa pelo filtro ("{{titulo}}"
+     * parece endereço relativo) e um documento intitulado
+     * "javascript:alert(1)//" virava href="javascript:..." no papel — que o
+     * PHP serve sem CSP, inclusive na cópia pública sem login (achado seg-06
+     * do piloto; no app novo, refiltrarAtributos, divergência D24). O mesmo
+     * vale para style="{{titulo}}" com "background:url(//terceiro/...)".
+     *
+     * Devolve o PRÓPRIO texto quando a caminhada não muda nada (a saída de
+     * sempre, byte a byte), ou o resultado da caminhada: o atributo que não
+     * passa sai, como em qualquer outro caminho. Sem o filtro rápido, como o
+     * porte: o valor substituído chega escapado (core_e) e não abre tag nem
+     * fecha aspas — só o valor do atributo precisa da regra de novo.
+     */
+    public static function recheck(string $html, bool $legacyDom = false): string
+    {
+        if (trim($html) === '') {
+            return $html;
+        }
+        $doc = self::parse($html, $legacyDom);
+        if ($doc === null) {
+            return self::clean($html, $legacyDom);
+        }
+        $antes = self::serialize($doc);
+        self::walk($doc[1]);
+        $depois = self::serialize($doc);
+        return $antes === $depois ? $html : $depois;
+    }
+
+    /**
+     * Há "{{" dentro de alguma tag? Lê o HTML que o próprio sanitizador
+     * serializou: no texto, '<' sai como "&lt;"; dentro da tag, só os valores
+     * entre aspas duplas podem ter '>' (o '"' do valor sai como "&quot;").
+     * Igual ao variavelDentroDeTag() do app novo.
+     */
+    public static function placeholderInTag(string $html): bool
+    {
+        if (!str_contains($html, '{{')) {
+            return false;
+        }
+        $dentro = false;
+        $aspas = false;
+        $n = strlen($html);
+        for ($k = 0; $k < $n; $k++) {
+            $c = $html[$k];
+            if (!$dentro) {
+                if ($c === '<') {
+                    $dentro = true;
+                }
+            } elseif ($c === '{' && $k + 1 < $n && $html[$k + 1] === '{') {
+                return true;
+            } elseif ($aspas) {
+                if ($c === '"') {
+                    $aspas = false;
+                }
+            } elseif ($c === '"') {
+                $aspas = true;
+            } elseif ($c === '>') {
+                $dentro = false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A árvore do fragmento: [documento, body, é HTML5]. Dom\HTMLDocument
+     * (PHP >= 8.4) ou DOMDocument; null se nenhum DOM montar.
+     * @return array{0: object, 1: object, 2: bool}|null
+     */
+    private static function parse(string $html, bool $legacyDom): ?array
+    {
         $dom = null;
         $root = null;
         $isHtml5 = false;
@@ -73,12 +157,13 @@ final class HtmlSanitizer
         }
         libxml_clear_errors();
         libxml_use_internal_errors($prev);
-        if (!$dom || !$root) {
-            return strip_tags($html, '<p><br><strong><b><em><i><u><s><ul><ol><li><h1><h2><h3><h4><h5><h6><blockquote><pre><code><table><thead><tbody><tr><td><th><span><div><sub><sup><hr>');
-        }
+        return $dom && $root ? [$dom, $root, $isHtml5] : null;
+    }
 
-        self::walk($root);
-
+    /** O conteúdo do body serializado (innerHTML no HTML5; saveHTML de cada filho no DOMDocument). */
+    private static function serialize(array $doc): string
+    {
+        [$dom, $root, $isHtml5] = $doc;
         if ($isHtml5) {
             return (string) $root->innerHTML;
         }
@@ -204,7 +289,17 @@ final class HtmlSanitizer
         return preg_replace('/[\x00-\x1F\x7F]/', '', $v);
     }
 
-    /** Atributo style: bloqueia url(), expression(), import, binding e esquemas. */
+    /**
+     * Atributo style: bloqueia url(), expression(), import, binding e esquemas
+     * — e as funções que buscam ou desenham uma imagem SEM url():
+     * image-set()/-webkit-image-set() aceitam o endereço em string,
+     * cross-fade(), element(), image() e src() também, e qualquer "data:".
+     * Nenhum formato do editor usa isso. Antes, um style com
+     * image-set('https://terceiro/x.png' 1x) buscava a imagem de terceiros no
+     * navegador de quem lia (o papel do PHP não tem CSP) e, com
+     * image-set('data:...'), fazia o navegador decodificar uma imagem enorme
+     * (achado seg-02 do piloto; no app novo, divergência D25 — a mesma regra).
+     */
     public static function style(string $value): string
     {
         $v = trim(preg_replace('/[\x00-\x1F\x7F]/', '', $value) ?? '');
@@ -212,7 +307,7 @@ final class HtmlSanitizer
             return '';
         }
         $probe = strtolower(preg_replace('/\s+/', '', $v) ?? $v);
-        if (preg_match('/(url\(|expression|javascript:|vbscript:|@import|behavior|binding|<|>|\\\\)/', $probe)) {
+        if (preg_match('/(url\(|expression|javascript:|vbscript:|@import|behavior|binding|<|>|\\\\|image-set\(|cross-fade\(|element\(|image\(|src\(|data:)/', $probe)) {
             return '';
         }
         return $v;

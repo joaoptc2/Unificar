@@ -15,7 +15,7 @@ import {
 } from '@unificar/documentos';
 import { MENSAGENS_INTRANET, type ModoPagina } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
-import { Lotado } from '../../nucleo/documentos/carga';
+import { Lotado, layoutComPartesSanitizadas } from '../../nucleo/documentos/carga';
 import { acharLayout, layoutOuPadrao, type LinhaLayout } from '../../nucleo/documentos/layouts';
 import { dataBr } from '../../nucleo/documentos/pagina';
 
@@ -243,7 +243,7 @@ export async function capaSanitizada(
   req: FastifyRequest,
   coverLayoutId: number | null,
   texto: TextoDoDocumento,
-): Promise<CapaPapel | null> {
+): Promise<{ layout: LinhaLayout | null; html: string } | null> {
   const { db } = req.server.deps.banco;
   const layout = coverLayoutId ? await acharLayout(db, coverLayoutId) : null;
   const html =
@@ -304,14 +304,21 @@ export interface DocumentoParaPapel extends PapelResolvido {
   opcoes: OpcoesPapel;
 }
 
-/** As opções do papel: conteúdo e capa sanitizados (D2/R51, pelo cache) e os metadados. */
+/**
+ * As opções do papel: conteúdo e capa sanitizados (D2/R51, pelo cache), o
+ * cabeçalho, o rodapé e o modelo de capa dos layouts também pelo cache
+ * (item 26) e os metadados.
+ */
 export async function opcoesDoPapel(req: FastifyRequest, p: PapelResolvido): Promise<OpcoesPapel> {
   const { db } = req.server.deps.banco;
-  const [conteudoHtml, capa, autor] = await Promise.all([
+  const { cache } = req.server.cargaDocumentos;
+  const [conteudoHtml, capa, autor, layout] = await Promise.all([
     sanitizadoDo(req, p.conteudo),
     capaSanitizada(req, p.capaLayoutId, p.capa),
     autorDo(db, p.doc),
+    layoutComPartesSanitizadas(cache, p.layout),
   ]);
+  const layoutDaCapa = capa?.layout ? await layoutComPartesSanitizadas(cache, capa.layout) : null;
   const meta: MetaPapel = {
     title: p.titulo,
     author: autor,
@@ -320,9 +327,9 @@ export async function opcoesDoPapel(req: FastifyRequest, p: PapelResolvido): Pro
   };
   return {
     titulo: p.titulo,
-    layout: p.layout,
+    layout,
     conteudoHtml,
-    capa: capa ? { layout: capa.layout ?? null, html: capa.html ?? '' } : null,
+    capa: capa ? { layout: layoutDaCapa, html: capa.html ?? '' } : null,
     fonte: p.fonte,
     tamanho: p.tamanho,
     meta,

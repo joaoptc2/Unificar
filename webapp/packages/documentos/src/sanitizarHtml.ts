@@ -189,14 +189,15 @@ export function urlPermitida(valor: string, ehSrc = false): string | null {
 }
 
 /**
- * Além da lista do PHP: as funções que buscam ou desenham uma imagem sem
- * url() — image-set()/-webkit-image-set() aceitam o endereço em string,
- * cross-fade(), element(), image() e src() também — e qualquer "data:".
- * Nenhum formato do editor usa isso; um style com image-set('data:...')
- * passava pela conferência de megapixels do PDF e fazia o Chromium
- * decodificar uma imagem de 400 MP (achado seg-02, divergência D25).
+ * As funções que buscam ou desenham uma imagem sem url() — image-set() e
+ * -webkit-image-set() aceitam o endereço em string, cross-fade(), element(),
+ * image() e src() também — e qualquer "data:". Nenhum formato do editor usa
+ * isso; um style com image-set('data:...') passava pela conferência de
+ * megapixels do PDF e fazia o Chromium decodificar uma imagem de 400 MP
+ * (achado seg-02). Era a divergência D25; desde 09/12/2026 o
+ * HtmlSanitizer::style do PHP recusa o mesmo (a mesma saída nos dois).
  */
-const ESTILO_PROIBIDO_ALEM_DO_PHP = /(image-set\(|cross-fade\(|element\(|image\(|src\(|data:)/;
+const ESTILO_SEM_URL = /(image-set\(|cross-fade\(|element\(|image\(|src\(|data:)/;
 
 /** HtmlSanitizer::style: '' = atributo removido. */
 export function estiloPermitido(valor: string): string {
@@ -205,7 +206,7 @@ export function estiloPermitido(valor: string): string {
   // eslint-disable-next-line no-control-regex
   const sonda = minusculasAscii(v.replace(/[ \t\n\x0B\f\r]+/g, ''));
   if (/(url\(|expression|javascript:|vbscript:|@import|behavior|binding|<|>|\\)/.test(sonda)) return '';
-  if (ESTILO_PROIBIDO_ALEM_DO_PHP.test(sonda)) return '';
+  if (ESTILO_SEM_URL.test(sonda)) return '';
   return v;
 }
 

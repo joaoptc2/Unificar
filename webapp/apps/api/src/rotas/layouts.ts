@@ -24,6 +24,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { intraLayouts } from '@unificar/db';
 import {
+  CORPO_MINIMO_MM,
   HtmlPesadoDemais,
   cssDoLayoutSeraFiltrado,
   faixasDoPapel,
@@ -65,6 +66,7 @@ import {
   urlDoLegado,
   type TipoImagem,
 } from '../nucleo/documentos/arquivos';
+import { grupoDoLayout, layoutComPartesSanitizadas } from '../nucleo/documentos/carga';
 import { acharLayout, listaDeLayouts, temModeloDeCapa } from '../nucleo/documentos/layouts';
 import { tabelaAusente } from '../nucleo/errosBanco';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../nucleo/documentos/pagina';
@@ -74,17 +76,17 @@ type Acao = 'view' | 'create' | 'edit' | 'delete';
 
 /** <slug>:layouts.<ação> de todo módulo do catálogo que declara o recurso 'layouts'. */
 /**
- * D26: margem + cabeçalho/rodapé fixo + respiro acima de ¼ da página (o
- * Chromium não repete a faixa; da 2ª folha em diante o texto sobe por cima do
- * cabeçalho — pdf-05, herdado do PHP). Aviso, não recusa: a linha gravada é a
- * mesma do PHP, que aceita esses valores.
+ * D26: as margens e as faixas fixas deixam menos que os 40 mm de corpo que o
+ * papel supõe. Desde a correção do pdf-05 nos dois lados, a faixa acima de ¼
+ * da página vai para o padding clonado da célula e o texto não sobe mais por
+ * cima do cabeçalho; só nesse layout degenerado o papel fica como antes
+ * (faixasNaCelula). Com corpo abaixo do piso, alguma faixa passa de ¼ (com as
+ * duas até ¼, sobra ao menos metade da página). Aviso, não recusa: a linha
+ * gravada é a mesma do PHP, que aceita esses valores.
  */
 function avisosDeFaixaDo(l: Parameters<typeof faixasDoPapel>[0]): string[] {
   const f = faixasDoPapel(l);
-  const avisos: string[] = [];
-  if (f.topo > f.limite) avisos.push(MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', f.topo, f.limite));
-  if (f.base > f.limite) avisos.push(MENSAGENS_LAYOUTS.faixaGrandeDemais('inferior', f.base, f.limite));
-  return avisos;
+  return f.corpo < CORPO_MINIMO_MM ? [MENSAGENS_LAYOUTS.faixaGrandeDemais(f.corpo)] : [];
 }
 
 export function permissoesDeLayouts(acao: Acao): PermKey[] {
@@ -237,10 +239,12 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
     const ctx = autenticado(req);
     const nonce = novoNonce();
     const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
+    // item 26: as partes HTML do layout pelo cache de sanitizados
+    const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, l);
     return enviarPapel(
       reply,
       config,
-      renderizarPapel(amostraDaAdministracao(l, ctx.usuario.name), amb),
+      renderizarPapel(amostraDaAdministracao(comPartes, ctx.usuario.name), amb),
       nonce,
     );
   });
@@ -282,7 +286,7 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
         padrao: l.isDefault,
         ativo: l.active,
         cssSeraFiltrado: cssDoLayoutSeraFiltrado(l.customCss ?? ''),
-        avisosDeFaixa: avisosDeFaixaDo(l),
+        avisosDeFaixa: avisosDeFaixaDo(await layoutComPartesSanitizadas(app.cargaDocumentos.cache, l)),
       };
     },
   );
@@ -444,15 +448,27 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       const [r] = await tx.insert(intraLayouts).values({ ...dados, ...caminhos, createdBy: ctx.usuario.id });
       return r.insertId;
     });
+    // item 26: as partes sanitizadas guardadas deste layout saem do cache (a
+    // chave também tem o updated_at, que o banco muda — mas não dentro do mesmo segundo)
+    app.cargaDocumentos.cache.esquecer(grupoDoLayout(novoId));
     await ctx.auditar(id !== null ? 'layout.update' : 'layout.create', 'intra_layouts', novoId, {
       name: nome,
     });
     const cssFiltrado = cssLimpo !== cssDigitado;
-    const avisosDeFaixa = avisosDeFaixaDo(dados);
+    // as partes acabaram de ser sanitizadas acima: a conta da faixa não sanitiza de novo
+    const avisosDeFaixa = avisosDeFaixaDo({
+      ...dados,
+      partesSanitizadas: {
+        headerHtml: dados.headerHtml ?? '',
+        footerHtml: dados.footerHtml ?? '',
+        coverHtml: dados.coverHtml ?? '',
+      },
+    });
     const mensagem = cssFiltrado ? MENSAGENS_LAYOUTS.salvoComCssFiltrado : MENSAGENS_LAYOUTS.salvo;
     return {
       id: novoId,
-      // D26: o PHP grava sem aviso; aqui a gravação é a mesma e o aviso vai junto.
+      // D26: o PHP grava sem aviso; aqui a gravação é a mesma e o aviso (layout
+      // sem os 40 mm de corpo) vai junto.
       mensagem: [mensagem, ...avisosDeFaixa].join(' '),
       cssFiltrado,
       avisosDeFaixa,
@@ -514,6 +530,7 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
         await db.delete(intraLayouts).where(eq(intraLayouts.id, id));
         r = { resultado: 'excluido', mensagem: MENSAGENS_LAYOUTS.excluido };
       }
+      app.cargaDocumentos.cache.esquecer(grupoDoLayout(id));
       await autenticado(req).auditar('layout.delete', 'intra_layouts', id, null);
       return r;
     },

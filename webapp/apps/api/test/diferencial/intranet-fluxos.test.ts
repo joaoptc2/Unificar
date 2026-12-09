@@ -649,9 +649,11 @@ describe('layouts: gravar e excluir — PHP × app novo (módulo admin na audito
       .select({ id: intraLayouts.id })
       .from(intraLayouts)
       .where(sql`${intraLayouts.isDefault} = 1`);
-    // D26: a mesma linha; o app novo avisa que margem 0 (o '' vira 0) + cabeçalho 80 + 4 mm passam de ¼ do A4 paisagem
+    // a mesma linha e a mesma mensagem: margem 0 (o '' vira 0) + cabeçalho 80 + 4 mm passam de ¼ do A4
+    // paisagem, mas sobra corpo — desde a correção do pdf-05 a impressão cuida disso, e o aviso do app
+    // novo (D26) só vem quando o corpo fica abaixo de 40 mm
     expect(p.mensagem).toBe('Layout salvo.');
-    expect(t.mensagem).toBe(`Layout salvo. ${MENSAGENS_LAYOUTS.faixaGrandeDemais('superior', 84, 52.5)}`);
+    expect(t.mensagem).toBe('Layout salvo.');
     expect(await layout(lTs)).toEqual(linhaPhp);
     // padrão único: depois de cada gravação, só o recém-gravado é padrão
     expect(padroesPhp.map((x) => x.id)).toEqual([lPhp]);
