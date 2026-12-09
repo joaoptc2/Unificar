@@ -2039,7 +2039,7 @@ documento/pagina` (seg-03) precisa de uma zona no contexto `http` (um
     versão grande ainda sanitiza no laço (~1 s para 16 MB); as seguintes vêm
     do cache. Um `worker_thread` (ou o worker da F1) tiraria esse segundo do
     processo que atende todos.
-23. **Faixa de sessão e NAT**: o teto por pessoa vira teto por IP na cópia
+23. **Teto por IP e NAT**: o teto por pessoa vira teto por IP na cópia
     pública; atrás do NAT do hospital, muitas pessoas abrindo ao mesmo tempo
     um documento grande público podem receber 503 com Retry-After (o cache
     torna cada pedido curto). Medir no VPS e ajustar
