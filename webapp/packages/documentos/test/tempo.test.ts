@@ -19,6 +19,8 @@ import {
   sanitizarCss,
   sanitizarCssDoLayout,
   sanitizarHtml,
+  strtrPhp,
+  substituirVariaveis,
   trimPhp,
   urlPermitida,
   type AmbientePapel,
@@ -139,6 +141,74 @@ describe('a regex "javascript:" reescrita casa o mesmo que a do PHP', () => {
       // filtroRapido(t) aplica as quatro regex; num texto sem "<script" etc. e
       // sem " on…=", só a quarta muda alguma coisa.
       expect(filtroRapido(t)).toBe(t.replace(ANTIGA, ' $1="#"'));
+    }
+  });
+});
+
+/**
+ * Item 26 do piloto: com as partes do layout no cache de sanitizados, o que
+ * sobrava por papel era a substituição das variáveis, que copiava o texto
+ * caractere a caractere — ~1,5 s de laço de eventos num cabeçalho com 15 MB de
+ * imagem embutida, em cada visualização, impressão, PDF e cópia pública.
+ */
+describe('variáveis do layout num cabeçalho de 15 MB (item 26)', () => {
+  const imagem = `data:image/png;base64,${'A'.repeat(15_000_000)}`;
+  const cabecalho = `<p>{{org}} <img src="${imagem}"> {{titulo}}</p>`;
+
+  it('substituirVariaveis em menos de 250 ms (antes: ~1,5 s)', () => {
+    let saida = '';
+    const t = melhorTempo(() => (saida = substituirVariaveis(cabecalho, {}, { title: 'Título' }, AMB)));
+    expect(saida).toBe(`<p>Hospital de Teste <img src="${imagem}"> Título</p>`);
+    expect(t).toBeLessThan(LIMITE_MS);
+  });
+
+  it('sem variável nenhuma: o próprio texto, sem cópia', () => {
+    const semVariavel = `<p><img src="${imagem}"></p>`;
+    expect(strtrPhp(semVariavel, { '{{a}}': 'x' })).toBe(semVariavel);
+    expect(melhorTempo(() => strtrPhp(semVariavel, { '{{a}}': 'x', '[b]': 'y' }))).toBeLessThan(LIMITE_MS);
+  });
+
+  it('o mesmo resultado do algoritmo anterior (caractere a caractere) em 20 mil textos aleatórios', () => {
+    /** O strtrPhp de antes, como referência (lento, mas simples de conferir com o strtr do PHP). */
+    const anterior = (entrada: string, mapa: Record<string, string>) => {
+      const chaves = Object.keys(mapa)
+        .filter((k) => k !== '')
+        .sort((a, b) => b.length - a.length);
+      if (chaves.length === 0) return entrada;
+      const primeiros = new Set(chaves.map((k) => k[0]!));
+      let saida = '';
+      let i = 0;
+      while (i < entrada.length) {
+        const c = entrada[i]!;
+        if (primeiros.has(c)) {
+          const k = chaves.find((x) => entrada.startsWith(x, i));
+          if (k !== undefined) {
+            saida += mapa[k];
+            i += k.length;
+            continue;
+          }
+        }
+        saida += c;
+        i++;
+      }
+      return saida;
+    };
+    const pedacos = ['{', '}', '{{', '}}', 'a', 'ab', '[', ']', 'x', '{{a}}', '{{ab}}', '[b]', ' ', 'é'];
+    const mapas: Record<string, string>[] = [
+      { '{{a}}': '{{ab}}', '{{ab}}': 'X' },
+      { '{{a}}': '', '[b]': '{{a}}', a: 'A' },
+      { '{': '}', '{{': 'D', ab: '{{a}}' },
+      {},
+      { '': 'nunca', x: 'xx' },
+    ];
+    let semente = 2026;
+    const aleatorio = () => (semente = (semente * 1103515245 + 12345) & 0x7fffffff);
+    for (let i = 0; i < 20_000; i++) {
+      let t = '';
+      const n = aleatorio() % 16;
+      for (let j = 0; j < n; j++) t += pedacos[aleatorio() % pedacos.length];
+      const mapa = mapas[i % mapas.length]!;
+      expect(strtrPhp(t, mapa), JSON.stringify([t, mapa])).toBe(anterior(t, mapa));
     }
   });
 });

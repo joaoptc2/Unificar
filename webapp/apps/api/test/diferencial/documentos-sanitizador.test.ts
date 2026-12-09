@@ -195,7 +195,7 @@ describe('url e style × PHP', () => {
       'content: src("a.png")',
       'x: data:text/html,1',
       'x: DaTa :y',
-      'color: red; background-image: image-set(\'//terceiro/x\' 1x)',
+      "color: red; background-image: image-set('//terceiro/x' 1x)",
       'width: 10px; image -set(x)',
       'imageset(x); imagery: 1',
       'element (x)',

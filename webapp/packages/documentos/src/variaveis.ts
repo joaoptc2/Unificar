@@ -33,29 +33,44 @@ export interface ContextoVariaveis {
 const texto = (v: string | number | null | undefined, padrao: string) =>
   escaparHtml(v === null || v === undefined ? padrao : String(v));
 
-/** strtr($texto, $mapa) do PHP com chaves não vazias. */
+/**
+ * strtr($texto, $mapa) do PHP com chaves não vazias.
+ *
+ * Pula de candidato em candidato (indexOf do primeiro caractere de cada chave,
+ * com a próxima posição guardada) e copia os trechos sem variável inteiros
+ * (slice). Antes copiava caractere a caractere: um cabeçalho com 15 MB de
+ * imagem embutida custava ~1,5 s de laço de eventos em CADA papel, mesmo com
+ * as partes do layout já no cache de sanitizados (item 26 do piloto). Sem
+ * nenhuma variável, devolve o próprio texto.
+ */
 export function strtrPhp(entrada: string, mapa: Record<string, string>): string {
   const chaves = Object.keys(mapa)
     .filter((k) => k !== '')
     .sort((a, b) => b.length - a.length);
   if (chaves.length === 0) return entrada;
-  const primeiros = new Set(chaves.map((k) => k[0]!));
+  const primeiros = [...new Set(chaves.map((k) => k[0]!))];
+  // próxima ocorrência de cada primeiro caractere a partir da posição atual (-1 = não há mais)
+  const proxima = primeiros.map((c) => entrada.indexOf(c));
   let saida = '';
+  let copiado = 0;
   let i = 0;
-  while (i < entrada.length) {
-    const c = entrada[i]!;
-    if (primeiros.has(c)) {
-      const k = chaves.find((x) => entrada.startsWith(x, i));
-      if (k !== undefined) {
-        saida += mapa[k];
-        i += k.length;
-        continue;
-      }
+  for (;;) {
+    let p = -1;
+    for (let j = 0; j < primeiros.length; j++) {
+      if (proxima[j]! !== -1 && proxima[j]! < i) proxima[j] = entrada.indexOf(primeiros[j]!, i);
+      if (proxima[j]! !== -1 && (p === -1 || proxima[j]! < p)) p = proxima[j]!;
     }
-    saida += c;
-    i++;
+    if (p === -1) break;
+    const k = chaves.find((x) => entrada.startsWith(x, p));
+    if (k === undefined) {
+      i = p + 1;
+      continue;
+    }
+    saida += entrada.slice(copiado, p) + mapa[k];
+    i = p + k.length;
+    copiado = i;
   }
-  return saida;
+  return copiado === 0 ? entrada : saida + entrada.slice(copiado);
 }
 
 export function mapaDeVariaveis(

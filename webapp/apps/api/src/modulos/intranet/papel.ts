@@ -6,13 +6,7 @@
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { intraDocumentVersions, intraDocuments, users, type Db } from '@unificar/db';
-import {
-  trimPhp,
-  type CapaPapel,
-  type LayoutDocumento,
-  type MetaPapel,
-  type OpcoesPapel,
-} from '@unificar/documentos';
+import { trimPhp, type LayoutDocumento, type MetaPapel, type OpcoesPapel } from '@unificar/documentos';
 import { MENSAGENS_INTRANET, type ModoPagina } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { Lotado, layoutComPartesSanitizadas } from '../../nucleo/documentos/carga';

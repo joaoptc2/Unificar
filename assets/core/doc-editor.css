@@ -72,3 +72,29 @@
 .doc-editor-toolbar select.ql-size { width: 70px; }
 .ql-snow .ql-picker.ql-font { width: 140px; }
 .ql-snow .ql-picker.ql-size { width: 70px; }
+
+/* Foco visível nos controles da barra (o Quill só muda a cor no hover). */
+.doc-editor-wrap .ql-toolbar button:focus-visible,
+.doc-editor-wrap .ql-toolbar .ql-picker-label:focus-visible {
+    outline: 2px solid var(--portal-primary, #0d5c8f); outline-offset: 1px;
+}
+
+/* A caixa de link do Quill em português (o tema "snow" escreve em inglês). */
+.ql-snow .ql-tooltip::before { content: 'Abrir link:'; }
+.ql-snow .ql-tooltip[data-mode='link']::before { content: 'Informe o link:'; }
+.ql-snow .ql-tooltip a.ql-action::after { content: 'Editar'; }
+.ql-snow .ql-tooltip a.ql-remove::before { content: 'Remover'; }
+.ql-snow .ql-tooltip.ql-editing a.ql-action::after { content: 'Salvar'; }
+
+/* Os níveis de título da barra em português (o Quill escreve "Heading 1…4").
+   Mesma especificidade da regra do Quill: vale porque este arquivo vem
+   depois do quill.snow.css (DocLayout::editorHead). Os mesmos rótulos do app
+   novo (webapp/apps/web/src/estilos/doc-editor.css, web-09). */
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='1']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='1']::before { content: 'Título 1'; }
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='2']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='2']::before { content: 'Título 2'; }
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='3']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='3']::before { content: 'Título 3'; }
+.ql-snow .ql-picker.ql-header .ql-picker-label[data-value='4']::before,
+.ql-snow .ql-picker.ql-header .ql-picker-item[data-value='4']::before { content: 'Título 4'; }

@@ -646,9 +646,10 @@ test('colar do Word, do Google Docs e de uma página: os dois editores gravam o 
     expect(noApp, origem).toBe(noPhp);
   }
   // A formatação chegou de fato (o PHP é o gabarito, mas não pode ser só "vazio igual a vazio").
+  // Cor e fundo na ordem do colado (R31, desde 09/12/2026; antes o Quill as invertia).
   await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
   expect(await colar(php, editorDoPhp(php).area, COLAR['Google Docs']!)).toContain(
-    '<p class="ql-align-center"><strong style="background-color: transparent; color: rgb(255, 0, 0);"><em><u>',
+    '<p class="ql-align-center"><strong style="color: rgb(255, 0, 0); background-color: transparent;"><em><u>',
   );
 
   // E gravado pelos dois lados: o mesmo content_html.
@@ -665,48 +666,304 @@ test('colar do Word, do Google Docs e de uma página: os dois editores gravam o 
   vigia.conferir();
 });
 
-test('reabrir conteúdo com formatação escrita como estilo: o mesmo HTML nos dois editores', async () => {
-  // Conteúdo que o sanitizador aceita com estilo (a cor do Quill; colado de
-  // fora antes de passar pelo editor; ou gravado por outra tela).
-  const casos: Record<string, string> = {
-    'cor e fundo':
-      '<p><span style="background-color: rgb(255, 255, 0); color: rgb(230, 0, 0);">marcado</span></p>',
-    'alinhamento e negrito': '<p style="text-align: center; font-weight: bold;">centralizado</p>',
-    'itálico e sublinhado':
-      '<p><span style="font-style: italic; text-decoration: underline;">ênfase</span></p>',
-    'classe e cor':
-      '<p><span style="color: rgb(230, 0, 0);" class="ql-font-georgia ql-size-14pt">fonte</span></p>',
-  };
+/** O id do layout padrão semeado (o mesmo nos dois lados). */
+async function layoutPadrao(): Promise<number> {
   const [[padrao]] = (await banco.pool.query(
     'SELECT id FROM intra_layouts WHERE is_default = 1 AND active = 1 ORDER BY id LIMIT 1',
   )) as unknown as [[{ id: number }]];
-  for (const [caso, html] of Object.entries(casos)) {
-    const r = await chamarApi(app, 'POST', '/intranet/documentos', {
-      titulo: unico(`Interop estilo ${caso}`),
-      conteudoHtml: html,
-      layoutId: padrao.id,
-    });
-    expect(r.status, caso).toBe(200);
-    const { id } = r.json as { id: number };
-    await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
-    const noPhp = await editorDoPhp(php).area.evaluate((el) => el.innerHTML);
-    await app.goto(`/app/intranet/editor/${id}`);
-    await expect(editorDoApp(app).area).toContainText(/\S/);
-    const noApp = await editorDoApp(app).area.evaluate((el) => el.innerHTML);
+  return padrao.id;
+}
+
+/**
+ * Cria pela API um documento com este conteúdo e confere que o sanitizador o
+ * gravou como veio. A fonte e o tamanho são os que o formulário de um
+ * documento novo traz (os do layout padrão): sem eles, o primeiro salvar
+ * gravaria a fonte do formulário e criaria uma versão que nada tem a ver com
+ * o conteúdo (R31 conta font_family e font_size).
+ */
+async function criarComConteudo(titulo: string, html: string): Promise<number> {
+  await app.goto('/app/intranet/editor');
+  const fonte = await app.getByLabel('Fonte do texto').inputValue();
+  const tamanho = await app.getByLabel('Tamanho', { exact: true }).inputValue();
+  const r = await chamarApi(app, 'POST', '/intranet/documentos', {
+    titulo: unico(titulo),
+    conteudoHtml: html,
+    layoutId: await layoutPadrao(),
+    fonte,
+    tamanho,
+  });
+  expect(r.status, titulo).toBe(200);
+  const { id } = r.json as { id: number };
+  const linha = await linhaDoBanco(id);
+  expect(linha.content_html, titulo).toBe(html);
+  expect([linha.font_family, linha.font_size], titulo).toEqual([fonte, tamanho]);
+  return id;
+}
+
+/** O HTML que o editor de cada lado monta ao abrir o documento (o que o formulário gravaria). */
+async function abertoNoPhp(id: number): Promise<string> {
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+  return editorDoPhp(php).area.evaluate((el) => el.innerHTML);
+}
+async function abertoNoApp(id: number): Promise<string> {
+  await app.goto(`/app/intranet/editor/${id}`);
+  await expect(editorDoApp(app).area).toContainText(/\S/);
+  return editorDoApp(app).area.evaluate((el) => el.innerHTML);
+}
+
+/**
+ * Abre e salva sem mexer, `vezes` seguidas em cada lado (PHP, app, PHP,
+ * app...): nenhuma versão nova e o conteúdo gravado igual, byte a byte.
+ */
+async function abrirESalvarSemMexer(id: number, vezes: number, rotulo: string): Promise<void> {
+  const antes = await linhaDoBanco(id);
+  for (let i = 1; i <= vezes; i++) {
+    expect(await abertoNoPhp(id), `${rotulo}: ${i}ª abertura no PHP`).toBe(antes.content_html);
+    await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+    expect(await abertoNoApp(id), `${rotulo}: ${i}ª abertura no app novo`).toBe(antes.content_html);
+    await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+  }
+  const depois = await linhaDoBanco(id);
+  expect(depois.content_html, rotulo).toBe(antes.content_html);
+  expect(depois.current_version, rotulo).toBe(antes.current_version);
+  expect(await versoesDoBanco(id), rotulo).toHaveLength(antes.current_version);
+}
+
+test('reabrir conteúdo com formatação escrita como estilo: o mesmo HTML nos dois editores, sem versão nova', async () => {
+  // Conteúdo que o sanitizador aceita com estilo e classes. `editor`: já é o
+  // HTML que os editores gravam (o Quill escreve a classe antes do estilo, e
+  // cor, fundo, fonte, tamanho, alinhamento e recuo na ordem em que foram
+  // escolhidos) — abrir e salvar sem mexer não pode criar versão em nenhum
+  // dos lados. Os demais vêm de outra tela ou de um colar antigo: a primeira
+  // abertura os converte para a forma do editor (o mesmo HTML nos dois) e,
+  // dali em diante, também não há versão nova.
+  const casos: Record<string, { html: string; editor: boolean }> = {
+    'fundo e cor': {
+      html: '<p><span style="background-color: rgb(255, 255, 0); color: rgb(230, 0, 0);">marcado</span></p>',
+      editor: true,
+    },
+    'cor e fundo': {
+      html: '<p><span style="color: rgb(230, 0, 0); background-color: rgb(255, 255, 0);">marcado</span></p>',
+      editor: true,
+    },
+    'fonte e tamanho': {
+      html: '<p><span class="ql-font-georgia ql-size-14pt">fonte</span></p>',
+      editor: true,
+    },
+    'tamanho e fonte': {
+      html: '<p><span class="ql-size-14pt ql-font-georgia">fonte</span></p>',
+      editor: true,
+    },
+    'fonte composta, tamanho, fundo e cor': {
+      html:
+        '<p><span class="ql-font-times-new-roman ql-size-14pt" ' +
+        'style="background-color: rgb(255, 255, 0); color: rgb(230, 0, 0);">tudo</span></p>',
+      editor: true,
+    },
+    'negrito com fundo transparente e cor (o colar do Google Docs até 09/12/2026)': {
+      html: '<p><strong style="background-color: transparent; color: rgb(255, 0, 0);">colado</strong></p>',
+      editor: true,
+    },
+    'recuo e centro': { html: '<p class="ql-indent-1 ql-align-center">recuo</p>', editor: true },
+    'centro e recuo': { html: '<p class="ql-align-center ql-indent-1">recuo</p>', editor: true },
+    'alinhamento e negrito': {
+      html: '<p style="text-align: center; font-weight: bold;">centralizado</p>',
+      editor: false,
+    },
+    'itálico e sublinhado': {
+      html: '<p><span style="font-style: italic; text-decoration: underline;">ênfase</span></p>',
+      editor: false,
+    },
+    'classe e cor': {
+      html: '<p><span style="color: rgb(230, 0, 0);" class="ql-font-georgia ql-size-14pt">fonte</span></p>',
+      editor: false,
+    },
+  };
+  for (const [caso, { html, editor }] of Object.entries(casos)) {
+    const id = await criarComConteudo(`Interop estilo ${caso}`, html);
+    const noPhp = await abertoNoPhp(id);
+    const noApp = await abertoNoApp(id);
     expect(noApp, caso).toBe(noPhp);
     if (caso === 'alinhamento e negrito')
       expect(noApp).toBe('<p class="ql-align-center"><strong>centralizado</strong></p>');
-    if (caso === 'cor e fundo') {
-      // O Quill dos dois lados inverte a ordem de cor e fundo a cada abertura:
-      // salvar sem mexer grava uma versão nos dois (defeito comum, §11).
+    if (caso === 'classe e cor')
       expect(noApp).toBe(
-        '<p><span style="color: rgb(230, 0, 0); background-color: rgb(255, 255, 0);">marcado</span></p>',
+        '<p><span class="ql-font-georgia ql-size-14pt" style="color: rgb(230, 0, 0);">fonte</span></p>',
       );
-      await salvarNoApp('Documento salvo — versão v2 registrada.');
+    if (editor) {
+      // R31 corrigido nos dois em 09/12/2026: até ali o Quill invertia a
+      // ordem (de cor e fundo, de fonte e tamanho, de alinhamento e recuo) a
+      // cada abertura, e salvar sem mexer gravava uma versão nos dois lados.
+      expect(noPhp, caso).toBe(html);
+      await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
       await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
-      await salvarNoPhp('Documento salvo — versão v3 registrada.');
-      expect((await linhaDoBanco(id)).content_html).toBe(html);
+      await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+      expect((await linhaDoBanco(id)).current_version, caso).toBe(1);
+    } else {
+      expect(noPhp, caso).not.toBe(html);
+      await salvarNoApp('Documento salvo — versão v2 registrada.');
+      expect((await linhaDoBanco(id)).content_html, caso).toBe(noApp);
+      await abrirESalvarSemMexer(id, 1, caso);
+    }
+    expect((await linhaDoBanco(id)).content_html, caso).toBe(editor ? html : noApp);
+  }
+  vigia.conferir();
+});
+
+test('R31: abrir e salvar sem mexer três vezes seguidas em cada lado não cria versão (as duas ordens)', async () => {
+  // O mesmo trecho gravado nas duas ordens em que os editores antigos o
+  // deixavam (cada abertura invertia): as duas continuam estáveis.
+  const ordens = {
+    'fundo antes da cor':
+      '<p><span class="ql-size-14pt ql-font-georgia" style="background-color: rgb(255, 255, 0); color: rgb(230, 0, 0);">' +
+      'Atenção</span> texto <strong style="background-color: transparent; color: rgb(0, 102, 204);">colado</strong></p>' +
+      '<p class="ql-indent-1 ql-align-center">recuo e centro</p>',
+    'cor antes do fundo':
+      '<p><span class="ql-font-georgia ql-size-14pt" style="color: rgb(230, 0, 0); background-color: rgb(255, 255, 0);">' +
+      'Atenção</span> texto <strong style="color: rgb(0, 102, 204); background-color: transparent;">colado</strong></p>' +
+      '<p class="ql-align-center ql-indent-1">centro e recuo</p>',
+  };
+  for (const [ordem, html] of Object.entries(ordens)) {
+    const id = await criarComConteudo(`Interop três aberturas ${ordem}`, html);
+    await abrirESalvarSemMexer(id, 3, ordem);
+    expect((await linhaDoBanco(id)).content_html).toBe(html);
+    expect((await historicoNoPhp(id)).map((l) => l[0])).toEqual(['v1 atual']);
+  }
+  vigia.conferir();
+});
+
+test('R31: o colar do Google Docs (fundo transparente em todo trecho colorido) grava o mesmo HTML nos dois e reabre sem versão', async () => {
+  const docs =
+    '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-9f8e7d">' +
+    '<p dir="ltr" style="line-height:1.38;margin-top:0pt;margin-bottom:0pt;">' +
+    '<span style="font-size:11pt;font-family:Arial,sans-serif;color:#000000;background-color:transparent;font-weight:400;">' +
+    'Texto comum, </span>' +
+    '<span style="font-size:11pt;font-family:Arial,sans-serif;color:#cc0000;background-color:transparent;font-weight:700;">' +
+    'em vermelho e negrito</span>' +
+    '<span style="font-size:11pt;font-family:Arial,sans-serif;color:#000000;background-color:#ffff00;font-weight:400;">' +
+    ' e marcado.</span></p>' +
+    '<p dir="ltr" style="line-height:1.38;margin-top:0pt;margin-bottom:0pt;text-align:center;">' +
+    '<span style="font-size:11pt;font-family:Arial,sans-serif;color:#1155cc;background-color:transparent;' +
+    'font-style:italic;text-decoration:underline;">Centralizado</span></p></b>';
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+  const noPhp = await colar(php, editorDoPhp(php).area, docs);
+  await app.goto('/app/intranet/editor');
+  const noApp = await colar(app, editorDoApp(app).area, docs);
+  expect(noApp).toBe(noPhp);
+  // Cor e fundo na ordem do colado (color antes de background-color).
+  expect(noPhp).toContain(
+    '<strong style="color: rgb(204, 0, 0); background-color: transparent;">em vermelho e negrito</strong>',
+  );
+  expect(noPhp).toContain(
+    '<span style="color: rgb(0, 0, 0); background-color: rgb(255, 255, 0);"> e marcado.</span>',
+  );
+
+  const titulos = { php: unico('Interop Docs no PHP'), app: unico('Interop Docs no app') };
+  await php.locator('input[name="title"]').fill(titulos.php);
+  await salvarNoPhp('Documento criado (v1).');
+  const idPhp = Number(new URL(php.url()).searchParams.get('id'));
+  await app.getByLabel('Título *').fill(titulos.app);
+  await salvarNoApp('Documento criado (v1).');
+  const idApp = Number(app.url().split('/').pop());
+  expect((await linhaDoBanco(idApp)).content_html).toBe((await linhaDoBanco(idPhp)).content_html);
+
+  // Reaberto e salvo sem mexer, três vezes em cada lado: nenhuma versão nova.
+  await abrirESalvarSemMexer(idPhp, 3, 'colado no PHP');
+  await abrirESalvarSemMexer(idApp, 3, 'colado no app novo');
+  vigia.conferir();
+});
+
+test('web-09 no PHP: a barra do editor com os mesmos nomes acessíveis e rótulos em português do app novo', async () => {
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+  await app.goto('/app/intranet/editor');
+  const barras = { PHP: editorDoPhp(php).barra, 'app novo': editorDoApp(app).barra };
+  // Cada controle da barra, na ordem, com o nome que o leitor de tela anuncia
+  // (antes, no PHP, os seletores eram anunciados como "Arial", "12pt",
+  // "Normal" ou sem nome nenhum: cor, fundo e alinhamento).
+  const NOMES = [
+    'Fonte do trecho',
+    'Tamanho do trecho',
+    'Nível de título',
+    'Negrito',
+    'Itálico',
+    'Sublinhado',
+    'Tachado',
+    'Cor do texto',
+    'Cor de fundo',
+    'Subscrito',
+    'Sobrescrito',
+    'Alinhamento',
+    'Lista numerada',
+    'Lista',
+    'Diminuir recuo',
+    'Aumentar recuo',
+    'Citação',
+    'Bloco de código',
+    'Link',
+    'Imagem',
+    'Limpar formatação',
+  ];
+  for (const [lado, barra] of Object.entries(barras)) {
+    const controles = barra.locator('button, .ql-picker-label');
+    await expect(controles, lado).toHaveCount(NOMES.length);
+    for (const [i, nome] of NOMES.entries()) {
+      await expect(controles.nth(i), `${lado}: controle ${i + 1}`).toHaveAccessibleName(nome);
     }
   }
+  // A árvore de acessibilidade das duas barras é a mesma.
+  expect(await barras.PHP.ariaSnapshot()).toBe(await barras['app novo'].ariaSnapshot());
+
+  // Os itens de cada seletor: com nome, os mesmos nos dois lados.
+  const itens = (barra: Locator, classe: string) =>
+    barra
+      .locator(`.ql-picker.${classe} .ql-picker-item`)
+      .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  for (const classe of ['ql-font', 'ql-size', 'ql-header', 'ql-color', 'ql-background', 'ql-align']) {
+    const noPhp = await itens(barras.PHP, classe);
+    expect(noPhp.length, classe).toBeGreaterThan(0);
+    expect(
+      noPhp.every((n) => !!n),
+      classe,
+    ).toBe(true);
+    expect(noPhp, classe).toEqual(await itens(barras['app novo'], classe));
+  }
+  expect(await itens(barras.PHP, 'ql-header')).toEqual([
+    'Título 1',
+    'Título 2',
+    'Título 3',
+    'Título 4',
+    'Normal',
+  ]);
+  expect(await itens(barras.PHP, 'ql-align')).toEqual([
+    'Alinhar à esquerda',
+    'Centralizar',
+    'Alinhar à direita',
+    'Justificar',
+  ]);
+
+  // Os níveis de título em português no PHP (o Quill escreve "Heading 1…4").
+  const barra = barras.PHP;
+  await barra.getByRole('button', { name: 'Nível de título', exact: true }).click();
+  await expect(barra.getByRole('button', { name: 'Título 1', exact: true })).toBeVisible();
+  const antes = (seletor: string) =>
+    barra.locator(seletor).evaluate((el) => getComputedStyle(el, '::before').content);
+  expect(await antes('.ql-header .ql-picker-item[data-value="1"]')).toBe('"Título 1"');
+  expect(await antes('.ql-header .ql-picker-item[data-value="4"]')).toBe('"Título 4"');
+  await barra.getByRole('button', { name: 'Título 2', exact: true }).click();
+  expect(await antes('.ql-header .ql-picker-label')).toBe('"Título 2"');
+
+  // A caixa de link em português, com o campo nomeado.
+  await editorDoPhp(php).area.click();
+  await php.keyboard.type('link');
+  await php.keyboard.press('Shift+Home');
+  await barra.getByRole('button', { name: 'Link', exact: true }).click();
+  const caixa = php.locator('#editor .ql-tooltip.ql-editing');
+  await expect(caixa).toBeVisible();
+  expect(await caixa.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Informe o link:"');
+  const campo = caixa.getByRole('textbox', { name: 'Endereço do link' });
+  await expect(campo).toHaveAttribute('placeholder', 'https://exemplo.org.br');
+  expect(await caixa.locator('a.ql-action').evaluate((el) => getComputedStyle(el, '::after').content)).toBe(
+    '"Salvar"',
+  );
   vigia.conferir();
 });

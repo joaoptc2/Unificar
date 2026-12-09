@@ -243,11 +243,17 @@ describe('cabeçalho, rodapé e modelo de capa do layout pelo cache de sanitizad
       coverHtml: '<h1>CAPA-V1 {{titulo}}</h1>',
     });
     const layoutId = r.insertId;
-    const doc = await criarDocumento({ layoutId, coverLayoutId: layoutId, status: 'published', isPublic: true });
+    const doc = await criarDocumento({
+      layoutId,
+      coverLayoutId: layoutId,
+      status: 'published',
+      isPublic: true,
+    });
+    // o papel sem o nonce da CSP (um novo a cada resposta)
     const papel = async () => {
       const p = await pedir(amb, editor, `/intranet/documentos/${doc.id}/pagina`);
       expect(p.statusCode).toBe(200);
-      return p.body;
+      return p.body.replace(/ nonce="[^"]+"/g, '');
     };
 
     const antes = cache.sanitizacoes;

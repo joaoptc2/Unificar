@@ -14,7 +14,7 @@
  *   carregada (o `registered` do doc-editor.js): numa SPA, abrir outro
  *   documento é abrir outra página.
  */
-import Quill, { Delta } from 'quill';
+import Quill, { Delta, Parchment } from 'quill';
 import { matchAttributor } from 'quill/modules/clipboard.js';
 import { cssDeFontes, slugFonte, slugTamanho, stringCss, tamanhoCss } from '@unificar/documentos/layout';
 
@@ -118,8 +118,14 @@ function estilosComoOQuill(estilo: CSSStyleDeclaration, delta: Delta, scroll: Sc
  *   "ql-font-times-new"), não acha o formato e descarta a fonte. No PHP é
  *   igual: reabrir um documento em Times New Roman, Courier New, Segoe UI,
  *   Trebuchet MS ou num tamanho "10.5pt" e salvar perdia a fonte (D22).
+ * - Por último, a ordem dos formatos lidos do elemento volta a ser a do HTML
+ *   de origem (ordemDoHtml, R31).
  */
 export function complementarFormatos(no: Node, delta: Delta, scroll: Scroll): Delta {
+  return ordemDoHtml(no, complementarEstiloEClasses(no, delta, scroll), scroll);
+}
+
+function complementarEstiloEClasses(no: Node, delta: Delta, scroll: Scroll): Delta {
   if (!(no instanceof HTMLElement)) return delta;
   const estilo = no.getAttribute('style');
   if (estilo && !no.style.cssText) {
@@ -156,7 +162,94 @@ export function complementarFormatos(no: Node, delta: Delta, scroll: Scroll): De
   }, new Delta());
 }
 
-/** Itens da barra (doc-editor.js:61-80), com os títulos em português. */
+/**
+ * Formatos que o Quill lê de um atributo HTML ou de uma propriedade do
+ * `style` sem passar pelo registro (ATTRIBUTE_ATTRIBUTORS e
+ * STYLE_ATTRIBUTORS de quill/modules/clipboard.js). Mapa, e não objeto: um
+ * nome colado como "constructor" não pode achar nada.
+ */
+const FORMATO_DO_ATRIBUTO = new Map([
+  ['align', 'align'],
+  ['dir', 'direction'],
+]);
+const FORMATO_DO_ESTILO = new Map([
+  ['text-align', 'align'],
+  ['direction', 'direction'],
+  ['font-family', 'font'],
+  ['font-size', 'size'],
+]);
+
+/**
+ * Os formatos que o elemento escreve, na ordem em que aparecem nele e na
+ * sequência em que o matchAttributor do Quill os lê: atributos align/dir,
+ * as classes na ordem do atributo `class` e as propriedades na ordem do
+ * atributo `style` (o texto do atributo, como o StyleAttributor.keys do
+ * Quill: vale com ou sem a CSP). Nomes de formato (attrName), sem repetir;
+ * ql-font-* e ql-size-* contam pelo prefixo (fonte de nome composto, D22).
+ */
+function ordemNoElemento(el: Element, scroll: Scroll): string[] {
+  const ordem: string[] = [];
+  const anotar = (formato: string | undefined): void => {
+    if (formato && !ordem.includes(formato)) ordem.push(formato);
+  };
+  const registrado = (chave: string): string | undefined => {
+    if (!chave) return undefined;
+    const a = scroll.query(chave, Parchment.Scope.ATTRIBUTE);
+    return a instanceof Parchment.Attributor ? a.attrName : undefined;
+  };
+  for (const { name } of Array.from(el.attributes)) anotar(FORMATO_DO_ATRIBUTO.get(name));
+  for (const classe of Array.from(el.classList)) {
+    if (classe.startsWith('ql-font-')) anotar('font');
+    else if (classe.startsWith('ql-size-')) anotar('size');
+    else anotar(registrado(classe.split('-').slice(0, -1).join('-')));
+  }
+  for (const declaracao of (el.getAttribute('style') ?? '').split(';')) {
+    const propriedade = declaracao.split(':')[0]!.trim();
+    if (propriedade) anotar(registrado(propriedade) ?? FORMATO_DO_ESTILO.get(propriedade));
+  }
+  return ordem;
+}
+
+/**
+ * Ordem do HTML de origem (R31 do piloto). O Quill 2.0.3 aplica cada
+ * formato lido de um elemento À FRENTE dos que já estavam (applyFormat em
+ * quill/modules/clipboard.js), e desenha o Delta na ordem dos atributos:
+ * `style="background-color: …; color: …"` voltava como
+ * `color: …; background-color: …` e, na abertura seguinte, ao contrário; o
+ * mesmo com as classes (`ql-font-* ql-size-*`, `ql-align-* ql-indent-*`).
+ * Abrir e salvar sem mexer gravava uma versão nova sem ninguém ter mudado
+ * nada — e o colado do Google Docs (background-color: transparent em todo
+ * trecho colorido) caía sempre nisso.
+ *
+ * Este passo roda depois dos do Quill e dos complementos acima e só
+ * reordena: nos lugares que os formatos lidos DESTE elemento ocupam nos
+ * atributos de cada trecho, eles entram na ordem em que aparecem no
+ * elemento. Nenhum formato entra, sai ou muda de valor — quem decide o que
+ * fica continua sendo o Quill e, na gravação, o sanitizador. O mesmo passo
+ * está no editor do PHP (keepSourceOrder em assets/core/doc-editor.js): os
+ * dois editores gravam o mesmo HTML para o mesmo colar.
+ */
+export function ordemDoHtml(no: Node, delta: Delta, scroll: Scroll): Delta {
+  if (no.nodeType !== Node.ELEMENT_NODE) return delta;
+  const ordem = ordemNoElemento(no as Element, scroll);
+  if (ordem.length < 2) return delta;
+  let mudou = false;
+  const ops = delta.ops.map((op) => {
+    const atributos = op.attributes;
+    if (!atributos) return op;
+    const chaves = Object.keys(atributos);
+    const presentes = ordem.filter((f) => Object.hasOwn(atributos, f));
+    if (presentes.length < 2) return op;
+    let i = 0;
+    const novas = chaves.map((c) => (ordem.includes(c) ? presentes[i++]! : c));
+    if (novas.every((c, j) => c === chaves[j])) return op;
+    mudou = true;
+    return { ...op, attributes: Object.fromEntries(novas.map((c) => [c, atributos[c]])) };
+  });
+  return mudou ? new Delta(ops) : delta;
+}
+
+/** Itens da barra (buildToolbar do doc-editor.js), com os títulos e os nomes acessíveis em português. */
 type Controle =
   | { tipo: 'botao'; classe: string; titulo: string; valor?: string }
   | {
@@ -285,7 +378,9 @@ const NOMES_ALINHAMENTO: Record<string, string> = {
  * .ql-picker-label, role="button") ficava sem nome — o leitor de tela lia
  * "Arial", "8pt", "Normal" ou nada (cor, fundo, alinhamento). Aqui o nome do
  * select vai para o rótulo, cada item ganha o seu e a caixa de link ganha
- * rótulo e um exemplo em português no lugar do "https://quilljs.com".
+ * rótulo e um exemplo em português no lugar do "https://quilljs.com". O
+ * editor do PHP faz o mesmo, com os mesmos nomes (nameControls em
+ * assets/core/doc-editor.js; o e2e "web-09 no PHP" compara as duas barras).
  */
 export function nomearControles(barra: HTMLElement, editor: HTMLElement): void {
   for (const picker of barra.querySelectorAll<HTMLElement>('.ql-picker')) {

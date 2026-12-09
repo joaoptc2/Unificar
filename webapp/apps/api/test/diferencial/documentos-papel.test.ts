@@ -647,16 +647,23 @@ describe('R68 corrigido nos dois lados: o conteúdo da capa entre o cabeçalho e
 
   it('a mesma conta das folhas do corpo: margem + cabeçalho + 4 mm até o conteúdo; conteúdo + 4 mm + rodapé + margem até o pé', () => {
     const [semeadoPhp, fluxoPhp, nadaPhp, variadoPhp] = consultarPhp<string>(
-      [capas.osDoisSemeado!, capas.cabecalhoEmFluxo!, capas.semCabecalhoNemRodape!, capas.alturasDiferentes!].map(
-        (l) => ({ tipo: 'docRenderHtml', opts: papelPhp({ layout: l, html: '<h1>T</h1>' }) }),
-      ),
+      [
+        capas.osDoisSemeado!,
+        capas.cabecalhoEmFluxo!,
+        capas.semCabecalhoNemRodape!,
+        capas.alturasDiferentes!,
+      ].map((l) => ({ tipo: 'docRenderHtml', opts: papelPhp({ layout: l, html: '<h1>T</h1>' }) })),
     );
     // folha da capa com as margens do layout de capa, e as caixas fixas de 18 e 12 mm (como os fixos do corpo)
     expect(semeadoPhp).toContain(
       '.sheet-cover { display: flex; flex-direction: column; padding: 25mm 15mm 20mm 15mm; }',
     );
-    expect(semeadoPhp).toContain('.cover-header { flex: none; margin-bottom: 4mm; height: 18mm; overflow: hidden; }');
-    expect(semeadoPhp).toContain('.cover-footer { flex: none; margin-top: 4mm; height: 12mm; overflow: hidden; }');
+    expect(semeadoPhp).toContain(
+      '.cover-header { flex: none; margin-bottom: 4mm; height: 18mm; overflow: hidden; }',
+    );
+    expect(semeadoPhp).toContain(
+      '.cover-footer { flex: none; margin-top: 4mm; height: 12mm; overflow: hidden; }',
+    );
     expect(semeadoPhp).toContain('.cover-content { flex: 1 1 auto; min-height: 0; overflow: hidden; }');
     // em fluxo (altura 0): a altura do próprio cabeçalho, mais o mesmo respiro
     expect(fluxoPhp).toContain('.cover-header { flex: none; margin-bottom: 4mm; }');
@@ -706,7 +713,8 @@ describe('pdf-05 corrigido nos dois lados: faixa acima de ¼ da página vai para
     ),
   });
   /** A regra da faixa no @media print (vazia quando não há). */
-  const regra = (h: string) => /\/\* Faixa \(margem[\s\S]*?box-decoration-break: clone; \}/.exec(h)?.[0] ?? '';
+  const regra = (h: string) =>
+    /\/\* Faixa \(margem[\s\S]*?box-decoration-break: clone; \}/.exec(h)?.[0] ?? '';
 
   it(`${Object.keys(faixas).length} layouts: o mesmo HTML nos dois; a faixa só sai do espaçador acima de ¼`, () => {
     const nomes = Object.keys(faixas);
@@ -733,7 +741,10 @@ describe('pdf-04 corrigido nos dois lados: link ou token longo quebra em qualque
   it('overflow-wrap: anywhere no conteúdo e nos cabeçalhos/rodapés, o mesmo texto nos dois', () => {
     const [css, pagina] = consultarPhp<string>([
       { tipo: 'docContentCss' },
-      { tipo: 'docRenderHtml', opts: { title: 't', layout: LAYOUTS.fluxo, content_html: '<p>x</p>', meta: META } },
+      {
+        tipo: 'docRenderHtml',
+        opts: { title: 't', layout: LAYOUTS.fluxo, content_html: '<p>x</p>', meta: META },
+      },
     ]);
     expect(css).toContain('.doc-content { word-wrap: break-word; overflow-wrap: anywhere; tab-size: 4;');
     expect(pagina).toContain(
@@ -810,7 +821,13 @@ describe('D24 corrigido no PHP: variável do layout dentro de atributo é confer
   it('papel com a variável em style, class, title e alt (cabeçalho, rodapé, modelo de capa e capa do documento): a mesma saída, sem url() de terceiros', () => {
     const casos = metas.flatMap((meta) => [
       {
-        php: { title: 't', layout: ataque, content_html: '<p>x</p>', meta, cover: { layout: ataque, html: '' } },
+        php: {
+          title: 't',
+          layout: ataque,
+          content_html: '<p>x</p>',
+          meta,
+          cover: { layout: ataque, html: '' },
+        },
         ts: {
           titulo: 't',
           layout: paraTs(ataque),
@@ -864,18 +881,23 @@ describe('D24 corrigido no PHP: variável do layout dentro de atributo é confer
     { title: '/intranet/documentos', author: '/uploads/layouts/a.png', date: '1' },
   ];
 
-  it.skipIf(dom !== 'html5')('papel com a variável em href/src (PHP 8.4): a mesma saída, sem javascript:', () => {
-    const casos = hrefs.map(papelComHref);
-    const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
-    casos.forEach((c, i) => expect(c.ts).toBe(php[i]));
-    expect(php[0]).not.toMatch(/javascript:|data:text/);
-  });
+  it.skipIf(dom !== 'html5')(
+    'papel com a variável em href/src (PHP 8.4): a mesma saída, sem javascript:',
+    () => {
+      const casos = hrefs.map(papelComHref);
+      const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
+      casos.forEach((c, i) => expect(c.ts).toBe(php[i]));
+      expect(php[0]).not.toMatch(/javascript:|data:text/);
+    },
+  );
 
   it('href/src com variável: no app novo (e no PHP 8.4) o atributo perigoso sai; no PHP 8.3 local o libxml já codifica as chaves (%7B%7B) e nunca monta javascript:', () => {
     const casos = hrefs.map(papelComHref);
     const php = consultarPhp<string>(casos.map((c) => ({ tipo: 'docRenderHtml', opts: c.php })));
     expect(casos[0]!.ts).toContain('<a>abrir</a> <img alt="x">');
-    expect(casos[1]!.ts).toContain('<a href="/intranet/documentos">abrir</a> <img src="/uploads/layouts/a.png" alt="x">');
+    expect(casos[1]!.ts).toContain(
+      '<a href="/intranet/documentos">abrir</a> <img src="/uploads/layouts/a.png" alt="x">',
+    );
     for (const h of php) expect(h).not.toMatch(/href="\s*javascript:|src="data:text/i);
     if (dom === 'libxml') expect(php[0]).toContain('href="%7B%7Btitulo%7D%7D"');
   });

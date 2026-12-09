@@ -23,7 +23,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { renderizarPapel, type LayoutDocumento, type OpcoesPapel, type PaletaImpressao } from '@unificar/documentos';
+import {
+  renderizarPapel,
+  type LayoutDocumento,
+  type OpcoesPapel,
+  type PaletaImpressao,
+} from '@unificar/documentos';
 import { consultarPhp } from '../apoio/php';
 
 type LinhaPhp = Record<string, string | number | null>;
@@ -167,12 +172,15 @@ async function palavras(pdf: Buffer, pagina: number): Promise<Palavra[]> {
     encoding: 'utf8',
   });
   const mm = (pt: string) => (Number(pt) * 25.4) / 72;
-  return [...xml.matchAll(/<word xMin="[\d.]+" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map(
-    (m) => ({ t: m[4]!, y0: mm(m[1]!), x1: mm(m[2]!), y1: mm(m[3]!) }),
-  );
+  return [
+    ...xml.matchAll(
+      /<word xMin="-?[\d.]+" yMin="(-?[\d.]+)" xMax="(-?[\d.]+)" yMax="(-?[\d.]+)">([^<]*)<\/word>/g,
+    ),
+  ].map((m) => ({ t: m[4]!, y0: mm(m[1]!), x1: mm(m[2]!), y1: mm(m[3]!) }));
 }
 
-const pdfDe = async (page: Page) => Buffer.from(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+const pdfDe = async (page: Page) =>
+  Buffer.from(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
 
 beforeAll(async () => {
   pasta = await mkdtemp(join(tmpdir(), 'unificar-papel-chromium-'));
@@ -198,7 +206,12 @@ describe('R68: a caixa do conteúdo da capa não se sobrepõe à do cabeçalho n
       header_html: '<p>Linha 1 do cabeçalho</p><p>Linha 2 do cabeçalho</p><p>Linha 3, {{titulo}}</p>',
       header_height: 0,
     }),
-    'só rodapé fixo, alto': linha({ id: 3, margin_bottom: 10, footer_html: RODAPE_SEMEADO, footer_height: 30 }),
+    'só rodapé fixo, alto': linha({
+      id: 3,
+      margin_bottom: 10,
+      footer_html: RODAPE_SEMEADO,
+      footer_height: 30,
+    }),
     'cabeçalho alto e rodapé em fluxo': linha({
       id: 4,
       margin_top: 10,
@@ -233,7 +246,7 @@ describe('R68: a caixa do conteúdo da capa não se sobrepõe à do cabeçalho n
         const page = await abrir(html);
         for (const midia of ['screen', 'print'] as const) {
           await page.emulateMedia({ media: midia });
-          const c = (await page.evaluate(MEDIR_CAPA)) as Record<string, Caixa | null>;
+          const c = await page.evaluate<Record<string, Caixa | null>>(MEDIR_CAPA);
           const onde = `${lado}, ${nome}, ${midia}`;
           if (c.cabecalho) {
             // o conteúdo começa depois do cabeçalho mais o respiro das folhas do corpo
@@ -244,7 +257,8 @@ describe('R68: a caixa do conteúdo da capa não se sobrepõe à do cabeçalho n
             expect(c.conteudo!.base, onde).toBeLessThanOrEqual(c.rodape.topo - gap + 0.05);
             expect(c.texto!.base, onde).toBeLessThanOrEqual(c.rodape.topo);
           }
-          if (Number(lc.header_height) > 0) expect(c.cabecalho!.base - c.cabecalho!.topo, onde).toBeCloseTo(Number(lc.header_height), 1);
+          if (Number(lc.header_height) > 0)
+            expect(c.cabecalho!.base - c.cabecalho!.topo, onde).toBeCloseTo(Number(lc.header_height), 1);
         }
         // PDF: na 1ª página (a capa), o título da capa fica entre o texto do cabeçalho e o do rodapé
         const pagina1 = await palavras(await pdfDe(page), 1);
@@ -254,8 +268,12 @@ describe('R68: a caixa do conteúdo da capa não se sobrepõe à do cabeçalho n
         const titulos = pagina1.filter((p) => p.t === 'TITULODOC' || p.t === 'Linha' || p.t === 'segunda');
         const doCabecalho = titulos.filter((p) => p.y1 < 150);
         const doRodape = titulos.filter((p) => p.y0 > 150);
-        if (doCabecalho.length) expect(marca.y0, `${lado}: PDF, cabeçalho`).toBeGreaterThan(Math.max(...doCabecalho.map((p) => p.y1)));
-        if (doRodape.length) expect(linhaCapa.y1, `${lado}: PDF, rodapé`).toBeLessThan(Math.min(...doRodape.map((p) => p.y0)));
+        if (doCabecalho.length)
+          expect(marca.y0, `${lado}: PDF, cabeçalho`).toBeGreaterThan(
+            Math.max(...doCabecalho.map((p) => p.y1)),
+          );
+        if (doRodape.length)
+          expect(linhaCapa.y1, `${lado}: PDF, rodapé`).toBeLessThan(Math.min(...doRodape.map((p) => p.y0)));
         await page.close();
       }
     }, 60_000);
@@ -357,14 +375,20 @@ describe('pdf-04: link ou token longo não alarga a moldura nem corta as linhas 
       for (const { lado, html } of lados) {
         const page = await abrir(html);
         await page.emulateMedia({ media: 'print' });
-        const larguras = (await page.evaluate(
+        const larguras = await page.evaluate<[number, number]>(
           `(() => [document.querySelector('.doc-table').getBoundingClientRect().width, document.querySelector('.sheet-body').getBoundingClientRect().width])()`,
-        )) as [number, number];
+        );
         expect(larguras[0], `${lado}: moldura × folha (px)`).toBeLessThanOrEqual(larguras[1] + 0.5);
-        const texto = (await palavras(await pdfDe(page), 1)).map((p) => p.t).join(' ');
+        const ps = await palavras(await pdfDe(page), 1);
+        const texto = ps.map((p) => p.t).join(' ');
         expect(texto, lado).toContain('ALFAFIM');
         expect(texto, lado).toContain('BETAFIM');
         if (nome === 'no conteúdo') expect(texto.replace(/[^Q]/g, '').length, lado).toBe(200);
+        // Nenhuma palavra passa da margem direita (210 − 15 mm). Antes, a moldura alargada
+        // levava as linhas comuns até ~205 mm e o token para fora da folha (o pdftotext
+        // ainda lê o texto que ficou fora da página, por isso a conferência é pela caixa).
+        const direita = Math.max(...ps.map((p) => p.x1));
+        expect(direita, `${lado}: fim da palavra mais à direita (mm)`).toBeLessThanOrEqual(210 - 15 + 0.5);
         await page.close();
       }
     }, 60_000);

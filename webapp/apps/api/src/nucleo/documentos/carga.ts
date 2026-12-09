@@ -236,13 +236,13 @@ export async function layoutComPartesSanitizadas<L extends LayoutComPartes>(
   const grupo = grupoDoLayout(l.id);
   const geracao = cache.geracao(grupo);
   const [headerHtml, footerHtml, coverHtml] = await Promise.all(
-    CAMPOS_HTML.map((campo) => {
+    CAMPOS_HTML.map(async (campo) => {
       const texto = l[campo] ?? '';
       if (trimPhp(texto) === '') return '';
       return cache.obter(`${grupo}:g${geracao}:${l.updatedAt}:${campo}:${texto.length}`, async () => texto);
     }),
   );
-  return { ...l, partesSanitizadas: { headerHtml: headerHtml!, footerHtml: footerHtml!, coverHtml: coverHtml! } };
+  return { ...l, partesSanitizadas: { headerHtml, footerHtml, coverHtml } };
 }
 
 export interface OpcoesCarga {

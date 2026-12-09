@@ -14,6 +14,11 @@
  *     número de páginas, o mesmo tamanho de página e as mesmas margens; as
  *     páginas rasterizadas (pdftoppm) coincidem.
  *
+ * Desde 09/12/2026 entram também os três defeitos do papel corrigidos nos dois
+ * lados juntos: a capa com o layout semeado "Padrão A4 (retrato)" (cabeçalho e
+ * rodapé, R68), a faixa de margem + cabeçalho acima de ¼ da página (pdf-05) e o
+ * link sem ponto de quebra (pdf-04) — a correção tem de sair igual nos dois.
+ *
  * Com PARIDADE_SAIDA=<pasta>, grava lá os PDFs e as capturas de cada lado,
  * para a comparação lado a lado a olho.
  */
@@ -25,6 +30,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { PDFDocument } from 'pdf-lib';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { intraLayouts } from '@unificar/db';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
@@ -445,8 +451,62 @@ beforeAll(async () => {
     coverBackgroundPath: 'uploads/layouts/cover_background_paridade.png',
     logoPath: 'uploads/layouts/logo_0000000000paridade.png',
   });
+  // R68 (corrigido nos dois lados): o layout semeado "Padrão A4 (retrato)" — uso
+  // "both", cabeçalho de 18 mm e rodapé de 12 mm — escolhido como capa. Antes, o
+  // título da capa ficava embaixo do cabeçalho.
+  const [semeado] = await amb.deps.banco.db
+    .select({ id: intraLayouts.id })
+    .from(intraLayouts)
+    .where(eq(intraLayouts.name, 'Padrão A4 (retrato)'));
+  expect(semeado, 'o layout semeado "Padrão A4 (retrato)" no banco de testes').toBeDefined();
+  // pdf-05 (corrigido nos dois lados): margem 40 + cabeçalho fixo 40 + 4 mm = 84 mm,
+  // acima de ¼ do A4 (74,25 mm) — da 2ª folha em diante o corpo subia por cima do cabeçalho.
+  const faixaAlta = await criarLayout({
+    name: `${P}Faixa alta`,
+    kind: 'page',
+    pageSize: 'A4',
+    marginTop: 40,
+    headerHtml: '<p style="margin:0;border-bottom:1px solid #333;">{{org}} — {{titulo}}</p>',
+    headerHeight: 40,
+    footerHtml: '<p style="margin:0;text-align:center;font-size:9pt;">v{{versao}} · {{data}}</p>',
+    footerHeight: 10,
+  });
 
   casos.push(
+    {
+      nome: 'semeado-como-capa',
+      paginas: 2,
+      documento: {
+        titulo: `${P}Comunicado com capa`,
+        conteudoHtml: paragrafos(10),
+        layoutId: a4,
+        capaLayoutId: semeado!.id,
+        capaHtml:
+          '<h1 class="ql-align-center">{{titulo}}</h1><p class="ql-align-center">Capa com o layout semeado · {{autor}}</p>',
+      },
+    },
+    {
+      nome: 'faixa-alta',
+      paginas: 3,
+      documento: {
+        titulo: `${P}Faixa alta`,
+        conteudoHtml: paragrafos(60),
+        layoutId: faixaAlta,
+      },
+    },
+    {
+      // pdf-04 (corrigido nos dois lados): link sem ponto de quebra no conteúdo e
+      // título sem espaço no cabeçalho em fluxo — antes alargavam a moldura
+      nome: 'link-longo',
+      paginas: 1,
+      documento: {
+        titulo: `${P}Token${'Q'.repeat(120)}`,
+        conteudoHtml:
+          `<p>Protocolo: https://sei.exemplo.gov.br/sei/controlador.php?acao=documento&id=${'Z'.repeat(300)}</p>` +
+          paragrafos(4),
+        layoutId: carta,
+      },
+    },
     {
       nome: 'rico-a4-capa',
       paginas: 2,
