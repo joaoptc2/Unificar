@@ -17,21 +17,29 @@
 #
 #  Formato: tabela, privilégios separados por vírgula ("-" = nenhum; colunas
 #  entre parênteses = só essas colunas), e a origem: "drizzle" (tabela do
-#  schema) ou "sql-opcional" (SQL à mão; a tabela pode não existir numa
-#  instalação sem o módulo — o provisionar.sh pula e avisa).
+#  schema), "sql-opcional" (SQL à mão; a tabela pode não existir numa
+#  instalação sem o módulo — o provisionar.sh pula e avisa) ou "visao"
+#  (criada por webapp-visoes.sql, aplicado antes destes GRANT).
 #
 #  Uma rota nova que grave numa tabela que não está aqui falha com "command
 #  denied" no ensaio local (o e2e roda com este usuário). É de propósito.
 # ============================================================================
 
 # ---- Núcleo ---------------------------------------------------------------
-# Login (lê tudo da conta), último acesso, troca de senha e o rehash, o
-# vínculo pelo Moodle (moodle_user_id, auth_source, nome, e-mail) e o INSERT
-# do primeiro login pelo Moodle (nucleo/moodle.ts) — por COLUNA: nenhum
-# UPDATE em is_admin, active ou two_factor_*, nenhum INSERT em is_admin ou
-# two_factor_*. Quem tivesse SQL no Node não se promove a administrador do
-# PHP nem desliga o 2FA de um admin (achado pdf-06). O padrão de is_admin é 0.
-users                     SELECT,INSERT(name,username,email,password_hash,active,auth_source,moodle_user_id),UPDATE(last_login_at,password_hash,force_password_change,password_changed_at,moodle_user_id,auth_source,name,email) drizzle
+# Login (lê tudo da conta: o hash e o segredo do 2FA são verificados no
+# Node), o último acesso e o INSERT do primeiro login pelo Moodle
+# (nucleo/moodle.ts) — por COLUNA: nenhum INSERT em is_admin ou two_factor_*
+# (o padrão de is_admin é 0) e, direto em users, só o UPDATE de
+# last_login_at (pdf-06). A troca de senha, o rehash e o vínculo pelo Moodle
+# (senha, troca obrigatória, moodle_user_id, auth_source, nome, e-mail) vão
+# pela visão unificar_webapp_contas, que não enxerga administradores
+# (pdf2-04): antes, com UPDATE(password_hash) direto, quem tivesse SQL no
+# Node lia o segredo do 2FA do admin, trocava a senha dele e entrava na
+# Administração do PHP. Fica de fora (pendência, piloto-intranet.md §11):
+# a mesma troca numa conta comum, que daria o acesso dessa pessoa no PHP —
+# fechá-la pede verificar a senha e o 2FA fora do alcance do SQL do Node.
+users                     SELECT,INSERT(name,username,email,password_hash,active,auth_source,moodle_user_id),UPDATE(last_login_at) drizzle
+unificar_webapp_contas    SELECT,UPDATE(password_hash,force_password_change,password_changed_at,moodle_user_id,auth_source,name,email) visao
 # Declarada no schema, mas a API não lê: as permissões vêm de
 # user_group_members + permission_grants.
 user_groups               -                              drizzle

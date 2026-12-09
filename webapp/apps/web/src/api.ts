@@ -17,6 +17,27 @@ export function definirCsrf(token: string): void {
 }
 
 /**
+ * Quem esta aba mostra (o id do último /me adotado). Web-15: com o mesmo
+ * navegador, se a pessoa saiu e OUTRA entrou (em outra aba ou janela), o
+ * cookie passa a ser da sessão nova — e adotar o token dela em silêncio
+ * gravava o texto da primeira pessoa em nome da segunda (autoria e auditoria
+ * erradas). No PHP o mesmo gesto dá 419 e nada é gravado.
+ */
+let usuarioDaTela: number | null = null;
+export function usuarioAtualDaTela(): number | null {
+  return usuarioDaTela;
+}
+export function definirUsuarioDaTela(id: number | null): void {
+  usuarioDaTela = id;
+}
+
+/** Chamado quando a renovação do token descobre outra pessoa na sessão (o main.tsx revalida o /me). */
+let aoOutraPessoa: () => void = () => undefined;
+export function definirAoOutraPessoa(f: () => void): void {
+  aoOutraPessoa = f;
+}
+
+/**
  * Chamado quando uma consulta ou gravação recebe 401 (a sessão acabou): o
  * main.tsx revalida o /me, e o shell mostra a faixa "Sua sessão terminou"
  * em vez de deixar cada tela num "Erro 401" solto (web-06).
@@ -77,14 +98,20 @@ async function erroDe(resposta: Response): Promise<ErroDaApi> {
 /**
  * O token CSRF da aba ficou velho (entrou-se de novo em outra aba depois de a
  * sessão acabar): busca o /me uma vez, que traz o token da sessão nova
- * (web-05). Sem sessão, nada muda.
+ * (web-05). Sem sessão, nada muda. Só para a MESMA pessoa (web-15): se a
+ * sessão do cookie é de outra, o token dela não serve para gravar o que esta
+ * tela tem — o pedido não é repetido e a tela mostra a faixa.
  */
 async function renovarCsrf(): Promise<boolean> {
   try {
     const r = await fetch(`${PREFIXO_API}/auth/me`, { headers: { accept: 'application/json' } });
     if (!r.ok) return false;
-    const { csrf } = (await r.json()) as { csrf?: unknown };
+    const { csrf, usuario } = (await r.json()) as { csrf?: unknown; usuario?: { id?: unknown } };
     if (typeof csrf !== 'string' || csrf === '') return false;
+    if (usuarioDaTela !== null && usuario?.id !== usuarioDaTela) {
+      aoOutraPessoa();
+      return false;
+    }
     definirCsrf(csrf);
     return true;
   } catch {

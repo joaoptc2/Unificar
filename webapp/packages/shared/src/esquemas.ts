@@ -107,6 +107,13 @@ export const MeResposta = z.object({
   csrf: z.string(),
   modulos: z.array(ModuloNoMenu),
   /**
+   * Slugs desativados em Administração > Módulos (modules.active = 0): a
+   * porta de cada módulo na tela responde "desativado" (404) antes de "sem
+   * acesso" (403), como o index.php (fid-07). Não é segredo: o PHP diz o
+   * mesmo a qualquer um.
+   */
+  modulosDesativados: z.array(z.string()).default([]),
+  /**
    * Permissões efetivas por módulo. Servem SÓ para esconder o que a pessoa
    * não pode usar; quem decide é o servidor, rota a rota.
    */

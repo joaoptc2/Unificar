@@ -20,6 +20,7 @@
 import { and, desc, eq, gt, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLog, intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
+import { NOS_HTML_MAX } from '@unificar/documentos';
 import { MENSAGENS_LAYOUTS } from '@unificar/shared';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
@@ -734,6 +735,96 @@ describe('layouts: gravar e excluir — PHP × app novo (módulo admin na audito
       ['layout.update', `{"name":"${P}Timbrado 2"}`, 'admin'],
     ]);
   });
+
+  it('imagem degenerada (só a assinatura PNG, assinatura e lixo, JPEG de 3 bytes): os dois lados recusam com o mesmo aviso (fid-10)', async () => {
+    const assinatura = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const casos: [string, Buffer][] = [
+      ['só a assinatura', assinatura],
+      ['assinatura e lixo', Buffer.concat([assinatura, Buffer.alloc(200)])],
+      ['JPEG de 3 bytes', Buffer.from([0xff, 0xd8, 0xff])],
+    ];
+    for (const [caso, bytes] of casos) {
+      const nome = `${P}Degenerada ${caso}`;
+      const p = await layoutNoPhp(null, { nome }, { logo: bytes });
+      const t = await layoutNoTs(null, { nome }, { logo: bytes });
+      expect(p.mensagem, caso).toBe('Imagem inválida em "logo": envie PNG/JPG/WEBP.');
+      expect(t.mensagem, caso).toBe(p.mensagem);
+      const gravados = await amb.deps.banco.db
+        .select({ id: intraLayouts.id })
+        .from(intraLayouts)
+        .where(eq(intraLayouts.name, nome));
+      expect(gravados, caso).toEqual([]);
+    }
+  });
+
+  it('capa com imagem embutida acima de 1 milhão de caracteres gravada no PHP: o app novo abre e salva (fid-08)', async () => {
+    const capa = `<p><img src="data:image/png;base64,${'A'.repeat(1_037_700)}"></p>`;
+    const nome = `${P}Capa grande`;
+    const p = await layoutNoPhp(null, {
+      nome,
+      uso: 'both',
+      modeloCapaHtml: capa,
+      cabecalhoHtml: capa,
+      // listas explícitas: sem elas o formulário (nos dois lados) mostra e grava as do núcleo
+      fontes: ['Arial'],
+      tamanhosFonte: ['12pt'],
+      ativo: '1',
+    });
+    expect(p.mensagem).toBe('Layout salvo.');
+    const id = p.id!;
+    const gravado = await layout(id);
+    expect(gravado!.coverHtml!.length).toBeGreaterThan(1_000_000);
+    // o formulário do app novo devolve os mesmos valores que leu
+    const g = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/layouts/${id}`,
+      ...comSessao(pessoas.a.ts),
+    });
+    expect(g.statusCode).toBe(200);
+    const f = g.json<Record<string, unknown>>();
+    const campos = (ativo: boolean): CamposLayout => ({
+      nome: String(f.nome),
+      descricao: String(f.descricao),
+      uso: String(f.uso),
+      tamanhoPagina: String(f.tamanhoPagina),
+      orientacao: String(f.orientacao),
+      margemSuperior: String(f.margemSuperior),
+      margemDireita: String(f.margemDireita),
+      margemInferior: String(f.margemInferior),
+      margemEsquerda: String(f.margemEsquerda),
+      cabecalhoHtml: String(f.cabecalhoHtml),
+      rodapeHtml: String(f.rodapeHtml),
+      alturaCabecalho: String(f.alturaCabecalho),
+      alturaRodape: String(f.alturaRodape),
+      modeloCapaHtml: String(f.modeloCapaHtml),
+      cssAdicional: String(f.cssAdicional),
+      fontes: f.fontes as string[],
+      tamanhosFonte: f.tamanhosFonte as string[],
+      fontePadrao: String(f.fontePadrao),
+      tamanhoFontePadrao: String(f.tamanhoFontePadrao),
+      ativo: ativo ? '1' : '',
+    });
+    const salvo = await layoutNoTs(id, campos(true));
+    expect(salvo.mensagem).toBe('Layout salvo.');
+    expect(await layout(id)).toEqual(gravado);
+    // só desativar, como no PHP
+    const desativado = await layoutNoTs(id, campos(false));
+    expect(desativado.mensagem).toBe('Layout salvo.');
+    expect(await layout(id)).toEqual({ ...gravado, active: false });
+  }, 60_000);
+
+  it('HTML do layout maior que a coluna (16 MB): recusa que diz o campo, nada gravado (fid-08)', async () => {
+    const nome = `${P}Capa enorme`;
+    const r = await layoutNoTs(null, { nome, rodapeHtml: `<p>${'a'.repeat(16_777_216)}</p>` });
+    expect(r.mensagem).toBe(MENSAGENS_LAYOUTS.htmlGrande('rodapé'));
+    const r2 = await layoutNoTs(null, { nome, modeloCapaHtml: '<p>a</p>'.repeat(1_048_576) });
+    expect(r2.mensagem).toBe(MENSAGENS_LAYOUTS.htmlDenso('modelo de capa', NOS_HTML_MAX));
+    const gravados = await amb.deps.banco.db
+      .select({ id: intraLayouts.id })
+      .from(intraLayouts)
+      .where(eq(intraLayouts.name, nome));
+    expect(gravados).toEqual([]);
+  }, 60_000);
 
   it('CSS adicional e nomes de fonte maliciosos (D3/D4 corrigidos no PHP): filtrados na gravação, a mesma linha e o mesmo aviso', async () => {
     const campos: CamposLayout = {

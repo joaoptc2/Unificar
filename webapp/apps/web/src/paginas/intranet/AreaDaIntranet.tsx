@@ -5,8 +5,9 @@
  * 403 "Você não tem acesso a este módulo.". Cada tela confere depois a
  * permissão da própria ação (o core_require de cada página).
  *
- * O /me só lista módulos ativos e com permissão; as permissões vêm de todos.
- * Com permissão e fora da lista, o módulo está desativado.
+ * A ordem é a do index.php (fid-07): desativado antes de sem acesso — o /me
+ * traz os módulos desativados. O /me só lista módulos ativos e com
+ * permissão; com permissão e fora da lista, o módulo também está desativado.
  */
 import { Outlet, useOutletContext } from 'react-router';
 import { MENSAGENS_INTRANET } from '@unificar/shared';
@@ -21,6 +22,8 @@ export interface ContextoIntranet extends ContextoShell {
 export function AreaDaIntranet() {
   const ctx = useOutletContext<ContextoShell>();
   const { me } = ctx;
+  if (me.modulosDesativados.includes('intranet'))
+    return <PaginaDeErro status={404} mensagem={MENSAGENS_INTRANET.moduloDesativado} />;
   if (!temAcessoAo(me, 'intranet'))
     return <PaginaDeErro status={403} mensagem={MENSAGENS_INTRANET.semAcessoAoModulo} />;
   if (!me.modulos.some((m) => m.slug === 'intranet'))

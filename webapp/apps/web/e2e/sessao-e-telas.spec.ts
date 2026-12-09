@@ -106,9 +106,11 @@ test.describe('sessão e falhas passageiras não apagam o editor', () => {
     await page.getByRole('button', { name: 'Salvar documento' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Documento criado (v1).' })).toBeVisible();
     await expect(page).toHaveURL(/\/app\/intranet\/editor\/\d+$/);
-    // "Continuar" some com a faixa: o /me volta a responder
-    await page.getByRole('button', { name: 'Continuar' }).click();
+    // A faixa some sozinha: o editor que abre em /editor/:id pergunta o /me de
+    // novo (o título da aba, web-18), e a sessão da mesma pessoa já voltou —
+    // sem precisar de "Continuar" (que segue coberto em web-02 e web-15)
     await expect(page.locator('[data-teste="sessao-encerrada"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Edna Editora' })).toBeVisible();
     await outra.close();
     vigia.conferir();
   });

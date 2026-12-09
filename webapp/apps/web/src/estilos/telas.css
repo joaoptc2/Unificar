@@ -164,8 +164,27 @@ body.papel-corpo {
   padding: 2px 8px;
   font-size: 12px;
 }
+/*
+ * Impressão da MOLDURA (menu do navegador, Arquivo > Imprimir) — web-16: o
+ * Chromium imprime só a parte visível do <iframe>, sem paginar o papel, e o
+ * documento saía cortado na 1ª folha, com o rodapé por cima do texto, sem
+ * aviso. O botão "Salvar em PDF / Imprimir" e o Ctrl+P imprimem o papel do
+ * iframe (as mesmas folhas do PHP); a moldura impressa vira um aviso, para
+ * nunca sair um documento truncado.
+ */
+.papel-aviso-impressao {
+  display: none;
+}
 @media print {
-  .intra-toolbar {
+  .intra-toolbar,
+  .papel-quadro {
     display: none !important;
+  }
+  .papel-aviso-impressao {
+    display: block;
+    font:
+      16px/1.5 system-ui,
+      sans-serif;
+    padding: 24px;
   }
 }

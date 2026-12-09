@@ -81,4 +81,24 @@ describe('dataUriDoUpload', () => {
     expect(tipoPelosBytes(Buffer.from('GIF89a'))).toBeNull();
     expect(tipoPelosBytes(Buffer.from('<svg/>'))).toBeNull();
   });
+
+  it('PNG e JPEG degenerados: a mesma decisão da libmagic do PHP (fid-10)', () => {
+    const assinatura = PNG_1PX.subarray(0, 8);
+    // recusados pelo mime_content_type (application/octet-stream / text/plain)
+    expect(tipoPelosBytes(assinatura)).toBeNull();
+    expect(tipoPelosBytes(Buffer.concat([assinatura, Buffer.alloc(200)]))).toBeNull();
+    expect(
+      tipoPelosBytes(Buffer.concat([assinatura, Buffer.from('\0\0\0\x04CgBI'), Buffer.alloc(20)])),
+    ).toBeNull();
+    expect(
+      tipoPelosBytes(Buffer.concat([assinatura, Buffer.from('\0\0\0\x0cIHDR'), Buffer.alloc(20)])),
+    ).toBeNull();
+    expect(tipoPelosBytes(Buffer.from([0xff, 0xd8, 0xff]))).toBeNull();
+    expect(tipoPelosBytes(Buffer.from([0xff, 0xd8, 0x00, 0x00]))).toBeNull();
+    // aceitos (image/png, image/jpeg)
+    expect(tipoPelosBytes(PNG_1PX.subarray(0, 16))).toBe('png');
+    expect(tipoPelosBytes(Buffer.concat([PNG_1PX.subarray(0, 16), Buffer.alloc(2)]))).toBe('png');
+    expect(tipoPelosBytes(Buffer.from([0xff, 0xd8, 0xff, 0x00]))).toBe('jpg');
+    expect(tipoPelosBytes(Buffer.from([0xff, 0xd8, 0xff, 0x01]))).toBe('jpg');
+  });
 });

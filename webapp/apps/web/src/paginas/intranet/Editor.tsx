@@ -30,6 +30,7 @@ import { Carregando, FalhaAoCarregar, PaginaDeErro, SEM_PERMISSAO } from '../../
 import { orientacaoBr } from '../../formatos';
 import { AVISO_ALTERACOES, haAlteracoesNaoSalvas, registrarAlteracoes } from '../../sessao';
 import { useIntranet } from './AreaDaIntranet';
+import { TITULOS, useTituloDaTela } from '../../titulo';
 
 const AVISO_SAIDA = AVISO_ALTERACOES;
 
@@ -44,6 +45,7 @@ export function Editor() {
   const { pode } = useIntranet();
   const { id: param } = useParams();
   const id = param === undefined ? null : Number(param);
+  useTituloDaTela(id === null ? TITULOS.novoDocumento : TITULOS.editarDocumento);
   const precisa = id === null ? 'documents.create' : 'documents.edit';
   const valido = id === null || (Number.isInteger(id) && id > 0);
 

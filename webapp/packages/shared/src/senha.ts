@@ -15,6 +15,12 @@ export const MENSAGENS_SENHA = {
   atualIncorreta: 'Senha atual incorreta.',
   curta: 'A nova senha deve ter pelo menos 8 caracteres.',
   confirmacao: 'A confirmação não confere.',
+  /**
+   * Novo (pdf2-04, só em produção): a senha de uma conta de administrador não
+   * é gravada pelo app novo — o usuário do banco dele não alcança essas contas.
+   */
+  administrador:
+    'A senha de uma conta de administrador é trocada no sistema principal (Meu perfil > Segurança), não aqui.',
 } as const;
 
 /** Tamanho em bytes UTF-8, como o strlen() do PHP. */

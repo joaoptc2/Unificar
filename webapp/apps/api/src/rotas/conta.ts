@@ -6,9 +6,8 @@
  * do index.php. Só estas: rota de módulo não pode se declarar liberada
  * (contextos/autenticado.ts recusa subir).
  */
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { users } from '@unificar/db';
 import {
   ErroApi,
   MENSAGENS_SENHA,
@@ -21,6 +20,7 @@ import { autenticado } from '../contextos/autenticado';
 import { epocaDaSenha, MENSAGENS_LOGIN } from '../nucleo/autenticacao';
 import { limiteDaConfig } from '../nucleo/limiteLogin';
 import { carregarMarca } from '../nucleo/marca';
+import { adminForaDoAlcance, tabelaDeContas } from '../nucleo/contas';
 import { modulosDoUsuario, type ModuloDefinido } from '../nucleo/modulos';
 import { conferirSenha, gerarHashSenha } from '../nucleo/senhas';
 import { QUALQUER_USUARIO } from '../tipos';
@@ -43,9 +43,9 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
     // tela de senha (index.php), e quem acertou a senha inicial (a data de
     // nascimento) não deve conhecer o que a conta acessa sem antes trocá-la
     // — a troca é o que avisa o dono de verdade.
-    const [{ modulos: lista, permissoes }, marca] = await Promise.all([
+    const [{ modulos: lista, permissoes, desativados }, marca] = await Promise.all([
       u.forcePasswordChange
-        ? { modulos: [], permissoes: {} }
+        ? { modulos: [], permissoes: {}, desativados: [] }
         : modulosDoUsuario({
             db,
             permissoes: ctx.permissoes,
@@ -67,6 +67,7 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
       },
       csrf: ctx.sessao.csrf,
       modulos: lista,
+      modulosDesativados: desativados,
       permissoes,
       marca,
       legadoUrl: config.LEGACY_URL,
@@ -86,7 +87,10 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
     '/senha',
     {
       config: daConta,
-      schema: { body: TrocaSenhaEntrada, response: { 200: OkResposta, 400: ErroApi, 429: ErroApi } },
+      schema: {
+        body: TrocaSenhaEntrada,
+        response: { 200: OkResposta, 400: ErroApi, 403: ErroApi, 429: ErroApi },
+      },
     },
     async (req, reply) => {
       const ctx = autenticado(req);
@@ -103,6 +107,12 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
       // A falha é reservada ANTES de conferir a senha atual (sem a linha do
       // IP): palpites simultâneos não passam todos pela mesma contagem. Senha
       // atual certa → a reserva é desfeita (o que vier depois não é palpite).
+      // pdf2-04: em produção o app novo não alcança a senha de administrador
+      // (a visão das contas não o enxerga): a troca é feita no PHP.
+      const tabela = tabelaDeContas(config);
+      if (adminForaDoAlcance(tabela, u)) {
+        return reply.code(403).send({ erro: 'administrador', mensagem: MENSAGENS_SENHA.administrador });
+      }
       const chaveSenha = `senha:${u.id}`;
       if (!u.forcePasswordChange) {
         const reserva = await limite.reservar([chaveSenha], null);
@@ -120,14 +130,11 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
         return reply.code(400).send({ erro: 'senha_nova', mensagem: problema });
       }
 
-      await db
-        .update(users)
-        .set({
-          passwordHash: await gerarHashSenha(novaSenha),
-          forcePasswordChange: false,
-          passwordChangedAt: sql`NOW()`,
-        })
-        .where(eq(users.id, u.id));
+      const novoHash = await gerarHashSenha(novaSenha);
+      await db.execute(sql`
+        UPDATE ${sql.identifier(tabela)}
+           SET password_hash = ${novoHash}, force_password_change = 0, password_changed_at = NOW()
+         WHERE id = ${u.id}`);
 
       // Esta sessão continua válida (Auth::refreshOwnPwdEpoch); as OUTRAS
       // sessões da pessoa caem já, sem esperar a próxima requisição delas.

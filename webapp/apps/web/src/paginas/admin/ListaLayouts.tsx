@@ -19,9 +19,11 @@ import { PaginaDeErro } from '../../componentes/Estados';
 import type { ContextoShell } from '../../componentes/Shell';
 import { orientacaoBr } from '../../formatos';
 import { podeLayouts } from '../../permissoes';
+import { TITULOS, useTituloDaTela } from '../../titulo';
 
 export function ListaLayouts() {
   const { me } = useOutletContext<ContextoShell>();
+  useTituloDaTela(TITULOS.layouts);
   const cliente = useQueryClient();
   const podeVer = podeLayouts(me, 'view');
   const lista = useQuery({

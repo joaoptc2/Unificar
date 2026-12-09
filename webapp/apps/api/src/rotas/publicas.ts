@@ -63,12 +63,11 @@ export const rotasPublicasDoNucleo: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       if (!LOOPBACK.has(req.ip)) return reply.code(404).send({ ok: false, erro: 'nao_encontrado' });
       try {
-        const r = await app.motorPdf.gerar({
-          html: AMOSTRA_PDF,
-          promover: '',
-          titulo: 'saude',
-          criador: 'Unificar',
-        });
+        // vaga própria, fora da fila dos documentos (pdf2-05)
+        const r = await app.motorPdf.gerar(
+          { html: AMOSTRA_PDF, promover: '', titulo: 'saude', criador: 'Unificar' },
+          { saude: true },
+        );
         const ok = Buffer.from(r.pdf.subarray(0, 5)).toString('latin1') === '%PDF-' && r.paginas === 1;
         return reply.code(ok ? 200 : 503).send({ ok, paginas: r.paginas, ms: r.ms });
       } catch (e) {

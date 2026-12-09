@@ -12,10 +12,12 @@ import { avisar, VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar, PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
 import { dataHoraBr } from '../../formatos';
 import { useIntranet } from './AreaDaIntranet';
+import { TITULOS, useTituloDaTela } from '../../titulo';
 
 export function Historico() {
   const { pode } = useIntranet();
   const id = Number(useParams().id);
+  useTituloDaTela(TITULOS.historico);
   const cliente = useQueryClient();
   const valido = Number.isInteger(id) && id > 0;
 

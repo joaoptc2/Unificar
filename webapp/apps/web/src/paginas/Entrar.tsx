@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { DoisFatoresResposta, LoginResposta } from '@unificar/shared';
 import { api, definirCsrf, ErroDaApi } from '../api';
-import { useMarcaPublica } from '../consultas';
+import { esquecerPessoaDaTela, useMarcaPublica } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
 import { voltaValida } from '../sessao';
 
@@ -38,6 +38,8 @@ export function Entrar() {
   }, [publica, etapa]);
 
   async function concluir(resposta: { csrf: string; trocarSenha: boolean }) {
+    // Entrar nesta aba é escolher quem a tela mostra (web-15).
+    esquecerPessoaDaTela();
     definirCsrf(resposta.csrf);
     await cliente.invalidateQueries({ queryKey: ['me'] });
     const troca = volta === '/' ? '/trocar-senha' : `/trocar-senha?volta=${encodeURIComponent(volta)}`;

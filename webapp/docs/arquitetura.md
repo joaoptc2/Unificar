@@ -129,7 +129,8 @@ raiz ── helmet (CSP estrita, sem CDN), @fastify/cookie, trustProxy só loopb
 │   │                    /auth/login, /auth/2fa, /healthz, /marca, /publico/<módulo>/*
 │   │                    (a cópia pública da Intranet mora aqui)
 │   │
-│   ├── AUTENTICADO      origem → sessão → CSRF → troca obrigatória de senha →
+│   ├── AUTENTICADO      origem → lê a sessão → troca obrigatória de senha →
+│   │                    módulo desativado → exige sessão (401) → CSRF →
 │   │                    permissão; auditoria disponível em request
 │   │                    /auth/me, /auth/logout, /auth/senha, /layouts/*, /<módulo>/*
 │   │
@@ -558,9 +559,16 @@ para a rota do app novo e traz o menu; módulo ainda no PHP aponta para
 `LEGACY_URL + index.php?m=<slug>`.
 
 **Módulo desativado** (`modules.active = 0`, Administração > Módulos do
-PHP): o registro põe um hook `onRequest` em todas as rotas do módulo, nas
-autenticadas e nas públicas, que responde 404 "Módulo não encontrado ou
-desativado." (o `index.php:51-55`). A tabela é lida a cada pedido:
+PHP): toda rota do módulo, autenticada ou pública, responde 404 "Módulo não
+encontrado ou desativado." (o `index.php:51-55`). No contexto autenticado a
+conferência fica na mesma fila de hooks do contexto, **antes** do 401 de
+sessão, do CSRF e da permissão, como no `index.php` (fid-07: um hook do
+escopo do módulo rodava depois dos do contexto, e quem estava sem sessão ou
+sem permissão recebia 401/403 em vez do 404 do PHP). A ordem é: a sessão é
+lida sem recusar; a troca obrigatória de senha (se houver sessão) responde
+403 primeiro, como o PHP desde 3c01bf1; depois o módulo desativado; só
+então o 401 de quem não tem sessão. O módulo da rota vai em
+`config.moduloAtivoExigido`, posto pelo registro do módulo. A tabela é lida a cada pedido:
 desativar no PHP vale na hora para os dois lados. Sem linha na tabela, o
 módulo vale ativo, como no PHP.
 
@@ -737,6 +745,18 @@ tratado como contrato.
   `apps/api/test/integracao/usuario-do-banco.test.ts` falha se uma tabela do
   schema faltar na lista, e no ensaio local o e2e roda com esse usuário (o
   que faltar aparece como "command denied").
+- **Contas pela visão** (pdf2-04): na tabela `users` o usuário do Node só
+  lê e grava `last_login_at`. Senha, troca obrigatória, vínculo e dados do
+  Moodle são gravados pela visão `unificar_webapp_contas`
+  (`deploy/vps/mariadb/webapp-visoes.sql`, `SQL SECURITY DEFINER`,
+  `WITH CASCADED CHECK OPTION`), que não enxerga conta de administrador:
+  um Node invadido não troca a senha do admin para entrar no PHP. Com
+  `DB_CONTAS_PELA_VISAO=1` (o modelo de produção), o app grava por ela
+  (`nucleo/contas.ts`) e recusa as gravações de conta de administrador (a
+  troca de senha responde 403 com o aviso de que ela é feita no PHP —
+  divergência D28 do piloto). Sem a variável (desenvolvimento e testes), grava
+  direto em `users`. O resíduo — um Node invadido ainda grava a senha de
+  quem não é admin — está em `piloto-intranet.md`, §11.
 - **`try/catch` em consulta a tabela de outro módulo só engole tabela
   ausente** (`nucleo/errosBanco.ts`, ER_NO_SUCH_TABLE): permissão negada ou
   banco fora sobe como erro. Tratar qualquer erro como "módulo não

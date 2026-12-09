@@ -19,6 +19,7 @@ import {
 } from '@unificar/shared';
 import { ipDoCliente } from '../nucleo/auditoria';
 import { MENSAGENS_LOGIN, tentarLogin } from '../nucleo/autenticacao';
+import { tabelaDeContas } from '../nucleo/contas';
 import { estabelecerSessao } from '../nucleo/estabelecer';
 import { limiteDaConfig } from '../nucleo/limiteLogin';
 import { AntiReplayTotp, passoDoCodigo } from '../nucleo/totp';
@@ -51,7 +52,12 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const ip = ipDoCliente(req.ip);
-      const r = await tentarLogin({ db, limite, moodle, log: req.log }, req.body.login, req.body.senha, ip);
+      const r = await tentarLogin(
+        { db, limite, moodle, log: req.log, tabelaContas: tabelaDeContas(config) },
+        req.body.login,
+        req.body.senha,
+        ip,
+      );
       if (!r.ok) {
         const status = r.motivo === 'vazio' ? 400 : r.motivo === 'bloqueado' ? 429 : 401;
         return reply.code(status).send({ erro: r.motivo, mensagem: r.mensagem });

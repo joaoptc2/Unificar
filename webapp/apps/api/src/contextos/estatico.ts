@@ -85,20 +85,35 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
     if (pedido === 'api' || pedido.startsWith('api/')) {
       return reply.code(404).header('cache-control', 'no-store').send(NAO_ENCONTRADO_API);
     }
-    // Mapas de código (.map): nunca servidos — levam o código-fonte inteiro,
-    // com os comentários e caminhos internos (pdf-08). O build os gera
-    // "hidden" e a publicação não os copia; esta é a última barreira.
-    if (/\.map$/i.test(pedido)) {
-      return reply
+    const naoEncontrado = () =>
+      reply
         .code(404)
         .header('cache-control', 'no-store')
         .type('text/plain; charset=utf-8')
         .send('Não encontrado.');
-    }
     const caminho = resolve(raiz, pedido);
-    if ((caminho === raiz || caminho.startsWith(raiz + sep)) && (await arquivoExiste(caminho))) {
-      return enviar(reply, caminho.slice(raiz.length + 1));
+    // Mapas de código (.map): nunca servidos — levam o código-fonte inteiro,
+    // com os comentários e caminhos internos (pdf-08). O build os gera
+    // "hidden" e a publicação não os copia; esta é a última barreira. A
+    // conferência é no caminho RESOLVIDO (seg-12): "x.js.map/", "x.js.map%2F"
+    // (o roteador decodifica) e "x.js.map/." chegavam ao mesmo arquivo pelo
+    // resolve() e saíam com 200.
+    if (/\.map$/i.test(caminho) || /\.map(\/|$)/i.test(pedido)) return naoEncontrado();
+    const dentro = caminho === raiz || caminho.startsWith(raiz + sep);
+    if (dentro && (await arquivoExiste(caminho))) {
+      const relativo = caminho.slice(raiz.length + 1);
+      // Arquivo só pelo caminho canônico: barra final, "/." e "//" não servem
+      // o arquivo por outro nome (seg-12).
+      if (relativo.split(sep).join('/') !== pedido) return naoEncontrado();
+      return enviar(reply, relativo);
     }
+    // Arquivo que não existe (pedaço de uma versão antiga, depois de uma
+    // publicação; ícone digitado errado): 404, e não o shell com 200 — o
+    // navegador recusava o text/html como módulo e a tela caía no erro em
+    // inglês do React Router (web-20). Só as rotas do app (sem extensão no
+    // último trecho, fora de assets/) recebem o shell.
+    const ultimo = pedido.slice(pedido.lastIndexOf('/') + 1);
+    if (pedido.startsWith('assets/') || ultimo.includes('.')) return naoEncontrado();
     // Rota do React Router (ex.: /app/intranet): o shell decide.
     return enviar(reply, 'index.html');
   });

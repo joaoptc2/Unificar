@@ -436,6 +436,7 @@ function opcoesDeTeste(extra: Partial<OpcoesMotorPdf> = {}): OpcoesMotorPdf {
   return {
     executavel: '',
     concorrencia: 2,
+    gerandoPorPessoa: 1,
     filaMax: 8,
     esperaMaxMs: 10_000,
     tempoMaxMs: 20_000,
@@ -543,8 +544,16 @@ describe('limites', () => {
 
   it('tempo máximo: documento pesado → 503 no prazo, e o motor se recupera', async () => {
     const lento = await montarAmbiente({
-      // PDF_HTML_MAX_MB alto: aqui se quer o documento pesado CHEGANDO ao navegador (o prazo)
-      extra: { UPLOADS_DIR: uploads, PDF_SEM_SANDBOX: '1', PDF_TEMPO_MAX_MS: '1500', PDF_HTML_MAX_MB: '50' },
+      // Tetos de texto, elementos (pdf2-01) e páginas (seg-10) altos: aqui se
+      // quer o documento pesado CHEGANDO ao navegador e à impressão (o prazo)
+      extra: {
+        UPLOADS_DIR: uploads,
+        PDF_SEM_SANDBOX: '1',
+        PDF_TEMPO_MAX_MS: '1500',
+        PDF_HTML_MAX_MB: '50',
+        PDF_ELEMENTOS_MAX: '10000000',
+        PDF_PAGINAS_MAX: '100000',
+      },
     });
     try {
       await limparTentativas(lento.deps);

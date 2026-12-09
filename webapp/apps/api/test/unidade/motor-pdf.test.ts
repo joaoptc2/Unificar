@@ -20,6 +20,7 @@ describe('motor do PDF', () => {
     const motor = new MotorPdf({
       executavel: '',
       concorrencia: 1,
+      gerandoPorPessoa: 1,
       filaMax: 0,
       esperaMaxMs: 1000,
       tempoMaxMs: 5000,
@@ -43,6 +44,7 @@ describe('motor do PDF', () => {
     const motor = new MotorPdf({
       executavel: '',
       concorrencia: 1,
+      gerandoPorPessoa: 1,
       filaMax: 2,
       esperaMaxMs: 5000,
       tempoMaxMs: 5000,
@@ -77,6 +79,64 @@ describe('motor do PDF', () => {
     await expect(segundo).rejects.toMatchObject({ motivo: 'indisponivel' });
     await expect(terceiro).rejects.toThrow('documento não encontrado'); // não vira 503
     expect(montados).toEqual(['primeiro', 'segundo', 'terceiro']);
+    expect(motor.estado()).toEqual({ gerando: 0, naFila: 0 });
+    await motor.encerrar();
+  });
+
+  it('uma pessoa não ocupa todas as vagas: com 2 vagas, a 2ª dela espera e a de outra pessoa passa (seg-09, pdf2-02)', async () => {
+    const motor = new MotorPdf({
+      executavel: '',
+      concorrencia: 2,
+      gerandoPorPessoa: 1,
+      filaMax: 8,
+      esperaMaxMs: 5000,
+      tempoMaxMs: 5000,
+      tamanhoMaxBytes: 1024 * 1024,
+      paginasMax: 10,
+      renderizacoesPorNavegador: 100,
+      ociosoMs: 60_000,
+      semSandbox: true,
+    });
+    const montados: string[] = [];
+    const soltar: Record<string, () => void> = {};
+    // cada montagem segura a vaga até ser solta e falha de propósito (sem navegador)
+    const pedir = (nome: string, chave: string) =>
+      motor
+        .gerar(
+          async () => {
+            montados.push(nome);
+            await new Promise<void>((r) => (soltar[nome] = r));
+            throw new Error(`fim ${nome}`);
+          },
+          { chave },
+        )
+        .catch((e: Error) => e.message);
+    const a1 = pedir('a1', 'pessoa:a');
+    await new Promise((r) => setTimeout(r, 20));
+    const a2 = pedir('a2', 'pessoa:a');
+    await new Promise((r) => setTimeout(r, 20));
+    const b1 = pedir('b1', 'pessoa:b');
+    await new Promise((r) => setTimeout(r, 20));
+    // com o defeito, a2 pegava a 2ª vaga e b1 esperava na fila
+    expect(montados).toEqual(['a1', 'b1']);
+    expect(motor.estado()).toEqual({ gerando: 2, naFila: 1 });
+    // a conferência de saúde não entra na fila (pdf2-05): monta na hora
+    const saude = motor.gerar(
+      async () => {
+        montados.push('saude');
+        throw new Error('fim saude');
+      },
+      { saude: true },
+    );
+    await expect(saude).rejects.toThrow('fim saude');
+    soltar.a1!();
+    expect(await a1).toBe('fim a1');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(montados).toEqual(['a1', 'b1', 'saude', 'a2']);
+    soltar.a2!();
+    soltar.b1!();
+    expect(await a2).toBe('fim a2');
+    expect(await b1).toBe('fim b1');
     expect(motor.estado()).toEqual({ gerando: 0, naFila: 0 });
     await motor.encerrar();
   });

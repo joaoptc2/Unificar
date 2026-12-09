@@ -137,6 +137,8 @@ describe('contexto ESTÁTICO (build do web)', () => {
     await mkdir(join(dist, 'assets'));
     await writeFile(join(dist, 'index.html'), '<!doctype html><title>shell</title>');
     await writeFile(join(dist, 'assets', 'app-abc123.js'), 'console.log(1)');
+    await writeFile(join(dist, 'assets', 'app-abc123.js.map'), '{"version":3,"sources":["segredo.ts"]}');
+    await writeFile(join(dist, 'sw.js.map'), '{"version":3}');
     await writeFile(join(dist, 'sw.js'), '// sw');
     amb = await montarAmbiente({ extra: { WEB_DIST: dist } });
   });
@@ -172,6 +174,44 @@ describe('contexto ESTÁTICO (build do web)', () => {
   it('não sai da pasta do build', async () => {
     const r = await get('/app/..%2f..%2fetc%2fpasswd');
     expect(r.body).not.toContain('root:');
+  });
+
+  it('mapas de código não saem nem por outro nome do mesmo arquivo (pdf-08, seg-12)', async () => {
+    for (const url of [
+      '/app/assets/app-abc123.js.map',
+      '/app/assets/app-abc123.js.map/',
+      '/app/assets/app-abc123.js.map%2F',
+      '/app/assets/app-abc123.js.map/.',
+      '/app/assets/APP-ABC123.JS.MAP',
+      '/app/sw.js.map/',
+    ]) {
+      const r = await get(url);
+      expect(r.statusCode, url).toBe(404);
+      expect(r.body, url).not.toContain('"version":3');
+    }
+    // e um arquivo comum também só pelo nome canônico
+    for (const url of [
+      '/app/assets/app-abc123.js/',
+      '/app/assets/app-abc123.js/.',
+      '/app/assets//app-abc123.js',
+    ]) {
+      expect((await get(url)).statusCode, url).toBe(404);
+    }
+  });
+
+  it('arquivo que não existe sob /app/assets (ou com extensão) é 404, não o shell com 200 (web-20)', async () => {
+    for (const url of [
+      '/app/assets/Editor-ANTIGO.js',
+      '/app/assets/qualquer.css',
+      '/app/icones/nao-existe.png',
+    ]) {
+      const r = await get(url);
+      expect(r.statusCode, url).toBe(404);
+      expect(r.headers['content-type'], url).not.toContain('text/html');
+    }
+    // as rotas do app continuam no shell
+    expect((await get('/app/intranet/editor/12')).statusCode).toBe(200);
+    expect((await get('/app/publico/intranet/documento')).statusCode).toBe(200);
   });
 
   it('manifesto do PWA com o nome da marca e os ícones', async () => {

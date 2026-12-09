@@ -519,22 +519,27 @@ function adaptadorComTeto(teto: number): TreeAdapter<DefaultTreeAdapterMap> {
  * num documento HTML5, e o body dela. Scripting desligado: o conteúdo de
  * <noscript> vira marcação (e sai inteiro com ele), como num documento
  * montado por parser sem execução de script. Lança HtmlPesadoDemais acima
- * de `teto` nós.
+ * de NOS_HTML_MAX nós. Só um parâmetro, de propósito: a função é passada a
+ * `.map()`, que mandaria o índice como segundo argumento (um teto opcional
+ * aqui virava teto 0 no primeiro item).
  */
-export function corpoDoDocumento(html: string, teto = NOS_HTML_MAX): T.Element {
-  if (estimarNos(html) > teto) throw new HtmlPesadoDemais(teto);
+export function corpoDoDocumento(html: string): T.Element {
+  if (estimarNos(html) > NOS_HTML_MAX) throw new HtmlPesadoDemais(NOS_HTML_MAX);
   const doc = parse(`<!DOCTYPE html><html><body>${html}</body></html>`, {
     scriptingEnabled: false,
-    treeAdapter: adaptadorComTeto(teto),
+    treeAdapter: adaptadorComTeto(NOS_HTML_MAX),
   });
   const raiz = doc.childNodes.find((n): n is T.Element => ehElemento(n) && n.tagName === 'html')!;
   return raiz.childNodes.find((n): n is T.Element => ehElemento(n) && n.tagName === 'body')!;
 }
 
-/** HtmlSanitizer::clean. Lança HtmlPesadoDemais acima de `teto` nós (seg-08). */
-export function sanitizarHtml(html: string, teto = NOS_HTML_MAX): string {
+/**
+ * HtmlSanitizer::clean. Lança HtmlPesadoDemais acima de NOS_HTML_MAX nós
+ * (seg-08). Só um parâmetro: é usada como `lista.map(sanitizarHtml)`.
+ */
+export function sanitizarHtml(html: string): string {
   if (trimPhp(html) === '') return '';
-  const corpo = corpoDoDocumento(filtroRapido(html), teto);
+  const corpo = corpoDoDocumento(filtroRapido(html));
   percorrer(corpo);
   return serializarFilhos(corpo);
 }

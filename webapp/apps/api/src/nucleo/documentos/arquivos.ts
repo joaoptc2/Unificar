@@ -16,13 +16,20 @@ const MIME: Record<TipoImagem, string> = { png: 'image/png', jpg: 'image/jpeg', 
 
 /**
  * Tipo pelo conteúdo (os bytes iniciais), como o mime_content_type do PHP:
- * a extensão e o Content-Type do envio não valem nada.
+ * a extensão e o Content-Type do envio não valem nada. As regras são as da
+ * libmagic que o PHP usa (fid-10, conferido com o PHP 8.3 e o file 5.45):
+ * PNG = a assinatura de 8 bytes seguida do primeiro bloco, IHDR com 13 bytes
+ * (00 00 00 0D "IHDR") — só a assinatura, ou a assinatura e lixo, dá
+ * application/octet-stream e o PHP recusa; JPEG = FF D8 FF e mais um byte
+ * pelo menos (com 3 bytes, text/plain); WEBP = "RIFF" ???? "WEBP".
  */
-const ASSINATURA_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const INICIO_PNG = [
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+];
 
 export function tipoPelosBytes(b: Uint8Array): TipoImagem | null {
-  if (b.length >= 8 && ASSINATURA_PNG.every((v, i) => b[i] === v)) return 'png';
-  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.length >= INICIO_PNG.length && INICIO_PNG.every((v, i) => b[i] === v)) return 'png';
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
   if (
     b.length >= 12 &&
     String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === 'RIFF' &&

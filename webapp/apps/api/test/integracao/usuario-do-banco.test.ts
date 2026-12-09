@@ -26,6 +26,7 @@ import { getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { intraLayouts, schema, users } from '@unificar/db';
+import { MENSAGENS_SENHA } from '@unificar/shared';
 import { provisionarDoMoodle } from '../../src/nucleo/moodle';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
@@ -33,13 +34,24 @@ import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar } from '../apoio/http';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
+const VISOES = new URL('../../../../../deploy/vps/mariadb/webapp-visoes.sql', import.meta.url);
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 const P = 'tusrdb_';
 
 interface Linha {
   tabela: string;
   privilegios: string;
-  origem: 'drizzle' | 'sql-opcional';
+  origem: 'drizzle' | 'sql-opcional' | 'visao';
+}
+
+/** O CREATE VIEW de webapp-visoes.sql, sem os comentários (como o provisionar.sh o aplica). */
+function sqlDasVisoes(): string {
+  return readFileSync(VISOES, 'utf8')
+    .split('\n')
+    .filter((l) => !l.trim().startsWith('--'))
+    .join('\n')
+    .trim()
+    .replace(/;$/, '');
 }
 
 function lerLista(): Linha[] {
@@ -94,7 +106,7 @@ describe('a lista de privilégios do Node', () => {
 
   it('só concede SELECT, INSERT, UPDATE e DELETE (nada de DDL, GRANT ou FILE)', () => {
     for (const l of lista) {
-      expect(['drizzle', 'sql-opcional']).toContain(l.origem);
+      expect(['drizzle', 'sql-opcional', 'visao']).toContain(l.origem);
       if (l.privilegios !== '-') expect(() => privilegiosSql(l.privilegios)).not.toThrow();
     }
     expect(() => privilegiosSql('SELECT,DROP')).toThrow();
@@ -117,6 +129,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       sql`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ${BANCO}`,
     )) as unknown as [{ t: string }[]];
     const nomes = new Set(existentes.map((e) => e.t));
+    // as visões antes dos GRANT, como o webapp_sql_privilegios (pdf2-04)
+    await db.execute(sql.raw(sqlDasVisoes()));
+    nomes.add('unificar_webapp_contas');
     await db.execute(sql.raw(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${usuarioBanco}'@'localhost'`));
     for (const l of lerLista()) {
       if (l.privilegios === '-' || sem.includes(l.tabela) || !nomes.has(l.tabela)) continue;
@@ -134,7 +149,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await limparFixtures(db, P);
     await db.execute(sql.raw(`CREATE USER '${usuarioBanco}'@'localhost' IDENTIFIED BY '${senhaBanco}'`));
     await aplicarLista();
-    restrito = await montarAmbiente({ extra: { DB_USER: usuarioBanco, DB_PASSWORD: senhaBanco } });
+    restrito = await montarAmbiente({
+      extra: { DB_USER: usuarioBanco, DB_PASSWORD: senhaBanco, DB_CONTAS_PELA_VISAO: '1' },
+    });
     conexao = await mysql.createConnection({
       socketPath: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
       user: usuarioBanco,
@@ -231,13 +248,91 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         [`${P}sonda_admin`],
       ),
     ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
-    // o que a API grava continua passando
+    // o que a API grava continua passando: o último acesso em users, o resto pela visão
+    await conexao.query('UPDATE users SET last_login_at = NOW() WHERE id = ?', [id]);
     await conexao.query(
-      'UPDATE users SET last_login_at = NOW(), password_hash = password_hash, force_password_change = 0, password_changed_at = NOW() WHERE id = ?',
+      'UPDATE unificar_webapp_contas SET password_hash = password_hash, force_password_change = 0, password_changed_at = NOW() WHERE id = ?',
       [id],
     );
     const [u] = await db.select().from(users).where(eq(users.id, id));
     expect(u).toMatchObject({ isAdmin: false, active: true });
+  });
+
+  it('pdf2-04: o Node não troca a senha, o e-mail nem o vínculo de um administrador do PHP', async () => {
+    const db = raiz.deps.banco.db;
+    const hashAdmin = await gerarHashSenha('Senha@Forte1');
+    const idAdmin = await criarUsuario(db, { username: `${P}adm_alvo`, hash: hashAdmin, admin: true });
+    const idComum = await criarUsuario(db, { username: `${P}comum_alvo`, hash: hashAdmin });
+    // direto em users: nenhuma coluna de credencial ou vínculo (antes: password_hash, email, moodle_user_id...)
+    for (const coluna of [
+      "password_hash = 'x'",
+      "email = 'atacante@x.invalid'",
+      'moodle_user_id = 1',
+      "auth_source = 'moodle'",
+      'force_password_change = 0',
+    ]) {
+      await expect(
+        conexao.query(`UPDATE users SET ${coluna} WHERE id = ?`, [idAdmin]),
+        coluna,
+      ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
+    }
+    // pela visão: a linha do administrador não existe; a de uma conta comum, sim
+    const [ra] = (await conexao.query("UPDATE unificar_webapp_contas SET password_hash = 'x' WHERE id = ?", [
+      idAdmin,
+    ])) as unknown as [{ affectedRows: number }];
+    expect(ra.affectedRows).toBe(0);
+    const [rc] = (await conexao.query('UPDATE unificar_webapp_contas SET email = email WHERE id = ?', [
+      idComum,
+    ])) as unknown as [{ affectedRows: number }];
+    expect(rc.affectedRows).toBe(1);
+    const [adm] = await db.select().from(users).where(eq(users.id, idAdmin));
+    expect(adm!.passwordHash).toBe(hashAdmin);
+
+    // pela API com o usuário do banco de produção: a troca de senha do admin é recusada com mensagem; a da conta comum grava
+    await limparTentativas(raiz.deps);
+    const sa = (await entrar(restrito.app, `${P}adm_alvo`, 'Senha@Forte1')).sessao!;
+    const ta = await restrito.app.inject({
+      method: 'POST',
+      url: `${API}/auth/senha`,
+      ...comSessao(sa, { 'content-type': 'application/json' }),
+      payload: JSON.stringify({
+        senhaAtual: 'Senha@Forte1',
+        novaSenha: 'Outra@Senha2',
+        confirmacao: 'Outra@Senha2',
+      }),
+    });
+    expect(ta.statusCode).toBe(403);
+    expect(ta.json()).toEqual({ erro: 'administrador', mensagem: MENSAGENS_SENHA.administrador });
+    await limparTentativas(raiz.deps);
+    const sc = (await entrar(restrito.app, `${P}comum_alvo`, 'Senha@Forte1')).sessao!;
+    const tc = await restrito.app.inject({
+      method: 'POST',
+      url: `${API}/auth/senha`,
+      ...comSessao(sc, { 'content-type': 'application/json' }),
+      payload: JSON.stringify({
+        senhaAtual: 'Senha@Forte1',
+        novaSenha: 'Outra@Senha2',
+        confirmacao: 'Outra@Senha2',
+      }),
+    });
+    expect(tc.statusCode).toBe(200);
+    const [comum] = await db.select().from(users).where(eq(users.id, idComum));
+    expect(comum!.passwordHash).not.toBe(hashAdmin);
+
+    // o vínculo pelo Moodle de um administrador sem senha local: recusado (feito no PHP)
+    const idAdmSemSenha = await criarUsuario(db, { username: `${P}adm_moodle`, hash: null, admin: true });
+    const v = await provisionarDoMoodle(
+      restrito.deps.banco.db,
+      { id: 990_777, username: `${P}adm_moodle`, fullname: 'Admin Moodle', email: '' },
+      null,
+      'unificar_webapp_contas',
+    );
+    expect(v).toMatchObject({
+      ok: false,
+      recusa: { contaId: idAdmSemSenha, motivo: 'conta_administradora' },
+    });
+    const [semVinculo] = await db.select().from(users).where(eq(users.id, idAdmSemSenha));
+    expect(semVinculo!.moodleUserId).toBeNull();
   });
 
   it('o primeiro login pelo Moodle cria a conta com esse usuário (INSERT só nas colunas permitidas)', async () => {
@@ -245,6 +340,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       restrito.deps.banco.db,
       { id: 990_001, username: `${P}moodle`, fullname: 'Pessoa Moodle', email: `${P}moodle@x.invalid` },
       null,
+      'unificar_webapp_contas',
     );
     expect(r).toMatchObject({ ok: true, criado: true });
     if (r.ok)

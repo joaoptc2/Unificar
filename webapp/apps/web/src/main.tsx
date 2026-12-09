@@ -17,9 +17,11 @@ import { createBrowserRouter, Navigate, useParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { registerSW } from 'virtual:pwa-register';
-import { BASE, definirAo401, ErroDaApi } from './api';
+import { BASE, definirAo401, definirAoOutraPessoa, ErroDaApi } from './api';
+import { definirAoTrocarDePessoa } from './consultas';
 import { AvisoDeVersao, avisarVersaoNova } from './componentes/AvisoDeVersao';
 import { Carregando } from './componentes/Estados';
+import { ErroDaTela } from './componentes/ErroDaTela';
 import { Shell } from './componentes/Shell';
 import { Entrar } from './paginas/Entrar';
 import { Inicio } from './paginas/Inicio';
@@ -58,38 +60,51 @@ function LayoutsDaIntranet() {
 
 const roteador = createBrowserRouter(
   [
-    { path: '/entrar', element: <Entrar /> },
-    { path: '/trocar-senha', element: <TrocarSenha /> },
-    // Sem sessão e sem shell.
-    { path: '/publico/intranet/documento', element: <CopiaPublica /> },
-    // O papel em tela cheia (com sessão, sem shell).
-    { path: '/intranet/documentos/:id/ver', element: <VerDocumento modo="ver" /> },
-    { path: '/intranet/documentos/:id/imprimir', element: <VerDocumento modo="imprimir" /> },
-    { path: '/intranet/layouts/:id/previa', element: <PreviaLayout origem="intranet" /> },
-    { path: '/admin/layouts/:id/previa', element: <PreviaLayout origem="admin" /> },
     {
-      path: '/',
-      element: <Shell />,
+      // web-20: erro ao montar uma tela (pedaço que não carrega, falha
+      // inesperada) cai numa página em português, com "Recarregar".
+      errorElement: <ErroDaTela />,
       children: [
-        { index: true, element: <Inicio /> },
+        { path: '/entrar', element: <Entrar /> },
+        { path: '/trocar-senha', element: <TrocarSenha /> },
+        // Sem sessão e sem shell.
+        { path: '/publico/intranet/documento', element: <CopiaPublica /> },
+        // O papel em tela cheia (com sessão, sem shell).
+        { path: '/intranet/documentos/:id/ver', element: <VerDocumento modo="ver" /> },
+        { path: '/intranet/documentos/:id/imprimir', element: <VerDocumento modo="imprimir" /> },
+        { path: '/intranet/layouts/:id/previa', element: <PreviaLayout origem="intranet" /> },
+        { path: '/admin/layouts/:id/previa', element: <PreviaLayout origem="admin" /> },
         {
-          path: 'intranet',
-          element: <AreaDaIntranet />,
+          path: '/',
+          element: <Shell />,
           children: [
-            { index: true, element: <Navigate to="documentos" replace /> },
-            { path: 'documentos', element: <Documentos /> },
-            { path: 'editor', element: <EditorComChave /> },
-            { path: 'editor/:id', element: <EditorComChave /> },
-            { path: 'documentos/:id/historico', element: <Historico /> },
-            { path: 'layouts', element: <LayoutsDaIntranet /> },
-            { path: '*', element: <PaginaDesconhecida /> },
+            {
+              // Dentro do shell, o erro aparece no lugar do conteúdo: o topo e o menu ficam.
+              errorElement: <ErroDaTela />,
+              children: [
+                { index: true, element: <Inicio /> },
+                {
+                  path: 'intranet',
+                  element: <AreaDaIntranet />,
+                  children: [
+                    { index: true, element: <Navigate to="documentos" replace /> },
+                    { path: 'documentos', element: <Documentos /> },
+                    { path: 'editor', element: <EditorComChave /> },
+                    { path: 'editor/:id', element: <EditorComChave /> },
+                    { path: 'documentos/:id/historico', element: <Historico /> },
+                    { path: 'layouts', element: <LayoutsDaIntranet /> },
+                    { path: '*', element: <PaginaDesconhecida /> },
+                  ],
+                },
+                { path: 'admin/layouts', element: <ListaLayouts /> },
+                { path: 'admin/layouts/novo', element: <FormularioLayout /> },
+                { path: 'admin/layouts/:id', element: <FormularioLayout /> },
+                { path: ':slug', element: <Modulo /> },
+                { path: '*', element: <NaoEncontrada /> },
+              ],
+            },
           ],
         },
-        { path: 'admin/layouts', element: <ListaLayouts /> },
-        { path: 'admin/layouts/novo', element: <FormularioLayout /> },
-        { path: 'admin/layouts/:id', element: <FormularioLayout /> },
-        { path: ':slug', element: <Modulo /> },
-        { path: '*', element: <NaoEncontrada /> },
       ],
     },
   ],
@@ -111,6 +126,11 @@ const cliente = new QueryClient({
 // Um 401 de qualquer consulta ou gravação revalida o /me: a sessão acabou, e
 // o shell mostra a faixa "Sua sessão terminou" sem desmontar a tela (web-06).
 definirAo401(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
+// web-15: a renovação do token achou outra pessoa na sessão — o /me de novo
+// decide (com algo por salvar, a faixa; sem nada, a tela troca de pessoa).
+definirAoOutraPessoa(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
+// Trocou de pessoa sem nada por salvar: as outras consultas eram da anterior.
+definirAoTrocarDePessoa(() => void cliente.resetQueries({ predicate: (q) => q.queryKey[0] !== 'me' }));
 
 // Service worker só no build de produção (em dev o Vite serve tudo). Modo
 // "prompt": a versão nova espera a pessoa clicar em "Atualizar" (web-11).

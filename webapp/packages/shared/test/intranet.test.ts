@@ -5,6 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  BYTES_MAX_MEDIUMTEXT,
+  CARACTERES_MAX_CONTRATO_MEDIUMTEXT,
   ConsultaCopiaPublica,
   ConsultaPaginaDocumento,
   FiltroDocumentos,
@@ -33,9 +35,20 @@ describe('SalvarDocumentoEntrada', () => {
     expect(SalvarDocumentoEntrada.parse({ titulo: 'x', status: 'arquivado' }).status).toBe('arquivado');
   });
 
-  it('recusa conteúdo além do que cabe num MEDIUMTEXT', () => {
-    const r = SalvarDocumentoEntrada.safeParse({ titulo: 'x', conteudoHtml: 'a'.repeat(16_777_216) });
-    expect(r.success).toBe(false);
+  it('deixa o limite da coluna para o servidor (fid-09) e só recusa o abuso', () => {
+    // 16 MB + 1 só ASCII: o MariaDB conta bytes e o servidor recusa com a
+    // mensagem própria (D10); o contrato não pode recusar antes, com o
+    // genérico "Dados inválidos na requisição.".
+    const naColuna = SalvarDocumentoEntrada.safeParse({
+      titulo: 'x',
+      conteudoHtml: 'a'.repeat(BYTES_MAX_MEDIUMTEXT + 1),
+    });
+    expect(naColuna.success).toBe(true);
+    const abuso = SalvarDocumentoEntrada.safeParse({
+      titulo: 'x',
+      conteudoHtml: 'a'.repeat(CARACTERES_MAX_CONTRATO_MEDIUMTEXT + 1),
+    });
+    expect(abuso.success).toBe(false);
   });
 });
 

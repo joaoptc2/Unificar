@@ -1041,6 +1041,34 @@ e o da folha (`doc-editor.css`) entram pelo Vite.
   com texto não salvo pergunta ANTES de encerrar a sessão (web-03). Menus:
   Esc e clique fora fecham; o lateral do celular é um diálogo com o foco
   preso nele (web-08).
+- Outra pessoa e troca de senha (web-15, web-17; correção da 2ª
+  verificação): o `/me` que volta com **outra pessoa** (alguém saiu e
+  entrou com outra conta noutra aba) não é adotado pela tela montada — a
+  faixa vermelha manda sair da conta dessa pessoa e entrar com a sua, e a
+  renovação do CSRF recusa o token de outra pessoa, então o Salvar nunca
+  grava em nome dela; com a própria pessoa de volta, "Continuar" e o
+  pedido segue. A troca obrigatória de senha marcada durante a edição
+  mostra uma faixa com "Trocar a senha em outra aba" em vez de levar para
+  `/trocar-senha` e perder o texto. Sair e entrar esquecem a pessoa da
+  tela.
+- Título e foco (web-18): cada tela põe o título da aba como o PHP
+  (`Documentos`, `Novo documento`, `Editar documento`, `Histórico do
+documento`, `Layouts de documentos`…, seguidos de " — " e do nome do
+  sistema), reaplicado a cada navegação; depois de navegar dentro do
+  app o foco vai para o `<h1>` e uma região viva (`aria-live`) anuncia a
+  tela nova.
+- Impressão pela moldura (web-16, D29): o menu do navegador sobre a
+  moldura imprime um aviso para usar "Salvar em PDF / Imprimir" (o
+  `@media print` esconde a barra e o `<iframe>`); na tela o aviso não
+  aparece.
+- Tela que quebra (web-20): o pedaço da tela que não carrega (publicação
+  nova no meio da sessão, rede) ou um erro de renderização mostram
+  "Não foi possível abrir esta tela" em português com "Recarregar", dentro
+  do shell — antes, a página padrão do React Router em inglês
+  ("Unexpected Application Error"). Arquivo que não existe em `/assets/`
+  (ou com extensão) responde 404 de verdade, e não o `index.html` com 200;
+  os mapas de código (`.map`, também com barra no fim) respondem 404 no
+  Node e no Nginx (seg-12).
 
 ### 3.6 Convivência com o PHP e links antigos
 
@@ -1160,12 +1188,26 @@ e2e de interoperação (§6.8); a coluna "PHP" descreve o comportamento antigo.
 | D24 | As variáveis do layout (`{{titulo}}`, `{{autor}}`...) entram DEPOIS da sanitização, só com `core_e()`: um cabeçalho `<a href="{{titulo}}">` com um documento intitulado `javascript:alert(1)//` sai com `href="javascript:..."` no papel (`DocLayout.php:333`)                      | Variável dentro de um valor de atributo → o trecho passa de novo pela lista de atributos depois da substituição (`refiltrarAtributos`): o atributo que não passa sai. Variável no texto (o caso comum) sai como sempre, byte a byte igual ao PHP                                                                                                                                                                                                                                                                                        | Segurança: contornava o `urlPermitida`; no app novo só a CSP do papel impedia a execução, e o PHP serve o papel sem CSP (seg-06). Correção no PHP pendente (§11, item 18)                                                                                                                                      |
 | D25 | `style` com `image-set('data:...')`, `-webkit-image-set()`, `cross-fade()`, `element()`, `image()`, `src()` ou `data:` passa pelo `HtmlSanitizer::style`                                                                                                                            | Recusado (o atributo `style` sai): nenhum formato do editor usa isso                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Segurança: a imagem em `image-set()` escapava da conferência de megapixels do PDF (506 KB de documento → ~4,9 GB no Chromium) e, na tela, faria o navegador de quem lê decodificar a imagem (seg-02). Correção no PHP pendente (§11, item 18)                                                                  |
 | D26 | O cadastro aceita margem superior + cabeçalho fixo (ou inferior + rodapé) acima de ¼ da altura da página, e da 2ª folha em diante o corpo sobe por cima do cabeçalho (o Chromium só repete thead/tfoot de até ¼ da página)                                                          | Grava a mesma linha e AVISA, na resposta e no formulário (`avisosDeFaixa`, `MENSAGENS_LAYOUTS.faixaGrandeDemais`)                                                                                                                                                                                                                                                                                                                                                                                                                       | Integridade: recusar só de um lado faria as duas telas aceitarem coisas diferentes na mesma tabela; o papel continua igual ao do PHP até a correção dos dois juntos (pdf-05, §11, item 19)                                                                                                                     |
+| D27 | HTML com marcação densa demais (8 MB de `<p>a</p>`, ~2 milhões de nós): `memory_limit` estoura e só aquele pedido dá erro 500 (o PHP 8.3 com libxml aguenta ~900 mil nós)                                                                                                           | A montagem da árvore para em 600 mil nós (elementos, textos, comentários e atributos, contados pelo próprio parser; os atributos de uma tag estimados antes): gravação → 422 `conteudoDenso`/`capaDensa` (layouts: `htmlDenso`); leitura de um documento gravado por fora → 422 `html_pesado`. Antes, o processo inteiro do Node caía (seg-08)                                                                                                                                                                                          |
+| D28 | O administrador troca a própria senha em Meu perfil > Segurança                                                                                                                                                                                                                     | Em produção (`DB_CONTAS_PELA_VISAO=1`), o app novo não grava senha, e-mail nem vínculo pelo Moodle de conta de administrador (a visão `unificar_webapp_contas` não a enxerga, pdf2-04): a troca de senha responde 403 com `MENSAGENS_SENHA.administrador`, o rehash do login fica para o PHP e o vínculo pelo Moodle é recusado (auditado)                                                                                                                                                                                              |
+| D29 | Arquivo > Imprimir no papel imprime o documento inteiro                                                                                                                                                                                                                             | A moldura impressa pelo menu do navegador é um aviso que manda usar o botão "Salvar em PDF / Imprimir" (ou Ctrl+P), que imprime o papel do `<iframe>` com as mesmas folhas do PHP; antes saía o documento cortado na 1ª folha, com o rodapé por cima (web-16, consequência do D7)                                                                                                                                                                                                                                                       |
 
 Também só do PDF do servidor (recurso novo, sem paridade a manter):
 `.doc-content { overflow-wrap: anywhere; }`, para um link ou token longo sem
 ponto de quebra não alargar a moldura e cortar todas as linhas à direita
 (pdf-04, herdado do PHP; na impressão do navegador o papel continua igual ao
 do PHP até a correção dos dois juntos, §11, item 19).
+
+Paridade recuperada na 2ª correção (não são divergências): módulo
+desativado responde 404 antes do login e da permissão, como o `index.php`
+(fid-07; a troca obrigatória de senha continua antes, como no PHP desde
+3c01bf1); cabeçalho, rodapé e modelo de capa do layout aceitos até o tamanho
+da coluna, como o PHP grava (fid-08 — acima disso, a mensagem diz qual campo
+passou); título de aba por tela, com os textos do PHP (web-18); PNG e JPEG
+degenerados recusados como a libmagic do PHP recusa (fid-10). O D10 vale
+também para conteúdo e capa só ASCII (a imagem colada em base64) e para o
+título acima de 4 096 caracteres: os contratos Zod ficaram como barreira de
+abuso, acima da coluna (fid-09).
 
 Recurso **novo** (não é divergência): o PDF gerado no servidor (§5), com
 `documents.export`, ao lado da impressão do navegador, que continua com
@@ -1226,16 +1268,26 @@ respeitado (595×842 pt), a imagem externa bloqueada.
    />
    ```
 
-3. Conferência de imagens (§5.3) antes de abrir o navegador.
-4. Vaga na fila → contexto novo → `setContent(html, { waitUntil: 'load' })` →
-   `page.evaluate(promover)` (o mesmo passo de R65, código do servidor) →
-   `page.pdf({ preferCSSPageSize: true, printBackground: true })` → contexto
-   fechado.
-5. `pdf-lib`: confere o número de páginas e grava os metadados — título do
+3. Só no PDF do servidor, os atributos `style` do papel passam por
+   `estilosParaPdf` (`packages/documentos/src/pdf.ts`): saem as propriedades
+   caras para o Chromium (`box-shadow`, `filter`, `transform`, `position`,
+   `columns`, `zoom`, animações…) e as medidas absurdas (acima de 8 000 px,
+   500 em unidades relativas, 1 000 em `%`/`vw`, ou com `calc()`/`var()`).
+   A tela e a impressão do navegador continuam com o HTML sanitizado de
+   sempre (seg-10/pdf2-02).
+4. Conferências baratas antes de abrir o navegador (§5.3): imagens, texto
+   fora das imagens e número de elementos.
+5. Vaga na fila → contexto novo com a viewport do tamanho da folha →
+   `setContent(html, { waitUntil: 'load' })` → `page.evaluate(promover)` (o
+   mesmo passo de R65, código do servidor) → `emulateMedia('print')` →
+   altura do documento ÷ altura da folha acima de `PDF_PAGINAS_MAX` → 422
+   sem imprimir → `page.pdf({ preferCSSPageSize: true, printBackground: true, pageRanges: '1-<PDF_PAGINAS_MAX + 1>' })`
+   → contexto fechado.
+6. `pdf-lib`: confere o número de páginas e grava os metadados — título do
    documento, `Creator` = nome da organização, `Producer` = "Unificar". Sem
    autor nos metadados (minimização; o rodapé já mostra o que o layout
    mandar).
-6. Resposta: `application/pdf`,
+7. Resposta: `application/pdf`,
    `Content-Disposition: attachment; filename="<título em ASCII>-v<N>.pdf"; filename*=UTF-8''<título>-v<N>.pdf`,
    `no-store`. Não é auditado (paridade com visualizar/imprimir); o log de
    operação registra id, páginas, bytes e tempo, nunca o título.
@@ -1246,46 +1298,47 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 
 ### 5.3 Proteções
 
-| Ameaça                                                     | Proteção                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Script no documento                                        | Contexto com `javaScriptEnabled: false`; conteúdo já sanitizado; CSP no `<meta>` sem `script-src`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Requisição de rede (`http(s)://`, `ws://`, `file://`, DNS) | Quatro camadas: `page.route('**/*')` aborta tudo que passa pela rede; contexto `offline: true`; CSP `default-src 'none'` (só `data:` em imagens e fontes); Chromium com `--host-resolver-rules="MAP * ~NOTFOUND"` e `--proxy-server` apontando para uma porta fechada. `file://` a partir de `about:blank` já é recusado pelo Chromium e pela CSP. `serviceWorkers: 'block'`, `acceptDownloads: false`                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Assets do próprio sistema                                  | Só os do layout, embutidos como `data:` pelo servidor (caminho canônico dentro de `UPLOADS_DIR`, sem `..`, sem link simbólico, tipo PNG/JPEG/WEBP pelos bytes)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Tempo                                                      | `PDF_TEMPO_MAX_MS` (20 s) para `setContent` + `evaluate` + `pdf`; estourou → 503 `pdfDemorou` e o navegador é **aposentado sempre** (também quando o prazo vence antes de haver contexto — o navegador travado); o trabalho abandonado confere o prazo a cada passo e fecha o próprio contexto; o navegador que não fecha em 5 s é morto com SIGKILL pelo PID lido logo depois de abrir (pdf-02)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Tamanho                                                    | Entrada já limitada (16 MB por campo, D10); **antes de abrir o navegador**, papel com mais de `PDF_HTML_MAX_MB` (1,5) de HTML fora das imagens `data:` → 422 `pdfGrandeDemais` (pdf-01: 3 MB de texto levavam o conjunto a ~875 MB e 15 MB a ~2,7 GB); saída: PDF acima de `PDF_TAMANHO_MAX_MB` (40) ou de `PDF_PAGINAS_MAX` (500) páginas → 422 `pdfGrandeDemais`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Página cheia de imagens enormes                            | Antes de abrir o navegador, TODA URL `data:` de imagem do papel (conteúdo, capa, layout, CSS adicional) é lida como o navegador a lê — parâmetros no tipo (`;x=y`), escapes `%XX` e espaços no base64 — e tem as dimensões lidas do cabeçalho (`image-size`): uma acima de `PDF_IMAGEM_MAX_MP` (40 megapixels ≈ 160 MB decodificada) ou a soma acima de `PDF_IMAGENS_MAX_MP` (150) → 422 `pdfImagensGrandes`; a que não dá para medir também é recusada (antes: ignorada). `image-set()` e afins não passam no `style` (D25). SVG embutido: até 2 MB cada (seg-02)                                                                                                                                                                                                                                                                                             |
-| Concorrência e memória                                     | Um navegador por processo da API, aberto sob demanda — o próprio `playwright-core` só é carregado no primeiro PDF (~95 MB a menos no processo enquanto ninguém pede PDF, §12); um contexto descartável por PDF; semáforo de `PDF_CONCORRENCIA` (2) vagas; fila FIFO de até `PDF_FILA_MAX` (8) pedidos com espera máxima `PDF_ESPERA_MAX_MS` (10 s) → 503 `pdfOcupado` com `Retry-After: 5`; com vagas e fila tomadas, a rota recusa **antes** de ler o documento; o papel só é montado **depois** de ganhar a vaga (a fila não guarda documentos inteiros, pdf-03); no máximo `PDF_POR_PESSOA` (2) PDFs em andamento por pessoa — o 3º é recusado na hora (seg-04); a ocupação vai para o log de operação na recusa                                                                                                                                            |
-| Páginas pesadas (papel, cópia pública, editor)             | Conteúdo e capa sanitizados **uma vez por versão** (cache LRU de `PAPEL_CACHE_MB`, 64 MB, chave documento + versão + `updated_at` + tamanho; pedidos simultâneos da mesma versão esperam a mesma sanitização), lidos do banco só quando a versão não está no cache; a visualização (metadados) nem lê o conteúdo. Documento grande (conteúdo + capa acima de `PAPEL_PESADO_KB`, 1 MB): `PAPEL_PESADOS_SIMULTANEOS` (3) vagas, fila de `PAPEL_PESADOS_FILA` (12) com espera de `PAPEL_PESADOS_ESPERA_MS`, `PAPEL_PESADOS_POR_PESSOA` (2) por pessoa (por IP na cópia pública) → 503 `ocupado` com `Retry-After: 5`; a vaga vale até a resposta sair. A página da cópia pública tem teto de pedidos próprio, `RATE_LIMIT_PAPEL_PUBLICO_PER_MIN` (60 por IP). Antes: 20 pedidos anônimos ao mesmo documento de 8,7 MB esgotavam o heap de 512 MB (seg-03, pdf-03) |
-| Gerador quebrado publicado como saudável                   | `GET /app/api/healthz/pdf` (só pelo loopback; pelo domínio o Nginx responde 404) abre o Chromium e gera uma página; o `publicar.sh` (7b) volta o link se falhar, e o `smoke-test.sh --app --app-porta` confere (pdf-07)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Vazamento entre pedidos                                    | Contexto novo por PDF (sem cookies, cache ou armazenamento compartilhado); navegador reciclado a cada `PDF_RENDERIZACOES_POR_NAVEGADOR` (100) PDFs, ao cair (`disconnected`) ou ocioso por `PDF_OCIOSO_MS` (5 min)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Fuga do processo do navegador                              | Sandbox do Chromium **ligado** (nunca `--no-sandbox` em produção); processo filho da unit da API, coberto por `MemoryMax`/`TasksMax`/`PrivateTmp`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Ameaça                                                     | Proteção                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Script no documento                                        | Contexto com `javaScriptEnabled: false`; conteúdo já sanitizado; CSP no `<meta>` sem `script-src`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Requisição de rede (`http(s)://`, `ws://`, `file://`, DNS) | Quatro camadas: `page.route('**/*')` aborta tudo que passa pela rede; contexto `offline: true`; CSP `default-src 'none'` (só `data:` em imagens e fontes); Chromium com `--host-resolver-rules="MAP * ~NOTFOUND"` e `--proxy-server` apontando para uma porta fechada. `file://` a partir de `about:blank` já é recusado pelo Chromium e pela CSP. `serviceWorkers: 'block'`, `acceptDownloads: false`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Assets do próprio sistema                                  | Só os do layout, embutidos como `data:` pelo servidor (caminho canônico dentro de `UPLOADS_DIR`, sem `..`, sem link simbólico, tipo PNG/JPEG/WEBP pelos bytes)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Tempo                                                      | Documento alto demais (`<div style="height:3000000mm">`, 37 bytes) não chega a imprimir: a medida absurda sai do `style` (§5.2, passo 3), a altura é medida antes de imprimir e a impressão para na página `PDF_PAGINAS_MAX + 1` (seg-10; antes, segurava uma vaga pelos 20 s do prazo com ~725 MB). `PDF_TEMPO_MAX_MS` (20 s) para `setContent` + `evaluate` + `pdf`; estourou → 503 `pdfDemorou` e o navegador é **aposentado sempre** (também quando o prazo vence antes de haver contexto — o navegador travado); o trabalho abandonado confere o prazo a cada passo e fecha o próprio contexto; o navegador que não fecha em 5 s é morto com SIGKILL pelo PID lido logo depois de abrir (pdf-02)                                                                                                                                                                                                                                                                                                                                |
+| Tamanho                                                    | Entrada já limitada (16 MB por campo, D10); **antes de abrir o navegador**, papel com mais de `PDF_HTML_MAX_MB` (1,5) de HTML fora das imagens `data:` → 422 `pdfGrandeDemais` (pdf-01: 3 MB de texto levavam o conjunto a ~875 MB e 15 MB a ~2,7 GB); papel com mais de `PDF_ELEMENTOS_MAX` (25 000) elementos → 422 `pdfGrandeDemais` (pdf2-01: o custo do Chromium é por elemento — 1,5 MB de tabelas pequenas, ~120 mil células, passavam de 2 GB); documento grande ainda não sanitizado tem o texto cru medido **antes** da sanitização (pdf2-03); saída: PDF acima de `PDF_TAMANHO_MAX_MB` (40) ou de `PDF_PAGINAS_MAX` (500) páginas → 422 `pdfGrandeDemais`                                                                                                                                                                                                                                                                                                                                                                 |
+| Página cheia de imagens enormes                            | Antes de abrir o navegador, TODA URL `data:` de imagem do papel (conteúdo, capa, layout, CSS adicional) é lida como o navegador a lê — parâmetros no tipo (`;x=y`), escapes `%XX` e espaços no base64 — e tem as dimensões lidas do cabeçalho (`image-size`): uma acima de `PDF_IMAGEM_MAX_MP` (40 megapixels ≈ 160 MB decodificada) ou a soma acima de `PDF_IMAGENS_MAX_MP` (150) → 422 `pdfImagensGrandes`; a que não dá para medir também é recusada (antes: ignorada). `image-set()` e afins não passam no `style` (D25). SVG embutido: até 2 MB cada (seg-02), lido depois de desfeitos os escapes do XML (`&#x64;ata:`), recusado se tiver `<!DOCTYPE>`/`<!ENTITY>`, `foreignObject`, `@import`, `url()` para fora dele ou codificação que não seja UTF-8; as imagens raster que ele embute (`href`/`xlink:href` com `data:`) têm as dimensões lidas e entram na conta de megapixels como as outras (seg-11: um PNG de 400 megapixels dentro de um SVG de 10 × 10 passava pela conferência e levava a árvore da API a ~4,6 GB) |
+| Concorrência e memória                                     | Um navegador por processo da API, aberto sob demanda — o próprio `playwright-core` só é carregado no primeiro PDF (~95 MB a menos no processo enquanto ninguém pede PDF, §12); um contexto descartável por PDF; semáforo de `PDF_CONCORRENCIA` (2) vagas; fila FIFO de até `PDF_FILA_MAX` (8) pedidos com espera máxima `PDF_ESPERA_MAX_MS` (10 s) → 503 `pdfOcupado` com `Retry-After: 5`; com vagas e fila tomadas, a rota recusa **antes** de ler o documento; o papel só é montado **depois** de ganhar a vaga (a fila não guarda documentos inteiros, pdf-03); no máximo `PDF_POR_PESSOA` (2) PDFs em andamento por pessoa — o 3º é recusado na hora (seg-04) —, e **gerando** ao mesmo tempo no máximo `PDF_CONCORRENCIA − 1` por pessoa: a fila passa a vez para quem tem vaga livre, então uma pessoa sozinha nunca ocupa as duas vagas (seg-09/pdf2-02); a conferência de saúde (`/healthz/pdf`) tem vaga própria e não entra na fila de ninguém (pdf2-05); a ocupação vai para o log de operação na recusa                 |
+| Páginas pesadas (papel, cópia pública, editor)             | Conteúdo e capa sanitizados **uma vez por versão** (cache LRU de `PAPEL_CACHE_MB`, 64 MB, chave documento + versão + `updated_at` + tamanho; pedidos simultâneos da mesma versão esperam a mesma sanitização), lidos do banco só quando a versão não está no cache; a visualização (metadados) nem lê o conteúdo. Documento grande (conteúdo + capa acima de `PAPEL_PESADO_KB`, 1 MB): `PAPEL_PESADOS_SIMULTANEOS` (3) vagas, fila de `PAPEL_PESADOS_FILA` (12) com espera de `PAPEL_PESADOS_ESPERA_MS`, `PAPEL_PESADOS_POR_PESSOA` (2) por pessoa (por IP na cópia pública) → 503 `ocupado` com `Retry-After: 5`; a vaga vale até a resposta sair. A página da cópia pública tem teto de pedidos próprio, `RATE_LIMIT_PAPEL_PUBLICO_PER_MIN` (60 por IP). Antes: 20 pedidos anônimos ao mesmo documento de 8,7 MB esgotavam o heap de 512 MB (seg-03, pdf-03)                                                                                                                                                                       |
+| Gerador quebrado publicado como saudável                   | `GET /app/api/healthz/pdf` (só pelo loopback; pelo domínio o Nginx responde 404) abre o Chromium e gera uma página; o `publicar.sh` (7b) volta o link se falhar, e o `smoke-test.sh --app --app-porta` confere (pdf-07)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Vazamento entre pedidos                                    | Contexto novo por PDF (sem cookies, cache ou armazenamento compartilhado); navegador reciclado a cada `PDF_RENDERIZACOES_POR_NAVEGADOR` (100) PDFs, ao cair (`disconnected`) ou ocioso por `PDF_OCIOSO_MS` (5 min)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Fuga do processo do navegador                              | Sandbox do Chromium **ligado** (nunca `--no-sandbox` em produção); processo filho da unit da API, coberto por `MemoryMax`/`TasksMax`/`PrivateTmp`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ### 5.4 Configuração
 
-| Variável                           | Padrão | O que faz                                                                          |
-| ---------------------------------- | -----: | ---------------------------------------------------------------------------------- |
-| `PDF_CHROMIUM_PATH`                |  vazio | caminho do executável; vazio = o do `playwright-core` (`PLAYWRIGHT_BROWSERS_PATH`) |
-| `PDF_CONCORRENCIA`                 |      2 | PDFs gerados ao mesmo tempo                                                        |
-| `PDF_FILA_MAX`                     |      8 | pedidos esperando vaga                                                             |
-| `PDF_ESPERA_MAX_MS`                |  10000 | espera máxima na fila                                                              |
-| `PDF_TEMPO_MAX_MS`                 |  20000 | tempo máximo de geração                                                            |
-| `PDF_TAMANHO_MAX_MB`               |     40 | tamanho máximo do PDF                                                              |
-| `PDF_PAGINAS_MAX`                  |    500 | páginas no máximo                                                                  |
-| `PDF_IMAGEM_MAX_MP`                |     40 | megapixels por imagem                                                              |
-| `PDF_IMAGENS_MAX_MP`               |    150 | megapixels somados                                                                 |
-| `PDF_RENDERIZACOES_POR_NAVEGADOR`  |    100 | reciclagem do navegador                                                            |
-| `PDF_OCIOSO_MS`                    | 300000 | fecha o navegador ocioso                                                           |
-| `UPLOADS_DIR`                      |      — | pasta `uploads/` do PHP (imagens dos layouts)                                      |
-| `PDF_SEM_SANDBOX`                  |      0 | desliga o sandbox do Chromium; **recusado em produção** (só contêiner de teste)    |
-| `PDF_HTML_MAX_MB`                  |    1,5 | HTML do papel fora das imagens: acima, 422 antes de abrir o navegador (pdf-01)     |
-| `PDF_POR_PESSOA`                   |      2 | PDFs em andamento (gerando ou na fila) por pessoa (seg-04)                         |
-| `PAPEL_CACHE_MB`                   |     64 | memória do conteúdo já sanitizado, reaproveitado entre pedidos (seg-03)            |
-| `PAPEL_PESADO_KB`                  |   1024 | acima disto (conteúdo + capa) o documento conta como grande                        |
-| `PAPEL_PESADOS_SIMULTANEOS`        |      3 | documentos grandes montados ao mesmo tempo                                         |
-| `PAPEL_PESADOS_FILA`               |     12 | pedidos de documento grande esperando vaga                                         |
-| `PAPEL_PESADOS_ESPERA_MS`          |  10000 | espera máxima por vaga                                                             |
-| `PAPEL_PESADOS_POR_PESSOA`         |      2 | documentos grandes ao mesmo tempo por pessoa (por IP na cópia pública)             |
-| `RATE_LIMIT_PAPEL_PUBLICO_PER_MIN` |     60 | teto de pedidos da página da cópia pública, por IP e por minuto                    |
+| Variável                           | Padrão | O que faz                                                                                                                     |
+| ---------------------------------- | -----: | ----------------------------------------------------------------------------------------------------------------------------- |
+| `PDF_CHROMIUM_PATH`                |  vazio | caminho do executável; vazio = o do `playwright-core` (`PLAYWRIGHT_BROWSERS_PATH`)                                            |
+| `PDF_CONCORRENCIA`                 |      2 | PDFs gerados ao mesmo tempo                                                                                                   |
+| `PDF_FILA_MAX`                     |      8 | pedidos esperando vaga                                                                                                        |
+| `PDF_ESPERA_MAX_MS`                |  10000 | espera máxima na fila                                                                                                         |
+| `PDF_TEMPO_MAX_MS`                 |  20000 | tempo máximo de geração                                                                                                       |
+| `PDF_TAMANHO_MAX_MB`               |     40 | tamanho máximo do PDF                                                                                                         |
+| `PDF_PAGINAS_MAX`                  |    500 | páginas no máximo                                                                                                             |
+| `PDF_IMAGEM_MAX_MP`                |     40 | megapixels por imagem                                                                                                         |
+| `PDF_IMAGENS_MAX_MP`               |    150 | megapixels somados                                                                                                            |
+| `PDF_RENDERIZACOES_POR_NAVEGADOR`  |    100 | reciclagem do navegador                                                                                                       |
+| `PDF_OCIOSO_MS`                    | 300000 | fecha o navegador ocioso                                                                                                      |
+| `UPLOADS_DIR`                      |      — | pasta `uploads/` do PHP (imagens dos layouts)                                                                                 |
+| `PDF_SEM_SANDBOX`                  |      0 | desliga o sandbox do Chromium; **recusado em produção** (só contêiner de teste)                                               |
+| `PDF_HTML_MAX_MB`                  |    1,5 | HTML do papel fora das imagens: acima, 422 antes de abrir o navegador (pdf-01)                                                |
+| `PDF_POR_PESSOA`                   |      2 | PDFs em andamento (gerando ou na fila) por pessoa (seg-04); gerando ao mesmo tempo, no máximo `PDF_CONCORRENCIA − 1` (seg-09) |
+| `PDF_ELEMENTOS_MAX`                |  25000 | elementos do papel: acima, 422 antes de abrir o navegador (pdf2-01)                                                           |
+| `PAPEL_CACHE_MB`                   |     64 | memória do conteúdo já sanitizado, reaproveitado entre pedidos (seg-03)                                                       |
+| `PAPEL_PESADO_KB`                  |   1024 | acima disto (conteúdo + capa) o documento conta como grande                                                                   |
+| `PAPEL_PESADOS_SIMULTANEOS`        |      3 | documentos grandes montados ao mesmo tempo                                                                                    |
+| `PAPEL_PESADOS_FILA`               |     12 | pedidos de documento grande esperando vaga                                                                                    |
+| `PAPEL_PESADOS_ESPERA_MS`          |  10000 | espera máxima por vaga                                                                                                        |
+| `PAPEL_PESADOS_POR_PESSOA`         |      2 | documentos grandes ao mesmo tempo por pessoa (por IP na cópia pública)                                                        |
+| `RATE_LIMIT_PAPEL_PUBLICO_PER_MIN` |     60 | teto de pedidos da página da cópia pública, por IP e por minuto                                                               |
 
 ### 5.5 Implantação no VPS (para o `deploy/vps`, na etapa de publicação)
 
@@ -1317,7 +1370,9 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 - **Fontes**: as do layout são fontes de sistema do Windows. No servidor:
   `fonts-liberation2` (métricas iguais a Arial, Helvetica, Times New Roman,
   Courier New), `fonts-crosextra-carlito` (Calibri), `fonts-crosextra-caladea`
-  (Cambria), `fonts-dejavu-core`. Georgia, Verdana, Tahoma, Trebuchet MS,
+  (Cambria), `fonts-dejavu-core`, mais `fonts-noto-color-emoji` (emoji) e
+  `fonts-wqy-zenhei` (CJK) — sem elas, emoji e ideogramas colados saíam como
+  quadradinhos no PDF (pdf2-06; o `provisionar.sh` instala as seis). Georgia, Verdana, Tahoma, Trebuchet MS,
   Segoe UI e Garamond caem em substitutas de métrica diferente: o PDF do
   servidor pode quebrar linhas e páginas de outro jeito que a impressão do
   navegador. Por isso a impressão do navegador continua sendo o caminho de
@@ -2036,9 +2091,17 @@ documento/pagina` (seg-03) precisa de uma zona no contexto `http` (um
     cache e as vagas. A conferência do PDF (`/app/api/healthz/pdf`) e os
     `.map` já são negados no `unificar-app.conf`.
 22. **Sanitização fora do laço de eventos**: a primeira leitura de cada
-    versão grande ainda sanitiza no laço (~1 s para 16 MB); as seguintes vêm
-    do cache. Um `worker_thread` (ou o worker da F1) tiraria esse segundo do
-    processo que atende todos.
+    versão grande ainda sanitiza no laço — medido na 2ª verificação
+    (pdf2-03): **1,7 a 4 s** por versão de ~15 MB, e não ~1 s; com as duas
+    rotas juntas, a parada chegou a 7 s. E "as seguintes vêm do cache" vale
+    só enquanto a versão cabe nele: o LRU de 64 MB não guarda três versões de
+    ~30 MB, e alternar versões sanitiza de novo a cada pedido. Corrigido na
+    2ª correção: o PDF de documento grande mede o texto cru antes de
+    sanitizar e recusa o 422 sem pagar a sanitização; e a montagem da árvore
+    para no teto de nós (seg-08, D27), o que limita a ~0,5 s o pior caso de
+    marcação densa. Fica pendente o remédio de fundo — um `worker_thread` (ou
+    o worker da F1) para a primeira sanitização de versão grande do papel,
+    da cópia pública e do editor.
 23. **Teto por IP e NAT**: o teto por pessoa vira teto por IP na cópia
     pública; atrás do NAT do hospital, muitas pessoas abrindo ao mesmo tempo
     um documento grande público podem receber 503 com Retry-After (o cache
@@ -2051,8 +2114,29 @@ documento/pagina` (seg-03) precisa de uma zona no contexto `http` (um
     renderizador, e o `OOMPolicy=continue` impede que essa morte pare a
     unit. Um `MemoryMax` só do Chromium (um `Delegate=yes` e um sub-cgroup
     criado pela API, ou uma unit à parte) isolaria de vez os PDFs alheios.
-    Também não feito: cache do PDF por documento + versão + layout (seg-04);
-    o teto por pessoa já impede o monopólio da fila.
+    Também não feito: cache do PDF por documento + versão + layout (seg-04).
+    A frase antiga "o teto por pessoa já impede o monopólio da fila" valia
+    só para os lugares da fila, não para as vagas: com `PDF_POR_PESSOA` = 2 =
+    `PDF_CONCORRENCIA`, uma pessoa ocupava as duas vagas (seg-09, pdf2-02).
+    Desde a 2ª correção, gerando ao mesmo tempo, cada pessoa tem no máximo
+    min(`PDF_POR_PESSOA`, `PDF_CONCORRENCIA` − 1) vagas, e a fila passa à
+    frente quem ainda pode gerar; o documento lento (altura ou sombra
+    absurdas) também deixou de segurar a vaga (seg-10). O cgroup próprio
+    continua pendente: com dois PDFs de ~500 MB (o teto de elementos,
+    pdf2-01) e o Node, a unit fica perto do `MemoryMax`.
+25. **Credenciais de contas comuns ao alcance do SQL do Node** (pdf2-04,
+    resto): desde a 2ª correção o Node grava senha, e-mail e vínculo pelo
+    Moodle só pela visão `unificar_webapp_contas`, que não enxerga
+    administradores — quem tivesse SQL no Node não vira administrador do
+    PHP. Mas o Node ainda lê o hash e o segredo do 2FA de qualquer conta
+    (o login e o 2FA são verificados nele) e grava a senha de contas
+    comuns: o mesmo ataque daria o acesso de uma pessoa comum no PHP (os
+    módulos dela). Fechar isso pede tirar a verificação de senha e de 2FA do
+    alcance do SQL do Node (um verificador próprio, ou procedimentos SQL
+    SECURITY DEFINER com prova assinada por uma chave que o banco do Node
+    não lê), o que muda o desenho do login — fica para a F1, com a ponte de
+    sessão (arquitetura §8). Também por causa da visão: em produção, a senha
+    de um administrador é trocada no PHP (D28).
 
 Resolvido na correção da 1ª verificação (09/12/2026; regressões em
 `packages/documentos/test/tempo.test.ts` e `motor.test.ts`,
@@ -2077,6 +2161,31 @@ aposentado e morto (pdf-02); PDF do servidor sem corte à direita (pdf-04, só
 no PDF); aviso de faixa acima de ¼ da página (pdf-05, D26); privilégios por
 coluna em `users` (pdf-06); conferência do gerador de PDF no publicar e no
 smoke (pdf-07); mapas de código "hidden" e não servidos (pdf-08).
+
+Resolvido na correção da 2ª verificação (09/12/2026; regressões em
+`packages/documentos/test/{limites,pdf}.test.ts`,
+`packages/shared/test/intranet.test.ts`,
+`apps/api/test/unidade/{sanitizador-heap,imagens-pdf,motor-pdf,arquivos-layout,implantacao}.test.ts`,
+`apps/api/test/integracao/{intranet-rotas,intranet-carga,contextos,usuario-do-banco,fontes-do-vps}.test.ts`,
+`apps/api/test/diferencial/intranet-fluxos.test.ts` e
+`apps/web/e2e/{revisao-2,intranet-permissoes}.spec.ts`): teto de nós na
+montagem da árvore e recusa 422 (seg-08, D27), vaga também para as gravações
+grandes, antes de ler o corpo (seg-08), caminhada e serialização sem
+recursão (seg-13), unit sem teto de partidas (seg-08); PDF: altura medida
+antes de imprimir e `pageRanges`, estilos caros e medidas absurdas fora do
+papel do PDF (seg-10, pdf2-02), SVG embutido com o que ele embute (seg-11),
+vagas por pessoa (seg-09, pdf2-02), teto de elementos (pdf2-01), recusa do
+texto cru antes de sanitizar (pdf2-03), vaga própria da conferência de saúde
+e "ocupado" como "tentar de novo" no publicar e no smoke (pdf2-05), fontes de
+emoji e CJK no VPS (pdf2-06); `.map` pelo caminho resolvido e no Nginx com ou
+sem barra (seg-12); arquivo inexistente sob `/app/assets` → 404 e página de
+erro em português (web-20); módulo desativado antes da sessão e da permissão
+(fid-07); HTMLs do layout até a coluna, com mensagem e sem campo cortado
+(fid-08); D10 para conteúdo e capa só ASCII e título acima de 4 096
+(fid-09); PNG e JPEG como a libmagic (fid-10); outra pessoa no mesmo
+navegador (web-15), impressão da moldura (web-16), troca de senha marcada
+durante a edição (web-17), título por tela e foco (web-18); credenciais de
+administrador fora do alcance do Node (pdf2-04, com o resto no item 25).
 
 Resolvido na etapa API: a checagem de `modules.active` nas rotas de módulo
 (R5) entrou no registro de módulos da fundação e vale para todo módulo

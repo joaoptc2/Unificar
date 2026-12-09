@@ -15,3 +15,4 @@ export * from './sanitizarCss';
 export * from './variaveis';
 export * from './conteudoCss';
 export * from './renderizar';
+export * from './pdf';

@@ -20,9 +20,11 @@ import { PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
 import { dataHoraBr, orientacaoBr } from '../../formatos';
 import { useIntranet } from './AreaDaIntranet';
 import { mensagemDoErro, useBaixarPdf } from './pdf';
+import { TITULOS, useTituloDaTela } from '../../titulo';
 
 export function Documentos() {
   const { pode } = useIntranet();
+  useTituloDaTela(TITULOS.documentos);
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const status = params.get('status') ?? '';

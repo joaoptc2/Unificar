@@ -2,14 +2,21 @@
  * Contexto AUTENTICADO — onde moram as rotas da conta e as dos módulos.
  *
  * Hooks, na ordem em que rodam em toda requisição deste contexto (antes do
- * corpo ser lido):
+ * corpo ser lido) — a ordem do index.php do PHP (fid-07):
  *  1. conferirOrigem            — Origin/Sec-Fetch-Site nos métodos não-GET;
  *  2. carregarSessaoAutenticada — cookie → sessão no Redis → linha de users
  *                                 (ativa), época de senha e época de backup;
- *  3. conferirCsrf              — X-CSRF-TOKEN = token da sessão (não-GET);
- *  4. exigirTrocaDeSenha        — com force_password_change, só as rotas
- *                                 marcadas liberadaNaTrocaDeSenha passam;
- *  5. conferirPermissao         — config.perm da rota contra Core\Perms.
+ *                                 sessão que não vale é destruída, mas a
+ *                                 recusa (401) espera o passo 5;
+ *  3. exigirTrocaDeSenha        — com force_password_change, só as rotas
+ *                                 marcadas liberadaNaTrocaDeSenha passam
+ *                                 (index.php:29-36, antes do módulo);
+ *  4. exigirModuloAtivoDaRota   — rota de módulo desativado → 404
+ *                                 (index.php:51-55, antes do login e da
+ *                                 permissão);
+ *  5. exigirSessao              — sem sessão válida → 401;
+ *  6. conferirCsrf              — X-CSRF-TOKEN = token da sessão (não-GET);
+ *  7. conferirPermissao         — config.perm da rota contra Core\Perms.
  *
  * A auditoria (request.contextoAutenticado.auditar) só existe aqui. Os
  * contextos irmãos (público, sem rastro, estático) não herdam nenhum destes
@@ -49,6 +56,7 @@ export function autenticado(req: FastifyRequest): ContextoAutenticado {
   return ctx;
 }
 
+/** Sessão que não vale mais: destruída agora; a recusa (401) sai em exigirSessao. */
 async function encerrar(
   req: FastifyRequest,
   reply: FastifyReply,
@@ -59,18 +67,16 @@ async function encerrar(
   const { sessoes, config } = req.server.deps;
   await sessoes.destruir(id);
   reply.clearCookie(config.nomeCookieSessao, opcoesCookie(config));
-  return reply.code(401).send({ erro, mensagem });
+  req.falhaDeSessao = { erro, mensagem };
 }
 
-async function carregarSessaoAutenticada(
-  req: FastifyRequest,
-  reply: FastifyReply,
-): Promise<FastifyReply | void> {
+async function carregarSessaoAutenticada(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const { sessoes, banco, config } = req.server.deps;
   const id = req.cookies[config.nomeCookieSessao];
   const sessao = await sessoes.ler(id);
   if (!sessao || !id) {
-    return reply.code(401).send({ erro: 'sessao', mensagem: MENSAGENS_ACESSO.sessao });
+    req.falhaDeSessao = { erro: 'sessao', mensagem: MENSAGENS_ACESSO.sessao };
+    return;
   }
 
   // Uma consulta: a linha do usuário (só se ATIVO, como Auth::user()), a
@@ -131,6 +137,27 @@ function tokensIguais(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** Sem sessão válida → 401 (depois do módulo desativado, como o requireLogin do index.php). */
+async function exigirSessao(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
+  if (req.contextoAutenticado) return;
+  const falha = req.falhaDeSessao ?? { erro: 'sessao', mensagem: MENSAGENS_ACESSO.sessao };
+  return reply.code(401).send(falha);
+}
+
+/**
+ * R5/fid-07: rota de módulo desativado → 404 "Módulo não encontrado ou
+ * desativado." antes do login e da permissão, como o index.php:51-55 — a
+ * situação do módulo não é segredo, e quem está sem sessão ou sem permissão
+ * recebe a mesma resposta do PHP.
+ */
+async function exigirModuloAtivoDaRota(
+  req: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply | void> {
+  const slug = req.routeOptions.config.moduloAtivoExigido;
+  if (slug) return exigirModuloAtivo(slug)(req, reply);
+}
+
 async function conferirCsrf(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
   if (metodoSeguro(req.method)) return;
   const enviado = req.headers['x-csrf-token'];
@@ -141,10 +168,10 @@ async function conferirCsrf(req: FastifyRequest, reply: FastifyReply): Promise<F
 }
 
 async function exigirTrocaDeSenha(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
-  if (
-    autenticado(req).usuario.forcePasswordChange &&
-    req.routeOptions.config.liberadaNaTrocaDeSenha !== true
-  ) {
+  const ctx = req.contextoAutenticado;
+  // sem sessão: segue (o 401 vem depois do módulo desativado)
+  if (!ctx) return;
+  if (ctx.usuario.forcePasswordChange && req.routeOptions.config.liberadaNaTrocaDeSenha !== true) {
     return reply.code(403).send({ erro: 'troca_de_senha', mensagem: MENSAGENS_ACESSO.trocaDeSenha });
   }
 }
@@ -175,6 +202,9 @@ function rotasDoModulo(m: ModuloDefinido): FastifyPluginAsyncZod {
     escopo.addHook('onRoute', (rota) => {
       const config = (rota.config ??= {});
       config.modulo = m.slug;
+      // R5: módulo desativado em Administração > Módulos → 404 em todas as
+      // rotas, antes da sessão e da permissão (exigirModuloAtivoDaRota).
+      config.moduloAtivoExigido = m.slug;
       // A troca obrigatória de senha libera só as rotas da conta (/me,
       // /senha, /logout). Uma rota de módulo que se declarasse liberada
       // abriria dados a quem acabou de acertar a senha inicial.
@@ -195,8 +225,6 @@ function rotasDoModulo(m: ModuloDefinido): FastifyPluginAsyncZod {
         }
       }
     });
-    // R5: módulo desativado em Administração > Módulos → 404 em todas as rotas.
-    escopo.addHook('onRequest', exigirModuloAtivo(m.slug));
     await escopo.register(m.rotas!);
   };
 }
@@ -206,11 +234,14 @@ export const contextoAutenticado: FastifyPluginAsyncZod<{ modulos: readonly Modu
   { modulos },
 ) => {
   app.decorateRequest('contextoAutenticado', null);
+  app.decorateRequest('falhaDeSessao', null);
   app.addHook('onRoute', exigirRotaComPermissao);
   app.addHook('onRequest', conferirOrigem);
   app.addHook('onRequest', carregarSessaoAutenticada);
-  app.addHook('onRequest', conferirCsrf);
   app.addHook('onRequest', exigirTrocaDeSenha);
+  app.addHook('onRequest', exigirModuloAtivoDaRota);
+  app.addHook('onRequest', exigirSessao);
+  app.addHook('onRequest', conferirCsrf);
   app.addHook('onRequest', conferirPermissao);
 
   await app.register(rotasDaConta, { prefix: '/auth', modulos });

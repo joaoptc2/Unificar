@@ -72,6 +72,61 @@ describe('conferirImagens', () => {
   });
 });
 
+describe('SVG embutido: o que ele embute também conta (seg-11)', () => {
+  const ns = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
+  const comSvg = (corpo: string) =>
+    `<p><img src="data:image/svg+xml;base64,${Buffer.from(`<svg ${ns} width="10" height="10">${corpo}</svg>`).toString('base64')}"></p>`;
+
+  it('o PNG de 400 MP dentro de um SVG de 10×10 → recusado, como o mesmo PNG direto', () => {
+    expect(recusa(`<img src="data:image/png;base64,${B64}">`)).toThrow(ErroPdf);
+    expect(recusa(comSvg(`<image width="10" height="10" href="data:image/png;base64,${B64}"/>`))).toThrow(
+      ErroPdf,
+    );
+    expect(recusa(comSvg(`<image xlink:href="data:image/png;base64,${B64}"/>`))).toThrow(ErroPdf);
+    // escondido por entidades do XML: o Chromium decodifica, a conferência também
+    expect(recusa(comSvg(`<image href="&#100;ata:image/png;base64,${B64}"/>`))).toThrow(ErroPdf);
+  });
+
+  it('formas de esconder outra imagem dentro do SVG → recusadas', () => {
+    const svgInterno = Buffer.from(`<svg ${ns}><image href="data:image/png;base64,${B64}"/></svg>`);
+    for (const corpo of [
+      // SVG dentro de SVG (base64 e %XX)
+      `<image href="data:image/svg+xml;base64,${svgInterno.toString('base64')}"/>`,
+      `<image href="data:image/svg+xml,%3Csvg%3E%3Cimage href='%64ata:image/png;base64,${B64}'/%3E%3C/svg%3E"/>`,
+      // url() com dado, CSS com escape, @import, DTD com entidade própria
+      `<rect fill="url(data:image/png;base64,${B64})"/>`,
+      `<style>rect{fill:url("\\64 ata:image/png;base64,${B64}")}</style>`,
+      `<style>@import "x.css";</style>`,
+      `<!DOCTYPE svg [<!ENTITY a "data:image/png;base64,${B64}">]><image href="&a;"/>`,
+      // conteúdo HTML e endereços externos
+      `<foreignObject><div xmlns="http://www.w3.org/1999/xhtml"><img src="data:image/png;base64,${B64}"/></div></foreignObject>`,
+      `<image href="https://exemplo.test/a.png"/>`,
+      `<feImage href="x.png"/>`,
+      // "data:" solto em qualquer outro atributo
+      `<text style="background:image-set('data:image/png;base64,${B64}' 1x)">x</text>`,
+    ]) {
+      expect(recusa(comSvg(corpo)), corpo.slice(0, 60)).toThrow(ErroPdf);
+    }
+    // outra codificação (UTF-16) também
+    const utf16 = Buffer.from(`\ufeff<svg ${ns}></svg>`, 'utf16le');
+    expect(recusa(`<img src="data:image/svg+xml;base64,${utf16.toString('base64')}">`)).toThrow(ErroPdf);
+  });
+
+  it('SVG comum passa: gradiente por url(#id), <use href="#id">, imagem pequena embutida (que conta nos megapixels)', () => {
+    const r = conferirImagens(
+      comSvg(
+        '<defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient>' +
+          '<circle id="c" r="2"/></defs><rect width="10" height="10" fill="url(#g)" style="fill:url(\'#g\')"/>' +
+          `<use href="#c"/><use xlink:href="#c"/><image href="data:image/png;base64,${PNG_1PX.toString('base64')}"/>` +
+          '<text>A &amp; B &lt; C</text>',
+      ),
+      LIMITES,
+    );
+    expect(r.imagens).toBe(1);
+    expect(r.megapixels).toBeCloseTo(0.000001);
+  });
+});
+
 describe('style e CSS do layout não levam imagem por image-set() (D25)', () => {
   it('estiloPermitido recusa image-set, -webkit-image-set, cross-fade, element, image, src e data:', () => {
     for (const s of [

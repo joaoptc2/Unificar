@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { eq, sql } from 'drizzle-orm';
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
 import { MENSAGENS_INTRANET } from '@unificar/shared';
@@ -207,6 +208,31 @@ describe('cache de sanitizados (seg-03, pdf-03)', () => {
   });
 });
 
+describe('gravação grande também pega vaga (seg-08)', () => {
+  it('duas gravações grandes da mesma pessoa ao mesmo tempo: uma espera a vaga (503 aqui, sem fila); a pequena não conta', async () => {
+    const corpo = (titulo: string, conteudoHtml: string) => ({
+      method: 'POST' as const,
+      url: `${API}/intranet/documentos`,
+      ...comSessao(s.outro),
+      headers: { ...comSessao(s.outro).headers, 'content-type': 'application/json' },
+      payload: JSON.stringify({ titulo, conteudoHtml }),
+    });
+    const [a, b] = await Promise.all([
+      amb.app.inject(corpo(`${P}gravar a`, GRANDE)),
+      amb.app.inject(corpo(`${P}gravar b`, GRANDE)),
+    ]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 503]);
+    const recusa = [a, b].find((r) => r.statusCode === 503)!;
+    expect(recusa.headers['retry-after']).toBe('5');
+    expect(recusa.json()).toEqual({ erro: 'ocupado', mensagem: MENSAGENS_INTRANET.documentoOcupado });
+    expect(amb.app.cargaDocumentos.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+    const pequenas = await Promise.all(
+      [1, 2, 3].map((i) => amb.app.inject(corpo(`${P}gravar pequena ${i}`, '<p>x</p>'))),
+    );
+    expect(pequenas.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+  });
+});
+
 describe('PDF (seg-04, pdf-01)', () => {
   it('teto por pessoa: o 2º PDF simultâneo da mesma pessoa é recusado na hora; o de outra pessoa sai', async () => {
     const doc = await criarDocumento({ contentHtml: '<p>pdf</p>'.repeat(500) });
@@ -260,6 +286,55 @@ describe('PDF (seg-04, pdf-01)', () => {
       await limpo.encerrar();
     }
   }, 60_000);
+});
+
+describe('PDF: páginas, estilos caros e elementos (seg-10, pdf2-01, pdf2-02)', () => {
+  it('altura absurda e sombra enorme não seguram a vaga; tabela acima do teto de elementos → 422 sem abrir o navegador', async () => {
+    const outro = await montarAmbiente({
+      extra: { UPLOADS_DIR: uploads, PDF_SEM_SANDBOX: '1', PDF_ELEMENTOS_MAX: '3000' },
+    });
+    try {
+      const quem = await preparar(outro, `${P}admin`);
+      const pdf = async (contentHtml: string) => {
+        const doc = await criarDocumento({ contentHtml });
+        const t0 = Date.now();
+        const r = await pedir(outro, quem, `/intranet/documentos/${doc.id}/pdf`);
+        return { r, ms: Date.now() - t0 };
+      };
+      // pdf2-01: 3 000+ elementos (tabela de planilha) → recusa barata, antes do Chromium
+      const tabela = `<table><tbody>${`<tr>${'<td>1</td>'.repeat(10)}</tr>`.repeat(400)}</tbody></table>`;
+      const t = await pdf(tabela);
+      expect(t.r.statusCode).toBe(422);
+      expect(t.r.json()).toEqual({ erro: 'pdf_grande', mensagem: MENSAGENS_INTRANET.pdfGrandeDemais });
+      expect(await outro.app.motorPdf.pidDoNavegador()).toBeUndefined();
+
+      // seg-10/pdf2-02: 37 bytes de style com altura absurda — antes, 20 s de vaga e 503 pdf_demorou
+      const alto = await pdf('<div style="height:3000000mm">x</div>');
+      expect(alto.r.statusCode).toBe(200);
+      expect(alto.ms).toBeLessThan(5000);
+      expect((await PDFDocument.load(alto.r.rawPayload)).getPageCount()).toBe(1);
+      // a altura que não vem de style (atributo height da tabela): medida antes de imprimir → 422 rápido
+      const tabelaAlta = await pdf('<table height="9000000"><tbody><tr><td>x</td></tr></tbody></table>');
+      expect(tabelaAlta.r.statusCode).toBe(422);
+      expect(tabelaAlta.r.json()).toEqual({
+        erro: 'pdf_grande',
+        mensagem: MENSAGENS_INTRANET.pdfGrandeDemais,
+      });
+      expect(tabelaAlta.ms).toBeLessThan(5000);
+      // sombra enorme em cem folhas (antes: os 20 s inteiros)
+      const sombra = await pdf(
+        '<p style="box-shadow:0 0 0 2000px red, 0 0 400px 900px blue; page-break-after:always">x</p>'.repeat(
+          100,
+        ),
+      );
+      expect(sombra.r.statusCode).toBe(200);
+      expect(sombra.ms).toBeLessThan(8000);
+      // e o PDF de sempre continua saindo
+      expect((await pdf('<p>Comunicado comum.</p>')).r.statusCode).toBe(200);
+    } finally {
+      await outro.encerrar();
+    }
+  }, 90_000);
 });
 
 /** Estado do processo em /proc ('Z' = zumbi; null = não existe mais). */

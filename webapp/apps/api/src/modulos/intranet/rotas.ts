@@ -19,6 +19,7 @@ import { intraDocumentVersions, intraDocuments, intraLayouts, users } from '@uni
 import {
   HtmlPesadoDemais,
   configDoEditor,
+  estilosParaPdf,
   montarPapel,
   renderizarPapel,
   sanitizarHtml,
@@ -88,6 +89,16 @@ const CSP_DO_PDF = "default-src 'none'; img-src data:; style-src 'unsafe-inline'
  * dos dois lados juntos (docs/piloto-intranet.md, §11).
  */
 const CSS_SO_DO_PDF = '.doc-content { overflow-wrap: anywhere; }';
+
+/** Elementos (tags de abertura) do papel: a medida do trabalho do Chromium (pdf2-01). */
+function contarElementos(html: string): number {
+  let n = 0;
+  for (let i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i + 1)) {
+    const c = html.charCodeAt(i + 1);
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) n++;
+  }
+  return n;
+}
 
 function responderRecusa(reply: FastifyReply, erro: unknown): FastifyReply {
   if (erro instanceof Recusa)
@@ -683,48 +694,64 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
         let documento = 0;
         // pdf-03: o papel só é montado DEPOIS de conseguir a vaga do motor.
         const limiteDoTexto = config.PDF_HTML_MAX_MB * 1024 * 1024;
-        const r = await app.motorPdf.gerar(async () => {
-          const p = await resolverPapel(req, req.params.id, 'imprimir', req.query.v);
-          ({ titulo, versao } = p);
-          documento = p.doc.id;
-          // pdf2-03: documento grande cuja versão ainda não foi sanitizada —
-          // mede o texto cru fora das imagens ANTES de sanitizar e montar o
-          // papel. Sem isto, cada 422 pdf_grande de uma versão de 15 MB
-          // parava o laço de eventos por 1,7–3,5 s (sanitização inteira
-          // jogada fora), e alternar versões refazia tudo a cada pedido.
-          const { cache } = app.cargaDocumentos;
-          if (p.conteudo.bytes + p.capa.bytes > limiteDoTexto && !cache.tem(p.conteudo.chave)) {
-            const [conteudo, capa] = await Promise.all([
-              p.conteudo.bytes > 0 ? p.conteudo.ler() : '',
-              p.capa.bytes > 0 ? p.capa.ler() : '',
-            ]);
-            if (bytesForaDasImagens(conteudo) + bytesForaDasImagens(capa) > limiteDoTexto) {
-              throw new ErroPdf('grande');
+        const r = await app.motorPdf.gerar(
+          async () => {
+            const p = await resolverPapel(req, req.params.id, 'imprimir', req.query.v);
+            ({ titulo, versao } = p);
+            documento = p.doc.id;
+            // pdf2-03: documento grande cuja versão ainda não foi sanitizada —
+            // mede o texto cru fora das imagens ANTES de sanitizar e montar o
+            // papel. Sem isto, cada 422 pdf_grande de uma versão de 15 MB
+            // parava o laço de eventos por 1,7–3,5 s (sanitização inteira
+            // jogada fora), e alternar versões refazia tudo a cada pedido.
+            const { cache } = app.cargaDocumentos;
+            if (p.conteudo.bytes + p.capa.bytes > limiteDoTexto && !cache.tem(p.conteudo.chave)) {
+              const [conteudo, capa] = await Promise.all([
+                p.conteudo.bytes > 0 ? p.conteudo.ler() : '',
+                p.capa.bytes > 0 ? p.capa.ler() : '',
+              ]);
+              if (bytesForaDasImagens(conteudo) + bytesForaDasImagens(capa) > limiteDoTexto) {
+                throw new ErroPdf('grande');
+              }
             }
-          }
-          const opcoes = await opcoesDoPapel(req, p);
-          // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
-          const caminhos = new Set<string>();
-          for (const l of [p.layout, opcoes.capa?.layout]) {
-            for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath]) if (c) caminhos.add(c);
-          }
-          const embutidas = new Map<string, string>();
-          await Promise.all(
-            [...caminhos].map(async (c) => embutidas.set(c, await dataUriDoUpload(config, c))),
-          );
-          const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, {
-            cspMeta: CSP_DO_PDF,
-            urlDe: (c) => embutidas.get(c) ?? '',
-          });
-          const { html, geometria } = montarPapel({ ...opcoes, cssExtra: CSS_SO_DO_PDF }, amb);
-          const { bytesFora } = conferirImagens(html, {
-            megapixelsPorImagem: config.PDF_IMAGEM_MAX_MP,
-            megapixelsNoTotal: config.PDF_IMAGENS_MAX_MP,
-          });
-          // pdf-01: recusa barata pelo tamanho do texto, antes de abrir o navegador.
-          if (bytesFora > config.PDF_HTML_MAX_MB * 1024 * 1024) throw new ErroPdf('grande');
-          return { html, promover: scriptPromover(geometria), titulo: p.titulo, criador: amb.org };
-        });
+            const opcoes = await opcoesDoPapel(req, p);
+            // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
+            const caminhos = new Set<string>();
+            for (const l of [p.layout, opcoes.capa?.layout]) {
+              for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath])
+                if (c) caminhos.add(c);
+            }
+            const embutidas = new Map<string, string>();
+            await Promise.all(
+              [...caminhos].map(async (c) => embutidas.set(c, await dataUriDoUpload(config, c))),
+            );
+            const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, {
+              cspMeta: CSP_DO_PDF,
+              urlDe: (c) => embutidas.get(c) ?? '',
+            });
+            const montado = montarPapel({ ...opcoes, cssExtra: CSS_SO_DO_PDF }, amb);
+            const { geometria } = montado;
+            // seg-10/pdf2-02: só no PDF do servidor, os styles do papel sem as
+            // propriedades caras e sem as medidas absurdas (height:3000000mm).
+            const html = estilosParaPdf(montado.html);
+            const { bytesFora } = conferirImagens(html, {
+              megapixelsPorImagem: config.PDF_IMAGEM_MAX_MP,
+              megapixelsNoTotal: config.PDF_IMAGENS_MAX_MP,
+            });
+            // pdf-01: recusa barata pelo tamanho do texto, antes de abrir o navegador.
+            if (bytesFora > limiteDoTexto) throw new ErroPdf('grande');
+            // pdf2-01: e pela estrutura — o custo do Chromium é por elemento.
+            if (contarElementos(html) > config.PDF_ELEMENTOS_MAX) throw new ErroPdf('grande');
+            return {
+              html,
+              promover: scriptPromover(geometria),
+              titulo: p.titulo,
+              criador: amb.org,
+              pagina: { larguraMm: geometria.w, alturaMm: geometria.h },
+            };
+          },
+          { chave: `pessoa:${ctx.usuario.id}` },
+        );
         // Log de operação: sem o título (pode ter dado pessoal).
         req.log.info({ documento, paginas: r.paginas, bytes: r.pdf.length, ms: r.ms }, 'pdf gerado');
         return reply

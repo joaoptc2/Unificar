@@ -8,8 +8,10 @@
  * "Salvar em PDF / Imprimir" chama print() do iframe: o navegador imprime
  * o documento com o @page dele, depois de o script do papel ter rodado
  * (cabeçalho/rodapé promovidos, R65). Ctrl+P nesta tela faz o mesmo — sem
- * isso, sairia a moldura com o papel cortado. A autoimpressão (page=print e
- * &pdf=1) espera 400 ms depois do load, como o PHP (R54).
+ * isso, sairia a moldura com o papel cortado. Pelo menu do navegador (que o
+ * JavaScript não intercepta), a moldura impressa é só um aviso que manda
+ * usar o botão (web-16): nunca um documento truncado. A autoimpressão
+ * (page=print e &pdf=1) espera 400 ms depois do load, como o PHP (R54).
  */
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { classeDoCorpo } from '../marca';
@@ -71,6 +73,16 @@ export function PaginaDoPapel({
         {barra(imprimir)}
       </div>
       <iframe ref={quadro} className="papel-quadro" src={src} title={titulo} onLoad={carregou} />
+      <div className="papel-aviso-impressao" data-teste="aviso-impressao">
+        <p>
+          <strong>
+            Para imprimir ou salvar em PDF este documento, use o botão “Salvar em PDF / Imprimir” da barra do
+            documento
+          </strong>{' '}
+          (ou Ctrl+P na tela do documento).
+        </p>
+        <p>Pelo menu do navegador sai só esta moldura: o documento ficaria cortado na primeira folha.</p>
+      </div>
     </div>
   );
 }

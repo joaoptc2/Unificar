@@ -143,6 +143,7 @@ export interface ContextoMenu {
 export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
   modulos: ModuloNoMenu[];
   permissoes: Record<string, string[]>;
+  desativados: string[];
 }> {
   let metas: MetaModulo[] = [];
   try {
@@ -207,5 +208,7 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
       menu: def ? def.menu((chave: string) => efetivas.has(chave)) : [],
     });
   }
-  return { modulos, permissoes };
+  // fid-07: a tela confere "desativado" antes de "sem acesso", como o index.php
+  const desativados = todos.filter((m) => !m.ativo).map((m) => m.slug as string);
+  return { modulos, permissoes, desativados };
 }

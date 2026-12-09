@@ -22,8 +22,9 @@ import type { MeResposta, ModuloNoMenu } from '@unificar/shared';
 import { OkResposta } from '@unificar/shared';
 import { api, ErroDaApi } from '../api';
 import { Avisos } from '../avisos';
-import { useMe } from '../consultas';
+import { esquecerPessoaDaTela, useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
+import { tituloAtualDaTela } from '../titulo';
 import { chaveAtiva, menuDaAdministracao, type SecaoLateral } from '../menus';
 import {
   AVISO_ALTERACOES,
@@ -76,9 +77,44 @@ export function Shell() {
   useEffect(() => {
     classeDoCorpo('portal-body');
   }, []);
+  // O título da tela (web-18) ou, sem ele, o nome do módulo; reaplicado a cada navegação.
   useEffect(() => {
-    if (me) aplicarMarca(me.marca, modulo?.nome ?? (naAdministracao ? 'Administração' : 'Início'));
-  }, [me, modulo, naAdministracao]);
+    if (me)
+      aplicarMarca(
+        me.marca,
+        tituloAtualDaTela() ?? modulo?.nome ?? (naAdministracao ? 'Administração' : 'Início'),
+      );
+  }, [me, modulo, naAdministracao, local.pathname]);
+
+  // Depois de cada navegação (não na primeira carga), o foco vai para o
+  // título da tela, e a região viva anuncia o título da aba (web-18): antes
+  // o foco ficava no <body> e o leitor de tela não dizia nada.
+  const [anuncio, setAnuncio] = useState('');
+  const primeiraCarga = useRef(true);
+  useEffect(() => {
+    if (primeiraCarga.current) {
+      primeiraCarga.current = false;
+      return;
+    }
+    let tentativas = 0;
+    const focar = () => {
+      const conteudo = document.getElementById('portal-conteudo');
+      const titulo = conteudo?.querySelector<HTMLElement>('h1');
+      if (titulo || tentativas >= 20) {
+        const alvo = titulo ?? conteudo;
+        if (alvo) {
+          if (!alvo.hasAttribute('tabindex')) alvo.setAttribute('tabindex', '-1');
+          alvo.focus({ preventScroll: true });
+        }
+        setAnuncio(document.title);
+        return;
+      }
+      tentativas++;
+      timer = window.setTimeout(focar, 50);
+    };
+    let timer = window.setTimeout(focar, 0);
+    return () => window.clearTimeout(timer);
+  }, [local.pathname]);
   useEffect(() => {
     setTopoAberto(false);
     setMenuUsuario(false);
@@ -184,6 +220,7 @@ export function Shell() {
     try {
       await api.post('/auth/logout', OkResposta);
     } finally {
+      esquecerPessoaDaTela();
       cliente.clear();
       await navegar('/entrar', { replace: true });
     }
@@ -200,6 +237,9 @@ export function Shell() {
       <a className="portal-skip" href="#portal-conteudo">
         Pular para o conteúdo
       </a>
+      <div className="visually-hidden" aria-live="polite" aria-atomic="true" data-teste="anuncio-da-tela">
+        {anuncio}
+      </div>
 
       <nav
         className="navbar navbar-expand-lg portal-topbar fixed-top"

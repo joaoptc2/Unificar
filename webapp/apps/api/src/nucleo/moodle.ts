@@ -19,6 +19,7 @@ import { randomBytes } from 'node:crypto';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import { users, type Db } from '@unificar/db';
 import { trimPhp } from '@unificar/shared';
+import { adminForaDoAlcance } from './contas';
 
 export interface ConfigMoodle {
   url: string;
@@ -135,7 +136,12 @@ export async function autenticarNoMoodle(
 export type LinhaUsuario = typeof users.$inferSelect;
 
 /** Por que o vínculo automático foi recusado (vai para a auditoria, como no PHP). */
-export type MotivoRecusaVinculo = 'conta_com_senha_local' | 'conta_com_outro_vinculo' | 'conta_inativa';
+export type MotivoRecusaVinculo =
+  | 'conta_com_senha_local'
+  | 'conta_com_outro_vinculo'
+  | 'conta_inativa'
+  /** pdf2-04, só em produção: o vínculo de uma conta de administrador é feito no PHP. */
+  | 'conta_administradora';
 
 export type ResultadoProvisionamento =
   | {
@@ -188,6 +194,7 @@ export async function provisionarDoMoodle(
   db: Db,
   m: UsuarioMoodle,
   existente: LinhaUsuario | null,
+  tabelaContas = 'users',
 ): Promise<ResultadoProvisionamento> {
   const [porMoodle] = await db.select().from(users).where(eq(users.moodleUserId, m.id)).limit(1);
   let local: LinhaUsuario | null = porMoodle ?? null;
@@ -227,6 +234,17 @@ export async function provisionarDoMoodle(
   }
 
   if (local) {
+    // pdf2-04: em produção a visão das contas não alcança administradores
+    if (adminForaDoAlcance(tabelaContas, local)) {
+      return {
+        ok: false,
+        recusa: {
+          contaId: local.id,
+          motivo: 'conta_administradora',
+          casouPor: vinculadoAgora?.casouPor ?? 'login',
+        },
+      };
+    }
     let novoEmail = m.email ?? '';
     if (novoEmail !== '') {
       const [outra] = await db
@@ -239,7 +257,7 @@ export async function provisionarDoMoodle(
       if (outra) novoEmail = '';
     }
     await db.execute(sql`
-      UPDATE users SET moodle_user_id = ${m.id},
+      UPDATE ${sql.identifier(tabelaContas)} SET moodle_user_id = ${m.id},
              auth_source = 'moodle',
              name = COALESCE(NULLIF(${m.fullname}, ''), name),
              email = COALESCE(NULLIF(${novoEmail}, ''), email)

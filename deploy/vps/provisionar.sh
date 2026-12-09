@@ -584,11 +584,15 @@ etapa_webapp() {
     # Ubuntu 24.04 (o que o "install-deps" instalaria, sem rodar script de
     # terceiro como root). Fontes: docs/piloto-intranet.md, §5.5 — métricas
     # iguais às do Windows onde há fonte livre; ttf-mscorefonts não (licença).
+    # Emoji e CJK (pdf2-06): sem fonts-noto-color-emoji e fonts-wqy-zenhei,
+    # ✅ ❌ 📌 🩺 💉 e texto chinês/japonês saíam como caixas vazias no PDF do
+    # servidor (a máquina de testes tem as duas e escondia a diferença).
     apt_instalar xz-utils unzip fontconfig redis-server \
         libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 \
         libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 \
         libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
-        fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core
+        fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core \
+        fonts-noto-color-emoji fonts-wqy-zenhei
     install -d -m 0755 "$OPT_UNIFICAR" "$OPT_UNIFICAR/node" "$OPT_UNIFICAR/pnpm" "$PW_BROWSERS"
     install -d -m 0700 "$DOWNLOADS_CACHE"
     instalar_node "$OPT_UNIFICAR" "$DOWNLOADS_CACHE"

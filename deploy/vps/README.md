@@ -1095,7 +1095,7 @@ A etapa `webapp` do `provisionar.sh`, na ordem:
 |---|---|
 | arquitetura | só x86_64 (o Chrome for Testing não tem Linux arm64) |
 | usuário | `unificar-webapp`: sistema, sem shell, sem casa, não é dono de nada |
-| pacotes | as bibliotecas do headless shell (a lista do playwright-core 1.63 para o 24.04, sem rodar o `install-deps` de terceiro como root), as fontes da §5.5 da especificação (`fonts-liberation2`, `fonts-crosextra-carlito`, `-caladea`, `fonts-dejavu-core`; nada de `ttf-mscorefonts`, por licença) e o `redis-server` |
+| pacotes | as bibliotecas do headless shell (a lista do playwright-core 1.63 para o 24.04, sem rodar o `install-deps` de terceiro como root), as fontes da §5.5 da especificação (`fonts-liberation2`, `fonts-crosextra-carlito`, `-caladea`, `fonts-dejavu-core`, e para emoji e CJK `fonts-noto-color-emoji` e `fonts-wqy-zenhei`; nada de `ttf-mscorefonts`, por licença) e o `redis-server` |
 | Node, pnpm, Chromium | baixados por https e **conferidos contra os resumos de `webapp/versoes.conf`** antes de extrair; arquivo que não bate é apagado e nada é instalado |
 | AppArmor | o perfil `unificar-chromium` (`userns` só para o headless shell; ver abaixo) |
 | `webapp.env` | gerado UMA vez, com `SESSION_SECRET`, a senha do MariaDB e a do Redis aleatórias (`openssl rand -hex`); depois, nunca reescrito |
@@ -1145,12 +1145,20 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
   V8), `SystemCallFilter` (o Chromium põe o próprio seccomp e usa chroot e
   namespaces), `ProcSubset`/`PrivateUsers` (impediriam o sandbox).
 - `systemd-analyze security`: **3.2 OK**.
+- `Restart=on-failure` sem teto de partidas (`StartLimitIntervalSec=0`) e
+  com espera crescente (`RestartSec=3`, `RestartSteps=5`,
+  `RestartMaxDelaySec=60`): com o teto antigo (10 partidas em 5 minutos),
+  dez quedas provocadas de propósito (seg-08: um documento denso esgotava o
+  heap) deixavam a unit `failed` e o `/app/` fora até alguém entrar na
+  máquina. Quem trava de vez continua aparecendo
+  no `systemctl status` e no journal, com uma partida por minuto.
 
 ### Banco: usuário próprio, privilégio mínimo
 
 `mariadb/webapp-privilegios.txt` lista as tabelas do schema Drizzle
 (`webapp/packages/db/src/schema`) com as operações que a API faz em cada uma
-— `users` (SELECT, INSERT só para o 1º login pelo Moodle, UPDATE),
+— `users` (SELECT; INSERT só para o 1º login pelo Moodle, por coluna; UPDATE
+só de `last_login_at`), a visão `unificar_webapp_contas` (abaixo),
 `login_attempts` (SELECT, INSERT, DELETE), `audit_log` (só INSERT), as da
 Intranet, e o resto só leitura — e duas tabelas dos Documentos lidas só para
 contar, **só nas colunas usadas** (`doc_documents.layout_id`,
@@ -1165,6 +1173,20 @@ recusa. E o código que lia tabela de outro módulo com `try/catch` agora só
 engole **tabela ausente** — permissão negada sobe (antes, um GRANT faltando
 faria a exclusão de um layout em uso nos Documentos apagá-lo em vez de
 desativá-lo; o teste prova). No ensaio, o e2e inteiro roda com esse usuário.
+
+**Contas de administrador fora do alcance do Node** (pdf2-04). Senha, troca
+obrigatória, vínculo pelo Moodle, nome e e-mail não são gravados direto em
+`users`: o `mariadb/webapp-visoes.sql` cria a visão `unificar_webapp_contas`
+(`SQL SECURITY DEFINER`, só as contas com `is_admin = 0`, `WITH CASCADED
+CHECK OPTION`), aplicada pelo `provisionar.sh` **antes** dos GRANT, com o
+usuário que provisiona como definidor; o Node só tem UPDATE nessas colunas
+pela visão. Um Node invadido não troca a senha (nem o e-mail, nem o vínculo)
+do administrador para entrar na Administração do PHP. O `webapp.env` liga o
+uso da visão (`DB_CONTAS_PELA_VISAO=1`); com ela, a senha de administrador é
+trocada **no PHP** (Meu perfil > Segurança) — o app novo responde que é lá.
+Nenhuma tabela do PHP muda (a visão é um objeto novo). Resíduo, para a
+migração do login: a mesma troca numa conta comum continua possível a quem
+tiver o SQL do Node (`webapp/docs/piloto-intranet.md`, §11).
 
 ### Redis
 
@@ -1184,6 +1206,17 @@ sandbox de um programa sem perfil: o `apparmor/unificar-chromium` é o mesmo
 desenho que o Ubuntu usa para o Chrome (`flags=(unconfined)` + `userns`), só
 para o executável em `/opt/unificar/pw-browsers`, que só o root grava. O
 sysctl fica como está.
+
+Fontes do PDF: além das de métrica igual às do Windows (Liberation,
+Carlito, Caladea, DejaVu), o `provisionar.sh` instala `fonts-noto-color-emoji`
+e `fonts-wqy-zenhei`: sem elas, emoji e ideogramas saíam como quadradinhos
+no PDF do servidor (pdf2-06). Tetos do PDF no `webapp.env`: além de
+páginas, tamanho e megapixels, `PDF_ELEMENTOS_MAX` (25 000 elementos; o
+custo de memória do Chromium é por elemento, pdf2-01) e `PDF_POR_PESSOA`
+(uma pessoa nunca ocupa sozinha todas as vagas de geração, seg-09). A
+conferência de saúde do gerador tem vaga própria e não espera na fila dos
+usuários; se duas conferências se cruzarem (`pdf_ocupado`), o `publicar.sh`
+e o `smoke-test.sh` tentam de novo em vez de voltar a versão (pdf2-05).
 
 ### Nginx (`unificar-app.conf`)
 

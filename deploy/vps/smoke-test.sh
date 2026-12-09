@@ -521,7 +521,13 @@ if [[ $APP -eq 1 ]]; then
     buscar "$BASE/app/api/healthz/pdf"
     if [[ $COD == 404 ]]; then ok "/app/api/healthz/pdf pelo domínio → 404 (só no loopback)"; else falha "/app/api/healthz/pdf pelo domínio → HTTP $COD (esperado 404)"; fi
     if [[ -n $APP_PORTA ]]; then
-        pdf=$(curl -sS --noproxy '*' --max-time 40 "http://127.0.0.1:$APP_PORTA/app/api/healthz/pdf" 2>&1 || true)
+        # pdf_ocupado (outra conferência ao mesmo tempo) é tentar de novo,
+        # não gerador quebrado (pdf2-05; a conferência tem vaga própria)
+        for tentativa in 1 2 3 4 5 6; do
+            pdf=$(curl -sS --noproxy '*' --max-time 40 "http://127.0.0.1:$APP_PORTA/app/api/healthz/pdf" 2>&1 || true)
+            [[ $pdf == *'"pdf_ocupado"'* && $tentativa -lt 6 ]] || break
+            sleep 5
+        done
         if [[ $pdf == *'"ok":true'* ]]; then ok "gerador de PDF do Node responde ($pdf)"; else falha "gerador de PDF do Node: ${pdf:0:160} (journalctl -u unificar-webapp)"; fi
     fi
     # Mapas de código (.map) não saem (pdf-08)

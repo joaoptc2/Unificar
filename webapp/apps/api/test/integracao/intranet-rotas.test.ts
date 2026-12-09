@@ -566,7 +566,12 @@ describe('validações e limites (R26, D10)', () => {
     const token = 'e'.repeat(32);
     await amb.deps.banco.db
       .update(intraDocuments)
-      .set({ contentHtml: `${'<div>'.repeat(20_000)}POR FORA`, status: 'published', isPublic: true, publicToken: token })
+      .set({
+        contentHtml: `${'<div>'.repeat(20_000)}POR FORA`,
+        status: 'published',
+        isPublic: true,
+        publicToken: token,
+      })
       .where(eq(intraDocuments.id, id));
     const pub = await amb.app.inject({
       method: 'GET',
@@ -893,6 +898,63 @@ describe('módulo desativado (R5)', () => {
       }
       // o cadastro de layouts é do núcleo: continua (R89, "mesmo com o módulo desativado")
       expect((await pedir(adminSessao, 'GET', '/layouts')).statusCode).toBe(200);
+    } finally {
+      await definirModuloAtivo(db, 'intranet', true);
+    }
+  });
+
+  it('o 404 vem antes da sessão e da permissão, como o index.php (fid-07)', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarDocumento();
+    const semNada = await usuario({}); // só chat:chat.view
+    const leitor = await usuario({ intranet: ['documents.view', 'documents.export'] });
+    await definirModuloAtivo(db, 'intranet', false);
+    try {
+      const desativado = { erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.moduloDesativado };
+      for (const [quem, s, urls] of [
+        ['sem permissão', semNada, ['/intranet/documentos', '/intranet/editor']],
+        ['só documents.view', leitor, ['/intranet/editor', `/intranet/documentos/${id}/historico`]],
+        ['sem sessão', null, ['/intranet/documentos', '/intranet/editor']],
+      ] as const) {
+        for (const url of urls) {
+          const r = await pedir(s, 'GET', url);
+          expect(r.statusCode, `${quem} ${url}`).toBe(404);
+          expect(r.json(), `${quem} ${url}`).toEqual(desativado);
+        }
+      }
+      // gravação sem CSRF também: o módulo vem antes (no PHP, o token é conferido dentro do módulo)
+      const semCsrf = await pedir(leitor, 'POST', '/intranet/documentos', {
+        payload: corpoDoc(),
+        headers: json,
+        csrf: null,
+      });
+      expect(semCsrf.statusCode).toBe(404);
+      // o /me diz que está desativado: a tela responde 404 antes de "sem acesso"
+      const me = await pedir(semNada, 'GET', '/auth/me');
+      expect(me.json<{ modulosDesativados: string[] }>().modulosDesativados).toContain('intranet');
+    } finally {
+      await definirModuloAtivo(db, 'intranet', true);
+    }
+    // ativo de novo: a ordem de sempre (sem sessão 401, sem permissão 403)
+    expect((await pedir(null, 'GET', '/intranet/documentos')).statusCode).toBe(401);
+    expect((await pedir(semNada, 'GET', '/intranet/documentos')).statusCode).toBe(403);
+    const me = await pedir(semNada, 'GET', '/auth/me');
+    expect(me.json<{ modulosDesativados: string[] }>().modulosDesativados).not.toContain('intranet');
+  });
+
+  it('troca obrigatória de senha vem antes do módulo desativado, como no PHP desde 3c01bf1 (fid-07)', async () => {
+    const db = amb.deps.banco.db;
+    const login = `${P}troca`;
+    const idU = await criarUsuario(db, { username: login, hash, nome: 'Pessoa troca' });
+    await conceder(db, 'user', idU, 'intranet', ['documents.view']);
+    await limparTentativas(amb.deps);
+    const s = (await entrar(amb.app, login, SENHA)).sessao!;
+    await db.update(users).set({ forcePasswordChange: true }).where(eq(users.id, idU));
+    await definirModuloAtivo(db, 'intranet', false);
+    try {
+      const r = await pedir(s, 'GET', '/intranet/documentos');
+      expect(r.statusCode).toBe(403);
+      expect(r.json().erro).toBe('troca_de_senha');
     } finally {
       await definirModuloAtivo(db, 'intranet', true);
     }

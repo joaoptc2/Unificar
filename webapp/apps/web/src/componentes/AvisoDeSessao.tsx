@@ -15,6 +15,7 @@
 import { useNavigate, useLocation } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BASE, ErroDaApi } from '../api';
+import { OUTRA_PESSOA, TROCA_PENDENTE } from '../consultas';
 import { AVISO_ALTERACOES, confirmarSaida, entradaComVolta, haAlteracoesNaoSalvas } from '../sessao';
 
 export function AvisoDeSessao({ erro }: { erro: unknown }) {
@@ -23,15 +24,68 @@ export function AvisoDeSessao({ erro }: { erro: unknown }) {
   const local = useLocation();
   const tentarDeNovo = () => void cliente.refetchQueries({ queryKey: ['me'] });
 
+  const irParaEntrada = () => {
+    if (haAlteracoesNaoSalvas()) {
+      if (!window.confirm(AVISO_ALTERACOES)) return;
+      confirmarSaida();
+    }
+    cliente.clear();
+    void navegar(entradaComVolta(local), { replace: true });
+  };
+
+  // web-15: outra pessoa entrou neste navegador com algo por salvar na tela.
+  if (erro instanceof ErroDaApi && erro.codigo === OUTRA_PESSOA) {
+    return (
+      <div
+        className="alert alert-danger d-flex flex-wrap align-items-center gap-2"
+        role="alert"
+        data-teste="outra-pessoa"
+      >
+        <i className="bi bi-people fs-5" aria-hidden="true" />
+        <div className="flex-grow-1">
+          <strong>{erro.message}</strong> Copie o texto se precisar, saia da conta dessa pessoa e entre de
+          novo com a sua; depois clique em “Continuar”.
+        </div>
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={tentarDeNovo}>
+          Continuar
+        </button>
+        <button type="button" className="btn btn-sm btn-link" onClick={irParaEntrada}>
+          Ir para a tela de entrada
+        </button>
+      </div>
+    );
+  }
+
+  // web-17: troca obrigatória de senha marcada com algo por salvar na tela.
+  if (erro instanceof ErroDaApi && erro.codigo === TROCA_PENDENTE) {
+    return (
+      <div
+        className="alert alert-warning d-flex flex-wrap align-items-center gap-2"
+        role="alert"
+        data-teste="troca-pendente"
+      >
+        <i className="bi bi-shield-lock fs-5" aria-hidden="true" />
+        <div className="flex-grow-1">
+          <strong>{erro.message}</strong> O que está nesta tela continua aqui: troque a senha em outra aba e
+          depois clique em “Continuar”.
+        </div>
+        <a
+          className="btn btn-sm btn-primary"
+          href={`${BASE}/trocar-senha`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <i className="bi bi-box-arrow-up-right me-1" aria-hidden="true" />
+          Trocar a senha em outra aba
+        </a>
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={tentarDeNovo}>
+          Continuar
+        </button>
+      </div>
+    );
+  }
+
   if (erro instanceof ErroDaApi && erro.status === 401) {
-    const irParaEntrada = () => {
-      if (haAlteracoesNaoSalvas()) {
-        if (!window.confirm(AVISO_ALTERACOES)) return;
-        confirmarSaida();
-      }
-      cliente.clear();
-      void navegar(entradaComVolta(local), { replace: true });
-    };
     return (
       <div
         className="alert alert-warning d-flex flex-wrap align-items-center gap-2"

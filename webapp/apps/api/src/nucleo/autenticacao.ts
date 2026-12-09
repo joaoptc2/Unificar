@@ -24,11 +24,12 @@
  *     com conta sem senha local, sem outro vínculo e ativa (recusa auditada);
  *  9. senão, a falha (a reserva) fica: "Credenciais inválidas."
  */
-import { and, eq, or, sql } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { settings, users, type Db } from '@unificar/db';
 import { normalizarLogin } from '@unificar/shared';
 import { registrarAuditoria } from './auditoria';
+import { adminForaDoAlcance } from './contas';
 import { chaveDoTexto, TETO_PRIMEIRO_ACESSO, type LimiteLogin } from './limiteLogin';
 import {
   autenticarNoMoodle,
@@ -66,6 +67,8 @@ export interface DependenciasLogin {
   limite: LimiteLogin;
   moodle: ConfigMoodle | null;
   log: FastifyBaseLogger;
+  /** Onde gravar o rehash e o vínculo pelo Moodle: users ou a visão de produção (pdf2-04). */
+  tabelaContas?: string;
 }
 
 function recusa(motivo: Exclude<ResultadoLogin, { ok: true }>['motivo']): ResultadoLogin {
@@ -96,13 +99,20 @@ async function igualarTempoDoMoodle(
  * exceção: senha com byte NUL não é regravada (o PHP não consegue gerar esse
  * hash, e o bcrypt dos dois lados trata o NUL de forma diferente).
  */
-async function regravarHashSeAntigo(db: Db, usuario: LinhaUsuario, senha: string): Promise<void> {
+async function regravarHashSeAntigo(
+  db: Db,
+  usuario: LinhaUsuario,
+  senha: string,
+  tabela: string,
+): Promise<void> {
   const antigo = usuario.passwordHash;
   if (!antigo || senha.includes('\0') || !hashPrecisaRegravar(antigo)) return;
-  await db
-    .update(users)
-    .set({ passwordHash: await gerarHashSenha(senha) })
-    .where(and(eq(users.id, usuario.id), eq(users.passwordHash, antigo)));
+  // pdf2-04: a conta de administrador fica como está (o PHP regrava no próximo login dele)
+  if (adminForaDoAlcance(tabela, usuario)) return;
+  const novo = await gerarHashSenha(senha);
+  await db.execute(sql`
+    UPDATE ${sql.identifier(tabela)} SET password_hash = ${novo}
+     WHERE id = ${usuario.id} AND password_hash = ${antigo}`);
 }
 
 /** A conta de um texto de login: por e-mail ou usuário; na colisão, vale o usuário (L5). */
@@ -185,7 +195,7 @@ export async function tentarLogin(
       await igualarTempoDoMoodle(deps, loginMoodle, senha);
       return recusa('invalidas');
     }
-    await regravarHashSeAntigo(deps.db, usuario!, senha);
+    await regravarHashSeAntigo(deps.db, usuario!, senha, deps.tabelaContas ?? 'users');
     await deps.limite.sucesso(reserva, chave);
     return { ok: true, usuario: usuario! };
   }
@@ -193,7 +203,7 @@ export async function tentarLogin(
   if (deps.moodle && loginMoodle !== null) {
     const m = await autenticarNoMoodle(deps.moodle, loginMoodle, senha);
     if (m) {
-      const r = await provisionarDoMoodle(deps.db, m, existenteMoodle ?? null);
+      const r = await provisionarDoMoodle(deps.db, m, existenteMoodle ?? null, deps.tabelaContas ?? 'users');
       if (!r.ok) {
         // Sem senha, token ou e-mail no registro: só os números e o motivo.
         await registrarAuditoria(

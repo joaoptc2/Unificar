@@ -61,6 +61,13 @@ declare module 'fastify' {
      * cadastro de layouts), que o PHP audita com o módulo 'admin'.
      */
     modulo?: Slug | 'admin';
+    /**
+     * Rota de módulo migrado (preenchido pelo registro de módulos): módulo
+     * desativado → 404 ANTES da sessão e da permissão, como o index.php
+     * (fid-07). As rotas do núcleo com permissão de módulo (/layouts) não o
+     * têm: valem mesmo com o módulo desativado (R89).
+     */
+    moduloAtivoExigido?: Slug;
     /** Texto da recusa por falta de permissão, quando a regra do PHP tem um próprio. */
     mensagemPermissao?: string;
   }
@@ -76,5 +83,11 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Presente só no contexto autenticado. Use autenticado(req). */
     contextoAutenticado: ContextoAutenticado | null;
+    /**
+     * Por que a sessão não vale (contexto autenticado): guardado pelo hook
+     * que a lê e respondido (401) só depois da conferência do módulo
+     * desativado, na ordem do index.php (fid-07).
+     */
+    falhaDeSessao: { erro: string; mensagem: string } | null;
   }
 }

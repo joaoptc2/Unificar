@@ -224,6 +224,29 @@ test('módulo desativado em Administração > Módulos: 404 na tela e na cópia 
     await expect(admin.getByText('Módulo não encontrado ou desativado.')).toBeVisible();
     const lista = await chamarApi(admin, 'GET', '/intranet/documentos');
     expect(lista.status).toBe(404);
+
+    // fid-07: desativado vem antes de "sem acesso" e de "sem permissão", como o index.php
+    for (const [conta, rota, api] of [
+      ['semAcesso', '/app/intranet/documentos', '/intranet/documentos'],
+      ['leitor', '/app/intranet/editor', '/intranet/editor'],
+    ] as const) {
+      const p = await abrir(browser, conta);
+      const v = vigiar(p.context());
+      v.permitir(/status of 404/);
+      await p.goto(rota);
+      await expect(p.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
+      await expect(p.getByText('Módulo não encontrado ou desativado.')).toBeVisible();
+      await expect(p.getByText('Você não tem acesso a este módulo.')).toHaveCount(0);
+      expect((await chamarApi(p, 'GET', api)).status, `${conta} ${api}`).toBe(404);
+      v.conferir();
+      await p.context().close();
+    }
+    // sem sessão: o mesmo 404 da API (no PHP, antes do requireLogin)
+    const semSessao = await anonimo.request.get('/app/api/intranet/documentos');
+    expect(semSessao.status()).toBe(404);
+    expect(((await semSessao.json()) as { mensagem: string }).mensagem).toBe(
+      'Módulo não encontrado ou desativado.',
+    );
   } finally {
     await banco.pool.query("UPDATE modules SET active = 1 WHERE slug = 'intranet'");
     await banco.encerrar();

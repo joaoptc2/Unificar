@@ -47,6 +47,16 @@ describe('aninhamento profundo (seg-13)', () => {
 });
 
 describe('teto de nós (seg-08)', () => {
+  it('usada como lista.map(sanitizarHtml): o índice do map não vira teto', () => {
+    // um teto opcional como segundo parâmetro recebia o índice (0, 1, 2...)
+    // e o primeiro item já passava "do teto" — pego pelos diferenciais
+    expect(['<p>a</p>', '<p><b>b</b></p>', '<p>c</p>'].map(sanitizarHtml)).toEqual([
+      '<p>a</p>',
+      '<p><b>b</b></p>',
+      '<p>c</p>',
+    ]);
+  });
+
   it('8 MB de <p>a</p> → HtmlPesadoDemais, sem montar a árvore inteira', () => {
     const t0 = performance.now();
     expect(() => sanitizarHtml('<p>a</p>'.repeat(1_048_576))).toThrow(HtmlPesadoDemais);
@@ -75,7 +85,9 @@ describe('teto de nós (seg-08)', () => {
     expect(() => sanitizarHtml(html)).toThrow(HtmlPesadoDemais);
     expect(performance.now() - t0).toBeLessThan(5_000);
     // controle: com poucas repetições, a saída mostra a multiplicação
-    expect(sanitizarHtml(`<div>${abertos}</div>${'<div>x</div>'.repeat(20)}`).match(/<b /g)).toHaveLength(21_000);
+    expect(sanitizarHtml(`<div>${abertos}</div>${'<div>x</div>'.repeat(20)}`).match(/<b /g)).toHaveLength(
+      21_000,
+    );
   });
 
   it('documentos grandes e legítimos passam: 15 MB de texto, imagem de 16 MB, tabela de 8 000 linhas', () => {

@@ -13,7 +13,11 @@
  *  - o Chromium fixado é o que o playwright-core instalado procura;
  *  - o corpo máximo do Nginx em /app/ é o maior corpo que a API aceita.
  */
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -162,6 +166,87 @@ describe('achados da 1ª verificação do piloto no deploy', () => {
     const vite = readFileSync(new URL('../../../web/vite.config.ts', import.meta.url), 'utf8');
     expect(vite).toMatch(/sourcemap: 'hidden'/);
     expect(ler('lib/webapp.sh')).toContain('find "$trab/web" -type f -name \'*.map\' -delete');
-    expect(ler('nginx/unificar-app.conf')).toMatch(/location ~ \\\.map\$ \{\s*return 404;/);
+    // seg-12: com ou sem barra depois, sem caixa
+    expect(ler('nginx/unificar-app.conf')).toMatch(/location ~\* \\\.map\(\/\|\$\) \{\s*return 404;/);
   });
+});
+
+describe('achados da 2ª verificação do piloto no deploy', () => {
+  /** Servidor local que responde, a cada pedido, o próximo corpo da lista. */
+  async function servidorDeRespostas(corpos: string[]) {
+    const pedidos: string[] = [];
+    const srv = createServer((req, res) => {
+      pedidos.push(req.url ?? '');
+      const corpo = corpos[Math.min(pedidos.length - 1, corpos.length - 1)]!;
+      res.writeHead(corpo.includes('"ok":true') ? 200 : 503, { 'content-type': 'application/json' });
+      res.end(corpo);
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    return {
+      url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/app/api/healthz/pdf`,
+      pedidos,
+      srv,
+    };
+  }
+
+  const conferir = (url: string) =>
+    new Promise<number>((resolver) => {
+      const p = spawn(
+        'bash',
+        [
+          '-c',
+          `source "$1"; webapp_conferir_pdf "$2" 3`,
+          'bash',
+          fileURLToPath(new URL('lib/webapp.sh', VPS)),
+          url,
+        ],
+        {
+          stdio: 'ignore',
+        },
+      );
+      p.on('exit', (c) => resolver(c ?? 1));
+    });
+
+  it('seg-08: uma queda provocada não deixa a unit em "failed" (sem teto de partidas, espera crescente)', () => {
+    const unit = ler('systemd/unificar-webapp.service');
+    expect(unit).toMatch(/^StartLimitIntervalSec=0$/m);
+    expect(unit).not.toMatch(/^StartLimitBurst=/m);
+    expect(unit).toMatch(/^Restart=on-failure$/m);
+    expect(unit).toMatch(/^RestartMaxDelaySec=\d+$/m);
+  });
+
+  it('pdf2-04: em produção, credenciais e vínculo pela visão que não enxerga administradores', () => {
+    expect(lerAmbiente(ler('webapp/webapp.env.modelo')).DB_CONTAS_PELA_VISAO).toBe('1');
+    expect(ler('mariadb/webapp-visoes.sql')).toMatch(
+      /VIEW `unificar_webapp_contas`[\s\S]*WHERE is_admin = 0[\s\S]*CHECK OPTION/,
+    );
+    expect(ler('mariadb/webapp-privilegios.txt')).toMatch(/^users\s+\S*UPDATE\(last_login_at\)\s+drizzle$/m);
+  });
+
+  it('pdf2-01: o modelo do webapp.env leva o teto de elementos do PDF', () => {
+    const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
+    expect(Number(env.PDF_ELEMENTOS_MAX)).toBeGreaterThan(0);
+    expect(ler('webapp/webapp.env.modelo')).not.toMatch(/≈ 600 páginas\)/);
+  });
+
+  it('pdf2-05: "pdf_ocupado" na conferência do gerador é tentar de novo, não versão quebrada', async () => {
+    const s = await servidorDeRespostas([
+      '{"ok":false,"erro":"pdf_ocupado"}',
+      '{"ok":true,"paginas":1,"ms":9}',
+    ]);
+    try {
+      expect(await conferir(s.url)).toBe(0);
+      expect(s.pedidos).toHaveLength(2);
+    } finally {
+      s.srv.close();
+    }
+    // gerador quebrado de verdade: reprova na primeira resposta, sem esperar
+    const q = await servidorDeRespostas(['{"ok":false,"erro":"pdf_indisponivel"}']);
+    try {
+      expect(await conferir(q.url)).toBe(1);
+      expect(q.pedidos).toHaveLength(1);
+    } finally {
+      q.srv.close();
+    }
+  }, 30_000);
 });

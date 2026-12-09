@@ -24,8 +24,13 @@ Wants=network-online.target
 # Sem Requires= do MariaDB e do Redis: se um deles reiniciar, a API responde
 # 503 no /healthz e volta sozinha (o pool e o ioredis reconectam), em vez de
 # ser derrubada junto. O Restart= abaixo cobre o resto.
-StartLimitIntervalSec=300
-StartLimitBurst=10
+# Sem teto de partidas (StartLimitIntervalSec=0): com o antigo teto de 10 em
+# 5 minutos, dez quedas provocadas de propósito (seg-08: um documento denso
+# esgotava o heap) deixavam a unit em "failed" e o /app fora do ar até
+# alguém intervir. As quedas conhecidas foram fechadas no código; se surgir
+# outra, a unit volta sempre, com espera crescente (RestartSteps abaixo), e
+# o journal mostra o laço.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -44,6 +49,8 @@ WorkingDirectory=@@WEBAPP_ATUAL@@/api
 ExecStart=@@NODE_BIN@@ --enable-source-maps --max-old-space-size=512 @@WEBAPP_ATUAL@@/api/dist/index.js
 Restart=on-failure
 RestartSec=3
+RestartSteps=5
+RestartMaxDelaySec=60
 # A API fecha o servidor e o navegador do PDF no SIGTERM (src/index.ts); o
 # que sobrar (um Chromium preso) é morto junto com o cgroup.
 TimeoutStopSec=20
@@ -59,7 +66,10 @@ SyslogIdentifier=unificar-webapp
 # aberto; pico de ~560 MB com 12 pedidos simultâneos de 50 páginas (fila e
 # concorrência do .env). Documento de texto puro enorme pesava muito mais
 # (~875 MB com 3 MB de texto): a API recusa antes de abrir o navegador acima
-# de PDF_HTML_MAX_MB (1,5 MB fora das imagens). MemoryHigh faz o kernel
+# de PDF_HTML_MAX_MB (1,5 MB fora das imagens) e de PDF_ELEMENTOS_MAX
+# elementos (o custo do Chromium é por elemento: uma tabela de 0,9 MB passava
+# do 1,5 GB — pdf2-01). Node e Chromium dividem este cgroup (pendência:
+# unit própria para o Chromium, piloto-intranet.md §11). MemoryHigh faz o kernel
 # apertar antes; MemoryMax é a parede (o OOM mata dentro do cgroup — o
 # renderizador, pelo OOMScoreAdjust abaixo). O PHP e o MariaDB ficam com o
 # resto dos 8 GB.

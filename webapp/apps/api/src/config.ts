@@ -68,6 +68,14 @@ const EsquemaAmbiente = z
     /** Teto de requisições por minuto e por IP no restante do contexto público. */
     RATE_LIMIT_PUBLIC_PER_MIN: z.coerce.number().int().positive().default(120),
 
+    /**
+     * Credenciais e vínculo das contas gravados pela visão
+     * unificar_webapp_contas, que não enxerga administradores (pdf2-04).
+     * Ligado em produção (o usuário do banco do Node não tem UPDATE nessas
+     * colunas de users); desligado nos testes e no desenvolvimento.
+     */
+    DB_CONTAS_PELA_VISAO: booleano.default(false),
+
     MOODLE_ENABLED: booleano.default(false),
     MOODLE_URL: z.string().default(''),
     MOODLE_SERVICE: z.string().default('moodle_mobile_app'),
@@ -115,7 +123,20 @@ const EsquemaAmbiente = z
      * paginar tudo, e um texto de 3 MB já levava o conjunto a ~875 MB.
      */
     PDF_HTML_MAX_MB: z.coerce.number().positive().default(1.5),
-    /** PDFs em andamento (gerando ou na fila) por pessoa: ninguém ocupa sozinho a fila de todos. */
+    /**
+     * Elementos do papel (tags), contados antes de abrir o navegador: o custo
+     * do Chromium depende da estrutura, não dos bytes — uma tabela de planilha
+     * de 0,9 MB (6 000 linhas × 10 colunas, 223 páginas) passava pelo teto de
+     * texto e levava o Chromium a ~1,6 GB (pdf2-01). Calibrado em ~20 KB de
+     * PSS por elemento no papel: 25 000 ≈ 500 MB por PDF, ~2 200 linhas de 10
+     * colunas ou ~25 000 parágrafos. Acima → 422 pdf_grande.
+     */
+    PDF_ELEMENTOS_MAX: z.coerce.number().int().positive().default(25_000),
+    /**
+     * PDFs em andamento (gerando ou na fila) por pessoa. Gerando ao mesmo
+     * tempo, no máximo min(PDF_POR_PESSOA, PDF_CONCORRENCIA − 1): sempre
+     * sobra uma vaga para os outros (seg-09/pdf2-02).
+     */
     PDF_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),
 
     // Páginas pesadas de documento (papel, cópia pública, editor) —

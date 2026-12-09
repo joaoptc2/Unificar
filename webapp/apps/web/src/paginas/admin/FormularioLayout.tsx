@@ -28,6 +28,7 @@ import { avisar } from '../../avisos';
 import { Carregando, FalhaAoCarregar, PaginaDeErro } from '../../componentes/Estados';
 import type { ContextoShell } from '../../componentes/Shell';
 import { podeLayouts } from '../../permissoes';
+import { TITULOS, useTituloDaTela } from '../../titulo';
 
 /** (float) do PHP: o número do começo do texto ("10.5pt" → 10.5; "x" → 0). */
 function floatPhp(v: string): number {
@@ -41,6 +42,7 @@ export function FormularioLayout() {
   const { me } = useOutletContext<ContextoShell>();
   const { id: param } = useParams();
   const id = param === undefined ? null : Number(param);
+  useTituloDaTela(id === null ? TITULOS.novoLayout : TITULOS.editarLayout);
   const pode = podeLayouts(me, id === null ? 'create' : 'edit');
   const consulta = useQuery({
     queryKey: ['layouts', 'formulario', id],

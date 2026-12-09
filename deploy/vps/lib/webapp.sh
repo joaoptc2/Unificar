@@ -162,23 +162,31 @@ privilegios_sql() {
 }
 
 # webapp_sql_privilegios LISTA BANCO USUARIO — imprime o SQL que deixa o
-# usuário com EXATAMENTE o que a lista diz: REVOKE ALL e um GRANT por linha.
-# Uma tabela "sql-opcional" que não existe neste banco é pulada (aviso);
-# uma "drizzle" que não existe é erro (o schema promete que ela existe).
+# usuário com EXATAMENTE o que a lista diz: as visões de webapp-visoes.sql
+# (ao lado da lista; pdf2-04), REVOKE ALL e um GRANT por linha. Uma tabela
+# "sql-opcional" que não existe neste banco é pulada (aviso); uma "drizzle"
+# que não existe é erro (o schema promete que ela existe); uma "visao" é
+# criada logo acima, no mesmo SQL.
 webapp_sql_privilegios() {
     local lista=$1 banco=$2 usuario=$3
     [[ -f $lista ]] || erro "lista de privilégios não encontrada: $lista"
     [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ && $usuario =~ ^[A-Za-z0-9_]{1,32}$ ]] || erro "banco/usuário inválidos"
+    local visoes
+    visoes=$(dirname -- "$lista")/webapp-visoes.sql
+    [[ -f $visoes ]] || erro "visões do usuário do Node não encontradas: $visoes"
     local existentes
     existentes=$(mariadb -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$banco'")
+    printf 'USE \x60%s\x60;\n' "$banco"
+    cat -- "$visoes"
+    printf '\n'
     printf "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '%s'@'localhost';\n" "$usuario"
     local tabela privs origem _resto
     while read -r tabela privs origem _resto; do
         [[ -z $tabela || $tabela == \#* ]] && continue
         [[ $tabela =~ ^[a-z0-9_]+$ ]] || erro "nome de tabela inválido na lista: $tabela"
-        [[ $origem == drizzle || $origem == sql-opcional ]] || erro "origem inválida para $tabela: $origem"
+        [[ $origem == drizzle || $origem == sql-opcional || $origem == visao ]] || erro "origem inválida para $tabela: $origem"
         [[ $privs == - ]] && continue
-        if ! grep -qxF -- "$tabela" <<<"$existentes"; then
+        if [[ $origem != visao ]] && ! grep -qxF -- "$tabela" <<<"$existentes"; then
             if [[ $origem == sql-opcional ]]; then
                 aviso "tabela $tabela não existe em $banco (módulo não instalado): sem privilégio nela"
                 continue
@@ -275,15 +283,24 @@ webapp_esperar_saude() {
     return 1
 }
 
-# webapp_conferir_pdf URL — o gerador de PDF da versão no ar abre o Chromium e
-# gera uma página (/app/api/healthz/pdf, só no loopback). Até 40 s: o
-# primeiro PDF carrega o playwright-core e abre o navegador.
+# webapp_conferir_pdf URL [TENTATIVAS] — o gerador de PDF da versão no ar abre
+# o Chromium e gera uma página (/app/api/healthz/pdf, só no loopback). Até
+# 40 s por tentativa: o primeiro PDF carrega o playwright-core e abre o
+# navegador. A conferência tem vaga própria, fora da fila dos documentos
+# (pdf2-05); "pdf_ocupado" (outra conferência ao mesmo tempo) é tentar de
+# novo, não gerador quebrado — só pdf_indisponivel, pdf_demorou ou nenhuma
+# resposta reprovam (antes, com as vagas tomadas por documentos, o
+# publicar.sh voltava o link de uma versão saudável).
 webapp_conferir_pdf() {
-    local url=$1 corpo
-    corpo=$(curl -sS --noproxy '*' --max-time 40 "$url" 2>&1 || true)
-    if [[ $corpo == *'"ok":true'* ]]; then
-        return 0
-    fi
+    local url=$1 tentativas=${2:-6} corpo i
+    for ((i = 1; i <= tentativas; i++)); do
+        corpo=$(curl -sS --noproxy '*' --max-time 40 "$url" 2>&1 || true)
+        if [[ $corpo == *'"ok":true'* ]]; then
+            return 0
+        fi
+        [[ $corpo == *'"pdf_ocupado"'* && $i -lt $tentativas ]] || break
+        sleep 5
+    done
     printf '    gerador de PDF: %s\n' "${corpo:-sem resposta}" >&2
     return 1
 }

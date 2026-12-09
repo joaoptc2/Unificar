@@ -84,6 +84,81 @@ function* urlsDeImagem(html: string): Generator<UrlDeImagem> {
   }
 }
 
+/** As cinco entidades do XML e as numéricas, como o parser de XML do Chromium as lê. */
+function decodificarXml(t: string): string {
+  return t.replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos);/gi, (todo, e: string) => {
+    const ent = e.toLowerCase();
+    if (ent.startsWith('#x')) return codigo(parseInt(ent.slice(2), 16), todo);
+    if (ent.startsWith('#')) return codigo(parseInt(ent.slice(1), 10), todo);
+    return { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }[ent] ?? todo;
+  });
+}
+
+function codigo(n: number, original: string): string {
+  return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : original;
+}
+
+/** A única URL data: aceita dentro de um SVG: imagem raster em base64 limpo. */
+const DATA_RASTER = /^data:image\/(png|jpe?g|gif|webp);base64,([a-z0-9+/=\s]+)$/i;
+const HREF = /(?:^|[\s"'])(?:xlink:)?href\s*=\s*(["'])([\s\S]*?)\1/gi;
+
+/**
+ * SVG embutido (seg-11): o SVG é rasterizado no tamanho exibido, mas o que
+ * ele REFERENCIA não — um PNG de 400 MP dentro de um SVG de 10×10, escondido
+ * pelo base64 de fora, passava pela conferência e levava a árvore da API a
+ * ~4,6 GB. Lido como o Chromium o lê (UTF-8, entidades do XML decodificadas),
+ * o SVG só passa se:
+ *  - não tiver DTD (<!DOCTYPE/<!ENTITY: entidades próprias escondem texto),
+ *    barra invertida (escapes de CSS), outra codificação que não UTF-8, nem
+ *    <foreignObject>/<iframe>/<object>/<embed>;
+ *  - todo href for interno (#id) ou uma imagem raster em base64 limpo — e
+ *    essas imagens contam nos megapixels como as de fora;
+ *  - todo url() for interno (url(#id)) e não houver nenhum outro "data:".
+ * Devolve os megapixels das imagens de dentro.
+ */
+function conferirSvg(bytes: Buffer, limites: LimitesImagens): number {
+  if (
+    bytes.includes(0) ||
+    (bytes[0] === 0xfe && bytes[1] === 0xff) ||
+    (bytes[0] === 0xff && bytes[1] === 0xfe)
+  ) {
+    throw new ErroPdf('imagens');
+  }
+  const cru = bytes.toString('utf8');
+  const decl = /^\s*<\?xml[^>]*encoding\s*=\s*["']([^"']*)["']/i.exec(cru);
+  if (decl && !/^(utf-?8|us-ascii)$/i.test(decl[1]!.trim())) throw new ErroPdf('imagens');
+  const texto = decodificarXml(cru);
+  const baixo = texto.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+  if (/<!doctype|<!entity|\\|<foreignobject|<iframe|<object|<embed|@import/.test(baixo)) {
+    throw new ErroPdf('imagens');
+  }
+  for (const m of baixo.matchAll(/url\s*\(\s*(['"]?)\s*(.)/g)) {
+    if (m[2] !== '#') throw new ErroPdf('imagens');
+  }
+  let mp = 0;
+  let datasAceitas = 0;
+  for (const m of texto.matchAll(HREF)) {
+    const valor = m[2]!.trim();
+    if (valor.startsWith('#')) continue;
+    const d = DATA_RASTER.exec(valor);
+    if (!d) throw new ErroPdf('imagens');
+    datasAceitas++;
+    const imagem = Buffer.from(d[2]!.replace(ESPACO_ASCII, ''), 'base64');
+    let medida: number;
+    try {
+      const dim = imageSize(imagem);
+      medida = ((dim.width ?? 0) * (dim.height ?? 0)) / 1_000_000;
+    } catch {
+      throw new ErroPdf('imagens');
+    }
+    if (medida > limites.megapixelsPorImagem) throw new ErroPdf('imagens');
+    mp += medida;
+  }
+  // qualquer "data:" fora de um href aceito (no texto, num estilo, num atributo qualquer)
+  if ((baixo.match(/data:/g) ?? []).length !== datasAceitas) throw new ErroPdf('imagens');
+  return mp;
+}
+
 /**
  * O tamanho do texto FORA dos corpos das imagens data: (em caracteres), sem
  * decodificar nada: a mesma medida de `bytesFora`, barata o bastante para o
@@ -134,8 +209,11 @@ export function conferirImagens(
     if (bytes.length === 0) continue; // nada a decodificar
     imagens++;
     if (svg) {
-      // SVG é rasterizado no tamanho exibido: o risco é o tamanho do texto.
+      // O SVG em si é rasterizado no tamanho exibido; o risco é o tamanho do
+      // texto e o que ele embute (seg-11).
       if (bytes.length > SVG_BYTES_MAX) throw new ErroPdf('imagens');
+      total += conferirSvg(bytes, limites);
+      if (total > limites.megapixelsNoTotal) throw new ErroPdf('imagens');
       continue;
     }
     let mp: number;

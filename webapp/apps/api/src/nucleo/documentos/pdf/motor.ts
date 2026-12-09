@@ -16,7 +16,14 @@
  *    com SIGKILL; o trabalho abandonado confere o prazo a cada passo e fecha
  *    o próprio contexto (achado pdf-02: um navegador travado ficava como o
  *    atual e todo PDF seguinte esperava o prazo inteiro);
- *  - fila FIFO com espera máxima; páginas e tamanho máximos na saída;
+ *  - fila com espera máxima e no máximo `gerandoPorPessoa` vagas gerando por
+ *    pessoa (seg-09/pdf2-02: com o teto por pessoa igual ao número de vagas,
+ *    uma pessoa ocupava as duas e os outros recebiam 503);
+ *  - páginas: a altura do documento é medida ANTES de imprimir (seg-10: 37
+ *    bytes de '<div style="height:3000000mm">' seguravam uma vaga pelos 20 s
+ *    do prazo, com ~725 MB, e o teto de páginas só era conferido depois de
+ *    imprimir tudo) e a impressão para na página paginasMax + 1 (pageRanges);
+ *    tamanho máximo na saída;
  *  - contexto novo por PDF (sem cookie, cache ou armazenamento comum) e
  *    navegador reciclado a cada N PDFs, ao cair ou ocioso;
  *  - sandbox do Chromium ligado (PDF_SEM_SANDBOX só fora de produção).
@@ -43,6 +50,11 @@ export interface OpcoesMotorPdf {
   /** Executável do Chromium; '' = o do playwright-core (PLAYWRIGHT_BROWSERS_PATH). */
   executavel: string;
   concorrencia: number;
+  /**
+   * Vagas que uma mesma pessoa pode ocupar gerando ao mesmo tempo: no máximo
+   * concorrência − 1 (e pelo menos 1), para sempre sobrar uma para os outros.
+   */
+  gerandoPorPessoa: number;
   filaMax: number;
   esperaMaxMs: number;
   tempoMaxMs: number;
@@ -56,6 +68,12 @@ export interface OpcoesMotorPdf {
 export interface PedidoPdf {
   /** HTML completo do papel, já com a CSP no <meta> e as imagens do layout em data:. */
   html: string;
+  /**
+   * Tamanho da página em mm (a geometria do papel). Com ele, a altura do
+   * documento é medida antes de imprimir e o pedido é recusado (pdf_grande)
+   * se nem a conta por baixo cabe em paginasMax páginas.
+   */
+  pagina?: { larguraMm: number; alturaMm: number };
   /** Código do passo "promover" (scriptPromover), executado depois do load. */
   promover: string;
   /** Metadados: título do documento e Creator (nome da organização). */
@@ -108,10 +126,14 @@ const ARGUMENTOS = [
   '--disable-features=Translate,MediaRouter,OptimizationHints',
 ];
 
+/** Milímetros → pixels CSS (96 por polegada), a conta do Chromium. */
+const PX_POR_MM = 96 / 25.4;
+
 export function opcoesDoMotorPdf(c: Config): OpcoesMotorPdf {
   return {
     executavel: c.PDF_CHROMIUM_PATH,
     concorrencia: c.PDF_CONCORRENCIA,
+    gerandoPorPessoa: Math.max(1, Math.min(c.PDF_POR_PESSOA, c.PDF_CONCORRENCIA - 1)),
     filaMax: c.PDF_FILA_MAX,
     esperaMaxMs: c.PDF_ESPERA_MAX_MS,
     tempoMaxMs: c.PDF_TEMPO_MAX_MS,
@@ -123,10 +145,32 @@ export function opcoesDoMotorPdf(c: Config): OpcoesMotorPdf {
   };
 }
 
+/** Quem pede o PDF: a pessoa (vagas por pessoa) ou a conferência de saúde (vaga própria). */
+export interface QuemPede {
+  /** Chave da pessoa ("pessoa:<id>"); sem ela, o pedido não conta para ninguém. */
+  chave?: string;
+  /**
+   * /healthz/pdf (pdf2-05): fora das vagas e da fila dos documentos — uma
+   * página só, uma conferência por vez. Antes, com as vagas tomadas, a
+   * conferência esperava 10 s na fila, respondia pdf_ocupado e o publicar.sh
+   * voltava o link de uma versão saudável.
+   */
+  saude?: boolean;
+}
+
+interface NaFila {
+  chave: string | undefined;
+  liberar: () => void;
+  desistir: () => void;
+}
+
 export class MotorPdf {
   private atual: Instancia | null = null;
   private ativos = 0;
-  private readonly fila: { liberar: () => void; desistir: () => void }[] = [];
+  private readonly fila: NaFila[] = [];
+  /** Vagas gerando por pessoa. */
+  private readonly gerandoPor = new Map<string, number>();
+  private saudeEmCurso = false;
   private timerOcioso: NodeJS.Timeout | null = null;
   private encerrado = false;
 
@@ -151,15 +195,26 @@ export class MotorPdf {
     return this.ativos >= this.o.concorrencia && this.fila.length >= this.o.filaMax;
   }
 
-  private async vaga(): Promise<void> {
+  /** A pessoa ainda pode ocupar mais uma vaga gerando? */
+  private podeGerar(chave: string | undefined): boolean {
+    return chave === undefined || (this.gerandoPor.get(chave) ?? 0) < this.o.gerandoPorPessoa;
+  }
+
+  private ocupar(chave: string | undefined): void {
+    this.ativos++;
+    if (chave !== undefined) this.gerandoPor.set(chave, (this.gerandoPor.get(chave) ?? 0) + 1);
+  }
+
+  private async vaga(chave: string | undefined): Promise<void> {
     if (this.encerrado) throw new ErroPdf('indisponivel');
-    if (this.ativos < this.o.concorrencia) {
-      this.ativos++;
+    if (this.ativos < this.o.concorrencia && this.podeGerar(chave)) {
+      this.ocupar(chave);
       return;
     }
     if (this.fila.length >= this.o.filaMax) throw new ErroPdf('ocupado');
     await new Promise<void>((resolver, rejeitar) => {
-      const item = {
+      const item: NaFila = {
+        chave,
         liberar: () => {
           clearTimeout(timer);
           resolver();
@@ -173,13 +228,32 @@ export class MotorPdf {
       }, this.o.esperaMaxMs);
       this.fila.push(item);
     });
-    // a vaga foi passada adiante por soltar(): ativos não muda
+    // a vaga foi ocupada em nome deste pedido por despachar()
   }
 
-  private soltar(): void {
-    const proximo = this.fila.shift();
-    if (proximo) proximo.liberar();
-    else this.ativos--;
+  private soltar(chave: string | undefined): void {
+    this.ativos--;
+    if (chave !== undefined) {
+      const n = (this.gerandoPor.get(chave) ?? 1) - 1;
+      if (n <= 0) this.gerandoPor.delete(chave);
+      else this.gerandoPor.set(chave, n);
+    }
+    this.despachar();
+  }
+
+  /**
+   * Passa as vagas livres aos primeiros da fila que ainda podem gerar: quem
+   * já está no teto de vagas espera a própria vaga soltar, e quem chegou
+   * depois, de outra pessoa, passa na frente.
+   */
+  private despachar(): void {
+    while (this.ativos < this.o.concorrencia) {
+      const i = this.fila.findIndex((item) => this.podeGerar(item.chave));
+      if (i < 0) return;
+      const [item] = this.fila.splice(i, 1);
+      this.ocupar(item!.chave);
+      item!.liberar();
+    }
   }
 
   private lancar(): Instancia {
@@ -267,14 +341,25 @@ export class MotorPdf {
    * erro dela (documento inexistente, sem permissão, imagens grandes) sai
    * como veio, e a vaga é devolvida.
    */
-  async gerar(p: PedidoPdf | (() => Promise<PedidoPdf>)): Promise<ResultadoPdf> {
+  async gerar(p: PedidoPdf | (() => Promise<PedidoPdf>), quem: QuemPede = {}): Promise<ResultadoPdf> {
     const t0 = Date.now();
-    await this.vaga();
+    const { chave, saude = false } = quem;
+    if (saude) {
+      if (this.encerrado) throw new ErroPdf('indisponivel');
+      if (this.saudeEmCurso) throw new ErroPdf('ocupado');
+      this.saudeEmCurso = true;
+    } else {
+      await this.vaga(chave);
+    }
+    const devolverVaga = () => {
+      if (saude) this.saudeEmCurso = false;
+      else this.soltar(chave);
+    };
     let pedido: PedidoPdf;
     try {
       pedido = typeof p === 'function' ? await p() : p;
     } catch (erro) {
-      this.soltar();
+      devolverVaga();
       throw erro;
     }
     const inst = this.obter();
@@ -298,6 +383,15 @@ export class MotorPdf {
           offline: true,
           serviceWorkers: 'block',
           acceptDownloads: false,
+          // a largura da página: a altura medida antes de imprimir é a da impressão
+          ...(pedido.pagina
+            ? {
+                viewport: {
+                  width: Math.max(1, Math.round(pedido.pagina.larguraMm * PX_POR_MM)),
+                  height: Math.max(1, Math.round(pedido.pagina.alturaMm * PX_POR_MM)),
+                },
+              }
+            : {}),
         });
         estado.contexto = ctx;
         await conferirPrazo(ctx);
@@ -307,11 +401,25 @@ export class MotorPdf {
         });
         const pagina = await ctx.newPage();
         await conferirPrazo(ctx);
+        await pagina.emulateMedia({ media: 'print' });
         await pagina.setContent(pedido.html, { waitUntil: 'load', timeout: this.o.tempoMaxMs });
         await conferirPrazo(ctx);
         await pagina.evaluate(pedido.promover);
         await conferirPrazo(ctx);
-        return pagina.pdf({ preferCSSPageSize: true, printBackground: true });
+        if (pedido.pagina) {
+          // seg-10: a conta por baixo (altura do documento ÷ altura da folha)
+          // já passa do teto → recusa sem imprimir nada.
+          const altura = Number(await pagina.evaluate('document.documentElement.scrollHeight'));
+          const folhaPx = pedido.pagina.alturaMm * PX_POR_MM;
+          if (folhaPx > 0 && Math.floor(altura / folhaPx) > this.o.paginasMax) throw new ErroPdf('grande');
+          await conferirPrazo(ctx);
+        }
+        return pagina.pdf({
+          preferCSSPageSize: true,
+          printBackground: true,
+          // e, se a conta por baixo errar, a impressão para logo depois do teto
+          pageRanges: `1-${this.o.paginasMax + 1}`,
+        });
       })();
       let timer: NodeJS.Timeout | undefined;
       const prazo = new Promise<never>((_r, rejeitar) => {
@@ -361,7 +469,7 @@ export class MotorPdf {
         if (!fechou) inst.aposentada = true;
       }
       this.devolver(inst);
-      this.soltar();
+      devolverVaga();
     }
   }
 
