@@ -676,8 +676,15 @@ function _documents_collect_form($existing = null) {
         $data['confidentiality'] = 'internal';
     }
 
-    if ($is_controlled && $data['expiration_date'] && strtotime($data['expiration_date'])) {
-        $data['next_review_date'] = date('Y-m-d', strtotime("+{$data['review_interval_months']} months", strtotime($data['expiration_date'])));
+    // Próxima revisão = validade + N meses de CALENDÁRIO (regra do D1/D2): se o
+    // dia não existe no mês de destino, fica no último dia dele. O "+N months"
+    // do strtotime transbordava: 31/08 + 6 meses dava 02 ou 03/03 em vez de
+    // 28 ou 29/02. A data é normalizada como na validação
+    // (_documents_validade_normalizada), para "2027-8-31" continuar tendo
+    // próxima revisão; a validade que ela recusa não chega a ser gravada.
+    if ($is_controlled && $data['expiration_date']
+        && ($validade = _documents_validade_normalizada($data['expiration_date'])) !== null) {
+        $data['next_review_date'] = Core\Datas::somarMeses($validade, (int) $data['review_interval_months']);
     }
 
     // ── Escrito no sistema (editor com layouts do hospital) ─────────────────
@@ -717,13 +724,31 @@ function _documents_collect_form($existing = null) {
     return $data;
 }
 
+/**
+ * Validade do documento como 'AAAA-MM-DD', normalizada pelo mesmo strtotime
+ * que a tela sempre aceitou ("2027-8-31" → "2027-08-31"), ou null quando não é
+ * uma data com ano a partir de 1. O strtotime de "0000-00-00" (e de qualquer
+ * data do ano 0) dá um timestamp NEGATIVO, que passava no "!strtotime(...)" da
+ * validação: o documento era gravado com validade 0000-00-00 e uma próxima
+ * revisão que a regra de meses de calendário (Core\Datas) não calcula. Agora
+ * a tela recusa ("Data de validade inválida."); toda validade aceita tem
+ * próxima revisão. O ano digitado com 2 dígitos (0027, família do D11)
+ * continua aceito: seção 7.5 de docs/correcoes-datas-producao.md.
+ */
+function _documents_validade_normalizada(string $validade): ?string {
+    $ts = strtotime($validade);
+    if ($ts === false) return null;
+    $dia = date('Y-m-d', $ts);
+    return Core\Datas::dia($dia) !== null ? $dia : null;
+}
+
 function _documents_validate(array $data) {
     $errors = [];
     if (empty($data['title']))    $errors[] = 'Título é obrigatório.';
     if (empty($data['category'])) $errors[] = 'Categoria é obrigatória.';
     if ($data['is_controlled']) {
-        if (empty($data['expiration_date']))          $errors[] = 'Data de validade é obrigatória para documentos controlados.';
-        elseif (!strtotime($data['expiration_date'])) $errors[] = 'Data de validade inválida.';
+        if (empty($data['expiration_date'])) $errors[] = 'Data de validade é obrigatória para documentos controlados.';
+        elseif (_documents_validade_normalizada((string) $data['expiration_date']) === null) $errors[] = 'Data de validade inválida.';
     }
     if ($data['source'] === 'editor') {
         if (trim(strip_tags((string) $data['content_html'])) === '' && strpos((string) $data['content_html'], '<img') === false) {

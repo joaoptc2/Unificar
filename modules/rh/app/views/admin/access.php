@@ -5,14 +5,21 @@ $actUrl = fn (string $a) => core_admin_url('rh', 'access', ['action' => $a]);
 ?>
 <div class="page-header">
     <h1 class="h5"><i class="bi bi-person-lock me-2"></i>Acessos dos funcionários</h1>
-    <?php if ($canManage && $without > 0): ?>
-        <form method="POST" action="<?= $actUrl('create_all') ?>">
-            <?= Csrf::field() ?>
-            <button type="submit" class="btn btn-primary btn-sm"
-                    data-confirm="Criar o acesso padrão (login = CPF, senha = data de nascimento) para <?= (int)$without ?> funcionário(s) sem login?">
-                <i class="bi bi-people-fill me-1"></i> Criar acessos padrão para todos sem login (<?= (int)$without ?>)
-            </button>
-        </form>
+    <?php if ($canManage): ?>
+        <div class="d-flex flex-wrap gap-2">
+            <?php if ($without > 0): ?>
+                <form method="POST" action="<?= $actUrl('create_all') ?>">
+                    <?= Csrf::field() ?>
+                    <button type="submit" class="btn btn-primary btn-sm"
+                            data-confirm="Criar o acesso padrão (login = CPF, senha = data de nascimento) para <?= (int)$without ?> funcionário(s) sem login?">
+                        <i class="bi bi-people-fill me-1"></i> Criar acessos padrão para todos sem login (<?= (int)$without ?>)
+                    </button>
+                </form>
+            <?php endif; ?>
+            <a href="<?= $actUrl('reenvio') ?>" class="btn btn-outline-warning btn-sm" title="Mostra quantas contas serão redefinidas antes de confirmar">
+                <i class="bi bi-key-fill me-1"></i> Reenviar a senha padrão (CPF + nascimento)
+            </a>
+        </div>
     <?php endif; ?>
 </div>
 

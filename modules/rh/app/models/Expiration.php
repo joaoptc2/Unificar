@@ -52,9 +52,13 @@ class Expiration extends Model
     }
 
     /**
-     * Vencimentos por mês nos próximos N meses (para gráfico de linha).
+     * Vencimentos por mês de $from (inclusive) até $until (exclusive), datas
+     * 'AAAA-MM-DD' (para o gráfico de linha do painel). A faixa vem de quem
+     * monta os rótulos (Core\Datas::meses/faixa), para os dois baterem; antes
+     * era CURDATE() + N meses do banco, que ia até o meio do 7º mês e não
+     * acompanhava os rótulos.
      */
-    public static function upcomingByMonth(int $months = 6): array
+    public static function upcomingByMonth(string $from, string $until): array
     {
         $stmt = self::db()->prepare(
             "SELECT DATE_FORMAT(ex.expiry_date, '%Y-%m') AS ym,
@@ -62,12 +66,11 @@ class Expiration extends Model
              FROM rh_expirations ex
              JOIN rh_employees e ON ex.employee_id = e.id
              WHERE e.status = 'ativo'
-               AND ex.expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? MONTH)
+               AND ex.expiry_date >= ? AND ex.expiry_date < ?
              GROUP BY ym
              ORDER BY ym ASC"
         );
-        $stmt->bindValue(1, $months, PDO::PARAM_INT);
-        $stmt->execute();
+        $stmt->execute([$from, $until]);
         return $stmt->fetchAll();
     }
 }

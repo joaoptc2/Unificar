@@ -51,12 +51,17 @@ $availability = ($mtbfVal > 0 && $mttrVal > 0)
     ? round(($mtbfVal * 24) / (($mtbfVal * 24) + $mttrVal) * 100, 1)
     : 100;
 
+// "Últimos 6 meses" = os 5 anteriores e o atual, do dia 1 (a mesma faixa do
+// gráfico do painel). Antes era NOW() - 6 meses: a tabela mostrava 7 linhas,
+// a primeira com só parte do mês (em 31/03, só o que foi aberto de 30/09 às
+// tantas horas em diante).
+[$mesIni, $mesFim] = Core\Datas::faixa(Core\Datas::meses(-5, 0));
 $osByMonth = db()->prepare("
     SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, COUNT(*) AS total
-    FROM man_service_orders WHERE hospital_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+    FROM man_service_orders WHERE hospital_id = ? AND created_at >= ? AND created_at < ?
     GROUP BY DATE_FORMAT(created_at, '%Y-%m') ORDER BY month
 ");
-$osByMonth->execute([$hid]);
+$osByMonth->execute([$hid, $mesIni, $mesFim]);
 $osByMonth = $osByMonth->fetchAll();
 
 $osByType = db()->prepare("SELECT type, COUNT(*) AS total FROM man_service_orders WHERE hospital_id = ? GROUP BY type");

@@ -17,7 +17,7 @@ são todas somente leitura.
 |---|---|---|
 | [L1](analise-comportamentos-legado.md#login-primeiro-acesso-oraculo) | Conta de primeiro acesso: da 4ª tentativa em diante, mensagem própria ("Muitas tentativas nesta conta de primeiro acesso...") em 4 ms | "Credenciais inválidas.", no tempo de uma senha errada — com o Moodle ligado, inclusive a ida ao Moodle (medido com um Moodle de 150 ms: 349–373 ms, como a senha errada). O limite de 3 continua: quem acerta a data depois de 3 erros também recebe "Credenciais inválidas." |
 | [L2](analise-comportamentos-legado.md#login-desativado-confirma-senha) | Conta desativada com a senha certa: "Usuário desativado. Procure o administrador." | "Credenciais inválidas." (pelo Moodle também, e a falha passa a contar), no tempo de uma senha errada, também com o Moodle ligado |
-| [L10](analise-comportamentos-legado.md#login-oraculo-tempo-existencia) | Login inexistente respondia em ~3 ms; existente em ~210 ms | Os dois em ~210 ms (bcrypt contra um hash descartável). Conta com hash de outro custo (as migradas dos sistemas antigos, custo 10, ~55 ms) tem o hash regravado com custo 12 no primeiro login certo; até lá ainda responde mais rápido (bloco 6 do SQL conta quantas faltam) |
+| [L10](analise-comportamentos-legado.md#login-oraculo-tempo-existencia) | Login inexistente respondia em ~3 ms; existente em ~210 ms | Os dois em ~210 ms (bcrypt contra um hash descartável). Conta com hash de outro custo (as migradas dos sistemas antigos, custo 10, ~55 ms) tem o hash regravado com custo 12 no primeiro login certo; até lá ainda responde mais rápido (bloco 6 do SQL conta quantas faltam). Decisão de 09/12/2026: reenvio em massa da senha padrão às contas de funcionários, que regrava todas com custo 12 de uma vez (§5) |
 | Tela de login | — | Texto fixo, igual para todos: "Não consegue entrar? Depois de algumas tentativas erradas, o acesso fica bloqueado por alguns minutos. Se continuar sem conseguir, procure o RH." |
 | [L3](analise-comportamentos-legado.md#login-sucesso-zera-falhas-do-ip) / [L8](analise-comportamentos-legado.md#login-ip-compartilhado-bloqueia-todos) | Login certo apagava as falhas do IP; 5 falhas no IP do hospital bloqueavam todos por 15 min | O login certo apaga só as falhas da própria conta. O IP tem teto próprio (`security.login_max_attempts_ip`, padrão 100) e pode ter IPs/redes isentos (`security.login_ip_exempt`) |
 | [L4](analise-comportamentos-legado.md#login-contadores-email-usuario-separados) | Usuário e e-mail da mesma pessoa contavam separado (5 + 5) | Um contador por conta (5 no total, 3 na conta de primeiro acesso) |
@@ -160,28 +160,152 @@ minutos. A etapa 1 publica com teto alto (100) justamente para medir:
 Sinal de que o teto está baixo demais: vários funcionários do hospital
 recebendo "Muitas tentativas" ao mesmo tempo com a senha certa.
 
-## 5. Depois de publicar: hashes de outro custo (L10)
+## 5. Depois de publicar: hashes de outro custo (L10) e reenvio da senha padrão
 
 O login certo regrava com custo 12 o hash de quem ainda tem outro custo
 (as contas migradas dos sistemas antigos), sem mudar a senha nem derrubar
 sessões. Rodar o bloco 6 de `sql/consultas/login-producao.sql` de vez em
-quando: a linha `$2y$10$` deve diminuir. As contas que sobrarem ali por meses
-são de quem não entra mais; avaliar com o RH se devem ser desativadas.
+quando: a linha `$2y$10$` deve diminuir.
 
-**Decisão pendente do dono (resíduo do L10).** Até o primeiro login certo de
-cada pessoa, a senha errada numa conta `$2y$10$` responde em ~55-60 ms,
-contra ~200-225 ms do login inexistente (medido na verificação de
-07/12/2026): de fora ainda dá para saber que essas contas existem. Ficou
-assim (opção a) porque fechar muda o tempo de resposta de todo login dessas
-contas e não foi aprovado. Opções:
+**O resíduo.** Até o primeiro login certo de cada pessoa, a senha errada numa
+conta `$2y$10$` responde em ~50-60 ms, contra ~200 ms do login inexistente:
+de fora ainda dá para saber que essas contas existem (medido em 07/12/2026 e
+de novo em 09/12/2026 com o PHP vivo: 51 ms contra 193 ms, razão 0,26). As
+opções eram (a) aceitar e esperar as pessoas entrarem, (b) completar o tempo
+com verificações extras em todo login dessas contas, (c) exigir a troca de
+senha com o RH.
 
-- (a) aceitar o resíduo, que some sozinho conforme as pessoas entram
-  (acompanhar pelo bloco 6) — o que está publicado;
-- (b) fechar já: quando o custo do hash gravado for menor que 12, completar
-  o tempo com verificações contra um hash descartável do mesmo custo (três de
-  custo 10 ≈ uma de custo 12), no PHP e no app novo;
-- (c) para as contas que sobrarem no bloco 6 por meses, desativar ou exigir
-  troca de senha com o RH.
+**Decisão do dono (09/12/2026), opção (c) para todos de uma vez:** "As senhas
+vamos reenviar, mantendo a mesma lógica de cpf e data de nascimento." Cada
+conta de funcionário recebe de novo a senha padrão (usuário = CPF só com
+dígitos, senha = data de nascimento `ddmmaaaa`, troca obrigatória no primeiro
+acesso), gravada com custo 12. O resíduo some para essas contas na hora: depois
+do reenvio, a senha errada numa conta redefinida levou 197 ms, o mesmo do login
+inexistente (razão 1,00), no teste
+`webapp/apps/api/test/diferencial/php-senhas-reenvio.test.ts`.
+
+> **Atenção:** entre o reenvio e o primeiro acesso de cada pessoa, a senha
+> dela é a **data de nascimento**. Quem souber o CPF e a data de nascimento de
+> alguém entra na conta antes dela (e é obrigado a trocar a senha, o que tira a
+> conta da pessoa). Por isso: avisar as pessoas no mesmo dia do reenvio e
+> acompanhar quem ainda não trocou (passo 5).
+
+As defesas do primeiro acesso, que já existiam e continuam valendo:
+
+- **teto de 3 falhas por conta com troca pendente** (`TETO_PRIMEIRO_ACESSO`
+  em `core/src/Auth.php`): depois de 3 senhas erradas em 15 minutos, até a
+  senha certa recebe "Credenciais inválidas." até a janela passar, no mesmo
+  tempo de uma senha errada; o limite comum (5 por conta) e o teto do IP
+  também valem. A tela de login diz a todos, em texto fixo, para procurar o RH
+  se continuar sem conseguir;
+- **troca obrigatória**: com a senha padrão, a pessoa só alcança a tela
+  "Senha e verificação em duas etapas" até definir uma senha nova (o bloqueio
+  vale para toda rota autenticada, inclusive a Administração, e no app novo,
+  que mostra a mesma troca obrigatória);
+- quem já usa a verificação em duas etapas continua precisando do código.
+
+### 5.1 O que o reenvio faz e quem fica de fora
+
+Aba **Administração > RH > Acessos dos funcionários > "Reenviar a senha padrão
+(CPF + nascimento)"** (mesma permissão do "Criar acessos padrão para todos":
+*Criar / redefinir acessos padrão*), ou `php scripts/senhas-reenviar.php`.
+Os dois usam a mesma regra (`EmployeeAccess::planoReenvio`) e o bloco 7b do
+SQL a repete. Antes de executar, a tela mostra quantas contas serão
+redefinidas e quantas ficam de fora, por motivo; quem tem a permissão vê
+também os nomes (para avisar). Para executar, digita-se `REENVIAR`; se a
+contagem mudou desde que a prévia foi aberta, nada é gravado. Tudo numa
+transação: ou todas as contas, ou nenhuma. Cada conta redefinida tem as
+sessões abertas encerradas e um registro `employee_access.reset` na auditoria
+(com `origem: reenvio_em_massa`); o reenvio inteiro, um
+`employee_access.reset_bulk` só com contagens. Se o banco falhar no meio, a
+tela mostra "Falha ao gravar: nenhuma senha foi alterada…" e registra no
+`php_errors.log` só a classe do erro, o SQLSTATE e o local (nunca a mensagem
+do banco, que pode trazer valores da linha); o script mostra "Falhou, nada foi
+gravado:" com o mesmo resumo (classe, SQLSTATE e local, também sem a mensagem
+do banco). Nos dois casos a transação foi desfeita.
+
+Se a conta de **quem executa** está na lista (um operador do RH vinculado a
+funcionário, em geral em "todas as contas"), a prévia avisa. Ao confirmar, a
+sessão dele continua e o sistema pede na hora a senha nova dele; o aviso com o
+resultado aparece quando ele volta à aba do RH.
+
+- **Escopo padrão (recomendado):** contas vinculadas a funcionário ativo cujo
+  hash não é bcrypt de custo 12 (o resíduo do L10), mais as vinculadas sem
+  senha local que não são do Moodle. Custo 12 é `$2y$12$` (o que o sistema
+  grava) e também `$2a$12$` e `$2b$12$` (contas migradas de outros sistemas):
+  o mesmo algoritmo e o mesmo custo, sem o resíduo de tempo, por isso ficam de
+  fora como `ja_custo_12` (o login certo as regrava como `$2y$12$`, sem mudar a
+  senha). No bloco 7a os três prefixos aparecem em linhas separadas.
+- **Todas as contas de funcionários ativos** (opção explícita na tela,
+  `--todos` no script): reenvio geral. Quem já trocou a senha também volta
+  para a data de nascimento.
+
+Ficam **sempre** de fora:
+
+| Motivo (tela / script / bloco 7b) | O que fazer |
+|---|---|
+| Administradores globais (`administrador`: "Administrador global" marcado em Administração > Usuários) | Senha de administrador não pode ser a data de nascimento: cada um troca a própria senha em "Senha e 2FA" (as que ainda estão em `$2y$10$` aparecem no bloco 7a) |
+| Contas anonimizadas pela LGPD (`conta_anonimizada`) e desativadas (`conta_inativa`) | Nada: não entram |
+| Funcionário desligado (`funcionario_desligado`) | Nada |
+| Funcionário afastado (`funcionario_afastado`) | Redefinir na ficha do funcionário quando voltar |
+| Conta só do Moodle, sem senha do portal (`conta_so_moodle`) | Nada: entra pelo Moodle |
+| Login diferente do CPF (`login_diferente_do_cpf`) | O aviso "usuário = CPF" não serviria: redefinir na ficha e dizer à pessoa qual é o login dela |
+| Sem data de nascimento válida (`sem_nascimento_valido`): vazia, 0000-00-00, mais de 100 ou menos de 14 anos (1900-01-01 de preenchimento, a data de admissão no lugar da de nascimento) | Corrigir o cadastro e "Redefinir senha" na ficha. O reenvio nunca usa o CPF como senha |
+| Senha já com custo 12, o do formato atual (`ja_custo_12`, só no escopo padrão): `$2y$12$`, `$2a$12$` ou `$2b$12$` | Nada (entram com "todas as contas") |
+
+Quem não é administrador global entra no reenvio como qualquer funcionário,
+mesmo com permissões amplas num módulo (operadores do RH, da CCIH e outros):
+até a pessoa trocar, a senha dessas contas também é a data de nascimento.
+
+Contas **sem funcionário vinculado** com hash antigo (coluna
+`sem_funcionario` do bloco 7a: administradores e contas criadas em
+Administração > Usuários) não são alcançadas: cada pessoa troca a própria
+senha, ou o administrador define uma nova em Administração > Usuários.
+
+A tela redefine até 800 contas de uma vez (cada uma custa um bcrypt de ~0,2 a
+0,3 s, e o teto do PHP-FPM é 300 s); acima disso ela manda usar o script.
+
+### 5.2 Passo a passo
+
+1. **Backup** do banco (o backup diário serve; ou
+   `sudo -u unificar php8.4 scripts/backup.php` antes de começar).
+2. **Rodar sem gravar:** `php scripts/senhas-reenviar.php` (e
+   `php scripts/senhas-reenviar.php --todos`, para comparar) e os blocos 7a e
+   7b de `sql/consultas/login-producao.sql`. O script mostra contagens por
+   motivo e os ids `conta/funcionário` de cada lista, sem nome, CPF ou data;
+   os números devem bater com o bloco 7b e com a prévia da tela. Única
+   ressalva (comentário do bloco 7b): quem faz 14 ou 100 anos por estes dias
+   pode cair num motivo no 7b e em outro na tela, porque o banco conta pela
+   data dele (`CURDATE()`, no fuso da sessão do `mysql`) e a tela pela do
+   PHP; uma diferença de uma ou duas contas entre `redefinida` e
+   `sem_nascimento_valido` é isso, e some no dia seguinte.
+3. **Combinar com o RH como avisar as pessoas**, antes de aplicar: a lista de
+   nomes está na prévia da tela (só para quem tem a permissão). Texto
+   sugerido: "Seu acesso ao portal foi renovado. Usuário: seu CPF. Senha: sua
+   data de nascimento (ddmmaaaa). No primeiro acesso o sistema pede uma senha
+   nova." Avisar pessoalmente ou por canal individual (nunca em lista ou mural
+   com CPF), no mesmo dia do reenvio; quem estiver de férias ou de folga, no
+   primeiro dia de volta (se demorar, combinar com o RH redefinir na ficha só
+   nesse dia).
+4. **Aplicar**, de preferência fora do horário de troca de turno: pela tela
+   (prévia, conferir os números, digitar `REENVIAR`) ou pelo script
+   `php scripts/senhas-reenviar.php --aplicar` (obrigatório acima de 800
+   contas). Uma trava do banco impede dois reenvios ao mesmo tempo. Rodar de
+   novo no escopo padrão é seguro: só pega quem ainda tem hash antigo.
+5. **Acompanhar:** bloco 7c (por dia de reenvio: redefinidas, já entraram,
+   ainda sem trocar = senha ainda é a data de nascimento) e bloco 7b (a linha
+   `redefinida` do escopo padrão vai a 0; se não for, rodar o script sem
+   `--aplicar` e ver quem entrou no escopo depois do reenvio). O bloco 7a
+   **não** zera: as contas vinculadas que ficam sempre de fora (§5.1:
+   administradores, desativadas, desligados, afastados, sem nascimento válido,
+   login diferente do CPF) continuam com `$2y$10$` até cada uma ser tratada no
+   passo 6. As que ficarem semanas sem trocar: o RH confirma com a pessoa se
+   recebeu o aviso. Na auditoria, `employee_access.reset_bulk` registra cada
+   reenvio (quem, quando e as contagens).
+6. **Tratar à mão quem ficou de fora**, pela tabela da §5.1: administradores
+   trocam a própria senha; sem data de nascimento válida, corrigir o cadastro
+   e redefinir na ficha; login diferente do CPF e afastados, redefinir na
+   ficha e avisar.
 
 ## 6. Como foi conferido
 
@@ -218,3 +342,47 @@ contas e não foi aprovado. Opções:
   `test/diferencial/login-moodle-variantes.test.ts` (PHP e app novo sobre a
   mesma tabela, inclusive as tentativas simultâneas) e
   `test/diferencial/php-revisao-final.test.ts` (RH).
+- Reenvio da senha padrão (09/12/2026), PHP vivo (`php -S`) antes (HEAD
+  0ca3aeb) e depois: sonda de tempo do L10 numa conta `$2y$10$` vinculada a
+  funcionário: antes 51-53 ms contra 193-200 ms do login inexistente (razão
+  0,26); depois do reenvio, 197 ms contra 197 ms (razão 1,00). Teste
+  `webapp/apps/api/test/diferencial/php-senhas-reenvio.test.ts`: prévia por
+  motivo sem CPF nem data na página, confirmação errada e contagem mudada não
+  gravam nada, sem a permissão 403, conta de custo 10 e conta sem senha local
+  redefinidas (custo 12, troca obrigatória, sessão aberta derrubada), login
+  com CPF + `ddmmaaaa` levando à troca obrigatória no PHP e no app novo,
+  administrador, conta desativada, desligado, sem nascimento válido, só do
+  Moodle e custo 12 intactos, auditoria só com ids e contagens, o script com e
+  sem `--aplicar` e `--todos`, e a regra de elegibilidade caso a caso. Com o
+  código antigo, 10 dos 11 casos falham (o que passa é a reprodução do L10
+  antes do reenvio). O bloco 7b do SQL deu as mesmas contagens do script nos
+  dois escopos, com 15 contas fictícias cobrindo todos os motivos.
+- Ajustes da verificação do reenvio (09/12/2026), PHP vivo antes e depois:
+  com um gatilho do banco recusando a troca de uma conta, a tela dizia "A
+  lista de contas mudou…" e o `php_errors.log` ficava vazio; agora diz "Falha
+  ao gravar: nenhuma senha foi alterada…" e o log ganha uma linha com a
+  classe, o SQLSTATE (45000/1644) e o local, sem a mensagem do banco. POST com
+  `confirmacao[]`/`esperado[]`: antes dois avisos "Array to string
+  conversion" no log, agora nenhum (a ação continua recusada). Contas
+  `$2a$12$`/`$2b$12$`: antes entravam no escopo padrão e voltavam para a data
+  de nascimento; agora ficam em `ja_custo_12` (com "todas as contas", entram).
+  Depois do reenvio, o 7a mostrou 6 contas vinculadas ainda em `$2y$10$` (as
+  de fora) e o 7b, `redefinida` = 0, como o passo 5 agora diz. Testes:
+  `php-senhas-reenvio.test.ts` (o 7b igual à prévia nos dois escopos, os
+  casos acima e as contas sem funcionário em `$2b$12$`) e
+  `test/unidade/docs-ancoras.test.ts` (todo link com âncora dos
+  `docs/correcoes-*.md` chega a um título; o L10 não aparece como pendente).
+  Com o código e os documentos antigos, 9 dos 25 casos falham.
+- Integração das frentes (09/12/2026), PHP vivo antes e depois: um operador
+  do RH sem ser administrador, vinculado a funcionário, que confirmava "todas
+  as contas" era desconectado no próprio redirecionamento (a página seguinte
+  era a tela de login, sem o aviso do resultado) e não sabia que a senha dele
+  passara a ser a data de nascimento; agora a prévia avisa, a sessão continua
+  e a página seguinte é a troca obrigatória. Com um gatilho do banco cuja
+  mensagem trazia o login (o CPF) da conta, o script imprimia
+  "Falhou, nada foi gravado: SQLSTATE[45000]: <<Unknown error>>: 1644
+  recusado para <CPF>"; agora imprime só a classe, o SQLSTATE e o local.
+  Reenvio sem token CSRF, com o token de outra sessão ou por GET: 403, nada
+  gravado; sem login: vai para a tela de login. Testes em
+  `php-senhas-reenvio.test.ts`; com o código antigo, 2 dos 16 casos falham
+  (o do erro do banco, pelo script, e o do operador).

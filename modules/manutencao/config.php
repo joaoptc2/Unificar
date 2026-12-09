@@ -528,13 +528,12 @@ function paginate(string $baseQuery, array $params, int $perPage = 20): array
 function calcNextDate(string $currentDate, string $frequency): string
 {
     $meses = ['monthly' => 1, 'quarterly' => 3, 'semiannual' => 6, 'annual' => 12];
-    $iso = DateTimeImmutable::createFromFormat('!Y-m-d', $currentDate, new DateTimeZone('UTC'));
-    $ehDia = $iso && $iso->format('Y-m-d') === $currentDate && (int) $iso->format('Y') >= 1;
-    if ($ehDia && !in_array($frequency, ['daily', 'weekly', 'biweekly'], true)) {
-        $n    = $meses[$frequency] ?? 1; // fora do mapa: mensal, como antes
-        $alvo = $iso->modify('first day of this month')->modify("+{$n} months");
-        $dia  = min((int) $iso->format('j'), (int) $alvo->format('t'));
-        return $alvo->setDate((int) $alvo->format('Y'), (int) $alvo->format('n'), $dia)->format('Y-m-d');
+    // Fora do mapa: mensal, como antes. Core\Datas::somarMeses devolve null
+    // para o que não é 'Y-m-d' de calendário — esse caso segue para a conta
+    // antiga, abaixo.
+    if (!in_array($frequency, ['daily', 'weekly', 'biweekly'], true)
+        && ($proxima = Core\Datas::somarMeses($currentDate, $meses[$frequency] ?? 1)) !== null) {
+        return $proxima;
     }
     $map = [
         'daily'      => '+1 day',

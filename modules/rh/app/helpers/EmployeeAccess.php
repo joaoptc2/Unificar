@@ -183,13 +183,328 @@ class EmployeeAccess
             return null;
         }
         $password = self::defaultPassword($employee);
-        Core\DB::execute(
-            'UPDATE users SET password_hash = ?, force_password_change = 1, active = 1 WHERE id = ?',
-            [password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]), $linked['id']]
-        );
-        Core\Auth::stampPwdChange((int) $linked['id']);
-        Core\Audit::log('employee_access.reset', 'users', (string)$linked['id'], ['employee_id' => (int)$employee['id']], $by, 'rh');
+        self::gravarSenhaPadrao((int) $linked['id'], (int) $employee['id'],
+            password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]), $by);
         return $password;
+    }
+
+    /**
+     * Grava o hash da senha padrão, obriga a troca no próximo login, carimba a
+     * troca de senha (derruba as sessões abertas da conta) e audita
+     * employee_access.reset — só ids. A redefinição de UMA pessoa (ficha e aba
+     * "Acessos") reativa a conta, como sempre fez; a em massa só grava em conta
+     * ativa e não administradora (defesa a mais: o plano já as deixou de fora).
+     */
+    private static function gravarSenhaPadrao(int $userId, int $employeeId, string $hash, ?int $by, bool $emMassa = false): bool
+    {
+        if ($emMassa) {
+            $n = Core\DB::execute(
+                'UPDATE users SET password_hash = ?, force_password_change = 1 WHERE id = ? AND active = 1 AND is_admin = 0',
+                [$hash, $userId]
+            );
+            if ($n !== 1) {
+                return false;
+            }
+        } else {
+            Core\DB::execute(
+                'UPDATE users SET password_hash = ?, force_password_change = 1, active = 1 WHERE id = ?',
+                [$hash, $userId]
+            );
+        }
+        Core\Auth::stampPwdChange($userId);
+        $detalhes = ['employee_id' => $employeeId];
+        if ($emMassa) {
+            $detalhes['origem'] = 'reenvio_em_massa';
+        }
+        Core\Audit::log('employee_access.reset', 'users', (string) $userId, $detalhes, $by, 'rh');
+        return true;
+    }
+
+    // ------------------------------------------------------------------
+    // Reenvio em massa da senha padrão (decisão do dono sobre o resíduo do
+    // L10, docs/correcoes-login-producao.md §5): login = CPF, senha =
+    // nascimento ddmmaaaa, troca obrigatória. A MESMA regra serve a aba
+    // "Acessos dos funcionários" e scripts/senhas-reenviar.php.
+    // ------------------------------------------------------------------
+
+    /** Texto que a pessoa digita para confirmar o reenvio na tela. */
+    public const REENVIO_CONFIRMACAO = 'REENVIAR';
+
+    /** A tela redefine até este número de contas de uma vez (bcrypt ~0,2-0,3 s cada, teto de 300 s do PHP-FPM); acima, o script. */
+    public const REENVIO_LIMITE_TELA = 800;
+
+    /**
+     * Por que uma conta vinculada a funcionário fica fora do reenvio, na
+     * ordem em que a regra confere (a primeira que vale é o motivo).
+     */
+    public const REENVIO_MOTIVOS = [
+        'ja_custo_12'            => 'Senha já gravada com custo 12, o do formato atual (entram só com "todas as contas")',
+        'administrador'          => 'Administradores globais (trocam a própria senha: senha de administrador não pode ser a data de nascimento)',
+        'conta_anonimizada'      => 'Contas anonimizadas pela LGPD',
+        'conta_inativa'          => 'Contas desativadas',
+        'funcionario_desligado'  => 'Funcionário desligado',
+        'funcionario_afastado'   => 'Funcionário afastado (redefinir na ficha quando voltar)',
+        'conta_so_moodle'        => 'Conta só do Moodle, sem senha do portal',
+        'login_diferente_do_cpf' => 'Login diferente do CPF do funcionário (redefinir na ficha e avisar qual é o login)',
+        'sem_nascimento_valido'  => 'Sem data de nascimento válida (corrigir o cadastro e redefinir na ficha)',
+    ];
+
+    /**
+     * Prefixos de bcrypt de custo 12. O sistema grava "$2y$12$"; "$2a$12$" e
+     * "$2b$12$" (contas migradas de outros sistemas) são o mesmo algoritmo e
+     * o mesmo custo: a senha errada leva o mesmo tempo, sem o resíduo do L10.
+     * Por isso ficam fora do escopo padrão, como as "$2y$12$" (o login certo
+     * ainda os regrava como "$2y$12$", password_needs_rehash). Bloco 7b de
+     * sql/consultas/login-producao.sql: a mesma lista.
+     */
+    public const REENVIO_PREFIXOS_CUSTO_12 = ['$2y$12$', '$2a$12$', '$2b$12$'];
+
+    /** "LEFT(coluna, 7) IN (...)" com REENVIO_PREFIXOS_CUSTO_12 (valores fixos do código, não da entrada). */
+    private static function sqlCusto12(string $coluna): string
+    {
+        return 'LEFT(' . $coluna . ", 7) IN ('" . implode("', '", self::REENVIO_PREFIXOS_CUSTO_12) . "')";
+    }
+
+    /**
+     * Data de nascimento que serve de senha em massa: data de calendário
+     * (aaaa-mm-dd) entre 100 e 14 anos antes de hoje. Fora disso é erro de
+     * cadastro (0000-00-00, 1900-01-01 de preenchimento, a data de admissão
+     * no lugar da de nascimento...): a pessoa não saberia a própria senha, e
+     * o CPF (o que defaultPassword() usaria) não pode virar senha em massa.
+     *
+     * Os limites são meses de CALENDÁRIO (Core\Datas::somarMeses, a regra do
+     * D1): em 29/02/2028 o de 14 anos é 28/02/2014. O "-14 years" do
+     * DateTime dava 01/03/2014 e, por um dia, aceitava quem nasceu em
+     * 01/03/2014 (13 anos). $hoje ('aaaa-mm-dd', padrão: hoje no fuso do app)
+     * inválido → false (ninguém entra).
+     */
+    public static function nascimentoValido(?string $data, ?string $hoje = null): bool
+    {
+        $data = (string) $data;
+        $iso  = Sanitize::date($data);
+        if ($iso === null || $iso !== $data) {
+            return false;
+        }
+        $hoje   = $hoje ?? date('Y-m-d');
+        $minimo = Core\Datas::somarMeses($hoje, -100 * 12);
+        $maximo = Core\Datas::somarMeses($hoje, -14 * 12);
+        return $minimo !== null && $maximo !== null && $iso >= $minimo && $iso <= $maximo;
+    }
+
+    /**
+     * Motivo pelo qual a conta fica FORA do reenvio, ou null quando ela é
+     * redefinida. $c é uma linha de contasParaReenvio() (senha: 'sem_senha',
+     * 'custo_12' ou 'outro' — o hash nunca sai do banco). Escopo padrão
+     * ($todos = false): só quem tem hash que não é bcrypt de custo 12 (o
+     * resíduo do L10; "$2y$", "$2a$" ou "$2b$", REENVIO_PREFIXOS_CUSTO_12)
+     * ou não tem senha local; com $todos, todas.
+     */
+    public static function motivoForaDoReenvio(array $c, bool $todos, ?string $hoje = null): ?string
+    {
+        $senha = (string) ($c['senha'] ?? '');
+        if (!$todos && $senha === 'custo_12') {
+            return 'ja_custo_12';
+        }
+        if ((int) ($c['is_admin'] ?? 0) !== 0) {
+            return 'administrador';
+        }
+        if (!empty($c['anonymized_at']) || str_starts_with((string) ($c['username'] ?? ''), 'anon_')) {
+            return 'conta_anonimizada';
+        }
+        if ((int) ($c['active'] ?? 0) !== 1) {
+            return 'conta_inativa';
+        }
+        $status = (string) ($c['status'] ?? '');
+        if ($status !== 'ativo') {
+            return $status === 'afastado' ? 'funcionario_afastado' : 'funcionario_desligado';
+        }
+        if ($senha === 'sem_senha' && (!empty($c['moodle_user_id']) || (string) ($c['auth_source'] ?? '') === 'moodle')) {
+            return 'conta_so_moodle';
+        }
+        $cpf = Sanitize::cpf((string) ($c['cpf'] ?? ''));
+        if (strlen($cpf) !== 11 || (string) ($c['username'] ?? '') !== $cpf) {
+            return 'login_diferente_do_cpf';
+        }
+        if (!self::nascimentoValido($c['birth_date'] ?? null, $hoje)) {
+            return 'sem_nascimento_valido';
+        }
+        return null;
+    }
+
+    /** Contas vinculadas a funcionário, com o que a regra do reenvio precisa (sem o hash). */
+    private static function contasParaReenvio(bool $travar): array
+    {
+        return Core\DB::query(
+            "SELECT u.id AS user_id, u.username, u.is_admin, u.active, u.auth_source, u.moodle_user_id,
+                    CASE WHEN u.password_hash IS NULL OR u.password_hash = '' THEN 'sem_senha'
+                         WHEN " . self::sqlCusto12('u.password_hash') . " THEN 'custo_12'
+                         ELSE 'outro' END AS senha,
+                    e.id AS employee_id, e.full_name, e.cpf, e.birth_date, e.status, e.anonymized_at,
+                    e.department_id
+             FROM rh_user_profile p
+             JOIN users u ON u.id = p.user_id
+             JOIN rh_employees e ON e.id = p.employee_id
+             ORDER BY e.full_name, u.id" . ($travar ? ' FOR UPDATE' : '')
+        );
+    }
+
+    /**
+     * O que o reenvio faria agora, sem gravar nada.
+     *
+     * @return array{todos: bool, redefinir: list<array>, fora: array<string, list<array>>, sem_vinculo_formato_antigo: int}
+     *   redefinir/fora: linhas de contasParaReenvio() (com nome e CPF — só
+     *   para a tela de quem tem a permissão; o script imprime só os ids);
+     *   fora: por motivo, na ordem de REENVIO_MOTIVOS, só os que têm contas;
+     *   sem_vinculo_formato_antigo: contas SEM funcionário vinculado com hash
+     *   que não é de custo 12 (o resíduo do L10 que o reenvio não alcança).
+     */
+    public static function planoReenvio(bool $todos, bool $travar = false, ?string $hoje = null): array
+    {
+        $redefinir = [];
+        $fora = array_fill_keys(array_keys(self::REENVIO_MOTIVOS), []);
+        foreach (self::contasParaReenvio($travar) as $c) {
+            $motivo = self::motivoForaDoReenvio($c, $todos, $hoje);
+            if ($motivo === null) {
+                $redefinir[] = $c;
+            } else {
+                $fora[$motivo][] = $c;
+            }
+        }
+        $semVinculo = Core\DB::queryOne(
+            "SELECT COUNT(*) AS n FROM users u
+             LEFT JOIN rh_user_profile p ON p.user_id = u.id AND p.employee_id IS NOT NULL
+             WHERE p.user_id IS NULL AND u.password_hash IS NOT NULL AND u.password_hash <> ''
+               AND NOT " . self::sqlCusto12('u.password_hash')
+        );
+        return [
+            'todos'     => $todos,
+            'redefinir' => $redefinir,
+            'fora'      => array_filter($fora),
+            'sem_vinculo_formato_antigo' => (int) ($semVinculo['n'] ?? 0),
+        ];
+    }
+
+    /**
+     * Reenvia a senha padrão às contas do plano, numa transação: ou todas, ou
+     * nenhuma. Os hashes (a parte lenta: bcrypt de custo 12) são calculados
+     * ANTES de abrir a transação; dentro dela o plano é refeito com as linhas
+     * travadas (FOR UPDATE) e só recebe o hash quem continua elegível com a
+     * mesma data de nascimento — quem entrou no plano no meio do caminho tem o
+     * hash calculado ali. Uma trava do banco (GET_LOCK) impede dois reenvios
+     * ao mesmo tempo (tela e script, ou duas abas).
+     *
+     * Cada conta: employee_access.reset (com origem 'reenvio_em_massa'), a
+     * troca de senha carimbada e as sessões derrubadas, como na redefinição
+     * de uma pessoa. No fim, employee_access.reset_bulk só com contagens.
+     *
+     * @param ?int $esperado quantas contas a pessoa viu na tela antes de
+     *   confirmar (null = não conferir, o script); diferente → 'mudou'
+     * @return array{redefinidas: int, fora: array<string, int>, todos: bool, propria_conta: bool}
+     *   propria_conta: a conta de $by (quem executou) estava entre as
+     *   redefinidas (operador do RH vinculado a funcionário, em geral no
+     *   escopo "todas as contas")
+     * @throws ReenvioSenhaRecusado 'em_andamento' (outro reenvio rodando) ou
+     *   'mudou', antes de gravar qualquer coisa
+     * @throws Throwable qualquer outra falha (do banco, em geral PDOException),
+     *   com a transação desfeita: nenhuma conta foi alterada. Depois do COMMIT
+     *   nada mais lança (a trava é solta em silêncio; se a conexão caiu, o
+     *   banco já a soltou), para quem chama nunca dizer "nada foi gravado"
+     *   sobre um reenvio que gravou.
+     */
+    public static function reenviarSenhaPadrao(bool $todos, ?int $by, ?int $esperado = null, string $origem = 'tela'): array
+    {
+        // A trava do MariaDB vale para o servidor inteiro: o nome leva o banco.
+        $nomeTrava = 'unificar.reenvio_senha.' . md5((string) (Core\DB::queryOne('SELECT DATABASE() AS b')['b'] ?? ''));
+        $trava = Core\DB::queryOne('SELECT GET_LOCK(?, 0) AS ok', [$nomeTrava]);
+        if ((int) ($trava['ok'] ?? 0) !== 1) {
+            throw new ReenvioSenhaRecusado(ReenvioSenhaRecusado::EM_ANDAMENTO);
+        }
+        try {
+            $plano = self::planoReenvio($todos);
+            if ($esperado !== null && count($plano['redefinir']) !== $esperado) {
+                throw new ReenvioSenhaRecusado(ReenvioSenhaRecusado::MUDOU);
+            }
+            $hashes = [];
+            foreach ($plano['redefinir'] as $c) {
+                $hashes[(int) $c['user_id']] = self::hashDoReenvio($c);
+            }
+            return Core\DB::transaction(function () use ($todos, $by, $hashes, $origem): array {
+                $plano = self::planoReenvio($todos, true);
+                $n = 0;
+                $propria = false;
+                foreach ($plano['redefinir'] as $c) {
+                    $h = $hashes[(int) $c['user_id']] ?? null;
+                    if ($h === null || $h['employee_id'] !== (int) $c['employee_id'] || $h['birth_date'] !== (string) $c['birth_date']) {
+                        $h = self::hashDoReenvio($c);
+                    }
+                    if (self::gravarSenhaPadrao((int) $c['user_id'], (int) $c['employee_id'], $h['hash'], $by, true)) {
+                        $n++;
+                        $propria = $propria || ($by !== null && (int) $c['user_id'] === $by);
+                    }
+                }
+                $fora = array_map('count', $plano['fora']);
+                Core\Audit::log('employee_access.reset_bulk', 'users', null, [
+                    'escopo'      => $todos ? 'todos' : 'padrao',
+                    'redefinidas' => $n,
+                    'fora'        => $fora,
+                    'origem'      => $origem,
+                ], $by, 'rh');
+                return ['redefinidas' => $n, 'fora' => $fora, 'todos' => $todos, 'propria_conta' => $propria];
+            });
+        } finally {
+            try {
+                Core\DB::queryOne('SELECT RELEASE_LOCK(?) AS ok', [$nomeTrava]);
+            } catch (Throwable) {
+                // conexão perdida: o banco solta a trava junto com a conexão
+            }
+        }
+    }
+
+    /**
+     * Resumo de uma falha do reenvio para o log, SEM dados: a classe, o
+     * SQLSTATE e o código do banco (de PDOException) e onde foi lançada. Nunca
+     * a mensagem: a do banco pode trazer valores da linha (ex.: "Duplicate
+     * entry '<CPF>'") ou o texto de um gatilho.
+     */
+    public static function resumoDaFalha(Throwable $e): string
+    {
+        $r = get_class($e);
+        if ($e instanceof PDOException) {
+            $estado = (string) ($e->errorInfo[0] ?? $e->getCode());
+            if (preg_match('/^[0-9A-Z]{5}$/', $estado)) {
+                $r .= ' SQLSTATE ' . $estado;
+            }
+            if (isset($e->errorInfo[1]) && is_int($e->errorInfo[1])) {
+                $r .= ' (erro ' . $e->errorInfo[1] . ')';
+            }
+        }
+        $base = defined('BASE_PATH') ? rtrim((string) BASE_PATH, '/') . '/' : '';
+        $relativo = static fn (string $f): string => ($base !== '/' && str_starts_with($f, $base)) ? substr($f, strlen($base)) : $f;
+        $r .= ' em ' . $relativo($e->getFile()) . ':' . $e->getLine();
+        // Erro do banco nasce em core/src/DB.php: aponta também a linha do RH.
+        if (!str_contains($e->getFile(), '/modules/')) {
+            foreach ($e->getTrace() as $quadro) {
+                if (isset($quadro['file'], $quadro['line']) && str_contains($quadro['file'], '/modules/')) {
+                    $r .= ' (via ' . $relativo($quadro['file']) . ':' . $quadro['line'] . ')';
+                    break;
+                }
+            }
+        }
+        return $r;
+    }
+
+    /**
+     * Hash da senha padrão da conta (defaultPassword: a data de nascimento,
+     * que o plano já conferiu com nascimentoValido — nunca o CPF).
+     * @return array{employee_id: int, birth_date: string, hash: string}
+     */
+    private static function hashDoReenvio(array $c): array
+    {
+        return [
+            'employee_id' => (int) $c['employee_id'],
+            'birth_date'  => (string) $c['birth_date'],
+            'hash'        => password_hash(self::defaultPassword($c), PASSWORD_BCRYPT, ['cost' => 12]),
+        ];
     }
 
     /**

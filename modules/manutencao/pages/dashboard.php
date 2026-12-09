@@ -52,20 +52,26 @@ $calibRow->execute([$hid]);
 $calib = $calibRow->fetch() ?: ['ok' => 0, 'total' => 0];
 $calibPct = $calib['total'] > 0 ? (int)round(($calib['ok'] / $calib['total']) * 100) : null;
 
-/* OS por mês (6 meses) */
+/* OS por mês (6 meses: os 5 anteriores e o atual)
+ * Os meses partem do dia 1 do mês atual (Core\Datas::meses). Antes eram
+ * "hoje - N meses" pelo strtotime: nos dias 29 a 31 um mês aparecia repetido
+ * e outro sumia (31/03 - 1 mês = 03/03). A consulta usa a mesma faixa dos
+ * rótulos, do dia 1 do mês mais antigo ao fim do mês atual, calculada aqui
+ * (e não pelo CURDATE() do banco, que pode estar em outro fuso). */
+$mesesGrafico = Core\Datas::meses(-5, 0);
+[$mesIni, $mesFim] = Core\Datas::faixa($mesesGrafico);
 $osMonthly = db()->prepare("
     SELECT DATE_FORMAT(created_at, '%Y-%m') AS ym, COUNT(*) AS total
     FROM man_service_orders
-    WHERE hospital_id = ? AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+    WHERE hospital_id = ? AND created_at >= ? AND created_at < ?
     GROUP BY ym ORDER BY ym
 ");
-$osMonthly->execute([$hid]);
+$osMonthly->execute([$hid, $mesIni, $mesFim]);
 $osMonthly = $osMonthly->fetchAll();
 
 $labels = [];
 $vals   = [];
-for ($i = 5; $i >= 0; $i--) {
-    $m = date('Y-m', strtotime("-$i month"));
+foreach ($mesesGrafico as $m) {
     $labels[] = date('M/y', strtotime($m . '-01'));
     $found = 0;
     foreach ($osMonthly as $r) {

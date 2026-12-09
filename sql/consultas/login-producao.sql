@@ -199,6 +199,84 @@ SELECT LEFT(password_hash, 7) AS formato_e_custo, COUNT(*) AS contas,
  GROUP BY LEFT(password_hash, 7)
  ORDER BY contas DESC;
 
+-- ----------------------------------------------------------------------------
+-- 7) L10, decisão do dono (09/12/2026): reenvio em massa da senha padrão
+--    (login = CPF, senha = nascimento ddmmaaaa, troca obrigatória). Passo a
+--    passo no §5 de docs/correcoes-login-producao.md. Só contagens: nenhum
+--    nome, CPF, data ou hash sai daqui.
+--
+--    7a) contas por formato/custo do hash, separando as vinculadas a
+--        funcionário (as que o reenvio alcança) das demais (administradores e
+--        contas da Administração > Usuários: cada uma troca a própria senha).
+-- ----------------------------------------------------------------------------
+SELECT CASE WHEN u.password_hash IS NULL OR u.password_hash = '' THEN 'sem senha local'
+            ELSE LEFT(u.password_hash, 7) END AS formato_e_custo,
+       SUM(p.user_id IS NOT NULL) AS vinculadas_a_funcionario,
+       SUM(p.user_id IS NULL) AS sem_funcionario,
+       COUNT(*) AS contas
+  FROM users u
+  LEFT JOIN rh_user_profile p ON p.user_id = u.id AND p.employee_id IS NOT NULL
+ GROUP BY formato_e_custo
+ ORDER BY contas DESC;
+
+--    7b) contas vinculadas a funcionário por motivo, nos dois escopos: a MESMA
+--        regra da tela e do script (EmployeeAccess::motivoForaDoReenvio; a
+--        primeira condição que vale é o motivo). 'redefinida' = recebe a senha
+--        padrão. Rodar ANTES do reenvio (conferir com a prévia da tela ou o
+--        script sem --aplicar) e DEPOIS (a linha 'redefinida' do escopo
+--        padrão vai a 0; 'ja_custo_12' cresce). Só nas fronteiras de 14 e 100
+--        anos a contagem pode diferir da tela por um dia (CURDATE do banco x
+--        data do PHP, em fusos diferentes; em 29/02 os dois já fazem a mesma
+--        conta, 28/02 quando o dia não existe). Custo 12 = "$2y$12$", "$2a$12$" ou "$2b$12$"
+--        (EmployeeAccess::REENVIO_PREFIXOS_CUSTO_12: o mesmo tempo de
+--        conferência, sem o resíduo do L10); no 7a os três aparecem separados.
+WITH r AS (
+  SELECT LEFT(COALESCE(u.password_hash, ''), 7) IN ('$2y$12$', '$2a$12$', '$2b$12$') AS custo_12,
+         CASE
+           WHEN u.is_admin <> 0 THEN 'administrador'
+           WHEN e.anonymized_at IS NOT NULL OR u.username LIKE 'anon\_%' THEN 'conta_anonimizada'
+           WHEN u.active <> 1 THEN 'conta_inativa'
+           WHEN e.status = 'afastado' THEN 'funcionario_afastado'
+           WHEN e.status <> 'ativo' THEN 'funcionario_desligado'
+           WHEN (u.password_hash IS NULL OR u.password_hash = '')
+                AND (u.moodle_user_id IS NOT NULL OR u.auth_source = 'moodle') THEN 'conta_so_moodle'
+           WHEN CHAR_LENGTH(REGEXP_REPLACE(e.cpf, '[^0-9]', '')) <> 11
+                OR u.username <> REGEXP_REPLACE(e.cpf, '[^0-9]', '') THEN 'login_diferente_do_cpf'
+           WHEN e.birth_date IS NULL OR MONTH(e.birth_date) = 0 OR DAYOFMONTH(e.birth_date) = 0
+                OR e.birth_date < CURDATE() - INTERVAL 100 YEAR
+                OR e.birth_date > CURDATE() - INTERVAL 14 YEAR THEN 'sem_nascimento_valido'
+           ELSE 'redefinida'
+         END AS motivo
+    FROM rh_user_profile p
+    JOIN users u ON u.id = p.user_id
+    JOIN rh_employees e ON e.id = p.employee_id
+)
+SELECT motivo, SUM(padrao) AS escopo_padrao, SUM(todas) AS todas_as_contas
+  FROM (
+    SELECT CASE WHEN custo_12 THEN 'ja_custo_12' ELSE motivo END AS motivo, 1 AS padrao, 0 AS todas FROM r
+    UNION ALL
+    SELECT motivo, 0, 1 FROM r
+  ) x
+ GROUP BY motivo
+ ORDER BY FIELD(motivo, 'redefinida', 'ja_custo_12', 'administrador', 'conta_anonimizada', 'conta_inativa',
+                'funcionario_desligado', 'funcionario_afastado', 'conta_so_moodle', 'login_diferente_do_cpf',
+                'sem_nascimento_valido');
+
+--    7c) depois do reenvio, acompanhar: por dia de reenvio, quantas contas
+--        foram redefinidas, quantas já entraram e quantas ainda não trocaram a
+--        senha (= a senha delas ainda é a data de nascimento). As que ficarem
+--        semanas sem trocar: o RH confirma com a pessoa que recebeu o aviso.
+SELECT DATE(a.created_at) AS reenvio_em,
+       COUNT(DISTINCT u.id) AS redefinidas,
+       COUNT(DISTINCT CASE WHEN u.last_login_at >= a.created_at THEN u.id END) AS ja_entraram,
+       COUNT(DISTINCT CASE WHEN u.force_password_change = 1 THEN u.id END) AS ainda_sem_trocar
+  FROM audit_log a
+  JOIN users u ON u.id = CAST(a.entity_id AS UNSIGNED)
+ WHERE a.action = 'employee_access.reset'
+   AND a.details LIKE '%"origem":"reenvio_em_massa"%'
+ GROUP BY DATE(a.created_at)
+ ORDER BY reenvio_em;
+
 -- ============================================================================
 --  MODELOS DE CORREÇÃO — COMENTADOS. Uma conta por vez, só depois de revisar
 --  o SELECT 3 e confirmar com a pessoa. Trocar <ID> e <MOODLE_ID> pelos

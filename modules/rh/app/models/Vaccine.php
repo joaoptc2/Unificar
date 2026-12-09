@@ -407,16 +407,11 @@ class Vaccine extends Model
      * strtotime transbordava para março e dava validade alguns dias MAIOR
      * que a regra. É a mesma conta do DATE_ADD(..., INTERVAL N MONTH) do
      * MariaDB e a do calcNextDate da manutenção (D1). Data inválida → null.
+     * A conta mora em Core\Datas::somarMeses (a mesma para todo o sistema).
      */
     public static function addMonths(string $date, int $months): ?string
     {
-        $d = self::parseDate($date);
-        if ($d === null) {
-            return null;
-        }
-        $alvo = $d->modify('first day of this month')->modify(sprintf('%+d months', $months));
-        $dia = min((int) $d->format('j'), (int) $alvo->format('t'));
-        return $alvo->setDate((int) $alvo->format('Y'), (int) $alvo->format('n'), $dia)->format('Y-m-d');
+        return Core\Datas::somarMeses($date, $months);
     }
 
     /**

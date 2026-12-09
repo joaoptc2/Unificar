@@ -148,7 +148,10 @@ class VacationController
         try {
             $vacId = Vacation::insert([
                 'employee_id' => $empId,
-                'period_start' => $pStart ?: date('Y-m-d', strtotime('-1 year', strtotime($start))),
+                // Sem período aquisitivo informado: início = 1 ano antes do
+                // gozo, em meses de calendário (29/02/2028 → 28/02/2027; o
+                // "-1 year" do strtotime dava 01/03/2027).
+                'period_start' => $pStart ?: Core\Datas::somarMeses($start, -12),
                 'period_end'   => $pEnd ?: $start,
                 'start_date' => $start, 'end_date' => $end, 'days' => $days, 'sold_days' => $sold,
                 'installment' => 1, 'status' => 'solicitada', 'notes' => $notes ?: null, 'created_by' => $userId,

@@ -35,7 +35,7 @@ $action = preg_replace('/[^a-z0-9_]/', '', strtolower(Sanitize::get('action', 'i
 $panels = [
     'departments' => ['DepartmentController',     ['index', 'create', 'edit']],
     'positions'   => ['PositionController',       ['index', 'create', 'edit']],
-    'access'      => ['EmployeeAccessController', ['index', 'ensure', 'reset', 'create_all']],
+    'access'      => ['EmployeeAccessController', ['index', 'ensure', 'reset', 'create_all', 'reenvio', 'reenviar']],
     'birthdays'   => ['BirthdayController',       ['configure', 'save_config', 'preview', 'to_advanced', 'reset_visual']],
     'vaccines'    => ['VaccineController',        ['catalog', 'catalog_save', 'catalog_toggle', 'catalog_delete']],
 ];

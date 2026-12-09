@@ -7,6 +7,10 @@
 --  cada registro é corrigido pela própria tela (Manutenção > Planos /
 --  Calibrações / Equipamentos / OS; RH > ficha do funcionário, férias,
 --  vencimentos...), por quem o setor indicar, depois de conferir no papel.
+--  Exceção: o que os blocos 5 e 6 listam (estouros de mês da próxima revisão
+--  de documento e do período aquisitivo de férias) tem correção opcional em
+--  lote em arquivos PRÓPRIOS, que só gravam com COMMIT digitado:
+--  datas-corrigir-revisao-documentos.sql e datas-corrigir-periodo-ferias.sql.
 --
 --  Dados de RH (LGPD): as consultas devolvem só ids e datas — sem nome, CPF,
 --  telefone ou e-mail. Abra o registro pelo id. O canal de denúncias
@@ -159,3 +163,95 @@ SELECT id, employee_id, vaccine_id, kind, dose_number, applied_at, valid_until, 
  WHERE YEAR(applied_at) < 1900 OR MONTH(applied_at) = 0 OR DAY(applied_at) = 0
     OR YEAR(valid_until) < 1900 OR MONTH(valid_until) = 0 OR DAY(valid_until) = 0
  ORDER BY employee_id, vaccine_id, id;
+
+-- ============================================================================
+--  Estouros de mês achados de passagem (correção de 09/12/2026, a mesma regra
+--  do D1: meses de calendário, presos ao último dia do mês). Passo a passo em
+--  docs/correcoes-datas-producao.md, seção 7. Os blocos 5 a 7 são SOMENTE
+--  LEITURA, como o resto deste arquivo (ele roda inteiro e só lê).
+--
+--  A correção opcional em lote NÃO está aqui: cada uma tem o seu arquivo,
+--  que lista, corrige numa transação e só grava com COMMIT digitado (como
+--  rodar, no cabeçalho de cada um):
+--    bloco 5 -> sql/consultas/datas-corrigir-revisao-documentos.sql
+--    bloco 6 -> sql/consultas/datas-corrigir-periodo-ferias.sql
+--    bloco 7 -> sem correção em lote (cada documento em "Editar").
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- 5) Documentos controlados com a PRÓXIMA REVISÃO gravada com o estouro. O
+--    formulário somava "validade + N meses" pelo strtotime: 31/08/2027 + 6
+--    meses gravava 02/03/2028 em vez de 29/02/2028 (1 a 3 dias a MAIS). Lista
+--    só os documentos cuja próxima revisão é EXATAMENTE a do estouro. Os que
+--    foram revisados ou aprovados depois ("Registrar revisão"/"Aprovar" somam
+--    no banco, com DATE_ADD, sem estouro) ficam fora — inclusive quando a
+--    revisão foi feita 1 a 3 dias depois da validade e a conta do banco deu o
+--    mesmo dia do estouro (a última linha do filtro; na dúvida, não mexe).
+--    revisado_em mostra a última revisão registrada. Só ids e datas.
+-- ----------------------------------------------------------------------------
+SELECT d.id, d.hospital_id, d.status, d.expiration_date, d.review_interval_months,
+       d.last_reviewed_at AS revisado_em,
+       d.next_review_date AS revisao_gravada,
+       DATE_ADD(d.expiration_date, INTERVAL d.review_interval_months MONTH) AS revisao_nova,
+       d.deleted_at IS NOT NULL AS removido
+  FROM doc_documents d
+ WHERE d.is_controlled = 1
+   AND d.expiration_date IS NOT NULL AND d.next_review_date IS NOT NULL
+   AND DAY(d.expiration_date) > 0 AND d.review_interval_months > 0
+   AND DAY(d.expiration_date) > DAY(DATE_ADD(d.expiration_date, INTERVAL d.review_interval_months MONTH))
+   AND d.next_review_date = DATE_ADD(DATE_ADD(d.expiration_date, INTERVAL d.review_interval_months MONTH),
+         INTERVAL (DAY(d.expiration_date) - DAY(DATE_ADD(d.expiration_date, INTERVAL d.review_interval_months MONTH))) DAY)
+   AND NOT (d.last_reviewed_at IS NOT NULL
+            AND d.next_review_date <=> DATE_ADD(DATE(d.last_reviewed_at), INTERVAL d.review_interval_months MONTH))
+ ORDER BY d.next_review_date, d.id;
+
+-- Correção opcional em lote: sql/consultas/datas-corrigir-revisao-documentos.sql.
+
+-- ----------------------------------------------------------------------------
+-- 6) Férias pedidas no Meu espaço com gozo começando em 29/02 e sem o INÍCIO
+--    do período aquisitivo informado: o portal gravou o início como 01/03 do
+--    ano anterior ("-1 year" do strtotime) em vez de 28/02. Lista só as férias
+--    cujo início de período é EXATAMENTE o do estouro e que o próprio portal
+--    calculou, pelo texto da solicitação que ele grava junto (rh_requests, 3ª
+--    linha; o texto não é editado depois): os dois em branco (sem a linha
+--    "Período aquisitivo" e com o fim do período = início do gozo) ou só o
+--    FIM informado ("Período aquisitivo: - a <fim>", com o fim gravado ainda
+--    igual). Ficam fora o início digitado pela pessoa (mesmo 01/03), o fim
+--    mudado depois pelo RH e as férias sem a solicitação do portal. Os
+--    padrões de texto não têm acento ("Per_odo"). Só ids e datas.
+-- ----------------------------------------------------------------------------
+SELECT v.id, v.employee_id, v.status, v.start_date, v.period_start AS inicio_gravado,
+       DATE_SUB(v.start_date, INTERVAL 1 YEAR) AS inicio_novo, v.period_end
+  FROM rh_vacations v
+ WHERE MONTH(v.start_date) = 2 AND DAY(v.start_date) = 29
+   AND v.period_start = DATE_ADD(DATE_SUB(v.start_date, INTERVAL 1 YEAR), INTERVAL 1 DAY)
+   AND EXISTS (SELECT 1 FROM rh_requests r
+                WHERE r.vacation_id = v.id AND r.type = 'ferias'
+                  AND (   (v.period_end = v.start_date
+                           AND SUBSTRING_INDEX(SUBSTRING_INDEX(r.body, CHAR(10 USING utf8mb4), 3), CHAR(10 USING utf8mb4), -1)
+                               LIKE 'Abono pecuni_rio%')
+                       OR SUBSTRING_INDEX(SUBSTRING_INDEX(r.body, CHAR(10 USING utf8mb4), 3), CHAR(10 USING utf8mb4), -1)
+                          LIKE CONCAT('Per_odo aquisitivo: - a ', DATE_FORMAT(v.period_end, '%d/%m/%Y'))))
+ ORDER BY v.start_date, v.id;
+
+-- Correção opcional em lote: sql/consultas/datas-corrigir-periodo-ferias.sql.
+
+-- ----------------------------------------------------------------------------
+-- 7) Documentos controlados com a VALIDADE antes de 1900 ou com mês/dia zero
+--    (0000-00-00). A tela de documentos passou a recusar a validade do ano 0
+--    ("Data de validade inválida."): antes ela era aceita, com uma próxima
+--    revisão também no ano 0 (recusada_pela_tela = 1). Para esses, abrir o
+--    documento em "Editar" e informar a validade certa (o campo de data não
+--    mostra o ano 0 e vem vazio). Os anos 1 a 1899 (ano digitado com 2
+--    dígitos, família do D11) continuam aceitos: é decisão do dono (seção 7.5
+--    de docs/correcoes-datas-producao.md), e esta lista mostra quantos há.
+--    Só ids e datas.
+-- ----------------------------------------------------------------------------
+SELECT d.id, d.hospital_id, d.status, d.expiration_date AS validade,
+       d.next_review_date AS revisao_gravada,
+       YEAR(d.expiration_date) < 1 AS recusada_pela_tela,
+       d.deleted_at IS NOT NULL AS removido
+  FROM doc_documents d
+ WHERE d.is_controlled = 1
+   AND (YEAR(d.expiration_date) < 1900 OR MONTH(d.expiration_date) = 0 OR DAY(d.expiration_date) = 0)
+ ORDER BY d.expiration_date, d.id;

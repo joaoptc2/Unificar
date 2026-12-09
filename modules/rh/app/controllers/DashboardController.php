@@ -21,9 +21,13 @@ class DashboardController
 
         $today = date('Y-m-d');
         $currentMonth = (int)date('n');
+        // Os 6 meses do gráfico de vencimentos (o atual e os 5 seguintes),
+        // sempre a partir do dia 1: "hoje + N meses" pelo strtotime repetia
+        // um mês e pulava outro nos dias 29 a 31 (31/01 + 1 mês = 03/03).
+        $expMonths = Core\Datas::meses(0, 5, $today);
 
         // --- Métricas globais (cache compartilhado) ------------------------
-        $cached = FileCache::remember('dashboard.global.' . $today, self::CACHE_TTL, function () use ($today, $currentMonth) {
+        $cached = FileCache::remember('dashboard.global.' . $today, self::CACHE_TTL, function () use ($today, $currentMonth, $expMonths) {
             $statusCounts = Employee::countByStatus();
 
             // Compromissos do dia (sempre curtos, pode entrar no cache global).
@@ -41,7 +45,8 @@ class DashboardController
             $byDept = Employee::countByDepartment();
             $byContract = Employee::countByContract();
             $expByType = Expiration::countByType();
-            $expByMonth = Expiration::upcomingByMonth(6);
+            // De hoje ao último dia do 6º mês: a mesma faixa dos rótulos.
+            $expByMonth = Expiration::upcomingByMonth($today, Core\Datas::faixa($expMonths)[1]);
             $candidatesByStatus = Candidate::countByStatus();
 
             return [
@@ -72,7 +77,7 @@ class DashboardController
         $unreadNotifications = (int)$stmt->fetchColumn();
 
         // Datasets prontos para Chart.js.
-        $chartsData = self::buildCharts($cached);
+        $chartsData = self::buildCharts($cached, $expMonths);
 
         $viewData = array_merge($cached, [
             'openComplaints'      => core_can('complaints.view') ? Complaint::openCount() : null,
@@ -87,7 +92,8 @@ class DashboardController
         View::render('dashboard/index', $viewData);
     }
 
-    private static function buildCharts(array $d): array
+    /** @param list<string> $expMonths meses ('AAAA-MM') do gráfico de vencimentos */
+    private static function buildCharts(array $d, array $expMonths): array
     {
         // Departamentos (doughnut).
         $dept = [
@@ -102,8 +108,7 @@ class DashboardController
         // Vencimentos próximos por mês (linha).
         $months = [];
         $monthLabels = [];
-        for ($i = 0; $i < 6; $i++) {
-            $m = date('Y-m', strtotime("+{$i} month"));
+        foreach ($expMonths as $m) {
             $months[$m] = 0;
             $monthLabels[$m] = strftime_safe($m);
         }

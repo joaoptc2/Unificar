@@ -1,9 +1,14 @@
 # Correções do legado em PHP: resumo para o dono
 
-**Data:** 07/12/2026, dia da decisão do dono e das correções, com os ajustes
-das rodadas de integração, de revisão e de completude de 08/12/2026.
+**Data:** 09/12/2026. As correções são de 07/12/2026, dia da decisão do
+dono, com os ajustes das rodadas de integração, de revisão e de completude de
+08/12/2026 e a rodada de 09/12/2026 (reenvio da senha padrão, que decide o
+L10, e os estouros de mês achados de passagem).
 **Decisão do dono (07/12/2026):** "O login do Moodle pode ficar ligado em
 produção. Corrija todos os erros de php."
+**Decisão do dono (09/12/2026):** "As senhas vamos reenviar, mantendo a mesma
+lógica de cpf e data de nascimento. Corrija os erros achados, quero uma versão
+pronta para testes."
 **De onde vêm os itens:** [`analise-comportamentos-legado.md`](analise-comportamentos-legado.md),
 tabela da seção 2 e decisões da seção 4. Os códigos (D1, V1, C6, F2, PM1,
 L6...) levam à explicação de cada item lá.
@@ -15,9 +20,9 @@ nos documentos de produção, um por área:
 
 | Área | Documento com os passos de produção |
 |---|---|
-| Login (L1 a L10) | [`correcoes-login-producao.md`](correcoes-login-producao.md) |
+| Login (L1 a L10) e reenvio da senha padrão | [`correcoes-login-producao.md`](correcoes-login-producao.md) (reenvio: §5) |
 | Permissões (PM1, PM4 a PM7) | [`correcoes-permissoes-producao.md`](correcoes-permissoes-producao.md) |
-| Datas do RH e da manutenção (D1, D9 a D11) | [`correcoes-datas-producao.md`](correcoes-datas-producao.md) |
+| Datas do RH e da manutenção (D1, D9 a D11) e estouros de mês achados de passagem | [`correcoes-datas-producao.md`](correcoes-datas-producao.md) (estouros: §7) |
 | Vacinação do RH (V1, V2, V7 a V10, V13, V14, D2, D6) | [`correcoes-vacinacao-producao.md`](correcoes-vacinacao-producao.md) |
 | Enfermagem/CCIH (C1, C4, C6 a C13) | [`correcoes-enfermagem-producao.md`](correcoes-enfermagem-producao.md) |
 | Fórmulas dos indicadores e planejamento (F1 a F3, F5 a F11, P3 a P5) | [`correcoes-formulas-planejamento-producao.md`](correcoes-formulas-planejamento-producao.md) |
@@ -51,14 +56,25 @@ somente leitura; os scripts que gravam só gravam com uma opção explícita
   já vinculada, conta nova criada pelo Moodle, conta pré-cadastrada sem
   senha). O que mudou é que ninguém entra mais na conta de outra pessoa por
   ter o mesmo usuário ou e-mail lá (L6).
+- **Rodada de 09/12/2026** (decisão do dono do mesmo dia):
+  - **L10 decidido:** o resíduo de tempo das contas migradas some com o
+    **reenvio em massa da senha padrão** (usuário = CPF, senha = data de
+    nascimento `ddmmaaaa`, troca obrigatória no primeiro acesso), pela aba
+    "Acessos dos funcionários" ou por `scripts/senhas-reenviar.php` (seção 6,
+    passo 1, e [login, §5](correcoes-login-producao.md#5-depois-de-publicar-hashes-de-outro-custo-l10-e-reenvio-da-senha-padrão));
+  - **estouros de mês corrigidos** com a regra do D1 (seção 2, "Defeitos
+    parecidos"): próxima revisão de documento, gráficos dos painéis da
+    manutenção e do RH e período aquisitivo das férias do Meu espaço. A conta
+    de meses de calendário mora agora num lugar só, `core/src/Datas.php`.
 - **Uma migração nova**, `022_rh_vacinas_calendario_sorologia.sql`, só para a
   vacinação. Ela não apaga nem reescreve registro de funcionário.
 - **Golden de caracterização:** 328 casos aprovados em `excecoes.json`, em 7
   alvos. Só o golden de `vacina` foi regenerado (seção 8).
 - **O que o dono precisa fazer:** rodar as consultas de antes da publicação,
   ajustar o `config.php` e o `webapp.env`, publicar o código, aplicar a
-  migração e fazer as revisões de depois (seções 5 e 6), e confirmar com a
-  CCIH e o SESMT as decisões tomadas por padrão (seção 7).
+  migração e fazer as revisões de depois (seções 5 e 6), incluindo o
+  reenvio da senha padrão combinado com o RH, e confirmar com a CCIH e o
+  SESMT as decisões tomadas por padrão (seção 7).
 
 ### Números
 
@@ -166,7 +182,7 @@ D2 e D6 são da tabela de datas, mas foram corrigidos junto com a vacinação.
 | [L7](analise-comportamentos-legado.md#login-troca-senha-sem-limite) | A troca de senha bloqueia depois de 5 palpites errados da senha atual | `core/controllers/auth.php`; app novo: `rotas/conta.ts` |
 | [L8](analise-comportamentos-legado.md#login-ip-compartilhado-bloqueia-todos) | 5 erros no IP do hospital não bloqueiam mais todo mundo: o IP tem teto próprio (100, configurável) e pode ser isento | `RateLimit.php`, `config/config.example.php`; app novo: `limiteLogin.ts`, `ipsIsentos.ts`, `config.ts` |
 | [L9](analise-comportamentos-legado.md#login-chave-interna-2fa-no-campo-login) | Texto com ":" no login é recusado; digitar "2fa:1" não trava mais o 2º fator de ninguém | `Auth.php`, `admin.php`; app novo: `autenticacao.ts` |
-| [L10](analise-comportamentos-legado.md#login-oraculo-tempo-existencia) | Login inexistente e existente respondem no mesmo tempo; o hash antigo é regravado no primeiro login certo (resta um resíduo, seção 7) | `Auth.php`; app novo: `nucleo/senhas.ts` |
+| [L10](analise-comportamentos-legado.md#login-oraculo-tempo-existencia) | Login inexistente e existente respondem no mesmo tempo; o hash antigo é regravado no primeiro login certo. O resíduo (contas migradas que ainda não entraram) sai com o reenvio da senha padrão, decisão do dono (seção 7) | `Auth.php`, `EmployeeAccess.php`, `scripts/senhas-reenviar.php`; app novo: `nucleo/senhas.ts` |
 
 ### Layouts, Intranet e Aparência (falhas da especificação do piloto)
 
@@ -195,6 +211,19 @@ não os itens de datas da análise.
 | RH × Moodle | Conta criada pelo Moodle com o CPF de um funcionário novo não é mais vinculada sozinha a ele quando o RH cria o acesso (entregava a ficha e as vacinas a quem tinha a senha do Moodle) | `EmployeeAccess.php`, `EmployeeController.php` |
 | IPs isentos no app novo | `::/0` ou `::ffff:10.9.9.0/24` isentavam todos os IPv4 no app novo (no PHP, não) | `webapp/apps/api/src/nucleo/ipsIsentos.ts` |
 | Consultas de produção | A consulta de permissões parava no bloco 2 com erro de collation na MariaDB 10.11 | `sql/consultas/*.sql` (`SET NAMES ... COLLATE utf8mb4_unicode_ci`) |
+| Próxima revisão de documento controlado (09/12/2026) | Validade 31/08/2027 + 6 meses dava 02/03/2028; agora 29/02/2028 (a regra do D1). Validade do ano 0 (`0000-00-00`), que a tela aceitava, é recusada: "Data de validade inválida." | `modules/documentos/controllers/documents.php`, `core/src/Datas.php` |
+| Painel e Indicadores da manutenção (09/12/2026) | O gráfico "OS por mês" repetia um mês e sumia com outro nos dias 29 a 31; a tabela dos últimos 6 meses dos Indicadores mostrava 7 linhas, a primeira com só parte do mês. Agora os dois partem do dia 1 e mostram os 5 meses anteriores e o atual | `modules/manutencao/pages/dashboard.php`, `indicators.php` |
+| Painel do RH, vencimentos por mês (09/12/2026) | O mesmo defeito nos 6 meses seguintes; agora parte do dia 1 e a contagem vai até o fim do 6º mês, como os rótulos | `modules/rh/app/controllers/DashboardController.php`, `models/Expiration.php` |
+| Férias pedidas no Meu espaço (09/12/2026) | Gozo começando em 29/02 sem o período aquisitivo informado gravava o início do período em 01/03 do ano anterior; agora 28/02 | `modules/rh/app/controllers/VacationController.php` |
+
+Os quatro últimos são da mesma família do D1/D2, achados de passagem e
+corrigidos com a aprovação do dono ("Corrija os erros achados"). A conta de
+meses de calendário ficou num lugar só, `core/src/Datas.php`
+(`Vaccine::addMonths` e `calcNextDate` passaram a usá-la, sem mudar nenhum
+caso do golden). O que já foi gravado com o estouro é listado pelos blocos 5
+a 7 de `sql/consultas/datas-producao.sql` e tem correção opcional em lote
+(seção 6, passo 3). Detalhes e a varredura do resto do sistema em
+[datas, §7](correcoes-datas-producao.md#7-estouros-de-mês-achados-de-passagem-09122026).
 
 ---
 
@@ -239,6 +268,11 @@ telas de login contam na mesma tabela.
 | catálogo de vacinas (tela) | Dia de cada dose, mínimos desde a anterior e desde a 1ª | hepatite B `0,30,180` / `0,30,60` / `0,30,120`; HPV `0,60,180` / `0,30,90` / `0,30,150` | Calendário por dose (V1, V10). Em branco = vale o prazo único "Próxima dose (dias)" |
 | catálogo de vacinas (tela) | Sorologia pós-vacinal obrigatória | marcada só na hepatite B | V7, V14 |
 | código (`Vaccine.php`) | `MIN_INTERVAL_GRACE_DAYS` / `SEROLOGY_AFTER_DAYS` | 4 dias / 30 dias | Tolerância antes dos mínimos (V10) e quando colher o anti-HBs (V7) |
+| código (`EmployeeAccess.php`, 09/12/2026) | `REENVIO_LIMITE_TELA` | 800 contas | Acima disso, a tela do reenvio da senha padrão manda usar `scripts/senhas-reenviar.php` (cada conta custa um bcrypt de ~0,2 a 0,3 s e o teto do PHP-FPM é 300 s) |
+| código (`EmployeeAccess.php`, 09/12/2026) | `REENVIO_PREFIXOS_CUSTO_12` | `$2y$12$`, `$2a$12$`, `$2b$12$` | Senhas que contam como "custo 12" e ficam fora do escopo padrão do reenvio (o bloco 7b de `login-producao.sql` repete a lista) |
+
+A rodada de 09/12/2026 não criou chave nova no `config.php` nem no
+`webapp.env`.
 
 Modelos comentados: `config/config.example.php`, `webapp/.env.example` e
 `deploy/vps/webapp/webapp.env.modelo`. Detalhes: [login, §3](correcoes-login-producao.md#3-configuração)
@@ -263,14 +297,19 @@ mudança e são a lista da revisão de depois.
      modelo comentado no fim do arquivo, com o SELECT de conferência antes;
    - **trocar o nome de usuário da conta "admin"** por um nome não óbvio e
      ligar a verificação em duas etapas nela (bloco 4). Depois da troca, o
-     `deploy/vps/conferir-telas.sh` precisa de `--usuario <novo nome>`.
+     `deploy/vps/conferir-telas.sh` precisa de `--usuario <novo nome>`;
+   - para saber o tamanho do reenvio da senha padrão (feito depois de
+     publicar): blocos 7a e 7b do mesmo arquivo, só contagens.
 3. **Permissões** ([permissões, §2](correcoes-permissoes-producao.md#2-antes-de-publicar)):
    blocos 4 a 7 de `sql/consultas/permissoes-producao.sql` e
    `php scripts/permissoes-revisar.php` (seções 1 e 2). O esperado é tudo
    vazio; confira a lista de administradores (bloco 7).
-4. **Datas** ([datas, §2](correcoes-datas-producao.md#2-antes-de-publicar)):
+4. **Datas** ([datas, §2](correcoes-datas-producao.md#2-antes-de-publicar) e
+   [§7.4](correcoes-datas-producao.md#74-na-produção)):
    `sql/consultas/datas-producao.sql`, blocos 1 a 4 (planos sem data, OS
-   repetidas, datas fora da faixa).
+   repetidas, datas fora da faixa) e 5 a 7 (próxima revisão de documento e
+   período aquisitivo de férias gravados com o estouro de mês; documentos
+   controlados com validade do ano 0 ou antes de 1900).
 5. **CCIH** ([enfermagem, §2](correcoes-enfermagem-producao.md#2-antes-de-publicar)):
    `sql/consultas/enfermagem-producao.sql`, blocos 1, 2b, 6, 7 e 9. Passar
    para a CCIH quantas ligações vão voltar para a fila.
@@ -310,13 +349,25 @@ própria tela, com quem cuida dele):
 1. **Login** ([login, §4 e §5](correcoes-login-producao.md#4-depois-de-publicar-etapa-2-calibrar-o-teto-do-ip)):
    rodar o bloco 5 uma vez por dia por algumas semanas e calibrar o teto do
    IP (etapa 2); acompanhar o bloco 6 (hashes antigos) e os blocos 3h e 3i
-   (vínculos de contas do Moodle com usuário de 11 dígitos e recusas do RH).
+   (vínculos de contas do Moodle com usuário de 11 dígitos e recusas do RH);
+   fazer o reenvio da senha padrão com o RH, pelo passo a passo de
+   [login, §5.2](correcoes-login-producao.md#52-passo-a-passo) (prévia, aviso
+   às pessoas, `REENVIAR` na tela ou o script, acompanhamento pelos blocos 7b
+   e 7c).
 2. **Permissões: revisar as negações do "Meu espaço"** ([permissões, §4](correcoes-permissoes-producao.md#4-depois-de-publicar-revisar-as-negações-do-meu-espaço-decisão-14)):
    blocos 1 a 3 e a seção 3 do `permissoes-revisar.php`; corrigir pessoa por
    pessoa pela ficha de permissões (não por SQL).
-3. **Datas** ([datas, §3](correcoes-datas-producao.md#3-depois-de-publicar-revisão-com-cada-setor)):
+3. **Datas** ([datas, §3](correcoes-datas-producao.md#3-depois-de-publicar-revisão-com-cada-setor) e
+   [§7.4](correcoes-datas-producao.md#74-na-produção)):
    editar os planos sem data, cancelar OS repetidas e corrigir as datas
-   fora da faixa, com a manutenção e o RH.
+   fora da faixa, com a manutenção e o RH. Estouros de mês: corrigir em
+   "Editar" os documentos com validade do ano 0 (bloco 7); a correção do que
+   já foi gravado com o estouro (blocos 5 e 6) é opcional (1 a 3 dias de
+   diferença), um documento por vez em "Editar" ou em lote com
+   `sql/consultas/datas-corrigir-revisao-documentos.sql` e
+   `datas-corrigir-periodo-ferias.sql`: um arquivo por vez, no cliente
+   interativo do MariaDB, com backup antes; cada um só grava com `COMMIT`
+   digitado.
 4. **CCIH: revisar os registros antigos** ([enfermagem, §3](correcoes-enfermagem-producao.md#3-depois-de-publicar-revisão-com-a-ccih)):
    sinais de 60/90 dias que agora aparecem em vermelho, retornos "realizados"
    sem contato, contatos só com tentativa, questionários incompletos, óbitos
@@ -385,11 +436,28 @@ uma está detalhada no documento da área.
   com usuário de 11 dígitos (a proteção ficou no RH, que também recusa
   vincular sozinho conta sem senha do portal); sob tentativas simultâneas, a
   reserva pode bloquear um pouco antes, nunca depois.
-- **L10, decisão pendente:** até o primeiro login certo de cada pessoa, a
-  conta migrada com hash antigo (custo 10) ainda responde mais rápido.
-  Opções em [login, §5](correcoes-login-producao.md#5-depois-de-publicar-hashes-de-outro-custo-l10):
-  (a) aceitar (o que está publicado), (b) completar o tempo, (c) desativar
-  ou trocar a senha com o RH.
+- **L10, decidido pelo dono (09/12/2026):** até o primeiro login certo de
+  cada pessoa, a conta migrada com hash antigo (custo 10) ainda respondia
+  mais rápido. Das opções (a) aceitar, (b) completar o tempo e (c) trocar a
+  senha com o RH, o dono escolheu a (c) para todos de uma vez: "As senhas
+  vamos reenviar, mantendo a mesma lógica de cpf e data de nascimento."
+  Reenvio em massa da senha padrão (usuário = CPF, senha = nascimento
+  `ddmmaaaa`, troca obrigatória), pela aba "Acessos dos funcionários" ou
+  `scripts/senhas-reenviar.php`, em
+  [login, §5](correcoes-login-producao.md#5-depois-de-publicar-hashes-de-outro-custo-l10-e-reenvio-da-senha-padrão).
+  Por padrão (para confirmar): o escopo recomendado pega só quem não tem
+  bcrypt de custo 12 (`$2a$12$` e `$2b$12$` de outros sistemas contam como
+  custo 12 e ficam de fora); administradores globais, desligados, afastados,
+  login diferente do CPF e nascimento inválido ficam sempre de fora e são
+  tratados à mão. Quem não é administrador global entra como qualquer
+  funcionário, mesmo com permissões amplas num módulo (operadores do RH, da
+  CCIH...). Se a conta de quem executa está na lista, a sessão dele continua
+  e o sistema pede a senha nova dele na hora.
+- Datas, estouros de mês (09/12/2026): a validade de documento com ano de 1
+  a 1899 (ano digitado com 2 dígitos, família do D11) continua aceita; só o
+  ano 0 passou a ser recusado. A correção em lote das férias só mexe no que
+  o portal calculou (pelo texto da solicitação); na dúvida, não mexe
+  ([datas, §7.5](correcoes-datas-producao.md#75-decisões-tomadas-por-padrão-para-o-dono-confirmar)).
 - Datas: a faixa 1900–2100 vale para todas as datas da manutenção; no RH,
   uma data inválida forjada num campo opcional da edição grava vazio, sem
   aviso (a alternativa é recusar com mensagem nos 14 controladores).
@@ -437,25 +505,16 @@ correções (decisão 37) está em
   catálogo.
 - **Decisão 38** (regra no banco para permissão individual só valer 0 ou 1):
   opcional e não aprovada; não foi feita.
-- **Pendentes de decisão:** o resíduo do L10, o anti-HBs reagente antes do
-  fim do esquema (V7) e a mensagem para data forjada no RH (seção 7).
+- **Pendentes de decisão:** o anti-HBs reagente antes do fim do esquema (V7),
+  a mensagem para data forjada no RH e a validade de documento com ano de 1
+  a 1899 (seção 7). O resíduo do L10 foi decidido em 09/12/2026 (reenvio da
+  senha padrão, seções 1 e 7).
 - **Intranet, defeitos comuns aos dois lados:** o cabeçalho da capa sobre o
   conteúdo dela (R68) e a ordem de cor e fundo invertida a cada abertura
   do editor (R31). A especificação do piloto manda corrigir no PHP e no app
   novo **ao mesmo tempo**, com a paridade de impressão conferida nos dois;
   corrigir só o PHP faria o mesmo documento imprimir diferente conforme a
   tela. Ficam para o piloto ([`webapp/docs/piloto-intranet.md`](../webapp/docs/piloto-intranet.md), §11).
-- **Achados de passagem, fora da análise, não corrigidos** (a mesma família
-  do D1/D2; não estavam na tabela e não houve aprovação): a próxima revisão
-  de documento controlado soma meses pelo `strtotime`
-  (`modules/documentos/controllers/documents.php`, perto da linha 680:
-  31/08 + 6 meses dá 02 ou 03/03); os gráficos de "últimos meses" do
-  painel da manutenção (`modules/manutencao/pages/dashboard.php`, linha 68)
-  e de vencimentos do painel do RH
-  (`modules/rh/app/controllers/DashboardController.php`, linha 106) contam
-  os meses a partir de hoje, e nos dias 29 a 31 um mês aparece repetido e
-  outro some. A correção é a mesma do D1 (partir do dia 1 do mês, ou ficar
-  no último dia do mês de destino).
 - **Operações na produção:** nenhuma foi executada aqui; viraram consultas
   somente leitura e passos (seções 5 e 6).
 
@@ -481,27 +540,38 @@ correções (decisão 37) está em
 ## 11. Arquivos alterados
 
 **PHP do legado:** `core/src/Auth.php`, `MoodleAuth.php`, `RateLimit.php`,
-`Perms.php`, `CssSanitizer.php`, `DocLayout.php`, `Branding.php`;
+`Perms.php`, `CssSanitizer.php`, `DocLayout.php`, `Branding.php`,
+`Datas.php` (novo, 09/12/2026);
 `core/controllers/auth.php`, `admin.php`, `admin_layouts.php`,
 `admin_appearance.php`; `assets/core/doc-editor.js`, `doc-editor.css`;
 `assets/documentos/formula.js`; `modules/documentos/includes/formula.php`,
-`controllers/indicators.php` e as telas de indicador; `modules/enfermagem/lib.php`,
+`controllers/indicators.php`, `controllers/documents.php` e as telas de
+indicador; `modules/enfermagem/lib.php`,
 `pages/paciente.php`, `editar.php`, `importar.php`, `relatorio.php`;
 `modules/intranet/pages/editor.php`, `history.php`;
 `modules/manutencao/config.php` e as telas `maintenance.php`,
-`calibration.php`, `equipment.php`, `service_orders.php`, `cleaning.php`;
+`calibration.php`, `equipment.php`, `service_orders.php`, `cleaning.php`,
+`dashboard.php`, `indicators.php`;
 `modules/planejamento/lib.php`; `modules/rh/app/models/Vaccine.php`,
-`helpers/Sanitize.php`, `helpers/EmployeeAccess.php`, os controladores
+`models/Expiration.php`, `helpers/Sanitize.php`, `helpers/EmployeeAccess.php`,
+`helpers/ReenvioSenhaRecusado.php` (novo), os controladores
 `VaccineController`, `EmployeeController`, `ShiftController`,
-`TrainingController`, `ExpirationController`, as telas de vacina e os campos
-de data do RH, e `cron/check_vaccines.php`.
+`TrainingController`, `ExpirationController`, `EmployeeAccessController`,
+`DashboardController`, `VacationController`, `admin_panel.php`, as telas de
+vacina, a aba "Acessos dos funcionários" (`views/admin/access.php` e
+`access_reenvio.php`, nova) e os campos de data do RH, e
+`cron/check_vaccines.php`.
 
 **Banco:** `sql/migrations/022_rh_vacinas_calendario_sorologia.sql` e
 `sql/modules/rh.sql` (instalação nova).
 
-**Consultas e scripts de produção:** `sql/consultas/*.sql` (8 arquivos),
+**Consultas e scripts de produção:** `sql/consultas/*.sql` (10 arquivos;
+de 09/12/2026, os blocos 7a a 7c de `login-producao.sql`, os blocos 5 a 7 de
+`datas-producao.sql` e os novos `datas-corrigir-revisao-documentos.sql` e
+`datas-corrigir-periodo-ferias.sql`, que só gravam com `COMMIT` digitado),
 `scripts/indicadores-recalcular.php`, `planejamento-recalcular.php`,
-`vacinas-revisar.php`, `permissoes-revisar.php`, `layouts-css-filtrado.php`.
+`vacinas-revisar.php`, `permissoes-revisar.php`, `layouts-css-filtrado.php` e
+`senhas-reenviar.php` (novo, 09/12/2026; só grava com `--aplicar`).
 
 **App novo (`webapp/`):** `apps/api/src/config.ts`,
 `nucleo/autenticacao.ts`, `limiteLogin.ts`, `ipsIsentos.ts`, `moodle.ts`,
@@ -515,8 +585,10 @@ de data do RH, e `cron/check_vaccines.php`.
 (`login-*.test.ts`, `permissoes.test.ts`, `documentos-*.test.ts`,
 `php-correcoes-integracao.test.ts`, `php-revisao-final.test.ts` e
 `php-completude.test.ts`, este com as telas que não têm caso no golden: C7,
-C8, C9, C12, C13, D9, D10/D11, V8, V9, F6, F7, PM1 e PM7) e o e2e de
-interoperação com o PHP (D21, D22).
+C8, C9, C12, C13, D9, D10/D11, V8, V9, F6, F7, PM1 e PM7; de 09/12/2026,
+`php-senhas-reenvio.test.ts` e `php-meses.test.ts`), o teste
+`test/unidade/docs-ancoras.test.ts` (links entre os documentos de correção) e
+o e2e de interoperação com o PHP (D21, D22).
 
 **Configuração e documentos:** `config/config.example.php`,
 `webapp/.env.example`, `deploy/vps/webapp/webapp.env.modelo`,
