@@ -10,12 +10,11 @@
  * com mensagem), D12 (REST + JSON).
  */
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, like } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/mysql-core';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyReply } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
-import { intraDocumentVersions, intraDocuments, intraLayouts, users } from '@unificar/db';
+import { intraDocumentVersions, intraDocuments } from '@unificar/db';
 import {
   HtmlPesadoDemais,
   configDoEditor,
@@ -49,8 +48,8 @@ import { autenticado } from '../../contextos/autenticado';
 import {
   acharLayout,
   layoutOuPadrao,
-  layoutsAtivos,
-  type LinhaLayout,
+  layoutsAtivosDoEditor,
+  type LayoutDoEditor,
 } from '../../nucleo/documentos/layouts';
 import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
@@ -72,6 +71,7 @@ import {
   textosAtuais,
   type DocumentoLeve,
 } from './papel';
+import { listaDeDocumentos, versoesDoHistorico } from './consultas';
 import { MAX_FONTE, MAX_TAMANHO, bytesUtf8, caracteres, coletarCamposLayout, linkPublico } from './regras';
 
 /** Conteúdo e capa podem ter 16 MB cada; o JSON escapa aspas e barras. */
@@ -106,7 +106,7 @@ function responderRecusa(reply: FastifyReply, erro: unknown): FastifyReply {
   throw erro;
 }
 
-function layoutNoEditor(l: LinhaLayout): LayoutNoEditor {
+function layoutNoEditor(l: LayoutDoEditor): LayoutNoEditor {
   return {
     id: l.id,
     nome: l.name,
@@ -150,43 +150,21 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       schema: { querystring: FiltroDocumentos, response: { 200: ListaDocumentosResposta } },
     },
     async (req) => {
-      const q = trimPhp(req.query.q);
-      const status = req.query.status;
-      const uc = alias(users, 'uc');
-      const uu = alias(users, 'uu');
-      const condicoes = [];
-      // LIKE sem escapar % e _ (curingas valem), como o PHP.
-      if (q !== '') condicoes.push(like(intraDocuments.title, `%${q}%`));
-      if (status === 'draft' || status === 'published') condicoes.push(eq(intraDocuments.status, status));
-      const linhas = await db
-        .select({
-          d: intraDocuments,
-          layoutNome: intraLayouts.name,
-          tamanhoPagina: intraLayouts.pageSize,
-          orientacao: intraLayouts.orientation,
-          criadoPor: uc.name,
-          atualizadoPor: uu.name,
-        })
-        .from(intraDocuments)
-        .leftJoin(intraLayouts, eq(intraLayouts.id, intraDocuments.layoutId))
-        .leftJoin(uc, eq(uc.id, intraDocuments.createdBy))
-        .leftJoin(uu, eq(uu.id, intraDocuments.updatedBy))
-        .where(condicoes.length ? and(...condicoes) : undefined)
-        .orderBy(desc(intraDocuments.updatedAt))
-        .limit(300);
+      // Só as colunas da tabela: o PHP traz d.* (conteúdo e capa de até 300 linhas).
+      const linhas = await listaDeDocumentos(db, trimPhp(req.query.q), req.query.status);
       return {
         itens: linhas.map((l) => ({
-          id: l.d.id,
-          titulo: l.d.title,
-          status: l.d.status,
-          publico: l.d.isPublic,
-          linkPublico: l.d.isPublic ? linkPublico(config, l.d.publicToken) : null,
+          id: l.id,
+          titulo: l.titulo,
+          status: l.status,
+          publico: l.publico,
+          linkPublico: l.publico ? linkPublico(config, l.token) : null,
           layout:
             l.layoutNome !== null
               ? { nome: l.layoutNome, tamanhoPagina: l.tamanhoPagina!, orientacao: l.orientacao! }
               : null,
-          versaoAtual: l.d.currentVersion,
-          atualizadoEm: l.d.updatedAt,
+          versaoAtual: l.versaoAtual,
+          atualizadoEm: l.atualizadoEm,
           atualizadoPor: l.atualizadoPor ?? l.criadoPor ?? null,
         })),
       };
@@ -221,7 +199,11 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
   // Editor (editor.php)
   // ---------------------------------------------------------------------
   async function dadosDoEditor(req: Parameters<typeof autenticado>[0], doc: DocumentoLeve | null) {
-    const [pagina, capa] = await Promise.all([layoutsAtivos(db, 'page'), layoutsAtivos(db, 'cover')]);
+    // Só as colunas que o editor usa: sem os HTMLs e o CSS de cada layout ativo.
+    const [pagina, capa] = await Promise.all([
+      layoutsAtivosDoEditor(db, 'page'),
+      layoutsAtivosDoEditor(db, 'cover'),
+    ]);
     const atual = await layoutOuPadrao(db, doc ? doc.layoutId : null);
     // D2: sai sanitizado (o PHP entrega ao editor como está no banco) — pelo
     // cache da versão, o mesmo do papel (seg-03): abrir de novo não sanitiza de novo.
@@ -516,33 +498,20 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
         return reply
           .code(404)
           .send({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.documentoNaoEncontrado });
-      const l = alias(intraLayouts, 'l');
-      const cl = alias(intraLayouts, 'cl');
-      const versoes = await db
-        .select({
-          v: intraDocumentVersions,
-          autor: users.name,
-          layoutNome: l.name,
-          capaNome: cl.name,
-        })
-        .from(intraDocumentVersions)
-        .leftJoin(users, eq(users.id, intraDocumentVersions.createdBy))
-        .leftJoin(l, eq(l.id, intraDocumentVersions.layoutId))
-        .leftJoin(cl, eq(cl.id, intraDocumentVersions.coverLayoutId))
-        .where(eq(intraDocumentVersions.documentId, doc.id))
-        .orderBy(desc(intraDocumentVersions.version));
+      // Só as colunas da tabela: o PHP traz v.* (o conteúdo e a capa de cada versão).
+      const versoes = await versoesDoHistorico(db, doc.id);
       return {
         documento: { id: doc.id, titulo: doc.title, versaoAtual: doc.currentVersion },
         versoes: versoes.map((x) => ({
-          versao: x.v.version,
-          titulo: x.v.title,
-          nota: x.v.note,
+          versao: x.versao,
+          titulo: x.titulo,
+          nota: x.nota,
           layoutNome: x.layoutNome,
           capaNome: x.capaNome,
-          fonte: x.v.fontFamily,
-          tamanho: x.v.fontSize,
+          fonte: x.fonte,
+          tamanho: x.tamanho,
           autor: x.autor,
-          criadoEm: x.v.createdAt,
+          criadoEm: x.criadoEm,
         })),
       };
     },

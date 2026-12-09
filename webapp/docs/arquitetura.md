@@ -849,12 +849,17 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   `excecoes.json`; D3–D5, D7, D8 e C5 entram só no porte (recusa de data
   inválida), registrados em `excecoes.json` nessa hora. O resumo de todas as
   correções está em `docs/correcoes-legado.md`.
-- Piloto da Intranet: a revisão (última etapa); o cabeçalho da capa sobre o
-  conteúdo (R68) e a ordem de cor e fundo invertida a cada abertura (R31), a
-  corrigir no PHP e no app novo juntos (as divergências D3, D4, D8, D9 e D18
-  foram corrigidas também no PHP em 07/12/2026, com o ajuste do D3 de
-  08/12/2026, e D5, D21 e D22 em 08/12/2026: `piloto-intranet.md`, §4); PHP
-  8.4 local e na CI para o diferencial exato do sanitizador no HTML
-  malformado; Chromium, perfil AppArmor e fontes no VPS, e as medições do PDF
-  refeitas lá; o menu da Administração sem a "Configuração dos módulos"
-  (`piloto-intranet.md`, §11).
+- Piloto da Intranet: concluído em 09/12/2026 (revisado em duas rodadas e
+  fechado com a crítica de completude; a velocidade do porte está em
+  `piloto-intranet.md`, §13). Ficam: o cabeçalho da capa sobre o conteúdo
+  (R68) e a ordem de cor e fundo invertida a cada abertura (R31), a corrigir
+  no PHP e no app novo juntos (as divergências D3, D4, D8, D9 e D18 foram
+  corrigidas também no PHP em 07/12/2026, com o ajuste do D3 de 08/12/2026,
+  e D5, D21 e D22 em 08/12/2026: `piloto-intranet.md`, §4); as correções no
+  PHP que acompanham D24 e D25; PHP 8.4 local e na CI para o diferencial
+  exato do sanitizador no HTML malformado; as medições do PDF refeitas no
+  VPS; o menu da Administração sem a "Configuração dos módulos"
+  (`piloto-intranet.md`, §11). Regra que o piloto deixou para os próximos
+  módulos: lista e histórico leem só as colunas que a tela mostra — o
+  `SELECT *` do PHP sobre colunas de 16 MB derruba o processo inteiro do
+  Node, não só o pedido.

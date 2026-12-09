@@ -153,7 +153,7 @@ SESSION_SECRET curto ou de exemplo, PDF sem sandbox, etc.).
 - `apps/api` — servidor Fastify: contextos público, autenticado, sem rastro e
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
   auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
-  `src/modulos` (hoje: a Intranet, lado servidor completo).
+  `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública) e do

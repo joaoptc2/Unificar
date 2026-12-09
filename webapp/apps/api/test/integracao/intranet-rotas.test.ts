@@ -1022,6 +1022,22 @@ describe('ordem, editor e falta de layout (R12, R13, D2, R50)', () => {
     });
   });
 
+  it('R12: no máximo 300 documentos, os atualizados por último (LIMIT 300 do documents.php)', async () => {
+    const db = amb.deps.banco.db;
+    // 301 documentos com updated_at crescente; o mais antigo (seq 1) fica de fora.
+    await db.execute(sql`
+      INSERT INTO intra_documents (title, content_html, public_token, current_version, updated_at)
+      SELECT CONCAT(${`${P}Limite `}, LPAD(seq, 3, '0')), '<p>x</p>', CONCAT('dd', LPAD(LOWER(HEX(seq)), 30, '0')), 1,
+             '2020-01-01 00:00:00' + INTERVAL seq MINUTE
+      FROM seq_1_to_301`);
+    const r = await pedir(adminSessao, 'GET', `/intranet/documentos?q=${encodeURIComponent(`${P}Limite`)}`);
+    const titulos = r.json().itens.map((i: { titulo: string }) => i.titulo);
+    expect(titulos).toHaveLength(300);
+    expect(titulos[0]).toBe(`${P}Limite 301`);
+    expect(titulos[299]).toBe(`${P}Limite 002`);
+    expect(titulos).not.toContain(`${P}Limite 001`);
+  });
+
   it('D2: conteúdo gravado sem sanitizar (linha antiga) vai ao editor já sanitizado', async () => {
     const id = await criarDocumento({
       contentHtml: '<p>ok<img src=x onerror="alert(1)"></p><script>alert(2)</script>',

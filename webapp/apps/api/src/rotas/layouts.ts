@@ -19,10 +19,10 @@
  * conferência (no PHP, um erro no fundo deixava o logo já gravado no disco).
  */
 import multipart from '@fastify/multipart';
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { intraDocuments, intraLayouts } from '@unificar/db';
+import { intraLayouts } from '@unificar/db';
 import {
   HtmlPesadoDemais,
   cssDoLayoutSeraFiltrado,
@@ -65,7 +65,7 @@ import {
   urlDoLegado,
   type TipoImagem,
 } from '../nucleo/documentos/arquivos';
-import { acharLayout } from '../nucleo/documentos/layouts';
+import { acharLayout, listaDeLayouts, temModeloDeCapa } from '../nucleo/documentos/layouts';
 import { tabelaAusente } from '../nucleo/errosBanco';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../nucleo/documentos/pagina';
 import { amostraDaAdministracao, reservarGravacaoGrande } from '../modulos/intranet/papel';
@@ -195,18 +195,10 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
     '/',
     { config: configDe('view'), schema: { response: { 200: ListaLayoutsResposta } } },
     async () => {
-      const linhas = await db
-        .select({
-          l: intraLayouts,
-          // A coluna de fora vai qualificada à mão: num select de uma tabela só o
-          // Drizzle escreve `id` sem o nome da tabela, e dentro da subconsulta
-          // `id` seria o do documento (d.layout_id = d.id) — a contagem saía 0.
-          documentos: sql<number>`(SELECT COUNT(*) FROM ${intraDocuments} d WHERE d.layout_id = ${sql.identifier('intra_layouts')}.${sql.identifier('id')})`,
-        })
-        .from(intraLayouts)
-        .orderBy(desc(intraLayouts.active), desc(intraLayouts.isDefault), asc(intraLayouts.name));
+      // Sem os HTMLs e o CSS de cada layout (até 16 MB cada): só o que a tabela mostra.
+      const linhas = await listaDeLayouts(db);
       return {
-        itens: linhas.map(({ l, documentos }) => ({
+        itens: linhas.map((l) => ({
           id: l.id,
           nome: l.name,
           descricao: l.description,
@@ -222,8 +214,8 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
           padrao: l.isDefault,
           ativo: l.active,
           temFundo: !['', '0'].includes(l.backgroundPath ?? ''),
-          temModeloCapa: !['', '0'].includes(l.coverHtml ?? ''),
-          documentos: Number(documentos),
+          temModeloCapa: temModeloDeCapa(l),
+          documentos: Number(l.documentos),
         })),
       };
     },
