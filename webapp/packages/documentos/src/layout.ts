@@ -43,8 +43,12 @@ export function vazioPhp(v: string | null | undefined): boolean {
 
 /** DocLayout::dims(): [largura, altura] em mm, já com a orientação. Tamanho desconhecido = A4. */
 export function dimensoes(tamanho: string, orientacao: string): [number, number] {
-  const t =
-    (TAMANHOS_PAGINA as Record<string, { largura: number; altura: number }>)[tamanho] ?? TAMANHOS_PAGINA.A4;
+  // Object.hasOwn: uma linha suja já gravada ("toString", "__proto__") cai no
+  // A4, como no DocLayout::dims() — o acesso direto devolvia a função herdada
+  // e o papel saía com "size: undefinedmm".
+  const t = Object.hasOwn(TAMANHOS_PAGINA, tamanho)
+    ? (TAMANHOS_PAGINA as Record<string, { largura: number; altura: number }>)[tamanho]!
+    : TAMANHOS_PAGINA.A4;
   return orientacao === 'landscape' ? [t.altura, t.largura] : [t.largura, t.altura];
 }
 

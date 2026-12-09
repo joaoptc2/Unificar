@@ -639,6 +639,41 @@ describe('layouts: gravar e excluir — PHP × app novo (módulo admin na audito
     ]);
   });
 
+  it('tamanho de página com nome do protótipo (toString, __proto__...) vira A4 nos dois lados (fid-01)', async () => {
+    for (const v of ['toString', '__proto__', 'valueOf', 'isPrototypeOf', 'constructor', 'A4x']) {
+      const campos: CamposLayout = { nome: `${P}Tamanho ${v}`, tamanhoPagina: v, ativo: '0' };
+      const p = await layoutNoPhp(null, campos);
+      const t = await layoutNoTs(null, campos);
+      expect(t.mensagem).toBe(p.mensagem);
+      const linhaTs = await layout(t.id!);
+      expect(linhaTs).toEqual(await layout(p.id!));
+      expect(linhaTs!.pageSize).toBe('A4');
+    }
+  });
+
+  it('padrão e ativo marcados por "!empty": "on" marca, "0" não marca, nos dois lados (fid-03, M30)', async () => {
+    for (const [valor, esperado] of [
+      ['on', true],
+      ['0', false],
+      ['sim', true],
+    ] as const) {
+      const campos: CamposLayout = { nome: `${P}Marcado ${valor}`, padrao: valor, ativo: valor };
+      const p = await layoutNoPhp(null, campos);
+      const linhaPhp = await layout(p.id!);
+      const t = await layoutNoTs(null, campos);
+      expect(t.mensagem).toBe(p.mensagem);
+      const linhaTs = await layout(t.id!);
+      expect(linhaTs).toEqual(linhaPhp);
+      expect([linhaTs!.isDefault, linhaTs!.active]).toEqual([esperado, esperado]);
+    }
+    // devolve o padrão ao layout semeado (os testes seguintes contam com ele)
+    await amb.deps.banco.db.update(intraLayouts).set({ isDefault: false }).where(like(intraLayouts.name, `${P}Marcado%`));
+    await amb.deps.banco.db
+      .update(intraLayouts)
+      .set({ isDefault: true, active: true })
+      .where(eq(intraLayouts.id, layoutPadrao));
+  });
+
   it('editar com imagem inválida: o mesmo aviso, nada gravado; editar de verdade: layout.update', async () => {
     const marco = await marcoAuditoria();
     const antesPhp = await layout(lPhp);

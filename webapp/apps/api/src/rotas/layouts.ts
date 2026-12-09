@@ -300,7 +300,13 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       name: nome,
       description: opcional(trimPhp(c.descricao ?? '')),
       kind: (['both', 'page', 'cover'] as const).find((k) => k === c.uso) ?? 'both',
-      pageSize: c.tamanhoPagina !== undefined && c.tamanhoPagina in TAMANHOS_PAGINA ? c.tamanhoPagina : 'A4',
+      // Object.hasOwn, e não o operador "in": o "in" percorre o protótipo, e
+      // "toString", "valueOf" ou "__proto__" iam para o banco como vieram (o
+      // PHP grava A4: in_array estrito sobre as chaves de pageSizes()).
+      pageSize:
+        c.tamanhoPagina !== undefined && Object.hasOwn(TAMANHOS_PAGINA, c.tamanhoPagina)
+          ? c.tamanhoPagina
+          : 'A4',
       orientation: c.orientacao === 'landscape' ? ('landscape' as const) : ('portrait' as const),
       marginTop: margem(c.margemSuperior, p.superior),
       marginRight: margem(c.margemDireita, p.direita),

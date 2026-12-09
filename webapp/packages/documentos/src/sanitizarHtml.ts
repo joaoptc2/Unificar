@@ -75,8 +75,18 @@ const ABERTURA_1 = new RegExp(`<${S}*(script|iframe|object|embed|form|style)(?![
 const ABERTURA_2 = new RegExp(`<${S}*(script|iframe|object|embed|form)(?![A-Za-z0-9_])`, 'gi');
 const FECHAMENTO = new RegExp(`<${S}*/${S}*(script|iframe|object|embed|form|style)${S}*>`, 'gi');
 const EVENTO = new RegExp(`${S}on[A-Za-z0-9_]+${S}*=${S}*("[^"]*"|'[^']*'|[^ \\t\\n\\x0B\\f\\r>]+)`, 'gi');
+/**
+ * Quarta regex do quickFilter:
+ *   #\s(href|src)\s*=\s*(["']?)\s*javascript:[^"'>\s]*\2#i
+ * escrita como \s*(?:(["'])\s*)?: a mesma linguagem e a mesma preferência de
+ * casamento (sem aspa, "\s*\s*" é "\s*"; o grupo sem casar vale vazio na
+ * retrorreferência, como o grupo vazio do PHP), mas sem os dois \s* seguidos
+ * — que, diante de "href=" e milhares de espaços sem "javascript:" depois,
+ * tentavam cada divisão dos espaços entre os dois (tempo quadrático: 64 mil
+ * espaços custavam ~1,7 s por sanitização).
+ */
 const JAVASCRIPT = new RegExp(
-  `${S}(href|src)${S}*=${S}*(["']?)${S}*javascript:[^"'> \\t\\n\\x0B\\f\\r]*\\2`,
+  `${S}(href|src)${S}*=${S}*(?:(["'])${S}*)?javascript:[^"'> \\t\\n\\x0B\\f\\r]*\\2`,
   'gi',
 );
 
