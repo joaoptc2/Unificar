@@ -175,7 +175,7 @@ export function complementarFormatos(no: Node, delta: Delta, scroll: Scroll): De
  * Delta do editor não o conta. Marcador "vazio" = só U+FEFF dentro dele (se o
  * navegador empurrou texto ou outro nó para dentro, ele fica como está).
  */
-const CONTEUDO_DO_CURSOR = '﻿';
+const CONTEUDO_DO_CURSOR = '\uFEFF';
 function marcadorDeCursor(no: Node): boolean {
   return (
     no instanceof HTMLElement &&

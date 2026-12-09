@@ -31,14 +31,17 @@
  *     servidor, só nas maiúsculas/minúsculas (no Linux seria OUTRO banco e o
  *     esquema falharia no meio, errno 121): escreva o nome como está;
  *   - o banco existe, tem tabelas e não tem a marca deste script;
- *   - o banco existe com a marca e faltou --recriar.
+ *   - o banco existe com a marca e faltou --recriar (se o semeio anterior
+ *     parou no meio, a recusa diz isso: o ambiente está incompleto).
  *   Um banco que existe VAZIO (criado pela TI, sem tabelas) é aceito.
  *
  * As marcas: (1) o comentário do banco (CREATE/ALTER DATABASE ... COMMENT),
  * gravado logo ao criá-lo, ANTES do esquema — se o semeio parar no meio, o
  * banco pela metade ainda é reconhecido e o --recriar o zera; (2) depois do
  * esquema, settings.setting_key = 'ambiente.testes', com o nome do banco no
- * valor (JSON). As duas valem só com o nome do próprio banco.
+ * valor (JSON) e "situacao": "semeando" até o fim dos dados, quando vira
+ * "pronto" — outra situação é semeio interrompido. As duas valem só com o
+ * nome do próprio banco.
  * A senha de teste é AMB_SENHA_TESTE (scripts/_ambiente.php) —
  * só vale aqui. E-mail fica desligado no banco (settings mail.enabled = 0,
  * que vale sobre o config.php, a menos que ele tenha mail.lock).
@@ -111,9 +114,14 @@ if ($parecidos = amb_variacoes_de_caixa($srv, $banco)) {
 $existe = amb_banco_existe($srv, $banco);
 $tabelas = $existe ? amb_qtd_tabelas($srv, $banco) : 0;
 $marcado = $existe && $tabelas > 0 && amb_marcado_como_semeado($srv, $banco);
-// Semeio que parou no meio: o banco tem a marca no comentário (gravada ao
-// criá-lo, antes do esquema) mas não chegou a ter a marca em settings.
-$interrompido = $existe && $tabelas > 0 && !$marcado && amb_comentario_marca_semeado($srv, $banco);
+$pronto = $marcado && amb_situacao_semeado($srv, $banco) === 'pronto';
+// Semeio que parou no meio: a marca em settings ainda em "semeando" (ela é
+// gravada logo depois do esquema, antes dos dados, e só vira "pronto" no
+// fim), ou só a marca no comentário (gravada ao criar o banco, antes do
+// esquema), sem a de settings.
+$interrompido = $existe && $tabelas > 0 && !$pronto && ($marcado || amb_comentario_marca_semeado($srv, $banco));
+$doScript = $pronto || $interrompido;
+$portalDeTestesTxt = amb_e_banco_do_portal($banco) ? ' --portal-de-testes' : '';
 
 if (amb_e_banco_do_portal($banco)) {
     if (!$portalDeTestes) {
@@ -121,19 +129,19 @@ if (amb_e_banco_do_portal($banco)) {
             . "  No servidor de TESTES, para semear o banco do próprio portal, use --portal-de-testes (e --recriar\n"
             . "  para zerá-lo); só funciona com o banco vazio ou já criado por este script.");
     }
-    if (!$marcado && !$interrompido && $tabelas > 0) {
+    if (!$doScript && $tabelas > 0) {
         recusar("'{$banco}' é o banco do portal, tem {$tabelas} tabela(s) e NÃO foi criado por este script; --portal-de-testes não vale para ele.");
     }
 }
-if ($existe && $tabelas > 0 && !$marcado && !$interrompido) {
+if ($existe && $tabelas > 0 && !$doScript) {
     recusar("o banco '{$banco}' já existe, tem {$tabelas} tabela(s) e não foi criado por este script.");
 }
 if ($interrompido && !$recriar) {
-    recusar("o banco '{$banco}' foi criado por este script, mas o semeio anterior parou no meio ({$tabelas} tabela(s)).\n"
-        . "  Para zerá-lo e semear de novo: --recriar.");
+    recusar("o banco '{$banco}' foi criado por este script, mas o semeio anterior parou no meio ({$tabelas} tabela(s),\n"
+        . "  dados incompletos): não use este ambiente para testar. Para zerá-lo e semear de novo: --recriar{$portalDeTestesTxt}.");
 }
-if ($marcado && !$recriar) {
-    recusar("o banco '{$banco}' já existe (criado por este script). Para zerá-lo: --recriar.");
+if ($pronto && !$recriar) {
+    recusar("o banco '{$banco}' já existe (criado por este script, semeio completo). Para zerá-lo: --recriar{$portalDeTestesTxt}.");
 }
 
 amb_avisos_do_config();
@@ -144,7 +152,7 @@ amb_avisos_do_config();
 // ---------------------------------------------------------------------------
 
 $comentario = $srv->quote(amb_comentario_semeado($banco));
-if (($marcado || $interrompido) && $recriar) {
+if ($doScript && $recriar) {
     $srv->exec("DROP DATABASE `{$banco}`");
     $existe = false;
 }
@@ -402,7 +410,7 @@ function funcionario(string $chave, int $n, string $nome, string $nasc, string $
         'notes' => 'Funcionário fictício do ambiente de testes.', 'created_by' => $adminId,
     ]);
     $emp[$chave] = $id;
-    $func[$chave] = ['id' => $id, 'cpf' => $cpf, 'nasc' => $nasc, 'nome' => $nome];
+    $func[$chave] = ['id' => $id, 'cpf' => $cpf, 'nasc' => $nasc, 'nome' => $nome, 'admissao' => $admissao];
     if (isset($opc['conta'])) {
         $row = DB::queryOne('SELECT * FROM rh_employees WHERE id = ?', [$id]);
         $r = EmployeeAccess::ensure($row, $adminId);
@@ -541,14 +549,42 @@ ins('rh_requests', [
     'body' => "Solicitação de férias enviada pelo portal.\nPeríodo de gozo: 29/02/2028 a 14/03/2028 (15 dias)\nAbono pecuniário (dias vendidos): 0",
     'requested_by' => $usr['gabriela'], 'status' => 'pendente',
 ]);
+/**
+ * O último período aquisitivo COMPLETO antes do gozo (de aniversário a
+ * aniversário da admissão, em meses de calendário). O gozo cai no período
+ * concessivo dele (os 12 meses seguintes), qualquer que seja o dia em que o
+ * ambiente é semeado — um período fixo ficava, com o tempo, fora do
+ * concessivo, e um período posterior ao gozo parecia defeito do sistema.
+ * @return array{0:string,1:string} [início, fim]
+ */
+function periodo_aquisitivo_anterior(string $admissao, string $gozo): array
+{
+    $ultimo = null;
+    for ($k = 1; $k < 100; $k++) {
+        $ini = meses($admissao, 12 * ($k - 1));
+        $fim = (new DateTimeImmutable(meses($admissao, 12 * $k)))->modify('-1 day')->format('Y-m-d');
+        if ($fim >= $gozo) {
+            break;
+        }
+        $ultimo = [$ini, $fim];
+    }
+    if ($ultimo === null) {
+        throw new LogicException("gozo em {$gozo} antes de completar o 1º período aquisitivo (admissão {$admissao})");
+    }
+    return $ultimo;
+}
+[$pIni, $pFim] = periodo_aquisitivo_anterior($func['ana']['admissao'], dia('+35 days'));
 ins('rh_vacations', [
-    'employee_id' => $emp['ana'], 'period_start' => '2025-04-01', 'period_end' => '2026-03-31',
+    'employee_id' => $emp['ana'], 'period_start' => $pIni, 'period_end' => $pFim,
     'start_date' => dia('+35 days'), 'end_date' => dia('+49 days'), 'days' => 15, 'sold_days' => 0, 'installment' => 1,
     'status' => 'aprovada', 'approved_by' => $usr['teste.rh'], 'approved_at' => date('Y-m-d H:i:s', strtotime('-5 days')),
     'created_by' => $usr['teste.rh'],
 ]);
+// João: férias já gozadas, começando no dia bissexto 29/02/2024, do período
+// aquisitivo anterior a elas (15/09/2022 a 14/09/2023).
+[$pIni, $pFim] = periodo_aquisitivo_anterior($func['joao']['admissao'], '2024-02-29');
 ins('rh_vacations', [
-    'employee_id' => $emp['joao'], 'period_start' => '2024-09-15', 'period_end' => '2025-09-14',
+    'employee_id' => $emp['joao'], 'period_start' => $pIni, 'period_end' => $pFim,
     'start_date' => '2024-02-29', 'end_date' => '2024-03-29', 'days' => 30, 'sold_days' => 0, 'installment' => 1,
     'status' => 'concluida', 'created_by' => $usr['teste.rh'],
 ]);

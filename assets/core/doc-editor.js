@@ -221,7 +221,7 @@
     // conteúdo: o Delta do editor não o conta. Marcador "vazio" = só U+FEFF
     // dentro dele (se o navegador empurrou texto ou outro nó para dentro, ele
     // fica como está).
-    var CURSOR_CONTENTS = '﻿';
+    var CURSOR_CONTENTS = '\uFEFF';
     function isCursorMarker(node) {
         return !!node && node.nodeType === 1 && node.tagName === 'SPAN' && node.classList.contains('ql-cursor')
             && node.textContent.split(CURSOR_CONTENTS).join('') === '' && !node.querySelector('*');

@@ -39,7 +39,10 @@ const AMB_MARCA_SEMEADO = 'ambiente.testes';
  */
 const AMB_MARCA_COPIA = 'ambiente.copia_anonimizavel';
 
-/** Gravada pelo anonimizador ao terminar (data e hora). */
+/**
+ * Gravada pelo anonimizador ao terminar: só o dia (AAAA-MM-DD). Com a hora,
+ * ela e os updated_at deslocados davam o deslocamento de cada pessoa.
+ */
 const AMB_MARCA_ANONIMIZADO = 'ambiente.anonimizado_em';
 
 /**
@@ -198,6 +201,18 @@ function amb_marcado_como_semeado(PDO $pdo, string $banco): bool
     }
     $dados = json_decode($v, true);
     return is_array($dados) && ($dados['banco'] ?? null) === $banco;
+}
+
+/**
+ * A situação gravada na marca de settings: 'semeando' desde logo depois do
+ * esquema (antes dos dados) e 'pronto' só no fim do semeio. Qualquer outra
+ * coisa — inclusive marca sem situação — é semeio que não terminou.
+ */
+function amb_situacao_semeado(PDO $pdo, string $banco): ?string
+{
+    $v = amb_setting($pdo, $banco, AMB_MARCA_SEMEADO);
+    $dados = $v === null ? null : json_decode($v, true);
+    return is_array($dados) && is_string($dados['situacao'] ?? null) ? $dados['situacao'] : null;
 }
 
 /**

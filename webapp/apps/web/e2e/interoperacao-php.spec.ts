@@ -12,6 +12,7 @@
  *
  * Em série: cada teste continua os documentos do anterior.
  */
+import { randomBytes } from 'node:crypto';
 import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
 import {
@@ -1199,6 +1200,315 @@ test('D22 na edição: fonte de nome composto no parágrafo e cor na 1ª palavra
     expect((await linhaDoBanco(id)).current_version).toBe(1);
   }
   vigia.conferir();
+});
+
+/**
+ * Formato escolhido com o cursor parado, sem seleção (verificação 2 de
+ * 09/12/2026): o Quill guarda o formato até a próxima letra num marcador,
+ * `<span class="ql-cursor">` com um U+FEFF dentro. Salvar logo em seguida
+ * gravava o marcador (nos dois editores, na produção também), a 1ª reabertura
+ * o trocava por um espaço comum e salvar sem mexer criava uma versão.
+ * `gravado`: o que os dois editores gravam (sem o marcador nem o U+FEFF).
+ */
+const MARCADOR_DE_CURSOR = '<span class="ql-cursor">\uFEFF</span>';
+const FORMATO_NO_CURSOR: Record<
+  string,
+  { formatar: (page: Page, barra: Locator) => Promise<void>; gravado: string }
+> = {
+  'negrito no fim da linha': {
+    formatar: async (page, barra) => {
+      await page.keyboard.type('Alfa Beta Gama Delta');
+      await page.keyboard.press('End');
+      await barra.locator('button.ql-bold').click();
+    },
+    gravado: '<p>Alfa Beta Gama Delta</p>',
+  },
+  'cor no meio da linha': {
+    formatar: async (page, barra) => {
+      await page.keyboard.type('Alfa Beta Gama Delta');
+      await page.keyboard.press('Home');
+      for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
+      await escolherNaBarra(barra, 'ql-color', '#e60000');
+    },
+    gravado: '<p>Alfa Beta Gama Delta</p>',
+  },
+  'fonte de nome composto no texto e tamanho no fim': {
+    formatar: async (page, barra) => {
+      await page.keyboard.type('Alfa Beta');
+      await page.keyboard.press('Control+A');
+      await escolherNaBarra(barra, 'ql-font', 'times-new-roman');
+      await page.keyboard.press('End');
+      await escolherNaBarra(barra, 'ql-size', '14pt');
+    },
+    gravado: '<p><span class="ql-font-times-new-roman">Alfa Beta</span></p>',
+  },
+  'itálico num parágrafo vazio': {
+    formatar: async (page, barra) => {
+      await page.keyboard.type('Alfa');
+      await page.keyboard.press('Enter');
+      await barra.locator('button.ql-italic').click();
+    },
+    gravado: '<p>Alfa</p><p><br></p>',
+  },
+};
+
+test('formato escolhido com o cursor parado: o marcador do Quill não vai para o banco e reabrir não cria versão (nos dois editores e no cruzado)', async () => {
+  test.setTimeout(120_000);
+  for (const [caso, { formatar, gravado }] of Object.entries(FORMATO_NO_CURSOR)) {
+    await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+    await php.locator('input[name="title"]').fill(unico(`Interop cursor no PHP ${caso}`));
+    await editorDoPhp(php).area.click();
+    await formatar(php, editorDoPhp(php).barra);
+    // O caso exercita o problema: o marcador está no editor na hora de salvar.
+    expect(await editorDoPhp(php).area.evaluate((el) => el.innerHTML), `${caso}: no editor do PHP`).toContain(
+      MARCADOR_DE_CURSOR,
+    );
+    await salvarNoPhp('Documento criado (v1).');
+    const idPhp = Number(new URL(php.url()).searchParams.get('id'));
+
+    await app.goto('/app/intranet/editor');
+    await app.getByLabel('Título *').fill(unico(`Interop cursor no app ${caso}`));
+    await editorDoApp(app).area.click();
+    await formatar(app, editorDoApp(app).barra);
+    expect(await editorDoApp(app).area.evaluate((el) => el.innerHTML), `${caso}: no editor do app`).toContain(
+      MARCADOR_DE_CURSOR,
+    );
+    await salvarNoApp('Documento criado (v1).');
+    const idApp = Number(app.url().split('/').pop());
+
+    for (const id of [idPhp, idApp]) {
+      expect((await linhaDoBanco(id)).content_html, `${caso}: gravado (documento ${id})`).toBe(gravado);
+      await reabrirESalvarNoPhp(id, gravado, `${caso}: documento ${id} no PHP`);
+      await reabrirESalvarNoApp(id, gravado, `${caso}: documento ${id} no app`);
+      await reabrirESalvarNoPhp(id, gravado, `${caso}: documento ${id} de novo no PHP`);
+      expect((await linhaDoBanco(id)).current_version, caso).toBe(1);
+    }
+  }
+  vigia.conferir();
+});
+
+test('formato escolhido com o cursor parado na capa, em Documentos e nos Comunicados do RH: sem o marcador, sem versão', async () => {
+  test.setTimeout(90_000);
+  const { formatar, gravado } = FORMATO_NO_CURSOR['negrito no fim da linha']!;
+  // A capa, nos dois lados.
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
+  await php.locator('input[name="title"]').fill(unico('Interop cursor na capa no PHP'));
+  await php.locator('#coverLayoutSelect').selectOption({ label: 'Padrão A4 (retrato)' });
+  await php.locator('#coverEditor .ql-editor').click();
+  await formatar(php, php.locator('#coverBox .ql-toolbar'));
+  expect(await php.locator('#coverEditor .ql-editor').evaluate((el) => el.innerHTML)).toContain(
+    MARCADOR_DE_CURSOR,
+  );
+  await salvarNoPhp('Documento criado (v1).');
+  const idPhp = Number(new URL(php.url()).searchParams.get('id'));
+  await app.goto('/app/intranet/editor');
+  await app.getByLabel('Título *').fill(unico('Interop cursor na capa no app'));
+  await app.getByLabel('Capa (opcional)').selectOption({ label: 'Padrão A4 (retrato)' });
+  const capa = app.getByRole('textbox', { name: 'Conteúdo da capa' });
+  await capa.click();
+  await formatar(app, app.locator('.doc-editor-wrap').filter({ has: capa }).locator('.ql-toolbar'));
+  expect(await capa.evaluate((el) => el.innerHTML)).toContain(MARCADOR_DE_CURSOR);
+  await salvarNoApp('Documento criado (v1).');
+  const idApp = Number(app.url().split('/').pop());
+  for (const id of [idPhp, idApp]) {
+    expect((await linhaDoBanco(id)).cover_html, `capa do documento ${id}`).toBe(gravado);
+    await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${id}`);
+    expect(await php.locator('#coverEditor .ql-editor').evaluate((el) => el.innerHTML)).toBe(gravado);
+    await salvarNoPhp('Documento salvo (sem alterações de conteúdo).');
+    await app.goto(`/app/intranet/editor/${id}`);
+    await expect(capa).toContainText('Alfa');
+    expect(await capa.evaluate((el) => el.innerHTML)).toBe(gravado);
+    await salvarNoApp('Documento salvo (sem alterações de conteúdo).');
+    expect((await linhaDoBanco(id)).current_version).toBe(1);
+  }
+
+  // Documentos (doc-form.js): salvar com o marcador no editor, reabrir e
+  // salvar sem mexer não registra versão.
+  await banco.pool.query(
+    `INSERT INTO doc_documents (hospital_id, sector_id, status, is_controlled, title, category, confidentiality,
+       expiration_date, source, content_html, layout_id, created_by, created_at, updated_at)
+     VALUES (1, 1, 'approved', 1, ?, 'Procedimento', 'internal', '2027-12-31', 'editor', '<p>corpo</p>',
+       (SELECT id FROM intra_layouts WHERE is_default = 1 LIMIT 1), 1, NOW(), NOW())`,
+    [unico('Interop cursor em Documentos')],
+  );
+  const [[{ idDoc }]] = (await banco.pool.query('SELECT MAX(id) AS idDoc FROM doc_documents')) as unknown as [
+    [{ idDoc: number }],
+  ];
+  const editar = `${PHP}/index.php?m=documentos&url=documents/edit&id=${idDoc}`;
+  const salvarDocumento = async (): Promise<string> => {
+    await php.locator('form button[type="submit"].btn-primary').last().click();
+    const aviso = avisosDoPhp(php).filter({ hasText: 'Documento atualizado com sucesso!' });
+    await expect(aviso).toBeVisible();
+    return aviso.innerText();
+  };
+  const documento = async () =>
+    (
+      (await banco.pool.query('SELECT content_html, current_version FROM doc_documents WHERE id = ?', [
+        idDoc,
+      ])) as unknown as [[{ content_html: string; current_version: number }]]
+    )[0][0];
+  await php.goto(editar);
+  await editorDoPhp(php).area.click();
+  await php.keyboard.press('Control+A');
+  await php.keyboard.press('Delete');
+  await formatar(php, editorDoPhp(php).barra);
+  expect(await editorDoPhp(php).area.evaluate((el) => el.innerHTML)).toContain(MARCADOR_DE_CURSOR);
+  expect(await salvarDocumento()).toContain('Nova versão registrada.');
+  const salvo = await documento();
+  expect(salvo.content_html, 'Documentos').toBe(gravado);
+  await php.goto(editar);
+  expect(await editorDoPhp(php).area.evaluate((el) => el.innerHTML), 'Documentos: reaberto').toBe(gravado);
+  expect(await salvarDocumento(), 'Documentos: salvar sem mexer').not.toContain('Nova versão');
+  expect(await documento()).toEqual(salvo);
+
+  // Comunicados do RH (o campo do DocEditor.init).
+  await banco.pool.query(
+    `INSERT INTO rh_announcements (title, body, body_html, type, show_in_portal, created_by)
+     VALUES (?, 'texto', '<p>texto</p>', 'informativo', 1, 1)`,
+    [unico('Interop cursor no comunicado')],
+  );
+  const [[{ idRh }]] = (await banco.pool.query(
+    'SELECT MAX(id) AS idRh FROM rh_announcements',
+  )) as unknown as [[{ idRh: number }]];
+  const editarRh = `${PHP}/index.php?m=rh&page=announcements&action=edit&id=${idRh}`;
+  const corpo = async () =>
+    (
+      (await banco.pool.query('SELECT body_html FROM rh_announcements WHERE id = ?', [idRh])) as unknown as [
+        [{ body_html: string }],
+      ]
+    )[0][0].body_html;
+  const salvarComunicado = () =>
+    Promise.all([php.waitForEvent('load'), php.getByRole('button', { name: 'Salvar alterações' }).click()]);
+  await php.goto(editarRh);
+  await editorDoPhp(php).area.click();
+  await php.keyboard.press('Control+A');
+  await php.keyboard.press('Delete');
+  await formatar(php, editorDoPhp(php).barra);
+  expect(await editorDoPhp(php).area.evaluate((el) => el.innerHTML)).toContain(MARCADOR_DE_CURSOR);
+  await salvarComunicado();
+  expect(await corpo(), 'RH').toBe(gravado);
+  await php.goto(editarRh);
+  expect(await editorDoPhp(php).area.evaluate((el) => el.innerHTML), 'RH: reaberto').toBe(gravado);
+  await salvarComunicado();
+  expect(await corpo(), 'RH: salvar sem mexer').toBe(gravado);
+  vigia.conferir();
+});
+
+test('documento gravado com o marcador de cursor antes desta versão: abre sem ele e sem espaço a mais, nos dois editores', async () => {
+  test.setTimeout(60_000);
+  const casos = {
+    'negrito no fim': {
+      html: `<p>Alfa Beta Gama Delta<strong>${MARCADOR_DE_CURSOR}</strong></p>`,
+      aberto: '<p>Alfa Beta Gama Delta</p>',
+    },
+    'cor no meio': {
+      html: `<p>Alfa Beta<span style="color: rgb(230, 0, 0);">${MARCADOR_DE_CURSOR}</span> Gama Delta</p>`,
+      aberto: '<p>Alfa Beta Gama Delta</p>',
+    },
+  };
+  for (const [caso, { html, aberto }] of Object.entries(casos)) {
+    const id = await criarComConteudo(`Interop marcador gravado ${caso}`, html);
+    // Até aqui, a 1ª abertura trocava o U+FEFF por um espaço comum dentro do
+    // trecho formatado ("Alfa Beta<span …> </span> Gama Delta").
+    expect(await abertoNoPhp(id), `${caso}: aberto no PHP`).toBe(aberto);
+    expect(await abertoNoApp(id), `${caso}: aberto no app`).toBe(aberto);
+    // O primeiro salvar grava a forma sem o marcador: uma versão, uma vez só.
+    await salvarNoApp('Documento salvo — versão v2 registrada.');
+    expect((await linhaDoBanco(id)).content_html, caso).toBe(aberto);
+    await abrirESalvarSemMexer(id, 2, `marcador gravado ${caso}`);
+  }
+  vigia.conferir();
+});
+
+test('salvar no PHP faz a conta da forma da abertura uma vez por editor (Intranet, Documentos, RH), e de novo quando o texto muda', async () => {
+  const layout = await layoutPadrao();
+  await banco.pool.query(
+    `INSERT INTO intra_documents (title, layout_id, cover_layout_id, content_html, cover_html, font_family, font_size,
+       status, is_public, public_token, current_version, created_by, updated_by)
+     VALUES (?, ?, ?, '<p>conteúdo</p>', '<p>capa</p>', 'Arial', '12pt', 'draft', 0, ?, 1, 1, 1)`,
+    [unico('Interop uma conta por editor'), layout, layout, randomBytes(16).toString('hex')],
+  );
+  const [[{ idIntra }]] = (await banco.pool.query(
+    'SELECT MAX(id) AS idIntra FROM intra_documents',
+  )) as unknown as [[{ idIntra: number }]];
+  await banco.pool.query(
+    `INSERT INTO doc_documents (hospital_id, sector_id, status, is_controlled, title, category, confidentiality,
+       expiration_date, source, content_html, cover_html, layout_id, cover_layout_id, created_by, created_at, updated_at)
+     VALUES (1, 1, 'approved', 1, ?, 'Procedimento', 'internal', '2027-12-31', 'editor', '<p>conteúdo</p>',
+       '<p>capa</p>', ?, ?, 1, NOW(), NOW())`,
+    [unico('Interop uma conta por editor em Documentos'), layout, layout],
+  );
+  const [[{ idDoc }]] = (await banco.pool.query('SELECT MAX(id) AS idDoc FROM doc_documents')) as unknown as [
+    [{ idDoc: number }],
+  ];
+  /**
+   * Dispara o submit do formulário sem enviar e conta as cópias do Quill que
+   * ele monta (cada uma é uma conta do htmlToSave), com os campos que ficaram.
+   */
+  const contarNoSubmit = (formulario: string, campos: string[]) =>
+    php.evaluate(
+      ({ formulario, campos }) => {
+        const w = window as unknown as { Quill: new (...a: unknown[]) => object };
+        const original = w.Quill;
+        let copias = 0;
+        w.Quill = new Proxy(original, {
+          construct(alvo, args) {
+            copias++;
+            return new alvo(...args);
+          },
+        });
+        const form = document.querySelector<HTMLFormElement>(formulario)!;
+        const naoEnviar = (e: Event) => e.preventDefault();
+        form.addEventListener('submit', naoEnviar);
+        try {
+          form.dispatchEvent(new Event('submit', { cancelable: true }));
+        } finally {
+          form.removeEventListener('submit', naoEnviar);
+          w.Quill = original;
+        }
+        return { copias, campos: campos.map((c) => document.querySelector<HTMLInputElement>(c)!.value) };
+      },
+      { formulario, campos },
+    );
+
+  // Intranet: o conteúdo e a capa, uma conta cada (antes: 4 por salvar).
+  await php.goto(`${PHP}/index.php?m=intranet&page=editor&id=${idIntra}`);
+  await expect(editorDoPhp(php).area).toContainText('conteúdo');
+  expect(await contarNoSubmit('#docForm', ['#contentField', '#coverField'])).toEqual({
+    copias: 2,
+    campos: ['<p>conteúdo</p>', '<p>capa</p>'],
+  });
+  // Mudou o conteúdo: uma conta nova só para ele, com o texto novo.
+  await editorDoPhp(php).area.click();
+  await php.keyboard.press('Control+End');
+  await php.keyboard.type(' novo');
+  expect(await contarNoSubmit('#docForm', ['#contentField', '#coverField'])).toEqual({
+    copias: 1,
+    campos: ['<p>conteúdo novo</p>', '<p>capa</p>'],
+  });
+  // Sem capa: o campo vai vazio, como antes.
+  await php.locator('#coverLayoutSelect').selectOption('');
+  expect((await contarNoSubmit('#docForm', ['#contentField', '#coverField'])).campos).toEqual([
+    '<p>conteúdo novo</p>',
+    '',
+  ]);
+
+  // Documentos (doc-form.js): o mesmo.
+  await php.goto(`${PHP}/index.php?m=documentos&url=documents/edit&id=${idDoc}`);
+  await expect(editorDoPhp(php).area).toContainText('conteúdo');
+  expect(await contarNoSubmit('#docForm', ['#contentHtml', '#coverHtml'])).toEqual({
+    copias: 2,
+    campos: ['<p>conteúdo</p>', '<p>capa</p>'],
+  });
+
+  // Comunicados do RH: um editor, uma conta (já era assim).
+  await php.goto(`${PHP}/index.php?m=rh&page=announcements&action=create`);
+  await editorDoPhp(php).area.click();
+  await php.keyboard.type('Comunicado');
+  expect(await contarNoSubmit('#annForm', ['#bodyHtmlField'])).toEqual({
+    copias: 1,
+    campos: ['<p>Comunicado</p>'],
+  });
 });
 
 test('web-09 no PHP: a barra do editor com os mesmos nomes acessíveis e rótulos em português do app novo', async () => {
