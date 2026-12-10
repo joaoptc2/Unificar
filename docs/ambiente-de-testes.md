@@ -208,7 +208,7 @@ usuários e senhas valem lá.
 
 A TI pode conferir quando quiser que o semeador, as telas e o anonimizador
 estão funcionando (leva cerca de 1 minuto; a última rodada completa, de
-10/12/2026, com a parte do navegador, terminou com `PASSOU: 189 ok, 0
+10/12/2026, com a parte do navegador, terminou com `PASSOU: 199 ok, 0
 falha(s)`):
 
 ```bash
