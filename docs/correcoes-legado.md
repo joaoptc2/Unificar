@@ -88,12 +88,16 @@ somente leitura; os scripts que gravam só gravam com uma opção explícita
     [`ambiente-de-testes.md`](ambiente-de-testes.md), o
     [roteiro de testes](roteiro-de-testes/README.md) (310 casos) e as
     [notas da versão](notas-da-versao.md);
-  - **PHP 8.4** conferido (seção 10): nenhum erro causado pela versão.
+  - **PHP 8.4** conferido (seção 10): nenhum erro causado pela versão; as
+    diferenças de arredondamento e de soma de dias negativos foram corrigidas
+    ([correcoes-php84.md](correcoes-php84.md)), e o 8.3 e o 8.4 dão a mesma
+    saída em todos os casos de caracterização.
 - **Uma migração nova**, `022_rh_vacinas_calendario_sorologia.sql`, só para a
   vacinação. Ela não apaga nem reescreve registro de funcionário. A versão
   para testes não criou migração.
-- **Golden de caracterização:** 328 casos aprovados em `excecoes.json`, em 7
-  alvos. Só o golden de `vacina` foi regenerado (seção 8).
+- **Golden de caracterização:** 346 casos aprovados em `excecoes.json`, em 7
+  alvos (328 desta lista e 18 da soma de dias negativos do PHP 8.4). Só o
+  golden de `vacina` foi regenerado (seção 8).
 - **O que o dono precisa fazer:** rodar as consultas de antes da publicação,
   ajustar o `config.php` e o `webapp.env`, publicar o código, aplicar a
   migração e fazer as revisões de depois (seções 5 e 6), incluindo o
@@ -118,6 +122,9 @@ somente leitura; os scripts que gravam só gravam com uma opção explícita
 | **Total** | **52** | | **328** |
 
 D2 e D6 são da tabela de datas, mas foram corrigidos junto com a vacinação.
+Fora desta tabela, a rodada do PHP 8.4 (10/12/2026) acrescentou 18 casos de
+soma de dias negativos (12 em `vacina`, 6 em `enfermagem`), o que dá **346**
+em `excecoes.json` ([correcoes-php84.md, item 1](correcoes-php84.md#1-somar-dias-negativos)).
 
 ---
 
@@ -657,7 +664,8 @@ e no [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-d
 - **Cópia anonimizada da produção:** por padrão, **não** é usada; depende do
   aceite do dono aos riscos de
   [`ambiente-de-testes.md`, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)
-  e da verificação independente da última correção do anonimizador.
+  (DP-39) e de uma verificação independente do anonimizador redesenhado em
+  10/12/2026; manter a opção B nesta versão ou retirá-la é a DP-44.
 
 ---
 
@@ -667,7 +675,10 @@ O golden nunca foi editado à mão. Para cada caso que mudou, há uma entrada
 em `tests/caracterizacao/excecoes.json` (`aprovado_por: "dono do sistema"`,
 `aprovado_em: "2026-12-07"`, referência à âncora do item): **328 casos** —
 `enf_alerta` 55, `enfermagem` 113, `formula` 35, `manutencao` 86, `perms` 25,
-`planejamento` 3 e `vacina` 11.
+`planejamento` 3 e `vacina` 11. Em 10/12/2026 entraram mais 18
+(`aprovado_em: "2026-12-10"`: `enfermagem` 6 e `vacina` 12), da soma de dias
+negativos ([correcoes-php84.md, item 1](correcoes-php84.md#1-somar-dias-negativos)):
+**346 ao todo**.
 
 Só um golden foi regenerado, o de **`vacina`**, duas vezes, com a aprovação
 do dono para esta rodada:
@@ -730,23 +741,25 @@ correções (decisão 37) está em
 ## 10. Limitações
 
 - **PHP 8.3 × 8.4:** até a rodada de 09/12/2026, tudo rodou só no PHP 8.3
-  desta máquina. Na versão para testes (09/12/2026), um **PHP 8.4.28**
-  compilado do código-fonte oficial (com as extensões que o portal usa) rodou
-  as mesmas verificações: `php -l` nos 395 arquivos sem nenhum aviso de recurso
-  descontinuado; 626 visitas como administrador, lado a lado com o 8.3, sem
-  nenhum erro, aviso ou nota causado pelo 8.4; os 15 scripts de linha de
-  comando e o cron sem erro; 213 de 214 testes diferenciais do app novo (o que
-  falha é o sanitizador com HTML sorteado malformado, que o leitor de HTML5
-  novo do 8.4 trata diferente, sem deixar nada perigoso — informativo). O
-  `verificar.php` no 8.4 acusa 24 casos fora do gabarito, todos do próprio
-  PHP: 6 de arredondamento (o P1 previsto: 40,49999… vira 40 no 8.4) e 18 de
-  soma de dias negativos (no 8.4 "-1 dia" subtrai; nenhuma tela passa dias
-  negativos). Os 328 casos aprovados continuam valendo no 8.4. O gabarito
-  continua o do 8.3: para regenerá-lo no 8.4, seguir a seção "Versão do PHP"
-  do README de caracterização. O 8.4 conferido é o compilado aqui; o PHP da
-  hospedagem ou do VPS pode ter outra versão de biblioteca, o que o teste de
-  fumaça do `deploy/vps` e o roteiro de testes (no mesmo PHP da produção)
-  cobrem. Detalhes:
+  desta máquina. Na versão para testes, um **PHP 8.4.28** compilado do
+  código-fonte oficial (com as extensões que o portal usa) rodou as mesmas
+  verificações (`php -l` sem nenhum aviso de recurso descontinuado; 626
+  visitas como administrador, lado a lado com o 8.3, sem nenhum erro, aviso
+  ou nota causado pelo 8.4; os 15 scripts de linha de comando e o cron sem
+  erro), e as diferenças achadas foram corrigidas em 10/12/2026
+  ([correcoes-php84.md](correcoes-php84.md)): arredondamento do `round()`,
+  percentuais dos painéis, soma de dias negativos, o sanitizador com HTML
+  malformado, endereço vazio, parâmetro de rota em lista e o `ob_flush`.
+  Hoje o 8.3 e o 8.4 dão a **mesma saída em todos os casos** dos 7 alvos de
+  caracterização; no 8.4, o `verificar.php` só acusa o cabeçalho de versão
+  do gabarito (gerado no 8.3), diz isso no resumo e sai com código 1, de
+  propósito. Regenerar o gabarito no 8.4 é a decisão DP-38 das notas. **Na
+  produção (8.4)** isso aparece assim: percentuais exatamente no meio
+  arredondam para cima (23 de 40 calibrações, 57,5%, mostrava 57% e passa a
+  58%; um plano com 40,5% mostrava 40% e passa a 41%). O 8.4 conferido é o
+  compilado aqui; o PHP da hospedagem ou do VPS pode ter outra versão de
+  biblioteca, o que o teste de fumaça do `deploy/vps` e o roteiro de testes
+  (no mesmo PHP da produção) cobrem. Detalhes:
   [notas da versão, §6.1](notas-da-versao.md#61-php-84-a-versão-da-produção).
 - **Dados fictícios:** as verificações usaram bancos locais com dados
   sintéticos e um Moodle falso. O volume real de cada mudança só aparece nas
@@ -774,10 +787,15 @@ correções (decisão 37) está em
   pode ficar degenerado sem aviso (a capa fica como antes, sem sumir).
 - **Ambiente de testes:** a opção com dados fictícios foi conferida pelo teste
   automático (`tests/ambiente/testar.php`: semeador, telas, navegador e
-  anonimizador). O anonimizador da cópia da produção foi conferido só num
-  banco fictício "envelhecido", nunca com o dump real, e a última correção
-  dele (o deslocamento das datas que dava para recalcular) ainda espera uma
-  verificação independente
+  anonimizador). O anonimizador da cópia da produção foi reprovado três vezes
+  por verificações independentes (o deslocamento das datas de cada pessoa
+  sempre se refazia a partir da própria cópia) e foi redesenhado: o histórico
+  das pessoas sai inteiro, a ficha ganha datas sorteadas e número interno
+  novo, toda coluna de data tem uma classe, e um teste de atacante
+  (`tests/ambiente/atacante.php`) tenta todos os caminhos já demonstrados
+  sem recuperar nada (contra o script anterior, recupera). Ele só foi
+  conferido com dados fictícios e ainda espera uma verificação independente:
+  até lá, não usar com os testadores
   ([`ambiente-de-testes.md`, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)).
 
 ---
@@ -821,7 +839,7 @@ vacina, a aba "Acessos dos funcionários" (`views/admin/access.php` e
 `sql/consultas/papel-producao.sql`; os scripts do ambiente de testes
 `scripts/ambiente-testes.php`, `scripts/_ambiente.php` e
 `scripts/anonimizar-copia.php`, com o teste `tests/ambiente/` (`testar.php`,
-`moodle-falso.php`, `navegador.mjs`, `apoio-conferir.php`); no app novo,
+`atacante.php`, `moodle-falso.php`, `navegador.mjs`, `apoio-conferir.php`); no app novo,
 `packages/documentos/src/{renderizar,conteudoCss,sanitizarHtml,layout,variaveis}.ts`,
 `packages/shared/src/intranet/{mensagens,layouts}.ts`,
 `apps/api/src/nucleo/documentos/carga.ts`,

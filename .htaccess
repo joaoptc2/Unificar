@@ -10,7 +10,11 @@ RewriteEngine On
 # /scripts/migrate.php aplicar migração de esquema no banco. A recusa que
 # vale está dentro do próprio PHP (scripts/_cli.php); esta linha é a
 # segunda tranca, para o dia em que alguém puser um .php novo lá sem ela.
-RewriteRule ^(core|config|sql|storage|docs|scripts)(/|$) - [F,L]
+# tests, webapp e deploy (desta versão em diante) não vão para a hospedagem
+# — o publicar.filtro do VPS já não os copia —, mas quem enviar a pasta
+# inteira, como antes, deixaria públicos os gabaritos, o código do app novo
+# e os modelos de configuração do VPS.
+RewriteRule ^(core|config|sql|storage|docs|scripts|tests|webapp|deploy)(/|$) - [F,L]
 # Tudo que começa com ponto (.git, .gitignore, .env de quem vier a usar) e
 # a documentação da raiz: com o código junto do público, um /.git/config
 # servido reconstrói o fonte inteiro. Na arrumação com o código na pasta

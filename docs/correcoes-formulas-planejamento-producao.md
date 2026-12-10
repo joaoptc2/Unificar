@@ -110,10 +110,12 @@ ações (ver a seção 6). O progresso gravado só muda quando algum item do pla
    para saber com certeza se "1,25" gravado era "1.250" digitado. Separe a
    lista para o passo 4.2.
 3. **Planejamento.** Rodar o bloco 5 da consulta e
-   `php scripts/planejamento-recalcular.php` (sem `--aplicar`: calcula numa
-   transação e desfaz). A lista mostra cada plano cujo progresso vai mudar, de
-   quanto para quanto. Avise os gestores dos planos que mudam muito (um plano
-   em 10% com objetivos concluídos vai para 100%).
+   `php scripts/planejamento-recalcular.php` (sem `--aplicar`: só calcula, sem
+   nenhum UPDATE; roda com um usuário que só tem SELECT e não trava linha
+   nenhuma). A lista mostra cada plano cujo progresso vai mudar e cada item
+   com filhos (objetivo, meta, ação com tarefas) cujo progresso gravado vai
+   mudar, de quanto para quanto. Avise os gestores dos planos que mudam muito
+   (um plano em 10% com objetivos concluídos vai para 100%).
 
 ## 3. Publicar
 
@@ -166,9 +168,13 @@ Duas opções, à escolha do dono:
 - deixar como está: cada plano passa ao valor novo na primeira edição de
   qualquer item dele;
 - ou recalcular todos de uma vez: backup e
-  `php scripts/planejamento-recalcular.php --aplicar` (registra cada plano na
-  auditoria, `plan_progress_recalculated`, com o antes e o depois). É o mesmo
-  cálculo que a tela faz a cada edição.
+  `php scripts/planejamento-recalcular.php --aplicar`, com o usuário do
+  portal (precisa de permissão de escrita). Grava o progresso dos planos e
+  dos itens com filhos que mudam e registra na auditoria
+  (`plan_progress_recalculated`) cada plano em que algo mudou, com o antes e
+  o depois do plano e de cada item. É o mesmo cálculo que a tela faz a cada
+  edição. Até 10/12/2026 a lista e a auditoria mostravam só os planos: as
+  metas e os objetivos regravados não apareciam.
 
 ## 5. Como conferir que entrou
 

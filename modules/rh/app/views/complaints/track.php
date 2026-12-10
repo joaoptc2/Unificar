@@ -51,7 +51,7 @@
             <?php if (empty($messages)): ?><p class="text-muted small mb-0">Nenhuma mensagem.</p><?php endif; ?>
             <?php foreach ($messages as $m): $daComissao = $m['author'] === 'comissao'; ?>
                 <div class="mb-2 p-2 rounded <?= $daComissao ? 'bg-primary bg-opacity-10 me-4' : 'bg-light ms-4' ?>">
-                    <div class="small text-muted"><?= $daComissao ? 'Comissão' : 'Você' ?> · <?= Sanitize::formatDateTime($m['created_at']) ?></div>
+                    <div class="small text-muted"><?= $daComissao ? 'Comissão' : 'Você' ?> · <?= $daComissao ? Sanitize::formatDateTime($m['created_at']) : Sanitize::formatDate(substr((string) $m['created_at'], 0, 10)) ?></div>
                     <div style="white-space:pre-wrap"><?= Sanitize::e($m['body']) ?></div>
                 </div>
             <?php endforeach; ?>

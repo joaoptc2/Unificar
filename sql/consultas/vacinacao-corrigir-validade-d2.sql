@@ -12,12 +12,22 @@
 --  dose ou data inválida ficam fora. A regra nova é a do DATE_ADD(...,
 --  INTERVAL N MONTH) do MariaDB, a mesma de Vaccine::addMonths.
 --
---  Como rodar (no cliente interativo, NÃO com "mariadb banco < arquivo"):
---    1. rode o bloco A e confira a lista;
---    2. rode o bloco B: ele abre uma transação, corrige e mostra o resultado;
---    3. se estiver certo, digite COMMIT; se não, ROLLBACK.
---  Rodado inteiro com "mariadb banco < arquivo", a conexão fecha sem COMMIT e
---  o MariaDB desfaz a transação: nada é gravado.
+--  Como rodar: no cliente interativo do MariaDB, a partir da pasta do
+--  Unificar (NÃO com "mariadb banco < arquivo"):
+--      mariadb <banco>
+--      source sql/consultas/vacinacao-corrigir-validade-d2.sql
+--  (ou cole o arquivo INTEIRO, como está, sem tirar nada). Ele mostra a lista
+--  (bloco A), abre uma transação, corrige e mostra quantos mudou (bloco B) e
+--  confere de novo (bloco C, tem de dar zero). Então digite COMMIT; para
+--  gravar ou ROLLBACK; para desfazer. Fechar o cliente sem COMMIT desfaz
+--  tudo. Rodado com "mariadb banco < arquivo", a conexão fecha sem COMMIT e
+--  nada é gravado. A UPDATE só grava dentro da transação (@@in_transaction):
+--  colada sozinha, sem o START TRANSACTION, ela muda 0 registros.
+--
+--  UM ARQUIVO DE CORREÇÃO POR VEZ: termine este com COMMIT ou ROLLBACK antes
+--  de rodar outro (datas-corrigir-revisao-documentos.sql,
+--  datas-corrigir-periodo-ferias.sql): o START TRANSACTION do próximo GRAVA o
+--  que este deixou aberto (COMMIT implícito do MariaDB).
 --
 --  Antes: backup do banco (o backup diário do Unificar serve).
 -- ============================================================================
@@ -40,14 +50,26 @@ START TRANSACTION;
 
 UPDATE rh_employee_vaccines r
   JOIN rh_vaccines v ON v.id = r.vaccine_id
-   SET r.valid_until = DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH)
+   SET r.valid_until = DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH),
+       r.updated_at = r.updated_at
+ WHERE @@in_transaction = 1
+   AND r.kind = 'dose' AND v.booster_months > 0
+   AND r.applied_at IS NOT NULL AND r.valid_until IS NOT NULL AND DAY(r.applied_at) > 0
+   AND DAY(r.applied_at) > DAY(DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH))
+   AND r.valid_until = DATE_ADD(DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH),
+                                INTERVAL (DAY(r.applied_at) - DAY(DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH))) DAY);
+
+SELECT ROW_COUNT() AS registros_corrigidos, @@in_transaction AS transacao_aberta;
+
+-- C) Conferência depois da correção (ainda dentro da transação): tem de dar 0.
+SELECT COUNT(*) AS ainda_com_estouro
+  FROM rh_employee_vaccines r
+  JOIN rh_vaccines v ON v.id = r.vaccine_id
  WHERE r.kind = 'dose' AND v.booster_months > 0
    AND r.applied_at IS NOT NULL AND r.valid_until IS NOT NULL AND DAY(r.applied_at) > 0
    AND DAY(r.applied_at) > DAY(DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH))
    AND r.valid_until = DATE_ADD(DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH),
                                 INTERVAL (DAY(r.applied_at) - DAY(DATE_ADD(r.applied_at, INTERVAL v.booster_months MONTH))) DAY);
 
-SELECT ROW_COUNT() AS registros_corrigidos;
-
--- Repetir o bloco A agora deve devolver zero linhas. Confira e digite:
+-- Confira e digite:
 --   COMMIT;     (grava)    ou    ROLLBACK;   (desfaz)

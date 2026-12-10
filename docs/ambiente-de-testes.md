@@ -104,9 +104,13 @@ Ele fica separado por três motivos:
 
 - cria o banco pelo `scripts/banco-local.php` (esquema, módulos e migrações,
   inclusive a 022);
-- grava logo no começo uma marca no próprio banco (no comentário do banco e
-  na chave `ambiente.testes` da tabela `settings`). É por essa marca que o
-  script reconhece depois um banco que ele mesmo criou;
+- grava logo no começo uma marca no próprio banco: primeiro no comentário
+  do banco (só enquanto o esquema é criado) e, logo depois, na chave
+  `ambiente.testes` da tabela `settings`, quando o comentário sai. É por essa
+  marca que o script reconhece depois um banco que ele mesmo criou. Um dump
+  importado por cima de um banco semeado troca a tabela `settings` e leva a
+  marca junto: a partir daí o script trata o banco como alheio e recusa,
+  também com `--recriar`;
 - semeia, **usando as regras do próprio sistema** (acesso padrão do
   funcionário, presets de permissão, validade de vacina, meses de
   calendário), um usuário por perfil, dez funcionários fictícios e os casos

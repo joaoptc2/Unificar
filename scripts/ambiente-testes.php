@@ -118,8 +118,13 @@ $pronto = $marcado && amb_situacao_semeado($srv, $banco) === 'pronto';
 // Semeio que parou no meio: a marca em settings ainda em "semeando" (ela é
 // gravada logo depois do esquema, antes dos dados, e só vira "pronto" no
 // fim), ou só a marca no comentário (gravada ao criar o banco, antes do
-// esquema), sem a de settings.
-$interrompido = $existe && $tabelas > 0 && !$pronto && ($marcado || amb_comentario_marca_semeado($srv, $banco));
+// esquema) com a tabela settings ausente ou VAZIA. O comentário sozinho não
+// basta: ele sobrevive à importação de um dump (que troca as tabelas, não o
+// comentário), e um banco semeado e depois coberto pelo dump da produção
+// passaria por "semeio interrompido" e seria apagado pelo --recriar. Por
+// isso o comentário também é apagado assim que a marca em settings existe.
+$interrompido = $existe && $tabelas > 0 && !$pronto
+    && ($marcado || (amb_comentario_marca_semeado($srv, $banco) && amb_settings_vazia($srv, $banco)));
 $doScript = $pronto || $interrompido;
 $portalDeTestesTxt = amb_e_banco_do_portal($banco) ? ' --portal-de-testes' : '';
 
@@ -194,6 +199,11 @@ DB::execute('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
     [AMB_MARCA_SEMEADO, json_encode(['banco' => $banco, 'script' => 'scripts/ambiente-testes.php',
         'criado_em' => date('Y-m-d H:i:s'), 'situacao' => 'semeando'], JSON_UNESCAPED_SLASHES)]);
+// Daqui em diante, a marca em settings é a ÚNICA prova de que o banco veio
+// deste script: o comentário sai. Senão, um dump importado por cima (que
+// troca as tabelas e não o comentário) deixaria o banco com cara de "semeio
+// interrompido", e o --recriar apagaria os dados do dump.
+$srv->exec("ALTER DATABASE `{$banco}` COMMENT ''");
 
 // ---------------------------------------------------------------------------
 // Ajudantes

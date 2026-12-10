@@ -173,11 +173,12 @@ cada decisão, com a alternativa, está nas
 | DP-36 | Atributo do papel timbrado com variável perigosa sai sem aviso (D24) | TI | sem caso pela tela |
 | DP-37 | Sem CSP no papel do PHP nesta versão | TI | sem caso pela tela |
 | DP-38 | Gabarito da caracterização continua o do PHP 8.3 | TI | sem caso pela tela |
-| DP-39 | Cópia anonimizada da produção não é usada (riscos que o dono precisa aceitar; a última correção do anonimizador ainda espera a verificação independente) | dono | sem caso pela tela: [guia, §4.1](../ambiente-de-testes.md#41-quando-faz-sentido) e [§4.6](../ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar) |
+| DP-39 | Cópia anonimizada da produção não é usada (riscos que o dono precisa aceitar; o anonimizador foi redesenhado e espera nova verificação independente) | dono | sem caso pela tela: [guia, §4.1](../ambiente-de-testes.md#41-quando-faz-sentido) e [§4.6](../ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar) |
 | DP-40 | Ação que teve subitens fica com a média deles depois que eles são excluídos | gestão/qualidade | PLAN-07 |
 | DP-41 | Notas do Meu espaço continuam texto simples (sem negrito nem lista com marcadores) | todos | MEU-09 |
 | DP-42 | `{nome}` na saudação é o nome completo; `{primeiro_nome}`, o primeiro | TI | ADM-16 |
 | DP-43 | Ficha de permissões de um administrador global mostra as permissões sem o papel | TI | ADM-13 |
+| DP-44 | A opção B (cópia anonimizada) fica nesta versão marcada "não usar com os testadores até nova verificação independente"; alternativa: retirá-la desta versão | dono | sem caso pela tela: [guia, §4](../ambiente-de-testes.md#4-opção-b-cópia-anonimizada-da-produção) |
 
 ## Modelo de relato de problema
 

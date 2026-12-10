@@ -39,7 +39,7 @@ $fechada = in_array($c['status'], ['concluida', 'arquivada'], true);
                 <?php else: ?>
                     <?php foreach ($messages as $m): $daComissao = $m['author'] === 'comissao'; ?>
                         <div class="mb-2 p-2 rounded <?= $daComissao ? 'bg-primary bg-opacity-10 ms-4' : 'bg-light me-4' ?>">
-                            <div class="small text-muted"><?= $daComissao ? '<i class="bi bi-person-badge me-1"></i>' . Sanitize::e($m['user_name'] ?? 'Comissão') : '<i class="bi bi-incognito me-1"></i>Denunciante' ?> · <?= Sanitize::formatDateTime($m['created_at']) ?></div>
+                            <div class="small text-muted"><?= $daComissao ? '<i class="bi bi-person-badge me-1"></i>' . Sanitize::e($m['user_name'] ?? 'Comissão') : '<i class="bi bi-incognito me-1"></i>Denunciante' ?> · <?= $daComissao ? Sanitize::formatDateTime($m['created_at']) : Sanitize::formatDate(substr((string) $m['created_at'], 0, 10)) ?></div>
                             <div style="white-space:pre-wrap"><?= Sanitize::e($m['body']) ?></div>
                         </div>
                     <?php endforeach; ?>

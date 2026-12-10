@@ -67,7 +67,9 @@ em [`roteiro-de-testes/`](roteiro-de-testes/README.md).
 - **Uma migração nova** (022, só para a vacinação), nenhuma chave nova
   obrigatória além das de login já documentadas.
 - **PHP 8.4** (a versão da produção) foi conferido nesta rodada: nenhum erro
-  causado pela versão; as diferenças achadas são do próprio PHP (seção 6.1).
+  causado pela versão, e as diferenças de arredondamento achadas foram
+  corrigidas; na produção, percentuais exatamente no meio (57,5%, 40,5%)
+  passam a arredondar para cima (seção 6.1).
 
 ---
 
@@ -382,8 +384,10 @@ O ambiente de testes não cria configuração nova: usa as chaves que já existe
 ### 3.3 Scripts e consultas novos
 
 Todos os scripts que gravam **só gravam com `--aplicar`**; as consultas SQL são
-somente leitura, menos os dois arquivos de correção em lote, que só gravam com
-`COMMIT` digitado.
+somente leitura, menos os três arquivos de correção em lote (os dois de datas
+e o da validade das vacinas), que só gravam com `COMMIT` digitado, dentro da
+transação que eles mesmos abrem (colada sozinha, sem o `START TRANSACTION`, a
+correção muda 0 registros). Rode **um arquivo de correção por vez**.
 
 | Arquivo | Para que serve |
 |---|---|
@@ -393,9 +397,9 @@ somente leitura, menos os dois arquivos de correção em lote, que só gravam co
 | `scripts/indicadores-recalcular.php`, `scripts/planejamento-recalcular.php` | Auditoria das fórmulas e recálculo dos lançamentos e do progresso |
 | `scripts/layouts-css-filtrado.php` | Lista exata dos layouts cujo CSS o filtro novo muda |
 | `scripts/ambiente-testes.php` | Banco de testes com dados fictícios ([guia, §3](ambiente-de-testes.md#3-opção-a-dados-fictícios-padrão)) |
-| `scripts/anonimizar-copia.php` | Cópia anonimizada da produção para testes ([guia, §4](ambiente-de-testes.md#4-opção-b-cópia-anonimizada-da-produção)); recusa o banco do portal e banco sem a marca de cópia |
+| `scripts/anonimizar-copia.php` | Cópia anonimizada da produção para testes ([guia, §4](ambiente-de-testes.md#4-opção-b-cópia-anonimizada-da-produção)): estrutura real, sem o histórico das pessoas; recusa o banco do portal e banco sem a marca de cópia. **Não usar com os testadores até nova verificação independente** (DP-44) |
 | `sql/consultas/*-producao.sql` | Consultas somente leitura por área (login, permissões, datas, CCIH, vacinação, fórmulas, layouts e, desta versão, `papel-producao.sql`) |
-| `sql/consultas/datas-corrigir-revisao-documentos.sql`, `datas-corrigir-periodo-ferias.sql` | Correção opcional, em lote, do que foi gravado com o estouro de mês (só com `COMMIT` digitado, backup antes) |
+| `sql/consultas/datas-corrigir-revisao-documentos.sql`, `datas-corrigir-periodo-ferias.sql`, `vacinacao-corrigir-validade-d2.sql` | Correção opcional, em lote, do que foi gravado com o estouro de mês: próxima revisão de documentos, início do período aquisitivo das férias e validade das vacinas (só com `COMMIT` digitado, um arquivo por vez, backup antes; [vacinação, §2](correcoes-vacinacao-producao.md)) |
 | Consulta das peças usadas em OS que ficaram sem movimentações (no texto de [`correcoes-legado.md`](correcoes-legado.md#achados-da-navegação-com-usuários-de-teste-09122026)) | Somente leitura, depois de publicar: lista id, nome e quantidade das peças que podem ter perdido as entradas e saídas numa exclusão que falhou antes desta versão (pode trazer peça cadastrada sem nenhuma movimentação) |
 | Consulta do marcador de cursor do editor (no texto de [`correcoes-legado.md`](correcoes-legado.md#marcador-de-cursor-do-editor-consulta-opcional)) | Somente leitura e opcional: quantos documentos da Intranet, de Documentos e dos Comunicados guardam o marcador invisível do editor (só a contagem) |
 
@@ -429,6 +433,16 @@ Tudo é leitura. O passo a passo, com os blocos de cada consulta, está em
 logo em seguida, a migração 022. O editor muda só no JavaScript e no CSS: o
 navegador baixa a versão nova sozinho (o endereço do arquivo leva a data
 dele). Não é preciso derrubar sessões.
+
+**Na hospedagem atual** (Apache, sem o `publicar.sh` do VPS), **não envie**
+as pastas novas `tests/`, `webapp/` e `deploy/` nem o `install.php` (depois
+da instalação, ele não deve ficar no servidor): é o que o
+`deploy/vps/publicar.filtro` deixa de fora no VPS. Desta versão em diante, o
+`.htaccess` também nega `tests/`, `webapp/` e `deploy/` (403), como já negava
+`core/`, `docs/` e `scripts/`; o envio "da pasta inteira, por cima", como
+antes, deixava públicos os gabaritos dos testes, o código do app novo e os
+modelos de configuração do VPS (sem segredo nem dado pessoal, mas sem motivo
+para ficarem expostos).
 
 **Depois** (nada é corrigido sozinho; cada caso é revisto na própria tela,
 com quem cuida dele), como em
@@ -471,6 +485,17 @@ senha dela é a data de nascimento: quanto menor esse intervalo, melhor.
 **Como** (passo a passo completo em
 [login, §5.2](correcoes-login-producao.md#52-passo-a-passo)):
 
+0. **antes do dia do reenvio, a TI tira o IP do hospital do teto de falhas
+   por IP**, nos dois lados: `'login_ip_exempt' => ['<IP fixo de saída do
+   hospital>']` dentro de `'security'` no `config.php` (no VPS,
+   `/srv/unificar/portal-config/config.php`) e, com o app novo publicado,
+   `LOGIN_IP_EXEMPT=<o mesmo IP>` em `/etc/unificar/webapp.env` seguido de
+   `sudo systemctl restart unificar-webapp`. Sem IP fixo, sobe o teto só
+   nesse período (`login_max_attempts_ip` / `LOGIN_MAX_ATTEMPTS_IP` = 1000).
+   Sem isso, umas 20 pessoas que digitam a data com barras deixam o hospital
+   inteiro com "Muitas tentativas" por 15 minutos, até com a senha certa.
+   Depois que a maioria trocou a senha (ou em uma semana), volta ao normal.
+   De preferência, reenviar por setor ou por turno;
 1. backup do banco;
 2. rodar sem gravar: `php scripts/senhas-reenviar.php` e os blocos 7a e 7b de
    `sql/consultas/login-producao.sql` (só contagens e ids, sem nome, CPF ou
@@ -524,41 +549,47 @@ ao estado inicial ao zerar o ambiente.
 
 Até a rodada anterior, tudo tinha sido testado só no PHP 8.3. Em
 09/12/2026, um **PHP 8.4.28** (compilado do código-fonte oficial, com as
-extensões que o portal usa) rodou as mesmas verificações (os números abaixo
-são dessa data):
+extensões que o portal usa) rodou as mesmas verificações, e em 10/12/2026 as
+diferenças achadas foram corrigidas
+([docs/correcoes-php84.md](correcoes-php84.md), item a item). Estado atual:
 
-- **Sintaxe e avisos de versão:** os 395 arquivos PHP passaram no
-  `php -l` do 8.4, sem nenhum aviso de recurso descontinuado.
+- **Sintaxe e avisos de versão:** todos os arquivos PHP passam no `php -l`
+  do 8.4, sem nenhum aviso de recurso descontinuado.
 - **Navegação:** 626 visitas como administrador em cada versão (8.4 e 8.3
   lado a lado), cobrindo os 8 módulos e a Administração, com listas,
-  formulários gravados, impressões e exportações. Os dois deram o mesmo
-  resultado e **nenhum erro, aviso ou nota causado pelo 8.4**. Só apareceram
-  dois itens menores que também acontecem no 8.3: um aviso no log quando
-  alguém forja o endereço da página com uma lista (`?m[]=...`) e uma nota
-  interna do módulo Documentos (`ob_flush`), sem efeito na tela.
-- **Cron e scripts de linha de comando** (15): terminaram sem erro nas duas
+  formulários gravados, impressões e exportações: o mesmo resultado e
+  **nenhum erro, aviso ou nota causado pelo 8.4**. Os dois avisos menores
+  que apareciam nas duas versões (endereço forjado com uma lista, `?m[]=...`,
+  e o `ob_flush` do download do Documentos) foram corrigidos
+  ([itens 8 e 9](correcoes-php84.md#8-parametro-de-rota-em-lista)).
+- **Cron e scripts de linha de comando** (15): terminam sem erro nas duas
   versões.
-- **App novo contra o PHP 8.4:** 213 de 214 testes diferenciais e os 58
-  testes de tela passaram. O que falha é o teste do sanitizador com HTML
-  sorteado: o 8.4 usa um leitor de HTML5 novo e, em HTML malformado que o
-  editor não produz (por exemplo `<select>` ou `<image>` dentro de
-  `<table>`), deixa uma marcação vazia ou um caractere diferente do app novo
-  (4 em 45.094 casos sorteados). Nos casos reduzidos, nenhum dos dois deixa
-  script ou atributo perigoso. Fica registrado como informativo.
-- **Testes de caracterização** (`verificar.php`) no 8.4: 24 casos diferem do
-  gabarito, que foi gerado no 8.3. Todos vêm de mudanças do próprio PHP, não
-  do código desta versão:
-  - **arredondamento** (6 casos, fórmulas e planejamento): exatamente os que
-    a análise previu (P1): 40,49999… vira 40 no 8.4 e 41 no 8.3. A produção
-    já arredonda como o 8.4; o efeito é de 1 ponto percentual em bordas raras;
-  - **somar dias negativos** (18 casos, na soma de dias da CCIH e da
-    vacinação): no 8.4 "-1 dia" subtrai, como deve; no 8.3 somava (D8).
-    Nenhuma tela passa dias negativos hoje, e a produção (8.4) já subtrai.
-
-  Os 328 casos aprovados continuam valendo no 8.4. **Fica para decidir:**
-  regenerar o gabarito no 8.4 (o README da caracterização explica como) e,
-  se quiserem, deixar a soma de dias e o arredondamento iguais nas duas
-  versões. Em 09/12/2026 nada disso tinha sido feito.
+- **App novo contra o PHP 8.4:** os testes diferenciais e de tela passam,
+  inclusive o do sanitizador com HTML sorteado, que antes diferia em HTML
+  malformado que o editor não produz
+  ([item 4](correcoes-php84.md#4-sanitizador-php-84-e-o-porte)).
+- **Testes de caracterização** (`verificar.php`): o 8.3 e o 8.4 dão a
+  **mesma saída em todos os casos dos 7 alvos**. Os 24 casos que diferiam em
+  09/12/2026 (6 de arredondamento e 18 de soma de dias negativos) deixaram de
+  diferir com as correções. Os 18 de dias negativos entraram em
+  `excecoes.json` (346 casos aprovados ao todo). No 8.4, o `verificar.php`
+  só acusa o cabeçalho de versão do gabarito (gerado no 8.3); o resumo diz
+  "DIVERGIU SÓ NA VERSÃO DO PHP: nenhum caso mudou" e o código de saída
+  continua 1, de propósito (README da caracterização, "Versão do PHP"). Não
+  é regressão. **Fica para decidir** só regenerar o gabarito no 8.4 (DP-38).
+- **O que a produção (8.4) passa a mostrar diferente por causa disso:**
+  percentuais e progressos exatamente no meio arredondam **para cima**, como
+  a conta à mão. No painel da Manutenção, 23 calibrações em dia de 40
+  (57,5%) aparecia **57%** e passa a **58%**; um plano com 40,5% de
+  progresso aparecia **40%** e passa a **41%**; na fórmula de indicador,
+  `round(1,005 × 100)` dava 100 e passa a 101. É 1 ponto, só nesses casos de
+  borda (painéis da Manutenção, Documentos, RH e Planejamento, consumo do
+  assistente de IA, progresso dos planos e fórmulas). Valor já gravado não
+  muda sozinho: o progresso de um plano muda quando o plano é mexido de novo
+  e o resultado de um indicador, quando o dado do mês é lançado de novo (ou
+  pelos scripts de recálculo da seção 3.3)
+  ([item 3](correcoes-php84.md#3-percentuais-dos-painéis) e
+  [item 2](correcoes-php84.md#2-round-no-php-84)).
 - **Risco que sobra:** o 8.4 conferido é o 8.4.28 compilado aqui. O PHP da
   hospedagem (ou o do PPA, no VPS) pode ter outra versão de biblioteca; o
   teste de fumaça do `deploy/vps` e o roteiro de testes no ambiente de testes
@@ -622,13 +653,19 @@ Já conhecido, não precisa relatar:
 - **O VPS de verdade:** o `deploy/vps` foi ensaiado localmente; os limites do
   systemd e as medições do PDF precisam ser conferidos lá.
 - **A cópia anonimizada com o banco da produção:** o anonimizador foi
-  conferido num banco fictício "envelhecido" para imitar a produção, não com
-  o dump real. A 2ª verificação independente dele reprovou (dava para
-  recalcular o deslocamento das datas a partir da cópia); o ajuste seguinte
-  corrigiu e o teste automático passou a conferir isso, mas **ainda não houve
-  verificação independente depois do ajuste** (fica com a revisão de
-  segurança). Até lá, não use a cópia anonimizada
-  ([guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)).
+  reprovado por três verificações independentes, cada vez por um caminho
+  diferente (a última, na revisão de segurança desta versão: a agenda do RH,
+  as turmas, o calendário, a criação da conta, os números internos iguais
+  aos da produção e o rastro dos atestados devolviam as datas verdadeiras de
+  vacinas, afastamentos e férias). Em 10/12/2026 ele foi **redesenhado**: o
+  histórico de cada pessoa sai inteiro, a ficha ganha datas sorteadas de
+  novo e número interno novo, e toda coluna de data tem uma classe. O teste
+  automático faz o papel do atacante com um histórico fictício de três anos
+  e não recupera nada pelos caminhos conhecidos (contra o script anterior,
+  recupera), mas **o redesenho ainda não teve verificação independente** e
+  só foi conferido com dados fictícios. Até lá, **não use a cópia
+  anonimizada com os testadores** (DP-44,
+  [guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)).
 
 ### 6.5 Defeitos conhecidos que não são desta versão
 
@@ -719,13 +756,14 @@ e [login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-
 | DP-35 | **Aparência:** o filtro do CSS roda também ao servir, então um CSS legítimo com barra invertida (`.md\:flex`) muda no dia da publicação | — |
 | DP-36 | **Atributo com variável (D24):** o atributo do papel timbrado que não passa no filtro depois da troca sai inteiro (o link fica sem destino), sem mensagem na tela | Mostrar aviso |
 | DP-37 | **Sem CSP no papel do PHP:** não acrescentada nesta versão (o papel tem script próprio); as correções D24 e D25 fecham os caminhos achados | Acrescentar CSP numa próxima rodada |
-| DP-38 | **Gabarito da caracterização:** continua o do PHP 8.3 (seção 6.1) | Regenerar no PHP 8.4 |
+| DP-38 | **Gabarito da caracterização:** continua o gerado no PHP 8.3. Desde 10/12/2026 o 8.3 e o 8.4 dão a mesma saída em todos os casos; no 8.4 o `verificar.php` só acusa o cabeçalho de versão e diz isso no resumo, saindo com código 1 (seção 6.1) | Regenerar no PHP 8.4 (só o cabeçalho muda) |
 
 **Do dono**
 
 | Código | Decisão | Situação |
 |---|---|---|
-| DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)) | Por padrão, **não**: o ambiente usa só dados fictícios. Mesmo com o aceite, esperar a verificação independente da última correção do anonimizador ([guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)) |
+| DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)): o papel de cada conta e o texto livre institucional ficam; a cópia continua sendo tratada como dado pessoal | Por padrão, **não**: o ambiente usa só dados fictícios. Mesmo com o aceite, só depois da verificação independente do redesenho (DP-44) |
+| DP-44 | **Opção B nesta versão:** o anonimizador foi reprovado três vezes e redesenhado em 10/12/2026 (o histórico das pessoas sai inteiro; [guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)); o redesenho passou no teste automático de atacante, mas não teve verificação independente | Por padrão, a opção B fica no código e no guia marcada **"não usar com os testadores até nova verificação independente"**; a opção A é a recomendada. Alternativa: retirar a opção B desta versão (o script e a §4 do guia saem) |
 
 **Do ensaio do roteiro (10/12/2026)**
 
@@ -752,7 +790,8 @@ Na hospedagem atual, Administração > Backup, ou `php scripts/backup.php`.
 **Voltar o código:** no VPS, `unificar-publicar --ref <commit publicado
 antes>` (README §11; o histórico fica em `unificar-publicacoes.log`, e um
 commit sem `deploy/vps`, como o `c9c8ac2`, usa o filtro já instalado). Na
-hospedagem, publicar de novo os arquivos do commit anterior. O app novo se desliga com `WEBAPP_PUBLICAR=0` e
+hospedagem, publicar de novo os arquivos do commit anterior (sem `tests/`,
+`webapp/`, `deploy/` e `install.php`, seção 3.5). O app novo se desliga com `WEBAPP_PUBLICAR=0` e
 `provisionar.sh --somente webapp` (README §20).
 
 **O que fica no banco depois de voltar o código** (o código antigo convive

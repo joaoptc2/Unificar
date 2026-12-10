@@ -477,8 +477,15 @@ function plan_items_flat_ordered(array $flat): array
  * dentro de ação conta uma vez, pela de cima. Sem nenhuma ação contável, a
  * conta desce pelos itens de primeiro nível. Também grava o progresso
  * calculado nos itens com filhos (objetivos/metas/ações com tarefas).
+ *
+ * Com $gravar = false, só calcula: não grava nada (nem o plano, nem os
+ * itens) — a prévia do scripts/planejamento-recalcular.php, que roda com um
+ * usuário só de leitura e sem travar linhas. $itensMudam recebe os itens com
+ * filhos cujo progresso gravado difere do calculado: [id, tipo, antes, depois].
+ *
+ * @param list<array{id:int, tipo:string, antes:int, depois:int}>|null $itensMudam
  */
-function plan_recalc_progress(int $planId): int
+function plan_recalc_progress(int $planId, bool $gravar = true, ?array &$itensMudam = null): int
 {
     $rows     = DB::query('SELECT id, parent_id, kind, status, priority, progress FROM plan_plan_items WHERE plan_id = ? ORDER BY sort_order, id', [$planId]);
     $byId     = [];
@@ -575,16 +582,22 @@ function plan_recalc_progress(int $planId): int
     $progress = $w > 0 ? (int) round(round($sum / $w, 9)) : 0;
     $progress = max(0, min(100, $progress));
 
+    $itensMudam = [];
     foreach ($eff as $id => $val) {
         $r = $byId[$id];
         if (!empty($children[$id]) && !in_array($r['status'], ['done', 'cancelled'], true)) {
             $p = (int) round(round($val, 9));
             if ($p !== (int) $r['progress']) {
-                DB::execute('UPDATE plan_plan_items SET progress = ? WHERE id = ?', [$p, $id]);
+                $itensMudam[] = ['id' => (int) $id, 'tipo' => (string) $r['kind'], 'antes' => (int) $r['progress'], 'depois' => $p];
+                if ($gravar) {
+                    DB::execute('UPDATE plan_plan_items SET progress = ? WHERE id = ?', [$p, $id]);
+                }
             }
         }
     }
-    DB::execute('UPDATE plan_plans SET progress = ? WHERE id = ?', [$progress, $planId]);
+    if ($gravar) {
+        DB::execute('UPDATE plan_plans SET progress = ? WHERE id = ?', [$progress, $planId]);
+    }
     return $progress;
 }
 

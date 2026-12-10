@@ -41,13 +41,20 @@ registro de funcionário.** Pode ser repetida sem erro.
 **Consultas e scripts, todos somente leitura, exceto o opcional do D2:**
 
 - [`sql/consultas/vacinacao-producao.sql`](../sql/consultas/vacinacao-producao.sql)
-  — blocos 0 a 8 antes de publicar, bloco 9 depois da migração;
+  — blocos 0 a 8 antes de publicar, bloco 9 depois da migração. O arquivo
+  pode ser rodado inteiro (`mariadb <banco> < sql/consultas/vacinacao-producao.sql`)
+  antes e depois: antes da migração, os blocos 9 e 9c só mostram o aviso
+  "rode o bloco 9 depois da migração 022" (até 10/12/2026 o arquivo parava ali
+  com erro);
 - [`scripts/vacinas-revisar.php`](../scripts/vacinas-revisar.php) — depois de
   publicar: avalia todos os funcionários ativos com o motor novo e lista os
   ids a revisar (`php scripts/vacinas-revisar.php`);
 - [`sql/consultas/vacinacao-corrigir-validade-d2.sql`](../sql/consultas/vacinacao-corrigir-validade-d2.sql)
   — **opcional**: recalcula as validades antigas com o estouro de mês, numa
-  transação que só grava com `COMMIT` digitado.
+  transação que só grava com `COMMIT` digitado. Como os arquivos de correção
+  das datas, a UPDATE só grava dentro dessa transação (colada sozinha, muda 0
+  registros), não muda o "Atualizado em" e o arquivo avisa: um arquivo de
+  correção por vez.
 
 Todos devolvem só ids de funcionário e de registro, chaves de vacina e datas
 (sem nome, CPF, contato ou resultado de exame por pessoa). Abra a ficha pelo

@@ -111,7 +111,9 @@ class Complaint extends Model
             "SELECT c.*, u.name AS handled_by_name,
                     (SELECT COUNT(*) FROM rh_complaint_messages m WHERE m.complaint_id = c.id) AS messages,
                     (SELECT COUNT(*) FROM rh_complaint_messages m WHERE m.complaint_id = c.id AND m.author = 'denunciante'
-                        AND m.created_at >= COALESCE(c.responded_at, c.created_at)) AS awaiting_reply
+                        AND m.id > COALESCE((SELECT MAX(m2.id) FROM rh_complaint_messages m2
+                                              WHERE m2.complaint_id = c.id AND m2.author = 'comissao'), 0)
+                        AND m.created_at >= DATE_FORMAT(COALESCE(c.responded_at, c.created_at), '%Y-%m-%d %H:00:00')) AS awaiting_reply
              FROM rh_complaints c
              LEFT JOIN users u ON u.id = c.handled_by
              $wc
@@ -127,21 +129,37 @@ class Complaint extends Model
         return self::count("status IN ('nova','em_apuracao')");
     }
 
-    /** Mensagens da conversa pelo protocolo (mais antigas primeiro). */
+    /**
+     * Mensagens da conversa pelo protocolo (mais antigas primeiro). A ordem é
+     * a do id (a de gravação): a hora das mensagens do denunciante é truncada
+     * (addMessage) e não serve para ordenar.
+     */
     public static function messages(int $id): array
     {
         $stmt = self::db()->prepare(
             'SELECT m.*, u.name AS user_name FROM rh_complaint_messages m
              LEFT JOIN users u ON u.id = m.user_id
-             WHERE m.complaint_id = ? ORDER BY m.created_at, m.id'
+             WHERE m.complaint_id = ? ORDER BY m.id'
         );
         $stmt->execute([$id]);
         return $stmt->fetchAll();
     }
 
-    /** Mensagem da comissão (identificada) ou do denunciante (anônima). */
+    /**
+     * Mensagem da comissão (identificada) ou do denunciante (anônima). A do
+     * denunciante fica com a hora truncada, como a abertura (open): o segundo
+     * exato cruzaria com o que o sistema grava ao segundo (auditoria, último
+     * acesso, sessão) e diria quem respondeu.
+     */
     public static function addMessage(int $id, string $author, string $body, ?int $userId = null): void
     {
+        if ($author === 'denunciante') {
+            self::db()->prepare(
+                "INSERT INTO rh_complaint_messages (complaint_id, author, user_id, body, created_at)
+                 VALUES (?, 'denunciante', NULL, ?, DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00'))"
+            )->execute([$id, $body]);
+            return;
+        }
         self::db()->prepare(
             'INSERT INTO rh_complaint_messages (complaint_id, author, user_id, body) VALUES (?, ?, ?, ?)'
         )->execute([$id, $author, $author === 'comissao' ? $userId : null, $body]);
@@ -167,10 +185,31 @@ class Complaint extends Model
         }
         // A notificação também carregava o segundo exato da abertura.
         if ($ids) {
-            self::db()->prepare(
-                "UPDATE notifications SET created_at = DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00')
-                  WHERE module = 'rh' AND title = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 MINUTE)"
-            )->execute(['Nova denúncia ' . $protocol]);
+            self::truncarHoraDasNotificacoes('Nova denúncia ' . $protocol);
         }
+    }
+
+    /**
+     * Avisa a comissão de que o denunciante respondeu — com a hora truncada,
+     * como a da abertura (o segundo exato da notificação é o da resposta).
+     */
+    public static function notifyReply(int $id, string $protocol): void
+    {
+        $ids = Core\Perms::usersWith('rh', 'complaints.view');
+        foreach ($ids as $uid) {
+            Core\Notifications::add((int) $uid, 'Nova mensagem na denúncia ' . $protocol, 'O denunciante respondeu.',
+                'index.php?m=rh&page=complaints&action=show&id=' . $id, 'info', 'rh');
+        }
+        if ($ids) {
+            self::truncarHoraDasNotificacoes('Nova mensagem na denúncia ' . $protocol);
+        }
+    }
+
+    private static function truncarHoraDasNotificacoes(string $titulo): void
+    {
+        self::db()->prepare(
+            "UPDATE notifications SET created_at = DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00')
+              WHERE module = 'rh' AND title = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 MINUTE)"
+        )->execute([$titulo]);
     }
 }

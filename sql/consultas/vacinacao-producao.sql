@@ -13,8 +13,9 @@
 --  datas — sem nome, CPF ou contato, e sem resultado de exame por pessoa
 --  (resultados só aparecem somados). Abra a ficha pelo id do funcionário.
 --
---  Os blocos 1 a 8 rodam ANTES de publicar (banco ainda sem a migração 022);
---  o bloco 9, DEPOIS da migração. Para os números exatos com o motor novo
+--  Os blocos 0 a 8 rodam ANTES de publicar (banco ainda sem a migração 022);
+--  o bloco 9, DEPOIS da migração. Rodado inteiro antes da migração, o
+--  arquivo termina sem erro: o bloco 9 só avisa para rodá-lo depois. Para os números exatos com o motor novo
 --  (inclusive doses antes do intervalo mínimo, V10), rode depois de publicar
 --  `php scripts/vacinas-revisar.php` (também só leitura).
 --
@@ -231,11 +232,17 @@ SELECT r.id AS registro_id, r.employee_id, r.dose_number, r.applied_at,
 --    0,30,150. Uma linha que a CCIH já tinha ajustado (ou deixado em branco
 --    pelo catálogo, gravado como '') não é tocada pela migração.
 -- ----------------------------------------------------------------------------
-SELECT id, `key`, name, doses_total, next_dose_days,
-       dose_schedule_days, dose_min_gap_days, dose_min_from_first_days,
-       booster_months, serology, serology_required
-  FROM rh_vaccines
- ORDER BY sort_order, name;
+-- Antes da migração (sem as colunas novas), uma linha só com o aviso; o
+-- SELECT do catálogo novo é montado só quando as colunas existem (um SELECT
+-- com coluna que não existe pararia o arquivo com erro).
+SET @tem_022 := (SELECT COUNT(*) FROM information_schema.columns
+                  WHERE table_schema = DATABASE() AND table_name = 'rh_vaccines' AND column_name = 'dose_schedule_days');
+SET @bloco9 := IF(@tem_022 > 0,
+  'SELECT id, `key`, name, doses_total, next_dose_days, dose_schedule_days, dose_min_gap_days, dose_min_from_first_days, booster_months, serology, serology_required FROM rh_vaccines ORDER BY sort_order, name',
+  'SELECT ''banco ainda sem a migração 022: rode o bloco 9 depois da migração 022'' AS aviso');
+PREPARE bloco9 FROM @bloco9;
+EXECUTE bloco9;
+DEALLOCATE PREPARE bloco9;
 
 -- 9b) O tipo novo de registro existe (deve listar 'esquema_previo').
 SHOW COLUMNS FROM rh_employee_vaccines LIKE 'kind';
@@ -247,8 +254,10 @@ SHOW COLUMNS FROM rh_employee_vaccines LIKE 'kind';
 --     único, e a dose aplicada na data indicada podia não contar. Vazio:
 --     nada muda. Cada linha: a CCIH confere se o prazo único da vacina já
 --     respeita os mínimos (se respeita, as datas não mudam).
-SELECT id, `key`, name, doses_total, next_dose_days, dose_min_gap_days, dose_min_from_first_days
-  FROM rh_vaccines
- WHERE COALESCE(dose_schedule_days, '') = ''
-   AND (COALESCE(dose_min_gap_days, '') <> '' OR COALESCE(dose_min_from_first_days, '') <> '')
- ORDER BY sort_order, name;
+--     (Também só depois da migração: antes dela, o mesmo aviso do bloco 9.)
+SET @bloco9c := IF(@tem_022 > 0,
+  'SELECT id, `key`, name, doses_total, next_dose_days, dose_min_gap_days, dose_min_from_first_days FROM rh_vaccines WHERE COALESCE(dose_schedule_days, '''') = '''' AND (COALESCE(dose_min_gap_days, '''') <> '''' OR COALESCE(dose_min_from_first_days, '''') <> '''') ORDER BY sort_order, name',
+  'SELECT ''banco ainda sem a migração 022: rode o bloco 9c depois da migração 022'' AS aviso');
+PREPARE bloco9c FROM @bloco9c;
+EXECUTE bloco9c;
+DEALLOCATE PREPARE bloco9c;

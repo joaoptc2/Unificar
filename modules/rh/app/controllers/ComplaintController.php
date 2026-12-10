@@ -209,8 +209,30 @@ class ComplaintController
     /**
      * Acompanhamento PÚBLICO (sem login) pelo protocolo + chave: o
      * denunciante vê status, conclusão e mensagens, e pode responder.
-     * Falhas são lentas e limitadas por sessão para desestimular tentativa.
+     * Falhas são lentas e limitadas por navegador (cookie) e por IP para
+     * desestimular tentativa; nada do acompanhamento fica na sessão.
      */
+    private const COOKIE_FALHAS = 'den_falhas';
+
+    /** Falhas recentes de acompanhamento DESTE navegador (cookie de 15 min; nada no servidor). */
+    private static function falhasDoNavegador(): int
+    {
+        $v = (string) ($_COOKIE[self::COOKIE_FALHAS] ?? '');
+        return preg_match('/^\d{1,3}$/', $v) ? (int) $v : 0;
+    }
+
+    private static function gravarFalhasDoNavegador(int $n): void
+    {
+        $apagar = $n <= 0;
+        setcookie(self::COOKIE_FALHAS, $apagar ? '' : (string) min($n, 999), [
+            'expires'  => $apagar ? time() - 3600 : time() + 900,
+            'path'     => '/',
+            'secure'   => Core\Https::requestIsSecure(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
     public function track(): void
     {
         $protocol = trim(self::texto($_REQUEST, 'protocol'));
@@ -222,7 +244,12 @@ class ComplaintController
             // O de IP grava SÓ as falhas (identifier 'denuncia@<ip>' na
             // tabela de tentativas de login, que o núcleo limpa em 2 dias):
             // quem acerta não deixa rastro nenhum — é o denunciante.
-            $falhas = (int) Session::get('_complaint_track_fail', 0);
+            // O contador de falhas fica num cookie do próprio navegador, não
+            // na sessão: na sessão de quem está logado, ele ficava ao lado do
+            // user_id (por até 8 h) e dizia "esta pessoa acompanhou uma
+            // denúncia". Marca de sessão de versão anterior sai aqui.
+            Session::remove('_complaint_track_fail');
+            $falhas = self::falhasDoNavegador();
             $ipKey  = 'denuncia@' . Core\Audit::ip();
             $porIp  = (int) ($this->db->query(
                 "SELECT COUNT(*) FROM login_attempts WHERE identifier = " . $this->db->quote($ipKey)
@@ -235,11 +262,11 @@ class ComplaintController
             $c = Complaint::findByCredentials($protocol, $key);
             if (!$c) {
                 usleep(min(3000000, 400000 * (1 + min($falhas, 6))));
-                Session::set('_complaint_track_fail', $falhas + 1);
+                self::gravarFalhasDoNavegador($falhas + 1);
                 $this->db->prepare('INSERT INTO login_attempts (identifier, success) VALUES (?, 0)')->execute([$ipKey]);
                 $erro = $bloqueado ? 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' : 'Protocolo ou chave não conferem.';
-            } else {
-                Session::set('_complaint_track_fail', 0);
+            } elseif ($falhas > 0) {
+                self::gravarFalhasDoNavegador(0);
             }
         }
 
@@ -248,10 +275,7 @@ class ComplaintController
             $body = mb_substr(trim(self::texto($_POST, 'reply')), 0, 5000);
             if ($body !== '' && !in_array($c['status'], ['concluida', 'arquivada'], true)) {
                 Complaint::addMessage((int) $c['id'], 'denunciante', $body);
-                foreach (Core\Perms::usersWith('rh', 'complaints.view') as $uid) {
-                    Core\Notifications::add((int) $uid, 'Nova mensagem na denúncia ' . $c['protocol'], 'O denunciante respondeu.',
-                        'index.php?m=rh&page=complaints&action=show&id=' . (int) $c['id'], 'info', 'rh');
-                }
+                Complaint::notifyReply((int) $c['id'], (string) $c['protocol']);
                 $ok = 'Mensagem enviada à comissão.';
             } elseif ($body !== '') {
                 $erro = 'Esta denúncia já foi encerrada; não aceita novas mensagens.';

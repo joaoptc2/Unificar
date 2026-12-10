@@ -19,12 +19,19 @@
  * exceção aceita, para aquele caso, a saída do golden OU a "saida_esperada"
  * declarada — qualquer terceira saída continua sendo divergência.
  *
+ * Golden de outra versão do PHP (campo "php" do cabeçalho): se essa é a
+ * ÚNICA diferença (nenhum caso mudou), o resumo diz isso com todas as letras,
+ * em vez de "é regressão", mas o código de saída continua 1: um golden do 8.3
+ * não pode passar calado como referência do 8.4 (README, "Versão do PHP").
+ *
  * Uso:
  *   php tests/caracterizacao/verificar.php [--alvo=a,b] [--banco=unificar_carac]
- *        [--manter] [--max-linhas=N]
+ *        [--manter] [--max-linhas=N] [--golden=DIR]
  *
  *   --manter      não apaga o diretório temporário (para inspecionar/diff);
- *   --max-linhas  quantas divergências mostrar por alvo (padrão 15).
+ *   --max-linhas  quantas divergências mostrar por alvo (padrão 15);
+ *   --golden      compara com os goldens de outra pasta (padrão: golden/ ao
+ *                 lado deste script; usado pelos testes do próprio script).
  */
 
 declare(strict_types=1);
@@ -38,7 +45,7 @@ require __DIR__ . '/lib/comum.php';
 
 use function Carac\{raiz_app, raiz_carac};
 
-$opt = ['alvo' => null, 'banco' => getenv('CARAC_BANCO') ?: 'unificar_carac', 'manter' => false, 'max' => 15];
+$opt = ['alvo' => null, 'banco' => getenv('CARAC_BANCO') ?: 'unificar_carac', 'manter' => false, 'max' => 15, 'golden' => null];
 foreach (array_slice($argv, 1) as $a) {
     if (str_starts_with($a, '--alvo=')) {
         $opt['alvo'] = substr($a, 7);
@@ -48,13 +55,19 @@ foreach (array_slice($argv, 1) as $a) {
         $opt['manter'] = true;
     } elseif (str_starts_with($a, '--max-linhas=')) {
         $opt['max'] = max(1, (int) substr($a, 13));
+    } elseif (str_starts_with($a, '--golden=')) {
+        $opt['golden'] = substr($a, 9);
     } else {
         fwrite(STDERR, "opção desconhecida: {$a}\n");
         exit(2);
     }
 }
 
-$dirGolden = raiz_carac() . '/golden';
+$dirGolden = $opt['golden'] ?? raiz_carac() . '/golden';
+if (!is_dir($dirGolden)) {
+    fwrite(STDERR, "pasta de goldens não encontrada: {$dirGolden}\n");
+    exit(2);
+}
 $tmp = sys_get_temp_dir() . '/carac-verificar-' . getmypid() . '-' . bin2hex(random_bytes(4));
 if (!mkdir($tmp, 0700, true)) {
     fwrite(STDERR, "não consegui criar {$tmp}\n");
@@ -178,19 +191,25 @@ if ($opt['alvo'] === null) {
     }
 }
 
+// Toda divergência achada até aqui é só o cabeçalho "php"? (Ver o resumo.)
+$soVersaoPhp = true;
+$versoesGolden = [];
 foreach ($alvos as $alvo) {
     $versionado = "{$dirGolden}/{$alvo}.json";
     $novo = "{$tmp}/{$alvo}.json";
     $linhas = [];
+    $linhasPhp = 0;
 
     if (!is_file($versionado)) {
         echo "\n✗ {$alvo}: não há golden versionado (golden/{$alvo}.json). Rode gerar.php e versione.\n";
         $divergiu = true;
+        $soVersaoPhp = false;
         continue;
     }
     if (!is_file($novo)) {
         echo "\n✗ {$alvo}: o gerador não produziu {$alvo}.json.\n";
         $divergiu = true;
+        $soVersaoPhp = false;
         continue;
     }
     $bytesIguais = hash_file('sha256', $versionado) === hash_file('sha256', $novo);
@@ -211,6 +230,10 @@ foreach ($alvos as $alvo) {
         if ($d !== null) {
             $linhas[] = "  ~ cabeçalho {$d[0]}: golden=" . curto($d[1]) . '  agora=' . curto($d[2])
                 . ($campo === 'php' ? "\n      (golden gerado em outra versão do PHP: ver \"Versão do PHP\" no README antes de regenerar)" : '');
+            if ($campo === 'php') {
+                $linhasPhp++;
+                $versoesGolden[(string) json_encode($a['php'] ?? null)] = true;
+            }
         }
     }
 
@@ -266,6 +289,9 @@ foreach ($alvos as $alvo) {
         continue;
     }
     $divergiu = true;
+    if (count($linhas) !== $linhasPhp) {
+        $soVersaoPhp = false;
+    }
     echo "\n✗ {$alvo}: " . count($linhas) . " divergência(s)\n";
     foreach (array_slice($linhas, 0, $opt['max']) as $l) {
         echo $l, "\n";
@@ -277,6 +303,18 @@ foreach ($alvos as $alvo) {
 
 $limpar();
 
+if ($divergiu && $soVersaoPhp) {
+    // Nenhum caso mudou: só a versão do PHP que gerou o golden. Não é
+    // regressão, e quem roda na versão da produção não deve ler "desfaça a
+    // mudança"; mas o código de saída fica 1 (ver o cabeçalho deste script).
+    echo "\nDIVERGIU SÓ NA VERSÃO DO PHP: nenhum caso mudou. O golden foi gerado no PHP "
+        . implode(', ', array_keys($versoesGolden)) . ' e este é o "' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . "\".\n"
+        . "  - Não é regressão: o comportamento do código é o que o golden registra.\n"
+        . "  - Para esta versão virar a referência, siga \"Versão do PHP\" no README da caracterização\n"
+        . "    (regenerar com o gerar.php nesta versão e versionar o golden).\n"
+        . "  - O código de saída continua 1 de propósito: um golden de outra versão não passa calado.\n";
+    exit(1);
+}
 if ($divergiu) {
     echo "\nDIVERGIU. O comportamento do PHP não é mais o que o golden registra.\n"
         . "  - Se a mudança é no TESTE (alvo novo/alterado): rode gerar.php e versione o golden junto.\n"

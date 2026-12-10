@@ -411,9 +411,17 @@ referência do 8.4. Ao trocar de versão:
 
 1. rode `verificar.php --manter` na versão nova e leia as divergências de
    **caso** (as de cabeçalho `php` são esperadas);
-2. se só o cabeçalho mudou, regenere e versione;
+2. se só o cabeçalho mudou, regenere e versione. Nesse caso o resumo do
+   `verificar.php` diz "DIVERGIU SÓ NA VERSÃO DO PHP: nenhum caso mudou" (e
+   não "é regressão"), mas o código de saída continua 1, pela regra acima;
 3. se algum caso mudou, é mudança de comportamento do PHP: registre no PR
    quais casos e por quê, regenere na versão de produção e versione junto.
+
+Estado em 10/12/2026: com as correções de
+[docs/correcoes-php84.md](../../docs/correcoes-php84.md), o PHP 8.4.28 dá a
+mesma saída que o 8.3 em todos os casos dos 7 alvos (só o cabeçalho `php`
+difere). Os goldens continuam os do 8.3; regenerá-los no 8.4 é a decisão
+DP-38 das [notas da versão](../../docs/notas-da-versao.md#61-php-84-a-versão-da-produção).
 
 ## Comportamentos que parecem bug (registrados, não corrigidos)
 
@@ -428,8 +436,10 @@ Análise de cada item (alcance em produção, severidade, recomendação e corre
 > que continua igual no PHP está marcado **Mantido** ou **Só documentado**
 > (o título da seção ficou o mesmo porque outros documentos apontam para
 > ele). O golden não foi editado: as saídas novas estão em `excecoes.json`
-> (328 casos em 7 alvos), e só o de `vacina` foi regenerado (ver
-> "Vacinação").
+> (346 casos em 7 alvos: 328 de 07/12/2026 e 18 de 10/12/2026, da soma de
+> dias negativos do
+> [PHP 8.4](../../docs/correcoes-php84.md#1-somar-dias-negativos)), e só o de
+> `vacina` foi regenerado (ver "Vacinação").
 >
 > **Regra para corrigir um destes comportamentos (decisão 37 da análise,
 > item [D12](../../docs/analise-comportamentos-legado.md#verificar-nao-aprova-troca-de-id)):**
@@ -691,8 +701,11 @@ reproduzir até alguém aprovar a mudança.
 > por padrão; ver o documento).
 
 - Arredondamento do PHP 8.3 com pré-arredondamento: média de
-  40,49999999999999 vira **41** (`borda_flutuante_40_49999`; mantido, P1:
-  no PHP 8.4 da produção vira 40); o progresso gravado nos contêineres não é
+  40,49999999999999 vira **41** (`borda_flutuante_40_49999`; mantido, P1).
+  No PHP 8.4 da produção virava 40 até 10/12/2026; desde então o código
+  arredonda antes a 9 casas e dá 41 nas duas versões
+  ([correcoes-php84.md, item 2](../../docs/correcoes-php84.md#2-round-no-php-84));
+  o progresso gravado nos contêineres não é
   limitado a 0..100 (`progress_acima_de_100` grava 228 no item; P2, corrigir
   só no porte).
 - ~~Ação dentro de objetivo **cancelado** continua contando no progresso do
@@ -756,13 +769,14 @@ reproduzir até alguém aprovar a mudança.
 ## Pendências
 
 - **PHP 8.4**: o golden foi gerado com PHP 8.3 (o ambiente local); a
-  produção roda 8.4, e aqui não há PHP 8.4 (o apt só tem 8.3, e baixar o
-  código-fonte ou um binário foi bloqueado). O cabeçalho `php` faz o
-  `verificar.php` acusar a troca, e a seção [Versão do PHP](#versão-do-php)
-  diz o que fazer. O ponto mais provável de diferença é o `round()`, cujo
-  pré-arredondamento o 8.4 mexeu: `formula/evaluate/funcao/round_1_005`,
-  `round_produto_binario`, `round_quase_meio`, `round_quase_meio_2` e
-  `planejamento/plan_recalc_progress/borda_flutuante_*`. Mensagens de
-  `DateMalformedStringException` também podem variar entre versões.
+  produção roda 8.4. Em 09/12/2026 um PHP 8.4.28 compilado do código-fonte
+  oficial (em `/opt/php84`, só na máquina de testes) rodou o `verificar.php`:
+  24 casos diferiam (arredondamento do `round()` e soma de dias negativos).
+  As correções de 10/12/2026
+  ([docs/correcoes-php84.md](../../docs/correcoes-php84.md)) igualaram as duas
+  versões: no 8.4 só o cabeçalho `php` difere, e o resumo diz isso (seção
+  [Versão do PHP](#versão-do-php)). Falta só decidir se os goldens passam a
+  ser gerados no 8.4 (DP-38). Mensagens de `DateMalformedStringException`
+  podem variar entre versões.
 - Os goldens cobrem as regras puras e as funções de permissão; telas,
   controladores e consultas de listagem ficam para testes de ponta a ponta.

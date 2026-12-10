@@ -218,9 +218,12 @@ function amb_situacao_semeado(PDO $pdo, string $banco): ?string
 /**
  * A marca no COMENTÁRIO do banco (information_schema.schemata.schema_comment),
  * gravada por scripts/ambiente-testes.php logo ao criar o banco, antes do
- * esquema. Ela existe mesmo quando o semeio parou no meio (o banco ficou com
- * algumas tabelas e sem a marca em `settings`), e é o que deixa o --recriar
- * zerar esse banco pela metade. Vale só com o nome do próprio banco.
+ * esquema, e APAGADA assim que a marca em `settings` é gravada. Ela existe
+ * quando o semeio parou no meio do esquema (o banco ficou com algumas tabelas
+ * e sem a marca em `settings`), e é o que deixa o --recriar zerar esse banco
+ * pela metade — só se a tabela settings estiver ausente ou vazia
+ * (amb_settings_vazia): o comentário sobrevive à importação de um dump.
+ * Vale só com o nome do próprio banco.
  */
 function amb_comentario_semeado(string $banco): string
 {
@@ -241,6 +244,21 @@ function amb_comentario_marca_semeado(PDO $pdo, string $banco): bool
     }
     $dados = json_decode($v, true);
     return is_array($dados) && ($dados['marca'] ?? null) === AMB_MARCA_SEMEADO && ($dados['banco'] ?? null) === $banco;
+}
+
+/**
+ * A tabela settings do banco não existe ou não tem linha nenhuma? (Um semeio
+ * derrubado no meio do esquema fica assim; um banco com dados de verdade —
+ * por exemplo, um dump da produção importado por cima — não.)
+ */
+function amb_settings_vazia(PDO $pdo, string $banco): bool
+{
+    $st = $pdo->prepare("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'settings'");
+    $st->execute([$banco]);
+    if ((int) $st->fetchColumn() === 0) {
+        return true;
+    }
+    return (int) $pdo->query('SELECT COUNT(*) FROM `' . $banco . '`.settings')->fetchColumn() === 0;
 }
 
 /** O banco foi marcado (à mão) como cópia que pode ser anonimizada, com o nome dele mesmo? */

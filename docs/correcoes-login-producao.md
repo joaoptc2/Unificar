@@ -267,6 +267,43 @@ A tela redefine até 800 contas de uma vez (cada uma custa um bcrypt de ~0,2 a
 
 ### 5.2 Passo a passo
 
+0. **Antes do dia do reenvio: tirar o IP do hospital do teto de falhas por
+   IP.** O teto (`security.login_max_attempts_ip`, padrão 100 falhas em 15
+   minutos) vale para o IP inteiro, e o login certo não apaga mais as falhas
+   do IP (correção L3/L8). No dia do reenvio, muita gente entra pelo mesmo IP
+   (o do hospital, por causa do NAT) com uma senha nova: quem digita a data
+   com barras erra 3 vezes e, a partir daí, a trava do primeiro acesso
+   recusa até a senha certa (com a mesma mensagem "Credenciais inválidas."),
+   e cada recusa soma no IP. Umas 20 pessoas nessa situação bastam para o
+   hospital inteiro receber "Muitas tentativas" por 15 minutos, mesmo com a
+   senha certa (reproduzido na revisão de 10/12/2026). O limite por conta (5
+   falhas em 15 minutos) continua valendo com a isenção.
+   - **Se o IP de saída do hospital for fixo** (confirme com o provedor de
+     internet; o bloco 5 de `sql/consultas/login-producao.sql` mostra o IP
+     com mais falhas), grave-o como isento **nos dois lados**:
+     - no `config.php` da produção (no VPS:
+       `/srv/unificar/portal-config/config.php`; na hospedagem, o
+       `config.php` da pasta de configuração), dentro de `'security'`:
+       `'login_ip_exempt' => ['203.0.113.10'],` (troque pelo IP do
+       hospital). O PHP lê o arquivo a cada acesso; não precisa reiniciar;
+     - se o app novo estiver publicado, em `/etc/unificar/webapp.env`:
+       `LOGIN_IP_EXEMPT=203.0.113.10`, e depois
+       `sudo systemctl restart unificar-webapp`.
+   - **Se o IP não for fixo**, suba o teto só para o período do reenvio, nos
+     dois lados: `'login_max_attempts_ip' => 1000,` no `config.php` e
+     `LOGIN_MAX_ATTEMPTS_IP=1000` no `webapp.env` (com o reinício do app
+     novo).
+   - **Volte ao normal** quando o acompanhamento do passo 5 mostrar que a
+     maioria já trocou a senha (ou depois de uma semana): `login_ip_exempt`
+     de volta a `[]` (ou só o IP fixo, se a calibração da §4 decidir isentá-lo
+     de vez) e `login_max_attempts_ip` de volta ao valor de antes, nos dois
+     lados, com o reinício do app novo.
+   - De preferência, rode antes alguns dias de medição pelo bloco 5 (§4) e
+     reenvie **por setor ou por turno**, não para todos de uma vez.
+   - No **ambiente de testes**, se vários setores fizerem os casos de acesso
+     (com erros de propósito) na mesma janela de 15 minutos, vale a mesma
+     isenção no `config.php` do ambiente de testes
+     ([guia, §5](ambiente-de-testes.md#5-publicar-num-vps-de-testes)).
 1. **Backup** do banco (o backup diário serve; ou
    `sudo -u unificar php8.4 scripts/backup.php` antes de começar).
 2. **Rodar sem gravar:** `php scripts/senhas-reenviar.php` (e

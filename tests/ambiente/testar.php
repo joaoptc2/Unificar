@@ -318,6 +318,40 @@ if (in_array('semeador', $SO, true) || in_array('tela', $SO, true) || in_array('
     ok($rc === 1 && sentinela_intacta($INT), 'a marca do comentário com o nome de OUTRO banco não vale (banco alheio fica intacto)');
     apagar_banco($INT);
 
+    // Semeado e depois coberto por um dump "da produção" (o passo do README
+    // §7 importa as tabelas, não o comentário do banco): o --recriar apagava
+    // o banco cheio de dados que não vieram do script (seguranca-lgpd-05).
+    $HOSP = $P . '_hosp';
+    registrar($HOSP);
+    apagar_banco($HOSP);
+    [$rcH] = rodar(['scripts/banco-local.php', $HOSP, '--recriar']);
+    $srv->exec("CREATE TABLE `{$HOSP}`.legado_so_da_producao (v VARCHAR(40))");
+    $srv->exec("INSERT INTO `{$HOSP}`.legado_so_da_producao VALUES ('MARCADOR PRODUCAO')");
+    $srv->exec("INSERT INTO `{$HOSP}`.settings (setting_key, setting_value) VALUES ('sonda.producao', '1')");
+    $dumpHosp = $TMP . '/hosp.sql';
+    $cH = amb_conexao();
+    $credH = ($cH['host'] !== '' ? '-h ' . escapeshellarg($cH['host']) . ' -P ' . escapeshellarg($cH['port']) . ' ' : '')
+           . '-u ' . escapeshellarg($cH['user']) . ($cH['pass'] !== '' ? ' -p' . escapeshellarg($cH['pass']) : '');
+    exec("mysqldump {$credH} --single-transaction --skip-dump-date {$HOSP} > " . escapeshellarg($dumpHosp), $o, $rcDH);
+    [$rc] = semear($INT);
+    $comentario = (string) $srv->query("SELECT schema_comment FROM information_schema.schemata WHERE schema_name = " . $srv->quote($INT))->fetchColumn();
+    ok($rcH === 0 && $rcDH === 0 && $rc === 0 && $comentario === '', 'depois do semeio, o comentário do banco fica vazio (a marca em settings é a única prova de que o banco veio do script)'
+        . ($comentario !== '' ? " — comentário: {$comentario}" : ''));
+    exec("mysql {$credH} {$INT} < " . escapeshellarg($dumpHosp), $o, $rcImp);
+    $legado = fn () => (int) $srv->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . $srv->quote($INT) . " AND table_name = 'legado_so_da_producao'")->fetchColumn();
+    [$rc, , $err] = semear($INT, ['--recriar']);
+    ok($rcImp === 0 && $rc === 1 && str_contains($err, 'não foi criado por este script') && $legado() === 1,
+        'semeado e coberto por um dump da produção: --recriar recusa e não apaga nada' . ($rc !== 1 ? " — {$err}" : ''));
+    [$rc, , $err] = semear($INT, ['--recriar', '--portal-de-testes'], ['UNIFICAR_DB_NAME' => $INT]);
+    ok($rc === 1 && str_contains($err, 'NÃO foi criado por este script') && $legado() === 1,
+        'o mesmo no banco do portal (--recriar --portal-de-testes): recusa e não apaga nada' . ($rc !== 1 ? " — {$err}" : ''));
+    // Um banco semeado pela versão anterior (que não apagava o comentário) e depois coberto pelo dump: também recusa.
+    $srv->exec("ALTER DATABASE `{$INT}` COMMENT " . $srv->quote(amb_comentario_semeado($INT)));
+    [$rc, , $err] = semear($INT, ['--recriar']);
+    ok($rc === 1 && $legado() === 1, 'com o comentário de semeio antigo e o dump por cima (settings com dados): recusa e não apaga nada' . ($rc !== 1 ? " — {$err}" : ''));
+    apagar_banco($INT);
+    apagar_banco($HOSP);
+
     // Derrubado DEPOIS da marca em settings ("situacao": "semeando"), já com
     // parte dos dados: rodar de novo dizia só "já existe (criado por este
     // script)", sem avisar que o ambiente estava pela metade — e o portal abria.
@@ -697,6 +731,59 @@ if (in_array('tela', $SO, true) && amb_banco_existe($srv, $SEM)) {
             && $st['editor'] === 403 && $st['history'] === 403,
             'guia, seção 4: o leitor da Intranet vê o rascunho na lista e o abre em ver/imprimir; editor e histórico dão 403 ('
             . implode(', ', array_map(fn ($k, $v) => "{$k} {$v}", array_keys($st), $st)) . ')');
+
+        // Canal de denúncias, anônimo por estrutura (seguranca-lgpd-06): a
+        // resposta do denunciante e as notificações dela ficam com a hora
+        // truncada, como a abertura; a sessão de quem acompanha logado não
+        // guarda marca nenhuma do acompanhamento (nem do acerto, nem da
+        // falha); a conversa segue a ordem das mensagens e o "aguardando
+        // resposta" continua certo com a hora truncada.
+        $c = new Cliente($base, $TMP);
+        $c->entrar('000.000.002-72', AMB_SENHA_TESTE);
+        $c->req('index.php?m=rh&page=my&tab=denuncias');
+        // O POST segue o redirecionamento até o recibo, que mostra protocolo e chave UMA vez só.
+        [, $recibo] = $c->req('index.php?m=rh&page=complaints&action=store', ['_csrf_token' => $c->csrf, 'category' => 'conduta',
+            'subject' => 'Assunto fictício do teste do canal', 'body' => 'Relato fictício do teste do canal, com mais de vinte caracteres.', 'consent' => '1']);
+        preg_match('/DEN-\d{4}-[A-Z0-9]{6}/', $recibo, $mp);
+        preg_match('/\b[0-9a-f]{32}\b/', $recibo, $mk);
+        $prot = $mp[0] ?? '';
+        $chave = $mk[0] ?? '';
+        $c->req('index.php?m=rh&page=my&tab=denuncias');
+        $c->req('index.php?m=rh&page=complaint_track', ['_csrf_token' => $c->csrf, 'protocol' => $prot, 'key' => str_repeat('0', 32)]);   // uma falha, logado
+        $c->req('index.php?m=rh&page=complaint_track', ['_csrf_token' => $c->csrf, 'protocol' => $prot, 'key' => $chave]);
+        [, $resp1] = $c->req('index.php?m=rh&page=complaint_track', ['_csrf_token' => $c->csrf, 'protocol' => $prot, 'key' => $chave,
+            'reply' => 'Primeira resposta fictícia do denunciante.']);
+        $cid = (int) $srv->query("SELECT id FROM `{$SEM}`.rh_complaints WHERE protocol = " . $srv->quote($prot))->fetchColumn();
+        $adm = new Cliente($base, $TMP);
+        $adm->entrar('admin', AMB_SENHA_TESTE);
+        $adm->req("index.php?m=rh&page=complaints&action=show&id={$cid}");
+        $adm->req('index.php?m=rh&page=complaints&action=message', ['_csrf_token' => $adm->csrf, 'id' => $cid, 'body' => 'Mensagem fictícia da comissão.']);
+        $c->req('index.php?m=rh&page=complaint_track', ['_csrf_token' => $c->csrf, 'protocol' => $prot, 'key' => $chave]);
+        $c->req('index.php?m=rh&page=complaint_track', ['_csrf_token' => $c->csrf, 'protocol' => $prot, 'key' => $chave,
+            'reply' => 'Segunda resposta fictícia do denunciante.']);
+        $horas = $srv->query("SELECT DATE_FORMAT(created_at, '%i:%s') FROM `{$SEM}`.rh_complaint_messages WHERE complaint_id = {$cid} AND author = 'denunciante'")->fetchAll(PDO::FETCH_COLUMN);
+        $notif = $srv->query("SELECT DATE_FORMAT(created_at, '%i:%s') FROM `{$SEM}`.notifications WHERE title = " . $srv->quote('Nova mensagem na denúncia ' . $prot))->fetchAll(PDO::FETCH_COLUMN);
+        ok($prot !== '' && str_contains($resp1, 'Mensagem enviada à comissão') && count($horas) === 2 && array_unique($horas) === ['00:00']
+            && count($notif) >= 2 && array_unique($notif) === ['00:00'],
+            'denúncias: a resposta do denunciante e a notificação dela à comissão ficam com a hora truncada (minuto e segundo 00:00), como a abertura'
+            . ' (respostas ' . implode(',', $horas) . '; notificações ' . implode(',', array_unique($notif)) . ')');
+        $marcas = [];
+        foreach (glob($TMP . '/sess_*') ?: [] as $arq) {
+            if (str_contains((string) @file_get_contents($arq), '_complaint_track')) {
+                $marcas[] = basename($arq);
+            }
+        }
+        ok($marcas === [], 'denúncias: nenhuma sessão guarda marca do acompanhamento (nem do acerto, nem da falha de quem está logado)'
+            . ($marcas ? ' — em ' . count($marcas) . ' sessão(ões)' : ''));
+        [, $show] = $adm->req("index.php?m=rh&page=complaints&action=show&id={$cid}");
+        $p1 = strpos($show, 'Primeira resposta fictícia');
+        $p2 = strpos($show, 'Mensagem fictícia da comissão');
+        $p3 = strpos($show, 'Segunda resposta fictícia');
+        [, $lista] = $adm->req('index.php?m=rh&page=complaints');
+        // A linha da tabela (o protocolo também aparece no sino das notificações, antes da tabela).
+        $linhaLista = preg_match('/<code>' . preg_quote($prot, '/') . '<\/code>.*?<\/tr>/s', $lista, $ml) ? $ml[0] : '';
+        ok($p1 !== false && $p2 !== false && $p3 !== false && $p1 < $p2 && $p2 < $p3 && str_contains($linhaLista, 'aguardando resposta da comissão'),
+            'denúncias: a conversa sai na ordem das mensagens e a lista marca "aguardando resposta" depois da 2ª resposta, mesmo com a hora truncada');
 
         // Login pelo Moodle com o Moodle FALSO (tests/ambiente/moodle-falso.php) — nunca o da produção.
         $cfgMoodle = $TMP . '/config-moodle.php';
