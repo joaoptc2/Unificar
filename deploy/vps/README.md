@@ -263,7 +263,7 @@ O que ele faz, por etapa (`--somente etapa1,etapa2` roda só algumas):
 | `php` | PHP 8.4 do PPA `ondrej/php` com as extensões que o código usa, pool `unificar`, OPcache |
 | `mariadb` | MariaDB 11.8 LTS do repositório oficial (ou 10.11 do Ubuntu: `MARIADB_ORIGEM=ubuntu`) |
 | `banco` | banco + usuário só em `localhost`, com a senha do `.env` |
-| `nginx` | site do portal (`sites-available/unificar.conf`) e o trecho do PHP (`snippets/unificar-php.conf`); certificado provisório autoassinado até o certbot rodar |
+| `nginx` | site do portal (`sites-available/unificar.conf`) e o trecho do PHP (`snippets/unificar-php.conf`); certificado provisório autoassinado até o certbot rodar; cria a pasta `/etc/unificar/nginx-acesso.d/` da restrição de rede da TI (ver abaixo) |
 | `scripts` | instala `unificar-publicar`, `-smoke-test`, `-conferir-telas`, `-permissoes`, `-backup`, `-restaurar-ensaio` |
 | `sudoers` | o deploy pode recarregar FPM/Nginx, rodar `unificar-permissoes` e o PHP como `unificar` — validado com `visudo -c` antes de instalar |
 | `systemd` | units do cron e do backup; ativa o timer do cron só quando já há código e `config.php` |
@@ -749,6 +749,18 @@ Restaurar **um arquivo**: `restic ls latest | grep <nome>` e
 ---
 
 ## 14. Nginx: o que veio de cada .htaccess
+
+**Restrição de rede da TI (allow/deny ou senha básica).** O site é regravado
+a partir do modelo a cada provisionamento (`--somente nginx`, `webapp`,
+`certificado`...): uma linha escrita à mão em
+`/etc/nginx/sites-available/unificar.conf` some sem aviso. O lugar dela é um
+arquivo `*.conf` em `/etc/unificar/nginx-acesso.d/`, que o servidor HTTPS do
+portal inclui e o `provisionar.sh` nunca regrava. Na produção a pasta fica
+vazia. No VPS de testes ela é obrigatória, com os modelos de arquivo do
+[guia do ambiente de testes, §5, item 6](../../docs/ambiente-de-testes.md#5-publicar-num-vps-de-testes).
+Depois de mexer nela: `sudo nginx -t && sudo systemctl reload nginx`. O
+`ensaio-local.sh testar` confere que a restrição vale (inclusive para os
+arquivos estáticos) e sobrevive a um novo provisionamento.
 
 O Nginx ignora `.htaccess` sem dar um aviso sequer. São 18 no repositório
 (`find . -name .htaccess -not -path '*/node_modules/*'`), e cada regra deles

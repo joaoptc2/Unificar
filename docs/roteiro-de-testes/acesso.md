@@ -78,7 +78,7 @@ criação de usuários pela TI no roteiro da Administração (`administracao.md`
 | ACESSO-23 | Notificações (sino) | conta comum | |
 | ACESSO-24 | Perfil sem módulo nenhum | teste.semacesso | |
 | ACESSO-25 | Não deve acontecer: abrir módulo sem permissão pela URL | teste.semacesso | |
-| ACESSO-26 | Sessão derrubada quando o RH redefine a senha | funcionário + RH | |
+| ACESSO-26 | Sessão derrubada quando o RH redefine a senha (no fim do arquivo: faça por último) | funcionário + RH | |
 | ACESSO-27 | Entrar pelo celular | qualquer pessoa | |
 | ACESSO-28 | Moodle desligado: conta do Moodle não entra | aluno.moodle | |
 | ACESSO-29 | Moodle ligado: entrar com a conta do Moodle | aluno.moodle (Moodle de testes) | |
@@ -364,31 +364,6 @@ entre, anote em Observação: é uma decisão de regra, não um defeito.
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
-### ACESSO-26 · Sessão derrubada quando o RH redefine a senha
-
-**Pré-condição:** duas pessoas (ou dois navegadores diferentes, por exemplo
-Chrome e Firefox). Navegador A: Bruno, `000.000.002-72` / `Teste@2026`.
-Navegador B: `teste.rh` / `Teste@2026`. **Este caso volta a senha do Bruno
-para a data de nascimento (`10071990`).**
-
-**Passos**
-1. No navegador A, entre como Bruno e abra o cartão **RH** (abre a Minha Área).
-2. No navegador B, como `teste.rh`, clique em seu nome no alto, à direita, em
-   **Administração**, no cartão **RH** e na aba **Acessos dos funcionários**.
-3. Na linha do Bruno Fictício Souza, clique em **Redefinir senha** e confirme.
-4. No navegador A, clique em qualquer item do menu.
-5. No navegador A, entre com `000.000.002-72` e `10071990`.
-
-**Resultado esperado**
-- Passo 3: mensagem "Senha de Bruno Fictício Souza redefinida para 10071990
-  (troca obrigatória no próximo login).".
-- Passo 4: o Bruno volta para a tela de entrada (a sessão dele caiu).
-- Passo 5: abre a troca obrigatória.
-
-| OK | Falhou | Observação |
-|:-:|:-:|---|
-| ☐ | ☐ | |
-
 ---
 
 ## Perfil: conta comum (travas de tentativas erradas)
@@ -433,6 +408,12 @@ ainda travado.
 > minutos. **Agora:** o endereço tem um teto bem maior (100 erros em 15
 > minutos, ajustável pela TI) e o limite de 5 vale por conta. **Como
 > conferir:** passo 2.
+
+> **Decisão para confirmar (DP-33, TI)** — o sistema faz assim: teto de 100
+> falhas por IP em 15 min no começo, para medir; calibrar depois com o bloco
+> 5. A alternativa é: outro valor desde o início. Além de marcar OK ou Falhou,
+> escreva na observação "confirmo" ou "prefiro a alternativa" e por quê (o
+> resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -522,6 +503,13 @@ fica gravado. **E-mail** e **Usuário** aparecem cinza (não editáveis). Em
 
 **Pré-condição:** logado como `teste.rh`. **Este caso muda a senha do
 `teste.rh`**: no fim, troque de volta para `Teste@2026`.
+
+> **Combine com o RH antes:** trocar a senha encerra **todas as outras
+> sessões** do `teste.rh` (é uma proteção: se alguém soubesse a senha antiga,
+> cai). Quem estiver testando o RH com essa conta volta para a tela de entrada
+> e perde o que não salvou, e até o passo 4 não consegue entrar com
+> `Teste@2026`. Faça antes de o RH começar o roteiro dele (passo 2 da ordem
+> sugerida no índice) e só uma pessoa por vez.
 
 **Passos**
 1. Clique no seu nome no alto, à direita, e em **Senha e 2FA**.
@@ -766,6 +754,15 @@ tentativas. Aguarde alguns minutos e tente novamente."; passo 3, entra.
 > variação entrava na conta bloqueada. **Agora:** as variações contam na mesma
 > conta. **Como conferir:** passo 2.
 
+> **Decisão para confirmar (DP-32, TI)** — o sistema faz assim: **Login:**
+> `extended_username_chars` desligado, como o padrão do Moodle (confirmar no
+> Moodle de produção); o portal não recusa conta do Moodle com usuário de 11
+> dígitos (a proteção ficou no RH); sob tentativas simultâneas, a trava pode
+> bloquear um pouco antes, nunca depois. Não há uma alternativa pronta: diga
+> se o seu setor concorda e, se não, o que esperava. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -790,6 +787,15 @@ conta "Teste Qualidade (perfil fictício)", com o nome e o e-mail de sempre.
 > automático só vale para conta sem senha própria, sem outro vínculo e ativa.
 > **Como conferir:** passo 1 recusado e, no passo 2, o perfil continua com o
 > nome e o e-mail originais.
+
+> **Decisão para confirmar (DP-32, TI)** — o sistema faz assim: **Login:**
+> `extended_username_chars` desligado, como o padrão do Moodle (confirmar no
+> Moodle de produção); o portal não recusa conta do Moodle com usuário de 11
+> dígitos (a proteção ficou no RH); sob tentativas simultâneas, a trava pode
+> bloquear um pouco antes, nunca depois. Não há uma alternativa pronta: diga
+> se o seu setor concorda e, se não, o que esperava. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -846,6 +852,41 @@ conseguir, procure o RH.".
 > recusa, um contador por conta, teto por endereço) entraram no portal e no
 > app novo ao mesmo tempo, com as mesmas regras. **Como conferir:** os dois
 > somam as tentativas na mesma conta (passo 3).
+
+| OK | Falhou | Observação |
+|:-:|:-:|---|
+| ☐ | ☐ | |
+
+---
+
+## Por último na rodada
+
+### ACESSO-26 · Sessão derrubada quando o RH redefine a senha
+
+> **Faça por último na rodada**, junto com o reenvio da senha padrão (RH-10 a
+> RH-12), e avise os outros testadores antes: este caso derruba quem estiver
+> logado como Bruno e faz o `Teste@2026` dele parar de funcionar, e é com essa
+> senha que RH-37, CHAT-19, DOC-33 e MAN-26 entram como Bruno. Por isso ele
+> fica no fim deste arquivo, fora da ordem dos números.
+
+**Pré-condição:** duas pessoas (ou dois navegadores diferentes, por exemplo
+Chrome e Firefox). Navegador A: Bruno, `000.000.002-72` / `Teste@2026`.
+Navegador B: `teste.rh` / `Teste@2026`. **Este caso volta a senha do Bruno
+para a data de nascimento (`10071990`).**
+
+**Passos**
+1. No navegador A, entre como Bruno e abra o cartão **RH** (abre a Minha Área).
+2. No navegador B, como `teste.rh`, clique em seu nome no alto, à direita, em
+   **Administração**, no cartão **RH** e na aba **Acessos dos funcionários**.
+3. Na linha do Bruno Fictício Souza, clique em **Redefinir senha** e confirme.
+4. No navegador A, clique em qualquer item do menu.
+5. No navegador A, entre com `000.000.002-72` e `10071990`.
+
+**Resultado esperado**
+- Passo 3: mensagem "Senha de Bruno Fictício Souza redefinida para 10071990
+  (troca obrigatória no próximo login).".
+- Passo 4: o Bruno volta para a tela de entrada (a sessão dele caiu).
+- Passo 5: abre a troca obrigatória.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

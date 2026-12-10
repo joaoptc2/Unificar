@@ -93,6 +93,22 @@ if (!preg_match('/^[a-z0-9_]{1,40}$/', $P)) {
     exit(2);
 }
 
+// As extensões que o VPS exige (deploy/vps/provisionar.sh; o OPcache só
+// importa no PHP-FPM). Sem a dom, o Core\HtmlSanitizer cai para strip_tags
+// sem avisar ninguém: o editor dos testadores perderia links e imagens, e a
+// forma reserva desta conferência (--so sem "navegador") ainda daria PASSOU.
+// Por isso ela recusa rodar antes de criar qualquer banco.
+$faltam = array_values(array_filter(
+    ['curl', 'dom', 'fileinfo', 'gd', 'intl', 'json', 'mbstring', 'openssl', 'pdo_mysql', 'sodium', 'zip', 'zlib'],
+    fn (string $e) => !extension_loaded($e)
+));
+if ($faltam) {
+    fwrite(STDERR, 'FALHOU antes de começar: faltam extensões do PHP: ' . implode(', ', $faltam)
+        . ". No Ubuntu, a dom vem no pacote php8.x-xml e a zip no php8.x-zip"
+        . " (guia do ambiente de testes, seção 3.2). Nada foi criado.\n");
+    exit(1);
+}
+
 $TMP = sys_get_temp_dir() . '/unificar-ambiente-' . getmypid();
 @mkdir($TMP . '/storage/logs', 0700, true);
 

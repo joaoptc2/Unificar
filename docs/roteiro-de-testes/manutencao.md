@@ -209,6 +209,12 @@ o ano (4 dígitos, de 1900 a 2100)." Passo 3, "Equipamento atualizado!".
 > ano de 4 dígitos entre 1900 e 2100, com aviso já no navegador. **Como
 > conferir:** passos 1 e 2.
 
+> **Decisão para confirmar (DP-22, Manutenção)** — o sistema faz assim: a
+> faixa de 1900 a 2100 vale para todas as datas da manutenção. A alternativa
+> é: faixas por campo. Além de marcar OK ou Falhou, escreva na observação
+> "confirmo" ou "prefiro a alternativa" e por quê (o resultado esperado acima
+> continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -311,6 +317,12 @@ o dia e o ano (4 dígitos, de 1900 a 2100)."
 
 > **★ Mudou nesta versão** — **Antes:** a OS era gravada para o ano 27, sem
 > aviso. **Agora:** é recusada. **Como conferir:** passo 1.
+
+> **Decisão para confirmar (DP-22, Manutenção)** — o sistema faz assim: a
+> faixa de 1900 a 2100 vale para todas as datas da manutenção. A alternativa
+> é: faixas por campo. Além de marcar OK ou Falhou, escreva na observação
+> "confirmo" ou "prefiro a alternativa" e por quê (o resultado esperado acima
+> continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -424,6 +436,12 @@ de 1900 a 2100)." O plano fica com a data de antes.
 > automática via a data no passado e gerava a OS no mesmo dia. **Agora:** é
 > recusado. **Como conferir:** passos 1 e 2.
 
+> **Decisão para confirmar (DP-22, Manutenção)** — o sistema faz assim: a
+> faixa de 1900 a 2100 vale para todas as datas da manutenção. A alternativa
+> é: faixas por campo. Além de marcar OK ou Falhou, escreva na observação
+> "confirmo" ou "prefiro a alternativa" e por quê (o resultado esperado acima
+> continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -496,6 +514,13 @@ lâmpada some.
 > operação. Tente novamente."): a peça ficava, mas sem o histórico. O defeito
 > existia também na produção. **Agora:** a exclusão é recusada antes, com o
 > motivo e a saída. **Como conferir:** passos 1 e 2.
+
+> **Decisão para confirmar (DP-23, Manutenção)** — o sistema faz assim:
+> **Estoque:** peça já usada em OS não pode ser excluída; para tirá-la de uso,
+> mudar a situação para Inativo. Não há uma alternativa pronta: diga se o seu
+> setor concorda e, se não, o que esperava. Além de marcar OK ou Falhou,
+> escreva na observação "confirmo" ou "prefiro a alternativa" e por quê (o
+> resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

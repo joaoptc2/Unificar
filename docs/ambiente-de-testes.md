@@ -18,7 +18,8 @@ Resumo em quatro linhas:
    foi reprovado três vezes e redesenhado; o dono decide se ela fica nesta
    versão.
 3. Todos os usuários de teste entram com a senha **`Teste@2026`**, que só
-   existe no ambiente de testes (seção 8).
+   existe no ambiente de testes (seção 8). Por isso o ambiente publicado
+   fica **restrito à rede do hospital** (seção 5, item 6: obrigatório).
 4. Entre uma rodada e outra, o ambiente volta ao estado inicial com um
    comando (seção 10).
 
@@ -58,7 +59,10 @@ Ele fica separado por três motivos:
   Por isso o padrão é um banco **sem nenhuma pessoa de verdade**.
 - **Segurança.** O ambiente de testes tem uma senha conhecida por todos os
   testadores. Se ele falasse com o banco, o Moodle, o e-mail ou o backup da
-  produção, essa senha conhecida abriria portas de verdade.
+  produção, essa senha conhecida abriria portas de verdade. E, aberto para a
+  internet, ela deixaria qualquer pessoa entrar como administrador do
+  servidor de testes: por isso ele só abre na rede do hospital (seção 5,
+  item 6).
 - **Tranquilidade para testar.** Um teste que apaga, reenvia senhas ou muda
   permissões não pode correr o risco de atingir pessoas reais.
 
@@ -140,29 +144,61 @@ Um banco que existe **vazio** (criado pela TI, sem tabelas) é aceito.
 
 ### 3.2 Num computador da TI
 
-Requisitos: PHP 8.3 ou 8.4 com `pdo_mysql`, `mbstring`, `curl`, `gd` e
-`intl`; MariaDB 10.11 ou 11.x rodando; o repositório na versão a testar.
+Requisitos:
+
+- PHP 8.3 ou 8.4 com as **mesmas extensões que o VPS exige** (lista do
+  `deploy/vps/provisionar.sh`): `pdo_mysql`, `mbstring`, `curl`, `gd`,
+  `intl`, **`dom`/`xml`**, `zip`, `fileinfo`, `openssl`, `sodium` e `zlib`.
+  No Ubuntu: `apt install php8.3-cli php8.3-mysql php8.3-mbstring
+  php8.3-curl php8.3-gd php8.3-intl php8.3-xml php8.3-zip` (`fileinfo`,
+  `openssl`, `sodium` e `zlib` já vêm no pacote comum). **Sem a `dom`**
+  (pacote `php8.3-xml`), o filtro de HTML do editor cai, sem aviso, para um
+  modo simplificado: links e imagens dos documentos somem ao salvar e os
+  testadores relatariam defeitos que não existem. A conferência automática
+  (3.3) recusa rodar sem ela;
+- MariaDB 10.11 ou 11.x rodando;
+- o repositório na versão a testar (um `git clone` serve: ele **não** traz
+  `config.php`, e o passo 2 cria um só para o teste).
 
 ```bash
 cd Unificar
 # 1. Criar o banco de testes com os dados fictícios (~3 segundos).
-#    Rode SEM a variável UNIFICAR_DB_NAME no ambiente.
+#    Rode SEM as variáveis UNIFICAR_DB_NAME e UNIFICAR_CONFIG no ambiente
+#    (num clone novo, o aviso "nenhum config.php encontrado" é normal).
 #    Conexão: DB_HOST, DB_PORT, DB_USER, DB_PASS (as mesmas do
 #    scripts/banco-local.php); sem DB_HOST, usa o socket local como root.
 php scripts/ambiente-testes.php unificar_testes
 
-# 2. Servir o portal apontando para esse banco. O config.php de
-#    desenvolvimento lê o nome do banco da variável UNIFICAR_DB_NAME.
-UNIFICAR_DB_NAME=unificar_testes php -S 127.0.0.1:8080
+# 2. Criar um config só para o teste, FORA do repositório, a partir do
+#    modelo (e-mail e Moodle já vêm desligados nele: mail.enabled e
+#    moodle.enabled = false). Se o MariaDB desta máquina não aceita o root
+#    sem senha, ajuste no arquivo db.user e db.pass (os do passo 1).
+CFG=~/unificar-config-testes.php
+sed -e "s/'portal_unificado'/'unificar_testes'/" \
+    -e "s/troque-esta-chave-por-um-valor-aleatorio/$(openssl rand -hex 32)/" \
+    config/config.example.php > "$CFG"
 
-# 3. Abrir http://127.0.0.1:8080 e entrar com um usuário da seção 8.
+# 3. Servir o portal com esse config (a variável vale só para este comando).
+UNIFICAR_CONFIG="$CFG" php -S 127.0.0.1:8080
+
+# 4. Abrir http://127.0.0.1:8080. A tela tem de ser "Entrar — Hospital
+#    Fictício — AMBIENTE DE TESTES". Entrar com um usuário da seção 8.
 ```
 
-Se o `config.php` da máquina tiver o nome do banco fixo, crie um config só
-para o teste: uma cópia do `config/config.example.php` com
-`db.name = 'unificar_testes'`, `mail.enabled = false` e
-`moodle.enabled = false`, apontada por
-`UNIFICAR_CONFIG=/caminho/config-testes.php php -S 127.0.0.1:8080`.
+> **Se aparecer a tela "Instalação", pare: não preencha nada.** Ela aparece
+> quando o portal não achou config nenhum (faltou o `UNIFICAR_CONFIG` do
+> passo 3). Instalar por cima do banco de testes troca a senha do `admin` e
+> o nome do hospital (some o aviso "AMBIENTE DE TESTES") e grava um config
+> fixo na pasta `<repositório>-config`, ao lado do clone, que passa a valer
+> no lugar do `config/config.php` e faz o comando de zerar (seção 10)
+> recusar. Se isso aconteceu: apague a pasta `<repositório>-config` e semeie
+> de novo com `--recriar`. Só abrir a tela de Instalação já cria essa pasta,
+> vazia: pode apagá-la.
+
+Atalho para quem já tem o `config/config.php` de desenvolvimento que lê o
+nome do banco da variável `UNIFICAR_DB_NAME`:
+`UNIFICAR_DB_NAME=unificar_testes php -S 127.0.0.1:8080` no lugar dos passos
+2 e 3.
 
 **App novo (/app, a Intranet em TypeScript):** opcional. Siga o
 `webapp/README.md` (`pnpm dev`) com `DB_NAME=unificar_testes`. Os mesmos
@@ -171,24 +207,36 @@ usuários e senhas valem lá.
 ### 3.3 Conferência automática do ambiente
 
 A TI pode conferir quando quiser que o semeador, as telas e o anonimizador
-estão funcionando (leva cerca de 1 minuto; a última rodada, de 09/12/2026,
-terminou com `PASSOU: 176 ok, 0 falha(s)`):
+estão funcionando (leva cerca de 1 minuto; a última rodada completa, de
+10/12/2026, com a parte do navegador, terminou com `PASSOU: 189 ok, 0
+falha(s)`):
 
 ```bash
 php tests/ambiente/testar.php --banco=unificar_teste_ambiente --porta=18740
 ```
 
 - A parte "navegador" abre e salva cada documento semeado no Chromium (com o
-  editor do app novo) e precisa do `webapp/` instalado
-  (`cd webapp && pnpm install --frozen-lockfile --offline`). Sem ele, o teste
-  **falha de propósito**. Para rodar só o resto:
-  `--so=semeador,tela,anonimizador`.
+  editor do app novo) e precisa do `webapp/` instalado e do Chromium do
+  Playwright. Numa máquina nova (Node 22 e pnpm instalados), com acesso à
+  internet:
+  `cd webapp && pnpm install --frozen-lockfile && pnpm exec playwright install chromium`.
+  (O `--offline` só funciona onde o pnpm já tem os pacotes guardados; numa
+  máquina nova ele para com `ERR_PNPM_NO_OFFLINE_TARBALL`.) Sem o `webapp/`
+  ou sem o Chromium, o teste **falha de propósito** e diz o comando que
+  falta. Para rodar só o resto: `--so=semeador,tela,anonimizador`.
+- Antes de tudo, a conferência confere as extensões do PHP (3.2) e **recusa
+  rodar** sem alguma delas, dizendo qual falta: sem a `dom`, ela passaria
+  numa máquina em que o editor dos testadores perde links e imagens.
 - A parte "semeador" também semeia um banco "daqui a 200 dias", para conferir
   que os dados continuam coerentes com o tempo. Para isso precisa do
   `faketime` (`apt install faketime`); sem ele, essa conferência falha.
 - A saída não tem dado pessoal: pode ser enviada ao suporte.
 - A pasta `tests/` não vai para o servidor publicado: rode a conferência numa
-  máquina da TI com o repositório.
+  máquina da TI com o repositório. Ela confere **os scripts** (semeador,
+  telas, anonimizador) com bancos próprios, que cria e apaga; **não**
+  examina o ambiente publicado. Para o VPS de testes, quem confere é o
+  `smoke-test.sh` do `deploy/vps` (rodado pelo `unificar-publicar`) e o
+  ACESSO-01 do roteiro.
 
 ---
 
@@ -522,10 +570,61 @@ Siga o [`deploy/vps/README.md`](../deploy/vps/README.md) num **VPS separado**
 5. **§8 Primeiro deploy:** pule a cópia de `uploads/` e `storage/` da
    hospedagem (o banco fictício não tem anexos). Se quiser a logo e o papel
    timbrado reais, copie só `uploads/branding` e `uploads/layouts`.
-6. **Acesso:** o ambiente de testes não precisa ficar aberto para a internet
-   inteira. Se possível, restrinja ao IP de saída do hospital (`allow`/`deny`
-   no Nginx) ou ponha uma senha básica na frente. Com a cópia anonimizada
-   (opção B), isso é obrigatório.
+6. **Acesso restrito à rede do hospital (obrigatório, nas duas opções).** No
+   ambiente de testes a senha de todas as contas, inclusive a do `admin`
+   (administrador global, sem troca obrigatória nem segundo fator), é
+   `Teste@2026` e está escrita nos roteiros entregues aos testadores; e o
+   endereço `portal-testes.<domínio>` aparece nos registros públicos de
+   certificados. Aberto para a internet, qualquer pessoa que tenha visto um
+   roteiro entraria como administrador, de casa ou depois da rodada, e
+   poderia publicar uma página sem login com o domínio do hospital (golpe),
+   mandar e-mail pelo servidor, baixar backups ou apagar o aviso "AMBIENTE DE
+   TESTES" do nome. **Antes de entregar o endereço aos testadores:**
+   - crie **um** arquivo em `/etc/unificar/nginx-acesso.d/` (a pasta é
+     criada pelo `provisionar.sh`). O que estiver nela **nunca** é regravado
+     por um novo provisionamento. **Não** escreva a restrição no arquivo do
+     site (`/etc/nginx/sites-available/unificar.conf`): ele é regravado a
+     partir do modelo a cada `provisionar.sh` (`--somente nginx`, `webapp`,
+     `certificado`...) e a linha some sem aviso;
+   - **por IP** (o preferido), com o IP de saída do hospital no lugar do
+     exemplo:
+     ```bash
+     sudo tee /etc/unificar/nginx-acesso.d/10-hospital.conf >/dev/null <<'FIM'
+     allow 203.0.113.10;   # IP de saída do hospital (troque pelo verdadeiro)
+     allow 127.0.0.1;      # o próprio servidor (smoke-test e conferências)
+     allow ::1;
+     deny all;
+     FIM
+     ```
+   - **ou por senha básica** na frente, se o hospital não tiver IP fixo de
+     saída (o servidor continua entrando sem ela):
+     ```bash
+     sudo sh -c 'printf "testes:%s\n" "$(openssl passwd -apr1)" > /etc/unificar/nginx-acesso.senhas'
+     sudo chown root:www-data /etc/unificar/nginx-acesso.senhas
+     sudo chmod 640 /etc/unificar/nginx-acesso.senhas
+     sudo tee /etc/unificar/nginx-acesso.d/10-senha.conf >/dev/null <<'FIM'
+     satisfy any;
+     allow 127.0.0.1;
+     allow ::1;
+     deny all;
+     auth_basic "Portal de testes";
+     auth_basic_user_file /etc/unificar/nginx-acesso.senhas;
+     FIM
+     ```
+     O `openssl passwd -apr1` pede a senha (duas vezes). Entregue-a aos
+     testadores junto com o endereço, **não** escrita nos roteiros;
+   - aplique: `sudo nginx -t && sudo systemctl reload nginx`;
+   - confira **de fora** da rede do hospital (um celular no 4G): o endereço
+     tem de responder "403 Forbidden" (por IP) ou pedir usuário e senha
+     (senha básica). De dentro, aparece a tela de entrada do portal.
+
+   Vale para o portal e para o /app. Só as imagens públicas de `/uploads`
+   (emojis, avatares e fotos, que no banco fictício não são de ninguém)
+   continuam abertas a quem souber o endereço exato. O ensaio local do
+   `deploy/vps` confere isso a cada rodada (`ensaio-local.sh testar`, parte
+   "Restrição de rede da TI"). Entre rodadas, mantenha a restrição; se a
+   próxima rodada demorar, desligue o servidor de testes; no fim dos testes,
+   descarte o VPS de testes.
 7. **§20 App novo (/app), se o piloto da Intranet for testado:** siga o
    README (`WEBAPP_PUBLICAR=1` no `unificar.env`). O
    `/etc/unificar/webapp.env` do VPS de testes é **gerado pelo
@@ -613,6 +712,8 @@ novo /app (`MOODLE_ENABLED`, `MOODLE_URL`, `MOODLE_SERVICE` e
 ## 8. Usuários de teste e o que cada perfil vê
 
 Senha de todos os perfis abaixo: **`Teste@2026`** (sem troca obrigatória).
+Por isso o acesso ao VPS de testes fica restrito à rede do hospital (seção 5,
+item 6).
 
 | Login | Perfil | O que vê |
 |---|---|---|
@@ -621,7 +722,7 @@ Senha de todos os perfis abaixo: **`Teste@2026`** (sem troca obrigatória).
 | `teste.ccih` | CCIH/SESMT | Busca Fonada completa (preset CCIH) e, no RH, funcionários (consulta), vacinas (registrar, validar, catálogo) e atestados |
 | `teste.manutencao` | Manutenção (preset Gestor) | Painel, equipamentos, ordens de serviço, preventivas, calibração, estoque, técnicos, indicadores |
 | `teste.qualidade` | Qualidade/Documentos (preset Gestor + layouts) | Documentos controlados (aprovar, ciência), indicadores, planos de ação, setores, categorias e cadastro de layouts |
-| `teste.intranet.editor` | Intranet, editor | Criar, editar, publicar e exportar documentos da Intranet; histórico e restauração |
+| `teste.intranet.editor` | Intranet, editor | Criar, editar e exportar documentos da Intranet; histórico e restauração; vê os layouts. **Não** publica, não liga a cópia pública e não exclui (isso é com o `admin`: INT-20 e INT-22; o INT-18 confere a recusa) |
 | `teste.intranet.leitor` | Intranet, leitor | Lê e exporta os documentos da Intranet, **também os rascunhos** (comportamento de sempre, seção 13). Não abre o editor nem o histórico |
 | `teste.planejamento` | Planejamento (preset Gestor) | Planos, quadros kanban, diagramas, modelos |
 | `teste.enfermagem` | Enfermagem | Busca Fonada (operador: cadastrar cirurgias e registrar ligações) e, no RH, escalas e agenda (consulta) |
@@ -662,15 +763,15 @@ outro.
 | RH > Férias / Minha Área | Gabriela pediu férias começando em **29/02/2028**: o período aquisitivo começa em 28/02/2027 (não em 01/03). Para testar um pedido novo, entre como Gabriela e peça férias começando em **29/02/2032** (outro ano bissexto): o período gravado começa em **28/02/2031**. Pedir de novo 29/02/2028 é recusado ("Você já possui férias... nesse período"), porque esse pedido já existe. João tem férias já gozadas começando em 29/02/2024; as da Ana estão aprovadas para daqui a pouco mais de um mês | `teste.rh`, Gabriela |
 | Documentos | "POP — Higienização das mãos": validade **31/08** e revisão a cada 6 meses → próxima revisão em **28 ou 29/02**. Edite a validade para outro dia 31 e confira | `teste.qualidade` |
 | Documentos | Um alvará vencendo em 20 dias, um plano vencido, um protocolo aguardando aprovação | `teste.qualidade` |
-| RH > Treinamentos | NR-32 concluído em 31/08 com validade de 6 meses vence em 28/02 (ou 29/02) | `teste.rh` |
-| Manutenção | Chamados abertos nos dias **29, 30 e 31** dos últimos meses: o gráfico "OS por mês" do painel mostra 6 meses, sem repetir nem pular. Plano mensal com próxima data em **31/01**: "Executar" leva a próxima para 28/02 (não 03/03) | `teste.manutencao` |
+| Só no banco (sem tela nesta versão) | Conclusões do NR-32 em 31/08 com validade de 6 meses gravadas vencendo em 28/02 (ou 29/02). Nenhuma tela mostra a conclusão de um treinamento: a aba Treinamentos da ficha lista documentos, a página Treinamentos só avisa o que vence em 30 dias e nenhum formulário registra a conclusão (o RH-34 diz isso). Não há o que conferir pela tela | — |
+| Manutenção | Chamados abertos nos dias **29, 30 e 31** dos últimos meses: o gráfico "OS por mês" do painel mostra 6 meses, sem repetir nem pular. Plano mensal com próxima data em **31/01**: o botão **Gerar OS** (ícone verde ▶ na linha do plano, no item **Manutenção** do menu do módulo) leva a próxima para 28/02 (não 03/03). Não confundir com o botão "Executar" da Limpeza, que abre o checklist | `teste.manutencao` |
 | Intranet | "Manual de boas-vindas": capa de um layout **com cabeçalho**; o cabeçalho não pode cobrir o título da capa (R68). Tem duas versões com textos diferentes, para comparar e restaurar no histórico | `teste.intranet.editor` |
 | Intranet e Documentos | "Cor e fundo no mesmo trecho": abra e salve sem mexer; não pode surgir versão nova no histórico (R31). Vale para todo documento semeado: eles já estão gravados como o editor grava (fonte Arial 11pt do layout), então o aviso tem de ser "Documento salvo (sem alterações de conteúdo)." (Intranet) ou "Documento atualizado com sucesso!" sem "Nova versão registrada." (Documentos). Documento novo nasce em Arial 11pt | `teste.intranet.editor`, `teste.qualidade` |
 | RH > Escalas e Agenda | Escalas 12x36 do mês atual e do próximo (inclui os dias 29 a 31); eventos de treinamento, reunião e vencimento | `teste.rh`, `teste.enfermagem` |
 | Comunicação (chat) | Canais Geral, Plantão da enfermagem, Manutenção e uma conversa direta | qualquer perfil com chat |
 | Planejamento | Plano de ação, quadro kanban e um fluxograma | `teste.planejamento` |
 | Busca Fonada (CCIH) | 7 cirurgias fictícias: no prazo sem contato, contato sem sinais, **sinais que viram "AVISAR CCIH"**, sinais no retorno de 60 dias (prótese), caso classificado e notificado, tentativa sem sucesso e uma cirurgia com prótese com os retornos de 60 e 90 dias feitos, classificada sem infecção | `teste.enfermagem`, `teste.ccih` |
-| Login | CPF + nascimento com troca obrigatória; CPF com pontuação; conta desativada; reenvio da senha padrão (RH > Acessos dos funcionários) | funcionários, `teste.rh` |
+| Login | CPF + nascimento com troca obrigatória; CPF com pontuação; conta desativada; reenvio da senha padrão (seu nome no alto > **Administração** > cartão **RH** > aba **Acessos dos funcionários**; ou RH > Configurações do módulo) | funcionários, `teste.rh` |
 | Meu espaço | Agenda pessoal (inclui o último dia do mês), notas, tarefas e uma solicitação entre perfis | `teste.rh`, `teste.qualidade` |
 
 As datas dos casos "relativos" (vacinas, chamados, escalas, férias da Ana)
@@ -682,7 +783,8 @@ muito tempo, zere-o antes da rodada seguinte.
 ## 10. Zerar o ambiente entre rodadas
 
 ```bash
-# num computador da TI
+# num computador da TI (sem UNIFICAR_CONFIG nem UNIFICAR_DB_NAME no ambiente;
+# com eles, o script reconhece o banco como o do portal e recusa)
 php scripts/ambiente-testes.php unificar_testes --recriar
 
 # no VPS de testes (o banco é o do portal)
@@ -699,6 +801,9 @@ sudo systemctl restart unificar-webapp                               # idem
 - Tudo o que os testadores cadastraram some. Antes de zerar, confira se
   algum relato ainda precisa do dado para ser reproduzido.
 - O script só apaga um banco que ele mesmo criou.
+- Zerar volta a senha do `admin` para `Teste@2026`: a restrição de rede do
+  VPS de testes (seção 5, item 6) continua valendo e não precisa ser refeita
+  (fica fora do banco e fora do arquivo que o provisionamento regrava).
 
 Sugestão de rotina: zerar **no começo de cada rodada** (um dia de testes, ou
 uma semana) e sempre que a TI publicar uma versão nova no ambiente de testes.
@@ -721,6 +826,11 @@ de problema** do [índice do roteiro](roteiro-de-testes/README.md#modelo-de-rela
 - os **passos** que fez, na ordem;
 - o que **esperava** e o que **aconteceu**, com a **mensagem exata** da tela;
 - se acontece **sempre** ou só às vezes.
+
+Nos casos com o quadro **"Decisão para confirmar (DP-nn, setor)"**, o setor
+responde **"confirmo"** ou **"prefiro a alternativa"** na observação **mesmo
+quando marca OK** (o sistema fez o que estava previsto; a pergunta é se o
+setor concorda). A TI junta essas respostas na lista de decisões (11.3).
 
 ### 11.2 Capturas de tela sem dado real
 
@@ -748,7 +858,8 @@ de problema** do [índice do roteiro](roteiro-de-testes/README.md#modelo-de-rela
    - **defeito antigo** (já existia na produção);
    - **defeito conhecido** (já listado na seção 13 ou nas
      [notas da versão](notas-da-versao.md#6-limitações-e-riscos-conhecidos)):
-     não precisa ir adiante;
+     não precisa ir adiante como defeito (a resposta a uma decisão, como a
+     DP-31 do leitor da Intranet, vai para a lista de decisões);
    - **decisão a confirmar** (o sistema faz o que foi decidido por padrão,
      mas o setor discorda: vai para a lista do
      [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste));
@@ -788,6 +899,14 @@ de problema** do [índice do roteiro](roteiro-de-testes/README.md#modelo-de-rela
   gravava a marca só no fim), apague o banco e rode de novo:
   `mariadb -e "DROP DATABASE unificar_testes"` (confira o nome antes: nunca o
   banco da produção).
+- **Apareceu a tela "Instalação" num computador da TI:** não preencha. O
+  portal não achou config (faltou o `UNIFICAR_CONFIG` da seção 3.2). Se já
+  preencheu, apague a pasta `<repositório>-config` (ao lado do clone) e
+  semeie de novo com `--recriar`.
+- **De fora da rede do hospital, o portal de testes abre normalmente:** a
+  restrição da seção 5, item 6, não está valendo. Confira se o arquivo está
+  em `/etc/unificar/nginx-acesso.d/` (e não no arquivo do site) e rode
+  `sudo nginx -t && sudo systemctl reload nginx`.
 - **O /app não abre depois de zerar:** rode `provisionar.sh --somente webapp`
   e reinicie o `unificar-webapp` (seção 10).
 - **Página com erro no ambiente semeado:** rode `php tests/ambiente/testar.php`
@@ -803,8 +922,9 @@ precisam ser relatados de novo:
 
 - **Intranet: o leitor vê e abre rascunhos.** Quem tem só "ler" na Intranet
   vê os rascunhos na lista e os abre para ver e imprimir (editor e histórico
-  dão "acesso negado"). É o comportamento de sempre; se o leitor deve ou não
-  ver rascunhos é decisão do dono.
+  dão "acesso negado"). É o comportamento de sempre. Não é relatado como
+  defeito, mas se o leitor deve ou não ver rascunhos é uma decisão para
+  confirmar (DP-31): a Qualidade responde no INT-23, e o dono decide.
 - **Layout sem fonte padrão.** Num layout sem fonte e tamanho padrão, o
   editor escolhe para o documento a 1ª opção da lista (Arial 8pt): documento
   novo nasce em 8pt e um documento antigo sem fonte gravada ganha uma versão

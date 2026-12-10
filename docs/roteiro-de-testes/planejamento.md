@@ -192,6 +192,13 @@ mais.
 > cancelada). **Como conferir:** passo 4. Deixe o objetivo cancelado no
 > plano para o PLAN-07.
 
+> **Decisão para confirmar (DP-26, Qualidade/gestão)** — o sistema faz assim:
+> ação cancelada sai da conta do progresso; com alguma ação no plano, o
+> progresso continua sendo a média só das ações. Não há uma alternativa
+> pronta: diga se o seu setor concorda e, se não, o que esperava. Além de
+> marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -222,6 +229,15 @@ de volta o 50% que ela tinha antes. Passo 5, volta para **50%**.
 > (na média da ação de cima e por conta própria): o passo 3 dava 76% (75% sem
 > o objetivo cancelado do PLAN-06). **Agora:** conta uma vez, pela média da
 > ação de cima. **Como conferir:** passo 3.
+
+> **Decisão para confirmar (DP-40, gestão/qualidade)** — o sistema faz assim:
+> **Planejamento:** uma ação que teve subitens fica com o progresso da média
+> deles; se os subitens forem excluídos, ela não volta ao número que tinha
+> antes (como na produção). Quem quiser o número antigo edita a ação. A
+> alternativa é: a ação "lembrar" o próprio progresso e voltar a ele quando
+> não tiver mais subitens (exige guardar os dois números). Além de marcar OK
+> ou Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -316,6 +332,15 @@ some.
 > ficar embaixo do cabeçalho. **Agora:** o texto da capa começa logo abaixo do
 > cabeçalho e termina acima do rodapé (a mesma correção da Intranet e de
 > Documentos). **Como conferir:** passo 3.
+
+> **Decisão para confirmar (DP-27, Qualidade)** — o sistema faz assim: **Capa
+> (R68):** o texto da capa fica entre o cabeçalho e o rodapé (+ 4 mm, como as
+> outras folhas); o que não couber fica cortado no pé; num layout de capa
+> "degenerado" (menos de 4 cm de folha livre), a capa fica como antes, com o
+> texto por baixo do cabeçalho. Não há uma alternativa pronta: diga se o seu
+> setor concorda e, se não, o que esperava. Além de marcar OK ou Falhou,
+> escreva na observação "confirmo" ou "prefiro a alternativa" e por quê (o
+> resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

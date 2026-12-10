@@ -48,7 +48,7 @@ nome no alto, à direita, e em **Administração**.
 
 | ID | Caso | Perfil | ★ |
 |---|---|---|---|
-| ADM-01 | Visão geral da Administração | admin | |
+| ADM-01 | Visão geral da Administração (e a barra do alto numa tela comum) | admin | ★ |
 | ADM-02 | Lista e busca de usuários | admin | |
 | ADM-03 | Criar usuário com troca de senha no primeiro login | admin | |
 | ADM-04 | Usuário com dois-pontos é recusado | admin | ★ |
@@ -84,14 +84,21 @@ nome no alto, à direita, e em **Administração**.
 
 ## Perfil: administrador global (`admin`)
 
-### ADM-01 · Visão geral da Administração
+### ADM-01 · Visão geral da Administração (e a barra do alto numa tela comum) ★
 
-**Pré-condição:** logado como `admin`.
+**Pré-condição:** logado como `admin` (ele vê todos os módulos, então a
+barra do alto fica cheia), de preferência num **notebook comum** (tela de
+1366 px) ou num monitor com o Windows em **125%**. Se o seu monitor for
+grande, deixe a janela do navegador mais estreita (cerca de metade da tela).
 
 **Passos**
-1. Clique no seu nome no alto, à direita, e em **Administração**.
+1. Sem rolar a página, olhe a barra azul do alto: o **sino** e o **seu nome**
+   aparecem à direita, dentro da tela? Passe o mouse sobre a lista de módulos
+   e role para o lado (roda do mouse com Shift, ou arrastando no touchpad).
+2. Clique no seu nome no alto, à direita, e em **Administração**.
 
-**Resultado esperado:** abre **Administração da plataforma** com quatro
+**Resultado esperado:** passo 1, o sino e o nome ficam visíveis à direita o
+tempo todo; só a lista de módulos rola para o lado. Passo 2: abre **Administração da plataforma** com quatro
 números (**Usuários**, **Ativos**, **Grupos**, **Contas Moodle**), o quadro
 **Atividade recente** (colunas Quando, Usuário, Módulo, Ação) e, embaixo,
 **Configuração dos módulos** com os cartões Documentos, Comunicação, RH e
@@ -99,6 +106,15 @@ Manutenção. O menu lateral tem **Visão geral**, **Usuários**, **Grupos de
 permissões**, **Módulos**, **Configurações**, **Aparência**, **Atualizações de
 banco**, **Backup**, **E-mail**, **Assistente (IA)**, **Auditoria** e, em
 **Padronização**, **Layouts de documentos**.
+
+> **★ Mudou nesta versão** — **Antes:** com muitos módulos na barra (o
+> administrador vê todos), o sino e o menu do nome (Administração, Sair)
+> ficavam **fora da tela** em telas de até cerca de 1600 px, e a página não
+> rolava para chegar até eles: não dava para abrir a Administração nem sair.
+> **Agora:** o sino e o nome ficam sempre à direita e só a lista de módulos
+> rola. **Como conferir:** passo 1, numa tela de notebook ou com a janela
+> estreita. Anote na observação a largura da tela ou o zoom do Windows, se
+> souber.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -263,7 +279,7 @@ fictício)" marcado) e as caixas de permissão por módulo, com botões de atalh
 ### ADM-09 · Ficha de permissões não apaga o Meu espaço em silêncio ★
 
 **Pré-condição:** dois navegadores: A com `admin`, B com `teste.rh`. **Este
-caso muda um grupo e as permissões do `teste.rh`; o passo 8 desfaz.**
+caso muda um grupo e as permissões do `teste.rh`; o passo 8 desfaz.** **Combine com o RH:** as permissões e o papel do `teste.rh` mudam na hora para quem estiver usando essa conta (faça quando o RH não estiver nas telas do RH, por exemplo nos casos da Minha Área com o Bruno).
 
 **Passos**
 1. No navegador A, abra **Grupos de permissões** > lápis de **Colaboradores
@@ -300,6 +316,15 @@ caso muda um grupo e as permissões do `teste.rh`; o passo 8 desfaz.**
 > ficha mostra o Meu espaço como vale de verdade, salva só o que foi mexido e
 > diz o que foi concedido e revogado. **Como conferir:** passos 4, 5 e 6.
 
+> **Decisão para confirmar (DP-34, TI)** — o sistema faz assim:
+> **Permissões:** a ficha muda só o que foi mexido; promover vale na hora; o
+> código iguala maiúsculas e espaço no fim, mas **não acento** (uma linha
+> acentuada gravada por SQL fica sem efeito; o script de revisão a aponta).
+> Não há uma alternativa pronta: diga se o seu setor concorda e, se não, o que
+> esperava. Além de marcar OK ou Falhou, escreva na observação "confirmo" ou
+> "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -320,6 +345,15 @@ caso muda um grupo e as permissões do `teste.rh`; o passo 8 desfaz.**
 > (e podia gravar proibições, como no ADM-09). **Agora:** nada é regravado e o
 > aviso diz isso. **Como conferir:** a mensagem acima.
 
+> **Decisão para confirmar (DP-34, TI)** — o sistema faz assim:
+> **Permissões:** a ficha muda só o que foi mexido; promover vale na hora; o
+> código iguala maiúsculas e espaço no fim, mas **não acento** (uma linha
+> acentuada gravada por SQL fica sem efeito; o script de revisão a aponta).
+> Não há uma alternativa pronta: diga se o seu setor concorda e, se não, o que
+> esperava. Além de marcar OK ou Falhou, escreva na observação "confirmo" ou
+> "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -327,7 +361,7 @@ caso muda um grupo e as permissões do `teste.rh`; o passo 8 desfaz.**
 ### ADM-11 · Negar de propósito um item do Meu espaço ★
 
 **Pré-condição:** dois navegadores: A com `admin`, B com `teste.rh`. O passo 4
-desfaz.
+desfaz. **Combine com o RH:** as permissões e o papel do `teste.rh` mudam na hora para quem estiver usando essa conta (faça quando o RH não estiver nas telas do RH, por exemplo nos casos da Minha Área com o Bruno).
 
 **Passos**
 1. No navegador A, abra a ficha de **Permissões** do "Teste RH (perfil
@@ -346,6 +380,15 @@ menu do Meu espaço (os outros continuam); depois do passo 4, volta.
 > gravada quando o administrador desmarca a caixa, e o aviso diz o nome da
 > permissão revogada. **Como conferir:** passo 2.
 
+> **Decisão para confirmar (DP-34, TI)** — o sistema faz assim:
+> **Permissões:** a ficha muda só o que foi mexido; promover vale na hora; o
+> código iguala maiúsculas e espaço no fim, mas **não acento** (uma linha
+> acentuada gravada por SQL fica sem efeito; o script de revisão a aponta).
+> Não há uma alternativa pronta: diga se o seu setor concorda e, se não, o que
+> esperava. Além de marcar OK ou Falhou, escreva na observação "confirmo" ou
+> "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -353,7 +396,7 @@ menu do Meu espaço (os outros continuam); depois do passo 4, volta.
 ### ADM-12 · Promover e rebaixar administrador vale na hora ★
 
 **Pré-condição:** dois navegadores: A com `admin`, B com `teste.rh` (já
-logado, na página Início). O passo 6 desfaz.
+logado, na página Início). O passo 6 desfaz. **Combine com o RH:** as permissões e o papel do `teste.rh` mudam na hora para quem estiver usando essa conta (faça quando o RH não estiver nas telas do RH, por exemplo nos casos da Minha Área com o Bruno).
 
 **Passos**
 1. No navegador B, confira os cartões do Início e o menu do nome (tem
@@ -381,6 +424,15 @@ logado, na página Início). O passo 6 desfaz.
 > entrar de novo (e podia se promover de volta). **Agora:** o papel é relido a
 > cada página, para promover e para rebaixar, sem derrubar a sessão. **Como
 > conferir:** passos 3 e 6, sem sair do navegador B.
+
+> **Decisão para confirmar (DP-34, TI)** — o sistema faz assim:
+> **Permissões:** a ficha muda só o que foi mexido; promover vale na hora; o
+> código iguala maiúsculas e espaço no fim, mas **não acento** (uma linha
+> acentuada gravada por SQL fica sem efeito; o script de revisão a aponta).
+> Não há uma alternativa pronta: diga se o seu setor concorda e, se não, o que
+> esperava. Além de marcar OK ou Falhou, escreva na observação "confirmo" ou
+> "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -417,6 +469,14 @@ no passo 5). Em nenhum momento ele perde acesso a algum módulo.
 > explica que nada muda enquanto ele for administrador global, e a ficha
 > mostra e muda as permissões que valeriam sem o papel. **Como conferir:**
 > passos 3 a 5.
+
+> **Decisão para confirmar (DP-43, TI)** — o sistema faz assim: **Permissões
+> de um administrador global:** a ficha mostra e muda as permissões que valem
+> sem o papel (para um administrador sem grupo nem permissão individual, as
+> caixas vêm desmarcadas, menos as do Meu espaço, que todo usuário tem). A
+> alternativa é: esconder a matriz enquanto ele for administrador. Além de
+> marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -488,6 +548,14 @@ Início passa a dizer "Bom plantão, Administrador!" com a cor nova (com
 `{nome}` apareceria "Bom plantão, Administrador de Testes!"); o passo 5 volta ao normal ("Aparência
 salva." ou "Identidade visual restaurada para o padrão.").
 
+> **Decisão para confirmar (DP-42, TI)** — o sistema faz assim: **Saudação da
+> página inicial:** `{nome}` continua sendo o nome completo e
+> `{primeiro_nome}` o primeiro nome, como na produção; só a ajuda mudou. A
+> alternativa é: `{nome}` passar a ser o primeiro nome (muda a tela de quem já
+> usa `{nome}`). Além de marcar OK ou Falhou, escreva na observação "confirmo"
+> ou "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -517,6 +585,13 @@ nenhum momento aparece erro de sistema (página de erro 500).
 > erro 500. **Agora:** o filtro fecha esses disfarces, roda também ao servir e
 > a tela avisa quando o CSS gravado é diferente do enviado. **Como conferir:**
 > passos 3 e 4.
+
+> **Decisão para confirmar (DP-35, TI)** — o sistema faz assim: **Aparência:**
+> o filtro do CSS roda também ao servir, então um CSS legítimo com barra
+> invertida (`.md\:flex`) muda no dia da publicação. Não há uma alternativa
+> pronta: diga se o seu setor concorda e, se não, o que esperava. Além de
+> marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

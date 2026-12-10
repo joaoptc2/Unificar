@@ -76,6 +76,7 @@ tarefas) em `meu.md`.
 | RH-12 | Reenviar a senha padrão: a lista mudou desde a prévia | teste.rh | ★ |
 | RH-13 | Conta criada pelo Moodle com o CPF não é vinculada sozinha | admin + teste.rh | ★ |
 | RH-14 | Painel de vacinas e filtros | teste.rh ou teste.ccih | ★ |
+| RH-43 | Minha Área mostra "sorologia pendente" | teste.rh (passo 1) + Fábio; faça antes do RH-15 | ★ |
 | RH-15 | Hepatite B com 3 doses sem anti-HBs: sorologia pendente | teste.ccih | ★ |
 | RH-16 | Anti-HBs não reagente e depois reagente | teste.ccih | ★ |
 | RH-17 | Sorologia sem resultado escolhido | teste.ccih | ★ |
@@ -104,7 +105,6 @@ tarefas) em `meu.md`.
 | RH-40 | Solicitação ao RH pela Minha Área | Bruno + teste.rh | |
 | RH-41 | Comunicado na Minha Área | Bruno | |
 | RH-42 | Enviar comprovante de vacina pela Minha Área | Bruno + teste.ccih | |
-| RH-43 | Minha Área mostra "sorologia pendente" | Fábio (novo acesso) | ★ |
 | RH-44 | Canal de denúncias anônimo | Bruno + admin | |
 | RH-45 | Enfermagem: escalas e agenda só para consulta | teste.enfermagem | |
 | RH-46 | CCIH: funcionários só para consulta, vacinas para registrar | teste.ccih | |
@@ -269,6 +269,14 @@ que o valor deve ser **01/01/1900 ou posterior**. Nada é gravado com ano 27 ou
 > campo **Data** do registro de vacina e em **Data** do **Novo Compromisso**
 > da agenda, se quiser.
 
+> **Decisão para confirmar (DP-14, RH e TI)** — o sistema faz assim: **Data
+> forjada no RH:** uma data inválida enviada sem passar pelo navegador, num
+> campo **opcional** da edição, é gravada vazia, sem aviso (no uso normal, o
+> navegador bloqueia antes). A alternativa é: recusar com mensagem (mexe em 14
+> telas). Além de marcar OK ou Falhou, escreva na observação "confirmo" ou
+> "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -377,6 +385,19 @@ obrigatória no primeiro acesso)." e a situação da Elisa muda.
 > contas só do Moodle, login diferente do CPF e quem está sem data de
 > nascimento válida. **Como conferir:** passos 2 a 4.
 
+> **Decisão para confirmar (DP-18, RH e TI)** — o sistema faz assim:
+> **Reenvio, escopo padrão:** só entra quem não tem a senha no formato atual
+> (custo 12). A alternativa é: usar "todas as contas" (reenvio geral). Além de
+> marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
+
+> **Decisão para confirmar (DP-21, RH)** — o sistema faz assim: **Reenvio,
+> sempre de fora:** administradores globais, desligados, afastados, login
+> diferente do CPF e nascimento inválido; tratados à mão. Não há uma
+> alternativa pronta: diga se o seu setor concorda e, se não, o que esperava.
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -414,6 +435,13 @@ testadores: quem estiver logado com essas contas cai.
 
 > **★ Mudou nesta versão** — tela nova (ver RH-10). Tudo é gravado de uma vez:
 > ou todas as contas, ou nenhuma. **Como conferir:** passos 1 a 4.
+
+> **Decisão para confirmar (DP-21, RH)** — o sistema faz assim: **Reenvio,
+> sempre de fora:** administradores globais, desligados, afastados, login
+> diferente do CPF e nascimento inválido; tratados à mão. Não há uma
+> alternativa pronta: diga se o seu setor concorda e, se não, o que esperava.
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -517,6 +545,38 @@ filtro do passo 3 traz Elisa e Fábio. O passo 4 abre a ficha do Diego na aba
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
+### RH-43 · Minha Área mostra "sorologia pendente" ★
+
+**Pré-condição:** o Fábio não tem acesso. Este caso fica aqui, **antes do
+RH-15 e do RH-16**, fora da ordem dos números, de propósito: o RH-16 registra
+a sorologia do Fábio, e depois dele a Minha Área já mostra "Em dia". O
+**passo 1 é do RH** (`teste.rh`: a CCIH não tem a permissão de criar acesso);
+os passos 2 e 3 podem ser feitos por quem estiver com as vacinas. Se o RH-16
+já foi feito, peça à TI para zerar o ambiente antes de repetir.
+
+**Passos**
+1. Como `teste.rh`, crie o acesso do **Fábio Teste Nunes** (ficha > **Criar
+   acesso padrão**).
+2. Entre como o Fábio: `000.000.006-04` / `12091983`. Troque a senha.
+3. Abra **RH** > aba **Vacinas** e leia a linha da **Hepatite B**.
+
+**Resultado esperado:** "3 de 3 dose(s) · última em dd/mm/aaaa · sorologia
+pendente (a partir de dd/mm/aaaa)" com o status **Esquema incompleto** (a data
+é 30 dias depois da última dose).
+
+> **★ Mudou nesta versão** — o mesmo do RH-15, visto pelo funcionário: antes a
+> Minha Área dizia "Em dia". **Como conferir:** passo 3.
+
+> **Decisão para confirmar (DP-02, CCIH/SESMT)** — o sistema faz assim:
+> anti-HBs obrigatório na hepatite B, colhido a partir de 30 dias depois da
+> última dose. A alternativa é: desligar no catálogo. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
+
+| OK | Falhou | Observação |
+|:-:|:-:|---|
+| ☐ | ☐ | |
+
 ### RH-15 · Hepatite B com 3 doses sem anti-HBs: sorologia pendente ★
 
 **Pré-condição:** logado como `teste.ccih`. Fábio Teste Nunes: 3 doses de
@@ -537,6 +597,12 @@ pós-vacinal — Anti-HBs quantitativo 30–60 dias após a 3ª dose (até 6 mes
 > obrigatória" marcada no catálogo (padrão da hepatite B), o esquema só fica em
 > dia com a sorologia reagente; sem ela, aparece "sorologia pendente", num
 > campo próprio (nunca como "próxima dose"). **Como conferir:** passo 2.
+
+> **Decisão para confirmar (DP-02, CCIH/SESMT)** — o sistema faz assim:
+> anti-HBs obrigatório na hepatite B, colhido a partir de 30 dias depois da
+> última dose. A alternativa é: desligar no catálogo. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -561,6 +627,14 @@ a linha passa a **Em dia** com "Sorologia dd/mm/aaaa: reagente (imune)".
 > **★ Mudou nesta versão** — **Antes:** com anti-HBs não reagente, **uma** dose
 > extra já deixava a vacina "em dia 4/3". **Agora:** pede o 2º esquema
 > completo e a sorologia no fim. **Como conferir:** passo 2.
+
+> **Decisão para confirmar (DP-01, CCIH/SESMT)** — o sistema faz assim: um
+> anti-HBs reagente **em qualquer momento** deixa a hepatite B "Em dia", mesmo
+> feito antes da última dose (como antes; é também como se registra a
+> imunidade natural). A alternativa é: aceitar o reagente só depois do fim do
+> esquema, quando há doses. Além de marcar OK ou Falhou, escreva na observação
+> "confirmo" ou "prefiro a alternativa" e por quê (o resultado esperado acima
+> continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -604,6 +678,12 @@ do catálogo para preencher "Sorologia associada"."; nada é gravado.
 > ficha recusa; sorologia só vale onde o catálogo tem "Sorologia associada"
 > (hepatite B, varicela e hepatite A). **Como conferir:** a mensagem acima.
 
+> **Decisão para confirmar (DP-05, CCIH/SESMT)** — o sistema faz assim: a
+> ficha recusa sorologia em vacina sem "Sorologia associada". A alternativa é:
+> aceitar e só não contar. Além de marcar OK ou Falhou, escreva na observação
+> "confirmo" ou "prefiro a alternativa" e por quê (o resultado esperado acima
+> continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -627,6 +707,14 @@ frente). Não pode ser 30 dias depois da 2ª dose (que já teria passado).
 > data tomava uma dose que não vale. **Agora:** o catálogo tem o calendário por
 > dose (hepatite B: 0, 30 e 180 dias; HPV: 0, 60 e 180). **Como conferir:**
 > passo 2.
+
+> **Decisão para confirmar (DP-03, CCIH/SESMT)** — o sistema faz assim:
+> intervalos mínimos em meses do PNI (hepatite B 30/60/120 dias, HPV
+> 30/90/150), com tolerância de 4 dias; a próxima dose respeita também o
+> mínimo desde a 1ª. A alternativa é: as semanas do CDC (uma edição do
+> catálogo). Além de marcar OK ou Falhou, escreva na observação "confirmo" ou
+> "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -652,6 +740,14 @@ da 1ª).
 > mínimo contava para completar o esquema. **Agora:** dose aplicada mais de 4
 > dias antes de um mínimo não conta e a ficha manda repetir. **Como conferir:**
 > passo 2.
+
+> **Decisão para confirmar (DP-03, CCIH/SESMT)** — o sistema faz assim:
+> intervalos mínimos em meses do PNI (hepatite B 30/60/120 dias, HPV
+> 30/90/150), com tolerância de 4 dias; a próxima dose respeita também o
+> mínimo desde a 1ª. A alternativa é: as semanas do CDC (uma edição do
+> catálogo). Além de marcar OK ou Falhou, escreva na observação "confirmo" ou
+> "prefiro a alternativa" e por quê (o resultado esperado acima continua
+> valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -705,6 +801,12 @@ exclua o registro antigo.".
 > **Agora:** existe o tipo "Esquema anterior completo (sem datas)", que conta
 > como esquema completo, e a dose registrada depois é reforço com a validade do
 > catálogo (dT: 10 anos). **Como conferir:** passos 1 e 2.
+
+> **Decisão para confirmar (DP-06, CCIH/SESMT)** — o sistema faz assim:
+> "Esquema anterior completo" é um registro próprio, um por vacina. Não há uma
+> alternativa pronta: diga se o seu setor concorda e, se não, o que esperava.
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -801,6 +903,12 @@ preenchida (Anti-HBs) e a caixa da sorologia obrigatória marcada. Passo 4,
 > valores depois (por exemplo, para as semanas do CDC). **Como conferir:**
 > passos 2 a 4.
 
+> **Decisão para confirmar (DP-02, CCIH/SESMT)** — o sistema faz assim:
+> anti-HBs obrigatório na hepatite B, colhido a partir de 30 dias depois da
+> última dose. A alternativa é: desligar no catálogo. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -828,6 +936,12 @@ quadro **Não respondedor (suscetível)** passa a contar 1.
 > que mostra "Não se aplica" e esconde que a pessoa é suscetível. **Agora:**
 > estado próprio, que para de pedir dose e orienta a conduta. **Como
 > conferir:** passo 5.
+
+> **Decisão para confirmar (DP-04, CCIH/SESMT)** — o sistema faz assim: "não
+> respondedor" = anti-HBs não reagente depois de 2 esquemas completos. A
+> alternativa é: outro critério. Além de marcar OK ou Falhou, escreva na
+> observação "confirmo" ou "prefiro a alternativa" e por quê (o resultado
+> esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -1201,29 +1315,6 @@ registro." e a vacina mostra "comprovante enviado, aguardando validação do
 RH". Passo 2, "Anexe o comprovante (foto do cartão/carteira ou PDF)." e "Informe
 a vacina e a data de aplicação (não pode ser futura)." (ou o navegador já
 impede a data futura). Passo 3, a COVID-19 do Bruno fica **Em dia**.
-
-| OK | Falhou | Observação |
-|:-:|:-:|---|
-| ☐ | ☐ | |
-
-### RH-43 · Minha Área mostra "sorologia pendente" ★
-
-**Pré-condição:** o Fábio não tem acesso. Use `teste.rh` para criar e o Fábio
-para conferir. Faça **antes** do RH-16 (que registra a sorologia do Fábio), ou
-peça à TI para zerar o ambiente.
-
-**Passos**
-1. Como `teste.rh`, crie o acesso do **Fábio Teste Nunes** (ficha > **Criar
-   acesso padrão**).
-2. Entre como o Fábio: `000.000.006-04` / `12091983`. Troque a senha.
-3. Abra **RH** > aba **Vacinas** e leia a linha da **Hepatite B**.
-
-**Resultado esperado:** "3 de 3 dose(s) · última em dd/mm/aaaa · sorologia
-pendente (a partir de dd/mm/aaaa)" com o status **Esquema incompleto** (a data
-é 30 dias depois da última dose).
-
-> **★ Mudou nesta versão** — o mesmo do RH-15, visto pelo funcionário: antes a
-> Minha Área dizia "Em dia". **Como conferir:** passo 3.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

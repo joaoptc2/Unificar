@@ -337,9 +337,17 @@ documento controlado novo.
 
 **Resultado esperado (conhecido, não é desta versão):** o Chrome completa o
 ano como **0027** e o documento é aceito, aparecendo como **Vencido**. No RH e
-na Manutenção esse ano já é recusado; em Documentos a decisão está com o dono
-do sistema. Anote só se o resultado for diferente deste. Depois, edite o
-documento e corrija o ano (ou remova-o, DOC-19).
+na Manutenção esse ano já é recusado; em Documentos ele continua aceito, e
+isso é uma decisão que a Qualidade confirma (DP-24, quadro abaixo): marque OK
+se aconteceu o que está descrito aqui e responda a decisão na observação.
+Depois, edite o documento e corrija o ano (ou remova-o, DOC-19).
+
+> **Decisão para confirmar (DP-24, Qualidade)** — o sistema faz assim:
+> **Validade de documento com ano de 1 a 1899** (ano digitado com 2 dígitos)
+> continua aceita; só o ano 0 passou a ser recusado. A alternativa é: recusar
+> como no RH (só ano de 4 dígitos a partir de 1900). Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -365,6 +373,13 @@ documento e corrija o ano (ou remova-o, DOC-19).
 > mexer não cria versão. **Como conferir:** passos 2 e 3. Um documento gravado
 > antes desta versão pode ganhar **uma** versão na primeira vez (só uma); os
 > documentos do ambiente de testes já estão gravados do jeito novo.
+
+> **Decisão para confirmar (DP-29, Qualidade)** — o sistema faz assim:
+> **Documento antigo (R31):** pode ganhar uma versão a mais na primeira vez
+> que for aberto e salvo sem mexer (uma vez só); as versões repetidas antigas
+> ficam no histórico. A alternativa é: limpar o histórico (não recomendado).
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -517,6 +532,15 @@ os dois e o rodapé.
 > 3 e 4. Vale também para a Intranet e para o plano impresso "Com capa" do
 > Planejamento.
 
+> **Decisão para confirmar (DP-27, Qualidade)** — o sistema faz assim: **Capa
+> (R68):** o texto da capa fica entre o cabeçalho e o rodapé (+ 4 mm, como as
+> outras folhas); o que não couber fica cortado no pé; num layout de capa
+> "degenerado" (menos de 4 cm de folha livre), a capa fica como antes, com o
+> texto por baixo do cabeçalho. Não há uma alternativa pronta: diga se o seu
+> setor concorda e, se não, o que esperava. Além de marcar OK ou Falhou,
+> escreva na observação "confirmo" ou "prefiro a alternativa" e por quê (o
+> resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -607,6 +631,12 @@ aparece "Indicador criado com sucesso!".
 > indicador saía mil vezes menor e a meta "quanto menor, melhor" parecia
 > atingida. **Agora:** é recusado ao salvar, com a mesma mensagem no testador.
 > **Como conferir:** passos 4 e 5.
+
+> **Decisão para confirmar (DP-25, Qualidade)** — o sistema faz assim:
+> **Fórmulas:** meta, tolerância e referência externa ainda leem "1.000" como
+> 1. A alternativa é: recusar também nesses campos. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -936,6 +966,12 @@ lista filtrada.
 > abertas** (e os nomes dos indicadores fora da meta) eram links para telas
 > que o funcionário não pode abrir, e o clique dava "Acesso negado". **Agora:**
 > sem a permissão, os números aparecem sem link. **Como conferir:** passo 2.
+
+> **Decisão para confirmar (DP-30, Qualidade)** — o sistema faz assim:
+> **Dashboard de Documentos:** sem a permissão, os cartões Indicadores e Ações
+> abertas mostram os números sem link. A alternativa é: esconder os cartões.
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

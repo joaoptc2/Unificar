@@ -246,6 +246,13 @@ ao excluir; passo 4, "A nota está vazia.".
 > foram digitadas, o "&" continua "&" e a ajuda diz que é texto simples.
 > **Como conferir:** passos 2 e 3.
 
+> **Decisão para confirmar (DP-41, todos)** — o sistema faz assim: **Notas do
+> Meu espaço:** continuam texto simples (agora com as quebras de linha); não
+> há negrito nem lista com marcadores. A alternativa é: pôr o editor de texto
+> (o mesmo da Intranet) nas notas. Além de marcar OK ou Falhou, escreva na
+> observação "confirmo" ou "prefiro a alternativa" e por quê (o resultado
+> esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |

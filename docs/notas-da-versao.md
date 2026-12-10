@@ -117,8 +117,8 @@ com ★ os casos que conferem cada mudança.
 - **Datas:** data impossível (31/02) é recusada em vez de virar outra data
   em silêncio; ano com 2 dígitos ou antes de 1900 é recusado, e os campos
   avisam já no navegador (D10, D11).
-- **Acessos dos funcionários:** novo botão "Reenviar a senha padrão (CPF +
-  nascimento)", com prévia, confirmação digitando `REENVIAR` e lista de quem
+- **Acessos dos funcionários** (seu nome no alto > Administração > cartão RH):
+  novo botão "Reenviar a senha padrão (CPF + nascimento)", com prévia, confirmação digitando `REENVIAR` e lista de quem
   fica de fora (seção 4).
 - **RH × Moodle:** uma conta criada pelo Moodle com o CPF de um funcionário
   não é mais ligada sozinha a ele quando o RH cria o acesso (L6).
@@ -127,7 +127,9 @@ com ★ os casos que conferem cada mudança.
 - **Painel do RH:** o gráfico de vencimentos dos próximos 6 meses não repete
   nem pula mês nos dias 29 a 31.
 - **Treinamentos e agenda:** 31/08 + 6 meses dá 28 ou 29/02 (antes, 02/03); o
-  evento "Vencimento" na agenda não dá mais erro.
+  evento "Vencimento" na agenda não dá mais erro. **Sem tela nesta versão:**
+  nenhum formulário registra a conclusão de um treinamento (a correção vale
+  para a rotina que grava, que hoje não tem botão); o RH-34 diz isso.
 - **Escala mensal:** o mês só aceita ano de 4 dígitos a partir de 1900.
 - **Comunicados:** o editor de texto ganhou as mesmas correções da seção 2.8.
 - **Menu e cartão RH:** quem tem permissões do RH mas não o Dashboard nem a
@@ -263,8 +265,9 @@ com ★ os casos que conferem cada mudança.
 ### 2.11 Manutenção
 
 - **Planos:** plano mensal em 31/01 vai para 28/02 (antes, 03/03, e fevereiro
-  ficava sem OS), no botão "Executar" e no cron (D1). "Executar" um plano sem
-  data válida não cria mais uma OS a cada clique (D9).
+  ficava sem OS), no botão **Gerar OS** (o ícone verde ▶ na linha do plano) e
+  no cron (D1). "Gerar OS" num plano sem data válida não cria mais uma OS a
+  cada clique (D9).
 - **Datas:** ano fora de 1900 a 2100 é recusado (D11).
 - **Painel e Indicadores:** o gráfico "OS por mês" e a tabela dos últimos 6
   meses não repetem nem pulam mês nos dias 29 a 31.
@@ -313,12 +316,18 @@ banco: um documento criado num lado abre no outro. Desta versão:
 
 Os 310 casos do roteiro foram executados no navegador, no ambiente de testes
 montado pelo guia. Além do chat (2.13), estes defeitos foram corrigidos; todos
-já existiam na produção, menos a capa vazia de Documentos (detalhe técnico em
-[`correcoes-legado.md`](correcoes-legado.md#achados-do-ensaio-do-roteiro-de-testes-10122026)):
+já existiam na produção, **inclusive a capa vazia de Documentos** (detalhe
+técnico em
+[`correcoes-legado.md`](correcoes-legado.md#achados-do-ensaio-do-roteiro-de-testes-10122026)).
+Por isso, documentos atuais com uma capa escolhida e o **Conteúdo da capa**
+vazio podem estar imprimindo a capa em branco, sem o título: vale avisar a
+Qualidade. Depois da publicação eles passam a imprimir o modelo de capa do
+layout, sem precisar editar:
 
 - **Barra do alto do portal:** com muitos módulos (o administrador vê todos),
   o sino e o menu do nome (Administração, Sair) ficavam fora da tela em telas
-  de 1366 a 1600 px. Agora só a lista de módulos rola.
+  de até cerca de 1600 px (notebook comum, ou monitor maior com o Windows em
+  125%). Agora só a lista de módulos rola (ADM-01 ★).
 - **Administração, permissões de um administrador global:** a ficha mostrava
   tudo marcado; desmarcar e salvar gravava a retirada, mas a caixa voltava
   marcada e não dava para desfazer. Agora a ficha mostra as permissões que
@@ -462,6 +471,15 @@ rodar a consulta das peças sem movimentações e passar a lista à manutenção
   fumaça e ensaio local. É opcional: se a produção continuar na hospedagem
   atual, nada disso é usado. O app novo (/app) só é publicado com
   `WEBAPP_PUBLICAR=1` ([README, §20](../deploy/vps/README.md#20-app-novo-app-publicação-opcional-do-node)).
+- **Restrição de rede da TI no Nginx (10/12/2026):** o site do portal inclui
+  os arquivos `*.conf` de `/etc/unificar/nginx-acesso.d/` (allow/deny por IP
+  ou senha básica), uma pasta que o `provisionar.sh` cria e **nunca regrava**.
+  Na produção ela fica vazia e nada muda. No VPS de testes é obrigatória
+  ([guia, §5, item 6](ambiente-de-testes.md#5-publicar-num-vps-de-testes)):
+  lá a senha de todas as contas, até a do `admin`, é conhecida. Antes, a
+  única forma era editar o arquivo do site, que o provisionamento regrava a
+  partir do modelo, e a restrição sumia sem aviso. O ensaio local confere
+  (`ensaio-local.sh testar`, "Restrição de rede da TI").
 - **Ambiente de testes:** guia completo em
   [`ambiente-de-testes.md`](ambiente-de-testes.md): dados fictícios (padrão),
   cópia anonimizada (opção), publicação num VPS de testes, usuários, zerar e
@@ -758,6 +776,11 @@ e [login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-
 | DP-37 | **Sem CSP no papel do PHP:** não acrescentada nesta versão (o papel tem script próprio); as correções D24 e D25 fecham os caminhos achados | Acrescentar CSP numa próxima rodada |
 | DP-38 | **Gabarito da caracterização:** continua o gerado no PHP 8.3. Desde 10/12/2026 o 8.3 e o 8.4 dão a mesma saída em todos os casos; no 8.4 o `verificar.php` só acusa o cabeçalho de versão e diz isso no resumo, saindo com código 1 (seção 6.1) | Regenerar no PHP 8.4 (só o cabeçalho muda) |
 
+DP-36, DP-37 e DP-38 são técnicas: quem confirma é o **dono, com quem
+desenvolve**; a TI do hospital só toma conhecimento (o
+[índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste)
+as explica em linguagem simples).
+
 **Do dono**
 
 | Código | Decisão | Situação |
@@ -772,7 +795,7 @@ e [login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-
 | DP-40 | **Planejamento:** uma ação que teve subitens fica com o progresso da média deles; se os subitens forem excluídos, ela não volta ao número que tinha antes (como na produção). Quem quiser o número antigo edita a ação (PLAN-07) | A ação "lembrar" o próprio progresso e voltar a ele quando não tiver mais subitens (exige guardar os dois números) |
 | DP-41 | **Notas do Meu espaço:** continuam texto simples (agora com as quebras de linha); não há negrito nem lista com marcadores (MEU-09) | Pôr o editor de texto (o mesmo da Intranet) nas notas |
 | DP-42 | **Saudação da página inicial:** `{nome}` continua sendo o nome completo e `{primeiro_nome}` o primeiro nome, como na produção; só a ajuda mudou (ADM-16) | `{nome}` passar a ser o primeiro nome (muda a tela de quem já usa `{nome}`) |
-| DP-43 | **Permissões de um administrador global:** a ficha mostra e muda as permissões que valem sem o papel (para um administrador sem grupo nem permissão individual, as caixas vêm desmarcadas) (ADM-13) | Esconder a matriz enquanto ele for administrador |
+| DP-43 | **Permissões de um administrador global:** a ficha mostra e muda as permissões que valem sem o papel (para um administrador sem grupo nem permissão individual, as caixas vêm desmarcadas, menos as do Meu espaço, que todo usuário tem) (ADM-13) | Esconder a matriz enquanto ele for administrador |
 
 Fora da lista: o resíduo do L10 já foi decidido pelo dono em 09/12/2026
 (reenvio da senha padrão, seção 4).

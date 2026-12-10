@@ -59,6 +59,7 @@ ETC=$EB/etc
 RUN=$EB/run
 LOG=$EB/log
 SOCK=$RUN/php-fpm-unificar.sock
+ACESSO_DIR=$ETC/nginx/acesso.d
 export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
 # App novo (subcomandos webapp e webapp-testar): os mesmos nomes da produção,
 # a porta 3103 e tudo o que é do root em $EB/opt (no VPS, /opt/unificar).
@@ -184,8 +185,11 @@ renderizar_tudo() {
     # O app novo entra no site do ensaio só pelo subcomando "webapp"
     # (APP_NOVO_ENSAIO); "subir" deixa /app/ no 404, como na produção com
     # WEBAPP_PUBLICAR=0.
+    # A pasta da restrição de rede da TI (no VPS, /etc/unificar/nginx-acesso.d):
+    # vazia no ensaio; o "testar" grava e apaga um arquivo nela.
+    install -d -m 0700 "$ACESSO_DIR"
     renderizar "$VPS/nginx/unificar.conf" "$ETC/nginx/unificar.conf" \
-        PORTA_HTTP="$PORTA_HTTP" PORTA_HTTPS="$PORTA_HTTPS" \
+        PORTA_HTTP="$PORTA_HTTP" PORTA_HTTPS="$PORTA_HTTPS" ACESSO_DIR="$ACESSO_DIR" \
         APP_NOVO="${APP_NOVO_ENSAIO:-# (app novo desligado no ensaio: rode ensaio-local.sh webapp)}" \
         LISTEN_HTTP_V6_PADRAO="$v6" LISTEN_HTTPS_V6_PADRAO="$v6" LISTEN_HTTP_V6="$v6" LISTEN_HTTPS_V6="$v6" \
         DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="" SUFIXO_PORTA_HTTPS=":$PORTA_HTTPS" \
@@ -336,7 +340,7 @@ validar_producao() {
     renderizar "$VPS/nginx/unificar-php.conf" "$P/unificar-php.conf" \
         FPM_SOCKET=/run/php/php8.4-fpm-unificar.sock HSTS_SEGUNDOS=31536000 || true
     renderizar "$VPS/nginx/unificar.conf" "$P/site.conf" \
-        PORTA_HTTP=80 PORTA_HTTPS=443 \
+        PORTA_HTTP=80 PORTA_HTTPS=443 ACESSO_DIR=/etc/unificar/nginx-acesso.d \
         LISTEN_HTTP_V6_PADRAO="listen [::]:80 default_server;" LISTEN_HTTPS_V6_PADRAO="listen [::]:443 ssl default_server;" \
         LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
         DOMINIO=portal.exemplo.com.br DOMINIOS_EXTRAS="www.portal.exemplo.com.br" SUFIXO_PORTA_HTTPS="" \
@@ -519,6 +523,63 @@ testar() {
         --log-php "$RAIZ/storage/logs/php_errors.log" "$URL" || rc=1
 
     testar_denuncia_error_log || rc=1
+    testar_restricao_rede || rc=1
+    return $rc
+}
+
+# Restrição de rede do VPS de testes (docs/ambiente-de-testes.md §5, item 6):
+# um arquivo da TI na pasta incluída pelo site (no VPS,
+# /etc/unificar/nginx-acesso.d) tem de valer para o portal, inclusive para
+# quem já sabe a senha das contas de teste, e tem de SOBREVIVER a um novo
+# provisionamento, que regrava o arquivo do site a partir do modelo (antes
+# desta pasta, uma linha "allow" posta no site sumia na rodada seguinte).
+# O cliente "de fora" é o mesmo curl saindo por 127.0.0.2 (--interface): o
+# Nginx vê outro endereço de origem, como veria o IP de alguém na internet.
+testar_restricao_rede() {
+    local rc=0 arq=$ACESSO_DIR/90-ensaio.conf senhas=$RUN/acesso-ensaio.senhas cod
+    local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}')
+    recarregar() { nginx -t -c "$ETC/nginx/nginx.conf" >/dev/null 2>&1 && kill -HUP "$(cat "$RUN/nginx.pid")" && sleep 1; }
+    msg "Restrição de rede da TI (allow/deny e senha básica) sobrevive ao provisionamento"
+
+    cod=$("${c[@]}" --interface 127.0.0.2 "$URL/index.php?m=auth&a=login" || true)
+    if [[ $cod == 200 ]]; then ok "sem arquivo da TI: 127.0.0.2 entra (HTTP $cod), como na produção"
+    else aviso "sem arquivo da TI, 127.0.0.2 recebeu HTTP $cod (esperado 200)"; rc=1; fi
+
+    printf '%s\n' '# ensaio: só a máquina (no VPS: o IP de saída do hospital)' \
+        'allow 127.0.0.1;' 'allow ::1;' 'deny all;' >"$arq"
+    # O provisionamento roda de novo (como o --somente webapp,nginx do README
+    # §20): o site é regravado do modelo. A restrição tem de continuar.
+    renderizar_tudo >/dev/null 2>&1 || true
+    recarregar || { aviso "nginx -t recusou o site com o arquivo de restrição"; rc=1; }
+    cod=$("${c[@]}" --interface 127.0.0.2 "$URL/index.php?m=auth&a=login" || true)
+    if [[ $cod == 403 ]]; then ok "allow/deny, depois de regravar o site: 127.0.0.2 recusado (HTTP $cod)"
+    else aviso "allow/deny depois de regravar o site: 127.0.0.2 recebeu HTTP $cod (esperado 403)"; rc=1; fi
+    cod=$("${c[@]}" --interface 127.0.0.2 "$URL/assets/core/app.css" || true)
+    if [[ $cod == 403 ]]; then ok "allow/deny vale também para os arquivos estáticos (HTTP $cod)"
+    else aviso "allow/deny: /assets/core/app.css de 127.0.0.2 recebeu HTTP $cod (esperado 403)"; rc=1; fi
+    cod=$("${c[@]}" "$URL/index.php?m=auth&a=login" || true)
+    if [[ $cod == 200 ]]; then ok "allow/deny: 127.0.0.1 (a lista) entra (HTTP $cod)"
+    else aviso "allow/deny: 127.0.0.1 recebeu HTTP $cod (esperado 200)"; rc=1; fi
+
+    # Senha básica na frente, com a máquina isenta (o smoke-test e o
+    # conferir-telas rodam no próprio servidor).
+    (umask 027; printf 'testes:%s\n' "$(openssl passwd -apr1 'Ensaio-Basica-1')" >"$senhas")
+    chgrp "$USUARIO_WEB" "$senhas"
+    printf '%s\n' 'satisfy any;' 'allow 127.0.0.1;' 'allow ::1;' 'deny all;' \
+        'auth_basic "Portal de testes";' "auth_basic_user_file $senhas;" >"$arq"
+    recarregar || { aviso "nginx -t recusou o site com a senha básica"; rc=1; }
+    cod=$("${c[@]}" --interface 127.0.0.2 "$URL/index.php?m=auth&a=login" || true)
+    if [[ $cod == 401 ]]; then ok "senha básica: 127.0.0.2 sem a senha recebe HTTP $cod"
+    else aviso "senha básica: 127.0.0.2 sem a senha recebeu HTTP $cod (esperado 401)"; rc=1; fi
+    cod=$("${c[@]}" --interface 127.0.0.2 -u 'testes:Ensaio-Basica-1' "$URL/index.php?m=auth&a=login" || true)
+    if [[ $cod == 200 ]]; then ok "senha básica: 127.0.0.2 com a senha entra (HTTP $cod)"
+    else aviso "senha básica: 127.0.0.2 com a senha recebeu HTTP $cod (esperado 200)"; rc=1; fi
+
+    rm -f "$arq" "$senhas"
+    recarregar || true
+    cod=$("${c[@]}" --interface 127.0.0.2 "$URL/index.php?m=auth&a=login" || true)
+    if [[ $cod == 200 ]]; then ok "arquivo apagado: volta ao normal (HTTP $cod)"
+    else aviso "arquivo apagado: 127.0.0.2 recebeu HTTP $cod (esperado 200)"; rc=1; fi
     return $rc
 }
 

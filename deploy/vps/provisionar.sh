@@ -661,8 +661,21 @@ etapa_nginx() {
         rm -f "$trecho_app"
         mudou=1
     fi
+    # Restrição de rede da TI (allow/deny ou senha básica): arquivos *.conf
+    # em $ACESSO_DIR, incluídos pelo site e nunca regravados aqui. Na
+    # produção a pasta fica vazia; no VPS de testes é obrigatória (guia do
+    # ambiente de testes, §5, item 6).
+    local ACESSO_DIR=/etc/unificar/nginx-acesso.d
+    install -d -m 0755 "$ACESSO_DIR"
+    local acesso
+    acesso=$(find "$ACESSO_DIR" -maxdepth 1 -name '*.conf' -type f -printf '%f ' 2>/dev/null || true)
+    if [[ -n $acesso ]]; then
+        ok "restrição de rede da TI em $ACESSO_DIR: $acesso"
+    else
+        ok "sem restrição de rede em $ACESSO_DIR (normal na produção; no VPS de TESTES é obrigatória: docs/ambiente-de-testes.md §5, item 6)"
+    fi
     if renderizar "$AQUI/nginx/unificar.conf" /etc/nginx/sites-available/unificar.conf \
-        PORTA_HTTP=80 PORTA_HTTPS=443 APP_NOVO="$app_novo" \
+        PORTA_HTTP=80 PORTA_HTTPS=443 APP_NOVO="$app_novo" ACESSO_DIR="$ACESSO_DIR" \
         LISTEN_HTTP_V6_PADRAO="listen [::]:80 default_server;" LISTEN_HTTPS_V6_PADRAO="listen [::]:443 ssl default_server;" \
         LISTEN_HTTP_V6="listen [::]:80;" LISTEN_HTTPS_V6="listen [::]:443 ssl http2;" \
         DOMINIO="$DOMINIO" DOMINIOS_EXTRAS="$DOMINIOS_EXTRAS" SUFIXO_PORTA_HTTPS="" \

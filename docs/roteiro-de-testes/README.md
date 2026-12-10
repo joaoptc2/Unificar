@@ -11,14 +11,14 @@ que clicar e o que deve aparecer.
 
 ## Índice
 
-São **310 casos** em 10 arquivos. Os **116** marcados com ★ conferem uma
+São **310 casos** em 10 arquivos. Os **117** marcados com ★ conferem uma
 mudança desta versão.
 
 | Módulo | Arquivo | Casos | ★ | Quem testa | Usuários principais |
 |---|---|---:|---:|---|---|
-| Acesso e login | [acesso.md](acesso.md) | 34 | 12 | todos (um de cada setor) e a TI | `admin`, `teste.rh`, `teste.planejamento`, `teste.semacesso`, funcionários fictícios, `aluno.moodle` |
-| Administração | [administracao.md](administracao.md) | 31 | 11 | TI; RH no ADM-23 e no ADM-31 | `admin`, `teste.rh`, `teste.ccih`, `teste.enfermagem`, `teste.semacesso` |
-| RH (inclui vacinação, Minha Área e denúncia) | [rh.md](rh.md) | 51 | 27 | RH; CCIH/SESMT nas vacinas | `teste.rh`, `teste.ccih`, `teste.enfermagem`, Bruno, Gabriela |
+| Acesso e login | [acesso.md](acesso.md) | 34 | 12 | TI (os outros setores só o ACESSO-01 e a entrada com o próprio usuário; ordem sugerida, passo 2) | `admin`, `teste.rh`, `teste.planejamento`, `teste.semacesso`, funcionários fictícios, `aluno.moodle` |
+| Administração | [administracao.md](administracao.md) | 31 | 12 | TI; RH no ADM-23 e no ADM-31 | `admin`, `teste.rh`, `teste.ccih`, `teste.enfermagem`, `teste.semacesso` |
+| RH (inclui vacinação, Minha Área e denúncia) | [rh.md](rh.md) | 51 | 27 | RH; CCIH/SESMT nas vacinas (sem sobreposição: ordem sugerida, passo 3) | `teste.rh`, `teste.ccih`, `teste.enfermagem`, Bruno, Gabriela |
 | Meu espaço | [meu.md](meu.md) | 19 | 2 | todos | `teste.rh`, `teste.qualidade`, `teste.semacesso`, Ana |
 | Enfermagem / CCIH (Busca Fonada) | [enfermagem.md](enfermagem.md) | 32 | 15 | enfermagem e CCIH | `teste.enfermagem`, `teste.ccih` |
 | Comunicação (chat) | [chat.md](chat.md) | 20 | 1 | todos | qualquer perfil com chat |
@@ -26,11 +26,13 @@ mudança desta versão.
 | Intranet (portal e app novo) | [intranet.md](intranet.md) | 40 | 15 | qualidade/comunicação | `teste.intranet.editor`, `teste.intranet.leitor`, `admin` |
 | Manutenção | [manutencao.md](manutencao.md) | 27 | 12 | manutenção | `teste.manutencao` |
 | Planejamento | [planejamento.md](planejamento.md) | 18 | 4 | qualidade/gestão | `teste.planejamento` |
-| **Total** | | **310** | **116** | | |
+| **Total** | | **310** | **117** | | |
 
 A senha de todos os usuários `teste.*`, do `admin` e do Bruno é
-**`Teste@2026`**. Ela só existe no ambiente de testes. A lista completa de
-usuários, com o que cada perfil vê, está no
+**`Teste@2026`**. Ela só existe no ambiente de testes, e o ambiente só abre
+na rede do hospital (a TI restringe o acesso; de fora, ele recusa ou pede uma
+senha a mais): não tente abri-lo de casa nem passe o endereço adiante. A
+lista completa de usuários, com o que cada perfil vê, está no
 [guia do ambiente, §8](../ambiente-de-testes.md#8-usuários-de-teste-e-o-que-cada-perfil-vê).
 
 ## Como usar o roteiro
@@ -86,50 +88,81 @@ na planilha da rodada (são contas fictícias, só do ambiente de testes).
 
 | Conta | Casos | Cuidado |
 |---|---|---|
-| Ana, `000.000.001-91` | ACESSO-07, ACESSO-09, CHAT-10, DOC-34, MEU-18 | ACESSO-07/09 fazem a troca obrigatória: os outros casos usam a senha nova |
-| Gabriela, `000.000.007-87` | ACESSO-10, RH-38, INTNOVA-11 | Idem |
+| Ana, `000.000.001-91` | ACESSO-07, ACESSO-09, ACESSO-21, CHAT-10, DOC-34, MEU-18 | ACESSO-07/09 fazem a troca obrigatória: os outros casos usam a senha nova; ACESSO-21 trava a troca de senha dela por 15 minutos |
+| Gabriela, `000.000.007-87` | ACESSO-10, RH-30, RH-38, RH-39, INTNOVA-11 | Idem (ACESSO-10 faz a troca obrigatória) |
 | Hugo, `000.000.008-68` | ACESSO-16, ACESSO-33, INTNOVA-11 | Idem |
 | Carla, `000.000.003-53` | ACESSO-11 | Trava por 15 minutos depois de 3 erros |
 | Bruno, `000.000.002-72` | ACESSO-26, RH-11, RH-37, CHAT-19, DOC-33, MAN-26 | ACESSO-26 e RH-11 voltam a senha dele para a data de nascimento: faça-os por último |
+| Fábio, `000.000.006-04` | RH-43 | O acesso dele é criado no RH-43 (pelo RH) |
+| `teste.rh` | ACESSO-02 a 04, 14, 17, 19, 20, 23, 26, 27; ADM-09, ADM-11, ADM-12; todo o [rh.md](rh.md) | ACESSO-20 troca a senha e **derruba as outras sessões** dele; ACESSO-14 trava a conta por 15 minutos; ADM-09/11/12 mudam as permissões e o papel dele na hora. Combine com o RH (ordem sugerida) |
+| `teste.planejamento` | ACESSO-12, 13, 22; todo o [planejamento.md](planejamento.md) | ACESSO-12/13 travam a conta por 15 minutos; ACESSO-22 liga a verificação em duas etapas até o passo 7. Combine com a qualidade |
 
 ## Ordem sugerida
 
 Uma rodada cabe em dois ou três dias. A TI zera o ambiente no começo de cada
-rodada.
+rodada. Só existe **uma** conta de cada tipo (um `teste.rh`, uma Ana, um
+Bruno...), e vários casos mudam o estado delas (senha, trava, permissões):
+por isso a ordem abaixo diz quem faz cada caso e quando.
 
-1. **TI, antes de todos:** zerar o ambiente, rodar a conferência automática
-   (`tests/ambiente/testar.php`), confirmar se o Moodle de testes e o app novo
-   estão ligados e distribuir as contas.
-2. **Todos, primeiro dia, início:** [acesso.md](acesso.md) até ACESSO-10 e de
-   ACESSO-16 a ACESSO-25 (entrada, primeiro acesso, perfil, sem permissão).
-   Cada setor faz com o seu usuário.
+1. **TI, antes de todos:** zerar o ambiente; conferir que o endereço do
+   ambiente de testes só abre na rede do hospital (ou pede a senha básica:
+   [guia, §5, item 6](../ambiente-de-testes.md#5-publicar-num-vps-de-testes));
+   confirmar se o Moodle de testes e o app novo estão ligados e distribuir as
+   contas. A conferência automática (`tests/ambiente/testar.php`) é opcional:
+   ela confere os scripts do ambiente numa máquina da TI, com bancos
+   próprios; ela **não** examina o ambiente publicado.
+2. **TI, primeiro dia, início, sozinha:** [acesso.md](acesso.md) até
+   ACESSO-10, o ACESSO-16 e de ACESSO-17 a ACESSO-25, **menos o ACESSO-21**
+   (que fica para o passo 4). Esses casos usam as contas fixas `teste.rh`,
+   `teste.planejamento`, Ana, Gabriela, Hugo e Íris e mudam o estado delas:
+   feitos por dois setores, o segundo recebe "Credenciais inválidas." ou é
+   derrubado (o ACESSO-20 encerra as outras sessões do `teste.rh`). Enquanto
+   isso, os outros setores só conferem o ACESSO-01 (a tela de entrada) e
+   entram com o próprio usuário. **O RH e a qualidade (Planejamento) começam
+   o passo 3 quando a TI avisar que terminou o passo 2.**
 3. **Por setor, em paralelo:**
-   - **TI:** [administracao.md](administracao.md);
-   - **RH:** [rh.md](rh.md) (menos RH-10 a RH-12), [meu.md](meu.md) e, na
-     Administração, ADM-23 e ADM-31;
-   - **CCIH/SESMT:** as vacinas de [rh.md](rh.md) (RH-14 a RH-27, RH-43,
-     RH-46 e RH-51, este depois do RH-20) e a parte da CCIH de
-     [enfermagem.md](enfermagem.md) (ENF-23, ENF-27, ENF-28);
+   - **TI:** [administracao.md](administracao.md). ADM-09, ADM-11 e ADM-12
+     mudam as permissões e o papel do `teste.rh` na hora: combine com o RH
+     (por exemplo, quando o RH estiver nos casos da Minha Área com o Bruno);
+   - **RH:** [rh.md](rh.md), **menos** o reenvio (RH-10 a RH-12, passo 5) e
+     **menos os casos de vacina da CCIH** (RH-14 a RH-27, RH-46 e RH-51); faz
+     o **passo 1 do RH-43** (criar o acesso do Fábio) e avisa a CCIH;
+     [meu.md](meu.md) e, na Administração, ADM-23 e ADM-31. Os casos de
+     vacina são **só** da CCIH: o `teste.rh` também pode registrar vacinas, e
+     a mesma dose gravada pelos dois setores muda o resultado esperado de
+     RH-14 a RH-23;
+   - **CCIH/SESMT:** as vacinas de [rh.md](rh.md), na ordem do arquivo: RH-14,
+     **RH-43** (logo depois do passo 1 feito pelo RH; ele fica antes do RH-15
+     no arquivo de propósito), RH-15 a RH-27, RH-46 e RH-51 (este depois do
+     RH-20). O RH-27 usa a Laura, cadastrada pelo RH no RH-05: confira com o
+     RH antes. E a parte da CCIH de [enfermagem.md](enfermagem.md) (ENF-23,
+     ENF-27, ENF-28);
    - **Enfermagem:** [enfermagem.md](enfermagem.md) e RH-45;
    - **Qualidade/documentos:** [documentos.md](documentos.md),
      [intranet.md](intranet.md) e [planejamento.md](planejamento.md);
    - **Manutenção:** [manutencao.md](manutencao.md);
    - **Todos, quando sobrar tempo:** [chat.md](chat.md) e os casos de celular
      do próprio módulo.
-4. **Fim do primeiro dia:** as travas de 15 minutos (ACESSO-11 a ACESSO-15 e
-   ACESSO-21) e, se ligados, Moodle e app novo (ACESSO-28 a ACESSO-34).
+4. **TI, fim do primeiro dia:** as travas de 15 minutos (ACESSO-11 a
+   ACESSO-15 e ACESSO-21) e, se ligados, Moodle e app novo (ACESSO-28 a
+   ACESSO-34). Avise antes: ACESSO-12/13 travam o `teste.planejamento` (a
+   qualidade) e ACESSO-14 trava o `teste.rh` (o RH) por 15 minutos.
 5. **Por último na rodada** (mudam as senhas de várias contas fictícias):
-   ACESSO-26 e o reenvio da senha padrão (RH-10 a RH-12). Avise os outros
-   testadores antes: quem estiver logado com uma conta de funcionário cai.
-6. **TI, no fim:** juntar os relatos ([guia, §11](../ambiente-de-testes.md#11-como-os-testadores-relatam-problemas-e-como-a-ti-junta-os-resultados))
-   e zerar o ambiente para a próxima rodada.
+   ACESSO-26 (no fim do [acesso.md](acesso.md)) e o reenvio da senha padrão
+   (RH-10 a RH-12). Avise os outros testadores antes: quem estiver logado
+   com uma conta de funcionário cai.
+6. **TI, no fim:** juntar os relatos ([guia, §11](../ambiente-de-testes.md#11-como-os-testadores-relatam-problemas-e-como-a-ti-junta-os-resultados)),
+   zerar o ambiente para a próxima rodada e, se a próxima rodada demorar,
+   desligar o servidor de testes.
 
 ## Decisões para confirmar durante o teste
 
 Onde havia mais de um caminho razoável, o sistema faz o mais conservador.
-Cada decisão abaixo precisa do aval de quem usa. Ao passar pelo caso
-indicado, o setor responde **"confirmo"** ou **"prefiro a alternativa"** (e
-por quê), no campo de observação ou no modelo de relato. O texto completo de
+Cada decisão abaixo precisa do aval de quem usa. Cada caso indicado tem o
+quadro **"Decisão para confirmar (DP-nn, setor)"**, com o que o sistema faz
+e a alternativa. Ao passar por ele, o setor responde **"confirmo"** ou
+**"prefiro a alternativa"** (e por quê), no campo de observação ou no modelo
+de relato, **mesmo quando marca OK**. O texto completo de
 cada decisão, com a alternativa, está nas
 [notas da versão, §7](../notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa).
 
@@ -170,9 +203,9 @@ cada decisão, com a alternativa, está nas
 | DP-33 | Teto de 100 falhas por IP em 15 minutos, para medir (L8) | TI | ACESSO-13 |
 | DP-34 | Ficha de permissões muda só o que foi mexido; maiúsculas contam como iguais, acento não | TI | ADM-09 a ADM-12 |
 | DP-35 | Filtro do CSS da Aparência roda também ao servir | TI | ADM-17 |
-| DP-36 | Atributo do papel timbrado com variável perigosa sai sem aviso (D24) | TI | sem caso pela tela |
-| DP-37 | Sem CSP no papel do PHP nesta versão | TI | sem caso pela tela |
-| DP-38 | Gabarito da caracterização continua o do PHP 8.3 | TI | sem caso pela tela |
+| DP-36 | No papel timbrado, um link montado com uma variável que o filtro de segurança não aceita sai sem destino, sem aviso na tela | dono, com quem desenvolve (a TI do hospital só toma conhecimento) | sem caso pela tela |
+| DP-37 | O papel timbrado do portal não ganhou nesta versão uma proteção extra do navegador (a "política de conteúdo", CSP); os caminhos de ataque achados foram fechados de outro jeito | dono, com quem desenvolve (a TI do hospital só toma conhecimento) | sem caso pela tela |
+| DP-38 | A referência dos testes automáticos de comparação ("caracterização") continua a gerada no PHP 8.3; no PHP 8.4 da produção só o cabeçalho de versão muda | dono, com quem desenvolve (a TI do hospital só toma conhecimento) | sem caso pela tela |
 | DP-39 | Cópia anonimizada da produção não é usada (riscos que o dono precisa aceitar; o anonimizador foi redesenhado e espera nova verificação independente) | dono | sem caso pela tela: [guia, §4.1](../ambiente-de-testes.md#41-quando-faz-sentido) e [§4.6](../ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar) |
 | DP-40 | Ação que teve subitens fica com a média deles depois que eles são excluídos | gestão/qualidade | PLAN-07 |
 | DP-41 | Notas do Meu espaço continuam texto simples (sem negrito nem lista com marcadores) | todos | MEU-09 |

@@ -57,9 +57,11 @@ DOC-31). Os casos do editor de texto valem para as duas telas.
 | Cor e fundo no mesmo trecho (teste) | rascunho, v1 | Trecho com cor de texto e cor de fundo: abrir e salvar sem mexer não pode criar versão |
 | Comunicado — Horário de visitas (exemplo) | publicado, **pública**, v1 | Cópia pública (link sem login) |
 
-**Comportamento conhecido (não é desta versão, não precisa relatar):** quem
-tem só "ler" (o leitor) vê e abre também os **rascunhos** na lista. Se o
-leitor deve ou não ver rascunhos é decisão do dono do sistema.
+**Comportamento conhecido (não é desta versão, não relate como defeito):**
+quem tem só "ler" (o leitor) vê e abre também os **rascunhos** na lista. Se o
+leitor deve ou não ver rascunhos é uma decisão para confirmar (DP-31): no
+INT-23, a Qualidade responde "confirmo" ou "prefiro a alternativa", mesmo
+sendo um comportamento conhecido.
 
 ## Lista dos casos
 
@@ -189,6 +191,15 @@ rodapé. A segunda folha começa com o texto do manual.
 > 2 e 3. Exceção conhecida: um layout de capa com margens, cabeçalho e rodapé
 > tão altos que sobra menos de 4 cm de folha fica como antes.
 
+> **Decisão para confirmar (DP-27, Qualidade)** — o sistema faz assim: **Capa
+> (R68):** o texto da capa fica entre o cabeçalho e o rodapé (+ 4 mm, como as
+> outras folhas); o que não couber fica cortado no pé; num layout de capa
+> "degenerado" (menos de 4 cm de folha livre), a capa fica como antes, com o
+> texto por baixo do cabeçalho. Não há uma alternativa pronta: diga se o seu
+> setor concorda e, se não, o que esperava. Além de marcar OK ou Falhou,
+> escreva na observação "confirmo" ou "prefiro a alternativa" e por quê (o
+> resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -238,6 +249,13 @@ letras vermelhas.
 > histórico crescia à toa, toda vez). **Agora:** salvar sem mexer não cria
 > versão. **Como conferir:** passos 2 a 4. Um documento criado antes desta
 > versão pode ganhar **uma** versão na primeira vez (só uma).
+
+> **Decisão para confirmar (DP-29, Qualidade)** — o sistema faz assim:
+> **Documento antigo (R31):** pode ganhar uma versão a mais na primeira vez
+> que for aberto e salvo sem mexer (uma vez só); as versões repetidas antigas
+> ficam no histórico. A alternativa é: limpar o histórico (não recomendado).
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -630,6 +648,13 @@ público** no Comunicado). Os rascunhos também aparecem (comportamento
 conhecido). Passo 2, a barra do documento tem **Salvar em PDF / Imprimir** e
 **Voltar**, sem **Editar**; a impressão abre.
 
+> **Decisão para confirmar (DP-31, Qualidade e dono)** — o sistema faz assim:
+> **Intranet, leitor:** quem só lê vê e abre os rascunhos (comportamento de
+> sempre, não desta versão). A alternativa é: mostrar ao leitor só os
+> publicados (decisão do dono). Além de marcar OK ou Falhou, escreva na
+> observação "confirmo" ou "prefiro a alternativa" e por quê (o resultado
+> esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -732,6 +757,13 @@ folha em diante. Cabe menos texto por folha.
 > diante o texto subia por cima do cabeçalho na impressão. **Agora:** o texto
 > fica entre o cabeçalho e o rodapé em todas as folhas. **Como conferir:**
 > passo 3. (Conferido no Chrome e no Edge; no Firefox não foi testado.)
+
+> **Decisão para confirmar (DP-28, Qualidade)** — o sistema faz assim: **Faixa
+> acima de ¼ da página:** a correção vale só quando sobram ao texto pelo menos
+> 4 cm por folha; abaixo disso, o papel fica como antes. Não há uma
+> alternativa pronta: diga se o seu setor concorda e, se não, o que esperava.
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -845,6 +877,15 @@ do cabeçalho.
 > **★ Mudou nesta versão** — a mesma correção do INT-04, também no app novo e
 > no PDF gerado pelo servidor. **Como conferir:** passos 1 e 2.
 
+> **Decisão para confirmar (DP-27, Qualidade)** — o sistema faz assim: **Capa
+> (R68):** o texto da capa fica entre o cabeçalho e o rodapé (+ 4 mm, como as
+> outras folhas); o que não couber fica cortado no pé; num layout de capa
+> "degenerado" (menos de 4 cm de folha livre), a capa fica como antes, com o
+> texto por baixo do cabeçalho. Não há uma alternativa pronta: diga se o seu
+> setor concorda e, se não, o que esperava. Além de marcar OK ou Falhou,
+> escreva na observação "confirmo" ou "prefiro a alternativa" e por quê (o
+> resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -942,6 +983,13 @@ margens ou as alturas do cabeçalho e do rodapé." Passo 3, "Layout excluído.".
 > o papel corrige isso quando sobra espaço e, quando não sobra (menos de 4 cm
 > por folha), o cadastro do app novo avisa. O cadastro do portal antigo não
 > avisa. **Como conferir:** passo 2.
+
+> **Decisão para confirmar (DP-28, Qualidade)** — o sistema faz assim: **Faixa
+> acima de ¼ da página:** a correção vale só quando sobram ao texto pelo menos
+> 4 cm por folha; abaixo disso, o papel fica como antes. Não há uma
+> alternativa pronta: diga se o seu setor concorda e, se não, o que esperava.
+> Além de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

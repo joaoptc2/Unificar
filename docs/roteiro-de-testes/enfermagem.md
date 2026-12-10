@@ -201,6 +201,13 @@ gravado.
 > Busca Fonada: dia de calendário real, ano de 2000 ao ano que vem. **Como
 > conferir:** passos 1 a 3.
 
+> **Decisão para confirmar (DP-11, CCIH)** — o sistema faz assim: a data da
+> cirurgia vai até o fim do ano que vem; contato, tentativa, retorno e
+> diagnóstico ficam entre a cirurgia e hoje. Não há uma alternativa pronta:
+> diga se o seu setor concorda e, se não, o que esperava. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -314,6 +321,12 @@ registre uma tentativa (PACIENTE DESLIGOU)."; nada é gravado.
 > "—" virava "Sem queixas" sem ninguém ter perguntado. **Agora:** as 7 são
 > obrigatórias (regra que a CCIH pode mudar). **Como conferir:** passo 2.
 
+> **Decisão para confirmar (DP-08, CCIH)** — o sistema faz assim: as 7
+> respostas do questionário de 30 dias são obrigatórias. A alternativa é:
+> `enf.questionario_exige_todas = 0` aceita resposta parcial. Além de marcar
+> OK ou Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e
+> por quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -366,6 +379,13 @@ antecipado em <hoje> — ligar de novo a partir de <data>".
 > alerta já vale, mas o paciente volta para a fila no marco. **Como
 > conferir:** passo 2.
 
+> **Decisão para confirmar (DP-10, CCIH)** — o sistema faz assim: o marco é a
+> data da cirurgia + 30, 60 ou 90 dias (e não + 29); um segundo questionário
+> substitui o primeiro. Não há uma alternativa pronta: diga se o seu setor
+> concorda e, se não, o que esperava. Além de marcar OK ou Falhou, escreva na
+> observação "confirmo" ou "prefiro a alternativa" e por quê (o resultado
+> esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -388,6 +408,13 @@ respostas antigas continuam.
 > **★ Mudou nesta versão** — proteção nova: o questionário antecipado não
 > apaga as respostas de um contato de 30 dias já feito. **Como conferir:**
 > passo 1.
+
+> **Decisão para confirmar (DP-10, CCIH)** — o sistema faz assim: o marco é a
+> data da cirurgia + 30, 60 ou 90 dias (e não + 29); um segundo questionário
+> substitui o primeiro. Não há uma alternativa pronta: diga se o seu setor
+> concorda e, se não, o que esperava. Além de marcar OK ou Falhou, escreva na
+> observação "confirmo" ou "prefiro a alternativa" e por quê (o resultado
+> esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -412,6 +439,13 @@ ligação e aparece em **Avisar CCIH** no painel.
 > localizado"). **Agora:** encerra a vigilância (regra que a CCIH pode
 > mudar), vira AVISAR CCIH e a tela avisa na hora. **Como conferir:** passo 2.
 
+> **Decisão para confirmar (DP-09, CCIH)** — o sistema faz assim: óbito,
+> recusa e duplicado encerram a vigilância, também num retorno de 60/90 dias;
+> "número incorreto" não encerra; o duplicado conta nos indicadores até ser
+> excluído. A alternativa é: mudar a lista em `enf.resultados_encerram`. Além
+> de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -432,6 +466,13 @@ INCORRETO" **não** encerra.
 > **★ Mudou nesta versão** — **Antes:** recusa e duplicado eram tentativas
 > comuns. **Agora:** encerram a vigilância (o duplicado continua contando nos
 > indicadores até ser excluído; veja ENF-29). **Como conferir:** passo 1.
+
+> **Decisão para confirmar (DP-09, CCIH)** — o sistema faz assim: óbito,
+> recusa e duplicado encerram a vigilância, também num retorno de 60/90 dias;
+> "número incorreto" não encerra; o duplicado conta nos indicadores até ser
+> excluído. A alternativa é: mudar a lista em `enf.resultados_encerram`. Além
+> de marcar OK ou Falhou, escreva na observação "confirmo" ou "prefiro a
+> alternativa" e por quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -466,6 +507,13 @@ gravado.
 > a 3; vale também para **Data do contato**, retornos e **Data do
 > diagnóstico**.
 
+> **Decisão para confirmar (DP-11, CCIH)** — o sistema faz assim: a data da
+> cirurgia vai até o fim do ano que vem; contato, tentativa, retorno e
+> diagnóstico ficam entre a cirurgia e hoje. Não há uma alternativa pronta:
+> diga se o seu setor concorda e, se não, o que esperava. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
+
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
@@ -487,6 +535,13 @@ cirurgia estiver errada, corrija em Editar.".
 > **★ Mudou nesta versão** — ajuste da regra das datas (ENF-17): sem data,
 > vale hoje, e uma cirurgia que ainda não aconteceu não recebe ligação. **Como
 > conferir:** passo 1.
+
+> **Decisão para confirmar (DP-11, CCIH)** — o sistema faz assim: a data da
+> cirurgia vai até o fim do ano que vem; contato, tentativa, retorno e
+> diagnóstico ficam entre a cirurgia e hoje. Não há uma alternativa pronta:
+> diga se o seu setor concorda e, se não, o que esperava. Além de marcar OK ou
+> Falhou, escreva na observação "confirmo" ou "prefiro a alternativa" e por
+> quê (o resultado esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -515,6 +570,12 @@ está **Realizado**, com **Sinais de infecção relatados?** = Sim. No relatóri
 > o paciente não aparecia em "Avisar CCIH". **Agora:** vira AVISAR CCIH (com ou
 > sem o questionário de 30 dias, com ou sem prótese marcada). **Como
 > conferir:** passo 1.
+
+> **Decisão para confirmar (DP-12, CCIH)** — o sistema faz assim: sinais no
+> retorno de 60/90 dias dão alerta também em cirurgia sem prótese. A
+> alternativa é: só com prótese. Além de marcar OK ou Falhou, escreva na
+> observação "confirmo" ou "prefiro a alternativa" e por quê (o resultado
+> esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -578,6 +639,12 @@ dois, **Realizado**.
 > prótese: não há retorno de 60 dias (a vigilância é de 30 dias). Se a cirurgia
 > tem prótese, corrija em Editar.". **Como conferir:** passo 1 (o quadro não
 > aparece).
+
+> **Decisão para confirmar (DP-12, CCIH)** — o sistema faz assim: sinais no
+> retorno de 60/90 dias dão alerta também em cirurgia sem prótese. A
+> alternativa é: só com prótese. Além de marcar OK ou Falhou, escreva na
+> observação "confirmo" ou "prefiro a alternativa" e por quê (o resultado
+> esperado acima continua valendo).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

@@ -18,6 +18,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// O comando que instala o que falta, numa máquina nova da TI (o --offline só
+// serve onde o pnpm já tem os pacotes guardados). Vai no começo da mensagem:
+// o erro do Playwright é longo e a dica dele ("npx playwright install")
+// ficava depois do corte.
+const INSTALAR = 'cd webapp && pnpm install --frozen-lockfile && pnpm --filter @unificar/web exec playwright install chromium';
 const sair = (erro) => {
   console.log(JSON.stringify({ erro }));
   process.exit(3);
@@ -29,7 +34,7 @@ try {
   ({ chromium } = require('@playwright/test'));
   quillDist = join(dirname(require.resolve('quill/package.json')), 'dist');
 } catch (e) {
-  sair('Playwright ou Quill do webapp não encontrados (rode "pnpm install --frozen-lockfile --offline" em webapp/): ' + String(e).slice(0, 200));
+  sair('Playwright ou Quill do webapp não encontrados. Rode: ' + INSTALAR + ' — detalhe: ' + String(e).split('\n')[0].slice(0, 200));
 }
 if (!existsSync(join(quillDist, 'quill.js'))) {
   sair('quill.js não encontrado em ' + quillDist);
@@ -41,7 +46,11 @@ let browser;
 try {
   browser = await chromium.launch();
 } catch (e) {
-  sair('Chromium do Playwright não abriu: ' + String(e).slice(0, 200));
+  const msg = String(e);
+  const faltaNavegador = /Executable doesn't exist|playwright install/i.test(msg);
+  sair('Chromium do Playwright não abriu'
+    + (faltaNavegador ? ' (o navegador do Playwright não está instalado nesta máquina). Rode: ' + INSTALAR : '')
+    + ' — detalhe: ' + msg.split('\n')[0].slice(0, 200));
 }
 const page = await browser.newPage();
 const errosDaPagina = [];

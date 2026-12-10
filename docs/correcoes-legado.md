@@ -312,8 +312,12 @@ SELECT p.id, p.name, p.quantity
 Antes de entregar a versão, os 310 casos do roteiro foram executados no
 navegador, no ambiente de testes montado pelo guia, como um testador faria.
 Estes defeitos foram achados e corrigidos (o dono pediu "Corrija os erros
-achados"). Todos, menos a capa vazia de Documentos (que veio com o editor),
-já existiam na produção (`c9c8ac2`):
+achados"). Todos já existiam na produção (`c9c8ac2`), inclusive a capa vazia
+de Documentos: o editor da capa já estava lá desde `7e93fee` (09/09/2026) e
+gravava o parágrafo vazio `<p><br></p>`, que a impressão não tratava como
+vazio. Documentos atuais com capa escolhida e conteúdo vazio podem estar
+imprimindo a capa em branco na produção (a versão nova corrige também esses,
+ao imprimir):
 
 | Item | O que mudou para quem usa | Arquivos |
 |---|---|---|
@@ -880,7 +884,10 @@ o e2e de interoperação com o PHP (D21, D22).
 
 **Configuração e documentos:** `config/config.example.php`,
 `webapp/.env.example`, `deploy/vps/webapp/webapp.env.modelo`,
-`deploy/vps/README.md`; os documentos de produção de cada área, este
+`deploy/vps/README.md`, `deploy/vps/nginx/unificar.conf` e
+`deploy/vps/provisionar.sh` (a pasta `/etc/unificar/nginx-acesso.d/` da
+restrição de rede da TI, obrigatória no VPS de testes e vazia na produção;
+conferida pelo `deploy/vps/ensaio/ensaio-local.sh testar`); os documentos de produção de cada área, este
 documento, a nota no topo de `analise-comportamentos-legado.md`,
 `tests/caracterizacao/README.md`, `webapp/docs/arquitetura.md` e
 `webapp/docs/piloto-intranet.md`.

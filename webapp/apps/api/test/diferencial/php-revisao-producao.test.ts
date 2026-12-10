@@ -340,7 +340,7 @@ describe('verificar.php da caracterização com golden de outra versão do PHP (
     const doc = JSON.parse(golden()) as { php: string; casos: Array<{ id: string; saida: unknown }> };
     doc.php = '7.4';
     const caso = doc.casos[0];
-    expect(caso).toBeDefined();
+    if (caso === undefined) throw new Error('golden de planejamento sem casos');
     caso.saida = { adulterado: true };
     writeFileSync(join(pasta, 'planejamento.json'), `${JSON.stringify(doc, null, 2)}\n`);
     const r = verificar(pasta);
