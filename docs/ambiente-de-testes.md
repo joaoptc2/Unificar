@@ -13,10 +13,10 @@ Resumo em quatro linhas:
 1. O ambiente de testes é um portal igual ao da produção, com **outro banco,
    outro endereço e nenhuma ligação com a produção**.
 2. O padrão é um banco **só com dados inventados** (opção A, seção 3). A
-   cópia anonimizada da produção é uma opção mais trabalhosa, com riscos
-   que o dono precisa aceitar por escrito antes, e que ainda espera uma
-   verificação independente da última correção do anonimizador (opção B,
-   seção 4).
+   cópia anonimizada da produção (opção B, seção 4) **não deve ser usada com
+   os testadores até uma nova verificação independente**: o anonimizador
+   foi reprovado três vezes e redesenhado; o dono decide se ela fica nesta
+   versão.
 3. Todos os usuários de teste entram com a senha **`Teste@2026`**, que só
    existe no ambiente de testes (seção 8).
 4. Entre uma rodada e outra, o ambiente volta ao estado inicial com um
@@ -87,12 +87,12 @@ Ele fica separado por três motivos:
 | | **A. Dados fictícios** (padrão) | **B. Cópia anonimizada da produção** |
 |---|---|---|
 | Script | `scripts/ambiente-testes.php` | `scripts/anonimizar-copia.php` |
-| O que tem | Pessoas, documentos, chamados e casos inventados, montados para exercitar cada correção desta versão | A estrutura real (setores, documentos, equipamentos, layouts, catálogo de vacinas), com as pessoas trocadas por fictícias |
+| O que tem | Pessoas, documentos, chamados e casos inventados, montados para exercitar cada correção desta versão | A estrutura real (setores, documentos, equipamentos, layouts, planos, grupos e permissões), com as pessoas trocadas por fictícias e **sem o histórico delas** (vacinas, atestados, férias, escalas, agenda, Busca Fonada) |
 | Dado pessoal | Nenhum | A cópia **continua sendo dado pessoal** pela LGPD (seção 4.6) |
 | Quem pode ver o banco | Qualquer pessoa da TI | Só a TI que montou; testadores só pela tela |
 | Trabalho | Um comando, ~3 segundos | Dump, restauração, marca, prévia, anonimização, revisão à mão |
 | Zerar entre rodadas | Um comando (seção 10) | Restaurar a cópia e anonimizar de novo |
-| Recomendação | **Use esta.** O roteiro de testes foi escrito para ela | Só se o teste precisar da estrutura real, depois de o dono aceitar por escrito os riscos (seção 4.6) e, de preferência, depois da verificação independente do anonimizador (seção 4.1) |
+| Recomendação | **Use esta.** O roteiro de testes foi escrito para ela | **Não usar com os testadores até nova verificação independente** (seção 4.1). Depois dela, só se o teste precisar da estrutura real e o dono aceitar por escrito os riscos (seção 4.6) |
 
 ---
 
@@ -238,9 +238,9 @@ Antes de começar, o dono precisa **aceitar por escrito os riscos da seção
   produção e tenta **todos** os caminhos das três verificações, mais a
   comparação pelo número interno. Resultado: nenhuma data original e nenhum
   fato de saúde recuperado. O mesmo teste, rodado contra o script anterior,
-  recupera a admissão exata de 7 dos 40 funcionários fictícios e, pelo
-  número interno, as vacinas dos 40, os afastamentos de 19 e os 25
-  atestados.
+  recupera a admissão exata de 7 a 11 dos 40 funcionários fictícios
+  (conforme o sorteio) e, pelo número interno, as vacinas dos 40, os
+  afastamentos de 19 e os 25 atestados.
 - **Ainda não houve verificação independente do redesenho.** Até lá, a
   opção B não deve ser usada com os testadores.
 
@@ -465,10 +465,10 @@ riscos. A aceitação fica registrada nas
    desligar o servidor de testes).
 4. Se, por engano, a cópia da produção foi restaurada ou anonimizada no
    próprio servidor de testes (contra a seção 4.3), o `DROP DATABASE` **não
-   basta**: o redo log do MariaDB guarda os valores originais. Descarte o
-   disco ou o VPS (e os snapshots dele no provedor), ou, no mínimo, recrie
-   o redo log: pare o MariaDB, apague os arquivos `ib_logfile*` da pasta de
-   dados (só com o MariaDB parado de forma limpa) e suba de novo.
+   basta**: o redo log do MariaDB guarda os valores originais por semanas
+   (e apagar o arquivo `ib_logfile0` impede o MariaDB 10.11 de subir).
+   Descarte o VPS de testes e os snapshots dele no provedor, e monte outro
+   pela seção 5.
 5. Registrar quando a cópia foi criada e apagada e quem teve acesso.
 
 ---
@@ -815,7 +815,7 @@ precisam ser relatados de novo:
 
 ## Apêndice: catálogo do anonimizador
 
-Gerado de `php scripts/anonimizar-copia.php --catalogo` em 09/12/2026 (a mesma
+Gerado de `php scripts/anonimizar-copia.php --catalogo` em 10/12/2026 (a mesma
 lista que o script usa; se o script mudar, gere de novo).
 
 | Tabela | O que acontece | Colunas trocadas (regra) | Colunas que ficam |
@@ -865,7 +865,7 @@ lista que o script usa; se o script mudar, gere de novo).
 | `doc_documents` | reescrita | `responsible` (nome), `observations` (texto), `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo) | `title`, `document_code`, `category`, `issuing_body`, `legal_basis`, `file_type`, `mime_type`, `font_family`, `font_size` |
 | `doc_document_versions` | reescrita | `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo), `notes` (texto) | `file_type`, `mime_type`, `font_family`, `font_size` |
 | `doc_document_history` | reescrita | `details` (nulo) | `event`, `from_status`, `to_status`, `summary` |
-| `doc_document_acknowledgments` | reescrita | `ip_address` (ip) | `document_status` |
+| `doc_document_acknowledgments` | apagada inteira | — (ciência de documentos: quem leu o quê, quando e de que IP) | — |
 | `doc_document_categories` | fica (estrutura) | — | `name`, `description`, `icon` |
 | `doc_hospitals` | reescrita | `email` (email) | `name`, `cnpj`, `address`, `phone` |
 | `doc_sectors` | fica (estrutura) | — | `name`, `code`, `description` |
@@ -877,10 +877,10 @@ lista que o script usa; se o script mudar, gere de novo).
 | `doc_indicator_data_values` | fica (estrutura) | — | — |
 | `doc_indicator_imports` | reescrita | `file_name` (arquivo_nome), `error_log` (texto) | — |
 | `doc_indicator_variables` | fica (estrutura) | — | `code`, `label`, `unit` |
-| `enf_cirurgias` | reescrita | `medico` (nome_medico), `paciente` (nome_paciente), `celular` (telefone), `email` (email), `observacoes` (texto), `responsavel_ccih` (nome), `procedimento` (procedimento) | `contato_resultado`, `contato60_resultado`, `contato90_resultado` |
+| `enf_cirurgias` | apagada inteira | — (Busca Fonada: paciente, médico, datas e desfecho de infecção (dado de saúde): sai inteira; os testes da CCIH usam o banco fictício) | — |
+| `enf_tentativas` | apagada inteira | — (tentativas de contato das cirurgias apagadas) | — |
 | `enf_medicos` | reescrita | `nome` (nome_medico) | — |
 | `enf_procedimentos` | fica (estrutura) | — | `nome` |
-| `enf_tentativas` | reescrita | `observacao` (texto) | `resultado` |
 | `intra_documents` | reescrita | `content_html` (html), `cover_html` (nulo), `public_token` (token) | `title`, `font_family`, `font_size` |
 | `intra_document_versions` | reescrita | `content_html` (html), `cover_html` (nulo), `note` (texto) | `title`, `font_family`, `font_size` |
 | `man_hospitals` | reescrita | `email` (email), `contact_person` (nome) | `name`, `cnpj`, `address`, `city`, `state`, `phone` |
@@ -903,13 +903,13 @@ lista que o script usa; se o script mudar, gere de novo).
 | `man_inspection_routes` | fica (estrutura) | — | `title`, `description`, `locations` |
 | `man_inspection_executions` | reescrita | `executed_by_name` (nome), `results` (json_lista_vazia), `photo_path` (arquivo), `observation` (texto) | — |
 | `meu_email_contas` | apagada inteira | — (caixa de e-mail pessoal (o login é o e-mail da pessoa)) | — |
-| `meu_eventos` | reescrita | `titulo` (texto_curto), `descricao` (texto), `local` (nulo) | `cor` |
-| `meu_notas` | reescrita | `titulo` (texto_curto), `conteudo` (html) | `cor` |
-| `meu_tarefas` | reescrita | `titulo` (texto_curto), `detalhe` (texto) | `origem` |
-| `meu_solicitacoes` | reescrita | `titulo` (texto_curto), `mensagem` (texto), `resposta` (texto) | — |
+| `meu_eventos` | apagada inteira | — (agenda pessoal: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `meu_notas` | apagada inteira | — (notas pessoais (não servem a teste)) | — |
+| `meu_tarefas` | apagada inteira | — (tarefas pessoais: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `meu_solicitacoes` | apagada inteira | — (solicitações entre pessoas: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `meu_formularios` | reescrita | `descricao` (texto) | `titulo` |
 | `meu_formulario_campos` | fica (estrutura) | — | `rotulo`, `opcoes`, `ajuda` |
-| `meu_formulario_respostas` | reescrita | `resposta` (texto) | — |
+| `meu_formulario_respostas` | apagada inteira | — (respostas de cada pessoa aos formulários) | — |
 | `plan_plans` | reescrita | `description` (texto) | `title`, `sector` |
 | `plan_plan_items` | reescrita | `description` (texto), `how_text` (texto), `responsible_name` (nome) | `title`, `where_text`, `indicator` |
 | `plan_boards` | reescrita | `description` (texto) | `name`, `labels` |
@@ -923,62 +923,58 @@ lista que o script usa; se o script mudar, gere de novo).
 | `rh_complaints` | apagada inteira | — (canal de denúncias: o conteúdo sai inteiro) | — |
 | `rh_complaint_messages` | apagada inteira | — (canal de denúncias: o conteúdo sai inteiro) | — |
 | `rh_public_submissions` | apagada inteira | — (envios públicos de currículo: IP e e-mail) | — |
-| `rh_employees` | reescrita | `full_name` (nome_funcionario), `cpf` (cpf_funcionario), `birth_date` (nascimento_adulto), `phone` (telefone), `email` (email), `address_street` (endereco), `address_number` (numero), `address_complement` (nulo), `address_neighborhood` (bairro), `address_city` (cidade), `address_state` (uf), `address_zip` (cep), `council_number` (registro), `photo` (arquivo), `notes` (texto) | `regional_council` |
+| `rh_employees` | reescrita | `full_name` (nome_funcionario), `cpf` (cpf_funcionario), `phone` (telefone), `email` (email), `address_street` (endereco), `address_number` (numero), `address_complement` (nulo), `address_neighborhood` (bairro), `address_city` (cidade), `address_state` (uf), `address_zip` (cep), `council_number` (registro), `photo` (arquivo), `notes` (texto) | `regional_council` |
 | `rh_user_profile` | fica (estrutura) | — | — |
-| `rh_employee_dependents` | reescrita | `full_name` (nome), `cpf` (cpf_dependente), `birth_date` (nascimento_dependente), `notes` (texto) | — |
-| `rh_employee_documents` | reescrita | `file_path` (arquivo), `file_original_name` (arquivo_nome), `notes` (texto), `title` (texto_curto) | — |
-| `rh_employee_records` | reescrita | `description` (texto), `old_value` (texto), `new_value` (texto) | — |
+| `rh_employee_dependents` | apagada inteira | — (dependentes: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `rh_employee_documents` | apagada inteira | — (documentos da ficha (inclusive atestados): histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `rh_employee_records` | apagada inteira | — (registros da ficha (afastamento, retorno, promoção...): histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_employee_scores` | apagada inteira | — (pontuações por pessoa (dado de RH; não servem a teste)) | — |
 | `rh_employee_compliments` | apagada inteira | — (elogios: quem elogiou, o quê e quando (dado de RH; não servem a teste)) | — |
-| `rh_employee_vaccines` | reescrita | `batch` (lote), `reason` (texto), `file_path` (arquivo), `file_original_name` (arquivo_nome), `notes` (texto) | `dose_label`, `manufacturer`, `result` |
+| `rh_employee_vaccines` | apagada inteira | — (vacinas e sorologias (dado de saúde): histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_vaccines` | fica (estrutura) | — | `key`, `name`, `target`, `schedule`, `dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`, `validity_rule`, `serology`, `notes`, `sources` |
-| `rh_vaccine_requests` | reescrita | `message` (texto), `employee_note` (texto) | — |
+| `rh_vaccine_requests` | apagada inteira | — (pedidos de vacina: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_medical_certificates` | apagada inteira | — (atestados: data, dias, CID e médico (dado de saúde; não servem a teste)) | — |
 | `rh_salary_history` | apagada inteira | — (histórico salarial (não serve a teste)) | — |
 | `rh_warnings` | apagada inteira | — (advertências: tipo e data (dado disciplinar; não servem a teste)) | — |
 | `rh_digital_signatures` | apagada inteira | — (assinaturas de documentos pessoais: o que a pessoa assinou, quando, IP e navegador) | — |
-| `rh_candidates` | reescrita | `full_name` (nome), `email` (email), `phone` (telefone), `cpf` (cpf_candidato), `experience` (texto), `resume_path` (arquivo), `notes` (texto), `access_token` (token), `lgpd_consent_ip` (ip) | `area` |
-| `rh_candidate_progress` | reescrita | `notes` (texto) | — |
+| `rh_candidates` | apagada inteira | — (candidatos (pessoas de fora do hospital) e as datas de cada etapa: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `rh_candidate_progress` | apagada inteira | — (etapas de cada candidato: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_recruitment_jobs` | fica (estrutura) | — | `title`, `description`, `requirements` |
 | `rh_recruitment_steps` | fica (estrutura) | — | `name`, `description` |
 | `rh_departments` | fica (estrutura) | — | `name`, `description` |
 | `rh_job_positions` | fica (estrutura) | — | `title`, `description` |
 | `rh_announcements` | reescrita | `title` (texto_curto), `summary` (texto), `body` (texto), `body_html` (html), `image_path` (arquivo), `attachment_path` (arquivo), `attachment_name` (arquivo_nome) | — |
-| `rh_announcement_reads` | fica (estrutura) | — | — |
-| `rh_expirations` | reescrita | `description` (texto), `file_path` (arquivo), `title` (texto_curto) | — |
-| `rh_expiration_history` | reescrita | `notes` (texto) | — |
-| `rh_schedules` | reescrita | `title` (texto_curto), `description` (texto) | `color` |
-| `rh_shifts` | reescrita | `notes` (texto) | — |
+| `rh_announcement_reads` | apagada inteira | — (quem leu cada comunicado e quando) | — |
+| `rh_expirations` | apagada inteira | — (vencimentos (ASO, conselho, documentos) de cada pessoa: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `rh_expiration_history` | apagada inteira | — (renovações dos vencimentos apagados) | — |
+| `rh_schedules` | apagada inteira | — (agenda do RH (retorno de atestado, férias, vencimentos, turmas — a turma sem funcionário guardava a data verdadeira do treinamento de cada pessoa): histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `rh_shifts` | apagada inteira | — (escalas (a escala 12x36 e a virada do mês entregavam o setor e o deslocamento): histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_shift_templates` | fica (estrutura) | — | `name`, `color` |
-| `rh_vacations` | reescrita | `notes` (texto) | — |
-| `rh_requests` | reescrita | `subject` (texto_curto), `body` (texto), `response` (texto) | — |
+| `rh_vacations` | apagada inteira | — (férias: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
+| `rh_requests` | apagada inteira | — (solicitações ao RH: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_training_catalog` | fica (estrutura) | — | `title`, `description`, `category` |
-| `rh_training_records` | reescrita | `certificate_path` (arquivo), `notes` (texto), `title` (texto_curto) | — |
+| `rh_training_records` | apagada inteira | — (treinamentos feitos por cada pessoa: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_onboarding_templates` | fica (estrutura) | — | `name` |
 | `rh_onboarding_template_items` | fica (estrutura) | — | `title`, `description`, `responsible_role` |
-| `rh_onboarding_progress` | reescrita | `notes` (texto) | — |
+| `rh_onboarding_progress` | apagada inteira | — (integração de cada pessoa: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_rewards` | reescrita | `image_path` (arquivo) | `name`, `description` |
 | `rh_reward_redemptions` | apagada inteira | — (resgates de brindes pagos com as pontuações apagadas) | — |
 | `rh_surveys` | fica (estrutura) | — | `title`, `description` |
 | `rh_survey_questions` | fica (estrutura) | — | `question`, `options`, `help_text` |
-| `rh_survey_responses` | reescrita | `answer` (texto) | — |
-| `rh_survey_participations` | fica (estrutura) | — | — |
+| `rh_survey_responses` | apagada inteira | — (respostas de cada pessoa às pesquisas) | — |
+| `rh_survey_participations` | apagada inteira | — (quem respondeu cada pesquisa e quando) | — |
 
 **Regras:**
 
 - `nome`: nome trocado por 'Pessoa Fictícia <id>'
-- `nome_funcionario`: 'Funcionário Fictício <id>'
-- `nome_paciente`: 'Paciente Fictício <id>'
-- `nome_medico`: 'Médico Fictício <n>' (o mesmo nome vira o mesmo médico nas duas tabelas da CCIH)
-- `cpf_funcionario`: CPF fictício válido 000.XXX.XXX-XX (a partir de 000.000.1XX, longe do 000.000.0XX dos dados semeados: o padrão 000.000.0XX só tem 99 números; fictício do mesmo jeito, gerado do número interno)
-- `cpf_dependente`: CPF fictício válido 000.3XX.XXX-XX
-- `cpf_candidato`: CPF fictício válido 000.6XX.XXX-XX
+- `nome_funcionario`: 'Funcionário Fictício <número novo>' (os funcionários ganham número interno novo, sorteado)
+- `nome_medico`: 'Médico Fictício <id>' (a Busca Fonada é apagada: a lista de médicos fica só com nomes fictícios)
+- `cpf_funcionario`: CPF fictício válido 000.XXX.XXX-XX, gerado do número interno NOVO (sorteado), a partir de 000.000.1XX, longe do 000.000.0XX dos dados semeados (o padrão 000.000.0XX só tem 99 números)
 - `login`: conta de funcionário com login = CPF: o CPF fictício novo; administrador: 'admin' / 'admin<id>'; do Moodle: 'moodle<id>'; outras: 'usuario<id>'
 - `email`: '<prefixo><id>@teste.invalid' (domínio que não existe: nada é entregue)
 - `telefone`: '(00) 90000-<id>'
 - `texto`: '[removido na anonimização]'
 - `texto_curto`: rótulo genérico ('Registro anonimizado <id>')
-- `procedimento`: procedimento sorteado do catálogo da Busca Fonada (enf_procedimentos), com a mesma indicação de prótese
 - `html`: '<p>[conteúdo removido na anonimização]</p>'
 - `nulo`: NULL (vazio em coluna obrigatória)
 - `arquivo`: NULL, ou 'anonimizado/arquivo-removido' em coluna obrigatória
@@ -987,18 +983,14 @@ lista que o script usa; se o script mudar, gere de novo).
 - `ip`: NULL, ou '0.0.0.0' em coluna obrigatória
 - `senha`: hash da senha de teste (contas sem senha do portal continuam sem)
 - `segredo`: NULL (segredo do 2FA: a conta fica sem 2FA)
-- `registro`: 'REG-FICT-<id>' (número de conselho / CREA)
+- `registro`: 'REG-FICT-<id>' (número de conselho / CREA); no funcionário, só para quem ficou com sigla de conselho depois do embaralhamento
 - `endereco`: 'Rua Fictícia'
 - `numero`: '<id>'
 - `bairro`: 'Bairro Fictício'
 - `cidade`: 'Cidade Fictícia'
 - `uf`: 'SP'
 - `cep`: '00000-000'
-- `nascimento_adulto`: data fictícia entre 1970 e 2001, tirada do número interno (id); NÃO anda com o deslocamento da pessoa (andando, "data fictícia − data na cópia" entregava o deslocamento)
-- `nascimento_dependente`: data fictícia entre 2005 e 2020, tirada do número interno (id); NÃO anda com o deslocamento do funcionário
-- `salario`: valor fictício (1.500 a 6.375)
 - `id_moodle`: 900000 + id (continua "conta do Moodle", sem apontar para ninguém de lá)
-- `lote`: 'LOTE-ANON'
 - `json_lista_vazia`: '[]' (JSON com observações livres)
 - `diagrama_vazio`: diagrama vazio (os nós de um organograma têm nomes de pessoas)
 - `canal_nome`: 'Canal <id>'; o canal geral vira 'Geral' e as conversas diretas 'dm-<id>' (elas são achadas pelos membros, não pelo nome)
@@ -1007,37 +999,160 @@ lista que o script usa; se o script mudar, gere de novo).
 - `equipe_slug`: 'equipe-<id>'
 - `config`: só ficam as chaves EXATAS de configuração conhecidas, sem segredo e sem texto livre (lista CONFIG_MANTER); o resto sai e o sistema volta ao padrão
 
-**Tratamentos dos quase-identificadores** (além das regras por coluna):
+**Classes das colunas de data** (toda coluna de data de toda tabela que fica cai numa delas):
 
-- `datas_por_funcionario`: todas as datas de cada funcionário — a ficha (admissão, desligamento, afastamento, retorno, ASO...) e toda tabela com employee_id (vacinas e sorologias, férias, escalas, vencimentos, treinamentos, solicitações...), e as tabelas sem employee_id ligadas a uma delas por chave estrangeira (o histórico de renovação dos vencimentos) — andam para trás o mesmo número de dias, sorteado por pessoa (30 a 400): os intervalos ficam e nenhuma data fica igual à original; nas colunas com hora, a hora vira 00:00:00. Não andam: o nascimento fictício (regra própria) e as colunas de registro do sistema (registro_do_sistema)
-- `registro_do_sistema`: nas tabelas com datas deslocadas (ficha, tabelas do funcionário e as ligadas a elas, contas, cirurgias e tentativas), as colunas que o sistema grava sozinho — created_at, updated_at e toda coluna com DEFAULT CURRENT_TIMESTAMP ou ON UPDATE — viram o dia da anonimização (00:00:00), igual em todas as linhas: deslocadas com a pessoa, um cadastro em lote (a implantação) ou o ON UPDATE disparado pelas trocas daqui entregariam o deslocamento
-- `embaralhar_funcionarios`: cargo + setor + sigla do conselho (juntos), gênero e tipo de contrato são embaralhados entre os funcionários; as escalas e o perfil da conta acompanham o setor novo
-- `embaralhar_contas`: o vínculo conta ↔ funcionário é embaralhado (as permissões e os setores de documentos de uma conta revelam o papel da pessoa, então a ficha ligada a ela passa a ser outra); nas tabelas do funcionário, "quem fez" (created_by, approved_by...) vira a conta nova da própria pessoa quando era ela, ou fica vazio quando era outra
-- `datas_das_contas`: o último acesso de cada conta anda para trás um número de dias sorteado por conta (30 a 400), com a hora em 00:00:00; criação, alteração e troca de senha viram o dia da anonimização (registro_do_sistema)
-- `busca_fonada`: as datas de cada cirurgia (cirurgia, contatos de 30/60/90 dias, diagnóstico, tentativas de contato) andam para trás juntas, um número de dias sorteado por cirurgia (15 a 120); o procedimento é sorteado do catálogo; a numeração dos médicos fictícios é sorteada
-- `limite`: o deslocamento atrapalha reconhecer alguém pela tela, mas não torna a cópia anônima: quem tiver o banco e souber a data verdadeira de um evento comum a muitas pessoas (o fim da escala do mês, uma turma de treinamento, o dia D da campanha de vacina) estima o deslocamento delas com poucos dias de erro. A cópia continua sendo dado pessoal: banco só para a TI, testadores só pela tela
+- `ficha`: sorteada de novo, uma a uma, sem relação com a original (nascimento entre 1960 e 2002; admissão depois dos 18 anos e até 30 dias atrás; desligamento depois da admissão; ASO admissional = admissão; próximo ASO e validade do conselho no próximo ano e meio)
+- `nula`: vira NULL (o funcionário afastado volta a "ativo": o afastamento é dado de saúde)
+- `institucional`: fica como está: data da vida de um documento, chamado, plano, equipamento, comunicado ou pesquisa — nenhuma é evento de uma pessoa (o histórico pessoal saiu inteiro)
+- `neutra`: o dia da anonimização (00:00:00), igual em todas as linhas de todas as tabelas; NULL continua NULL. É o padrão: coluna de data que não está em DATAS (inclusive uma coluna nova) é neutra
 
-**Texto livre que fica — revisar à mão antes de liberar a cópia** (a prévia mostra quantas linhas têm texto em cada uma):
+Colunas que não são neutras (todas as outras colunas de data das tabelas que ficam são `neutra`):
 
+- `rh_employees`: `birth_date` (ficha), `admission_date` (ficha), `termination_date` (ficha), `council_expiry` (ficha), `aso_admissional_date` (ficha), `aso_next_date` (ficha), `leave_date` (nula), `return_date` (nula)
+- `doc_documents`: `approved_at` (institucional), `expiration_date` (institucional), `last_reviewed_at` (institucional), `next_review_date` (institucional), `ack_reset_at` (institucional)
+- `doc_document_versions`: `expiration_date` (institucional)
+- `doc_document_history`: `created_at` (institucional)
+- `doc_indicator_actions`: `due_date` (institucional), `completed_at` (institucional), `verified_at` (institucional)
+- `doc_indicator_data`: `reference_date` (institucional)
+- `man_equipment`: `acquisition_date` (institucional), `installation_date` (institucional), `deactivation_date` (institucional)
+- `man_equipment_calibrations`: `calibration_date` (institucional), `next_date` (institucional)
+- `man_maintenance_plans`: `last_executed` (institucional), `next_date` (institucional)
+- `man_service_orders`: `created_at` (institucional), `scheduled_date` (institucional), `started_at` (institucional), `completed_at` (institucional), `downtime_start` (institucional), `downtime_end` (institucional)
+- `man_os_history`: `created_at` (institucional)
+- `man_cleaning_executions`: `executed_at` (institucional)
+- `plan_plans`: `start_date` (institucional), `end_date` (institucional)
+- `plan_plan_items`: `start_date` (institucional), `due_date` (institucional), `completed_at` (institucional)
+- `plan_boards`: `sprint_start` (institucional), `archived_at` (institucional)
+- `plan_board_cards`: `due_date` (institucional), `completed_at` (institucional)
+- `rh_announcements`: `published_at` (institucional), `expires_at` (institucional), `emailed_at` (institucional), `notified_at` (institucional)
+- `rh_surveys`: `starts_at` (institucional), `ends_at` (institucional), `emailed_at` (institucional), `notified_at` (institucional)
+- `schema_migrations`: `applied_at` (institucional)
+
+**Tratamentos** (além das regras por coluna):
+
+- `historico_pessoal`: o histórico de cada pessoa sai inteiro (tabelas com o motivo "histórico de uma pessoa" no catálogo): vacinas e sorologias, pedidos de vacina, atestados e o rastro deles (registros da ficha, agenda, documentos da ficha), férias, escalas, agenda do RH, vencimentos e o histórico de renovação, treinamentos, dependentes, solicitações, integração, leituras de comunicados, respostas de pesquisa, candidatos, ciência de documentos, a Minha Área (eventos, notas, tarefas, solicitações, respostas de formulário) e a Busca Fonada (cirurgias e tentativas de contato). Nenhuma data de evento de uma pessoa fica na cópia
+- `datas`: toda coluna de data de toda tabela que fica tem uma classe (DATAS): ficha (sorteada de novo), nula, institucional ou — o padrão — neutra (o dia da anonimização, igual em todas as linhas de todas as tabelas). A troca das neutras é o último UPDATE de cada tabela e cita todas elas: nenhum ON UPDATE grava a hora de agora depois
+- `funcionarios`: número interno novo (permutação sorteada, não gravada; o CPF fictício e o nome saem do número novo); as datas da ficha sorteadas de novo, uma a uma; afastamento e retorno vazios e "afastado" vira "ativo"; cargo + setor + sigla do conselho embaralhados juntos, gênero e contrato embaralhados; número e validade do conselho seguem a sigla nova (sem sigla, sem número); "quem cadastrou" vira a conta da própria pessoa ou vazio
+- `embaralhar_contas`: o vínculo conta ↔ funcionário é embaralhado (as permissões e os setores de documentos de uma conta revelam o papel da pessoa, então a ficha ligada a ela passa a ser outra) e o perfil da conta acompanha o setor da ficha nova
+- `contas`: as contas mantêm o número interno: na cópia ele não leva a dado pessoal nenhum (a ficha ligada é outra, fictícia, e não há histórico); nome, login, e-mail, telefone, cargo/setor digitados, 2FA e senha são trocados; criação, alteração, troca de senha e último acesso viram o dia da anonimização
+- `limite`: fica o PAPEL de cada conta (grupos, permissões, setores de documentos e o que ela criou ou aprovou em documentos, chamados e planos, com as datas desse trabalho) e o texto livre institucional da lista "revise à mão". A cópia continua sendo tratada como dado pessoal: banco só para a TI, testadores só pela tela
+
+**Texto livre que fica — revisar à mão antes de liberar a cópia** (toda coluna "manter" que alguém digita na tela; a prévia mostra quantas linhas têm texto em cada uma):
+
+- `brand_themes.description`: dado institucional, não pessoal
+- `brand_themes.name`: dado institucional, não pessoal
+- `chat_channel_categories.name`: categoria de canais (organização do hospital)
+- `chat_custom_emojis.name`: nome do emoji (pode ser o apelido de um colega)
+- `doc_document_categories.description`: dado institucional, não pessoal
+- `doc_document_categories.name`: dado institucional, não pessoal
+- `doc_documents.category`: dado institucional, não pessoal
+- `doc_documents.document_code`: dado institucional, não pessoal
+- `doc_documents.issuing_body`: órgão emissor (institucional)
+- `doc_documents.legal_basis`: dado institucional, não pessoal
 - `doc_documents.title`: título do documento (pode citar paciente ou funcionário)
-- `doc_indicator_actions.title`: título do plano de ação do indicador
-- `intra_documents.title`: título do documento da Intranet
-- `intra_document_versions.title`: título nas versões da Intranet
-- `intra_layouts.header_html`: cabeçalho do papel timbrado (pode citar o responsável técnico)
+- `doc_hospitals.address`: dado institucional, não pessoal
+- `doc_hospitals.cnpj`: CNPJ do hospital (pessoa jurídica)
+- `doc_hospitals.name`: dado institucional, não pessoal
+- `doc_hospitals.phone`: telefone do hospital
+- `doc_indicator_actions.title`: dado institucional, não pessoal
+- `doc_indicator_variables.code`: dado institucional, não pessoal
+- `doc_indicator_variables.label`: dado institucional, não pessoal
+- `doc_indicator_variables.unit`: dado institucional, não pessoal
+- `doc_indicators.accreditation`: dado institucional, não pessoal
+- `doc_indicators.benchmark_source`: dado institucional, não pessoal
+- `doc_indicators.category`: dado institucional, não pessoal
+- `doc_indicators.description`: dado institucional, não pessoal
+- `doc_indicators.formula`: dado institucional, não pessoal
+- `doc_indicators.goal`: dado institucional, não pessoal
+- `doc_indicators.name`: dado institucional, não pessoal
+- `doc_indicators.unit`: dado institucional, não pessoal
+- `doc_indicators.variables`: dado institucional, não pessoal
+- `doc_sectors.code`: dado institucional, não pessoal
+- `doc_sectors.description`: dado institucional, não pessoal
+- `doc_sectors.name`: dado institucional, não pessoal
+- `enf_procedimentos.nome`: catálogo de procedimentos da Busca Fonada
+- `intra_document_versions.title`: dado institucional, não pessoal
+- `intra_documents.title`: dado institucional, não pessoal
+- `intra_layouts.background_path`: fundo do papel timbrado (institucional)
+- `intra_layouts.cover_background_path`: fundo da capa (institucional)
+- `intra_layouts.cover_html`: modelo de capa (institucional)
+- `intra_layouts.description`: dado institucional, não pessoal
 - `intra_layouts.footer_html`: rodapé do papel timbrado
-- `intra_layouts.cover_html`: modelo de capa
-- `man_equipment.description`: descrição do equipamento
-- `man_maintenance_plans.title`: título do plano de manutenção
-- `man_maintenance_plans.description`: descrição do plano de manutenção
-- `meu_formularios.titulo`: título do formulário
+- `intra_layouts.header_html`: cabeçalho do papel timbrado (pode citar o responsável técnico)
+- `intra_layouts.logo_path`: logo do hospital (institucional)
+- `intra_layouts.name`: dado institucional, não pessoal
+- `man_cleaning_schedules.checklist_items`: dado institucional, não pessoal
+- `man_cleaning_schedules.instructions`: instruções de limpeza (podem citar paciente em isolamento)
+- `man_cleaning_schedules.title`: dado institucional, não pessoal
+- `man_equipment.asset_code`: dado institucional, não pessoal
+- `man_equipment.code`: dado institucional, não pessoal
+- `man_equipment.description`: dado institucional, não pessoal
+- `man_equipment.manufacturer`: dado institucional, não pessoal
+- `man_equipment.model`: dado institucional, não pessoal
+- `man_equipment.name`: dado institucional, não pessoal
+- `man_equipment.serial_number`: número de série do equipamento
+- `man_equipment_calibrations.responsible_body`: empresa calibradora (pessoa jurídica)
+- `man_equipment_categories.description`: dado institucional, não pessoal
+- `man_equipment_categories.name`: dado institucional, não pessoal
+- `man_hospitals.address`: dado institucional, não pessoal
+- `man_hospitals.city`: dado institucional, não pessoal
+- `man_hospitals.cnpj`: CNPJ (pessoa jurídica)
+- `man_hospitals.name`: dado institucional, não pessoal
+- `man_hospitals.phone`: telefone do hospital
+- `man_hospitals.state`: dado institucional, não pessoal
+- `man_inspection_routes.description`: dado institucional, não pessoal
+- `man_inspection_routes.locations`: dado institucional, não pessoal
+- `man_inspection_routes.title`: dado institucional, não pessoal
+- `man_maintenance_plans.description`: dado institucional, não pessoal
+- `man_maintenance_plans.title`: dado institucional, não pessoal
+- `man_os_checklists.items`: dado institucional, não pessoal
+- `man_os_checklists.title`: dado institucional, não pessoal
+- `man_parts.code`: dado institucional, não pessoal
+- `man_parts.description`: dado institucional, não pessoal
+- `man_parts.location`: dado institucional, não pessoal
+- `man_parts.name`: dado institucional, não pessoal
+- `man_parts.supplier`: fornecedor (pessoa jurídica)
+- `man_parts.unit`: dado institucional, não pessoal
+- `man_qr_locations.description`: dado institucional, não pessoal
+- `man_qr_locations.name`: dado institucional, não pessoal
+- `man_sectors.description`: dado institucional, não pessoal
+- `man_sectors.name`: dado institucional, não pessoal
+- `man_technicians.specialty`: dado institucional, não pessoal
+- `meu_formulario_campos.ajuda`: texto de ajuda da pergunta
+- `meu_formulario_campos.opcoes`: opções da pergunta
 - `meu_formulario_campos.rotulo`: pergunta do formulário
-- `plan_plans.title`: título do plano
-- `plan_plan_items.title`: título da ação do plano
-- `plan_plan_items.where_text`: "onde" da ação do plano
-- `plan_boards.name`: nome do quadro kanban
-- `plan_diagrams.title`: título do diagrama
-- `plan_diagram_versions.title`: título nas versões do diagrama
-- `user_groups.name`: nome do grupo de permissões
-- `user_groups.description`: descrição do grupo de permissões
+- `meu_formularios.titulo`: nome do formulário
+- `plan_board_columns.name`: coluna do kanban (costuma ter o nome de quem faz)
+- `plan_boards.name`: dado institucional, não pessoal
+- `plan_diagram_versions.title`: dado institucional, não pessoal
+- `plan_diagrams.title`: dado institucional, não pessoal
+- `plan_plan_items.indicator`: dado institucional, não pessoal
+- `plan_plan_items.title`: dado institucional, não pessoal
+- `plan_plan_items.where_text`: dado institucional, não pessoal
+- `plan_plans.sector`: dado institucional, não pessoal
+- `plan_plans.title`: dado institucional, não pessoal
+- `rh_departments.description`: dado institucional, não pessoal
+- `rh_departments.name`: dado institucional, não pessoal
+- `rh_job_positions.description`: dado institucional, não pessoal
+- `rh_job_positions.title`: dado institucional, não pessoal
+- `rh_onboarding_template_items.description`: dado institucional, não pessoal
+- `rh_onboarding_template_items.responsible_role`: dado institucional, não pessoal
+- `rh_onboarding_template_items.title`: dado institucional, não pessoal
+- `rh_onboarding_templates.name`: dado institucional, não pessoal
+- `rh_recruitment_jobs.description`: dado institucional, não pessoal
+- `rh_recruitment_jobs.requirements`: dado institucional, não pessoal
+- `rh_recruitment_jobs.title`: dado institucional, não pessoal
+- `rh_recruitment_steps.description`: dado institucional, não pessoal
+- `rh_recruitment_steps.name`: dado institucional, não pessoal
+- `rh_rewards.description`: dado institucional, não pessoal
+- `rh_rewards.name`: dado institucional, não pessoal
+- `rh_survey_questions.help_text`: ajuda da pergunta
+- `rh_survey_questions.options`: opções da pergunta
+- `rh_survey_questions.question`: pergunta da pesquisa
+- `rh_surveys.description`: dado institucional, não pessoal
+- `rh_surveys.title`: dado institucional, não pessoal
+- `rh_training_catalog.category`: dado institucional, não pessoal
+- `rh_training_catalog.description`: dado institucional, não pessoal
+- `rh_training_catalog.title`: dado institucional, não pessoal
 
 **Configurações que ficam** (só estas chaves exatas; todas as outras saem e o sistema volta ao padrão): em `settings`, `brand.name`, `brand.short_name`, `brand.logo`, `brand.logo_light`, `brand.favicon`, `brand.login_bg`, `brand.primary`, `brand.accent`, `brand.topbar_style`, `brand.topbar_bg`, `brand.sidebar_bg`, `brand.sidebar_text`, `brand.body_bg`, `brand.font`, `brand.radius`, `brand.density`, `brand.sidebar_width`, `brand.topbar_height`, `brand.font_size`, `brand.shadow`, `brand.sidebar_mode`, `brand.success`, `brand.warning`, `brand.danger`, `brand.info`, `brand.theme_mode`, `brand.theme_toggle`, `brand.dark_body_bg`, `brand.dark_sidebar_bg`, `brand.dark_primary`, `brand.home_greeting`, `brand.home_layout`, `brand.home_columns`, `brand.home_show_desc`, `brand.home_show_icons`, `brand.home_message_tone`, `brand.login_layout`, `brand.login_card_width`, `brand.preset`, `brand.theme_id`, `backup.keep_daily`, `backup.keep_weekly`, `backup.keep_monthly`, `backup.max_mb`, `backup.schedule_enabled`, `backup.schedule_files`, `backup.schedule_hour`, `backup.schedule_minute`, `cleanup.enabled`, `cleanup.last_run_at`, `cleanup.last_run_count`, `cleanup.audit_days`, `cleanup.notifications_days`, `cleanup.mail_queue_days`, `cleanup.mail_tests_days`, `cleanup.login_attempts_days`, `cleanup.password_resets_days`, `cleanup.doc_history_days`, `cleanup.logs_days`, `cleanup.backup_tmp_days`, `chat.delete_window_seconds`, `chat.moderator_bypass_delete_window`, `cron.last_run_at`, `cron.sem_isolamento`, `default_hospital_id`, `org_name`, `enf.questionario_exige_todas`, `enf.resultados_encerram`, `ia.modelo`, `ia.teto_centavos`, `notifications.poll_active`, `notifications.poll_idle`, `security.force_https`, `security.hsts_seconds`, `security.hsts_subdomains`, `security.session_epoch`, `seguranca.docroot`, `restauracao.ambiente`, `ambiente.testes`, `ambiente.copia_anonimizavel`, `ambiente.anonimizado_em` e as chaves da identidade visual por unidade que casam com `/^brand\.unit\.\d+\.(name|short_name|logo|logo_light|favicon|primary|accent)$/`; em `chat_settings`, `max_upload_size`, `default_channel`, `delete_window_seconds`, `moderator_bypass`; em `doc_system_settings`, nenhuma.
