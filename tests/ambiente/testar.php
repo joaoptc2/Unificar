@@ -46,27 +46,32 @@
  *   --frozen-lockfile --offline); sem ele, FALHA (para não passar sem rodar,
  *   tire "navegador" do --so de propósito).
  *   ANONIMIZADOR — recusa o banco do portal e banco sem a marca de cópia; o
- *   catálogo cobre TODA coluna de texto de TODA tabela do esquema; numa cópia
+ *   catálogo cobre TODA coluna de texto de TODA tabela do esquema; a lista
+ *   "revise à mão" cobre TODA coluna "manter" digitada; toda coluna de data
+ *   das tabelas que ficam tem uma classe (DATAS ou, por padrão, neutra) e toda
+ *   coluna com ON UPDATE é neutra; toda tabela com employee_id (menos o
+ *   vínculo da conta), a Busca Fonada e a Minha Área saem inteiras; numa cópia
  *   do banco semeado com um valor MARCADO em TODAS as colunas de texto de
  *   TODAS as tabelas (uma linha nova por tabela, sem olhar o catálogo —
  *   inclusive denúncias, chat e auditoria), a prévia não grava nada nem
  *   mostra valor, e depois do --aplicar as colunas onde sobrou valor marcado
  *   são EXATAMENTE as da lista revisada e congelada aqui (MANTER_REVISADO);
- *   nem CPF, nome ou nascimento semeados sobram; as datas de cada funcionário
- *   andam todas o mesmo tanto (intervalos mantidos) e nenhuma fica igual —
- *   conferido em TODA coluna de data das tabelas com datas deslocadas, sem
- *   exceção: anda com a pessoa (e a hora vira 00:00:00), é de registro do
- *   sistema e vira o dia da anonimização, ou é o nascimento fictício, que não
- *   anda; com a cópia "envelhecida" como a da produção (cadastro em lote na
- *   implantação, dependentes, histórico de renovação), um ATACANTE que só tem
- *   a cópia e o script não recupera nenhuma data original pelos caminhos
- *   conhecidos (nascimento, nascimento do dependente, updated_at/ON UPDATE,
- *   colunas de registro, cadastro em lote, tabela ligada por chave estrangeira);
- *   cargo/setor, gênero e contrato são embaralhados; atestados, advertências,
- *   elogios, pontuações e salários saem; a Busca Fonada tem datas deslocadas
- *   e procedimento trocado; configurações: só chaves exatas conhecidas (uma
- *   chave desconhecida sob cada prefixo antigo sai); senhas = senha de teste;
- *   tabela nova com dado pessoal faz recusar.
+ *   nem CPF, nome ou nascimento semeados sobram; cada coluna de data saiu como
+ *   a classe manda (neutras com UM só valor em todas as tabelas, mesmo com a
+ *   cópia "envelhecida" como a da produção: cadastro em lote, contas e
+ *   concessões no passado); a ficha tem número interno novo, datas sorteadas
+ *   e conselho coerente; o ATACANTE (tests/ambiente/atacante.php) lê só a
+ *   cópia de um histórico fictício de três anos gravado no ritmo da produção
+ *   e não recupera nenhuma data original nem fato de saúde por nenhum dos
+ *   caminhos já demonstrados (turmas, ordem dos ids da agenda, calendário,
+ *   escala, criação da conta, colunas de registro, nascimento e dependente
+ *   tirados do id, tabela ligada, comparação por id, rastro dos atestados,
+ *   papel pela escala e pelo conselho) — e o controle positivo (o
+ *   deslocamento da versão reprovada) mostra que o atacante recupera quando
+ *   há o que recuperar; cargo/setor/conselho, gênero e contrato são
+ *   embaralhados; configurações: só chaves exatas conhecidas; senhas = senha
+ *   de teste; tabela nova com dado pessoal, coluna de texto nova e tabela que
+ *   fica com employee_id fazem recusar.
  */
 
 declare(strict_types=1);
@@ -812,7 +817,6 @@ const MANTER_REVISADO = [
     'chat_channel_categories' => 'name',
     'chat_custom_emojis' => 'name',
     'chat_teams' => 'color',
-    'doc_document_acknowledgments' => 'document_status',
     'doc_document_categories' => 'description icon name',
     'doc_document_history' => 'event from_status summary to_status',
     'doc_document_versions' => 'file_type font_family font_size mime_type',
@@ -822,9 +826,7 @@ const MANTER_REVISADO = [
     'doc_indicator_variables' => 'code label unit',
     'doc_indicators' => 'accreditation benchmark_source category description formula goal name template_slug unit variables',
     'doc_sectors' => 'code description name',
-    'enf_cirurgias' => 'contato60_resultado contato90_resultado contato_resultado',
     'enf_procedimentos' => 'nome',
-    'enf_tentativas' => 'resultado',
     'intra_document_versions' => 'font_family font_size title',
     'intra_documents' => 'font_family font_size title',
     'intra_layouts' => 'background_path cover_background_path cover_html custom_css default_font default_font_size description font_sizes fonts footer_html header_html logo_path name page_size',
@@ -844,11 +846,8 @@ const MANTER_REVISADO = [
     'man_sectors' => 'description name',
     'man_service_orders' => 'checklist_checked os_number',
     'man_technicians' => 'specialty',
-    'meu_eventos' => 'cor',
     'meu_formulario_campos' => 'ajuda opcoes rotulo',
     'meu_formularios' => 'titulo',
-    'meu_notas' => 'cor',
-    'meu_tarefas' => 'origem',
     'modules' => 'custom_icon icon label name slug',
     'permission_grants' => 'module_slug perm_key',
     'plan_board_cards' => 'color labels',
@@ -859,9 +858,7 @@ const MANTER_REVISADO = [
     'plan_plan_items' => 'indicator title where_text',
     'plan_plans' => 'sector title',
     'plan_templates' => 'data description icon name',
-    'rh_candidates' => 'area',
     'rh_departments' => 'description name',
-    'rh_employee_vaccines' => 'dose_label manufacturer result',
     'rh_employees' => 'regional_council',
     'rh_job_positions' => 'description title',
     'rh_onboarding_template_items' => 'description responsible_role title',
@@ -869,7 +866,6 @@ const MANTER_REVISADO = [
     'rh_recruitment_jobs' => 'description requirements title',
     'rh_recruitment_steps' => 'description name',
     'rh_rewards' => 'description name',
-    'rh_schedules' => 'color',
     'rh_shift_templates' => 'color name',
     'rh_survey_questions' => 'help_text options question',
     'rh_surveys' => 'description title',
@@ -963,6 +959,77 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     }));
     ok(($cat['revisar_a_mao'] ?? []) !== [] && $revisarErrado === [], 'a lista "revisar à mão" só cita colunas que ficam (manter)'
         . ($revisarErrado ? ': ' . implode(', ', $revisarErrado) : ''));
+    // A lista "revise à mão" cobre TODA coluna "manter" digitada: o que não é
+    // estrutura, código do sistema nem resumo (conferido aqui com os textos
+    // dos três motivos, sem usar a função do script). As 10 colunas de texto
+    // digitado que a verificação seguranca-lgpd-10 achou fora da lista têm de
+    // estar nela.
+    $motivosSistema = ['estrutura/configuração do sistema', 'código, situação ou rótulo gravado pelo sistema', 'resumo (hash) que não revela o conteúdo'];
+    $digitadas = [];
+    foreach ($cat['tabelas'] ?? [] as $t => $def) {
+        foreach ($def['manter'] ?? [] as $col => $motivo) {
+            if (!in_array($motivo, $motivosSistema, true)) {
+                $digitadas[] = "{$t}.{$col}";
+            }
+        }
+    }
+    $foraDaLista = array_values(array_diff($digitadas, array_keys($cat['revisar_a_mao'] ?? [])));
+    $achadas10 = ['plan_board_columns.name', 'chat_custom_emojis.name', 'chat_channel_categories.name', 'rh_job_positions.description',
+        'rh_onboarding_template_items.responsible_role', 'man_cleaning_schedules.instructions', 'meu_formulario_campos.ajuda',
+        'meu_formulario_campos.opcoes', 'rh_survey_questions.options', 'doc_indicators.description'];
+    $faltam10 = array_values(array_diff($achadas10, array_keys($cat['revisar_a_mao'] ?? [])));
+    ok($digitadas !== [] && $foraDaLista === [] && $faltam10 === [], 'a lista "revisar à mão" cobre TODA coluna "manter" digitada (' . count($digitadas) . ') e as 10 achadas fora dela'
+        . ($foraDaLista ? ' — fora: ' . implode(', ', $foraDaLista) : '') . ($faltam10 ? ' — faltam: ' . implode(', ', $faltam10) : ''));
+
+    // Datas: toda entrada de DATAS existe e tem classe válida; toda coluna com
+    // ON UPDATE das tabelas que ficam é 'neutra' (o último UPDATE do script a
+    // cita); o histórico pessoal (toda tabela com employee_id, menos o vínculo
+    // da conta) sai inteiro.
+    $classesValidas = array_keys($cat['classes_data'] ?? []);
+    $datasRuins = [];
+    foreach ($cat['datas'] ?? [] as $t => $cs) {
+        foreach ($cs as $col => $classe) {
+            if (!isset($todas[$t][$col]) || !in_array($todas[$t][$col]['d'], ['date', 'datetime', 'timestamp', 'time', 'year'], true)
+                || !in_array($classe, $classesValidas, true) || isset($cat['tabelas'][$t]['apagar'])) {
+                $datasRuins[] = "{$t}.{$col}={$classe}";
+            }
+        }
+    }
+    ok($classesValidas === ['ficha', 'nula', 'institucional', 'neutra'] && $datasRuins === [],
+        'toda coluna citada em DATAS existe, é de data, está numa tabela que fica e tem classe válida' . ($datasRuins ? ': ' . implode(', ', $datasRuins) : ''));
+    $onUpdNaoNeutro = [];
+    $nDatasFicam = 0;
+    foreach ($todas as $t => $cc) {
+        if (!isset($cat['tabelas'][$t]) || isset($cat['tabelas'][$t]['apagar'])) {
+            continue;
+        }
+        foreach ($cc as $col => $i) {
+            if (in_array($i['d'], ['date', 'datetime', 'timestamp', 'time', 'year'], true)) {
+                $nDatasFicam++;
+                if (stripos((string) $i['x'], 'on update') !== false && ($cat['datas'][$t][$col] ?? 'neutra') !== 'neutra') {
+                    $onUpdNaoNeutro[] = "{$t}.{$col}";
+                }
+            }
+        }
+    }
+    ok($nDatasFicam >= 100 && $onUpdNaoNeutro === [], "as {$nDatasFicam} colunas de data das tabelas que ficam têm classe (DATAS ou 'neutra'); toda coluna com ON UPDATE é neutra"
+        . ($onUpdNaoNeutro ? ' — não: ' . implode(', ', $onUpdNaoNeutro) : ''));
+    $historicoQueFica = [];
+    foreach ($todas as $t => $cc) {
+        if (isset($cc['employee_id']) && $t !== 'rh_user_profile' && !isset($cat['tabelas'][$t]['apagar'])) {
+            $historicoQueFica[] = $t;
+        }
+    }
+    foreach (['enf_cirurgias', 'enf_tentativas', 'meu_eventos', 'meu_notas', 'meu_tarefas', 'meu_solicitacoes', 'meu_formulario_respostas',
+              'rh_candidates', 'rh_candidate_progress', 'rh_announcement_reads', 'doc_document_acknowledgments', 'rh_survey_responses',
+              'rh_survey_participations', 'rh_expiration_history', 'rh_employee_dependents'] as $t) {
+        if (!isset($cat['tabelas'][$t]['apagar'])) {
+            $historicoQueFica[] = $t;
+        }
+    }
+    ok($historicoQueFica === [], 'o histórico pessoal sai inteiro: toda tabela com employee_id (menos o vínculo da conta), a Busca Fonada, a Minha Área, candidatos, leituras, ciências e respostas'
+        . ($historicoQueFica ? ' — ficam: ' . implode(', ', $historicoQueFica) : ''));
+
     $chavesCfg = $cat['config_manter']['settings']['chaves'] ?? [];
     $prefixoNaLista = array_filter($chavesCfg, fn ($k) => str_ends_with((string) $k, '.') || str_ends_with((string) $k, '_'));
     ok($chavesCfg !== [] && $prefixoNaLista === [], 'configurações que ficam: só chaves exatas (nenhum prefixo)' . ($prefixoNaLista ? ': ' . implode(', ', $prefixoNaLista) : ''));
@@ -1119,42 +1186,22 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
 
     // A cópia "envelhecida" como uma da produção (o semeado tem tudo "agora"):
     // funcionários cadastrados em LOTE na implantação (o mesmo instante para
-    // todos), contas e linhas das tabelas do funcionário criadas e alteradas no
-    // passado com a mesma hora do dia (como uma rodada do cron), dependentes e
-    // o histórico de renovação de cada vencimento (a validade nova é a atual).
-    // updated_at vai sempre citado: sem isso o ON UPDATE gravaria "agora".
+    // todos), contas criadas e alteradas no passado com a mesma hora do dia
+    // (como uma rodada do cron), concessões de módulo e grupos no dia em que a
+    // conta nasceu, e documentos com datas de vida institucionais. updated_at
+    // vai sempre citado: sem isso o ON UPDATE gravaria "agora".
     $IMPLANTACAO = '2023-03-01 14:22:05';
     $srv->exec("UPDATE `{$COPIA}`.rh_employees SET created_at = '{$IMPLANTACAO}', updated_at = TIMESTAMP(DATE('2024-05-10') + INTERVAL (id % 90) DAY, '10:11:12')");
     $srv->exec("UPDATE `{$COPIA}`.users SET created_at = TIMESTAMP(DATE('2023-03-01') + INTERVAL (id % 90) DAY, '08:00:00'),
-                                           updated_at = TIMESTAMP(DATE('2024-06-01') + INTERVAL (id % 90) DAY, '09:30:00')");
-    $srv->exec("UPDATE `{$COPIA}`.enf_cirurgias SET created_at = TIMESTAMP(data_cirurgia + INTERVAL 1 DAY, '08:05:00'),
-                                                   updated_at = TIMESTAMP(data_cirurgia + INTERVAL 2 DAY, '16:00:00')");
-    $insDep = $srv->prepare("INSERT INTO `{$COPIA}`.rh_employee_dependents (employee_id, full_name, birth_date, relationship) VALUES (?, ?, ?, 'filho')");
-    foreach ($srv->query("SELECT id FROM `{$COPIA}`.rh_employees ORDER BY id LIMIT 3")->fetchAll(PDO::FETCH_COLUMN) as $k => $eid) {
-        $insDep->execute([$eid, 'Dependente Fictício ' . ($k + 1), date('Y-m-d', strtotime('2012-06-01 +' . (40 * $k) . ' days'))]);
-    }
-    $srv->exec("INSERT INTO `{$COPIA}`.rh_expiration_history (expiration_id, old_expiry_date, new_expiry_date, notes, created_at)
-                SELECT id, expiry_date - INTERVAL 12 MONTH, expiry_date, 'Renovação fictícia', TIMESTAMP(expiry_date - INTERVAL 12 MONTH, '15:00:00')
-                  FROM `{$COPIA}`.rh_expirations WHERE employee_id IS NOT NULL");
-    foreach (colunas_texto($COPIA) as $t => $cc) {
-        if ($t === 'rh_employees' || !isset($cc['employee_id'], $cc['id'])) {
-            continue;
-        }
-        $setsEnv = [];
-        if (isset($cc['created_at'])) {
-            $setsEnv[] = "created_at = TIMESTAMP(DATE('2024-01-15') + INTERVAL (id % 30) DAY, '07:00:03')";
-        }
-        if (isset($cc['updated_at'])) {
-            $setsEnv[] = "updated_at = TIMESTAMP(DATE('2024-02-20') + INTERVAL (id % 30) DAY, '07:00:04')";
-        }
-        if ($setsEnv) {
-            $srv->exec("UPDATE `{$COPIA}`.`{$t}` SET " . implode(', ', $setsEnv));
-        }
-    }
-    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employee_dependents WHERE full_name LIKE 'Dependente Fictício %'")->fetchColumn() === 3
-        && (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_expiration_history WHERE notes = 'Renovação fictícia'")->fetchColumn() >= 3
-        && (int) $srv->query("SELECT COUNT(DISTINCT created_at) FROM `{$COPIA}`.rh_employees")->fetchColumn() === 1,
-        'cópia envelhecida como a da produção: cadastro em lote na implantação, 3 dependentes, histórico de renovação dos vencimentos');
+                                           updated_at = TIMESTAMP(DATE('2024-06-01') + INTERVAL (id % 90) DAY, '09:30:00'),
+                                           last_login_at = TIMESTAMP(DATE('2024-07-01') + INTERVAL (id % 90) DAY, '07:45:00')");
+    $srv->exec("UPDATE `{$COPIA}`.user_module_access a JOIN `{$COPIA}`.users u ON u.id = a.user_id SET a.granted_at = u.created_at");
+    $srv->exec("UPDATE `{$COPIA}`.user_group_members m JOIN `{$COPIA}`.users u ON u.id = m.user_id SET m.added_at = u.created_at");
+    $srv->exec("UPDATE `{$COPIA}`.doc_documents SET created_at = TIMESTAMP(DATE('2022-01-10') + INTERVAL (id % 50) DAY, '11:00:00'),
+                                                   updated_at = TIMESTAMP(DATE('2022-03-10') + INTERVAL (id % 50) DAY, '11:30:00')");
+    ok((int) $srv->query("SELECT COUNT(DISTINCT created_at) FROM `{$COPIA}`.rh_employees")->fetchColumn() === 1
+        && (int) $srv->query("SELECT COUNT(DISTINCT DATE(granted_at)) FROM `{$COPIA}`.user_module_access")->fetchColumn() >= 1,
+        'cópia envelhecida como a da produção: cadastro em lote na implantação, contas e concessões no passado');
     $sensiveis = ['rh_complaints', 'rh_complaint_messages', 'chat_messages', 'audit_log'];
     $antesSens = array_map(fn ($t) => (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn(), $sensiveis);
     ok(min($antesSens) >= 1, 'antes: denúncias, mensagens das denúncias, chat e auditoria TÊM linhas marcadas (a conferência de "vazios" não passa vazia)');
@@ -1216,13 +1263,12 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
         return $v;
     };
     $tuplasAntes = $multiconjunto("SELECT CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-'), IFNULL(regional_council, '-')) FROM `{$COPIA}`.rh_employees");
-    $tuplaPorIdAntes = $srv->query("SELECT id, CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-')) FROM `{$COPIA}`.rh_employees")->fetchAll(PDO::FETCH_KEY_PAIR);
     $generosAntes = $multiconjunto("SELECT IFNULL(gender, '-') FROM `{$COPIA}`.rh_employees");
     $contratosAntes = $multiconjunto("SELECT IFNULL(contract_type, '-') FROM `{$COPIA}`.rh_employees");
     $vinculosAntes = $multiconjunto("SELECT employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL");
     $vinculoPorContaAntes = $srv->query("SELECT user_id, employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL")->fetchAll(PDO::FETCH_KEY_PAIR);
-    $apagadas = ['rh_medical_certificates', 'rh_warnings', 'rh_employee_compliments', 'rh_employee_scores', 'rh_salary_history',
-                 'rh_reward_redemptions', 'rh_digital_signatures'];
+    // Tabelas que saem inteiras (o histórico pessoal e o que já saía): todas têm a linha marcada antes.
+    $apagadas = array_keys(array_filter($cat['tabelas'] ?? [], fn ($d) => isset($d['apagar'])));
     $antesApagadas = array_map(fn ($t) => (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn(), $apagadas);
 
     secao('Anonimizador: prévia e --aplicar');
@@ -1251,7 +1297,8 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     ok($vazou === [], '--aplicar não mostra nenhum valor');
     ok(str_contains($out, 'CPFs da cópia são fictícios') && str_contains($out, 'fora do padrão 000.000.0XX'),
         'o resultado avisa que os CPFs da cópia são fictícios, embora fora do padrão 000.000.0XX do banco fictício');
-    ok(str_contains($out, 'continua sendo dado pessoal'), 'o resultado diz o limite: a cópia continua sendo dado pessoal');
+    ok(str_contains($out, 'continua sendo tratada como dado pessoal'), 'o resultado diz o limite: a cópia continua sendo tratada como dado pessoal');
+    ok(str_contains($out, 'histórico pessoal') && str_contains($out, 'saiu inteiro'), 'o resultado diz que o histórico pessoal saiu inteiro');
 
     $depois = $varrer($COPIA);
     $revisado = [];
@@ -1288,174 +1335,181 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     $nascIguais = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employees c JOIN `{$SEM}`.rh_employees s ON s.id = c.id WHERE c.birth_date = s.birth_date")->fetchColumn();
     ok($nascIguais === 0, 'nenhuma data de nascimento ficou igual');
 
-    secao('Anonimizador: quase-identificadores (os colegas não reconhecem a pessoa)');
-    $off = $srv->query("SELECT c.id, DATEDIFF(c.admission_date, o.admission_date) FROM `{$COPIA}`.rh_employees c JOIN `{$ORIG}`.rh_employees o ON o.id = c.id")->fetchAll(PDO::FETCH_KEY_PAIR);
-    $foraFaixa = array_filter($off, fn ($d) => $d > -30 || $d < -400);
-    $nOrig = (int) $srv->query("SELECT COUNT(*) FROM `{$ORIG}`.rh_employees")->fetchColumn();
-    ok(count($off) === $nOrig && $foraFaixa === [], "admissão de cada um dos {$nOrig} funcionário(s) andou de 30 a 400 dias para trás (nenhuma igual à original)");
-    ok(count(array_unique($off)) > 1, 'o deslocamento é sorteado por pessoa (não é o mesmo para todos)');
-    $srv->exec("DROP TEMPORARY TABLE IF EXISTS `{$ORIG}`.teste_desloc");
-    $srv->exec("CREATE TEMPORARY TABLE `{$ORIG}`.teste_desloc (id INT UNSIGNED PRIMARY KEY, d INT NOT NULL)");
-    foreach ($off as $id => $d) {
-        $srv->exec("INSERT INTO `{$ORIG}`.teste_desloc VALUES (" . (int) $id . ', ' . (int) $d . ')');
-    }
+    secao('Anonimizador: toda coluna de data de toda tabela que fica tem uma classe');
     $anonEm = (string) $srv->query("SELECT setting_value FROM `{$COPIA}`.settings WHERE setting_key = 'ambiente.anonimizado_em'")->fetchColumn();
     $NEUTRO = $anonEm . ' 00:00:00';
-    // Como chegar ao funcionário de cada tabela com datas deslocadas: a ficha,
-    // as tabelas com employee_id e as SEM employee_id ligadas por chave
-    // estrangeira a uma delas (a pessoa da linha referenciada).
-    $colsCopia = colunas_texto($COPIA);
-    $caminho = [];   // tabela => [junção extra, expressão do id do funcionário]
-    foreach ($colsCopia as $t => $cc) {
-        if ($t === 'rh_employees') {
-            $caminho[$t] = ['', 'c.`id`'];
-        } elseif (isset($cc['employee_id']) && $t !== 'rh_user_profile' && !isset($cat['tabelas'][$t]['apagar'])) {
-            $caminho[$t] = ['', 'c.`employee_id`'];
-        }
-    }
-    foreach ($srv->query("SELECT table_name t, column_name c, referenced_table_name r, referenced_column_name rc FROM information_schema.key_column_usage
-                           WHERE table_schema = '{$COPIA}' AND referenced_table_name IS NOT NULL ORDER BY 1, 2")->fetchAll() as $fk) {
-        $fk = array_change_key_case($fk, CASE_LOWER);
-        if (!isset($caminho[$fk['t']]) && isset($caminho[$fk['r']]) && !isset($cat['tabelas'][$fk['t']]['apagar'])
-            && !in_array($fk['t'], ['users', 'enf_cirurgias', 'enf_tentativas', 'rh_user_profile'], true) && isset($colsCopia[$fk['t']]['id'])) {
-            $caminho[$fk['t']] = ["JOIN `{$COPIA}`.`{$fk['r']}` ref ON ref.`{$fk['rc']}` = c.`{$fk['c']}`",
-                $fk['r'] === 'rh_employees' ? 'ref.`id`' : 'ref.`employee_id`'];
-        }
-    }
-    $formulaNasc = ['nascimento_adulto' => "DATE_ADD('1970-01-01', INTERVAL (c.id * 97) % 11680 DAY)",
-                    'nascimento_dependente' => "DATE_ADD('2005-01-01', INTERVAL (c.id * 53) % 5840 DAY)"];
-    $ehRegistro = fn (array $i) => stripos((string) ($i['dflt'] ?? ''), 'current_timestamp') === 0 || stripos((string) $i['x'], 'on update') !== false;
-    // TODA coluna de data dessas tabelas (sem exceção) cai num dos três casos:
-    //   1. anda o deslocamento da pessoa (os intervalos ficam) e, com hora, fica em 00:00:00;
-    //   2. é de registro do sistema (created_at, updated_at...): o dia da anonimização, igual em todas as linhas;
-    //   3. é o nascimento fictício: o da regra, só do id, sem andar com a pessoa.
-    $conferidas = 0;
-    $erradas = [];
-    $porTipo = ['anda' => 0, 'registro' => 0, 'nascimento' => 0];
-    foreach ($caminho as $t => [$junta, $func]) {
-        foreach ($colsCopia[$t] as $col => $i) {
-            if (!in_array($i['d'], ['date', 'datetime', 'timestamp'], true)) {
-                continue;
-            }
-            $regra = $cat['tabelas'][$t]['regras'][$col] ?? null;
-            if ($ehRegistro($i)) {
-                $porTipo['registro']++;
-                $r = $srv->query("SELECT COUNT(*) total, SUM(NOT (c.`{$col}` <=> " . $srv->quote($NEUTRO) . ")) erradas FROM `{$COPIA}`.`{$t}` c")->fetch();
-            } elseif ($regra !== null && isset($formulaNasc[$regra])) {
-                $porTipo['nascimento']++;
-                $r = $srv->query("SELECT COUNT(*) total, SUM(c.`{$col}` <> {$formulaNasc[$regra]}) erradas FROM `{$COPIA}`.`{$t}` c WHERE c.`{$col}` IS NOT NULL")->fetch();
-            } else {
-                $porTipo['anda']++;
-                $hora = $i['d'] === 'date' ? '0' : "TIME(c.`{$col}`) <> '00:00:00'";
-                $r = $srv->query("SELECT COUNT(*) total, SUM(DATEDIFF(c.`{$col}`, o.`{$col}`) <> x.d OR {$hora}) erradas
-                                    FROM `{$COPIA}`.`{$t}` c {$junta} JOIN `{$ORIG}`.`{$t}` o ON o.id = c.id JOIN `{$ORIG}`.teste_desloc x ON x.id = {$func}
-                                   WHERE c.`{$col}` IS NOT NULL AND o.`{$col}` IS NOT NULL")->fetch();
-            }
-            $conferidas += (int) $r['total'];
-            if ((int) $r['erradas'] > 0) {
-                $erradas[] = "{$t}.{$col} ({$r['erradas']} de {$r['total']})";
-            }
-        }
-    }
-    ok($conferidas >= 400 && $porTipo['registro'] >= 20 && $porTipo['nascimento'] >= 2 && isset($caminho['rh_expiration_history']) && $erradas === [],
-        "{$conferidas} data(s) em " . count($caminho) . " tabela(s) do funcionário (inclusive as ligadas por chave estrangeira), sem exceção de coluna: "
-        . "{$porTipo['anda']} coluna(s) andam o mesmo tanto que a admissão (hora 00:00:00), {$porTipo['registro']} de registro no dia da anonimização, "
-        . "{$porTipo['nascimento']} de nascimento só do id" . ($erradas ? ' — fora disso: ' . implode(', ', $erradas) : ''));
-    $regContas = $srv->query("SELECT COUNT(*) total, SUM(NOT (created_at <=> " . $srv->quote($NEUTRO) . ") OR NOT (updated_at <=> " . $srv->quote($NEUTRO) . ")
-                                     OR NOT (password_changed_at <=> " . $srv->quote($NEUTRO) . ")) erradas FROM `{$COPIA}`.users")->fetch();
-    $ultAcesso = $srv->query("SELECT COUNT(*) total, SUM(DATEDIFF(c.last_login_at, o.last_login_at) NOT BETWEEN -400 AND -30 OR TIME(c.last_login_at) <> '00:00:00') erradas
-                                FROM `{$COPIA}`.users c JOIN `{$ORIG}`.users o ON o.id = c.id WHERE o.last_login_at IS NOT NULL")->fetch();
-    $regCir = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.enf_cirurgias WHERE NOT (created_at <=> " . $srv->quote($NEUTRO) . ") OR NOT (updated_at <=> " . $srv->quote($NEUTRO) . ")")->fetchColumn()
-             + (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.enf_tentativas WHERE NOT (created_at <=> " . $srv->quote($NEUTRO) . ")")->fetchColumn();
-    ok((int) $regContas['erradas'] === 0 && (int) $ultAcesso['total'] >= 1 && (int) $ultAcesso['erradas'] === 0 && $regCir === 0,
-        "contas: criação, alteração e troca de senha no dia da anonimização; último acesso 30 a 400 dias para trás, hora 00:00:00; cirurgias e tentativas com o registro no dia da anonimização");
-
-    secao('Anonimizador: o deslocamento não se recalcula a partir da cópia (atacante com a cópia e o script)');
-    // Cada caminho usa SÓ a cópia e o que o script publica (as fórmulas do
-    // catálogo, a marca ambiente.anonimizado_em) — mais a data da implantação,
-    // que todo mundo no hospital conhece. O retrato de antes ($ORIG) só CONTA
-    // quantas datas originais saíram exatas: tem de ser zero em todos.
     ok(preg_match('/^\d{4}-\d{2}-\d{2}$/', $anonEm) === 1, 'ambiente.anonimizado_em guarda só o dia, sem a hora');
-    $recupera = function (string $nome, string $sql) use ($srv): void {
-        $r = $srv->query($sql)->fetch();
-        ok((int) $r['n'] > 0 && (int) $r['rec'] === 0, "{$nome}: {$r['rec']} de {$r['n']} data(s) original(is) recuperada(s)");
-    };
-    $A = $srv->quote($anonEm);
-    $recupera('pelo nascimento (data da regra − nascimento na cópia)',
-        "SELECT COUNT(*) n, SUM(DATE_ADD(c.admission_date, INTERVAL DATEDIFF({$formulaNasc['nascimento_adulto']}, c.birth_date) DAY) = o.admission_date) rec
-           FROM `{$COPIA}`.rh_employees c JOIN `{$ORIG}`.rh_employees o ON o.id = c.id");
-    $recupera('pelo nascimento do dependente (o deslocamento do funcionário)',
-        "SELECT COUNT(*) n, SUM(DATE_ADD(e.admission_date, INTERVAL DATEDIFF({$formulaNasc['nascimento_dependente']}, c.birth_date) DAY) = o.admission_date) rec
-           FROM `{$COPIA}`.rh_employee_dependents c JOIN `{$COPIA}`.rh_employees e ON e.id = c.employee_id JOIN `{$ORIG}`.rh_employees o ON o.id = e.id
-          WHERE c.birth_date IS NOT NULL");
-    $recupera('pelo cadastro em lote (data da implantação − criação na cópia)',
-        "SELECT COUNT(*) n, SUM(DATE_ADD(c.admission_date, INTERVAL DATEDIFF('{$IMPLANTACAO}', c.created_at) DAY) = o.admission_date) rec
-           FROM `{$COPIA}`.rh_employees c JOIN `{$ORIG}`.rh_employees o ON o.id = c.id");
-    $partes = [];
-    foreach ($caminho as $t => [$junta, $func]) {
-        foreach ($colsCopia[$t] as $col => $i) {
-            if (in_array($i['d'], ['datetime', 'timestamp'], true) && $ehRegistro($i)) {
-                $partes[] = "SELECT DATE_ADD(e.admission_date, INTERVAL DATEDIFF({$A}, c.`{$col}`) DAY) = o.admission_date AS rec
-                               FROM `{$COPIA}`.`{$t}` c {$junta} JOIN `{$COPIA}`.rh_employees e ON e.id = {$func} JOIN `{$ORIG}`.rh_employees o ON o.id = e.id";
-            }
-        }
-    }
-    $recupera('pelas colunas de registro e o ON UPDATE (anonimizado_em − updated_at/created_at, em ' . count($partes) . ' colunas)',
-        'SELECT COUNT(*) n, SUM(rec) rec FROM (' . implode(' UNION ALL ', $partes) . ') x');
-    $recupera('pelas contas (anonimizado_em − updated_at da conta)',
-        "SELECT COUNT(*) n, SUM(DATE(DATE_ADD(c.created_at, INTERVAL DATEDIFF({$A}, c.updated_at) DAY)) = DATE(o.created_at)) rec
-           FROM `{$COPIA}`.users c JOIN `{$ORIG}`.users o ON o.id = c.id");
-    $recupera('pela Busca Fonada (anonimizado_em − updated_at da cirurgia)',
-        "SELECT COUNT(*) n, SUM(DATE_ADD(c.data_cirurgia, INTERVAL DATEDIFF({$A}, c.updated_at) DAY) = o.data_cirurgia) rec
-           FROM `{$COPIA}`.enf_cirurgias c JOIN `{$ORIG}`.enf_cirurgias o ON o.id = c.id");
-    $recupera('pela tabela ligada (validade nova da renovação − validade do vencimento)',
-        "SELECT COUNT(*) n, SUM(DATE_ADD(e.admission_date, INTERVAL DATEDIFF(h.new_expiry_date, v.expiry_date) DAY) = o.admission_date) rec
-           FROM `{$COPIA}`.rh_expiration_history h JOIN `{$COPIA}`.rh_expirations v ON v.id = h.expiration_id
-           JOIN `{$COPIA}`.rh_employees e ON e.id = v.employee_id JOIN `{$ORIG}`.rh_employees o ON o.id = e.id");
-    secao('Anonimizador: embaralhamentos');
-    $combo = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employees c JOIN `{$ORIG}`.rh_employees o ON o.id = c.id
-                                 WHERE c.admission_date = o.admission_date AND c.department_id <=> o.department_id AND c.job_position_id <=> o.job_position_id AND c.gender <=> o.gender")->fetchColumn();
-    ok($combo === 0, 'nenhum funcionário ficou com a combinação original (admissão, setor, cargo, gênero)');
-    $tuplasDepois = $multiconjunto("SELECT CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-'), IFNULL(regional_council, '-')) FROM `{$COPIA}`.rh_employees");
-    $tuplaPorIdDepois = $srv->query("SELECT id, CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-')) FROM `{$COPIA}`.rh_employees")->fetchAll(PDO::FETCH_KEY_PAIR);
-    $mudaram = count(array_filter(array_keys($tuplaPorIdAntes), fn ($id) => ($tuplaPorIdDepois[$id] ?? null) !== $tuplaPorIdAntes[$id]));
-    ok($tuplasDepois === $tuplasAntes && $mudaram > 0, "cargo + setor + conselho embaralhados entre os funcionários (os mesmos valores, {$mudaram} funcionário(s) com outro)");
-    ok($multiconjunto("SELECT IFNULL(gender, '-') FROM `{$COPIA}`.rh_employees") === $generosAntes
-        && $multiconjunto("SELECT IFNULL(contract_type, '-') FROM `{$COPIA}`.rh_employees") === $contratosAntes, 'gênero e contrato embaralhados (os mesmos valores, redistribuídos)');
-    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.users WHERE job_title IS NOT NULL OR sector IS NOT NULL")->fetchColumn() === 0, 'cargo e setor digitados nas contas saíram');
-    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_shifts s JOIN `{$COPIA}`.rh_employees e ON e.id = s.employee_id WHERE NOT (s.department_id <=> e.department_id)")->fetchColumn() === 0
-        && (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_user_profile p JOIN `{$COPIA}`.rh_employees e ON e.id = p.employee_id WHERE NOT (p.department_id <=> e.department_id)")->fetchColumn() === 0,
-        'escalas e perfil da conta acompanham o setor novo do funcionário (não revelam o setor original)');
-    $vinculoPorContaDepois = $srv->query("SELECT user_id, employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL")->fetchAll(PDO::FETCH_KEY_PAIR);
-    ok($multiconjunto("SELECT employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL") === $vinculosAntes
-        && $vinculoPorContaDepois !== $vinculoPorContaAntes, 'vínculo conta ↔ funcionário embaralhado (as permissões de uma conta não levam mais à ficha original)');
-    $quemFezErrado = [];
-    foreach (colunas_texto($COPIA) as $t => $cc) {
-        $chave = $t === 'rh_employees' ? 'id' : (isset($cc['employee_id']) && $t !== 'rh_user_profile' ? 'employee_id' : null);
-        if ($chave === null) {
+    $colsCopia = colunas_texto($COPIA);
+    $colsOrig = colunas_texto($ORIG);
+    $porClasse = ['ficha' => 0, 'nula' => 0, 'institucional' => 0, 'neutra' => 0];
+    $erradas = [];
+    $valoresNeutros = [];
+    foreach ($colsCopia as $t => $cc) {
+        if (!isset($cat['tabelas'][$t]) || isset($cat['tabelas'][$t]['apagar'])) {
             continue;
         }
         foreach ($cc as $col => $i) {
-            if (preg_match('/_by$/', $col) && in_array($i['d'], ['int', 'bigint', 'mediumint', 'smallint'], true)) {
-                $q = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` t LEFT JOIN `{$COPIA}`.rh_user_profile p ON p.employee_id = t.`{$chave}`
-                                         WHERE t.`{$col}` IS NOT NULL AND NOT (t.`{$col}` <=> p.user_id)")->fetchColumn();
-                if ($q > 0) {
-                    $quemFezErrado[] = "{$t}.{$col} ({$q})";
+            if (!in_array($i['d'], ['date', 'datetime', 'timestamp', 'time', 'year'], true)) {
+                continue;
+            }
+            $classe = $cat['datas'][$t][$col] ?? 'neutra';
+            $porClasse[$classe]++;
+            if ($classe === 'neutra') {
+                $neu = $i['d'] === 'date' ? $anonEm : $NEUTRO;
+                foreach ($srv->query("SELECT DISTINCT `{$col}` FROM `{$COPIA}`.`{$t}` WHERE `{$col}` IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN) as $v) {
+                    $valoresNeutros[(string) $v] = true;
+                    if ((string) $v !== $neu) {
+                        $erradas[] = "{$t}.{$col} (neutra com outro valor)";
+                    }
+                }
+                // NULL continua NULL, e só NULL vira NULL (conferido pela contagem das linhas originais que ficaram).
+                $nulosC = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` WHERE `{$col}` IS NULL")->fetchColumn();
+                $nulosO = (int) $srv->query("SELECT COUNT(*) FROM `{$ORIG}`.`{$t}` WHERE `{$col}` IS NULL")->fetchColumn();
+                if ($t !== 'settings' && $t !== 'rh_employees' && $nulosC !== $nulosO) {
+                    $erradas[] = "{$t}.{$col} (NULL: {$nulosO} antes, {$nulosC} depois)";
+                }
+            } elseif ($classe === 'nula') {
+                if ((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` WHERE `{$col}` IS NOT NULL")->fetchColumn() > 0) {
+                    $erradas[] = "{$t}.{$col} (devia ficar vazia)";
+                }
+            } elseif ($classe === 'institucional' && isset($cc['id'], $colsOrig[$t]['id'])) {
+                $dif = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` c JOIN `{$ORIG}`.`{$t}` o ON o.id = c.id WHERE NOT (c.`{$col}` <=> o.`{$col}`)")->fetchColumn();
+                if ($dif > 0) {
+                    $erradas[] = "{$t}.{$col} (institucional mudou em {$dif})";
                 }
             }
         }
     }
-    ok($quemFezErrado === [], '"quem fez" nas tabelas do funcionário: só a conta ligada a ele agora, ou vazio' . ($quemFezErrado ? ' — fora disso: ' . implode(', ', $quemFezErrado) : ''));
+    ok($porClasse['neutra'] >= 80 && $porClasse['institucional'] >= 30 && $porClasse['ficha'] === 6 && $porClasse['nula'] === 2 && $erradas === [],
+        "datas das tabelas que ficam: {$porClasse['neutra']} neutras (o dia da anonimização; NULL continua NULL), {$porClasse['institucional']} institucionais (iguais às originais), "
+        . "{$porClasse['ficha']} da ficha (sorteadas), {$porClasse['nula']} vazias" . ($erradas ? ' — fora disso: ' . implode(', ', array_slice($erradas, 0, 8)) : ''));
+    ok(array_keys($valoresNeutros) === [$NEUTRO] || array_keys($valoresNeutros) === [$NEUTRO, $anonEm] || array_keys($valoresNeutros) === [$anonEm, $NEUTRO],
+        'um só valor em TODAS as colunas neutras de TODAS as tabelas (nenhum cadastro em lote, conta ou ON UPDATE entrega outra data): ' . implode(', ', array_keys($valoresNeutros)));
+    $vazias = array_filter($apagadas, fn ($t) => isset($colsCopia[$t]) && (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn() > 0);
+    ok(count($apagadas) >= 60 && $vazias === [], count($apagadas) . ' tabela(s) que saem inteiras (histórico pessoal, Busca Fonada, Minha Área, auditoria, chat, denúncias...) estão vazias'
+        . ($vazias ? ' — com linhas: ' . implode(', ', $vazias) : ''));
+
+    // A ficha: número novo (1..N), CPF e nome do número novo, datas sorteadas e coerentes, ninguém afastado, conselho coerente.
+    $fun = $srv->query("SELECT * FROM `{$COPIA}`.rh_employees ORDER BY id")->fetchAll();
+    $nFun = count($fun);
+    $idsOk = array_map(fn ($r) => (int) $r['id'], $fun) === range(1, $nFun);
+    $ruins = [];
+    foreach ($fun as $r) {
+        $id = (int) $r['id'];
+        $sigla = strtoupper(trim((string) $r['regional_council']));
+        $temCons = !in_array($sigla, ['', 'N/A', 'NA', '-'], true);
+        if ($r['cpf'] !== amb_cpf(100 + $id) || !str_ends_with((string) $r['full_name'], ' ' . $id)) {
+            $ruins[] = "{$id}: CPF/nome";
+        }
+        if ($r['birth_date'] < '1960-01-01' || $r['birth_date'] > '2002-12-31' || $r['admission_date'] < date('Y-m-d', strtotime($r['birth_date'] . ' +18 years'))
+            || $r['admission_date'] > date('Y-m-d', strtotime($anonEm . ' -30 days'))) {
+            $ruins[] = "{$id}: nascimento/admissão";
+        }
+        if (($r['termination_date'] !== null && $r['termination_date'] <= $r['admission_date']) || ($r['aso_admissional_date'] !== null && $r['aso_admissional_date'] !== $r['admission_date'])) {
+            $ruins[] = "{$id}: desligamento/ASO";
+        }
+        if ($r['status'] === 'afastado' || $r['leave_date'] !== null || $r['return_date'] !== null) {
+            $ruins[] = "{$id}: afastamento";
+        }
+        if ($temCons !== ($r['council_number'] !== null) || $temCons !== ($r['council_expiry'] !== null)
+            || ($temCons && $r['council_number'] !== 'REG-FICT-' . $id)) {
+            $ruins[] = "{$id}: conselho";
+        }
+    }
+    ok($nFun >= 10 && $idsOk && $ruins === [], "ficha de {$nFun} funcionário(s): número interno novo 1..{$nFun}, CPF e nome do número novo, datas sorteadas coerentes, ninguém afastado, "
+        . 'número e validade do conselho só com sigla' . ($ruins ? ' — ' . implode('; ', array_slice($ruins, 0, 6)) : ''));
+    $iguaisPorId = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employees c JOIN `{$ORIG}`.rh_employees o ON o.id = c.id
+                                       WHERE c.admission_date = o.admission_date OR c.birth_date = o.birth_date")->fetchColumn();
+    ok($iguaisPorId <= 1, "pelo id (quem conhece o número de alguém na produção): admissão ou nascimento iguais ao original em {$iguaisPorId} ficha(s) (só coincidência de sorteio)");
+
+    secao('Anonimizador: ATACANTE com a cópia (dados no ritmo da produção; todos os caminhos já demonstrados)');
+    // Um banco com ~3 anos de operação fictícia do RH gravada em ordem
+    // cronológica, com os efeitos que os controllers gravam (tests/ambiente/
+    // atacante.php); uma cópia dele anonimizada pelo script; o atacante lê SÓ a
+    // cópia e tenta os caminhos T, A, C, V, D, R, N, P, H e a comparação por
+    // id. Controle positivo: o mesmo atacante contra uma cópia "deslocada" do
+    // jeito da versão reprovada (datas de cada pessoa andam de 30 a 400 dias,
+    // agenda sem funcionário parada, ids iguais) TEM de recuperar — senão o
+    // atacante é que não funciona.
+    require_once __DIR__ . '/atacante.php';
+    $HIST = $P . '_hist';
+    $HISTC = $P . '_histc';
+    $CTRL = $P . '_histctrl';
+    registrar($HIST, $HISTC, $CTRL);
+    foreach ([$HIST, $HISTC, $CTRL] as $b) {
+        apagar_banco($b);
+        $srv->exec("CREATE DATABASE `{$b}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    }
+    exec("mysqldump {$cred} --single-transaction {$SEM} | mysql {$cred} {$HIST}", $o, $rcH);
+    $gerado = atq_gerar($srv, $HIST);
+    ok($rcH === 0 && ($gerado['func'] ?? 0) === 40 && ($gerado['trein'] ?? 0) >= 40 && ($gerado['atestado'] ?? 0) === 25 && ($gerado['plantao'] ?? 0) >= 100,
+        'histórico fictício gravado em ordem cronológica: ' . json_encode($gerado));
+    exec("mysqldump {$cred} --single-transaction {$HIST} | mysql {$cred} {$HISTC}", $o, $rcC1);
+    exec("mysqldump {$cred} --single-transaction {$HIST} | mysql {$cred} {$CTRL}", $o, $rcC2);
+    $srv->exec("INSERT INTO `{$HISTC}`.settings (setting_key, setting_value) VALUES ('ambiente.copia_anonimizavel', '{$HISTC}')");
+    [$rc, , $err] = anonimizar($HISTC, ['--aplicar']);
+    ok($rcC1 === 0 && $rcC2 === 0 && $rc === 0, 'cópia do histórico anonimizada pelo script' . ($rc ? " — {$err}" : ''));
+    $nomesHist = $srv->query("SELECT full_name FROM `{$HIST}`.rh_employees WHERE full_name LIKE 'Pessoa Hist%'")->fetchAll(PDO::FETCH_COLUMN);
+
+    // Controle positivo: o deslocamento da versão reprovada, feito aqui em SQL.
+    $srv->exec("CREATE TABLE `{$CTRL}`.x_desloc (pessoa INT UNSIGNED PRIMARY KEY, d INT NOT NULL)");
+    $srv->exec("INSERT INTO `{$CTRL}`.x_desloc SELECT id, 30 + FLOOR(RAND() * 371) FROM `{$CTRL}`.rh_employees");
+    $srv->exec("UPDATE `{$CTRL}`.rh_employees e JOIN `{$CTRL}`.x_desloc x ON x.pessoa = e.id SET e.admission_date = e.admission_date - INTERVAL x.d DAY,
+                  e.aso_admissional_date = e.aso_admissional_date - INTERVAL x.d DAY, e.leave_date = e.leave_date - INTERVAL x.d DAY, e.return_date = e.return_date - INTERVAL x.d DAY");
+    foreach (['rh_employee_vaccines' => ['applied_at', 'valid_until'], 'rh_vacations' => ['start_date', 'end_date'], 'rh_training_records' => ['completed_at', 'expires_at'],
+              'rh_shifts' => ['shift_date'], 'rh_schedules' => ['event_date'], 'rh_employee_records' => ['record_date'], 'rh_expirations' => ['expiry_date']] as $t => $cs) {
+        $srv->exec("UPDATE `{$CTRL}`.`{$t}` t JOIN `{$CTRL}`.x_desloc x ON x.pessoa = t.employee_id SET "
+            . implode(', ', array_map(fn ($c) => "t.`{$c}` = t.`{$c}` - INTERVAL x.d DAY", $cs)) . (isset(colunas_texto($CTRL)[$t]['updated_at']) ? ', t.updated_at = t.updated_at' : ''));
+    }
+    $srv->exec("DROP TABLE `{$CTRL}`.x_desloc");
+    $pControle = atq_placar($srv, $HIST, atq_atacar($srv, $CTRL), $nomesHist);
+    ok($pControle['admissoes_exatas'] >= 3 && $pControle['vacinas_no_mesmo_id'] >= 30 && $pControle['atestados_reconstruidos'] >= 20,
+        'controle positivo (deslocamento da versão reprovada): o atacante recupera — ' . json_encode($pControle));
+
+    $ataque = atq_atacar($srv, $HISTC);
+    $p = atq_placar($srv, $HIST, $ataque, $nomesHist);
+    $caminhos = [];
+    foreach ($ataque['palpites'] as $x) {
+        foreach ($x['caminhos'] as $k => $n) {
+            $caminhos[$k] = ($caminhos[$k] ?? 0) + 1;
+        }
+    }
+    ksort($caminhos);
+    echo '        caminhos com material na cópia (funcionários): ' . json_encode($caminhos) . "\n";
+    ok($p['funcionarios_do_historico'] === 40 && $p['admissoes_exatas'] === 0, "datas originais recuperadas pelos caminhos T, A, C, V, D, R, N, P, H: {$p['admissoes_exatas']} de {$p['funcionarios_do_historico']} (palpites: {$p['palpites']})");
+    ok($p['vacinas_no_mesmo_id'] === 0 && $p['afastamento_no_mesmo_id'] === 0, "comparação por id: vacinas da pessoa de verdade no mesmo id {$p['vacinas_no_mesmo_id']}, afastamento {$p['afastamento_no_mesmo_id']}");
+    ok($p['atestados_reconstruidos'] === 0, "atestados reconstruídos pelo rastro (registro + agenda + ficha): {$p['atestados_reconstruidos']} (no histórico: 25)");
+    ok($p['papel_certo'] === 0 && $ataque['papel'] === [], "papel pela escala 12x36 ou pelo número de conselho sem sigla: {$p['papel_certo']}");
+    $sobra = [];
+    foreach (['rh_schedules', 'rh_shifts', 'rh_training_records', 'rh_employee_vaccines', 'rh_vacations', 'rh_employee_records', 'rh_medical_certificates',
+              'rh_employee_dependents', 'rh_expirations', 'rh_expiration_history'] as $t) {
+        $n = (int) $srv->query("SELECT COUNT(*) FROM `{$HISTC}`.`{$t}`")->fetchColumn();
+        if ($n > 0) {
+            $sobra[] = "{$t} {$n}";
+        }
+    }
+    $concessoes = (int) $srv->query("SELECT COUNT(DISTINCT x) FROM (SELECT granted_at x FROM `{$HISTC}`.user_module_access UNION SELECT added_at FROM `{$HISTC}`.user_group_members
+                                      UNION SELECT created_at FROM `{$HISTC}`.doc_user_sectors UNION SELECT created_at FROM `{$HISTC}`.users) u")->fetchColumn();
+    ok($sobra === [] && $concessoes === 1, 'na cópia do histórico: agenda, escalas, treinamentos, vacinas, férias, registros, atestados, dependentes e vencimentos vazios; '
+        . "criação da conta, concessões, grupos e setores com um só valor ({$concessoes})" . ($sobra ? ' — sobrou: ' . implode(', ', $sobra) : ''));
+
+    secao('Anonimizador: embaralhamentos');
+    $tuplasDepois = $multiconjunto("SELECT CONCAT_WS('|', IFNULL(job_position_id, '-'), IFNULL(department_id, '-'), IFNULL(regional_council, '-')) FROM `{$COPIA}`.rh_employees");
+    ok($tuplasDepois === $tuplasAntes, 'cargo + setor + sigla do conselho embaralhados entre os funcionários (os mesmos valores, redistribuídos com os números novos)');
+    ok($multiconjunto("SELECT IFNULL(gender, '-') FROM `{$COPIA}`.rh_employees") === $generosAntes
+        && $multiconjunto("SELECT IFNULL(contract_type, '-') FROM `{$COPIA}`.rh_employees") === $contratosAntes, 'gênero e contrato embaralhados (os mesmos valores, redistribuídos)');
+    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.users WHERE job_title IS NOT NULL OR sector IS NOT NULL")->fetchColumn() === 0, 'cargo e setor digitados nas contas saíram');
+    ok((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_user_profile p JOIN `{$COPIA}`.rh_employees e ON e.id = p.employee_id WHERE NOT (p.department_id <=> e.department_id)")->fetchColumn() === 0,
+        'o perfil da conta acompanha o setor da ficha ligada agora (não revela o setor original)');
+    $vinculoPorContaDepois = $srv->query("SELECT user_id, employee_id FROM `{$COPIA}`.rh_user_profile WHERE employee_id IS NOT NULL")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $vinculoValido = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_user_profile p JOIN `{$COPIA}`.rh_employees e ON e.id = p.employee_id")->fetchColumn();
+    ok(count($vinculoPorContaDepois) === count($vinculosAntes) && $vinculoValido === count($vinculosAntes) && $vinculoPorContaDepois !== $vinculoPorContaAntes,
+        'vínculo conta ↔ funcionário embaralhado, com os números novos (as permissões de uma conta não levam mais à ficha original)');
+    $quemFez = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employees t LEFT JOIN `{$COPIA}`.rh_user_profile p ON p.employee_id = t.id
+                                   WHERE t.created_by IS NOT NULL AND NOT (t.created_by <=> p.user_id)")->fetchColumn();
+    ok($quemFez === 0, '"quem cadastrou" a ficha: só a conta ligada a ela agora, ou vazio');
     $depoisApagadas = array_map(fn ($t) => (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}`")->fetchColumn(), $apagadas);
-    ok(min($antesApagadas) >= 1 && max($depoisApagadas) === 0, 'atestados, advertências, elogios, pontuações (e resgates), histórico salarial e assinaturas apagados');
-    $cir = $srv->query("SELECT c.id, DATEDIFF(c.data_cirurgia, o.data_cirurgia) d, DATEDIFF(c.contato_data, c.data_cirurgia) <=> DATEDIFF(o.contato_data, o.data_cirurgia) intervalo,
-                               c.procedimento IN (SELECT nome FROM `{$COPIA}`.enf_procedimentos) no_catalogo
-                          FROM `{$COPIA}`.enf_cirurgias c JOIN `{$SEM}`.enf_cirurgias o ON o.id = c.id")->fetchAll();
-    $cirRuim = array_filter($cir, fn ($r) => (int) $r['d'] > -15 || (int) $r['d'] < -120 || !(int) $r['intervalo'] || !(int) $r['no_catalogo']);
-    $tentRuim = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.enf_tentativas tc JOIN `{$SEM}`.enf_tentativas tor ON tor.id = tc.id
-                                     JOIN `{$COPIA}`.enf_cirurgias cc ON cc.id = tc.cirurgia_id JOIN `{$SEM}`.enf_cirurgias co ON co.id = tc.cirurgia_id
-                                    WHERE DATEDIFF(tc.data, tor.data) <> DATEDIFF(cc.data_cirurgia, co.data_cirurgia)")->fetchColumn();
-    ok(count($cir) >= 5 && $cirRuim === [] && $tentRuim === 0, 'Busca Fonada: datas de cada cirurgia andaram juntas 15 a 120 dias para trás (contatos e tentativas no mesmo intervalo) e o procedimento é do catálogo');
+    ok(min($antesApagadas) >= 1 && max($depoisApagadas) === 0, 'todas as ' . count($apagadas) . ' tabelas "apagar" tinham linha antes e ficaram vazias (atestados, vacinas, férias, agenda, escalas, Busca Fonada...)');
     $cfgFicou = $srv->query("SELECT setting_key, setting_value FROM `{$COPIA}`.settings")->fetchAll(PDO::FETCH_KEY_PAIR);
     $desconhecidaFicou = array_values(array_intersect($cfgDesconhecidas, array_keys($cfgFicou)));
     $conhecidaSumiu = array_keys(array_filter($cfgConhecidas, fn ($v, $k) => ($cfgFicou[$k] ?? null) !== $v, ARRAY_FILTER_USE_BOTH));
@@ -1483,8 +1537,8 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     }
     $srv->exec('SET FOREIGN_KEY_CHECKS = 1');
 
-    // Várias vezes seguidas: a numeração sorteada dos médicos fictícios trocava
-    // dois nomes de lugar e batia na chave única de enf_medicos.nome.
+    // Várias vezes seguidas: a numeração sorteada (dos médicos fictícios, antes;
+    // dos funcionários, agora) não pode bater em chave única nenhuma.
     $rcs = [];
     for ($i = 0; $i < 4; $i++) {
         [$rcs[], , $err] = anonimizar($COPIA, ['--aplicar']);
@@ -1501,10 +1555,15 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     $srv->exec("ALTER TABLE `{$COPIA}`.users ADD COLUMN x_apelido VARCHAR(80) NULL");
     [$rc, $out, $err] = anonimizar($COPIA, ['--aplicar', '--esvaziar-desconhecidas']);
     ok($rc === 1 && str_contains($out, 'users.x_apelido'), 'coluna de texto nova numa tabela conhecida: recusa sempre');
+    $srv->exec("ALTER TABLE `{$COPIA}`.users DROP COLUMN x_apelido");
+    // Uma tabela que fica e passa a apontar para um funcionário (histórico pessoal novo): recusa.
+    $srv->exec("ALTER TABLE `{$COPIA}`.man_parts ADD COLUMN employee_id INT UNSIGNED NULL");
+    [$rc, $out, $err] = anonimizar($COPIA, ['--aplicar']);
+    ok($rc === 1 && str_contains($out, 'man_parts') && str_contains($err, 'apontam para um funcionário'), 'tabela que fica com employee_id (histórico pessoal novo): recusa até ser classificada como "apagar"');
+    $srv->exec("ALTER TABLE `{$COPIA}`.man_parts DROP COLUMN employee_id");
 
     if (in_array('tela', $SO, true)) {
         secao('Anonimizador: a cópia anonimizada funciona na tela');
-        $srv->exec("ALTER TABLE `{$COPIA}`.users DROP COLUMN x_apelido");
         subir_servidor($COPIA);
         try {
             $cl = new Cliente("http://127.0.0.1:{$PORTA}", $TMP);

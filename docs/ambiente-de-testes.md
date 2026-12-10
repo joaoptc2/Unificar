@@ -190,44 +190,77 @@ php tests/ambiente/testar.php --banco=unificar_teste_ambiente --porta=18740
 
 ## 4. Opção B: cópia anonimizada da produção
 
+> **Não use a opção B com os testadores até uma nova verificação
+> independente.** O anonimizador foi reprovado três vezes por verificações
+> independentes, cada vez por um caminho diferente, e foi redesenhado em
+> 10/12/2026 (seção 4.1). O redesenho passou no teste automático de
+> atacante, mas ainda não foi conferido por ninguém de fora. A decisão de
+> manter a opção B nesta versão ou retirá-la é do dono (DP-44 nas
+> [notas da versão](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)).
+> A opção A (banco fictício) é a recomendada e cobre todo o roteiro.
+
 ### 4.1 Quando faz sentido
 
 Só quando o teste depende da **estrutura real** e não dá para imitá-la com
 dados fictícios: por exemplo, conferir os layouts timbrados de verdade, a
-árvore real de setores e permissões, ou o volume real de documentos e
-equipamentos. Para conferir as correções desta versão, o banco fictício
-basta: o roteiro foi escrito para ele.
+árvore real de setores e permissões, ou o volume real de documentos,
+equipamentos e planos. Para conferir as correções desta versão, o banco
+fictício basta: o roteiro foi escrito para ele.
+
+A cópia anonimizada **não traz o histórico das pessoas** (seção 4.4):
+vacinas, atestados, férias, escalas, agenda do RH, vencimentos,
+treinamentos, dependentes, a Minha Área e a Busca Fonada saem inteiros.
+Os casos do roteiro dessas telas só funcionam no banco fictício.
 
 Antes de começar, o dono precisa **aceitar por escrito os riscos da seção
-4.6**. Se não aceitar, fique com a opção A.
+4.6** (DP-39). Se não aceitar, fique com a opção A.
 
 **Situação do anonimizador (10/12/2026), dita às claras:**
 
-- Ele passou por duas verificações independentes. A **2ª verificação
-  reprovou**: com a cópia e o script na mão, dava para **recalcular o
-  deslocamento das datas** de cada pessoa e, com ele, as datas verdadeiras
-  (admissão, vacinas, férias, cirurgias). O caminho era subtrair de um valor
-  que se calcula sem o deslocamento um valor que andava junto com ele: o
-  nascimento fictício, as datas de cadastro e de alteração que o sistema grava
-  sozinho, a hora exata das datas e a data da anonimização.
-- O **2º ajuste corrigiu** esses caminhos (seção 4.4) e o teste automático
-  (`tests/ambiente/testar.php`) passou a fazer o papel desse atacante: na
-  cópia de teste, nenhum dos caminhos devolve mais uma data original.
-- **Ainda não houve verificação independente depois desse ajuste.** Ela fica
-  com a revisão de segurança desta versão. Até lá, a recomendação é **não
-  usar a opção B**. Mesmo depois dela, o limite da seção 4.6 continua: o
-  deslocamento atrapalha, mas não torna a cópia anônima.
+- A versão anterior deslocava para trás todas as datas de cada pessoa, um
+  número de dias sorteado por pessoa. Três verificações independentes
+  reprovaram esse desenho, cada uma por um caminho novo: na 1ª, datas que
+  não andavam; na 2ª, o nascimento fictício tirado do número interno, as
+  datas que o sistema grava sozinho e os dependentes; na 3ª, a agenda do RH
+  (as turmas e reuniões sem funcionário guardavam a data verdadeira), o dia
+  da semana, a virada do mês da escala, a criação da conta no dia da
+  admissão, os números internos iguais aos da produção e o rastro dos
+  atestados. Com qualquer um desses caminhos, a própria cópia devolvia o
+  deslocamento de cada pessoa e, com ele, as datas verdadeiras de vacinas,
+  afastamentos e férias.
+- Remendar caminho por caminho não convergia. Por isso o script foi
+  **redesenhado** (seção 4.4): o histórico de cada pessoa sai inteiro, a
+  ficha do funcionário ganha datas sorteadas de novo (sem relação com as
+  verdadeiras) e número interno novo, e toda coluna de data de toda tabela
+  que fica tem uma classe declarada no script.
+- O teste automático (`tests/ambiente/testar.php`) agora faz o papel do
+  atacante com um histórico fictício de três anos gravado no ritmo da
+  produção e tenta **todos** os caminhos das três verificações, mais a
+  comparação pelo número interno. Resultado: nenhuma data original e nenhum
+  fato de saúde recuperado. O mesmo teste, rodado contra o script anterior,
+  recupera a admissão exata de 7 dos 40 funcionários fictícios e, pelo
+  número interno, as vacinas dos 40, os afastamentos de 19 e os 25
+  atestados.
+- **Ainda não houve verificação independente do redesenho.** Até lá, a
+  opção B não deve ser usada com os testadores.
 
 ### 4.2 Cuidados (valem do começo ao fim)
 
-- **Quem faz:** só a TI, numa máquina que os testadores ainda não acessam.
+- **Quem faz:** só a TI.
+- **Onde restaurar e anonimizar:** numa **instância descartável** do
+  MariaDB, de preferência em memória (seção 4.3), **nunca no servidor de
+  testes**. O InnoDB guarda no arquivo de refazer (redo log) os valores que
+  passaram pelo banco, por semanas, mesmo depois do `DROP DATABASE`: quem
+  tivesse acesso de root ao disco do servidor (ou a um snapshot do VPS no
+  provedor) leria nomes, CPFs, atestados e hashes de senha originais. O
+  servidor de testes só recebe o dump do banco **já anonimizado**.
 - **Quem pode acessar o banco da cópia:** só a TI que a montou. Os
   testadores usam **só a tela** do portal de testes; ninguém recebe dump,
   planilha ou acesso direto ao banco.
 - **Onde fica:** a cópia **nunca** fica acessível fora do ambiente de
   testes: nada de dump em e-mail, pendrive, notebook pessoal, nuvem pessoal
-  ou pasta compartilhada. O ambiente de testes com cópia anonimizada deve
-  ficar restrito à rede do hospital (seção 5, item 6).
+  ou pasta compartilhada. O ambiente de testes fica restrito à rede do
+  hospital (seção 5, item 6, obrigatório nas duas opções).
 - **Quanto tempo:** só durante a rodada de testes. **No fim, apague** (seção
   4.7).
 - **Backups do servidor de testes:** com a cópia anonimizada, desligue o
@@ -236,111 +269,153 @@ Antes de começar, o dono precisa **aceitar por escrito os riscos da seção
 
 ### 4.3 Passo a passo
 
+Numa máquina Linux da TI com o repositório na versão a testar, o MariaDB
+10.11 instalado (só os programas: a instância abaixo é outra) e memória
+livre para o banco inteiro (o diretório fica em `/dev/shm`, na memória, e
+some ao desligar a instância ou a máquina). Comandos como root
+(`sudo -i`):
+
 1. **Dump** da produção como no [`deploy/vps/README.md`](../deploy/vps/README.md#7-migração-do-banco),
-   §7: de servidor para servidor, nunca por e-mail, pendrive ou notebook
-   pessoal.
-2. **Restaurar com outro nome**, nunca o nome do banco do `config.php` do
-   ambiente de testes:
+   §7, trazido de servidor para servidor direto para a pasta da instância
+   descartável (nunca por e-mail, pendrive ou notebook pessoal).
+2. **Subir a instância descartável** (só aceita conexão da própria máquina;
+   a senha vale só para ela):
    ```bash
-   mariadb -e "CREATE DATABASE unificar_copia CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-   zcat portal-*.sql.gz | mariadb --default-character-set=utf8mb4 unificar_copia
+   D=$(mktemp -d -p /dev/shm anon.XXXX)
+   mariadb-install-db --datadir="$D/dados" --auth-root-authentication-method=socket --skip-test-db
+   mariadbd --no-defaults --user=root --datadir="$D/dados" --socket="$D/sock" \
+            --port=33099 --bind-address=127.0.0.1 --skip-log-bin --pid-file="$D/pid" &
+   SENHA=$(openssl rand -hex 16)
+   mariadb --socket="$D/sock" -e "CREATE USER anon@'127.0.0.1' IDENTIFIED BY '$SENHA';
+                                  GRANT ALL ON *.* TO anon@'127.0.0.1'"
+   export DB_HOST=127.0.0.1 DB_PORT=33099 DB_USER=anon DB_PASS="$SENHA"
    ```
-3. **Marcar como cópia** (passo humano, de propósito; o valor tem de ser o
+3. **Restaurar** (com outro nome, nunca o do `config.php` da máquina):
+   ```bash
+   mariadb -h 127.0.0.1 -P 33099 -u anon -p"$SENHA" -e "CREATE DATABASE unificar_copia CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+   zcat "$D"/portal-*.sql.gz | mariadb -h 127.0.0.1 -P 33099 -u anon -p"$SENHA" --default-character-set=utf8mb4 unificar_copia
+   ```
+4. **Marcar como cópia** (passo humano, de propósito; o valor tem de ser o
    nome do próprio banco, então uma marca que venha dentro de um dump
    restaurado com outro nome não vale):
-   ```sql
-   INSERT INTO unificar_copia.settings (setting_key, setting_value)
-   VALUES ('ambiente.copia_anonimizavel', 'unificar_copia');
+   ```bash
+   mariadb -h 127.0.0.1 -P 33099 -u anon -p"$SENHA" -e "INSERT INTO unificar_copia.settings (setting_key, setting_value) VALUES ('ambiente.copia_anonimizavel', 'unificar_copia')"
    ```
-4. **Prévia** (só nomes de tabela e coluna e contagens, nenhum valor):
+5. **Prévia** (só nomes de tabela e coluna e contagens, nenhum valor):
    `php scripts/anonimizar-copia.php unificar_copia`.
    Se aparecerem "tabelas fora do catálogo" (sobras de sistemas antigos),
    decida: classificar no script ou apagar as linhas delas com
-   `--esvaziar-desconhecidas`. Uma coluna de texto nova numa tabela conhecida
-   faz o script recusar sempre: o catálogo tem de ser atualizado junto com o
+   `--esvaziar-desconhecidas`. Uma coluna de texto nova numa tabela
+   conhecida, ou uma tabela que fica e aponta para um funcionário, faz o
+   script recusar sempre: o catálogo tem de ser atualizado junto com o
    código.
-5. **Anonimizar:** `php scripts/anonimizar-copia.php unificar_copia --aplicar`
-   (uma transação por tabela). Depois apague o dump: `shred -u portal-*.sql.gz`.
-   Se o `--aplicar` parar no meio, rodar de novo termina o serviço, mas as
-   tabelas já feitas ganham um segundo deslocamento de datas e as outras só
-   um: para datas coerentes, restaure a cópia e rode do zero.
-6. **Revisar à mão** (seção 4.5) antes de liberar.
-7. **Apontar** o `config.php` do ambiente de testes para `unificar_copia`
-   (e, com o /app publicado, o `DB_NAME` do `webapp.env`, seguido de
-   `provisionar.sh --somente webapp`).
-8. **Entrar:** `admin` (o primeiro administrador), `usuario<id>`,
-   `moodle<id>` ou, para funcionários, o **CPF fictício novo** (veja em RH >
-   Funcionários). A senha é `Teste@2026` em todas as contas que tinham senha
-   do portal; as contas sem senha do portal (só Moodle) continuam sem.
-   Os CPFs da cópia são fictícios, mesmo fora do padrão `000.000.0XX` do
-   banco fictício: o script os gera do número interno de cada pessoa
-   (`000.000.1XX` em diante para funcionários, `000.3XX.XXX` para
-   dependentes, `000.6XX.XXX` para candidatos; com mais de 899 funcionários
-   aparecem `000.001.XXX` e seguintes), sempre começando com 000 e com
-   dígitos verificadores válidos. O CPF verdadeiro de ninguém fica na cópia.
+6. **Anonimizar:** `php scripts/anonimizar-copia.php unificar_copia --aplicar`
+   (uma transação por tabela). Se parar no meio, rodar de novo termina o
+   serviço.
+7. **Revisar à mão** (seção 4.5) antes de tirar o dump.
+8. **Tirar o dump só do banco anonimizado** e **apagar a instância
+   descartável** (com ela vão o dump da produção, o redo log e tudo o que
+   passou por ela):
+   ```bash
+   mysqldump -h 127.0.0.1 -P 33099 -u anon -p"$SENHA" --single-transaction --routines --triggers --events \
+             --hex-blob --default-character-set=utf8mb4 --skip-dump-date unificar_copia | gzip > /root/copia-anonimizada.sql.gz
+   mariadb-admin --socket="$D/sock" shutdown
+   rm -rf "$D"
+   unset DB_HOST DB_PORT DB_USER DB_PASS SENHA
+   ```
+9. **No servidor de testes**, restaurar só `copia-anonimizada.sql.gz` (de
+   servidor para servidor) num banco `unificar_copia`, apontar o
+   `config.php` do ambiente de testes para ele (e, com o /app publicado, o
+   `DB_NAME` do `webapp.env`, seguido de `provisionar.sh --somente webapp`)
+   e apagar o arquivo (`shred -u copia-anonimizada.sql.gz`).
+10. **Entrar:** `admin` (o primeiro administrador), `usuario<id>`,
+    `moodle<id>` ou, para funcionários, o **CPF fictício novo** (veja em RH >
+    Funcionários). A senha é `Teste@2026` em todas as contas que tinham
+    senha do portal; as contas sem senha do portal (só Moodle) continuam
+    sem. Os CPFs da cópia são fictícios, mesmo fora do padrão
+    `000.000.0XX` do banco fictício: o script os gera do **número interno
+    novo** de cada funcionário (`000.000.1XX` em diante; com mais de 899
+    funcionários aparecem `000.001.XXX` e seguintes), sempre começando com
+    000 e com dígitos verificadores válidos. O CPF verdadeiro de ninguém
+    fica na cópia, e o número interno de cada funcionário na cópia **não é
+    o da produção** (quem abrir na cópia o número de alguém da produção vê
+    outra pessoa, fictícia).
 
 ### 4.4 O que o script trata
 
-A lista completa está no próprio script (`CATALOGO`, `TRATAMENTOS`,
-`REVISAR_A_MAO`, `CONFIG_MANTER`) e no [apêndice](#apêndice-catálogo-do-anonimizador).
+A lista completa está no próprio script (`CATALOGO`, `DATAS`,
+`TRATAMENTOS`, `CONFIG_MANTER`) e no [apêndice](#apêndice-catálogo-do-anonimizador).
 Em resumo:
 
-- **Dado pessoal vira fictício:** nomes, CPF, nascimento, e-mail, telefone,
-  endereço, número de conselho e foto; observações, mensagens, respostas,
-  comentários e o conteúdo de documentos e comunicados viram "[removido na
-  anonimização]"; lote e observações de vacina, pacientes e médicos da Busca
-  Fonada viram fictícios; títulos digitados de chamados, cartões do kanban,
-  vencimentos, documentos do funcionário e treinamentos viram "Registro
-  anonimizado <n>"; cargo e setor digitados nas contas ficam vazios;
-  caminhos de anexos ficam vazios; tokens de links públicos e de QR são
-  trocados; o segredo do 2FA é apagado; as senhas viram a de teste.
-- **Apagadas inteiras:** auditoria, tentativas de login, redefinições de
-  senha, notificações, fila e testes de e-mail, uso do assistente, mensagens
-  e anexos do chat (os canais ficam, renomeados), caixas de e-mail pessoais,
-  envios públicos de currículo, **todo o canal de denúncias**, **atestados,
-  advertências, elogios, pontuações (e resgates de brindes), histórico
-  salarial e assinaturas de documentos**.
-- **Quase-identificadores** (sem nome, CPF e nascimento, os colegas ainda
-  reconheceriam "o enfermeiro da CCIH admitido em 01/06/2016"):
-  - todas as datas de cada funcionário (admissão, desligamento, afastamento,
-    ASO, vacinas e sorologias, férias, escalas, vencimentos, treinamentos,
-    solicitações...) andam para trás o **mesmo** número de dias, sorteado por
-    pessoa entre 30 e 400. Os intervalos ficam (as regras de vacina
-    continuam testáveis), mas as datas não batem com as da produção: vacinas
-    e vencimentos podem aparecer mais atrasados do que estão de verdade;
-  - cargo + setor (juntos), gênero e tipo de contrato são embaralhados entre
-    os funcionários; escalas e o perfil da conta acompanham o setor novo;
-  - o vínculo conta ↔ funcionário é embaralhado (as permissões de uma conta
-    revelam o papel da pessoa, então a ficha ligada a ela passa a ser outra);
-  - o último acesso de cada conta também anda para trás;
-  - na Busca Fonada, as datas de cada cirurgia andam juntas 15 a 120 dias
-    para trás e o procedimento é sorteado do catálogo.
-
-  Os sorteios não ficam gravados em lugar nenhum. E nada na cópia anda junto
-  com o deslocamento tendo um valor que se calcula sem ele: o nascimento
-  fictício não anda; as datas que o sistema grava sozinho (cadastro e
-  alteração de cada linha) viram o dia da anonimização; a hora das datas
-  deslocadas vira 00:00; a marca `ambiente.anonimizado_em` guarda só o dia.
-  O teste automático (`tests/ambiente/testar.php`) faz o papel de um
-  atacante que só tem a cópia e o script e confere que nenhum desses
-  caminhos devolve uma data original.
+- **O histórico de cada pessoa sai inteiro:** vacinas e sorologias, pedidos
+  de vacina, atestados e todo o rastro deles (registros da ficha, retorno na
+  agenda, documentos da ficha), férias, escalas, agenda do RH, vencimentos e
+  renovações, treinamentos feitos, dependentes, solicitações ao RH,
+  integração, leituras de comunicados, respostas de pesquisa, candidatos,
+  ciência de documentos, a Minha Área (eventos, notas, tarefas,
+  solicitações, respostas de formulário) e a Busca Fonada (cirurgias e
+  tentativas de contato). Nenhuma data de evento de uma pessoa fica na
+  cópia. Saem também, como antes: auditoria, tentativas de login,
+  redefinições de senha, notificações, fila e testes de e-mail, uso do
+  assistente, mensagens e anexos do chat (os canais ficam, renomeados),
+  caixas de e-mail pessoais, envios públicos de currículo, **todo o canal de
+  denúncias**, advertências, elogios, pontuações (e resgates de brindes),
+  histórico salarial e assinaturas de documentos.
+- **Toda coluna de data de toda tabela que fica tem uma classe** (`DATAS`
+  no script):
+  - **neutra** (o padrão, também para uma coluna nova): o dia da
+    anonimização às 00:00, igual em todas as linhas de todas as tabelas —
+    cadastro e alteração de cada linha, concessão de módulo e de
+    permissão, entrada em grupo, setores de documentos, membros de canal e
+    de quadro, criação, troca de senha e último acesso das contas. A troca
+    das neutras é a última de cada tabela e cita todas as colunas que o
+    banco atualiza sozinho, então nenhuma ganha a hora de agora depois;
+  - **institucional** (fica como está): a vida de documentos (aprovação,
+    validade, revisão), chamados e manutenção (abertura, agendamento,
+    execução, calibração), planos e quadros, indicadores, comunicados e
+    pesquisas. Nenhuma é evento de uma pessoa;
+  - **ficha** (só na ficha do funcionário): nascimento, admissão,
+    desligamento, ASO e validade do conselho, **sorteados de novo**, um a
+    um, sem relação com os verdadeiros (nascimento entre 1960 e 2002,
+    admissão depois dos 18 anos e até 30 dias atrás);
+  - **vazia:** afastamento e retorno; quem estava "afastado" volta a
+    "ativo".
+- **Funcionários:** nome, CPF, e-mail, telefone, endereço, foto e
+  observações viram fictícios; **número interno novo** (sorteado, não fica
+  gravado; o CPF e o nome fictícios saem dele); cargo + setor + sigla do
+  conselho são embaralhados juntos, e gênero e tipo de contrato são
+  embaralhados; o número e a validade do conselho seguem a sigla nova (quem
+  ficou sem sigla fica sem número).
+- **Contas:** nome, login, e-mail, telefone, cargo e setor digitados,
+  segredo do 2FA e senha são trocados; o vínculo conta ↔ funcionário é
+  embaralhado (as permissões de uma conta revelam o papel da pessoa, então a
+  ficha ligada a ela passa a ser outra). O número interno das contas fica o
+  mesmo: ele não leva a dado pessoal nenhum na cópia.
+- **Busca Fonada:** além das cirurgias e tentativas apagadas, a lista de
+  médicos fica só com nomes fictícios ("Médico Fictício <n>").
 - **Configurações:** só ficam as chaves exatas conhecidas, sem segredo e sem
   texto livre (marca, cores, backup agendado, limpeza, segurança...). Saem
   SMTP, caixa IMAP, chave do assistente, os modelos de texto livre (e-mail,
   aniversariantes, mensagens da tela de login e da página inicial, CSS) e
   qualquer chave que a lista não cite. O e-mail fica desligado.
 - **Fica como está:** o que é estrutura ou institucional (setores,
-  categorias, equipamentos, layouts, catálogos de vacinas e procedimentos,
-  títulos de documentos) e os resultados de sorologia (ligados agora a datas
-  deslocadas e a uma pessoa sem nome, cargo, setor e gênero originais).
+  categorias, equipamentos, layouts, catálogos de vacinas, treinamentos e
+  procedimentos, documentos, planos, quadros, grupos e permissões), com o
+  texto livre listado para revisão (seção 4.5).
 
 ### 4.5 O que o script não trata (revisar antes de liberar)
 
-1. **Texto livre que fica.** A prévia e o resultado listam cada coluna com
-   quantas linhas têm texto: títulos de documentos, cabeçalho, rodapé e capa
-   dos layouts ("Responsável técnico: Dr. ..."), planos, quadros,
-   formulários, grupos. Troque ali, pela tela, qualquer nome de pessoa ou de
-   paciente. A lista completa está no apêndice ("Texto livre que fica").
+1. **Texto livre que fica.** A prévia e o resultado listam **toda** coluna
+   de texto que alguém digita na tela e que fica na cópia (mais de cem:
+   títulos de documentos, cabeçalho, rodapé e capa dos layouts
+   ("Responsável técnico: Dr. ..."), nomes de equipamentos e peças,
+   instruções de limpeza, colunas do kanban, categorias do chat, nomes de
+   emoji, perguntas e opções de formulários e pesquisas, descrições de
+   cargos, indicadores, grupos...), cada uma com quantas linhas têm texto.
+   Troque ali, pela tela da cópia ou no banco da instância descartável,
+   qualquer nome de pessoa ou de paciente. A lista é calculada do catálogo:
+   uma coluna nova entra sozinha. A lista completa está no apêndice ("Texto
+   livre que fica").
 2. **Fora do banco** (o script não alcança):
    - `uploads/` e `storage/` da produção: **não copie**. Atestados,
      documentos de funcionários, anexos do chat, fotos de OS e comprovantes
@@ -355,45 +430,46 @@ Em resumo:
 
 ### 4.6 Riscos que sobram (o dono precisa aceitar)
 
-- **O deslocamento das datas não torna a cópia anônima.** Ele atrapalha
-  reconhecer alguém navegando pela tela, mas quem tiver o banco e souber a
-  data verdadeira de um evento comum a muitas pessoas (o último dia da escala
-  do mês, uma turma de treinamento, o dia D da campanha de vacina) consegue
-  estimar o deslocamento delas com poucos dias de erro e, com ele, as datas
-  de admissão, vacinas e férias. Por isso a cópia continua sendo **dado
-  pessoal (LGPD)**: banco só para a TI, testadores só pela tela, nenhum dump
-  da cópia circulando.
-- A ordem dos números internos (id) segue a ordem de cadastro, em todas as
-  tabelas (linhas cadastradas em seguida costumam ser do mesmo dia).
-- As permissões, grupos e canais de cada conta continuam os da produção (a
-  ficha ligada a ela é que muda), e as datas ligadas às contas fora da ficha
-  (entrada em grupos, permissões concedidas, ciência de documentos, leitura
-  de comunicados) ficam como estão.
-- Os eventos da agenda do RH que não estão ligados a um funcionário
-  (reuniões, turmas de treinamento) mantêm a data verdadeira; só o título e a
-  descrição são trocados. São exatamente o tipo de "evento comum a muitas
-  pessoas" do primeiro item.
-- Os textos institucionais revisados à mão (seção 4.5) dependem dessa
-  revisão.
-- A correção do 2º ajuste ainda não foi conferida por uma verificação
-  independente (seção 4.1). O teste automático confere os caminhos que já se
+- **O papel de cada conta fica.** As contas continuam com os grupos,
+  permissões, setores de documentos e canais da produção, e com o que
+  criaram ou aprovaram em documentos, chamados e planos (com as datas desse
+  trabalho institucional). Quem conhece a estrutura reconhece "a conta da
+  coordenação da qualidade", só que com nome fictício e sem nenhum dado
+  pessoal ligado: a ficha ligada a ela é outra, fictícia, e não há
+  histórico.
+- **Os números das contas são os da produção** (o dos funcionários, não).
+  Pelo motivo do item anterior, isso não leva a dado pessoal; o script não
+  os renumera porque centenas de colunas apontam para elas.
+- **O texto livre institucional** depende da revisão à mão (seção 4.5).
+- **A cópia continua sendo tratada como dado pessoal (LGPD):** banco só
+  para a TI, testadores só pela tela, nenhum dump da cópia circulando,
+  ambiente restrito à rede do hospital.
+- **O redesenho ainda não foi conferido por uma verificação independente**
+  (seção 4.1). O teste automático confere todos os caminhos que já se
   conhecem; um caminho novo só uma revisão de fora acharia.
 
 Se o dono não aceitar, use só o banco fictício, que não tem nenhum desses
 riscos. A aceitação fica registrada nas
 [decisões das notas da versão](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)
-(DP-39).
+(DP-39), e a decisão de manter ou retirar a opção B desta versão, na DP-44.
 
 ### 4.7 No fim do teste: apagar
 
-1. Apagar o banco da cópia: `mariadb -e "DROP DATABASE unificar_copia"`
-   (confira o nome antes: nunca o banco da produção).
-2. Apagar o que tenha sobrado do dump (`shred -u`), os pacotes do backup
+1. Apagar o banco da cópia no servidor de testes:
+   `mariadb -e "DROP DATABASE unificar_copia"` (confira o nome antes: nunca
+   o banco da produção).
+2. Apagar o que tenha sobrado de dump (`shred -u`), os pacotes do backup
    interno do servidor de testes (Administração > Backup, ou a pasta
    `backups`) e o repositório de backup de testes, se houver.
 3. Voltar o `config.php` do ambiente de testes para o banco fictício (ou
    desligar o servidor de testes).
-4. Registrar quando a cópia foi criada e apagada e quem teve acesso.
+4. Se, por engano, a cópia da produção foi restaurada ou anonimizada no
+   próprio servidor de testes (contra a seção 4.3), o `DROP DATABASE` **não
+   basta**: o redo log do MariaDB guarda os valores originais. Descarte o
+   disco ou o VPS (e os snapshots dele no provedor), ou, no mínimo, recrie
+   o redo log: pare o MariaDB, apague os arquivos `ib_logfile*` da pasta de
+   dados (só com o MariaDB parado de forma limpa) e suba de novo.
+5. Registrar quando a cópia foi criada e apagada e quem teve acesso.
 
 ---
 
