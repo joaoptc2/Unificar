@@ -433,13 +433,21 @@ class ChatApp {
     deleteSecondsLeft(msg) {
         if (this.DELETE_WINDOW <= 0) return 0;
         if (msg._pending || !msg.created_at) return this.DELETE_WINDOW;
-        const t = this.parseDate(msg.created_at);
+        const t = this.parseDateMs(msg.created_at);
         if (!t) return this.DELETE_WINDOW;
         return Math.max(0, this.DELETE_WINDOW - Math.floor((Date.now() - t) / 1000));
     }
 
-    /** created_at do servidor ("YYYY-MM-DD HH:MM:SS") → ms, ou null. */
-    parseDate(valor) {
+    /**
+     * created_at do servidor ("YYYY-MM-DD HH:MM:SS") → ms, ou null.
+     *
+     * Nome próprio de propósito: com o mesmo nome do parseDate() acima (que
+     * devolve um Date), este método de classe SOBRESCREVIA aquele, e
+     * dateKey()/formatTime() recebiam um número. Toda mensagem nova parava
+     * em "d.getFullYear is not a function" antes de ser enviada: o chat não
+     * enviava nada (achado no ensaio do roteiro de testes, CHAT-02).
+     */
+    parseDateMs(valor) {
         const t = Date.parse(String(valor).replace(' ', 'T'));
         return isNaN(t) ? null : t;
     }
