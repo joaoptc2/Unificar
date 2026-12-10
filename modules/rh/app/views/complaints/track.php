@@ -10,7 +10,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 </head>
 <body class="bg-light">
-<nav class="navbar navbar-dark bg-dark"><div class="container"><span class="navbar-brand fw-bold"><i class="bi bi-shield-exclamation me-1"></i> <?= Sanitize::e($hospitalName) ?> — Canal de denúncias</span></div></nav>
+<nav class="navbar navbar-dark bg-dark"><div class="container"><span class="navbar-brand fw-bold" style="white-space: normal; min-width: 0; overflow-wrap: anywhere"><i class="bi bi-shield-exclamation me-1"></i> <?= Sanitize::e($hospitalName) ?> — Canal de denúncias</span></div></nav>
 <div class="container py-4">
 <div class="row justify-content-center"><div class="col-lg-7">
     <?php if ($erro): ?><div class="alert alert-danger"><?= Sanitize::e($erro) ?></div><?php endif; ?>

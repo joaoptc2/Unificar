@@ -42,6 +42,9 @@ final class Perms
     /** @var array<int, bool> userId => é administrador global (cache por request) */
     private static array $isAdmin = [];
 
+    /** Usuários cujo efetivo está sendo calculado sem o papel de administrador (effectiveIgnoringAdmin). */
+    private static array $semPapelAdmin = [];
+
     /** @var array<int, int[]>|null userId => groupIds (cache por request) */
     private static array $groupsOf = [];
 
@@ -106,7 +109,7 @@ final class Perms
             return self::$effective[$userId][$module];
         }
 
-        if (self::isGlobalAdmin($userId)) {
+        if (empty(self::$semPapelAdmin[$userId]) && self::isGlobalAdmin($userId)) {
             $set = [];
             foreach (self::allKeys($module) as $key) {
                 $set[$key] = true;
@@ -454,6 +457,36 @@ final class Perms
         self::$groupsOf  = [];
         self::$loadedAll = [];
         self::$isAdmin   = [];
+    }
+
+    /**
+     * O efetivo do usuário como se ele NÃO fosse administrador global: as
+     * concessões dos grupos e as individuais, que passam a valer se o papel
+     * for tirado. É o que a ficha de permissões de um administrador mostra e
+     * grava — antes ela mostrava o efetivo de administrador (tudo marcado), e
+     * uma caixa desmarcada e salva ficava gravada como negação que a tela
+     * nunca mais mostrava nem deixava desfazer. Não mexe no cache do efetivo.
+     */
+    public static function effectiveIgnoringAdmin(int $userId, string $module): array
+    {
+        if (!self::isGlobalAdmin($userId)) {
+            return self::effective($userId, $module);
+        }
+        $cache  = self::$effective[$userId] ?? null;
+        $loaded = self::$loadedAll[$userId] ?? null;
+        unset(self::$effective[$userId], self::$loadedAll[$userId]);
+        self::$semPapelAdmin[$userId] = true;
+        try {
+            return self::effective($userId, $module);
+        } finally {
+            unset(self::$semPapelAdmin[$userId], self::$effective[$userId], self::$loadedAll[$userId]);
+            if ($cache !== null) {
+                self::$effective[$userId] = $cache;
+            }
+            if ($loaded !== null) {
+                self::$loadedAll[$userId] = $loaded;
+            }
+        }
     }
 
     public static function isGlobalAdmin(int $userId): bool

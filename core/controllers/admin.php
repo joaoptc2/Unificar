@@ -767,7 +767,11 @@ switch ($action) {
         }
         $checked = $inherited = [];
         foreach (array_keys(Modules::all()) as $slug) {
-            $checked[$slug]   = Perms::effective($id, $slug);
+            // Administrador global: a ficha mostra as permissões individuais e
+            // dos grupos (as que valem se ele deixar de ser administrador), não
+            // o "tudo" do papel — senão o que se desmarca e salva some da tela
+            // e não dá mais para desfazer.
+            $checked[$slug]   = Perms::effectiveIgnoringAdmin($id, $slug);
             $inherited[$slug] = Perms::inheritedFor($id, $slug);
         }
         $groupNames = array_column(
@@ -824,15 +828,17 @@ switch ($action) {
         // (aberto antes da atualização) segue o comportamento antigo.
         $mostradasPost = (array) ($_POST['perms_mostradas'] ?? []);
         // Administrador global: o efetivo é "tudo" por causa do papel, não das
-        // linhas; a ficha avisa que a matriz não vale enquanto ele for admin.
-        // Ali o que a tela mostra continua sendo o estado desejado.
+        // linhas; a ficha avisa que a matriz não vale enquanto ele for admin e
+        // mostra (e muda) as permissões sem o papel — as que valem se ele
+        // deixar de ser administrador (Perms::effectiveIgnoringAdmin).
         $alvoAdmin  = Perms::isGlobalAdmin($id);
+        $efetivo    = fn (string $slug): array => $alvoAdmin ? Perms::effectiveIgnoringAdmin($id, $slug) : Perms::effective($id, $slug);
         $concedidas = $revogadas = [];
         $gravados   = 0;
         foreach (admin_read_perms_post() as $slug => $keys) {
             $validas = Perms::allKeys($slug);
             Perms::flush();
-            $antes = array_values(array_intersect($validas, array_keys(Perms::effective($id, $slug))));
+            $antes = array_values(array_intersect($validas, array_keys($efetivo($slug))));
             if (isset($mostradasPost[$slug])) {
                 $mostradas = array_filter(explode(',', (string) $mostradasPost[$slug]), fn ($k) => $k !== '');
                 $marcou    = array_diff($keys, $mostradas);
@@ -840,13 +846,12 @@ switch ($action) {
                 if (!$marcou && !$desmarcou) {
                     continue; // nada mudou neste módulo: nenhuma linha é regravada
                 }
-                if (!$alvoAdmin) {
-                    $keys = array_values(array_diff(array_unique([...$antes, ...$marcou]), $desmarcou));
-                }
+                $keys = array_values(array_diff(array_unique([...$antes, ...$marcou]), $desmarcou));
             }
             Perms::setUserGrants($id, $slug, $keys, Auth::id());
             $gravados++;
-            $depois = array_values(array_intersect($validas, array_keys(Perms::effective($id, $slug))));
+            Perms::flush();
+            $depois = array_values(array_intersect($validas, array_keys($efetivo($slug))));
             if ($c = array_values(array_diff($depois, $antes))) {
                 $concedidas[$slug] = $c;
             }
@@ -858,10 +863,11 @@ switch ($action) {
         // tinha como saber se uma negação foi intencional).
         Audit::log('perms.user_update', 'users', (string) $id,
             ($concedidas || $revogadas) ? ['concedidas' => $concedidas, 'revogadas' => $revogadas] : null, null, 'admin');
-        if (!$concedidas && !$revogadas) {
-            Flash::set('info', $alvoAdmin && $gravados
-                ? 'Permissões individuais gravadas. Enquanto for administrador global, este usuário continua com todas as permissões.'
-                : 'Nenhuma permissão foi alterada.');
+        if ($alvoAdmin && $gravados) {
+            // o que mudou vale só se ele deixar de ser administrador global
+            Flash::set('info', 'Permissões individuais gravadas. Enquanto for administrador global, este usuário continua com todas as permissões.');
+        } elseif (!$concedidas && !$revogadas) {
+            Flash::set('info', 'Nenhuma permissão foi alterada.');
         } else {
             $resumo = function (array $porModulo): string {
                 $partes = [];

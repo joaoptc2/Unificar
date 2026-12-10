@@ -17,7 +17,7 @@ $queries = [
     'os_completed'      => "SELECT COUNT(*) FROM man_service_orders WHERE hospital_id = ? AND status = 'completed'",
     'os_overdue'        => "SELECT COUNT(*) FROM man_service_orders WHERE hospital_id = ? AND status IN ('open','in_progress') AND scheduled_date < CURDATE()",
     'low_stock'         => "SELECT COUNT(*) FROM man_parts WHERE hospital_id = ? AND quantity <= min_quantity AND status = 'active'",
-    'total_technicians' => "SELECT COUNT(*) FROM man_technicians WHERE hospital_id = ? AND status = 'active'",
+    'total_technicians' => "SELECT COUNT(*) FROM man_technicians WHERE hospital_id = ? AND status <> 'inactive'", // o ENUM é available/busy/off/inactive: 'active' não existia e o cartão dava sempre 0
     'total_parts'       => "SELECT COUNT(*) FROM man_parts WHERE hospital_id = ? AND status = 'active'",
 ];
 foreach ($queries as $key => $sql) {

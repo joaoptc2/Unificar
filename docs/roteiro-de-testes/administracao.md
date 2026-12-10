@@ -394,20 +394,29 @@ logado, na página Início). O passo 6 desfaz.
 1. Em **Usuários**, clique no escudo (**Permissões**) da linha "Administrador
    de Testes".
 2. Leia o aviso do alto.
-3. No quadro **Comunicação**, desmarque **Arquivar** e clique em **Salvar
+3. Confira as caixas: elas mostram as permissões **individuais e dos grupos**
+   dele (as que valem se ele deixar de ser administrador), e não "tudo".
+4. No quadro **Comunicação**, marque **Arquivar** e clique em **Salvar
    permissões**.
-4. Marque de novo **Arquivar** e salve.
+5. Desmarque de novo **Arquivar** e salve.
 
 **Resultado esperado:** passo 2, o aviso "Este usuário é administrador global
 e possui todas as permissões automaticamente — a matriz abaixo não se aplica
-enquanto essa opção estiver ativa."; passo 3, "Permissões individuais gravadas.
+enquanto essa opção estiver ativa."; passo 3, no ambiente de testes as caixas
+do "Administrador de Testes" vêm desmarcadas (ele não tem permissão
+individual nem grupo), menos as do **Meu espaço**, que todo usuário tem; passos 4 e 5, "Permissões individuais gravadas.
 Enquanto for administrador global, este usuário continua com todas as
-permissões.".
+permissões." e a caixa fica como você deixou (marcada no passo 4, desmarcada
+no passo 5). Em nenhum momento ele perde acesso a algum módulo.
 
 > **★ Mudou nesta versão** — **Antes:** a mensagem dizia "Permissões do usuário
-> atualizadas." e parecia que o administrador tinha perdido a permissão.
-> **Agora:** a mensagem explica que, enquanto for administrador global, nada
-> muda na prática. **Como conferir:** passo 3.
+> atualizadas." e parecia que o administrador tinha perdido a permissão; e a
+> ficha mostrava tudo marcado: desmarcar e salvar gravava a retirada, mas a
+> caixa voltava marcada e não havia como desfazer pela tela (a retirada
+> passava a valer se ele deixasse de ser administrador). **Agora:** a mensagem
+> explica que nada muda enquanto ele for administrador global, e a ficha
+> mostra e muda as permissões que valeriam sem o papel. **Como conferir:**
+> passos 3 a 5.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -467,13 +476,16 @@ passo 5.
 1. No menu lateral, clique em **Aparência**.
 2. Em **Cores da marca**, mude a **Cor primária** e veja a
    **Pré-visualização** ao lado (botões **claro** e **escuro**).
-3. Em **Página inicial**, mude **Saudação** para `Bom plantão, {nome}!`.
+3. Em **Página inicial**, leia a ajuda embaixo do campo **Saudação** e mude o
+   texto para `Bom plantão, {primeiro_nome}!`.
 4. Clique em **Salvar aparência** e abra o Início em outra aba.
 5. Desfaça: volte a cor e apague a saudação, ou use **Restaurar padrão**.
 
 **Resultado esperado:** a pré-visualização acompanha as mudanças antes de
-salvar; o passo 4 mostra "Aparência salva." e o Início passa a dizer "Bom
-plantão, Administrador!" com a cor nova; o passo 5 volta ao normal ("Aparência
+salvar; no passo 3 a ajuda diz "{nome} vira o nome completo de quem entrou e
+{primeiro_nome}, só o primeiro nome"; o passo 4 mostra "Aparência salva." e o
+Início passa a dizer "Bom plantão, Administrador!" com a cor nova (com
+`{nome}` apareceria "Bom plantão, Administrador de Testes!"); o passo 5 volta ao normal ("Aparência
 salva." ou "Identidade visual restaurada para o padrão.").
 
 | OK | Falhou | Observação |

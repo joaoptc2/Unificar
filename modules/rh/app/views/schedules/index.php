@@ -85,7 +85,10 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('eventModalDate').textContent =
                 ev.start ? ev.start.toLocaleString('pt-BR') : '-';
             document.getElementById('eventModalEmployee').textContent = props.employee || '-';
-            document.getElementById('eventModalType').textContent = props.type || '-';
+            // O tipo vem do banco como código ('reuniao'); a janela mostra o nome
+            // (os mesmos do formulário, schedules/form.php). Antes aparecia o código cru.
+            const TIPOS_EVENTO = { compromisso: 'Compromisso', vencimento: 'Vencimento', reuniao: 'Reunião', treinamento: 'Treinamento', outro: 'Outro' };
+            document.getElementById('eventModalType').textContent = TIPOS_EVENTO[props.type] || props.type || '-';
             const descBlock = document.getElementById('eventModalDescBlock');
             const descEl = document.getElementById('eventModalDesc');
             if (props.description) {

@@ -700,7 +700,7 @@ function core_admin_appearance(): string
                             <label class="form-label small fw-semibold">Saudação</label>
                             <input class="form-control form-control-sm" name="home_title" id="f_home_title" maxlength="120"
                                    value="<?= core_e($b['home_title']) ?>" placeholder="Olá, {nome} 👋">
-                            <div class="form-text small"><code>{nome}</code> vira o primeiro nome de quem entrou. Em branco usa o padrão.</div>
+                            <div class="form-text small"><code>{nome}</code> vira o nome completo de quem entrou e <code>{primeiro_nome}</code>, só o primeiro nome. Em branco usa o padrão ("Olá," e o primeiro nome).</div>
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label small fw-semibold">Linha de apoio</label>

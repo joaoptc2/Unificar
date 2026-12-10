@@ -135,11 +135,10 @@ módulo**.
 **Pré-condição:** logado como `teste.qualidade`, no **Dashboard**.
 
 **Passos**
-1. No alto, em **Setor em foco:**, escolha **Enfermagem (ENF)** e clique em
-   **Aplicar**.
+1. No alto, em **Setor em foco:**, escolha **Enfermagem (ENF)** (não há botão
+   "Aplicar": escolher na lista já aplica).
 2. Abra **Documentos controlados**.
-3. Volte o **Setor em foco:** para **Todos os setores** e clique em
-   **Aplicar**.
+3. Volte o **Setor em foco:** para **Todos os setores**.
 
 **Resultado esperado:** passo 1, os cartões passam a contar só a Enfermagem
 (2 controlados) e o subtítulo diz "Enfermagem". Passo 2, a lista mostra só o
@@ -495,16 +494,24 @@ abaixo da barra.
    **Conteúdo da capa** vazio. Clique em **Atualizar**.
 2. Na página do documento, clique em **Imprimir / PDF**.
 3. Na prévia de impressão do navegador, olhe a primeira folha (a capa).
-4. Repita com a capa "Padrão A4 (retrato)".
+4. Repita com a capa "Padrão A4 (retrato)", primeiro com o **Conteúdo da
+   capa** vazio e depois escrevendo `Capa de teste` nele.
 
 **Resultado esperado:** a capa tem o cabeçalho no alto (nome do hospital,
-título e a linha azul) e o rodapé no pé. O título grande da capa começa
-**abaixo** da linha do cabeçalho, sem nenhuma letra por baixo dela, e o texto
-da capa termina **acima** do rodapé. As folhas seguintes saem como sempre.
+título e a linha azul) e o rodapé no pé. Com o **Conteúdo da capa** vazio, a
+capa usa o modelo de capa do layout (o título do documento, grande, no meio
+da folha). O título da capa começa **abaixo** da linha do cabeçalho, sem
+nenhuma letra por baixo dela, e o texto da capa termina **acima** do rodapé.
+As folhas seguintes saem como sempre. No passo 4, o "Padrão A4 (retrato)"
+não tem modelo de capa: com o conteúdo vazio, o documento sai sem capa (como
+na Intranet); com `Capa de teste`, a capa sai com o cabeçalho, o texto entre
+os dois e o rodapé.
 
-> **★ Mudou nesta versão** — **Antes:** numa capa com um layout que tem
-> cabeçalho ou rodapé (o "Padrão A4 (retrato)" tem os dois), o título da capa
-> ficava embaixo do cabeçalho. **Agora:** o texto da capa começa logo abaixo
+> **★ Mudou nesta versão** — **Antes:** com o **Conteúdo da capa** vazio, o
+> editor gravava um parágrafo vazio e a capa saía em branco, sem o modelo de
+> capa do layout (sem o título); e numa capa com um layout que tem cabeçalho
+> ou rodapé (o "Padrão A4 (retrato)" tem os dois), o título da capa ficava
+> embaixo do cabeçalho. **Agora:** o texto da capa começa logo abaixo
 > do cabeçalho e termina acima do rodapé; por isso desce um pouco e uma capa
 > muito cheia pode perder as últimas linhas no pé. **Como conferir:** passos
 > 3 e 4. Vale também para a Intranet e para o plano impresso "Com capa" do
@@ -620,7 +627,7 @@ duas linhas com os códigos `a` e `b` (clique em **Adicionar** se precisar).
 | `a b +` | Falta um operador entre dois valores. |
 | `round(a / b * 100,2)` | Vírgula entre números dentro de função é ambígua: use ponto para decimais (1.5) e vírgula seguida de espaço para separar argumentos (max(a, 5)). round() aceita um argumento só. |
 | `a × 100` (o × copiado de um texto) | Caractere inválido na fórmula: '×' |
-| `índice * 2` | Caractere inválido na fórmula: 'í' (nomes de variáveis só com letras sem acento, números e _) |
+| `índice * 2` | Caractere inválido na fórmula: 'í' (nomes de variáveis só com letras sem acento, números e _). |
 | `max(a, 5)` | Nada: é aceita |
 
 **Resultado esperado:** em todas as linhas menos a última, o indicador não é
@@ -698,7 +705,9 @@ indicador IPCS.
 de milhar: 1250 (ou 1,25 se for decimal; 1.250,5 também vale)." Passo 2, nada
 é gravado e aparece "Valor com ponto de milhar para: CVC-dia (12.500). Escreva
 sem o ponto de milhar (ex.: 1250) ou, se for decimal, com vírgula (ex.: 1,25);
-1.250,5 também vale." Passos 3 e 4, "Dados lançados com sucesso!" (1.250,5 vale 1250,5).
+1.250,5 também vale." Passos 3 e 4, "Dados lançados com sucesso!" (1.250,5 vale 1250,5); como os
+dois usam a mesma **Data de referência**, o do passo 4 substitui o do passo 3
+(fica um lançamento só nessa data).
 
 > **★ Mudou nesta versão** — **Antes:** "12.500" valia 12,5 e o indicador saía
 > mil vezes maior, sem aviso. **Agora:** é recusado com a orientação.
@@ -815,9 +824,12 @@ módulo** > **Setores**.
 1. Na linha **Enfermagem**, clique no número da coluna **Usuários** ("Ver e
    editar os usuários deste setor").
 
-**Resultado esperado:** abre a lista de quem participa do setor Enfermagem
-(os perfis de teste da enfermagem e da CCIH e os funcionários fictícios da
-enfermagem). Ninguém de fora do setor aparece.
+**Resultado esperado:** abre a tela **Usuários do setor** com **todos** os
+usuários, cada um com uma caixa de marcar; vêm marcados só os que participam
+do setor Enfermagem (os perfis de teste da enfermagem e da CCIH e os
+funcionários fictícios da enfermagem), e o alto diz quantos estão marcados
+(por exemplo "5 de 16 usuário(s)"). Marcar ou desmarcar e salvar muda quem
+participa do setor.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -844,8 +856,9 @@ enfermagem). Ninguém de fora do setor aparece.
 
 **Resultado esperado:** passo 1, a lista mostra "Padrão A4 (retrato)"
 (**padrão**, ativo) e "Capa institucional com cabeçalho (teste)". Passo 2, a
-pré-visualização mostra uma capa e páginas de exemplo no papel timbrado; o
-botão abre a impressão. Passo 6, aviso amarelo "Layout salvo, mas o filtro de
+pré-visualização mostra páginas de exemplo no papel timbrado (sem capa: o
+"Padrão A4 (retrato)" não tem modelo de capa; a "Capa institucional com
+cabeçalho (teste)" é que mostra uma capa); o botão abre a impressão. Passo 6, aviso amarelo "Layout salvo, mas o filtro de
 segurança alterou o CSS adicional (endereços externos, @import, expression,
 "<"…)." Passo 7, a linha do `@import` sumiu e ficou só a do `h1`; as fontes
 novas aparecem como **MinhaFonte** e **OutraFonte** (sem o ponto e o

@@ -5,9 +5,11 @@ preciso saber programar.
 
 O módulo **Comunicação** é o chat interno do portal: canais (públicos e
 privados), mensagens diretas entre duas pessoas, respostas em conversa
-(thread), reações, menções, anexos, busca e status. Esta versão **não mudou**
-o chat; o roteiro confere que o uso do dia a dia continua funcionando e que
-ninguém vê conversa de que não participa.
+(thread), reações, menções, anexos, busca e status. Nesta versão o chat
+voltou a **enviar mensagens** (CHAT-02 ★: nenhuma mensagem nova saía, um
+defeito que está também na produção atual); o resto do roteiro confere que o
+uso do dia a dia continua funcionando e que ninguém vê conversa de que não
+participa.
 
 ## Antes de começar
 
@@ -41,7 +43,7 @@ O `teste.semacesso` **não** tem o chat. A senha de todos é `Teste@2026`.
 | ID | Caso | Perfil |
 |---|---|---|
 | CHAT-01 | Abrir o chat | teste.enfermagem |
-| CHAT-02 | Enviar mensagem num canal | teste.enfermagem + teste.ccih |
+| CHAT-02 | Enviar mensagem num canal ★ | teste.enfermagem + teste.ccih |
 | CHAT-03 | Editar a própria mensagem | teste.enfermagem |
 | CHAT-04 | Excluir a própria mensagem dentro do prazo | teste.enfermagem |
 | CHAT-05 | Depois do prazo, a mensagem não pode ser excluída | teste.enfermagem |
@@ -76,14 +78,15 @@ O `teste.semacesso` **não** tem o chat. A senha de todos é `Teste@2026`.
 **Resultado esperado:** o menu lateral tem **Chat**, **Canais** e **Buscar
 mensagens**. A lista de conversas tem **Geral** (com o número de não lidas) e
 **Plantão da enfermagem**; o campo **Filtrar conversas** filtra a lista. O
-canal **Geral** mostra "Bem-vindo ao #Geral", "Canal geral para toda a equipe"
-e as duas mensagens semeadas, e o campo de escrever diz "Mensagem para #Geral".
+canal **Geral** mostra "Canal geral para toda a equipe" e as duas mensagens
+semeadas (o "Bem-vindo ao #Geral" só aparece num canal ainda sem mensagens),
+e o campo de escrever diz "Mensagem para #Geral".
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
-### CHAT-02 · Enviar mensagem num canal
+### CHAT-02 · Enviar mensagem num canal ★
 
 **Pré-condição:** navegador A com `teste.enfermagem`, navegador B com
 `teste.ccih`, os dois no canal **Plantão da enfermagem**.
@@ -98,6 +101,12 @@ e as duas mensagens semeadas, e o campo de escrever diz "Mensagem para #Geral".
 horário; em poucos segundos aparece também no B, sem recarregar; a resposta do
 B aparece no A. Se o B estiver em outro canal, o **Plantão da enfermagem**
 mostra o número de não lidas.
+
+> **★ Mudou nesta versão** — **Antes:** nenhuma mensagem nova saía: ao teclar
+> Enter, o texto sumia do campo e nada era enviado (um erro no programa do
+> chat, que está também na produção atual). **Agora:** a mensagem é enviada e
+> aparece para os dois. **Como conferir:** passo 1 (vale para todo envio do
+> chat: canais, conversas diretas, respostas e anexos).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -386,8 +395,9 @@ participa) e não vê **Plantão da enfermagem** na lista de conversas (só em
    `channel_id=...`) e abra `index.php?m=chat&page=chat&channel_id=<número>`.
 
 **Resultado esperado:** o canal "teste-privado-rh" não aparece em lugar nenhum
-para o Teste Enfermagem; o endereço direto mostra "Você não é membro deste
-canal." e nenhuma mensagem dele. (Canal **público** é diferente: abrir o
+para o Teste Enfermagem; o endereço direto mostra "Canal não encontrado ou
+você não participa dele." e abre o canal **Geral**, sem nenhuma mensagem do
+canal privado. (Canal **público** é diferente: abrir o
 endereço de um canal público faz a pessoa entrar nele, como no CHAT-12.)
 
 | OK | Falhou | Observação |

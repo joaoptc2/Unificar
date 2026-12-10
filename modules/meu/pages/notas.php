@@ -99,8 +99,11 @@ ob_start(); ?>
             </div>
             <div class="mb-2">
                 <label class="form-label small fw-semibold" for="n_conteudo">Conteúdo</label>
-                <textarea class="form-control" id="n_conteudo" name="conteudo" rows="5"><?= core_e($editando['conteudo'] ?? '') ?></textarea>
-                <div class="form-text small">Aceita negrito, listas e links.</div>
+                <?php // O campo é texto simples e a gravação passa pelo HtmlSanitizer, que
+                      // guarda "&" como "&amp;": a edição mostra o texto como foi digitado
+                      // (antes aparecia "&amp;" e, a cada salvar, virava "&amp;amp;"). ?>
+                <textarea class="form-control" id="n_conteudo" name="conteudo" rows="5"><?= core_e(html_entity_decode((string) ($editando['conteudo'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?></textarea>
+                <div class="form-text small">Texto simples: as quebras de linha aparecem como você digitou (para listas, comece cada linha com um hífen).</div>
             </div>
             <div class="mb-3">
                 <span class="form-label small fw-semibold d-block">Cor</span>
@@ -140,8 +143,9 @@ ob_start(); ?>
                         <h2 class="h6 fw-semibold mb-1 text-break"><?= core_e($n['titulo'] ?: 'Sem título') ?></h2>
                         <?php if ((int) $n['fixada']): ?><i class="bi bi-pin-angle-fill text-warning" title="Fixada"></i><?php endif; ?>
                     </div>
-                    <?php /* Sanitizado na gravação (HtmlSanitizer::clean). */ ?>
-                    <div class="small meu-nota-corpo"><?= $n['conteudo'] ?></div>
+                    <?php /* Sanitizado na gravação (HtmlSanitizer::clean). pre-wrap: as quebras
+                             de linha do texto digitado aparecem (antes a nota virava uma linha só). */ ?>
+                    <div class="small meu-nota-corpo" style="white-space: pre-wrap"><?= $n['conteudo'] ?></div>
                 </div>
                 <div class="card-footer bg-transparent d-flex justify-content-between align-items-center">
                     <small class="text-muted"><?= date('d/m/Y H:i', (int) strtotime($n['updated_at'])) ?></small>

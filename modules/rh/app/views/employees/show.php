@@ -668,9 +668,12 @@
 </div>
 <script>
 // Abre a aba indicada no hash (ex.: #tabVacinas ao voltar de um registro).
-(function () {
+// Espera o DOMContentLoaded: o bootstrap.bundle é carregado no fim do layout,
+// DEPOIS deste trecho — rodando na hora, window.bootstrap ainda não existia e
+// a ficha abria sempre na aba Dados.
+document.addEventListener('DOMContentLoaded', function () {
     var h = location.hash; if (!h || !/^#tab[A-Za-z]+$/.test(h)) return;
     var link = document.querySelector('a[data-bs-toggle="tab"][href="' + h + '"]');
     if (link && window.bootstrap) { new bootstrap.Tab(link).show(); }
-})();
+});
 </script>

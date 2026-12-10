@@ -326,15 +326,20 @@ sem prótese).
 
 **Passos**
 1. Preencha o questionário com **2. Vermelhidão/calor/inchaço** "Sim" e todas
-   as outras "Não". Salve.
-2. Volte ao painel.
+   as outras "Não". Salve e veja o alerta da ficha.
+2. Edite o questionário e marque também **3. Dor piorando** "Sim". Salve.
+3. Volte ao painel.
 
-**Resultado esperado:** o alerta da ficha fica **AVISAR CCIH** e o paciente
-entra no quadro **Avisar CCIH** do painel.
+**Resultado esperado:** passo 1, o alerta fica **Observar** (amarelo): um
+sinal leve sozinho é "observar", pela regra do roteiro da ligação (AVISAR CCIH
+pede um sinal forte, como pus, ferida aberta, reinternação ou reoperação, ou
+dois sinais leves). Passo 2, o alerta passa a **AVISAR CCIH**. Passo 3, o
+paciente está no quadro **Avisar CCIH** do painel.
 
 > **★ Mudou nesta versão** — **Antes:** vermelhidão, dor ou antibiótico
 > informados sozinhos não contavam para o alerta (ele olhava só 4 das 7
-> respostas). **Agora:** contam. **Como conferir:** passo 1.
+> respostas): a ficha ficava sem alerta. **Agora:** contam. **Como
+> conferir:** passos 1 e 2.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -435,11 +440,13 @@ INCORRETO" **não** encerra.
 ### ENF-17 · Data da ligação fora do período ★
 
 **Pré-condição:** logado como `teste.enfermagem`, na ficha do **Paciente
-Fictício 02**.
+Fictício 02**. O contato dele já foi feito, então a ficha não tem o
+formulário de tentativa: use o campo **Data do contato** do questionário de
+30 dias (a mesma regra vale para a data da tentativa, nas fichas sem
+contato, como a do Paciente Fictício 01).
 
 **Passos**
-1. No formulário de tentativa, em **Data**, tente uma data **antes** da data da
-   cirurgia.
+1. Em **Data do contato**, tente uma data **antes** da data da cirurgia.
 2. Tente uma data **depois de hoje**.
 3. Tente o ano com 2 dígitos.
 
@@ -448,7 +455,9 @@ da cirurgia até hoje). Se a data chegar ao sistema, as mensagens são "Data da
 tentativa fora do período (...): precisa estar entre a data da cirurgia
 (dd/mm/aaaa) e hoje. Se a data da cirurgia estiver errada, corrija em Editar."
 ou "Data da tentativa inválida (...). Confira o dia, o mês e o ano com 4
-dígitos (de 2000 a <ano que vem>)."; nada é gravado.
+dígitos (de 2000 a <ano que vem>)." (no campo **Data do contato**, a mesma
+mensagem com "Data do contato" no lugar de "Data da tentativa"); nada é
+gravado.
 
 > **★ Mudou nesta versão** — **Antes:** contato, tentativa, retorno e
 > diagnóstico com ano errado, antes da cirurgia ou no futuro eram gravados (no

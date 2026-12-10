@@ -20,6 +20,13 @@ seção 9).
   data de nascimento. Corrija os erros achados, quero uma versão pronta para
   testes."
 
+> **Atenção, dono do sistema: o chat da produção atual provavelmente não envia
+> mensagens.** O ensaio do roteiro achou no programa do chat um erro que vem
+> de antes da produção (`2c89a41`): ao teclar Enter, o texto some do campo e
+> **nada é enviado**. Está corrigido nesta versão (seção 2.13). Vale
+> perguntar às equipes se o chat parou de funcionar e, até a publicação,
+> avisar que mensagens não estão chegando.
+
 **Onde estão os detalhes:** o resumo técnico das correções está em
 [`correcoes-legado.md`](correcoes-legado.md); os passos de produção de cada
 área, nos `correcoes-*-producao.md`; o ambiente de testes, em
@@ -42,6 +49,13 @@ em [`roteiro-de-testes/`](roteiro-de-testes/README.md).
   que apagava o histórico, nome de departamento repetido, a lista de tamanho
   do editor mostrando "8pt") também foram corrigidos
   ([`correcoes-legado.md`](correcoes-legado.md#achados-da-navegação-com-usuários-de-teste-09122026)).
+- **Doze defeitos achados no ensaio do roteiro** (os 310 casos executados no
+  navegador, como um testador faria) foram corrigidos, entre eles **o chat que
+  não enviava mensagens** (também na produção), a barra do alto que escondia o
+  menu do nome, a busca de funcionário pelo CPF com pontos e o formulário de
+  indicador que voltava em branco (seção 2.15). Os erros do roteiro achados no
+  ensaio (rótulos, passos e resultados esperados) foram corrigidos nos
+  próprios arquivos do roteiro.
 - **Reenvio da senha padrão** (CPF + data de nascimento, troca obrigatória
   no 1º acesso): pronto para ser feito depois da publicação, com o RH
   (seção 4).
@@ -271,8 +285,14 @@ com ★ os casos que conferem cada mudança.
 
 ### 2.13 Comunicação (chat)
 
-Não mudou nesta versão. O roteiro tem casos de uso do dia a dia e de
-permissões.
+- **As mensagens voltam a ser enviadas.** O programa do chat tinha duas
+  funções com o mesmo nome; a segunda substituía a primeira e todo envio
+  parava num erro ("d.getFullYear is not a function"): o texto sumia do campo
+  e nada chegava a ninguém. O erro vem de `2c89a41`, anterior à produção
+  (`c9c8ac2`), então **o chat da produção atual está sem enviar mensagens
+  novas**. As mensagens tentadas não foram gravadas e não há como
+  recuperá-las (CHAT-02 ★).
+- O resto do roteiro do chat confere o uso do dia a dia e as permissões.
 
 ### 2.14 App novo (piloto da Intranet, em /app)
 
@@ -286,6 +306,42 @@ banco: um documento criado num lado abre no outro. Desta versão:
   quando sobra menos de 4 cm para o texto em cada folha;
 - documentos com imagens grandes embutidas no cabeçalho do layout abrem mais
   rápido a partir da segunda visualização.
+
+### 2.15 Achados do ensaio do roteiro (10/12/2026)
+
+Os 310 casos do roteiro foram executados no navegador, no ambiente de testes
+montado pelo guia. Além do chat (2.13), estes defeitos foram corrigidos; todos
+já existiam na produção, menos a capa vazia de Documentos (detalhe técnico em
+[`correcoes-legado.md`](correcoes-legado.md#achados-do-ensaio-do-roteiro-de-testes-10122026)):
+
+- **Barra do alto do portal:** com muitos módulos (o administrador vê todos),
+  o sino e o menu do nome (Administração, Sair) ficavam fora da tela em telas
+  de 1366 a 1600 px. Agora só a lista de módulos rola.
+- **Administração, permissões de um administrador global:** a ficha mostrava
+  tudo marcado; desmarcar e salvar gravava a retirada, mas a caixa voltava
+  marcada e não dava para desfazer. Agora a ficha mostra as permissões que
+  valem sem o papel de administrador (ADM-13 ★).
+- **Aparência:** a ajuda da saudação dizia que `{nome}` vira o primeiro nome;
+  o sistema põe o nome completo (como na produção), e `{primeiro_nome}` põe
+  só o primeiro. A ajuda foi corrigida; a tela inicial não muda (ADM-16).
+- **RH:** a busca de funcionário pelo CPF com pontos e traço passa a achar
+  (RH-03 ★); o link para a ficha "na aba Vacinas" abre mesmo na aba Vacinas
+  (RH-14 ★); a janela do compromisso da Agenda mostra "Reunião" em vez de
+  "reuniao" (RH-33); a Minha Área e as páginas públicas (vagas, privacidade,
+  acompanhamento de denúncia) não rolam mais para o lado no celular quando o
+  nome do hospital é comprido (RH-50 ★).
+- **Meu espaço, Notas:** as quebras de linha aparecem como foram digitadas, e
+  o "&" não vira mais "&amp;" ao editar; a ajuda diz que o campo é de texto
+  simples (MEU-09 ★).
+- **Documentos:** a capa com o **Conteúdo da capa** vazio usa o modelo de capa
+  do layout (antes saía em branco, sem o título), inclusive em documentos
+  gravados antes; e um indicador com a fórmula recusada ao salvar volta com o
+  que foi preenchido (antes voltava em branco) (DOC-16 ★, DOC-20 ★).
+- **Manutenção:** o painel mostra os **Técnicos Ativos** de verdade (antes,
+  sempre 0) (MAN-01 ★, MAN-19 ★).
+
+Testes de regressão: `webapp/apps/api/test/diferencial/php-ensaio-roteiro.test.ts`
+e `php-ensaio-navegador.test.ts` (falham no código anterior e passam no novo).
 
 ---
 
@@ -576,8 +632,9 @@ Já conhecido, não precisa relatar:
 
 ### 6.5 Defeitos conhecidos que não são desta versão
 
-"Técnicos Ativos" sempre 0 no painel da Manutenção; o leitor da Intranet vê os
-rascunhos; layout sem fonte padrão faz documento novo nascer em 8pt.
+O leitor da Intranet vê os rascunhos; layout sem fonte padrão faz documento
+novo nascer em 8pt. ("Técnicos Ativos" sempre 0, que estava aqui, foi
+corrigido no ensaio do roteiro, seção 2.15.)
 Detalhes em [`ambiente-de-testes.md`, §13](ambiente-de-testes.md#13-defeitos-conhecidos-não-são-desta-versão).
 
 ---
@@ -670,6 +727,15 @@ e [login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-
 |---|---|---|
 | DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)) | Por padrão, **não**: o ambiente usa só dados fictícios. Mesmo com o aceite, esperar a verificação independente da última correção do anonimizador ([guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)) |
 
+**Do ensaio do roteiro (10/12/2026)**
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-40 | **Planejamento:** uma ação que teve subitens fica com o progresso da média deles; se os subitens forem excluídos, ela não volta ao número que tinha antes (como na produção). Quem quiser o número antigo edita a ação (PLAN-07) | A ação "lembrar" o próprio progresso e voltar a ele quando não tiver mais subitens (exige guardar os dois números) |
+| DP-41 | **Notas do Meu espaço:** continuam texto simples (agora com as quebras de linha); não há negrito nem lista com marcadores (MEU-09) | Pôr o editor de texto (o mesmo da Intranet) nas notas |
+| DP-42 | **Saudação da página inicial:** `{nome}` continua sendo o nome completo e `{primeiro_nome}` o primeiro nome, como na produção; só a ajuda mudou (ADM-16) | `{nome}` passar a ser o primeiro nome (muda a tela de quem já usa `{nome}`) |
+| DP-43 | **Permissões de um administrador global:** a ficha mostra e muda as permissões que valem sem o papel (para um administrador sem grupo nem permissão individual, as caixas vêm desmarcadas) (ADM-13) | Esconder a matriz enquanto ele for administrador |
+
 Fora da lista: o resíduo do L10 já foi decidido pelo dono em 09/12/2026
 (reenvio da senha padrão, seção 4).
 
@@ -720,3 +786,4 @@ tem a sua seção "Como desfazer" nos `correcoes-*-producao.md`.
 | `2927dac`..`0ca3aeb` | Correções no PHP (os 52 itens e os layouts) | Sim |
 | `b68c2dd` | Reenvio da senha padrão e estouros de mês | Sim |
 | `76f042a` em diante | Versão para testes: capa e impressão (R68, pdf-04, pdf-05, D24, D25), editor (R31, cursor parado, D22, barra), ambiente de testes, roteiro e as correções da navegação por perfil | Sim |
+| `28efef8`, `8ead304` e seguintes | Ensaio do roteiro: barra do portal, chat que não enviava mensagens e os demais achados da seção 2.15; roteiro corrigido | Sim |

@@ -36,9 +36,13 @@ class SearchController
             $stmt = $this->db->prepare(
                 'SELECT id, full_name, cpf, email FROM rh_employees
                  WHERE full_name LIKE ? OR cpf LIKE ? OR email LIKE ?
+                    OR (? <> \'\' AND REPLACE(REPLACE(cpf, \'.\', \'\'), \'-\', \'\') LIKE ?)
                  ORDER BY full_name LIMIT ' . self::MAX_PER_GROUP
             );
-            $stmt->execute([$like, $like, $like]);
+            // CPF com pontos e traço também acha (comparação só pelos dígitos)
+            $digits = preg_replace('/\D+/', '', $term);
+            $digits = strlen($digits) >= 3 ? $digits : '';
+            $stmt->execute([$like, $like, $like, $digits, '%' . $digits . '%']);
             $rows = $stmt->fetchAll();
             if ($rows) {
                 $groups[] = [

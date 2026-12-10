@@ -29,10 +29,18 @@ class EmployeeController
         $params = [];
 
         if ($search) {
-            $where[] = '(e.full_name LIKE ? OR e.cpf LIKE ? OR e.email LIKE ?)';
+            // CPF digitado como aparece na tela (000.000.006-10) também acha:
+            // compara só os dígitos dos dois lados (o CPF é gravado só com
+            // dígitos; antes, com pontos e traço, não achava ninguém).
+            $digits = preg_replace('/\D+/', '', $search);
+            $where[] = '(e.full_name LIKE ? OR e.cpf LIKE ? OR e.email LIKE ?'
+                . (strlen($digits) >= 3 ? " OR REPLACE(REPLACE(e.cpf, '.', ''), '-', '') LIKE ?" : '') . ')';
             $params[] = "%{$search}%";
             $params[] = "%{$search}%";
             $params[] = "%{$search}%";
+            if (strlen($digits) >= 3) {
+                $params[] = "%{$digits}%";
+            }
         }
         if ($status) {
             $where[] = 'e.status = ?';

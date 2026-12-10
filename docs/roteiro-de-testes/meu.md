@@ -50,7 +50,7 @@ A senha de todos é `Teste@2026`.
 | MEU-06 | Navegar os meses a partir de um dia 31 e em fevereiro bissexto | teste.rh | |
 | MEU-07 | Editar e excluir compromisso | teste.rh | |
 | MEU-08 | Tarefas | teste.rh | |
-| MEU-09 | Notas | teste.rh | |
+| MEU-09 | Notas | teste.rh | ★ |
 | MEU-10 | Solicitação recebida: aceitar, recusar, concluir | teste.qualidade | |
 | MEU-11 | Pedir algo a outra pessoa | teste.rh + teste.manutencao | |
 | MEU-12 | Formulários de solicitação | teste.qualidade + teste.rh | |
@@ -218,23 +218,33 @@ precisa de um título." (ou o navegador pede o texto).
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
-### MEU-09 · Notas
+### MEU-09 · Notas ★
 
 **Pré-condição:** logado como `teste.rh`.
 
 **Passos**
 1. No menu, clique em **Notas**.
-2. Em **Nova nota**, **Título (opcional)** `Lembrete de teste`, um texto em
-   **Conteúdo** com uma palavra em negrito e uma lista, uma cor. Clique em
-   **Adicionar**.
+2. Em **Nova nota**, **Título (opcional)** `Lembrete de teste`; em
+   **Conteúdo** (texto simples), escreva três linhas, uma embaixo da outra:
+   `Comprar luvas & máscaras`, `- item um` e `- item dois`; escolha uma cor.
+   Clique em **Adicionar**.
 3. Use os botões da nota: **Fixar**, **Editar**, **Arquivar**, e depois
    **Excluir**.
 4. Tente adicionar uma nota vazia.
 
-**Resultado esperado:** passo 2, "Nota criada." com o negrito e a lista
-visíveis; passo 3, a nota sobe para o topo ao fixar, "Nota salva." ao editar,
+**Resultado esperado:** passo 2, "Nota criada." e a nota mostra as três
+linhas como foram digitadas (com o "&"); passo 3, a nota sobe para o topo ao
+fixar; ao **Editar**, o campo mostra o texto como foi digitado (com "&", não
+"&amp;"), e salvar sem mexer dá "Nota salva." com o texto igual;
 some da lista ao arquivar (aparece entre as arquivadas) e "Nota excluída."
 ao excluir; passo 4, "A nota está vazia.".
+
+> **★ Mudou nesta versão** — **Antes:** as quebras de linha sumiam (a nota
+> virava uma linha só) e, a cada edição, o "&" aparecia como "&amp;" no campo
+> (e virava "&amp;amp;" ao salvar). A ajuda prometia negrito, listas e links,
+> que o campo de texto simples não tem. **Agora:** as linhas aparecem como
+> foram digitadas, o "&" continua "&" e a ajuda diz que é texto simples.
+> **Como conferir:** passos 2 e 3.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -303,15 +313,18 @@ avisa) e, ao recusar, "Resposta registrada."; o Teste RH vê a recusa em
    curto**, marque **Obrigatória**. Clique em **Mais uma pergunta**, escreva
    `Quantidade`, tipo **Número**. Clique em **Salvar**.
 3. Como `teste.rh`, abra **Formulários** > **Formulários de outras pessoas** e
-   abra "Pedido de material (teste)". Tente enviar sem responder a pergunta
-   obrigatória; depois responda e clique em **Enviar para Teste Qualidade
-   (perfil fictício)**.
+   clique em **Preencher** no "Pedido de material (teste)". Preencha o campo
+   obrigatório **Resumo do pedido** (que todo formulário tem) com `Pedido de
+   luvas (teste)` e tente enviar
+   sem responder a pergunta obrigatória; depois responda e clique em
+   **Enviar para Teste Qualidade (perfil fictício)**.
 4. Como `teste.qualidade`, abra **Solicitações** > **Recebidas**.
 
 **Resultado esperado:** passo 2, "Formulário salvo."; passo 3, primeiro "Faltou
 responder: ..." (ou o navegador pede a resposta) e depois "Enviado para Teste
-Qualidade (perfil fictício)."; passo 4, o pedido chega como solicitação, com
-as respostas.
+Qualidade (perfil fictício)."; passo 4, o pedido chega como solicitação
+**Pendente** com o título do **Resumo do pedido** ("Pedido de luvas
+(teste)"), de Teste RH, e com as respostas.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

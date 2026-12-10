@@ -10,7 +10,7 @@
 <body class="bg-light">
     <nav class="navbar navbar-dark bg-primary">
         <div class="container">
-            <a class="navbar-brand fw-bold" href="index.php?m=rh&page=public_recruitment">
+            <a class="navbar-brand fw-bold" style="white-space: normal; min-width: 0; overflow-wrap: anywhere" href="index.php?m=rh&page=public_recruitment">
                 <i class="bi bi-hospital me-1"></i> <?= Sanitize::e($hospitalName) ?>
             </a>
         </div>

@@ -300,6 +300,41 @@ SELECT p.id, p.name, p.quantity
    AND NOT EXISTS (SELECT 1 FROM man_stock_movements m WHERE m.part_id = p.id);
 ```
 
+### Achados do ensaio do roteiro de testes (10/12/2026)
+
+Antes de entregar a versão, os 310 casos do roteiro foram executados no
+navegador, no ambiente de testes montado pelo guia, como um testador faria.
+Estes defeitos foram achados e corrigidos (o dono pediu "Corrija os erros
+achados"). Todos, menos a capa vazia de Documentos (que veio com o editor),
+já existiam na produção (`c9c8ac2`):
+
+| Item | O que mudou para quem usa | Arquivos |
+|---|---|---|
+| **Chat: nenhuma mensagem nova era enviada** | O programa do chat tinha duas funções com o mesmo nome (`parseDate`); a segunda, que devolve um número, substituía a primeira, que devolve uma data. Ao teclar Enter, o envio parava com o erro "d.getFullYear is not a function": o texto sumia do campo e **nada era enviado**. Vem de `2c89a41` e está na produção. Agora a segunda função tem nome próprio e as mensagens saem | `assets/chat/chat.js` |
+| Barra do portal | Com muitos módulos (o administrador vê todos), a barra do alto passava da tela de 1366 a 1600 px e o sino e o menu do nome (Administração, Sair) ficavam fora da tela. Agora só a lista de módulos rola | `assets/core/app.css` |
+| Administração, permissões de um administrador global | A ficha mostrava tudo marcado (o efetivo do papel). Desmarcar e salvar gravava a retirada, mas a caixa voltava marcada e não havia como desfazer pela tela; a retirada passava a valer se ele deixasse de ser administrador. Agora a ficha mostra e muda as permissões individuais e dos grupos (as que valem sem o papel), e a mensagem continua dizendo que, enquanto ele for administrador global, nada muda | `core/src/Perms.php` (`effectiveIgnoringAdmin`), `core/controllers/admin.php` |
+| Aparência, saudação | A ajuda dizia que `{nome}` vira o primeiro nome; o sistema (como na produção) põe o nome completo, e `{primeiro_nome}` põe o primeiro. A ajuda foi corrigida; o que a página inicial mostra não mudou | `core/controllers/admin_appearance.php` |
+| RH, busca de funcionário pelo CPF | Buscar o CPF como a tela mostra (com pontos e traço) não achava ninguém, porque o CPF é gravado só com os números. Agora a busca compara só os dígitos (na lista de funcionários e na busca do topo do RH) | `modules/rh/app/controllers/EmployeeController.php`, `SearchController.php` |
+| RH, ficha "na aba Vacinas" | O endereço com `#tabVacinas` (o link do painel de vacinas e o "voltar" de um registro) abria a ficha na aba Dados: o script rodava antes de o Bootstrap carregar. Agora abre na aba Vacinas | `modules/rh/app/views/employees/show.php` |
+| RH, Agenda | A janela do compromisso mostrava o tipo como gravado ("reuniao"); agora mostra o nome ("Reunião") | `modules/rh/app/views/schedules/index.php` |
+| Minha Área e páginas públicas do RH no celular | Com um nome de hospital comprido, o nome no alto não quebrava linha e a página ficava mais larga que o celular (rolava para o lado). Agora o nome quebra (Minha Área, vagas, privacidade e acompanhamento de denúncia; o canal de denúncias continua sem nenhum registro de quem o usa) | `modules/rh/app/views/my/_top.php`, `privacy/index.php`, `public_recruitment/*.php`, `complaints/track.php` |
+| Meu espaço, Notas | O campo é de texto simples, mas a nota era mostrada sem as quebras de linha (virava uma linha só), e a cada edição o "&" aparecia como "&amp;" no campo (e "&amp;amp;" ao salvar). A ajuda prometia negrito, listas e links. Agora as linhas aparecem como foram digitadas, o "&" continua "&" e a ajuda diz que é texto simples. A gravação continua passando pelo filtro de HTML (nada muda contra código malicioso) | `modules/meu/pages/notas.php` |
+| Documentos, capa com o conteúdo vazio | Escolher uma capa e deixar o **Conteúdo da capa** vazio gravava o parágrafo vazio do editor (`<p><br></p>`), e a capa saía em branco, sem o modelo de capa do layout. Agora vale como vazio, ao gravar e ao imprimir (inclusive documentos gravados assim antes), e salvar sem mexer num documento assim não registra versão nova. A Intranet já tratava assim | `modules/documentos/controllers/documents.php`, `includes/html_sanitizer.php` |
+| Documentos, indicador recusado ao salvar | Uma fórmula recusada ao salvar (por exemplo `* 1.000`) devolvia o formulário **em branco**: nome, variáveis, fórmula e meta se perdiam. Agora o formulário volta com o que a pessoa preencheu, para corrigir só a fórmula (também na edição) | `modules/documentos/controllers/indicators.php` |
+| Manutenção, painel "Técnicos Ativos" | Contava a situação `active`, que não existe no cadastro (disponível, ocupado, de folga, inativo): dava sempre 0. Agora conta quem não está inativo | `modules/manutencao/pages/dashboard.php` |
+
+Testes: `webapp/apps/api/test/diferencial/php-ensaio-roteiro.test.ts` (PHP de
+verdade, 10 casos) e `php-ensaio-navegador.test.ts` (o PHP aberto no
+Chromium, 6 casos: chat, barra em 1366/1440/1600 px, aba pelo endereço e
+celular). No código anterior, 13 dos 15 casos de correção falham (os outros
+dois são de controle: a barra em 1600 px e o `php_errors.log` vazio).
+No roteiro: CHAT-02, ADM-13, ADM-16, RH-03, RH-14, RH-33, RH-50, MEU-09,
+DOC-16, DOC-20, MAN-01 e MAN-19.
+
+**Na produção:** nenhuma consulta é necessária. As mensagens que as pessoas
+tentaram mandar pelo chat antes desta versão não foram gravadas e não há
+como recuperá-las.
+
 ---
 
 ## 3. Migração nova e ordem
@@ -682,10 +717,10 @@ correções (decisão 37) está em
     primeira vez que é aberto e salvo sem mexer (só uma). A correção foi
     medida no Chromium (o motor do Chrome e do Edge); no Firefox não foi
     testada (§11, item 16 do piloto).
-- **Defeitos antigos vistos nos testes, não corrigidos nesta versão:**
-  "Técnicos Ativos" sempre 0 no painel da Manutenção, o leitor da Intranet que
-  vê e abre rascunhos (decisão do dono) e o documento novo em 8pt num layout
-  sem fonte padrão
+- **Defeitos antigos vistos nos testes, não corrigidos nesta versão:** o
+  leitor da Intranet que vê e abre rascunhos (decisão do dono) e o documento
+  novo em 8pt num layout sem fonte padrão ("Técnicos Ativos" sempre 0, que
+  estava nesta lista, foi corrigido no ensaio do roteiro)
   ([`ambiente-de-testes.md`, §13](ambiente-de-testes.md#13-defeitos-conhecidos-não-são-desta-versão)).
 - **Operações na produção:** nenhuma foi executada aqui; viraram consultas
   somente leitura e passos (seções 5 e 6).

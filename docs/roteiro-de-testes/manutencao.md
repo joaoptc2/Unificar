@@ -46,16 +46,16 @@ painel, calendário e indicadores.
 | Peças | FLT-01 Filtro de ar G4 (12; mínimo 5), FUS-10 Fusível 10A (3; mínimo 10 — **estoque baixo**), CAB-ECG Cabo de ECG 5 vias (4; mínimo 2) |
 | Técnicos | Teste Manutenção (perfil fictício) e Bruno Fictício Souza, ambos "disponível" |
 
-**Defeito conhecido (não é desta versão, não precisa relatar):** no Painel, o
-**Resumo** mostra **Técnicos Ativos 0** mesmo com 2 técnicos cadastrados. O
-painel conta uma situação que não existe no cadastro; a correção fica para
-uma próxima rodada.
+**Corrigido nesta versão:** no Painel, o **Resumo** mostrava **Técnicos
+Ativos 0** mesmo com técnicos cadastrados (o painel contava uma situação que
+não existe no cadastro). Agora conta quem está disponível, ocupado ou de
+folga; só o inativo fica de fora (MAN-01 e MAN-19).
 
 ## Lista dos casos
 
 | ID | Caso | Perfil | ★ |
 |---|---|---|---|
-| MAN-01 | Abrir o módulo (Painel) | teste.manutencao | |
+| MAN-01 | Abrir o módulo (Painel) | teste.manutencao | ★ |
 | MAN-02 | Gráfico "OS por mês (últimos 6 meses)" | teste.manutencao | ★ |
 | MAN-03 | Indicadores: "OS por Mês (Últimos 6 Meses)" | teste.manutencao | ★ |
 | MAN-04 | Equipamentos: lista, filtros e cadastro | teste.manutencao | |
@@ -73,7 +73,7 @@ uma próxima rodada.
 | MAN-16 | Calibração | teste.manutencao | ★ |
 | MAN-17 | Estoque: nova peça e movimentação | teste.manutencao | |
 | MAN-18 | Estoque: excluir peça já usada em OS | teste.manutencao | ★ |
-| MAN-19 | Técnicos | teste.manutencao | |
+| MAN-19 | Técnicos | teste.manutencao | ★ |
 | MAN-20 | Calendário | teste.manutencao | |
 | MAN-21 | Limpeza e inspeções | teste.manutencao | |
 | MAN-22 | Link anônimo da OS | teste.manutencao + qualquer pessoa | |
@@ -87,7 +87,7 @@ uma próxima rodada.
 
 ## Uso do dia a dia (`teste.manutencao`)
 
-### MAN-01 · Abrir o módulo (Painel)
+### MAN-01 · Abrir o módulo (Painel) ★
 
 **Pré-condição:** logado como `teste.manutencao`.
 
@@ -99,12 +99,16 @@ uma próxima rodada.
 (5), **OS Abertas**, **OS Atrasadas** e **Estoque Baixo** (1, o fusível); os
 gráficos **OS por mês (últimos 6 meses)** e **OS por status**; a tabela
 **Últimas Ordens de Serviço** (com **Ver todas**) e o **Resumo**
-(**Equipamentos Ativos** 5, **OS Concluídas**, **Técnicos Ativos** — veja o
-defeito conhecido —, **Peças em Estoque** 3). O menu tem **Dashboard**,
+(**Equipamentos Ativos** 5, **OS Concluídas**, **Técnicos Ativos** 2,
+**Peças em Estoque** 3). O menu tem **Dashboard**,
 **Equipamentos**, **Ordens de Serviço**, **Calendário**, **Estoque**,
 **Manutenção**, **Calibração**, **Limpeza**, **Inspeções**, **Técnicos**,
 **Indicadores**, **Mapa de Calor**, **ANVISA**, **Buscar por código**, **QR
 Codes**, **Notificações** e **Configurações do módulo**.
+
+> **★ Mudou nesta versão** — **Antes:** o **Resumo** mostrava **Técnicos
+> Ativos 0** mesmo com técnicos cadastrados. **Agora:** conta os técnicos que
+> não estão inativos (aqui, 2). **Como conferir:** o Resumo.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -174,7 +178,8 @@ gráfico do painel (MAN-02).
 
 **Resultado esperado:** passo 1, só os equipamentos da UTI; depois só os
 críticos. Passo 2, "Equipamento adicionado! Código de identificação: ..."
-(um número de 12 dígitos). Passo 3, as datas aparecem como digitadas
+(um número de 12 dígitos, mostrado em grupos de 4, por exemplo
+`1084 7569 6697`). Passo 3, as datas aparecem como digitadas
 (31/01/2026 e 28/02/2026).
 
 | OK | Falhou | Observação |
@@ -220,8 +225,10 @@ o ano (4 dígitos, de 1900 a 2100)." Passo 3, "Equipamento atualizado!".
 3. No menu, clique em **Buscar por código**, cole em **Código de
    identificação (12 dígitos)** e clique em **Buscar**.
 
-**Resultado esperado:** passo 1, abre a página "Etiquetas de equipamento (2)"
-com uma etiqueta por equipamento (com QR code) e o botão **Imprimir**. Passo
+**Resultado esperado:** passo 1, abre a página com o título (na aba do
+navegador) "Etiquetas de equipamento (2)", o texto "2 etiqueta(s)", as opções
+de tamanho, uma etiqueta por equipamento (com QR code) e o botão
+**Imprimir**. Passo
 3, abre o equipamento certo.
 
 | OK | Falhou | Observação |
@@ -494,7 +501,7 @@ lâmpada some.
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
-### MAN-19 · Técnicos
+### MAN-19 · Técnicos ★
 
 **Pré-condição:** logado como `teste.manutencao`.
 
@@ -505,8 +512,8 @@ lâmpada some.
    `tecnico@teste.invalid`; clique em **Adicionar**.
 
 **Resultado esperado:** passo 1, os 2 técnicos cadastrados, com a situação.
-Passo 2, o técnico aparece na lista. (O **Resumo** do painel continua com
-**Técnicos Ativos 0**: defeito conhecido.)
+Passo 2, o técnico aparece na lista, e o **Resumo** do painel passa a mostrar
+**Técnicos Ativos 3** (antes desta versão, ficava sempre em 0).
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -525,9 +532,10 @@ Passo 2, o técnico aparece na lista. (O **Resumo** do painel continua com
 **Resultado esperado:** o título mostra "Calendário — <mês> <ano>" e as
 colunas vão de **Seg** a **Dom**. O calendário mostra as **próximas datas dos
 planos de preventiva** (em azul) e as **próximas calibrações** (em laranja):
-"Limpeza de filtros (fim do mês)" no último dia do mês que vem; "Teste mensal
-do gerador (dia 31)" em 31/01 do ano que vem (ou em 28/02, se o MAN-11 já foi
-feito). As setas andam um mês por vez, sem pular nem repetir mês; fevereiro
+"Limpeza de filtros (fim do mês)" no último dia do mês que vem (se o MAN-12
+já foi feito, no último dia do mês seguinte, porque a execução adianta a
+próxima data); "Teste mensal do gerador (dia 31)" em 31/01 do ano que vem (ou
+em 28/02, se o MAN-11 já foi feito). As setas andam um mês por vez, sem pular nem repetir mês; fevereiro
 mostra 28 dias (29 em ano bissexto). Passo 3, a calibração aparece no dia
 certo.
 
@@ -593,8 +601,9 @@ menus), com as OS. Passo 2, o navegador baixa a planilha das OS.
 1. Abra, uma de cada vez, **Mapa de Calor**, **ANVISA**, **QR Codes** e
    **Notificações**.
 
-**Resultado esperado:** todas abrem sem erro. O mapa de calor e o relatório
-ANVISA mostram os equipamentos e as OS de exemplo.
+**Resultado esperado:** todas abrem sem erro. O **Mapa de Calor** mostra uma
+linha por **setor** (Setor, OS, QR e Total), não por equipamento; o relatório
+**ANVISA** mostra os equipamentos e as OS de exemplo.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -606,11 +615,13 @@ ANVISA mostram os equipamentos e as OS de exemplo.
 
 **Passos**
 1. No menu, clique em **Configurações do módulo**.
-2. Abra as abas **Setores** e **Categorias de equipamentos**.
+2. Confira as abas.
 
-**Resultado esperado:** **Setores** lista UTI, Centro Cirúrgico, Enfermaria
-2º andar e Casa de máquinas; **Categorias de equipamentos** lista Monitor
-multiparamétrico, Bomba de infusão, Ar-condicionado e Gerador.
+**Resultado esperado:** o perfil Gestor da manutenção vê só a aba
+**Categorias de equipamentos** (a aba **Setores** é de quem tem as permissões
+de setores, como o administrador), que lista Monitor multiparamétrico, Bomba
+de infusão, Ar-condicionado e Gerador. Como `admin`, a aba **Setores** lista
+UTI, Centro Cirúrgico, Enfermaria 2º andar e Casa de máquinas.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

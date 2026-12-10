@@ -64,7 +64,7 @@ tarefas) em `meu.md`.
 |---|---|---|---|
 | RH-01 | Dashboard do RH | teste.rh | |
 | RH-02 | Gráfico de vencimentos dos próximos 6 meses | teste.rh | ★ |
-| RH-03 | Funcionários: busca e filtros | teste.rh | |
+| RH-03 | Funcionários: busca e filtros | teste.rh | ★ |
 | RH-04 | Ficha funcional e impressão | teste.rh | |
 | RH-05 | Cadastrar funcionário (o acesso é criado junto) | teste.rh | |
 | RH-06 | Datas do RH: ano com 2 dígitos e antes de 1900 | teste.rh | ★ |
@@ -75,7 +75,7 @@ tarefas) em `meu.md`.
 | RH-11 | Reenviar a senha padrão: confirmar | teste.rh | ★ |
 | RH-12 | Reenviar a senha padrão: a lista mudou desde a prévia | teste.rh | ★ |
 | RH-13 | Conta criada pelo Moodle com o CPF não é vinculada sozinha | admin + teste.rh | ★ |
-| RH-14 | Painel de vacinas e filtros | teste.rh ou teste.ccih | |
+| RH-14 | Painel de vacinas e filtros | teste.rh ou teste.ccih | ★ |
 | RH-15 | Hepatite B com 3 doses sem anti-HBs: sorologia pendente | teste.ccih | ★ |
 | RH-16 | Anti-HBs não reagente e depois reagente | teste.ccih | ★ |
 | RH-17 | Sorologia sem resultado escolhido | teste.ccih | ★ |
@@ -111,7 +111,7 @@ tarefas) em `meu.md`.
 | RH-47 | Não deve acontecer: funcionário abre telas do RH pela URL | Bruno | |
 | RH-48 | Não deve acontecer: o RH abre as denúncias | teste.rh | |
 | RH-49 | Cartão RH para quem não tem o painel | teste.enfermagem, teste.ccih | ★ |
-| RH-50 | Minha Área no celular | Bruno | |
+| RH-50 | Minha Área no celular | Bruno | ★ |
 | RH-51 | Decisão: anti-HBs reagente antes do fim do esquema | teste.ccih | |
 
 ---
@@ -168,7 +168,7 @@ mês de fevereiro, se fevereiro estiver na janela.
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
-### RH-03 · Funcionários: busca e filtros
+### RH-03 · Funcionários: busca e filtros ★
 
 **Pré-condição:** logado como `teste.rh`.
 
@@ -185,6 +185,11 @@ Funcionário, CPF, Departamento, Cargo, Admissão, Status e Ações. Passos 2 e 
 só o Fábio Teste Nunes. Passo 4: Afastado traz o Hugo Ficção Martins;
 Desligado traz a Íris Simulada Barros. Passo 5: Ana, Carla, Elisa, Hugo e
 João.
+
+> **★ Mudou nesta versão** — **Antes:** buscar o CPF como ele aparece na tela
+> (com pontos e traço, `000.000.006-...`) não achava ninguém, porque o CPF é
+> gravado só com os números. **Agora:** acha com ou sem pontos e traço (a
+> busca do topo do RH também). **Como conferir:** passo 3.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -484,7 +489,7 @@ esquema anterior**, preencha **Vacina**, **Tipo**, **Data** e o resto, e clique
 em **Salvar**. A tabela da aba tem as colunas **Vacina**, **Doses**, **Última**,
 **Validade / próxima** e **Status**.
 
-### RH-14 · Painel de vacinas e filtros
+### RH-14 · Painel de vacinas e filtros ★
 
 **Pré-condição:** logado como `teste.ccih` (ou `teste.rh`).
 
@@ -492,7 +497,8 @@ em **Salvar**. A tabela da aba tem as colunas **Vacina**, **Doses**, **Última**
 1. No menu do RH, clique em **Vacinas**.
 2. Confira os quadros de contagem.
 3. Em **Status**, escolha **Esquema incompleto** e clique em **Filtrar**.
-4. Clique no nome **Diego Modelo Costa**.
+4. Clique em **Limpar** (o Diego não está no filtro do passo 3: ele está com
+   vacina **Vencida**) e clique no nome **Diego Modelo Costa**.
 
 **Resultado esperado:** a página **Vacinas dos funcionários** mostra os botões
 **Solicitações**, **Catálogo** e **Solicitar renovações**, os quadros
@@ -501,6 +507,11 @@ em **Salvar**. A tabela da aba tem as colunas **Vacina**, **Doses**, **Última**
 a contagem de doses (ex.: 2/3). A Ana aparece com "validar" na influenza. O
 filtro do passo 3 traz Elisa e Fábio. O passo 4 abre a ficha do Diego na aba
 **Vacinas**, com a influenza e a dT **Vencida**.
+
+> **★ Mudou nesta versão** — **Antes:** o link para a ficha "na aba Vacinas"
+> (daqui e do botão de voltar depois de registrar uma dose) abria a ficha na
+> aba **Dados**. **Agora:** abre direto na aba **Vacinas**. **Como conferir:**
+> passo 4.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -926,8 +937,9 @@ aparecem **Aprovada**; passo 3, em **Minhas férias** o status é "Aprovada", co
 **Passos**
 1. No menu, clique em **Escalas**.
 2. Em **Departamento**, escolha **Enfermagem**.
-3. Confira os plantões do mês, inclusive nos dias 29, 30 e 31 (quando
-   existirem).
+3. A página mostra **uma semana por vez**. Use as setas (‹ e ›) ao lado das
+   datas da semana para ir até a última semana do mês e confira os plantões,
+   inclusive nos dias 29, 30 e 31 (quando existirem).
 4. Em **Adicionar escala**, escolha o funcionário **João Protótipo Dias**, uma
    data livre deste mês, **Inicio** 07:00, **Fim** 19:00 e o **Template**
    "12x36 Dia". Salve.
@@ -983,8 +995,9 @@ com todos os dias do mês na largura da folha.
 
 **Resultado esperado:** o calendário mostra os eventos semeados (treinamento
 NR-32, reunião, vencimento do ASO do João, integração no último dia do mês).
-O passo 2 abre a janela **Compromisso** com Data, Funcionário, Tipo e
-Descrição. O passo 3 grava e o evento aparece amanhã.
+O passo 2 abre uma janela com o **título do evento** no alto e Data,
+Funcionário, Tipo (por exemplo "Reunião") e Descrição. O passo 3 grava e o
+evento aparece amanhã.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -1046,7 +1059,8 @@ datas.
 4. Deixe **Publicar agora** marcado e **Enviar por e-mail ao publicar**
    desmarcado. Clique em **Salvar comunicado**.
 5. Abra o comunicado (**Ler completo**), clique em **Editar** e em **Salvar
-   comunicado** sem mexer. Repita três vezes.
+   alterações** sem mexer (na edição o botão se chama **Salvar alterações**).
+   Repita três vezes.
 
 **Resultado esperado:** o comunicado aparece na lista e na Minha Área dos
 funcionários. Depois das três reaberturas, o texto continua com a mesma cor de
@@ -1233,7 +1247,9 @@ acesso às denúncias, como a comissão de ética). Escreva só texto inventado.
 4. Como `admin`, abra **RH** > **Denúncias** e abra a denúncia.
 
 **Resultado esperado:** passo 1, a página mostra o protocolo (DEN-...) e a
-chave; passo 3, a consulta sem login mostra a denúncia e a conversa; passo 4,
+chave; passo 3, a consulta sem login mostra o protocolo, a situação ("Nova"),
+a categoria, o assunto e a conversa (o texto do relato não é repetido ali);
+passo 4,
 a página **Canal de denúncias** diz que as denúncias são anônimas por
 construção, e a denúncia **não mostra** quem abriu (nem nome, nem usuário, nem
 endereço de internet). Enviar sem marcar a caixa dá "Confirme que leu como o
@@ -1275,8 +1291,8 @@ escala aparece, mas sem o quadro **Adicionar escala**; a escala mensal tem
 3. Tente `index.php?m=rh&page=employees&action=create` pela barra de
    endereço.
 
-**Resultado esperado:** o menu do RH mostra **Funcionários** e **Vacinas**. A
-lista não tem **Novo Funcionário** nem **Exportar CSV**; a ficha não tem
+**Resultado esperado:** o menu do RH mostra **Funcionários**, **Vacinas** e
+**Configurações do módulo**. A lista não tem **Novo Funcionário** nem **Exportar CSV**; a ficha não tem
 **Editar**, mas tem **Registrar dose / dispensa / sorologia / esquema
 anterior**. O passo 3 mostra **Acesso negado**.
 
@@ -1341,7 +1357,7 @@ aparece "Acesso negado".
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
-### RH-50 · Minha Área no celular
+### RH-50 · Minha Área no celular ★
 
 **Pré-condição:** celular com o navegador; Bruno.
 
@@ -1351,9 +1367,16 @@ aparece "Acesso negado".
 3. Na aba **Vacinas**, toque em **Comprovante (foto do cartão ou PDF)**: o
    celular oferece a câmera. Fotografe uma folha em branco e envie.
 
-**Resultado esperado:** as abas cabem na tela (ou rolam para o lado); os
-formulários dá para preencher com o dedo; o envio pela câmera funciona com a
-mesma mensagem do RH-42.
+**Resultado esperado:** a página não rola para o lado (o nome do hospital no
+alto quebra em duas linhas se precisar); as abas cabem na tela (ou rolam para
+o lado dentro da faixa delas); os formulários dá para preencher com o dedo; o
+envio pela câmera funciona com a mesma mensagem do RH-42.
+
+> **★ Mudou nesta versão** — **Antes:** com um nome de hospital comprido, o
+> nome no alto não quebrava linha e a página inteira ficava mais larga que o
+> celular (rolava para o lado). **Agora:** o nome quebra e a página cabe na
+> tela (vale também para as páginas públicas de vagas, privacidade e
+> acompanhamento de denúncia). **Como conferir:** passo 1.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

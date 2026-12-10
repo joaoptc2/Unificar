@@ -43,6 +43,10 @@ $compact     = !empty($compact);
         .doc-body table { border-collapse: collapse; width: 100%; }
         .doc-body td, .doc-body th { border: 1px solid #ccc; padding: 4px 6px; }
         .ql-align-center { text-align: center; } .ql-align-right { text-align: right; } .ql-align-justify { text-align: justify; }
+        /* Nome do hospital no topo: o .navbar-brand do Bootstrap não quebra linha
+           (nowrap), e um nome comprido alargava a página no celular (rolagem
+           para o lado). Aqui ele quebra e cabe na largura da tela. */
+        .my-brand { white-space: normal; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
     </style>
     <?= $extraHead ?? '' ?>
 </head>
@@ -50,7 +54,7 @@ $compact     = !empty($compact);
 
 <nav class="navbar navbar-dark bg-dark">
     <div class="container">
-        <a class="navbar-brand fw-bold text-white text-decoration-none" href="index.php?m=rh&page=my">
+        <a class="navbar-brand my-brand fw-bold text-white text-decoration-none" href="index.php?m=rh&page=my">
             <i class="bi bi-hospital me-1"></i> <?= Sanitize::e($hospitalName) ?>
         </a>
         <div class="d-flex align-items-center gap-2">

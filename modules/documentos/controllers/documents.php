@@ -252,7 +252,10 @@ function documents_update($param = null) {
             || $data['source'] !== ($document['source'] ?? 'upload');
         if ($data['source'] === 'editor') {
             foreach (['content_html', 'cover_html', 'layout_id', 'cover_layout_id', 'font_family', 'font_size'] as $k) {
-                if ((string) ($data[$k] ?? '') !== (string) ($document[$k] ?? '')) { $has_changes = true; break; }
+                $antes = (string) ($document[$k] ?? '');
+                // capa vazia gravada como '<p><br></p>' antes da correção: agora vai como vazia, e isso não é mudança
+                if ($k === 'cover_html') $antes = doc_cover_html_or_empty($antes);
+                if ((string) ($data[$k] ?? '') !== $antes) { $has_changes = true; break; }
             }
         }
         if ($has_changes) {
@@ -398,7 +401,8 @@ function documents_print($param = null) {
     $is_history = false;
 
     $content  = (string) ($document['content_html'] ?? '');
-    $cover    = (string) ($document['cover_html'] ?? '');
+    // capa gravada antes da correção como '<p><br></p>' (campo vazio do Quill) vale como sem conteúdo
+    $cover    = doc_cover_html_or_empty($document['cover_html'] ?? '');
     $layoutId = $document['layout_id'] !== null ? (int) $document['layout_id'] : null;
     $coverId  = $document['cover_layout_id'] !== null ? (int) $document['cover_layout_id'] : null;
     $font     = (string) ($document['font_family'] ?? '');
@@ -414,7 +418,7 @@ function documents_print($param = null) {
         }
         $is_history = true;
         $content  = (string) ($v['content_html'] ?? '');
-        $cover    = (string) ($v['cover_html'] ?? '');
+        $cover    = doc_cover_html_or_empty($v['cover_html'] ?? '');
         $layoutId = $v['layout_id'] !== null ? (int) $v['layout_id'] : $layoutId;
         $coverId  = $v['cover_layout_id'] !== null ? (int) $v['cover_layout_id'] : null;
         $font     = (string) ($v['font_family'] ?? '');
@@ -712,7 +716,7 @@ function _documents_collect_form($existing = null) {
         $data['layout_id']       = $layout_id;
         $data['cover_layout_id'] = $cover_layout_id;
         $data['content_html']    = doc_sanitize_html((string) input('content_html', ''));
-        $data['cover_html']      = $cover_layout_id ? doc_sanitize_html((string) input('cover_html', '')) : null;
+        $data['cover_html']      = $cover_layout_id ? (doc_cover_html_or_empty(doc_sanitize_html((string) input('cover_html', ''))) ?: null) : null;
         $data['font_family']     = $font !== '' ? $font : ($layout['default_font'] ?? null);
         $data['font_size']       = $size !== '' ? $size : ($layout['default_font_size'] ?? null);
     } else {

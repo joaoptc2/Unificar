@@ -149,6 +149,13 @@ function indicators_create($param = null) {
         set_flash('info', 'Template carregado: <strong>' . e($tpl['name']) . '</strong>. Revise os campos e salve.');
     }
 
+    // Voltando de uma recusa ao salvar: o formulário volta com o que a pessoa
+    // tinha preenchido (antes voltava em branco e perdia tudo).
+    if ($old = _indicators_old_input('create')) {
+        $indicator = $old['data'];
+        $variables = $old['variables'];
+    }
+
     view('indicators/form', [
         'page_title' => 'Novo Indicador',
         'indicator'  => $indicator,
@@ -156,7 +163,7 @@ function indicators_create($param = null) {
         'editing'    => false,
         'sectors'    => sector_list_for_user(get_hospital_id()),
         'users'      => user_list_active(),
-        'default_sector_id' => get_sector_id(),
+        'default_sector_id' => $indicator['sector_id'] ?? get_sector_id(),
         'menu_key'   => 'indicators',
     ]);
 }
@@ -223,6 +230,13 @@ function indicators_edit($param = null) {
         redirect('indicators');
     }
 
+    // Voltando de uma recusa ao salvar: os campos editados voltam como a
+    // pessoa deixou (antes voltavam os valores gravados e a edição se perdia).
+    if ($old = _indicators_old_input('edit:' . $id)) {
+        $indicator = array_merge($indicator, $old['data']);
+        $variables = $old['variables'];
+    }
+
     view('indicators/form', [
         'page_title' => 'Editar Indicador',
         'indicator'  => $indicator,
@@ -245,6 +259,7 @@ function indicators_store($param = null) {
 
     if (!empty($errors)) {
         set_flash('error', implode('<br>', $errors));
+        _indicators_keep_input('create', $input);
         redirect('indicators/create');
     }
 
@@ -256,6 +271,7 @@ function indicators_store($param = null) {
     } catch (Exception $ex) {
         log_error('indicators_store', $ex);
         set_flash('error', _indicators_format_error('Erro ao criar indicador', $ex));
+        _indicators_keep_input('create', $input);
         redirect('indicators/create');
     }
 }
@@ -284,6 +300,7 @@ function indicators_update($param = null) {
 
     if (!empty($errors)) {
         set_flash('error', implode('<br>', $errors));
+        _indicators_keep_input('edit:' . $id, $input);
         redirect('indicators/edit?id=' . $id);
     }
 
@@ -295,6 +312,7 @@ function indicators_update($param = null) {
     } catch (Exception $ex) {
         log_error('indicators_update', $ex);
         set_flash('error', _indicators_format_error('Erro ao atualizar indicador', $ex));
+        _indicators_keep_input('edit:' . $id, $input);
         redirect('indicators/edit?id=' . $id);
     }
 }
@@ -588,6 +606,24 @@ function indicators_export($param = null) {
 // ═══════════════════════════════════════════════════════════════════════════
 //  Helpers internos
 // ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Guarda na sessão o que veio do formulário recusado, para o próximo GET do
+ * mesmo formulário ($ctx = 'create' ou 'edit:<id>') voltar preenchido. Vale
+ * uma vez só: _indicators_old_input() apaga ao ler.
+ */
+function _indicators_keep_input(string $ctx, array $input): void {
+    $_SESSION['doc_indicator_old'] = ['ctx' => $ctx, 'data' => $input['data'], 'variables' => $input['variables']];
+}
+
+function _indicators_old_input(string $ctx): ?array {
+    $old = $_SESSION['doc_indicator_old'] ?? null;
+    unset($_SESSION['doc_indicator_old']);
+    if (!is_array($old) || ($old['ctx'] ?? '') !== $ctx) {
+        return null;
+    }
+    return ['data' => (array) ($old['data'] ?? []), 'variables' => (array) ($old['variables'] ?? [])];
+}
 
 function _indicators_collect_form() {
     $data = [

@@ -208,10 +208,15 @@ cancelado no plano).
 2. Edite a subação: **Status** **Concluído**, **Progresso** 100%; **Salvar**.
 3. Confira o **Progresso geral**.
 4. Exclua a subação (ícone **Excluir**) e confira de novo.
+5. Edite a ação "Treinar as equipes na NR-32", ponha o **Progresso** em 50% e
+   salve. Confira de novo.
 
 **Resultado esperado:** passo 3, **67%**: a ação "Treinar as equipes" passa a
 valer a média do que está dentro dela (100%) e a subação não conta de novo
-por fora — (100 + 100 + 0) ÷ 3. Passo 4, volta para **50%**.
+por fora — (100 + 100 + 0) ÷ 3. Passo 4, continua em **67%**: enquanto
+tinha a subação, a ação "Treinar as equipes" passou a valer a média do que
+estava dentro dela (100%) e ficou com esse número; tirar a subação não traz
+de volta o 50% que ela tinha antes. Passo 5, volta para **50%**.
 
 > **★ Mudou nesta versão** — **Antes:** a ação de dentro contava duas vezes
 > (na média da ação de cima e por conta própria): o passo 3 dava 76% (75% sem
@@ -233,6 +238,8 @@ por fora — (100 + 100 + 0) ÷ 3. Passo 4, volta para **50%**.
 3. Edite a ação: preencha **Por quê (justificativa)**, **Onde**, **Como
    (passos)**, **Quanto custa (R$)** `150`, **Quem (usuário)** "Teste
    Planejamento (perfil fictício)" e **Prazo** daqui a 10 dias; **Salvar**.
+   Aperte F5 e abra a aba **Tabela 5W2H** (a tabela e o Gantt são montados ao
+   abrir a página: só mostram o que mudou depois de recarregar).
 4. Use **Mover para cima** e **Mover para baixo** na ação.
 5. Marque a caixa **Marcar concluído** da ação.
 6. Exclua a "Meta de teste" (ícone **Excluir**) e confirme.
@@ -379,8 +386,11 @@ ação vinculada.
 **Passos**
 1. Abra **Fluxogramas e diagramas** e clique em "Fluxo de abertura de chamado
    (exemplo)".
-2. Arraste uma forma **Processo** da paleta para o desenho, escreva `Etapa de
-   teste` nela e ligue-a a outra forma com o **Conector**.
+2. Arraste uma forma **Processo** da paleta para o desenho e dê dois cliques
+   nela para escrever `Etapa de teste`. Para ligá-la a outra forma, passe o
+   mouse sobre ela e arraste a partir de um dos pontos azuis até a outra
+   forma (é a dica embaixo da paleta; o "Conector" da paleta é uma forma
+   redonda, não a ligação).
 3. Clique em **Salvar**.
 4. Clique em **Versões**.
 5. Volte e use **PNG** e **Imprimir**.
@@ -400,11 +410,14 @@ diagrama.
 
 **Passos**
 1. Abra **Modelos** e use os filtros **Plano**, **Quadro** e **Diagrama**.
-2. Num modelo de quadro, clique em **Duplicar**.
-3. Em **Ver desativados**, confira se aparece algum.
+2. Num modelo de quadro, clique no ícone **Duplicar** (duas folhas).
+3. Volte a **Modelos** e clique em **Ver desativados**; confira se aparece
+   algum.
 
 **Resultado esperado:** passo 1, cada filtro mostra só os modelos daquele
-tipo, com **Usar modelo**. Passo 2, aparece uma cópia do modelo. Passo 3, a
+tipo, com **Usar modelo**. Passo 2, abre a edição da cópia com "Modelo
+duplicado. Ajuste o nome e o conteúdo da cópia." (o nome termina em
+"(cópia)") e a cópia aparece na lista de modelos. Passo 3, a
 lista dos desativados abre (pode estar vazia).
 
 | OK | Falhou | Observação |

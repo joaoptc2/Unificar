@@ -11,22 +11,22 @@ que clicar e o que deve aparecer.
 
 ## Índice
 
-São **310 casos** em 10 arquivos. Os **109** marcados com ★ conferem uma
+São **310 casos** em 10 arquivos. Os **116** marcados com ★ conferem uma
 mudança desta versão.
 
 | Módulo | Arquivo | Casos | ★ | Quem testa | Usuários principais |
 |---|---|---:|---:|---|---|
 | Acesso e login | [acesso.md](acesso.md) | 34 | 12 | todos (um de cada setor) e a TI | `admin`, `teste.rh`, `teste.planejamento`, `teste.semacesso`, funcionários fictícios, `aluno.moodle` |
 | Administração | [administracao.md](administracao.md) | 31 | 11 | TI; RH no ADM-23 e no ADM-31 | `admin`, `teste.rh`, `teste.ccih`, `teste.enfermagem`, `teste.semacesso` |
-| RH (inclui vacinação, Minha Área e denúncia) | [rh.md](rh.md) | 51 | 24 | RH; CCIH/SESMT nas vacinas | `teste.rh`, `teste.ccih`, `teste.enfermagem`, Bruno, Gabriela |
-| Meu espaço | [meu.md](meu.md) | 19 | 1 | todos | `teste.rh`, `teste.qualidade`, `teste.semacesso`, Ana |
+| RH (inclui vacinação, Minha Área e denúncia) | [rh.md](rh.md) | 51 | 27 | RH; CCIH/SESMT nas vacinas | `teste.rh`, `teste.ccih`, `teste.enfermagem`, Bruno, Gabriela |
+| Meu espaço | [meu.md](meu.md) | 19 | 2 | todos | `teste.rh`, `teste.qualidade`, `teste.semacesso`, Ana |
 | Enfermagem / CCIH (Busca Fonada) | [enfermagem.md](enfermagem.md) | 32 | 15 | enfermagem e CCIH | `teste.enfermagem`, `teste.ccih` |
-| Comunicação (chat) | [chat.md](chat.md) | 20 | 0 | todos | qualquer perfil com chat |
+| Comunicação (chat) | [chat.md](chat.md) | 20 | 1 | todos | qualquer perfil com chat |
 | Documentos (qualidade) | [documentos.md](documentos.md) | 38 | 17 | qualidade | `teste.qualidade`, `teste.enfermagem`, Bruno, Ana |
 | Intranet (portal e app novo) | [intranet.md](intranet.md) | 40 | 15 | qualidade/comunicação | `teste.intranet.editor`, `teste.intranet.leitor`, `admin` |
-| Manutenção | [manutencao.md](manutencao.md) | 27 | 10 | manutenção | `teste.manutencao` |
+| Manutenção | [manutencao.md](manutencao.md) | 27 | 12 | manutenção | `teste.manutencao` |
 | Planejamento | [planejamento.md](planejamento.md) | 18 | 4 | qualidade/gestão | `teste.planejamento` |
-| **Total** | | **310** | **109** | | |
+| **Total** | | **310** | **116** | | |
 
 A senha de todos os usuários `teste.*`, do `admin` e do Bruno é
 **`Teste@2026`**. Ela só existe no ambiente de testes. A lista completa de
@@ -174,6 +174,10 @@ cada decisão, com a alternativa, está nas
 | DP-37 | Sem CSP no papel do PHP nesta versão | TI | sem caso pela tela |
 | DP-38 | Gabarito da caracterização continua o do PHP 8.3 | TI | sem caso pela tela |
 | DP-39 | Cópia anonimizada da produção não é usada (riscos que o dono precisa aceitar; a última correção do anonimizador ainda espera a verificação independente) | dono | sem caso pela tela: [guia, §4.1](../ambiente-de-testes.md#41-quando-faz-sentido) e [§4.6](../ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar) |
+| DP-40 | Ação que teve subitens fica com a média deles depois que eles são excluídos | gestão/qualidade | PLAN-07 |
+| DP-41 | Notas do Meu espaço continuam texto simples (sem negrito nem lista com marcadores) | todos | MEU-09 |
+| DP-42 | `{nome}` na saudação é o nome completo; `{primeiro_nome}`, o primeiro | TI | ADM-16 |
+| DP-43 | Ficha de permissões de um administrador global mostra as permissões sem o papel | TI | ADM-13 |
 
 ## Modelo de relato de problema
 

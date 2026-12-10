@@ -721,12 +721,6 @@ de problema** do [índice do roteiro](roteiro-de-testes/README.md#modelo-de-rela
 Os testadores vão ver estes comportamentos. Eles já estão anotados e não
 precisam ser relatados de novo:
 
-- **Manutenção > Painel: "Técnicos Ativos" sempre 0.** O painel conta os
-  técnicos com a situação "active", que não existe no cadastro (as
-  situações são disponível, ocupado, de folga e inativo). No ambiente
-  aparece 0 com 2 técnicos cadastrados. O código é o mesmo da produção
-  (`modules/manutencao/pages/dashboard.php`); a correção (contar quem não
-  está inativo) fica para uma frente própria.
 - **Intranet: o leitor vê e abre rascunhos.** Quem tem só "ler" na Intranet
   vê os rascunhos na lista e os abre para ver e imprimir (editor e histórico
   dão "acesso negado"). É o comportamento de sempre; se o leitor deve ou não
