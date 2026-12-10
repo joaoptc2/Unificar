@@ -112,6 +112,17 @@ body.portal-body {
     overflow-x: auto;
     scrollbar-width: thin;
 }
+/* Item flexível não encolhe abaixo do próprio conteúdo (min-width: auto):
+   sem o min-width: 0 a rolagem acima nunca entrava e, com muitos módulos (o
+   administrador vê todos), a barra inteira passava da tela. O sino e o menu
+   do nome (Administração, Sair) ficavam fora da tela, sem como alcançar,
+   em 1366 px e até 1600 px. Agora só a lista de módulos rola; a marca e o
+   menu do nome ficam sempre visíveis. */
+@media (min-width: 992px) {
+    .portal-topbar .navbar-brand { flex-shrink: 0; }
+    .portal-topbar .navbar-collapse,
+    .portal-module-nav { min-width: 0; }
+}
 .portal-module-nav .nav-link {
     max-width: 22ch;
     overflow: hidden;
