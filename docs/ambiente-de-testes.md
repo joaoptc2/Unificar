@@ -15,8 +15,8 @@ Resumo em quatro linhas:
 2. O padrão é um banco **só com dados inventados** (opção A, seção 3). A
    cópia anonimizada da produção (opção B, seção 4) **não deve ser usada com
    os testadores até uma nova verificação independente**: o anonimizador
-   foi reprovado três vezes e redesenhado; o dono decide se ela fica nesta
-   versão.
+   foi reprovado quatro vezes e corrigido de novo depois da última; o dono
+   decide se ela fica nesta versão.
 3. Todos os usuários de teste entram com a senha **`Teste@2026`**, que só
    existe no ambiente de testes (seção 8). Por isso o ambiente publicado
    fica **restrito à rede do hospital** (seção 5, item 6: obrigatório).
@@ -245,8 +245,10 @@ php tests/ambiente/testar.php --banco=unificar_teste_ambiente --porta=18740
 > **Não use a opção B com os testadores até uma nova verificação
 > independente.** O anonimizador foi reprovado três vezes por verificações
 > independentes, cada vez por um caminho diferente, e foi redesenhado em
-> 10/12/2026 (seção 4.1). O redesenho passou no teste automático de
-> atacante, mas ainda não foi conferido por ninguém de fora. A decisão de
+> 10/12/2026; uma quarta verificação, no mesmo dia, ainda refez as férias e
+> o atestado de um técnico pelos chamados que ele atendeu, e o script foi
+> corrigido de novo (seção 4.1). A correção passou no teste automático de
+> atacante, mas ainda não foi conferida por ninguém de fora. A decisão de
 > manter a opção B nesta versão ou retirá-la é do dono (DP-44 nas
 > [notas da versão](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)).
 > A opção A (banco fictício) é a recomendada e cobre todo o roteiro.
@@ -293,7 +295,32 @@ Antes de começar, o dono precisa **aceitar por escrito os riscos da seção
   recupera a admissão exata de 7 a 11 dos 40 funcionários fictícios
   (conforme o sorteio) e, pelo número interno, as vacinas dos 40, os
   afastamentos de 19 e os 25 atestados.
-- **Ainda não houve verificação independente do redesenho.** Até lá, a
+- Uma **quarta verificação independente** (10/12/2026) atacou o redesenho
+  por um caminho que o teste não cobria: o **trabalho**. A conta do técnico
+  de equipamentos médicos tem o mesmo número da produção e a especialidade
+  dele fica na cópia; os chamados que ele atendeu ficavam com a conta e com
+  o dia e a hora. Os dias trabalhados davam a escala 12x36 e os buracos
+  nela: as férias e o atestado, com no máximo 1 dia de erro. O mesmo valia
+  para as limpezas, o histórico dos documentos e as conversas diretas do
+  chat (o par de contas).
+- **Correção (no fechamento desta versão):** a pessoa sai do trabalho. Toda
+  coluna de conta de um registro de trabalho (quem abriu, atendeu ou
+  registrou o chamado, limpou, inspecionou, criou, aprovou ou alterou o
+  documento, lançou o indicador, escreveu o plano, o cartão, o comentário
+  ou o comunicado) vira vazia; o dia em que o trabalho foi feito fica só
+  com o mês (1º dia do mês), também no número do chamado, que trazia o dia
+  (`OS-AAAAMMDD-XXXX`); as conversas diretas saem. Sem o dia, quem sabe que
+  fulano é o único técnico de equipamentos médicos não refaz mais a escala
+  dele pelos chamados desses equipamentos. Uma coluna de conta nova, que o
+  script não conheça, faz o script recusar.
+- O teste automático ganhou o caminho **trabalho**: seis meses de chamados,
+  limpezas e histórico de documentos de três pessoas que são as únicas no
+  papel (técnico e limpeza em 12x36, qualidade em dias úteis), cada uma com
+  férias e atestado. No banco sem anonimizar, o atacante acha as 6
+  ausências pela conta e pelo papel, e as 2 do técnico pelo número do
+  chamado; com o script de antes da correção, acha as mesmas 6, 6 e 2 na
+  cópia; com o script corrigido, 0, 0 e 0, e nenhuma conversa direta.
+- **Ainda não houve verificação independente desta correção.** Até lá, a
   opção B não deve ser usada com os testadores.
 
 ### 4.2 Cuidados (valem do começo ao fim)
@@ -422,10 +449,18 @@ Em resumo:
     de quadro, criação, troca de senha e último acesso das contas. A troca
     das neutras é a última de cada tabela e cita todas as colunas que o
     banco atualiza sozinho, então nenhuma ganha a hora de agora depois;
-  - **institucional** (fica como está): a vida de documentos (aprovação,
-    validade, revisão), chamados e manutenção (abertura, agendamento,
-    execução, calibração), planos e quadros, indicadores, comunicados e
-    pesquisas. Nenhuma é evento de uma pessoa;
+  - **institucional** (fica como está): as datas planejadas e de vida de
+    documentos (validade, próxima revisão), equipamentos (aquisição,
+    instalação, calibração feita pela empresa calibradora), planos de
+    manutenção (próxima data), planos e quadros (início, fim, prazo),
+    indicadores (mês de referência, prazo da ação), comunicados e
+    pesquisas. Nenhuma é o dia em que uma pessoa fez alguma coisa;
+  - **do mês** (só o 1º dia do mês, 00:00): o dia em que alguém **fez** o
+    trabalho — abertura, agendamento, início, fim e parada dos chamados,
+    histórico dos chamados, limpezas, histórico, aprovação, revisão e
+    ciência dos documentos, conclusão e verificação das ações dos
+    indicadores, última manutenção feita, itens e cartões concluídos,
+    quadro arquivado;
   - **ficha** (só na ficha do funcionário): nascimento, admissão,
     desligamento, ASO e validade do conselho, **sorteados de novo**, um a
     um, sem relação com os verdadeiros (nascimento entre 1960 e 2002,
@@ -442,7 +477,24 @@ Em resumo:
   segredo do 2FA e senha são trocados; o vínculo conta ↔ funcionário é
   embaralhado (as permissões de uma conta revelam o papel da pessoa, então a
   ficha ligada a ela passa a ser outra). O número interno das contas fica o
-  mesmo: ele não leva a dado pessoal nenhum na cópia.
+  mesmo da produção.
+- **A pessoa sai do trabalho:** nenhum registro de trabalho fica com a
+  conta de quem o fez — chamados (quem abriu e quem atendeu), histórico e
+  fotos dos chamados, limpezas, inspeções, movimentos de estoque,
+  calibrações, documentos (quem criou e quem aprovou), versões e histórico
+  dos documentos, lançamentos, ações e importações dos indicadores, planos
+  (quem criou e alterou), itens (responsável), cartões (responsável e quem
+  criou), comentários, comunicados e pesquisas. O número do chamado vira
+  `OS-<número>` (o do sistema trazia o dia). Ficam só as contas que dizem o
+  papel ou dão acesso (lista "Contas que ficam" no apêndice): grupos,
+  permissões, setores de documentos, membros de canal, equipe e quadro, o
+  técnico de cada especialidade, o responsável pelo indicador e o dono do
+  plano, do quadro privado e do diagrama privado (sem eles, o dono perderia
+  o acesso). Na tela da cópia, por isso, "Minhas OS", "meus itens" e "meus
+  cartões" começam vazios, e os chamados e documentos antigos aparecem sem
+  autor; o que os testadores criarem na cópia grava normalmente.
+- **Chat:** as conversas diretas saem, com os membros e os favoritos (o par
+  de contas dizia quem conversa com quem); os canais ficam, renomeados.
 - **Busca Fonada:** além das cirurgias e tentativas apagadas, a lista de
   médicos fica só com nomes fictícios ("Médico Fictício <n>").
 - **Configurações:** só ficam as chaves exatas conhecidas, sem segredo e sem
@@ -483,15 +535,27 @@ Em resumo:
 ### 4.6 Riscos que sobram (o dono precisa aceitar)
 
 - **O papel de cada conta fica.** As contas continuam com os grupos,
-  permissões, setores de documentos e canais da produção, e com o que
-  criaram ou aprovaram em documentos, chamados e planos (com as datas desse
-  trabalho institucional). Quem conhece a estrutura reconhece "a conta da
-  coordenação da qualidade", só que com nome fictício e sem nenhum dado
-  pessoal ligado: a ficha ligada a ela é outra, fictícia, e não há
-  histórico.
+  permissões, setores de documentos, canais e quadros da produção, e com os
+  papéis da lista "Contas que ficam" (o técnico de cada especialidade, o
+  responsável por cada indicador, o dono de cada plano). Quem conhece a
+  estrutura reconhece "a conta do técnico de equipamentos médicos", só que
+  com nome fictício. A ficha ligada a ela é outra, fictícia; o histórico
+  pessoal saiu; e nenhum registro de trabalho fica com a conta.
 - **Os números das contas são os da produção** (o dos funcionários, não).
-  Pelo motivo do item anterior, isso não leva a dado pessoal; o script não
-  os renumera porque centenas de colunas apontam para elas.
+  O script não os renumera porque centenas de colunas apontam para elas; é
+  por isso que a conta sai de todo registro de trabalho.
+- **O mês de cada trabalho fica.** Os chamados, as limpezas e o histórico
+  dos documentos ficam com o mês. Quem sabe que fulano é o único no papel
+  (o único técnico de equipamentos médicos, a única limpeza de um setor)
+  vê, pela quantidade de chamados ou limpezas por mês, que houve menos
+  trabalho em julho: isso sugere uma ausência naquele mês, sem dizer em que
+  dias, por quanto tempo nem por quê (férias, atestado ou pouca demanda).
+- **Datas planejadas calculadas de uma execução.** Algumas datas que ficam
+  saem de um trabalho feito: a próxima revisão de um documento (a última
+  revisão mais o intervalo) e a próxima manutenção de um plano (a última
+  mais a frequência). Elas ainda entregam o dia daquela revisão ou
+  manutenção. São poucas por pessoa e não formam uma escala, e quem as fez
+  não está na linha.
 - **O texto livre institucional** depende da revisão à mão (seção 4.5).
 - **A cópia continua sendo tratada como dado pessoal (LGPD):** banco só
   para a TI, testadores só pela tela, nenhum dump da cópia circulando,
@@ -986,9 +1050,9 @@ lista que o script usa; se o script mudar, gere de novo).
 | `chat_custom_emojis` | reescrita | `image_path` (arquivo) | `name` |
 | `chat_settings` | reescrita | `value` (config) | `key` |
 | `chat_teams` | reescrita | `name` (equipe_nome), `slug` (equipe_slug), `description` (nulo) | `color` |
-| `doc_documents` | reescrita | `responsible` (nome), `observations` (texto), `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo) | `title`, `document_code`, `category`, `issuing_body`, `legal_basis`, `file_type`, `mime_type`, `font_family`, `font_size` |
-| `doc_document_versions` | reescrita | `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo), `notes` (texto) | `file_type`, `mime_type`, `font_family`, `font_size` |
-| `doc_document_history` | reescrita | `details` (nulo) | `event`, `from_status`, `to_status`, `summary` |
+| `doc_documents` | reescrita | `responsible` (nome), `observations` (texto), `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo), `created_by` (conta_do_trabalho), `approved_by` (conta_do_trabalho) | `title`, `document_code`, `category`, `issuing_body`, `legal_basis`, `file_type`, `mime_type`, `font_family`, `font_size` |
+| `doc_document_versions` | reescrita | `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo), `notes` (texto), `created_by` (conta_do_trabalho) | `file_type`, `mime_type`, `font_family`, `font_size` |
+| `doc_document_history` | reescrita | `details` (nulo), `user_id` (conta_do_trabalho) | `event`, `from_status`, `to_status`, `summary` |
 | `doc_document_acknowledgments` | apagada inteira | — (ciência de documentos: quem leu o quê, quando e de que IP) | — |
 | `doc_document_categories` | fica (estrutura) | — | `name`, `description`, `icon` |
 | `doc_hospitals` | reescrita | `email` (email) | `name`, `cnpj`, `address`, `phone` |
@@ -996,10 +1060,10 @@ lista que o script usa; se o script mudar, gere de novo).
 | `doc_user_sectors` | fica (estrutura) | — | — |
 | `doc_system_settings` | reescrita | `setting_value` (config) | `setting_key` |
 | `doc_indicators` | fica (estrutura) | — | `name`, `unit`, `goal`, `variables`, `formula`, `benchmark_source`, `accreditation`, `template_slug`, `category`, `description` |
-| `doc_indicator_actions` | reescrita | `description` (texto), `root_cause` (texto), `verification` (texto), `responsible` (nome) | `title` |
-| `doc_indicator_data` | reescrita | `observations` (texto) | — |
+| `doc_indicator_actions` | reescrita | `description` (texto), `root_cause` (texto), `verification` (texto), `responsible` (nome), `created_by` (conta_do_trabalho) | `title` |
+| `doc_indicator_data` | reescrita | `observations` (texto), `recorded_by` (conta_do_trabalho) | — |
 | `doc_indicator_data_values` | fica (estrutura) | — | — |
-| `doc_indicator_imports` | reescrita | `file_name` (arquivo_nome), `error_log` (texto) | — |
+| `doc_indicator_imports` | reescrita | `file_name` (arquivo_nome), `error_log` (texto), `imported_by` (conta_do_trabalho) | — |
 | `doc_indicator_variables` | fica (estrutura) | — | `code`, `label`, `unit` |
 | `enf_cirurgias` | apagada inteira | — (Busca Fonada: paciente, médico, datas e desfecho de infecção (dado de saúde): sai inteira; os testes da CCIH usam o banco fictício) | — |
 | `enf_tentativas` | apagada inteira | — (tentativas de contato das cirurgias apagadas) | — |
@@ -1011,21 +1075,21 @@ lista que o script usa; se o script mudar, gere de novo).
 | `man_sectors` | fica (estrutura) | — | `name`, `description` |
 | `man_equipment_categories` | fica (estrutura) | — | `name`, `description` |
 | `man_equipment` | reescrita | `qr_token` (token), `deactivation_reason` (texto) | `code`, `asset_code`, `name`, `manufacturer`, `model`, `serial_number`, `description` |
-| `man_equipment_calibrations` | reescrita | `responsible_person` (nome), `certificate_path` (arquivo), `observations` (texto) | `responsible_body` |
+| `man_equipment_calibrations` | reescrita | `responsible_person` (nome), `certificate_path` (arquivo), `observations` (texto), `created_by` (conta_do_trabalho) | `responsible_body` |
 | `man_maintenance_plans` | fica (estrutura) | — | `title`, `description` |
 | `man_os_checklists` | fica (estrutura) | — | `title`, `items` |
-| `man_service_orders` | reescrita | `description` (texto), `solution` (texto), `observation` (texto), `photo_path` (arquivo), `signature_data` (nulo), `anonymous_token` (token), `tracking_token` (token), `title` (texto_curto) | `os_number`, `checklist_checked` |
-| `man_os_attachments` | reescrita | `file_path` (arquivo), `file_name` (arquivo_nome) | `type` |
-| `man_os_history` | reescrita | `user_name` (nome), `details` (texto) | `action` |
+| `man_service_orders` | reescrita | `description` (texto), `solution` (texto), `observation` (texto), `photo_path` (arquivo), `signature_data` (nulo), `anonymous_token` (token), `tracking_token` (token), `title` (texto_curto), `assigned_to` (conta_do_trabalho), `created_by` (conta_do_trabalho), `os_number` (os_numero) | `checklist_checked` |
+| `man_os_attachments` | reescrita | `file_path` (arquivo), `file_name` (arquivo_nome), `uploaded_by` (conta_do_trabalho) | `type` |
+| `man_os_history` | reescrita | `user_name` (nome), `details` (texto), `user_id` (conta_do_trabalho) | `action` |
 | `man_os_parts` | fica (estrutura) | — | — |
 | `man_parts` | fica (estrutura) | — | `code`, `name`, `description`, `unit`, `supplier`, `location` |
-| `man_stock_movements` | reescrita | `reason` (texto) | — |
+| `man_stock_movements` | reescrita | `reason` (texto), `created_by` (conta_do_trabalho) | — |
 | `man_technicians` | reescrita | `name` (nome), `phone` (telefone), `email` (email), `crea` (registro) | `specialty` |
 | `man_qr_locations` | reescrita | `token` (token) | `name`, `description` |
 | `man_cleaning_schedules` | fica (estrutura) | — | `title`, `checklist_items`, `instructions` |
-| `man_cleaning_executions` | reescrita | `executed_by_name` (nome), `photo_path` (arquivo), `signature_data` (nulo), `observation` (texto) | `checked_items` |
+| `man_cleaning_executions` | reescrita | `executed_by_name` (nome), `photo_path` (arquivo), `signature_data` (nulo), `observation` (texto), `executed_by_user` (conta_do_trabalho) | `checked_items` |
 | `man_inspection_routes` | fica (estrutura) | — | `title`, `description`, `locations` |
-| `man_inspection_executions` | reescrita | `executed_by_name` (nome), `results` (json_lista_vazia), `photo_path` (arquivo), `observation` (texto) | — |
+| `man_inspection_executions` | reescrita | `executed_by_name` (nome), `results` (json_lista_vazia), `photo_path` (arquivo), `observation` (texto), `executed_by` (conta_do_trabalho) | — |
 | `meu_email_contas` | apagada inteira | — (caixa de e-mail pessoal (o login é o e-mail da pessoa)) | — |
 | `meu_eventos` | apagada inteira | — (agenda pessoal: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `meu_notas` | apagada inteira | — (notas pessoais (não servem a teste)) | — |
@@ -1034,13 +1098,13 @@ lista que o script usa; se o script mudar, gere de novo).
 | `meu_formularios` | reescrita | `descricao` (texto) | `titulo` |
 | `meu_formulario_campos` | fica (estrutura) | — | `rotulo`, `opcoes`, `ajuda` |
 | `meu_formulario_respostas` | apagada inteira | — (respostas de cada pessoa aos formulários) | — |
-| `plan_plans` | reescrita | `description` (texto) | `title`, `sector` |
-| `plan_plan_items` | reescrita | `description` (texto), `how_text` (texto), `responsible_name` (nome) | `title`, `where_text`, `indicator` |
+| `plan_plans` | reescrita | `description` (texto), `created_by` (conta_do_trabalho), `updated_by` (conta_do_trabalho) | `title`, `sector` |
+| `plan_plan_items` | reescrita | `description` (texto), `how_text` (texto), `responsible_name` (nome), `responsible_id` (conta_do_trabalho) | `title`, `where_text`, `indicator` |
 | `plan_boards` | reescrita | `description` (texto) | `name`, `labels` |
 | `plan_board_columns` | fica (estrutura) | — | `name`, `color` |
 | `plan_board_members` | fica (estrutura) | — | — |
-| `plan_board_cards` | reescrita | `description` (texto), `checklist` (nulo), `title` (texto_curto) | `labels`, `color` |
-| `plan_card_comments` | reescrita | `body` (texto) | — |
+| `plan_board_cards` | reescrita | `description` (texto), `checklist` (nulo), `title` (texto_curto), `assignee_id` (conta_do_trabalho), `created_by` (conta_do_trabalho) | `labels`, `color` |
+| `plan_card_comments` | reescrita | `body` (texto), `user_id` (conta_do_trabalho) | — |
 | `plan_diagrams` | reescrita | `description` (texto), `data` (diagrama_vazio), `thumbnail_svg` (nulo) | `title` |
 | `plan_diagram_versions` | reescrita | `data` (diagrama_vazio), `note` (texto) | `title` |
 | `plan_templates` | fica (estrutura) | — | `name`, `description`, `icon`, `data` |
@@ -1067,7 +1131,7 @@ lista que o script usa; se o script mudar, gere de novo).
 | `rh_recruitment_steps` | fica (estrutura) | — | `name`, `description` |
 | `rh_departments` | fica (estrutura) | — | `name`, `description` |
 | `rh_job_positions` | fica (estrutura) | — | `title`, `description` |
-| `rh_announcements` | reescrita | `title` (texto_curto), `summary` (texto), `body` (texto), `body_html` (html), `image_path` (arquivo), `attachment_path` (arquivo), `attachment_name` (arquivo_nome) | — |
+| `rh_announcements` | reescrita | `title` (texto_curto), `summary` (texto), `body` (texto), `body_html` (html), `image_path` (arquivo), `attachment_path` (arquivo), `attachment_name` (arquivo_nome), `created_by` (conta_do_trabalho) | — |
 | `rh_announcement_reads` | apagada inteira | — (quem leu cada comunicado e quando) | — |
 | `rh_expirations` | apagada inteira | — (vencimentos (ASO, conselho, documentos) de cada pessoa: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_expiration_history` | apagada inteira | — (renovações dos vencimentos apagados) | — |
@@ -1083,7 +1147,7 @@ lista que o script usa; se o script mudar, gere de novo).
 | `rh_onboarding_progress` | apagada inteira | — (integração de cada pessoa: histórico de uma pessoa, com datas de eventos dela: sai inteiro (deslocar as datas foi reprovado três vezes: a cópia sempre guardava como refazer o deslocamento); os testes desta tela usam o banco fictício) | — |
 | `rh_rewards` | reescrita | `image_path` (arquivo) | `name`, `description` |
 | `rh_reward_redemptions` | apagada inteira | — (resgates de brindes pagos com as pontuações apagadas) | — |
-| `rh_surveys` | fica (estrutura) | — | `title`, `description` |
+| `rh_surveys` | reescrita | `created_by` (conta_do_trabalho) | `title`, `description` |
 | `rh_survey_questions` | fica (estrutura) | — | `question`, `options`, `help_text` |
 | `rh_survey_responses` | apagada inteira | — (respostas de cada pessoa às pesquisas) | — |
 | `rh_survey_participations` | apagada inteira | — (quem respondeu cada pesquisa e quando) | — |
@@ -1117,49 +1181,90 @@ lista que o script usa; se o script mudar, gere de novo).
 - `id_moodle`: 900000 + id (continua "conta do Moodle", sem apontar para ninguém de lá)
 - `json_lista_vazia`: '[]' (JSON com observações livres)
 - `diagrama_vazio`: diagrama vazio (os nós de um organograma têm nomes de pessoas)
-- `canal_nome`: 'Canal <id>'; o canal geral vira 'Geral' e as conversas diretas 'dm-<id>' (elas são achadas pelos membros, não pelo nome)
-- `canal_slug`: 'canal-<id>'; 'geral' fica (é o canal padrão em chat_settings); conversas diretas 'dm-<id>'
+- `canal_nome`: 'Canal <id>'; o canal geral vira 'Geral' (as conversas diretas saem: TRATAMENTOS conversas_diretas)
+- `canal_slug`: 'canal-<id>'; 'geral' fica (é o canal padrão em chat_settings)
 - `equipe_nome`: 'Equipe <id>'
 - `equipe_slug`: 'equipe-<id>'
+- `conta_do_trabalho`: NULL: quem fez o trabalho (abriu, atendeu ou registrou o chamado, limpou, inspecionou, criou, aprovou ou alterou o documento, lançou o indicador, escreveu o plano, o cartão, o comentário ou o comunicado) sai; o trabalho fica, sem a conta (a conta com a data do trabalho refazia a escala da pessoa e os buracos nela: férias e atestados)
+- `os_numero`: 'OS-<id com 6 dígitos>' (o número que o sistema gera traz o dia em que o chamado foi aberto: OS-AAAAMMDD-XXXX)
 - `config`: só ficam as chaves EXATAS de configuração conhecidas, sem segredo e sem texto livre (lista CONFIG_MANTER); o resto sai e o sistema volta ao padrão
 
 **Classes das colunas de data** (toda coluna de data de toda tabela que fica cai numa delas):
 
 - `ficha`: sorteada de novo, uma a uma, sem relação com a original (nascimento entre 1960 e 2002; admissão depois dos 18 anos e até 30 dias atrás; desligamento depois da admissão; ASO admissional = admissão; próximo ASO e validade do conselho no próximo ano e meio)
 - `nula`: vira NULL (o funcionário afastado volta a "ativo": o afastamento é dado de saúde)
-- `institucional`: fica como está: data da vida de um documento, chamado, plano, equipamento, comunicado ou pesquisa — nenhuma é evento de uma pessoa (o histórico pessoal saiu inteiro)
+- `institucional`: fica como está: data planejada ou de vida de um documento, plano, equipamento, comunicado ou pesquisa (validade, próxima revisão, prazo, início e fim, aquisição) — nenhuma é o dia em que uma pessoa fez alguma coisa
+- `mes`: o 1º dia do mês, 00:00:00 (NULL continua NULL): o dia e a hora em que alguém FEZ o trabalho (abriu, atendeu ou fechou o chamado, limpou, alterou ou aprovou o documento, concluiu a ação, o item ou o cartão) saem e o mês fica. Com o dia, quem sabe que fulano é o único no papel (o técnico de equipamentos médicos, a limpeza de um setor) refazia a escala dele e os buracos nela pelos registros desse trabalho, mesmo sem a conta
 - `neutra`: o dia da anonimização (00:00:00), igual em todas as linhas de todas as tabelas; NULL continua NULL. É o padrão: coluna de data que não está em DATAS (inclusive uma coluna nova) é neutra
 
 Colunas que não são neutras (todas as outras colunas de data das tabelas que ficam são `neutra`):
 
 - `rh_employees`: `birth_date` (ficha), `admission_date` (ficha), `termination_date` (ficha), `council_expiry` (ficha), `aso_admissional_date` (ficha), `aso_next_date` (ficha), `leave_date` (nula), `return_date` (nula)
-- `doc_documents`: `approved_at` (institucional), `expiration_date` (institucional), `last_reviewed_at` (institucional), `next_review_date` (institucional), `ack_reset_at` (institucional)
+- `doc_documents`: `approved_at` (mes), `expiration_date` (institucional), `last_reviewed_at` (mes), `next_review_date` (institucional), `ack_reset_at` (mes)
 - `doc_document_versions`: `expiration_date` (institucional)
-- `doc_document_history`: `created_at` (institucional)
-- `doc_indicator_actions`: `due_date` (institucional), `completed_at` (institucional), `verified_at` (institucional)
+- `doc_document_history`: `created_at` (mes)
+- `doc_indicator_actions`: `due_date` (institucional), `completed_at` (mes), `verified_at` (mes)
 - `doc_indicator_data`: `reference_date` (institucional)
 - `man_equipment`: `acquisition_date` (institucional), `installation_date` (institucional), `deactivation_date` (institucional)
 - `man_equipment_calibrations`: `calibration_date` (institucional), `next_date` (institucional)
-- `man_maintenance_plans`: `last_executed` (institucional), `next_date` (institucional)
-- `man_service_orders`: `created_at` (institucional), `scheduled_date` (institucional), `started_at` (institucional), `completed_at` (institucional), `downtime_start` (institucional), `downtime_end` (institucional)
-- `man_os_history`: `created_at` (institucional)
-- `man_cleaning_executions`: `executed_at` (institucional)
+- `man_maintenance_plans`: `last_executed` (mes), `next_date` (institucional)
+- `man_service_orders`: `created_at` (mes), `scheduled_date` (mes), `started_at` (mes), `completed_at` (mes), `downtime_start` (mes), `downtime_end` (mes)
+- `man_os_history`: `created_at` (mes)
+- `man_cleaning_executions`: `executed_at` (mes)
 - `plan_plans`: `start_date` (institucional), `end_date` (institucional)
-- `plan_plan_items`: `start_date` (institucional), `due_date` (institucional), `completed_at` (institucional)
-- `plan_boards`: `sprint_start` (institucional), `archived_at` (institucional)
-- `plan_board_cards`: `due_date` (institucional), `completed_at` (institucional)
+- `plan_plan_items`: `start_date` (institucional), `due_date` (institucional), `completed_at` (mes)
+- `plan_boards`: `sprint_start` (institucional), `archived_at` (mes)
+- `plan_board_cards`: `due_date` (institucional), `completed_at` (mes)
 - `rh_announcements`: `published_at` (institucional), `expires_at` (institucional), `emailed_at` (institucional), `notified_at` (institucional)
 - `rh_surveys`: `starts_at` (institucional), `ends_at` (institucional), `emailed_at` (institucional), `notified_at` (institucional)
 - `schema_migrations`: `applied_at` (institucional)
 
+**Contas que ficam** (as únicas colunas de conta que ficam: dizem o papel ou dão acesso; toda outra coluna de conta de uma tabela que fica vira NULL pela regra `conta_do_trabalho`, e uma coluna de conta nova fora das duas listas faz o script recusar):
+
+- `user_group_members.user_id`: membro do grupo de permissões (papel)
+- `user_module_access.user_id`: acesso ao módulo (papel)
+- `user_module_access.granted_by`: quem deu o acesso (configuração; a data é neutra)
+- `permission_grants.granted_by`: quem deu a permissão (configuração; a data é neutra)
+- `rh_user_profile.user_id`: o vínculo conta ↔ funcionário (embaralhado: TRATAMENTOS embaralhar_contas)
+- `doc_user_sectors.user_id`: setor de documentos da conta (papel)
+- `chat_channel_members.user_id`: membro de canal (as conversas diretas saem: TRATAMENTOS conversas_diretas)
+- `chat_channel_favorites.user_id`: canal favorito (as conversas diretas saem)
+- `chat_team_members.user_id`: membro de equipe do chat (papel)
+- `chat_channels.created_by`: quem criou o canal (dá a moderação do canal; a data é neutra)
+- `chat_channel_categories.created_by`: quem criou a categoria (configuração; a data é neutra)
+- `chat_custom_emojis.created_by`: quem criou o emoji (configuração; a data é neutra)
+- `chat_teams.created_by`: quem criou a equipe (configuração; a data é neutra)
+- `brand_themes.created_by`: quem criou o tema (configuração; a data é neutra)
+- `intra_layouts.created_by`: quem criou o papel timbrado (configuração; a data é neutra)
+- `intra_documents.created_by`: autor do documento da Intranet (as datas da Intranet são neutras)
+- `intra_documents.updated_by`: quem alterou por último o documento da Intranet (as datas são neutras)
+- `intra_document_versions.created_by`: autor da versão da Intranet (as datas são neutras)
+- `doc_system_settings.updated_by`: quem mudou a configuração (a data é neutra)
+- `doc_indicators.responsible_user_id`: responsável pelo indicador (papel)
+- `doc_indicators.created_by`: quem criou o indicador (configuração; a data é neutra)
+- `man_technicians.user_id`: a conta do técnico de cada especialidade (papel; os chamados ficam sem a conta)
+- `meu_formularios.user_id`: dono do formulário (dá o acesso a ele; a data é neutra)
+- `plan_plans.owner_id`: dono do plano (papel: "meus planos"); as datas do plano são planejadas
+- `plan_boards.created_by`: dono do quadro (dá o acesso ao quadro privado); as datas do quadro são planejadas ou do mês
+- `plan_board_members.user_id`: membro do quadro (dá o acesso)
+- `plan_diagrams.created_by`: dono do diagrama (dá o acesso ao diagrama privado; a data é neutra)
+- `plan_diagrams.updated_by`: quem alterou o diagrama (a data é neutra)
+- `plan_diagram_versions.created_by`: autor da versão do diagrama (a data é neutra)
+- `plan_templates.created_by`: quem criou o modelo (configuração; a data é neutra)
+- `rh_recruitment_jobs.created_by`: quem abriu a vaga (configuração; a data é neutra)
+- `rh_rewards.created_by`: quem cadastrou o brinde (configuração; a data é neutra)
+- `rh_employees.created_by`: "quem cadastrou" a ficha: vira a conta ligada à própria ficha agora, ou vazio (TRATAMENTOS funcionarios)
+
 **Tratamentos** (além das regras por coluna):
 
 - `historico_pessoal`: o histórico de cada pessoa sai inteiro (tabelas com o motivo "histórico de uma pessoa" no catálogo): vacinas e sorologias, pedidos de vacina, atestados e o rastro deles (registros da ficha, agenda, documentos da ficha), férias, escalas, agenda do RH, vencimentos e o histórico de renovação, treinamentos, dependentes, solicitações, integração, leituras de comunicados, respostas de pesquisa, candidatos, ciência de documentos, a Minha Área (eventos, notas, tarefas, solicitações, respostas de formulário) e a Busca Fonada (cirurgias e tentativas de contato). Nenhuma data de evento de uma pessoa fica na cópia
-- `datas`: toda coluna de data de toda tabela que fica tem uma classe (DATAS): ficha (sorteada de novo), nula, institucional ou — o padrão — neutra (o dia da anonimização, igual em todas as linhas de todas as tabelas). A troca das neutras é o último UPDATE de cada tabela e cita todas elas: nenhum ON UPDATE grava a hora de agora depois
+- `datas`: toda coluna de data de toda tabela que fica tem uma classe (DATAS): ficha (sorteada de novo), nula, institucional (datas planejadas e de vida), mes (o dia em que alguém fez o trabalho vira o 1º dia do mês) ou — o padrão — neutra (o dia da anonimização, igual em todas as linhas de todas as tabelas). A troca das neutras e dos meses é o último UPDATE de cada tabela e cita todas as colunas com ON UPDATE: nenhum ON UPDATE grava a hora de agora depois
+- `trabalho`: a pessoa sai do trabalho: toda coluna de conta de um registro de trabalho vira NULL (regra conta_do_trabalho: chamados, histórico e anexos dos chamados, limpezas, inspeções, movimentos de estoque, calibrações, documentos, versões e histórico dos documentos, lançamentos, ações e importações dos indicadores, planos, itens, cartões e comentários, comunicados e pesquisas), o dia do trabalho vira o 1º dia do mês (classe mes) e o número do chamado perde o dia (regra os_numero). Ficam só as contas que dizem o papel ou dão acesso (CONTAS_QUE_FICAM); uma coluna de conta nova fora das duas listas faz o script recusar
+- `conversas_diretas`: as conversas diretas do chat saem, com os membros e os favoritos delas: o par de contas dizia quem conversa com quem (as mensagens já saíam)
 - `funcionarios`: número interno novo (permutação sorteada, não gravada; o CPF fictício e o nome saem do número novo); as datas da ficha sorteadas de novo, uma a uma; afastamento e retorno vazios e "afastado" vira "ativo"; cargo + setor + sigla do conselho embaralhados juntos, gênero e contrato embaralhados; número e validade do conselho seguem a sigla nova (sem sigla, sem número); "quem cadastrou" vira a conta da própria pessoa ou vazio
 - `embaralhar_contas`: o vínculo conta ↔ funcionário é embaralhado (as permissões e os setores de documentos de uma conta revelam o papel da pessoa, então a ficha ligada a ela passa a ser outra) e o perfil da conta acompanha o setor da ficha nova
-- `contas`: as contas mantêm o número interno: na cópia ele não leva a dado pessoal nenhum (a ficha ligada é outra, fictícia, e não há histórico); nome, login, e-mail, telefone, cargo/setor digitados, 2FA e senha são trocados; criação, alteração, troca de senha e último acesso viram o dia da anonimização
-- `limite`: fica o PAPEL de cada conta (grupos, permissões, setores de documentos e o que ela criou ou aprovou em documentos, chamados e planos, com as datas desse trabalho) e o texto livre institucional da lista "revise à mão". A cópia continua sendo tratada como dado pessoal: banco só para a TI, testadores só pela tela
+- `contas`: as contas mantêm o número interno (é o mesmo da produção: por isso nenhum registro de trabalho fica com a conta, e a ficha ligada é outra, fictícia); nome, login, e-mail, telefone, cargo/setor digitados, 2FA e senha são trocados; criação, alteração, troca de senha e último acesso viram o dia da anonimização
+- `limite`: fica o PAPEL de cada conta (grupos, permissões, setores de documentos, membros de canal, equipe e quadro, o técnico de cada especialidade, o responsável pelo indicador, o dono do plano, do quadro e do diagrama), o MÊS de cada trabalho (a queda dos chamados de um papel com uma pessoa só num mês sugere que ela se ausentou nele, sem dizer quando nem por quê), as datas planejadas (uma próxima revisão ou manutenção calculada da última entrega o dia daquela) e o texto livre institucional da lista "revise à mão". A cópia continua sendo tratada como dado pessoal: banco só para a TI, testadores só pela tela
 
 **Texto livre que fica — revisar à mão antes de liberar a cópia** (toda coluna "manter" que alguém digita na tela; a prévia mostra quantas linhas têm texto em cada uma):
 

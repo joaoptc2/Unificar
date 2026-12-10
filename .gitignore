@@ -37,3 +37,6 @@ modules/*/logs/*
 
 # Saída do teste visual (imagens do que mudou) — as referências ficam em scripts/visual-ref/
 .visual-out/
+
+# Bytecode do Python (scripts/imap_falso.py e outros auxiliares de teste)
+__pycache__/

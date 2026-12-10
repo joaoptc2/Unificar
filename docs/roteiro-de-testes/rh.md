@@ -1336,6 +1336,11 @@ acesso às denúncias, como a comissão de ética). Escreva só texto inventado.
    `index.php?m=rh&page=complaint_track`. Digite o protocolo e a chave e
    clique em **Consultar**.
 4. Como `admin`, abra **RH** > **Denúncias** e abra a denúncia.
+5. Saia do portal de novo, volte à consulta do passo 3 (protocolo e chave),
+   escreva uma resposta inventada no campo "Acrescentar informações ou
+   responder à comissão" e clique em **Enviar**.
+6. Como `admin`, abra **RH** > **Denúncias**, confira a linha da denúncia e
+   abra a denúncia.
 
 **Resultado esperado:** passo 1, a página mostra o protocolo (DEN-...) e a
 chave; passo 3, a consulta sem login mostra o protocolo, a situação ("Nova"),
@@ -1344,7 +1349,15 @@ passo 4,
 a página **Canal de denúncias** diz que as denúncias são anônimas por
 construção, e a denúncia **não mostra** quem abriu (nem nome, nem usuário, nem
 endereço de internet). Enviar sem marcar a caixa dá "Confirme que leu como o
-canal funciona antes de enviar.".
+canal funciona antes de enviar.". Passo 5, aparece "Mensagem enviada à
+comissão." e a resposta entra na conversa como **"Você · dd/mm/aaaa"**, só
+com a data, **sem a hora**. Passo 6, na lista, a denúncia tem o selo vermelho
+com um balão (parando o mouse em cima: "Mensagem do denunciante aguardando
+resposta da comissão"); dentro dela, a resposta aparece como **"Denunciante ·
+dd/mm/aaaa"**, também sem a hora (as mensagens da comissão continuam com data
+e hora), e nada mostra quem respondeu. A hora é cortada de propósito: o
+horário exato poderia ser cruzado com outros registros e dizer quem
+denunciou.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

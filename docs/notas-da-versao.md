@@ -1,6 +1,6 @@
-# Notas da versão para testes (09/12/2026)
+# Notas da versão para testes (09 e 10/12/2026)
 
-**Atualizadas em 10/12/2026.**
+**Atualizadas em 10/12/2026** (fechamento da versão).
 **Para quem:** os testadores do hospital (o que muda na tela, seção 2), a TI
 (o que fazer antes, durante e depois de publicar, seções 3 a 8) e o dono (as
 decisões a confirmar, seção 7).
@@ -9,8 +9,7 @@ decisões a confirmar, seção 7).
 antes da reescrita começar). O histórico confere: entre `c9c8ac2` e o início
 das correções (`2927dac`) nenhum arquivo PHP do portal mudou; só entraram a
 pasta `deploy/vps`, os testes de caracterização e o app novo em `webapp/`.
-Esta versão é a branch `claude/relaxed-wright-4l5lhq` (commits `c9c8ac2..HEAD`,
-seção 9).
+Esta versão são os commits `c9c8ac2..HEAD` (seção 9).
 
 **Pedidos do dono que esta versão atende:**
 
@@ -146,6 +145,18 @@ com ★ os casos que conferem cada mudança.
   vazio mostra "Nome é obrigatório.".
 - **Agenda do RH:** a página não pede mais um arquivo inexistente ao CDN (era
   um erro escondido a cada abertura, sem efeito visível).
+- **Canal de denúncias (anonimato reforçado):** a resposta que o denunciante
+  manda pela tela de acompanhamento passa a aparecer **só com a data, sem a
+  hora**, para a comissão ("Denunciante · dd/mm/aaaa") e para ele mesmo
+  ("Você · dd/mm/aaaa"), como já acontecia com a abertura: o horário exato
+  podia ser cruzado com outros registros do sistema e dizer quem respondeu.
+  As mensagens da comissão continuam com data e hora. A conversa segue a
+  ordem em que as mensagens foram enviadas, e o selo "aguardando resposta da
+  comissão" na lista continua certo. Quem erra o protocolo ou a chave ainda
+  espera cada vez mais, mas a contagem fica num cookie do próprio navegador
+  (some em 15 minutos), não mais na sessão de quem está logado. Nada muda no
+  anonimato por estrutura: a mensagem do denunciante continua sem usuário,
+  sem endereço de internet e sem registro na auditoria (RH-44).
 
 ### 2.4 Vacinação (RH, CCIH e SESMT)
 
@@ -680,10 +691,22 @@ Já conhecido, não precisa relatar:
   novo e número interno novo, e toda coluna de data tem uma classe. O teste
   automático faz o papel do atacante com um histórico fictício de três anos
   e não recupera nada pelos caminhos conhecidos (contra o script anterior,
-  recupera), mas **o redesenho ainda não teve verificação independente** e
-  só foi conferido com dados fictícios. Até lá, **não use a cópia
-  anonimizada com os testadores** (DP-44,
+  recupera). Uma **quarta verificação independente**, no mesmo dia, ainda
+  refez as férias e o atestado de um técnico pelos chamados que ele atendeu
+  (a conta tem o número da produção e a especialidade fica; os chamados
+  ficavam com a conta, o dia e a hora), e o mesmo valia para as limpezas, o
+  histórico dos documentos e as conversas diretas do chat. No fechamento
+  desta versão, a pessoa saiu do trabalho: a conta de quem fez o trabalho
+  vira vazia em todo registro de trabalho, o dia do trabalho fica só com o
+  mês (também no número do chamado) e as conversas diretas saem; o teste de
+  atacante ganhou esse caminho (antes da correção acha as 6 ausências
+  fictícias; depois, nenhuma). **Essa correção ainda não teve verificação
+  independente** e só foi conferida com dados fictícios. Até lá, **não use a
+  cópia anonimizada com os testadores** (DP-44,
   [guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)).
+
+  A cópia anonimizada **não está aprovada**: fica marcada "não usar com os
+  testadores" pelo motivo acima.
 
 ### 6.5 Defeitos conhecidos que não são desta versão
 
@@ -776,17 +799,30 @@ e [login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-
 | DP-37 | **Sem CSP no papel do PHP:** não acrescentada nesta versão (o papel tem script próprio); as correções D24 e D25 fecham os caminhos achados | Acrescentar CSP numa próxima rodada |
 | DP-38 | **Gabarito da caracterização:** continua o gerado no PHP 8.3. Desde 10/12/2026 o 8.3 e o 8.4 dão a mesma saída em todos os casos; no 8.4 o `verificar.php` só acusa o cabeçalho de versão e diz isso no resumo, saindo com código 1 (seção 6.1) | Regenerar no PHP 8.4 (só o cabeçalho muda) |
 
-DP-36, DP-37 e DP-38 são técnicas: quem confirma é o **dono, com quem
-desenvolve**; a TI do hospital só toma conhecimento (o
+| DP-45 | **Filtro rápido do sanitizador do editor (PHP 8.4):** `select` e `math` saem antes do parser e `<image` vira `<img`, no PHP e no app novo; para HTML com essas tags (o editor não gera), o texto de um `select` ou `math` sem fechamento passa a aparecer como texto e a `image` dentro de tabela vira imagem antes da tabela ([PHP 8.4, item 4](correcoes-php84.md#4-sanitizador-php-84-e-o-porte)) | Aceitar a diferença entre o PHP 8.4 e o app novo nesses casos |
+| DP-46 | **Arredondamento das bordas (PHP 8.4):** `round(round($x, 9))`; na produção, que roda o 8.4, as bordas como 40,5% e 57,5% voltam a arredondar **para cima** (41%, 58%), como no 8.3 e na conta à mão ([PHP 8.4, item 2](correcoes-php84.md#2-round-no-php-84)) | Imitar o 8.4 (40%) e registrar 6 exceções no gabarito |
+
+DP-36, DP-37, DP-38, DP-45 e DP-46 são técnicas: quem confirma é o **dono,
+com quem desenvolve**; a TI do hospital só toma conhecimento (o
 [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste)
-as explica em linguagem simples).
+as explica em linguagem simples). Foi a correção da revisão (10/12/2026) que
+passou DP-36, DP-37 e DP-38 da TI para o dono, com quem desenvolve: são
+escolhas de código que a TI do hospital não tem como avaliar.
+
+**Ambiente de testes (da correção da revisão e do fechamento, 10/12/2026)**
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-47 | **CPFs da cópia anonimizada:** saem do número interno novo a partir de 000.000.1XX (100 + o número), fora do padrão 000.000.0XX dos dados fictícios semeados, que só tem 99 números ([guia, §4.3](ambiente-de-testes.md#43-passo-a-passo)). Não afeta os testes: a opção B está marcada "não usar" (DP-44) | Outro padrão de CPF fictício (por exemplo, 999.XXX.XXX-XX) |
+| DP-48 | **Restrição de rede obrigatória no VPS de testes:** como todas as contas (até o `admin`) usam a senha conhecida `Teste@2026`, o portal de testes só abre de dentro da rede do hospital (por IP) ou com uma senha básica na frente, num arquivo de `/etc/unificar/nginx-acesso.d/` que o provisionamento nunca regrava ([guia, §5, item 6](ambiente-de-testes.md#5-publicar-num-vps-de-testes)) | Sortear senhas diferentes por conta no VPS de testes (os roteiros e os testadores precisariam de uma lista de senhas) |
+| DP-49 | **Imagens públicas de `/uploads` fora da restrição:** emojis, avatares e fotos públicas continuam abertos a quem souber o endereço exato, também no VPS de testes (no banco fictício não são de ninguém), como na produção | Pôr essas imagens também atrás da restrição (no VPS de testes, mexe no modelo do Nginx) |
 
 **Do dono**
 
 | Código | Decisão | Situação |
 |---|---|---|
-| DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)): o papel de cada conta e o texto livre institucional ficam; a cópia continua sendo tratada como dado pessoal | Por padrão, **não**: o ambiente usa só dados fictícios. Mesmo com o aceite, só depois da verificação independente do redesenho (DP-44) |
-| DP-44 | **Opção B nesta versão:** o anonimizador foi reprovado três vezes e redesenhado em 10/12/2026 (o histórico das pessoas sai inteiro; [guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)); o redesenho passou no teste automático de atacante, mas não teve verificação independente | Por padrão, a opção B fica no código e no guia marcada **"não usar com os testadores até nova verificação independente"**; a opção A é a recomendada. Alternativa: retirar a opção B desta versão (o script e a §4 do guia saem) |
+| DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)): o papel de cada conta, o mês de cada trabalho, as datas planejadas calculadas de uma execução e o texto livre institucional ficam; a cópia continua sendo tratada como dado pessoal | Por padrão, **não**: o ambiente usa só dados fictícios. Mesmo com o aceite, só depois da verificação independente do redesenho (DP-44) |
+| DP-44 | **Opção B nesta versão:** o anonimizador foi reprovado três vezes e redesenhado em 10/12/2026 (o histórico das pessoas sai inteiro); uma quarta verificação refez as ausências de quem trabalha pelos chamados e limpezas, e o script foi corrigido de novo no fechamento (a conta sai de todo registro de trabalho e o dia do trabalho fica só com o mês; [guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)); a correção passou no teste automático de atacante, mas não teve verificação independente | Por padrão, a opção B fica no código e no guia marcada **"não usar com os testadores até nova verificação independente"**; a opção A é a recomendada. Alternativa: retirar a opção B desta versão (o script e a §4 do guia saem) |
 
 **Do ensaio do roteiro (10/12/2026)**
 
@@ -849,3 +885,5 @@ tem a sua seção "Como desfazer" nos `correcoes-*-producao.md`.
 | `b68c2dd` | Reenvio da senha padrão e estouros de mês | Sim |
 | `76f042a` em diante | Versão para testes: capa e impressão (R68, pdf-04, pdf-05, D24, D25), editor (R31, cursor parado, D22, barra), ambiente de testes, roteiro e as correções da navegação por perfil | Sim |
 | `28efef8`, `8ead304` e seguintes | Ensaio do roteiro: barra do portal, chat que não enviava mensagens e os demais achados da seção 2.15; roteiro corrigido | Sim |
+| `c120b18`..`06dfb12` | Anonimizador redesenhado, revisão de segurança, de produção e dos testadores e as correções delas (semeador, canal de denúncias, reenvio, restrição de rede do VPS de testes, roteiro revisado) | Sim (canal de denúncias, seção 2.3) |
+| fechamento (depois de `06dfb12`) | A pessoa sai do trabalho na cópia anonimizada (4ª verificação), documentos do canal de denúncias, decisões DP-45 a DP-49, teste dos links de todos os documentos | Não (só o ambiente de testes e os documentos) |

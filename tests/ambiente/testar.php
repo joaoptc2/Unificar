@@ -68,10 +68,17 @@
  *   tirados do id, tabela ligada, comparação por id, rastro dos atestados,
  *   papel pela escala e pelo conselho) — e o controle positivo (o
  *   deslocamento da versão reprovada) mostra que o atacante recupera quando
- *   há o que recuperar; cargo/setor/conselho, gênero e contrato são
+ *   há o que recuperar; o caminho TRABALHO (seis meses de chamados, limpezas
+ *   e histórico de documentos de quem é o único no papel, com férias e
+ *   atestado): nem pela conta, nem pelo papel, nem pelo número do chamado o
+ *   atacante acha uma ausência, e as conversas diretas saíram — com o
+ *   controle positivo no banco sem anonimizar; toda coluna de conta das
+ *   tabelas que ficam está classificada (vira NULL ou diz só o papel), as do
+ *   trabalho ficam vazias e as datas do trabalho ficam só com o mês;
+ *   cargo/setor/conselho, gênero e contrato são
  *   embaralhados; configurações: só chaves exatas conhecidas; senhas = senha
- *   de teste; tabela nova com dado pessoal, coluna de texto nova e tabela que
- *   fica com employee_id fazem recusar.
+ *   de teste; tabela nova com dado pessoal, coluna de texto nova, coluna de
+ *   conta nova e tabela que fica com employee_id fazem recusar.
  */
 
 declare(strict_types=1);
@@ -947,7 +954,7 @@ const MANTER_REVISADO = [
     'man_parts' => 'code description location name supplier unit',
     'man_qr_locations' => 'description name',
     'man_sectors' => 'description name',
-    'man_service_orders' => 'checklist_checked os_number',
+    'man_service_orders' => 'checklist_checked',
     'man_technicians' => 'specialty',
     'meu_formulario_campos' => 'ajuda opcoes rotulo',
     'meu_formularios' => 'titulo',
@@ -1098,7 +1105,7 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
             }
         }
     }
-    ok($classesValidas === ['ficha', 'nula', 'institucional', 'neutra'] && $datasRuins === [],
+    ok($classesValidas === ['ficha', 'nula', 'institucional', 'mes', 'neutra'] && $datasRuins === [],
         'toda coluna citada em DATAS existe, é de data, está numa tabela que fica e tem classe válida' . ($datasRuins ? ': ' . implode(', ', $datasRuins) : ''));
     $onUpdNaoNeutro = [];
     $nDatasFicam = 0;
@@ -1132,6 +1139,65 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     }
     ok($historicoQueFica === [], 'o histórico pessoal sai inteiro: toda tabela com employee_id (menos o vínculo da conta), a Busca Fonada, a Minha Área, candidatos, leituras, ciências e respostas'
         . ($historicoQueFica ? ' — ficam: ' . implode(', ', $historicoQueFica) : ''));
+
+    // Contas (TRATAMENTOS trabalho): TODA coluna de conta das tabelas que ficam
+    // (chave estrangeira para users/man_technicians ou nome de conta, achadas
+    // aqui sem usar a função do script) está nas regras ou em
+    // contas_que_ficam; as que ficam não dividem a linha com o dia de um
+    // trabalho (classe 'mes') nem com data institucional, menos o dono do
+    // plano e do quadro (datas planejadas; o quadro arquivado só com o mês).
+    $fksSem = [];
+    foreach ($srv->query("SELECT table_name, column_name, referenced_table_name FROM information_schema.key_column_usage
+                           WHERE table_schema = '{$SEM}' AND referenced_table_name IS NOT NULL")->fetchAll() as $fk) {
+        $fk = array_change_key_case($fk, CASE_LOWER);
+        $fksSem[$fk['table_name']][$fk['column_name']] = $fk['referenced_table_name'];
+    }
+    $contasSemClasse = [];
+    $contasDoTrabalho = [];
+    foreach ($todas as $t => $cc) {
+        if (!isset($cat['tabelas'][$t]) || isset($cat['tabelas'][$t]['apagar'])) {
+            continue;
+        }
+        foreach ($cc as $col => $i) {
+            $ehConta = in_array($i['d'], ['int', 'bigint', 'smallint', 'mediumint', 'tinyint'], true) && $col !== 'employee_id'
+                && (in_array($fksSem[$t][$col] ?? '', ['users', 'man_technicians'], true) || preg_match('/(^|_)(user_id|user|by|by_user|assigned_to|assignee_id|owner_id|responsible_id|author_id|technician_id)$/', $col));
+            if (!$ehConta) {
+                continue;
+            }
+            if (($cat['tabelas'][$t]['regras'][$col] ?? null) === 'conta_do_trabalho') {
+                $contasDoTrabalho[] = "{$t}.{$col}";
+            } elseif (!isset($cat['tabelas'][$t]['regras'][$col]) && !isset($cat['contas_que_ficam']["{$t}.{$col}"])) {
+                $contasSemClasse[] = "{$t}.{$col}";
+            }
+        }
+    }
+    $contaFicaRuim = [];
+    foreach ($cat['contas_que_ficam'] ?? [] as $tc => $motivo) {
+        [$t, $c] = explode('.', $tc) + [1 => ''];
+        $classesDaTabela = array_values($cat['datas'][$t] ?? []);
+        if (!isset($todas[$t][$c]) || isset($cat['tabelas'][$t]['apagar']) || isset($cat['tabelas'][$t]['regras'][$c])
+            || (!in_array($tc, ['plan_plans.owner_id', 'plan_boards.created_by'], true) && array_intersect($classesDaTabela, ['mes', 'institucional']) !== [])) {
+            $contaFicaRuim[] = $tc;
+        }
+    }
+    foreach (['man_service_orders.assigned_to', 'man_os_history.user_id', 'man_cleaning_executions.executed_by_user', 'doc_document_history.user_id',
+              'doc_documents.approved_by', 'man_inspection_executions.executed_by', 'man_os_attachments.uploaded_by', 'doc_indicator_data.recorded_by'] as $tc) {
+        if (!in_array($tc, $contasDoTrabalho, true)) {
+            $contaFicaRuim[] = "{$tc} (devia virar NULL)";
+        }
+    }
+    ok(count($contasDoTrabalho) >= 20 && $contasSemClasse === [] && $contaFicaRuim === [],
+        'toda coluna de conta das tabelas que ficam está classificada: ' . count($contasDoTrabalho) . ' do trabalho (viram NULL), '
+        . count($cat['contas_que_ficam'] ?? []) . ' de papel ou acesso (sem o dia de um trabalho na linha)'
+        . ($contasSemClasse ? ' — sem classe: ' . implode(', ', $contasSemClasse) : '') . ($contaFicaRuim ? ' — erradas: ' . implode(', ', $contaFicaRuim) : ''));
+    $mesFaltando = array_values(array_filter(['man_service_orders.started_at', 'man_service_orders.created_at', 'man_os_history.created_at',
+        'man_cleaning_executions.executed_at', 'doc_document_history.created_at', 'doc_documents.approved_at'], function (string $tc) use ($cat) {
+            [$t, $c] = explode('.', $tc);
+            return ($cat['datas'][$t][$c] ?? 'neutra') !== 'mes';
+        }));
+    ok($mesFaltando === [] && isset($cat['tabelas']['man_service_orders']['regras']['os_number']),
+        'o dia do trabalho (chamado, histórico, limpeza, documento) fica só com o mês, e o número do chamado (OS-AAAAMMDD-XXXX) é trocado'
+        . ($mesFaltando ? ' — não: ' . implode(', ', $mesFaltando) : ''));
 
     $chavesCfg = $cat['config_manter']['settings']['chaves'] ?? [];
     $prefixoNaLista = array_filter($chavesCfg, fn ($k) => str_ends_with((string) $k, '.') || str_ends_with((string) $k, '_'));
@@ -1438,13 +1504,44 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     $nascIguais = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.rh_employees c JOIN `{$SEM}`.rh_employees s ON s.id = c.id WHERE c.birth_date = s.birth_date")->fetchColumn();
     ok($nascIguais === 0, 'nenhuma data de nascimento ficou igual');
 
+    // A pessoa sai do trabalho (TRATAMENTOS trabalho): as contas do trabalho
+    // vazias (o banco semeado tem chamados, histórico, documentos e cartões
+    // com conta), as conversas diretas fora e o número do chamado sem o dia.
+    $contaAntes = 0;
+    $contaDepois = [];
+    $colsDoOrig = colunas_texto($ORIG);
+    foreach ($cat['tabelas'] as $t => $def) {
+        foreach ($def['regras'] ?? [] as $col => $regra) {
+            if ($regra !== 'conta_do_trabalho' || !isset($colsDoOrig[$t][$col])) {
+                continue;
+            }
+            $contaAntes += (int) $srv->query("SELECT COUNT(*) FROM `{$ORIG}`.`{$t}` WHERE `{$col}` IS NOT NULL")->fetchColumn();
+            $n = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` WHERE `{$col}` IS NOT NULL")->fetchColumn();
+            if ($n > 0) {
+                $contaDepois[] = "{$t}.{$col} {$n}";
+            }
+        }
+    }
+    ok($contaAntes >= 20 && $contaDepois === [], "a conta de quem fez o trabalho saiu de todos os registros de trabalho (antes: {$contaAntes} linha(s) com conta)"
+        . ($contaDepois ? ' — sobrou: ' . implode(', ', $contaDepois) : ''));
+    $diretasAntes = (int) $srv->query("SELECT COUNT(*) FROM `{$ORIG}`.chat_channels WHERE `type` = 'direct'")->fetchColumn();
+    $diretasDepois = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.chat_channels WHERE `type` = 'direct'")->fetchColumn();
+    $membrosDiretas = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.chat_channel_members m JOIN `{$ORIG}`.chat_channels c ON c.id = m.channel_id WHERE c.`type` = 'direct'")->fetchColumn()
+        + (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.chat_channel_favorites f JOIN `{$ORIG}`.chat_channels c ON c.id = f.channel_id WHERE c.`type` = 'direct'")->fetchColumn();
+    $membrosDiretasAntes = (int) $srv->query("SELECT COUNT(*) FROM `{$ORIG}`.chat_channel_members m JOIN `{$ORIG}`.chat_channels c ON c.id = m.channel_id WHERE c.`type` = 'direct'")->fetchColumn();
+    ok($diretasAntes >= 1 && $membrosDiretasAntes >= 2 && $diretasDepois === 0 && $membrosDiretas === 0,
+        "conversas diretas do chat apagadas com os membros e os favoritos (antes: {$diretasAntes} conversa(s), {$membrosDiretasAntes} membro(s); depois: {$diretasDepois}, {$membrosDiretas})");
+    $osComDia = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.man_service_orders WHERE os_number NOT REGEXP '^OS-[0-9]{6}$'")->fetchColumn();
+    $osAntes = (int) $srv->query("SELECT COUNT(*) FROM `{$ORIG}`.man_service_orders WHERE os_number REGEXP '^OS-[0-9]{8}-'")->fetchColumn();
+    ok($osAntes >= 1 && $osComDia === 0, "número do chamado sem o dia (antes, {$osAntes} no formato OS-AAAAMMDD-XXXX)");
+
     secao('Anonimizador: toda coluna de data de toda tabela que fica tem uma classe');
     $anonEm = (string) $srv->query("SELECT setting_value FROM `{$COPIA}`.settings WHERE setting_key = 'ambiente.anonimizado_em'")->fetchColumn();
     $NEUTRO = $anonEm . ' 00:00:00';
     ok(preg_match('/^\d{4}-\d{2}-\d{2}$/', $anonEm) === 1, 'ambiente.anonimizado_em guarda só o dia, sem a hora');
     $colsCopia = colunas_texto($COPIA);
     $colsOrig = colunas_texto($ORIG);
-    $porClasse = ['ficha' => 0, 'nula' => 0, 'institucional' => 0, 'neutra' => 0];
+    $porClasse = ['ficha' => 0, 'nula' => 0, 'institucional' => 0, 'mes' => 0, 'neutra' => 0];
     $erradas = [];
     $valoresNeutros = [];
     foreach ($colsCopia as $t => $cc) {
@@ -1475,6 +1572,14 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
                 if ((int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` WHERE `{$col}` IS NOT NULL")->fetchColumn() > 0) {
                     $erradas[] = "{$t}.{$col} (devia ficar vazia)";
                 }
+            } elseif ($classe === 'mes' && isset($cc['id'], $colsOrig[$t]['id'])) {
+                // O 1º dia do mês da data original (NULL continua NULL), e só isso.
+                $fmt = $i['d'] === 'date' ? '%Y-%m-01' : '%Y-%m-01 00:00:00';
+                $dif = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` c JOIN `{$ORIG}`.`{$t}` o ON o.id = c.id
+                                          WHERE NOT (c.`{$col}` <=> IF(o.`{$col}` IS NULL, NULL, DATE_FORMAT(o.`{$col}`, '{$fmt}')))")->fetchColumn();
+                if ($dif > 0) {
+                    $erradas[] = "{$t}.{$col} (do mês: diferente do 1º dia do mês original em {$dif})";
+                }
             } elseif ($classe === 'institucional' && isset($cc['id'], $colsOrig[$t]['id'])) {
                 $dif = (int) $srv->query("SELECT COUNT(*) FROM `{$COPIA}`.`{$t}` c JOIN `{$ORIG}`.`{$t}` o ON o.id = c.id WHERE NOT (c.`{$col}` <=> o.`{$col}`)")->fetchColumn();
                 if ($dif > 0) {
@@ -1483,8 +1588,9 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
             }
         }
     }
-    ok($porClasse['neutra'] >= 80 && $porClasse['institucional'] >= 30 && $porClasse['ficha'] === 6 && $porClasse['nula'] === 2 && $erradas === [],
+    ok($porClasse['neutra'] >= 80 && $porClasse['institucional'] >= 20 && $porClasse['mes'] >= 15 && $porClasse['ficha'] === 6 && $porClasse['nula'] === 2 && $erradas === [],
         "datas das tabelas que ficam: {$porClasse['neutra']} neutras (o dia da anonimização; NULL continua NULL), {$porClasse['institucional']} institucionais (iguais às originais), "
+        . "{$porClasse['mes']} do trabalho feito (o 1º dia do mês original), "
         . "{$porClasse['ficha']} da ficha (sorteadas), {$porClasse['nula']} vazias" . ($erradas ? ' — fora disso: ' . implode(', ', array_slice($erradas, 0, 8)) : ''));
     ok(array_keys($valoresNeutros) === [$NEUTRO] || array_keys($valoresNeutros) === [$NEUTRO, $anonEm] || array_keys($valoresNeutros) === [$anonEm, $NEUTRO],
         'um só valor em TODAS as colunas neutras de TODAS as tabelas (nenhum cadastro em lote, conta ou ON UPDATE entrega outra data): ' . implode(', ', array_keys($valoresNeutros)));
@@ -1547,6 +1653,9 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     $gerado = atq_gerar($srv, $HIST);
     ok($rcH === 0 && ($gerado['func'] ?? 0) === 40 && ($gerado['trein'] ?? 0) >= 40 && ($gerado['atestado'] ?? 0) === 25 && ($gerado['plantao'] ?? 0) >= 100,
         'histórico fictício gravado em ordem cronológica: ' . json_encode($gerado));
+    $geradoT = atq_gerar_trabalho($srv, $HIST);
+    ok(($geradoT['chamados'] ?? 0) >= 150 && ($geradoT['limpezas'] ?? 0) >= 200 && ($geradoT['historico_documentos'] ?? 0) >= 100,
+        'seis meses de trabalho fictício no ritmo da produção (técnico e limpeza em 12x36, qualidade em dias úteis, com férias e atestado): ' . json_encode($geradoT));
     exec("mysqldump {$cred} --single-transaction {$HIST} | mysql {$cred} {$HISTC}", $o, $rcC1);
     exec("mysqldump {$cred} --single-transaction {$HIST} | mysql {$cred} {$CTRL}", $o, $rcC2);
     $srv->exec("INSERT INTO `{$HISTC}`.settings (setting_key, setting_value) VALUES ('ambiente.copia_anonimizavel', '{$HISTC}')");
@@ -1568,6 +1677,16 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     $pControle = atq_placar($srv, $HIST, atq_atacar($srv, $CTRL), $nomesHist);
     ok($pControle['admissoes_exatas'] >= 3 && $pControle['vacinas_no_mesmo_id'] >= 30 && $pControle['atestados_reconstruidos'] >= 20,
         'controle positivo (deslocamento da versão reprovada): o atacante recupera — ' . json_encode($pControle));
+
+    // O caminho TRABALHO: o controle positivo é o próprio banco sem anonimizar.
+    $pTrabCtrl = atq_placar_trabalho($srv, $HIST, atq_atacar_trabalho($srv, $HIST));
+    ok($pTrabCtrl['ausencias'] === 6 && $pTrabCtrl['pela_conta'] === 6 && $pTrabCtrl['pelo_papel'] === 6 && $pTrabCtrl['pelo_numero_da_os'] === 2
+        && $pTrabCtrl['conversas_diretas'] >= 1, 'controle positivo do caminho TRABALHO (banco sem anonimizar): o atacante acha as férias e os atestados — ' . json_encode($pTrabCtrl));
+    $pTrab = atq_placar_trabalho($srv, $HIST, atq_atacar_trabalho($srv, $HISTC));
+    ok($pTrab['ausencias'] === 6 && $pTrab['pela_conta'] === 0 && $pTrab['pelo_papel'] === 0 && $pTrab['pelo_numero_da_os'] === 0,
+        "caminho TRABALHO na cópia: férias e atestados achados pela conta {$pTrab['pela_conta']}, pelo papel (o único técnico de equipamentos médicos, "
+        . "a única limpeza do setor, a única qualidade do setor) {$pTrab['pelo_papel']}, pelo dia no número do chamado {$pTrab['pelo_numero_da_os']} (de {$pTrab['ausencias']})");
+    ok($pTrab['conversas_diretas'] === 0, "conversas diretas (o par de contas) na cópia: {$pTrab['conversas_diretas']}");
 
     $ataque = atq_atacar($srv, $HISTC);
     $p = atq_placar($srv, $HIST, $ataque, $nomesHist);
@@ -1664,6 +1783,12 @@ if (in_array('anonimizador', $SO, true) && amb_banco_existe($srv, $SEM)) {
     [$rc, $out, $err] = anonimizar($COPIA, ['--aplicar']);
     ok($rc === 1 && str_contains($out, 'man_parts') && str_contains($err, 'apontam para um funcionário'), 'tabela que fica com employee_id (histórico pessoal novo): recusa até ser classificada como "apagar"');
     $srv->exec("ALTER TABLE `{$COPIA}`.man_parts DROP COLUMN employee_id");
+    // Uma coluna de conta nova (quem conferiu a peça), fora das regras e de CONTAS_QUE_FICAM: recusa.
+    $srv->exec("ALTER TABLE `{$COPIA}`.man_parts ADD COLUMN checked_by INT UNSIGNED NULL");
+    [$rc, $out, $err] = anonimizar($COPIA, ['--aplicar']);
+    ok($rc === 1 && str_contains($out, 'man_parts.checked_by') && str_contains($err, 'colunas de conta fora do catálogo'),
+        'coluna de conta nova numa tabela que fica (quem fez o trabalho, com a data ao lado): recusa até ser classificada');
+    $srv->exec("ALTER TABLE `{$COPIA}`.man_parts DROP COLUMN checked_by");
 
     if (in_array('tela', $SO, true)) {
         secao('Anonimizador: a cópia anonimizada funciona na tela');

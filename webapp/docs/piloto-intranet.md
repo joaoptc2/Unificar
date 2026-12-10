@@ -956,7 +956,7 @@ impressão dos dois lados e o PDF do servidor, no Chromium).
 | R79 | feito    | `sel`                                                                              | —     | servidor (papel)                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | feito                                                                                                                                                                            |
 | R80 | feito    | `papel`                                                                            | —     | servidor (papel)                                             | `int` (fontes extras nos dois editores)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | feito                                                                                                                                                                            |
 | R81 | feito    | `san`                                                                              | —     | servidor (papel)                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | feito                                                                                                                                                                            |
-| R82 | feito    | `san`, `quill` (HTML5)                                                             | —     | servidor (papel)                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | feito; gabarito do PHP 8.4 pendente (§11)                                                                                                                                        |
+| R82 | feito    | `san`, `quill` (HTML5)                                                             | —     | servidor (papel)                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | feito; gabarito do PHP 8.4 gerado em 10/12/2026 (§6.1)                                                                                                                           |
 | R83 | feito    | `san`, `quill`                                                                     | —     | servidor (papel)                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | feito                                                                                                                                                                            |
 | R84 | feito    | `san`, `quill`                                                                     | —     | servidor (papel)                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | feito                                                                                                                                                                            |
 | R85 | feito    | `san`                                                                              | —     | servidor (papel)                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | feito; no papel, D6                                                                                                                                                              |
@@ -1619,13 +1619,19 @@ Produção roda **PHP 8.4** (`Dom\HTMLDocument`, HTML5); o ambiente local tem
   (`test/diferencial/gabaritos/sanitizador.php84.json`, gerado por
   `pnpm gerar:gabarito-sanitizador` com `PHP_BIN` apontando para um PHP 8.4)
   e, sem gabarito, ficam como teste **pulado** explícito (`it.skipIf`, que
-  aparece como "skipped" na saída) — nunca passam calados. O gabarito ainda
-  não existe (falta um PHP 8.4 local, §11); até lá, a exatidão no HTML
-  malformado vem da **caminhada sobre a mesma árvore**, que independe do
-  parser e é comparada em todos os casos;
-- ponto a conferir no gabarito: o parse5 8.1.1 escapa `<` e `>` dentro de
-  atributos (regra recente da especificação HTML); se o PHP 8.4 não escapar,
-  o serializador do porte se ajusta ao PHP (as duas formas são seguras).
+  aparece como "skipped" na saída) — nunca passam calados. **O gabarito
+  existe desde 10/12/2026**: foi gerado com o PHP 8.4.28 oficial (compilado
+  na máquina de testes, em `/opt/php84`) por
+  `PHP_BIN=/opt/php84/bin/php pnpm gerar:gabarito-sanitizador`, depois das
+  correções do sanitizador no PHP e no porte
+  ([docs/correcoes-php84.md, item 4](../../docs/correcoes-php84.md#4-sanitizador-php-84-e-o-porte)).
+  Com o PHP 8.3 local, o porte é conferido contra ele em todo o corpus e nos
+  sorteados; com um PHP 8.4 no `PHP_BIN`, roda o fim a fim exato e confere
+  que o gabarito ainda é o que o PHP dá (com o 8.3, esses testes do 8.4
+  aparecem como "skipped"). A **caminhada sobre a mesma árvore**, que
+  independe do parser, continua comparada em todos os casos;
+- conferido no PHP 8.4: o serializador do PHP 8.4 deixa `<` e `>` crus
+  dentro de atributos, e o porte faz o mesmo (as duas formas são seguras).
 
 ### 6.2 Funções comparadas
 
@@ -1794,7 +1800,7 @@ tabela, a igualdade é exata e conferida.
 | `renderHtml`: cabeçalho/rodapé/capa | Sanitizados de novo                                                                              | D5 — idempotente no HTML já limpo; desde 08/12/2026 o PHP faz o mesmo (saída igual, conferida)   |
 | `renderHtml`: `nonce`, `cspMeta`    | Atributo `nonce` nos `<style>`/`<script>`; `<meta>` de CSP no PDF                                | Extensões opcionais; sem elas o texto é o do PHP (conferido: tirando o `nonce`, o resto é igual) |
 | `HtmlSanitizer::clean`              | No PHP 8.3 local (libxml), HTML malformado dá outra árvore e o NBSP sai como caractere           | Do parser do PHP 8.3, não do porte: o porte segue o 8.4 da produção (R82, §6.1)                  |
-| `HtmlSanitizer::clean`              | `<` e `>` crus dentro de atributos (como o serializador do PHP 8.4); o parse5 8.1.1 os escaparia | Segue o PHP 8.4; as duas formas são seguras. A conferir num PHP 8.4 de verdade (§11)             |
+| `HtmlSanitizer::clean`              | `<` e `>` crus dentro de atributos (como o serializador do PHP 8.4); o parse5 8.1.1 os escaparia | Segue o PHP 8.4; as duas formas são seguras. Conferido no PHP 8.4.28 (gabarito, §6.1)            |
 
 ### 6.8 Integração com o PHP vivo (etapa Integrar)
 
@@ -2220,12 +2226,15 @@ cssString`) e `fonts[]`/`default_font` filtrados na gravação
    esvazia o texto com `<` ou `>`; o do layout escapa `<` e mantém `>`),
    conferida em `test/diferencial/documentos-css.test.ts`.
 2. **PHP 8.4 no ambiente de desenvolvimento e na CI** para o diferencial
-   exato do sanitizador no HTML malformado (§6.1): hoje esse caso aparece
-   como teste pulado. Até lá, gerar o gabarito
-   (`test/diferencial/gabaritos/sanitizador.php84.json`) num PHP 8.4 (o VPS
-   roda 8.4).
-3. Serialização de `<`/`>` em atributos: o porte segue o serializador do PHP
-   8.4 (crus); conferir num PHP 8.4 de verdade (§6.7).
+   exato do sanitizador no HTML malformado (§6.1). ~~Gerar o gabarito num PHP
+   8.4~~ — **feito em 10/12/2026**: `test/diferencial/gabaritos/sanitizador.php84.json`
+   foi gerado com o PHP 8.4.28 e, com ele, o PHP 8.3 local confere o porte
+   no HTML malformado. Continua pendente ter um PHP 8.4 na CI, para o fim a
+   fim exato rodar sempre (hoje ele roda só quando alguém aponta o
+   `PHP_BIN` para um 8.4) e para gerar o gabarito de novo quando o
+   sanitizador mudar.
+3. ~~Serialização de `<`/`>` em atributos~~ — **conferido no PHP 8.4.28**:
+   o serializador do PHP deixa os dois crus, como o porte (§6.7).
 4. ~~Implantação do Chromium no VPS~~ — **feito na etapa Publicar**
    (`deploy/vps`, README seção 20): o headless shell da revisão 1243
    conferido por sha256, o perfil AppArmor `unificar-chromium`, as fontes de

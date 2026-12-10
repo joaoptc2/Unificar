@@ -346,6 +346,31 @@ DOC-16, DOC-20, MAN-01 e MAN-19.
 tentaram mandar pelo chat antes desta versão não foram gravadas e não há
 como recuperá-las.
 
+### Canal de denúncias: o que a revisão de segurança mudou na tela (10/12/2026)
+
+A revisão de segurança desta versão (achado `seguranca-lgpd-06`) mostrou
+que a resposta do denunciante pela tela de acompanhamento era gravada com o
+segundo exato, e que a sessão de quem acompanhava logado guardava a marca do
+acompanhamento. Os dois podiam ser cruzados com o que o sistema grava ao
+segundo (auditoria, último acesso, sessão) e dizer quem denunciou. A
+correção mudou o que aparece na tela:
+
+| Item | O que mudou para quem usa | Arquivos |
+|---|---|---|
+| Resposta do denunciante | É gravada com a hora cortada (`HH:00:00`), como a abertura, e aparece **só com a data, sem hora**, na tela da comissão ("Denunciante · dd/mm/aaaa") e no acompanhamento ("Você · dd/mm/aaaa"); a notificação à comissão também fica com a hora cortada. As mensagens da comissão continuam com data e hora | `modules/rh/app/models/Complaint.php`, `modules/rh/app/views/complaints/show.php`, `modules/rh/app/views/complaints/track.php` |
+| Ordem da conversa | Passou a seguir a ordem de gravação (o número da mensagem), porque a hora cortada não serve para ordenar | `modules/rh/app/models/Complaint.php` |
+| "Aguardando resposta da comissão" | É calculado pelas mensagens do denunciante depois da última mensagem da comissão (e não mais pela hora da resposta), para continuar certo com a hora cortada | `modules/rh/app/models/Complaint.php` |
+| Falhas no acompanhamento | O contador de tentativas erradas (que deixa cada nova tentativa mais lenta) saiu da sessão e foi para o cookie `den_falhas` do próprio navegador, que some em 15 minutos; o limite por endereço de internet continua. Uma marca antiga na sessão é apagada | `modules/rh/app/controllers/ComplaintController.php` |
+
+O anonimato por estrutura continua: a mensagem do denunciante é gravada sem
+usuário (`user_id` NULL), sem endereço de internet e sem registro na
+auditoria. Testes: `tests/ambiente/testar.php` (seção "tela": hora cortada
+na resposta e na notificação, nenhuma sessão com marca do acompanhamento,
+ordem da conversa e "aguardando resposta"). No roteiro: RH-44 (passos 5 e
+6). **Na produção:** nenhuma consulta é necessária; as respostas gravadas
+antes desta versão continuam com o segundo exato no banco e passam a
+aparecer só com a data.
+
 ---
 
 ## 3. Migração nova e ordem
@@ -636,7 +661,7 @@ uma está detalhada no documento da área.
   invertida (`.md\:flex`) muda no dia da publicação (bloco 5 da consulta de
   layouts mostra se há).
 
-**Da versão para testes (09/12/2026)** — a lista numerada (DP-01 a DP-39),
+**Da versão para testes (09 e 10/12/2026)** — a lista numerada (DP-01 a DP-49),
 com quem confirma cada uma e em que caso do roteiro ela aparece, está nas
 [notas da versão, §7](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)
 e no [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste):
@@ -669,7 +694,8 @@ e no [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-d
   aceite do dono aos riscos de
   [`ambiente-de-testes.md`, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)
   (DP-39) e de uma verificação independente do anonimizador redesenhado em
-  10/12/2026; manter a opção B nesta versão ou retirá-la é a DP-44.
+  10/12/2026 e corrigido de novo no fechamento (caminho do trabalho);
+  manter a opção B nesta versão ou retirá-la é a DP-44.
 
 ---
 
@@ -797,9 +823,19 @@ correções (decisão 37) está em
   das pessoas sai inteiro, a ficha ganha datas sorteadas e número interno
   novo, toda coluna de data tem uma classe, e um teste de atacante
   (`tests/ambiente/atacante.php`) tenta todos os caminhos já demonstrados
-  sem recuperar nada (contra o script anterior, recupera). Ele só foi
-  conferido com dados fictícios e ainda espera uma verificação independente:
-  até lá, não usar com os testadores
+  sem recuperar nada (contra o script anterior, recupera). Uma quarta
+  verificação independente achou o caminho do **trabalho** (a conta do
+  técnico, com o número da produção, nos chamados que ele atendeu, com o dia
+  e a hora, refazia a escala 12x36 e as férias e o atestado dele; o mesmo
+  nas limpezas, no histórico dos documentos e nas conversas diretas). No
+  fechamento, a conta de quem fez o trabalho passou a sair de todo registro
+  de trabalho (regra `conta_do_trabalho`), o dia do trabalho ficou só com o
+  mês (classe `mes`, também no número do chamado), as conversas diretas
+  saem e uma coluna de conta nova faz o script recusar; o teste de atacante
+  ganhou o caminho (contra o script anterior, acha as 6 ausências fictícias
+  pela conta, 6 pelo papel e 2 pelo número do chamado; depois, nenhuma). Ele
+  só foi conferido com dados fictícios e ainda espera uma verificação
+  independente: até lá, não usar com os testadores
   ([`ambiente-de-testes.md`, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)).
 
 ---
@@ -853,6 +889,9 @@ testes `apps/api/test/diferencial/{documentos-papel,documentos-papel-chromium,do
 `apps/api/test/integracao/{intranet-carga,intranet-rotas}.test.ts`,
 `apps/api/test/unidade/carga.test.ts`, `packages/documentos/test/tempo.test.ts`,
 `apps/web/e2e/interoperacao-php.spec.ts` e `apps/web/e2e/barra-do-editor.spec.ts`.
+Canal de denúncias (revisão de segurança): `modules/rh/app/controllers/ComplaintController.php`,
+`models/Complaint.php`, `views/complaints/show.php` e `track.php`. O teste dos
+links e âncoras de todos os documentos: `apps/api/test/unidade/docs-ancoras.test.ts`.
 Documentos novos: [`notas-da-versao.md`](notas-da-versao.md),
 [`ambiente-de-testes.md`](ambiente-de-testes.md) e
 [`roteiro-de-testes/`](roteiro-de-testes/README.md).

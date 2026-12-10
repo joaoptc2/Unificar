@@ -14,9 +14,9 @@ ou quebrado, um texto diferente no PHP e no app novo. Todas as correções dão
 o **mesmo resultado no 8.3 e no 8.4**.
 
 A numeração segue a lista da etapa PHP 8.4. Os itens 6 e 7 daquela lista não
-chegaram inteiros a esta rodada (o texto foi cortado); o que esta rodada
-conferiu no lugar deles está em
-[O que não foi possível conferir](#o-que-não-foi-possível-conferir).
+são correções de código: o 6 é uma decisão do dono (o gabarito da
+caracterização) e o 7 foi resolvido pela correção do item 5. Os dois estão
+em [O que não foi possível conferir](#o-que-não-foi-possível-conferir).
 
 | Item | O que era | Quem via | Correção |
 |---|---|---|---|
@@ -196,15 +196,49 @@ continua.
 
 ## O que não foi possível conferir
 
-- Os itens 6 e 7 da lista da etapa PHP 8.4 não chegaram a esta rodada. Esta
-  rodada refez no 8.4, depois das correções, o que aquela etapa usou para
-  achar os problemas: `php -l` em todo o PHP (401 arquivos, nenhum aviso), o
+- **Item 6 da etapa PHP 8.4 — o gabarito da caracterização foi gerado no
+  8.3.** No 8.4, o `tests/caracterizacao/verificar.php` sempre acusa o
+  cabeçalho `php` (a versão do PHP gravada no gabarito) e sai com código 1,
+  mesmo quando nenhum caso muda; o resumo diz isso ("nenhum caso mudou").
+  Desde as correções desta rodada, o 8.3 e o 8.4 dão a mesma saída em todos
+  os casos. Passar a gerar o gabarito no 8.4 (só o cabeçalho mudaria) é uma
+  **decisão do dono, com quem desenvolve**: por padrão, o gabarito continua o
+  do 8.3 (DP-38 nas
+  [notas da versão, §7](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)
+  e no [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste)).
+- **Item 7 da etapa PHP 8.4 — o teste de ponto fixo do porte passava por
+  sorte.** O teste confere que limpar duas vezes dá o mesmo texto que limpar
+  uma vez. Ele só passava porque o gerador de entradas raramente criava o
+  caso do item 5 (um endereço feito só de caracteres de controle, que saía
+  `href=""` na primeira passada e sem o atributo na segunda). A correção do
+  item 5 resolveu: a primeira passada já tira o endereço vazio, e o teste
+  passa por construção, não por sorte.
+- Esta rodada refez no 8.4, depois das correções, o que a etapa PHP 8.4 usou
+  para achar os problemas: `php -l` em todo o PHP (nenhum aviso), o
   `verificar.php` (só o cabeçalho de versão diverge), a navegação por todas
-  as telas com o vigia de avisos e os testes do app novo. O resultado está no
-  relatório da rodada.
+  as telas com o vigia de avisos e os testes do app novo (com o PHP 8.4 nos
+  testes diferenciais).
 - O ensaio do VPS (`deploy/vps/ensaio/ensaio-local.sh`) usa o PHP-FPM 8.3 da
   máquina de testes; o modelo do PHP-FPM foi conferido também com o
   `php-fpm -t` do 8.4.
+
+## Decisões tomadas por padrão
+
+Registradas também nas
+[notas da versão, §7](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)
+e no [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste):
+
+- **DP-38, gabarito no 8.3** (item 6, acima).
+- **DP-45, filtro rápido do sanitizador** (item 4): `select` e `math` saem
+  antes do parser e `<image` vira `<img`, no PHP e no app novo. Para HTML com
+  essas tags (o editor não gera), o texto de um `select` ou `math` sem
+  fechamento passa a aparecer como texto, e a `image` dentro de tabela vira
+  imagem antes da tabela. Alternativa: aceitar a diferença entre o PHP 8.4 e
+  o app novo nesses casos.
+- **DP-46, arredondamento das bordas** (item 2): `round(round($x, 9))`. Na
+  produção, que roda o 8.4, as bordas como 40,5% voltam a arredondar para
+  **cima** (41%), como no 8.3. Alternativa: imitar o 8.4 (40%) e registrar 6
+  exceções no gabarito.
 
 ## O que fazer na produção
 

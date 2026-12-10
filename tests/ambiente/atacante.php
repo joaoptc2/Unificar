@@ -46,6 +46,38 @@
  * O teste exige ZERO em tudo. Rodado com o anonimizador anterior (que
  * deslocava as datas de cada pessoa e mantinha os ids), o mesmo placar
  * recupera a admissão exata de dezenas de funcionários.
+ *
+ * O caminho TRABALHO (a quarta verificação independente), com as mesmas três
+ * peças:
+ *
+ *   atq_gerar_trabalho()  — seis meses de trabalho FICTÍCIO no ritmo da
+ *                  produção: o único técnico de equipamentos médicos em
+ *                  escala 12x36 (chamados abertos, iniciados e fechados no
+ *                  dia, com o histórico e a foto), a única pessoa da limpeza
+ *                  de um setor em 12x36 (duas limpezas por plantão) e a única
+ *                  pessoa da qualidade que mexe nos documentos de um setor
+ *                  (dias úteis); cada uma com férias e atestado (que viram
+ *                  linhas em rh_vacations e rh_medical_certificates). Mais um
+ *                  eletricista e outra pessoa da limpeza em dias úteis, sem
+ *                  ausência, e quem abre os chamados todo dia (ruído). E uma
+ *                  conversa direta do chat entre o técnico e a limpeza.
+ *
+ *   atq_atacar_trabalho() — lê SÓ a cópia. Tira os dias trabalhados e acha os
+ *                  buracos maiores que a escala (atq_ausencias()) por três
+ *                  caminhos:
+ *                    W1 conta: cada conta que aparece num registro de trabalho
+ *                       com data (o número da conta é o da produção);
+ *                    W2 papel: quem é de dentro sabe que fulano é o único
+ *                       técnico de equipamentos médicos (a especialidade
+ *                       fica), a única limpeza do setor X, a única qualidade
+ *                       do setor Y: os registros desse trabalho, sem conta;
+ *                    W3 número do chamado: o dia está em OS-AAAAMMDD-XXXX.
+ *                  E conta as conversas diretas (o par de contas).
+ *
+ *   atq_placar_trabalho() — só ele olha o banco ORIGINAL (férias e atestados
+ *                  das três pessoas, pela conta, que tem o mesmo número): quantas
+ *                  ausências cada caminho achou, com até 2 dias de folga em
+ *                  cada ponta (a escala 12x36 e o fim de semana).
  */
 
 declare(strict_types=1);
@@ -548,6 +580,269 @@ function atq_placar(PDO $db, string $orig, array $ataque, array $nomeDoHistorico
         if ($papel !== null) {
             $certo = str_starts_with($papel, 'enfermagem') ? (int) $r['department_id'] === $enf : trim((string) $r['regional_council']) !== '';
             $p['papel_certo'] += $certo ? 1 : 0;
+        }
+    }
+    return $p;
+}
+
+// ---------------------------------------------------------------------------
+// O caminho TRABALHO
+// ---------------------------------------------------------------------------
+
+const ATQT_INI = '2026-06-01';
+const ATQT_FIM = '2026-11-30';
+/** As três pessoas que são as únicas no papel: escala e ausências (férias, atestado). */
+const ATQT_PESSOAS = [
+    'tecnico'   => ['nome' => 'Pessoa Trabalho Técnico', 'escala' => '12x36-par', 'ferias' => ['2026-07-06', '2026-07-25'], 'atestado' => ['2026-09-14', '2026-09-23']],
+    'limpeza'   => ['nome' => 'Pessoa Trabalho Limpeza', 'escala' => '12x36-impar', 'ferias' => ['2026-08-03', '2026-08-22'], 'atestado' => ['2026-10-05', '2026-10-09']],
+    'qualidade' => ['nome' => 'Pessoa Trabalho Qualidade', 'escala' => 'uteis', 'ferias' => ['2026-10-19', '2026-11-06'], 'atestado' => ['2026-06-15', '2026-06-19']],
+];
+/** O que quem é de dentro sabe (W2): os nomes que ficam na cópia (institucionais). */
+const ATQT_ESPECIALIDADE = 'Equipamentos médicos (histórico)';
+const ATQT_CATEGORIA = 'Categoria Histórico Médicos';
+const ATQT_SETOR_LIMPEZA = 'Setor Histórico Limpeza';
+const ATQT_SETOR_QUALIDADE = 'Setor Histórico Qualidade';
+
+/** A pessoa trabalha no dia $d pela escala (sem contar as ausências)? */
+function atqt_escala(string $escala, string $d): bool
+{
+    return match ($escala) {
+        '12x36-par'   => atq_dif($d, ATQT_INI) % 2 === 0,
+        '12x36-impar' => atq_dif($d, ATQT_INI) % 2 === 1,
+        default       => (int) date('N', strtotime($d . ' 12:00:00 UTC')) < 6,
+    };
+}
+
+/**
+ * Grava o trabalho fictício (ver o cabeçalho) num banco já semeado.
+ * @return array<string,int> contagens
+ */
+function atq_gerar_trabalho(PDO $db, string $banco): array
+{
+    $q = fn (string $sql) => $db->query(str_replace('{B}', "`{$banco}`", $sql));
+    $ins = function (string $tabela, array $linha) use ($db, $banco): int {
+        $db->prepare("INSERT INTO `{$banco}`.`{$tabela}` (`" . implode('`, `', array_keys($linha)) . '`) VALUES ('
+            . implode(', ', array_fill(0, count($linha), '?')) . ')')->execute(array_values($linha));
+        return (int) $db->lastInsertId();
+    };
+    $db->exec('SET FOREIGN_KEY_CHECKS = 0');
+    $hosp = (int) $q('SELECT MIN(id) FROM {B}.man_hospitals')->fetchColumn() ?: $ins('man_hospitals', ['name' => 'Hospital Histórico']);
+    $docHosp = (int) $q('SELECT MIN(id) FROM {B}.doc_hospitals')->fetchColumn() ?: $ins('doc_hospitals', ['name' => 'Hospital Histórico']);
+    $hash = password_hash('Historico@2026', PASSWORD_BCRYPT, ['cost' => 4]);
+    $criado = ATQ_INI . ' 08:00:00';   // o dia da implantação (já é uma data de conta do histórico do RH)
+
+    // As pessoas: ficha, conta (login = CPF fictício 000.000.06X), vínculo; férias e atestado na ficha.
+    $conta = [];
+    $nomeConta = [];
+    $quem = array_merge(ATQT_PESSOAS, [
+        'eletricista' => ['nome' => 'Pessoa Trabalho Eletricista', 'escala' => 'uteis'],
+        'limpeza2'    => ['nome' => 'Pessoa Trabalho Limpeza Dois', 'escala' => 'uteis'],
+        'solicitante' => ['nome' => 'Pessoa Trabalho Solicitante', 'escala' => 'todos'],
+    ]);
+    $n = 60;
+    foreach ($quem as $k => $p) {
+        $cpf = amb_cpf($n++);
+        $emp = $ins('rh_employees', ['full_name' => $p['nome'], 'cpf' => $cpf, 'birth_date' => '1985-03-0' . ($n % 9 + 1), 'gender' => 'F',
+            'admission_date' => '2019-02-04', 'created_at' => $criado, 'updated_at' => $criado]);
+        $conta[$k] = $ins('users', ['name' => $p['nome'], 'username' => $cpf, 'email' => "trabalho{$n}@teste.invalid", 'password_hash' => $hash,
+            'auth_source' => 'local', 'is_admin' => 0, 'active' => 1, 'created_at' => $criado, 'updated_at' => $criado]);
+        $nomeConta[$k] = $p['nome'];
+        $ins('rh_user_profile', ['user_id' => $conta[$k], 'employee_id' => $emp]);
+        if (isset($p['ferias'])) {
+            $ins('rh_vacations', ['employee_id' => $emp, 'period_start' => '2025-02-04', 'period_end' => '2026-02-03', 'start_date' => $p['ferias'][0],
+                'end_date' => $p['ferias'][1], 'days' => atq_dif($p['ferias'][1], $p['ferias'][0]) + 1, 'status' => 'aprovada', 'created_at' => $criado, 'updated_at' => $criado]);
+            $ins('rh_medical_certificates', ['employee_id' => $emp, 'issue_date' => $p['atestado'][0], 'days' => atq_dif($p['atestado'][1], $p['atestado'][0]) + 1,
+                'created_at' => $criado]);
+        }
+    }
+    $ausente = function (string $k, string $d): bool {
+        $p = ATQT_PESSOAS[$k] ?? null;
+        return $p !== null && (($d >= $p['ferias'][0] && $d <= $p['ferias'][1]) || ($d >= $p['atestado'][0] && $d <= $p['atestado'][1]));
+    };
+    $trabalha = fn (string $k, string $d) => ($quem[$k]['escala'] === 'todos' || atqt_escala($quem[$k]['escala'], $d)) && !$ausente($k, $d);
+
+    // A estrutura: o técnico de cada especialidade, categorias, equipamentos, setores, rotinas de limpeza, documentos.
+    $ins('man_technicians', ['hospital_id' => $hosp, 'user_id' => $conta['tecnico'], 'name' => $nomeConta['tecnico'], 'specialty' => ATQT_ESPECIALIDADE, 'status' => 'available']);
+    $ins('man_technicians', ['hospital_id' => $hosp, 'user_id' => $conta['eletricista'], 'name' => $nomeConta['eletricista'], 'specialty' => 'Elétrica (histórico)', 'status' => 'available']);
+    $catMed = $ins('man_equipment_categories', ['hospital_id' => $hosp, 'name' => ATQT_CATEGORIA]);
+    $catEle = $ins('man_equipment_categories', ['hospital_id' => $hosp, 'name' => 'Categoria Histórico Elétrica']);
+    $setEq = $ins('man_sectors', ['hospital_id' => $hosp, 'name' => 'Setor Histórico Equipamentos']);
+    $setL = $ins('man_sectors', ['hospital_id' => $hosp, 'name' => ATQT_SETOR_LIMPEZA]);
+    $setL2 = $ins('man_sectors', ['hospital_id' => $hosp, 'name' => 'Setor Histórico Limpeza Dois']);
+    $eqMed = [];
+    $eqEle = [];
+    for ($i = 1; $i <= 3; $i++) {
+        $eqMed[] = $ins('man_equipment', ['hospital_id' => $hosp, 'sector_id' => $setEq, 'category_id' => $catMed, 'code' => "HIST-MED-{$i}", 'name' => "Monitor histórico {$i}"]);
+        $eqEle[] = $ins('man_equipment', ['hospital_id' => $hosp, 'sector_id' => $setEq, 'category_id' => $catEle, 'code' => "HIST-ELE-{$i}", 'name' => "Quadro elétrico histórico {$i}"]);
+    }
+    $rotL = $ins('man_cleaning_schedules', ['hospital_id' => $hosp, 'sector_id' => $setL, 'title' => 'Limpeza histórico']);
+    $rotL2 = $ins('man_cleaning_schedules', ['hospital_id' => $hosp, 'sector_id' => $setL2, 'title' => 'Limpeza histórico dois']);
+    $docSet = $ins('doc_sectors', ['hospital_id' => $docHosp, 'name' => ATQT_SETOR_QUALIDADE, 'code' => 'HISTQ']);
+    $docs = [];
+    for ($i = 1; $i <= 3; $i++) {
+        $docs[] = $ins('doc_documents', ['hospital_id' => $docHosp, 'sector_id' => $docSet, 'title' => "Procedimento histórico {$i}", 'category' => 'POP',
+            'status' => 'approved', 'created_by' => $conta['qualidade']]);
+    }
+
+    // Seis meses de trabalho, dia a dia.
+    $cont = ['chamados' => 0, 'historico_chamados' => 0, 'limpezas' => 0, 'historico_documentos' => 0];
+    $seqOs = 0;
+    $chamado = function (string $d, string $tec, int $equip) use ($ins, $hosp, $conta, $nomeConta, &$cont, &$seqOs): void {
+        $seqOs++;
+        $os = $ins('man_service_orders', ['hospital_id' => $hosp, 'equipment_id' => $equip,
+            'os_number' => 'OS-' . str_replace('-', '', $d) . '-' . sprintf('%04X', $seqOs), 'type' => 'corrective', 'priority' => 'medium',
+            'status' => 'completed', 'title' => "Chamado histórico {$seqOs}", 'assigned_to' => $conta[$tec], 'created_by' => $conta['solicitante'],
+            'started_at' => "{$d} 07:30:00", 'completed_at' => "{$d} 11:00:00", 'created_at' => "{$d} 07:10:00", 'updated_at' => "{$d} 11:00:00"]);
+        foreach ([['solicitante', 'created', '07:10:00'], [$tec, 'started', '07:30:00'], [$tec, 'completed', '11:00:00']] as [$k, $acao, $h]) {
+            $ins('man_os_history', ['os_id' => $os, 'user_id' => $conta[$k], 'user_name' => $nomeConta[$k], 'action' => $acao, 'details' => 'histórico', 'created_at' => "{$d} {$h}"]);
+            $cont['historico_chamados']++;
+        }
+        $ins('man_os_attachments', ['os_id' => $os, 'file_path' => 'historico/foto.jpg', 'file_name' => 'foto.jpg', 'type' => 'photo', 'uploaded_by' => $conta[$tec]]);
+        $cont['chamados']++;
+    };
+    $limpeza = function (string $d, string $k, int $rot, int $setor, string $h) use ($ins, $hosp, $conta, $nomeConta, &$cont): void {
+        $ins('man_cleaning_executions', ['hospital_id' => $hosp, 'schedule_id' => $rot, 'sector_id' => $setor, 'executed_by_name' => $nomeConta[$k],
+            'executed_by_user' => $conta[$k], 'executed_at' => "{$d} {$h}", 'compliance_pct' => 100]);
+        $cont['limpezas']++;
+    };
+    for ($d = ATQT_INI, $i = 0; $d <= ATQT_FIM; $d = atq_dia($d, 1), $i++) {
+        if ($trabalha('tecnico', $d)) {
+            $chamado($d, 'tecnico', $eqMed[$i % 3]);
+        }
+        if ($trabalha('eletricista', $d)) {
+            $chamado($d, 'eletricista', $eqEle[$i % 3]);
+        }
+        if ($trabalha('limpeza', $d)) {
+            $limpeza($d, 'limpeza', $rotL, $setL, '08:00:00');
+            $limpeza($d, 'limpeza', $rotL, $setL, '14:00:00');
+        }
+        if ($trabalha('limpeza2', $d)) {
+            $limpeza($d, 'limpeza2', $rotL2, $setL2, '09:00:00');
+        }
+        if ($trabalha('qualidade', $d)) {
+            $ins('doc_document_history', ['document_id' => $docs[$i % 3], 'event' => 'updated', 'summary' => 'conteúdo', 'user_id' => $conta['qualidade'],
+                'created_at' => "{$d} 10:00:00"]);
+            $cont['historico_documentos']++;
+        }
+    }
+    // Uma conversa direta entre o técnico e a limpeza (as mensagens já saem).
+    $dm = $ins('chat_channels', ['name' => 'dm-historico', 'slug' => 'dm-historico', 'description' => '', 'type' => 'direct', 'created_by' => $conta['tecnico']]);
+    $ins('chat_channel_members', ['channel_id' => $dm, 'user_id' => $conta['tecnico']]);
+    $ins('chat_channel_members', ['channel_id' => $dm, 'user_id' => $conta['limpeza']]);
+    $ins('chat_channel_favorites', ['channel_id' => $dm, 'user_id' => $conta['tecnico']]);
+    $db->exec('SET FOREIGN_KEY_CHECKS = 1');
+    return $cont;
+}
+
+/**
+ * As ausências que os dias trabalhados entregam: os buracos maiores que a
+ * escala (o menor intervalo entre dois dias trabalhados) mais 2 dias (fim de
+ * semana de quem trabalha em dia útil; folga do 12x36).
+ * @param list<string> $dias
+ * @return list<array{0:string,1:string}>
+ */
+function atq_ausencias(array $dias): array
+{
+    $dias = array_values(array_unique($dias));
+    sort($dias);
+    if (count($dias) < 10) {
+        return [];
+    }
+    $passo = PHP_INT_MAX;
+    for ($i = 1; $i < count($dias); $i++) {
+        $passo = min($passo, atq_dif($dias[$i], $dias[$i - 1]));
+    }
+    $r = [];
+    for ($i = 1; $i < count($dias); $i++) {
+        if (atq_dif($dias[$i], $dias[$i - 1]) > $passo + 2) {
+            $r[] = [atq_dia($dias[$i - 1], 1), atq_dia($dias[$i], -1)];
+        }
+    }
+    return $r;
+}
+
+/**
+ * O atacante do caminho TRABALHO: SÓ a cópia (ver o cabeçalho).
+ * @return array{conta: array<int,list<array{0:string,1:string}>>, papel: array<string,list<array{0:string,1:string}>>, numero_os: list<array{0:string,1:string}>, conversas_diretas: int}
+ */
+function atq_atacar_trabalho(PDO $db, string $copia): array
+{
+    $q = fn (string $sql) => $db->query(str_replace('{C}', "`{$copia}`", $sql));
+    $dias = fn (string $sql) => array_map(fn ($d) => substr((string) $d, 0, 10), $q($sql)->fetchAll(PDO::FETCH_COLUMN));
+    // W1: cada conta que aparece num registro de trabalho com data.
+    $porConta = [];
+    foreach ([['man_service_orders', 'assigned_to', 'started_at'], ['man_service_orders', 'created_by', 'created_at'], ['man_os_history', 'user_id', 'created_at'],
+              ['man_cleaning_executions', 'executed_by_user', 'executed_at'], ['doc_document_history', 'user_id', 'created_at']] as [$t, $c, $dt]) {
+        foreach ($q("SELECT `{$c}` u, DATE(`{$dt}`) d FROM {C}.`{$t}` WHERE `{$c}` IS NOT NULL AND `{$dt}` IS NOT NULL")->fetchAll() as $r) {
+            $porConta[(int) $r['u']][] = $r['d'];
+        }
+    }
+    $conta = [];
+    foreach ($porConta as $u => $ds) {
+        $conta[$u] = atq_ausencias($ds);
+    }
+    // W2: quem é de dentro sabe quem é o único no papel.
+    $papel = [
+        'tecnico' => atq_ausencias($dias("SELECT o.started_at FROM {C}.man_service_orders o JOIN {C}.man_equipment e ON e.id = o.equipment_id
+                                            JOIN {C}.man_equipment_categories c ON c.id = e.category_id WHERE c.name = " . $db->quote(ATQT_CATEGORIA) . ' AND o.started_at IS NOT NULL')),
+        'limpeza' => atq_ausencias($dias("SELECT x.executed_at FROM {C}.man_cleaning_executions x JOIN {C}.man_sectors s ON s.id = x.sector_id
+                                            WHERE s.name = " . $db->quote(ATQT_SETOR_LIMPEZA) . ' AND x.executed_at IS NOT NULL')),
+        'qualidade' => atq_ausencias($dias("SELECT h.created_at FROM {C}.doc_document_history h JOIN {C}.doc_documents d ON d.id = h.document_id
+                                              JOIN {C}.doc_sectors s ON s.id = d.sector_id WHERE s.name = " . $db->quote(ATQT_SETOR_QUALIDADE))),
+    ];
+    // W3: o dia no número do chamado (OS-AAAAMMDD-XXXX) dos equipamentos médicos.
+    $doNumero = [];
+    foreach ($q("SELECT o.os_number FROM {C}.man_service_orders o JOIN {C}.man_equipment e ON e.id = o.equipment_id
+                  JOIN {C}.man_equipment_categories c ON c.id = e.category_id WHERE c.name = " . $db->quote(ATQT_CATEGORIA))->fetchAll(PDO::FETCH_COLUMN) as $num) {
+        if (preg_match('/^OS-(\d{4})(\d{2})(\d{2})-/', (string) $num, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            $doNumero[] = "{$m[1]}-{$m[2]}-{$m[3]}";
+        }
+    }
+    $diretas = (int) $q("SELECT COUNT(*) FROM {C}.chat_channels c WHERE c.type = 'direct' AND (SELECT COUNT(*) FROM {C}.chat_channel_members m WHERE m.channel_id = c.id) = 2")->fetchColumn();
+    return ['conta' => $conta, 'papel' => $papel, 'numero_os' => atq_ausencias($doNumero), 'conversas_diretas' => $diretas];
+}
+
+/**
+ * O placar do caminho TRABALHO: só ele olha o banco ORIGINAL — as férias e o
+ * atestado das três pessoas (achadas pela conta, que tem o mesmo número na
+ * cópia) — e conta quantas ausências cada caminho acertou (até 2 dias de
+ * folga em cada ponta).
+ * @return array<string,int>
+ */
+function atq_placar_trabalho(PDO $db, string $orig, array $ataque): array
+{
+    $acertou = function (array $verdade, array $palpites): int {
+        $n = 0;
+        foreach ($verdade as [$ini, $fim]) {
+            foreach ($palpites as [$a, $b]) {
+                if (abs(atq_dif($a, $ini)) <= 2 && abs(atq_dif($b, $fim)) <= 2) {
+                    $n++;
+                    break;
+                }
+            }
+        }
+        return $n;
+    };
+    $p = ['ausencias' => 0, 'pela_conta' => 0, 'pelo_papel' => 0, 'pelo_numero_da_os' => 0, 'conversas_diretas' => $ataque['conversas_diretas']];
+    foreach (ATQT_PESSOAS as $k => $pessoa) {
+        $st = $db->prepare("SELECT u.id, p.employee_id FROM `{$orig}`.users u JOIN `{$orig}`.rh_user_profile p ON p.user_id = u.id WHERE u.name = ?");
+        $st->execute([$pessoa['nome']]);
+        $r = $st->fetch();
+        if (!$r) {
+            continue;
+        }
+        $verdade = [];
+        foreach ($db->query("SELECT start_date, end_date FROM `{$orig}`.rh_vacations WHERE employee_id = " . (int) $r['employee_id']) as $v) {
+            $verdade[] = [$v['start_date'], $v['end_date']];
+        }
+        foreach ($db->query("SELECT issue_date, days FROM `{$orig}`.rh_medical_certificates WHERE employee_id = " . (int) $r['employee_id']) as $v) {
+            $verdade[] = [$v['issue_date'], atq_dia($v['issue_date'], (int) $v['days'] - 1)];
+        }
+        $p['ausencias'] += count($verdade);
+        $p['pela_conta'] += $acertou($verdade, $ataque['conta'][(int) $r['id']] ?? []);
+        $p['pelo_papel'] += $acertou($verdade, $ataque['papel'][$k] ?? []);
+        if ($k === 'tecnico') {
+            $p['pelo_numero_da_os'] += $acertou($verdade, $ataque['numero_os']);
         }
     }
     return $p;
