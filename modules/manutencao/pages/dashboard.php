@@ -50,7 +50,7 @@ $calibRow = db()->prepare("
 ");
 $calibRow->execute([$hid]);
 $calib = $calibRow->fetch() ?: ['ok' => 0, 'total' => 0];
-$calibPct = $calib['total'] > 0 ? (int)round(($calib['ok'] / $calib['total']) * 100) : null;
+$calibPct = $calib['total'] > 0 ? (int)round($calib['ok'] * 100 / $calib['total']) : null;
 
 /* OS por mês (6 meses: os 5 anteriores e o atual)
  * Os meses partem do dia 1 do mês atual (Core\Datas::meses). Antes eram

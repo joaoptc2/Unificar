@@ -1,9 +1,11 @@
 # Correções do legado em PHP: resumo para o dono
 
-**Data:** 09/12/2026. As correções são de 07/12/2026, dia da decisão do
+**Data:** 10/12/2026. As correções são de 07/12/2026, dia da decisão do
 dono, com os ajustes das rodadas de integração, de revisão e de completude de
-08/12/2026 e a rodada de 09/12/2026 (reenvio da senha padrão, que decide o
-L10, e os estouros de mês achados de passagem).
+08/12/2026, a rodada de 09/12/2026 (reenvio da senha padrão, que decide o
+L10, e os estouros de mês achados de passagem) e a **versão para testes**
+de 09 e 10/12/2026 (capa e impressão, editor, os defeitos achados navegando
+com cada perfil de teste, o ambiente de testes e o PHP 8.4).
 **Decisão do dono (07/12/2026):** "O login do Moodle pode ficar ligado em
 produção. Corrija todos os erros de php."
 **Decisão do dono (09/12/2026):** "As senhas vamos reenviar, mantendo a mesma
@@ -12,8 +14,9 @@ pronta para testes."
 **De onde vêm os itens:** [`analise-comportamentos-legado.md`](analise-comportamentos-legado.md),
 tabela da seção 2 e decisões da seção 4. Os códigos (D1, V1, C6, F2, PM1,
 L6...) levam à explicação de cada item lá.
-**Limitação principal:** tudo foi testado em PHP 8.3, mas a produção roda
-PHP 8.4 (ver a [seção 10](#10-limitações)).
+**Limitação principal:** os testes rodaram no PHP 8.3 e, na versão para
+testes, também num PHP 8.4.28 compilado aqui; a produção roda PHP 8.4 e o
+gabarito da caracterização continua o do 8.3 (ver a [seção 10](#10-limitações)).
 
 Este documento resume as correções. Os passos detalhados de cada área estão
 nos documentos de produção, um por área:
@@ -27,6 +30,7 @@ nos documentos de produção, um por área:
 | Enfermagem/CCIH (C1, C4, C6 a C13) | [`correcoes-enfermagem-producao.md`](correcoes-enfermagem-producao.md) |
 | Fórmulas dos indicadores e planejamento (F1 a F3, F5 a F11, P3 a P5) | [`correcoes-formulas-planejamento-producao.md`](correcoes-formulas-planejamento-producao.md) |
 | Layouts de documentos, Intranet e Aparência | [`correcoes-layouts-producao.md`](correcoes-layouts-producao.md) |
+| Versão para testes: o que muda para quem usa, ambiente de testes e roteiro | [`notas-da-versao.md`](notas-da-versao.md), [`ambiente-de-testes.md`](ambiente-de-testes.md) e [`roteiro-de-testes/`](roteiro-de-testes/README.md) |
 
 Nada foi executado na produção. Todas as consultas citadas aqui são
 somente leitura; os scripts que gravam só gravam com uma opção explícita
@@ -66,15 +70,39 @@ somente leitura; os scripts que gravam só gravam com uma opção explícita
     parecidos"): próxima revisão de documento, gráficos dos painéis da
     manutenção e do RH e período aquisitivo das férias do Meu espaço. A conta
     de meses de calendário mora agora num lugar só, `core/src/Datas.php`.
+- **Versão para testes** (09 e 10/12/2026, pedido do dono: "Corrija os erros
+  achados, quero uma versão pronta para testes"):
+  - **R68 e R31 corrigidos nos dois lados** (PHP e app novo, com a mesma
+    saída): a capa com cabeçalho não esconde mais o título, e abrir e salvar
+    sem mexer não cria mais versão (inclusive o marcador de cursor do editor,
+    defeito que também estava na produção);
+  - **papel**: variável do layout dentro de atributo e `image-set()` no estilo
+    (D24, D25), link longo e cabeçalho alto na impressão (pdf-04, pdf-05);
+  - **barra do editor** com nomes em português e a opção **Padrão** de fonte
+    e tamanho;
+  - **8 defeitos antigos achados navegando com cada perfil de teste** (seção
+    2, "Achados da navegação");
+  - **ambiente de testes** com dados fictícios (`scripts/ambiente-testes.php`)
+    e, como opção que depende do aceite do dono, a cópia anonimizada
+    (`scripts/anonimizar-copia.php`), com o guia
+    [`ambiente-de-testes.md`](ambiente-de-testes.md), o
+    [roteiro de testes](roteiro-de-testes/README.md) (310 casos) e as
+    [notas da versão](notas-da-versao.md);
+  - **PHP 8.4** conferido (seção 10): nenhum erro causado pela versão.
 - **Uma migração nova**, `022_rh_vacinas_calendario_sorologia.sql`, só para a
-  vacinação. Ela não apaga nem reescreve registro de funcionário.
+  vacinação. Ela não apaga nem reescreve registro de funcionário. A versão
+  para testes não criou migração.
 - **Golden de caracterização:** 328 casos aprovados em `excecoes.json`, em 7
   alvos. Só o golden de `vacina` foi regenerado (seção 8).
 - **O que o dono precisa fazer:** rodar as consultas de antes da publicação,
   ajustar o `config.php` e o `webapp.env`, publicar o código, aplicar a
   migração e fazer as revisões de depois (seções 5 e 6), incluindo o
   reenvio da senha padrão combinado com o RH, e confirmar com a CCIH e o
-  SESMT as decisões tomadas por padrão (seção 7).
+  SESMT as decisões tomadas por padrão (seção 7). Para a versão para testes:
+  mandar a TI montar o ambiente de testes com dados fictícios
+  ([guia](ambiente-de-testes.md)), distribuir o
+  [roteiro](roteiro-de-testes/README.md) aos setores e decidir se aceita ou
+  não os riscos da cópia anonimizada (por padrão, não).
 
 ### Números
 
@@ -202,6 +230,16 @@ não os itens de datas da análise.
 | D21 (barra do editor) | A barra de ferramentas fica no alto da folha e não cobre mais a primeira linha | `assets/core/doc-editor.css` |
 | D22 (fonte de nome composto) | Reabrir um documento em Times New Roman e salvar sem mexer não perde mais a fonte nem cria versão | `assets/core/doc-editor.js` |
 | CSS da Aparência | O filtro da Aparência fecha os disfarces de endereço externo (`u\rl(`, `@\import`, `image-set(`) e passa a filtrar também ao servir; a tela avisa quando o CSS gravado é alterado | `CssSanitizer.php`, `core/src/Branding.php`, `core/controllers/admin_appearance.php`; app novo: `packages/documentos/src/sanitizarCss.ts` |
+| R68 (capa sob o cabeçalho, 09/12/2026) | Na capa com um layout que tem cabeçalho ou rodapé (o "Padrão A4 (retrato)" tem os dois), o título da capa ficava embaixo do cabeçalho. Agora o conteúdo da capa começa abaixo do cabeçalho, com o mesmo respiro de 4 mm das outras folhas, e termina acima do rodapé — na tela, na impressão e no PDF, na Intranet, no módulo Documentos e na capa do Planejamento. Num layout de capa "degenerado" (menos de 40 mm de folha livre), a capa fica como antes, com o título por baixo do cabeçalho | `core/src/DocLayout.php`; app novo: `packages/documentos/src/renderizar.ts` |
+| D24 (variável do layout num atributo, 09/12/2026) | Um link do timbrado montado com `{{titulo}}` (ou um estilo com `{{autor}}`) usava o valor sem conferir: um documento intitulado `javascript:...` rodava script no papel, inclusive na cópia pública sem login (PHP 8.4). Agora o atributo é conferido de novo depois da troca e sai se não passar | `core/src/DocLayout.php`, `core/src/HtmlSanitizer.php` |
+| D25 (`image-set()` no estilo, 09/12/2026) | Estilo com `image-set()`, `cross-fade()`, `element()`, `image()`, `src()` ou `data:` buscava imagem de terceiros (ou uma imagem enorme) no navegador de quem lia. Agora o estilo sai inteiro; o editor nunca gera isso | `core/src/HtmlSanitizer.php` |
+| pdf-04 (link longo, 09/12/2026) | Link ou palavra muito longa sem espaço alargava a folha impressa e cortava à direita TODAS as linhas. Agora quebra no fim da linha | `core/src/DocLayout.php`; app novo: `packages/documentos/src/conteudoCss.ts`, `renderizar.ts` |
+| pdf-05 (cabeçalho alto, 09/12/2026) | Com margem + cabeçalho (ou rodapé) acima de ¼ da página, da 2ª folha em diante o texto saía por cima do cabeçalho (ou por baixo do rodapé). Agora fica entre os dois em todas as folhas, quando sobram ao texto pelo menos 40 mm por folha | `core/src/DocLayout.php`; app novo: `renderizar.ts` |
+| R31 (abrir e salvar sem mexer, 09/12/2026) | Abrir um documento e salvar sem mudar nada não cria mais versão por causa da ordem das cores, fontes e tamanhos que o editor escreve — com texto colado do Google Docs (cor e fundo no mesmo trecho) ou formatado pela barra em qualquer ordem (por exemplo, cor no texto todo e depois tamanho na 1ª palavra). Antes, a primeira reabertura (ou toda reabertura, no caso de cor e fundo) gravava uma versão sem ninguém ter mudado nada — na Intranet, na capa, em Documentos e nos Comunicados do RH. O texto aparece igual; o que muda é o histórico, que para de crescer à toa. Documentos gravados antes desta versão podem ganhar uma versão na primeira vez que forem abertos e salvos sem mexer (só uma). Corrigido junto no app novo, com a mesma lógica | `assets/core/doc-editor.js`, `assets/documentos/doc-form.js`, `modules/intranet/pages/editor.php`; app novo: `apps/web/src/componentes/editor/quill.ts`, `EditorDeDocumento.tsx` |
+| Formato com o cursor parado (09/12/2026) | Escolher negrito, uma cor ou um tamanho sem selecionar nada (para a próxima letra sair formatada) e salvar logo em seguida gravava junto um marcador invisível do editor; ao reabrir, ele virava um espaço comum (às vezes dois espaços entre as palavras) e salvar sem mexer criava uma versão. Agora o marcador não é gravado e, num documento que já o tenha, some ao abrir, sem deixar espaço (a primeira vez que um documento assim é salvo, grava uma versão, só uma). O defeito existia também na produção. Corrigido junto no app novo | `assets/core/doc-editor.js`; app novo: `quill.ts` |
+| Salvar mais rápido na Intranet e em Documentos (09/12/2026) | O cálculo do HTML a gravar (o do R31, acima) era feito duas vezes por editor a cada salvar; agora, uma. Num documento grande (2000 parágrafos formatados), a página fica parada cerca de 1,3 s ao salvar, e não 2,5 s; nos documentos de uso comum, menos de meio segundo | `assets/core/doc-editor.js` |
+| D22 na edição (09/12/2026) | Com uma fonte de nome composto (Times New Roman, Courier New, Segoe UI, Trebuchet MS) ou um tamanho como "10.5pt", pintar ou formatar uma palavra não tira mais a fonte do resto do parágrafo. Antes, isso acontecia na hora, no editor, e o documento era gravado sem a fonte naquele trecho | `assets/core/doc-editor.js`; app novo: `quill.ts` |
+| Barra do editor (web-09, 09/12/2026) | Os botões e seletores da barra do editor têm nome em português para o leitor de tela ("Fonte do trecho", "Cor do texto", "Alinhamento"...), cada cor é anunciada pelo nome ("Vermelho", "Azul claro"), os níveis de título aparecem como "Título 1…4" (antes "Heading 1…4") e a caixa de link está em português. Os mesmos nomes do app novo | `assets/core/doc-editor.js`, `assets/core/doc-editor.css` |
 
 ### Defeitos parecidos, achados e corrigidos nas mesmas rodadas
 
@@ -224,6 +262,43 @@ caso do golden). O que já foi gravado com o estouro é listado pelos blocos 5
 a 7 de `sql/consultas/datas-producao.sql` e tem correção opcional em lote
 (seção 6, passo 3). Detalhes e a varredura do resto do sistema em
 [datas, §7](correcoes-datas-producao.md#7-estouros-de-mês-achados-de-passagem-09122026).
+
+### Achados da navegação com usuários de teste (09/12/2026)
+
+Na preparação da versão para testes, o navegador percorreu todas as telas que
+cada usuário de teste alcança (portal PHP e app novo), enviando os
+formulários. Estes oito defeitos já existiam na produção e foram corrigidos,
+com a aprovação do dono ("Corrija os erros achados"):
+
+| Item | O que mudou para quem usa | Arquivos |
+|---|---|---|
+| Documentos, Dashboard | Os cartões **Indicadores** e **Ações abertas**, o link dos planos de ação e os nomes dos indicadores fora da meta levavam a telas que exigem a permissão de indicadores ou de planos de ação: todo funcionário com o acesso padrão via os cartões e caía em "Acesso negado". Agora, sem a permissão, os números continuam no Dashboard, mas sem link | `modules/documentos/views/dashboard/index.php` |
+| RH, clicar em "RH" | Quem tem permissões do RH mas não o Dashboard nem a Minha Área (a CCIH com as vacinas, a enfermagem com escalas e agenda) clicava em "RH" e recebia "Acesso negado". Agora o RH abre na primeira tela do menu lateral que a pessoa pode ver (Funcionários, Escalas, Vacinas...). Pedir o Dashboard pelo endereço, sem a permissão, continua dando "Acesso negado" | `modules/rh/index.php` |
+| RH, ficha do funcionário | O botão **Usuário na administração central** aparecia para o RH e levava a "Acesso negado" (a tela de usuários é só do administrador global). Agora só o administrador global vê o botão | `modules/rh/app/views/employees/_access.php` |
+| RH, Agenda | A página pedia ao CDN um arquivo de estilo que não existe (`fullcalendar@6.1.11/index.global.min.css`; a versão 6 traz o visual dentro do script): um erro 404 a cada abertura, sem efeito visível. O pedido foi tirado | `modules/rh/app/views/schedules/index.php` |
+| RH, Departamentos | Criar um departamento com um nome que já existe (ou renomear outro para ele) estourava a regra de nome único do banco e mostrava "Erro interno". Agora aparece "Já existe um departamento com este nome." e nada é gravado; maiúsculas e minúsculas contam como o mesmo nome, como no banco. Renomear com o nome vazio mostra "Nome é obrigatório." | `modules/rh/app/controllers/DepartmentController.php` |
+| Manutenção, Estoque | Excluir uma peça já usada em OS apagava primeiro as movimentações de estoque dela e só depois tentava apagar a peça; como a peça estava ligada a uma OS, essa parte falhava ("Não foi possível concluir a operação. Tente novamente.") e a peça ficava no estoque **sem as entradas e saídas**. Agora a peça usada em OS é recusada antes de qualquer exclusão, com o motivo e a saída ("Esta peça já foi usada em ordens de serviço e não pode ser excluída. Para tirá-la de uso, edite a peça e mude a situação para Inativo."). A peça sem uso sai junto com as movimentações, de uma vez só: se algo falhar no meio, nada é apagado | `modules/manutencao/pages/stock.php` |
+| Meu espaço, Notas | Uma nota com uma cor fora da paleta abria sem nenhuma cor marcada, e salvar deixava "Undefined array key" no `php_errors.log` (a nota era salva, sem cor). O aviso não acontece mais. O ambiente de testes passou a semear as notas com uma cor da paleta | `modules/meu/pages/notas.php`, `scripts/ambiente-testes.php` |
+| Editor (PHP e app novo), tamanho "8pt" | As listas de fonte e de tamanho da barra não tinham opção padrão: ao abrir, o tamanho mostrava a primeira opção da lista ("8pt") com o texto em 11pt, e depois de escolher um tamanho num trecho o rótulo ficava nele em qualquer lugar do texto. Agora as duas listas começam por **Padrão** (a fonte e o tamanho do documento), marcado onde o trecho não tem formato próprio; escolher **Padrão** tira o formato do trecho. Os dois editores continuam gravando o mesmo HTML. Vale para a Intranet, Documentos, Comunicados do RH e o app novo | `assets/core/doc-editor.js`; app novo: `apps/web/src/componentes/editor/quill.ts` |
+
+Testes: `webapp/apps/api/test/diferencial/php-navegacao.test.ts` (14 casos,
+PHP de verdade) e `webapp/apps/web/e2e/barra-do-editor.spec.ts` (os dois
+editores no navegador). Os dois falham no código anterior e passam no novo.
+No roteiro: DOC-33, RH-08, RH-49, ADM-31, MAN-18, DOC-15 e INT-10.
+
+**Na produção (depois de publicar):** peças que alguém tentou excluir antes
+desta versão podem ter ficado sem as movimentações, e não há como
+recuperá-las sem backup. Consulta somente leitura para achar as peças usadas
+em OS que ficaram sem nenhuma movimentação (pode haver falso positivo: peça
+cadastrada sem nenhuma entrada ou saída). Passe a lista à manutenção, que
+confere o saldo de cada uma na tela:
+
+```sql
+SELECT p.id, p.name, p.quantity
+  FROM man_parts p
+ WHERE EXISTS (SELECT 1 FROM man_os_parts op WHERE op.part_id = p.id)
+   AND NOT EXISTS (SELECT 1 FROM man_stock_movements m WHERE m.part_id = p.id);
+```
 
 ---
 
@@ -331,8 +406,20 @@ mudança e são a lista da revisão de depois.
    blocos 1 a 5 de `sql/consultas/layouts-producao.sql` (sempre com
    `--default-character-set=utf8mb4`) e, se quiser a lista exata antes,
    `scripts/layouts-css-filtrado.php` a partir de uma cópia do commit novo.
-9. **Configuração:** gravar as chaves da seção 4 no `config.php` e no
-   `/etc/unificar/webapp.env`, com os mesmos valores.
+9. **Papel (capa, faixa alta, variável em atributo, `image-set()`), opcional,
+   da versão para testes:** rodar `sql/consultas/papel-producao.sql` (só
+   leitura) para saber quem avisar: bloco 1, os layouts usados como capa que
+   têm cabeçalho ou rodapé (com quantos documentos da Intranet e do
+   Documentos usam cada um); bloco 2, os layouts com faixa acima de ¼ da
+   página; bloco 3, os layouts com variável dentro de atributo no cabeçalho,
+   no rodapé ou no modelo de capa, e quantos documentos (e quais ids) têm
+   isso na capa própria; bloco 4, os layouts com `image-set()`/`data:` no
+   estilo do cabeçalho, do rodapé ou do modelo de capa, e quantos documentos
+   (e quais ids) têm isso no conteúdo ou na capa própria. Saem só ids, nomes
+   de layout e contagens. Nada muda no banco.
+10. **Configuração:** gravar as chaves da seção 4 no `config.php` e no
+    `/etc/unificar/webapp.env`, com os mesmos valores. A versão para testes
+    não criou chave nova.
 
 ---
 
@@ -389,6 +476,37 @@ própria tela, com quem cuida dele):
    `php scripts/layouts-css-filtrado.php`; abrir e salvar os layouts
    listados; destravar os documentos travados pelo erro antigo (bloco 3), um
    por vez, pelo modelo comentado; abrir e salvar a Aparência se ela avisar.
+8. **Estoque da manutenção (versão para testes):** rodar a consulta das peças
+   usadas em OS que ficaram sem movimentações (seção 2, "Achados da
+   navegação") e passar a lista à manutenção.
+9. **Editor e papel (versão para testes):** nada a rodar. A correção do
+   editor é só no JavaScript e no CSS, que o navegador baixa de novo sozinho
+   depois da publicação (o `core_asset()` põe a data do arquivo no endereço,
+   `?v=<filemtime>`; o Quill do CDN não mudou). As versões a mais que já
+   existem no histórico ficam como estão: são cópias do mesmo texto, não
+   perdem nada, e apagar histórico não é desejável. Trechos que já perderam a
+   fonte de nome composto (D22 na edição) foram gravados assim; a correção não
+   os devolve. A capa e a impressão mudam sem tocar nos documentos gravados.
+
+### Marcador de cursor do editor (consulta opcional)
+
+Conteúdo já gravado com o marcador de cursor do Quill não é mexido no banco:
+o marcador (um caractere invisível, U+FEFF) não aparece na tela, no papel nem
+no PDF, e sai sozinho na próxima vez que alguém abrir e salvar o documento
+(com uma versão nova, uma vez). Para saber quantos documentos têm o marcador
+(só a contagem; nenhum texto sai na tela), consulta somente leitura:
+
+```sql
+-- Quantos documentos guardam o marcador de cursor do Quill (somente leitura).
+SELECT 'intra_documents' AS tabela, COUNT(*) AS com_marcador
+  FROM intra_documents WHERE content_html LIKE '%ql-cursor%' OR cover_html LIKE '%ql-cursor%'
+UNION ALL
+SELECT 'doc_documents', COUNT(*)
+  FROM doc_documents WHERE content_html LIKE '%ql-cursor%' OR cover_html LIKE '%ql-cursor%'
+UNION ALL
+SELECT 'rh_announcements', COUNT(*)
+  FROM rh_announcements WHERE body_html LIKE '%ql-cursor%';
+```
 
 ---
 
@@ -472,6 +590,40 @@ uma está detalhada no documento da área.
   invertida (`.md\:flex`) muda no dia da publicação (bloco 5 da consulta de
   layouts mostra se há).
 
+**Da versão para testes (09/12/2026)** — a lista numerada (DP-01 a DP-39),
+com quem confirma cada uma e em que caso do roteiro ela aparece, está nas
+[notas da versão, §7](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)
+e no [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste):
+
+- **Capa (R68):** o conteúdo da capa começa depois da margem + altura do
+  cabeçalho + 4 mm e termina antes do rodapé − 4 mm (a mesma conta das folhas
+  do corpo); cabeçalho com altura 0 ocupa a altura do próprio conteúdo. Capa
+  sem cabeçalho nem rodapé não muda. O texto que não couber no espaço menor
+  fica cortado no pé da capa, como antes no pé da folha. Layout de capa
+  degenerado (margens + cabeçalho e rodapé com altura fixa deixando menos de
+  40 mm na folha da capa, a mesma conta do corpo): a capa fica como antes, com
+  o texto por baixo do cabeçalho — melhor que uma capa sem título.
+- **Faixa acima de ¼ (pdf-05):** a correção vale só quando sobram ao corpo
+  pelo menos 40 mm por folha; abaixo disso o papel fica como antes (o
+  cadastro do app novo avisa). Cabe menos texto por folha nesses layouts.
+- **Atributo com variável (D24):** o atributo que não passa no filtro depois
+  da troca sai inteiro (o link fica sem destino), como em qualquer outro
+  caminho do sanitizador; não há mensagem na tela.
+- **Sem CSP no papel do PHP:** não acrescentada nesta versão (o papel tem
+  script em linha e a barra usa `onclick`); as duas correções acima fecham os
+  caminhos achados.
+- **Documento antigo (R31):** pode ganhar uma versão a mais na primeira vez
+  que for aberto e salvo sem mexer (uma vez só); as versões repetidas antigas
+  ficam no histórico.
+- **Achados da navegação:** sem a permissão, os cartões do Dashboard de
+  Documentos mostram os números sem link (em vez de sumir); peça usada em OS
+  não pode ser excluída (tirar de uso = situação Inativo); nome de
+  departamento compara sem maiúsculas e minúsculas, como o banco.
+- **Cópia anonimizada da produção:** por padrão, **não** é usada; depende do
+  aceite do dono aos riscos de
+  [`ambiente-de-testes.md`, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)
+  e da verificação independente da última correção do anonimizador.
+
 ---
 
 ## 8. Goldens regenerados e por quê
@@ -506,15 +658,35 @@ correções (decisão 37) está em
 - **Decisão 38** (regra no banco para permissão individual só valer 0 ou 1):
   opcional e não aprovada; não foi feita.
 - **Pendentes de decisão:** o anti-HBs reagente antes do fim do esquema (V7),
-  a mensagem para data forjada no RH e a validade de documento com ano de 1
-  a 1899 (seção 7). O resíduo do L10 foi decidido em 09/12/2026 (reenvio da
-  senha padrão, seções 1 e 7).
+  a mensagem para data forjada no RH, a validade de documento com ano de 1
+  a 1899, as escolhas do reenvio da senha padrão e da versão para testes
+  (seção 7) e o uso da cópia anonimizada da produção. O resíduo do L10 foi
+  decidido em 09/12/2026 (reenvio da senha padrão, seções 1 e 7). Durante os
+  testes, cada setor confirma as suas pelo
+  [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste).
 - **Intranet, defeitos comuns aos dois lados:** o cabeçalho da capa sobre o
-  conteúdo dela (R68) e a ordem de cor e fundo invertida a cada abertura
-  do editor (R31). A especificação do piloto manda corrigir no PHP e no app
-  novo **ao mesmo tempo**, com a paridade de impressão conferida nos dois;
-  corrigir só o PHP faria o mesmo documento imprimir diferente conforme a
-  tela. Ficam para o piloto ([`webapp/docs/piloto-intranet.md`](../webapp/docs/piloto-intranet.md), §11).
+  conteúdo dela (R68) e a versão criada ao abrir e salvar sem mexer (R31)
+  saíram desta lista: foram **corrigidos nos dois lados ao mesmo tempo em
+  09/12/2026**, como a especificação do piloto mandava, com a paridade de
+  impressão conferida (seção 2, tabela "Layouts, Intranet e Aparência"). O
+  que sobra fica em
+  [`webapp/docs/piloto-intranet.md`](../webapp/docs/piloto-intranet.md), §11:
+  - **Espaços ao reabrir no editor (nos dois lados):** o espaço no fim ou no
+    começo de uma linha e dois espaços seguidos não voltam ao reabrir (o
+    Quill os limpa como se fosse um colar); abrir e salvar sem mexer um
+    documento assim grava uma versão, uma vez só. Fica para uma próxima
+    rodada, nos dois lados juntos (§11, item 27 do piloto).
+  - **Documentos antigos e outros navegadores (R31):** um documento gravado
+    antes desta versão, formatado pela barra em certas ordens ou salvo logo
+    depois de escolher um formato com o cursor parado, grava uma versão na
+    primeira vez que é aberto e salvo sem mexer (só uma). A correção foi
+    medida no Chromium (o motor do Chrome e do Edge); no Firefox não foi
+    testada (§11, item 16 do piloto).
+- **Defeitos antigos vistos nos testes, não corrigidos nesta versão:**
+  "Técnicos Ativos" sempre 0 no painel da Manutenção, o leitor da Intranet que
+  vê e abre rascunhos (decisão do dono) e o documento novo em 8pt num layout
+  sem fonte padrão
+  ([`ambiente-de-testes.md`, §13](ambiente-de-testes.md#13-defeitos-conhecidos-não-são-desta-versão)).
 - **Operações na produção:** nenhuma foi executada aqui; viraram consultas
   somente leitura e passos (seções 5 e 6).
 
@@ -522,18 +694,56 @@ correções (decisão 37) está em
 
 ## 10. Limitações
 
-- **PHP 8.3 × 8.4:** todos os testes rodaram no PHP 8.3 desta máquina; a
-  produção roda PHP 8.4, que não está disponível aqui. Os pontos mais
-  prováveis de diferença são o arredondamento (`round()`, item P1) e as
-  mensagens de data do PHP. Antes de confiar no golden em produção, rodar
-  `php tests/caracterizacao/verificar.php --manter` num PHP 8.4 e seguir a
-  seção "Versão do PHP" do README de caracterização.
+- **PHP 8.3 × 8.4:** até a rodada de 09/12/2026, tudo rodou só no PHP 8.3
+  desta máquina. Na versão para testes (09/12/2026), um **PHP 8.4.28**
+  compilado do código-fonte oficial (com as extensões que o portal usa) rodou
+  as mesmas verificações: `php -l` nos 395 arquivos sem nenhum aviso de recurso
+  descontinuado; 626 visitas como administrador, lado a lado com o 8.3, sem
+  nenhum erro, aviso ou nota causado pelo 8.4; os 15 scripts de linha de
+  comando e o cron sem erro; 213 de 214 testes diferenciais do app novo (o que
+  falha é o sanitizador com HTML sorteado malformado, que o leitor de HTML5
+  novo do 8.4 trata diferente, sem deixar nada perigoso — informativo). O
+  `verificar.php` no 8.4 acusa 24 casos fora do gabarito, todos do próprio
+  PHP: 6 de arredondamento (o P1 previsto: 40,49999… vira 40 no 8.4) e 18 de
+  soma de dias negativos (no 8.4 "-1 dia" subtrai; nenhuma tela passa dias
+  negativos). Os 328 casos aprovados continuam valendo no 8.4. O gabarito
+  continua o do 8.3: para regenerá-lo no 8.4, seguir a seção "Versão do PHP"
+  do README de caracterização. O 8.4 conferido é o compilado aqui; o PHP da
+  hospedagem ou do VPS pode ter outra versão de biblioteca, o que o teste de
+  fumaça do `deploy/vps` e o roteiro de testes (no mesmo PHP da produção)
+  cobrem. Detalhes:
+  [notas da versão, §6.1](notas-da-versao.md#61-php-84-a-versão-da-produção).
 - **Dados fictícios:** as verificações usaram bancos locais com dados
   sintéticos e um Moodle falso. O volume real de cada mudança só aparece nas
   consultas da seção 5.
 - **Moodle de produção:** a trava de conta e os caracteres aceitos no nome
   de usuário dependem da configuração do Moodle de produção, que não foi
   conferida aqui (seção 5, passo 2).
+- **Navegador:** o editor e a impressão foram conferidos no Chromium
+  (Chrome/Edge). No Firefox, a faixa alta (pdf-05) depende do
+  `box-decoration-break: clone` na célula da tabela, e a forma que o editor
+  grava (R31) pode ser outra; nada disso foi testado.
+- **Papel, o que ficou como estava:** o cartaz de aniversariantes do RH troca
+  as variáveis dele (`{{nome}}`, `{{foto}}`...) depois da sanitização, com
+  `strtr`, como o DocLayout fazia (valores escapados, modelo só de quem
+  administra o cartaz); a capa do Planejamento usa o `cover_html` do layout
+  sem passar pelo sanitizador na saída (a gravação do layout sanitiza).
+- **Capa com cabeçalho em fluxo** (sem altura no cadastro) maior que a folha:
+  o conteúdo da capa vai para fora dela e a capa fica sem texto (antes, o
+  texto aparecia por baixo do cabeçalho). A altura em fluxo só se sabe no
+  navegador; o remédio é dar uma altura ao cabeçalho no cadastro do layout.
+- **Cadastro de layouts do PHP** não avisa quando as margens e as alturas
+  deixam menos de 40 mm para o texto (nem nas folhas do corpo nem na capa);
+  só o do app novo avisa (D26), e a conta dele usa o tamanho de página do
+  próprio layout — um layout de capa usado num documento de outro tamanho
+  pode ficar degenerado sem aviso (a capa fica como antes, sem sumir).
+- **Ambiente de testes:** a opção com dados fictícios foi conferida pelo teste
+  automático (`tests/ambiente/testar.php`: semeador, telas, navegador e
+  anonimizador). O anonimizador da cópia da produção foi conferido só num
+  banco fictício "envelhecido", nunca com o dump real, e a última correção
+  dele (o deslocamento das datas que dava para recalcular) ainda espera uma
+  verificação independente
+  ([`ambiente-de-testes.md`, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)).
 
 ---
 
@@ -564,6 +774,31 @@ vacina, a aba "Acessos dos funcionários" (`views/admin/access.php` e
 
 **Banco:** `sql/migrations/022_rh_vacinas_calendario_sorologia.sql` e
 `sql/modules/rh.sql` (instalação nova).
+
+**Versão para testes (09 e 10/12/2026):** `core/src/DocLayout.php`,
+`core/src/HtmlSanitizer.php`, `assets/core/doc-editor.js`, `doc-editor.css`,
+`assets/documentos/doc-form.js`, `modules/intranet/pages/editor.php`,
+`modules/documentos/views/dashboard/index.php`, `modules/rh/index.php`,
+`modules/rh/app/views/employees/_access.php`,
+`modules/rh/app/views/schedules/index.php`,
+`modules/rh/app/controllers/DepartmentController.php`,
+`modules/manutencao/pages/stock.php`, `modules/meu/pages/notas.php`;
+`sql/consultas/papel-producao.sql`; os scripts do ambiente de testes
+`scripts/ambiente-testes.php`, `scripts/_ambiente.php` e
+`scripts/anonimizar-copia.php`, com o teste `tests/ambiente/` (`testar.php`,
+`moodle-falso.php`, `navegador.mjs`, `apoio-conferir.php`); no app novo,
+`packages/documentos/src/{renderizar,conteudoCss,sanitizarHtml,layout,variaveis}.ts`,
+`packages/shared/src/intranet/{mensagens,layouts}.ts`,
+`apps/api/src/nucleo/documentos/carga.ts`,
+`apps/api/src/modulos/intranet/{papel,rotas}.ts`, `apps/api/src/rotas/layouts.ts`,
+`apps/web/src/componentes/editor/quill.ts`, `EditorDeDocumento.tsx` e os
+testes `apps/api/test/diferencial/{documentos-papel,documentos-papel-chromium,documentos-sanitizador,intranet-impressao,intranet-fluxos,php-navegacao}.test.ts`,
+`apps/api/test/integracao/{intranet-carga,intranet-rotas}.test.ts`,
+`apps/api/test/unidade/carga.test.ts`, `packages/documentos/test/tempo.test.ts`,
+`apps/web/e2e/interoperacao-php.spec.ts` e `apps/web/e2e/barra-do-editor.spec.ts`.
+Documentos novos: [`notas-da-versao.md`](notas-da-versao.md),
+[`ambiente-de-testes.md`](ambiente-de-testes.md) e
+[`roteiro-de-testes/`](roteiro-de-testes/README.md).
 
 **Consultas e scripts de produção:** `sql/consultas/*.sql` (10 arquivos;
 de 09/12/2026, os blocos 7a a 7c de `login-producao.sql`, os blocos 5 a 7 de

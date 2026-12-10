@@ -1,6 +1,7 @@
 # Ambiente de testes: guia para a TI
 
-**Versão para testes de 09/12/2026.** Este guia é para a **TI do hospital**:
+**Versão para testes de 09/12/2026, guia atualizado em 10/12/2026.** Este
+guia é para a **TI do hospital**:
 montar o ambiente, entregar os usuários aos testadores, zerar entre as
 rodadas e juntar os resultados. Os testadores (enfermagem, RH, CCIH/SESMT,
 manutenção, qualidade/documentos e TI) usam o
@@ -12,8 +13,10 @@ Resumo em quatro linhas:
 1. O ambiente de testes é um portal igual ao da produção, com **outro banco,
    outro endereço e nenhuma ligação com a produção**.
 2. O padrão é um banco **só com dados inventados** (opção A, seção 3). A
-   cópia anonimizada da produção é uma opção mais trabalhosa e com riscos
-   que o dono precisa aceitar (opção B, seção 4).
+   cópia anonimizada da produção é uma opção mais trabalhosa, com riscos
+   que o dono precisa aceitar por escrito antes, e que ainda espera uma
+   verificação independente da última correção do anonimizador (opção B,
+   seção 4).
 3. Todos os usuários de teste entram com a senha **`Teste@2026`**, que só
    existe no ambiente de testes (seção 8).
 4. Entre uma rodada e outra, o ambiente volta ao estado inicial com um
@@ -89,7 +92,7 @@ Ele fica separado por três motivos:
 | Quem pode ver o banco | Qualquer pessoa da TI | Só a TI que montou; testadores só pela tela |
 | Trabalho | Um comando, ~3 segundos | Dump, restauração, marca, prévia, anonimização, revisão à mão |
 | Zerar entre rodadas | Um comando (seção 10) | Restaurar a cópia e anonimizar de novo |
-| Recomendação | **Use esta.** O roteiro de testes foi escrito para ela | Só se o teste precisar da estrutura real e o dono aceitar os riscos |
+| Recomendação | **Use esta.** O roteiro de testes foi escrito para ela | Só se o teste precisar da estrutura real, depois de o dono aceitar por escrito os riscos (seção 4.6) e, de preferência, depois da verificação independente do anonimizador (seção 4.1) |
 
 ---
 
@@ -197,6 +200,23 @@ basta: o roteiro foi escrito para ele.
 
 Antes de começar, o dono precisa **aceitar por escrito os riscos da seção
 4.6**. Se não aceitar, fique com a opção A.
+
+**Situação do anonimizador (10/12/2026), dita às claras:**
+
+- Ele passou por duas verificações independentes. A **2ª verificação
+  reprovou**: com a cópia e o script na mão, dava para **recalcular o
+  deslocamento das datas** de cada pessoa e, com ele, as datas verdadeiras
+  (admissão, vacinas, férias, cirurgias). O caminho era subtrair de um valor
+  que se calcula sem o deslocamento um valor que andava junto com ele: o
+  nascimento fictício, as datas de cadastro e de alteração que o sistema grava
+  sozinho, a hora exata das datas e a data da anonimização.
+- O **2º ajuste corrigiu** esses caminhos (seção 4.4) e o teste automático
+  (`tests/ambiente/testar.php`) passou a fazer o papel desse atacante: na
+  cópia de teste, nenhum dos caminhos devolve mais uma data original.
+- **Ainda não houve verificação independente depois desse ajuste.** Ela fica
+  com a revisão de segurança desta versão. Até lá, a recomendação é **não
+  usar a opção B**. Mesmo depois dela, o limite da seção 4.6 continua: o
+  deslocamento atrapalha, mas não torna a cópia anônima.
 
 ### 4.2 Cuidados (valem do começo ao fim)
 
@@ -349,11 +369,20 @@ Em resumo:
   ficha ligada a ela é que muda), e as datas ligadas às contas fora da ficha
   (entrada em grupos, permissões concedidas, ciência de documentos, leitura
   de comunicados) ficam como estão.
+- Os eventos da agenda do RH que não estão ligados a um funcionário
+  (reuniões, turmas de treinamento) mantêm a data verdadeira; só o título e a
+  descrição são trocados. São exatamente o tipo de "evento comum a muitas
+  pessoas" do primeiro item.
 - Os textos institucionais revisados à mão (seção 4.5) dependem dessa
   revisão.
+- A correção do 2º ajuste ainda não foi conferida por uma verificação
+  independente (seção 4.1). O teste automático confere os caminhos que já se
+  conhecem; um caminho novo só uma revisão de fora acharia.
 
 Se o dono não aceitar, use só o banco fictício, que não tem nenhum desses
-riscos.
+riscos. A aceitação fica registrada nas
+[decisões das notas da versão](notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa)
+(DP-39).
 
 ### 4.7 No fim do teste: apagar
 

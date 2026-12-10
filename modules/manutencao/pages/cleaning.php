@@ -124,7 +124,7 @@ if (manPostIsValid()) {
         $compliance = null;
         if ($totalItems > 0) {
             $done = count(array_filter(array_map('intval', $checked), fn($v) => $v === 1));
-            $compliance = (int)round(($done / $totalItems) * 100);
+            $compliance = (int)round($done * 100 / $totalItems);
         }
 
         // Upload de foto opcional

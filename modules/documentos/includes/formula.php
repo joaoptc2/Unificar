@@ -344,7 +344,11 @@ function _formula_eval_rpn(array $rpn, bool $check_values = true) {
                 case 'sqrt':
                     if ($check_values && $args[0] < 0) throw new InvalidArgumentException("Raiz quadrada de número negativo.");
                     $stack[] = sqrt($args[0]); break;
-                case 'round': $stack[] = round($args[0]); break;
+                // round(round(x, 9)): o resultado decimal que a pessoa espera
+                // (1,005 × 100 = 100,49999999999999 no ponto flutuante → 101) e
+                // o mesmo no PHP 8.3 e no 8.4, cujo round() deixou de
+                // "pré-arredondar" e dava 100 (docs/correcoes-php84.md#2-round-no-php-84).
+                case 'round': $stack[] = round(round($args[0], 9)); break;
                 case 'min':   $stack[] = min($args[0], $args[1]); break;
                 case 'max':   $stack[] = max($args[0], $args[1]); break;
             }

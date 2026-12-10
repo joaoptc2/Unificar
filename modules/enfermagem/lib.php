@@ -186,11 +186,19 @@ function enf_prazo_dias(bool $protese): int
     return $protese ? 90 : 30;
 }
 
-/** Soma dias a uma data 'Y-m-d'. */
+/**
+ * Soma dias a uma data 'Y-m-d' (dias negativos subtraem).
+ *
+ * O texto vai com o sinal certo ("+30 days", "-1 days"): o "+{$dias} days"
+ * de antes virava "+-1 days" com dias negativos, que o PHP 8.3 lia como +1
+ * e o 8.4 da produção lê como -1 (D8 de docs/analise-comportamentos-legado.md;
+ * docs/correcoes-php84.md#1-somar-dias-negativos). Ninguém chama com negativo
+ * hoje; com positivos, o resultado é o mesmo nas duas versões.
+ */
 function enf_add_dias(string $data, int $dias): string
 {
     $ts = strtotime($data);
-    return $ts ? date('Y-m-d', strtotime("+{$dias} days", $ts)) : $data;
+    return $ts ? date('Y-m-d', strtotime(sprintf('%+d days', $dias), $ts)) : $data;
 }
 
 /** Menor ano aceito nas datas digitadas da CCIH. */

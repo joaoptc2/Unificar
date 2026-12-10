@@ -1,6 +1,7 @@
 # Roteiro de testes: índice
 
-**Versão para testes de 09/12/2026.** Este roteiro é para os testadores do
+**Versão para testes de 09/12/2026, índice atualizado em 10/12/2026.** Este
+roteiro é para os testadores do
 hospital (enfermagem, RH, CCIH/SESMT, manutenção, qualidade/documentos e
 TI). Não é preciso saber programar: cada caso diz com que usuário entrar, o
 que clicar e o que deve aparecer.
@@ -10,14 +11,14 @@ que clicar e o que deve aparecer.
 
 ## Índice
 
-São **308 casos** em 10 arquivos. Os **107** marcados com ★ conferem uma
+São **310 casos** em 10 arquivos. Os **109** marcados com ★ conferem uma
 mudança desta versão.
 
 | Módulo | Arquivo | Casos | ★ | Quem testa | Usuários principais |
 |---|---|---:|---:|---|---|
 | Acesso e login | [acesso.md](acesso.md) | 34 | 12 | todos (um de cada setor) e a TI | `admin`, `teste.rh`, `teste.planejamento`, `teste.semacesso`, funcionários fictícios, `aluno.moodle` |
-| Administração | [administracao.md](administracao.md) | 30 | 10 | TI | `admin`, `teste.rh`, `teste.ccih`, `teste.enfermagem`, `teste.semacesso` |
-| RH (inclui vacinação, Minha Área e denúncia) | [rh.md](rh.md) | 50 | 23 | RH; CCIH/SESMT nas vacinas | `teste.rh`, `teste.ccih`, `teste.enfermagem`, Bruno, Gabriela |
+| Administração | [administracao.md](administracao.md) | 31 | 11 | TI; RH no ADM-23 e no ADM-31 | `admin`, `teste.rh`, `teste.ccih`, `teste.enfermagem`, `teste.semacesso` |
+| RH (inclui vacinação, Minha Área e denúncia) | [rh.md](rh.md) | 51 | 24 | RH; CCIH/SESMT nas vacinas | `teste.rh`, `teste.ccih`, `teste.enfermagem`, Bruno, Gabriela |
 | Meu espaço | [meu.md](meu.md) | 19 | 1 | todos | `teste.rh`, `teste.qualidade`, `teste.semacesso`, Ana |
 | Enfermagem / CCIH (Busca Fonada) | [enfermagem.md](enfermagem.md) | 32 | 15 | enfermagem e CCIH | `teste.enfermagem`, `teste.ccih` |
 | Comunicação (chat) | [chat.md](chat.md) | 20 | 0 | todos | qualquer perfil com chat |
@@ -25,7 +26,7 @@ mudança desta versão.
 | Intranet (portal e app novo) | [intranet.md](intranet.md) | 40 | 15 | qualidade/comunicação | `teste.intranet.editor`, `teste.intranet.leitor`, `admin` |
 | Manutenção | [manutencao.md](manutencao.md) | 27 | 10 | manutenção | `teste.manutencao` |
 | Planejamento | [planejamento.md](planejamento.md) | 18 | 4 | qualidade/gestão | `teste.planejamento` |
-| **Total** | | **308** | **107** | | |
+| **Total** | | **310** | **109** | | |
 
 A senha de todos os usuários `teste.*`, do `admin` e do Bruno é
 **`Teste@2026`**. Ela só existe no ambiente de testes. A lista completa de
@@ -104,10 +105,11 @@ rodada.
    Cada setor faz com o seu usuário.
 3. **Por setor, em paralelo:**
    - **TI:** [administracao.md](administracao.md);
-   - **RH:** [rh.md](rh.md) (menos RH-10 a RH-12) e [meu.md](meu.md);
+   - **RH:** [rh.md](rh.md) (menos RH-10 a RH-12), [meu.md](meu.md) e, na
+     Administração, ADM-23 e ADM-31;
    - **CCIH/SESMT:** as vacinas de [rh.md](rh.md) (RH-14 a RH-27, RH-43,
-     RH-46) e a parte da CCIH de [enfermagem.md](enfermagem.md) (ENF-23,
-     ENF-27, ENF-28);
+     RH-46 e RH-51, este depois do RH-20) e a parte da CCIH de
+     [enfermagem.md](enfermagem.md) (ENF-23, ENF-27, ENF-28);
    - **Enfermagem:** [enfermagem.md](enfermagem.md) e RH-45;
    - **Qualidade/documentos:** [documentos.md](documentos.md),
      [intranet.md](intranet.md) e [planejamento.md](planejamento.md);
@@ -133,7 +135,7 @@ cada decisão, com a alternativa, está nas
 
 | Código | Decisão (o que o sistema faz) | Quem confirma | Onde aparece no roteiro |
 |---|---|---|---|
-| DP-01 | Anti-HBs reagente **antes do fim do esquema** continua deixando a hepatite B "Em dia" (V7) | CCIH/SESMT | RH-16 |
+| DP-01 | Anti-HBs reagente **antes do fim do esquema** continua deixando a hepatite B "Em dia" (V7) | CCIH/SESMT | RH-51 (e RH-16, depois do esquema) |
 | DP-02 | Anti-HBs obrigatório na hepatite B, colhido a partir de 30 dias da última dose (V7) | CCIH/SESMT | RH-15, RH-26, RH-43 |
 | DP-03 | Intervalos mínimos do PNI, tolerância de 4 dias (V10) | CCIH/SESMT | RH-19, RH-20 |
 | DP-04 | "Não respondedor" depois de 2 esquemas com anti-HBs não reagente (V14) | CCIH/SESMT | RH-27 |
@@ -148,11 +150,11 @@ cada decisão, com a alternativa, está nas
 | DP-13 | Prazo de 30 ou 90 dias não mudou (C14) | CCIH | sem caso (conferir na nota técnica vigente da ANVISA) |
 | DP-14 | **Data inválida forjada num campo opcional do RH grava vazio, sem aviso** | RH e TI | RH-06 e "Mudanças desta versão sem caso pela tela" de [rh.md](rh.md) |
 | DP-15 | Correção em lote das férias só mexe no que o portal calculou | RH | sem caso (só na produção) |
-| DP-16 | Nome de departamento: maiúsculas e minúsculas contam como o mesmo nome | RH | Administração > RH, aba Departamentos (sem caso próprio) |
+| DP-16 | Nome de departamento: maiúsculas e minúsculas contam como o mesmo nome | RH | ADM-31 |
 | DP-17 | Reenvio: quem executa e está na lista continua logado e troca a senha na hora | RH | sem caso (no ambiente, `teste.rh` não é funcionário) |
 | DP-18 | Reenvio, escopo padrão: só quem não tem a senha no formato atual | RH e TI | RH-10 |
 | DP-19 | **Reenvio: senhas `$2a$12$`/`$2b$12$` contam como custo 12 e ficam fora do escopo padrão** | TI e RH | sem caso (o ambiente não tem essas senhas) |
-| DP-20 | **Reenvio: contas com permissões amplas que não são administrador global entram** | RH e TI | RH-10 (prévia) |
+| DP-20 | **Reenvio: contas com permissões amplas que não são administrador global entram** | RH e TI | sem caso pela tela (no ambiente, nenhuma conta de funcionário tem permissões amplas): RH e TI decidem antes do reenvio na produção |
 | DP-21 | Reenvio: administradores, desligados, afastados, login diferente do CPF e nascimento inválido sempre de fora | RH | RH-10, RH-11 (Hugo e Íris) |
 | DP-22 | Datas da manutenção só de 1900 a 2100 (D11) | Manutenção | MAN-05, MAN-10, MAN-15 |
 | DP-23 | Peça usada em OS não pode ser excluída (tirar de uso = Inativo) | Manutenção | MAN-18 |
@@ -171,7 +173,7 @@ cada decisão, com a alternativa, está nas
 | DP-36 | Atributo do papel timbrado com variável perigosa sai sem aviso (D24) | TI | sem caso pela tela |
 | DP-37 | Sem CSP no papel do PHP nesta versão | TI | sem caso pela tela |
 | DP-38 | Gabarito da caracterização continua o do PHP 8.3 | TI | sem caso pela tela |
-| DP-39 | Cópia anonimizada da produção não é usada (riscos que o dono precisa aceitar) | dono | [guia, §4.6](../ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar) |
+| DP-39 | Cópia anonimizada da produção não é usada (riscos que o dono precisa aceitar; a última correção do anonimizador ainda espera a verificação independente) | dono | sem caso pela tela: [guia, §4.1](../ambiente-de-testes.md#41-quando-faz-sentido) e [§4.6](../ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar) |
 
 ## Modelo de relato de problema
 

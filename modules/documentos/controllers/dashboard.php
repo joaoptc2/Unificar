@@ -91,9 +91,9 @@ function dashboard_index($param = null) {
     }
 
     $doc_pct_ok = $doc_stats['total'] > 0
-        ? round(($doc_stats['valid'] / $doc_stats['total']) * 100, 1) : 0;
+        ? round($doc_stats['valid'] * 100 / $doc_stats['total'], 1) : 0;
     $ind_pct_ok = ($ind_met + $ind_tolerance + $ind_missed) > 0
-        ? round((($ind_met + $ind_tolerance) / ($ind_met + $ind_tolerance + $ind_missed)) * 100, 1) : 0;
+        ? round(($ind_met + $ind_tolerance) * 100 / ($ind_met + $ind_tolerance + $ind_missed), 1) : 0;
 
     view('dashboard/index', [
         'page_title'    => 'Dashboard',

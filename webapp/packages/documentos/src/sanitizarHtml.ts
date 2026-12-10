@@ -28,8 +28,9 @@
  * HTML bem formado (docs/piloto-intranet.md, §6.1).
  */
 import {
+  Parser,
   defaultTreeAdapter,
-  parse,
+  html as html5,
   type DefaultTreeAdapterMap,
   type DefaultTreeAdapterTypes as T,
   type TreeAdapter,
@@ -76,10 +77,13 @@ export const NOMES_DE_ATRIBUTO_PERMITIDOS: ReadonlySet<string> = new Set([
 
 // \s do PCRE sem /u: espaço, \t, \n, \v (0x0B), \f, \r.
 const S = '[ \\t\\n\\x0B\\f\\r]';
-const NOMES_FILTRO_1 = ['script', 'iframe', 'object', 'embed', 'form', 'style'];
-const ABERTURA_1 = new RegExp(`<${S}*(script|iframe|object|embed|form|style)(?![A-Za-z0-9_])`, 'gi');
-const ABERTURA_2 = new RegExp(`<${S}*(script|iframe|object|embed|form)(?![A-Za-z0-9_])`, 'gi');
-const FECHAMENTO = new RegExp(`<${S}*/${S}*(script|iframe|object|embed|form|style)${S}*>`, 'gi');
+const NOMES_FILTRO_1 = ['script', 'iframe', 'object', 'embed', 'form', 'style', 'select', 'math'];
+const ABERTURA_1 = new RegExp(
+  `<${S}*(script|iframe|object|embed|form|style|select|math)(?![A-Za-z0-9_])`,
+  'gi',
+);
+const ABERTURA_2 = new RegExp(`<${S}*(script|iframe|object|embed|form|select|math)(?![A-Za-z0-9_])`, 'gi');
+const FECHAMENTO = new RegExp(`<${S}*/${S}*(script|iframe|object|embed|form|style|select|math)${S}*>`, 'gi');
 const EVENTO = new RegExp(`${S}on[A-Za-z0-9_]+${S}*=${S}*("[^"]*"|'[^']*'|[^ \\t\\n\\x0B\\f\\r>]+)`, 'gi');
 /**
  * Quarta regex do quickFilter:
@@ -98,7 +102,7 @@ const JAVASCRIPT = new RegExp(
 
 /**
  * Primeira regex do quickFilter:
- *   #<\s*(script|iframe|object|embed|form|style)\b[^>]*>.*?<\s*\/\s*\1\s*>#is
+ *   #<\s*(script|iframe|object|embed|form|style|select|math)\b[^>]*>.*?<\s*\/\s*\1\s*>#is
  * Para cada abertura (que termina no primeiro '>'), o fechamento é o
  * primeiro "</nome>" do MESMO nome a partir dali; sem fechamento, a regex
  * falha naquela posição e tenta a seguinte — aqui também.
@@ -136,7 +140,7 @@ function removerBlocos(html: string): string {
   return saida + html.slice(copiadoAte);
 }
 
-/** Segunda regex: #<\s*(script|iframe|object|embed|form)\b[^>]*\/?\s*>#i — a tag solta, até o primeiro '>'. */
+/** Segunda regex: #<\s*(script|iframe|object|embed|form|select|math)\b[^>]*\/?\s*>#i — a tag solta, até o primeiro '>'. */
 function removerAberturasSoltas(html: string): string {
   let saida = '';
   let copiadoAte = 0;
@@ -154,13 +158,30 @@ function removerAberturasSoltas(html: string): string {
   return saida + html.slice(copiadoAte);
 }
 
-/** HtmlSanitizer::quickFilter. */
+/**
+ * HtmlSanitizer::quickFilter. select e math saem aqui, antes do parser, como
+ * script e style (bloco inteiro e tag solta): o lexbor do PHP 8.4 segue a
+ * regra nova do <select> da especificação HTML e o parse5 8.1.1 a antiga, e
+ * o lexbor fecha um <h1> com um <mi> do MathML aberto — sem as duas tags, os
+ * dois parsers montam a mesma árvore (docs/correcoes-php84.md, item 4).
+ */
 export function filtroRapido(html: string): string {
   let h = removerBlocos(html);
   h = removerAberturasSoltas(h);
   h = h.replace(EVENTO, '');
   h = h.replace(JAVASCRIPT, ' $1="#"');
   return h;
+}
+
+/**
+ * HtmlSanitizer::imageAsImg: "<image" vira "<img" antes do parser (o que a
+ * especificação manda o parser fazer). O lexbor do PHP 8.4 descarta a tag
+ * dentro de tabela, fora de célula e de legenda, em vez de pôr a imagem
+ * antes da tabela como o parse5; com a troca antes, a mesma árvore nos dois.
+ * Só a tag: "<image" seguido de um fim de nome de tag do tokenizador.
+ */
+export function imagemComoImg(html: string): string {
+  return html.replace(/<image(?=[\t\n\f\r />])/gi, '<img');
 }
 
 // eslint-disable-next-line no-control-regex
@@ -170,7 +191,10 @@ const DATA_IMAGEM = /^data:image\/(png|jpe?g|gif|webp|bmp|svg\+xml);base64,[a-zA
 
 /**
  * HtmlSanitizer::url: relativas, http(s), mailto, tel e (só em src)
- * data:image/...;base64. null = atributo removido.
+ * data:image/...;base64. null = atributo removido. O resultado sai sem
+ * controles e sem espaço nas pontas; o que sobra vazio é removido como o
+ * vazio de entrada (um endereço só de controles, como "\x7f", virava
+ * href="" e uma segunda passada o tirava — docs/correcoes-php84.md, item 5).
  */
 export function urlPermitida(valor: string, ehSrc = false): string | null {
   const v = trimPhp(valor);
@@ -185,7 +209,8 @@ export function urlPermitida(valor: string, ehSrc = false): string | null {
     if (esquema === 'data') return ehSrc && DATA_IMAGEM.test(v) ? v : null;
     if (!['http', 'https', 'mailto', 'tel'].includes(esquema)) return null;
   }
-  return v.replace(CONTROLES, '');
+  const limpo = trimPhp(v.replace(CONTROLES, ''));
+  return limpo === '' ? null : limpo;
 }
 
 /**
@@ -516,6 +541,35 @@ function adaptadorComTeto(teto: number): TreeAdapter<DefaultTreeAdapterMap> {
 }
 
 /**
+ * O "escopo de tabela" da especificação HTML termina num html, num table ou
+ * num template (do HTML). O parse5 8.1.1 esquece o template: em
+ * "<table><template><thead><table>", o segundo <table>, que a especificação
+ * manda ignorar (não há tabela no escopo, o template a esconde), fechava a
+ * tabela de fora e abria outra depois dela — "<table></table><table></table>"
+ * no porte, "<table></table>" no PHP 8.4 (o lexbor segue a especificação).
+ * As duas consultas do escopo de tabela são trocadas pela da especificação,
+ * na mesma pilha (com ou sem o índice do parse5: slotBelow anda nos dois).
+ * docs/correcoes-php84.md, item 4.
+ */
+function corrigirEscopoDeTabela(parser: Parser<DefaultTreeAdapterMap>): void {
+  const pilha = parser.openElements;
+  const adaptador = parser.treeAdapter;
+  const { TAG_ID: TAG, NS } = html5;
+  const noEscopo = (achou: (tag: html5.TAG_ID) => boolean): boolean => {
+    for (let i = pilha.stackTop; i >= 0; i = pilha.slotBelow(i)) {
+      if (adaptador.getNamespaceURI(pilha.items[i]! as T.Element) !== NS.HTML) continue;
+      const tag = pilha.tagIDs[i]!;
+      if (achou(tag)) return true;
+      if (tag === TAG.TABLE || tag === TAG.TEMPLATE || tag === TAG.HTML) return false;
+    }
+    return true;
+  };
+  pilha.hasInTableScope = (alvo) => noEscopo((tag) => tag === alvo);
+  pilha.hasTableBodyContextInTableScope = () =>
+    noEscopo((tag) => tag === TAG.TBODY || tag === TAG.THEAD || tag === TAG.TFOOT);
+}
+
+/**
  * Árvore do PHP: '<!DOCTYPE html><html><body>' + html + '</body></html>'
  * num documento HTML5, e o body dela. Scripting desligado: o conteúdo de
  * <noscript> vira marcação (e sai inteiro com ele), como num documento
@@ -526,10 +580,14 @@ function adaptadorComTeto(teto: number): TreeAdapter<DefaultTreeAdapterMap> {
  */
 export function corpoDoDocumento(html: string): T.Element {
   if (estimarNos(html) > NOS_HTML_MAX) throw new HtmlPesadoDemais(NOS_HTML_MAX);
-  const doc = parse(`<!DOCTYPE html><html><body>${html}</body></html>`, {
+  // O mesmo que o parse() do parse5 (Parser.parse), com o escopo de tabela corrigido.
+  const parser = new Parser<DefaultTreeAdapterMap>({
     scriptingEnabled: false,
     treeAdapter: adaptadorComTeto(NOS_HTML_MAX),
   });
+  corrigirEscopoDeTabela(parser);
+  parser.tokenizer.write(`<!DOCTYPE html><html><body>${html}</body></html>`, true);
+  const doc = parser.document;
   const raiz = doc.childNodes.find((n): n is T.Element => ehElemento(n) && n.tagName === 'html')!;
   return raiz.childNodes.find((n): n is T.Element => ehElemento(n) && n.tagName === 'body')!;
 }
@@ -540,7 +598,7 @@ export function corpoDoDocumento(html: string): T.Element {
  */
 export function sanitizarHtml(html: string): string {
   if (trimPhp(html) === '') return '';
-  const corpo = corpoDoDocumento(filtroRapido(html));
+  const corpo = corpoDoDocumento(imagemComoImg(filtroRapido(html)));
   percorrer(corpo);
   return serializarFilhos(corpo);
 }

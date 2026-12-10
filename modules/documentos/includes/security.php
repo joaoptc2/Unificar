@@ -186,9 +186,12 @@ function stream_download($file_full_path, $download_name, $mime_type = 'applicat
         http_response_code(500);
         exit('Erro ao abrir arquivo.');
     }
+    // Sem ob_flush(): os buffers já foram todos fechados acima, e o
+    // "@ob_flush()" de antes avisava "Failed to flush buffer" a cada 8 KB —
+    // calado pelo @, mas visível a qualquer manipulador de erros
+    // (docs/correcoes-php84.md#9-download-sem-aviso-de-buffer).
     while (!feof($fp)) {
         echo fread($fp, 8192);
-        @ob_flush();
         flush();
     }
     fclose($fp);

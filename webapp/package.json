@@ -16,6 +16,7 @@
     "test": "pnpm -r run test",
     "e2e": "pnpm build && pnpm --filter @unificar/web run e2e",
     "gerar:permkeys": "node scripts/gerar-permkeys.mjs",
+    "gerar:gabarito-sanitizador": "pnpm --filter @unificar/api exec tsx test/diferencial/gabaritos/gerar-sanitizador.ts",
     "verificar:permkeys": "node scripts/gerar-permkeys.mjs --verificar"
   },
   "devDependencies": {

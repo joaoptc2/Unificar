@@ -18,6 +18,19 @@ class ComplaintController
     private PDO $db;
     public function __construct() { $this->db = Database::getInstance(); }
 
+    /**
+     * Um campo do formulário como texto; em lista ("campo[]=") vale vazio.
+     * Nas ações de quem denuncia (abrir, acompanhar, responder), um campo em
+     * lista dava "Array to string conversion" ou erro de tipo — uma linha no
+     * php_errors.log com o horário do pedido, num canal que não registra
+     * nada de quem denuncia (docs/correcoes-php84.md#8-parametro-de-rota-em-lista).
+     */
+    private static function texto(array $fonte, string $campo): string
+    {
+        $v = $fonte[$campo] ?? '';
+        return is_string($v) ? $v : '';
+    }
+
     public function index(): void
     {
         core_require('complaints.view');
@@ -116,10 +129,10 @@ class ComplaintController
     {
         core_require('my.view'); core_require('complaints.create'); Csrf::check();
 
-        $category = Sanitize::post('category');
+        $category = Sanitize::string(self::texto($_POST, 'category'));
         if (!isset(Complaint::CATEGORIES[$category])) { $category = 'outro'; }
-        $subject = mb_substr(trim((string) ($_POST['subject'] ?? '')), 0, 200);
-        $body    = mb_substr(trim((string) ($_POST['body'] ?? '')), 0, 20000);
+        $subject = mb_substr(trim(self::texto($_POST, 'subject')), 0, 200);
+        $body    = mb_substr(trim(self::texto($_POST, 'body')), 0, 20000);
         if ($subject === '' || mb_strlen($body) < 20) {
             Session::flash('error', 'Descreva o ocorrido (assunto e um relato com pelo menos 20 caracteres).');
             header('Location: index.php?m=rh&page=my&tab=denuncias'); exit;
@@ -156,10 +169,10 @@ class ComplaintController
             'category'        => $category,
             'subject'         => $subject,
             'body'            => $body,
-            'involved'        => mb_substr(trim((string) ($_POST['involved'] ?? '')), 0, 300),
-            'occurred_at'     => Sanitize::date($_POST['occurred_at'] ?? null),
-            'location'        => mb_substr(trim((string) ($_POST['location'] ?? '')), 0, 200),
-            'contact'         => mb_substr(trim((string) ($_POST['contact'] ?? '')), 0, 200),
+            'involved'        => mb_substr(trim(self::texto($_POST, 'involved')), 0, 300),
+            'occurred_at'     => Sanitize::date(self::texto($_POST, 'occurred_at')),
+            'location'        => mb_substr(trim(self::texto($_POST, 'location')), 0, 200),
+            'contact'         => mb_substr(trim(self::texto($_POST, 'contact')), 0, 200),
             'attachment_path' => $attachmentPath,
             'attachment_name' => $attachmentName,
         ]);
@@ -200,8 +213,8 @@ class ComplaintController
      */
     public function track(): void
     {
-        $protocol = trim((string) ($_REQUEST['protocol'] ?? ''));
-        $key      = trim((string) ($_REQUEST['key'] ?? ''));
+        $protocol = trim(self::texto($_REQUEST, 'protocol'));
+        $key      = trim(self::texto($_REQUEST, 'key'));
         $c = null; $erro = null; $ok = null;
 
         if ($protocol !== '' || $key !== '') {
@@ -232,7 +245,7 @@ class ComplaintController
 
         if ($c && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reply'])) {
             Csrf::check();
-            $body = mb_substr(trim((string) ($_POST['reply'] ?? '')), 0, 5000);
+            $body = mb_substr(trim(self::texto($_POST, 'reply')), 0, 5000);
             if ($body !== '' && !in_array($c['status'], ['concluida', 'arquivada'], true)) {
                 Complaint::addMessage((int) $c['id'], 'denunciante', $body);
                 foreach (Core\Perms::usersWith('rh', 'complaints.view') as $uid) {

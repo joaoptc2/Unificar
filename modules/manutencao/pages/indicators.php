@@ -48,7 +48,7 @@ try {
 } catch (Exception $ex) {}
 
 $availability = ($mtbfVal > 0 && $mttrVal > 0)
-    ? round(($mtbfVal * 24) / (($mtbfVal * 24) + $mttrVal) * 100, 1)
+    ? round($mtbfVal * 24 * 100 / (($mtbfVal * 24) + $mttrVal), 1)
     : 100;
 
 // "Últimos 6 meses" = os 5 anteriores e o atual, do dia 1 (a mesma faixa do
@@ -146,7 +146,7 @@ ob_start();
                 <tbody>
                 <?php foreach ($statusLabels as $k => $v):
                     $qty = $osMap[$k] ?? 0;
-                    $pct = $totalOs > 0 ? round($qty / $totalOs * 100, 1) : 0;
+                    $pct = $totalOs > 0 ? round($qty * 100 / $totalOs, 1) : 0;
                     $color = $statusColors[$k] ?? 'secondary';
                 ?>
                 <tr>
@@ -177,7 +177,7 @@ ob_start();
                         <thead><tr><th>Tipo</th><th>Qtd</th><th>%</th></tr></thead>
                         <tbody>
                         <?php foreach ($osByType as $r):
-                            $pct = $totalOs > 0 ? round($r['total'] / $totalOs * 100, 1) : 0;
+                            $pct = $totalOs > 0 ? round($r['total'] * 100 / $totalOs, 1) : 0;
                         ?>
                         <tr>
                             <td><?php echo e($typeLabels[$r['type']] ?? $r['type']); ?></td>
@@ -229,7 +229,7 @@ ob_start();
                 $maxMonth = 1;
                 foreach ($osByMonth as $r) { if ($r['total'] > $maxMonth) $maxMonth = $r['total']; }
                 foreach ($osByMonth as $r):
-                    $pct = round($r['total'] / $maxMonth * 100);
+                    $pct = round($r['total'] * 100 / $maxMonth);
                 ?>
                 <tr>
                     <td><?php echo e($r['month']); ?></td>

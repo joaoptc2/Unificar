@@ -23,6 +23,21 @@ use Core\Auth;
 use Core\Layout;
 use Core\Modules;
 
+// Os parâmetros de rota só valem como texto. "?m[]=x" ou "?page[]=x" chegam
+// ao PHP como LISTA: o (string) deixava "Array to string conversion" no
+// php_errors.log e o strtolower() do roteador da manutenção parava com erro
+// interno. Uma lista aqui é tratada como parâmetro ausente
+// (docs/correcoes-php84.md#8-parametro-de-rota-em-lista).
+foreach (['m', 'a', 'page', 'url', 'action', 'tab'] as $chaveRota) {
+    if (isset($_GET[$chaveRota]) && !is_string($_GET[$chaveRota])) {
+        unset($_GET[$chaveRota]);
+    }
+    if (isset($_POST[$chaveRota]) && !is_string($_POST[$chaveRota])) {
+        unset($_POST[$chaveRota]);
+    }
+}
+unset($chaveRota);
+
 $module = preg_replace('/[^a-z0-9_-]/', '', strtolower((string) ($_GET['m'] ?? '')));
 
 // ---- Troca de senha obrigatória: antes de QUALQUER rota autenticada ----

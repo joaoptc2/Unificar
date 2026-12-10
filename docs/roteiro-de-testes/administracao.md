@@ -78,6 +78,7 @@ nome no alto, à direita, e em **Administração**.
 | ADM-28 | Não deve acontecer: perfis sem configuração não veem a Administração | teste.enfermagem, teste.semacesso | |
 | ADM-29 | Layouts de documentos: quem vê | teste.qualidade, teste.rh | |
 | ADM-30 | Administração no celular | admin | |
+| ADM-31 | RH — Departamentos: nome repetido ou vazio é recusado | teste.rh | ★ |
 
 ---
 
@@ -646,6 +647,41 @@ feita pelos administradores da plataforma." e só o cartão **RH**. O menu
 lateral tem **Visão geral** e **RH** (sem Usuários, Grupos, Módulos...). Passo
 2, **RH — configuração** com as abas **Departamentos**, **Cargos**, **Acessos
 dos funcionários**, **Aniversariantes (A4)** e **Vacinas (catálogo)**.
+
+| OK | Falhou | Observação |
+|:-:|:-:|---|
+| ☐ | ☐ | |
+
+### ADM-31 · RH — Departamentos: nome repetido ou vazio é recusado ★
+
+**Pré-condição:** logado como `teste.rh`. Os departamentos semeados incluem
+**Enfermagem** e **Qualidade**.
+
+**Passos**
+1. Abra **Administração**, o cartão **RH** e a aba **Departamentos**.
+2. Clique em **Novo Departamento**, escreva **Nome** `Enfermagem` e clique em
+   **Cadastrar**.
+3. Repita o passo 2 com **Nome** `ENFERMAGEM` (só maiúsculas).
+4. Na lista, clique no lápis da linha **Qualidade**, troque o **Nome** para
+   `Enfermagem` e clique em **Atualizar**.
+5. No lápis da **Qualidade** de novo, apague o nome, digite só três espaços e
+   clique em **Atualizar**.
+
+**Resultado esperado:** nos passos 2, 3 e 4, a mensagem "Já existe um
+departamento com este nome." e nada é gravado (a lista continua com uma
+**Enfermagem** e uma **Qualidade**). No passo 5, "Nome é obrigatório." e a
+**Qualidade** continua com o nome.
+
+> **★ Mudou nesta versão** — defeito antigo, achado durante a preparação desta
+> versão de testes. **Antes:** criar ou renomear para um nome que já existe
+> mostrava "Erro interno" (o banco recusa nome repetido), e renomear com o nome
+> vazio era aceito. **Agora:** mensagem clara e nada gravado; maiúsculas e
+> minúsculas contam como o mesmo nome, como no banco. **Como conferir:**
+> passos 2 a 5.
+>
+> **Decisão para confirmar (DP-16, RH):** "Enfermagem" e "ENFERMAGEM" não
+> podem existir ao mesmo tempo. Na observação, escreva "confirmo" ou "prefiro
+> a alternativa".
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|

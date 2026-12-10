@@ -387,6 +387,11 @@ são criadas normalmente.
 |:-:|:-:|---|
 | ☐ | ☐ | |
 
+**Mudança sem caso pela tela:** salvar uma nota antiga gravada com uma cor
+fora da paleta (ela abria sem nenhuma cor marcada) deixava um aviso no log do
+servidor; a nota era salva sem cor. O aviso não acontece mais e a tela não
+muda. As notas do ambiente de testes já vêm com uma cor da paleta (MEU-09).
+
 ---
 
 ## O que não deve acontecer e outros perfis

@@ -17,7 +17,7 @@
 <?php else: ?>
 <div class="mb-3">
     <div class="progress" style="height:24px">
-        <?php $pct = $total > 0 ? round(($completed / $total) * 100) : 0; ?>
+        <?php $pct = $total > 0 ? round($completed * 100 / $total) : 0; ?>
         <div class="progress-bar bg-success" style="width:<?= $pct ?>%"><?= $completed ?>/<?= $total ?> (<?= $pct ?>%)</div>
     </div>
 </div>

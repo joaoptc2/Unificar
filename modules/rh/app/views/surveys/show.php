@@ -4,7 +4,7 @@
  * $participants, $audience, $departmentName, $answered, $employeeDept.
  */
 $open = Survey::isOpen($survey);
-$rate = $audience > 0 ? min(100, round($participants / $audience * 100)) : null;
+$rate = $audience > 0 ? min(100, round($participants * 100 / $audience)) : null;
 $canAnswer = $open && !$answered && (Survey::targets($survey, $employeeDept) || core_can('surveys.create'));
 ?>
 <style>
@@ -64,7 +64,7 @@ $canAnswer = $open && !$answered && (Survey::targets($survey, $employeeDept) || 
 
                 <?php elseif (in_array($q['type'], ['rating', 'scale'], true)):
                     $min = $st['scale_min']; $max = $st['scale_max']; $span = max(1, $max - $min);
-                    $pct = $st['avg'] !== null ? round(($st['avg'] - $min) / $span * 100) : 0; ?>
+                    $pct = $st['avg'] !== null ? round(($st['avg'] - $min) * 100 / $span) : 0; ?>
                     <div class="d-flex align-items-center gap-3 mb-2">
                         <div class="fs-3 fw-bold <?= $pct >= 70 ? 'text-success' : ($pct >= 40 ? 'text-warning' : 'text-danger') ?>">
                             <?= $st['avg'] ?><?= $q['type'] === 'rating' ? ' <i class="bi bi-star-fill text-warning fs-6"></i>' : '' ?>
@@ -77,8 +77,8 @@ $canAnswer = $open && !$answered && (Survey::targets($survey, $employeeDept) || 
                     <?php foreach ($st['dist'] as $val => $cnt): ?>
                         <div class="dist-row">
                             <span class="lbl"><?= $val ?><?= $q['type'] === 'rating' ? ' ★' : '' ?></span>
-                            <div class="bar"><div style="width:<?= $total ? round($cnt / $total * 100) : 0 ?>%"></div></div>
-                            <span class="val"><?= $cnt ?> (<?= $total ? round($cnt / $total * 100) : 0 ?>%)</span>
+                            <div class="bar"><div style="width:<?= $total ? round($cnt * 100 / $total) : 0 ?>%"></div></div>
+                            <span class="val"><?= $cnt ?> (<?= $total ? round($cnt * 100 / $total) : 0 ?>%)</span>
                         </div>
                     <?php endforeach; ?>
 
@@ -93,8 +93,8 @@ $canAnswer = $open && !$answered && (Survey::targets($survey, $employeeDept) || 
                     <?php $sum = array_sum($st['counts']) ?: 1; foreach ($st['counts'] as $opt => $cnt): ?>
                         <div class="dist-row">
                             <span class="lbl" title="<?= Sanitize::e((string)$opt) ?>"><?= Sanitize::e(mb_strimwidth((string)$opt, 0, 22, '…')) ?></span>
-                            <div class="bar"><div style="width:<?= round($cnt / ($q['type'] === 'multiple' ? $total : $sum) * 100) ?>%;<?= $opt === 'Não' ? 'background:#dc3545' : ($opt === 'Sim' ? 'background:#198754' : '') ?>"></div></div>
-                            <span class="val"><?= $cnt ?> (<?= round($cnt / ($q['type'] === 'multiple' ? $total : $sum) * 100) ?>%)</span>
+                            <div class="bar"><div style="width:<?= round($cnt * 100 / ($q['type'] === 'multiple' ? $total : $sum)) ?>%;<?= $opt === 'Não' ? 'background:#dc3545' : ($opt === 'Sim' ? 'background:#198754' : '') ?>"></div></div>
+                            <span class="val"><?= $cnt ?> (<?= round($cnt * 100 / ($q['type'] === 'multiple' ? $total : $sum)) ?>%)</span>
                         </div>
                     <?php endforeach; ?>
                     <?php if ($q['type'] === 'multiple'): ?><small class="text-muted">Percentual sobre o total de respondentes (cada um pode marcar várias opções).</small><?php endif; ?>

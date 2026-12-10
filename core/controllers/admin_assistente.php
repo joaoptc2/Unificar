@@ -80,7 +80,7 @@ function core_admin_assistente(): string
 
     $resumo = Assistente::resumoDoMes();
     $teto   = Assistente::teto();
-    $pct    = $teto > 0 ? min(100, (int) round($resumo['centavos'] / $teto * 100)) : 0;
+    $pct    = $teto > 0 ? min(100, (int) round($resumo['centavos'] * 100 / $teto)) : 0;
 
     ob_start(); ?>
     <h1 class="h4 mb-3"><i class="bi bi-stars me-2"></i>Assistente (IA)</h1>

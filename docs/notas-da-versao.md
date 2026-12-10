@@ -1,5 +1,6 @@
 # Notas da versão para testes (09/12/2026)
 
+**Atualizadas em 10/12/2026.**
 **Para quem:** os testadores do hospital (o que muda na tela, seção 2), a TI
 (o que fazer antes, durante e depois de publicar, seções 3 a 8) e o dono (as
 decisões a confirmar, seção 7).
@@ -36,16 +37,18 @@ em [`roteiro-de-testes/`](roteiro-de-testes/README.md).
 - **Editor e impressão de documentos:** abrir e salvar sem mexer não cria
   mais versão à toa (R31); a capa com cabeçalho não esconde mais o título
   (R68); link longo e cabeçalho alto não estragam mais a impressão.
-- **Defeitos achados percorrendo as telas com cada perfil de teste** (cartões
-  e menus que levavam a "Acesso negado", exclusão de peça que apagava o
-  histórico, nome de departamento repetido) também foram corrigidos.
+- **Oito defeitos antigos achados percorrendo as telas com cada perfil de
+  teste** (cartões e menus que levavam a "Acesso negado", exclusão de peça
+  que apagava o histórico, nome de departamento repetido, a lista de tamanho
+  do editor mostrando "8pt") também foram corrigidos
+  ([`correcoes-legado.md`](correcoes-legado.md#achados-da-navegação-com-usuários-de-teste-09122026)).
 - **Reenvio da senha padrão** (CPF + data de nascimento, troca obrigatória
   no 1º acesso): pronto para ser feito depois da publicação, com o RH
   (seção 4).
 - **Login pelo Moodle continua ligado**, sem a falha que deixava alguém
   entrar na conta de outra pessoa (seção 5).
 - **Ambiente de testes** com dados fictícios, um usuário por perfil e os
-  casos de cada correção já semeados, e um **roteiro de testes** com 308
+  casos de cada correção já semeados, e um **roteiro de testes** com 310
   casos em 10 arquivos.
 - **Uma migração nova** (022, só para a vacinação), nenhuma chave nova
   obrigatória além das de login já documentadas.
@@ -114,7 +117,8 @@ com ★ os casos que conferem cada mudança.
 - **Menu e cartão RH:** quem tem permissões do RH mas não o Dashboard nem a
   Minha Área (a CCIH com as vacinas, a enfermagem com escalas e agenda) clicava
   em "RH" e caía em "Acesso negado". Agora o RH abre na primeira tela do menu
-  que a pessoa pode ver (achado na navegação por perfil).
+  que a pessoa pode ver (Escalas, Funcionários, Vacinas...). Pedir o Dashboard
+  pelo endereço, sem a permissão, continua dando "Acesso negado".
 - **Ficha do funcionário:** o botão "Usuário na administração central" só
   aparece para o administrador global (antes aparecia para o RH e levava a
   "Acesso negado").
@@ -253,7 +257,10 @@ com ★ os casos que conferem cada mudança.
   exclusão é recusada antes, com o motivo: "Esta peça já foi usada em ordens
   de serviço e não pode ser excluída. Para tirá-la de uso, edite a peça e
   mude a situação para Inativo." A peça sem uso sai junto com as
-  movimentações, de uma vez.
+  movimentações, de uma vez (se algo falhar no meio, nada é apagado). Na
+  produção, uma peça que alguém tentou excluir antes desta versão pode ter
+  ficado sem as entradas e saídas, sem como recuperar sem backup: a TI acha
+  essas peças com uma consulta somente leitura (seção 3.3).
 
 ### 2.12 Planejamento
 
@@ -333,6 +340,8 @@ somente leitura, menos os dois arquivos de correção em lote, que só gravam co
 | `scripts/anonimizar-copia.php` | Cópia anonimizada da produção para testes ([guia, §4](ambiente-de-testes.md#4-opção-b-cópia-anonimizada-da-produção)); recusa o banco do portal e banco sem a marca de cópia |
 | `sql/consultas/*-producao.sql` | Consultas somente leitura por área (login, permissões, datas, CCIH, vacinação, fórmulas, layouts e, desta versão, `papel-producao.sql`) |
 | `sql/consultas/datas-corrigir-revisao-documentos.sql`, `datas-corrigir-periodo-ferias.sql` | Correção opcional, em lote, do que foi gravado com o estouro de mês (só com `COMMIT` digitado, backup antes) |
+| Consulta das peças usadas em OS que ficaram sem movimentações (no texto de [`correcoes-legado.md`](correcoes-legado.md#achados-da-navegação-com-usuários-de-teste-09122026)) | Somente leitura, depois de publicar: lista id, nome e quantidade das peças que podem ter perdido as entradas e saídas numa exclusão que falhou antes desta versão (pode trazer peça cadastrada sem nenhuma movimentação) |
+| Consulta do marcador de cursor do editor (no texto de [`correcoes-legado.md`](correcoes-legado.md#marcador-de-cursor-do-editor-consulta-opcional)) | Somente leitura e opcional: quantos documentos da Intranet, de Documentos e dos Comunicados guardam o marcador invisível do editor (só a contagem) |
 
 ### 3.4 Antes de publicar
 
@@ -371,7 +380,9 @@ com quem cuida dele), como em
 calibrar o teto do IP e fazer o reenvio da senha padrão com o RH (seção 4);
 revisar as negações do Meu espaço; corrigir planos sem data, OS repetidas e
 datas fora da faixa; revisar os registros antigos da CCIH e da vacinação;
-corrigir e recalcular as fórmulas; abrir e salvar os layouts listados.
+corrigir e recalcular as fórmulas; abrir e salvar os layouts listados;
+rodar a consulta das peças sem movimentações e passar a lista à manutenção
+(seção 3.3).
 
 ### 3.6 VPS como código e ambiente de testes
 
@@ -455,9 +466,10 @@ ao estado inicial ao zerar o ambiente.
 
 ### 6.1 PHP 8.4 (a versão da produção)
 
-Até a rodada anterior, tudo tinha sido testado só no PHP 8.3. Nesta rodada,
-um **PHP 8.4.28** (compilado do código-fonte oficial, com as extensões que o
-portal usa) rodou as mesmas verificações:
+Até a rodada anterior, tudo tinha sido testado só no PHP 8.3. Em
+09/12/2026, um **PHP 8.4.28** (compilado do código-fonte oficial, com as
+extensões que o portal usa) rodou as mesmas verificações (os números abaixo
+são dessa data):
 
 - **Sintaxe e avisos de versão:** os 395 arquivos PHP passaram no
   `php -l` do 8.4, sem nenhum aviso de recurso descontinuado.
@@ -489,8 +501,8 @@ portal usa) rodou as mesmas verificações:
 
   Os 328 casos aprovados continuam valendo no 8.4. **Fica para decidir:**
   regenerar o gabarito no 8.4 (o README da caracterização explica como) e,
-  se quiserem, deixar a soma de dias igual nas duas versões. Nada disso foi
-  feito nesta versão.
+  se quiserem, deixar a soma de dias e o arredondamento iguais nas duas
+  versões. Em 09/12/2026 nada disso tinha sido feito.
 - **Risco que sobra:** o 8.4 conferido é o 8.4.28 compilado aqui. O PHP da
   hospedagem (ou o do PPA, no VPS) pode ter outra versão de biblioteca; o
   teste de fumaça do `deploy/vps` e o roteiro de testes no ambiente de testes
@@ -555,7 +567,12 @@ Já conhecido, não precisa relatar:
   systemd e as medições do PDF precisam ser conferidos lá.
 - **A cópia anonimizada com o banco da produção:** o anonimizador foi
   conferido num banco fictício "envelhecido" para imitar a produção, não com
-  o dump real.
+  o dump real. A 2ª verificação independente dele reprovou (dava para
+  recalcular o deslocamento das datas a partir da cópia); o ajuste seguinte
+  corrigiu e o teste automático passou a conferir isso, mas **ainda não houve
+  verificação independente depois do ajuste** (fica com a revisão de
+  segurança). Até lá, não use a cópia anonimizada
+  ([guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)).
 
 ### 6.5 Defeitos conhecidos que não são desta versão
 
@@ -651,7 +668,7 @@ e [login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-
 
 | Código | Decisão | Situação |
 |---|---|---|
-| DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)) | Por padrão, **não**: o ambiente usa só dados fictícios |
+| DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)) | Por padrão, **não**: o ambiente usa só dados fictícios. Mesmo com o aceite, esperar a verificação independente da última correção do anonimizador ([guia, §4.1](ambiente-de-testes.md#41-quando-faz-sentido)) |
 
 Fora da lista: o resíduo do L10 já foi decidido pelo dono em 09/12/2026
 (reenvio da senha padrão, seção 4).
@@ -683,6 +700,8 @@ com isso, sem erro):
 | Correções em lote aplicadas com `COMMIT` (estouros de mês) e com `--aplicar` (fórmulas, planejamento) | Não têm volta automática: a volta é o backup tirado antes |
 | Chaves novas do `config.php` e do `webapp.env` | Ignoradas pelo código antigo |
 | Permissões salvas pela ficha nova | São salvamentos normais; com o código antigo, a ficha volta a revogar o Meu espaço em silêncio (PM1) |
+| Documentos e comunicados salvos pelo editor novo | Abrem normalmente no editor antigo (é o mesmo HTML do Quill); com o código antigo, abrir e salvar sem mexer volta a criar versão (R31) |
+| Estoque da manutenção | Nada fica no banco, mas com o código antigo excluir uma peça já usada em OS volta a apagar as movimentações dela antes de falhar: evite excluir peças enquanto o código antigo estiver no ar |
 
 **Restaurar o banco** (só se a volta do código não bastar): Administração >
 Backup ou `scripts/restore.php` (com `--inspect` antes); no VPS, o restic

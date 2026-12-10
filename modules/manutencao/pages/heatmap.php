@@ -147,7 +147,7 @@ ob_start();
                     <tr><td colspan="5" class="text-center text-muted py-4">Nenhum setor cadastrado.</td></tr>
                 <?php else: ?>
                     <?php foreach ($sectorData as $row):
-                        $pct = $maxTotal > 0 ? round($row['total'] / $maxTotal * 100) : 0;
+                        $pct = $maxTotal > 0 ? round($row['total'] * 100 / $maxTotal) : 0;
                         $barColor = $pct >= 75 ? 'bg-danger' : ($pct >= 40 ? 'bg-warning' : 'bg-primary');
                     ?>
                     <tr>

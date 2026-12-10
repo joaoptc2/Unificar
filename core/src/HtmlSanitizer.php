@@ -51,8 +51,9 @@ final class HtmlSanitizer
         if (trim($html) === '') {
             return '';
         }
-        // 1ª passada: filtro rápido por regex (script/iframe/object/embed/form/style, on*, javascript:)
+        // 1ª passada: filtro rápido por regex (script/iframe/object/embed/form/style/select/math, on*, javascript:)
         $html = self::quickFilter($html);
+        $html = self::imageAsImg($html);
 
         $doc = self::parse($html, $legacyDom);
         if ($doc === null) {
@@ -174,14 +175,41 @@ final class HtmlSanitizer
         return $out;
     }
 
-    /** Filtro rápido por regex (compatível com o comportamento anterior do núcleo). */
+    /**
+     * Filtro rápido por regex (compatível com o comportamento anterior do núcleo).
+     *
+     * select e math saem aqui, antes do parser, como script e style: o bloco
+     * inteiro até o fechamento e a tag de abertura solta. Os dois já eram
+     * removidos com o conteúdo pela caminhada, mas o QUE fica de fora deles
+     * dependia do parser: o lexbor do PHP 8.4 (Dom\HTMLDocument) segue a regra
+     * nova do <select> da especificação HTML (conteúdo do select montado como
+     * no corpo, <input> fecha o select e reabre a formatação: "<select><s><input>"
+     * deixava um <s> de fora), o parse5 do app novo e os navegadores mais
+     * antigos seguem a regra antiga; e o lexbor fecha um <h1> com um <mi> do
+     * MathML aberto, o que a especificação não faz. Sem as duas tags, os dois
+     * parsers montam a mesma árvore (docs/correcoes-php84.md#4-sanitizador-php-84-e-o-porte).
+     */
     public static function quickFilter(string $html): string
     {
-        $html = preg_replace('#<\s*(script|iframe|object|embed|form|style)\b[^>]*>.*?<\s*/\s*\1\s*>#is', '', $html) ?? $html;
-        $html = preg_replace('#<\s*(script|iframe|object|embed|form)\b[^>]*/?\s*>#i', '', $html) ?? $html;
+        $html = preg_replace('#<\s*(script|iframe|object|embed|form|style|select|math)\b[^>]*>.*?<\s*/\s*\1\s*>#is', '', $html) ?? $html;
+        $html = preg_replace('#<\s*(script|iframe|object|embed|form|select|math)\b[^>]*/?\s*>#i', '', $html) ?? $html;
         $html = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $html) ?? $html;
         $html = preg_replace('/\s(href|src)\s*=\s*(["\']?)\s*javascript:[^"\'>\s]*\2/i', ' $1="#"', $html) ?? $html;
         return $html;
+    }
+
+    /**
+     * "<image" vira "<img" antes do parser — o que a especificação HTML manda
+     * o parser fazer ("image" é "img"). O lexbor do PHP 8.4 faz isso no corpo,
+     * mas dentro de tabela (fora de célula e de legenda) descarta a tag em vez
+     * de pôr a imagem antes da tabela, como manda a especificação e fazem o
+     * parse5 do app novo e os navegadores ("<table><image src=a>" saía
+     * "<table></table>"). Só a tag: "<image" seguido de espaço, "/" ou ">",
+     * os fins de nome de tag do tokenizador ("<image-x>" é outro elemento).
+     */
+    private static function imageAsImg(string $html): string
+    {
+        return preg_replace('#<image(?=[\t\n\f\r />])#i', '<img', $html) ?? $html;
     }
 
     /** Percorre em pós-ordem (filhos antes) para poder remover/desembrulhar nós. */
@@ -269,6 +297,15 @@ final class HtmlSanitizer
     /**
      * URL de href/src: permite relativas, http(s), mailto, tel e (para src)
      * data:image/*. Qualquer outro esquema é rejeitado (null).
+     *
+     * O resultado sai sem caracteres de controle e sem espaço nas pontas, e
+     * o que sobra vazio é rejeitado como o vazio de entrada: antes, um
+     * endereço só de controles (href="&#127;", src=" \x01 ") virava
+     * href="" — o trim() não tira o DEL nem os outros controles, a conferência
+     * de vazio vinha antes da limpeza —, e uma segunda passada tirava o
+     * atributo (a saída não era um ponto fixo do filtro). O mesmo com
+     * " http://x" depois de tirar um controle da frente
+     * (docs/correcoes-php84.md#5-endereco-vazio-no-sanitizador).
      */
     public static function url(string $value, bool $isSrc = false): ?string
     {
@@ -286,7 +323,8 @@ final class HtmlSanitizer
                 return null;
             }
         }
-        return preg_replace('/[\x00-\x1F\x7F]/', '', $v);
+        $limpo = trim(preg_replace('/[\x00-\x1F\x7F]/', '', $v) ?? '');
+        return $limpo === '' ? null : $limpo;
     }
 
     /**

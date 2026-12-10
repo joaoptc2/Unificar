@@ -475,7 +475,7 @@ if ($action === 'routes') {
                             foreach ($results as $res) {
                                 if (($res['status'] ?? '') === 'pass') $okCount++;
                             }
-                            $pctOk    = $totalLocs > 0 ? round(($okCount / $totalLocs) * 100) : 0;
+                            $pctOk    = $totalLocs > 0 ? round($okCount * 100 / $totalLocs) : 0;
                             $pctClass = $pctOk >= 90 ? 'badge-completed' : ($pctOk >= 70 ? 'badge-medium' : 'badge-critical');
                         ?>
                         <tr>

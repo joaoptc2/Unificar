@@ -69,7 +69,7 @@ tarefas) em `meu.md`.
 | RH-05 | Cadastrar funcionário (o acesso é criado junto) | teste.rh | |
 | RH-06 | Datas do RH: ano com 2 dígitos e antes de 1900 | teste.rh | ★ |
 | RH-07 | Editar funcionário | teste.rh | |
-| RH-08 | Criar acesso padrão pela ficha | teste.rh | |
+| RH-08 | Criar acesso padrão pela ficha | teste.rh | ★ |
 | RH-09 | Aba Acessos dos funcionários | teste.rh | |
 | RH-10 | Reenviar a senha padrão: prévia | teste.rh | ★ |
 | RH-11 | Reenviar a senha padrão: confirmar | teste.rh | ★ |
@@ -112,6 +112,7 @@ tarefas) em `meu.md`.
 | RH-48 | Não deve acontecer: o RH abre as denúncias | teste.rh | |
 | RH-49 | Cartão RH para quem não tem o painel | teste.enfermagem, teste.ccih | ★ |
 | RH-50 | Minha Área no celular | Bruno | |
+| RH-51 | Decisão: anti-HBs reagente antes do fim do esquema | teste.ccih | |
 
 ---
 
@@ -286,7 +287,7 @@ na aba **Dados**. A aba **Histórico** registra a mudança.
 
 ## Perfil RH: acesso ao portal e senha padrão
 
-### RH-08 · Criar acesso padrão pela ficha
+### RH-08 · Criar acesso padrão pela ficha ★
 
 **Pré-condição:** logado como `teste.rh`. O João (000.000.010-82, nascido em
 25/01/1987) não tem acesso.
@@ -302,8 +303,15 @@ na aba **Dados**. A aba **Histórico** registra a mudança.
 acesso.". Depois, "Acesso criado — login: 000.000.010-82 / senha inicial:
 25011987 (data de nascimento, troca obrigatória no primeiro acesso)." e o
 quadro passa a mostrar **Senha** "Troca obrigatória no próximo login", **Perfil**
-"Funcionário (portal)" e o botão **Redefinir senha padrão**. O passo 3 abre a
-troca obrigatória.
+"Funcionário (portal)" e o botão **Redefinir senha padrão**. O botão **Usuário
+na administração central** **não** aparece para o RH (é só do administrador
+global). O passo 3 abre a troca obrigatória.
+
+> **★ Mudou nesta versão** — defeito antigo, achado durante a preparação desta
+> versão de testes. **Antes:** o quadro mostrava ao RH o botão **Usuário na
+> administração central**, que levava a "Acesso negado" (a tela de usuários é
+> só do administrador global). **Agora:** só o administrador global vê o
+> botão. **Como conferir:** passo 2, depois do clique.
 
 | OK | Falhou | Observação |
 |:-:|:-:|---|
@@ -816,6 +824,34 @@ quadro **Não respondedor (suscetível)** passa a contar 1.
 
 ---
 
+### RH-51 · Decisão: anti-HBs reagente antes do fim do esquema
+
+**Pré-condição:** logado como `teste.ccih`, na ficha da **Elisa Amostra
+Rocha**, **depois** do RH-19 e do RH-20 (hepatite B com 2 doses que contam,
+**Esquema incompleto**).
+
+**Passos**
+1. Registre: **Vacina** Hepatite B; **Tipo** Sorologia (exame); **Data** hoje;
+   **Resultado** Reagente (imune). **Salvar**.
+2. Leia a linha **Hepatite B**.
+
+**Resultado esperado:** passo 1, "Registro de vacina salvo."; passo 2, a linha
+passa a **Em dia** com "Sorologia dd/mm/aaaa: reagente (imune)", mesmo com o
+esquema de 3 doses incompleto.
+
+> **Decisão para confirmar (DP-01, CCIH/SESMT)** — não mudou nesta versão: um
+> anti-HBs reagente **em qualquer momento** deixa a hepatite B "Em dia", mesmo
+> feito antes da última dose (é também como se registra a imunidade natural).
+> A alternativa é aceitar o reagente só depois do fim do esquema, quando há
+> doses registradas. Na observação, escreva "confirmo" ou "prefiro a
+> alternativa" e por quê.
+
+| OK | Falhou | Observação |
+|:-:|:-:|---|
+| ☐ | ☐ | |
+
+---
+
 ## Perfil RH: rotinas (vencimentos, férias, escalas, agenda, treinamentos, comunicados)
 
 ### RH-28 · Vencimentos e evento na agenda
@@ -1014,7 +1050,10 @@ datas.
 
 **Resultado esperado:** o comunicado aparece na lista e na Minha Área dos
 funcionários. Depois das três reaberturas, o texto continua com a mesma cor de
-letra e de fundo, sem espaço ou caractere a mais no fim da linha.
+letra e de fundo, sem espaço ou caractere a mais no fim da linha. Na barra do
+editor, as listas de fonte e de tamanho começam por **Padrão**, que fica
+marcado onde o texto não tem fonte ou tamanho próprio (antes o tamanho
+mostrava "8pt").
 
 > **★ Mudou nesta versão** — o editor de texto dos Comunicados é o mesmo da
 > Intranet e de Documentos. **Antes:** a cada abertura ele reescrevia a ordem
@@ -1334,3 +1373,8 @@ Para o testador saber que existem, mas não tem como conferir pela tela:
   corrija o registro.".
 - **Data inválida forjada** (enviada sem passar pelo navegador): o RH trata
   como data não informada. No uso normal o navegador bloqueia antes (RH-06).
+- **Agenda do RH:** a página pedia ao CDN um arquivo de estilo que não existe
+  (um erro escondido a cada abertura, sem efeito na tela). O pedido foi
+  tirado; a agenda continua igual (RH-33).
+- **Departamentos com nome repetido:** o caso está no roteiro da
+  Administração (ADM-31), porque os departamentos ficam em Administração > RH.

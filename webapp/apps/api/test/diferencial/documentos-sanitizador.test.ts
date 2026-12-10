@@ -29,6 +29,7 @@ import { exportarArvore, type NoJson } from '../apoio/arvore';
 import { consultarPhp } from '../apoio/php';
 import { CORPUS_HTML, VETORES_FILTRO_RAPIDO } from './corpus/html';
 import { Sorteio, htmlEstavel, htmlLivre } from './corpus/gerador';
+import { entradasDoGabarito, lerGabarito, resumo } from './gabaritos/sanitizador';
 
 const CASOS_LIVRES = 3000;
 const CASOS_ESTAVEIS = 2000;
@@ -109,6 +110,11 @@ describe('url e style × PHP', () => {
     'http://x/\u0001y\u007f',
     ' http://x ',
     '\thttp://x\n',
+    // só controles e espaço: vazio depois da limpeza (docs/correcoes-php84.md, item 5)
+    '\u007f',
+    ' \u0001 ',
+    '\u0001\u007f\u001f',
+    '\u0001 http://x.exemplo/',
   ];
   const s = new Sorteio(7);
   const extras = Array.from({ length: 1500 }, () =>
@@ -156,6 +162,9 @@ describe('url e style × PHP', () => {
         php!,
       ),
     ).toBeNull();
+    // nunca um endereço vazio: ou o atributo sai (null), ou fica com algo
+    // (antes, "\x7f" virava href="" e uma segunda passada o tirava)
+    expect(pares.filter((_, i) => ts[i] === '' || php![i] === '')).toEqual([]);
   });
 
   it('atributo style', () => {
@@ -277,8 +286,79 @@ describe('fim a fim × PHP', () => {
     expect(primeiraDiferenca(entradas, entradas.map(sanitizarHtml), php!)).toBeNull();
   });
 
+  // O gabarito do PHP 8.4 (gabaritos/sanitizador.php84.json): com o PHP 8.3
+  // local, o porte é conferido contra a saída que o 8.4 da produção deu para
+  // as mesmas entradas; com um 8.4 no PHP_BIN, confere-se que o gabarito
+  // ainda é o que este PHP dá (senão, gere de novo).
+  const gabarito = lerGabarito();
+  const REGERAR = 'gabarito desatualizado: gere de novo com um PHP 8.4 (pnpm gerar:gabarito-sanitizador)';
+
+  it.skipIf(dom === 'html5' || gabarito === null)(
+    'corpus inteiro e aleatórios livres contra o gabarito do PHP 8.4 (PHP local sem Dom\\HTMLDocument)',
+    () => {
+      const entradas = entradasDoGabarito();
+      expect(entradas.filter((h) => !(resumo(h) in gabarito!.casos)).length, REGERAR).toBe(0);
+      const diferente = entradas.findIndex((h) => gabarito!.casos[resumo(h)] !== resumo(sanitizarHtml(h)));
+      expect(diferente === -1 ? null : { i: diferente, entrada: entradas[diferente] }).toBeNull();
+    },
+  );
+
+  it.skipIf(dom !== 'html5' || gabarito === null)('o gabarito é o que este PHP 8.4 dá', () => {
+    const entradas = entradasDoGabarito();
+    const [php] = consultarPhp<string[]>([{ tipo: 'htmlClean', valores: entradas }]);
+    const diferente = entradas.findIndex((h, i) => gabarito!.casos[resumo(h)] !== resumo(php![i]!));
+    expect(diferente === -1 ? null : { i: diferente, entrada: entradas[diferente] }, REGERAR).toBeNull();
+  });
+
   it('o PHP local informa qual DOM usa', () => {
     expect(['html5', 'libxml']).toContain(dom);
+  });
+});
+
+// docs/correcoes-php84.md, itens 4 e 5. O lexbor do PHP 8.4 (Dom\HTMLDocument)
+// segue a regra nova do <select> da especificação HTML, descarta <image>
+// dentro de tabela e fecha um <h1> com um <mi> do MathML aberto; o parse5
+// 8.1.1 do porte seguia a regra antiga e a especificação. Com select e math
+// fora antes do parser (filtro rápido) e "<image" virando "<img", a mesma
+// árvore nos dois. O parse5 esquecia o template no escopo de tabela (o
+// porte corrige a consulta). E um endereço só de controles saía href="" (a
+// segunda passada o tirava). O texto esperado é o do PHP 8.4 e o do porte.
+describe('construções em que o lexbor (PHP 8.4) e o parse5 divergiam; endereço só de controles', () => {
+  const ARVORE: [string, string][] = [
+    ['<table><image src="a.png"></table>', '<img src="a.png"><table></table>'],
+    ['<p><image src="a.png"></p>', '<p><img src="a.png"></p>'],
+    ['<IMAGE/src="a.png">', '<img src="a.png">'],
+    ['<image-x>t</image-x>', 't'],
+    ['<select><s><input>', '<s></s>'],
+    ['<select><u><select>>', '<u>&gt;</u>'],
+    ['<table><select><colgroup>', '<table><colgroup></colgroup></table>'],
+    ['<select><style>x</style>y', 'y'],
+    ['<p>a<select><option>b</option></select>c</p>', '<p>ac</p>'],
+    ['<h1><math><mi></h1>>', '<h1></h1>&gt;'],
+    // o template limita o escopo de tabela (o parse5 8.1.1 o esquecia)
+    ['<table><template><thead><table>', '<table></table>'],
+    ['<table><template><tr><table><td>x', '<table></table>'],
+  ];
+  const ENDERECO: [string, string][] = [
+    ['<a href="\u007f">x</a>', '<a>x</a>'],
+    ['<img src=" \u0001 ">', '<img>'],
+    ['<a href="\u0001 http://x.exemplo/">x</a>', '<a href="http://x.exemplo/">x</a>'],
+  ];
+
+  it('porte: a saída esperada, e já um ponto fixo do filtro', () => {
+    const todos = [...ARVORE, ...ENDERECO];
+    expect(todos.map(([h]) => [h, sanitizarHtml(h)])).toEqual(todos);
+    expect(todos.map(([, y]) => sanitizarHtml(y))).toEqual(todos.map(([, y]) => y));
+  });
+
+  it('PHP (qualquer versão): o endereço só de controles sai na primeira passada', () => {
+    const [php] = consultarPhp<string[]>([{ tipo: 'htmlClean', valores: ENDERECO.map(([h]) => h) }]);
+    expect(ENDERECO.map(([h], i) => [h, php![i]])).toEqual(ENDERECO);
+  });
+
+  it.skipIf(dom !== 'html5')('PHP 8.4: o mesmo texto do porte nas construções de árvore', () => {
+    const [php] = consultarPhp<string[]>([{ tipo: 'htmlClean', valores: ARVORE.map(([h]) => h) }]);
+    expect(ARVORE.map(([h], i) => [h, php![i]])).toEqual(ARVORE);
   });
 });
 

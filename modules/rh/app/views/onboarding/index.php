@@ -37,7 +37,7 @@ $abertos = array_filter($andamento, fn($a) => (int) $a['feitos'] < (int) $a['tot
             <tbody>
             <?php foreach ($andamento as $a):
                 $total = (int) $a['total']; $feitos = (int) $a['feitos'];
-                $pct   = $total > 0 ? (int) round($feitos / $total * 100) : 0;
+                $pct   = $total > 0 ? (int) round($feitos * 100 / $total) : 0;
                 $fim   = $feitos >= $total; ?>
                 <tr>
                     <td class="fw-semibold">

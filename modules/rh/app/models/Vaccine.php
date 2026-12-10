@@ -387,17 +387,21 @@ class Vaccine extends Model
     }
 
     /**
-     * Soma dias a uma data Y-m-d.
+     * Soma dias a uma data Y-m-d (dias negativos subtraem).
      *
-     * Mantida como estava de propósito: a data inválida devolver a própria
-     * conta do strtotime (D7) e "+-1 days" somar (D8) são itens "corrigir só
-     * no TS" do relatório. Todos os chamadores daqui passam data já validada
-     * e dias positivos; o motor novo usa shiftDays().
+     * A data inválida devolver a própria conta do strtotime (D7) continua
+     * como estava (item "corrigir só no TS" do relatório). O sinal dos dias
+     * (D8) é escrito no texto ("+30 days", "-1 days"): o "+{$days} days" de
+     * antes virava "+-1 days", que o PHP 8.3 lia como +1 e o 8.4 da produção
+     * lê como -1 — a produção já subtraía; agora as duas versões fazem o
+     * mesmo (docs/correcoes-php84.md#1-somar-dias-negativos). Todos os
+     * chamadores daqui passam data já validada e dias positivos; o motor
+     * novo usa shiftDays().
      */
     public static function addDays(string $date, int $days): ?string
     {
         $ts = strtotime($date);
-        return $ts ? date('Y-m-d', strtotime("+{$days} days", $ts)) : null;
+        return $ts ? date('Y-m-d', strtotime(sprintf('%+d days', $days), $ts)) : null;
     }
 
     /**

@@ -567,13 +567,18 @@ function plan_recalc_progress(int $planId): int
             $calc($id);
         }
     }
-    $progress = $w > 0 ? (int) round($sum / $w) : 0;
+    // round(round(x, 9)): uma média que no papel dá 40,5 pode sair
+    // 40,49999999999999 no ponto flutuante (caso borda_flutuante_40_49999 do
+    // golden); o round() do PHP 8.3 "pré-arredondava" e dava 41, o do 8.4 dá
+    // 40. Arredondando antes a 9 casas, 41 (o que a pessoa espera de 40,5%)
+    // nas duas versões (docs/correcoes-php84.md#2-round-no-php-84).
+    $progress = $w > 0 ? (int) round(round($sum / $w, 9)) : 0;
     $progress = max(0, min(100, $progress));
 
     foreach ($eff as $id => $val) {
         $r = $byId[$id];
         if (!empty($children[$id]) && !in_array($r['status'], ['done', 'cancelled'], true)) {
-            $p = (int) round($val);
+            $p = (int) round(round($val, 9));
             if ($p !== (int) $r['progress']) {
                 DB::execute('UPDATE plan_plan_items SET progress = ? WHERE id = ?', [$p, $id]);
             }

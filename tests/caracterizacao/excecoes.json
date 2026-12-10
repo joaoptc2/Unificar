@@ -3281,6 +3281,186 @@
       "aprovado_em": "2026-12-07",
       "referencia": "docs/analise-comportamentos-legado.md#dose-antes-do-intervalo-minimo-conta",
       "saida_esperada": {"retorno": {"doses": 2, "doses_total": 3, "inactive": false, "last": {"applied_at": "2026-01-31", "dose_number": 2, "id": 2, "kind": "dose", "result": null, "valid_until": null, "verified": 1}, "next_due": "2026-05-01", "records": "=entrada.registros", "serology": null, "status": "incompleta", "unverified": 0, "vaccine": "=entrada.vacina", "valid_until": null}}
+    },
+    {
+      "alvo": "enfermagem",
+      "id": "enf_add_dias/-1/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$dias} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-01-30"}
+    },
+    {
+      "alvo": "enfermagem",
+      "id": "enf_add_dias/-1/2027-02-28",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$dias} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-02-27"}
+    },
+    {
+      "alvo": "enfermagem",
+      "id": "enf_add_dias/-1/2027-02-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$dias} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-03-01"}
+    },
+    {
+      "alvo": "enfermagem",
+      "id": "enf_add_dias/-1/2027-11-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$dias} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-11-29"}
+    },
+    {
+      "alvo": "enfermagem",
+      "id": "enf_add_dias/-1/2027-12-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$dias} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-12-30"}
+    },
+    {
+      "alvo": "enfermagem",
+      "id": "enf_add_dias/-1/2028-02-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$dias} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2028-02-28"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-1/2018-11-03",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2018-11-02"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-1/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-01-30"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-1/2027-02-28",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-02-27"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-1/2027-02-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-03-01"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-1/2027-12-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-12-30"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-1/2028-02-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2028-02-28"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-30/2018-11-03",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2018-10-04"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-30/2027-01-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-01-01"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-30/2027-02-28",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-01-29"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-30/2027-02-30",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-01-31"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-30/2027-12-31",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2027-12-01"}
+    },
+    {
+      "alvo": "vacina",
+      "id": "addDays/-30/2028-02-29",
+      "tipo": "bug_corrigido",
+      "motivo": "D8 corrigido no PHP: somar dias negativos subtrai. O texto \"+{$days} days\" virava \"+-1 days\", que o PHP 8.3 lia como +1 e o 8.4 da produção lê como -1; agora sprintf('%+d days') dá o mesmo nas duas versões. Nenhum chamador passa dias negativos: na produção (8.4) nada muda.",
+      "aprovado_por": "dono do sistema",
+      "aprovado_em": "2026-12-10",
+      "referencia": "docs/correcoes-php84.md#1-somar-dias-negativos",
+      "saida_esperada": {"retorno": "2028-01-30"}
     }
   ]
 }

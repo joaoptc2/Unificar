@@ -227,7 +227,7 @@ ob_start(); ?>
                 <div class="card-body text-muted small">Nenhum quadro.<?php if (core_can('boards.create')): ?> <a href="<?= plan_url('boards', ['action' => 'create']) ?>">Criar o primeiro</a>.<?php endif; ?></div>
             <?php else: ?>
             <ul class="list-group list-group-flush">
-                <?php foreach ($recentBoards as $b): $pct = $b['cards_total'] ? (int) round($b['cards_done'] / $b['cards_total'] * 100) : 0; ?>
+                <?php foreach ($recentBoards as $b): $pct = $b['cards_total'] ? (int) round($b['cards_done'] * 100 / $b['cards_total']) : 0; ?>
                     <li class="list-group-item">
                         <div class="d-flex justify-content-between align-items-center gap-2">
                             <a class="text-decoration-none fw-semibold text-truncate" href="<?= plan_url('boards', ['action' => 'view', 'id' => $b['id']]) ?>"><?= core_e($b['name']) ?></a>
