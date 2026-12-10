@@ -1,0 +1,944 @@
+# Ambiente de testes: guia para a TI
+
+**Versão para testes de 09/12/2026.** Este guia é para a **TI do hospital**:
+montar o ambiente, entregar os usuários aos testadores, zerar entre as
+rodadas e juntar os resultados. Os testadores (enfermagem, RH, CCIH/SESMT,
+manutenção, qualidade/documentos e TI) usam o
+[roteiro de testes](roteiro-de-testes/README.md), um arquivo por módulo.
+O que muda nesta versão está nas [notas da versão](notas-da-versao.md).
+
+Resumo em quatro linhas:
+
+1. O ambiente de testes é um portal igual ao da produção, com **outro banco,
+   outro endereço e nenhuma ligação com a produção**.
+2. O padrão é um banco **só com dados inventados** (opção A, seção 3). A
+   cópia anonimizada da produção é uma opção mais trabalhosa e com riscos
+   que o dono precisa aceitar (opção B, seção 4).
+3. Todos os usuários de teste entram com a senha **`Teste@2026`**, que só
+   existe no ambiente de testes (seção 8).
+4. Entre uma rodada e outra, o ambiente volta ao estado inicial com um
+   comando (seção 10).
+
+---
+
+## Sumário
+
+1. [O que é, e por que fica separado da produção](#1-o-que-é-e-por-que-fica-separado-da-produção)
+2. [Duas opções de dados](#2-duas-opções-de-dados)
+3. [Opção A: dados fictícios (padrão)](#3-opção-a-dados-fictícios-padrão)
+4. [Opção B: cópia anonimizada da produção](#4-opção-b-cópia-anonimizada-da-produção)
+5. [Publicar num VPS de testes](#5-publicar-num-vps-de-testes)
+6. [Moodle no ambiente de testes](#6-moodle-no-ambiente-de-testes)
+7. [E-mail no ambiente de testes](#7-e-mail-no-ambiente-de-testes)
+8. [Usuários de teste e o que cada perfil vê](#8-usuários-de-teste-e-o-que-cada-perfil-vê)
+9. [O que já vem semeado](#9-o-que-já-vem-semeado)
+10. [Zerar o ambiente entre rodadas](#10-zerar-o-ambiente-entre-rodadas)
+11. [Como os testadores relatam problemas e como a TI junta os resultados](#11-como-os-testadores-relatam-problemas-e-como-a-ti-junta-os-resultados)
+12. [Se algo der errado](#12-se-algo-der-errado)
+13. [Defeitos conhecidos (não são desta versão)](#13-defeitos-conhecidos-não-são-desta-versão)
+14. [Apêndice: catálogo do anonimizador](#apêndice-catálogo-do-anonimizador)
+
+---
+
+## 1. O que é, e por que fica separado da produção
+
+O ambiente de testes roda **o mesmo código** que vai para a produção, mas
+num banco próprio e num endereço próprio. Os testadores podem criar, editar,
+excluir e errar à vontade: nada do que fizerem lá chega ao portal de
+verdade.
+
+Ele fica separado por três motivos:
+
+- **LGPD.** O portal guarda dados de saúde (vacinas, atestados, a Busca
+  Fonada da CCIH) e de RH (CPF, nascimento, salário). Testar com esses dados
+  espalharia dado pessoal para mais pessoas e mais máquinas sem necessidade.
+  Por isso o padrão é um banco **sem nenhuma pessoa de verdade**.
+- **Segurança.** O ambiente de testes tem uma senha conhecida por todos os
+  testadores. Se ele falasse com o banco, o Moodle, o e-mail ou o backup da
+  produção, essa senha conhecida abriria portas de verdade.
+- **Tranquilidade para testar.** Um teste que apaga, reenvia senhas ou muda
+  permissões não pode correr o risco de atingir pessoas reais.
+
+**Regras que valem sempre**
+
+- A senha de teste é **`Teste@2026`** e só existe no ambiente de testes.
+  Nunca use uma senha da produção no ambiente de testes, nem a de teste na
+  produção.
+- O ambiente de testes **nunca** aponta para o banco, o Moodle, o servidor de
+  e-mail (SMTP), o bucket de backup ou o `config.php` da produção.
+- Os dois scripts deste guia **se recusam** a rodar no banco configurado no
+  `config.php` da máquina (o banco do próprio portal). A única exceção é
+  controlada: `--portal-de-testes`, só para um banco vazio ou criado pelo
+  próprio script (seção 5).
+- Os scripts são publicados junto com o código (pasta `scripts/`), então
+  também existem no servidor da produção. Lá eles recusam: o banco do
+  `config.php` da produção tem tabelas e não tem a marca do script.
+- Capturas de tela: no banco fictício não há dado real, então pode. Na
+  cópia anonimizada, só depois do `--aplicar` e da revisão da seção 4.5.
+  Nunca da produção.
+
+---
+
+## 2. Duas opções de dados
+
+| | **A. Dados fictícios** (padrão) | **B. Cópia anonimizada da produção** |
+|---|---|---|
+| Script | `scripts/ambiente-testes.php` | `scripts/anonimizar-copia.php` |
+| O que tem | Pessoas, documentos, chamados e casos inventados, montados para exercitar cada correção desta versão | A estrutura real (setores, documentos, equipamentos, layouts, catálogo de vacinas), com as pessoas trocadas por fictícias |
+| Dado pessoal | Nenhum | A cópia **continua sendo dado pessoal** pela LGPD (seção 4.6) |
+| Quem pode ver o banco | Qualquer pessoa da TI | Só a TI que montou; testadores só pela tela |
+| Trabalho | Um comando, ~3 segundos | Dump, restauração, marca, prévia, anonimização, revisão à mão |
+| Zerar entre rodadas | Um comando (seção 10) | Restaurar a cópia e anonimizar de novo |
+| Recomendação | **Use esta.** O roteiro de testes foi escrito para ela | Só se o teste precisar da estrutura real e o dono aceitar os riscos |
+
+---
+
+## 3. Opção A: dados fictícios (padrão)
+
+### 3.1 O que o script faz
+
+`php scripts/ambiente-testes.php <banco>`:
+
+- cria o banco pelo `scripts/banco-local.php` (esquema, módulos e migrações,
+  inclusive a 022);
+- grava logo no começo uma marca no próprio banco (no comentário do banco e
+  na chave `ambiente.testes` da tabela `settings`). É por essa marca que o
+  script reconhece depois um banco que ele mesmo criou;
+- semeia, **usando as regras do próprio sistema** (acesso padrão do
+  funcionário, presets de permissão, validade de vacina, meses de
+  calendário), um usuário por perfil, dez funcionários fictícios e os casos
+  das correções desta versão (seção 9);
+- deixa o envio de e-mail desligado no banco (`mail.enabled = 0` em
+  `settings`);
+- termina mostrando "Ambiente de testes pronto no banco ..." e a lista de
+  usuários. **Sem essa linha, o semeio não terminou** (seção 12).
+
+Os nomes são claramente inventados ("Ana Teste da Silva", "Paciente
+Fictício 01"), os CPFs seguem o padrão `000.000.0XX-XX` com dígitos
+verificadores válidos e os e-mails usam domínios que não entregam nada
+(`@teste.invalid`, `@sem-email.local`, `@moodle.local`).
+
+O script **recusa** (e não cria nem apaga nada) quando:
+
+- o banco é o do `config.php` (o do portal), sem `--portal-de-testes`;
+- o nome difere do banco do portal, ou de um banco que já existe, só nas
+  maiúsculas/minúsculas (no Linux seriam bancos diferentes e o esquema
+  falharia no meio);
+- o banco existe, tem tabelas e não foi criado por este script — com ou sem
+  `--recriar`;
+- o banco foi criado pelo script e falta `--recriar` (inclusive quando o
+  semeio anterior parou no meio).
+
+Um banco que existe **vazio** (criado pela TI, sem tabelas) é aceito.
+
+### 3.2 Num computador da TI
+
+Requisitos: PHP 8.3 ou 8.4 com `pdo_mysql`, `mbstring`, `curl`, `gd` e
+`intl`; MariaDB 10.11 ou 11.x rodando; o repositório na versão a testar.
+
+```bash
+cd Unificar
+# 1. Criar o banco de testes com os dados fictícios (~3 segundos).
+#    Rode SEM a variável UNIFICAR_DB_NAME no ambiente.
+#    Conexão: DB_HOST, DB_PORT, DB_USER, DB_PASS (as mesmas do
+#    scripts/banco-local.php); sem DB_HOST, usa o socket local como root.
+php scripts/ambiente-testes.php unificar_testes
+
+# 2. Servir o portal apontando para esse banco. O config.php de
+#    desenvolvimento lê o nome do banco da variável UNIFICAR_DB_NAME.
+UNIFICAR_DB_NAME=unificar_testes php -S 127.0.0.1:8080
+
+# 3. Abrir http://127.0.0.1:8080 e entrar com um usuário da seção 8.
+```
+
+Se o `config.php` da máquina tiver o nome do banco fixo, crie um config só
+para o teste: uma cópia do `config/config.example.php` com
+`db.name = 'unificar_testes'`, `mail.enabled = false` e
+`moodle.enabled = false`, apontada por
+`UNIFICAR_CONFIG=/caminho/config-testes.php php -S 127.0.0.1:8080`.
+
+**App novo (/app, a Intranet em TypeScript):** opcional. Siga o
+`webapp/README.md` (`pnpm dev`) com `DB_NAME=unificar_testes`. Os mesmos
+usuários e senhas valem lá.
+
+### 3.3 Conferência automática do ambiente
+
+A TI pode conferir quando quiser que o semeador, as telas e o anonimizador
+estão funcionando (leva cerca de 1 minuto; a última rodada, de 09/12/2026,
+terminou com `PASSOU: 176 ok, 0 falha(s)`):
+
+```bash
+php tests/ambiente/testar.php --banco=unificar_teste_ambiente --porta=18740
+```
+
+- A parte "navegador" abre e salva cada documento semeado no Chromium (com o
+  editor do app novo) e precisa do `webapp/` instalado
+  (`cd webapp && pnpm install --frozen-lockfile --offline`). Sem ele, o teste
+  **falha de propósito**. Para rodar só o resto:
+  `--so=semeador,tela,anonimizador`.
+- A parte "semeador" também semeia um banco "daqui a 200 dias", para conferir
+  que os dados continuam coerentes com o tempo. Para isso precisa do
+  `faketime` (`apt install faketime`); sem ele, essa conferência falha.
+- A saída não tem dado pessoal: pode ser enviada ao suporte.
+- A pasta `tests/` não vai para o servidor publicado: rode a conferência numa
+  máquina da TI com o repositório.
+
+---
+
+## 4. Opção B: cópia anonimizada da produção
+
+### 4.1 Quando faz sentido
+
+Só quando o teste depende da **estrutura real** e não dá para imitá-la com
+dados fictícios: por exemplo, conferir os layouts timbrados de verdade, a
+árvore real de setores e permissões, ou o volume real de documentos e
+equipamentos. Para conferir as correções desta versão, o banco fictício
+basta: o roteiro foi escrito para ele.
+
+Antes de começar, o dono precisa **aceitar por escrito os riscos da seção
+4.6**. Se não aceitar, fique com a opção A.
+
+### 4.2 Cuidados (valem do começo ao fim)
+
+- **Quem faz:** só a TI, numa máquina que os testadores ainda não acessam.
+- **Quem pode acessar o banco da cópia:** só a TI que a montou. Os
+  testadores usam **só a tela** do portal de testes; ninguém recebe dump,
+  planilha ou acesso direto ao banco.
+- **Onde fica:** a cópia **nunca** fica acessível fora do ambiente de
+  testes: nada de dump em e-mail, pendrive, notebook pessoal, nuvem pessoal
+  ou pasta compartilhada. O ambiente de testes com cópia anonimizada deve
+  ficar restrito à rede do hospital (seção 5, item 6).
+- **Quanto tempo:** só durante a rodada de testes. **No fim, apague** (seção
+  4.7).
+- **Backups do servidor de testes:** com a cópia anonimizada, desligue o
+  backup para fora (`RESTIC_REPOSITORY` vazio) ou use um repositório só de
+  testes, apagado no fim junto com a cópia.
+
+### 4.3 Passo a passo
+
+1. **Dump** da produção como no [`deploy/vps/README.md`](../deploy/vps/README.md#7-migração-do-banco),
+   §7: de servidor para servidor, nunca por e-mail, pendrive ou notebook
+   pessoal.
+2. **Restaurar com outro nome**, nunca o nome do banco do `config.php` do
+   ambiente de testes:
+   ```bash
+   mariadb -e "CREATE DATABASE unificar_copia CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+   zcat portal-*.sql.gz | mariadb --default-character-set=utf8mb4 unificar_copia
+   ```
+3. **Marcar como cópia** (passo humano, de propósito; o valor tem de ser o
+   nome do próprio banco, então uma marca que venha dentro de um dump
+   restaurado com outro nome não vale):
+   ```sql
+   INSERT INTO unificar_copia.settings (setting_key, setting_value)
+   VALUES ('ambiente.copia_anonimizavel', 'unificar_copia');
+   ```
+4. **Prévia** (só nomes de tabela e coluna e contagens, nenhum valor):
+   `php scripts/anonimizar-copia.php unificar_copia`.
+   Se aparecerem "tabelas fora do catálogo" (sobras de sistemas antigos),
+   decida: classificar no script ou apagar as linhas delas com
+   `--esvaziar-desconhecidas`. Uma coluna de texto nova numa tabela conhecida
+   faz o script recusar sempre: o catálogo tem de ser atualizado junto com o
+   código.
+5. **Anonimizar:** `php scripts/anonimizar-copia.php unificar_copia --aplicar`
+   (uma transação por tabela). Depois apague o dump: `shred -u portal-*.sql.gz`.
+   Se o `--aplicar` parar no meio, rodar de novo termina o serviço, mas as
+   tabelas já feitas ganham um segundo deslocamento de datas e as outras só
+   um: para datas coerentes, restaure a cópia e rode do zero.
+6. **Revisar à mão** (seção 4.5) antes de liberar.
+7. **Apontar** o `config.php` do ambiente de testes para `unificar_copia`
+   (e, com o /app publicado, o `DB_NAME` do `webapp.env`, seguido de
+   `provisionar.sh --somente webapp`).
+8. **Entrar:** `admin` (o primeiro administrador), `usuario<id>`,
+   `moodle<id>` ou, para funcionários, o **CPF fictício novo** (veja em RH >
+   Funcionários). A senha é `Teste@2026` em todas as contas que tinham senha
+   do portal; as contas sem senha do portal (só Moodle) continuam sem.
+   Os CPFs da cópia são fictícios, mesmo fora do padrão `000.000.0XX` do
+   banco fictício: o script os gera do número interno de cada pessoa
+   (`000.000.1XX` em diante para funcionários, `000.3XX.XXX` para
+   dependentes, `000.6XX.XXX` para candidatos; com mais de 899 funcionários
+   aparecem `000.001.XXX` e seguintes), sempre começando com 000 e com
+   dígitos verificadores válidos. O CPF verdadeiro de ninguém fica na cópia.
+
+### 4.4 O que o script trata
+
+A lista completa está no próprio script (`CATALOGO`, `TRATAMENTOS`,
+`REVISAR_A_MAO`, `CONFIG_MANTER`) e no [apêndice](#apêndice-catálogo-do-anonimizador).
+Em resumo:
+
+- **Dado pessoal vira fictício:** nomes, CPF, nascimento, e-mail, telefone,
+  endereço, número de conselho e foto; observações, mensagens, respostas,
+  comentários e o conteúdo de documentos e comunicados viram "[removido na
+  anonimização]"; lote e observações de vacina, pacientes e médicos da Busca
+  Fonada viram fictícios; títulos digitados de chamados, cartões do kanban,
+  vencimentos, documentos do funcionário e treinamentos viram "Registro
+  anonimizado <n>"; cargo e setor digitados nas contas ficam vazios;
+  caminhos de anexos ficam vazios; tokens de links públicos e de QR são
+  trocados; o segredo do 2FA é apagado; as senhas viram a de teste.
+- **Apagadas inteiras:** auditoria, tentativas de login, redefinições de
+  senha, notificações, fila e testes de e-mail, uso do assistente, mensagens
+  e anexos do chat (os canais ficam, renomeados), caixas de e-mail pessoais,
+  envios públicos de currículo, **todo o canal de denúncias**, **atestados,
+  advertências, elogios, pontuações (e resgates de brindes), histórico
+  salarial e assinaturas de documentos**.
+- **Quase-identificadores** (sem nome, CPF e nascimento, os colegas ainda
+  reconheceriam "o enfermeiro da CCIH admitido em 01/06/2016"):
+  - todas as datas de cada funcionário (admissão, desligamento, afastamento,
+    ASO, vacinas e sorologias, férias, escalas, vencimentos, treinamentos,
+    solicitações...) andam para trás o **mesmo** número de dias, sorteado por
+    pessoa entre 30 e 400. Os intervalos ficam (as regras de vacina
+    continuam testáveis), mas as datas não batem com as da produção: vacinas
+    e vencimentos podem aparecer mais atrasados do que estão de verdade;
+  - cargo + setor (juntos), gênero e tipo de contrato são embaralhados entre
+    os funcionários; escalas e o perfil da conta acompanham o setor novo;
+  - o vínculo conta ↔ funcionário é embaralhado (as permissões de uma conta
+    revelam o papel da pessoa, então a ficha ligada a ela passa a ser outra);
+  - o último acesso de cada conta também anda para trás;
+  - na Busca Fonada, as datas de cada cirurgia andam juntas 15 a 120 dias
+    para trás e o procedimento é sorteado do catálogo.
+
+  Os sorteios não ficam gravados em lugar nenhum. E nada na cópia anda junto
+  com o deslocamento tendo um valor que se calcula sem ele: o nascimento
+  fictício não anda; as datas que o sistema grava sozinho (cadastro e
+  alteração de cada linha) viram o dia da anonimização; a hora das datas
+  deslocadas vira 00:00; a marca `ambiente.anonimizado_em` guarda só o dia.
+  O teste automático (`tests/ambiente/testar.php`) faz o papel de um
+  atacante que só tem a cópia e o script e confere que nenhum desses
+  caminhos devolve uma data original.
+- **Configurações:** só ficam as chaves exatas conhecidas, sem segredo e sem
+  texto livre (marca, cores, backup agendado, limpeza, segurança...). Saem
+  SMTP, caixa IMAP, chave do assistente, os modelos de texto livre (e-mail,
+  aniversariantes, mensagens da tela de login e da página inicial, CSS) e
+  qualquer chave que a lista não cite. O e-mail fica desligado.
+- **Fica como está:** o que é estrutura ou institucional (setores,
+  categorias, equipamentos, layouts, catálogos de vacinas e procedimentos,
+  títulos de documentos) e os resultados de sorologia (ligados agora a datas
+  deslocadas e a uma pessoa sem nome, cargo, setor e gênero originais).
+
+### 4.5 O que o script não trata (revisar antes de liberar)
+
+1. **Texto livre que fica.** A prévia e o resultado listam cada coluna com
+   quantas linhas têm texto: títulos de documentos, cabeçalho, rodapé e capa
+   dos layouts ("Responsável técnico: Dr. ..."), planos, quadros,
+   formulários, grupos. Troque ali, pela tela, qualquer nome de pessoa ou de
+   paciente. A lista completa está no apêndice ("Texto livre que fica").
+2. **Fora do banco** (o script não alcança):
+   - `uploads/` e `storage/` da produção: **não copie**. Atestados,
+     documentos de funcionários, anexos do chat, fotos de OS e comprovantes
+     de vacina moram lá, e `storage/backups` tem dumps completos. No máximo
+     `uploads/branding` (logo) e `uploads/layouts` (papel timbrado);
+   - `config.php` e `/etc/unificar/webapp.env`: escreva novos (seção 5); a
+     chave do Moodle (`moodle.admin_token`), a senha do SMTP e a `app.key` da
+     produção não vão para o ambiente de testes;
+   - sessões: as do PHP ficam em arquivos do servidor e as do /app no Redis.
+     O servidor de testes tem os seus, vazios. Não copie
+     `/var/lib/php/sessions` nem o Redis da produção.
+
+### 4.6 Riscos que sobram (o dono precisa aceitar)
+
+- **O deslocamento das datas não torna a cópia anônima.** Ele atrapalha
+  reconhecer alguém navegando pela tela, mas quem tiver o banco e souber a
+  data verdadeira de um evento comum a muitas pessoas (o último dia da escala
+  do mês, uma turma de treinamento, o dia D da campanha de vacina) consegue
+  estimar o deslocamento delas com poucos dias de erro e, com ele, as datas
+  de admissão, vacinas e férias. Por isso a cópia continua sendo **dado
+  pessoal (LGPD)**: banco só para a TI, testadores só pela tela, nenhum dump
+  da cópia circulando.
+- A ordem dos números internos (id) segue a ordem de cadastro, em todas as
+  tabelas (linhas cadastradas em seguida costumam ser do mesmo dia).
+- As permissões, grupos e canais de cada conta continuam os da produção (a
+  ficha ligada a ela é que muda), e as datas ligadas às contas fora da ficha
+  (entrada em grupos, permissões concedidas, ciência de documentos, leitura
+  de comunicados) ficam como estão.
+- Os textos institucionais revisados à mão (seção 4.5) dependem dessa
+  revisão.
+
+Se o dono não aceitar, use só o banco fictício, que não tem nenhum desses
+riscos.
+
+### 4.7 No fim do teste: apagar
+
+1. Apagar o banco da cópia: `mariadb -e "DROP DATABASE unificar_copia"`
+   (confira o nome antes: nunca o banco da produção).
+2. Apagar o que tenha sobrado do dump (`shred -u`), os pacotes do backup
+   interno do servidor de testes (Administração > Backup, ou a pasta
+   `backups`) e o repositório de backup de testes, se houver.
+3. Voltar o `config.php` do ambiente de testes para o banco fictício (ou
+   desligar o servidor de testes).
+4. Registrar quando a cópia foi criada e apagada e quem teve acesso.
+
+---
+
+## 5. Publicar num VPS de testes
+
+Siga o [`deploy/vps/README.md`](../deploy/vps/README.md) num **VPS separado**
+(nunca o da produção), com estas diferenças:
+
+1. **§5 Provisionamento:** um `/etc/unificar/unificar.env` **próprio**:
+   - `DOMINIO` com um **endereço próprio de testes** (ex.:
+     `portal-testes.<domínio do hospital>`), com o DNS apontando para o VPS
+     de testes. Use um nome que deixe claro que é teste;
+   - `DB_NOME=unificar_testes`, uma senha de banco nova
+     (`openssl rand -base64 32`) e a chave SSH do deploy;
+   - **não** reaproveite segredos da produção (senha do banco, senha do
+     restic, chaves do bucket);
+   - backup para fora: deixe `RESTIC_REPOSITORY` vazio (o provisionamento
+     avisa que o backup para fora fica desligado) ou use um repositório só de
+     testes.
+2. **Certificado:** até o certbot rodar, o Nginx usa um certificado
+   provisório autoassinado (o navegador avisa). Com o DNS do endereço de
+   testes já apontando para o VPS, rode
+   `sudo ./provisionar.sh --somente certificado --certificado` (README §5 e
+   §9). Não use o certificado da produção.
+3. **§6 config.php:** aqui **não** comece pelo config da hospedagem. Escreva
+   um novo a partir do `config/config.example.php`:
+   - `app.key` **nova** (aleatória);
+   - `app.base_url` com o endereço de testes;
+   - `db.*` com os valores do `.env` de testes;
+   - `mail.enabled = false` (seção 7);
+   - `moodle.enabled = false`, ou o Moodle de homologação (seção 6), sem o
+     `moodle.admin_token` da produção;
+   - `cron_secret = ''`.
+4. **§7 Migração do banco:** no lugar de importar um dump, semeie o banco que
+   o `provisionar.sh` criou vazio (como root; o root entra no MariaDB pelo
+   socket):
+   ```bash
+   php8.4 /srv/unificar/portal/scripts/ambiente-testes.php unificar_testes --portal-de-testes
+   unificar-permissoes        # por garantia
+   ```
+   `--portal-de-testes` é a única forma de semear o banco que o `config.php`
+   do próprio portal usa, e só funciona se ele estiver **vazio** (recém-criado)
+   ou já tiver sido criado por este script. Num banco com dados que não veio
+   deste script (a produção, por exemplo), o script recusa, com ou sem a
+   opção.
+5. **§8 Primeiro deploy:** pule a cópia de `uploads/` e `storage/` da
+   hospedagem (o banco fictício não tem anexos). Se quiser a logo e o papel
+   timbrado reais, copie só `uploads/branding` e `uploads/layouts`.
+6. **Acesso:** o ambiente de testes não precisa ficar aberto para a internet
+   inteira. Se possível, restrinja ao IP de saída do hospital (`allow`/`deny`
+   no Nginx) ou ponha uma senha básica na frente. Com a cópia anonimizada
+   (opção B), isso é obrigatório.
+7. **§20 App novo (/app), se o piloto da Intranet for testado:** siga o
+   README (`WEBAPP_PUBLICAR=1` no `unificar.env`). O
+   `/etc/unificar/webapp.env` do VPS de testes é **gerado pelo
+   `provisionar.sh` do próprio VPS de testes** (segredos novos: senha do
+   banco do Node, senha do Redis, `SESSION_SECRET`). **Nunca copie o
+   `webapp.env` da produção.** Confira nele:
+   - `DB_NAME=unificar_testes` (o banco de testes);
+   - `MOODLE_ENABLED=0`, `MOODLE_URL=` vazio e `MOODLE_ADMIN_TOKEN=` vazio,
+     ou, para testar o login pelo Moodle, a URL e o token do **Moodle de
+     homologação** (seção 6), nunca os da produção;
+   - o /app não manda e-mail (não há configuração de e-mail no
+     `webapp.env`).
+
+   Depois de cada semeio com `--recriar`, rode
+   `sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp` (o
+   `DROP DATABASE` leva junto a visão `unificar_webapp_contas` de que o Node
+   precisa) e reinicie o `unificar-webapp`.
+
+Para publicar uma versão nova no VPS de testes, use o mesmo
+`unificar-publicar` da produção (README §11), apontando para o commit que vai
+ser testado.
+
+---
+
+## 6. Moodle no ambiente de testes
+
+Na produção, o login pelo Moodle **continua ligado** (decisão do dono:
+"O login do Moodle pode ficar ligado em produção"). No ambiente de testes, o
+cuidado é o contrário: ele nunca pode apontar para o Moodle da produção.
+
+O login pelo Moodle existe em dois lugares, e os dois têm de apontar para o
+mesmo lugar seguro: o portal PHP (bloco `moodle` do `config.php`) e o app
+novo /app (`MOODLE_ENABLED`, `MOODLE_URL`, `MOODLE_SERVICE` e
+`MOODLE_ADMIN_TOKEN` no `/etc/unificar/webapp.env`; localmente, no `.env` do
+`webapp/`).
+
+- **O padrão é o Moodle desligado** nos dois (`moodle.enabled = false` no
+  config; `MOODLE_ENABLED=0`, `MOODLE_URL=` e `MOODLE_ADMIN_TOKEN=` vazios no
+  `webapp.env`). O semeador avisa se o `config.php` da máquina estiver com o
+  Moodle ligado. A conta `aluno.moodle` existe para conferir como uma conta
+  "do Moodle" aparece (sem senha do portal) e a regra que impede vinculá-la a
+  um funcionário pelo CPF.
+- **Nunca** aponte o ambiente de testes para o Moodle da produção: quem
+  entrasse no ambiente de testes com a senha do Moodle estaria digitando a
+  senha real num servidor de testes.
+- **Para testar o login pelo Moodle:** use o **Moodle de homologação** do
+  hospital, se houver, com contas de teste; ou, **só num computador da TI**,
+  o Moodle falso:
+
+  ```bash
+  php -S 127.0.0.1:18741 tests/ambiente/moodle-falso.php
+  ```
+
+  e, no config do ambiente de testes:
+  `'moodle' => ['enabled' => true, 'url' => 'http://127.0.0.1:18741', 'service' => 'moodle_mobile_app', 'admin_token' => 'token-falso-admin', 'default_access' => [], 'link_label' => 'Moodle']`;
+  para o /app local, no `.env` do `webapp/`: `MOODLE_ENABLED=1`,
+  `MOODLE_URL=http://127.0.0.1:18741`, `MOODLE_ADMIN_TOKEN=token-falso-admin`.
+  Contas do Moodle falso (senha `Moodle@2026`): `aluno.moodle` (entra na
+  conta já semeada) e `novo.moodle` (o primeiro login cria a conta no
+  portal). O Moodle falso só responde pelo servidor embutido do PHP e não vai
+  para o VPS (a pasta `tests/` não é publicada).
+- **No VPS de testes**, ligar o Moodle no /app (só o de homologação) exige
+  rodar `provisionar.sh --somente webapp` depois de editar o `webapp.env`:
+  com o Moodle desligado, o serviço do Node não fala com nada fora da
+  máquina. O token de administrador é o do Moodle de homologação; o da
+  produção nunca vai para o ambiente de testes.
+
+---
+
+## 7. E-mail no ambiente de testes
+
+- O banco semeado já vem com `mail.enabled = 0` em `settings`, que vale sobre
+  o `config.php`, a menos que o config tenha `mail.lock = true`. Nesse caso,
+  desligue no próprio config (o semeador avisa).
+- Os e-mails dos dados fictícios são `@teste.invalid`, `@sem-email.local` ou
+  `@moodle.local`: domínios que não entregam nada.
+- O /app não manda e-mail (o `webapp.env` não tem configuração de e-mail).
+- **Nunca** configure o SMTP da produção no ambiente de testes. Para ver os
+  e-mails que o sistema mandaria, use um capturador local (por exemplo,
+  Mailpit em `127.0.0.1:1025`) como SMTP do ambiente de testes; a fila fica em
+  Administração > E-mail.
+
+---
+
+## 8. Usuários de teste e o que cada perfil vê
+
+Senha de todos os perfis abaixo: **`Teste@2026`** (sem troca obrigatória).
+
+| Login | Perfil | O que vê |
+|---|---|---|
+| `admin` | Administrador global | Tudo, inclusive a Administração (usuários, permissões, layouts, e-mail, backup, auditoria) |
+| `teste.rh` | RH (preset RH) | RH completo: funcionários, acessos (CPF + nascimento, reenvio da senha padrão), férias, escalas, agenda, vencimentos, treinamentos, vacinas, comunicados |
+| `teste.ccih` | CCIH/SESMT | Busca Fonada completa (preset CCIH) e, no RH, funcionários (consulta), vacinas (registrar, validar, catálogo) e atestados |
+| `teste.manutencao` | Manutenção (preset Gestor) | Painel, equipamentos, ordens de serviço, preventivas, calibração, estoque, técnicos, indicadores |
+| `teste.qualidade` | Qualidade/Documentos (preset Gestor + layouts) | Documentos controlados (aprovar, ciência), indicadores, planos de ação, setores, categorias e cadastro de layouts |
+| `teste.intranet.editor` | Intranet, editor | Criar, editar, publicar e exportar documentos da Intranet; histórico e restauração |
+| `teste.intranet.leitor` | Intranet, leitor | Lê e exporta os documentos da Intranet, **também os rascunhos** (comportamento de sempre, seção 13). Não abre o editor nem o histórico |
+| `teste.planejamento` | Planejamento (preset Gestor) | Planos, quadros kanban, diagramas, modelos |
+| `teste.enfermagem` | Enfermagem | Busca Fonada (operador: cadastrar cirurgias e registrar ligações) e, no RH, escalas e agenda (consulta) |
+| `teste.semacesso` | Sem acesso | Entra, mas não vê módulo nenhum: só o próprio Meu espaço, que todo usuário tem (para conferir o "sem permissão") |
+| `aluno.moodle` | Conta criada pelo Moodle | Sem senha do portal: só entra com o Moodle de testes ligado (seção 6) |
+
+Todos (menos `teste.semacesso`) estão também no grupo "Colaboradores
+(teste)": chat e leitura/ciência de documentos. As permissões são as de
+verdade do sistema, gravadas nos grupos "Teste: ..." a partir dos presets dos
+módulos (Administração > Permissões mostra tudo).
+
+**Funcionários com acesso padrão (login = CPF, com ou sem pontuação)**
+
+| Login (CPF fictício) | Funcionário(a) | Senha |
+|---|---|---|
+| `000.000.001-91` | Ana Teste da Silva (enfermagem) | `15031985` (nascimento), troca obrigatória no 1º acesso |
+| `000.000.003-53` | Carla Exemplo Lima (nasceu em 29/02) | `29021992`, troca obrigatória |
+| `000.000.007-87` | Gabriela Demo Alves (qualidade) | `31121991`, troca obrigatória |
+| `000.000.008-68` | Hugo Ficção Martins (afastado) | `04041979`, troca obrigatória |
+| `000.000.002-72` | Bruno Fictício Souza (manutenção) | `Teste@2026`, conta já ativa |
+| `000.000.009-49` | Íris Simulada Barros (desligada) | conta desativada: não entra |
+
+Diego, Elisa, Fábio e João não têm conta. O RH pode criar pela ficha, para
+testar o acesso padrão (o roteiro do RH usa o Fábio).
+
+**Atenção:** quem trocar a senha de uma conta fictícia muda o estado dela
+até a próxima vez que o ambiente for zerado (seção 10). Combine com os
+testadores quem usa quais contas de funcionário, para um não atrapalhar o
+outro.
+
+---
+
+## 9. O que já vem semeado
+
+| Onde | Caso | Quem entra |
+|---|---|---|
+| RH > Vacinas e ficha | Carla: tudo em dia · Diego: influenza e dT vencidas (atrasada) · Elisa: hepatite B com 2 doses (esquema incompleto) · **Fábio: hepatite B com 3 doses e sem anti-HBs → "sorologia pendente (colher a partir de dd/mm)", não "Em dia" (V7)** · Ana: comprovante de influenza aguardando validação | `teste.ccih`, `teste.rh` |
+| RH > Férias / Minha Área | Gabriela pediu férias começando em **29/02/2028**: o período aquisitivo começa em 28/02/2027 (não em 01/03). Para testar um pedido novo, entre como Gabriela e peça férias começando em **29/02/2032** (outro ano bissexto): o período gravado começa em **28/02/2031**. Pedir de novo 29/02/2028 é recusado ("Você já possui férias... nesse período"), porque esse pedido já existe. João tem férias já gozadas começando em 29/02/2024; as da Ana estão aprovadas para daqui a pouco mais de um mês | `teste.rh`, Gabriela |
+| Documentos | "POP — Higienização das mãos": validade **31/08** e revisão a cada 6 meses → próxima revisão em **28 ou 29/02**. Edite a validade para outro dia 31 e confira | `teste.qualidade` |
+| Documentos | Um alvará vencendo em 20 dias, um plano vencido, um protocolo aguardando aprovação | `teste.qualidade` |
+| RH > Treinamentos | NR-32 concluído em 31/08 com validade de 6 meses vence em 28/02 (ou 29/02) | `teste.rh` |
+| Manutenção | Chamados abertos nos dias **29, 30 e 31** dos últimos meses: o gráfico "OS por mês" do painel mostra 6 meses, sem repetir nem pular. Plano mensal com próxima data em **31/01**: "Executar" leva a próxima para 28/02 (não 03/03) | `teste.manutencao` |
+| Intranet | "Manual de boas-vindas": capa de um layout **com cabeçalho**; o cabeçalho não pode cobrir o título da capa (R68). Tem duas versões com textos diferentes, para comparar e restaurar no histórico | `teste.intranet.editor` |
+| Intranet e Documentos | "Cor e fundo no mesmo trecho": abra e salve sem mexer; não pode surgir versão nova no histórico (R31). Vale para todo documento semeado: eles já estão gravados como o editor grava (fonte Arial 11pt do layout), então o aviso tem de ser "Documento salvo (sem alterações de conteúdo)." (Intranet) ou "Documento atualizado com sucesso!" sem "Nova versão registrada." (Documentos). Documento novo nasce em Arial 11pt | `teste.intranet.editor`, `teste.qualidade` |
+| RH > Escalas e Agenda | Escalas 12x36 do mês atual e do próximo (inclui os dias 29 a 31); eventos de treinamento, reunião e vencimento | `teste.rh`, `teste.enfermagem` |
+| Comunicação (chat) | Canais Geral, Plantão da enfermagem, Manutenção e uma conversa direta | qualquer perfil com chat |
+| Planejamento | Plano de ação, quadro kanban e um fluxograma | `teste.planejamento` |
+| Busca Fonada (CCIH) | 7 cirurgias fictícias: no prazo sem contato, contato sem sinais, **sinais que viram "AVISAR CCIH"**, sinais no retorno de 60 dias (prótese), caso classificado e notificado, tentativa sem sucesso e uma cirurgia com prótese com os retornos de 60 e 90 dias feitos, classificada sem infecção | `teste.enfermagem`, `teste.ccih` |
+| Login | CPF + nascimento com troca obrigatória; CPF com pontuação; conta desativada; reenvio da senha padrão (RH > Acessos dos funcionários) | funcionários, `teste.rh` |
+| Meu espaço | Agenda pessoal (inclui o último dia do mês), notas, tarefas e uma solicitação entre perfis | `teste.rh`, `teste.qualidade` |
+
+As datas dos casos "relativos" (vacinas, chamados, escalas, férias da Ana)
+são calculadas no dia em que o banco é criado. Se o ambiente ficar parado
+muito tempo, zere-o antes da rodada seguinte.
+
+---
+
+## 10. Zerar o ambiente entre rodadas
+
+```bash
+# num computador da TI
+php scripts/ambiente-testes.php unificar_testes --recriar
+
+# no VPS de testes (o banco é o do portal)
+php8.4 /srv/unificar/portal/scripts/ambiente-testes.php unificar_testes --recriar --portal-de-testes
+sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp   # só se o /app estiver publicado
+sudo systemctl restart unificar-webapp                               # idem
+```
+
+- O resultado é sempre o mesmo (o teste automático confere), com as datas
+  relativas ao dia de hoje.
+- Todas as contas voltam ao estado da seção 8 e as sessões abertas caem (a
+  senha de cada conta é regravada, e o portal derruba a sessão anterior à
+  troca de senha). Avise os testadores antes.
+- Tudo o que os testadores cadastraram some. Antes de zerar, confira se
+  algum relato ainda precisa do dado para ser reproduzido.
+- O script só apaga um banco que ele mesmo criou.
+
+Sugestão de rotina: zerar **no começo de cada rodada** (um dia de testes, ou
+uma semana) e sempre que a TI publicar uma versão nova no ambiente de testes.
+
+---
+
+## 11. Como os testadores relatam problemas e como a TI junta os resultados
+
+### 11.1 O que o testador anota
+
+Cada caso do roteiro tem uma tabela "OK / Falhou / Observação". Quando algo
+não sai como o "Resultado esperado", o testador preenche o **modelo de relato
+de problema** do [índice do roteiro](roteiro-de-testes/README.md#modelo-de-relato-de-problema):
+
+- o **ID do caso** (ex.: RH-15) ou, fora do roteiro, a tela e o menu;
+- o **usuário de teste** com que entrou (ex.: `teste.ccih`);
+- **data e hora** aproximadas (para a TI achar no log);
+- o **navegador** (Chrome, Edge, Firefox) e se foi no computador ou no
+  celular;
+- os **passos** que fez, na ordem;
+- o que **esperava** e o que **aconteceu**, com a **mensagem exata** da tela;
+- se acontece **sempre** ou só às vezes.
+
+### 11.2 Capturas de tela sem dado real
+
+- No banco fictício, todos os nomes, CPFs e datas são inventados: pode
+  capturar a tela inteira.
+- Nunca digite dado real (seu nome, seu CPF, sua senha, dado de paciente) no
+  ambiente de testes, nem no campo de observação do roteiro. Se precisar de
+  um nome ou CPF, use os da seção 8.
+- Na cópia anonimizada (opção B), capture só depois da revisão da seção 4.5
+  e, na dúvida, recorte a parte da tela que importa.
+- Nunca capture a tela da produção para comparar.
+- A senha `Teste@2026` pode aparecer no relato: ela só vale no ambiente de
+  testes.
+
+### 11.3 Como a TI junta os resultados
+
+1. **Um lugar só para os relatos**, de acesso restrito à equipe de testes
+   (uma planilha compartilhada ou um formulário). Sugestão de colunas: ID do
+   relato, ID do caso, módulo, testador (o setor basta), usuário de teste,
+   data e hora, navegador, resumo, esperado, aconteceu, mensagem, captura,
+   classificação, situação.
+2. **Classificar cada relato** assim que chega:
+   - **defeito desta versão** (algo que o roteiro diz que mudou e não
+     mudou, ou que piorou);
+   - **defeito antigo** (já existia na produção);
+   - **defeito conhecido** (já listado na seção 13 ou nas
+     [notas da versão](notas-da-versao.md#6-limitações-e-riscos-conhecidos)):
+     não precisa ir adiante;
+   - **decisão a confirmar** (o sistema faz o que foi decidido por padrão,
+     mas o setor discorda: vai para a lista do
+     [índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste));
+   - **dúvida de uso** (não é defeito).
+3. **Reproduzir** os defeitos no ambiente de testes antes de passar adiante,
+   com os mesmos passos e o mesmo usuário. Se precisar do log, o
+   `storage/logs/php_errors.log` do ambiente de testes só tem dado fictício.
+4. **Contar por módulo**, no fim de cada rodada: casos executados, OK,
+   falhou, não executados, e os relatos por classificação. O índice do
+   roteiro tem a quantidade de casos de cada módulo.
+5. **Entregar ao dono** a lista de defeitos (com o ID do caso e os passos) e
+   a lista de decisões que os setores confirmaram ou contestaram, com quem
+   confirmou (o setor; o nome da pessoa não é necessário).
+6. Zerar o ambiente (seção 10) e começar a rodada seguinte.
+
+---
+
+## 12. Se algo der errado
+
+- **"Recusado: ... é o banco configurado em config.php":** está certo.
+  Escolha outro nome (ou, no VPS de testes, use `--portal-de-testes`).
+- **"Recusado: ... difere ... só nas maiúsculas/minúsculas":** escreva o nome
+  do banco exatamente como está no servidor (no Linux, `UNIFICAR_TESTES` e
+  `unificar_testes` são bancos diferentes, e criar um ao lado do outro falha
+  no meio).
+- **"Recusado: ... já existe ... e não foi criado por este script":** o banco
+  tem outra coisa; use outro nome. O script nunca apaga um banco que não
+  criou.
+- **O semeio parou no meio** (queda, Ctrl+C, erro): o semeio só terminou se a
+  última parte da saída mostra "Ambiente de testes pronto no banco ..." e a
+  lista de usuários. Sem isso, **não libere o portal para os testadores**:
+  rode de novo com `--recriar` (no VPS de testes, `--recriar
+  --portal-de-testes`). Rodar de novo sem `--recriar` recusa e diz "o semeio
+  anterior parou no meio ... não use este ambiente para testar". O banco pela
+  metade tem a marca do script desde a criação e é zerado. Se ainda assim
+  recusar (banco pela metade criado por uma versão anterior do script, que
+  gravava a marca só no fim), apague o banco e rode de novo:
+  `mariadb -e "DROP DATABASE unificar_testes"` (confira o nome antes: nunca o
+  banco da produção).
+- **O /app não abre depois de zerar:** rode `provisionar.sh --somente webapp`
+  e reinicie o `unificar-webapp` (seção 10).
+- **Página com erro no ambiente semeado:** rode `php tests/ambiente/testar.php`
+  numa máquina da TI e mande a saída para o suporte (ela não tem dado
+  pessoal), junto com o relato do testador.
+
+---
+
+## 13. Defeitos conhecidos (não são desta versão)
+
+Os testadores vão ver estes comportamentos. Eles já estão anotados e não
+precisam ser relatados de novo:
+
+- **Manutenção > Painel: "Técnicos Ativos" sempre 0.** O painel conta os
+  técnicos com a situação "active", que não existe no cadastro (as
+  situações são disponível, ocupado, de folga e inativo). No ambiente
+  aparece 0 com 2 técnicos cadastrados. O código é o mesmo da produção
+  (`modules/manutencao/pages/dashboard.php`); a correção (contar quem não
+  está inativo) fica para uma frente própria.
+- **Intranet: o leitor vê e abre rascunhos.** Quem tem só "ler" na Intranet
+  vê os rascunhos na lista e os abre para ver e imprimir (editor e histórico
+  dão "acesso negado"). É o comportamento de sempre; se o leitor deve ou não
+  ver rascunhos é decisão do dono.
+- **Layout sem fonte padrão.** Num layout sem fonte e tamanho padrão, o
+  editor escolhe para o documento a 1ª opção da lista (Arial 8pt): documento
+  novo nasce em 8pt e um documento antigo sem fonte gravada ganha uma versão
+  no 1º "Salvar". No ambiente de testes, os layouts já têm Arial 11pt; na
+  produção, a TI pode conferir em Administração > Layouts de documentos.
+- Os itens "o que ainda acontece" do editor e da impressão estão nas
+  [notas da versão](notas-da-versao.md#6-limitações-e-riscos-conhecidos)
+  (por exemplo, a versão a mais na primeira vez que um documento antigo é
+  aberto e salvo sem mexer).
+
+---
+
+## Apêndice: catálogo do anonimizador
+
+Gerado de `php scripts/anonimizar-copia.php --catalogo` em 09/12/2026 (a mesma
+lista que o script usa; se o script mudar, gere de novo).
+
+| Tabela | O que acontece | Colunas trocadas (regra) | Colunas que ficam |
+|---|---|---|---|
+| `audit_log` | apagada inteira | — (auditoria: ids de pessoas, detalhes e IP) | — |
+| `login_attempts` | apagada inteira | — (tentativas de login: logins e IPs) | — |
+| `password_resets` | apagada inteira | — (tokens de redefinição de senha) | — |
+| `notifications` | apagada inteira | — (notificações com nomes e mensagens) | — |
+| `mail_queue` | apagada inteira | — (fila de e-mail: destinatários e corpo das mensagens) | — |
+| `mail_tests` | apagada inteira | — (testes de e-mail: destinatários, IP e conversa SMTP) | — |
+| `ia_uso` | apagada inteira | — (uso do assistente por pessoa) | — |
+| `users` | reescrita | `name` (nome), `username` (login), `email` (email), `password_hash` (senha), `avatar` (arquivo), `phone` (telefone), `two_factor_secret` (segredo), `moodle_user_id` (id_moodle), `job_title` (nulo), `sector` (nulo) | — |
+| `user_groups` | fica (estrutura) | — | `name`, `description` |
+| `user_group_members` | fica (estrutura) | — | — |
+| `user_module_access` | fica (estrutura) | — | `module_slug`, `role` |
+| `permission_grants` | fica (estrutura) | — | `module_slug`, `perm_key` |
+| `modules` | fica (estrutura) | — | `slug`, `name`, `label`, `icon`, `custom_icon` |
+| `schema_migrations` | fica (estrutura) | — | `filename`, `notes` |
+| `settings` | reescrita | `setting_value` (config) | `setting_key` |
+| `brand_themes` | fica (estrutura) | — | `name`, `description`, `values_json` |
+| `intra_layouts` | fica (estrutura) | — | `name`, `description`, `page_size`, `header_html`, `footer_html`, `cover_html`, `custom_css`, `fonts`, `font_sizes`, `default_font`, `default_font_size`, `logo_path`, `background_path`, `cover_background_path` |
+| `chat_messages` | apagada inteira | — (mensagens do chat) | — |
+| `chat_message_attachments` | apagada inteira | — (anexos das mensagens) | — |
+| `chat_message_reactions` | apagada inteira | — (reações às mensagens apagadas) | — |
+| `chat_mentions` | apagada inteira | — (menções nas mensagens apagadas) | — |
+| `chat_bookmarks` | apagada inteira | — (favoritos de mensagens apagadas) | — |
+| `chat_polls` | apagada inteira | — (enquetes (perguntas livres)) | — |
+| `chat_poll_options` | apagada inteira | — (opções das enquetes apagadas) | — |
+| `chat_poll_votes` | apagada inteira | — (votos por pessoa) | — |
+| `chat_presence` | apagada inteira | — (status pessoal e último acesso) | — |
+| `chat_export_logs` | apagada inteira | — (exportações de conversas) | — |
+| `chat_tasks` | apagada inteira | — (recurso descontinuado (tarefas com texto livre)) | — |
+| `chat_task_assignees` | apagada inteira | — (recurso descontinuado) | — |
+| `chat_task_comments` | apagada inteira | — (recurso descontinuado (comentários)) | — |
+| `chat_meetings` | apagada inteira | — (recurso descontinuado (reuniões, links)) | — |
+| `chat_meeting_participants` | apagada inteira | — (recurso descontinuado) | — |
+| `chat_processes` | apagada inteira | — (recurso descontinuado) | — |
+| `chat_process_steps` | apagada inteira | — (recurso descontinuado) | — |
+| `chat_channels` | reescrita | `name` (canal_nome), `slug` (canal_slug), `description` (nulo), `topic` (nulo) | — |
+| `chat_channel_categories` | fica (estrutura) | — | `name` |
+| `chat_channel_members` | fica (estrutura) | — | — |
+| `chat_channel_favorites` | fica (estrutura) | — | — |
+| `chat_team_members` | fica (estrutura) | — | — |
+| `chat_custom_emojis` | reescrita | `image_path` (arquivo) | `name` |
+| `chat_settings` | reescrita | `value` (config) | `key` |
+| `chat_teams` | reescrita | `name` (equipe_nome), `slug` (equipe_slug), `description` (nulo) | `color` |
+| `doc_documents` | reescrita | `responsible` (nome), `observations` (texto), `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo) | `title`, `document_code`, `category`, `issuing_body`, `legal_basis`, `file_type`, `mime_type`, `font_family`, `font_size` |
+| `doc_document_versions` | reescrita | `file_name` (arquivo_nome), `file_path` (arquivo), `content_html` (html), `cover_html` (nulo), `notes` (texto) | `file_type`, `mime_type`, `font_family`, `font_size` |
+| `doc_document_history` | reescrita | `details` (nulo) | `event`, `from_status`, `to_status`, `summary` |
+| `doc_document_acknowledgments` | reescrita | `ip_address` (ip) | `document_status` |
+| `doc_document_categories` | fica (estrutura) | — | `name`, `description`, `icon` |
+| `doc_hospitals` | reescrita | `email` (email) | `name`, `cnpj`, `address`, `phone` |
+| `doc_sectors` | fica (estrutura) | — | `name`, `code`, `description` |
+| `doc_user_sectors` | fica (estrutura) | — | — |
+| `doc_system_settings` | reescrita | `setting_value` (config) | `setting_key` |
+| `doc_indicators` | fica (estrutura) | — | `name`, `unit`, `goal`, `variables`, `formula`, `benchmark_source`, `accreditation`, `template_slug`, `category`, `description` |
+| `doc_indicator_actions` | reescrita | `description` (texto), `root_cause` (texto), `verification` (texto), `responsible` (nome) | `title` |
+| `doc_indicator_data` | reescrita | `observations` (texto) | — |
+| `doc_indicator_data_values` | fica (estrutura) | — | — |
+| `doc_indicator_imports` | reescrita | `file_name` (arquivo_nome), `error_log` (texto) | — |
+| `doc_indicator_variables` | fica (estrutura) | — | `code`, `label`, `unit` |
+| `enf_cirurgias` | reescrita | `medico` (nome_medico), `paciente` (nome_paciente), `celular` (telefone), `email` (email), `observacoes` (texto), `responsavel_ccih` (nome), `procedimento` (procedimento) | `contato_resultado`, `contato60_resultado`, `contato90_resultado` |
+| `enf_medicos` | reescrita | `nome` (nome_medico) | — |
+| `enf_procedimentos` | fica (estrutura) | — | `nome` |
+| `enf_tentativas` | reescrita | `observacao` (texto) | `resultado` |
+| `intra_documents` | reescrita | `content_html` (html), `cover_html` (nulo), `public_token` (token) | `title`, `font_family`, `font_size` |
+| `intra_document_versions` | reescrita | `content_html` (html), `cover_html` (nulo), `note` (texto) | `title`, `font_family`, `font_size` |
+| `man_hospitals` | reescrita | `email` (email), `contact_person` (nome) | `name`, `cnpj`, `address`, `city`, `state`, `phone` |
+| `man_sectors` | fica (estrutura) | — | `name`, `description` |
+| `man_equipment_categories` | fica (estrutura) | — | `name`, `description` |
+| `man_equipment` | reescrita | `qr_token` (token), `deactivation_reason` (texto) | `code`, `asset_code`, `name`, `manufacturer`, `model`, `serial_number`, `description` |
+| `man_equipment_calibrations` | reescrita | `responsible_person` (nome), `certificate_path` (arquivo), `observations` (texto) | `responsible_body` |
+| `man_maintenance_plans` | fica (estrutura) | — | `title`, `description` |
+| `man_os_checklists` | fica (estrutura) | — | `title`, `items` |
+| `man_service_orders` | reescrita | `description` (texto), `solution` (texto), `observation` (texto), `photo_path` (arquivo), `signature_data` (nulo), `anonymous_token` (token), `tracking_token` (token), `title` (texto_curto) | `os_number`, `checklist_checked` |
+| `man_os_attachments` | reescrita | `file_path` (arquivo), `file_name` (arquivo_nome) | `type` |
+| `man_os_history` | reescrita | `user_name` (nome), `details` (texto) | `action` |
+| `man_os_parts` | fica (estrutura) | — | — |
+| `man_parts` | fica (estrutura) | — | `code`, `name`, `description`, `unit`, `supplier`, `location` |
+| `man_stock_movements` | reescrita | `reason` (texto) | — |
+| `man_technicians` | reescrita | `name` (nome), `phone` (telefone), `email` (email), `crea` (registro) | `specialty` |
+| `man_qr_locations` | reescrita | `token` (token) | `name`, `description` |
+| `man_cleaning_schedules` | fica (estrutura) | — | `title`, `checklist_items`, `instructions` |
+| `man_cleaning_executions` | reescrita | `executed_by_name` (nome), `photo_path` (arquivo), `signature_data` (nulo), `observation` (texto) | `checked_items` |
+| `man_inspection_routes` | fica (estrutura) | — | `title`, `description`, `locations` |
+| `man_inspection_executions` | reescrita | `executed_by_name` (nome), `results` (json_lista_vazia), `photo_path` (arquivo), `observation` (texto) | — |
+| `meu_email_contas` | apagada inteira | — (caixa de e-mail pessoal (o login é o e-mail da pessoa)) | — |
+| `meu_eventos` | reescrita | `titulo` (texto_curto), `descricao` (texto), `local` (nulo) | `cor` |
+| `meu_notas` | reescrita | `titulo` (texto_curto), `conteudo` (html) | `cor` |
+| `meu_tarefas` | reescrita | `titulo` (texto_curto), `detalhe` (texto) | `origem` |
+| `meu_solicitacoes` | reescrita | `titulo` (texto_curto), `mensagem` (texto), `resposta` (texto) | — |
+| `meu_formularios` | reescrita | `descricao` (texto) | `titulo` |
+| `meu_formulario_campos` | fica (estrutura) | — | `rotulo`, `opcoes`, `ajuda` |
+| `meu_formulario_respostas` | reescrita | `resposta` (texto) | — |
+| `plan_plans` | reescrita | `description` (texto) | `title`, `sector` |
+| `plan_plan_items` | reescrita | `description` (texto), `how_text` (texto), `responsible_name` (nome) | `title`, `where_text`, `indicator` |
+| `plan_boards` | reescrita | `description` (texto) | `name`, `labels` |
+| `plan_board_columns` | fica (estrutura) | — | `name`, `color` |
+| `plan_board_members` | fica (estrutura) | — | — |
+| `plan_board_cards` | reescrita | `description` (texto), `checklist` (nulo), `title` (texto_curto) | `labels`, `color` |
+| `plan_card_comments` | reescrita | `body` (texto) | — |
+| `plan_diagrams` | reescrita | `description` (texto), `data` (diagrama_vazio), `thumbnail_svg` (nulo) | `title` |
+| `plan_diagram_versions` | reescrita | `data` (diagrama_vazio), `note` (texto) | `title` |
+| `plan_templates` | fica (estrutura) | — | `name`, `description`, `icon`, `data` |
+| `rh_complaints` | apagada inteira | — (canal de denúncias: o conteúdo sai inteiro) | — |
+| `rh_complaint_messages` | apagada inteira | — (canal de denúncias: o conteúdo sai inteiro) | — |
+| `rh_public_submissions` | apagada inteira | — (envios públicos de currículo: IP e e-mail) | — |
+| `rh_employees` | reescrita | `full_name` (nome_funcionario), `cpf` (cpf_funcionario), `birth_date` (nascimento_adulto), `phone` (telefone), `email` (email), `address_street` (endereco), `address_number` (numero), `address_complement` (nulo), `address_neighborhood` (bairro), `address_city` (cidade), `address_state` (uf), `address_zip` (cep), `council_number` (registro), `photo` (arquivo), `notes` (texto) | `regional_council` |
+| `rh_user_profile` | fica (estrutura) | — | — |
+| `rh_employee_dependents` | reescrita | `full_name` (nome), `cpf` (cpf_dependente), `birth_date` (nascimento_dependente), `notes` (texto) | — |
+| `rh_employee_documents` | reescrita | `file_path` (arquivo), `file_original_name` (arquivo_nome), `notes` (texto), `title` (texto_curto) | — |
+| `rh_employee_records` | reescrita | `description` (texto), `old_value` (texto), `new_value` (texto) | — |
+| `rh_employee_scores` | apagada inteira | — (pontuações por pessoa (dado de RH; não servem a teste)) | — |
+| `rh_employee_compliments` | apagada inteira | — (elogios: quem elogiou, o quê e quando (dado de RH; não servem a teste)) | — |
+| `rh_employee_vaccines` | reescrita | `batch` (lote), `reason` (texto), `file_path` (arquivo), `file_original_name` (arquivo_nome), `notes` (texto) | `dose_label`, `manufacturer`, `result` |
+| `rh_vaccines` | fica (estrutura) | — | `key`, `name`, `target`, `schedule`, `dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`, `validity_rule`, `serology`, `notes`, `sources` |
+| `rh_vaccine_requests` | reescrita | `message` (texto), `employee_note` (texto) | — |
+| `rh_medical_certificates` | apagada inteira | — (atestados: data, dias, CID e médico (dado de saúde; não servem a teste)) | — |
+| `rh_salary_history` | apagada inteira | — (histórico salarial (não serve a teste)) | — |
+| `rh_warnings` | apagada inteira | — (advertências: tipo e data (dado disciplinar; não servem a teste)) | — |
+| `rh_digital_signatures` | apagada inteira | — (assinaturas de documentos pessoais: o que a pessoa assinou, quando, IP e navegador) | — |
+| `rh_candidates` | reescrita | `full_name` (nome), `email` (email), `phone` (telefone), `cpf` (cpf_candidato), `experience` (texto), `resume_path` (arquivo), `notes` (texto), `access_token` (token), `lgpd_consent_ip` (ip) | `area` |
+| `rh_candidate_progress` | reescrita | `notes` (texto) | — |
+| `rh_recruitment_jobs` | fica (estrutura) | — | `title`, `description`, `requirements` |
+| `rh_recruitment_steps` | fica (estrutura) | — | `name`, `description` |
+| `rh_departments` | fica (estrutura) | — | `name`, `description` |
+| `rh_job_positions` | fica (estrutura) | — | `title`, `description` |
+| `rh_announcements` | reescrita | `title` (texto_curto), `summary` (texto), `body` (texto), `body_html` (html), `image_path` (arquivo), `attachment_path` (arquivo), `attachment_name` (arquivo_nome) | — |
+| `rh_announcement_reads` | fica (estrutura) | — | — |
+| `rh_expirations` | reescrita | `description` (texto), `file_path` (arquivo), `title` (texto_curto) | — |
+| `rh_expiration_history` | reescrita | `notes` (texto) | — |
+| `rh_schedules` | reescrita | `title` (texto_curto), `description` (texto) | `color` |
+| `rh_shifts` | reescrita | `notes` (texto) | — |
+| `rh_shift_templates` | fica (estrutura) | — | `name`, `color` |
+| `rh_vacations` | reescrita | `notes` (texto) | — |
+| `rh_requests` | reescrita | `subject` (texto_curto), `body` (texto), `response` (texto) | — |
+| `rh_training_catalog` | fica (estrutura) | — | `title`, `description`, `category` |
+| `rh_training_records` | reescrita | `certificate_path` (arquivo), `notes` (texto), `title` (texto_curto) | — |
+| `rh_onboarding_templates` | fica (estrutura) | — | `name` |
+| `rh_onboarding_template_items` | fica (estrutura) | — | `title`, `description`, `responsible_role` |
+| `rh_onboarding_progress` | reescrita | `notes` (texto) | — |
+| `rh_rewards` | reescrita | `image_path` (arquivo) | `name`, `description` |
+| `rh_reward_redemptions` | apagada inteira | — (resgates de brindes pagos com as pontuações apagadas) | — |
+| `rh_surveys` | fica (estrutura) | — | `title`, `description` |
+| `rh_survey_questions` | fica (estrutura) | — | `question`, `options`, `help_text` |
+| `rh_survey_responses` | reescrita | `answer` (texto) | — |
+| `rh_survey_participations` | fica (estrutura) | — | — |
+
+**Regras:**
+
+- `nome`: nome trocado por 'Pessoa Fictícia <id>'
+- `nome_funcionario`: 'Funcionário Fictício <id>'
+- `nome_paciente`: 'Paciente Fictício <id>'
+- `nome_medico`: 'Médico Fictício <n>' (o mesmo nome vira o mesmo médico nas duas tabelas da CCIH)
+- `cpf_funcionario`: CPF fictício válido 000.XXX.XXX-XX (a partir de 000.000.1XX, longe do 000.000.0XX dos dados semeados: o padrão 000.000.0XX só tem 99 números; fictício do mesmo jeito, gerado do número interno)
+- `cpf_dependente`: CPF fictício válido 000.3XX.XXX-XX
+- `cpf_candidato`: CPF fictício válido 000.6XX.XXX-XX
+- `login`: conta de funcionário com login = CPF: o CPF fictício novo; administrador: 'admin' / 'admin<id>'; do Moodle: 'moodle<id>'; outras: 'usuario<id>'
+- `email`: '<prefixo><id>@teste.invalid' (domínio que não existe: nada é entregue)
+- `telefone`: '(00) 90000-<id>'
+- `texto`: '[removido na anonimização]'
+- `texto_curto`: rótulo genérico ('Registro anonimizado <id>')
+- `procedimento`: procedimento sorteado do catálogo da Busca Fonada (enf_procedimentos), com a mesma indicação de prótese
+- `html`: '<p>[conteúdo removido na anonimização]</p>'
+- `nulo`: NULL (vazio em coluna obrigatória)
+- `arquivo`: NULL, ou 'anonimizado/arquivo-removido' em coluna obrigatória
+- `arquivo_nome`: 'arquivo-removido'
+- `token`: novo valor aleatório (os links e QR da produção deixam de valer)
+- `ip`: NULL, ou '0.0.0.0' em coluna obrigatória
+- `senha`: hash da senha de teste (contas sem senha do portal continuam sem)
+- `segredo`: NULL (segredo do 2FA: a conta fica sem 2FA)
+- `registro`: 'REG-FICT-<id>' (número de conselho / CREA)
+- `endereco`: 'Rua Fictícia'
+- `numero`: '<id>'
+- `bairro`: 'Bairro Fictício'
+- `cidade`: 'Cidade Fictícia'
+- `uf`: 'SP'
+- `cep`: '00000-000'
+- `nascimento_adulto`: data fictícia entre 1970 e 2001, tirada do número interno (id); NÃO anda com o deslocamento da pessoa (andando, "data fictícia − data na cópia" entregava o deslocamento)
+- `nascimento_dependente`: data fictícia entre 2005 e 2020, tirada do número interno (id); NÃO anda com o deslocamento do funcionário
+- `salario`: valor fictício (1.500 a 6.375)
+- `id_moodle`: 900000 + id (continua "conta do Moodle", sem apontar para ninguém de lá)
+- `lote`: 'LOTE-ANON'
+- `json_lista_vazia`: '[]' (JSON com observações livres)
+- `diagrama_vazio`: diagrama vazio (os nós de um organograma têm nomes de pessoas)
+- `canal_nome`: 'Canal <id>'; o canal geral vira 'Geral' e as conversas diretas 'dm-<id>' (elas são achadas pelos membros, não pelo nome)
+- `canal_slug`: 'canal-<id>'; 'geral' fica (é o canal padrão em chat_settings); conversas diretas 'dm-<id>'
+- `equipe_nome`: 'Equipe <id>'
+- `equipe_slug`: 'equipe-<id>'
+- `config`: só ficam as chaves EXATAS de configuração conhecidas, sem segredo e sem texto livre (lista CONFIG_MANTER); o resto sai e o sistema volta ao padrão
+
+**Tratamentos dos quase-identificadores** (além das regras por coluna):
+
+- `datas_por_funcionario`: todas as datas de cada funcionário — a ficha (admissão, desligamento, afastamento, retorno, ASO...) e toda tabela com employee_id (vacinas e sorologias, férias, escalas, vencimentos, treinamentos, solicitações...), e as tabelas sem employee_id ligadas a uma delas por chave estrangeira (o histórico de renovação dos vencimentos) — andam para trás o mesmo número de dias, sorteado por pessoa (30 a 400): os intervalos ficam e nenhuma data fica igual à original; nas colunas com hora, a hora vira 00:00:00. Não andam: o nascimento fictício (regra própria) e as colunas de registro do sistema (registro_do_sistema)
+- `registro_do_sistema`: nas tabelas com datas deslocadas (ficha, tabelas do funcionário e as ligadas a elas, contas, cirurgias e tentativas), as colunas que o sistema grava sozinho — created_at, updated_at e toda coluna com DEFAULT CURRENT_TIMESTAMP ou ON UPDATE — viram o dia da anonimização (00:00:00), igual em todas as linhas: deslocadas com a pessoa, um cadastro em lote (a implantação) ou o ON UPDATE disparado pelas trocas daqui entregariam o deslocamento
+- `embaralhar_funcionarios`: cargo + setor + sigla do conselho (juntos), gênero e tipo de contrato são embaralhados entre os funcionários; as escalas e o perfil da conta acompanham o setor novo
+- `embaralhar_contas`: o vínculo conta ↔ funcionário é embaralhado (as permissões e os setores de documentos de uma conta revelam o papel da pessoa, então a ficha ligada a ela passa a ser outra); nas tabelas do funcionário, "quem fez" (created_by, approved_by...) vira a conta nova da própria pessoa quando era ela, ou fica vazio quando era outra
+- `datas_das_contas`: o último acesso de cada conta anda para trás um número de dias sorteado por conta (30 a 400), com a hora em 00:00:00; criação, alteração e troca de senha viram o dia da anonimização (registro_do_sistema)
+- `busca_fonada`: as datas de cada cirurgia (cirurgia, contatos de 30/60/90 dias, diagnóstico, tentativas de contato) andam para trás juntas, um número de dias sorteado por cirurgia (15 a 120); o procedimento é sorteado do catálogo; a numeração dos médicos fictícios é sorteada
+- `limite`: o deslocamento atrapalha reconhecer alguém pela tela, mas não torna a cópia anônima: quem tiver o banco e souber a data verdadeira de um evento comum a muitas pessoas (o fim da escala do mês, uma turma de treinamento, o dia D da campanha de vacina) estima o deslocamento delas com poucos dias de erro. A cópia continua sendo dado pessoal: banco só para a TI, testadores só pela tela
+
+**Texto livre que fica — revisar à mão antes de liberar a cópia** (a prévia mostra quantas linhas têm texto em cada uma):
+
+- `doc_documents.title`: título do documento (pode citar paciente ou funcionário)
+- `doc_indicator_actions.title`: título do plano de ação do indicador
+- `intra_documents.title`: título do documento da Intranet
+- `intra_document_versions.title`: título nas versões da Intranet
+- `intra_layouts.header_html`: cabeçalho do papel timbrado (pode citar o responsável técnico)
+- `intra_layouts.footer_html`: rodapé do papel timbrado
+- `intra_layouts.cover_html`: modelo de capa
+- `man_equipment.description`: descrição do equipamento
+- `man_maintenance_plans.title`: título do plano de manutenção
+- `man_maintenance_plans.description`: descrição do plano de manutenção
+- `meu_formularios.titulo`: título do formulário
+- `meu_formulario_campos.rotulo`: pergunta do formulário
+- `plan_plans.title`: título do plano
+- `plan_plan_items.title`: título da ação do plano
+- `plan_plan_items.where_text`: "onde" da ação do plano
+- `plan_boards.name`: nome do quadro kanban
+- `plan_diagrams.title`: título do diagrama
+- `plan_diagram_versions.title`: título nas versões do diagrama
+- `user_groups.name`: nome do grupo de permissões
+- `user_groups.description`: descrição do grupo de permissões
+
+**Configurações que ficam** (só estas chaves exatas; todas as outras saem e o sistema volta ao padrão): em `settings`, `brand.name`, `brand.short_name`, `brand.logo`, `brand.logo_light`, `brand.favicon`, `brand.login_bg`, `brand.primary`, `brand.accent`, `brand.topbar_style`, `brand.topbar_bg`, `brand.sidebar_bg`, `brand.sidebar_text`, `brand.body_bg`, `brand.font`, `brand.radius`, `brand.density`, `brand.sidebar_width`, `brand.topbar_height`, `brand.font_size`, `brand.shadow`, `brand.sidebar_mode`, `brand.success`, `brand.warning`, `brand.danger`, `brand.info`, `brand.theme_mode`, `brand.theme_toggle`, `brand.dark_body_bg`, `brand.dark_sidebar_bg`, `brand.dark_primary`, `brand.home_greeting`, `brand.home_layout`, `brand.home_columns`, `brand.home_show_desc`, `brand.home_show_icons`, `brand.home_message_tone`, `brand.login_layout`, `brand.login_card_width`, `brand.preset`, `brand.theme_id`, `backup.keep_daily`, `backup.keep_weekly`, `backup.keep_monthly`, `backup.max_mb`, `backup.schedule_enabled`, `backup.schedule_files`, `backup.schedule_hour`, `backup.schedule_minute`, `cleanup.enabled`, `cleanup.last_run_at`, `cleanup.last_run_count`, `cleanup.audit_days`, `cleanup.notifications_days`, `cleanup.mail_queue_days`, `cleanup.mail_tests_days`, `cleanup.login_attempts_days`, `cleanup.password_resets_days`, `cleanup.doc_history_days`, `cleanup.logs_days`, `cleanup.backup_tmp_days`, `chat.delete_window_seconds`, `chat.moderator_bypass_delete_window`, `cron.last_run_at`, `cron.sem_isolamento`, `default_hospital_id`, `org_name`, `enf.questionario_exige_todas`, `enf.resultados_encerram`, `ia.modelo`, `ia.teto_centavos`, `notifications.poll_active`, `notifications.poll_idle`, `security.force_https`, `security.hsts_seconds`, `security.hsts_subdomains`, `security.session_epoch`, `seguranca.docroot`, `restauracao.ambiente`, `ambiente.testes`, `ambiente.copia_anonimizavel`, `ambiente.anonimizado_em` e as chaves da identidade visual por unidade que casam com `/^brand\.unit\.\d+\.(name|short_name|logo|logo_light|favicon|primary|accent)$/`; em `chat_settings`, `max_upload_size`, `default_channel`, `delete_window_seconds`, `moderator_bypass`; em `doc_system_settings`, nenhuma.

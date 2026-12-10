@@ -1,0 +1,217 @@
+# Roteiro de testes: índice
+
+**Versão para testes de 09/12/2026.** Este roteiro é para os testadores do
+hospital (enfermagem, RH, CCIH/SESMT, manutenção, qualidade/documentos e
+TI). Não é preciso saber programar: cada caso diz com que usuário entrar, o
+que clicar e o que deve aparecer.
+
+- O que mudou nesta versão: [notas da versão](../notas-da-versao.md).
+- Como a TI monta e zera o ambiente: [guia do ambiente de testes](../ambiente-de-testes.md).
+
+## Índice
+
+São **308 casos** em 10 arquivos. Os **107** marcados com ★ conferem uma
+mudança desta versão.
+
+| Módulo | Arquivo | Casos | ★ | Quem testa | Usuários principais |
+|---|---|---:|---:|---|---|
+| Acesso e login | [acesso.md](acesso.md) | 34 | 12 | todos (um de cada setor) e a TI | `admin`, `teste.rh`, `teste.planejamento`, `teste.semacesso`, funcionários fictícios, `aluno.moodle` |
+| Administração | [administracao.md](administracao.md) | 30 | 10 | TI | `admin`, `teste.rh`, `teste.ccih`, `teste.enfermagem`, `teste.semacesso` |
+| RH (inclui vacinação, Minha Área e denúncia) | [rh.md](rh.md) | 50 | 23 | RH; CCIH/SESMT nas vacinas | `teste.rh`, `teste.ccih`, `teste.enfermagem`, Bruno, Gabriela |
+| Meu espaço | [meu.md](meu.md) | 19 | 1 | todos | `teste.rh`, `teste.qualidade`, `teste.semacesso`, Ana |
+| Enfermagem / CCIH (Busca Fonada) | [enfermagem.md](enfermagem.md) | 32 | 15 | enfermagem e CCIH | `teste.enfermagem`, `teste.ccih` |
+| Comunicação (chat) | [chat.md](chat.md) | 20 | 0 | todos | qualquer perfil com chat |
+| Documentos (qualidade) | [documentos.md](documentos.md) | 38 | 17 | qualidade | `teste.qualidade`, `teste.enfermagem`, Bruno, Ana |
+| Intranet (portal e app novo) | [intranet.md](intranet.md) | 40 | 15 | qualidade/comunicação | `teste.intranet.editor`, `teste.intranet.leitor`, `admin` |
+| Manutenção | [manutencao.md](manutencao.md) | 27 | 10 | manutenção | `teste.manutencao` |
+| Planejamento | [planejamento.md](planejamento.md) | 18 | 4 | qualidade/gestão | `teste.planejamento` |
+| **Total** | | **308** | **107** | | |
+
+A senha de todos os usuários `teste.*`, do `admin` e do Bruno é
+**`Teste@2026`**. Ela só existe no ambiente de testes. A lista completa de
+usuários, com o que cada perfil vê, está no
+[guia do ambiente, §8](../ambiente-de-testes.md#8-usuários-de-teste-e-o-que-cada-perfil-vê).
+
+## Como usar o roteiro
+
+1. **Pegue com a TI** o endereço do ambiente de testes e os arquivos do seu
+   módulo. Abra o ambiente no Chrome ou no Edge (se usar outro navegador,
+   anote qual).
+2. **Leia "Antes de começar"** do arquivo: lá estão as contas, os dados
+   fictícios e os cuidados daquele módulo.
+3. **Siga os casos na ordem do arquivo.** Cada caso tem:
+   - um **código** (por exemplo RH-15), que identifica o caso no relato;
+   - a **pré-condição** (com que usuário entrar e o que precisa existir);
+   - os **passos**, numerados, com os nomes dos botões e menus;
+   - o **resultado esperado**;
+   - nos casos com ★, o quadro **"Mudou nesta versão"**: como era antes, como
+     deve ser agora e como conferir;
+   - a tabela **OK / Falhou / Observação**.
+4. **Marque** OK se aconteceu o que está no resultado esperado, ou Falhou se
+   não aconteceu. Em Falhou, preencha o [modelo de relato](#modelo-de-relato-de-problema).
+5. **Casos "Não deve acontecer"** conferem que um perfil sem permissão **não**
+   consegue abrir uma tela (inclusive digitando o endereço). Aqui o "OK" é
+   ver a recusa.
+6. **Casos de decisão** (lista abaixo): além de OK ou Falhou, diga se o seu
+   setor concorda com o comportamento.
+
+**Cuidados**
+
+- **Só dados fictícios.** Todos os nomes, CPFs e datas do ambiente são
+  inventados (CPFs no formato `000.000.0XX-XX`). Não digite dado real de
+  ninguém (nome, CPF, nascimento, telefone, senha, paciente), nem na
+  observação. Para cadastrar alguém, use os dados que o caso indica.
+- **Nunca use a sua senha da produção** no ambiente de testes, nem a de teste
+  na produção.
+- **Casos que mudam dados** (trocar senha, reenviar a senha padrão, excluir)
+  deixam o ambiente diferente para os próximos casos. Para repetir do zero,
+  peça à TI para **zerar o ambiente**.
+- **Travas de 15 minutos:** os casos de tentativas erradas de senha
+  bloqueiam a conta por 15 minutos. Faça-os no fim da sessão, ou continue com
+  outros casos enquanto espera.
+- **Impressão:** quando o caso pede "Imprimir", use "Salvar como PDF" no
+  diálogo do navegador.
+- **Casos condicionais:** os casos do Moodle ligado (ACESSO-29 a ACESSO-32) e
+  do app novo (ACESSO-33, ACESSO-34 e INTNOVA-01 a INTNOVA-12) só valem se a
+  TI ligou o Moodle de testes ou publicou o app novo. Se não, marque "não
+  se aplica" na observação.
+
+### Contas fictícias usadas por mais de um arquivo
+
+Algumas contas de funcionário aparecem em vários roteiros. Quem troca a senha
+de uma delas (a troca obrigatória do primeiro acesso, por exemplo) muda a
+conta para todos. Combine na equipe quem usa cada conta e anote a senha nova
+na planilha da rodada (são contas fictícias, só do ambiente de testes).
+
+| Conta | Casos | Cuidado |
+|---|---|---|
+| Ana, `000.000.001-91` | ACESSO-07, ACESSO-09, CHAT-10, DOC-34, MEU-18 | ACESSO-07/09 fazem a troca obrigatória: os outros casos usam a senha nova |
+| Gabriela, `000.000.007-87` | ACESSO-10, RH-38, INTNOVA-11 | Idem |
+| Hugo, `000.000.008-68` | ACESSO-16, ACESSO-33, INTNOVA-11 | Idem |
+| Carla, `000.000.003-53` | ACESSO-11 | Trava por 15 minutos depois de 3 erros |
+| Bruno, `000.000.002-72` | ACESSO-26, RH-11, RH-37, CHAT-19, DOC-33, MAN-26 | ACESSO-26 e RH-11 voltam a senha dele para a data de nascimento: faça-os por último |
+
+## Ordem sugerida
+
+Uma rodada cabe em dois ou três dias. A TI zera o ambiente no começo de cada
+rodada.
+
+1. **TI, antes de todos:** zerar o ambiente, rodar a conferência automática
+   (`tests/ambiente/testar.php`), confirmar se o Moodle de testes e o app novo
+   estão ligados e distribuir as contas.
+2. **Todos, primeiro dia, início:** [acesso.md](acesso.md) até ACESSO-10 e de
+   ACESSO-16 a ACESSO-25 (entrada, primeiro acesso, perfil, sem permissão).
+   Cada setor faz com o seu usuário.
+3. **Por setor, em paralelo:**
+   - **TI:** [administracao.md](administracao.md);
+   - **RH:** [rh.md](rh.md) (menos RH-10 a RH-12) e [meu.md](meu.md);
+   - **CCIH/SESMT:** as vacinas de [rh.md](rh.md) (RH-14 a RH-27, RH-43,
+     RH-46) e a parte da CCIH de [enfermagem.md](enfermagem.md) (ENF-23,
+     ENF-27, ENF-28);
+   - **Enfermagem:** [enfermagem.md](enfermagem.md) e RH-45;
+   - **Qualidade/documentos:** [documentos.md](documentos.md),
+     [intranet.md](intranet.md) e [planejamento.md](planejamento.md);
+   - **Manutenção:** [manutencao.md](manutencao.md);
+   - **Todos, quando sobrar tempo:** [chat.md](chat.md) e os casos de celular
+     do próprio módulo.
+4. **Fim do primeiro dia:** as travas de 15 minutos (ACESSO-11 a ACESSO-15 e
+   ACESSO-21) e, se ligados, Moodle e app novo (ACESSO-28 a ACESSO-34).
+5. **Por último na rodada** (mudam as senhas de várias contas fictícias):
+   ACESSO-26 e o reenvio da senha padrão (RH-10 a RH-12). Avise os outros
+   testadores antes: quem estiver logado com uma conta de funcionário cai.
+6. **TI, no fim:** juntar os relatos ([guia, §11](../ambiente-de-testes.md#11-como-os-testadores-relatam-problemas-e-como-a-ti-junta-os-resultados))
+   e zerar o ambiente para a próxima rodada.
+
+## Decisões para confirmar durante o teste
+
+Onde havia mais de um caminho razoável, o sistema faz o mais conservador.
+Cada decisão abaixo precisa do aval de quem usa. Ao passar pelo caso
+indicado, o setor responde **"confirmo"** ou **"prefiro a alternativa"** (e
+por quê), no campo de observação ou no modelo de relato. O texto completo de
+cada decisão, com a alternativa, está nas
+[notas da versão, §7](../notas-da-versao.md#7-decisões-tomadas-por-padrão-precisam-do-aval-de-quem-usa).
+
+| Código | Decisão (o que o sistema faz) | Quem confirma | Onde aparece no roteiro |
+|---|---|---|---|
+| DP-01 | Anti-HBs reagente **antes do fim do esquema** continua deixando a hepatite B "Em dia" (V7) | CCIH/SESMT | RH-16 |
+| DP-02 | Anti-HBs obrigatório na hepatite B, colhido a partir de 30 dias da última dose (V7) | CCIH/SESMT | RH-15, RH-26, RH-43 |
+| DP-03 | Intervalos mínimos do PNI, tolerância de 4 dias (V10) | CCIH/SESMT | RH-19, RH-20 |
+| DP-04 | "Não respondedor" depois de 2 esquemas com anti-HBs não reagente (V14) | CCIH/SESMT | RH-27 |
+| DP-05 | Sorologia recusada em vacina sem "Sorologia associada" (V8) | CCIH/SESMT | RH-18 |
+| DP-06 | "Esquema anterior completo" é um registro próprio, um por vacina (V13) | CCIH/SESMT | RH-22 |
+| DP-07 | Validades de vacina já gravadas não são recalculadas (D2) | SESMT e RH | sem caso (só na produção) |
+| DP-08 | Questionário de 30 dias só com as 7 respostas (C9) | CCIH | ENF-11 |
+| DP-09 | Óbito, recusa e duplicado encerram a vigilância; "número incorreto" não (C11) | CCIH | ENF-15, ENF-16 |
+| DP-10 | Marco = cirurgia + 30, 60 ou 90 dias; segundo questionário substitui o primeiro (C10) | CCIH | ENF-13, ENF-14 |
+| DP-11 | Data da cirurgia até o fim do ano que vem; contatos entre a cirurgia e hoje (C12) | CCIH | ENF-05, ENF-17, ENF-18 |
+| DP-12 | Sinais no retorno de 60/90 dias dão alerta também sem prótese (C6) | CCIH | ENF-19, ENF-22 |
+| DP-13 | Prazo de 30 ou 90 dias não mudou (C14) | CCIH | sem caso (conferir na nota técnica vigente da ANVISA) |
+| DP-14 | **Data inválida forjada num campo opcional do RH grava vazio, sem aviso** | RH e TI | RH-06 e "Mudanças desta versão sem caso pela tela" de [rh.md](rh.md) |
+| DP-15 | Correção em lote das férias só mexe no que o portal calculou | RH | sem caso (só na produção) |
+| DP-16 | Nome de departamento: maiúsculas e minúsculas contam como o mesmo nome | RH | Administração > RH, aba Departamentos (sem caso próprio) |
+| DP-17 | Reenvio: quem executa e está na lista continua logado e troca a senha na hora | RH | sem caso (no ambiente, `teste.rh` não é funcionário) |
+| DP-18 | Reenvio, escopo padrão: só quem não tem a senha no formato atual | RH e TI | RH-10 |
+| DP-19 | **Reenvio: senhas `$2a$12$`/`$2b$12$` contam como custo 12 e ficam fora do escopo padrão** | TI e RH | sem caso (o ambiente não tem essas senhas) |
+| DP-20 | **Reenvio: contas com permissões amplas que não são administrador global entram** | RH e TI | RH-10 (prévia) |
+| DP-21 | Reenvio: administradores, desligados, afastados, login diferente do CPF e nascimento inválido sempre de fora | RH | RH-10, RH-11 (Hugo e Íris) |
+| DP-22 | Datas da manutenção só de 1900 a 2100 (D11) | Manutenção | MAN-05, MAN-10, MAN-15 |
+| DP-23 | Peça usada em OS não pode ser excluída (tirar de uso = Inativo) | Manutenção | MAN-18 |
+| DP-24 | **Validade de documento com ano de 1 a 1899 continua aceita** (só o ano 0 é recusado) | Qualidade | DOC-10 |
+| DP-25 | Meta, tolerância e referência externa ainda leem "1.000" como 1 | Qualidade | DOC-20 |
+| DP-26 | Ação cancelada sai do progresso do plano (P3) | Qualidade/gestão | PLAN-06 |
+| DP-27 | Texto da capa entre o cabeçalho e o rodapé; o que não couber fica cortado; layout de capa "degenerado" fica como antes (R68) | Qualidade | INT-04, DOC-16, PLAN-11, INTNOVA-05 |
+| DP-28 | Correção da faixa alta só quando sobram 4 cm de texto por folha | Qualidade | INT-28, INTNOVA-10 |
+| DP-29 | Documento antigo pode ganhar uma versão a mais na 1ª vez que é salvo sem mexer (R31) | Qualidade | DOC-11, INT-06 (os semeados já estão na forma nova) |
+| DP-30 | Dashboard de Documentos: números sem link para quem não tem a permissão | Qualidade | DOC-33 |
+| DP-31 | Leitor da Intranet vê e abre rascunhos (comportamento de sempre) | Qualidade e dono | INT-23 |
+| DP-32 | Login pelo Moodle: caracteres estendidos desligados; conta do Moodle com 11 dígitos não é recusada pelo portal | TI | ACESSO-31, ACESSO-32 |
+| DP-33 | Teto de 100 falhas por IP em 15 minutos, para medir (L8) | TI | ACESSO-13 |
+| DP-34 | Ficha de permissões muda só o que foi mexido; maiúsculas contam como iguais, acento não | TI | ADM-09 a ADM-12 |
+| DP-35 | Filtro do CSS da Aparência roda também ao servir | TI | ADM-17 |
+| DP-36 | Atributo do papel timbrado com variável perigosa sai sem aviso (D24) | TI | sem caso pela tela |
+| DP-37 | Sem CSP no papel do PHP nesta versão | TI | sem caso pela tela |
+| DP-38 | Gabarito da caracterização continua o do PHP 8.3 | TI | sem caso pela tela |
+| DP-39 | Cópia anonimizada da produção não é usada (riscos que o dono precisa aceitar) | dono | [guia, §4.6](../ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar) |
+
+## Modelo de relato de problema
+
+Copie, preencha e entregue à TI (na planilha ou no formulário da rodada). Um
+relato por problema.
+
+```text
+Código do caso: (ex.: RH-15; fora do roteiro, escreva a tela e o menu)
+Módulo:
+Setor de quem testou: (ex.: CCIH; o nome da pessoa não é necessário)
+Usuário de teste: (ex.: teste.ccih ou 000.000.002-72)
+Data e hora: (aproximadas)
+Navegador e aparelho: (Chrome, Edge ou Firefox; computador ou celular)
+
+O que fiz (passo a passo):
+1.
+2.
+3.
+
+O que esperava:
+
+O que aconteceu:
+
+Mensagem exata da tela: (copie o texto, com a pontuação)
+
+Acontece sempre? (sim / só às vezes / só uma vez)
+Captura de tela: (anexe; só do ambiente de testes)
+
+Se for um caso de decisão (DP-..): confirmo / prefiro a alternativa, porque:
+```
+
+Lembretes:
+
+- **Nada de dado real** no relato nem na captura: no ambiente de testes só
+  há dados fictícios; não digite o seu CPF, a sua senha nem dado de paciente.
+- **Nunca capture a tela da produção** para comparar.
+- A senha `Teste@2026` pode aparecer no relato: ela só vale no ambiente de
+  testes.
+- Se viu uma **versão a mais** no histórico de um documento, diga com que
+  navegador salvou e com qual abriu.
+- Antes de relatar, veja se o comportamento já está nas
+  [limitações conhecidas](../notas-da-versao.md#6-limitações-e-riscos-conhecidos)
+  ou nos [defeitos conhecidos](../ambiente-de-testes.md#13-defeitos-conhecidos-não-são-desta-versão).

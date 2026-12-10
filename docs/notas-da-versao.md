@@ -1,0 +1,703 @@
+# Notas da versão para testes (09/12/2026)
+
+**Para quem:** os testadores do hospital (o que muda na tela, seção 2), a TI
+(o que fazer antes, durante e depois de publicar, seções 3 a 8) e o dono (as
+decisões a confirmar, seção 7).
+
+**Desde quando:** a produção roda o código do commit `c9c8ac2` (o último
+antes da reescrita começar). O histórico confere: entre `c9c8ac2` e o início
+das correções (`2927dac`) nenhum arquivo PHP do portal mudou; só entraram a
+pasta `deploy/vps`, os testes de caracterização e o app novo em `webapp/`.
+Esta versão é a branch `claude/relaxed-wright-4l5lhq` (commits `c9c8ac2..HEAD`,
+seção 9).
+
+**Pedidos do dono que esta versão atende:**
+
+- 07/12/2026: "O login do Moodle pode ficar ligado em produção. Corrija
+  todos os erros de php."
+- 09/12/2026: "As senhas vamos reenviar, mantendo a mesma lógica de cpf e
+  data de nascimento. Corrija os erros achados, quero uma versão pronta para
+  testes."
+
+**Onde estão os detalhes:** o resumo técnico das correções está em
+[`correcoes-legado.md`](correcoes-legado.md); os passos de produção de cada
+área, nos `correcoes-*-producao.md`; o ambiente de testes, em
+[`ambiente-de-testes.md`](ambiente-de-testes.md); o roteiro dos testadores,
+em [`roteiro-de-testes/`](roteiro-de-testes/README.md).
+
+---
+
+## 1. Resumo
+
+- **52 comportamentos antigos que pareciam defeito foram corrigidos no
+  PHP** (login, permissões, datas, vacinação, CCIH, fórmulas e planejamento),
+  mais as falhas dos layouts e da Intranet achadas no piloto e os estouros de
+  mês ("31/08 + 6 meses" caindo em março).
+- **Editor e impressão de documentos:** abrir e salvar sem mexer não cria
+  mais versão à toa (R31); a capa com cabeçalho não esconde mais o título
+  (R68); link longo e cabeçalho alto não estragam mais a impressão.
+- **Defeitos achados percorrendo as telas com cada perfil de teste** (cartões
+  e menus que levavam a "Acesso negado", exclusão de peça que apagava o
+  histórico, nome de departamento repetido) também foram corrigidos.
+- **Reenvio da senha padrão** (CPF + data de nascimento, troca obrigatória
+  no 1º acesso): pronto para ser feito depois da publicação, com o RH
+  (seção 4).
+- **Login pelo Moodle continua ligado**, sem a falha que deixava alguém
+  entrar na conta de outra pessoa (seção 5).
+- **Ambiente de testes** com dados fictícios, um usuário por perfil e os
+  casos de cada correção já semeados, e um **roteiro de testes** com 308
+  casos em 10 arquivos.
+- **Uma migração nova** (022, só para a vacinação), nenhuma chave nova
+  obrigatória além das de login já documentadas.
+- **PHP 8.4** (a versão da produção) foi conferido nesta rodada: nenhum erro
+  causado pela versão; as diferenças achadas são do próprio PHP (seção 6.1).
+
+---
+
+## 2. O que muda para quem usa, por módulo
+
+Os códigos entre parênteses (L4, V7, R31...) levam à explicação técnica em
+[`correcoes-legado.md`](correcoes-legado.md#2-item-a-item). O roteiro marca
+com ★ os casos que conferem cada mudança.
+
+### 2.1 Entrada no portal e senha
+
+- A mensagem de erro é sempre "Credenciais inválidas.", também para conta
+  desativada e para conta de primeiro acesso: a tela não confirma mais se o
+  login existe ou se a senha estava certa (L1, L2, L10).
+- Usuário e e-mail da mesma pessoa contam juntos: 5 tentativas erradas no
+  total, depois 15 minutos de espera (L4). A conta com a senha padrão
+  (primeiro acesso) continua travando depois de 3 erros, como antes.
+- Os erros de uma pessoa não bloqueiam mais o hospital inteiro, que sai para
+  a internet por um IP só (L3, L8).
+- A troca da própria senha bloqueia depois de 5 palpites errados da senha
+  atual (L7).
+- Texto com dois-pontos no login é recusado, e ninguém consegue mais travar
+  a verificação em duas etapas de outra pessoa (L9).
+- O e-mail de uma pessoa não pode mais ser o usuário de outra (L5).
+
+### 2.2 Administração (TI)
+
+- **Permissões:** salvar a ficha de permissões não revoga mais, em
+  silêncio, o e-mail, as tarefas e as notas do Meu espaço; a ficha muda só o
+  que foi mexido e o aviso diz o que foi concedido e revogado (PM1).
+  Promover ou rebaixar um administrador vale na próxima tela, sem novo login
+  (PM7). Permissões gravadas fora do catálogo ou com maiúsculas passam a ser
+  tratadas do jeito certo (PM4 a PM6).
+- **Usuários:** usuário com dois-pontos ou igual ao e-mail de outra conta é
+  recusado (L5, L9).
+- **Aparência:** o filtro de segurança do CSS fecha disfarces de endereço
+  externo e avisa quando o CSS gravado é alterado.
+- **Layouts de documentos:** o CSS adicional e os nomes de fonte passam pelo
+  filtro de segurança ao gravar e ao imprimir (D3, D4); cabeçalho, rodapé e
+  capa são filtrados também na impressão (D5).
+- **Atualizações de banco:** a migração 022 aparece para aplicar (seção 3.1).
+
+### 2.3 RH
+
+- **Datas:** data impossível (31/02) é recusada em vez de virar outra data
+  em silêncio; ano com 2 dígitos ou antes de 1900 é recusado, e os campos
+  avisam já no navegador (D10, D11).
+- **Acessos dos funcionários:** novo botão "Reenviar a senha padrão (CPF +
+  nascimento)", com prévia, confirmação digitando `REENVIAR` e lista de quem
+  fica de fora (seção 4).
+- **RH × Moodle:** uma conta criada pelo Moodle com o CPF de um funcionário
+  não é mais ligada sozinha a ele quando o RH cria o acesso (L6).
+- **Férias:** gozo começando em 29/02 pedido pelo Meu espaço grava o período
+  aquisitivo começando em 28/02, e não em 01/03.
+- **Painel do RH:** o gráfico de vencimentos dos próximos 6 meses não repete
+  nem pula mês nos dias 29 a 31.
+- **Treinamentos e agenda:** 31/08 + 6 meses dá 28 ou 29/02 (antes, 02/03); o
+  evento "Vencimento" na agenda não dá mais erro.
+- **Escala mensal:** o mês só aceita ano de 4 dígitos a partir de 1900.
+- **Comunicados:** o editor de texto ganhou as mesmas correções da seção 2.8.
+- **Menu e cartão RH:** quem tem permissões do RH mas não o Dashboard nem a
+  Minha Área (a CCIH com as vacinas, a enfermagem com escalas e agenda) clicava
+  em "RH" e caía em "Acesso negado". Agora o RH abre na primeira tela do menu
+  que a pessoa pode ver (achado na navegação por perfil).
+- **Ficha do funcionário:** o botão "Usuário na administração central" só
+  aparece para o administrador global (antes aparecia para o RH e levava a
+  "Acesso negado").
+- **Departamentos:** criar ou renomear para um nome que já existe mostra "Já
+  existe um departamento com este nome." em vez de "Erro interno";
+  maiúsculas e minúsculas contam como o mesmo nome. Renomear deixando o nome
+  vazio mostra "Nome é obrigatório.".
+- **Agenda do RH:** a página não pede mais um arquivo inexistente ao CDN (era
+  um erro escondido a cada abertura, sem efeito visível).
+
+### 2.4 Vacinação (RH, CCIH e SESMT)
+
+- A 3ª dose de hepatite B e de HPV segue o calendário por dose do catálogo
+  (hepatite B: 0, 30 e 180 dias; HPV: 0, 60 e 180) (V1).
+- Dose registrada como "3ª" sem as anteriores ganha a data da próxima, com um
+  aviso para registrar as anteriores (V2).
+- **Hepatite B com 3 doses só fica "Em dia" com o anti-HBs reagente.** Sem
+  ele, aparece "sorologia pendente (colher a partir de dd/mm)" (V7).
+- Sorologia só conta na vacina com "Sorologia associada"; nas outras, a ficha
+  recusa (V8). O resultado da sorologia passou a ser obrigatório (V9).
+- Dose aplicada mais de 4 dias antes do intervalo mínimo não conta e precisa
+  ser repetida (V10).
+- Novo registro "Esquema anterior completo (sem datas)", para a dT da
+  infância (V13), e novo estado "Não respondedor (suscetível)" depois de 2
+  esquemas com anti-HBs não reagente (V14).
+- Validade de dose de 29/02/2028 + 12 meses dá 28/02/2029 (D2); dose com data
+  inválida mostra "Data da última dose inválida: corrija o registro." (D6).
+
+### 2.5 Meu espaço
+
+- As permissões do Meu espaço não somem mais quando a TI salva a ficha de
+  permissões (PM1, do lado de quem usa).
+- Notas: salvar uma nota antiga com cor fora da paleta não deixa mais aviso
+  no log do servidor (sem efeito na tela).
+
+### 2.6 Enfermagem / CCIH (Busca Fonada)
+
+- Vermelhidão, dor ou antibiótico informados sozinhos contam para o alerta
+  (C1); sinais relatados no retorno de 60 ou 90 dias viram **AVISAR CCIH**
+  (C6).
+- O retorno de 60/90 dias só fica "Realizado" quando alguém falou com o
+  paciente (C7); a tentativa não aceita mais "Atendeu" nem "WhatsApp" (C8).
+- O questionário de 30 dias só é salvo com as 7 respostas (C9, configurável).
+- Contato antes do 30º dia vale para o alerta, mas não encerra a vigilância
+  (C10).
+- Novo estado "Encerrado" para óbito, recusa e cadastro duplicado; óbito vira
+  **AVISAR CCIH** (C11).
+- Datas com ano errado, antes da cirurgia ou no futuro são recusadas (C12,
+  C13); o relatório conta os relatos de sinais mesmo sem data de contato (C4).
+
+### 2.7 Documentos (qualidade)
+
+- **Próxima revisão:** validade 31/08 + 6 meses dá 28 ou 29/02 (antes,
+  02/03); validade do ano 0 é recusada ("Data de validade inválida.").
+- **Fórmulas dos indicadores:** contas com sinal negativo corretas (F1);
+  número com dois separadores, função sem parênteses, "* 1.000" (separador de
+  milhar) e fórmula sem sentido são recusados com mensagem clara (F2, F3, F6,
+  F11); raiz de negativo e caractere especial ganham mensagem clara (F5, F9);
+  a prévia calcula igual ao servidor (F10); "Divisão por zero" falso some
+  (F8).
+- **Lançamento e importação:** "12.500" não vale mais 12,5: é recusado com
+  orientação; "1.250,5" vale 1250,5 (F7).
+- **Dashboard:** para quem não tem a permissão de indicadores ou de planos de
+  ação (todo funcionário com o acesso padrão), os cartões **Indicadores** e
+  **Ações abertas** e os nomes dos indicadores fora da meta continuam
+  mostrando os números, mas sem link (antes levavam a "Acesso negado").
+- O editor e a impressão ganharam as correções das seções 2.8 e 2.9.
+
+### 2.8 Editor de documentos (Intranet, Documentos e Comunicados do RH)
+
+- **Abrir um documento e salvar sem mudar nada não cria mais uma "versão
+  nova" no histórico** (R31). Acontecia com texto colado do Google Docs e com
+  texto formatado pela barra em certas ordens (por exemplo, cor no texto todo
+  e depois tamanho só na primeira palavra).
+- Escolher negrito, uma cor ou um tamanho **sem selecionar nada** e salvar
+  logo em seguida não deixa mais um espaço a mais no texto nem cria versão na
+  próxima abertura (o defeito existia na produção).
+- Com Times New Roman, Courier New, Segoe UI ou Trebuchet MS, pintar ou
+  formatar uma palavra não tira mais a fonte do resto do parágrafo (D22); e
+  reabrir um documento nessas fontes não perde mais a fonte.
+- A barra do editor fica no alto da folha e não cobre mais a primeira linha
+  (D21).
+- As listas de fonte e de tamanho da barra começam por **Padrão** (a fonte e
+  o tamanho do documento), marcada onde o trecho não tem formato próprio;
+  antes o tamanho mostrava "8pt" com o texto em 11pt. Escolher "Padrão" tira
+  o formato do trecho.
+- Cada botão, lista e cor da barra tem nome em português para o leitor de
+  tela; os títulos aparecem como "Título 1" a "Título 4" (antes "Heading
+  1..4") e a caixa de link está em português.
+- Para gravar sempre o mesmo HTML que a abertura monta, o salvar faz agora
+  uma conta a mais no navegador. Nos documentos de uso comum (até algumas
+  centenas de parágrafos) isso fica abaixo de meio segundo; num documento
+  muito grande (2.000 parágrafos formatados), a página fica parada cerca de
+  1,3 s ao salvar.
+
+### 2.9 Impressão e PDF (Intranet, Documentos e Planejamento)
+
+- **Capa com cabeçalho ou rodapé** (R68): o título da capa ficava embaixo do
+  cabeçalho. Agora o texto da capa começa logo abaixo do cabeçalho e termina
+  acima do rodapé. Na prática o texto da capa desce um pouco (no layout
+  "Padrão A4 (retrato)", 22 mm) e uma capa muito cheia pode perder as últimas
+  linhas no pé. Capas sem cabeçalho nem rodapé não mudam. O plano impresso
+  "Com capa" do Planejamento segue a mesma regra. Nada muda nos documentos
+  gravados: só a impressão. Exceção: num layout de capa com margens,
+  cabeçalho e rodapé tão altos que quase não sobra folha (menos de 4 cm), a
+  capa fica como antes.
+- **Link ou palavra longa** (endereço do SEI, código sem espaço): quebra no
+  fim da linha. Antes alargava a folha e cortava o fim de todas as linhas.
+- **Layout com margem + cabeçalho (ou rodapé) muito altos** (mais de ¼ da
+  página): da 2ª folha em diante o texto não fica mais por baixo do
+  cabeçalho. Cabe menos texto por folha e o documento pode ganhar folhas.
+- **Segurança:** um link ou estilo do papel timbrado montado com uma
+  variável (`{{titulo}}`, `{{autor}}`...) não aceita mais valores perigosos
+  (o link fica sem destino); estilos com `image-set()` ou `data:` em texto
+  colado de fora são removidos (D24, D25). Quem usa o editor normalmente não
+  percebe diferença.
+
+### 2.10 Intranet
+
+- Tudo das seções 2.8 e 2.9.
+- Dois salvamentos ao mesmo tempo (duas abas) viram duas versões, sem erro
+  (D8).
+- Restaurar uma versão cujo layout foi excluído não dá mais erro nem trava o
+  documento: cai no layout padrão (D9).
+
+### 2.11 Manutenção
+
+- **Planos:** plano mensal em 31/01 vai para 28/02 (antes, 03/03, e fevereiro
+  ficava sem OS), no botão "Executar" e no cron (D1). "Executar" um plano sem
+  data válida não cria mais uma OS a cada clique (D9).
+- **Datas:** ano fora de 1900 a 2100 é recusado (D11).
+- **Painel e Indicadores:** o gráfico "OS por mês" e a tabela dos últimos 6
+  meses não repetem nem pulam mês nos dias 29 a 31.
+- **Estoque:** excluir uma peça já usada em OS apagava as entradas e saídas
+  dela e depois falhava ("Não foi possível concluir a operação."). Agora a
+  exclusão é recusada antes, com o motivo: "Esta peça já foi usada em ordens
+  de serviço e não pode ser excluída. Para tirá-la de uso, edite a peça e
+  mude a situação para Inativo." A peça sem uso sai junto com as
+  movimentações, de uma vez.
+
+### 2.12 Planejamento
+
+- Ação dentro de objetivo cancelado (e a própria ação cancelada) sai da conta
+  do progresso (P3); ação dentro de outra ação conta uma vez só (P4); ação
+  dentro de objetivo ou meta concluídos vale 100% (P5).
+- A capa do plano impresso segue a regra da capa da seção 2.9.
+
+### 2.13 Comunicação (chat)
+
+Não mudou nesta versão. O roteiro tem casos de uso do dia a dia e de
+permissões.
+
+### 2.14 App novo (piloto da Intranet, em /app)
+
+O app novo é **opcional** e só aparece se a TI o publicar (no ambiente de
+testes, só se o piloto for testado). Ele mostra a mesma Intranet, no mesmo
+banco: um documento criado num lado abre no outro. Desta versão:
+
+- as mesmas correções do editor (R31) e da capa (R68) do portal, com a mesma
+  saída nos dois lados;
+- o aviso do cadastro de layouts sobre margens e cabeçalhos altos só aparece
+  quando sobra menos de 4 cm para o texto em cada folha;
+- documentos com imagens grandes embutidas no cabeçalho do layout abrem mais
+  rápido a partir da segunda visualização.
+
+---
+
+## 3. O que muda para a TI
+
+### 3.1 Migração nova
+
+Só uma: [`sql/migrations/022_rh_vacinas_calendario_sorologia.sql`](../sql/migrations/022_rh_vacinas_calendario_sorologia.sql),
+depois da 021. Acrescenta ao catálogo de vacinas o calendário por dose e a
+sorologia obrigatória e o tipo de registro `esquema_previo`; preenche só a
+hepatite B e o HPV do catálogo, se ainda não configurados. **Não apaga nem
+reescreve registro de funcionário** e pode ser repetida. Aplicar logo depois
+de publicar o código (Administração > Atualizações de banco, ou
+`php scripts/migrate.php`). Detalhes em
+[`correcoes-legado.md`, §3](correcoes-legado.md#3-migração-nova-e-ordem) e
+[vacinação, §3](correcoes-vacinacao-producao.md#3-publicar).
+
+### 3.2 Configurações novas
+
+Nenhuma é obrigatória (sem nada configurado valem os padrões). As do login
+precisam ter **o mesmo valor** no `config.php` (PHP) e no `webapp.env` (app
+novo), porque as duas telas contam na mesma tabela:
+
+| Onde | Chave | Padrão | Para que serve |
+|---|---|---|---|
+| `config.php` (`security`) / `webapp.env` | `login_max_attempts_ip` / `LOGIN_MAX_ATTEMPTS_IP` | `100` | Teto de falhas por IP em 15 min (L8); alto de propósito no começo, para medir |
+| `config.php` (`security`) / `webapp.env` | `login_ip_exempt` / `LOGIN_IP_EXEMPT` | vazio | IPs isentos do teto do IP (o limite por conta continua) |
+| `config.php` (`moodle`) / `webapp.env` | `extended_username_chars` / `MOODLE_EXTENDED_USERNAME_CHARS` | desligado | Igual ao `extendedusernamechars` do Moodle de produção (L4) |
+| tabela `settings` | `enf.questionario_exige_todas` | `1` | Questionário de 30 dias só com as 7 respostas (C9) |
+| tabela `settings` | `enf.resultados_encerram` | `faleceu,recusou,duplicado` | Resultados que encerram a vigilância (C11) |
+| catálogo de vacinas (tela) | calendário por dose e "Sorologia pós-vacinal obrigatória" | hepatite B e HPV preenchidos pela 022 | V1, V7, V10, V14 |
+
+A lista completa, com os valores fixos do código, está em
+[`correcoes-legado.md`, §4](correcoes-legado.md#4-configurações-novas-e-padrões).
+O ambiente de testes não cria configuração nova: usa as chaves que já existem
+(`mail.enabled` no banco, `moodle.*` no config).
+
+### 3.3 Scripts e consultas novos
+
+Todos os scripts que gravam **só gravam com `--aplicar`**; as consultas SQL são
+somente leitura, menos os dois arquivos de correção em lote, que só gravam com
+`COMMIT` digitado.
+
+| Arquivo | Para que serve |
+|---|---|
+| `scripts/senhas-reenviar.php` | Reenvio da senha padrão em massa (seção 4); obrigatório acima de 800 contas |
+| `scripts/permissoes-revisar.php` | Revisão das permissões antes e depois de publicar |
+| `scripts/vacinas-revisar.php` | Revisão da vacinação depois da migração 022 |
+| `scripts/indicadores-recalcular.php`, `scripts/planejamento-recalcular.php` | Auditoria das fórmulas e recálculo dos lançamentos e do progresso |
+| `scripts/layouts-css-filtrado.php` | Lista exata dos layouts cujo CSS o filtro novo muda |
+| `scripts/ambiente-testes.php` | Banco de testes com dados fictícios ([guia, §3](ambiente-de-testes.md#3-opção-a-dados-fictícios-padrão)) |
+| `scripts/anonimizar-copia.php` | Cópia anonimizada da produção para testes ([guia, §4](ambiente-de-testes.md#4-opção-b-cópia-anonimizada-da-produção)); recusa o banco do portal e banco sem a marca de cópia |
+| `sql/consultas/*-producao.sql` | Consultas somente leitura por área (login, permissões, datas, CCIH, vacinação, fórmulas, layouts e, desta versão, `papel-producao.sql`) |
+| `sql/consultas/datas-corrigir-revisao-documentos.sql`, `datas-corrigir-periodo-ferias.sql` | Correção opcional, em lote, do que foi gravado com o estouro de mês (só com `COMMIT` digitado, backup antes) |
+
+### 3.4 Antes de publicar
+
+Tudo é leitura. O passo a passo, com os blocos de cada consulta, está em
+[`correcoes-legado.md`, §5](correcoes-legado.md#5-na-produção-antes-de-publicar):
+
+1. backup do banco;
+2. login e Moodle ([login, §2](correcoes-login-producao.md#2-antes-de-publicar)),
+   inclusive trocar o nome de usuário da conta "admin" e ligar a verificação
+   em duas etapas nela; blocos 7a e 7b para saber o tamanho do reenvio;
+3. permissões ([permissões, §2](correcoes-permissoes-producao.md#2-antes-de-publicar));
+4. datas e estouros de mês ([datas, §2](correcoes-datas-producao.md#2-antes-de-publicar)
+   e [§7.4](correcoes-datas-producao.md#74-na-produção));
+5. CCIH ([enfermagem, §2](correcoes-enfermagem-producao.md#2-antes-de-publicar));
+6. vacinação ([vacinação, §2](correcoes-vacinacao-producao.md#2-antes-de-publicar));
+7. fórmulas e planejamento ([fórmulas, §2](correcoes-formulas-planejamento-producao.md#2-antes-de-publicar));
+   **atenção:** fórmula com número de dois separadores para de calcular no
+   dia da publicação;
+8. layouts e Aparência ([layouts, §2](correcoes-layouts-producao.md#2-antes-de-publicar-para-saber-o-tamanho));
+9. papel (capa, faixa alta, variável em atributo, `image-set()`), opcional:
+   `sql/consultas/papel-producao.sql`, para saber quem avisar
+   ([`correcoes-legado.md`, §5](correcoes-legado.md#5-na-produção-antes-de-publicar));
+10. configuração: as chaves da seção 3.2, com os mesmos valores nos dois
+    arquivos.
+
+### 3.5 Publicar e depois de publicar
+
+**Publicar** o código (PHP e app novo juntos, se o app estiver publicado) e,
+logo em seguida, a migração 022. O editor muda só no JavaScript e no CSS: o
+navegador baixa a versão nova sozinho (o endereço do arquivo leva a data
+dele). Não é preciso derrubar sessões.
+
+**Depois** (nada é corrigido sozinho; cada caso é revisto na própria tela,
+com quem cuida dele), como em
+[`correcoes-legado.md`, §6](correcoes-legado.md#6-publicar-e-depois-de-publicar):
+calibrar o teto do IP e fazer o reenvio da senha padrão com o RH (seção 4);
+revisar as negações do Meu espaço; corrigir planos sem data, OS repetidas e
+datas fora da faixa; revisar os registros antigos da CCIH e da vacinação;
+corrigir e recalcular as fórmulas; abrir e salvar os layouts listados.
+
+### 3.6 VPS como código e ambiente de testes
+
+- **`deploy/vps/`** ([README](../deploy/vps/README.md)): o portal PHP atual
+  num VPS Ubuntu 24.04 (Nginx, PHP-FPM 8.4, MariaDB, cron e backup pelo
+  systemd, backup cifrado para fora com restic), com publicação, teste de
+  fumaça e ensaio local. É opcional: se a produção continuar na hospedagem
+  atual, nada disso é usado. O app novo (/app) só é publicado com
+  `WEBAPP_PUBLICAR=1` ([README, §20](../deploy/vps/README.md#20-app-novo-app-publicação-opcional-do-node)).
+- **Ambiente de testes:** guia completo em
+  [`ambiente-de-testes.md`](ambiente-de-testes.md): dados fictícios (padrão),
+  cópia anonimizada (opção), publicação num VPS de testes, usuários, zerar e
+  como juntar os relatos.
+
+---
+
+## 4. Reenvio da senha padrão
+
+**O que é:** cada conta de funcionário recebe de novo a senha padrão
+(usuário = CPF só com dígitos, senha = data de nascimento `ddmmaaaa`, troca
+obrigatória no primeiro acesso), gravada no formato atual. É a decisão do dono
+de 09/12/2026 para o L10 (contas migradas de sistemas antigos respondiam mais
+rápido a uma senha errada, o que deixava descobrir quais contas existem).
+
+**Quando:** **depois** de publicar esta versão na produção, num dia combinado
+com o RH, de preferência fora do horário de troca de turno, e com as pessoas
+avisadas no mesmo dia. Entre o reenvio e o primeiro acesso de cada pessoa, a
+senha dela é a data de nascimento: quanto menor esse intervalo, melhor.
+
+**Como** (passo a passo completo em
+[login, §5.2](correcoes-login-producao.md#52-passo-a-passo)):
+
+1. backup do banco;
+2. rodar sem gravar: `php scripts/senhas-reenviar.php` e os blocos 7a e 7b de
+   `sql/consultas/login-producao.sql` (só contagens e ids, sem nome, CPF ou
+   data);
+3. combinar com o RH como avisar as pessoas (pessoalmente ou por canal
+   individual, nunca em lista ou mural com CPF);
+4. aplicar pela tela (Administração > RH > Acessos dos funcionários >
+   "Reenviar a senha padrão (CPF + nascimento)": prévia, conferir os números,
+   digitar `REENVIAR`) ou pelo script com `--aplicar` (obrigatório acima de
+   800 contas);
+5. acompanhar pelos blocos 7c e 7b quem ainda não trocou;
+6. tratar à mão quem ficou de fora.
+
+**Quem fica de fora** ([login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-de-fora)):
+administradores globais (cada um troca a própria senha), contas desativadas
+ou anonimizadas, funcionários desligados e afastados, contas só do Moodle,
+login diferente do CPF e quem não tem data de nascimento válida. No escopo
+padrão, também quem já tem a senha no formato atual (custo 12). As escolhas
+por padrão estão na seção 7 (DP-18 a DP-21).
+
+**No ambiente de testes**, o RH confere a tela (roteiro do RH, casos RH-10 a
+RH-12) com os funcionários fictícios; depois disso, as contas fictícias voltam
+ao estado inicial ao zerar o ambiente.
+
+---
+
+## 5. Login do Moodle ligado
+
+- Na produção, o login pelo Moodle **continua ligado**, como o dono decidiu.
+  O login legítimo funciona como antes: conta já vinculada, conta nova
+  criada pelo Moodle e conta pré-cadastrada sem senha do portal.
+- O que mudou (L6): ninguém entra mais na conta de outra pessoa (inclusive a
+  "admin") por ter o mesmo usuário ou e-mail no Moodle. O vínculo automático
+  só vale para conta sem senha própria, sem outro vínculo e ativa; e o RH não
+  liga sozinho a um funcionário uma conta criada pelo Moodle com o CPF dele.
+- As variações do usuário que o Moodle limpa ("jsilva!") contam na mesma
+  trava (L4).
+- **Antes de publicar**, conferir no Moodle de produção o autocadastro por
+  e-mail, "Permitir caracteres estendidos nos nomes de usuário" e o limite de
+  bloqueio de conta, e revisar os vínculos já gravados
+  ([login, §2](correcoes-login-producao.md#2-antes-de-publicar)).
+- **No ambiente de testes**, o Moodle fica desligado, ou aponta para o Moodle
+  de homologação, **nunca para o da produção**
+  ([guia, §6](ambiente-de-testes.md#6-moodle-no-ambiente-de-testes)).
+
+---
+
+## 6. Limitações e riscos conhecidos
+
+### 6.1 PHP 8.4 (a versão da produção)
+
+Até a rodada anterior, tudo tinha sido testado só no PHP 8.3. Nesta rodada,
+um **PHP 8.4.28** (compilado do código-fonte oficial, com as extensões que o
+portal usa) rodou as mesmas verificações:
+
+- **Sintaxe e avisos de versão:** os 395 arquivos PHP passaram no
+  `php -l` do 8.4, sem nenhum aviso de recurso descontinuado.
+- **Navegação:** 626 visitas como administrador em cada versão (8.4 e 8.3
+  lado a lado), cobrindo os 8 módulos e a Administração, com listas,
+  formulários gravados, impressões e exportações. Os dois deram o mesmo
+  resultado e **nenhum erro, aviso ou nota causado pelo 8.4**. Só apareceram
+  dois itens menores que também acontecem no 8.3: um aviso no log quando
+  alguém forja o endereço da página com uma lista (`?m[]=...`) e uma nota
+  interna do módulo Documentos (`ob_flush`), sem efeito na tela.
+- **Cron e scripts de linha de comando** (15): terminaram sem erro nas duas
+  versões.
+- **App novo contra o PHP 8.4:** 213 de 214 testes diferenciais e os 58
+  testes de tela passaram. O que falha é o teste do sanitizador com HTML
+  sorteado: o 8.4 usa um leitor de HTML5 novo e, em HTML malformado que o
+  editor não produz (por exemplo `<select>` ou `<image>` dentro de
+  `<table>`), deixa uma marcação vazia ou um caractere diferente do app novo
+  (4 em 45.094 casos sorteados). Nos casos reduzidos, nenhum dos dois deixa
+  script ou atributo perigoso. Fica registrado como informativo.
+- **Testes de caracterização** (`verificar.php`) no 8.4: 24 casos diferem do
+  gabarito, que foi gerado no 8.3. Todos vêm de mudanças do próprio PHP, não
+  do código desta versão:
+  - **arredondamento** (6 casos, fórmulas e planejamento): exatamente os que
+    a análise previu (P1): 40,49999… vira 40 no 8.4 e 41 no 8.3. A produção
+    já arredonda como o 8.4; o efeito é de 1 ponto percentual em bordas raras;
+  - **somar dias negativos** (18 casos, na soma de dias da CCIH e da
+    vacinação): no 8.4 "-1 dia" subtrai, como deve; no 8.3 somava (D8).
+    Nenhuma tela passa dias negativos hoje, e a produção (8.4) já subtrai.
+
+  Os 328 casos aprovados continuam valendo no 8.4. **Fica para decidir:**
+  regenerar o gabarito no 8.4 (o README da caracterização explica como) e,
+  se quiserem, deixar a soma de dias igual nas duas versões. Nada disso foi
+  feito nesta versão.
+- **Risco que sobra:** o 8.4 conferido é o 8.4.28 compilado aqui. O PHP da
+  hospedagem (ou o do PPA, no VPS) pode ter outra versão de biblioteca; o
+  teste de fumaça do `deploy/vps` e o roteiro de testes no ambiente de testes
+  (que deve rodar no mesmo PHP da produção) cobrem essa diferença.
+
+### 6.2 Piloto da Intranet no app novo
+
+- O app novo é opcional e cobre só a Intranet e o cadastro de layouts; o
+  resto continua no portal PHP.
+- Passou por duas rodadas de revisão adversarial, com cada achado
+  reproduzido e corrigido com teste; a paridade com o PHP (tela, impressão e
+  PDF) foi conferida no Chromium.
+- O que ainda está pendente está em
+  [`webapp/docs/piloto-intranet.md`, §11](../webapp/docs/piloto-intranet.md#11-pendências-e-riscos).
+  Os pontos que importam para quem testa: as medições do PDF foram feitas num
+  contêiner, não no VPS (item 14); muitos acessos ao mesmo tempo a um
+  documento público grande atrás do NAT do hospital podem receber "tente de
+  novo" (item 23); o link "Layouts de documentos" de um lado abre o cadastro
+  do mesmo lado (item 7, os dois gravam a mesma tabela).
+
+### 6.3 Editor e impressão: o que ainda acontece
+
+Já conhecido, não precisa relatar:
+
+- Um documento criado **antes desta versão** pode ganhar uma versão a mais
+  na primeira vez que for aberto e salvo sem mexer. Depois disso, não
+  acontece de novo com aquele documento.
+- Se a linha terminar com um espaço antes do Enter, ou tiver dois espaços
+  seguidos, abrir e salvar sem mexer grava uma versão a mais na primeira vez
+  (o espaço extra some). Acontece nos dois editores; fica para uma próxima
+  rodada.
+- As versões repetidas criadas antes desta versão continuam no histórico.
+- Num documento muito grande (milhares de parágrafos), salvar pode levar um
+  pouco mais de um segundo.
+- Capa com cabeçalho **sem altura definida** no cadastro que, sozinho, ocupe a
+  folha inteira deixa a capa sem texto: dê uma altura ao cabeçalho no
+  cadastro do layout.
+- O cadastro de layouts do portal PHP não avisa quando margens e cabeçalhos
+  deixam menos de 4 cm para o texto; só o do app novo avisa.
+- Dois pontos técnicos ficaram como estavam (detalhe em
+  [`correcoes-legado.md`, §10](correcoes-legado.md#10-limitações)): o cartaz
+  de aniversariantes do RH troca as variáveis do modelo depois do filtro de
+  segurança, e a capa do Planejamento usa o modelo de capa do layout sem
+  filtrar de novo na saída (o layout é filtrado ao gravar).
+
+### 6.4 O que não foi testado
+
+- **Firefox:** o editor e a impressão foram conferidos no Chrome/Edge
+  (Chromium). Abrir no Chrome um documento salvo no Firefox (ou o contrário)
+  pode criar uma versão a mais, uma vez; a faixa alta da impressão não foi
+  conferida no Firefox. **Ao relatar uma versão a mais, diga o navegador**.
+- **Leitor de tela de verdade:** os nomes da barra do editor foram
+  conferidos pela árvore de acessibilidade do navegador, não com um leitor de
+  tela.
+- **Dados reais e volume real:** tudo rodou com dados fictícios. O tamanho
+  real de cada mudança só aparece nas consultas de antes da publicação
+  (seção 3.4).
+- **Moodle de produção:** só com um Moodle falso. A trava de conta e os
+  caracteres aceitos dependem da configuração do Moodle de produção.
+- **E-mail de verdade:** desligado em todos os testes.
+- **O VPS de verdade:** o `deploy/vps` foi ensaiado localmente; os limites do
+  systemd e as medições do PDF precisam ser conferidos lá.
+- **A cópia anonimizada com o banco da produção:** o anonimizador foi
+  conferido num banco fictício "envelhecido" para imitar a produção, não com
+  o dump real.
+
+### 6.5 Defeitos conhecidos que não são desta versão
+
+"Técnicos Ativos" sempre 0 no painel da Manutenção; o leitor da Intranet vê os
+rascunhos; layout sem fonte padrão faz documento novo nascer em 8pt.
+Detalhes em [`ambiente-de-testes.md`, §13](ambiente-de-testes.md#13-defeitos-conhecidos-não-são-desta-versão).
+
+---
+
+## 7. Decisões tomadas por padrão (precisam do aval de quem usa)
+
+Onde havia mais de um caminho razoável, foi implementado o mais conservador,
+configurável quando deu. Cada decisão tem um código (DP-nn), quem deve
+confirmar e onde está o detalhe. Os testadores conferem na tela e respondem
+"confirmo" ou "prefiro a alternativa" (o
+[índice do roteiro](roteiro-de-testes/README.md#decisões-para-confirmar-durante-o-teste)
+diz em que caso cada uma aparece).
+
+**CCIH e SESMT (vacinação)** — detalhe em
+[vacinação, §5](correcoes-vacinacao-producao.md#5-decisões-tomadas-por-padrão-para-o-dono-confirmar-com-a-ccih-e-o-sesmt)
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-01 | **V7:** um anti-HBs reagente **em qualquer momento** deixa a hepatite B "Em dia", mesmo feito antes da última dose (como antes; é também como se registra a imunidade natural) | Aceitar o reagente só depois do fim do esquema, quando há doses |
+| DP-02 | **V7:** anti-HBs obrigatório na hepatite B, colhido a partir de 30 dias depois da última dose | Desligar no catálogo |
+| DP-03 | **V10:** intervalos mínimos em meses do PNI (hepatite B 30/60/120 dias, HPV 30/90/150), com tolerância de 4 dias; a próxima dose respeita também o mínimo desde a 1ª | As semanas do CDC (uma edição do catálogo) |
+| DP-04 | **V14:** "não respondedor" = anti-HBs não reagente depois de 2 esquemas completos | Outro critério |
+| DP-05 | **V8:** a ficha recusa sorologia em vacina sem "Sorologia associada" | Aceitar e só não contar |
+| DP-06 | **V13:** "Esquema anterior completo" é um registro próprio, um por vacina | — |
+| DP-07 | **D2:** as validades já gravadas não são recalculadas (o recálculo é opcional) | Recalcular todas |
+
+**CCIH (Busca Fonada)** — detalhe em
+[enfermagem, §5](correcoes-enfermagem-producao.md#5-decisões-tomadas-por-padrão-confirmar-com-a-ccih)
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-08 | **C9:** as 7 respostas do questionário de 30 dias são obrigatórias | `enf.questionario_exige_todas = 0` aceita resposta parcial |
+| DP-09 | **C11:** óbito, recusa e duplicado encerram a vigilância, também num retorno de 60/90 dias; "número incorreto" não encerra; o duplicado conta nos indicadores até ser excluído | Mudar a lista em `enf.resultados_encerram` |
+| DP-10 | **C10:** o marco é a data da cirurgia + 30, 60 ou 90 dias (e não + 29); um segundo questionário substitui o primeiro | — |
+| DP-11 | **C12:** a data da cirurgia vai até o fim do ano que vem; contato, tentativa, retorno e diagnóstico ficam entre a cirurgia e hoje | — |
+| DP-12 | **C6:** sinais no retorno de 60/90 dias dão alerta também em cirurgia sem prótese | Só com prótese |
+| DP-13 | **C14 e o prazo de 30 ou 90 dias:** não mudaram | Conferir na nota técnica vigente da ANVISA |
+
+**RH** — detalhe em [datas, §4](correcoes-datas-producao.md#4-decisões-tomadas-por-padrão-para-o-dono-confirmar),
+[datas, §7.5](correcoes-datas-producao.md#75-decisões-tomadas-por-padrão-para-o-dono-confirmar)
+e [login, §5.1](correcoes-login-producao.md#51-o-que-o-reenvio-faz-e-quem-fica-de-fora)
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-14 | **Data forjada no RH:** uma data inválida enviada sem passar pelo navegador, num campo **opcional** da edição, é gravada vazia, sem aviso (no uso normal, o navegador bloqueia antes) | Recusar com mensagem (mexe em 14 telas) |
+| DP-15 | **Correção em lote das férias:** só mexe no período que o portal calculou (pelo texto da solicitação); na dúvida, não mexe | — |
+| DP-16 | **Departamentos:** maiúsculas e minúsculas contam como o mesmo nome ("Enfermagem" e "ENFERMAGEM" não podem coexistir), como o banco já exigia | — |
+| DP-17 | **Reenvio, quem executa:** se a conta de quem executa está na lista, a sessão dele continua e o sistema pede a senha nova dele na hora | — |
+| DP-18 | **Reenvio, escopo padrão:** só entra quem não tem a senha no formato atual (custo 12) | Usar "todas as contas" (reenvio geral) |
+| DP-19 | **Reenvio, senhas `$2a$12$` e `$2b$12$`** (contas migradas de outros sistemas, mesmo algoritmo e custo): contam como custo 12 e **ficam fora** do escopo padrão (entram só com "todas as contas") | Incluí-las no escopo padrão |
+| DP-20 | **Reenvio, permissões amplas:** quem não é administrador global entra como qualquer funcionário, mesmo com permissões amplas num módulo (operadores do RH, da CCIH...): até trocar, a senha dele também é a data de nascimento | Tirá-los do reenvio e tratar à mão |
+| DP-21 | **Reenvio, sempre de fora:** administradores globais, desligados, afastados, login diferente do CPF e nascimento inválido; tratados à mão | — |
+
+**Manutenção**
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-22 | **D11:** a faixa de 1900 a 2100 vale para todas as datas da manutenção | Faixas por campo |
+| DP-23 | **Estoque:** peça já usada em OS não pode ser excluída; para tirá-la de uso, mudar a situação para Inativo | — |
+
+**Qualidade / Documentos e Planejamento** — detalhe em
+[fórmulas, §6](correcoes-formulas-planejamento-producao.md#6-o-que-foi-decidido-por-padrão-para-o-dono-confirmar)
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-24 | **Validade de documento com ano de 1 a 1899** (ano digitado com 2 dígitos) continua aceita; só o ano 0 passou a ser recusado | Recusar como no RH (só ano de 4 dígitos a partir de 1900) |
+| DP-25 | **Fórmulas:** meta, tolerância e referência externa ainda leem "1.000" como 1 | Recusar também nesses campos |
+| DP-26 | **P3:** ação cancelada sai da conta do progresso; com alguma ação no plano, o progresso continua sendo a média só das ações | — |
+| DP-27 | **Capa (R68):** o texto da capa fica entre o cabeçalho e o rodapé (+ 4 mm, como as outras folhas); o que não couber fica cortado no pé; num layout de capa "degenerado" (menos de 4 cm de folha livre), a capa fica como antes, com o texto por baixo do cabeçalho | — |
+| DP-28 | **Faixa acima de ¼ da página:** a correção vale só quando sobram ao texto pelo menos 4 cm por folha; abaixo disso, o papel fica como antes | — |
+| DP-29 | **Documento antigo (R31):** pode ganhar uma versão a mais na primeira vez que for aberto e salvo sem mexer (uma vez só); as versões repetidas antigas ficam no histórico | Limpar o histórico (não recomendado) |
+| DP-30 | **Dashboard de Documentos:** sem a permissão, os cartões Indicadores e Ações abertas mostram os números sem link | Esconder os cartões |
+| DP-31 | **Intranet, leitor:** quem só lê vê e abre os rascunhos (comportamento de sempre, não desta versão) | Mostrar ao leitor só os publicados (decisão do dono) |
+
+**TI**
+
+| Código | O sistema faz assim | Alternativa |
+|---|---|---|
+| DP-32 | **Login:** `extended_username_chars` desligado, como o padrão do Moodle (confirmar no Moodle de produção); o portal não recusa conta do Moodle com usuário de 11 dígitos (a proteção ficou no RH); sob tentativas simultâneas, a trava pode bloquear um pouco antes, nunca depois | — |
+| DP-33 | **L8:** teto de 100 falhas por IP em 15 min no começo, para medir; calibrar depois com o bloco 5 | Outro valor desde o início |
+| DP-34 | **Permissões:** a ficha muda só o que foi mexido; promover vale na hora; o código iguala maiúsculas e espaço no fim, mas **não acento** (uma linha acentuada gravada por SQL fica sem efeito; o script de revisão a aponta) | — |
+| DP-35 | **Aparência:** o filtro do CSS roda também ao servir, então um CSS legítimo com barra invertida (`.md\:flex`) muda no dia da publicação | — |
+| DP-36 | **Atributo com variável (D24):** o atributo do papel timbrado que não passa no filtro depois da troca sai inteiro (o link fica sem destino), sem mensagem na tela | Mostrar aviso |
+| DP-37 | **Sem CSP no papel do PHP:** não acrescentada nesta versão (o papel tem script próprio); as correções D24 e D25 fecham os caminhos achados | Acrescentar CSP numa próxima rodada |
+| DP-38 | **Gabarito da caracterização:** continua o do PHP 8.3 (seção 6.1) | Regenerar no PHP 8.4 |
+
+**Do dono**
+
+| Código | Decisão | Situação |
+|---|---|---|
+| DP-39 | **Cópia anonimizada da produção** para testes: aceitar ou não os riscos que sobram ([guia, §4.6](ambiente-de-testes.md#46-riscos-que-sobram-o-dono-precisa-aceitar)) | Por padrão, **não**: o ambiente usa só dados fictícios |
+
+Fora da lista: o resíduo do L10 já foi decidido pelo dono em 09/12/2026
+(reenvio da senha padrão, seção 4).
+
+---
+
+## 8. Como voltar atrás
+
+**Antes de publicar:** backup do banco e dos arquivos. No VPS, o próprio
+`unificar-publicar` faz o backup do banco com o código ainda velho; o backup
+diário também serve
+([`deploy/vps/README.md`, §13](../deploy/vps/README.md#13-backup-e-restauração)).
+Na hospedagem atual, Administração > Backup, ou `php scripts/backup.php`.
+
+**Voltar o código:** no VPS, `unificar-publicar --ref <commit publicado
+antes>` (README §11; o histórico fica em `unificar-publicacoes.log`, e um
+commit sem `deploy/vps`, como o `c9c8ac2`, usa o filtro já instalado). Na
+hospedagem, publicar de novo os arquivos do commit anterior. O app novo se desliga com `WEBAPP_PUBLICAR=0` e
+`provisionar.sh --somente webapp` (README §20).
+
+**O que fica no banco depois de voltar o código** (o código antigo convive
+com isso, sem erro):
+
+| O quê | Efeito com o código antigo |
+|---|---|
+| Migração 022 (colunas novas no catálogo de vacinas e o tipo `esquema_previo`) | Não precisa ser desfeita: o código antigo não lê as colunas novas. Os registros "Esquema anterior completo" gravados depois da publicação são ignorados (a vacina volta a "incompleta") e o histórico antigo os mostraria como "Dispensa": se for voltar, confira e exclua esses registros antes ([vacinação, §6](correcoes-vacinacao-producao.md#6-como-desfazer)) |
+| Senhas regravadas no formato atual (L10) e **senhas do reenvio** | Continuam valendo: o código antigo lê o formato atual. O reenvio **não tem volta** pelo código: quem não trocou ainda entra com a data de nascimento. Só a restauração do backup desfaz, e ela desfaz também tudo o que foi gravado depois |
+| Datas, documentos e versões gravados depois da publicação | Continuam válidos para o código antigo |
+| Correções em lote aplicadas com `COMMIT` (estouros de mês) e com `--aplicar` (fórmulas, planejamento) | Não têm volta automática: a volta é o backup tirado antes |
+| Chaves novas do `config.php` e do `webapp.env` | Ignoradas pelo código antigo |
+| Permissões salvas pela ficha nova | São salvamentos normais; com o código antigo, a ficha volta a revogar o Meu espaço em silêncio (PM1) |
+
+**Restaurar o banco** (só se a volta do código não bastar): Administração >
+Backup ou `scripts/restore.php` (com `--inspect` antes); no VPS, o restic
+([README, §13](../deploy/vps/README.md#13-backup-e-restauração)). Cada área
+tem a sua seção "Como desfazer" nos `correcoes-*-producao.md`.
+
+---
+
+## 9. De onde vem cada mudança (commits)
+
+| Commits | O quê | Muda para quem usa? |
+|---|---|---|
+| `57182ee`..`d71dfe3` | F0 da reescrita: `deploy/vps`, testes de caracterização, fundação do app novo | Não |
+| `493968a`..`21e2be9`, `db51d06`..`aa98530` | Piloto da Intranet no app novo, duas rodadas de revisão e fechamento | Só se o app novo for publicado |
+| `1d269ab` | Análise dos comportamentos do legado | Não (documento) |
+| `2927dac`..`0ca3aeb` | Correções no PHP (os 52 itens e os layouts) | Sim |
+| `b68c2dd` | Reenvio da senha padrão e estouros de mês | Sim |
+| `76f042a` em diante | Versão para testes: capa e impressão (R68, pdf-04, pdf-05, D24, D25), editor (R31, cursor parado, D22, barra), ambiente de testes, roteiro e as correções da navegação por perfil | Sim |
