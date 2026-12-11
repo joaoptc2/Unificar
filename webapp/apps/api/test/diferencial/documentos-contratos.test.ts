@@ -172,8 +172,17 @@ describe('textos dos avisos × código do PHP', () => {
     .trim()
     .split('\n');
   const fonte = arquivos.map((a) => readFileSync(resolve(RAIZ, a), 'utf8')).join('\n');
-  /** Os que só existem no app novo (divergências X6, X7 e X14 de docs/porte-documentos.md). */
-  const novos = new Set(['pedidoGrande', 'enviosDemais', 'downloadsDemais', 'campoLongo', 'campoGrande']);
+  /** Os que só existem no app novo (divergências X6, X7, X14 e X18 de docs/porte-documentos.md). */
+  const novos = new Set([
+    'pedidoGrande',
+    'enviosDemais',
+    'downloadsDemais',
+    'exportacoesDemais',
+    'gravacoesGrandesDemais',
+    'subrecursoRecusado',
+    'campoLongo',
+    'campoGrande',
+  ]);
 
   it('todo texto fixo vindo do PHP aparece literalmente no código do PHP', () => {
     const fixos: [string, string][] = [];

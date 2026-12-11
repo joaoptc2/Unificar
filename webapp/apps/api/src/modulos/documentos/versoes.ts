@@ -168,7 +168,11 @@ export async function mudarStatus(
   usuarioId: number,
 ): Promise<void> {
   // seg-02: nunca um documento removido (a rota já confere com a trava; isto é a segunda barreira).
-  const ondeDoc = and(eq(docDocuments.id, id), eq(docDocuments.hospitalId, hospital), isNull(docDocuments.deletedAt));
+  const ondeDoc = and(
+    eq(docDocuments.id, id),
+    eq(docDocuments.hospitalId, hospital),
+    isNull(docDocuments.deletedAt),
+  );
   const [antes] = await tx
     .select({ status: docDocuments.status, versao: docDocuments.currentVersion })
     .from(docDocuments)
@@ -217,7 +221,9 @@ export async function marcarRevisado(
       nextReviewDate: sql`DATE_ADD(CURDATE(), INTERVAL ${meses} MONTH)`,
       updatedAt: sql`NOW()`,
     })
-    .where(and(eq(docDocuments.id, id), eq(docDocuments.hospitalId, hospital), isNull(docDocuments.deletedAt)));
+    .where(
+      and(eq(docDocuments.id, id), eq(docDocuments.hospitalId, hospital), isNull(docDocuments.deletedAt)),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -255,7 +261,9 @@ export async function subirVersao(tx: Db, id: number, hospital: number, usuarioI
   await tx
     .update(docDocuments)
     .set({ currentVersion: sql`${docDocuments.currentVersion} + 1` })
-    .where(and(eq(docDocuments.id, id), eq(docDocuments.hospitalId, hospital), isNull(docDocuments.deletedAt)));
+    .where(
+      and(eq(docDocuments.id, id), eq(docDocuments.hospitalId, hospital), isNull(docDocuments.deletedAt)),
+    );
   const [r] = await tx
     .select({ v: docDocuments.currentVersion })
     .from(docDocuments)

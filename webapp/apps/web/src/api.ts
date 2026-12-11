@@ -139,7 +139,8 @@ async function responder(
   if (resposta.status === 403 && metodo !== 'GET') {
     const erro = await erroDe(resposta.clone());
     // Repete UMA vez com o token renovado; um 403 de permissão sai como veio.
-    if (erro.codigo === 'csrf' && (await renovarCsrf())) resposta = await enviar(metodo, caminho, corpo, sinal);
+    if (erro.codigo === 'csrf' && (await renovarCsrf()))
+      resposta = await enviar(metodo, caminho, corpo, sinal);
   }
   if (resposta.status === 401 && !caminho.startsWith('/auth/')) ao401();
   return resposta;

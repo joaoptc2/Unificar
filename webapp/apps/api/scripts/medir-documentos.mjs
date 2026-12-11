@@ -6,11 +6,16 @@
  * - 5 envios simultâneos de 50 MiB, de 5 pessoas e da mesma pessoa (teto X14);
  * - a lista dos controlados com N documentos (padrão 5 000): tempo (p50/p95)
  *   e SELECTs por pedido, no app novo e, com --php, na mesma tela do PHP;
- * - o CSV dos controlados, sozinho e com 5 e 10 pedidos simultâneos.
+ * - o CSV dos controlados, sozinho (pedidos seguidos da mesma pessoa) e com
+ *   1, 5 e 10 pedidos simultâneos de pessoas diferentes (o teto é de uma
+ *   exportação por pessoa — X14);
+ * - "csv-carga" (carga-01, §17): 60 exportações ao mesmo tempo, da mesma
+ *   pessoa e de dez pessoas, contra os tetos do CSV (X14) — quantas foram
+ *   servidas e recusadas, o pico do processo e se ele continua no ar.
  *
  * SÓ PARA BANCO DE TESTE (o do ambiente de testes, por exemplo): cria cinco
  * contas fictícias "medicao.N" (administradoras, com a mesma senha da conta de
- * medição) e completa os controlados até --documentos com documentos
+ * medição; mais dez com "csv" ou "csv-carga") e completa os controlados até --documentos com documentos
  * fictícios do editor ("Medição-porte POP fictício NNNNN", ~20 KB de conteúdo cada,
  * como um POP de verdade). No fim apaga os documentos e as contas que criou —
  * e, com --uploads (o UPLOADS_DIR da API), os arquivos enviados. A auditoria
@@ -20,7 +25,7 @@
  *   MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs \
  *     --url http://localhost:3000/app --login teste.qualidade --pid <pid do node da API> \
  *     [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR>] [--documentos 5000] \
- *     [--etapas envio,simultaneos,lista,csv]
+ *     [--etapas envio,simultaneos,lista,csv,csv-carga]
  *
  * A senha vem só do ambiente (nunca da linha de comando). O banco é lido de
  * DB_SOCKET (padrão /run/mysqld/mysqld.sock) ou DB_HOST/DB_PORT, DB_USER
@@ -141,6 +146,24 @@ async function entrarNoPhp(login) {
   return cookie;
 }
 
+/** Cria as contas fictícias "medicao.N" (de..ate), administradoras, com a senha da conta de medição. */
+async function criarContas(de, ate) {
+  const [{ password_hash: hash }] = await sql('SELECT password_hash FROM users WHERE username = ?', [
+    arg.login,
+  ]);
+  const criadas = [];
+  for (let i = de; i <= ate; i++) {
+    await sql(
+      `INSERT INTO users (name, username, email, password_hash, is_admin, active, force_password_change)
+       VALUES (?, ?, ?, ?, 1, 1, 0)`,
+      [`Medição ${i} (fictício)`, `medicao.${i}`, `medicao.${i}@teste.invalid`, hash],
+    );
+    contas.push(`medicao.${i}`);
+    criadas.push(`medicao.${i}`);
+  }
+  return criadas;
+}
+
 /** Cadastra um não controlado com o arquivo (o mesmo formulário da tela). */
 async function enviar(sessao, arquivo, titulo) {
   const form = new FormData();
@@ -208,19 +231,8 @@ try {
     }
 
     if (ETAPAS.has('simultaneos')) {
-      const [{ password_hash: hash }] = await sql('SELECT password_hash FROM users WHERE username = ?', [
-        arg.login,
-      ]);
-      for (let i = 1; i <= 5; i++) {
-        await sql(
-          `INSERT INTO users (name, username, email, password_hash, is_admin, active, force_password_change)
-           VALUES (?, ?, ?, ?, 1, 1, 0)`,
-          [`Medição ${i} (fictício)`, `medicao.${i}`, `medicao.${i}@teste.invalid`, hash],
-        );
-        contas.push(`medicao.${i}`);
-      }
       const sessoes = [];
-      for (const c of contas) sessoes.push(await entrarNoApp(c));
+      for (const c of await criarContas(1, 5)) sessoes.push(await entrarNoApp(c));
       for (const [rotulo, quem] of [
         ['cinco pessoas', sessoes],
         ['mesma pessoa', sessoes.map(() => qualidade)],
@@ -247,7 +259,7 @@ try {
     }
   }
 
-  if (ETAPAS.has('lista') || ETAPAS.has('csv')) {
+  if (ETAPAS.has('lista') || ETAPAS.has('csv') || ETAPAS.has('csv-carga')) {
     const [{ n: ja }] = await sql(
       'SELECT COUNT(*) AS n FROM doc_documents WHERE deleted_at IS NULL AND is_controlled = 1',
     );
@@ -338,21 +350,62 @@ try {
       }
     }
 
+    // Dez pessoas para os pedidos simultâneos: o teto é de uma exportação por pessoa.
+    const dez = [];
+    if (ETAPAS.has('csv') || ETAPAS.has('csv-carga')) {
+      for (const c of await criarContas(6, 15)) dez.push(await entrarNoApp(c));
+    }
+    /** Pedidos simultâneos ao CSV, um por sessão; devolve a contagem por resposta. */
+    async function simultaneos(sessoes) {
+      const antes = rss();
+      const m = await comAmostras(() =>
+        Promise.all(
+          sessoes.map(async (s) => {
+            try {
+              const r = await fetch(`${BASE}/api/documentos/controlados/csv`, {
+                headers: { cookie: s.cookie },
+              });
+              const b = await r.arrayBuffer();
+              return { status: String(r.status), bytes: b.byteLength };
+            } catch (e) {
+              return { status: `erro:${e.cause?.code ?? e.message}`, bytes: 0 };
+            }
+          }),
+        ),
+      );
+      const respostas = {};
+      for (const x of m.r) respostas[x.status] = (respostas[x.status] ?? 0) + 1;
+      return {
+        respostas,
+        totalMs: Math.round(m.ms),
+        bytesCada: m.r.find((x) => x.status === '200')?.bytes ?? 0,
+        rssAntesMiB: mib(antes),
+        picoMiB: mib(m.pico),
+      };
+    }
+
     if (ETAPAS.has('csv')) {
       resultado.csv = { sozinho: await medir(doApp('/controlados/csv')) };
-      for (const n of [1, 5, 10]) {
-        const antes = rss();
-        const m = await comAmostras(() =>
-          Promise.all(Array.from({ length: n }, async () => (await doApp('/controlados/csv')()).byteLength)),
-        );
-        resultado.csv[`${n} simultâneo(s)`] = {
-          totalMs: Math.round(m.ms),
-          bytesCada: m.r[0],
-          rssAntesMiB: mib(antes),
-          picoMiB: mib(m.pico),
-        };
-      }
+      for (const n of [1, 5, 10]) resultado.csv[`${n} simultâneo(s)`] = await simultaneos(dez.slice(0, n));
       console.log('CSV', JSON.stringify(resultado.csv));
+    }
+
+    if (ETAPAS.has('csv-carga')) {
+      // carga-01: antes dos tetos do CSV, 60 pedidos ao mesmo tempo derrubavam o
+      // processo (heap de 512 MB esgotado). Agora: uma exportação por pessoa,
+      // duas montando ao mesmo tempo e uma fila curta; o resto é recusado na hora.
+      for (const [rotulo, quem] of [
+        ['mesma pessoa', Array.from({ length: 60 }, () => qualidade)],
+        ['dez pessoas', Array.from({ length: 60 }, (_, i) => dez[i % dez.length])],
+      ]) {
+        const r = await simultaneos(quem);
+        const saude = await fetch(`${BASE}/api/healthz`).then(
+          (x) => x.status,
+          (e) => `erro:${e.cause?.code ?? e.message}`,
+        );
+        resultado[`csv-carga (${rotulo})`] = { pedidos: quem.length, ...r, healthzDepois: saude };
+        console.log(`csv-carga (${rotulo})`, JSON.stringify(resultado[`csv-carga (${rotulo})`]));
+      }
     }
   }
 } finally {

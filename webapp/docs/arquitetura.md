@@ -191,7 +191,11 @@ podem parecer iguais. O contexto estático também passa por isso: o
 declaradas à mão. Testado em `test/unidade/nega-por-padrao.test.ts`.
 
 **CSP.** `default-src 'self'`; `script-src 'self'`; `style-src 'self'`;
-`img-src 'self' data:`; `connect-src 'self'`; `object-src 'none'`;
+`img-src` só `data:`, as pastas de imagens dos layouts (`<LEGACY_URL>/uploads/layouts/`
+e `/uploads/intranet/`) e as do próprio app (`/app/icones/`, `/app/assets/`) — sem
+`'self'`, para um `<img>` relativo no conteúdo de um documento não fazer o navegador
+de quem o abre chamar rotas que auditam (`porte-documentos.md`, X18);
+`connect-src 'self'`; `object-src 'none'`;
 `frame-ancestors 'self'`. Sem CDN: Bootstrap e bootstrap-icons vêm do npm e o
 Vite os empacota. As cores da marca entram por CSSOM
 (`element.style.setProperty`), que `style-src 'self'` não bloqueia — um
@@ -211,7 +215,9 @@ layouts, mostradas num `<iframe>` da tela) trazem uma CSP própria, que
 substitui a global só nessas respostas: `default-src 'none'`, `<style>` e
 `<script>` só com o **nonce** daquela resposta, `style-src-attr
 'unsafe-inline'` (o Quill grava cores e alinhamentos em atributos `style`, já
-filtrados pelo sanitizador), `img-src 'self' data:` (sem terceiros),
+filtrados pelo sanitizador), `img-src` só `data:` e as pastas de imagens
+dos layouts (sem terceiros e sem as rotas da própria origem — X18 de
+`porte-documentos.md`),
 `frame-ancestors 'self'`; a cópia pública leva também `X-Robots-Tag:
 noindex, nofollow`. Um `</style><script>` que escapasse dos filtros não roda:
 não tem o nonce. Detalhes em `piloto-intranet.md`, §3.4.

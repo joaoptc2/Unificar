@@ -256,7 +256,13 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
     setSalvando(true);
     try {
       const r = doc
-        ? await api.formulario('PUT', `/documentos/documentos/${doc.id}`, D.GravacaoDocumentoResposta, f, opcoes)
+        ? await api.formulario(
+            'PUT',
+            `/documentos/documentos/${doc.id}`,
+            D.GravacaoDocumentoResposta,
+            f,
+            opcoes,
+          )
         : await api.formulario('POST', '/documentos/documentos', D.GravacaoDocumentoResposta, f, opcoes);
       // Cancelado depois de a resposta chegar: a pessoa já saiu do formulário.
       if (controle.signal.aborted) return;

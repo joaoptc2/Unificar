@@ -934,10 +934,14 @@ describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP
     };
     await gravarNoPhp('a', controlado, { nome: 'csv.pdf', bytes: pdf('csv') });
     await gravarNoTs('a', controlado, { nome: 'csv.pdf', bytes: pdf('csv') });
-    await gravarNoTs('a', { controlado: '0', titulo: `${P}CSV livre`, categoria: 'Outros', origem: 'upload' }, {
-      nome: 'livre.pdf',
-      bytes: pdf('livre'),
-    });
+    await gravarNoTs(
+      'a',
+      { controlado: '0', titulo: `${P}CSV livre`, categoria: 'Outros', origem: 'upload' },
+      {
+        nome: 'livre.pdf',
+        bytes: pdf('livre'),
+      },
+    );
     const busca = encodeURIComponent(P);
     const casos: [string, string, string][] = [
       ['controlados', `documents/export&search=${busca}`, `/controlados/csv?busca=${busca}`],
@@ -1034,7 +1038,11 @@ describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP
       [M.documentoAtualizado(true)],
     ); // prettier-ignore
     await conferirGemeos(p.id!, t.id!, 'não controlado editado');
-    expect(await documento(t.id!)).toMatchObject({ status: 'approved', fileName: 'livre-2.pdf', currentVersion: 2 });
+    expect(await documento(t.id!)).toMatchObject({
+      status: 'approved',
+      fileName: 'livre-2.pdf',
+      currentVersion: 2,
+    });
   }, 60_000);
 
   it('editar institucional com setor em foco: o PHP pré-escolhe o foco (PD23); o app mantém "— Sem setor —" (X20)', async () => {
@@ -1052,10 +1060,15 @@ describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP
       const select = /<select name="sector_id"[\s\S]*?<\/select>/.exec(pagina.corpo)?.[0] ?? '';
       const escolhido = /<option value="(\d*)"\s*selected/.exec(select)?.[1] ?? '';
       expect(escolhido, 'PHP: pré-escolhe o setor em foco (PD23)').toBe(String(setor1));
-      const f = (await ts('a', 'GET', `/documentos/${id}/formulario`)).json<{ setorPadraoId: number | null }>();
+      const f = (await ts('a', 'GET', `/documentos/${id}/formulario`)).json<{
+        setorPadraoId: number | null;
+      }>();
       expect(f.setorPadraoId, 'app novo: o institucional continua sem setor (X20)').toBeNull();
     } finally {
-      await pessoas.a.php.postar(`${PHP_DOC}dashboard/switch-sector`, { sector_id: '0', return: `/${PHP_DOC}documents` });
+      await pessoas.a.php.postar(`${PHP_DOC}dashboard/switch-sector`, {
+        sector_id: '0',
+        return: `/${PHP_DOC}documents`,
+      });
       await ts('a', 'PUT', '/setor-em-foco', { setorId: 0 });
     }
   }, 60_000);
@@ -1063,7 +1076,10 @@ describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP
   it('ordem da categoria digitada: "05", "1e1" e "007" viram 0 e "7" fica 7 nos dois lados (fid-03)', async () => {
     const valores = ['05', '1e1', '007', '7', ' 8 ', '+9', 'abc'];
     for (const [i, v] of valores.entries()) {
-      await pessoas.a.php.postar(`${PHP_DOC}admin/category-store`, { name: `${P}Ordem ${i} PHP`, sort_order: v });
+      await pessoas.a.php.postar(`${PHP_DOC}admin/category-store`, {
+        name: `${P}Ordem ${i} PHP`,
+        sort_order: v,
+      });
       await ts('a', 'POST', '/configuracao/categorias', { nome: `${P}Ordem ${i} TS`, ordem: v });
     }
     const ordem = async (lado: string) =>

@@ -1411,6 +1411,12 @@ sudo deploy/vps/ensaio/ensaio-local.sh parar
 # ou tudo de uma vez: ensaio-local.sh tudo-webapp
 ```
 
+O repositório tem de estar numa pasta que o usuário `deploy` atravesse (o
+build e o `publicar.sh` rodam como ele e leem `deploy/vps/lib` dali): um clone
+em `~pessoa` (`HOME_MODE 0750` no Ubuntu 24.04) ou numa pasta `0700` não
+serve. O `webapp` e o `publicar` conferem isso antes de criar ou instalar
+qualquer coisa e dizem qual pasta o `deploy` não atravessa.
+
 O `webapp` faz o que a etapa `webapp` e o `publicar.sh` fazem no VPS, com as
 mesmas funções (`lib/webapp.sh`): baixa e confere o Node, o pnpm e o Chromium
 (`ENSAIO_DOWNLOADS` aceita uma pasta com os arquivos já baixados — conferidos

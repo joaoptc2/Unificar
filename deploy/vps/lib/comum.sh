@@ -13,6 +13,37 @@ ok()    { printf '    \033[32mok\033[0m  %s\n' "$*"; }
 aviso() { printf '    \033[33mAVISO\033[0m %s\n' "$*" >&2; }
 erro()  { printf '\033[1;31mERRO:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# conferir_leitura USUARIO ARQUIVO... — o USUARIO lê cada ARQUIVO?
+#
+# Para o passo que troca de usuário e lê direto do repositório (no ensaio, o
+# build do app novo e o publicar.sh rodam como o deploy). Num clone em
+# ~pessoa (HOME_MODE 0750 no Ubuntu 24.04) ou numa pasta 0700, o usuário não
+# atravessa o caminho e o passo só falharia no meio, com "Permission denied",
+# depois de ter criado usuário, instalado o Node e mexido no banco. Conferido
+# no começo, a mensagem diz qual pasta ele não atravessa. Roda como root.
+conferir_leitura() {
+    local usuario=$1 arq atual parte barreira
+    local -a partes
+    shift
+    id "$usuario" >/dev/null 2>&1 || erro "o usuário $usuario não existe"
+    for arq in "$@"; do
+        runuser -u "$usuario" -- test -r "$arq" && continue
+        atual=
+        barreira=
+        IFS=/ read -ra partes <<<"${arq#/}"
+        for parte in "${partes[@]:0:${#partes[@]}-1}"; do
+            [[ -n $parte ]] || continue
+            atual+=/$parte
+            if ! runuser -u "$usuario" -- test -x "$atual"; then
+                barreira=$atual
+                break
+            fi
+        done
+        [[ -z $barreira ]] || erro "o usuário $usuario precisa ler $arq, mas não atravessa $barreira ($(stat -c '%U:%G %a' "$barreira")): ponha o repositório numa pasta que ele alcance (ex.: /srv ou /opt) ou abra a pasta para ele (chmod o+x $barreira)"
+        erro "o usuário $usuario não lê $arq ($(stat -c '%U:%G %a' "$arq" 2>/dev/null || echo 'não existe'))"
+    done
+}
+
 # renderizar MODELO DESTINO CHAVE=valor [CHAVE=valor ...]
 #
 # Troca cada @@CHAVE@@ do modelo pelo valor. Recusa gravar se sobrar algum

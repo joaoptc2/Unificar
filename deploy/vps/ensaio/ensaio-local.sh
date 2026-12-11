@@ -793,6 +793,8 @@ ENV
 # aqui), mas são os mesmos comandos que o sudoers validado acima libera.
 publicar() {
     local clone=$EB/repo conf=$EB/publicar.conf
+    # O publicar.sh, a lib e o filtro instalado são lidos do repositório pelo deploy.
+    conferir_leitura "$USUARIO_DEPLOY" "$VPS/publicar.sh" "$VPS/lib/webapp.sh" "$VPS/publicar.filtro"
     msg "Clone do repositório em $clone (como no VPS: $USUARIO_DEPLOY é o dono)"
     rm -rf -- "$clone" "$EB/origem.git"
     # "origin" é um espelho nu do repositório, do deploy — como o GitHub
@@ -938,6 +940,9 @@ permissoes_com_webapp() {
 
 webapp() {
     [[ -S $SOCK ]] || erro "o ensaio não está no ar (rode: $0 subir)"
+    # O build roda como o deploy e lê deploy/vps/lib direto do repositório:
+    # conferido antes de criar usuário, instalar o Node ou mexer no banco.
+    conferir_leitura "$USUARIO_DEPLOY" "$VPS/lib/comum.sh" "$VPS/lib/webapp.sh"
     msg "App novo: usuário $USUARIO_WEBAPP (o mesmo nome da produção)"
     if ! id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
         useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_WEBAPP"

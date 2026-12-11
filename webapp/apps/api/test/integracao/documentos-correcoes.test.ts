@@ -285,11 +285,7 @@ describe('seg-01: rotas que auditam não atendem subrecurso de outra página', (
 
 describe('seg-02: a trava confere de novo a remoção e o escopo', () => {
   /** Segura a linha numa conexão própria, dispara o pedido, espera ele travar e então muda a linha. */
-  async function comATravaSegurada<T>(
-    id: number,
-    pedido: () => Promise<T>,
-    mudanca: string,
-  ): Promise<T> {
+  async function comATravaSegurada<T>(id: number, pedido: () => Promise<T>, mudanca: string): Promise<T> {
     const conexao = await amb.deps.banco.pool.getConnection();
     try {
       await conexao.query('START TRANSACTION');
@@ -328,7 +324,11 @@ describe('seg-02: a trava confere de novo a remoção e o escopo', () => {
       status: 'pending_review',
     });
     const marco = await marcoAuditoria();
-    const r = await comATravaSegurada(id, () => pedir('outra', 'POST', `${DOC}/documentos/${id}/aprovar`), removido);
+    const r = await comATravaSegurada(
+      id,
+      () => pedir('outra', 'POST', `${DOC}/documentos/${id}/aprovar`),
+      removido,
+    );
     expect(r.statusCode, r.body).toBe(404);
     expect(r.json().mensagem).toBe(M.documentoNaoEncontrado);
     const [d] = await amb.deps.banco.db
@@ -398,7 +398,11 @@ describe('seg-02: a trava confere de novo a remoção e o escopo', () => {
   it('remover duas vezes ao mesmo tempo: a segunda recebe 404, sem segundo evento nem auditoria', async () => {
     const id = await criarDocumento(amb.deps.banco.db, { titulo: `${P}Corrida remover`, setor: setor1 });
     const marco = await marcoAuditoria();
-    const r = await comATravaSegurada(id, () => pedir('outra', 'DELETE', `${DOC}/documentos/${id}`), removido);
+    const r = await comATravaSegurada(
+      id,
+      () => pedir('outra', 'DELETE', `${DOC}/documentos/${id}`),
+      removido,
+    );
     expect(r.statusCode, r.body).toBe(404);
     expect(await eventos(id)).toEqual([]);
     expect(await acoesDepois(marco)).toEqual([]);
@@ -469,7 +473,13 @@ describe('carga-02: o arquivo do envio não conta como documento grande; o texto
       const grande = Buffer.concat([PDF, Buffer.alloc(200 * 1024, 0x20)]);
       const r = await gravar(
         'tudo',
-        { controlado: '0', titulo: `${P}Arquivo grande`, categoria: 'POPs', setorId: String(setor1), origem: 'upload' },
+        {
+          controlado: '0',
+          titulo: `${P}Arquivo grande`,
+          categoria: 'POPs',
+          setorId: String(setor1),
+          origem: 'upload',
+        },
         { nome: 'grande.pdf', bytes: grande },
       );
       expect(r.statusCode, r.body).toBe(200);
@@ -579,7 +589,11 @@ describe('fid-01/fid-02: o setor que o formulário de edição mostra é o que a
     const db = amb.deps.banco.db;
     const inativo = await criarSetor(db, `${P}Inativo`, { codigo: 'INA', ativo: false });
     await pessoa('total', [...TODAS, 'sectors.view_all'], []);
-    const id = await criarDocumento(db, { titulo: `${P}Setor inativo`, setor: inativo, validade: '2030-12-31' });
+    const id = await criarDocumento(db, {
+      titulo: `${P}Setor inativo`,
+      setor: inativo,
+      validade: '2030-12-31',
+    });
     const f = (await pedir('total', 'GET', `${DOC}/documentos/${id}/formulario`)).json<{
       setores: { id: number }[];
       setorPadraoId: number | null;
@@ -595,14 +609,18 @@ describe('fid-01/fid-02: o setor que o formulário de edição mostra é o que a
       validade: '2030-12-31',
       origem: 'upload',
     };
-    expect((await gravar('total', { ...campos, setorId: String(inativo) }, undefined, id)).statusCode).toBe(200);
+    expect((await gravar('total', { ...campos, setorId: String(inativo) }, undefined, id)).statusCode).toBe(
+      200,
+    );
     const setorDe = async () =>
       (await db.select({ s: docDocuments.sectorId }).from(docDocuments).where(eq(docDocuments.id, id)))[0]!.s;
     expect(await setorDe()).toBe(inativo);
     expect((await gravar('total', { ...campos, setorId: '' }, undefined, id)).statusCode).toBe(200);
     expect(await setorDe()).toBeNull();
     // Sem setor gravado (ou setor ativo da lista), nada a manter.
-    expect((await pedir('total', 'GET', `${DOC}/documentos/${id}/formulario`)).json().setorMantido).toBeNull();
+    expect(
+      (await pedir('total', 'GET', `${DOC}/documentos/${id}/formulario`)).json().setorMantido,
+    ).toBeNull();
   });
 });
 
@@ -619,7 +637,11 @@ describe('web-02: o link de download aberto pelo navegador sem sessão ou no tet
     const nav = await amb.app.inject({ method: 'GET', url, headers: navegacao });
     expect(nav.statusCode).toBe(303);
     expect(nav.headers.location).toBe(`/app/entrar?volta=${encodeURIComponent(`/documentos/${id}`)}`);
-    const versao = await amb.app.inject({ method: 'GET', url: `${DOC}/documentos/${id}/versoes/1/arquivo`, headers: navegacao });
+    const versao = await amb.app.inject({
+      method: 'GET',
+      url: `${DOC}/documentos/${id}/versoes/1/arquivo`,
+      headers: navegacao,
+    });
     expect(versao.headers.location).toBe(`/app/entrar?volta=${encodeURIComponent(`/documentos/${id}`)}`);
     const fetch = await amb.app.inject({ method: 'GET', url });
     expect(fetch.statusCode).toBe(401);

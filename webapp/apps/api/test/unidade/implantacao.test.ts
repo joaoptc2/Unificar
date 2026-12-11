@@ -15,10 +15,13 @@
  *    limites de /app/api/documentos/ são os da API dos Documentos (as rotas
  *    de envio, enumeradas da própria API, e o resto);
  *  - a unit do Node grava só nas duas pastas de uploads (layouts e
- *    documentos).
+ *    documentos);
+ *  - o ensaio local confere, antes de criar ou instalar qualquer coisa, que o
+ *    usuário deploy lê o que vai ler do repositório (carga-05).
  */
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -418,4 +421,78 @@ describe('achados da 2ª verificação do piloto no deploy', () => {
       q.srv.close();
     }
   }, 30_000);
+});
+
+describe('carga-05: o ensaio confere a leitura do deploy antes de mexer em qualquer coisa', () => {
+  /** Corpo da função NOME() do ensaio-local.sh (até a chave que fecha na coluna 0). */
+  const corpoDe = (nome: string) => {
+    const ensaio = ler('ensaio/ensaio-local.sh');
+    const inicio = ensaio.indexOf(`\n${nome}() {\n`);
+    expect(inicio, nome).toBeGreaterThan(0);
+    return ensaio.slice(inicio, ensaio.indexOf('\n}\n', inicio));
+  };
+
+  it('webapp() e publicar() chamam conferir_leitura antes do primeiro passo que cria ou instala', () => {
+    const webapp = corpoDe('webapp');
+    const conferir = webapp.indexOf(
+      'conferir_leitura "$USUARIO_DEPLOY" "$VPS/lib/comum.sh" "$VPS/lib/webapp.sh"',
+    );
+    expect(conferir).toBeGreaterThan(0);
+    for (const passo of [
+      'useradd',
+      'instalar_node',
+      'mariadb <<SQL',
+      'renderizar',
+      'webapp_grupo_documentos',
+      'webapp_construir',
+    ]) {
+      expect(webapp.indexOf(passo), passo).toBeGreaterThan(conferir);
+    }
+    const publicar = corpoDe('publicar');
+    const conferirPublicar = publicar.indexOf(
+      'conferir_leitura "$USUARIO_DEPLOY" "$VPS/publicar.sh" "$VPS/lib/webapp.sh" "$VPS/publicar.filtro"',
+    );
+    expect(conferirPublicar).toBeGreaterThan(0);
+    expect(publicar.indexOf('rm -rf')).toBeGreaterThan(conferirPublicar);
+  });
+
+  // runuser só roda como root (é como o ensaio roda).
+  it.skipIf(process.getuid?.() !== 0)(
+    'conferir_leitura recusa, dizendo a pasta, o arquivo que o usuário não alcança',
+    () => {
+      const base = mkdtempSync(join(tmpdir(), 'unificar-leitura-'));
+      try {
+        chmodSync(base, 0o755);
+        const lib = join(base, 'repo', 'deploy', 'vps', 'lib');
+        mkdirSync(lib, { recursive: true });
+        writeFileSync(join(lib, 'comum.sh'), '# vazio\n');
+        chmodSync(join(lib, 'comum.sh'), 0o644);
+        const conferir = (...arquivos: string[]) =>
+          spawnSync(
+            'bash',
+            [
+              '-c',
+              'source "$1"; shift; conferir_leitura nobody "$@"',
+              'bash',
+              fileURLToPath(new URL('lib/comum.sh', VPS)),
+              ...arquivos,
+            ],
+            { encoding: 'utf8' },
+          );
+        // A pasta do repositório fechada (como um clone em ~pessoa com 0750, ou o scratchpad 0700).
+        chmodSync(join(base, 'repo'), 0o700);
+        const fechada = conferir(join(lib, 'comum.sh'));
+        expect(fechada.status).toBe(1);
+        expect(fechada.stderr).toContain(`não atravessa ${join(base, 'repo')} (root:root 700)`);
+        // Aberta: passa, e um arquivo que não existe é recusado pelo nome.
+        chmodSync(join(base, 'repo'), 0o755);
+        expect(conferir(join(lib, 'comum.sh')).status).toBe(0);
+        const faltando = conferir(join(lib, 'comum.sh'), join(lib, 'webapp.sh'));
+        expect(faltando.status).toBe(1);
+        expect(faltando.stderr).toContain(`não lê ${join(lib, 'webapp.sh')} (não existe)`);
+      } finally {
+        rmSync(base, { recursive: true, force: true });
+      }
+    },
+  );
 });

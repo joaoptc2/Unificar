@@ -156,8 +156,9 @@ const DESTINOS_DE_NAVEGACAO = new Set(['', 'document', 'iframe', 'frame', 'empty
  * ninguém fez. O subrecurso recebe 403 sem ler nada nem auditar (X18).
  */
 async function semSubrecurso(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
-  const destino = req.headers['sec-fetch-dest'];
-  const valor = (Array.isArray(destino) ? destino[0] : destino)?.trim().toLowerCase() ?? '';
+  const destino: unknown = req.headers['sec-fetch-dest'];
+  const primeiro: unknown = Array.isArray(destino) ? destino[0] : destino;
+  const valor = typeof primeiro === 'string' ? primeiro.trim().toLowerCase() : '';
   if (DESTINOS_DE_NAVEGACAO.has(valor)) return;
   return reply.code(403).send({ erro: 'subrecurso', mensagem: M.subrecursoRecusado });
 }
@@ -372,7 +373,10 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
     const { csvPorPessoa, csv } = app.cargaDocumentos;
     const daPessoa = csvPorPessoa.tentar(`pessoa:${autenticado(req).usuario.id}`);
     if (!daPessoa) {
-      await reply.code(429).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.exportacoesDemais });
+      await reply
+        .code(429)
+        .header('retry-after', '5')
+        .send({ erro: 'ocupado', mensagem: M.exportacoesDemais });
       return null;
     }
     let vaga: Liberar;
@@ -382,7 +386,10 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       daPessoa();
       if (!(e instanceof Lotado)) throw e;
       req.log.warn({ ...csv.estado() }, 'exportação recusada: lotado');
-      await reply.code(503).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.exportacoesDemais });
+      await reply
+        .code(503)
+        .header('retry-after', '5')
+        .send({ erro: 'ocupado', mensagem: M.exportacoesDemais });
       return null;
     }
     return liberarNoFim(reply.raw, () => {
@@ -653,7 +660,13 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       if (bytes <= app.cargaDocumentos.o.pesadoBytes) return;
       reservado = true;
       try {
-        await reservarCarga(req, reply, `pessoa:${autenticado(req).usuario.id}`, bytes, M.gravacoesGrandesDemais);
+        await reservarCarga(
+          req,
+          reply,
+          `pessoa:${autenticado(req).usuario.id}`,
+          bytes,
+          M.gravacoesGrandesDemais,
+        );
       } catch (e) {
         // O resto do corpo (o arquivo, se houver) não é lido: a conexão fecha com a resposta.
         if (e instanceof Recusa) reply.header('connection', 'close');
@@ -1150,7 +1163,8 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
 
   /** A volta da entrada para quem abriu o link do download sem sessão (web-02): o documento. */
   const voltaDoDownload = (params: unknown) => {
-    const id = String((params as { id?: unknown }).id ?? '');
+    const bruto = (params as { id?: unknown }).id;
+    const id = typeof bruto === 'string' || typeof bruto === 'number' ? String(bruto) : '';
     return /^\d{1,10}$/.test(id) ? `/documentos/${id}` : '/documentos/controlados';
   };
 

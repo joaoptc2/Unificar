@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
+import { EXTERNO } from './apoio/externo';
 import { hojeSP, idDoSetor, pdfDeTeste, somarDias } from './apoio/documentos';
 import { entrar, unico, vigiar } from './apoio/telas';
 import { aviso, criarDocumento, filtrar, focarSetor, titulosDaLista } from './apoio/telasDocumentos';
@@ -29,9 +30,9 @@ const VALIDADE = somarDias(hojeSP(), 400);
 async function idDoUsuario(usuario: string): Promise<number> {
   const banco = abrirBanco();
   try {
-    const [linhas] = (await banco.pool.query('SELECT id FROM users WHERE username = ?', [usuario])) as unknown as [
-      { id: number }[],
-    ];
+    const [linhas] = (await banco.pool.query('SELECT id FROM users WHERE username = ?', [
+      usuario,
+    ])) as unknown as [{ id: number }[]];
     return Number(linhas[0]!.id);
   } finally {
     await banco.encerrar();
@@ -84,18 +85,24 @@ test('seg-01: abrir e editar o documento-isca não pede as rotas que auditam nem
     conteudoHtml: `<p>Texto da isca.</p>${iscas.map((u) => `<img src="${u}">`).join('')}`,
   });
   // As <img> continuam no HTML gravado (o sanitizador aceita caminho relativo, como o do PHP).
-  const [gravado] = await consultar<{ c: string }>('SELECT content_html AS c FROM doc_documents WHERE id = ?', [
-    isca,
-  ]);
+  const [gravado] = await consultar<{ c: string }>(
+    'SELECT content_html AS c FROM doc_documents WHERE id = ?',
+    [isca],
+  );
   expect(gravado!.c).toContain(`/app/api/documentos/documentos/${alvo}/arquivo`);
 
   const imagensDaApi: string[] = [];
   page.on('response', (r) => {
     if (r.request().resourceType() === 'image' && r.url().includes('/app/api/')) imagensDaApi.push(r.url());
   });
-  const recusasDeImagem: string[] = [];
-  page.on('console', (m) => {
-    if (/Refused to load the image/.test(m.text())) recusasDeImagem.push(m.text());
+  // A recusa da CSP chega como evento "securitypolicyviolation" no documento (o console do
+  // navegador não passa pelo Playwright); guardado em cada página/quadro carregado.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __recusas: string[] };
+    w.__recusas = [];
+    document.addEventListener('securitypolicyviolation', (e) =>
+      w.__recusas.push(`${e.effectiveDirective} ${e.blockedURI}`),
+    );
   });
   const quem = await idDoUsuario(CONTAS.docQualidade.usuario);
   const marco = await ultimaAuditoria();
@@ -107,11 +114,13 @@ test('seg-01: abrir e editar o documento-isca não pede as rotas que auditam nem
   await page.goto(`/app/documentos/${isca}/editar`);
   await expect(page.locator('.ql-editor').getByText('Texto da isca.')).toBeVisible();
   await page.waitForTimeout(1_000);
-  console.log('DEPURA imgs no editor', await page.locator('.ql-editor img').evaluateAll((l) => l.map((i) => (i as HTMLImageElement).getAttribute('src'))), 'recusas', recusasDeImagem.length);
+  const recusasDeImagem = await page.evaluate(() => (window as unknown as { __recusas: string[] }).__recusas);
 
   expect(imagensDaApi, 'nenhuma imagem da API chegou a ser pedida').toEqual([]);
-  // A CSP recusou as <img> (no papel e no Quill), antes de o navegador pedir.
-  expect(recusasDeImagem.length).toBeGreaterThan(0);
+  // A CSP recusou as <img> do Quill antes de o navegador pedir (as do papel, a CSP do papel).
+  expect(recusasDeImagem.some((r) => r.startsWith('img-src') && r.includes('/app/api/documentos/'))).toBe(
+    true,
+  );
   const auditadas = await consultar<{ action: string }>(
     "SELECT action FROM audit_log WHERE id > ? AND user_id = ? AND module = 'documentos'",
     [marco, quem],
@@ -137,7 +146,9 @@ test('fid-02/web-06: setor inativo — o campo mostra o setor mantido; "— Sem 
     );
     await consultar('UPDATE doc_sectors SET is_active = 0 WHERE id = ?', [setor]);
     const setorDoDoc = async () =>
-      (await consultar<{ s: number | null }>('SELECT sector_id AS s FROM doc_documents WHERE id = ?', [id]))[0]!.s;
+      (
+        await consultar<{ s: number | null }>('SELECT sector_id AS s FROM doc_documents WHERE id = ?', [id])
+      )[0]!.s;
 
     await page.goto(`/app/documentos/${id}/editar`);
     const campo = page.getByLabel('Setor', { exact: true });
@@ -153,9 +164,9 @@ test('fid-02/web-06: setor inativo — o campo mostra o setor mantido; "— Sem 
     await expect(aviso(page, 'Documento atualizado com sucesso!')).toBeVisible();
     expect(await setorDoDoc()).toBeNull();
     await page.goto(`/app/documentos/${id}/editar`);
-    await expect(page.getByLabel('Setor', { exact: true }).locator('option', { hasText: '(inativo)' })).toHaveCount(
-      0,
-    );
+    await expect(
+      page.getByLabel('Setor', { exact: true }).locator('option', { hasText: '(inativo)' }),
+    ).toHaveCount(0);
   } finally {
     await consultar('UPDATE doc_documents SET sector_id = NULL WHERE sector_id = ?', [setor]);
     await consultar('DELETE FROM doc_sectors WHERE id = ?', [setor]);
@@ -191,7 +202,11 @@ test('fid-05: "Acesso negado" do módulo sem o seletor do setor em foco, como a 
 }) => {
   const vigia = vigiar(page);
   await entrar(page, 'docEnfermagem');
-  for (const url of ['/app/documentos/novo', '/app/documentos/novo?tipo=nao-controlado', '/app/documentos/1/editar']) {
+  for (const url of [
+    '/app/documentos/novo',
+    '/app/documentos/novo?tipo=nao-controlado',
+    '/app/documentos/1/editar',
+  ]) {
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'Acesso negado' }), url).toBeVisible();
     await expect(page.getByLabel('Setor em foco:'), url).toHaveCount(0);
@@ -211,8 +226,11 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   const vigia = vigiar(page);
   await entrar(page, 'docQualidade');
   const titulo = unico('Envio cancelado');
-  const pasta = join(UPLOADS_E2E, 'documentos', 'hospital_1');
-  const arquivos = async () => readdir(pasta).catch(() => [] as string[]);
+  // A pasta dos arquivos só é vista daqui com a API do próprio e2e; contra o
+  // ensaio (E2E_URL) ela é a do servidor, e valem o banco e a tela.
+  const pasta = EXTERNO ? null : join(UPLOADS_E2E, 'documentos', 'hospital_1');
+  const arquivos = async () => (pasta ? readdir(pasta).catch(() => [] as string[]) : []);
+  const temporarios = async () => (await arquivos()).filter((n) => n.startsWith('.envio-')).length;
   const antes = (await arquivos()).filter((n) => !n.startsWith('.')).length;
   await page.goto('/app/documentos/novo?tipo=nao-controlado');
   await page.getByLabel('Título').fill(titulo);
@@ -233,12 +251,12 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   });
   await page.getByRole('button', { name: 'Cadastrar' }).click();
   // O envio está andando: o temporário do arquivo existe na pasta.
-  await expect.poll(async () => (await arquivos()).filter((n) => n.startsWith('.envio-')).length).toBe(1);
-  await page.waitForTimeout(1_000);
+  if (pasta) await expect.poll(temporarios).toBe(1);
+  await page.waitForTimeout(pasta ? 1_000 : 2_000);
   await page.getByRole('link', { name: 'Cancelar' }).click();
   await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
   // O servidor viu a conexão fechar: o temporário sai na hora.
-  await expect.poll(async () => (await arquivos()).filter((n) => n.startsWith('.envio-')).length).toBe(0);
+  if (pasta) await expect.poll(temporarios).toBe(0);
   // Bem depois de o envio terminar (uns 6 s), se ainda estivesse andando. A
   // limitação continua ligada: desligá-la aqui faz o Chromium reenviar o
   // pedido já cancelado (um efeito da emulação de rede, não da tela).
@@ -250,7 +268,9 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   vigia.conferir();
 });
 
-test('web-02: "Baixar" com a sessão vencida leva à entrada, com a volta para o documento', async ({ page }) => {
+test('web-02: "Baixar" com a sessão vencida leva à entrada, com a volta para o documento', async ({
+  page,
+}) => {
   await entrar(page, 'docQualidade');
   const titulo = unico('Baixar sem sessão');
   const id = await criarDocumento(page, { titulo, validade: VALIDADE, setorId: '' }, pdfDeTeste('baixar'));
@@ -337,7 +357,9 @@ test('web-04: usuários do setor — caixas marcadas e filtro sobrevivem à rede
 test.describe('web-05 (sem service worker, para atrasar a resposta da lista)', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('a lista mostra "Atualizando…" e marca a tabela como ocupada até a busca nova chegar', async ({ page }) => {
+  test('a lista mostra "Atualizando…" e marca a tabela como ocupada até a busca nova chegar', async ({
+    page,
+  }) => {
     const vigia = vigiar(page);
     await entrar(page, 'docQualidade');
     await page.goto('/app/documentos/controlados?busca=exemplo');
