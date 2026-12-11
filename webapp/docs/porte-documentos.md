@@ -1053,7 +1053,7 @@ protege quem usa a tela antiga).
 | X10 | Documento, versão, linha do tempo e ciência gravados em comandos soltos; a linha do tempo "nunca lança"; duas edições simultâneas podem gravar o mesmo número de versão (o `ON DUPLICATE KEY` sobrescreve) | Uma transação com `SELECT ... FOR UPDATE` no documento: falha no meio desfaz tudo (inclusive a linha do tempo), e a segunda edição simultânea espera a primeira                                           | Técnica (a regra do piloto, arquitetura §9): no caminho normal o resultado no banco é o mesmo                                                                                            |
 | X11 | Só a impressão do navegador                                                                                                                                                                                | Também "Baixar PDF" gerado no servidor, com `documents.export` (motor do piloto)                                                                                                                          | Recurso do piloto, já aprovado; nada muda no papel                                                                                                                                       |
 | X12 | Barra e `window.print()` dentro do HTML do papel                                                                                                                                                           | Barra e impressão na tela; o iframe recebe o papel com CSP de nonce                                                                                                                                       | Segurança (CSP do app), como o D7 do piloto                                                                                                                                              |
-| X13 | Listas e CSV com `SELECT doc_documents.*` (conteúdo do editor de até 16 MB por linha; 10 000 linhas no CSV)                                                                                                | Só as colunas mostradas; observações dos não controlados cortadas em 300 caracteres (a tela mostra uma linha); desempate da ordem pelo id                                                                 | Técnica (regra do §13 do piloto): o heap do Node é de todos; nada muda na tela                                                                                                           |
+| X13 | Listas e CSV com `SELECT doc_documents.*` (conteúdo do editor de até 16 MB por linha; 10 000 linhas no CSV); empates de ordem sem desempate (PD20)                                                         | Só as colunas mostradas; observações dos não controlados cortadas em 300 caracteres (a tela mostra uma linha); desempate da ordem pelo id, nas listas e nas confirmações de ciência do mesmo segundo      | Técnica (regra do §13 do piloto): o heap do Node é de todos; nada muda na tela                                                                                                           |
 | X14 | Sem teto de envios simultâneos (o PHP-FPM limita os processos)                                                                                                                                             | Teto por pessoa (padrão 2) e geral (padrão 6) de envios em andamento → 429 "Há envios demais em andamento. Tente de novo em instantes."; teto de downloads simultâneos por pessoa (padrão 4)              | Técnica: cada envio segura um descritor, disco e até 7 MB do detector de tipo; no Node o processo é de todos                                                                             |
 | X15 | Detecção de MIME pelo libmagic 5.45 embutido no PHP 8.4                                                                                                                                                    | libmagic 5.48 compilado em WebAssembly (`wasmagic`), sobre os mesmos 7 MB iniciais                                                                                                                        | Técnica: não há libmagic nativo no Node; no corpus (§7.3) os dois deram o mesmo MIME em todos os casos. Diferença rara em arquivo exótico continua possível e é coberta pelo diferencial |
 | X16 | O menu leva ao Dashboard do PHP e `index.php?m=documentos` abre o Dashboard                                                                                                                                | `/documentos` leva à lista dos controlados (com `documents.view`), senão ao primeiro item do menu; o Dashboard continua no menu, apontando para o PHP                                                     | Técnica: o Dashboard é da parte 2                                                                                                                                                        |
@@ -1304,6 +1304,10 @@ outro; setor criado e usuários incluídos de um lado mudando o escopo do outro;
 categoria criada de um lado aparecendo no formulário do outro; notificação do
 cron lida no app novo.
 
+Feito na etapa Integrar: pela API em `documentos-fluxos` (§13.3) e pela tela
+em `e2e/documentos-interoperacao.spec.ts` e
+`test/diferencial/documentos-impressao.test.ts` (§15.2 e §15.4).
+
 ### 7.5 Pasta de uploads própria nos testes
 
 Nenhum teste grava em `/home/user/Unificar/uploads`. O PHP calcula
@@ -1314,7 +1318,11 @@ link `assets → <repositório>/assets` e a pasta `uploads/`, e sobem o PHP com
 `UNIFICAR_APP=<repositório>` (o código), `UNIFICAR_CONFIG` (o config) e
 `UNIFICAR_DB_NAME`; o harness de linha de comando usa `UNIFICAR_PUBLIC` com a
 mesma raiz. O app novo aponta `UPLOADS_DIR` para o `uploads/` dessa raiz. Foi
-assim que esta etapa observou o PHP (§11).
+assim que esta etapa observou o PHP (§11). Desde a etapa Integrar o e2e faz o
+mesmo (`e2e/apoio/uploads.ts`, `montarRaizPublica`): o PHP do Playwright é
+servido dessa raiz (com uma cópia de `cron.php`, para rodar o cron do módulo
+no teste de notificações) e a API usa o `uploads/` dela, então o arquivo
+enviado por um lado é o mesmo arquivo baixado pelo outro.
 
 ### 7.6 Casos do roteiro → e2e
 
@@ -1448,37 +1456,38 @@ Reproduzidos no PHP 8.4.28 (`/opt/php84/bin/php -S 127.0.0.1:8101`) sobre o
 banco do ambiente de testes (`scripts/ambiente-testes.php`), com a raiz
 pública de teste de §7.5. Nenhum foi corrigido nesta etapa.
 
-| #    | Defeito                                                                                                                                                                                                                                                                                                                                                                                                               | Reprodução                                                                                                                                                                                                                                                                                     | No porte                                         |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| PD1  | **Remover ignora o escopo de setor** (`M/controllers/documents.php:277-294`): quem tem `documents.delete` remove documento de setor que não vê                                                                                                                                                                                                                                                                        | `teste.rh` (só o setor Geral) recebeu `documents.delete`; `documents/view&id=1` (POP da Enfermagem) → "Documento não encontrado."; POST `documents/delete` com `id=1` → "Documento removido com sucesso." e `deleted_at` gravado                                                               | X2                                               |
-| PD2  | **Remover setor deixa os documentos presos ao setor removido** (`M/models/sector.php:86-94`): a confirmação promete "ficam sem setor (institucionais, visíveis a todos)", mas `sector_id` fica; quem não tem `sectors.view_all` deixa de ver os documentos, e quem tem vê o nome do setor removido                                                                                                                    | setor "Setor Sonda" com `teste.rh` incluído e um documento nele; RH abre (200); remover o setor; o documento continua com `sector_id` 6 e RH recebe "Documento não encontrado."                                                                                                                | paridade                                         |
-| PD3  | **Editar documento de setor inativo apaga o setor** (`M/controllers/documents.php:650-653`): o documento vira institucional, visível a todos                                                                                                                                                                                                                                                                          | setor Manutenção inativado; salvar a edição do PLN-MAN-001 mandando o próprio `sector_id` → `sector_id` NULL                                                                                                                                                                                   | X4                                               |
-| PD4  | **Arquivo órfão** quando a gravação falha depois do upload (título > 250, código > 50, nome de arquivo > 255, validade "2027-02-30")                                                                                                                                                                                                                                                                                  | três cadastros de não controlado com arquivo e título de 251 caracteres, código de 51, nome de 260 → "Erro ao salvar documento." e três arquivos novos em `uploads/documentos/hospital_1/` sem linha no banco                                                                                  | X6                                               |
-| PD5  | **CSV ignora o filtro de Status** (`M/controllers/documents.php:601`): o botão leva o status (`M/views/documents/index.php:2-4`) e a exportação passa `''`                                                                                                                                                                                                                                                            | lista com `status=pending_review` mostra só o Protocolo; `documents/export&status=pending_review` traz os quatro controlados                                                                                                                                                                   | paridade                                         |
-| PD6  | **IP da ciência forjável** (`M/includes/security.php:245-253`): `client_ip()` aceita `X-Forwarded-For` de qualquer origem                                                                                                                                                                                                                                                                                             | `teste.enfermagem` confirma o Protocolo com `X-Forwarded-For: 203.0.113.77` → `ip_address` = 203.0.113.77 na ciência (a auditoria, pelo `Audit::ip()`, grava 127.0.0.1)                                                                                                                        | X3                                               |
-| PD7  | **Arquivo de 50–55 MB descartado em silêncio** (`M/controllers/documents.php:170,178`): com `upload_max_filesize` 50M, o arquivo chega com erro 1; o controlado é salvo **sem o arquivo** e com "Documento cadastrado com sucesso!"; a mensagem de tamanho de `validate_upload` é inalcançável                                                                                                                        | PHP com `-d upload_max_filesize=1M -d post_max_size=3M` e um PDF de 1,5 MB num controlado → "Documento cadastrado com sucesso!", `file_name`/`file_path` NULL                                                                                                                                  | paridade (corrigir junto, com a mensagem de D66) |
-| PD8  | **Validade aceita pela validação e recusada pelo banco**: "2027-02-30", "tomorrow", "08/31/2027" passam no `strtotime` e caem no `INSERT` → "Erro ao salvar documento." em vez de "Data de validade inválida."                                                                                                                                                                                                        | os três num cadastro de controlado → "Erro ao salvar documento."; "2027-08-31 garbage" → "Data de validade inválida."                                                                                                                                                                          | X5                                               |
-| PD9  | **Ciência repetida duplica a linha do tempo e a auditoria** (`M/models/document.php:539-546`): o `INSERT IGNORE` ignora a segunda confirmação, o histórico e a auditoria não                                                                                                                                                                                                                                          | dois POST `documents/acknowledge` seguidos (duplo clique) → 1 linha em `doc_document_acknowledgments`, 2 "Ciência registrada" na linha do tempo e 2 `document_acknowledged`                                                                                                                    | paridade                                         |
-| PD10 | **Remover documento inexistente diz sucesso e audita** (`M/controllers/documents.php:283-288`)                                                                                                                                                                                                                                                                                                                        | POST `documents/delete` com `id=99999` → "Documento removido com sucesso." e `document_deleted` `id=99999` (a linha do tempo falha em silêncio pela chave estrangeira)                                                                                                                         | X2                                               |
-| PD11 | **Salvar usuários do setor tira os inativos** (`M/models/sector.php:126-154`): a tela só lista ativos, então salvar remove o vínculo de quem está inativo; e um id de usuário inexistente grava parte da lista e mostra erro (sem transação)                                                                                                                                                                          | leitura do código (`sector_candidate_users` só ativos; `sector_set_users` remove o que não veio; `INSERT` por linha)                                                                                                                                                                           | paridade                                         |
-| PD12 | **Contagem "N de M usuário(s)" mistura bases**: N conta vínculos de inativos, M só ativos (`M/views/admin/sector_users.php:168-170,213`)                                                                                                                                                                                                                                                                              | leitura do código                                                                                                                                                                                                                                                                              | paridade                                         |
-| PD13 | **.docx válido recusado**: o libmagic lê alguns `.docx` (o modelo do `python-docx`) como `application/octet-stream` → "Tipo MIME do arquivo não é permitido (application/octet-stream)."                                                                                                                                                                                                                              | `finfo` do PHP 8.3 e 8.4 sobre `docx/templates/default.docx` → `application/octet-stream` (corpus de §7.3)                                                                                                                                                                                     | paridade                                         |
-| PD14 | **Categorias do filtro sem escopo** (`M/models/document.php:127-136`): o filtro lista categorias de documentos de setores que a pessoa não vê                                                                                                                                                                                                                                                                         | leitura do código                                                                                                                                                                                                                                                                              | paridade                                         |
-| PD15 | **Transições sem conferir o status de origem**: enviar, aprovar e devolver aceitam qualquer status por POST; aprovar um aprovado regrava `approved_by`/`approved_at` e a próxima revisão                                                                                                                                                                                                                              | leitura do código (`M/controllers/documents.php:501-551`)                                                                                                                                                                                                                                      | paridade                                         |
-| PD16 | **CSV sem neutralizar fórmulas** (`=`, `+`, `-`, `@` no começo de um campo): um título como `=HIPERLINK(...)` vira fórmula ao abrir no Excel                                                                                                                                                                                                                                                                          | leitura do código (`csv_response`)                                                                                                                                                                                                                                                             | paridade                                         |
-| PD17 | **Nome do arquivo cru no `Content-Disposition`** (`M/includes/security.php:179`): aspas no nome original quebram o cabeçalho e o nome chega cortado                                                                                                                                                                                                                                                                   | leitura do código (`basename` não tira aspas; o UTF-8 vai cru)                                                                                                                                                                                                                                 | X8                                               |
-| PD18 | **Intervalo de revisão sem teto no servidor**: a tela limita a 60 meses, o servidor aceita qualquer número (1000 meses → próxima revisão em 2110; um número enorme estoura o ano e cai em "Erro ao salvar documento.")                                                                                                                                                                                                | cadastro com `review_interval_months=1000` → `next_review_date` 2110-05-31                                                                                                                                                                                                                     | paridade                                         |
-| PD19 | **Documento novo nasce em 8pt quando o layout não tem fonte e tamanho padrão** (`assets/documentos/doc-form.js:41-53`, `core/src/DocLayout.php:271-282`): `editorConfig` manda `defaultSize` vazio, o `fillSelect` não marca nenhuma opção e o navegador fica na primeira da lista (`DocLayout::defaultSizes()`: 8pt); o layout da instalação ("Padrão A4 (retrato)") vem com `default_font`/`default_font_size` NULL | banco recém-instalado (`scripts/banco-local.php`): Novo documento > Escrever no sistema mostra Tamanho 8pt (o `scripts/ambiente-testes.php` contorna configurando Arial 11pt no layout, ver o comentário dele); a mesma tela do app novo mostra 8pt no mesmo banco (achado no e2e desta etapa) | paridade                                         |
+| #    | Defeito                                                                                                                                                                                                                                                                                                                                                                                                               | Reprodução                                                                                                                                                                                                                                                                                     | No porte                                                                        |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| PD1  | **Remover ignora o escopo de setor** (`M/controllers/documents.php:277-294`): quem tem `documents.delete` remove documento de setor que não vê                                                                                                                                                                                                                                                                        | `teste.rh` (só o setor Geral) recebeu `documents.delete`; `documents/view&id=1` (POP da Enfermagem) → "Documento não encontrado."; POST `documents/delete` com `id=1` → "Documento removido com sucesso." e `deleted_at` gravado                                                               | X2                                                                              |
+| PD2  | **Remover setor deixa os documentos presos ao setor removido** (`M/models/sector.php:86-94`): a confirmação promete "ficam sem setor (institucionais, visíveis a todos)", mas `sector_id` fica; quem não tem `sectors.view_all` deixa de ver os documentos, e quem tem vê o nome do setor removido                                                                                                                    | setor "Setor Sonda" com `teste.rh` incluído e um documento nele; RH abre (200); remover o setor; o documento continua com `sector_id` 6 e RH recebe "Documento não encontrado."                                                                                                                | paridade                                                                        |
+| PD3  | **Editar documento de setor inativo apaga o setor** (`M/controllers/documents.php:650-653`): o documento vira institucional, visível a todos                                                                                                                                                                                                                                                                          | setor Manutenção inativado; salvar a edição do PLN-MAN-001 mandando o próprio `sector_id` → `sector_id` NULL                                                                                                                                                                                   | X4                                                                              |
+| PD4  | **Arquivo órfão** quando a gravação falha depois do upload (título > 250, código > 50, nome de arquivo > 255, validade "2027-02-30")                                                                                                                                                                                                                                                                                  | três cadastros de não controlado com arquivo e título de 251 caracteres, código de 51, nome de 260 → "Erro ao salvar documento." e três arquivos novos em `uploads/documentos/hospital_1/` sem linha no banco                                                                                  | X6                                                                              |
+| PD5  | **CSV ignora o filtro de Status** (`M/controllers/documents.php:601`): o botão leva o status (`M/views/documents/index.php:2-4`) e a exportação passa `''`                                                                                                                                                                                                                                                            | lista com `status=pending_review` mostra só o Protocolo; `documents/export&status=pending_review` traz os quatro controlados                                                                                                                                                                   | paridade                                                                        |
+| PD6  | **IP da ciência forjável** (`M/includes/security.php:245-253`): `client_ip()` aceita `X-Forwarded-For` de qualquer origem                                                                                                                                                                                                                                                                                             | `teste.enfermagem` confirma o Protocolo com `X-Forwarded-For: 203.0.113.77` → `ip_address` = 203.0.113.77 na ciência (a auditoria, pelo `Audit::ip()`, grava 127.0.0.1)                                                                                                                        | X3                                                                              |
+| PD7  | **Arquivo de 50–55 MB descartado em silêncio** (`M/controllers/documents.php:170,178`): com `upload_max_filesize` 50M, o arquivo chega com erro 1; o controlado é salvo **sem o arquivo** e com "Documento cadastrado com sucesso!"; a mensagem de tamanho de `validate_upload` é inalcançável                                                                                                                        | PHP com `-d upload_max_filesize=1M -d post_max_size=3M` e um PDF de 1,5 MB num controlado → "Documento cadastrado com sucesso!", `file_name`/`file_path` NULL                                                                                                                                  | paridade (corrigir junto, com a mensagem de D66)                                |
+| PD8  | **Validade aceita pela validação e recusada pelo banco**: "2027-02-30", "tomorrow", "08/31/2027" passam no `strtotime` e caem no `INSERT` → "Erro ao salvar documento." em vez de "Data de validade inválida."                                                                                                                                                                                                        | os três num cadastro de controlado → "Erro ao salvar documento."; "2027-08-31 garbage" → "Data de validade inválida."                                                                                                                                                                          | X5                                                                              |
+| PD9  | **Ciência repetida duplica a linha do tempo e a auditoria** (`M/models/document.php:539-546`): o `INSERT IGNORE` ignora a segunda confirmação, o histórico e a auditoria não                                                                                                                                                                                                                                          | dois POST `documents/acknowledge` seguidos (duplo clique) → 1 linha em `doc_document_acknowledgments`, 2 "Ciência registrada" na linha do tempo e 2 `document_acknowledged`                                                                                                                    | paridade                                                                        |
+| PD10 | **Remover documento inexistente diz sucesso e audita** (`M/controllers/documents.php:283-288`)                                                                                                                                                                                                                                                                                                                        | POST `documents/delete` com `id=99999` → "Documento removido com sucesso." e `document_deleted` `id=99999` (a linha do tempo falha em silêncio pela chave estrangeira)                                                                                                                         | X2                                                                              |
+| PD11 | **Salvar usuários do setor tira os inativos** (`M/models/sector.php:126-154`): a tela só lista ativos, então salvar remove o vínculo de quem está inativo; e um id de usuário inexistente grava parte da lista e mostra erro (sem transação)                                                                                                                                                                          | leitura do código (`sector_candidate_users` só ativos; `sector_set_users` remove o que não veio; `INSERT` por linha)                                                                                                                                                                           | paridade                                                                        |
+| PD12 | **Contagem "N de M usuário(s)" mistura bases**: N conta vínculos de inativos, M só ativos (`M/views/admin/sector_users.php:168-170,213`)                                                                                                                                                                                                                                                                              | leitura do código                                                                                                                                                                                                                                                                              | paridade                                                                        |
+| PD13 | **.docx válido recusado**: o libmagic lê alguns `.docx` (o modelo do `python-docx`) como `application/octet-stream` → "Tipo MIME do arquivo não é permitido (application/octet-stream)."                                                                                                                                                                                                                              | `finfo` do PHP 8.3 e 8.4 sobre `docx/templates/default.docx` → `application/octet-stream` (corpus de §7.3)                                                                                                                                                                                     | paridade                                                                        |
+| PD14 | **Categorias do filtro sem escopo** (`M/models/document.php:127-136`): o filtro lista categorias de documentos de setores que a pessoa não vê                                                                                                                                                                                                                                                                         | leitura do código                                                                                                                                                                                                                                                                              | paridade                                                                        |
+| PD15 | **Transições sem conferir o status de origem**: enviar, aprovar e devolver aceitam qualquer status por POST; aprovar um aprovado regrava `approved_by`/`approved_at` e a próxima revisão                                                                                                                                                                                                                              | leitura do código (`M/controllers/documents.php:501-551`)                                                                                                                                                                                                                                      | paridade                                                                        |
+| PD16 | **CSV sem neutralizar fórmulas** (`=`, `+`, `-`, `@` no começo de um campo): um título como `=HIPERLINK(...)` vira fórmula ao abrir no Excel                                                                                                                                                                                                                                                                          | leitura do código (`csv_response`)                                                                                                                                                                                                                                                             | paridade                                                                        |
+| PD17 | **Nome do arquivo cru no `Content-Disposition`** (`M/includes/security.php:179`): aspas no nome original quebram o cabeçalho e o nome chega cortado                                                                                                                                                                                                                                                                   | leitura do código (`basename` não tira aspas; o UTF-8 vai cru)                                                                                                                                                                                                                                 | X8                                                                              |
+| PD18 | **Intervalo de revisão sem teto no servidor**: a tela limita a 60 meses, o servidor aceita qualquer número (1000 meses → próxima revisão em 2110; um número enorme estoura o ano e cai em "Erro ao salvar documento.")                                                                                                                                                                                                | cadastro com `review_interval_months=1000` → `next_review_date` 2110-05-31                                                                                                                                                                                                                     | paridade                                                                        |
+| PD19 | **Documento novo nasce em 8pt quando o layout não tem fonte e tamanho padrão** (`assets/documentos/doc-form.js:41-53`, `core/src/DocLayout.php:271-282`): `editorConfig` manda `defaultSize` vazio, o `fillSelect` não marca nenhuma opção e o navegador fica na primeira da lista (`DocLayout::defaultSizes()`: 8pt); o layout da instalação ("Padrão A4 (retrato)") vem com `default_font`/`default_font_size` NULL | banco recém-instalado (`scripts/banco-local.php`): Novo documento > Escrever no sistema mostra Tamanho 8pt (o `scripts/ambiente-testes.php` contorna configurando Arial 11pt no layout, ver o comentário dele); a mesma tela do app novo mostra 8pt no mesmo banco (achado no e2e desta etapa) | paridade                                                                        |
+| PD20 | **Ordem das confirmações de ciência do mesmo segundo indefinida** (`M/models/document.php:568,592`): `ORDER BY da.acknowledged_at DESC` (e `da.cycle DESC, da.acknowledged_at DESC` nos ciclos anteriores) sem desempate; `acknowledged_at` tem resolução de segundo, então duas confirmações no mesmo segundo saem na ordem que o plano do MariaDB der                                                               | e2e `documentos-interoperacao` (antes da correção do app novo): Enfermagem confirma no PHP e Qualidade no app novo no mesmo segundo; o PHP listou Enfermagem → Qualidade (a ordem de inserção, neste caso) e o app novo, Qualidade → Enfermagem                                                | X13 (desempate pelo id: no mesmo segundo, quem confirmou primeiro vem primeiro) |
 
 ---
 
 ## 12. Pendências e riscos
 
-- **Implementar** (etapas seguintes): a interoperação pela tela (§7.4, o
-  papel com 0 pixel de diferença entre PHP e app novo). As rotas, o campo
-  `setorDocumentos` da sessão (§3.4) e os testes do servidor ficaram prontos
-  na etapa API (§13); as telas, o `externo` do menu e os e2e do roteiro, na
-  etapa Web (§14).
+- **Implementação concluída**: as rotas, o campo `setorDocumentos` da sessão
+  (§3.4) e os testes do servidor na etapa API (§13); as telas, o `externo` do
+  menu e os e2e do roteiro na etapa Web (§14); a interoperação pela tela, o
+  roteiro no ambiente de testes, a paridade da impressão e as medições na
+  etapa Integrar (§15). Falta publicar.
 - **Privilégios do usuário do Node** (§6.6): as rotas existem, mas
   `deploy/vps/mariadb/webapp-privilegios.txt` continua com `doc_*` e
   `notifications` sem privilégio — a etapa Publicar concede (com o
@@ -1490,10 +1499,14 @@ pública de teste de §7.5. Nenhum foi corrigido nesta etapa.
   55 MB) — conferir no ensaio local.
 - **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (descarte de parte, §6.1).
 - **Corrigir no PHP e no app novo juntos** (decisão do dono): PD2, PD5, PD7,
-  PD9, PD11, PD15, PD16, PD18 — e PD1, PD3, PD4, PD6, PD8 no PHP, que no app
-  novo já saem corrigidos por X2–X6.
+  PD9, PD11, PD15, PD16, PD18 — e PD1, PD3, PD4, PD6, PD8 e PD20 no PHP, que
+  no app novo já saem corrigidos por X2–X6 e X13.
 - **Memória**: o detector de MIME ocupa ≈ 46 MB depois do primeiro envio
-  (§6.2); o PDF do servidor continua como no piloto. Medir no VPS com o resto.
+  (§6.2); o PDF do servidor continua como no piloto. Medido no contêiner na
+  etapa Integrar (§15.5): o processo da API ficou entre 160 e 330 MB em todas
+  as medições (o maior pico com 10 CSV de 5 000 linhas ao mesmo tempo).
+  Repetir no VPS com `apps/api/scripts/medir-documentos.mjs` antes de abrir
+  para todos.
 - **Notificações**: o link gravado pelo cron não aparece nem no PHP nem no app
   novo (D117); levar a pessoa ao documento pela notificação é melhoria a
   combinar com o dono, nos dois lados.
@@ -1702,9 +1715,7 @@ Os três rodam com o PHP local (8.3) e com o da produção
 - **Telas** (D9, D10, D16, D25–D28, D38–D45, D74–D82, D85, D103, D105, D112,
   D116 e a formatação de D124, com `expiry_label`/`expiry_class`/`format_bytes`
   de §7.1) e os e2e do roteiro (§7.6): feitos na etapa Web (§14).
-- **Interoperação pela tela** (§7.4): o papel do mesmo documento com o mesmo
-  HTML e 0 pixel diferente, como o `intranet-impressao` do piloto; o
-  servidor já usa o mesmo motor.
+- **Interoperação pela tela** (§7.4): feita na etapa Integrar (§15).
 - **Publicar**: privilégios (§6.6, §12), disco (§6.5), tetos no
   `webapp.env`.
 
@@ -1794,12 +1805,248 @@ pasta temporária do e2e (`UPLOADS_DIR`), nunca para `uploads/` do repositório.
 
 ### 14.3 O que fica para as próximas etapas
 
-- **Interoperação pela tela** (§7.4): o papel do mesmo documento aberto no
-  PHP e no app novo com 0 pixel de diferença, como o `intranet-impressao` do
-  piloto (o servidor já usa o mesmo motor; o e2e desta etapa confere o papel
-  do lado novo).
+- **Interoperação pela tela** (§7.4): feita na etapa Integrar (§15), com o
+  papel do mesmo documento aberto no PHP e no app novo com 0 pixel de
+  diferença (§15.4).
 - **Cron e e-mails** continuam no PHP (§5.1, §5.2).
 - **Publicar**: privilégios do usuário do Node em `doc_*` e `notifications`
   (§6.6), disco (§6.5), tetos no `webapp.env`.
 - **Corrigir junto nos dois lados** (decisão do dono): os PD de §11 marcados
   "paridade", agora também o PD19.
+
+---
+
+## 15. Integração com o PHP vivo (etapa Integrar)
+
+A etapa Integrar (11/12/2026) pôs o app novo e o PHP para trabalhar no mesmo
+banco e na mesma pasta de uploads e conferiu, pela tela, que um lado vê
+exatamente o que o outro fez; rodou os casos do roteiro da parte 1 num banco
+semeado pelo `scripts/ambiente-testes.php`; comparou a impressão dos dois
+lados pixel a pixel; e mediu envio, lista e CSV. Achou um defeito do app novo
+(o menu do celular, §15.6) e uma diferença de ordem que vem de um defeito do
+PHP (PD20, §15.6); os dois foram corrigidos no app novo com teste de
+regressão. Nenhum arquivo do PHP foi alterado.
+
+### 15.1 Rodada limpa
+
+Com `node_modules` e todos os `dist` apagados e o banco recriado
+(`php scripts/banco-local.php unificar_doc1_int --recriar` → "143 tabelas"):
+`pnpm install --frozen-lockfile`, `pnpm typecheck` (5 projetos), `pnpm lint`,
+`pnpm verificar:permkeys` ("8 módulos, 248 permissões"), `pnpm test` (shared
+36, db 59, documentos 51, api 677 + 4 pulados) e `pnpm e2e` (108) passaram na
+primeira execução, sem nada a corrigir. Rodada final, depois das correções e
+dos testes novos desta etapa: `pnpm typecheck`, `pnpm lint` e
+`pnpm verificar:permkeys` sem erro, `pnpm test` com api 681 + 4 pulados (58
+arquivos), `pnpm e2e` com 114 e `php tests/caracterizacao/verificar.php` com
+"OK: 7 alvo(s)".
+
+### 15.2 Interoperação pela tela
+
+`apps/web/e2e/documentos-interoperacao.spec.ts` (Playwright, PHP 8.3 do
+`php -S` do e2e e a API de produção no mesmo banco e no mesmo `uploads/`,
+§7.5). Cada teste lê a visualização dos dois lados do mesmo jeito (título,
+selos, Informações, ciência do ciclo e ciclos anteriores, linha do tempo,
+"Versão vN", versões, quadro Arquivo/Documento, botões do topo e Ações) e
+compara quadro a quadro; as listas também (a mesma linha nos dois lados).
+
+| Teste                         | O que faz                                                                                                                                                                                                                                                                                                         |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| criado no PHP, fechado no app | PHP cadastra controlado com PDF (rascunho); o app baixa os mesmos bytes, edita o título, troca o arquivo (v2, TXT), envia para revisão e aprova; o PHP mostra a mesma visualização e a mesma linha na lista e baixa o atual (TXT) e a v1 (PDF) com os bytes enviados; o app baixa a v1 do PHP                     |
+| criado no app, fechado no PHP | app cria no editor com capa e lista numerada (rascunho); o editor do PHP abre o conteúdo; salvar sem mexer não gera versão (R31 cruzado); o PHP acrescenta um passo, muda validade e notas (v2), envia e aprova; o app mostra a mesma visualização, o papel atual e o da v1; reabrir e salvar no app não versiona |
+| ciência nos dois lados        | Enfermagem confirma no PHP, Qualidade no app; ordem e ciclo iguais; nova versão no PHP abre o ciclo seguinte com o anterior em "Histórico de ciências anteriores" nos dois lados; Enfermagem confirma de novo                                                                                                     |
+| notificações do cron          | documento vencendo em 10 dias criado no app; `php cron.php --module=documentos` (o cron fica no PHP, §5.2); "Documento vence em 10 dias: ..." com a mesma mensagem e a mesma contagem nos dois lados; lida no app → lida no PHP; removida no PHP → some do app                                                    |
+| configuração cruzada          | categoria criada no painel do PHP aparece no formulário do app; setor criado no app aparece no formulário do PHP                                                                                                                                                                                                  |
+| remover                       | removido no app → "Documento não encontrado." no PHP; removido no PHP → "Documento não encontrado." no app                                                                                                                                                                                                        |
+
+Os seis passaram; com `interoperacao-php.spec.ts` (a Intranet do piloto) e
+`--repeat-each 2`, 54 de 54. A comparação achou uma diferença (a ordem da
+ciência no mesmo segundo, §15.6); depois da correção, os seis quadros saíram
+iguais em todos os passos. O teste da ciência espera o segundo seguinte entre
+as duas confirmações para não depender do desempate que o PHP não define
+(PD20).
+
+### 15.3 Casos do roteiro no ambiente de testes
+
+Banco semeado por `scripts/ambiente-testes.php ... --recriar` (as contas e os
+documentos que o roteiro cita), com a API de produção em `/app` e o PHP 8.4 ao
+lado (os links do menu para a parte 2). Cada caso de
+`docs/roteiro-de-testes/documentos.md` da parte 1 foi feito no app novo com
+Playwright, passo a passo como o roteiro manda (cliques, digitação, contas do
+roteiro), conferindo o resultado esperado de cada passo. Resultado: **30
+casos, 27 OK, 3 parciais (a parte que é da parte 2), nenhuma falha.**
+
+| Caso   | Resultado | Observação                                                                                                                                                               |
+| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| DOC-01 | parcial   | menu igual ao do PHP; o Dashboard (cartões e quadros) é da parte 2 e abre no PHP                                                                                         |
+| DOC-02 | OK        |                                                                                                                                                                          |
+| DOC-03 | OK        | CSV baixado com a busca `POP-ENF` aplicada (1 linha)                                                                                                                     |
+| DOC-04 | OK        | próxima revisão 29/02/2028 (a cada 6 meses)                                                                                                                              |
+| DOC-05 | OK        | 30/06/2027 e 29/02/2028                                                                                                                                                  |
+| DOC-06 | OK        |                                                                                                                                                                          |
+| DOC-07 | OK        |                                                                                                                                                                          |
+| DOC-08 | OK        | o roteiro não diz o setor do documento novo; sem setor ele é institucional e a Enfermagem o vê (igual no PHP, que também começa em "— Sem setor —"); feito com Qualidade |
+| DOC-09 | OK        | idem DOC-08                                                                                                                                                              |
+| DOC-10 | OK        | idem DOC-08; ano 0027 digitado no campo de data do navegador (o mesmo gesto nos dois lados)                                                                              |
+| DOC-11 | OK        | a versão continua v1                                                                                                                                                     |
+| DOC-12 | OK        | idem DOC-08                                                                                                                                                              |
+| DOC-13 | OK        |                                                                                                                                                                          |
+| DOC-14 | OK        |                                                                                                                                                                          |
+| DOC-15 | OK        |                                                                                                                                                                          |
+| DOC-16 | OK        | capas conferidas no HTML do papel e na captura                                                                                                                           |
+| DOC-17 | OK        |                                                                                                                                                                          |
+| DOC-18 | OK        | 2 versões anteriores no histórico                                                                                                                                        |
+| DOC-19 | OK        |                                                                                                                                                                          |
+| DOC-28 | OK        |                                                                                                                                                                          |
+| DOC-29 | OK        | "5 de 16 usuário(s)"                                                                                                                                                     |
+| DOC-30 | OK        |                                                                                                                                                                          |
+| DOC-31 | OK        |                                                                                                                                                                          |
+| DOC-32 | OK        |                                                                                                                                                                          |
+| DOC-33 | parcial   | só o menu; os cartões do Dashboard do funcionário são da parte 2                                                                                                         |
+| DOC-34 | OK        |                                                                                                                                                                          |
+| DOC-35 | parcial   | a parte de documentos (403 na tela e na API); os indicadores do passo 3 são da parte 2                                                                                   |
+| DOC-36 | OK        |                                                                                                                                                                          |
+| DOC-37 | OK        |                                                                                                                                                                          |
+| DOC-38 | OK        | depois da correção do menu do celular (§15.6); no celular a Enfermagem não vê "Imprimir" no papel, como no PHP (`documents.export`)                                      |
+
+DOC-20 a DOC-27 (indicadores, fórmulas, lançamentos, importação, planos de
+ação) não se aplicam: são da parte 2 e continuam no PHP.
+
+### 15.4 Paridade da impressão
+
+`apps/api/test/diferencial/documentos-impressao.test.ts` abre o papel do mesmo
+documento no PHP (`documents/print/{id}`, com e sem `&version=N`) e no app
+novo (`/documentos/documentos/:id/papel/pagina`) no Chromium com
+`deviceScaleFactor` 1, e compara o HTML (sem a barra e o nonce), a captura da
+página inteira e o PDF da impressão (`page.pdf`) e o "Baixar PDF" do servidor.
+Casos: layout A4 timbrado com o modelo de capa institucional, tabela e lista;
+capa própria e várias páginas; não controlado em A5 com CSS do layout e várias
+páginas; versão 1 do histórico. Resultado, com o PHP 8.3 e com o 8.4: HTML
+igual, **0 pixel diferente** nas capturas, PDFs com o mesmo número de páginas,
+tamanhos e caixas, e 0 pixel diferente nas páginas rasterizadas do `page.pdf`;
+o "Baixar PDF" do servidor, que embute as imagens do layout como `data:`,
+abaixo de 0,1 % dos pixels. Com `PARIDADE_SAIDA=<pasta>` o teste grava as
+capturas lado a lado (PHP à esquerda, app novo à direita) para conferência
+visual.
+
+### 15.5 Medições
+
+Contêiner de 4 vCPU e 15 GB, MariaDB 10.11, Node 22 com a API de produção
+(`apps/api/dist`), PHP 8.4 (`php -S` com 4 workers) no mesmo banco do ambiente
+de testes. Script: `apps/api/scripts/medir-documentos.mjs` (cria o que mede e
+apaga no fim; README, "Medição de Documentos"). Os números da tabela são da
+execução final do script; os de 10 mil documentos, de uma execução anterior
+com o mesmo método.
+
+**Envio de 50 MiB** (52 428 800 bytes, não controlado, PDF fictício, depois do
+primeiro envio que carrega o detector de MIME): 5 envios seguidos em 149 a
+207 ms (p50 178 ms); processo da API de 161 MiB para 194 MiB no pico (+33 MiB — o
+arquivo vai em fluxo para o disco, §6.1; o acréscimo é o bloco de 7 MiB do
+detector e os pedaços em trânsito).
+
+**5 envios simultâneos de 50 MiB**:
+
+- de 5 pessoas: os 5 gravados (200), 452 a 733 ms cada, 733 ms no total;
+  processo de 180 para 198 MiB no pico;
+- da mesma pessoa: 2 gravados e 3 recusados na hora com 429 "Há envios demais
+  em andamento. Tente de novo em instantes." (teto por pessoa de X14), 264 ms
+  no total. Nenhum temporário (`.envio-*`) ficou na pasta.
+
+**Lista dos controlados com 5 000 documentos** (conteúdo do editor de ~20 KB
+cada, ~100 MB no total; pessoa da Qualidade, que vê todos os setores; 20
+pedidos depois de aquecer; SELECTs pelo `Com_select` do MariaDB):
+
+| Pedido                     | App novo p50 / p95 | SELECTs | PHP p50 / p95 | SELECTs |
+| -------------------------- | -----------------: | ------: | ------------: | ------: |
+| primeira página            |         15 / 20 ms |       8 |    23 / 32 ms |      15 |
+| filtro Vencendo            |         12 / 23 ms |       8 |    14 / 18 ms |      15 |
+| busca `MED-004`            |         22 / 27 ms |       8 |    28 / 44 ms |      15 |
+| página 100                 |         18 / 28 ms |       8 |    37 / 48 ms |      15 |
+| CSV (5 000 linhas, 788 KB) |         55 / 80 ms |       6 |             — |       — |
+
+Com 10 485 controlados (o dobro): app novo 32/37 (primeira página), 21/29
+(Vencendo), 43/52 (busca) e 31/38 ms (página 100); PHP 44/47, 30/33, 56/91 e
+55/93 ms; CSV com o teto de 10 000 linhas (1,6 MB) em 93 ms.
+
+As 8 consultas do app novo por pedido da lista: a pessoa, o módulo ativo, os
+grupos, as permissões dos grupos, as da pessoa, o `COUNT(*)`, a página (só as
+colunas mostradas, X13) e as categorias do filtro. As 15 do PHP (mais o
+`SET time_zone`) incluem as mesmas e as da moldura da tela (configurações,
+`information_schema`, módulos do menu, setores com contagem para o seletor,
+notificações do topo, unidades), e a página vem com `SELECT doc_documents.*`
+(o conteúdo do editor de cada linha).
+
+**CSV simultâneo** (pior caso de memória do módulo): com 5 000 linhas, 1, 5 e
+10 pedidos ao mesmo tempo em 51, 285 e 562 ms, processo até 331 MiB; com
+10 000 linhas, 185, 418 e 812 ms, até 300 MiB. O V8 não devolve logo a memória ao
+sistema (o processo fica perto do pico até a próxima coleta grande), mas não
+cresce sem limite: nas duas séries o processo parou perto de 300–330 MiB, e um
+pedido depois dos 10 simultâneos ficou nessa faixa. Nada a mudar agora;
+conferir no VPS com o `MemoryMax` do serviço (deploy/vps).
+
+### 15.6 Achados e correções
+
+- **Ordem da ciência no mesmo segundo** (PD20, X13): a comparação da
+  visualização achou, numa das execuções, as duas confirmações do ciclo em
+  ordem diferente no PHP e no app novo — as duas no mesmo segundo, e nenhum
+  dos lados com desempate. O app novo passa a desempatar pelo id
+  (`consultas.ts`, `confirmacoesDoDocumento`: ciclo, data e id), com teste em
+  `documentos-rotas.test.ts` ("confirmações no mesmo segundo saem na ordem em
+  que foram dadas"); o PHP fica como está (PD20) e o e2e não depende desse
+  empate.
+- **Menu do celular não fechava ao tocar no item da página atual** (DOC-38):
+  no PHP o toque recarrega a página e o menu some; no app novo o roteador não
+  muda de rota e o menu ficava aberto por cima da tela. `Shell.tsx` fecha o
+  menu ao tocar em qualquer item (do roteador ou link para o PHP), com o passo
+  novo no e2e do DOC-38 em `documentos-permissoes.spec.ts`, que falha sem a
+  correção ("Expected: hidden, Received: visible").
+
+### 15.7 Testes novos desta etapa
+
+| Arquivo                                                  | Casos | O que cobre                                                   |
+| -------------------------------------------------------- | ----: | ------------------------------------------------------------- |
+| `apps/web/e2e/documentos-interoperacao.spec.ts`          |     6 | §15.2                                                         |
+| `apps/api/test/diferencial/documentos-impressao.test.ts` |     3 | §15.4 (4 documentos)                                          |
+| `apps/api/test/integracao/documentos-rotas.test.ts`      |    +1 | desempate da ciência (PD20, X13)                              |
+| `apps/web/e2e/documentos-permissoes.spec.ts`             |   (1) | DOC-38: tocar no item da página atual fecha o menu do celular |
+
+E o e2e passou a servir o PHP da raiz pública temporária que divide o
+`uploads/` com a API (§7.5; `e2e/apoio/uploads.ts`, `playwright.config.ts`).
+
+### 15.8 Estado final de cada requisito
+
+Todos os requisitos D1–D124 estão **feitos** no servidor (§13.1) e na tela
+(§14), e cobertos agora também pela integração com o PHP vivo. As colunas
+"Integração" citam: **I** = `documentos-interoperacao` (§15.2), **Ro** = casos
+do roteiro no ambiente de testes (§15.3), **P** = `documentos-impressao`
+(§15.4), **M** = medições (§15.5); **F** = `documentos-fluxos` da etapa API
+(§13.3), que já fazia a interoperação pela API.
+
+| Grupo                              | D         | Estado final                                                                                                                                             | Integração                                                                 |
+| ---------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| A. Módulo, acesso, menu e roteador | D1–D10    | feito; Dashboard, Indicadores e Planos de Ação abrem no PHP (X16, parte 2); menu do celular corrigido (§15.6)                                            | Ro (DOC-01, 32, 35, 37, 38), I (avisos)                                    |
+| B. Setores e setor em foco         | D11–D18   | feito; o setor em foco é de cada sessão (X1); `api/sectors` nos contratos novos (X17)                                                                    | Ro (DOC-02, 29, 36), I (setor do app no PHP)                               |
+| C. Listas                          | D19–D30   | feito; só as colunas mostradas e desempate pelo id (X13)                                                                                                 | I (mesma linha), Ro (DOC-03), M                                            |
+| D. Exportação CSV                  | D31–D35   | feito; ignora o filtro de status e não neutraliza fórmulas, como o PHP (PD5, PD16)                                                                       | Ro (DOC-03), M                                                             |
+| E. Formulário                      | D36–D46   | feito; erros mantêm o preenchido (X9); fonte do documento novo como o PHP (PD19)                                                                         | I (editor dos dois lados, categoria do PHP), Ro (DOC-05 a 07, 10, 12 a 15) |
+| F. Coleta, validação e gravação    | D47–D54   | feito; validade em `AAAA-M-D` (X5), texto longo com o motivo (X6), transação (X10)                                                                       | I, F, Ro (DOC-06, 07, 10)                                                  |
+| G. Edição e versões                | D55–D65   | feito; abrir e salvar sem mudar não versiona nos dois lados                                                                                              | I (versões e histórico iguais), Ro (DOC-05, 11, 18)                        |
+| H. Upload, disco e download        | D66–D72   | feito; libmagic 5.48 em WebAssembly (X15), 413 acima de 55 MB (X7), cabeçalho RFC 6266 (X8), teto de envios (X14); 50–55 MB descartado como no PHP (PD7) | I (mesmos bytes nos dois sentidos, atual e versão), M, Ro (DOC-07)         |
+| I. Visualização                    | D73–D82   | feito                                                                                                                                                    | I (quadro a quadro), Ro (DOC-04, 32)                                       |
+| J. Papel                           | D83–D88   | feito; barra na tela e CSP de nonce (X12); "Baixar PDF" (X11)                                                                                            | P (0 pixel), I (papel atual e v1), Ro (DOC-16 a 18)                        |
+| K. Fluxo de aprovação e revisão    | D89–D95   | feito; sem e-mails nas transições (§5.1); transições sem conferir a origem, como o PHP (PD15)                                                            | I (começado num lado, terminado no outro), Ro (DOC-08, 09)                 |
+| L. Ciência                         | D96–D99   | feito; IP do pedido (X3); desempate no mesmo segundo (X13, PD20); duplo clique duplica a linha do tempo como o PHP (PD9)                                 | I (ciclos e anteriores), Ro (DOC-32, 34)                                   |
+| M. Linha do tempo                  | D100      | feito                                                                                                                                                    | I                                                                          |
+| N. Exclusão                        | D101      | feito; escopo e existência conferidos (X2)                                                                                                               | I (os dois sentidos), Ro (DOC-19, 36)                                      |
+| O. Configuração                    | D102–D116 | feito; os endereços antigos do PHP (D103) passam ao app novo na virada, pelo Nginx (§5.3, etapa Publicar)                                                | I (categoria e setor cruzados), Ro (DOC-28 a 31)                           |
+| P. Notificações e `api.php`        | D117–D122 | feito; o cron continua no PHP (§5.2); `count`/`index` nos contratos novos (X17); o link gravado pelo cron não aparece nos dois lados (§12)               | I (cron do PHP, lida e removida cruzadas)                                  |
+| Q. Auditoria                       | D123      | feito, no formato do `Audit::log`                                                                                                                        | F (todas as linhas)                                                        |
+| R. Datas e formatos                | D124      | feito                                                                                                                                                    | I (as datas das telas comparadas), Ro (DOC-04, 05)                         |
+
+### 15.9 O que fica para as próximas etapas
+
+- **Publicar** (§6.5, §6.6, §12): privilégios do usuário do Node em `doc_*` e
+  `notifications`, o disco compartilhado de uploads, os tetos no
+  `webapp.env`, a troca dos endereços antigos no Nginx (§5.3) e as medições
+  de §15.5 repetidas no VPS.
+- **Corrigir junto nos dois lados** (decisão do dono): os PD de §11 marcados
+  "paridade"; PD20 no PHP.

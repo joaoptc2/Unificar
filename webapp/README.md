@@ -70,8 +70,9 @@ senha (o arranjo do ambiente local). Para outro ambiente, exporte
 `REDIS_URL`. O Redis é usado com um prefixo de chaves aleatório por execução,
 apagado no fim. Os testes diferenciais chamam o `php` do PATH (ou `PHP_BIN`)
 com `UNIFICAR_DB_NAME=unificar_webapp_test`; os de fluxo e de
-interoperação da Intranet sobem também o PHP de verdade (`php -S` numa porta
-livre, na raiz do repositório) e fazem login nele como uma pessoa faria.
+interoperação sobem também o PHP de verdade (`php -S` numa porta livre, na
+raiz do repositório, ou, nos de Documentos, numa raiz pública temporária que
+divide o `uploads/` com a API) e fazem login nele como uma pessoa faria.
 
 ### E2E (Playwright)
 
@@ -82,12 +83,19 @@ pnpm e2e                                             # build + Playwright
 
 O `pnpm e2e` gera o build de produção e o Playwright sobe a própria API
 (`apps/api/dist`) servindo o `apps/web/dist` na porta `E2E_PORT`, contra o
-banco `DB_NAME` — e, ao lado, o PHP de verdade (`php -S 127.0.0.1:$E2E_PHP_PORT`
-na raiz do repositório, padrão 8090, com `UNIFICAR_DB_NAME=$DB_NAME`) para os
-testes de interoperação (`e2e/interoperacao-php.spec.ts`: o mesmo documento
-criado, editado, versionado, publicado e restaurado nas duas telas, o mesmo
-colar do Word e do Google Docs nos dois editores, e o cadastro de layouts
-salvo de um lado e do outro). O PHP só precisa do
+banco `DB_NAME` — e, ao lado, o PHP de verdade (`php -S 127.0.0.1:$E2E_PHP_PORT`,
+padrão 8090, com `UNIFICAR_DB_NAME=$DB_NAME`) para os testes de
+interoperação (`e2e/interoperacao-php.spec.ts`: o mesmo documento da
+Intranet criado, editado, versionado, publicado e restaurado nas duas telas,
+o mesmo colar do Word e do Google Docs nos dois editores, e o cadastro de
+layouts salvo de um lado e do outro; `e2e/documentos-interoperacao.spec.ts`:
+documentos, arquivos, versões, ciência, notificações do cron e configuração
+de Documentos feitos num lado e conferidos no outro). O PHP é servido de uma
+raiz pública temporária (`$TMPDIR/unificar-e2e-<porta>`, com cópias de
+`index.php`, `localizar.php` e `cron.php` e o código lido do repositório por
+`UNIFICAR_APP`) cujo `uploads/` é o mesmo `UPLOADS_DIR` da API — o arquivo
+enviado num lado é baixado no outro, e nada vai para o `uploads/` do
+repositório. O PHP só precisa do
 `config/config.php` local, que já lê o banco dessa variável e detecta a URL
 pelo `Host`; os arquivos que ele pede ao CDN (Bootstrap, ícones, Quill) são
 respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nesse banco as contas do e2e
@@ -120,6 +128,22 @@ apaga os documentos no fim (resultados em `docs/piloto-intranet.md`, §12):
 ```bash
 MEDIR_SENHA=... node apps/api/scripts/medir-pdf.mjs --url http://localhost:3000/app \
   --login admin --pid <pid do node da API> [--repeticoes 20] [--simultaneos 10]
+```
+
+### Medição de Documentos
+
+Só em banco de teste (o do ambiente de testes, por exemplo): o script mede o
+envio de 50 MiB (tempo e memória da API), 5 envios simultâneos, a lista dos
+controlados com N documentos (tempo e SELECTs por pedido, no app novo e, com
+`--php`, na mesma tela do PHP) e o CSV sozinho e simultâneo. Cria contas
+"medicao.N" e documentos "Medição-porte ..." fictícios e apaga tudo no fim
+(com `--uploads`, também os arquivos enviados). Resultados em
+`docs/porte-documentos.md`, §15.5:
+
+```bash
+MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs \
+  --url http://localhost:3000/app --login teste.qualidade --pid <pid do node da API> \
+  [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR da API>] [--documentos 5000]
 ```
 
 ### E2E contra um servidor já no ar (ensaio do VPS)

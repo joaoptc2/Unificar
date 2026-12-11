@@ -382,7 +382,11 @@ export function Shell() {
                         {s.itens.map((item) => (
                           <li className="nav-item" key={item.chave}>
                             {item.externo ? (
-                              <a className="nav-link" href={item.rota} onClick={() => setLateralAberta(false)}>
+                              <a
+                                className="nav-link"
+                                href={item.rota}
+                                onClick={() => setLateralAberta(false)}
+                              >
                                 <i className={`bi ${item.icone}`} aria-hidden="true" />
                                 <span className="portal-sidebar-label">{item.rotulo}</span>
                               </a>

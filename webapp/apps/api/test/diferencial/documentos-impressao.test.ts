@@ -134,7 +134,13 @@ const CONTEUDO_RICO =
   '<p><span class="ql-font-times-new-roman">Times New Roman</span>, ' +
   '<span class="ql-font-courier-new ql-size-14pt">Courier New 14pt</span> e <span class="ql-size-10pt">10pt</span>.</p>' +
   '<h2>Etapas</h2>' +
-  lista(['Separar o material', 'Higienizar as mãos', 'Conferir a validade', 'registrar o lote', 'Descartar']) +
+  lista([
+    'Separar o material',
+    'Higienizar as mãos',
+    'Conferir a validade',
+    'registrar o lote',
+    'Descartar',
+  ]) +
   lista(['observação em tópico', 'outra observação'], 'bullet') +
   '<h3>Responsabilidades</h3>' +
   '<table><tbody><tr><td colspan="2"><strong>Cabeçalho mesclado</strong></td><td>Prazo</td></tr>' +
@@ -148,9 +154,10 @@ const CONTEUDO_LONGO =
   '<h1>Manual fictício</h1>' +
   paragrafos(25) +
   '<h2>Tabela de materiais</h2><table><tbody>' +
-  Array.from({ length: 60 }, (_, i) => `<tr><td>Item ${i + 1}</td><td>descrição ${i + 1}</td><td>${i * 2}</td></tr>`).join(
-    '',
-  ) +
+  Array.from(
+    { length: 60 },
+    (_, i) => `<tr><td>Item ${i + 1}</td><td>descrição ${i + 1}</td><td>${i * 2}</td></tr>`,
+  ).join('') +
   '</tbody></table><h2>Passos</h2>' +
   lista(Array.from({ length: 40 }, (_, i) => `passo ${i + 1}`)) +
   paragrafos(10);
@@ -171,7 +178,9 @@ async function criarLayout(campos: typeof intraLayouts.$inferInsert): Promise<nu
   return r.insertId;
 }
 
-async function criarDoc(campos: Partial<typeof docDocuments.$inferInsert> & { title: string }): Promise<number> {
+async function criarDoc(
+  campos: Partial<typeof docDocuments.$inferInsert> & { title: string },
+): Promise<number> {
   const [r] = await amb.deps.banco.db.insert(docDocuments).values({
     hospitalId: 1,
     category: 'POPs',
@@ -300,7 +309,10 @@ async function tamanhos(pdf: Buffer): Promise<string[]> {
  * Compara duas capturas PNG no próprio Chromium (canvas): fração de pixels
  * diferentes e, com PARIDADE_SAIDA, a imagem lado a lado (PHP | app).
  */
-async function compararCapturas(a: Buffer, b: Buffer): Promise<{ dims: string[]; fracao: number; ladoALado: string }> {
+async function compararCapturas(
+  a: Buffer,
+  b: Buffer,
+): Promise<{ dims: string[]; fracao: number; ladoALado: string }> {
   const page = await ctxApp.newPage();
   try {
     return await page.evaluate(
@@ -334,7 +346,9 @@ async function compararCapturas(a: Buffer, b: Buffer): Promise<{ dims: string[];
         let n = 0;
         for (let k = 0; k < da.length; k += 4) {
           if (
-            Math.abs(da[k]! - db[k]!) + Math.abs(da[k + 1]! - db[k + 1]!) + Math.abs(da[k + 2]! - db[k + 2]!) >
+            Math.abs(da[k]! - db[k]!) +
+              Math.abs(da[k + 1]! - db[k + 1]!) +
+              Math.abs(da[k + 2]! - db[k + 2]!) >
             60
           )
             n++;
@@ -444,7 +458,8 @@ beforeAll(async () => {
   const longo = await criarDoc({
     title: `${P}Manual com capa própria`,
     contentHtml: CONTEUDO_LONGO,
-    coverHtml: '<h1 class="ql-align-center">{{titulo}}</h1><p class="ql-align-center">Capa própria · {{autor}} · {{data}}</p>',
+    coverHtml:
+      '<h1 class="ql-align-center">{{titulo}}</h1><p class="ql-align-center">Capa própria · {{autor}} · {{data}}</p>',
     layoutId: semeado!.id,
     coverLayoutId: semeado!.id,
     fontFamily: 'Arial',
@@ -494,7 +509,10 @@ beforeAll(async () => {
     await ctx.route(/\/uploads\/layouts\/[A-Za-z0-9_.-]+$/, async (rota) => {
       const nome = new URL(rota.request().url()).pathname.split('/').pop()!;
       try {
-        await rota.fulfill({ body: await readFile(join(uploads, 'layouts', nome)), contentType: 'image/png' });
+        await rota.fulfill({
+          body: await readFile(join(uploads, 'layouts', nome)),
+          contentType: 'image/png',
+        });
       } catch {
         await rota.fulfill({ status: 404, body: '' });
       }
@@ -552,7 +570,10 @@ describe('paridade de impressão dos Documentos PHP × app novo (Chromium)', () 
       if (SAIDA) {
         await writeFile(join(SAIDA, `${c.nome}-tela-php.png`), capPhp);
         await writeFile(join(SAIDA, `${c.nome}-tela-app.png`), capApp);
-        await writeFile(join(SAIDA, `${c.nome}-lado-a-lado.png`), Buffer.from(ladoALado.split(',')[1]!, 'base64'));
+        await writeFile(
+          join(SAIDA, `${c.nome}-lado-a-lado.png`),
+          Buffer.from(ladoALado.split(',')[1]!, 'base64'),
+        );
       }
       expect(dims[1], c.nome).toBe(dims[0]);
       expect(fracao, c.nome).toBe(0);

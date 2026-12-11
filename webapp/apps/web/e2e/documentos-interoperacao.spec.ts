@@ -141,7 +141,9 @@ async function lerVisualizacao(page: Page): Promise<Visualizacao> {
         const c = quadro('Arquivo') ?? quadro('Documento');
         return c ? texto(c.querySelector('.card-body')) : null;
       })(),
-      botoesDoTopo: Array.from(document.querySelectorAll('.page-header a, .page-header button')).map((b) => texto(b)),
+      botoesDoTopo: Array.from(document.querySelectorAll('.page-header a, .page-header button')).map((b) =>
+        texto(b),
+      ),
       acoes: Array.from(quadro('Ações')?.querySelectorAll('a, button, p') ?? []).map((b) => texto(b)),
       cienciaTexto: (() => {
         const corpo = ciencia?.querySelector(':scope > .card-body');
@@ -188,7 +190,9 @@ async function mesmaLinhaNasListas(titulo: string): Promise<string[]> {
   await php.goto(phpDoc(`documents&search=${busca}`));
   const doPhp = await linhaDaLista(php.locator('table tbody tr').filter({ hasText: titulo }));
   await app.goto(`/app/documentos/controlados?busca=${busca}`);
-  const doApp = await linhaDaLista(app.locator('table.tabela-empilhada tbody tr').filter({ hasText: titulo }));
+  const doApp = await linhaDaLista(
+    app.locator('table.tabela-empilhada tbody tr').filter({ hasText: titulo }),
+  );
   expect(doApp).toEqual(doPhp);
   return doPhp;
 }
@@ -255,7 +259,9 @@ const baixarNoPhp = (page: Page) =>
     .getByRole('link', { name: 'Baixar' });
 
 const baixarNoApp = () =>
-  app.getByRole('region', { name: 'Arquivo', exact: true }).getByRole('link', { name: 'Baixar', exact: true });
+  app
+    .getByRole('region', { name: 'Arquivo', exact: true })
+    .getByRole('link', { name: 'Baixar', exact: true });
 
 /** As notificações do módulo da pessoa nas duas telas: título → lida? */
 async function notificacoesNoPhp(): Promise<Map<string, boolean>> {
@@ -332,7 +338,9 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   // O que este arquivo deixou e os seguintes contariam: as notificações que o
   // cron gravou (para todos os gestores), o setor e a categoria.
-  await banco.pool.query("DELETE FROM notifications WHERE id > ? AND module = 'documentos'", [ultimaNotificacao]);
+  await banco.pool.query("DELETE FROM notifications WHERE id > ? AND module = 'documentos'", [
+    ultimaNotificacao,
+  ]);
   if (criados.setor) await banco.pool.query('DELETE FROM doc_sectors WHERE name = ?', [criados.setor]);
   if (criados.categoria)
     await banco.pool.query('DELETE FROM doc_document_categories WHERE name = ?', [criados.categoria]);
@@ -361,7 +369,13 @@ test('nascido no PHP com arquivo: aberto, baixado, editado com arquivo novo e ap
 
   // As duas visualizações e as duas listas iguais.
   const v1 = await mesmasVisualizacoes(doc.php.id);
-  expect(v1.selos).toEqual(['Controlado', 'Rascunho', expect.stringMatching(/^Válido \(\d+ dias\)$/), 'Interno', 'Arquivo enviado']);
+  expect(v1.selos).toEqual([
+    'Controlado',
+    'Rascunho',
+    expect.stringMatching(/^Válido \(\d+ dias\)$/),
+    'Interno',
+    'Arquivo enviado',
+  ]);
   expect(v1.arquivo).toContain(arquivoA.name);
   await mesmaLinhaNasListas(doc.php.titulo);
 
@@ -370,10 +384,7 @@ test('nascido no PHP com arquivo: aberto, baixado, editado com arquivo novo e ap
   mesmoArquivo(await baixar(app, baixarNoApp()), arquivoA);
 
   // App: edição com título e arquivo novos (versão nova), enviar e aprovar.
-  await app
-    .getByRole('region', { name: 'Ações', exact: true })
-    .getByRole('link', { name: 'Editar' })
-    .click();
+  await app.getByRole('region', { name: 'Ações', exact: true }).getByRole('link', { name: 'Editar' }).click();
   await expect(app.getByText(`Atual: ${arquivoA.name}`)).toBeVisible();
   doc.php.titulo = `${doc.php.titulo} (editado no app)`;
   await app.getByRole('textbox', { name: 'Título' }).fill(doc.php.titulo);
@@ -394,9 +405,9 @@ test('nascido no PHP com arquivo: aberto, baixado, editado com arquivo novo e ap
   expect(v2.versoes[0]![0]).toBe('v1');
   expect(v2.versoes[0]!.join(' ')).toContain(arquivoA.name);
   expect(v2.versoes[0]!.join(' ')).toContain('Arquivo trocado no app novo');
-  expect(v2.historico.map((h) => h.split(' · ')[0]!.replace(/ \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/, ''))).toEqual(
-    expect.arrayContaining([expect.stringContaining('Documento cadastrado')]),
-  );
+  expect(
+    v2.historico.map((h) => h.split(' · ')[0]!.replace(/ \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/, '')),
+  ).toEqual(expect.arrayContaining([expect.stringContaining('Documento cadastrado')]));
   await mesmaLinhaNasListas(doc.php.titulo);
 
   // PHP: o arquivo enviado pelo app baixa com os mesmos bytes; a versão 1, com os do PHP.
@@ -408,7 +419,9 @@ test('nascido no PHP com arquivo: aberto, baixado, editado com arquivo novo e ap
   mesmoArquivo(
     await baixar(
       app,
-      app.getByRole('region', { name: 'Histórico de versões' }).getByRole('link', { name: 'Baixar o arquivo da versão v1' }),
+      app
+        .getByRole('region', { name: 'Histórico de versões' })
+        .getByRole('link', { name: 'Baixar o arquivo da versão v1' }),
     ),
     arquivoA,
   );
@@ -440,7 +453,11 @@ test('nascido no app pelo editor (capa e lista): reaberto sem mudar e editado no
   await texto.click();
   await app.keyboard.type('Objetivo fictício do procedimento.');
   await app.keyboard.press('Enter');
-  await app.locator('.doc-editor-wrap').filter({ has: texto }).locator('button.ql-list[value="ordered"]').click();
+  await app
+    .locator('.doc-editor-wrap')
+    .filter({ has: texto })
+    .locator('button.ql-list[value="ordered"]')
+    .click();
   await app.keyboard.type('primeiro passo');
   await app.keyboard.press('Enter');
   await app.keyboard.type('segundo passo');
@@ -480,9 +497,7 @@ test('nascido no app pelo editor (capa e lista): reaberto sem mudar e editado no
   expect(v2.selos[1]).toBe('Aprovado');
   expect(v2.versao).toBe('Versão v2');
   expect(v2.versoes[0]![0]).toBe('v1');
-  expect(linhaDeInformacoes(v2, 'Validade')).toBe(
-    `${dataBr(somarMeses(hoje, 18))} (aviso 30 dias antes)`,
-  );
+  expect(linhaDeInformacoes(v2, 'Validade')).toBe(`${dataBr(somarMeses(hoje, 18))} (aviso 30 dias antes)`);
   await mesmaLinhaNasListas(doc.app.titulo);
 
   // App: o papel da versão atual tem o texto do PHP; o da v1, não. E o editor
@@ -493,7 +508,9 @@ test('nascido no app pelo editor (capa e lista): reaberto sem mudar e editado no
   );
   await app.goto(`/app/documentos/${doc.app.id}/papel?versao=1`);
   await expect(app.frameLocator('iframe').locator('.doc-cell > .doc-content')).toContainText('segundo passo');
-  await expect(app.frameLocator('iframe').locator('.doc-cell > .doc-content')).not.toContainText('terceiro passo');
+  await expect(app.frameLocator('iframe').locator('.doc-cell > .doc-content')).not.toContainText(
+    'terceiro passo',
+  );
   await app.goto(`/app/documentos/${doc.app.id}/editar`);
   await expect(app.getByRole('textbox', { name: 'Texto do documento' }).locator('ol li')).toHaveText([
     'primeiro passo',
@@ -575,16 +592,20 @@ test('notificações do cron do PHP: lidas, marcadas e removidas dos dois lados'
   const antes = await mesmasNaoLidas();
   // O cron do PHP, como no servidor (php cron.php --module=documentos), na
   // raiz pública do e2e: as notificações para os gestores.
-  const saida = execFileSync(process.env.PHP_BIN ?? 'php', [join(RAIZ_PUBLICA_E2E, 'cron.php'), '--module=documentos'], {
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      UNIFICAR_APP: RAIZ_PHP,
-      UNIFICAR_CONFIG: join(RAIZ_PHP, 'config', 'config.php'),
-      UNIFICAR_PUBLIC: RAIZ_PUBLICA_E2E,
-      UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
+  const saida = execFileSync(
+    process.env.PHP_BIN ?? 'php',
+    [join(RAIZ_PUBLICA_E2E, 'cron.php'), '--module=documentos'],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        UNIFICAR_APP: RAIZ_PHP,
+        UNIFICAR_CONFIG: join(RAIZ_PHP, 'config', 'config.php'),
+        UNIFICAR_PUBLIC: RAIZ_PUBLICA_E2E,
+        UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
+      },
     },
-  });
+  );
   expect(saida).toMatch(/Notificações criadas: [1-9]/);
 
   const chave = `Documento vence em 10 dias: ${titulo} | O documento "${titulo}" (categoria: POPs) vence em ${dataBr(validade)}. [doc_id=${id}]`;
@@ -636,7 +657,9 @@ test('configuração: categoria criada no PHP aparece no formulário do app; set
   await janela.getByRole('button', { name: 'Salvar' }).click();
   await avisoDoApp('Setor criado com sucesso!');
   await php.goto(phpDoc('documents/create'));
-  await expect(php.locator('#docForm select[name="sector_id"] option', { hasText: `${criados.setor} (EIS)` })).toHaveCount(1);
+  await expect(
+    php.locator('#docForm select[name="sector_id"] option', { hasText: `${criados.setor} (EIS)` }),
+  ).toHaveCount(1);
   vigia.conferir();
 });
 
