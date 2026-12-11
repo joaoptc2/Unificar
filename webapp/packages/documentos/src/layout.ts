@@ -6,6 +6,7 @@
  */
 import { FONTES_PADRAO, TAMANHOS_FONTE_PADRAO, TAMANHOS_PAGINA } from '@unificar/shared';
 import { addslashes, minusculasAscii, trimPhp } from './php';
+import { bytesUtf8 } from './utf8';
 
 /**
  * Um layout como a linha de intra_layouts (os nomes do schema Drizzle). Só
@@ -42,6 +43,13 @@ export interface LayoutDocumento {
    * papel sanitiza (D5), como sempre.
    */
   partesSanitizadas?: Readonly<Record<CampoHtmlDoLayout, string>>;
+  /**
+   * O "!empty(cover_html)" do PHP já respondido por quem chama, sem o texto
+   * cru: a API lê do layout só os tamanhos e o resumo das partes (até 16 MB
+   * cada) e as partes sanitizadas pelo cache (§21.6, sondas ao vivo). Ausente
+   * = vale vazioPhp(coverHtml), como sempre.
+   */
+  modeloDeCapaVazio?: boolean;
 }
 
 /** As partes HTML do layout que passam pelo sanitizador (D5). */
@@ -163,9 +171,25 @@ export function stringCss(nome: string): string {
  */
 export function cssDeFontes(fontes: readonly string[], tamanhos: readonly string[]): string {
   let css = '';
-  for (const f of fontes) css += `.ql-font-${slugFonte(f)}{font-family:'${stringCss(f)}'}\n`;
-  for (const t of tamanhos) css += `.ql-size-${slugTamanho(t)}{font-size:${tamanhoCss(t)}}\n`;
+  for (const f of fontes) css += linhaDeFonte(f);
+  for (const t of tamanhos) css += linhaDeTamanho(t);
   return css;
+}
+
+const linhaDeFonte = (f: string) => `.ql-font-${slugFonte(f)}{font-family:'${stringCss(f)}'}\n`;
+const linhaDeTamanho = (t: string) => `.ql-size-${slugTamanho(t)}{font-size:${tamanhoCss(t)}}\n`;
+
+/**
+ * §21.6, item 3: os bytes UTF-8 de cssDeFontes, linha a linha, sem juntar o
+ * CSS (medirPapel). intra_layouts.fonts e font_sizes são TEXT (até 64 KB):
+ * cada nome vira uma linha de ~3× o que ocupa no JSON (em texto separado por
+ * vírgulas, 2 bytes viram ~28) — até ~1 MB de CSS por coluna.
+ */
+export function bytesDeCssDeFontes(fontes: readonly string[], tamanhos: readonly string[]): number {
+  let n = 0;
+  for (const f of fontes) n += bytesUtf8(linhaDeFonte(f));
+  for (const t of tamanhos) n += bytesUtf8(linhaDeTamanho(t));
+  return n;
 }
 
 export interface ConfigDoEditor {

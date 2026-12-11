@@ -21,9 +21,10 @@
  */
 import { setImmediate as cederVez } from 'node:timers/promises';
 import {
+  REFILTRAGEM_MAX,
   VEZES_DO_FUNDO_NO_PAPEL,
   estilosParaPdf,
-  medirPapel,
+  medidaDoPapel,
   montarPapel,
   vazioPhp,
   type GeometriaPapel,
@@ -36,7 +37,7 @@ import { dataUriDoUpload, tamanhoDoDataUri } from '../arquivos';
 import type { CargaDeDocumentos, Liberar } from '../carga';
 import { ambienteDoPapel } from '../pagina';
 import { ErroPdf } from './erros';
-import { conferirImagens } from './imagens';
+import { bytesDosCorposDeImagem, conferirImagens } from './imagens';
 
 /** CSP do papel do PDF: o Chromium do PDF não tem rede; imagens e fontes só embutidas. */
 export const CSP_DO_PDF = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
@@ -105,9 +106,28 @@ export async function montarPapelDoPdf(e: {
   const { config } = e.deps;
   const limiteDoTexto = config.PDF_HTML_MAX_MB * 1024 * 1024;
   const base = await ambienteDoPapel(e.deps, e.hospitalId, { cspMeta: CSP_DO_PDF, urlDe: () => '' });
-  // (2) a medida exata, com as variáveis e os data: pelo tamanho — antes de ler as imagens
-  const medido = medirPapel(e.opcoes, base, (c) => e.tamanhos.get(c) ?? 0);
+  // (2) a medida exata, em bytes UTF-8 (§21.6), com as variáveis e os data: pelo
+  // tamanho (o base64 é ASCII: caractere = byte) — antes de ler as imagens
+  const {
+    bytes: medido,
+    refiltragem,
+    foraDasImagens,
+  } = medidaDoPapel(e.opcoes, base, (c) => e.tamanhos.get(c) ?? 0, bytesDosCorposDeImagem);
   if (medido > e.carga.o.pdfPapelMaxBytes) throw new ErroPdf('grande');
+  // §21.6 item 2: a refiltragem das variáveis em atributo (D24) tem teto próprio
+  if (refiltragem > REFILTRAGEM_MAX) throw new ErroPdf('grande');
+  // §21.6, sondas ao vivo: o texto fora das imagens (pdf-01) também pela
+  // medida, por baixo do que o papel montado terá — antes a recusa vinha só
+  // depois de montar, refiltrar e conferir (400–480 ms de laço parado para
+  // um 422 que a medida já sabia).
+  if (foraDasImagens > limiteDoTexto) throw new ErroPdf('grande');
+  // pdf2-01 também antes de montar: os elementos do conteúdo e da capa já
+  // estão no texto sanitizado (as variáveis entram escapadas, sem tag nova),
+  // por baixo do papel montado, que ainda tem a moldura e o layout. Uma capa
+  // com 150 mil <li> (1,6 MB) era montada e refiltrada para só então ser
+  // recusada pela contagem (~460 ms de laço parado).
+  const elementos = contarElementos(e.opcoes.conteudoHtml) + contarElementos(e.opcoes.capa?.html ?? '');
+  if (elementos > config.PDF_ELEMENTOS_MAX) throw new ErroPdf('grande');
   if (medido > e.reservado) {
     const extra = e.carga.pdfMontagem.tentar(medido - e.reservado);
     if (!extra) throw new ErroPdf('ocupado');
@@ -120,7 +140,11 @@ export async function montarPapelDoPdf(e: {
       .filter(([, t]) => t > 0)
       .map(async ([c]) => embutidas.set(c, await dataUriDoUpload(config, c))),
   );
-  const amb = { ...base, urlDe: (c: string) => embutidas.get(c) ?? '' };
+  const amb = {
+    ...base,
+    urlDe: (c: string) => embutidas.get(c) ?? '',
+    refiltrar: e.carga.refiltragens.refiltrar,
+  };
   const montado = montarPapel(e.opcoes, amb);
   await cederVez();
   // seg-10/pdf2-02: só no PDF do servidor, os styles sem as propriedades caras.

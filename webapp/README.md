@@ -173,10 +173,17 @@ O que ele cria e apaga (v3-trava_deploy-01/02, §21 da especificação):
   pela marca dela (com `--uploads`, os arquivos deles) e as contas pelos ids.
   Sem nada criado, nada é apagado; documentos de outras pessoas com
   "Medição-porte" no título ficam. Só um `kill -9` pula a limpeza;
+- a marca sai no começo de cada medição ("Marca desta execução: &lt;marca&gt;");
+  guarde-a: é ela que limpa as sobras de um `kill -9`;
 - se já há contas "medicao.N" no banco (sobra de um `kill -9` ou de uma versão
-  anterior do script), ele para **antes de medir** (código 4);
-  `--remover-sobras` apaga essas contas (só as de e-mail
-  `medicao.N@teste.invalid`) e os documentos com a marca de uma execução.
+  anterior do script), ele para **antes de medir** (código 4).
+  `--remover-sobras` sozinho **só lista** as marcas encontradas (com quantos
+  documentos cada uma tem) e as contas, sem apagar nada;
+  `--remover-sobras=<marca>` apaga os documentos **dessa** marca (com
+  `--uploads`, os arquivos) e as contas do script (só as de e-mail
+  `medicao.N@teste.invalid`). As outras marcas ficam: um documento de outra
+  pessoa cujo título imite o formato ("Medição-porte deadbeef ...") nunca é
+  apagado sem a marca dita (§21.6 da especificação).
 
 Antes de medir, ele envia pela API do `--url` um documento de conferência e
 confere que ele aparece no banco de `DB_NAME`: se não aparece, a API está
@@ -212,9 +219,11 @@ MEDIR_SENHA=... DB_SOCKET=/run/mysqld/mysqld.sock DB_NAME=unificar_testes \
   --url http://127.0.0.1:3000/app --login teste.qualidade --pid <pid do node da API> \
   [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR da API>] [--documentos 5000] \
   [--etapas envio,simultaneos,lista,csv,csv-carga] [--origem <APP_URL da API>]
-# sobras de uma medição cortada com kill -9
-MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
-  --remover-sobras [--uploads <UPLOADS_DIR da API>]
+# sobras de uma medição cortada com kill -9: primeiro listar (não apaga nada)...
+DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar --remover-sobras
+# ...depois apagar a marca que a execução cortada mostrou no começo
+DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
+  --remover-sobras=<marca> [--uploads <UPLOADS_DIR da API>]
 ```
 
 **No VPS** (v3-trava_deploy-04): a API da unit (`127.0.0.1:3000`) é a da

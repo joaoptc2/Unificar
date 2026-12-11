@@ -8,15 +8,16 @@
  *
  * Conteúdo e capa (até 16 MB cada) só são lidos do banco quando a versão
  * ainda não está no cache de sanitizados — o mesmo cache e as mesmas vagas
- * das páginas pesadas da Intranet.
+ * das páginas pesadas da Intranet. Os layouts também: resolverPapel lê deles
+ * só as colunas leves e os tamanhos das partes HTML (§21.6, sondas ao vivo).
  */
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { docDocumentVersions, docDocuments, type Db } from '@unificar/db';
 import type { MetaPapel, OpcoesPapel } from '@unificar/documentos';
 import { Documentos } from '@unificar/shared';
-import { layoutComPartesSanitizadas } from '../../nucleo/documentos/carga';
-import { acharLayout, layoutOuPadrao, type LinhaLayout } from '../../nucleo/documentos/layouts';
+import { layoutComPartesDoBanco } from '../../nucleo/documentos/carga';
+import { acharLayoutLeve, layoutLeveOuPadrao, type LayoutLeve } from '../../nucleo/documentos/layouts';
 import { dataBr } from '../../nucleo/documentos/pagina';
 import { Recusa } from '../intranet/papel';
 import { documentoNoEscopo, vazioPhpSql, type DocumentoLeve } from './consultas';
@@ -37,8 +38,9 @@ export interface PapelDoDocumento {
   doc: DocumentoLeve;
   versao: number;
   historico: boolean;
-  layout: LinhaLayout;
-  capaLayout: LinhaLayout | null;
+  /** Sem as partes HTML (até 16 MB cada): os tamanhos delas, para a reserva. */
+  layout: LayoutLeve;
+  capaLayout: LayoutLeve | null;
   conteudo: TextoGrande;
   capa: TextoGrande;
   fonte: string;
@@ -63,7 +65,11 @@ async function lerTexto(
  * versão do histórico pelo número (inexistente ou sem conteúdo nem capa →
  * 404 "Versão não encontrada ou sem conteúdo do editor."), documento de
  * arquivo sem conteúdo (409 "Este documento é um arquivo enviado — use o
- * download.", aviso info) e o layout (nenhum → 500). Não lê o conteúdo.
+ * download.", aviso info) e o layout (nenhum → 500). Não lê o conteúdo, a
+ * capa nem as partes HTML dos layouts: antes do teto por pessoa e da vaga,
+ * só colunas leves e tamanhos (§21.6, sondas ao vivo — 40 pedidos ao papel
+ * de um documento com dois cabeçalhos de 12 MB, ou 80 à rota só de
+ * metadados, derrubavam o processo por falta de memória).
  */
 export async function resolverPapel(
   req: FastifyRequest,
@@ -150,45 +156,34 @@ export async function resolverPapel(
     throw new Recusa(409, 'arquivo_enviado', M.arquivoEnviadoUseDownload);
   }
 
-  const layout = await layoutOuPadrao(db, r.layoutId);
+  const layout = await layoutLeveOuPadrao(db, r.layoutId);
   if (!layout) throw new Recusa(500, 'sem_layout', M.nenhumLayoutCadastrado);
-  const capaLayout = r.capaId ? await acharLayout(db, r.capaId) : null;
+  const capaLayout = r.capaId ? await acharLayoutLeve(db, r.capaId) : null;
   const { layoutId: _l, capaId: _c, ...resto } = r;
   return { ...resto, layout, capaLayout };
 }
 
-/** "Tem algo visível?" de cada capa já vista (a capa sanitizada vive no cache; isto, ao lado). */
-const capaVisivel = new Map<string, boolean>();
-function lembrarCapa(chave: string, visivel: boolean): void {
-  capaVisivel.delete(chave);
-  capaVisivel.set(chave, visivel);
-  if (capaVisivel.size > 5000) {
-    const velha = capaVisivel.keys().next().value;
-    if (velha !== undefined) capaVisivel.delete(velha);
-  }
-}
-
 /**
  * A capa como o PHP a usa: doc_cover_html_or_empty() no texto gravado (o
- * '<p><br></p>' do Quill vale vazio) e depois o sanitizador (D84, D87). O
- * "há capa?" olha o texto GRAVADO, antes do sanitizador, como o PHP.
+ * '<p><br></p>' do Quill vale vazio) e depois o sanitizador (D84, D87), as
+ * duas coisas DENTRO do cache de sanitizados — a capa só é lida do banco
+ * quando a versão ainda não está nele.
+ *
+ * §21.6, item 4: antes o "há algo visível?" do texto gravado ficava num
+ * mapa à parte, de 5 000 capas; quando a chave saía do mapa e a capa
+ * continuava no cache, a capa CRUA era relida do banco a cada papel — até
+ * 16 MB fora do cache, da linha atual (não da versão cuja chave e cujo
+ * tamanho a reserva contou), sem sanitizar nem medir. O mapa não faz falta:
+ * a capa guardada é sanitizar(capaOuVazio(gravada)), e o sanitizador de ''
+ * é '' — capa guardada não vazia é capa visível. A guardada vazia com o
+ * texto gravado visível (só um <script>, que some na sanitização) dá o mesmo
+ * papel que sem capa: sem layout de capa, o papel não desenha capa vazia
+ * (capaEscolhida, como o renderHtml do PHP); com layout de capa, há capa de
+ * qualquer jeito.
  */
-async function capaDoPapel(
-  req: FastifyRequest,
-  texto: TextoGrande,
-): Promise<{ html: string; visivel: boolean }> {
-  if (texto.bytes === 0) return { html: '', visivel: false };
-  const html = await req.server.cargaDocumentos.cache.obter(texto.chave, async () => {
-    const limpa = capaOuVazio(await texto.ler());
-    lembrarCapa(texto.chave, limpa !== '');
-    return limpa;
-  });
-  let visivel = capaVisivel.get(texto.chave);
-  if (visivel === undefined) {
-    visivel = capaOuVazio(await texto.ler()) !== '';
-    lembrarCapa(texto.chave, visivel);
-  }
-  return { html, visivel };
+async function capaDoPapel(req: FastifyRequest, texto: TextoGrande): Promise<string> {
+  if (texto.bytes === 0) return '';
+  return req.server.cargaDocumentos.cache.obter(texto.chave, async () => capaOuVazio(await texto.ler()));
 }
 
 /** O conteúdo sanitizado pelo cache (cada versão é sanitizada uma vez só). */
@@ -197,16 +192,21 @@ export function conteudoSanitizado(req: FastifyRequest, texto: TextoGrande): Pro
   return req.server.cargaDocumentos.cache.obter(texto.chave, texto.ler);
 }
 
-/** As opções do papel (D84, D88): conteúdo e capa sanitizados, layouts com as partes do cache, metadados. */
+/**
+ * As opções do papel (D84, D88): conteúdo e capa sanitizados, layouts com as
+ * partes do cache (lidas do banco só quando faltam nele), metadados. Chamada
+ * DEPOIS da reserva de carga.
+ */
 export async function opcoesDoPapel(req: FastifyRequest, p: PapelDoDocumento): Promise<OpcoesPapel> {
+  const { db } = req.server.deps.banco;
   const { cache } = req.server.cargaDocumentos;
   const [conteudoHtml, capa, layout] = await Promise.all([
     conteudoSanitizado(req, p.conteudo),
     capaDoPapel(req, p.capa),
-    layoutComPartesSanitizadas(cache, p.layout),
+    layoutComPartesDoBanco(db, cache, p.layout),
   ]);
-  const temCapa = p.capaLayout !== null || capa.visivel;
-  const layoutDaCapa = p.capaLayout ? await layoutComPartesSanitizadas(cache, p.capaLayout) : null;
+  const temCapa = p.capaLayout !== null || capa !== '';
+  const layoutDaCapa = p.capaLayout ? await layoutComPartesDoBanco(db, cache, p.capaLayout) : null;
   const meta: MetaPapel = {
     title: p.doc.title,
     author: p.doc.criadoPor ?? '',
@@ -220,7 +220,7 @@ export async function opcoesDoPapel(req: FastifyRequest, p: PapelDoDocumento): P
     titulo: p.doc.title,
     layout,
     conteudoHtml,
-    capa: temCapa ? { layout: layoutDaCapa, html: capa.html } : null,
+    capa: temCapa ? { layout: layoutDaCapa, html: capa } : null,
     fonte: p.fonte,
     tamanho: p.tamanho,
     meta,

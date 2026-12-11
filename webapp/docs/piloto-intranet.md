@@ -1478,7 +1478,7 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 | `PDF_PAPEL_MAX_MB`                 |     12 | papel inteiro do PDF, com as imagens embutidas (conteúdo, capa e layout): acima, 422 antes de abrir o navegador (carga2-02, Documentos)                      |
 | `PDF_MONTAGEM_MAX_MB`              |     12 | soma dos papéis em montagem para PDF ao mesmo tempo: não cabe, 503 `pdf_ocupado`; nunca menor que `PDF_PAPEL_MAX_MB` (carga2-02; 16 → 12 em v3-carga_pdf-05) |
 | `PDF_ENTREGA_MAX_MB`               |     64 | soma dos PDFs prontos ainda saindo pelo socket (cliente lento): no teto, o PDF novo recebe 503 `pdf_ocupado` (carga2-05)                                     |
-| `PAPEL_CACHE_MB`                   |     64 | memória do conteúdo já sanitizado, reaproveitado entre pedidos (seg-03)                                                                                      |
+| `PAPEL_CACHE_MB`                   |     64 | memória do conteúdo já sanitizado, reaproveitado entre pedidos (seg-03), mais um quarto disso para as refiltragens guardadas (D24); contada como o V8 ocupa  |
 | `PAPEL_PESADO_KB`                  |   1024 | acima disto (conteúdo + capa + as partes dos layouts; depois, o papel medido com as variáveis) o documento conta como grande (v3-carga_pdf-03)               |
 | `PAPEL_MAX_MB`                     |     32 | papel da tela medido antes de montar, com as variáveis do layout trocadas: acima, 422 `papel_grande` (v3-carga_pdf-01)                                       |
 | `PAPEL_MONTAGEM_MAX_MB`            |     64 | soma dos papéis grandes da tela em montagem ou à espera de entrega: não cabe, 503; nunca menor que `PAPEL_MAX_MB` (v3-carga_pdf-03)                          |
@@ -2485,7 +2485,17 @@ documento/pagina` (seg-03) precisa de uma zona no contexto `http` (um
     Resta: variável DENTRO de atributo num cabeçalho enorme reconfere o trecho
     a cada uso do cabeçalho (`refiltrarAtributos`): com 15 MB, ~0,6 s por uso
     (medido: 0,57–0,63 s) e ~1,1 s por papel quando o mesmo layout é capa e
-    corpo (o cabeçalho entra nas duas) — caso raro, sem cache.
+    corpo (o cabeçalho entra nas duas) — caso raro, sem cache. Desde a
+    [§21.6 de porte-documentos.md](porte-documentos.md#216-medida-em-bytes-e-sondas-ao-vivo),
+    esse custo entra na medida do papel e tem teto próprio
+    (`REFILTRAGEM_MAX`): acima dele, o papel é recusado como grande (422).
+    E desde as sondas ao vivo da mesma seção: a refiltragem fica guardada
+    pelo resumo do texto já trocado (`RefiltragensGuardadas`: a 2ª abertura
+    do mesmo papel não refaz), o papel nem lê o texto cru da parte quando ela
+    já está no cache (a chave leva o `SHA2(coluna, 256)` calculado pelo banco,
+    `layoutComPartesDoBanco`, depois do teto por pessoa e da vaga), e o cache
+    conta o que o V8 ocupa (1 byte por caractere até U+00FF): um cabeçalho de
+    10 MB e dois de 12 MB de imagem embutida cabem juntos nos 64 MB.
 27. **Espaços que o Quill não devolve ao reabrir (nos dois editores)**: o
     espaço no fim de uma linha ("abc " e Enter), o espaço no começo dela e
     dois espaços seguidos são gravados como digitados, mas a conversão do

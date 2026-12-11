@@ -26,6 +26,7 @@
  */
 import { cssDoConteudo } from './conteudoCss';
 import {
+  bytesDeCssDeFontes,
   cssDeFontes,
   dimensoes,
   fontesDo,
@@ -37,13 +38,14 @@ import {
   type LayoutDocumento,
 } from './layout';
 import { escaparHtml, trimPhp } from './php';
+import { bytesUtf8 } from './utf8';
 import { sanitizarCssDoLayout } from './sanitizarCss';
-import { refiltrarAtributos, sanitizarHtml, variavelDentroDeTag } from './sanitizarHtml';
+import { estimarNos, refiltrarAtributos, sanitizarHtml, variavelDentroDeTag } from './sanitizarHtml';
 import {
   htmlDoLogo,
   mapaDeVariaveis,
+  medirStrtrPhp,
   substituirVariaveis,
-  tamanhoDoStrtrPhp,
   type ContextoVariaveis,
   type MetaPapel,
 } from './variaveis';
@@ -85,6 +87,13 @@ export interface AmbientePapel extends ContextoVariaveis {
   nonce?: string;
   /** Conteúdo do <meta http-equiv="Content-Security-Policy"> (PDF). */
   cspMeta?: string;
+  /**
+   * A refiltragem das variáveis em atributo (D24) por quem chama — a API a
+   * guarda pelo texto já trocado (§21.6, sondas ao vivo: 40 pedidos ao mesmo
+   * papel refaziam o parse5 da parte 40 vezes). Ausente = refiltrarAtributos.
+   * Tem de devolver exatamente o que refiltrarAtributos devolveria.
+   */
+  refiltrar?: (html: string) => string;
 }
 
 /** Um único respiro (mm) entre cabeçalho/rodapé e o corpo, no papel e na tela. */
@@ -431,11 +440,13 @@ export function renderizarPapel(o: OpcoesPapel, amb: AmbientePapel): string {
  * dentro de uma tag (num valor de atributo), o resultado passa de novo pela
  * lista de atributos: o valor substituído (o título, o nome do autor) não
  * pode virar um href "javascript:" nem um style fora da regra (seg-06,
- * divergência D24). Variável no texto, o caso comum, sai como sempre.
+ * divergência D24). Variável no texto, o caso comum, sai como sempre. A
+ * refiltragem analisa a parte inteira a cada papel: o custo entra na medida
+ * (medidaDoPapel) e a API recusa acima de REFILTRAGEM_MAX (§21.6, item 2).
  */
 function comVariaveis(html: string, layout: LayoutDocumento, meta: MetaPapel, amb: AmbientePapel): string {
   const s = substituirVariaveis(html, layout, meta, amb);
-  return s !== html && variavelDentroDeTag(html) ? refiltrarAtributos(s) : s;
+  return s !== html && variavelDentroDeTag(html) ? (amb.refiltrar ?? refiltrarAtributos)(s) : s;
 }
 
 /**
@@ -546,7 +557,8 @@ function capaEscolhida(o: OpcoesPapel): { lc: LayoutDocumento; modelo: string } 
   if (!o.capa) return null;
   const htmlCapa = trimPhp(o.capa.html ?? '');
   const layoutPedido = o.capa.layout ?? null;
-  if (htmlCapa === '' && vazioPhp(layoutPedido?.coverHtml)) return null;
+  const modeloVazio = layoutPedido?.modeloDeCapaVazio ?? vazioPhp(layoutPedido?.coverHtml);
+  if (htmlCapa === '' && modeloVazio) return null;
   const lc = layoutPedido ?? o.layout;
   return { lc, modelo: htmlCapa === '' ? parteDoLayout(lc, 'coverHtml') : htmlCapa };
 }
@@ -569,7 +581,55 @@ export const VEZES_DO_FUNDO_NO_PAPEL = 3;
 const TEXTO_FIXO_DO_PAPEL = 96 * 1024;
 
 /**
- * v3-carga_pdf-01/02/03: o tamanho (em caracteres) do papel que montarPapel
+ * §21.6, item 2: o teto do trabalho da refiltragem (D24) num papel. Uma parte
+ * com variável dentro de tag (cabeçalho, rodapé, modelo de capa, a capa do
+ * documento) passa INTEIRA, já com as variáveis trocadas, de novo pelo parse5
+ * (refiltrarAtributos: uma análise e duas serializações), a cada papel, sem
+ * cache. O custo (medidaDoPapel(...).refiltragem) é a soma, nessas partes,
+ * dos bytes depois da troca mais PESO_DO_NO_NA_REFILTRAGEM por abertura de
+ * tag ou atributo (estimarNos). Medido nesta máquina (Node 22): ~216 ms/MB de texto
+ * corrido, ~60 ms/MB de valores de atributo, ~1,5 µs por nó (≈ 7 bytes de
+ * texto); com 4 MB de custo, a pior forma (texto corrido) para o laço ~0,9 s.
+ * Uma capa de 540 KB com 20 000 <b title="{{titulo}}"> e um título de 240
+ * aspas media ~29 MB (abaixo dos 32 MB de PAPEL_MAX_MB) e parava o laço
+ * ~1,5–2 s a cada abertura. Acima do teto, a API recusa como papel grande.
+ */
+export const REFILTRAGEM_MAX = 4 * 1024 * 1024;
+export const PESO_DO_NO_NA_REFILTRAGEM = 8;
+
+/** O papel medido antes de montar: os bytes UTF-8 e o custo da refiltragem (D24). */
+export interface MedidaDoPapel {
+  bytes: number;
+  refiltragem: number;
+  /**
+   * O texto do papel FORA dos corpos das imagens data:, em bytes UTF-8, sem o
+   * texto fixo (CSS, script, moldura) nem o CSS do layout — a medida do
+   * quanto o Chromium vai paginar (PDF_HTML_MAX_MB, pdf-01), por baixo do que
+   * o papel montado terá, para recusar ANTES de montar. Só é contado quando
+   * quem mede diz onde estão as imagens (`corposDeImagem`); sem isso, igual a
+   * `bytes`.
+   */
+  foraDasImagens: number;
+}
+
+/**
+ * Os bytes de um valor de variável depois que refiltrarAtributos
+ * re-serializa a parte (escaparTexto/escaparAtributo do sanitizador): o valor
+ * entra já escapado (core_e), e só dois caracteres crescem na volta — o
+ * U+00A0, que sai como "&nbsp;" (2 bytes viram 6), e o U+0000, que no valor de
+ * atributo vira U+FFFD (1 byte vira 3; no texto, some). §21.6, sondas ao vivo:
+ * um título "javascript:" + 238 U+00A0 numa capa com <a href="{{titulo}}"> e
+ * 8 500 {{titulo}} no texto media 4,2 MB para um papel de 12,3 MB.
+ */
+export function bytesReserializados(valor: string): number {
+  let b = bytesUtf8(valor);
+  for (let i = valor.indexOf('\u00A0'); i >= 0; i = valor.indexOf('\u00A0', i + 1)) b += 4;
+  for (let i = valor.indexOf('\u0000'); i >= 0; i = valor.indexOf('\u0000', i + 1)) b += 2;
+  return b;
+}
+
+/**
+ * v3-carga_pdf-01/02/03: o tamanho em BYTES UTF-8 do papel que montarPapel
  * vai produzir, medido ANTES de montar e sem montar nada: o conteúdo e a capa
  * já sanitizados, o cabeçalho, o rodapé e o modelo de capa com as variáveis
  * trocadas ({{titulo}} escapado, {{logo}} com a URL inteira — no PDF, o data:
@@ -579,29 +639,86 @@ const TEXTO_FIXO_DO_PAPEL = 96 * 1024;
  * papel de 156 MB, e um fundo de 5 MB embutido três vezes no PDF passava sem
  * conta — os dois esgotavam o heap antes da recusa.
  *
- * `tamanhoDaUrl` diz o tamanho da URL de um caminho gravado sem precisar
+ * §21.6: a unidade é a dos tetos e das reservas (bytes), contada por
+ * varredura (bytesUtf8), sem montar nem copiar; antes somava String.length, e
+ * um título de 250 '€' numa capa de 104 000 "{{titulo}}" media ~26 M (abaixo
+ * dos 32 MB) para um papel de ~78 MB. Também entra o CSS das fontes e dos
+ * tamanhos do layout (cssDeFontes, de intra_layouts.fonts/font_sizes): até
+ * ~1 MB cada a partir de uma coluna TEXT de 64 KB, mais que a folga do texto
+ * fixo.
+ *
+ * `tamanhoDaUrl` diz os bytes da URL de um caminho gravado sem precisar
  * dela (o PDF mede pelo tamanho do arquivo, antes de lê-lo); sem ele, a URL
  * de amb.urlDe. A conta é uma estimativa por cima do que varia: o D24
- * (variável dentro de atributo, refiltrada) pode mudar alguns caracteres.
+ * (variável dentro de atributo, refiltrada) só tira atributos.
  */
 export function medirPapel(
   o: OpcoesPapel,
   amb: AmbientePapel,
   tamanhoDaUrl?: (caminho: string) => number,
 ): number {
-  const url = tamanhoDaUrl ?? ((c: string) => escaparHtml(amb.urlDe(c)).length);
+  return medidaDoPapel(o, amb, tamanhoDaUrl).bytes;
+}
+
+/**
+ * medirPapel e, junto, o custo da refiltragem (REFILTRAGEM_MAX), na mesma
+ * passada. Com `corposDeImagem` (os bytes dos corpos das imagens data: de um
+ * trecho), também o texto fora das imagens (MedidaDoPapel.foraDasImagens).
+ *
+ * §21.6, sondas ao vivo: na parte que comVariaveis pode refiltrar (variável
+ * dentro de tag), cada valor conta como sai da re-serialização
+ * (bytesReserializados) — a refiltragem devolve a parte inteira
+ * re-serializada sempre que tira um atributo, e o U+00A0 do título vira
+ * "&nbsp;". Antes a medida ficava até ~8 MiB abaixo do papel montado nesse
+ * caso, e a recusa só vinha depois de montar ~36 MB.
+ */
+export function medidaDoPapel(
+  o: OpcoesPapel,
+  amb: AmbientePapel,
+  tamanhoDaUrl?: (caminho: string) => number,
+  corposDeImagem?: (html: string) => number,
+): MedidaDoPapel {
+  const url = tamanhoDaUrl ?? ((c: string) => bytesUtf8(escaparHtml(amb.urlDe(c))));
   const meta = o.meta ?? {};
+  const tamanhosDasVariaveis: Record<string, number> = {};
+  const reserializados: Record<string, number> = {};
+  for (const [k, v] of Object.entries(mapaDeVariaveis({ logoPath: null }, meta, amb))) {
+    tamanhosDasVariaveis[k] = bytesUtf8(v);
+    reserializados[k] = bytesReserializados(v);
+  }
+  const logoSemUrl = bytesUtf8(htmlDoLogo(''));
+  let refiltragem = 0;
+  let fora = 0;
+  // Os bytes da parte com as variáveis trocadas; a parte que comVariaveis
+  // refiltra (troca alguma variável e tem variável dentro de tag) soma o custo.
   const comVariaveisMedidas = (html: string, l: LayoutDocumento): number => {
     if (html === '') return 0;
-    const tamanhos: Record<string, number> = {};
-    for (const [k, v] of Object.entries(mapaDeVariaveis({ logoPath: null }, meta, amb)))
-      tamanhos[k] = v.length;
-    tamanhos['{{logo}}'] = vazioPhp(l.logoPath) ? 0 : htmlDoLogo('').length + url(l.logoPath!);
-    return tamanhoDoStrtrPhp(html, tamanhos);
+    const temLogo = !vazioPhp(l.logoPath);
+    const refiltravel = variavelDentroDeTag(html);
+    const tamanhos = { ...(refiltravel ? reserializados : tamanhosDasVariaveis) };
+    tamanhos['{{logo}}'] = temLogo ? logoSemUrl + url(l.logoPath!) : 0;
+    const { bytes, trocas } = medirStrtrPhp(html, tamanhos);
+    if (trocas > 0 && refiltravel) refiltragem += bytes + PESO_DO_NO_NA_REFILTRAGEM * estimarNos(html);
+    if (corposDeImagem) {
+      // o texto: os valores como entram (a re-serialização só cresce), o
+      // {{logo}} sem a URL (é imagem) e sem os corpos das imagens da parte
+      const texto =
+        trocas === 0
+          ? bytes
+          : medirStrtrPhp(html, { ...tamanhosDasVariaveis, '{{logo}}': temLogo ? logoSemUrl : 0 }).bytes;
+      fora += texto - corposDeImagem(html);
+    }
+    return bytes;
   };
   const layout = o.layout;
-  let total = TEXTO_FIXO_DO_PAPEL + o.conteudoHtml.length + escaparHtml(o.titulo).length;
-  total += (layout.customCss ?? '').length + (o.cssExtra ?? '').length + (o.barra ?? '').length;
+  let total = TEXTO_FIXO_DO_PAPEL + bytesUtf8(o.conteudoHtml) + bytesUtf8(escaparHtml(o.titulo));
+  total += bytesUtf8(layout.customCss ?? '') + bytesUtf8(o.cssExtra ?? '') + bytesUtf8(o.barra ?? '');
+  const cssDasFontes = bytesDeCssDeFontes(fontesDo(layout), tamanhosDo(layout));
+  total += cssDasFontes;
+  if (corposDeImagem) {
+    fora += bytesUtf8(o.conteudoHtml) - corposDeImagem(o.conteudoHtml);
+    fora += bytesUtf8(escaparHtml(o.titulo)) + cssDasFontes;
+  }
   total += comVariaveisMedidas(parteDoLayout(layout, 'headerHtml'), layout);
   total += comVariaveisMedidas(parteDoLayout(layout, 'footerHtml'), layout);
   if (!vazioPhp(layout.backgroundPath)) total += VEZES_DO_FUNDO_NO_PAPEL * url(layout.backgroundPath!);
@@ -614,7 +731,7 @@ export function medirPapel(
     const fundo = fundoDaCapa(lc);
     if (fundo !== null) total += url(fundo);
   }
-  return total;
+  return { bytes: total, refiltragem, foraDasImagens: corposDeImagem ? fora : total };
 }
 
 export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizado {

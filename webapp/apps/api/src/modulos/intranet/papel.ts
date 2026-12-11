@@ -7,7 +7,8 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { intraDocumentVersions, intraDocuments, users, type Db } from '@unificar/db';
 import {
-  medirPapel,
+  REFILTRAGEM_MAX,
+  medidaDoPapel,
   renderizarPapel,
   trimPhp,
   type AmbientePapel,
@@ -17,8 +18,13 @@ import {
 } from '@unificar/documentos';
 import { MENSAGENS_INTRANET, type ModoPagina } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
-import { Lotado, layoutComPartesSanitizadas, liberarNaEntrega } from '../../nucleo/documentos/carga';
-import { acharLayout, layoutOuPadrao, type LinhaLayout } from '../../nucleo/documentos/layouts';
+import { Lotado, layoutComPartesDoBanco, liberarNaEntrega } from '../../nucleo/documentos/carga';
+import {
+  acharLayoutLeve,
+  bytesDasPartes,
+  layoutLeveOuPadrao,
+  type LayoutLeve,
+} from '../../nucleo/documentos/layouts';
 import { dataBr } from '../../nucleo/documentos/pagina';
 
 export type LinhaDocumento = typeof intraDocuments.$inferSelect;
@@ -139,7 +145,8 @@ export interface PapelResolvido {
   doc: DocumentoLeve;
   titulo: string;
   versao: number;
-  layout: LinhaLayout;
+  /** Sem as partes HTML (até 16 MB cada): os tamanhos delas, para a reserva (§21.6). */
+  layout: LayoutLeve;
   capaLayoutId: number | null;
   fonte: string | null;
   tamanho: string | null;
@@ -150,7 +157,8 @@ export interface PapelResolvido {
 /**
  * render.php:84-118 — permissão do modo, existência, versão pedida (exige
  * history.view; inexistente = a atual, sem aviso) e layout (nenhum → 500).
- * Não lê o conteúdo: a visualização (metadados) para aqui.
+ * Não lê o conteúdo nem as partes HTML do layout (só os tamanhos, §21.6): a
+ * visualização (metadados) para aqui.
  */
 export async function resolverPapel(
   req: FastifyRequest,
@@ -228,7 +236,7 @@ async function resolverVersao(
     }
   }
 
-  const layout = await layoutOuPadrao(db, r.layoutId);
+  const layout = await layoutLeveOuPadrao(db, r.layoutId);
   if (!layout) throw new Recusa(500, 'sem_layout', MENSAGENS_INTRANET.nenhumLayoutCadastrado);
   const { layoutId: _l, ...resto } = r;
   return { ...resto, layout };
@@ -245,9 +253,9 @@ export async function capaSanitizada(
   req: FastifyRequest,
   coverLayoutId: number | null,
   texto: TextoDoDocumento,
-): Promise<{ layout: LinhaLayout | null; html: string } | null> {
+): Promise<{ layout: LayoutLeve | null; html: string } | null> {
   const { db } = req.server.deps.banco;
-  const layout = coverLayoutId ? await acharLayout(db, coverLayoutId) : null;
+  const layout = coverLayoutId ? await acharLayoutLeve(db, coverLayoutId) : null;
   const html =
     texto.bytes === 0
       ? ''
@@ -287,18 +295,13 @@ export async function reservarCarga(
   return true;
 }
 
-/**
+/*
  * v3-carga_pdf-03: o que um layout põe no papel além do documento — o
  * cabeçalho, o rodapé e o modelo de capa gravados (MEDIUMTEXT, até 16 MB
- * cada). Antes a vaga de "documento grande" olhava só o conteúdo e a capa:
- * um documento de 42 bytes com um cabeçalho de 9 MB (imagem embutida) não
- * disputava vaga nem tinha teto por pessoa, e 40 leitores lentos do mesmo
- * papel derrubavam o processo.
+ * cada) — entra na reserva de documento grande. §21.6: em bytes UTF-8 e sem
+ * ler as partes: bytesDasPartes, com o OCTET_LENGTH que acharLayoutLeve traz
+ * (antes, bytesDoLayout somava o texto de um layout lido inteiro).
  */
-export function bytesDoLayout(l: LayoutDocumento | null | undefined): number {
-  if (!l) return 0;
-  return (l.headerHtml ?? '').length + (l.footerHtml ?? '').length + (l.coverHtml ?? '').length;
-}
 
 /**
  * Tudo o que está gravado e entra no papel de um documento da Intranet: o
@@ -308,20 +311,24 @@ export function bytesDoLayout(l: LayoutDocumento | null | undefined): number {
 export async function bytesGravadosDoPapel(req: FastifyRequest, p: PapelResolvido): Promise<number> {
   const { db } = req.server.deps.banco;
   const capa =
-    p.capaLayoutId && p.capaLayoutId !== p.layout.id ? await acharLayout(db, p.capaLayoutId) : null;
-  return p.conteudo.bytes + p.capa.bytes + bytesDoLayout(p.layout) + bytesDoLayout(capa);
+    p.capaLayoutId && p.capaLayoutId !== p.layout.id ? await acharLayoutLeve(db, p.capaLayoutId) : null;
+  return p.conteudo.bytes + p.capa.bytes + bytesDasPartes(p.layout) + bytesDasPartes(capa);
 }
 
 /**
  * v3-carga_pdf-01/03: o papel da TELA com os tetos medidos ANTES de montar.
- * medirPapel diz o tamanho do papel com as variáveis trocadas (uma capa de
- * 1 MB de "{{titulo}}" vira 156 MB): acima de PAPEL_MAX_MB → 422
- * papel_grande; grande e ainda sem vaga (`reservado`: o que estava gravado
- * era pequeno) → disputa a vaga agora; e o tamanho entra na soma dos papéis
- * grandes em montagem ou à espera de entrega (PAPEL_MONTAGEM_MAX_MB → 503).
- * O papel sai como Buffer: o texto montado deixa o heap do V8 na hora, e o
- * que espera um cliente lento fica fora dele, contado na soma até o fim da
- * entrega.
+ * medirPapel diz o tamanho do papel, em bytes UTF-8, com as variáveis
+ * trocadas (uma capa de 1 MB de "{{titulo}}" vira 156 MB): acima de
+ * PAPEL_MAX_MB → 422 papel_grande; grande e ainda sem vaga (`reservado`: o
+ * que estava gravado era pequeno) → disputa a vaga agora; e o tamanho entra
+ * na soma dos papéis grandes em montagem ou à espera de entrega
+ * (PAPEL_MONTAGEM_MAX_MB → 503). O papel sai como Buffer: o texto montado
+ * deixa o heap do V8 na hora, e o que espera um cliente lento fica fora
+ * dele, contado na soma até o fim da entrega. §21.6: tudo em bytes — a
+ * medida, os tetos, a vaga e a soma; o Buffer montado é conferido de novo
+ * contra PAPEL_MAX_MB (rede de segurança da medida, como no PDF). E a
+ * refiltragem das variáveis em atributo (D24) tem teto próprio
+ * (REFILTRAGEM_MAX): acima dele, a mesma recusa de papel grande.
  */
 export async function papelDaTela(
   req: FastifyRequest,
@@ -332,13 +339,26 @@ export async function papelDaTela(
   reservado: boolean,
 ): Promise<Buffer> {
   const carga = req.server.cargaDocumentos;
-  const tamanho = medirPapel(opcoes, amb);
+  const { bytes: tamanho, refiltragem } = medidaDoPapel(opcoes, amb);
   if (tamanho > carga.o.papelMaxBytes) {
     req.log.warn({ tamanho, teto: carga.o.papelMaxBytes }, 'papel recusado: grande demais');
     throw new Recusa(422, 'papel_grande', MENSAGENS_INTRANET.papelGrandeDemais);
   }
-  if (tamanho > carga.o.pesadoBytes) {
-    if (!reservado) await reservarCarga(req, reply, chave, tamanho);
+  // §21.6 item 2: variável dentro de atributo numa parte enorme — a
+  // refiltragem (parse5 da parte inteira, a cada papel) pararia o laço.
+  if (refiltragem > REFILTRAGEM_MAX) {
+    req.log.warn(
+      { tamanho, refiltragem, teto: REFILTRAGEM_MAX },
+      'papel recusado: refiltragem grande demais',
+    );
+    throw new Recusa(422, 'papel_grande', MENSAGENS_INTRANET.papelGrandeDemais);
+  }
+  // §21.6, sondas ao vivo: o custo da refiltragem também pesa — um papel de
+  // 909 KB (abaixo de PAPEL_PESADO_KB) com 2,3 M de refiltragem não pedia
+  // vaga, cada pedido refazia o parse5 da parte, e 40 pedidos simultâneos
+  // paravam o laço de eventos 4–9 s. Agora disputa a vaga e o teto por pessoa.
+  if (tamanho + refiltragem > carga.o.pesadoBytes) {
+    if (!reservado) await reservarCarga(req, reply, chave, tamanho + refiltragem);
     const soltar = carga.papelMontagem.tentar(tamanho);
     if (!soltar) {
       req.log.warn({ tamanho, ...carga.papelMontagem.estado() }, 'papel recusado: soma em montagem no teto');
@@ -347,7 +367,15 @@ export async function papelDaTela(
     }
     liberarNaEntrega(reply.raw, soltar);
   }
-  return Buffer.from(renderizarPapel(opcoes, amb), 'utf8');
+  const papel = Buffer.from(
+    renderizarPapel(opcoes, { ...amb, refiltrar: carga.refiltragens.refiltrar }),
+    'utf8',
+  );
+  if (papel.length > carga.o.papelMaxBytes) {
+    req.log.warn({ tamanho, montado: papel.length }, 'papel recusado: maior que a medida');
+    throw new Recusa(422, 'papel_grande', MENSAGENS_INTRANET.papelGrandeDemais);
+  }
+  return papel;
 }
 
 /**
@@ -387,9 +415,9 @@ export async function opcoesDoPapel(req: FastifyRequest, p: PapelResolvido): Pro
     sanitizadoDo(req, p.conteudo),
     capaSanitizada(req, p.capaLayoutId, p.capa),
     autorDo(db, p.doc),
-    layoutComPartesSanitizadas(cache, p.layout),
+    layoutComPartesDoBanco(db, cache, p.layout),
   ]);
-  const layoutDaCapa = capa?.layout ? await layoutComPartesSanitizadas(cache, capa.layout) : null;
+  const layoutDaCapa = capa?.layout ? await layoutComPartesDoBanco(db, cache, capa.layout) : null;
   const meta: MetaPapel = {
     title: p.titulo,
     author: autor,
@@ -432,7 +460,7 @@ export async function documentoParaPapel(
 export async function papelPublico(req: FastifyRequest, doc: DocumentoLeve): Promise<PapelResolvido> {
   const { db } = req.server.deps.banco;
   const atuais = textosAtuais(db, doc);
-  const layout = await layoutOuPadrao(db, doc.layoutId);
+  const layout = await layoutLeveOuPadrao(db, doc.layoutId);
   if (!layout) throw new Recusa(500, 'sem_layout', MENSAGENS_INTRANET.nenhumLayoutCadastrado);
   return {
     doc,

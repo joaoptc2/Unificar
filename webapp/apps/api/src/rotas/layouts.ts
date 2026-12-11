@@ -22,7 +22,7 @@ import multipart from '@fastify/multipart';
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { intraLayouts } from '@unificar/db';
+import { intraLayouts, type Db } from '@unificar/db';
 import {
   CORPO_MINIMO_MM,
   HtmlPesadoDemais,
@@ -66,13 +66,18 @@ import {
   type TipoImagem,
 } from '../nucleo/documentos/arquivos';
 import { grupoDoLayout, layoutComPartesSanitizadas } from '../nucleo/documentos/carga';
-import { acharLayout, listaDeLayouts, temModeloDeCapa } from '../nucleo/documentos/layouts';
+import {
+  acharLayout,
+  acharLayoutLeve,
+  bytesDasPartes,
+  listaDeLayouts,
+  temModeloDeCapa,
+} from '../nucleo/documentos/layouts';
 import { tabelaAusente } from '../nucleo/errosBanco';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../nucleo/documentos/pagina';
 import {
   Recusa,
   amostraDaAdministracao,
-  bytesDoLayout,
   papelDaTela,
   reservarCarga,
   reservarGravacaoGrande,
@@ -148,6 +153,18 @@ type CampoHtml = (typeof CAMPOS_HTML)[number][0];
 const BYTES_MAX_CAMPO = BYTES_MAX_MEDIUMTEXT + 1;
 /** Soma dos campos de texto: os três HTMLs cheios e folga para o resto. */
 const BYTES_MAX_CAMPOS = 3 * BYTES_MAX_CAMPO + 1024 * 1024;
+
+/** O que o pacote do INSERT/UPDATE leva além dos valores (SQL, nomes das colunas, protocolo). */
+const FOLGA_DO_PACOTE = 64 * 1024;
+
+/** O max_allowed_packet da conexão (bytes): o maior pacote que o banco aceita numa consulta. */
+async function maxAllowedPacket(db: Db): Promise<number> {
+  // db.execute() do drizzle/mysql2 devolve [linhas, campos]
+  const [linhas] = (await db.execute(sql`SELECT @@max_allowed_packet AS m`)) as unknown as [{ m: unknown }[]];
+  const linha = linhas[0];
+  const m = Number(linha?.m);
+  return Number.isFinite(m) && m > 0 ? m : Number.MAX_SAFE_INTEGER;
+}
 
 interface FormularioLayout {
   campos: Record<string, string | string[]>;
@@ -235,21 +252,25 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
     '/:id/resumo',
     { config: configDe('view'), schema: { params: ParamId, response: { 200: ResumoLayout, ...erros } } },
     async (req, reply) => {
-      const l = await acharLayout(db, req.params.id);
+      // só o id e o nome: sem as partes HTML (até 16 MB cada, §21.6)
+      const l = await acharLayoutLeve(db, req.params.id);
       return l ? { id: l.id, nome: l.name } : naoEncontrado(reply);
     },
   );
 
   // Pré-visualização da Administração (a=layout_preview, R97).
   app.get('/:id/previa', { config: configDe('view'), schema: { params: ParamId } }, async (req, reply) => {
-    const l = await acharLayout(db, req.params.id);
-    if (!l) return naoEncontrado(reply);
+    // §21.6: os tamanhos das partes antes da vaga; o layout inteiro só depois dela
+    const leve = await acharLayoutLeve(db, req.params.id);
+    if (!leve) return naoEncontrado(reply);
     const ctx = autenticado(req);
     const nonce = novoNonce();
     const chave = `pessoa:${ctx.usuario.id}`;
     try {
       // v3-carga_pdf-03: as partes do layout (até 16 MB cada) disputam a vaga de documento grande.
-      const reservado = await reservarCarga(req, reply, chave, bytesDoLayout(l));
+      const reservado = await reservarCarga(req, reply, chave, bytesDasPartes(leve));
+      const l = await acharLayout(db, leve.id);
+      if (!l) return naoEncontrado(reply);
       const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
       // item 26: as partes HTML do layout pelo cache de sanitizados
       const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, l);
@@ -404,6 +425,22 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
       isDefault: marcadoPhp(c.padrao),
       active: marcadoPhp(c.ativo),
     };
+
+    // §21.6, sondas ao vivo: a linha inteira vai ao banco num pacote só; acima
+    // do max_allowed_packet (16 MB no MariaDB local, 64 MB no VPS) a conexão
+    // caía no meio da transação e a gravação dava 500. Recusa antes, com
+    // mensagem, sem gravar imagem nenhuma.
+    let bytesDaLinha = 0;
+    for (const v of Object.values(dados))
+      bytesDaLinha += typeof v === 'string' ? Buffer.byteLength(v, 'utf8') : 8;
+    const pacoteMax = await maxAllowedPacket(db);
+    if (bytesDaLinha + FOLGA_DO_PACOTE > pacoteMax) {
+      req.log.warn({ bytes: bytesDaLinha, pacoteMax }, 'layout recusado: maior que o pacote do banco');
+      return reply.code(422).send({
+        erro: 'validacao',
+        mensagem: MENSAGENS_LAYOUTS.layoutGrandeParaOBanco(Math.floor(pacoteMax / 1048576)),
+      });
+    }
 
     // Imagens: logo → fundo → fundo da capa; para no primeiro erro (tipo pelo conteúdo, depois tamanho).
     const aceitas: Partial<Record<ImagemLayout, TipoImagem>> = {};

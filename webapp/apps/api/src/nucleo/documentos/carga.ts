@@ -24,8 +24,16 @@
  */
 
 import { createHash } from 'node:crypto';
-import { trimPhp, type CampoHtmlDoLayout, type LayoutDocumento } from '@unificar/documentos';
+import { eq, sql } from 'drizzle-orm';
+import { intraLayouts, type Db } from '@unificar/db';
+import {
+  refiltrarAtributos,
+  trimPhp,
+  type CampoHtmlDoLayout,
+  type LayoutDocumento,
+} from '@unificar/documentos';
 import type { Config } from '../../config';
+import type { LayoutLeve } from './layouts';
 
 /** Erro de lotação: a rota responde 503 com Retry-After. */
 export class Lotado extends Error {
@@ -197,12 +205,30 @@ export class OrcamentoDeBytes {
 }
 
 /**
- * LRU de textos sanitizados com teto em bytes (estimado: 2 bytes por
- * caractere, o pior caso do V8) e sanitização única por chave: quem chega
- * enquanto a mesma chave está sendo carregada espera o mesmo resultado.
+ * O que o leitor de um item do cache devolve quando o texto lido não é o da
+ * chave pedida (a linha mudou entre o resumo e a leitura): o texto é
+ * sanitizado para este pedido e NÃO é guardado sob a chave antiga.
+ */
+export class LidoSemGuardar {
+  constructor(readonly texto: string) {}
+}
+
+/**
+ * LRU de textos sanitizados com teto em bytes e sanitização única por chave:
+ * quem chega enquanto a mesma chave está sendo carregada espera o mesmo
+ * resultado.
+ *
+ * O tamanho de cada item é o que o V8 ocupa: 1 byte por caractere quando
+ * todos estão até U+00FF (a "one-byte string" do V8 — o base64 de uma imagem
+ * embutida, o texto em português sem aspas tipográficas), 2 bytes quando
+ * algum passa disso. §21.6, sondas ao vivo: antes contava sempre 2 por
+ * caractere, e um cabeçalho de 10 MB de imagem (20 MB contados) e os dois de
+ * 12 MB de outro papel (48 MB) não cabiam juntos nos 64 MB: um expulsava o
+ * outro e cada papel voltava a sanitizar 12–24 MB com o laço de eventos
+ * parado 2,3–2,7 s, mesmo repetido.
  */
 export class CacheDeSanitizados {
-  private readonly itens = new Map<string, string>();
+  private readonly itens = new Map<string, { valor: string; bytes: number }>();
   private readonly carregando = new Map<string, Promise<string>>();
   private bytes = 0;
   /** Quantas sanitizações de fato rodaram (log de operação e testes). */
@@ -213,8 +239,10 @@ export class CacheDeSanitizados {
     private readonly sanitizar: (html: string) => string,
   ) {}
 
-  private static tamanho(s: string): number {
-    return s.length * 2;
+  /** Bytes que o V8 usa para guardar `s` (1 por caractere até U+00FF; senão 2). */
+  static tamanho(s: string): number {
+    // eslint-disable-next-line no-control-regex -- U+0000 também cabe num byte (a "one-byte string" do V8)
+    return /[^\u0000-\u00ff]/.test(s) ? s.length * 2 : s.length;
   }
 
   estado(): { itens: number; bytes: number } {
@@ -242,27 +270,28 @@ export class CacheDeSanitizados {
   esquecer(grupo: string): void {
     this.geracoes.set(grupo, this.geracao(grupo) + 1);
     const prefixo = `${grupo}:`;
-    for (const [chave, valor] of this.itens) {
+    for (const [chave, item] of this.itens) {
       if (!chave.startsWith(prefixo)) continue;
       this.itens.delete(chave);
-      this.bytes -= CacheDeSanitizados.tamanho(valor);
+      this.bytes -= item.bytes;
     }
   }
 
-  async obter(chave: string, ler: () => Promise<string>): Promise<string> {
+  async obter(chave: string, ler: () => Promise<string | LidoSemGuardar>): Promise<string> {
     const pronto = this.itens.get(chave);
     if (pronto !== undefined) {
       // LRU: reinsere no fim (o Map guarda a ordem de inserção)
       this.itens.delete(chave);
       this.itens.set(chave, pronto);
-      return pronto;
+      return pronto.valor;
     }
     const emCurso = this.carregando.get(chave);
     if (emCurso) return emCurso;
     const promessa = (async () => {
-      const bruto = await ler();
+      const lido = await ler();
       this.sanitizacoes++;
-      const limpo = this.sanitizar(bruto);
+      if (lido instanceof LidoSemGuardar) return this.sanitizar(lido.texto);
+      const limpo = this.sanitizar(lido);
       this.guardar(chave, limpo);
       return limpo;
     })();
@@ -280,13 +309,63 @@ export class CacheDeSanitizados {
     // expulsaria todos os outros a cada leitura.
     if (t > this.bytesMax / 2) return;
     while (this.bytes + t > this.bytesMax && this.itens.size > 0) {
-      const [velha, v] = this.itens.entries().next().value as [string, string];
+      const [velha, item] = this.itens.entries().next().value as [string, { valor: string; bytes: number }];
       this.itens.delete(velha);
-      this.bytes -= CacheDeSanitizados.tamanho(v);
+      this.bytes -= item.bytes;
     }
-    this.itens.set(chave, valor);
+    this.itens.set(chave, { valor, bytes: t });
     this.bytes += t;
   }
+}
+
+/**
+ * §21.6, sondas ao vivo: a refiltragem das variáveis em atributo (D24,
+ * refiltrarAtributos: o parse5 da parte inteira, já com as variáveis
+ * trocadas) guardada pelo resumo (SHA-256) do texto trocado — o resultado só
+ * depende dele. Sem isto, cada pedido ao mesmo papel refazia a análise: com
+ * uma capa de 909 KB (abaixo de PAPEL_PESADO_KB) e 2,3 M de custo, 40 pedidos
+ * de uma pessoa ficaram em fila no laço de eventos, 200–250 ms cada, e a rota
+ * de saúde chegou a 7–12 s. LRU síncrono (montarPapel é síncrono), com teto
+ * em bytes como o do cache de sanitizados; o resumo de 1 MB custa ~3 ms.
+ */
+export class RefiltragensGuardadas {
+  private readonly itens = new Map<string, { valor: string; bytes: number }>();
+  private bytes = 0;
+  /** Quantas refiltragens de fato rodaram (testes). */
+  refiltragens = 0;
+
+  constructor(
+    private readonly bytesMax: number,
+    private readonly refiltrarDeFato: (html: string) => string,
+  ) {}
+
+  estado(): { itens: number; bytes: number } {
+    return { itens: this.itens.size, bytes: this.bytes };
+  }
+
+  /** refiltrarAtributos(html), pelo resumo do texto quando já foi feita. */
+  readonly refiltrar = (html: string): string => {
+    const chave = createHash('sha256').update(html).digest('base64url');
+    const pronto = this.itens.get(chave);
+    if (pronto !== undefined) {
+      this.itens.delete(chave);
+      this.itens.set(chave, pronto);
+      return pronto.valor;
+    }
+    this.refiltragens++;
+    const valor = this.refiltrarDeFato(html);
+    const t = CacheDeSanitizados.tamanho(valor);
+    if (t <= this.bytesMax / 2) {
+      while (this.bytes + t > this.bytesMax && this.itens.size > 0) {
+        const [velha, item] = this.itens.entries().next().value as [string, { valor: string; bytes: number }];
+        this.itens.delete(velha);
+        this.bytes -= item.bytes;
+      }
+      this.itens.set(chave, { valor, bytes: t });
+      this.bytes += t;
+    }
+    return valor;
+  };
 }
 
 /** As colunas do layout que a chave do cache e as partes HTML precisam. */
@@ -297,6 +376,15 @@ export const grupoDoLayout = (id: number) => `layout:${id}`;
 
 const CAMPOS_HTML: readonly CampoHtmlDoLayout[] = ['headerHtml', 'footerHtml', 'coverHtml'];
 
+/** A chave de uma parte do layout no cache: grupo, geração, updated_at, campo e o SHA-256 (hex) do texto cru. */
+const chaveDaParte = (
+  id: number,
+  geracao: number,
+  updatedAt: string,
+  campo: CampoHtmlDoLayout,
+  resumo: string,
+) => `${grupoDoLayout(id)}:g${geracao}:${updatedAt}:${campo}:${resumo}`;
+
 /**
  * Item 26 do piloto: o cabeçalho, o rodapé e o modelo de capa do layout pelo
  * MESMO cache de sanitizados do conteúdo — antes eram sanitizados de novo em
@@ -305,31 +393,92 @@ const CAMPOS_HTML: readonly CampoHtmlDoLayout[] = ['headerHtml', 'footerHtml', '
  *
  * A chave é o id, a geração (trocada quando o app novo grava ou exclui o
  * layout), o updated_at (uma gravação pelo PHP o muda — ON UPDATE
- * CURRENT_TIMESTAMP), o campo e um resumo (SHA-256) do texto cru. O resumo
- * fecha o caso que o updated_at não pega: o PHP gravar o layout duas vezes no
- * MESMO segundo, com a parte do mesmo tamanho, e o app novo ler entre as duas
- * gravações — com só o tamanho na chave, o cabeçalho anterior ficava no papel
- * até a chave sair do cache. O resumo de 15 MB custa ~35 ms (medido: 32 a
- * 43 ms), uma fração da sanitização que ele evita. Devolve o layout com as partes
- * sanitizadas em partesSanitizadas: o papel não sanitiza de novo, e os campos
- * crus continuam para as regras que olham o texto gravado (R68). Parte vazia
- * (ou só espaços) dá '' sem passar pelo cache, como o sanitizador.
+ * CURRENT_TIMESTAMP), o campo e um resumo (SHA-256, em hexadecimal, o mesmo
+ * do SHA2(coluna, 256) do banco) do texto cru. O resumo fecha o caso que o
+ * updated_at não pega: o PHP gravar o layout duas vezes no MESMO segundo, com
+ * a parte do mesmo tamanho, e o app novo ler entre as duas gravações — com só
+ * o tamanho na chave, o cabeçalho anterior ficava no papel até a chave sair
+ * do cache. Esta forma recebe o layout INTEIRO (a pré-visualização, depois da
+ * vaga): o resumo de 15 MB custa ~35 ms aqui. O papel, a visualização, o PDF
+ * e a cópia pública usam layoutComPartesDoBanco, que nem lê o texto cru
+ * quando a parte já está no cache. Parte vazia (ou só espaços) dá '' sem
+ * passar pelo cache, como o sanitizador.
  */
 export async function layoutComPartesSanitizadas<L extends LayoutComPartes>(
   cache: CacheDeSanitizados,
   l: L,
 ): Promise<L> {
-  const grupo = grupoDoLayout(l.id);
-  const geracao = cache.geracao(grupo);
+  const geracao = cache.geracao(grupoDoLayout(l.id));
   const [headerHtml, footerHtml, coverHtml] = await Promise.all(
     CAMPOS_HTML.map(async (campo) => {
       const texto = l[campo] ?? '';
       if (trimPhp(texto) === '') return '';
-      const resumo = createHash('sha256').update(texto).digest('base64url');
-      return cache.obter(`${grupo}:g${geracao}:${l.updatedAt}:${campo}:${resumo}`, async () => texto);
+      const resumo = createHash('sha256').update(texto).digest('hex');
+      return cache.obter(chaveDaParte(l.id, geracao, l.updatedAt, campo, resumo), async () => texto);
     }),
   );
   return { ...l, partesSanitizadas: { headerHtml, footerHtml, coverHtml } };
+}
+
+const COLUNA_DA_PARTE = {
+  headerHtml: intraLayouts.headerHtml,
+  footerHtml: intraLayouts.footerHtml,
+  coverHtml: intraLayouts.coverHtml,
+} as const;
+
+/** O layout leve com as partes sanitizadas: pronto para o papel (LayoutDocumento). */
+export type LayoutLeveComPartes = LayoutLeve &
+  LayoutDocumento & { partesSanitizadas: Readonly<Record<CampoHtmlDoLayout, string>> };
+
+/**
+ * §21.6, sondas ao vivo: as partes HTML de um layout LEVE (acharLayoutLeve),
+ * pelo cache de sanitizados, sem trazer o texto cru ao processo quando a
+ * parte já está guardada — a chave leva o SHA2(coluna, 256) calculado pelo
+ * banco (o mesmo resumo de layoutComPartesSanitizadas). Só a parte que falta
+ * no cache é lida, uma de cada vez (entre uma e outra o laço de eventos
+ * atende os outros pedidos), junto com o resumo dela na MESMA consulta: se a
+ * linha mudou depois do resumo da chave, o texto lido é sanitizado para este
+ * pedido e não é guardado sob a chave antiga (LidoSemGuardar).
+ *
+ * Antes o papel lia o layout inteiro (três MEDIUMTEXT de até 16 MB) a cada
+ * pedido, antes das barreiras de carga, e calculava o resumo no laço de
+ * eventos (~35 ms por 15 MB).
+ */
+export async function layoutComPartesDoBanco(
+  db: Db,
+  cache: CacheDeSanitizados,
+  l: LayoutLeve,
+): Promise<LayoutLeveComPartes> {
+  const partes: Record<CampoHtmlDoLayout, string> = { headerHtml: '', footerHtml: '', coverHtml: '' };
+  const bytes: Record<CampoHtmlDoLayout, number> = {
+    headerHtml: l.bytesCabecalho,
+    footerHtml: l.bytesRodape,
+    coverHtml: l.bytesModeloCapa,
+  };
+  const campos = CAMPOS_HTML.filter((c) => bytes[c] > 0);
+  if (campos.length > 0) {
+    const geracao = cache.geracao(grupoDoLayout(l.id));
+    const sha = (c: CampoHtmlDoLayout) => sql<string | null>`SHA2(${COLUNA_DA_PARTE[c]}, 256)`;
+    const [r] = await db
+      .select({ headerHtml: sha('headerHtml'), footerHtml: sha('footerHtml'), coverHtml: sha('coverHtml') })
+      .from(intraLayouts)
+      .where(eq(intraLayouts.id, l.id))
+      .limit(1);
+    for (const campo of campos) {
+      const resumo = r?.[campo] ?? null;
+      if (resumo === null) continue; // a parte foi apagada depois da leitura leve
+      partes[campo] = await cache.obter(chaveDaParte(l.id, geracao, l.updatedAt, campo, resumo), async () => {
+        const [lida] = await db
+          .select({ texto: COLUNA_DA_PARTE[campo], resumo: sha(campo) })
+          .from(intraLayouts)
+          .where(eq(intraLayouts.id, l.id))
+          .limit(1);
+        const texto = lida?.texto ?? '';
+        return lida?.resumo === resumo ? texto : new LidoSemGuardar(texto);
+      });
+    }
+  }
+  return { ...l, partesSanitizadas: partes };
 }
 
 export interface OpcoesCarga {
@@ -388,17 +537,21 @@ export class CargaDeDocumentos {
    */
   readonly pdfEntrega: OrcamentoDeBytes;
   /**
-   * v3-carga_pdf-03: caracteres dos papéis grandes da TELA em montagem ou
-   * à espera de um cliente lento (a resposta inteira fica no processo até
-   * sair pelo socket). As vagas contam pedidos; isto conta tamanho.
+   * v3-carga_pdf-03: bytes (UTF-8, §21.6) dos papéis grandes da TELA em
+   * montagem ou à espera de um cliente lento (a resposta inteira fica no
+   * processo até sair pelo socket). As vagas contam pedidos; isto conta
+   * tamanho.
    */
   readonly papelMontagem: OrcamentoDeBytes;
+  /** §21.6: as refiltragens (D24) já feitas, pelo texto trocado (um quarto do teto do cache). */
+  readonly refiltragens: RefiltragensGuardadas;
 
   constructor(
     readonly o: OpcoesCarga,
     sanitizar: (html: string) => string,
   ) {
     this.cache = new CacheDeSanitizados(o.cacheBytes, sanitizar);
+    this.refiltragens = new RefiltragensGuardadas(Math.floor(o.cacheBytes / 4), refiltrarAtributos);
     this.vagas = new Vagas(o.pesadosSimultaneos, o.pesadosFila, o.pesadosEsperaMs);
     this.porPessoa = new PorChave(o.pesadosPorPessoa);
     this.pdfPorPessoa = new PorChave(o.pdfPorPessoa);

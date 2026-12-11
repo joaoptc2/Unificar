@@ -9,6 +9,7 @@
  * importa só @unificar/documentos/layout (slugs e configuração do editor).
  */
 export * from './php';
+export * from './utf8';
 export * from './layout';
 export * from './sanitizarHtml';
 export * from './sanitizarCss';

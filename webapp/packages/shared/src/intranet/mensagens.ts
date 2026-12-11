@@ -116,6 +116,14 @@ export const MENSAGENS_LAYOUTS = {
    * (MEDIUMTEXT, 16 MB em bytes UTF-8) — no PHP, erro 500 do banco.
    */
   htmlGrande: (campo: string) => `O ${campo} passa do tamanho máximo de 16 MB.`,
+  /**
+   * Novo (§21.6, sondas ao vivo): cabeçalho, rodapé, modelo de capa e CSS
+   * somados passam do max_allowed_packet do banco (16 MB no MariaDB local, 64
+   * MB no VPS) — a gravação inteira vai num pacote só. Antes, conexão
+   * derrubada, rollback falho e erro 500 (no PHP, também 500).
+   */
+  layoutGrandeParaOBanco: (megabytes: number) =>
+    `O cabeçalho, o rodapé, o modelo de capa e o CSS somados passam do limite de ${megabytes} MB que o banco de dados aceita numa gravação. Diminua as imagens embutidas (ou use o logo e os fundos do layout).`,
   /** Novo (D27, seg-08): cabeçalho, rodapé ou modelo de capa com nós demais. */
   htmlDenso: (campo: string, teto: number) =>
     `O ${campo} tem marcação demais (mais de ${milhares(teto)} elementos, textos e atributos).`,

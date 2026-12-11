@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CacheDeSanitizados,
   CargaDeDocumentos,
+  LidoSemGuardar,
   Lotado,
   PorChave,
   Vagas,
@@ -42,16 +43,45 @@ describe('CacheDeSanitizados', () => {
   });
 
   it('LRU com teto em bytes; item que tomaria mais de metade do cache não entra', async () => {
-    const cache = new CacheDeSanitizados(100, (h) => h); // 2 bytes por caractere: 50 caracteres
-    await cache.obter('a', async () => 'x'.repeat(20));
-    await cache.obter('b', async () => 'y'.repeat(20));
+    // '€' passa de U+00FF: o V8 guarda o texto com 2 bytes por caractere (50 caracteres)
+    const cache = new CacheDeSanitizados(100, (h) => h);
+    await cache.obter('a', async () => '€'.repeat(20));
+    await cache.obter('b', async () => '€'.repeat(20));
     expect([cache.tem('a'), cache.tem('b')]).toEqual([true, true]);
     await cache.obter('a', async () => 'nunca'); // usa "a": "b" vira o mais antigo
-    await cache.obter('c', async () => 'z'.repeat(20));
+    await cache.obter('c', async () => '€'.repeat(20));
     expect([cache.tem('a'), cache.tem('b'), cache.tem('c')]).toEqual([true, false, true]);
-    expect(await cache.obter('grande', async () => 'g'.repeat(30))).toBe('g'.repeat(30));
+    expect(await cache.obter('grande', async () => '€'.repeat(30))).toBe('€'.repeat(30));
     expect(cache.tem('grande')).toBe(false);
     expect(cache.estado().bytes).toBeLessThanOrEqual(100);
+  });
+
+  it('§21.6, sondas ao vivo: texto só com caracteres até U+00FF conta 1 byte por caractere (cabeçalho de 10 MB e dois de 12 MB cabem juntos em 64 MB)', async () => {
+    const MB = 1024 * 1024;
+    const cache = new CacheDeSanitizados(64 * MB, (h) => h);
+    // o base64 de uma imagem embutida: ASCII (o V8 guarda 1 byte por caractere)
+    const c1 = 'A'.repeat(10 * MB);
+    const c2a = 'B'.repeat(12 * MB);
+    const c2b = 'C'.repeat(12 * MB);
+    await cache.obter('c1', async () => c1);
+    await cache.obter('c2a', async () => c2a);
+    await cache.obter('c2b', async () => c2b);
+    const antes = cache.sanitizacoes;
+    // a 2ª volta (C1 e C2 de novo, no mesmo processo) não sanitiza nada
+    for (const k of ['c1', 'c2a', 'c2b']) await cache.obter(k, async () => 'nunca');
+    // antes: 2 bytes por caractere (20 + 24 + 24 = 68 MB > 64): o C1 saía e voltava a sanitizar
+    expect(cache.sanitizacoes - antes).toBe(0);
+    expect(cache.estado().bytes).toBe(34 * MB);
+    expect(CacheDeSanitizados.tamanho('ação')).toBe(4);
+    expect(CacheDeSanitizados.tamanho('“aspas”')).toBe(14);
+  });
+
+  it('LidoSemGuardar: o texto lido é sanitizado para o pedido, mas não fica sob a chave pedida', async () => {
+    const cache = new CacheDeSanitizados(1024 * 1024, (h) => h.toUpperCase());
+    expect(await cache.obter('k', async () => new LidoSemGuardar('novo'))).toBe('NOVO');
+    expect(cache.tem('k')).toBe(false);
+    expect(await cache.obter('k', async () => 'velho')).toBe('VELHO');
+    expect(cache.tem('k')).toBe(true);
   });
 
   it('falha na leitura não fica no cache nem trava os próximos', async () => {

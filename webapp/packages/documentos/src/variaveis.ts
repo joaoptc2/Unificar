@@ -7,6 +7,7 @@
  */
 import { escaparHtml } from './php';
 import { vazioPhp, type LayoutDocumento } from './layout';
+import { bytesUtf8 } from './utf8';
 
 /** O $meta do PHP. Números (versão) são escritos como o (string) do PHP. */
 export interface MetaPapel {
@@ -83,17 +84,32 @@ export function strtrPhp(entrada: string, mapa: Record<string, string>): string 
 }
 
 /**
- * v3-carga_pdf-01: o tamanho (em caracteres) que strtrPhp(entrada, mapa)
- * TERIA, sem montar o texto. `tamanhos` diz o tamanho de cada valor. Uma capa
- * de 1 MB com "{{titulo}}" repetido e um título cheio de aspas (cada uma
- * vira &quot;) dava um papel de 156 MB — medido aqui ANTES de montar.
+ * v3-carga_pdf-01: o tamanho em BYTES UTF-8 que strtrPhp(entrada, mapa)
+ * TERIA, sem montar o texto. `tamanhos` diz os bytes UTF-8 de cada valor.
+ * Uma capa de 1 MB com "{{titulo}}" repetido e um título cheio de aspas (cada
+ * uma vira &quot;) dava um papel de 156 MB — medido aqui ANTES de montar.
+ * §21.6: em bytes, não em String.length — 250 '€' no título (3 bytes cada)
+ * numa capa de 104 000 "{{titulo}}" mediam ~26 M e o papel tinha ~78 MB.
  */
 export function tamanhoDoStrtrPhp(entrada: string, tamanhos: Record<string, number>): number {
-  let total = entrada.length;
+  return medirStrtrPhp(entrada, tamanhos).bytes;
+}
+
+/** tamanhoDoStrtrPhp e quantas trocas o strtr faria (0 = o texto sai como entrou). */
+export function medirStrtrPhp(
+  entrada: string,
+  tamanhos: Record<string, number>,
+): { bytes: number; trocas: number } {
+  let bytes = bytesUtf8(entrada);
+  let trocas = 0;
+  const bytesDaChave = new Map<string, number>();
   varrerStrtr(entrada, Object.keys(tamanhos), (_p, k) => {
-    total += tamanhos[k]! - k.length;
+    let b = bytesDaChave.get(k);
+    if (b === undefined) bytesDaChave.set(k, (b = bytesUtf8(k)));
+    bytes += tamanhos[k]! - b;
+    trocas++;
   });
-  return total;
+  return { bytes, trocas };
 }
 
 /** O {{logo}} do papel: a imagem do logo do layout. */

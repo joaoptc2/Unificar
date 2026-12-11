@@ -25,6 +25,13 @@ const SVG_BYTES_MAX = 2 * 1024 * 1024;
 const TIPO_MAX = 256;
 /** Fim do corpo de uma URL data: no papel: aspas do atributo ou da string CSS, parênteses, tags. */
 const FIM_DO_CORPO = new Set(['"', "'", '(', ')', '<', '>']);
+/**
+ * O corpo inteiro, até o primeiro FIM_DO_CORPO, numa busca só da expressão
+ * regular (sticky): ~5× mais rápida que andar caractere a caractere num
+ * cabeçalho de 10 MB (~22 ms contra ~120 ms), e o PDF passa duas vezes pelos
+ * corpos (a medida e conferirImagens).
+ */
+const CORPO = /[^"'()<>]*/y;
 const ESPACO_ASCII = /[\t\n\f\r ]+/g;
 
 /** Decodificação "%XX" do corpo de uma URL data: (o que não for escape válido fica como está). */
@@ -81,8 +88,9 @@ function* trechosDeImagem(html: string): Generator<{ tipo: string; virgula: numb
     const tipo = html.slice(i, virgula).toLowerCase().replace(ESPACO_ASCII, '');
     // "Data: 09/12/2026, ..." no texto não é imagem; só o tipo image/... ou o corpo em base64.
     if (!tipo.split(';')[0]!.startsWith('image/') && !/;base64$/.test(tipo)) continue;
-    let fim = virgula + 1;
-    while (fim < html.length && !FIM_DO_CORPO.has(html[fim]!)) fim++;
+    CORPO.lastIndex = virgula + 1;
+    CORPO.exec(html); // sempre casa (às vezes vazio): o fim é onde parou
+    const fim = CORPO.lastIndex;
     DATA.lastIndex = fim;
     yield { tipo, virgula, fim };
   }
@@ -181,21 +189,31 @@ function conferirSvg(bytes: Buffer, limites: LimitesImagens): number {
 }
 
 /**
- * O tamanho do texto FORA dos corpos das imagens data: (em caracteres), sem
- * decodificar nada: a mesma medida de `bytesFora`, barata o bastante para o
- * texto cru do banco, antes de sanitizar (pdf2-03).
+ * O tamanho do texto FORA dos corpos das imagens data:, em bytes UTF-8 (a
+ * unidade de PDF_HTML_MAX_MB; §21.6 — antes, caracteres), sem decodificar
+ * nada: a mesma medida de `bytesFora`, barata o bastante para o texto cru do
+ * banco, antes de sanitizar (pdf2-03). O corpo de cada imagem sai pelo número
+ * de caracteres (o base64 é ASCII: caractere = byte); um corpo com caractere
+ * de mais de um byte deixa a diferença do lado de fora — a medida erra por
+ * cima, nunca por baixo.
  */
 export function bytesForaDasImagens(html: string): number {
-  let fora = html.length;
-  for (const { virgula, fim } of trechosDeImagem(html)) fora -= fim - virgula - 1;
-  return fora;
+  return Buffer.byteLength(html, 'utf8') - bytesDosCorposDeImagem(html);
+}
+
+/** Os bytes dos corpos das imagens data: de um trecho (o que bytesForaDasImagens desconta; base64: ASCII). */
+export function bytesDosCorposDeImagem(html: string): number {
+  if (!/data:/i.test(html)) return 0;
+  let corpos = 0;
+  for (const { virgula, fim } of trechosDeImagem(html)) corpos += fim - virgula - 1;
+  return corpos;
 }
 
 /**
  * Confere as imagens e devolve também `bytesFora`: o tamanho do texto do
- * papel FORA dos corpos das imagens data: (em caracteres) — a medida barata
- * do quanto o Chromium vai paginar, usada para recusar antes de abrir o
- * navegador (achado pdf-01).
+ * papel FORA dos corpos das imagens data:, em bytes UTF-8 (como em
+ * bytesForaDasImagens) — a medida barata do quanto o Chromium vai paginar,
+ * usada para recusar antes de abrir o navegador (achado pdf-01).
  */
 export function conferirImagens(
   html: string,
@@ -203,7 +221,7 @@ export function conferirImagens(
 ): { imagens: number; megapixels: number; bytesFora: number } {
   let total = 0;
   let imagens = 0;
-  let bytesFora = html.length;
+  let bytesFora = Buffer.byteLength(html, 'utf8');
   for (const { svg, bytes, tamanhoNoTexto } of urlsDeImagem(html)) {
     bytesFora -= tamanhoNoTexto;
     if (bytes.length === 0) continue; // nada a decodificar

@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { estiloPermitido, sanitizarCssDoLayout, sanitizarHtml } from '@unificar/documentos';
 import { ErroPdf } from '../../src/nucleo/documentos/pdf/erros';
-import { conferirImagens } from '../../src/nucleo/documentos/pdf/imagens';
+import { bytesDosCorposDeImagem, conferirImagens } from '../../src/nucleo/documentos/pdf/imagens';
 import { PNG_1PX } from '../apoio/intranet';
 
 const LIMITES = { megapixelsPorImagem: 40, megapixelsNoTotal: 150 };
@@ -164,5 +164,50 @@ describe('style e CSS do layout não levam imagem por image-set() (D25)', () => 
     // o url('data:image/png;base64,%XX...') continua (é imagem interna); quem barra é a conferência do PDF
     const css = sanitizarCssDoLayout(`a{background:url('data:image/png;base64,${B64_ESCAPADO}')}`);
     expect(recusa(css)).toThrow(ErroPdf);
+  });
+});
+
+describe('fim do corpo das imagens data: (§21.6, sondas ao vivo)', () => {
+  /** O que o scanner fazia antes: caractere a caractere até aspas, parêntese ou tag. */
+  function corposCaractereACaractere(html: string): number {
+    const fins = new Set(['"', "'", '(', ')', '<', '>']);
+    let total = 0;
+    const re = /data:image\/png;base64,/g;
+    for (let m = re.exec(html); m; m = re.exec(html)) {
+      let fim = m.index + m[0].length;
+      while (fim < html.length && !fins.has(html[fim]!)) fim++;
+      total += fim - (m.index + m[0].length);
+      re.lastIndex = fim;
+    }
+    return total;
+  }
+
+  it('o mesmo fim de antes, sorteado (aspas, apóstrofo, parênteses, tags, fim do texto, corpo vazio)', () => {
+    const pedacos = ['"', "'", '(', ')', '<', '>', ' ', 'AAAA', 'b+/=', '\n', 'data:image/png;base64,', 'x'];
+    let semente = 7;
+    const sorteio = () => (semente = (semente * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let n = 0; n < 2000; n++) {
+      let html = '';
+      const partes = 1 + Math.floor(sorteio() * 30);
+      for (let k = 0; k < partes; k++) html += pedacos[Math.floor(sorteio() * pedacos.length)];
+      expect(bytesDosCorposDeImagem(html), JSON.stringify(html)).toBe(corposCaractereACaractere(html));
+    }
+  });
+
+  it('cabeçalho com uma imagem de 10 MB: a busca do fim leva menos da metade do laço caractere a caractere', () => {
+    const corpo = 'QUFB'.repeat(2_500_000);
+    const html = `<p>Cabeçalho</p><img src="data:image/png;base64,${corpo}" alt="x">`;
+    const tempo = (f: () => number) => {
+      let melhor = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const t = performance.now();
+        expect(f()).toBe(corpo.length);
+        melhor = Math.min(melhor, performance.now() - t);
+      }
+      return melhor;
+    };
+    const antes = tempo(() => corposCaractereACaractere(html));
+    const agora = tempo(() => bytesDosCorposDeImagem(html));
+    expect(agora, `${agora.toFixed(1)} ms contra ${antes.toFixed(1)} ms`).toBeLessThan(antes / 2);
   });
 });

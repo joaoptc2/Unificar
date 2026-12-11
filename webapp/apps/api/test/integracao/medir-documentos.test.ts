@@ -12,7 +12,11 @@
  *  - v3-trava_deploy-03: com DB_NAME num banco e a API em outro, o script
  *    para antes de medir (o documento de conferência não aparece no banco);
  *  - v3-trava_deploy-04: os pedidos vão sem Origin (a APP_URL da API não é a
- *    origem do --url); --origem manda o que a pessoa disser.
+ *    origem do --url); --origem manda o que a pessoa disser;
+ *  - §21.6, item 5: --remover-sobras sem a marca só LISTA as marcas e as
+ *    contas que encontrou (nada apagado); --remover-sobras=<marca> apaga os
+ *    documentos dessa marca e as contas do script — um documento de outra
+ *    pessoa cujo título imite a marca ("Medição-porte deadbeef ...") fica.
  * Dados fictícios. A pasta de uploads é temporária (nunca <repositório>/uploads).
  */
 import { spawn } from 'node:child_process';
@@ -250,6 +254,10 @@ describe('v3-trava_deploy-01: a limpeza apaga só o que a execução criou', () 
     expect(r.erro).toMatch(
       /Limpeza: 4 documento\(s\) e 0 conta\(s\) desta execução \(marca [0-9a-f]{8}\) apagados\./,
     );
+    // a marca sai no começo da execução (é o que --remover-sobras=<marca> pede depois de um kill -9)
+    const marca = /Marca desta execução: ([0-9a-f]{8})/.exec(r.saida)?.[1];
+    expect(marca, r.saida).toBeDefined();
+    expect(r.erro).toContain(`(marca ${marca})`);
   });
 
   it('--origem manda o Origin pedido: um que não é a APP_URL da API é recusado (e nada fica)', async () => {
@@ -294,33 +302,88 @@ describe('v3-trava_deploy-02: Ctrl+C limpa; contas de antes param a medição an
     expect(r.erro + r.saida).not.toMatch(/\$2[aby]\$/);
   }, 90_000);
 
-  it('conta medicao.N de antes: para ANTES de medir (código 4), sem gravar; --remover-sobras apaga só as do script', async () => {
+  it('conta medicao.N de antes: para ANTES de medir (código 4), sem gravar, e diz como listar e apagar as sobras', async () => {
     const db = amb.deps.banco.db;
+    await db.execute(sql`INSERT INTO users (name, username, email, password_hash, is_admin, active, force_password_change)
+      VALUES ('Medição 7 (fictício)', 'medicao.7', 'medicao.7@teste.invalid', 'x', 1, 1, 0)`);
+    try {
+      const antes = await controlados();
+      const r = await rodar(['--etapas', 'lista,csv', '--documentos', String(antes + 2)]);
+      // antes: media a lista e só então caía na chave duplicada (com o SQL e o hash na saída)
+      expect(r.codigo, r.erro).toBe(4);
+      expect(r.erro).toContain('medicao.7');
+      expect(r.erro).toContain('--remover-sobras=<marca>');
+      expect(r.saida).not.toContain('lista:');
+      expect(await controlados()).toBe(antes);
+      expect(r.erro + r.saida).not.toMatch(/\$2[aby]\$/);
+    } finally {
+      await apagarDaMedicao();
+    }
+  }, 60_000);
+});
+
+describe('§21.6 item 5: --remover-sobras exige a marca da execução interrompida', () => {
+  it('sem a marca, só lista (marcas, contagens e contas); com --remover-sobras=<marca>, apaga essa marca e as contas do script — o documento de terceiro que imita a marca fica', async () => {
+    const db = amb.deps.banco.db;
+    await apagarDaMedicao();
     await db.execute(sql`INSERT INTO users (name, username, email, password_hash, is_admin, active, force_password_change)
       VALUES ('Medição 7 (fictício)', 'medicao.7', 'medicao.7@teste.invalid', 'x', 1, 1, 0),
              ('Outra pessoa (fictícia)', 'medicao.8', 'medicao.8@exemplo.invalid', 'x', 0, 1, 0)`);
-    // um documento de uma execução anterior (com a marca) e os de terceiros
-    const sobra = await criarDocumento(db, { titulo: 'Medição-porte 0a1b2c3d POP fictício 00001' });
-    const antes = await controlados();
-    const r = await rodar(['--etapas', 'lista,csv', '--documentos', String(antes + 2)]);
-    // antes: media a lista e só então caía na chave duplicada (com o SQL e o hash na saída)
-    expect(r.codigo, r.erro).toBe(4);
-    expect(r.erro).toContain('medicao.7');
-    expect(r.erro).toContain('--remover-sobras');
-    expect(r.saida).not.toContain('lista:');
-    expect(await controlados()).toBe(antes);
-    expect(r.erro + r.saida).not.toMatch(/\$2[aby]\$/);
+    // dois documentos de uma execução cortada por kill -9 (marca 0a1b2c3d)...
+    const sobras = [
+      await criarDocumento(db, { titulo: 'Medição-porte 0a1b2c3d conferência' }),
+      await criarDocumento(db, { titulo: 'Medição-porte 0a1b2c3d POP fictício 00001' }),
+    ];
+    // ...e o de outra pessoa cujo título tem o mesmo formato (com arquivo)
+    const nome = `${P}imita_marca.pdf`;
+    const arquivo = join(raiz.uploads, 'documentos', 'hospital_1', nome);
+    writeFileSync(arquivo, '%PDF-1.4\n% documento de outra pessoa (fictício)\n%%EOF\n');
+    const imitacao = await criarDocumento(db, {
+      titulo: 'Medição-porte deadbeef relatório anual da UTI',
+      arquivo: {
+        nome: 'relatorio.pdf',
+        salvo: `documentos/hospital_1/${nome}`,
+        tipo: 'pdf',
+        mime: 'application/pdf',
+        bytes: 60,
+      },
+    });
+    try {
+      const lista = await rodar(['--remover-sobras']);
+      // antes: apagava as duas marcas (o documento de terceiro e o arquivo dele) e a conta medicao.7
+      expect(lista.codigo, lista.erro).toBe(0);
+      expect(lista.saida).toContain('Marca 0a1b2c3d: 2 documento(s).');
+      expect(lista.saida).toContain('Marca deadbeef: 1 documento(s).');
+      expect(lista.saida).toContain('Contas medicao.N do script: medicao.7.');
+      expect(lista.saida).toContain('Nada foi apagado.');
+      expect(lista.saida).toContain('--remover-sobras=<marca>');
+      // só ids e contagens: nenhum título na saída
+      expect(lista.saida).not.toContain('relatório anual');
+      expect((await daMedicao()).map((d) => d.id).sort()).toEqual([...sobras, imitacao].sort());
+      expect((await contasDeMedicao()).sort()).toEqual(['medicao.7', 'medicao.8']);
 
-    const s = await rodar(['--remover-sobras']);
-    expect(s.codigo, s.erro).toBe(0);
-    expect(s.saida).toContain('Sobras removidas: 1 conta(s) medicao.N e 1 documento(s)');
-    expect(s.saida).toContain('Não removidas (o e-mail não é o das contas de medição): medicao.8.');
-    expect(await contasDeMedicao()).toEqual(['medicao.8']);
-    expect(await consultar(sql`SELECT id FROM doc_documents WHERE id = ${sobra}`)).toEqual([]);
-    await terceirosIntactos();
-    await db.execute(
-      sql`DELETE FROM users WHERE username = 'medicao.8' AND email = 'medicao.8@exemplo.invalid'`,
-    );
+      const invalida = await rodar(['--remover-sobras=0A1B']);
+      expect(invalida.codigo).toBe(2);
+      expect(invalida.erro).toContain('8 letras hexadecimais');
+      expect((await daMedicao()).length).toBe(3);
+
+      const s = await rodar(['--remover-sobras=0a1b2c3d']);
+      expect(s.codigo, s.erro).toBe(0);
+      expect(s.saida).toContain('Sobras removidas (marca 0a1b2c3d): 1 conta(s) medicao.N e 2 documento(s)');
+      expect(s.saida).toContain('Não removidas (o e-mail não é o das contas de medição): medicao.8.');
+      expect(s.saida).toContain('Ficaram (outras marcas): deadbeef (1).');
+      expect((await daMedicao()).map((d) => d.id)).toEqual([imitacao]);
+      expect(existsSync(arquivo)).toBe(true);
+      expect(await contasDeMedicao()).toEqual(['medicao.8']);
+      await terceirosIntactos();
+    } finally {
+      await db.execute(sql`DELETE FROM doc_documents WHERE id = ${imitacao}`);
+      rmSync(arquivo, { force: true });
+      await db.execute(
+        sql`DELETE FROM users WHERE username = 'medicao.8' AND email = 'medicao.8@exemplo.invalid'`,
+      );
+      await apagarDaMedicao();
+    }
   }, 60_000);
 });
 

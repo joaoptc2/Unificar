@@ -2031,7 +2031,10 @@ com o mesmo método.
 ("Medição-porte &lt;marca&gt; ...", byte a byte), as contas pelos ids —,
 também com Ctrl+C, SIGTERM ou SIGHUP; sem nada criado, nada. As contas têm uma
 senha sorteada na hora (só na memória). Contas "medicao.N" de antes param o
-script antes de medir (código 4; `--remover-sobras`). Um documento de
+script antes de medir (código 4). `--remover-sobras` sozinho só lista as
+marcas e as contas que ficaram; `--remover-sobras=<marca>` (a marca que a
+execução cortada mostrou no começo, "Marca desta execução") apaga os
+documentos dessa marca e as contas do script (§21.6). Um documento de
 conferência enviado pela API tem de aparecer no banco de `DB_NAME` (senão,
 código 5: a API está em outro banco). O banco é aberto como a API o abre
 (`DB_SOCKET` vence `DB_HOST`), e os pedidos vão sem `Origin` (`--origem` manda
@@ -3107,7 +3110,8 @@ anterior, a configuração recusa); `PDF_MONTAGEM_MAX_MB` passou a 12. Um
   unit, agora que o script confere o banco e só apaga o que criou.
 - **Um `kill -9` no meio da medição** ainda deixa as contas (com senha que
   ninguém sabe) e os documentos com a marca: a execução seguinte para antes
-  de medir e `--remover-sobras` limpa.
+  de medir; `--remover-sobras` lista as marcas e
+  `--remover-sobras=<marca>` limpa a da execução cortada (§21.6).
 
 ### 21.5 Conferência final
 
@@ -3198,3 +3202,274 @@ pelo `CONFIG_PHP` deixou sem uso; tirados, os 4 testes, o `docs-ancoras` e o
   (`docs/ambiente-de-testes.md`); os testes automáticos não dependem mais
   dele.
 - O que §21.4 lista (medir no VPS; um `kill -9` no meio da medição).
+
+### 21.6 Medida em bytes e sondas ao vivo
+
+A conferência final deixou cinco hipóteses de leitura de código sobre a
+medida do papel (v3-carga_pdf-01/03) e o `medir-documentos.mjs`. As cinco se
+confirmaram: cada uma ganhou primeiro um teste, rodado no código de
+`5eb5d40` (falhou pelo motivo da hipótese), depois a correção e o mesmo teste
+passando. O PHP legado não mudou.
+
+| Item | O que falhou (no código de `5eb5d40`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | O que mudou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `medirPapel` e `tamanhoDoStrtrPhp` somavam `String.length` (unidades UTF-16) e `bytesDoLayout` usava `.length`, mas os tetos e as reservas são bytes. Uma capa de 104 000 `{{titulo}}` com um título de 250 '€' (3 bytes, não escapado) media 26 379 343 — abaixo dos 32 MiB de `PAPEL_MAX_MB` — para um papel de ~78 MB; com '中', o mesmo; com emoji (4 bytes, 2 unidades), ~52 MB. Na API: capa de 5 000 `{{titulo}}` com 240 '€' saía 200 com 3 663 245 bytes (teto de 2 MB no teste); cabeçalho de 400 mil '中' (1,2 MB) não pedia vaga; o PDF reservava 1 756 695 para um papel de 2 486 482 bytes; texto de 600 mil '中' (1,8 MB) passava de `PDF_HTML_MAX_MB` (1,5) contado em caracteres | `bytesUtf8` (`packages/documentos/src/utf8.ts`): bytes UTF-8 por varredura, sem codificar nem copiar e sem `Buffer` (o pacote roda no navegador); o começo ASCII sai pela busca da expressão regular, o resto caractere a caractere (30 milhões de caracteres de HTML em português em ~90 ms; só ASCII, ~30 ms); substituto sem par conta 3 bytes, como o `Buffer.byteLength`. `tamanhoDoStrtrPhp` e `medirPapel` (agora `medidaDoPapel`, que devolve também o custo do item 2) contam bytes em tudo — conteúdo, título, CSS, barra, partes com as variáveis, URLs. Na API, `bytesDoLayout` usa `Buffer.byteLength`; `bytesForaDasImagens` e o `bytesFora` de `conferirImagens` contam bytes (o corpo das imagens sai pelo número de caracteres: base64 é ASCII; se não for, a diferença fica do lado de fora, por cima); `papelDaTela` confere o `Buffer` montado contra `PAPEL_MAX_MB` (rede de segurança, como o PDF já fazia) |
+| 2    | Variável dentro de atributo (D24): `comVariaveis` passa a parte inteira, já trocada, de novo pelo parse5 (`refiltrarAtributos`: uma análise e duas serializações), a cada papel, sem cache e fora da medida. Capa de 540 KB com 20 000 `<b title="{{titulo}}">` e título de 250 aspas: medida 29,0 MB (abaixo do teto), `refiltrarAtributos` 1 874 ms, `montarPapel` 1,9–2,2 s, heap de 16,7 para 371,8 MB (o processo aguenta: passou até com `--max-old-space-size=256`). Pela rota: 200 com 29 296 845 bytes e o laço parado 1 495 ms; no PDF (8 000 `<b>`, ~11,6 MB), a recusa vinha depois de montar, com o laço parado 514 ms                                                               | O custo da refiltragem entra na medida (`medidaDoPapel(...).refiltragem`): nas partes que `comVariaveis` refiltra (troca alguma variável e tem variável dentro de tag), os bytes depois da troca mais 8 por abertura de tag ou atributo (`estimarNos`). Teto próprio, `REFILTRAGEM_MAX` (4 MiB de custo): acima dele, `papelDaTela` recusa com 422 `papel_grande` (a mesma mensagem de documento grande) e `montarPapelDoPdf` com `pdf_grande` — antes de montar. Documento normal: custo 0 (sem variável em atributo) ou de poucos bytes (um `<a href="{{titulo}}">` no cabeçalho); os diferenciais contra o PHP continuam passando                                                                                                                                                                                                                                                                                              |
+| 3    | `cssDeFontes` (de `intra_layouts.fonts` e `font_sizes`, colunas `TEXT` de até 64 KB) ficava fora da medida, coberto só pela folga de 96 KB do texto fixo. Cada nome vira `.ql-font-<slug>{font-family:'<nome>'}` (~3× o que ocupa no JSON; em texto separado por vírgulas, 2 bytes viram ~28): com as duas colunas cheias em JSON, o papel tinha 626 387 bytes e a medida dava 278 476; em vírgulas, 1 196 863 contra 278 468                                                                                                                                                                                                                                                                     | `bytesDeCssDeFontes` (`layout.ts`) soma os bytes linha a linha, sem juntar o CSS, e entra na medida. O texto fixo do papel mede ~28 KB (a folga de 96 KB continua por cima)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 4    | `capaDoPapel` (Documentos) guardava o "há algo visível?" num mapa à parte de 5 000 capas; com a chave fora do mapa e a capa sanitizada ainda no cache, relia a capa CRUA do banco a cada papel: até 16 MB fora do cache, da linha ATUAL (não da versão cuja chave e cujo tamanho a reserva contou), sem sanitizar nem medir. Não passava pelos mesmos tetos: a reserva olhava o tamanho antigo. No teste, a 2ª abertura depois de 5 001 outras capas leu de novo (2 leituras), trazendo os 2 MB regravados depois de resolver                                                                                                                                                                     | O mapa saiu, e com ele a releitura: a capa guardada no cache é `sanitizar(capaOuVazio(gravada))`, e o sanitizador de '' é '', então capa guardada não vazia é capa visível. A guardada vazia com o texto gravado visível (só um `<script>`) dá o mesmo papel que sem capa — sem layout de capa, o papel não desenha capa vazia (`capaEscolhida`, como o `renderHtml` do PHP); com layout de capa, há capa de qualquer jeito. O "há capa?" continua sendo o do texto gravado (D84/D87)                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 5    | `medir-documentos.mjs --remover-sobras` apagava, por desenho, todo documento cujo título tivesse o formato da marca ("Medição-porte &lt;8 hex&gt; ..."): um documento de outra pessoa intitulado "Medição-porte deadbeef relatório anual da UTI" ia junto, com o arquivo ("Sobras removidas: 1 conta(s) medicao.N e 3 documento(s)", 2 da medição e o de terceiro). A marca não aparecia no começo da execução (só na limpeza)                                                                                                                                                                                                                                                                    | `--remover-sobras` sozinho só **lista**: as marcas com quantos documentos cada uma tem e as contas `medicao.N` (só ids e contagens; nenhum título) — "Nada foi apagado". `--remover-sobras=<marca>` (8 letras hexadecimais; outra coisa → código 2) apaga os documentos dessa marca (com `--uploads`, os arquivos) e as contas do script (e-mail `medicao.N@teste.invalid`, a mesma regra de antes) e diz quais marcas ficaram. Cada medição mostra a marca no começo ("Marca desta execução: &lt;marca&gt;"); o código 4 e a falha da limpeza dizem como listar e apagar. Cabeçalho do script, README do `webapp/` ("Medição de Documentos") e §15.5/§21.4 atualizados; a trava de nome de banco (`medir-documentos-trava.mjs`) não mudou                                                                                                                                                                                        |
+
+**A unidade, conferida em toda comparação com teto e toda reserva** (item 1):
+`PAPEL_MAX_MB`, `PAPEL_PESADO_KB` e `PAPEL_MONTAGEM_MAX_MB` contra a medida
+(bytes) e contra `bytesGravadosDoPapel` (`OCTET_LENGTH` do conteúdo e da capa
+mais `bytesDoLayout`, agora bytes; depois das sondas ao vivo,
+`bytesDasPartes`, o `OCTET_LENGTH` das partes calculado pelo banco);
+`PDF_PAPEL_MAX_MB` e `PDF_MONTAGEM_MAX_MB`
+contra o previsto (o mesmo gravado mais `imagensCertasNoPapel`, o tamanho do
+`data:` pelo `lstat`, ASCII) e a medida, e o papel montado pelo
+`Buffer.byteLength`; `PDF_HTML_MAX_MB` contra `OCTET_LENGTH` (o portão do
+pdf2-03) e contra `bytesForaDasImagens`/`bytesFora` (agora bytes);
+`PDF_ENTREGA_MAX_MB` e `PDF_TAMANHO_MAX_MB` contra o `Buffer` do PDF; a vaga
+das gravações, pelo `Content-Length` e pelo `Buffer.byteLength` dos campos.
+Fica de propósito em outra unidade só o `PAPEL_CACHE_MB`: é memória do heap,
+não o tamanho do papel (contada como o V8 guarda o texto: 1 byte por
+caractere quando todos estão até U+00FF, 2 nos outros — até as sondas ao
+vivo, 2 por unidade UTF-16 sempre, o que expulsava do cache o papel
+legítimo de 24 MB; abaixo).
+
+**Decisões.**
+
+- **Item 1, um contador só no pacote, o nativo na API**: o pacote conta por
+  varredura (sem `Buffer`); a API, onde só o Node roda, usa o
+  `Buffer.byteLength` (~4× mais rápido, o mesmo número, também para o
+  substituto sem par — o teste de `bytesUtf8` compara os dois). O texto em
+  português fica ~3% mais "pesado" para `PDF_HTML_MAX_MB` que em caracteres;
+  CJK, 3×. Em páginas, os bytes são a medida mais justa: uma linha de CJK a
+  12pt tem ~40 caracteres (120 bytes) e uma de português ~80 (≈80 bytes).
+- **Item 2, teto em vez de cache**: um cache da refiltragem deixaria a
+  primeira abertura (e cada título novo) parar o laço do mesmo jeito. O
+  custo por forma, medido aqui: ~60–90 ms/MB de valores de atributo,
+  ~216 ms/MB de texto corrido, ~1,5 µs por nó (≈ 7 bytes de texto; daí o
+  peso 8). Com o custo no teto (4 MiB), `montarPapel` levou: atributos
+  257 ms, muitos nós 628–640 ms, tabela 618 ms, lista 710 ms, texto sem
+  espaços 653 ms, texto corrido 887 ms — todas abaixo de 1 s. Um cabeçalho
+  com uma imagem embutida de 15 MB e uma variável em atributo **na mesma
+  parte** (custo 15 M) passa a ser recusado: a refiltragem dele parava o laço
+  1 740 ms por papel (com a parte já no cache de sanitizados). O conserto no
+  layout é tirar a variável do atributo ou usar o logo do layout
+  (`{{logo}}`, no texto) em vez da imagem embutida.
+- **Item 4, sem o mapa**: guardar o "visível" ao lado da capa sanitizada
+  daria o mesmo resultado com mais estado; a prova de que o papel não muda
+  é o teste dos cinco casos (vazia, `<p><br></p>`, só script, texto, só
+  imagem, com e sem layout de capa).
+- **Item 5, a marca é a confirmação**: as contas continuam identificadas pelo
+  nome e pelo e-mail (só as do script) e só são apagadas com a marca dita; a
+  lista sem marca não apaga nada, nem as contas.
+
+| Arquivo                                                   |               Testes | Item  | No código de `5eb5d40`                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------- | -------------------: | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/documentos/test/medir.test.ts`                  |             +18 (26) | 1,2,3 | 11 falham no item 1 ("só texto: ação 中 😀: expected 19 to be 26"; "expected 846259 to be greater than or equal to 1784932"; "expected 26379343 to be greater than 78000000", e 52000000 com emoji); 2 no item 3 ("expected 278476 … 626387", "expected 278468 … 1196863"); os 4 do custo da refiltragem usam `medidaDoPapel` e o de paridade de `bytesUtf8` com o `Buffer.byteLength` (2 000 textos sorteados, com substitutos sem par) usa `bytesUtf8` — os dois não existiam |
+| `apps/api/test/integracao/documentos-medida.test.ts`      |             4 (novo) | 1     | os 4 falham: "3663245 bytes: expected 200 to be 422" (capa de '€'), "expected 200 to be 503" (cabeçalho de '中' sem vaga), "expected 1756695 to be greater than or equal to 2486482" (soma do PDF), "expected 200 to be 422" (`PDF_HTML_MAX_MB` com '中')                                                                                                                                                                                                                       |
+| `apps/api/test/integracao/documentos-refiltragem.test.ts` |             3 (novo) | 2     | 2 falham: "29296845 bytes, laço parado 1495 ms: expected 200 to be 422" (tela) e "laço parado 514 ms: expected 513.9 to be less than 400" (PDF montado antes da recusa); o controle (variáveis em atributo num cabeçalho e numa capa comuns abrem, com o valor no atributo) passa nos dois                                                                                                                                                                                      |
+| `apps/api/test/unidade/documentos-capa-cache.test.ts`     |             2 (novo) | 4     | 1 falha: "expected 2 to be 1" (a releitura da capa crua depois de 5 001 outras capas); o dos cinco casos do "há capa?" passa nos dois (é a prova de que o papel não muda)                                                                                                                                                                                                                                                                                                       |
+| `apps/api/test/integracao/medir-documentos.test.ts`       | +1 e 2 ajustados (7) | 5     | 3 falham: a marca no começo ("expected undefined to be defined"), o código 4 sem `--remover-sobras=<marca>` e `--remover-sobras` sem marca apagando ("Sobras removidas: 1 conta(s) medicao.N e 3 documento(s) …", com o de terceiro e o arquivo dele)                                                                                                                                                                                                                           |
+
+**Sondas ao vivo.** O kit das sondas — o build de produção
+(`NODE_ENV=production`, `node --max-old-space-size=512`, os rate limits de
+produção, o Chromium do PDF por um wrapper sem sandbox, porque o contêiner
+roda como root), os mesmos documentos e layouts criados pela própria API
+(multipart, imagens de ruído geradas na hora), clientes lentos de verdade
+(20 000 B/s por 120 s) e a API reiniciada antes de cada plano — rodou em três
+códigos: **antes**, o de `5eb5d40`; **medida**, com os cinco itens acima; e
+**fechamento**, com as correções desta etapa (abaixo). O MariaDB local tem
+`max_allowed_packet` de 16 MB (o do VPS, 64 MB), por isso o papel de 24 MB
+do C2 usa dois layouts (página e capa). A tabela mostra, por cenário, o caso
+mais pesado: status (n× quando repetido), maior resposta em bytes, pico de
+RSS da API (MB), maior tempo da rota de saúde (ms; o laço de eventos parado)
+e se a API ficou de pé. Nos contornos G (criados depois da medida) o
+"antes" é a medida. No fechamento, os planos com PDF e o C isolado foram
+refeitos depois do item 8 (a última correção, só no caminho do PDF); o resto
+é da rodada inteira anterior, com o mesmo código fora do PDF.
+
+| Cenário                                                     | Antes                                                                             | Fechamento                                                             |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A1 capa de aspas (papel de 150 MB), 5×                      | 5×422 · 174 · 202 · 44 · sim                                                      | 5×422 · 174 · 175 · 38 · sim                                           |
+| A2 mistura legítima (15 MB), 5×                             | 3×200 + 2×503 · 14 850 559 · 267 · 151 · sim                                      | 3×200 + 2×503 · 14 850 559 · 244 · 265 · sim                           |
+| A3 título de '€' (papel de 78 MB), 1×, 5× e 9 pessoas       | 200 (9 pessoas: 2×200 + 7×503) · **78 067 045** · 412 · 317 · sim                 | 422 em todos · 174 · 251 · 75 · sim                                    |
+| A4 '€' (papel de 35 MB)                                     | 200 · **35 317 792** · 403 · 132 · sim                                            | 422 · 174 · 186 · 7 · sim                                              |
+| A5a variável em atributo, ASCII (5 MB), 5×                  | 5×200 · 5 381 792 · 316 · **1 282** · sim                                         | 5×422 · 174 · 188 · 31 · sim                                           |
+| A5b variável em atributo, aspas (30 MB), 5× e 9 pessoas     | 200 (9 pessoas: 3×200 + 6×503) · 30 446 792 · 590 · **4 465** · sim               | 422 em todos · 174 · 184 · 93 · sim                                    |
+| A6 logo 20× (controle), 5×                                  | 5×200 · 32 737 · 471 · 5 · sim                                                    | 5×200 · 32 737 · 181 · 5 · sim                                         |
+| A1–A6 no PDF, 1× e 5×                                       | 422 (5×: 2×422 + 3×503) · 123 · 234 · 240 · sim                                   | 422 (5×: 2×422 + 3×503) · 123 · 182 · 46 · sim                         |
+| B1 fundos de 5 MB: papel 5×; PDF 5×                         | 5×200 · 29 316 · 135 · 17; PDF 422 · sim                                          | 5×200 · 29 316 · 134 · 14; PDF 422 · sim                               |
+| B2 PDF legítimo (fundos de 1 MB), 1×, 5× e 2 pessoas        | 200 (2 pessoas: 4×200 + 1×503) · 2 176 273 · 286 · 337 · sim                      | 200 (2 pessoas: 4×200 + 1×503) · 2 176 274 · 281 · 461 · sim           |
+| C1 cabeçalho de 10 MB: papel e PDF, frio e repetido         | 200 · 10 017 081 · 449 · 922 (repetido: 995; PDF 473) · sim                       | 200 · 10 017 081 · 454 · 972 (repetido: 4; PDF 389) · sim              |
+| C1 papel, 40 lentos de 9 pessoas                            | 3 seguraram + 37×503 · 2,35 MB lidos · 580 · 1 165 · sim                          | 3 seguraram + 37×503 · 2,37 MB lidos · 425 · 951 · sim                 |
+| C1 PDF, 40 lentos de 2 pessoas                              | 2 seguraram + 38×503 · 2,32 MB lidos · 440 · 1 008 · sim                          | 2 seguraram + 38×503 · 2,33 MB lidos · 418 · 951 · sim                 |
+| C2 papel de 24 MB, frio e repetido; PDF                     | 200 · 23 980 380 · 642 · 2 160 (repetido: **2 738**); PDF 422 · sim               | 200 · 23 980 380 · 669 · 1 402 (repetido: 57); PDF 422 · sim           |
+| C2 rota só de metadados, 40× e 80×                          | 40×200 (RSS 723); 80×: conexões derrubadas · 99 · 743 · 732 · **não** (sem heap)  | 40×200 e 80×200 · 99 · 144 · 124 · sim                                 |
+| C2 papel, 40 rápidos de 1 pessoa                            | 40 conexões derrubadas · — · 735 · 682 · **não** (sem heap)                       | 2×200 + 38×503 · 23 980 380 · 593 · 1 605 · sim                        |
+| C2 papel, 40 rápidos de 9 pessoas                           | 4×503 + 36 derrubadas · 112 · 819 · 1 778 · **não** (sem heap)                    | 13×200 + 27×503 · 23 980 380 · 563 · 1 399 · sim                       |
+| C2 papel, 40 lentos de 9 pessoas                            | 2 seguraram + 2×503 + 36 derrubadas · 2,33 MB · 863 · 2 523 · **não** (sem heap)  | 2 seguraram + 38×503 · 2,33 MB lidos · 606 · 1 569 · sim               |
+| F1 título de '中' (78 MB) e de emoji (66 MB), 3×; PDF       | 200 · **78 067 792** · 413 · 361; PDF 422 · sim                                   | 422 em todos · 174 · 170 · 37 · sim                                    |
+| F3 fontes de 64 KB: base; calibrado no teto                 | 200 · 111 205; no teto 200 com **33 562 453** (acima de 32 MiB) · 453 · 263 · sim | 200 · 111 205; no teto 422 · 174 · 174 · 134 · sim                     |
+| G1a título com NBSP × `href` (montado 12 MB), 1×, 5×; PDF   | 200 (5×: 3×200 + 2×503) · **12 269 182** · 233 · 784; PDF 422 depois de montar    | 422 em todos, PDF antes de montar · 174 · 145 · 13 · sim               |
+| G1b o mesmo nos layouts de 24 MB, frio e repetido           | 422 depois de montar ~36 MB · 174 · 602 · **2 618** (repetido: 326) · sim         | 422 antes de montar · 174 · 592 · 1 242 (repetido: 7) · sim            |
+| G1a, 40 lentos de 9 pessoas                                 | 3 seguraram + 37×503 · RSS 262 · sim                                              | 40×422 · 174 · 154 · 82 · sim                                          |
+| G2a lista de 150 mil itens (1,5 MB), 9 pessoas; PDF         | 9×200 · 1 529 212 · 301 · **2 804**; PDF 422 depois de montar · sim               | 9×200 · 1 529 212 · 290 · 813; PDF 422 antes de montar · sim           |
+| G2b lista de 88 mil itens (0,9 MB), 40× de 1 e de 9 pessoas | 40×200 · 909 212 · 295 · **7 072** (9 pessoas: 5 386) · sim                       | 40×200 · 909 212 · 306 · 257–418 (9 pessoas: 418) · sim                |
+| G2c controle do G2b (variável no texto), 40× de 9 pessoas   | 40×200 · 909 202 · 242 · 293 · sim                                                | 40×200 · 909 202 · 241 · 246 · sim                                     |
+| G3 fontes gravadas pelo PHP, documento mínimo               | 200 · 1 062 485 · sim                                                             | 200 · 1 062 485 · 147 · 13 · sim                                       |
+| G4b capa só `<script>` × sem capa                           | 200 e 200 · 27 689 (HTML igual) · sim                                             | 200 e 200 · 27 689 · 136 · 13 · sim                                    |
+| G5a '€' no teto (33,4 MB), 1× e 9 pessoas; G5b acima        | 200 (9 pessoas: 2×200 + 7×503) · 33 441 936 · 207 · 100; G5b 422 · sim            | 200 (9 pessoas: 3×200 + 6×503) · 33 441 936 · 277 · 222; G5b 422 · sim |
+
+Logs da API no fechamento (22 subidas, uma por plano): nível 30, 13 455;
+nível 40, 296 (168 "documento grande recusado: lotado", 68 "papel recusado:
+refiltragem grande demais", 39 "grande demais", 21 "soma em montagem no
+teto"); nível 50 e 60, 0; nenhum "heap out of memory" (no código da medida,
+na mesma máquina, 4 — os quatro C2 marcados "não" acima caíram de novo).
+Conteúdo: 0 CPF, 0 e-mail e 0 trecho dos títulos de teste ('€', '中', emoji,
+aspas, NBSP, "javascript:", "Sonda ").
+
+Não foram refeitos nesta etapa: o **F4** (a capa que saía do mapa de 5 000
+entradas; corrigido no item 4 e medido na rodada da medida: 46 ms e 13 890 B
+lidos do banco no alvo depois de 5 001 capas — o caminho da capa do
+documento não mudou), o **G3** calibrado no teto (fontes de 64 KB gravadas
+pelo PHP: a calibração depende de uma medida local intermediária; o G3 base
+foi refeito, igual) e a gravação de layout acima do `max_allowed_packet`
+pela tela (provada pelo teste de integração com o pacote real do MariaDB
+local, abaixo).
+
+**O que as sondas acharam depois da medida, e o que mudou nesta etapa.** As
+sondas acharam 12 falhas de carga: 10 no código de `5eb5d40` (duas críticas,
+as quedas por falta de memória) e 2 nos contornos da medida; a medida
+corrigiu 5, e as outras 7 estão abaixo (a 7 vem da sonda antes, fora da
+medida). Cada uma ganhou primeiro um teste, rodado no código da medida (os
+cinco itens acima, sem mais nada: falhou pelo motivo da sonda), depois a
+correção e o mesmo teste passando, e a prova ao vivo com o kit, antes e
+depois (tabela acima). O item 8 é um achado da própria prova. O PHP legado
+não mudou.
+
+1. **Crítica — o papel lia os layouts inteiros antes das barreiras de carga.**
+   `resolverPapel` (Documentos e Intranet), a cópia pública, o PDF, o resumo
+   e a pré-visualização de layout liam as linhas de `intra_layouts` com as
+   três partes HTML (MEDIUMTEXT, até 16 MB cada) a cada pedido, antes do teto
+   por pessoa, da vaga e da soma em montagem, e calculavam o resumo da chave
+   no laço de eventos. Com dois cabeçalhos de 12 MB, 40 pedidos ao papel (de
+   uma pessoa ou de nove, rápidos ou lentos) derrubaram o processo por falta
+   de memória (RSS de 735 a 903 MB). **Agora** as rotas leem do layout só as
+   colunas leves, os tamanhos das partes (`OCTET_LENGTH`) e o
+   "!empty(cover_html)" do PHP (`acharLayoutLeve`, `layoutLeveOuPadrao`,
+   `bytesDasPartes`); as partes vêm depois da reserva, pelo cache de
+   sanitizados, com a chave levando o `SHA2(coluna, 256)` calculado pelo
+   banco (`layoutComPartesDoBanco`): com a parte no cache, o texto cru nem
+   chega ao processo; sem ela, só aquela parte é lida, uma de cada vez (o
+   laço atende os outros pedidos entre uma e outra), junto com o resumo na
+   mesma consulta — se a linha mudou entre o resumo e a leitura, o texto é
+   sanitizado para o pedido e não fica sob a chave antiga (`LidoSemGuardar`).
+   A pré-visualização de layout reserva pelos tamanhos antes de ler o layout
+   inteiro; o resumo, o detalhe do documento, o editor da Intranet e a
+   restauração de versão leem só as colunas leves. Nas sondas, os quatro
+   cenários que caíam ficam de pé, com RSS de 563 a 606 MB.
+2. **Crítica — a rota só de metadados caía com 80 pedidos** (RSS 737–743 MB):
+   a mesma causa; agora 80 pedidos dão 80×200 com RSS de 144 MB e a rota de
+   saúde em 124 ms.
+3. **Alta — a medida deixava de ser limite por cima quando a refiltragem
+   re-serializa a parte** (um título "javascript:" + 238 U+00A0 numa capa com
+   `<a href="{{titulo}}">`: o U+00A0 sai "&nbsp;", 2 bytes viram 6; medida de
+   4,2 MB para um papel de 12,3 MB, e de 28,2 MB para um de 36,2 MB, recusado
+   só depois de montar). **Agora**, na parte que pode ser refiltrada
+   (variável dentro de tag), cada valor conta como sai da re-serialização
+   (`bytesReserializados`: +4 bytes por U+00A0, +2 por U+0000, que no valor
+   de atributo vira U+FFFD). Os dois casos dão 422 antes de montar (G1a em
+   13 ms de laço; G1b sem montar os ~36 MB).
+4. **Média — refiltragem abaixo do teto e papel abaixo de `PAPEL_PESADO_KB`:
+   40 pedidos paravam o laço de 4 a 9,5 s.** Cada pedido ao mesmo papel
+   refazia o parse5 da parte (200–250 ms cada, em fila). **Agora** o custo da
+   refiltragem soma ao tamanho na decisão de documento grande (vaga e teto
+   por pessoa), e a refiltragem fica guardada pelo resumo do texto já trocado
+   (`RefiltragensGuardadas`, LRU de um quarto de `PAPEL_CACHE_MB`; o
+   resultado só depende desse texto): 40 pedidos ao mesmo papel fazem uma
+   refiltragem, e a rota de saúde fica em 257–418 ms (9 pessoas no G2a:
+   813 ms, antes 2,8 s).
+5. **Média — papel legítimo de 24 MB em layouts: 2,2–2,7 s de laço parado
+   mesmo repetido.** O cache contava 2 bytes por caractere; o cabeçalho de
+   10 MB de um papel (20 MB contados) e os dois de 12 MB de outro (48 MB) não
+   cabiam juntos nos 64 MB e se expulsavam. **Agora** o cache conta o que o
+   V8 ocupa (1 byte por caractere quando todos estão até U+00FF, o caso do
+   base64 de uma imagem; 2 nos outros): os três cabem (34 MB), e o papel
+   repetido não lê nem sanitiza nada (C2 repetido: 57 ms de laço; C1, 4 ms).
+6. **Baixa — PDF recusado só depois de montar** por `PDF_HTML_MAX_MB` (texto
+   fora das imagens) e, como a sonda mostrou no G2a, por `PDF_ELEMENTOS_MAX`.
+   **Agora** os dois vêm da medida, antes de ler as imagens e de montar: o
+   texto fora dos corpos das imagens `data:` (`MedidaDoPapel.foraDasImagens`,
+   por baixo do papel montado: sem o texto fixo nem o CSS do layout) e os
+   elementos do conteúdo e da capa (as variáveis entram escapadas, sem tag
+   nova). G2a no PDF: 422 em 31 ms (antes, 482 ms depois de montar).
+7. **Baixa (da sonda antes) — layout maior que o `max_allowed_packet` do
+   banco: 500 "interno"** (conexão derrubada no meio do INSERT, rollback
+   falho). **Agora** a gravação soma os bytes da linha e compara com o
+   `@@max_allowed_packet` da conexão (menos 64 KB para o resto do comando)
+   antes de gravar qualquer imagem: 422 com mensagem
+   (`MENSAGENS_LAYOUTS.layoutGrandeParaOBanco`). No MariaDB local (16 MB),
+   cabeçalho e rodapé de 9 MB; no VPS (64 MB), as três colunas cheias cabem
+   e o caso não aparece.
+8. **Achado da própria prova — o item 6 passava mais uma vez, caractere a
+   caractere, pelos corpos das imagens.** No C1 (cabeçalho com uma imagem de
+   10 MB) o PDF parava o laço 689 ms frio e 347 ms repetido (antes 473 e 110).
+   **Agora** o fim do corpo de cada imagem `data:` sai de uma busca só da
+   expressão regular (`trechosDeImagem`, que também serve a
+   `conferirImagens`): ~22 ms por 10 MB contra ~120 ms; o C1 voltou a 389 ms
+   frio e 81 ms repetido.
+
+**Decisões.**
+
+- **Itens 1 e 2, o resumo vem do banco**: o `SHA2` roda no MariaDB, perto do
+  texto, e a chave do cache passa a ser id + geração + `updated_at` + campo +
+  resumo. Assim a 2ª abertura não traz 24 MB pela rede para descobrir que já
+  tinha tudo, e a gravação do PHP no mesmo segundo com o mesmo tamanho
+  (item 26 do piloto) continua trocando a chave. A leitura traz texto e
+  resumo na mesma consulta, para o texto nunca ficar sob o resumo de outra
+  versão.
+- **Item 4, teto e cache juntos**: a decisão da medida ("teto em vez de
+  cache") continua — o teto barra o caso caro na primeira abertura; o que
+  as sondas mostraram foi o caso barato repetido, que só o cache resolve. O
+  guardado é o resultado da refiltragem, chaveado pelo texto já trocado (o
+  título entra nele): título novo é refiltragem nova, e a reserva conta o
+  custo dela de qualquer jeito.
+- **Item 5, a conta do V8 e não a do pior caso**: a busca de um caractere
+  acima de U+00FF é nativa (alguns ms em 12 MB) e acerta o que o heap guarda;
+  o pior caso fazia o cache esquecer justamente as partes grandes, as que
+  mais custam para sanitizar de novo.
+- **Item 7, conferir antes em vez de aumentar o pacote**: o pacote é do
+  servidor do banco (o do VPS já é 64 MB) e o PHP não confere nada; o app
+  novo recusa com uma mensagem que diz o que fazer.
+
+| Arquivo                                                     |               Testes | Item       | No código da medida                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------- | -------------------: | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/documentos/test/medir.test.ts`                    |              +5 (31) | 3, 6       | 4 falham: "expected 1844954 to be greater than or equal to 4630247" (U+00A0), "expected 836123 to be greater than or equal to 1565693" (U+0000) e os 2 do texto fora das imagens (`foraDasImagens` não existia); o controle (caractere de controle comum) passa                                                                                                                                               |
+| `apps/api/test/unidade/carga.test.ts`                       | +2 e 1 ajustado (14) | 1, 5       | 2 falham: o dos três cabeçalhos de 10 + 12 + 12 MB em 64 MB ("expected 1 to be +0": um saiu do cache) e o de `LidoSemGuardar` ("is not a constructor"); o do LRU passou a usar '€' (2 bytes por caractere no V8)                                                                                                                                                                                              |
+| `apps/api/test/unidade/documentos-capa-cache.test.ts`       |          2 ajustados | 1          | o layout de teste no formato leve (tamanhos e "há modelo de capa?" no lugar do texto); os dois continuam provando o "há capa?" da medida                                                                                                                                                                                                                                                                      |
+| `apps/api/test/integracao/documentos-layout-grande.test.ts` |             9 (novo) | 1, 2, 4, 7 | os 9 falham: "5243460 caracteres lidos" (rota de metadados e visualização da Intranet), "3146218" (papel repetido), "expected 200 to be 503" (teto da pessoa cheio, no papel, na pré-visualização e na refiltragem pesada), "Cannot read properties of undefined (reading 'refiltragens')", "expected 200 to be 422" (pacote de 4 MB simulado: o layout era gravado) e "500 … interno" (pacote real de 16 MB) |
+| `apps/api/test/integracao/documentos-pdf-texto.test.ts`     |             3 (novo) | 6          | 2 falham: "expected vi.fn() to not be called … called 1 times" (o papel era montado antes da recusa, pelo texto e pelos elementos); o controle passa                                                                                                                                                                                                                                                          |
+| `apps/api/test/unidade/imagens-pdf.test.ts`                 |              +2 (13) | 8          | 1 falha: "85.5 ms contra 97.4 ms: expected 85.5 to be less than 48.7" (a busca do fim de um corpo de 10 MB comparada com o laço caractere a caractere, no mesmo teste); o de equivalência (2 000 textos sorteados) passa nos dois                                                                                                                                                                             |
+
+**O que fica.**
+
+- A sanitização fria de uma parte de 12 MB ainda para o laço ~1–1,5 s, uma
+  vez por versão do layout em cada processo (C2 frio 1 402 ms, G1b frio
+  1 242 ms); daí em diante o papel repetido fica em dezenas de ms. Tirá-la do
+  laço (um worker) é trabalho de outra etapa.
+- O pico de RSS no C2 frio chega a 563–669 MB com a pilha do V8 em 512 MB (o
+  RSS soma os buffers do papel montado e do socket); a API ficou de pé em
+  todos os cenários, mas o `MemoryMax` da unit (que também cobre o Chromium)
+  precisa ser conferido contra isso na medição no VPS.
+- A refiltragem guardada ajuda o mesmo papel; papéis diferentes com
+  refiltragem perto de `REFILTRAGEM_MAX` refazem cada um, limitados pela vaga
+  e pela fila (o custo da refiltragem agora conta para a vaga).
+- O B2 (PDF legítimo de 2 MB) com duas pessoas parou o laço 461 ms (na
+  medida, 654; em `5eb5d40`, 105): duas montagens de PDF lado a lado, num
+  caminho que esta etapa só tocou na medida (item 6) e na busca do item 8;
+  fica para a medição no VPS.
+- A medição no VPS (§15.5, §16.7) continua pendente; o F4 e o G3 calibrado
+  não foram refeitos (acima).

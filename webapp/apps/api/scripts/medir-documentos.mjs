@@ -28,12 +28,21 @@
  * os arquivos desses documentos. Sem nada criado, nada é apagado. A auditoria
  * dos envios fica (é só de acréscimo). Só um SIGKILL pula a limpeza.
  *
+ * A marca sai na saída no começo de cada medição ("Marca desta execução:
+ * <marca>"): é ela que --remover-sobras=<marca> pede depois de um SIGKILL.
+ *
  * Antes de medir (nada é criado antes disso):
  *  - se já há contas "medicao.N" no banco (sobra de uma medição cortada por
  *    SIGKILL, ou de uma versão anterior deste script), para com o código 4;
- *    --remover-sobras apaga essas contas (só as de e-mail
- *    medicao.N@teste.invalid) e os documentos com a marca de uma execução
- *    deste script ("Medição-porte <8 hex> ...", byte a byte), e sai;
+ *  - --remover-sobras, SEM a marca, só LISTA o que achou e sai: as marcas
+ *    ("Medição-porte <8 hex> ...", byte a byte) com quantos documentos cada
+ *    uma tem e as contas medicao.N — nada é apagado (§21.6: um documento de
+ *    outra pessoa cujo título imite a marca, "Medição-porte deadbeef ...",
+ *    era apagado junto);
+ *  - --remover-sobras=<marca> (a marca da execução interrompida, 8 letras
+ *    hexadecimais) apaga os documentos DESSA marca (com --uploads, os
+ *    arquivos) e as contas medicao.N do script (só as de e-mail
+ *    medicao.N@teste.invalid), e sai; as outras marcas ficam;
  *  - o documento de conferência é enviado pela API do --url e tem de aparecer
  *    no banco de DB_NAME (v3-trava_deploy-03): se não aparece, a API grava em
  *    outro banco — o script o remove pela API e para com o código 5, sem
@@ -58,6 +67,10 @@
  *     --url http://127.0.0.1:3000/app --login teste.qualidade --pid <pid do node da API> \
  *     [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR>] [--documentos 5000] \
  *     [--etapas envio,simultaneos,lista,csv,csv-carga] [--origem <APP_URL da API>]
+ *   # sobras de uma medição cortada por SIGKILL: listar, depois apagar a marca dela
+ *   DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar --remover-sobras
+ *   DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
+ *     --remover-sobras=<marca> [--uploads <UPLOADS_DIR>]
  *
  * O --url é a API ligada ao banco de DB_NAME (no VPS, uma segunda instância
  * da API, na caixa da unit, com o banco de teste — README do webapp,
@@ -89,7 +102,16 @@ import {
   ehTituloDeMedicao,
 } from './medir-documentos-trava.mjs';
 
+// "--remover-sobras" sozinho (sem valor) é o pedido de listar: vira "--remover-sobras=" (§21.6).
+const argumentos = process.argv
+  .slice(2)
+  .map((a, i, todos) =>
+    a === '--remover-sobras' && (i + 1 >= todos.length || todos[i + 1].startsWith('--'))
+      ? '--remover-sobras='
+      : a,
+  );
 const { values: arg } = parseArgs({
+  args: argumentos,
   options: {
     url: { type: 'string', default: 'http://127.0.0.1:3000/app' },
     php: { type: 'string', default: '' },
@@ -102,7 +124,8 @@ const { values: arg } = parseArgs({
     origem: { type: 'string', default: '' },
     aplicar: { type: 'boolean', default: false },
     'confirmar-banco': { type: 'string', default: '' },
-    'remover-sobras': { type: 'boolean', default: false },
+    // ausente: medir; '' (sem valor): listar as sobras; <marca>: apagar as dessa marca
+    'remover-sobras': { type: 'string' },
   },
 });
 const BASE = arg.url.replace(/\/+$/, '');
@@ -132,7 +155,7 @@ if (decisao.modo === 'simular') {
   const plano = [
     `Banco (DB_NAME): ${process.env.DB_NAME || '(não definido)'}; API: ${BASE}${PHP ? `; PHP: ${PHP}` : ''}.`,
     `Etapas: ${[...ETAPAS].join(', ')}.`,
-    'Pararia antes de medir se já houver contas medicao.N no banco (--remover-sobras as apaga).',
+    'Pararia antes de medir se já houver contas medicao.N no banco (--remover-sobras lista as sobras; --remover-sobras=<marca> apaga as de uma marca).',
     'Enviaria pela API um documento de conferência "Medição-porte <marca> conferência" e pararia se ele não aparecer no banco de DB_NAME.',
   ];
   if (quer('envio', 'simultaneos'))
@@ -164,7 +187,15 @@ if (decisao.modo === 'simular') {
   console.log(`Simulação — ${decisao.motivo}\n- ${plano.join('\n- ')}`);
   process.exit(0);
 }
-if (!arg['remover-sobras'] && (!SENHA || !PID)) {
+const SOBRAS = arg['remover-sobras'];
+if (SOBRAS !== undefined && SOBRAS !== '' && !/^[0-9a-f]{8}$/.test(SOBRAS)) {
+  console.error(
+    '--remover-sobras=<marca>: a marca são 8 letras hexadecimais minúsculas (a que a execução interrompida ' +
+      'mostrou no começo); sem a marca, --remover-sobras só lista as sobras.',
+  );
+  process.exit(2);
+}
+if (SOBRAS === undefined && (!SENHA || !PID)) {
   console.error('Defina MEDIR_SENHA no ambiente e passe --pid com o processo da API.');
   process.exit(2);
 }
@@ -412,14 +443,44 @@ async function limpar(pasta) {
 const sobras = (await sql("SELECT id, username, email FROM users WHERE username LIKE 'medicao.%'")).filter(
   (u) => /^medicao\.\d+$/.test(u.username),
 );
-if (arg['remover-sobras']) {
+if (SOBRAS !== undefined) {
   const nossas = sobras.filter((u) => ehContaDeMedicao(u.username, u.email));
   const outras = sobras.filter((u) => !ehContaDeMedicao(u.username, u.email));
+  // Os documentos com o formato da marca, por marca (só ids e contagens na saída: nada do título).
+  const porMarca = new Map();
+  for (const d of await documentosComTitulo('Medição-porte ')) {
+    if (!ehTituloDeMedicao(d.titulo)) continue;
+    const marca = d.titulo.slice('Medição-porte '.length, 'Medição-porte '.length + 8);
+    porMarca.set(marca, [...(porMarca.get(marca) ?? []), d.id]);
+  }
+  const contagem = (marcas) => marcas.map((m) => `${m} (${porMarca.get(m).length})`).join(', ');
+  if (SOBRAS === '') {
+    // §21.6: sem a marca, só a lista — um título de outra pessoa pode ter o mesmo formato.
+    const linhas = [...porMarca].map(([m, ids]) => `Marca ${m}: ${ids.length} documento(s).`);
+    if (!linhas.length) linhas.push('Nenhum documento com a marca do script ("Medição-porte <8 hex> ...").');
+    linhas.push(
+      nossas.length
+        ? `Contas medicao.N do script: ${nossas.map((u) => u.username).join(', ')}.`
+        : 'Nenhuma conta medicao.N do script.',
+    );
+    if (outras.length) {
+      linhas.push(
+        `Contas medicao.N de outro e-mail (nunca apagadas): ${outras.map((u) => u.username).join(', ')}.`,
+      );
+    }
+    linhas.push(
+      'Nada foi apagado. Para apagar os documentos de UMA marca e as contas do script, rode de novo com ' +
+        '--remover-sobras=<marca> — a marca que a execução interrompida mostrou no começo ("Marca desta execução"). ' +
+        'Confira antes: um documento de outra pessoa pode ter um título no mesmo formato.',
+    );
+    console.log(linhas.join('\n'));
+    await banco.end();
+    process.exit(0);
+  }
   if (nossas.length) await sql('DELETE FROM users WHERE id IN (?)', [nossas.map((u) => u.id)]);
-  const docs = (await documentosComTitulo('Medição-porte ')).filter((d) => ehTituloDeMedicao(d.titulo));
-  const apagados = await apagarDocumentos(docs.map((d) => d.id));
+  const apagados = await apagarDocumentos(porMarca.get(SOBRAS) ?? []);
   console.log(
-    `Sobras removidas: ${nossas.length} conta(s) medicao.N e ${apagados} documento(s) "Medição-porte <marca> ..."` +
+    `Sobras removidas (marca ${SOBRAS}): ${nossas.length} conta(s) medicao.N e ${apagados} documento(s)` +
       (arg.uploads ? ' (com os arquivos).' : ' (sem --uploads: os arquivos ficaram na pasta).'),
   );
   if (outras.length) {
@@ -427,20 +488,27 @@ if (arg['remover-sobras']) {
       `Não removidas (o e-mail não é o das contas de medição): ${outras.map((u) => u.username).join(', ')}.`,
     );
   }
+  const ficaram = [...porMarca.keys()].filter((m) => m !== SOBRAS);
+  if (ficaram.length) console.log(`Ficaram (outras marcas): ${contagem(ficaram)}.`);
   await banco.end();
   process.exit(0);
 }
 if (sobras.length) {
   console.error(
     `Já há contas ${sobras.map((u) => u.username).join(', ')} no banco "${process.env.DB_NAME}" — sobra de uma ` +
-      'medição interrompida? Nada foi medido nem gravado. Confira e rode de novo com --remover-sobras ' +
-      '(apaga só as contas medicao.N de e-mail medicao.N@teste.invalid e os documentos "Medição-porte <marca> ...").',
+      'medição interrompida? Nada foi medido nem gravado. Rode --remover-sobras para listar as marcas e as contas ' +
+      'que ficaram (nada é apagado) e --remover-sobras=<marca>, com a marca que a execução interrompida mostrou ' +
+      'no começo, para apagar os documentos dela e as contas medicao.N de e-mail medicao.N@teste.invalid.',
   );
   await banco.end();
   process.exit(4);
 }
 
 // ---- medição -----------------------------------------------------------------
+console.log(
+  `Marca desta execução: ${MARCA} (títulos "${MARCADO} ..."). Se ela for cortada sem limpar (kill -9), ` +
+    `--remover-sobras=${MARCA} apaga o que ficou.`,
+);
 const pasta = await mkdtemp(join(tmpdir(), 'medir-documentos-'));
 const resultado = {};
 let codigo = 0;
@@ -720,7 +788,7 @@ try {
     codigo = codigo || 1;
     console.error(
       `A limpeza falhou (${mensagemSegura(e)}): confira os documentos "${MARCADO} ..." e as contas medicao.N ` +
-        '(--remover-sobras).',
+        `(--remover-sobras=${MARCA}).`,
     );
   }
   await banco.end();

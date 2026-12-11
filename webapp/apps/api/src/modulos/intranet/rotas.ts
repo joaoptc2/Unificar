@@ -44,7 +44,9 @@ import {
 import { autenticado } from '../../contextos/autenticado';
 import {
   acharLayout,
-  layoutOuPadrao,
+  acharLayoutLeve,
+  bytesDasPartes,
+  layoutLeveOuPadrao,
   layoutsAtivosDoEditor,
   type LayoutDoEditor,
 } from '../../nucleo/documentos/layouts';
@@ -61,7 +63,6 @@ import {
   Recusa,
   acharDocumentoLeve,
   amostraDaIntranet,
-  bytesDoLayout,
   documentoParaPapel,
   exigirNaIntranet,
   opcoesDoPapel,
@@ -185,7 +186,8 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       layoutsAtivosDoEditor(db, 'page'),
       layoutsAtivosDoEditor(db, 'cover'),
     ]);
-    const atual = await layoutOuPadrao(db, doc ? doc.layoutId : null);
+    // só as colunas do configDoEditor: sem as partes HTML (até 16 MB cada, §21.6)
+    const atual = await layoutLeveOuPadrao(db, doc ? doc.layoutId : null);
     // D2: sai sanitizado (o PHP entrega ao editor como está no banco) — pelo
     // cache da versão, o mesmo do papel (seg-03): abrir de novo não sanitiza de novo.
     const textos = doc ? textosAtuais(db, doc) : null;
@@ -524,7 +526,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
         if (!v) return null;
         // D9: layout ou capa excluídos viram NULL (no PHP, erro 500 e versão órfã).
         const existe = async (lid: number | null) =>
-          lid !== null && (await acharLayout(tx, lid)) ? lid : null;
+          lid !== null && (await acharLayoutLeve(tx, lid)) ? lid : null;
         const layoutId = await existe(v.layoutId);
         const capaLayoutId = await existe(v.coverLayoutId);
         const nova = doc.currentVersion + 1;
@@ -661,14 +663,14 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
             // (texto, capa e as partes dos layouts) e as imagens dos layouts
             // pelo tamanho do arquivo, vezes o que o papel as repete — antes
             // de ler ou sanitizar. O processo é de todos.
-            const capaLayout = p.capaLayoutId ? await acharLayout(db, p.capaLayoutId) : null;
+            const capaLayout = p.capaLayoutId ? await acharLayoutLeve(db, p.capaLayoutId) : null;
             const tamanhos = await tamanhosDasImagens(config, [p.layout, capaLayout]);
             const capaPossivel = p.capa.bytes > 0 || capaLayout !== null;
             const previsto =
               p.conteudo.bytes +
               p.capa.bytes +
-              bytesDoLayout(p.layout) +
-              (capaLayout && capaLayout.id !== p.layout.id ? bytesDoLayout(capaLayout) : 0) +
+              bytesDasPartes(p.layout) +
+              (capaLayout && capaLayout.id !== p.layout.id ? bytesDasPartes(capaLayout) : 0) +
               imagensCertasNoPapel(p.layout, capaLayout, capaPossivel, tamanhos);
             const reserva = carga.reservarMontagemDePdf(previsto);
             if (reserva === 'grande' || reserva === 'ocupado') throw new ErroPdf(reserva);
@@ -750,8 +752,9 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
     '/layouts/:id/previa',
     { config: { perm: 'intranet:layouts.view' }, schema: { params: ParamId } },
     async (req, reply) => {
-      const layout = await acharLayout(db, req.params.id);
-      if (!layout)
+      // §21.6: os tamanhos das partes antes da vaga; o layout inteiro só depois dela
+      const leve = await acharLayoutLeve(db, req.params.id);
+      if (!leve)
         return reply
           .code(404)
           .send({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.layoutNaoEncontrado });
@@ -760,7 +763,9 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       const chave = `pessoa:${ctx.usuario.id}`;
       try {
         // v3-carga_pdf-03: as partes do layout (até 16 MB cada) disputam a vaga de documento grande.
-        const reservado = await reservarCarga(req, reply, chave, bytesDoLayout(layout));
+        const reservado = await reservarCarga(req, reply, chave, bytesDasPartes(leve));
+        const layout = await acharLayout(db, leve.id);
+        if (!layout) throw new Recusa(404, 'nao_encontrado', MENSAGENS_INTRANET.layoutNaoEncontrado);
         const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
         // item 26: as partes HTML do layout pelo cache de sanitizados
         const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, layout);

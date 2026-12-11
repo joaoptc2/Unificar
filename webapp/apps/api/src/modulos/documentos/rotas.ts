@@ -37,7 +37,12 @@ import {
   liberarNoFim,
   type Liberar,
 } from '../../nucleo/documentos/carga';
-import { acharLayout, layoutsAtivosDoEditor, type LayoutDoEditor } from '../../nucleo/documentos/layouts';
+import {
+  acharLayoutLeve,
+  bytesDasPartes,
+  layoutsAtivosDoEditor,
+  type LayoutDoEditor,
+} from '../../nucleo/documentos/layouts';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
 import { bytesForaDasImagens } from '../../nucleo/documentos/pdf/imagens';
@@ -46,7 +51,7 @@ import {
   montarPapelDoPdf,
   tamanhosDasImagens,
 } from '../../nucleo/documentos/pdf/papelDoPdf';
-import { bytesDoLayout, papelDaTela, reservarCarga } from '../intranet/papel';
+import { papelDaTela, reservarCarga } from '../intranet/papel';
 import {
   EnvioInterrompido,
   PedidoRecusado,
@@ -241,7 +246,7 @@ function disposicaoDoPdf(titulo: string, versao: number): string {
  */
 function bytesGravadosDoPapel(p: PapelDoDocumento): number {
   const capa = p.capaLayout && p.capaLayout.id !== p.layout.id ? p.capaLayout : null;
-  return p.conteudo.bytes + p.capa.bytes + bytesDoLayout(p.layout) + bytesDoLayout(capa);
+  return p.conteudo.bytes + p.capa.bytes + bytesDasPartes(p.layout) + bytesDasPartes(capa);
 }
 
 export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
@@ -1032,9 +1037,10 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         totalDeVersoes(db, doc.id),
         linhaDoTempo(db, doc.id),
         doc.isControlled ? confirmacoesDoDocumento(db, doc.id, ciclo) : Promise.resolve(null),
-        doc.source === 'editor' && doc.layoutId ? acharLayout(db, doc.layoutId) : Promise.resolve(null),
+        // só o nome: sem as partes HTML (até 16 MB cada, §21.6)
+        doc.source === 'editor' && doc.layoutId ? acharLayoutLeve(db, doc.layoutId) : Promise.resolve(null),
         doc.source === 'editor' && doc.coverLayoutId
-          ? acharLayout(db, doc.coverLayoutId)
+          ? acharLayoutLeve(db, doc.coverLayoutId)
           : Promise.resolve(null),
       ]);
       const hoje = hojeSaoPaulo();
