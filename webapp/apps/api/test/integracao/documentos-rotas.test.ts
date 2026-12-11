@@ -961,6 +961,24 @@ describe('gravação, versões, fluxo e auditoria (D53–D101, D123)', () => {
       payload: { usuarioIds: [ids.outro] },
     });
     expect(u2.json()).toMatchObject({ incluidos: 0, removidos: 1 });
+    // As contagens de cada linha (D104) conferem com o banco, setor a setor (antes,
+    // o `id` sem tabela na subconsulta dava a mesma contagem para todos).
+    const lista = (await pedir('tudo', 'GET', `${DOC}/configuracao/setores`)).json<{
+      setores: { id: number; documentos: number; usuarios: number; indicadores: number }[];
+    }>();
+    const [contas] = (await db.execute(sql`
+      SELECT s.id,
+        (SELECT COUNT(*) FROM doc_documents d WHERE d.sector_id = s.id AND d.deleted_at IS NULL) AS documentos,
+        (SELECT COUNT(*) FROM doc_user_sectors us WHERE us.sector_id = s.id) AS usuarios
+      FROM doc_sectors s WHERE s.hospital_id = 1 AND s.deleted_at IS NULL`)) as unknown as [
+      { id: number; documentos: number; usuarios: number }[],
+    ];
+    const esperado = new Map(contas.map((c) => [Number(c.id), [Number(c.documentos), Number(c.usuarios)]]));
+    expect(lista.setores.length).toBe(esperado.size);
+    for (const l of lista.setores)
+      expect([l.documentos, l.usuarios], `setor ${l.id}`).toEqual(esperado.get(l.id));
+    expect(lista.setores.find((l) => l.id === sid)).toMatchObject({ documentos: 0, usuarios: 1 });
+    expect(lista.setores.find((l) => l.id === setor1)?.usuarios).toBe(3);
     const vazio = await pedir('tudo', 'POST', `${DOC}/configuracao/setores`, { payload: { nome: '0' } });
     expect(vazio.json().mensagem).toBe(M.nomeSetorObrigatorio);
     const rem = await pedir('tudo', 'DELETE', `${DOC}/configuracao/setores/${sid}`);

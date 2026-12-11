@@ -54,6 +54,10 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const s = docSectors;
+      // A coluna do setor qualificada com a tabela: numa consulta de uma tabela
+      // só, o Drizzle escreve só `id`, e dentro da subconsulta o `id` seria o
+      // da tabela de dentro (todas as linhas saíam com a mesma contagem).
+      const idDoSetor = sql`${sql.identifier('doc_sectors')}.${sql.identifier('id')}`;
       // sector_list_all(): todos os não excluídos da unidade (inclusive
       // inativos), por nome, com as contagens da tabela.
       const linhas = await db
@@ -64,15 +68,15 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
           descricao: s.description,
           ativo: s.isActive,
           documentos:
-            sql<number>`(SELECT COUNT(*) FROM ${docDocuments} d WHERE d.sector_id = ${s.id} AND d.deleted_at IS NULL)`.mapWith(
+            sql<number>`(SELECT COUNT(*) FROM ${docDocuments} d WHERE d.sector_id = ${idDoSetor} AND d.deleted_at IS NULL)`.mapWith(
               Number,
             ),
           indicadores:
-            sql<number>`(SELECT COUNT(*) FROM ${docIndicators} i WHERE i.sector_id = ${s.id} AND i.deleted_at IS NULL)`.mapWith(
+            sql<number>`(SELECT COUNT(*) FROM ${docIndicators} i WHERE i.sector_id = ${idDoSetor} AND i.deleted_at IS NULL)`.mapWith(
               Number,
             ),
           usuarios:
-            sql<number>`(SELECT COUNT(*) FROM ${docUserSectors} us WHERE us.sector_id = ${s.id})`.mapWith(
+            sql<number>`(SELECT COUNT(*) FROM ${docUserSectors} us WHERE us.sector_id = ${idDoSetor})`.mapWith(
               Number,
             ),
         })

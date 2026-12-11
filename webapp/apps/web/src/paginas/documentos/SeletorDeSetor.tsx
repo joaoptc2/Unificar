@@ -1,0 +1,99 @@
+/**
+ * Seletor do setor em foco — _doc_sector_selector_html
+ * (M/includes/helpers.php:106-143, D16, D17): no topo de todas as telas do
+ * módulo (menos as do painel de configuração). Escolher na lista já aplica
+ * (sem botão, como o onchange do PHP); o setor fica na sessão do Node (X1) e
+ * as listas recarregam com o filtro novo. Ao lado, o selo do filtro ou a
+ * explicação do escopo.
+ */
+import { useId, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Documentos } from '@unificar/shared';
+import { api, ErroDaApi } from '../../api';
+import { avisarDocumentos } from '../../avisos';
+import { CHAVE } from './chaves';
+
+export const CHAVE_SETOR = [...CHAVE, 'setor-em-foco'] as const;
+
+export function SeletorDeSetor() {
+  const id = useId();
+  const cliente = useQueryClient();
+  const [trocando, setTrocando] = useState(false);
+  const consulta = useQuery({
+    queryKey: CHAVE_SETOR,
+    queryFn: () => api.get('/documentos/setor-em-foco', Documentos.SetorEmFocoResposta),
+    staleTime: 30_000,
+  });
+
+  if (consulta.isPending || consulta.isError) {
+    // Sem o seletor a tela continua (o PHP também desenha a página sem ele quando não há setores).
+    return consulta.isError ? null : (
+      <div className="doc-sector-bar mb-3 text-muted small">Carregando setores…</div>
+    );
+  }
+  const s = consulta.data;
+
+  async function trocar(valor: string) {
+    setTrocando(true);
+    try {
+      const r = await api.put('/documentos/setor-em-foco', Documentos.TrocaSetorResposta, {
+        setorId: Number(valor),
+      });
+      cliente.setQueryData(CHAVE_SETOR, r);
+      if (r.aviso) avisarDocumentos(r.tipoAviso ?? 'erro', r.aviso);
+    } catch (e) {
+      avisarDocumentos('erro', e instanceof ErroDaApi ? e.message : 'Não foi possível trocar o setor.');
+    } finally {
+      setTrocando(false);
+      // As listas, o formulário (setor pré-escolhido) e o resto do módulo dependem do foco.
+      await cliente.invalidateQueries({ queryKey: CHAVE });
+    }
+  }
+
+  return (
+    <div className="doc-sector-bar d-flex flex-wrap align-items-center gap-2 mb-3">
+      <div className="d-flex align-items-center gap-2 flex-wrap">
+        <label className="form-label mb-0 small text-muted" htmlFor={id}>
+          <i className="bi bi-diagram-3 me-1" aria-hidden="true" />
+          Setor em foco:
+        </label>
+        <select
+          id={id}
+          className="form-select form-select-sm doc-sector-select"
+          value={String(s.setorId)}
+          disabled={trocando}
+          onChange={(e) => void trocar(e.target.value)}
+        >
+          <option value="0">{s.escopoTotal ? 'Todos os setores' : 'Todos os meus setores'}</option>
+          {s.setores.map((x) => (
+            <option key={x.id} value={String(x.id)}>
+              {x.nome}
+              {x.codigo ? ` (${x.codigo})` : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      {s.setorId > 0 ? (
+        <span className="badge bg-primary-subtle text-primary border border-primary-subtle">
+          <i className="bi bi-funnel me-1" aria-hidden="true" />
+          Filtrando por: {s.setorNome}
+        </span>
+      ) : s.escopoTotal ? (
+        <span className="text-muted small">
+          <i className="bi bi-info-circle me-1" aria-hidden="true" />
+          Sem filtro de setor
+        </span>
+      ) : s.setores.length === 0 ? (
+        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle doc-selo-quebra">
+          <i className="bi bi-exclamation-triangle me-1" aria-hidden="true" />
+          Você não está incluído em nenhum setor — peça ao administrador para incluí-lo
+        </span>
+      ) : (
+        <span className="text-muted small">
+          <i className="bi bi-person-check me-1" aria-hidden="true" />
+          {s.setores.length} setor(es) atribuído(s) a você
+        </span>
+      )}
+    </div>
+  );
+}

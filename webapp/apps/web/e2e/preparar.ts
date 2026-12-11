@@ -8,10 +8,13 @@
  *   as concessões de cada perfil em permission_grants — o mesmo formato que a
  *   Administração > Permissões do PHP grava;
  * - apaga os documentos e layouts que um e2e anterior deixou (prefixo "E2E ")
- *   e garante a Intranet ativa.
+ *   e garante a Intranet ativa;
+ * - recria os setores, os vínculos e os documentos de exemplo do módulo
+ *   Documentos (apoio/documentos.ts).
  */
 import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
+import { prepararDocumentos } from './apoio/documentos';
 
 export default async function preparar(): Promise<void> {
   const banco = abrirBanco();
@@ -35,12 +38,13 @@ export default async function preparar(): Promise<void> {
 
     for (const conta of Object.values(CONTAS)) {
       if (conta.usuario === 'admin') continue;
+      const trocar = 'trocarSenha' in conta && conta.trocarSenha ? 1 : 0;
       await pool.query(
         `INSERT INTO users (name, username, email, password_hash, is_admin, active, force_password_change)
-         VALUES (?, ?, ?, ?, 0, 1, 0)
+         VALUES (?, ?, ?, ?, 0, 1, ?)
          ON DUPLICATE KEY UPDATE name = VALUES(name), password_hash = VALUES(password_hash),
-           is_admin = 0, active = 1, force_password_change = 0, two_factor_enabled = 0`,
-        [conta.nome, conta.usuario, `${conta.usuario}@e2e.invalid`, hash],
+           is_admin = 0, active = 1, force_password_change = VALUES(force_password_change), two_factor_enabled = 0`,
+        [conta.nome, conta.usuario, `${conta.usuario}@e2e.invalid`, hash, trocar],
       );
       const [linhas] = (await pool.query('SELECT id FROM users WHERE username = ?', [
         conta.usuario,
@@ -71,6 +75,7 @@ export default async function preparar(): Promise<void> {
     if (Number(padroes[0]?.n ?? 0) === 0) {
       await pool.query("UPDATE intra_layouts SET is_default = 1 WHERE name = 'Padrão A4 (retrato)'");
     }
+    await prepararDocumentos(pool);
   } finally {
     await banco.encerrar();
   }

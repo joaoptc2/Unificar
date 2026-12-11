@@ -1,0 +1,312 @@
+/**
+ * Documentos (parte 1) — listas, setor em foco, menu, CSV, paginação e
+ * notificações (docs/porte-documentos.md, D4, D13–D30, D117–D121; roteiro
+ * DOC-01, DOC-02, DOC-03). Os documentos de exemplo são os do preparo
+ * (apoio/documentos.ts); a busca "exemplo" isola os semeados dos que outros
+ * testes criam ("E2E ...").
+ */
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { abrirBanco } from './apoio/banco';
+import { CONTAS } from './apoio/contas';
+import { NOTIFICACOES_SEMEADAS, SEMEADOS, idDoSetor } from './apoio/documentos';
+import { entrar, vigiar } from './apoio/telas';
+import { aviso, filtrar, focarSetor, titulosDaLista } from './apoio/telasDocumentos';
+
+test('DOC-01: menu do módulo — itens da parte 1 no app novo, os da parte 2 no PHP', async ({ page }) => {
+  const vigia = vigiar(page);
+  await entrar(page, 'docQualidade');
+  await page.goto('/app/documentos');
+  // X16: /documentos leva aos controlados (o Dashboard é da parte 2).
+  await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Documentos controlados' })).toBeVisible();
+  await expect(page).toHaveTitle(/^Documentos controlados — /);
+
+  const menu = page.getByRole('complementary', { name: 'Menu: Documentos' });
+  const rotulos = await menu.locator('.portal-sidebar-label').allInnerTexts();
+  expect(rotulos).toEqual([
+    'Dashboard',
+    'Documentos controlados',
+    'Documentos não controlados',
+    'Indicadores',
+    'Planos de Ação',
+    'Layouts de documentos',
+    'Configurações do módulo',
+  ]);
+  await expect(menu.locator('.portal-sidebar-heading')).toHaveText([
+    'Principal',
+    'Padronização',
+    'Configuração',
+  ]);
+  // Parte 2 no PHP (link normal, fora do roteador).
+  await expect(menu.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
+    'href',
+    /index\.php\?m=documentos&url=dashboard$/,
+  );
+  await expect(menu.getByRole('link', { name: 'Indicadores' })).toHaveAttribute(
+    'href',
+    /index\.php\?m=documentos&url=indicators$/,
+  );
+  await expect(menu.getByRole('link', { name: 'Planos de Ação' })).toHaveAttribute(
+    'href',
+    /index\.php\?m=documentos&url=indicators\/actions$/,
+  );
+  await expect(menu.getByRole('link', { name: 'Documentos controlados' })).toHaveAttribute(
+    'href',
+    '/app/documentos/controlados',
+  );
+  await expect(menu.getByRole('link', { name: 'Documentos controlados' })).toHaveClass(/active/);
+  await expect(menu.getByRole('link', { name: 'Configurações do módulo' })).toHaveAttribute(
+    'href',
+    '/app/admin/documentos',
+  );
+  await expect(menu.getByRole('link', { name: 'Layouts de documentos' })).toHaveAttribute(
+    'href',
+    '/app/admin/layouts',
+  );
+
+  await menu.getByRole('link', { name: 'Documentos não controlados' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Documentos não controlados' })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Documentos não controlados' })).toHaveClass(/active/);
+  vigia.conferir();
+});
+
+test('DOC-02: setor em foco — Enfermagem filtra a lista; "Todos os setores" volta', async ({ page }) => {
+  const vigia = vigiar(page);
+  await entrar(page, 'docQualidade');
+  await page.goto('/app/documentos/controlados?busca=exemplo');
+  await expect(page.getByText('Sem filtro de setor')).toBeVisible();
+  await expect(page.getByLabel('Setor em foco:')).toHaveValue('0');
+  expect(await titulosDaLista(page)).toHaveLength(4);
+
+  await focarSetor(page, 'Enfermagem (ENF)');
+  await expect(page.getByText('Filtrando por: Enfermagem')).toBeVisible();
+  await expect.poll(() => titulosDaLista(page)).toEqual([SEMEADOS.pop, SEMEADOS.protocolo]);
+  // O formulário já vem com o setor em foco (D39).
+  await page.getByRole('link', { name: 'Novo documento' }).first().click();
+  await expect(page.getByLabel('Setor', { exact: true })).toHaveValue(String(await setorEnfermagem()));
+  await page.getByRole('link', { name: 'Cancelar' }).click();
+
+  await focarSetor(page, 'Todos os setores');
+  await expect(page.getByText('Sem filtro de setor')).toBeVisible();
+  await page.goto('/app/documentos/controlados?busca=exemplo');
+  expect(await titulosDaLista(page)).toHaveLength(4);
+  vigia.conferir();
+});
+
+async function setorEnfermagem(): Promise<number> {
+  const banco = abrirBanco();
+  try {
+    return await idDoSetor(banco.pool, 'Enfermagem');
+  } finally {
+    await banco.encerrar();
+  }
+}
+
+test('DOC-03: colunas, situações, filtros de validade e status, busca e CSV baixado', async ({ page }) => {
+  const vigia = vigiar(page);
+  await entrar(page, 'docQualidade');
+  await page.goto('/app/documentos/controlados');
+  await filtrar(page, { busca: 'exemplo' });
+  await expect(page).toHaveURL(/busca=exemplo/);
+  const tabela = page.locator('table.tabela-empilhada');
+  await expect(tabela.locator('thead th')).toHaveText([
+    'Documento',
+    'Categoria',
+    'Setor',
+    'Validade',
+    'Status',
+    'Situação',
+    'Ações',
+  ]);
+  // Ordem: validade crescente (D22).
+  expect(await titulosDaLista(page)).toEqual([
+    SEMEADOS.plano,
+    SEMEADOS.alvara,
+    SEMEADOS.pop,
+    SEMEADOS.protocolo,
+  ]);
+  const linhaPlano = tabela.locator('tbody tr').filter({ hasText: SEMEADOS.plano });
+  await expect(linhaPlano.locator('td[data-rotulo="Situação"]')).toHaveText('Vencido há 9 dias');
+  await expect(linhaPlano.locator('td[data-rotulo="Status"]')).toHaveText('Vencido');
+  await expect(linhaPlano.getByRole('link', { name: /^Ver / })).toBeVisible();
+  await expect(linhaPlano.getByRole('link', { name: /^Editar / })).toBeVisible();
+  await expect(linhaPlano.getByRole('link', { name: /^Imprimir \/ PDF/ })).toHaveAttribute(
+    'target',
+    '_blank',
+  );
+  const linhaAlvara = tabela.locator('tbody tr').filter({ hasText: SEMEADOS.alvara });
+  await expect(linhaAlvara.locator('td[data-rotulo="Situação"]')).toHaveText('Vence em 20 dias');
+  await expect(
+    tabela.locator('tbody tr').filter({ hasText: SEMEADOS.pop }).locator('td[data-rotulo="Situação"]'),
+  ).toHaveText(/^Válido \(\d+ dias\)$/);
+  await expect(page.getByText(/^Total:\s*4$/)).toBeVisible();
+
+  await filtrar(page, { validade: 'Vencidos' });
+  await expect.poll(() => titulosDaLista(page)).toEqual([SEMEADOS.plano]);
+  await filtrar(page, { validade: 'Vencendo' });
+  await expect.poll(() => titulosDaLista(page)).toEqual([SEMEADOS.alvara]);
+  await filtrar(page, { validade: 'Todos' });
+  await expect.poll(() => titulosDaLista(page)).toHaveLength(4);
+  await filtrar(page, { status: 'Em revisão' });
+  await expect.poll(() => titulosDaLista(page)).toEqual([SEMEADOS.protocolo]);
+  await filtrar(page, { status: 'Todos', busca: 'POP-ENF' });
+  await expect.poll(() => titulosDaLista(page)).toEqual([SEMEADOS.pop]);
+  // Voltar no navegador repõe o filtro anterior na tela (a URL manda).
+  await page.goBack();
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('pending_review');
+  await expect.poll(() => titulosDaLista(page)).toEqual([SEMEADOS.protocolo]);
+
+  // Filtro que não acha nada: a lista vazia do PHP, com "Cadastrar".
+  await filtrar(page, { status: 'Todos', busca: 'nada-com-este-texto' });
+  await expect(page.getByText('Nenhum documento controlado encontrado.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Cadastrar' })).toBeVisible();
+
+  // CSV com os filtros da tela (busca POP-ENF).
+  await filtrar(page, { busca: 'POP-ENF' });
+  const baixou = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV' }).click();
+  const csv = await baixou;
+  expect(csv.suggestedFilename()).toMatch(/^documentos_controlados_\d{8}_\d{6}\.csv$/);
+  const corpo = await readFile(await csv.path(), 'utf8');
+  expect(
+    corpo.startsWith(
+      '﻿Código;Título;Categoria;Setor;Responsável;Validade;Status;Situação;Origem;Arquivo;Versão;"Cadastrado em"\n',
+    ),
+  ).toBe(true);
+  expect(corpo).toContain('POP-ENF-001;');
+  expect(corpo).not.toContain('PRT-ENF-002');
+  vigia.conferir();
+});
+
+test('não controlados: colunas, origem "Editor · v1", remover com a confirmação do PHP e CSV', async ({
+  page,
+}) => {
+  const vigia = vigiar(page);
+  await entrar(page, 'docQualidade');
+  await page.goto('/app/documentos/nao-controlados?busca=exemplo');
+  const tabela = page.locator('table.tabela-empilhada');
+  await expect(tabela.locator('thead th')).toHaveText([
+    'Documento',
+    'Categoria',
+    'Setor',
+    'Responsável',
+    'Origem',
+    'Atualizado',
+    'Ações',
+  ]);
+  const linha = tabela.locator('tbody tr').filter({ hasText: SEMEADOS.comunicado });
+  await expect(linha.locator('td[data-rotulo="Origem"]')).toHaveText('Editor · v1');
+  await expect(linha.locator('td[data-rotulo="Setor"]')).toHaveText('Geral');
+  await expect(linha.locator('td[data-rotulo="Atualizado"]')).toHaveText(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
+  // Remover, cancelando a confirmação: nada muda.
+  page.once('dialog', (d) => {
+    expect(d.message()).toBe('Remover este documento?');
+    void d.dismiss();
+  });
+  await linha.getByRole('button', { name: `Remover ${SEMEADOS.comunicado}` }).click();
+  await expect(linha).toBeVisible();
+  const baixou = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV' }).click();
+  const csv = await baixou;
+  expect(csv.suggestedFilename()).toMatch(/^documentos_nao_controlados_\d{8}_\d{6}\.csv$/);
+  const corpo = await readFile(await csv.path(), 'utf8');
+  expect(corpo.split('\n')[0]).toBe(
+    '﻿Código;Título;Categoria;Setor;Responsável;Origem;Arquivo;Versão;"Cadastrado em"',
+  );
+  vigia.conferir();
+});
+
+test('paginação de 20 (D23): «, números, », os filtros preservados e a página na URL', async ({ page }) => {
+  const banco = abrirBanco();
+  const titulos = Array.from({ length: 23 }, (_, i) => `E2E Paginação ${String(i + 1).padStart(2, '0')}`);
+  try {
+    const ccih = await idDoSetor(banco.pool, 'CCIH');
+    for (const t of titulos) {
+      await banco.pool.query(
+        `INSERT INTO doc_documents (hospital_id, sector_id, status, is_controlled, title, category, confidentiality, source, content_html, created_at, updated_at)
+         VALUES (1, ?, 'approved', 0, ?, 'Outros', 'internal', 'editor', '<p>x</p>', NOW(), NOW())`,
+        [ccih, t],
+      );
+    }
+    const vigia = vigiar(page);
+    await entrar(page, 'docQualidade');
+    await page.goto('/app/documentos/nao-controlados?busca=E2E+Pagina');
+    await expect(page.getByText(/^Total:\s*23$/)).toBeVisible();
+    expect(await titulosDaLista(page)).toEqual(titulos.slice(0, 20));
+    const paginas = page.getByRole('navigation', { name: 'Páginas de documentos não controlados' });
+    await expect(paginas.locator('.page-item')).toHaveText(['«', '1', '2', '»']);
+    await expect(paginas.locator('.page-item.active')).toHaveText('1');
+    await paginas.getByRole('link', { name: '2' }).click();
+    await expect(page).toHaveURL(/busca=E2E\+Pagina.*pagina=2|pagina=2.*busca=E2E\+Pagina/);
+    await expect.poll(() => titulosDaLista(page)).toEqual(titulos.slice(20));
+    await expect(paginas.locator('.page-item.active')).toHaveText('2');
+    // Página além do fim vira a última (paginate do PHP).
+    await page.goto('/app/documentos/nao-controlados?busca=E2E+Pagina&pagina=99');
+    await expect.poll(() => titulosDaLista(page)).toEqual(titulos.slice(20));
+    vigia.conferir();
+  } finally {
+    await banco.pool.query("DELETE FROM doc_documents WHERE title LIKE 'E2E Paginação %'");
+    await banco.encerrar();
+  }
+});
+
+test('notificações do módulo: contador no topo, abas, marcar como lida, remover e marcar todas', async ({
+  page,
+}) => {
+  const vigia = vigiar(page);
+  await entrar(page, 'docQualidade');
+  await page.goto('/app/documentos/controlados');
+  const sino = page.getByRole('link', { name: /^Notificações de Documentos/ });
+  await expect(sino).toHaveAccessibleName('Notificações de Documentos: 2 não lidas');
+  await expect(page.locator('[data-teste="contador-notificacoes"]')).toHaveText('2');
+  await sino.click();
+  await expect(page).toHaveURL(/\/app\/documentos\/notificacoes$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Notificações' })).toBeVisible();
+  const itens = page.locator('ul.list-group > li');
+  await expect(itens).toHaveCount(3);
+  await expect(itens.first()).toContainText(NOTIFICACOES_SEMEADAS.vencido);
+
+  await page.getByRole('link', { name: 'Não lidas', exact: true }).click();
+  await expect(itens).toHaveCount(2);
+  await page.getByRole('link', { name: 'Lidas', exact: true }).click();
+  await expect(itens).toHaveCount(1);
+  await expect(itens.first()).toContainText(NOTIFICACOES_SEMEADAS.lida);
+  await page.getByRole('link', { name: 'Todas', exact: true }).click();
+
+  await itens
+    .filter({ hasText: NOTIFICACOES_SEMEADAS.vencendo })
+    .getByRole('button', { name: 'Marcar como lida' })
+    .click();
+  await expect(page.locator('[data-teste="contador-notificacoes"]')).toHaveText('1');
+  await expect(
+    itens
+      .filter({ hasText: NOTIFICACOES_SEMEADAS.vencendo })
+      .getByRole('button', { name: 'Marcar como lida' }),
+  ).toHaveCount(0);
+
+  page.once('dialog', (d) => {
+    expect(d.message()).toBe('Remover esta notificação?');
+    void d.accept();
+  });
+  await itens
+    .filter({ hasText: NOTIFICACOES_SEMEADAS.lida })
+    .getByRole('button', { name: 'Remover' })
+    .click();
+  await expect(itens).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Marcar todas como lidas' }).click();
+  await expect(aviso(page, 'Todas as notificações foram marcadas como lidas.')).toBeVisible();
+  await expect(page.locator('[data-teste="contador-notificacoes"]')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Não lidas', exact: true }).click();
+  await expect(page.getByText('Nenhuma notificação encontrada.')).toBeVisible();
+  vigia.conferir();
+});
+
+test('notificações são da pessoa: outra conta não vê as da Qualidade', async ({ page }) => {
+  await entrar(page, 'docEnfermagem');
+  await page.goto('/app/documentos/notificacoes');
+  await expect(page.getByText('Nenhuma notificação encontrada.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Notificações de Documentos' })).toBeVisible();
+  expect(CONTAS.docEnfermagem.usuario).not.toBe(CONTAS.docQualidade.usuario);
+});

@@ -188,3 +188,170 @@ body.papel-corpo {
     padding: 24px;
   }
 }
+
+/* ---------- Documentos (assets/documentos/style.css do PHP) ----------
+   Os componentes próprios das telas do módulo, só dentro de .doc-modulo (as
+   telas de /documentos e o painel de configuração), como o style.css que o
+   view() do módulo inclui em cada página dele. */
+.doc-modulo .page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.2rem;
+}
+.doc-modulo .page-header h1 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--portal-text, #1e293b);
+  margin: 0;
+}
+@media (max-width: 576px) {
+  .doc-modulo .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+.doc-modulo .card .card-header {
+  border-bottom: 1px solid var(--portal-border, #e2e8f0);
+}
+.doc-modulo .table th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--portal-muted, #64748b);
+  font-weight: 600;
+  border-bottom-width: 2px;
+  white-space: nowrap;
+}
+.doc-modulo .table td {
+  vertical-align: middle;
+  font-size: 0.85rem;
+}
+.doc-modulo .btn-action {
+  padding: 0.2rem 0.4rem;
+  font-size: 0.78rem;
+}
+@media (max-width: 576px) {
+  .doc-modulo .table th,
+  .doc-modulo .table td {
+    font-size: 0.8rem;
+  }
+}
+.badge-ativo,
+.badge-valido {
+  background-color: var(--portal-success, #10b981);
+  color: var(--portal-on-success, #fff);
+}
+.badge-proximo {
+  background-color: var(--portal-warning, #f59e0b);
+  color: var(--portal-on-warning, #fff);
+}
+.badge-desligado,
+.badge-vencido {
+  background-color: var(--portal-danger, #ef4444);
+  color: var(--portal-on-danger, #fff);
+}
+.doc-modulo .form-label {
+  font-weight: 500;
+  font-size: 0.82rem;
+  margin-bottom: 0.25rem;
+}
+.doc-modulo .required::after {
+  content: ' *';
+  color: var(--portal-danger, #ef4444);
+}
+.doc-modulo .filter-panel {
+  background: var(--portal-surface, #fff);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--portal-border, #e2e8f0);
+}
+.doc-sector-bar {
+  background: var(--portal-surface, #fff);
+  border: 1px solid var(--portal-border, #e2e8f0);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+.doc-sector-select {
+  min-width: 200px;
+  max-width: 320px;
+}
+/* A bandeja da pré-visualização: um passo afastada da superfície; dentro, o papel branco. */
+.doc-preview-frame {
+  width: 100%;
+  height: 70vh;
+  border: 0;
+  display: block;
+  background: var(--portal-surface-2, #e9edf1);
+  background: color-mix(in srgb, var(--portal-text, #212529) 8%, var(--portal-surface, #fff));
+}
+.doc-editor-wrap.doc-editor-cover .ql-container,
+.doc-editor-wrap.doc-editor-cover .ql-editor {
+  min-height: 220px;
+}
+/* O status na lista (style="font-size:.65rem" do PHP). */
+.doc-selo-pequeno {
+  font-size: 0.65rem;
+}
+/* O selo do tipo no título do formulário (style="font-size:.7rem;vertical-align:middle"). */
+.doc-selo-titulo {
+  font-size: 0.7rem;
+  vertical-align: middle;
+}
+/* Selos longos quebram no celular em vez de alargar a página. */
+@media (max-width: 767.98px) {
+  .doc-selo-quebra {
+    white-space: normal;
+    text-align: left;
+  }
+}
+.doc-quebra {
+  overflow-wrap: anywhere;
+}
+/* Observações dos não controlados numa linha cortada (style="max-width:420px"). */
+.doc-observacoes {
+  max-width: 420px;
+}
+/* nl2br() das observações na visualização. */
+.doc-observacoes-completas {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.doc-tabela-informacoes th {
+  width: 170px;
+  font-weight: 600;
+}
+@media (max-width: 575.98px) {
+  .doc-tabela-informacoes th {
+    width: 40%;
+  }
+}
+.doc-coluna-icone {
+  width: 60px;
+}
+.doc-coluna-caixa {
+  width: 3rem;
+}
+.doc-usuarios-rolagem {
+  max-height: 60vh;
+}
+.doc-filtro-usuarios {
+  max-width: 320px;
+}
+.doc-sino-contador {
+  font-size: 0.65rem;
+}
+/* O selo "não controlado" da barra do papel (o style do PHP). */
+.intra-toolbar .doc-selo-nao-controlado {
+  background: #6c757d;
+  color: #fff;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.doc-timeline > li:last-child {
+  padding-bottom: 0 !important;
+}

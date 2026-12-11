@@ -13,7 +13,7 @@ import './estilos/portal.css';
 import './estilos/telas.css';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate, useParams } from 'react-router';
+import { createBrowserRouter, Navigate, useParams, useSearchParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { registerSW } from 'virtual:pwa-register';
@@ -37,9 +37,38 @@ import { Historico } from './paginas/intranet/Historico';
 import { VerDocumento } from './paginas/intranet/VerDocumento';
 import { CopiaPublica } from './paginas/publico/CopiaPublica';
 import { PaginaDeErro, SEM_PERMISSAO } from './componentes/Estados';
+import {
+  AreaDosDocumentos,
+  EntradaDosDocumentos,
+  PaginaDesconhecidaDoModulo,
+} from './paginas/documentos/comum';
+import { ListaControlados, ListaNaoControlados } from './paginas/documentos/Listas';
+import { Notificacoes } from './paginas/documentos/Notificacoes';
+import { PapelDocumento } from './paginas/documentos/Papel';
+import { Visualizacao } from './paginas/documentos/Visualizacao';
+import { AbaCategorias } from './paginas/admin/documentos/Categorias';
+import { PainelDocumentos, PrimeiraAba } from './paginas/admin/documentos/Painel';
+import { AbaSetores } from './paginas/admin/documentos/Setores';
+import { UsuariosDoSetor } from './paginas/admin/documentos/UsuariosDoSetor';
 
 // O editor (com o Quill) só carrega quando alguém abre um documento para editar.
 const Editor = lazy(() => import('./paginas/intranet/Editor').then((m) => ({ default: m.Editor })));
+
+// O formulário de Documentos (com o Quill) também só carrega quando é aberto.
+const FormularioDocumento = lazy(() =>
+  import('./paginas/documentos/Formulario').then((m) => ({ default: m.Formulario })),
+);
+
+function FormularioComChave() {
+  // Outro documento ou outro tipo (controlado/não controlado) = outro formulário.
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  return (
+    <Suspense fallback={<Carregando />}>
+      <FormularioDocumento key={`${id ?? 'novo'}:${id ? '' : (params.get('tipo') ?? '')}`} />
+    </Suspense>
+  );
+}
 
 function EditorComChave() {
   // Outro documento = outra tela (o formulário recomeça do zero).
@@ -74,6 +103,7 @@ const roteador = createBrowserRouter(
         { path: '/intranet/documentos/:id/imprimir', element: <VerDocumento modo="imprimir" /> },
         { path: '/intranet/layouts/:id/previa', element: <PreviaLayout origem="intranet" /> },
         { path: '/admin/layouts/:id/previa', element: <PreviaLayout origem="admin" /> },
+        { path: '/documentos/:id/papel', element: <PapelDocumento /> },
         {
           path: '/',
           element: <Shell />,
@@ -94,6 +124,36 @@ const roteador = createBrowserRouter(
                     { path: 'documentos/:id/historico', element: <Historico /> },
                     { path: 'layouts', element: <LayoutsDaIntranet /> },
                     { path: '*', element: <PaginaDesconhecida /> },
+                  ],
+                },
+                {
+                  // Documentos, parte 1 (docs/porte-documentos.md, §3.5); a parte 2
+                  // continua no PHP (os itens do menu apontam para lá).
+                  path: 'documentos',
+                  element: <AreaDosDocumentos />,
+                  children: [
+                    { index: true, element: <EntradaDosDocumentos /> },
+                    { path: 'controlados', element: <ListaControlados /> },
+                    { path: 'nao-controlados', element: <ListaNaoControlados /> },
+                    { path: 'novo', element: <FormularioComChave /> },
+                    { path: 'notificacoes', element: <Notificacoes /> },
+                    { path: ':id', element: <Visualizacao /> },
+                    { path: ':id/editar', element: <FormularioComChave /> },
+                    { path: '*', element: <PaginaDesconhecidaDoModulo /> },
+                  ],
+                },
+                {
+                  path: 'admin/documentos',
+                  element: <PainelDocumentos />,
+                  children: [
+                    { index: true, element: <PrimeiraAba /> },
+                    { path: 'setores', element: <AbaSetores /> },
+                    { path: 'setores/:id/usuarios', element: <UsuariosDoSetor /> },
+                    { path: 'categorias', element: <AbaCategorias /> },
+                    {
+                      path: '*',
+                      element: <PaginaDeErro status={404} mensagem="Aba de configuração desconhecida." />,
+                    },
                   ],
                 },
                 { path: 'admin/layouts', element: <ListaLayouts /> },

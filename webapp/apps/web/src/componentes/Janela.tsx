@@ -1,0 +1,98 @@
+/**
+ * Janela (o modal do Bootstrap das telas do PHP, sem o JavaScript dele):
+ * role="dialog" com aria-modal e o título como nome, o foco no primeiro
+ * campo ao abrir, Tab preso dentro, Esc ou clique no fundo fecham e o foco
+ * volta para quem abriu.
+ */
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+
+export function Janela({
+  titulo,
+  aberta,
+  fechar,
+  children,
+}: {
+  titulo: string;
+  aberta: boolean;
+  fechar: () => void;
+  children: (idTitulo: string) => ReactNode;
+}) {
+  const id = useId();
+  const caixa = useRef<HTMLDivElement>(null);
+  const anterior = useRef<Element | null>(null);
+  // Quem usa a janela recria `fechar` a cada render (cada tecla num campo):
+  // o efeito abaixo depende só de `aberta`, senão devolveria o foco a quem
+  // abriu e o poria de novo no primeiro campo a cada letra digitada.
+  const aoFechar = useRef(fechar);
+  useEffect(() => {
+    aoFechar.current = fechar;
+  }, [fechar]);
+
+  useEffect(() => {
+    if (!aberta) return;
+    anterior.current = document.activeElement;
+    const el = caixa.current;
+    // O primeiro campo do formulário (o "Fechar" do cabeçalho vem antes no DOM).
+    const primeiro =
+      el?.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea') ??
+      el?.querySelector<HTMLElement>('button');
+    primeiro?.focus();
+    function tecla(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        aoFechar.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !el) return;
+      const focaveis = [
+        ...el.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, select, textarea'),
+      ].filter((x) => x.offsetParent !== null);
+      const p = focaveis[0];
+      const u = focaveis[focaveis.length - 1];
+      if (!p || !u) return;
+      if (e.shiftKey && document.activeElement === p) {
+        e.preventDefault();
+        u.focus();
+      } else if (!e.shiftKey && document.activeElement === u) {
+        e.preventDefault();
+        p.focus();
+      }
+    }
+    document.addEventListener('keydown', tecla);
+    document.body.classList.add('modal-open');
+    return () => {
+      document.removeEventListener('keydown', tecla);
+      document.body.classList.remove('modal-open');
+      if (anterior.current instanceof HTMLElement) anterior.current.focus();
+    };
+  }, [aberta]);
+
+  if (!aberta) return null;
+  return (
+    <>
+      <div
+        className="modal d-block"
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) fechar();
+        }}
+      >
+        <div className="modal-dialog" ref={caixa}>
+          <div className="modal-content">
+            <div className="modal-header py-2">
+              <h2 className="modal-title fs-5 fw-semibold" id={id}>
+                {titulo}
+              </h2>
+              <button type="button" className="btn-close" aria-label="Fechar" onClick={fechar} />
+            </div>
+            {children(id)}
+          </div>
+        </div>
+      </div>
+      <div className="modal-backdrop fade show" />
+    </>
+  );
+}

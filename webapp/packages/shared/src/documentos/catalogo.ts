@@ -170,3 +170,32 @@ export function situacaoDaValidade(dias: number | null): { classe: ClasseSituaca
   if (dias <= DIAS_JANELA_VENCENDO) return { classe: 'proximo', rotulo: `Vence em ${dias} dias` };
   return { classe: 'valido', rotulo: `Válido (${dias} dias)` };
 }
+
+/**
+ * format_bytes() (M/includes/helpers.php:212-219): "1.5 MB", "0 B" — o ponto
+ * decimal e o round() de até 2 casas do PHP (sem zeros à direita).
+ */
+export function formatarBytes(bytes: number): string {
+  const unidades = ['B', 'KB', 'MB', 'GB'];
+  const b = Math.max(bytes, 0);
+  let pot = Math.floor((b ? Math.log(b) : 0) / Math.log(1024));
+  pot = Math.min(pot, unidades.length - 1);
+  const valor = b / 2 ** (10 * pot);
+  return `${Math.round(valor * 100) / 100} ${unidades[pot]}`;
+}
+
+/** file_icon() (M/includes/helpers.php:363-376): ícone e cor por extensão. */
+export function iconeDoArquivo(extensao: string | null | undefined): string {
+  const icones: Record<string, string> = {
+    pdf: 'bi-file-earmark-pdf text-danger',
+    doc: 'bi-file-earmark-word text-primary',
+    docx: 'bi-file-earmark-word text-primary',
+    xls: 'bi-file-earmark-excel text-success',
+    xlsx: 'bi-file-earmark-excel text-success',
+    jpg: 'bi-file-earmark-image text-info',
+    jpeg: 'bi-file-earmark-image text-info',
+    png: 'bi-file-earmark-image text-info',
+    txt: 'bi-file-earmark-text text-secondary',
+  };
+  return icones[(extensao ?? '').toLowerCase()] ?? 'bi-file-earmark text-muted';
+}

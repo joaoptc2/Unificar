@@ -25,7 +25,8 @@ import { Avisos } from '../avisos';
 import { esquecerPessoaDaTela, useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
 import { tituloAtualDaTela } from '../titulo';
-import { chaveAtiva, menuDaAdministracao, type SecaoLateral } from '../menus';
+import { chaveAtiva, menuDaAdministracao, useChaveDaTela, type SecaoLateral } from '../menus';
+import { SinoDosDocumentos } from '../paginas/documentos/Sino';
 import {
   AVISO_ALTERACOES,
   comVolta,
@@ -68,6 +69,7 @@ export function Shell() {
   const [topoAberto, setTopoAberto] = useState(false);
   const [menuUsuario, setMenuUsuario] = useState(false);
   const [lateralAberta, setLateralAberta] = useState(false);
+  const chaveDaTela = useChaveDaTela();
 
   const slugAtivo = local.pathname.split('/')[1] ?? '';
   const modulo = me?.modulos.find((m) => m.slug === slugAtivo && m.migrado) ?? null;
@@ -229,7 +231,14 @@ export function Shell() {
   const secoes: SecaoLateral[] = naAdministracao ? menuDaAdministracao(me) : (modulo?.menu ?? []);
   const temLateral = secoes.length > 0;
   const tituloLateral = modulo?.nome ?? 'Administração';
-  const ativa = chaveAtiva(local.pathname);
+  // O painel de um módulo na Administração mostra a marca do módulo no topo do
+  // menu (no PHP o painel define MODULE_SLUG): hoje, o de Documentos.
+  const marcaLateral =
+    modulo ??
+    (/^\/admin\/documentos(\/|$)/.test(local.pathname)
+      ? (me.modulos.find((m) => m.slug === 'documentos') ?? null)
+      : null);
+  const ativa = chaveDaTela ?? chaveAtiva(local.pathname);
   const inicial = me.usuario.nome.trim().charAt(0).toLocaleUpperCase('pt-BR');
 
   return (
@@ -295,6 +304,9 @@ export function Shell() {
             </ul>
 
             <ul className="navbar-nav align-items-lg-center">
+              {slugAtivo === 'documentos' && me.modulos.some((m) => m.slug === 'documentos') && (
+                <SinoDosDocumentos />
+              )}
               <li ref={areaUsuario} className="nav-item dropdown ms-lg-2">
                 <button
                   ref={botaoUsuario}
@@ -356,10 +368,10 @@ export function Shell() {
                 />
               </div>
               <div className="offcanvas-body d-flex flex-column p-0">
-                {modulo && (
+                {marcaLateral && (
                   <div className="portal-sidebar-brand d-none d-lg-flex">
-                    <i className={`bi ${modulo.icone} me-2`} aria-hidden="true" />
-                    <span>{modulo.nome}</span>
+                    <i className={`bi ${marcaLateral.icone} me-2`} aria-hidden="true" />
+                    <span>{marcaLateral.nome}</span>
                   </div>
                 )}
                 <nav className="portal-sidebar-nav flex-grow-1">

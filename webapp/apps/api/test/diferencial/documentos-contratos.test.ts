@@ -17,6 +17,35 @@ const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 
 const DIAS = [-400, -31, -30, -2, -1, 0, 1, 2, 29, 30, 31, 32, 365, 400];
 const STATUS = ['draft', 'pending_review', 'approved', 'expired', 'archived', 'outro'];
+/** Tamanhos de 0 a 10 GB: as potências de 1024 e vizinhas, os empates do round() e sorteados (semente fixa). */
+const TAMANHOS = (() => {
+  const t = new Set<number>([0, 1, 2, 511, 512, 1000, 1023, 52_428_800, 10 * 1024 ** 3, 10 * 1024 ** 3 + 1]);
+  for (const k of [1, 2, 3]) for (const d of [-2, -1, 0, 1, 2]) t.add(1024 ** k + d);
+  // m/1024 com 25m/256 terminando em ,5: o empate do round(..., 2).
+  for (let m = 0; m < 1024; m++) if ((25 * m) % 256 === 128) t.add(7 * 1024 + m);
+  let x = 20251211;
+  for (let i = 0; i < 400; i++) {
+    x = (x * 1103515245 + 12345) % 2147483648;
+    // Ordens de grandeza alternadas: bytes, KB, MB e GB (até 10 GB).
+    t.add(Math.floor((x / 2147483648) * Math.min(1024 ** ((i % 4) + 1), 10 * 1024 ** 3)));
+  }
+  return [...t].sort((a, b) => a - b);
+})();
+const EXTENSOES = [
+  'pdf',
+  'PDF',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'jpg',
+  'jpeg',
+  'png',
+  'txt',
+  'gif',
+  '',
+  'Docx',
+];
 
 interface RespostaPhp {
   tipos: Record<string, string>;
@@ -28,6 +57,8 @@ interface RespostaPhp {
   campos: [string, string][];
   status: string[];
   situacao: [string, string][];
+  bytes: string[];
+  icones: string[];
 }
 
 /** Carrega só as definições do módulo (sem banco, sem sessão) e devolve o que o teste compara. */
@@ -41,6 +72,8 @@ function consultarModulo(): RespostaPhp {
     require $m . '/models/document.php';
     $dias = json_decode($argv[2], true);
     $status = json_decode($argv[3], true);
+    $tamanhos = json_decode($argv[4], true);
+    $extensoes = json_decode($argv[5], true);
     $campos = _document_tracked_fields();
     echo json_encode([
       'tipos' => UPLOAD_ALLOWED_TYPES,
@@ -52,11 +85,21 @@ function consultarModulo(): RespostaPhp {
       'campos' => array_map(null, array_keys($campos), array_values($campos)),
       'status' => array_map('document_status_label', $status),
       'situacao' => array_map(fn ($d) => [expiry_class($d), expiry_label($d)], $dias),
+      'bytes' => array_map('format_bytes', $tamanhos),
+      'icones' => array_map('file_icon', $extensoes),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
   `;
   const saida = execFileSync(
     process.env.PHP_BIN ?? 'php',
-    ['-r', codigo, RAIZ, JSON.stringify(DIAS), JSON.stringify(STATUS)],
+    [
+      '-r',
+      codigo,
+      RAIZ,
+      JSON.stringify(DIAS),
+      JSON.stringify(STATUS),
+      JSON.stringify(TAMANHOS),
+      JSON.stringify(EXTENSOES),
+    ],
     { encoding: 'utf8' },
   );
   return JSON.parse(saida) as RespostaPhp;
@@ -109,6 +152,15 @@ describe('constantes e rótulos × modules/documentos', () => {
       return [classes[s.classe], s.rotulo];
     });
     expect(ts).toEqual(php.situacao);
+  });
+
+  it('format_bytes(): o tamanho do arquivo na visualização, de 0 a 10 GB', () => {
+    expect(TAMANHOS.length).toBeGreaterThan(300);
+    expect(TAMANHOS.map((b) => Documentos.formatarBytes(b))).toEqual(php.bytes);
+  });
+
+  it('file_icon(): o ícone de cada extensão (e o padrão para as demais)', () => {
+    expect(EXTENSOES.map((e) => Documentos.iconeDoArquivo(e))).toEqual(php.icones);
   });
 });
 

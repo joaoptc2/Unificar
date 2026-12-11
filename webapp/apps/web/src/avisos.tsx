@@ -7,17 +7,25 @@
  * chama avisar(...) e navega; o shell mostra os avisos da rota atual e
  * descarta os das outras quando a rota muda. Nada vai para o histórico do
  * navegador (voltar ou recarregar não repete o aviso, como no PHP).
+ *
+ * Os avisos do módulo Documentos são os do helpers.php do módulo
+ * (_doc_flash_html): quatro tipos (também "info"), com o ícone de cada um, e
+ * somem em 5 s (assets/documentos/app.js) — `avisarDocumentos`.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-export type TipoAviso = 'sucesso' | 'erro' | 'aviso';
+export type TipoAviso = 'sucesso' | 'erro' | 'aviso' | 'info';
 
 interface Aviso {
   id: number;
   tipo: TipoAviso;
   texto: string;
   rota: string;
+  /** Com o ícone do tipo (os avisos do módulo Documentos). */
+  icone: boolean;
+  /** Tempo até sumir sozinho. */
+  ms: number;
 }
 
 let avisos: Aviso[] = [];
@@ -33,13 +41,23 @@ function publicar(novos: Aviso[]): void {
  * Agenda um aviso. `rota` é o caminho (sem o BASE) da tela que vai mostrá-lo;
  * sem ela, a tela atual.
  */
-export function avisar(tipo: TipoAviso, texto: string, rota?: string): void {
+export function avisar(
+  tipo: TipoAviso,
+  texto: string,
+  rota?: string,
+  opcoes: { icone?: boolean; ms?: number } = {},
+): void {
   const destino = rota ?? window.location.pathname.slice(import.meta.env.BASE_URL.length - 1);
   // O mesmo texto repetido na mesma tela (dois cliques) aparece uma vez só.
   publicar([
     ...avisos.filter((a) => !(a.rota === destino && a.texto === texto)),
-    { id: proximoId++, tipo, texto, rota: destino },
+    { id: proximoId++, tipo, texto, rota: destino, icone: opcoes.icone ?? false, ms: opcoes.ms ?? 8000 },
   ]);
+}
+
+/** O aviso do módulo Documentos: com ícone, fechando em 5 s (D8). */
+export function avisarDocumentos(tipo: TipoAviso, texto: string, rota?: string): void {
+  avisar(tipo, texto, rota, { icone: true, ms: 5000 });
 }
 
 export function fecharAviso(id: number): void {
@@ -51,16 +69,35 @@ const assinar = (o: () => void) => {
   return () => ouvintes.delete(o);
 };
 
-const CLASSE: Record<TipoAviso, string> = { sucesso: 'success', erro: 'danger', aviso: 'warning' };
+const CLASSE: Record<TipoAviso, string> = {
+  sucesso: 'success',
+  erro: 'danger',
+  aviso: 'warning',
+  info: 'info',
+};
+const ICONE: Record<TipoAviso, string> = {
+  sucesso: 'bi-check-circle',
+  erro: 'bi-exclamation-circle',
+  aviso: 'bi-exclamation-triangle',
+  info: 'bi-info-circle',
+};
 
 function UmAviso({ aviso }: { aviso: Aviso }) {
   useEffect(() => {
-    const t = setTimeout(() => fecharAviso(aviso.id), 8000);
+    const t = setTimeout(() => fecharAviso(aviso.id), aviso.ms);
     return () => clearTimeout(t);
-  }, [aviso.id]);
+  }, [aviso.id, aviso.ms]);
+  // Vários erros de validação chegam num aviso só, um por linha (o <br> do PHP).
+  const linhas = aviso.texto.split('\n');
   return (
     <div className={`alert alert-${CLASSE[aviso.tipo]} alert-dismissible fade show`} role="alert">
-      {aviso.texto}
+      {aviso.icone && <i className={`bi ${ICONE[aviso.tipo]} me-2`} aria-hidden="true" />}
+      {linhas.map((l, i) => (
+        <span key={i}>
+          {i > 0 && <br />}
+          {l}
+        </span>
+      ))}
       <button type="button" className="btn-close" aria-label="Fechar" onClick={() => fecharAviso(aviso.id)} />
     </div>
   );
@@ -88,11 +125,23 @@ export function Avisos() {
  * O "Flash::set + core_redirect" do PHP numa tela que não pode abrir (ex.:
  * documento inexistente): agenda o aviso e vai para o destino.
  */
-export function VoltarComAviso({ tipo, texto, para }: { tipo: TipoAviso; texto: string; para: string }) {
+export function VoltarComAviso({
+  tipo,
+  texto,
+  para,
+  documentos = false,
+}: {
+  tipo: TipoAviso;
+  texto: string;
+  para: string;
+  /** No formato dos avisos do módulo Documentos (ícone, 5 s). */
+  documentos?: boolean;
+}) {
   const navegar = useNavigate();
   useEffect(() => {
-    avisar(tipo, texto, para);
+    if (documentos) avisarDocumentos(tipo, texto, para);
+    else avisar(tipo, texto, para);
     void navegar(para, { replace: true });
-  }, [tipo, texto, para, navegar]);
+  }, [tipo, texto, para, navegar, documentos]);
   return null;
 }
