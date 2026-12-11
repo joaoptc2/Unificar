@@ -19,6 +19,9 @@ import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { Espaco, PaginaDoPapel } from '../../componentes/PaginaDoPapel';
 import { mensagemDoErro, useBaixarPdf } from './pdf';
 
+/** O botão de impressão da barra do papel da Intranet (o aviso da impressão o cita, web-13). */
+const ROTULO_IMPRIMIR = 'Salvar em PDF / Imprimir';
+
 export function VerDocumento({ modo }: { modo: ModoPagina }) {
   const id = Number(useParams().id);
   const [params] = useSearchParams();
@@ -74,6 +77,7 @@ function Conteudo({ id, modo, v }: { id: number; modo: ModoPagina; v: number }) 
       src={src}
       titulo={`Documento: ${d.titulo}`}
       autoImprimir={modo === 'imprimir'}
+      rotuloImprimir={d.podeExportar ? ROTULO_IMPRIMIR : null}
       barra={(imprimir) => (
         <>
           <strong>{d.titulo}</strong> <span className="intra-versao">v{d.versao}</span>
@@ -87,7 +91,7 @@ function Conteudo({ id, modo, v }: { id: number; modo: ModoPagina; v: number }) 
           {d.podeExportar && (
             <>
               <button type="button" onClick={imprimir}>
-                Salvar em PDF / Imprimir
+                {ROTULO_IMPRIMIR}
               </button>
               <button type="button" onClick={() => void baixar()} disabled={pdf.baixando !== null}>
                 {pdf.baixando !== null ? 'Gerando PDF…' : 'Baixar PDF'}

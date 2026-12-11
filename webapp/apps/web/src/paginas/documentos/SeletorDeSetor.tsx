@@ -34,15 +34,20 @@ export function useConferirFoco(focoDoServidor: number | undefined): void {
   }, [focoDoServidor, cliente]);
 }
 
-export function SeletorDeSetor() {
-  const id = useId();
-  const cliente = useQueryClient();
-  const [trocando, setTrocando] = useState(false);
-  const consulta = useQuery({
+/** O setor em foco da sessão (o mesmo cache do seletor do topo). */
+export function useSetorEmFoco() {
+  return useQuery({
     queryKey: CHAVE_SETOR,
     queryFn: () => api.get('/documentos/setor-em-foco', Documentos.SetorEmFocoResposta),
     staleTime: 30_000,
   });
+}
+
+export function SeletorDeSetor() {
+  const id = useId();
+  const cliente = useQueryClient();
+  const [trocando, setTrocando] = useState(false);
+  const consulta = useSetorEmFoco();
 
   if (consulta.isPending || consulta.isError) {
     // Sem o seletor a tela continua (o PHP também desenha a página sem ele quando não há setores).
@@ -64,7 +69,8 @@ export function SeletorDeSetor() {
       avisarDocumentos('erro', e instanceof ErroDaApi ? e.message : 'Não foi possível trocar o setor.');
     } finally {
       setTrocando(false);
-      // As listas, o formulário (setor pré-escolhido) e o resto do módulo dependem do foco.
+      // As listas e o resto do módulo dependem do foco; o formulário novo
+      // acompanha o foco pelo cache do seletor (fid-07, Formulario.tsx).
       await cliente.invalidateQueries({ queryKey: CHAVE });
     }
   }

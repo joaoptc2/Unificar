@@ -27,7 +27,14 @@ import type { PedidoPdf } from '../../src/nucleo/documentos/pdf/motor';
 import { diferencaDeVinculos, LOTE_USUARIOS_DO_SETOR } from '../../src/modulos/documentos/rotasConfiguracao';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
-import { criarDocumento, criarSetor, limparDocumentos, raizDeTeste, vincular, type RaizDeTeste } from '../apoio/documentos';
+import {
+  criarDocumento,
+  criarSetor,
+  limparDocumentos,
+  raizDeTeste,
+  vincular,
+  type RaizDeTeste,
+} from '../apoio/documentos';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 
@@ -68,12 +75,7 @@ async function pessoa(nome: string, chaves: string[]) {
   sessoes[nome] = sessao;
 }
 
-function pedir(
-  quem: string,
-  method: 'GET' | 'POST' | 'PUT',
-  url: string,
-  payload?: unknown,
-) {
+function pedir(quem: string, method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown) {
   const s = comSessao(sessoes[quem]!);
   return amb.app.inject({
     method,
@@ -93,7 +95,9 @@ const PNG_BASE64 = (() => {
   ihdr.writeUInt32BE(10, 12);
   ihdr[16] = 8;
   ihdr[17] = 2;
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ihdr]).toString('base64');
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ihdr]).toString(
+    'base64',
+  );
 })();
 
 /**
@@ -142,7 +146,9 @@ beforeAll(async () => {
 afterAll(async () => {
   vi.restoreAllMocks();
   const db = amb.deps.banco.db;
-  await db.execute(sql`DELETE FROM doc_user_sectors WHERE user_id IN (SELECT id FROM users WHERE username LIKE ${`${P}f%`})`);
+  await db.execute(
+    sql`DELETE FROM doc_user_sectors WHERE user_id IN (SELECT id FROM users WHERE username LIKE ${`${P}f%`})`,
+  );
   await db.delete(users).where(like(users.username, `${P}f%`));
   await db.delete(docDocumentCategories).where(like(docDocumentCategories.name, `${P}%`));
   await limparDocumentos(db, P);
@@ -158,11 +164,22 @@ afterAll(async () => {
 describe('seg2-01: erro de banco com valor de várias linhas não leva o valor ao log', () => {
   it('categoria duplicada com descrição de várias linhas: 500 com a mensagem do PHP, e nenhum pedaço da descrição no log', async () => {
     const nome = `${P}POPs`;
-    const primeira = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, { nome, descricao: '', icone: '', ordem: '1' });
+    const primeira = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, {
+      nome,
+      descricao: '',
+      icone: '',
+      ordem: '1',
+    });
     expect(primeira.statusCode, primeira.body).toBe(200);
     linhasDeLog.length = 0;
-    const descricao = 'Descrição da categoria\nPaciente Fictício 04, CPF 000.000.004-34\nDiagnóstico fictício X99';
-    const r = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, { nome, descricao, icone: '', ordem: '3' });
+    const descricao =
+      'Descrição da categoria\nPaciente Fictício 04, CPF 000.000.004-34\nDiagnóstico fictício X99';
+    const r = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, {
+      nome,
+      descricao,
+      icone: '',
+      ordem: '3',
+    });
     expect(r.statusCode).toBe(500);
     expect(r.json()).toMatchObject({ erro: 'gravacao' });
     const log = linhasDeLog.join('');
@@ -273,7 +290,8 @@ describe('carga2-02: o PDF conta as imagens do papel inteiro', () => {
     const db = amb.deps.banco.db;
     const a = await criarDocumento(db, { titulo: `${P}Nove A`, setor, origem: 'editor' });
     const b = await criarDocumento(db, { titulo: `${P}Nove B`, setor, origem: 'editor' });
-    for (const id of [a, b]) await db.execute(sql`UPDATE doc_documents SET content_html = ${fotoNoBanco(9)} WHERE id = ${id}`);
+    for (const id of [a, b])
+      await db.execute(sql`UPDATE doc_documents SET content_html = ${fotoNoBanco(9)} WHERE id = ${id}`);
     let soltar!: () => void;
     const segurar = new Promise<void>((ok) => (soltar = ok));
     const { spy, montados } = motorQueMonta(segurar);
@@ -324,7 +342,10 @@ describe('carga2-04: usuários do setor sem laço O(n×m) nem INSERT gigante', (
       INSERT INTO doc_user_sectors (user_id, sector_id)
       SELECT id, ${alvo} FROM users WHERE username LIKE ${`${P}f%`}`);
     const vinculados = (
-      await db.select({ id: docUserSectors.userId }).from(docUserSectors).where(eq(docUserSectors.sectorId, alvo))
+      await db
+        .select({ id: docUserSectors.userId })
+        .from(docUserSectors)
+        .where(eq(docUserSectors.sectorId, alvo))
     ).map((v) => v.id);
     expect(vinculados).toHaveLength(3000);
     // a lista: os 3 000 de hoje e 17 000 ids que não existem (contados como incluídos: PD24)
@@ -337,19 +358,25 @@ describe('carga2-04: usuários do setor sem laço O(n×m) nem INSERT gigante', (
     const spy = vi.spyOn(db, 'transaction').mockImplementation(((fn: (tx: unknown) => Promise<unknown>) =>
       transacao(async (tx) => {
         const inserir = tx.insert.bind(tx);
-        (tx as { insert: unknown }).insert = ((tabela: Parameters<typeof inserir>[0]) => {
-          const b = inserir(tabela);
-          const valores = b.values.bind(b);
-          (b as { values: unknown }).values = (v: unknown[]) => {
-            lotes.push(v.length);
-            return valores(v as never);
-          };
-          return b;
-        }) as typeof tx.insert;
+        Object.assign(tx, {
+          insert: (tabela: Parameters<typeof inserir>[0]) => {
+            const b = inserir(tabela);
+            const valores = b.values.bind(b);
+            Object.assign(b, {
+              values: (v: Parameters<typeof valores>[0]) => {
+                lotes.push(Array.isArray(v) ? v.length : 1);
+                return valores(v);
+              },
+            });
+            return b;
+          },
+        });
         return fn(tx);
       })) as typeof db.transaction);
     try {
-      const r = await pedir('tudo', 'PUT', `${DOC}/configuracao/setores/${alvo}/usuarios`, { usuarioIds: lista });
+      const r = await pedir('tudo', 'PUT', `${DOC}/configuracao/setores/${alvo}/usuarios`, {
+        usuarioIds: lista,
+      });
       expect(r.statusCode, r.body).toBe(200);
       expect(r.json()).toMatchObject({ incluidos: 17_000, removidos: 0 });
     } finally {
@@ -378,7 +405,12 @@ describe('carga2-04: usuários do setor sem laço O(n×m) nem INSERT gigante', (
 describe('carga2-05: PDFs prontos à espera de cliente lento têm teto no processo', () => {
   it('com um PDF de 32 MB preso no socket, o PDF de outra pessoa recebe 503; a conexão fechada solta o teto', async () => {
     const db = amb.deps.banco.db;
-    const id = await criarDocumento(db, { titulo: `${P}Entrega`, setor, origem: 'editor', conteudo: '<p>Texto</p>' });
+    const id = await criarDocumento(db, {
+      titulo: `${P}Entrega`,
+      setor,
+      origem: 'editor',
+      conteudo: '<p>Texto</p>',
+    });
     // 32 MB: mais do que os buffers do socket do loopback, para a resposta ficar no Node.
     const gerar = vi.spyOn(amb.app.motorPdf, 'gerar').mockResolvedValue({
       pdf: new Uint8Array(32 * MB),

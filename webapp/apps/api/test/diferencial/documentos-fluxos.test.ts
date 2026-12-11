@@ -19,7 +19,7 @@
  * ciência dada num lado e repetida no outro, nome de arquivo com caminho.
  * Dados fictícios; a pasta de uploads é temporária.
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, desc, eq, gt, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -275,7 +275,10 @@ async function auditoria(desde: number, ids: Record<string, number | null | unde
     .from(auditLog)
     .where(and(gt(auditLog.id, desde), eq(auditLog.module, 'documentos')))
     .orderBy(auditLog.id);
-  return linhas.map(({ id: _i, createdAt: _c, details, ...r }) => ({ ...r, details: trocarIds(details ?? '', ids) }));
+  return linhas.map(({ id: _i, createdAt: _c, details, ...r }) => ({
+    ...r,
+    details: trocarIds(details ?? '', ids),
+  }));
 }
 
 async function arquivoNoDisco(id: number): Promise<Buffer | null> {
@@ -285,6 +288,12 @@ async function arquivoNoDisco(id: number): Promise<Buffer | null> {
     .where(eq(docDocuments.id, id));
   if (!d?.p) return null;
   return readFile(join(raiz.uploads, 'documentos', 'hospital_1', d.p));
+}
+
+/** Arquivos da pasta do hospital 1 (sem os temporários ".envio-*" e ".saude-*"). */
+async function arquivosNaPasta(): Promise<string[]> {
+  const nomes = await readdir(join(raiz.uploads, 'documentos', 'hospital_1')).catch(() => []);
+  return nomes.filter((n) => !n.startsWith('.')).sort();
 }
 
 async function conferirGemeos(dPhp: number, dTs: number, contexto: string) {
@@ -417,6 +426,46 @@ describe('documento controlado com arquivo — PHP × app novo', () => {
       M.extensaoNaoPermitida('exe'),
       M.mimeNaoPermitido('application/x-dosexec'),
     ]);
+  });
+
+  it('título só com espaços e arquivo válido: o PHP deixa o arquivo órfão na pasta (PD26); o app novo não grava nada (fid-12)', async () => {
+    const campos = { ...base, titulo: '   ' };
+    const arquivo = { nome: 'Procedimento fictício.pdf', bytes: pdf('orfao') };
+    // cadastro
+    let antes = await arquivosNaPasta();
+    const p = await gravarNoPhp('a', campos, arquivo);
+    const depoisPhp = await arquivosNaPasta();
+    const t = await gravarNoTs('a', campos, arquivo);
+    const depoisTs = await arquivosNaPasta();
+    expect(p.avisos).toEqual([M.tituloObrigatorio]);
+    expect(t.avisos).toEqual(p.avisos);
+    expect(p.id).toBeNull();
+    expect(t.id).toBeNull();
+    const orfaos = depoisPhp.filter((n) => !antes.includes(n));
+    expect(orfaos, 'cadastro: o PHP grava o arquivo antes de olhar os erros').toHaveLength(1);
+    expect(orfaos[0]).toMatch(/^doc_[0-9a-f]{14}\.[0-9]{8}\.pdf$/);
+    const comLinha = await db()
+      .select({ id: docDocuments.id })
+      .from(docDocuments)
+      .where(eq(docDocuments.filePath, orfaos[0]!));
+    expect(comLinha, 'o arquivo do PHP fica sem linha no banco').toEqual([]);
+    expect(depoisTs, 'cadastro: o app novo não grava arquivo').toEqual(depoisPhp);
+    // edição
+    antes = await arquivosNaPasta();
+    const docPhp = await documento(dPhp);
+    const docTs = await documento(dTs);
+    const ep = await gravarNoPhp('a', campos, arquivo, dPhp);
+    const meio = await arquivosNaPasta();
+    const et = await gravarNoTs('a', campos, arquivo, dTs);
+    expect(ep.avisos).toEqual([M.tituloObrigatorio]);
+    expect(et.avisos).toEqual(ep.avisos);
+    expect(
+      meio.filter((n) => !antes.includes(n)),
+      'edição: órfão do PHP',
+    ).toHaveLength(1);
+    expect(await arquivosNaPasta(), 'edição: o app novo não grava arquivo').toEqual(meio);
+    expect(await documento(dPhp)).toEqual(docPhp);
+    expect(await documento(dTs)).toEqual(docTs);
   });
 
   it('edição sem mudança: nenhuma versão, nenhuma linha do tempo, "Documento atualizado com sucesso!"', async () => {
@@ -1167,8 +1216,12 @@ describe('gatilhos de versão (D59), campos que não geram versão e erros (D50,
   const ids = () => ({ php: { doc: dPhp }, ts: { doc: dTs } });
 
   beforeAll(async () => {
-    const [a] = await db().insert(intraLayouts).values({ name: `${P}pagina A`, kind: 'page' });
-    const [b] = await db().insert(intraLayouts).values({ name: `${P}pagina B`, kind: 'page' });
+    const [a] = await db()
+      .insert(intraLayouts)
+      .values({ name: `${P}pagina A`, kind: 'page' });
+    const [b] = await db()
+      .insert(intraLayouts)
+      .values({ name: `${P}pagina B`, kind: 'page' });
     const [c] = await db()
       .insert(intraLayouts)
       .values({ name: `${P}capa 2`, kind: 'cover', coverHtml: '<h2>{{titulo}}</h2>' });
@@ -1216,9 +1269,10 @@ describe('gatilhos de versão (D59), campos que não geram versão e erros (D50,
       ids(),
       [M.documentoAtualizado(novaVersao)],
     );
-    expect(aud.map((x) => x.details.endsWith(', new_version')), `${campo}: new_version na auditoria`).toEqual([
-      novaVersao,
-    ]);
+    expect(
+      aud.map((x) => x.details.endsWith(', new_version')),
+      `${campo}: new_version na auditoria`,
+    ).toEqual([novaVersao]);
     await conferirGemeos(dPhp, dTs, `${campo} → ${valor}`);
   }
 
@@ -1260,24 +1314,46 @@ describe('gatilhos de versão (D59), campos que não geram versão e erros (D50,
       ['controlado sem validade', { ...base, validade: '' }, undefined],
       ['validade inválida', { ...base, validade: '2027-13-45' }, undefined],
       ['editor sem texto', { ...base, conteudoHtml: '<p><br></p>' }, undefined],
-      ['não controlado sem arquivo', { ...base, controlado: '0', origem: 'upload', conteudoHtml: '' }, undefined],
+      [
+        'não controlado sem arquivo',
+        { ...base, controlado: '0', origem: 'upload', conteudoHtml: '' },
+        undefined,
+      ],
     ];
-    const antes = await db().select({ id: docDocuments.id }).from(docDocuments).where(like(docDocuments.title, `${P}%`));
+    const antes = await db()
+      .select({ id: docDocuments.id })
+      .from(docDocuments)
+      .where(like(docDocuments.title, `${P}%`));
     for (const [nome, campos, arquivo] of casos) {
       const p = await gravarNoPhp('a', campos, arquivo);
       const t = await gravarNoTs('a', campos, arquivo);
       expect(t.avisos, nome).toEqual(p.avisos);
       expect(p.id, `${nome}: o PHP não gravou`).toBeNull();
     }
-    const depois = await db().select({ id: docDocuments.id }).from(docDocuments).where(like(docDocuments.title, `${P}%`));
+    const depois = await db()
+      .select({ id: docDocuments.id })
+      .from(docDocuments)
+      .where(like(docDocuments.title, `${P}%`));
     expect(depois.length).toBe(antes.length);
   });
 
   it('erros de D66 com arquivo: vazio e HTML com nome .txt — mesmas mensagens', async () => {
-    const base: Campos = { ...atual, origem: 'upload', titulo: `${P}Erros de arquivo`, notasVersao: undefined };
+    const base: Campos = {
+      ...atual,
+      origem: 'upload',
+      titulo: `${P}Erros de arquivo`,
+      notasVersao: undefined,
+    };
     for (const [nome, arquivo] of [
       ['arquivo vazio', { nome: 'vazio.pdf', bytes: Buffer.alloc(0) }],
-      ['HTML com nome .txt', { nome: 'nota.txt', bytes: Buffer.from('<!doctype html><html><body>x</body></html>'), tipo: 'text/plain' }],
+      [
+        'HTML com nome .txt',
+        {
+          nome: 'nota.txt',
+          bytes: Buffer.from('<!doctype html><html><body>x</body></html>'),
+          tipo: 'text/plain',
+        },
+      ],
     ] as const) {
       const p = await gravarNoPhp('a', base, arquivo);
       const t = await gravarNoTs('a', base, arquivo);

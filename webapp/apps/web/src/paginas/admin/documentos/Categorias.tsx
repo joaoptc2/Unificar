@@ -14,6 +14,7 @@ import { Janela } from '../../../componentes/Janela';
 import { useChaveDoMenu } from '../../../menus';
 import { useTituloDaTela } from '../../../titulo';
 import { ouTraco } from '../../documentos/comum';
+import { useAlteracoesDaJanela } from './alteracoesDaJanela';
 import { SemPermissaoNaAba, usePainel } from './Painel';
 import { CHAVE_CONFIG } from './Setores';
 
@@ -37,13 +38,17 @@ export function AbaCategorias() {
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [removendo, setRemovendo] = useState<number | null>(null);
+  const alteracoes = useAlteracoesDaJanela();
 
   const lista = useQuery({
     queryKey: [...CHAVE_CONFIG, 'categorias'],
     queryFn: () => api.get('/documentos/configuracao/categorias', Documentos.ListaCategoriasConfigResposta),
     enabled: pode('categories.view'),
   });
-  const fechar = useCallback(() => setEdicao(null), []);
+  const fechar = useCallback(() => {
+    alteracoes.limpar();
+    setEdicao(null);
+  }, [alteracoes]);
 
   if (!pode('categories.view')) return <SemPermissaoNaAba />;
 
@@ -54,6 +59,11 @@ export function AbaCategorias() {
   async function salvar(e: FormEvent) {
     e.preventDefault();
     if (!edicao || salvando) return;
+    // web-07: outra pessoa entrou na tela depois de a janela abrir — não envia.
+    if (alteracoes.outraPessoa()) {
+      fechar();
+      return;
+    }
     setSalvando(true);
     setErro(null);
     // A ordem vai como foi digitada: o servidor aplica o sanitize_int() do PHP
@@ -74,6 +84,7 @@ export function AbaCategorias() {
               Documentos.MensagemResposta,
               corpo,
             );
+      alteracoes.limpar();
       setEdicao(null);
       avisarDocumentos('sucesso', r.mensagem);
       await depois();
@@ -100,6 +111,7 @@ export function AbaCategorias() {
 
   function abrir(c: Documentos.CategoriaDaConfiguracao | null) {
     setErro(null);
+    alteracoes.abrir();
     setEdicao(
       c
         ? {
@@ -259,7 +271,10 @@ export function AbaCategorias() {
                     className="form-control"
                     required
                     value={edicao.nome}
-                    onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })}
+                    onChange={(e) => {
+                      alteracoes.mexeu();
+                      setEdicao({ ...edicao, nome: e.target.value });
+                    }}
                     placeholder="POPs, Protocolos Clínicos..."
                   />
                 </div>
@@ -272,7 +287,10 @@ export function AbaCategorias() {
                     type="text"
                     className="form-control"
                     value={edicao.descricao}
-                    onChange={(e) => setEdicao({ ...edicao, descricao: e.target.value })}
+                    onChange={(e) => {
+                      alteracoes.mexeu();
+                      setEdicao({ ...edicao, descricao: e.target.value });
+                    }}
                   />
                 </div>
                 <div className="row g-3">
@@ -285,7 +303,10 @@ export function AbaCategorias() {
                       type="text"
                       className="form-control"
                       value={edicao.icone}
-                      onChange={(e) => setEdicao({ ...edicao, icone: e.target.value })}
+                      onChange={(e) => {
+                        alteracoes.mexeu();
+                        setEdicao({ ...edicao, icone: e.target.value });
+                      }}
                       placeholder="bi-list-check, bi-shield-check..."
                     />
                   </div>
@@ -299,7 +320,10 @@ export function AbaCategorias() {
                       className="form-control"
                       min={0}
                       value={edicao.ordem}
-                      onChange={(e) => setEdicao({ ...edicao, ordem: e.target.value })}
+                      onChange={(e) => {
+                        alteracoes.mexeu();
+                        setEdicao({ ...edicao, ordem: e.target.value });
+                      }}
                     />
                   </div>
                 </div>
@@ -312,7 +336,10 @@ export function AbaCategorias() {
                       id="cat-status"
                       className="form-select"
                       value={edicao.ativa ? '1' : '0'}
-                      onChange={(e) => setEdicao({ ...edicao, ativa: e.target.value === '1' })}
+                      onChange={(e) => {
+                        alteracoes.mexeu();
+                        setEdicao({ ...edicao, ativa: e.target.value === '1' });
+                      }}
                     >
                       <option value="1">Ativa</option>
                       <option value="0">Inativa</option>

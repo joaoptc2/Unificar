@@ -34,7 +34,7 @@ import { useChaveDoMenu } from '../../menus';
 import { registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, M, PaginaDeErroDoModulo, useDocumentos } from './comum';
-import { useConferirFoco } from './SeletorDeSetor';
+import { useConferirFoco, useSetorEmFoco } from './SeletorDeSetor';
 import { chaveDoDetalhe } from './Visualizacao';
 
 const D = Documentos;
@@ -50,6 +50,10 @@ const SUGESTOES_CATEGORIA = [
   'Certificações',
   'Outros',
 ];
+
+/** web-11: o arquivo escolhido não pode mais ser lido (movido, apagado, pendrive retirado). */
+const ARQUIVO_ILEGIVEL =
+  'Não foi possível ler o arquivo escolhido (ele pode ter sido movido ou apagado). Escolha o arquivo de novo.';
 
 /** fillSelect do doc-form.js: o desejado se estiver na lista; senão a reserva; senão o primeiro. */
 function escolher(lista: readonly string[], desejado: string, reserva: string): string {
@@ -168,6 +172,9 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
   const [notas, setNotas] = useState('');
   const [status, setStatus] = useState<string>(dados.podeAprovar ? 'approved' : 'pending_review');
   const [salvando, setSalvando] = useState(false);
+  // web-12: porcentagem do arquivo que já subiu (null = sem arquivo subindo).
+  const [progresso, setProgresso] = useState<number | null>(null);
+  const estadoDoEnvio = useRef<HTMLDivElement>(null);
   // Os editores nascem com a origem "editor" (initEditors) e não somem mais.
   const [editoresProntos, setEditoresProntos] = useState(origem === 'editor');
   const [configDosEditores, setConfigDosEditores] = useState(config0);
@@ -179,7 +186,30 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
   const envio = useRef<AbortController | null>(null);
   const config = configDo(layoutId);
 
-  useEffect(() => registrarAlteracoes(() => tocado.current || (conteudo.current?.sujo() ?? false)), []);
+  // web-08: o editor da capa também é preenchimento — mexer só nela conta
+  // como "algo por salvar" (a faixa de outra pessoa e o aviso ao sair da sessão).
+  useEffect(
+    () =>
+      registrarAlteracoes(
+        () => tocado.current || (conteudo.current?.sujo() ?? false) || (capa.current?.sujo() ?? false),
+      ),
+    [],
+  );
+
+  // fid-07: no PHP, trocar o "Setor em foco" com o formulário novo aberto
+  // desenha a página de novo com o setor novo pré-escolhido. Aqui o que foi
+  // digitado fica, e o campo Setor acompanha o foco — enquanto a pessoa não
+  // escolheu um setor ela mesma (aí a escolha dela vale).
+  const setorEscolhido = useRef(false);
+  const focoVisto = useRef(dados.setorPadraoId ?? 0);
+  const focoAtual = useSetorEmFoco().data?.setorId;
+  useEffect(() => {
+    if (editando || focoAtual === undefined || focoAtual === focoVisto.current) return;
+    focoVisto.current = focoAtual;
+    if (setorEscolhido.current) return;
+    if (focoAtual === 0) setSetorId('');
+    else if (dados.setores.some((x) => x.id === focoAtual)) setSetorId(String(focoAtual));
+  }, [focoAtual, editando, dados.setores]);
   // web-01: sair do formulário (Cancelar, Voltar, outro link) no meio do envio
   // cancela o envio, como o navegador faz com o POST do PHP: nada é gravado
   // se o servidor ainda não terminou, e a tela não é levada depois para o
@@ -233,7 +263,10 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
     }
     f.set('confidencialidade', confidencialidade);
     f.set('observacoes', observacoes);
-    f.set('origem', origem);
+    // fid-08: sem layout de página, o rádio "Escrever no sistema" sai
+    // desabilitado, e o navegador não envia campo desabilitado — o PHP lê a
+    // origem padrão ("upload"). O mesmo aqui: a mensagem é a do PHP.
+    if (temLayouts || origem !== 'editor') f.set('origem', origem);
     if (temLayouts) {
       f.set('layoutId', layoutId);
       f.set('fonte', fonte);
@@ -247,13 +280,51 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
     }
     if (editando) f.set('notasVersao', notas);
     if (!editando && controlado) f.set('status', status);
-    const escolhido = arquivo.current?.files?.[0];
-    if (origem === 'upload' && escolhido) f.set(D.CAMPO_ARQUIVO_DOCUMENTO, escolhido, escolhido.name);
+    const escolhido = origem === 'upload' ? arquivo.current?.files?.[0] : undefined;
+    if (escolhido) {
+      // web-11: o navegador guarda só a referência ao arquivo; se ele foi
+      // movido depois de escolhido, o envio falha como se fosse a rede (e
+      // repetir dá o mesmo). Lê um byte antes: sem leitura, a causa certa e o
+      // campo limpo para escolher de novo.
+      // (O Chromium não dá erro no pedaço de um arquivo que sumiu — devolve
+      // vazio — e passa a dizer tamanho 0: um byte pedido de um arquivo que
+      // não é vazio tem de vir; o "vazio" é lido inteiro, que no sumido falha.)
+      let legivel: boolean;
+      try {
+        legivel =
+          escolhido.size === 0
+            ? (await escolhido.arrayBuffer()).byteLength === 0
+            : (await escolhido.slice(0, 1).arrayBuffer()).byteLength === 1;
+      } catch {
+        legivel = false;
+      }
+      if (!legivel) {
+        if (arquivo.current) arquivo.current.value = '';
+        avisarDocumentos('erro', ARQUIVO_ILEGIVEL);
+        window.scrollTo(0, 0);
+        return;
+      }
+      f.set(D.CAMPO_ARQUIVO_DOCUMENTO, escolhido, escolhido.name);
+    }
 
     const controle = new AbortController();
     envio.current = controle;
-    const opcoes = { sinal: controle.signal };
+    const opcoes = {
+      sinal: controle.signal,
+      ...(escolhido
+        ? {
+            aoProgresso: (enviados: number, total: number) =>
+              setProgresso(Math.floor((enviados / total) * 100)),
+          }
+        : {}),
+    };
     setSalvando(true);
+    if (escolhido) {
+      setProgresso(0);
+      // O botão desabilitado perderia o foco para o <body>: o foco vai para o
+      // estado do envio, que o leitor de tela anuncia (WCAG 4.1.3).
+      requestAnimationFrame(() => estadoDoEnvio.current?.focus());
+    }
     try {
       const r = doc
         ? await api.formulario(
@@ -285,6 +356,7 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
       avisarDocumentos('erro', falha instanceof ErroDaApi ? falha.message : M.erroSalvarDocumento);
       window.scrollTo(0, 0);
       setSalvando(false);
+      setProgresso(null);
     }
   }
 
@@ -424,7 +496,10 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
                       id="doc-setor"
                       className="form-select"
                       value={setorId}
-                      onChange={(e) => mudou(setSetorId)(e.target.value)}
+                      onChange={(e) => {
+                        setorEscolhido.current = true;
+                        mudou(setSetorId)(e.target.value);
+                      }}
                     >
                       <option value="">— Sem setor —</option>
                       {dados.setores.map((s) => (
@@ -843,6 +918,24 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
             </section>
 
             <div className="d-flex flex-column gap-2">
+              {progresso !== null && (
+                <div
+                  ref={estadoDoEnvio}
+                  tabIndex={-1}
+                  role="status"
+                  className="small"
+                  data-testid="progresso-do-envio"
+                >
+                  <label className="d-block mb-1" htmlFor="doc-progresso-envio">
+                    {progresso < 100
+                      ? `Enviando o arquivo… ${progresso}% — não feche esta tela`
+                      : 'Arquivo enviado. Gravando o documento…'}
+                  </label>
+                  <progress id="doc-progresso-envio" className="w-100" max={100} value={progresso}>
+                    {progresso}%
+                  </progress>
+                </div>
+              )}
               <button type="submit" className="btn btn-primary" disabled={salvando}>
                 {salvando ? (
                   <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />

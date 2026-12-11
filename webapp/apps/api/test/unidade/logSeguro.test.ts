@@ -70,11 +70,14 @@ describe('serializarErro (log sem os dados da consulta)', () => {
   });
 
   it('erro do banco (mysql2) com mensagem de várias linhas: só a 1ª linha, sem literais, e o stack só com a pilha', () => {
-    const erro = Object.assign(new Error("Duplicate entry 'a' for key 'x'\nPaciente Ficticio 07, CPF 000.000.007-07"), {
-      code: 'ER_DUP_ENTRY',
-      errno: 1062,
-      sqlState: '23000',
-    });
+    const erro = Object.assign(
+      new Error("Duplicate entry 'a' for key 'x'\nPaciente Ficticio 07, CPF 000.000.007-07"),
+      {
+        code: 'ER_DUP_ENTRY',
+        errno: 1062,
+        sqlState: '23000',
+      },
+    );
     const s = serializarErro(erro);
     expect(s.message).toBe("Duplicate entry '?' for key '?'");
     expect(JSON.stringify(s)).not.toContain('Paciente');

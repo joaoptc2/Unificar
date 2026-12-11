@@ -50,9 +50,12 @@ export function UsuariosDoSetor() {
       <VoltarComAviso documentos tipo="erro" texto={M.setorNaoEncontrado} para="/admin/documentos/setores" />
     );
   }
+  // web-09: com a lista já na tela, um erro de uma busca nova (a sessão caiu)
+  // não a troca pela página de erro — a faixa da sessão explica, e as caixas
+  // marcadas ficam onde estavam.
+  if (consulta.data) return <Lista key={consulta.dataUpdatedAt} dados={consulta.data} />;
   if (consulta.isError) return <FalhaAoCarregar erro={consulta.error} />;
-  if (consulta.isPending) return <Carregando />;
-  return <Lista key={consulta.dataUpdatedAt} dados={consulta.data} />;
+  return <Carregando />;
 }
 
 function Lista({ dados }: { dados: Documentos.UsuariosDoSetorResposta }) {
@@ -114,18 +117,25 @@ function Lista({ dados }: { dados: Documentos.UsuariosDoSetorResposta }) {
     setSalvando(true);
     // A lista COMPLETA das caixas marcadas da tela (as escondidas pelo filtro continuam).
     const usuarioIds = dados.usuarios.filter((u) => marcados.has(u.id)).map((u) => u.id);
+    let gravou = false;
     try {
       const r = await api.put(
         `/documentos/configuracao/setores/${dados.setor.id}/usuarios`,
         Documentos.SalvarUsuariosDoSetorResposta,
         { usuarioIds },
       );
+      gravou = true;
       avisarDocumentos('sucesso', r.mensagem);
     } catch (falha) {
       avisarDocumentos('erro', falha instanceof ErroDaApi ? falha.message : M.erroGravarUsuariosDoSetor);
     } finally {
       setSalvando(false);
       window.scrollTo(0, 0);
+    }
+    // web-09: só depois de gravar a lista volta ao que está no banco. Com a
+    // gravação recusada (a sessão caiu, a rede caiu), as marcações ficam
+    // para o Salvar seguinte — a faixa promete que "continua aqui".
+    if (gravou) {
       await cliente.invalidateQueries({ queryKey: CHAVE_CONFIG });
       await cliente.invalidateQueries({ queryKey: ['documentos'] });
     }

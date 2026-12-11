@@ -1285,7 +1285,13 @@ e `fonts-wqy-zenhei`: sem elas, emoji e ideogramas saíam como quadradinhos
 no PDF do servidor (pdf2-06). Tetos do PDF no `webapp.env`: além de
 páginas, tamanho e megapixels, `PDF_ELEMENTOS_MAX` (25 000 elementos; o
 custo de memória do Chromium é por elemento, pdf2-01) e `PDF_POR_PESSOA`
-(uma pessoa nunca ocupa sozinha todas as vagas de geração, seg-09). A
+(uma pessoa nunca ocupa sozinha todas as vagas de geração, seg-09), e os
+três tetos de bytes da correção 2 dos Documentos (§18 de
+`webapp/docs/porte-documentos.md`): `PDF_PAPEL_MAX_MB` (12, o papel inteiro
+com as imagens embutidas), `PDF_MONTAGEM_MAX_MB` (16, a soma em montagem) e
+`PDF_ENTREGA_MAX_MB` (64, os PDFs prontos à espera de cliente lento) — o
+comentário do `OOMScoreAdjust` da unit diz por que subi-los tira a premissa
+de quem o OOM escolhe. A
 conferência de saúde do gerador tem vaga própria e não espera na fila dos
 usuários; se duas conferências se cruzarem (`pdf_ocupado`), o `publicar.sh`
 e o `smoke-test.sh` tentam de novo em vez de voltar a versão (pdf2-05).
@@ -1295,7 +1301,10 @@ Tetos dos Documentos no `webapp.env`: `DOCUMENTOS_ENVIOS_POR_PESSOA` (2),
 e downloads ao mesmo tempo (X14 de `webapp/docs/porte-documentos.md`) — e
 `DOCUMENTOS_CSV_POR_PESSOA` (1), `DOCUMENTOS_CSV_SIMULTANEOS` (2),
 `DOCUMENTOS_CSV_FILA` (6) e `DOCUMENTOS_CSV_ESPERA_MS` (10000) — exportações
-CSV ao mesmo tempo (achado carga-01, §17 da especificação). Um
+CSV ao mesmo tempo (achado carga-01, §17 da especificação). O
+`unificar-permissoes` não mexe nos temporários que o Node ainda escreve em
+`uploads/documentos` (`.envio-*.part`, `.saude-*.part`) e apaga os
+abandonados há mais de 2 h (achado carga2-03). Um
 `webapp.env` gerado antes dos Documentos não precisa deles: sem a linha, a
 API usa os mesmos valores (o arquivo nunca é reescrito; acrescente à mão só
 para mudar). O tamanho (50 MB por arquivo, 55 MB por envio) é o do PHP e não

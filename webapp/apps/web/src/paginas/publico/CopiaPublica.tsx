@@ -82,6 +82,7 @@ export function CopiaPublica() {
       src={`${PREFIXO_API}/publico/intranet/documento/pagina?${new URLSearchParams({ token }).toString()}`}
       titulo={`Documento: ${d.titulo}`}
       autoImprimir={imprimir}
+      rotuloImprimir="Salvar em PDF / Imprimir"
       barra={(imprimirAgora) => (
         <>
           <strong>{d.titulo}</strong>

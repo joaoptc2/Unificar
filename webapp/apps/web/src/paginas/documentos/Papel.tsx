@@ -22,6 +22,8 @@ import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { Espaco, PaginaDoPapel } from '../../componentes/PaginaDoPapel';
 
 const M = Documentos.MENSAGENS_DOCUMENTOS;
+/** O botão de impressão da barra do papel dos Documentos (o aviso da impressão o cita, web-13). */
+const ROTULO_IMPRIMIR = 'Imprimir / Salvar em PDF';
 
 export function PapelDocumento() {
   const id = Number(useParams().id);
@@ -110,6 +112,7 @@ function Conteudo({ id, versao, imprimir }: { id: number; versao: string; imprim
       src={src}
       titulo={`Documento: ${d.titulo}`}
       autoImprimir={autoImprimir}
+      rotuloImprimir={d.podeImprimir ? ROTULO_IMPRIMIR : null}
       barra={(imprimirAgora) => (
         <>
           <strong>{d.titulo}</strong> <span className="intra-versao">v{d.versao}</span>
@@ -124,7 +127,7 @@ function Conteudo({ id, versao, imprimir }: { id: number; versao: string; imprim
           {d.podeImprimir && (
             <>
               <button type="button" onClick={imprimirAgora}>
-                Imprimir / Salvar em PDF
+                {ROTULO_IMPRIMIR}
               </button>
               <button type="button" onClick={() => void baixarPdf()} disabled={baixando}>
                 {baixando ? 'Gerando PDF…' : 'Baixar PDF'}

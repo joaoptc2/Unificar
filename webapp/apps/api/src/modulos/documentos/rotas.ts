@@ -38,7 +38,13 @@ import {
 import { autenticado, pedidoDeNavegacao } from '../../contextos/autenticado';
 import { ipDoCliente } from '../../nucleo/auditoria';
 import { diasAte, hojeSaoPaulo } from '../../nucleo/datas';
-import { Lotado, PorChave, liberarNaEntrega, liberarNoFim, type Liberar } from '../../nucleo/documentos/carga';
+import {
+  Lotado,
+  PorChave,
+  liberarNaEntrega,
+  liberarNoFim,
+  type Liberar,
+} from '../../nucleo/documentos/carga';
 import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
 import { acharLayout, layoutsAtivosDoEditor, type LayoutDoEditor } from '../../nucleo/documentos/layouts';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';

@@ -22,7 +22,17 @@ export function AvisoDeSessao({ erro }: { erro: unknown }) {
   const cliente = useQueryClient();
   const navegar = useNavigate();
   const local = useLocation();
-  const tentarDeNovo = () => void cliente.refetchQueries({ queryKey: ['me'] });
+  const tentarDeNovo = () =>
+    void (async () => {
+      await cliente.refetchQueries({ queryKey: ['me'] });
+      // web-09: o que a tela pediu enquanto a sessão estava fora (e falhou)
+      // é buscado de novo junto — senão a tela continuava em "Sessão
+      // encerrada" mesmo com a sessão de volta.
+      await cliente.refetchQueries({
+        type: 'active',
+        predicate: (q) => q.queryKey[0] !== 'me' && q.state.status === 'error',
+      });
+    })();
 
   const irParaEntrada = () => {
     if (haAlteracoesNaoSalvas()) {

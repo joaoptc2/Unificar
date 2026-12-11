@@ -62,17 +62,87 @@ const SEM_CONEXAO = 'Sem conexão com o servidor. Verifique a rede e tente novam
 /** O envio foi cancelado por quem o fez (AbortController): a tela não mostra erro nem segue adiante. */
 export const ENVIO_CANCELADO = 'cancelado';
 
+/** Quanto do corpo já subiu (bytes enviados, total). */
+export type AoProgresso = (enviados: number, total: number) => void;
+
+/**
+ * web-12: o fetch não informa o progresso da SUBIDA; o XMLHttpRequest
+ * informa (upload.onprogress). Usado só no multipart com arquivo, para a
+ * tela mostrar a porcentagem de um envio de 50 MB numa rede lenta. Devolve
+ * uma Response como a do fetch, para o resto do caminho (o 403 do CSRF, o
+ * 401, os erros) ser o mesmo.
+ */
+function enviarComProgresso(
+  metodo: string,
+  url: string,
+  cabecalhos: Record<string, string>,
+  corpo: FormData,
+  aoProgresso: AoProgresso,
+  sinal?: AbortSignal,
+): Promise<Response> {
+  return new Promise((resolver, rejeitar) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(metodo, url);
+    xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(cabecalhos)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) aoProgresso(e.loaded, e.total);
+    };
+    const falhou = () => rejeitar(new Error('rede'));
+    xhr.onerror = falhou;
+    xhr.ontimeout = falhou;
+    xhr.onabort = () => rejeitar(new Error('cancelado'));
+    xhr.onload = () => {
+      if (xhr.status === 0) return falhou();
+      const h = new Headers();
+      for (const linha of xhr
+        .getAllResponseHeaders()
+        .trim()
+        .split(/[\r\n]+/)) {
+        const i = linha.indexOf(':');
+        if (i > 0) h.append(linha.slice(0, i).trim(), linha.slice(i + 1).trim());
+      }
+      const semCorpo = [204, 205, 304].includes(xhr.status);
+      resolver(new Response(semCorpo ? null : xhr.responseText, { status: xhr.status, headers: h }));
+    };
+    if (sinal) {
+      if (sinal.aborted) {
+        rejeitar(new Error('cancelado'));
+        return;
+      }
+      sinal.addEventListener('abort', () => xhr.abort(), { once: true });
+    }
+    xhr.send(corpo);
+  });
+}
+
 async function enviar(
   metodo: string,
   caminho: string,
   corpo?: unknown,
   sinal?: AbortSignal,
+  aoProgresso?: AoProgresso,
 ): Promise<Response> {
   const cabecalhos: Record<string, string> = { accept: 'application/json' };
   // FormData (multipart): o navegador põe o content-type com o boundary.
   const multipart = corpo instanceof FormData;
   if (corpo !== undefined && !multipart) cabecalhos['content-type'] = 'application/json';
   if (metodo !== 'GET' && tokenCsrf) cabecalhos['x-csrf-token'] = tokenCsrf;
+  if (multipart && aoProgresso) {
+    try {
+      return await enviarComProgresso(
+        metodo,
+        `${PREFIXO_API}${caminho}`,
+        cabecalhos,
+        corpo,
+        aoProgresso,
+        sinal,
+      );
+    } catch {
+      if (sinal?.aborted) throw new ErroDaApi(0, ENVIO_CANCELADO, 'Envio cancelado.');
+      throw new ErroDaApi(0, 'rede', SEM_CONEXAO);
+    }
+  }
   try {
     return await fetch(`${PREFIXO_API}${caminho}`, {
       method: metodo,
@@ -134,13 +204,14 @@ async function responder(
   caminho: string,
   corpo?: unknown,
   sinal?: AbortSignal,
+  aoProgresso?: AoProgresso,
 ): Promise<Response> {
-  let resposta = await enviar(metodo, caminho, corpo, sinal);
+  let resposta = await enviar(metodo, caminho, corpo, sinal, aoProgresso);
   if (resposta.status === 403 && metodo !== 'GET') {
     const erro = await erroDe(resposta.clone());
     // Repete UMA vez com o token renovado; um 403 de permissão sai como veio.
     if (erro.codigo === 'csrf' && (await renovarCsrf()))
-      resposta = await enviar(metodo, caminho, corpo, sinal);
+      resposta = await enviar(metodo, caminho, corpo, sinal, aoProgresso);
   }
   if (resposta.status === 401 && !caminho.startsWith('/auth/')) ao401();
   return resposta;
@@ -152,8 +223,9 @@ async function pedir<T>(
   esquema: z.ZodType<T>,
   corpo?: unknown,
   sinal?: AbortSignal,
+  aoProgresso?: AoProgresso,
 ): Promise<T> {
-  const resposta = await responder(metodo, caminho, corpo, sinal);
+  const resposta = await responder(metodo, caminho, corpo, sinal, aoProgresso);
   if (!resposta.ok) throw await erroDe(resposta);
   return esquema.parse(await resposta.json());
 }
@@ -181,15 +253,16 @@ export const api = {
   /**
    * Formulário multipart (layouts com imagens, documentos com arquivo): POST
    * para criar, PUT para gravar. Com `sinal`, o envio para quando a tela o
-   * cancela (web-01: sair do formulário no meio do envio).
+   * cancela (web-01: sair do formulário no meio do envio). Com
+   * `aoProgresso`, informa quanto do corpo já subiu (web-12).
    */
   formulario: <T>(
     metodo: 'POST' | 'PUT',
     caminho: string,
     esquema: z.ZodType<T>,
     dados: FormData,
-    opcoes: { sinal?: AbortSignal } = {},
-  ) => pedir(metodo, caminho, esquema, dados, opcoes.sinal),
+    opcoes: { sinal?: AbortSignal; aoProgresso?: AoProgresso } = {},
+  ) => pedir(metodo, caminho, esquema, dados, opcoes.sinal, opcoes.aoProgresso),
 
   /**
    * Baixa um arquivo (o PDF do servidor) e o entrega ao navegador como

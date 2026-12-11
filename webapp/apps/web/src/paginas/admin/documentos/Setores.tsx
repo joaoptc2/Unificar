@@ -20,6 +20,7 @@ import { Janela } from '../../../componentes/Janela';
 import { useChaveDoMenu } from '../../../menus';
 import { useTituloDaTela } from '../../../titulo';
 import { ouTraco } from '../../documentos/comum';
+import { useAlteracoesDaJanela } from './alteracoesDaJanela';
 import { SemPermissaoNaAba, usePainel } from './Painel';
 
 const M = Documentos.MENSAGENS_DOCUMENTOS;
@@ -42,13 +43,17 @@ export function AbaSetores() {
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [removendo, setRemovendo] = useState<number | null>(null);
+  const alteracoes = useAlteracoesDaJanela();
 
   const lista = useQuery({
     queryKey: [...CHAVE_CONFIG, 'setores'],
     queryFn: () => api.get('/documentos/configuracao/setores', Documentos.ListaSetoresConfigResposta),
     enabled: pode('sectors.view'),
   });
-  const fechar = useCallback(() => setEdicao(null), []);
+  const fechar = useCallback(() => {
+    alteracoes.limpar();
+    setEdicao(null);
+  }, [alteracoes]);
 
   if (!pode('sectors.view')) return <SemPermissaoNaAba />;
 
@@ -61,6 +66,11 @@ export function AbaSetores() {
   async function salvar(e: FormEvent) {
     e.preventDefault();
     if (!edicao || salvando) return;
+    // web-07: outra pessoa entrou na tela depois de a janela abrir — não envia.
+    if (alteracoes.outraPessoa()) {
+      fechar();
+      return;
+    }
     setSalvando(true);
     setErro(null);
     const corpo = {
@@ -78,6 +88,7 @@ export function AbaSetores() {
               Documentos.MensagemResposta,
               corpo,
             );
+      alteracoes.limpar();
       setEdicao(null);
       avisarDocumentos('sucesso', r.mensagem);
       await depois();
@@ -104,6 +115,7 @@ export function AbaSetores() {
 
   function abrir(s: Documentos.SetorDaConfiguracao | null) {
     setErro(null);
+    alteracoes.abrir();
     setEdicao(
       s
         ? { id: s.id, nome: s.nome, codigo: s.codigo ?? '', descricao: s.descricao ?? '', ativo: s.ativo }
@@ -288,7 +300,10 @@ export function AbaSetores() {
                     className="form-control"
                     required
                     value={edicao.nome}
-                    onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })}
+                    onChange={(e) => {
+                      alteracoes.mexeu();
+                      setEdicao({ ...edicao, nome: e.target.value });
+                    }}
                     placeholder="UTI Adulto, Centro Cirúrgico..."
                   />
                 </div>
@@ -302,7 +317,10 @@ export function AbaSetores() {
                       type="text"
                       className="form-control"
                       value={edicao.codigo}
-                      onChange={(e) => setEdicao({ ...edicao, codigo: e.target.value })}
+                      onChange={(e) => {
+                        alteracoes.mexeu();
+                        setEdicao({ ...edicao, codigo: e.target.value });
+                      }}
                       placeholder="UTI, CC, PS..."
                     />
                   </div>
@@ -315,7 +333,10 @@ export function AbaSetores() {
                       type="text"
                       className="form-control"
                       value={edicao.descricao}
-                      onChange={(e) => setEdicao({ ...edicao, descricao: e.target.value })}
+                      onChange={(e) => {
+                        alteracoes.mexeu();
+                        setEdicao({ ...edicao, descricao: e.target.value });
+                      }}
                     />
                   </div>
                 </div>
@@ -328,7 +349,10 @@ export function AbaSetores() {
                       id="sec-status"
                       className="form-select"
                       value={edicao.ativo ? '1' : '0'}
-                      onChange={(e) => setEdicao({ ...edicao, ativo: e.target.value === '1' })}
+                      onChange={(e) => {
+                        alteracoes.mexeu();
+                        setEdicao({ ...edicao, ativo: e.target.value === '1' });
+                      }}
                     >
                       <option value="1">Ativo</option>
                       <option value="0">Inativo</option>

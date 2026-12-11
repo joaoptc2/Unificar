@@ -59,7 +59,8 @@ function cortar(texto: string, teto: number): string {
  * literais entre aspas.
  */
 function mensagemLimpa(e: Error & Record<string, unknown>, deBanco: boolean): string {
-  if (typeof e.query === 'string' && 'params' in e) return cortar(`Failed query: ${e.query}`, TETO_MENSAGEM_NO_LOG);
+  if (typeof e.query === 'string' && 'params' in e)
+    return cortar(`Failed query: ${e.query}`, TETO_MENSAGEM_NO_LOG);
   if (!deBanco) return cortar(e.message, TETO_MENSAGEM_NO_LOG);
   const semLiterais = e.message.replace(LITERAL, "'?'");
   const fim = semLiterais.indexOf('\n');

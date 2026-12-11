@@ -353,7 +353,10 @@ describe('carga2-03: o unificar-permissoes não mexe nos temporários que o Node
       mkdirSync(bin, { recursive: true });
       mkdirSync(docs, { recursive: true });
       for (const cmd of ['chown', 'chmod']) {
-        writeFileSync(join(bin, cmd), `#!/bin/sh\nfor a in "$@"; do echo "${cmd} $a"; done >> "${tmp}/registro"\n`);
+        writeFileSync(
+          join(bin, cmd),
+          `#!/bin/sh\nfor a in "$@"; do echo "${cmd} $a"; done >> "${tmp}/registro"\n`,
+        );
         chmodSync(join(bin, cmd), 0o755);
       }
       writeFileSync(join(docs, 'doc_1.pdf'), 'x');

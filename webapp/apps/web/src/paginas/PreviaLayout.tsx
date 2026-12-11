@@ -73,6 +73,7 @@ function Conteudo({ id, origem }: { id: number; origem: 'intranet' | 'admin' }) 
     <PaginaDoPapel
       src={src}
       titulo={`Pré-visualização do layout ${resumo.data.nome}`}
+      rotuloImprimir="Testar impressão/PDF"
       barra={(imprimir) => (
         <>
           <strong>Pré-visualização do layout: {resumo.data.nome}</strong>

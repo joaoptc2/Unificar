@@ -5,6 +5,7 @@
  * definitivo. O link() é trocado por um que recusa, como o kernel recusaria.
  */
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import type * as fsPromises from 'node:fs/promises';
 import { link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gravarArquivo } from '../../src/modulos/documentos/arquivos';
 
 vi.mock('node:fs/promises', async (original) => {
-  const fs = await original<typeof import('node:fs/promises')>();
+  const fs = await original<typeof fsPromises>();
   return { ...fs, link: vi.fn(fs.link) };
 });
 

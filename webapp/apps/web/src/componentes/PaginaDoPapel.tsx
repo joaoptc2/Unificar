@@ -5,7 +5,8 @@
  * aqui, e não dentro do papel, porque a CSP do app não aceita os onclick
  * embutidos do PHP; o visual e as ações são os mesmos.
  *
- * "Salvar em PDF / Imprimir" chama print() do iframe: o navegador imprime
+ * O botão de impressão ("Salvar em PDF / Imprimir" na Intranet, "Imprimir /
+ * Salvar em PDF" nos Documentos) chama print() do iframe: o navegador imprime
  * o documento com o @page dele, depois de o script do papel ter rodado
  * (cabeçalho/rodapé promovidos, R65). Ctrl+P nesta tela faz o mesmo — sem
  * isso, sairia a moldura com o papel cortado. Pelo menu do navegador (que o
@@ -20,12 +21,20 @@ export function PaginaDoPapel({
   src,
   titulo,
   autoImprimir = false,
+  rotuloImprimir,
   barra,
 }: {
   src: string;
   /** Nome acessível do quadro do documento. */
   titulo: string;
   autoImprimir?: boolean;
+  /**
+   * O rótulo do botão de impressão da barra (a Intranet e os Documentos não
+   * usam o mesmo), citado no aviso da impressão pelo menu do navegador; null
+   * quando a pessoa não tem o botão (sem a permissão de exportar) — o aviso
+   * cita só o Ctrl+P, que não depende dela (web-13).
+   */
+  rotuloImprimir: string | null;
   barra: (imprimir: () => void) => ReactNode;
 }) {
   const quadro = useRef<HTMLIFrameElement>(null);
@@ -74,13 +83,19 @@ export function PaginaDoPapel({
       </div>
       <iframe ref={quadro} className="papel-quadro" src={src} title={titulo} onLoad={carregou} />
       <div className="papel-aviso-impressao" data-teste="aviso-impressao">
-        <p>
-          <strong>
-            Para imprimir ou salvar em PDF este documento, use o botão “Salvar em PDF / Imprimir” da barra do
-            documento
-          </strong>{' '}
-          (ou Ctrl+P na tela do documento).
-        </p>
+        {rotuloImprimir ? (
+          <p>
+            <strong>
+              Para imprimir ou salvar em PDF este documento, use o botão “{rotuloImprimir}” da barra do
+              documento
+            </strong>{' '}
+            (ou Ctrl+P na tela do documento).
+          </p>
+        ) : (
+          <p>
+            <strong>Para imprimir ou salvar em PDF este documento, use Ctrl+P na tela do documento.</strong>
+          </p>
+        )}
         <p>Pelo menu do navegador sai só esta moldura: o documento ficaria cortado na primeira folha.</p>
       </div>
     </div>
