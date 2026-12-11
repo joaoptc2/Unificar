@@ -118,6 +118,20 @@ navegador aberto:
 pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
 ```
 
+**A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
+`DB_USER` (root, no contêiner). Com `E2E_API_DB_USER` (e
+`E2E_API_DB_PASSWORD`), só a API passa a usar essa conta, lendo as contas
+pela visão `unificar_webapp_contas` (`DB_CONTAS_PELA_VISAO=1`, como no VPS);
+o `e2e/preparar.ts` e os apoios continuam com o `DB_USER` para semear. Crie a
+conta com os GRANT de `deploy/vps/mariadb/webapp-privilegios.txt` (o SQL sai
+de `webapp_sql_privilegios`, em `deploy/vps/lib/webapp.sh`) e o e2e inteiro
+mostra se falta privilégio a alguma tela — foi assim que a lista de
+Documentos foi levantada e conferida (`docs/porte-documentos.md`, §16.1):
+
+```bash
+E2E_API_DB_USER=unificar_webapp_e2e E2E_API_DB_PASSWORD=... pnpm e2e
+```
+
 ### Medição do PDF do servidor
 
 Com a API de pé (de preferência o build de produção), o script cria
@@ -177,6 +191,16 @@ Chromium do PDF com o sandbox ligado (perfil AppArmor). O Nginx encaminha
 `/app/` para `127.0.0.1:3000` (o bloco está em `docs/arquitetura.md`, §8). A
 API recusa subir com configuração inválida (APP_URL sem https em produção,
 SESSION_SECRET curto ou de exemplo, PDF sem sandbox, etc.).
+
+Conferências só pelo loopback (404 vindo de fora, e o Nginx também as nega
+pelo domínio), usadas pelo `publicar.sh` e pelo `smoke-test.sh`:
+`/app/api/healthz` (a API de pé), `/app/api/healthz/pdf` (abre o Chromium com
+o sandbox e gera uma página) e `/app/api/healthz/documentos` (cria e apaga um
+temporário `.saude-*.part` em `uploads/documentos` e em cada
+`hospital_<id>`: `{"ok":true,"pastas":N}`, ou 503 com
+`{"ok":false,"erro":"sem_pasta"|"sem_gravacao","pasta":"documentos/hospital_N"}`
+— a pasta é dividida com o PHP-FPM por um grupo comum, `docs/porte-documentos.md`
+§16.2).
 
 ## Estrutura
 

@@ -1194,7 +1194,7 @@ conferir_webapp_isolamento() {
     local h
     for h in "$RAIZ/uploads/documentos" "$RAIZ"/uploads/documentos/hospital_*; do
         if como_webapp touch "$h/.teste-$$" 2>/dev/null; then
-            como_webapp rm -f "$h/.teste-$$"
+            rm -f "$h/.teste-$$"
             ok "o usuário do Node grava em ${h#"$RAIZ"/} (grupo $GRUPO_DOCUMENTOS, 3770)"
         else
             aviso "o usuário do Node não grava em ${h#"$RAIZ"/}"; rc=1

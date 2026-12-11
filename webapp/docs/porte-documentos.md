@@ -1227,6 +1227,10 @@ herdarem o grupo), arquivos com leitura de grupo (o PHP grava 0644 pelo
 servindo `/uploads/documentos/`. Nenhum dos dois lados apaga arquivo de
 documento (D72), então não há risco de um apagar o do outro.
 
+Feito na etapa Publicar com uma diferença: 3770 em vez de 2770 (o sticky
+impede um usuário de apagar ou renomear o arquivo do outro, além do D72) e
+um grupo só dos dois (`unificar-documentos`), §16.2.
+
 ### 6.6 Privilégios do banco planejados (para a etapa Publicar)
 
 Hoje `deploy/vps/mariadb/webapp-privilegios.txt` lista as tabelas `doc_*` do
@@ -1240,6 +1244,11 @@ SELECT, INSERT, UPDATE, DELETE; `doc_sectors` SELECT, INSERT, UPDATE;
 `doc_user_sectors` SELECT, INSERT, DELETE; `doc_indicators` SELECT(sector_id,
 deleted_at); `doc_hospitals` como está; `notifications` SELECT, UPDATE(read_at),
 DELETE.
+
+Feito na etapa Publicar, mais estreito que o planejado: por coluna, com a
+lista levantada pelo próprio MariaDB (§16.1). Sem UPDATE de `hospital_id`,
+`is_controlled`, `created_by` e `created_at` em `doc_documents`, sem a
+leitura do IP da ciência e do link das notificações.
 
 ---
 
@@ -1487,16 +1496,11 @@ pública de teste de §7.5. Nenhum foi corrigido nesta etapa.
   (§3.4) e os testes do servidor na etapa API (§13); as telas, o `externo` do
   menu e os e2e do roteiro na etapa Web (§14); a interoperação pela tela, o
   roteiro no ambiente de testes, a paridade da impressão e as medições na
-  etapa Integrar (§15). Falta publicar.
-- **Privilégios do usuário do Node** (§6.6): as rotas existem, mas
-  `deploy/vps/mariadb/webapp-privilegios.txt` continua com `doc_*` e
-  `notifications` sem privilégio — a etapa Publicar concede (com o
-  `apps/api/test/integracao/usuario-do-banco.test.ts`, que hoje confere que
-  `SELECT title FROM doc_documents` é recusado, passando a conferir os
-  privilégios novos).
-- **Publicar**: o disco compartilhado (§6.5), os privilégios (§6.6), os
-  tetos novos no `webapp.env` e o `client_max_body_size` (72 MB, já cobre os
-  55 MB) — conferir no ensaio local.
+  etapa Integrar (§15); a publicação (opcional, como a do piloto) na etapa
+  Publicar (§16), ensaiada localmente. Falta medir no VPS (abaixo) e a
+  virada dos endereços antigos (§5.3), que é decisão do dono.
+- **Privilégios do usuário do Node**: concedidos por coluna (§16.1).
+- **Disco, tetos e Nginx**: feitos (§16.2 a §16.4).
 - **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (descarte de parte, §6.1).
 - **Corrigir no PHP e no app novo juntos** (decisão do dono): PD2, PD5, PD7,
   PD9, PD11, PD15, PD16, PD18 — e PD1, PD3, PD4, PD6, PD8 e PD20 no PHP, que
@@ -1506,7 +1510,7 @@ pública de teste de §7.5. Nenhum foi corrigido nesta etapa.
   etapa Integrar (§15.5): o processo da API ficou entre 160 e 330 MB em todas
   as medições (o maior pico com 10 CSV de 5 000 linhas ao mesmo tempo).
   Repetir no VPS com `apps/api/scripts/medir-documentos.mjs` antes de abrir
-  para todos.
+  para todos, com o `MemoryMax` da unit (`deploy/vps`, §16.6).
 - **Notificações**: o link gravado pelo cron não aparece nem no PHP nem no app
   novo (D117); levar a pessoa ao documento pela notificação é melhoria a
   combinar com o dono, nos dois lados.
@@ -1717,7 +1721,7 @@ Os três rodam com o PHP local (8.3) e com o da produção
   de §7.1) e os e2e do roteiro (§7.6): feitos na etapa Web (§14).
 - **Interoperação pela tela** (§7.4): feita na etapa Integrar (§15).
 - **Publicar**: privilégios (§6.6, §12), disco (§6.5), tetos no
-  `webapp.env`.
+  `webapp.env` — feitos na etapa Publicar (§16).
 
 ---
 
@@ -1810,7 +1814,8 @@ pasta temporária do e2e (`UPLOADS_DIR`), nunca para `uploads/` do repositório.
   diferença (§15.4).
 - **Cron e e-mails** continuam no PHP (§5.1, §5.2).
 - **Publicar**: privilégios do usuário do Node em `doc_*` e `notifications`
-  (§6.6), disco (§6.5), tetos no `webapp.env`.
+  (§6.6), disco (§6.5), tetos no `webapp.env` — feitos na etapa Publicar
+  (§16).
 - **Corrigir junto nos dois lados** (decisão do dono): os PD de §11 marcados
   "paridade", agora também o PD19.
 
@@ -2045,8 +2050,268 @@ do roteiro no ambiente de testes (§15.3), **P** = `documentos-impressao`
 ### 15.9 O que fica para as próximas etapas
 
 - **Publicar** (§6.5, §6.6, §12): privilégios do usuário do Node em `doc_*` e
-  `notifications`, o disco compartilhado de uploads, os tetos no
-  `webapp.env`, a troca dos endereços antigos no Nginx (§5.3) e as medições
-  de §15.5 repetidas no VPS.
+  `notifications`, o disco compartilhado de uploads e os tetos no
+  `webapp.env` — feitos na etapa Publicar (§16); a troca dos endereços
+  antigos no Nginx (§5.3) e as medições de §15.5 repetidas no VPS ficam
+  (§16.7).
 - **Corrigir junto nos dois lados** (decisão do dono): os PD de §11 marcados
   "paridade"; PD20 no PHP.
+
+---
+
+## 16. Publicação no VPS (etapa Publicar)
+
+A etapa Publicar (11/12/2026) estendeu a publicação **opcional** do app novo
+(`WEBAPP_PUBLICAR=1`, `deploy/vps/README.md` §20) aos Documentos parte 1. Com
+o app desligado nada muda; ligado, o PHP continua igual — só a pasta
+`uploads/documentos` passa a ser dividida com o Node (§16.2) e o pool do
+PHP-FPM ganha um grupo. Nenhuma tabela legada foi alterada; nenhum arquivo
+do PHP foi mexido. Nenhum defeito novo do PHP apareceu (§11 não mudou).
+
+### 16.1 Privilégios do banco, por coluna
+
+`deploy/vps/mariadb/webapp-privilegios.txt` concede às tabelas da parte 1
+**só as colunas** que a API lê ou grava — mais estreito que o planejado em
+§6.6. A lista não foi escrita à mão a partir do código: saiu do próprio
+MariaDB.
+
+1. **Oráculo**: o e2e inteiro (114 testes, banco novo) rodou com a API —
+   só a API — num usuário de banco com todos os privilégios e lendo as contas
+   pela visão, como no VPS (`E2E_API_DB_USER`, `DB_CONTAS_PELA_VISAO=1`), e o
+   `general_log` gravando os comandos desse usuário: 12 810 comandos, 176
+   formas (o comando com os valores trocados por `?`).
+2. **Repetição**: cada forma foi repetida, com os valores do log, por um
+   usuário que começava só com a lista antiga, numa transação desfeita no fim
+   (`ROLLBACK`); a cada recusa (1142 tabela, 1143 coluna), ele ganhava
+   exatamente o privilégio que a mensagem do MariaDB pedia, e repetia. 165
+   formas passaram; as outras 11 deram erro que não é de privilégio (chave
+   duplicada ou chave estrangeira: o comando repetido fora de ordem).
+3. **Minimização**: cada coluna acrescentada foi tirada de novo, uma a uma,
+   repetindo tudo. Saíram `doc_indicators.id` e `doc_user_sectors.id` da
+   leitura.
+4. **Testes de integração**: os comandos de `documentos-rotas.test.ts`
+   (63 testes) foram capturados e repetidos contra a lista. Só faltou o que é
+   dos próprios testes (semear e limpar: `DELETE` em `doc_documents` e
+   `doc_sectors`, `INSERT` em `notifications`, `SELECT` de linha inteira) —
+   o código de `src/modulos/documentos` não faz `select()` de linha inteira.
+5. **Conferência**: o e2e inteiro de novo, agora com a API num usuário com
+   os GRANT da lista (113 passaram; o DOC-03 falhou por uma corrida do teste,
+   não do banco — §16.6 — e passou 3 vezes seguidas depois da correção); e,
+   no ensaio, o e2e com o usuário de produção atrás do Nginx (§16.5).
+
+O que fica de fora, de propósito:
+
+| Tabela                         | Fica de fora                                                                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `doc_documents`                | DELETE (exclusão lógica, D72); UPDATE de `id`, `hospital_id`, `is_controlled`, `created_by`, `created_at`         |
+| `doc_document_versions`        | DELETE; gravar o `id` (o `INSERT ... ON DUPLICATE KEY UPDATE` não o cita)                                         |
+| `doc_document_history`         | UPDATE, DELETE; a leitura de `from_status` e `to_status` (gravados como no PHP, D100; a tela não os mostra)       |
+| `doc_document_acknowledgments` | UPDATE, DELETE; a leitura de `ip_address` (gravado como no PHP, nunca lido pelo Node)                             |
+| `doc_document_categories`      | UPDATE de `id` e `created_at`; a leitura de `created_at`                                                          |
+| `doc_sectors`                  | DELETE (exclusão lógica); UPDATE de `id`, `hospital_id`, `created_at`; a leitura de `created_at`, `updated_at`    |
+| `doc_user_sectors`             | UPDATE; a leitura de `id` e `created_at`                                                                          |
+| `doc_indicators`               | tudo menos a leitura de `sector_id` e `deleted_at` (a contagem da aba Setores, D104)                              |
+| `notifications`                | INSERT (quem cria é o cron do PHP, §5.2); a leitura de `link` (D117); UPDATE de qualquer coluna além de `read_at` |
+
+Duas regras do MariaDB que a lista respeita: o `INSERT` do Drizzle cita
+todas as colunas do schema (as sem valor vão como `DEFAULT`), então o
+INSERT de cada tabela lista todas; e o `INSERT ... ON DUPLICATE KEY UPDATE`
+das versões (D60) pede UPDATE em todas as colunas do INSERT. Uma coluna nova
+que uma migração do PHP acrescente fica fora do alcance do Node até entrar no
+schema e na lista — o INSERT não quebra, porque cita só as do schema.
+
+Testes que seguram a lista (`pnpm test`):
+`apps/api/test/integracao/usuario-do-banco.test.ts` cria um usuário
+descartável com os GRANT do arquivo e roda o fluxo inteiro de um documento
+com ele (categoria, setor e usuários do setor criados e editados, envio
+controlado com PDF, versão 2 com outro arquivo, download do atual e da
+versão 1, enviar/devolver/enviar/aprovar/marcar revisado, ciência,
+visualização, listas, CSV, setor em foco, documento do editor com o papel,
+notificações lidas, contadas e removidas, as remoções), confere no banco e
+no disco, e que o banco recusa o que ficou de fora (15 comandos, entre eles
+ler o IP da ciência e o link das notificações, excluir documento, reescrever
+a linha do tempo, trocar a unidade do documento); confere também que cada
+coluna citada existe na tabela do schema, sem repetição, e a política (só
+por coluna nos Documentos, sem DELETE onde a exclusão é lógica). Tirar o
+UPDATE de `doc_document_versions` da lista faz o fluxo falhar ("Erro ao
+atualizar documento.", 500) — conferido.
+
+### 16.2 A pasta dos arquivos
+
+O PHP-FPM (usuário `unificar`) e o Node (`unificar-webapp`) leem e gravam a
+mesma `uploads/documentos/hospital_<id>/` (§6.3). Como ficou:
+
+- **Grupo só dos dois**: `unificar-documentos` (`GRUPO_DOCUMENTOS`), criado
+  pela etapa `webapp` do `provisionar.sh` com os dois usuários e mais
+  ninguém. O `www-data` (Nginx) não entra: ele continua sem atravessar a
+  pasta, e o Nginx continua negando `/uploads/documentos/`. Os processos do
+  pool do FPM só ganham o grupo quando são criados de novo: se o usuário do
+  PHP acabou de entrar no grupo, o provisionar faz `reload` do FPM.
+- **Modos** (`permissoes.sh`, a cada publicação): pastas
+  `unificar:unificar-documentos` **3770**, arquivos 0640, nada para os
+  outros. O setgid faz arquivo e pasta novos herdarem o grupo; o sticky
+  impede um usuário de apagar ou renomear o arquivo do outro (nenhum dos dois
+  apaga arquivo de documento, D72; os temporários `.envio-*` e `.saude-*` do
+  Node são dele). O Node grava 0640, com o grupo da pasta: o PHP lê pelo
+  grupo. O PHP grava 0644 (o `umask` 022 do FPM) e, quando o
+  `move_uploaded_file` renomeia o temporário em vez de copiar, o arquivo
+  fica com o grupo do próprio PHP (`unificar`, o que o ensaio mostrou): o
+  Node lê esse pelo "outros" do 0644, que ninguém de fora alcança, porque as
+  pastas não dão nada aos outros. A cada publicação, o `permissoes.sh` deixa
+  todos 0640 `unificar:unificar-documentos`. Um `umask` mais fechado no FPM
+  (027) faria o Node não ler o arquivo recebido pelo PHP até a próxima
+  publicação — o smoke test acusa ("arquivo que o Node não lê").
+- **App desligado**: a pasta volta a 0750/0640 `unificar:unificar`, e o
+  `permissoes.sh` tira o setgid e o sticky que tinham ficado.
+- **Unit**: `ReadWritePaths` só com `uploads/layouts` e `uploads/documentos`;
+  o resto do disco é só leitura para o Node (`ProtectSystem=strict`). O
+  `UMask=0022` da unit continua (o dos layouts); a API cria a pasta da
+  unidade com 0770 mais o setgid e o sticky da pasta-mãe, qualquer que seja o
+  `umask` (`criarPastaDaUnidade`, em `arquivos.ts`, com teste em
+  `test/unidade/pasta-documentos.test.ts`).
+- **A pasta de unidade criada pelo PHP**: o `save_upload` cria
+  `hospital_<id>` com `mkdir($dest_dir, 0755, true)`
+  (`M/includes/security.php:125`); dentro de uma pasta com setgid ela nasce
+  2755 — o grupo certo, mas sem gravação para o grupo, e o Node não grava
+  ali. Não é defeito do PHP (sozinho, ele grava como sempre) e o PHP não
+  muda. Três defesas: o provisionar já cria em 3770, como o usuário do PHP,
+  a pasta de cada unidade (`doc_hospitals` não excluídas e a
+  `default_hospital_id`; `webapp_pastas_unidades`); o `permissoes.sh` acerta
+  a pasta a cada publicação; e a conferência abaixo reprova enquanto houver
+  uma assim. O ensaio faz exatamente isso (`hospital_99` criada como o PHP
+  cria: reprovada; depois do `permissoes.sh`: aprovada).
+
+### 16.3 Conferência da pasta: `/app/api/healthz/documentos`
+
+Só pelo loopback (404 de fora; o Nginx também nega pelo domínio): a API cria
+e apaga um temporário `.saude-<hex>.part` em `uploads/documentos` e em cada
+`hospital_<id>` e responde `{"ok":true,"pastas":N}`, ou 503 com
+`{"ok":false,"erro":"sem_pasta"|"sem_gravacao","pasta":"documentos/hospital_N"}`
+(sem caminho absoluto, sem nome de arquivo). O `publicar.sh` (passo 7b) a
+exige junto com o `/healthz` e a do PDF — se falhar, volta a versão anterior
+—, e o `smoke-test.sh --app-porta` também. Pega o que só apareceria no
+primeiro envio de alguém: grupo, setgid, `ReadWritePaths` ou a pasta criada
+pelo PHP (§16.2). Uma versão anterior aos Documentos (404 sem `"ok"`) passa
+com aviso, para a volta de versão funcionar.
+
+### 16.4 Nginx e tetos
+
+- **Corpo**: dentro do `location ^~ /app/` (72 MB, a Intranet), um
+  `location /app/api/documentos/` com **1 MB** (o `bodyLimit` padrão do
+  Fastify, o de todas as rotas do módulo menos as duas de gravação) e, dentro
+  dele, só para `POST /app/api/documentos/documentos` e `PUT
+.../documentos/<id>`, **55 MB** (o `post_max_size` do PHP e o
+  `bytesMaxPedido` da API, X7). Prefixo comum, não `^~`: as negações de
+  arquivo oculto e de `.map` de fora continuam valendo.
+- **413 em JSON**: acima de 55 MB o Nginx responde o mesmo corpo que a API
+  daria (`{"erro":"grande","mensagem":"O envio passa do limite de 55 MB."}`,
+  `M.pedidoGrande`), com `no-store`, e a tela mostra a mensagem.
+- `apps/api/test/unidade/implantacao.test.ts` lê o
+  `unificar-app.conf` e as rotas de verdade do módulo e falha se: o 55m não
+  for o `bytesMaxPedido`; uma rota do módulo aceitar mais de 1 MB fora das
+  duas; as rotas com vaga de envio não forem exatamente as duas da regra (ou
+  outra rota casar com ela); o texto do 413 mudar de um lado só; o bloco
+  aninhado perder o `error_page 502 504` (no Nginx, um `error_page` no bloco
+  de dentro apaga os herdados) ou virar `^~`.
+- **Tetos** no `webapp.env`: `DOCUMENTOS_ENVIOS_POR_PESSOA` (2),
+  `DOCUMENTOS_ENVIOS_MAX` (6), `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (4), X14. Um
+  `webapp.env` antigo não precisa deles (os padrões são os mesmos).
+- **SMTP**: nenhum. O Node não envia e-mail na parte 1 (§5.1); o cron e os
+  e-mails continuam no PHP (§5.2). O teste confere que o modelo do
+  `webapp.env` não tem chave de SMTP.
+- **Smoke** (`deploy/vps/smoke-test.sh --app`): a tela
+  `/app/documentos/controlados`; 401 em JSON com `no-store` nas rotas da API
+  sem sessão (inclusive os dois downloads); o 413 em JSON acima de 55 MB;
+  2 MB passam na rota de envio (chega ao Node) e são recusados (413) na
+  configuração; `/uploads/documentos/` negado; com `--raiz`, o grupo, o 3770,
+  pastas do grupo, com setgid e gravação para ele e nada para os outros,
+  arquivos que o Node e o PHP leem (pelo grupo ou pelo "outros" de um 0644),
+  o Node grava em cada pasta e o `www-data` não lista. O arquivo que o PHP
+  acabou de receber (0644, às vezes com o grupo do PHP, §16.2) é o normal
+  entre duas publicações e não reprova — o ensaio reprovou um assim nas duas
+  primeiras rodadas, e a conferência foi corrigida (§16.5).
+
+### 16.5 Ensaio local
+
+`deploy/vps/ensaio/ensaio-local.sh` (Nginx 18080/18443 e PHP-FPM 8.3 do
+ensaio, o Node na imitação da caixa da unit — raiz só leitura menos os
+`ReadWritePaths`, `setpriv --init-groups` —, MariaDB e Redis locais), banco
+recriado do zero:
+
+- `subir --recriar-banco`, `validar` e `webapp`: `nginx -t` dos modelos de
+  produção com o app desligado e ligado, `php-fpm -t`, `systemd-analyze
+verify` das units de produção (inclusive `unificar-webapp.service`, com os
+  dois `ReadWritePaths`; `systemd-analyze security` 3.2), `nginx -t` e
+  `systemd-analyze verify` do próprio ensaio e `shellcheck` sem avisos. O
+  `webapp` criou o grupo `unificar-documentos` com os dois usuários,
+  recarregou o FPM do ensaio (os processos do pool passaram a ter o gid do
+  grupo, conferido em `/proc/<pid>/status`, e o Node também), aplicou o
+  `permissoes.sh` (`uploads/documentos` e `hospital_1` 3770
+  `unificar:unificar-documentos`), construiu a versão e subiu o Node na caixa
+  (`/app/api/healthz/documentos` → `{"ok":true,"pastas":2}`).
+- `webapp-testar`, terceira rodada (a final): o e2e inteiro contra
+  `https://portal.ensaio.test:18443/app/` com o usuário de banco de produção
+  (os GRANT de §16.1) — **109 passaram, 5 pulados** (os 3 de sempre no modo
+  externo e 2 que mexem direto no banco local do teste: as notificações do
+  cron do PHP e o D11 do piloto); o sandbox do Chromium; o
+  `smoke-test.sh --app --app-porta --raiz` com **182 conferências, TUDO
+  CERTO**; o isolamento (o Node grava em `uploads/layouts`,
+  `uploads/documentos` e `hospital_1` e em nenhuma outra pasta, o `www-data`
+  não atravessa `uploads/documentos`, o banco recusa o IP da ciência, o link
+  das notificações, `DELETE` em `doc_documents`, `UPDATE` na linha do tempo,
+  trocar a unidade e as fórmulas dos indicadores); a pasta criada pelo PHP
+  (`hospital_99` em 2755: `/healthz/documentos` reprova com
+  `sem_gravacao`; depois do `permissoes.sh`, 3770 e `{"ok":true,"pastas":3}`);
+  o `X-Forwarded-For` forjado; o canal sem rastro.
+- O que as duas primeiras rodadas acharam (só no ensaio, nada no app):
+  (1) a conferência de modos do smoke reprovava o arquivo que o PHP acabou
+  de receber — 0644 e, porque o `move_uploaded_file` renomeou o temporário,
+  com o grupo `unificar` — e as iscas do próprio smoke; a regra passou a
+  olhar o que importa (pasta do grupo, com setgid e gravação do grupo,
+  fechada a outros; arquivo legível pelos dois) e foi conferida com
+  arquivos plantados: 0644 do PHP e 0640 do Node passam; 0640 com o grupo do
+  PHP (o Node não leria) e uma pasta 2755 reprovam. (2) A conferência de
+  isolamento apagava o temporário como o usuário do Node, e o `rm` do
+  contêiner (um invólucro do ambiente) não roda para outro usuário: o
+  arquivo ficava; passou a apagar como root.
+- No fim: `parar` e `limpar` (pasta do ensaio e usuários do banco do
+  ensaio removidos), o banco apagado e o grupo `unificar-documentos` do
+  contêiner removido.
+
+### 16.6 Testes novos desta etapa
+
+- `apps/api/test/integracao/usuario-do-banco.test.ts`: o fluxo inteiro com
+  os GRANT de produção, as recusas, as colunas contra o schema e a política
+  (§16.1).
+- `apps/api/test/unidade/implantacao.test.ts`: Nginx × rotas da API
+  (§16.4), a conferência da pasta no `publicar.sh`, no smoke e no Nginx, o
+  `webapp_conferir_documentos` contra um servidor falso (ok, 503, 404 da
+  versão antiga, 404 com `"ok"`), o `ReadWritePaths` da unit e as chaves do
+  modelo do `webapp.env`.
+- `apps/api/test/unidade/pasta-documentos.test.ts`: a pasta da unidade com
+  0770 apesar do `umask` 022, 3770 herdado da mãe, pasta existente
+  intocada; a conferência sem pasta e com 3 pastas, sem deixar temporário.
+- `apps/api/test/integracao/documentos-rotas.test.ts`: `/healthz/documentos`
+  200 com `no-store` e sem rastro; 404 de fora do loopback.
+- `apps/web/playwright.config.ts`: `E2E_API_DB_USER` (a API do e2e com o
+  usuário de produção; README do `webapp/`).
+- `apps/web/e2e/documentos-listas.spec.ts`: o DOC-03 lia a lista logo que
+  aparecia a primeira linha; com o `keepPreviousData` da tela, a lista da
+  busca anterior ainda estava lá (o mesmo SQL levou 6 ms com os dois
+  usuários de banco: corrida do teste, não do banco). Agora espera a lista
+  certa (`expect.poll`).
+
+### 16.7 O que fica
+
+- **Medir no VPS** (§12, §15.5): `apps/api/scripts/medir-documentos.mjs`
+  contra o `MemoryMax` da unit (`WEBAPP_MEMORIA_MAX`, 1,5 GB) antes de abrir
+  para todos.
+- **A virada** (§5.3): o redirecionamento dos endereços antigos do PHP para
+  o app novo no Nginx é decisão do dono e não foi feito (como no piloto).
+- **Unidade nova cadastrada depois da publicação**: a pasta dela nasce pelo
+  PHP com 0755 (§16.2) até o próximo `unificar-permissoes`/publicação; a
+  conferência acusa. Rodar `sudo unificar-permissoes` depois de cadastrar uma
+  unidade.
+- **Temporários de um envio interrompido** (`.envio-*.part`, se o processo
+  morrer no meio): ficam na pasta, sem nome de arquivo enviado; apagar à mão.
+- **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (§6.1).

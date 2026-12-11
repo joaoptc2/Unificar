@@ -122,12 +122,9 @@ test('DOC-03: colunas, situações, filtros de validade e status, busca e CSV ba
   // Ordem: validade crescente (D22). Com poll: a lista mostra as linhas
   // anteriores (keepPreviousData) até a resposta da busca chegar — sem ele, o
   // teste lia a lista sem filtro quando a resposta demorava um pouco mais.
-  await expect.poll(() => titulosDaLista(page)).toEqual([
-    SEMEADOS.plano,
-    SEMEADOS.alvara,
-    SEMEADOS.pop,
-    SEMEADOS.protocolo,
-  ]);
+  await expect
+    .poll(() => titulosDaLista(page))
+    .toEqual([SEMEADOS.plano, SEMEADOS.alvara, SEMEADOS.pop, SEMEADOS.protocolo]);
   const linhaPlano = tabela.locator('tbody tr').filter({ hasText: SEMEADOS.plano });
   await expect(linhaPlano.locator('td[data-rotulo="Situação"]')).toHaveText('Vencido há 9 dias');
   await expect(linhaPlano.locator('td[data-rotulo="Status"]')).toHaveText('Vencido');

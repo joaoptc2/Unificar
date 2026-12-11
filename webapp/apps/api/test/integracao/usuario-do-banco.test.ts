@@ -153,7 +153,8 @@ describe('a lista de privilégios do Node', () => {
       if (l.origem !== 'drizzle' || l.privilegios === '-') continue;
       for (const [op, cols] of Object.entries(porOperacao(l.privilegios))) {
         if (cols === 'tabela') continue;
-        for (const c of cols) expect(colunasDoSchema.get(l.tabela)?.has(c), `${l.tabela} ${op}(${c})`).toBe(true);
+        for (const c of cols)
+          expect(colunasDoSchema.get(l.tabela)?.has(c), `${l.tabela} ${op}(${c})`).toBe(true);
         expect(new Set(cols).size, `${l.tabela} ${op}: coluna repetida`).toBe(cols.length);
       }
     }
@@ -171,7 +172,8 @@ describe('a lista de privilégios do Node', () => {
     for (const t of ['doc_document_history', 'doc_document_acknowledgments'])
       expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined();
     const updDoc = daLista.get('doc_documents')!.UPDATE as string[];
-    for (const c of ['id', 'hospital_id', 'is_controlled', 'created_by', 'created_at']) expect(updDoc).not.toContain(c);
+    for (const c of ['id', 'hospital_id', 'is_controlled', 'created_by', 'created_at'])
+      expect(updDoc).not.toContain(c);
     expect(daLista.get('doc_document_acknowledgments')!.SELECT).not.toContain('ip_address');
     expect(daLista.get('notifications')).toEqual({
       SELECT: ['id', 'user_id', 'module', 'type', 'title', 'message', 'read_at', 'created_at'],
@@ -288,7 +290,10 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         ['UPDATE doc_documents SET is_controlled = 0 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['UPDATE doc_documents SET created_by = NULL WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['UPDATE doc_sectors SET hospital_id = 2 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
-        ["INSERT INTO notifications (user_id, module, type, title) VALUES (0, 'documentos', 'x', 'x')", 'ER_TABLEACCESS_DENIED_ERROR'],
+        [
+          "INSERT INTO notifications (user_id, module, type, title) VALUES (0, 'documentos', 'x', 'x')",
+          'ER_TABLEACCESS_DENIED_ERROR',
+        ],
       ] as const) {
         await expect(conexao.query(comando), comando).rejects.toMatchObject({ code: codigo });
       }
@@ -476,9 +481,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ${BANCO} AND table_name = 'doc_documents'`,
     )) as unknown as [{ n: number }[]];
     if (Number(m[0]!.n) === 0) return; // instalação sem o módulo Documentos
-    const [ativo] = (await db.execute(sql`SELECT active FROM modules WHERE slug = 'documentos'`)) as unknown as [
-      { active: number }[],
-    ];
+    const [ativo] = (await db.execute(
+      sql`SELECT active FROM modules WHERE slug = 'documentos'`,
+    )) as unknown as [{ active: number }[]];
     const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
     if (estavaAtivo !== true) await definirModuloAtivo(db, 'documentos', true);
     try {
@@ -492,7 +497,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         corpo?: unknown,
         esperado = 200,
       ) => {
-        const multi = corpo instanceof Object && 'payload' in (corpo as object) && 'headers' in (corpo as object);
+        const multi =
+          corpo instanceof Object && 'payload' in (corpo as object) && 'headers' in (corpo as object);
         const r = await restrito.app.inject({
           method,
           url,
@@ -528,7 +534,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         descricao: 'x',
         ativo: true,
       });
-      const us = await pedir('PUT', `${DOC}/configuracao/setores/${setor.id}/usuarios`, { usuarioIds: [adminId] });
+      const us = await pedir('PUT', `${DOC}/configuracao/setores/${setor.id}/usuarios`, {
+        usuarioIds: [adminId],
+      });
       expect(us.json()).toMatchObject({ incluidos: 1, removidos: 0 });
       await pedir('GET', `${DOC}/configuracao/setores`);
       await pedir('GET', `${DOC}/configuracao/setores/${setor.id}/usuarios`);
@@ -546,7 +554,11 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       };
       const arquivo = (nome: string, bytes: Buffer, tipo: string) =>
         multipart(campos, { arquivo: { nome, tipo, bytes } });
-      const criado = await pedir('POST', `${DOC}/documentos`, arquivo('Contrato.pdf', PDF, 'application/pdf'));
+      const criado = await pedir(
+        'POST',
+        `${DOC}/documentos`,
+        arquivo('Contrato.pdf', PDF, 'application/pdf'),
+      );
       const id = criado.json<{ id: number }>().id;
       const novo = Buffer.from('Texto ficticio da versao 2.\n');
       const editado = await pedir('PUT', `${DOC}/documentos/${id}`, {
@@ -565,7 +577,13 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       await pedir('GET', `${DOC}/documentos/${id}/formulario`);
 
       // fluxo, revisão e ciência
-      for (const acao of ['enviar-para-revisao', 'devolver', 'enviar-para-revisao', 'aprovar', 'marcar-revisado'])
+      for (const acao of [
+        'enviar-para-revisao',
+        'devolver',
+        'enviar-para-revisao',
+        'aprovar',
+        'marcar-revisado',
+      ])
         await pedir('POST', `${DOC}/documentos/${id}/${acao}`);
       expect((await pedir('POST', `${DOC}/documentos/${id}/ciencia`)).json()).toMatchObject({ mensagem: M.cienciaRegistrada }); // prettier-ignore
       const visto = await pedir('GET', `${DOC}/documentos/${id}`);

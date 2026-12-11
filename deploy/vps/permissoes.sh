@@ -219,8 +219,11 @@ fi
 #     nascerem com o grupo, quem quer que grave; o sticky impede que um lado
 #     apague ou renomeie o que é do outro (nenhum dos dois apaga arquivo de
 #     documento, D72 — só o Node apaga o temporário DELE, .envio-*.part);
-#   - arquivos 0640: o PHP grava 0644 (umask do FPM) e o Node 0640; aqui
-#     todos viram 0640 do unificar, legíveis pelo grupo;
+#   - arquivos 0640: o Node grava 0640 (com o grupo da pasta); o PHP, 0644
+#     (umask 022 do FPM), e o move_uploaded_file, quando renomeia o
+#     temporário, deixa o grupo do próprio PHP — o Node lê esse pelo
+#     "outros" do 0644, que ninguém de fora alcança (as pastas não dão nada
+#     aos outros). Aqui todos viram 0640 unificar:<grupo>;
 #   - "outros" sem nada: o www-data não atravessa a pasta (segunda tranca,
 #     além do "deny all" do Nginx em /uploads/documentos/).
 # O Node não ganha mais nada: storage/, as outras pastas privadas e o resto

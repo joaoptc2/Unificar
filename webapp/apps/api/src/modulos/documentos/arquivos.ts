@@ -75,8 +75,7 @@ export async function criarPastaDaUnidade(pasta: string): Promise<void> {
 }
 
 export type ConferenciaDasPastas =
-  | { ok: true; pastas: number }
-  | { ok: false; erro: 'sem_pasta' | 'sem_gravacao'; pasta?: string };
+  { ok: true; pastas: number } | { ok: false; erro: 'sem_pasta' | 'sem_gravacao'; pasta?: string };
 
 /**
  * A API consegue gravar onde os arquivos dos documentos vão? Cria e apaga um

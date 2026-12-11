@@ -612,8 +612,19 @@ if [[ $APP -eq 1 ]]; then
         d=$RAIZ/uploads/documentos
         info=$(stat -c '%G %a' "$d")
         if [[ $info == "$GRUPO_DOCUMENTOS 3770" ]]; then ok "uploads/documentos: grupo $GRUPO_DOCUMENTOS, 3770"; else falha "uploads/documentos: '$info' (esperado '$GRUPO_DOCUMENTOS 3770': sudo unificar-permissoes)"; fi
-        ruins=$(find "$d" \( -perm /o=rwx -o -not -group "$GRUPO_DOCUMENTOS" \) -print 2>/dev/null | head -5)
-        if [[ -z $ruins ]]; then ok "nada em uploads/documentos aberto a outros ou fora do grupo"; else falha "em uploads/documentos, aberto a outros ou fora do grupo: $(tr '\n' ' ' <<<"$ruins")"; fi
+        # Pastas: do grupo, com setgid e gravação para ele, nada para os
+        # outros (uma criada pelo mkdir 0755 do PHP reprova aqui). Arquivos:
+        # o Node e o PHP têm de ler — pelo grupo, ou pelo "outros" de um 0644.
+        # Entre duas publicações, o arquivo que o PHP recebe é assim: o
+        # move_uploaded_file renomeia o temporário (fica com o grupo do PHP)
+        # ou o copia (pega o grupo da pasta), e dá 0644 (umask 022 do FPM);
+        # ninguém de fora chega a ele (as pastas não dão nada aos outros) e o
+        # unificar-permissoes o deixa 0640 do grupo. As iscas deste script
+        # (seção 5), gravadas pelo root, ficam de fora.
+        ruins=$(find "$d" \( \( -type d \( -perm /o=rwx -o -not -group "$GRUPO_DOCUMENTOS" -o -not -perm -2070 \) \) \
+            -o \( -type f -not \( -group "$GRUPO_DOCUMENTOS" -perm -g=r \) -not -perm -o=r \) \) -print 2>/dev/null |
+            grep -vxF -f <(printf '%s\n' "${ISCAS[@]}" "$TMP/nenhuma") | head -5 || true)
+        if [[ -z $ruins ]]; then ok "pastas de uploads/documentos fechadas a outros e graváveis pelo grupo; arquivos legíveis pelos dois"; else falha "em uploads/documentos, pasta sem o grupo, o setgid ou a gravação do grupo, ou aberta a outros; ou arquivo que o Node não lê: $(tr '\n' ' ' <<<"$ruins") (sudo unificar-permissoes)"; fi
         if id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
             for h in "$d" "$d"/hospital_*; do
                 [[ -d $h ]] || continue

@@ -156,7 +156,10 @@ describe('Nginx do app novo (deploy/vps/nginx/unificar-app.conf)', () => {
 describe('Nginx × API dos Documentos (porte da parte 1)', () => {
   const conf = ler('nginx/unificar-app.conf');
   const envio = /location ~ (\^\/app\/api\/documentos\/\S+) \{([\s\S]*?)\n {8}\}/.exec(conf)!;
-  const resto = conf.slice(conf.indexOf('location /app/api/documentos/ {'), conf.indexOf('location ~ ^/app/api/documentos/'));
+  const resto = conf.slice(
+    conf.indexOf('location /app/api/documentos/ {'),
+    conf.indexOf('location ~ ^/app/api/documentos/'),
+  );
   const mb = (trecho: string) => Number(/client_max_body_size (\d+)m;/.exec(trecho)?.[1]) * 1024 * 1024;
   const reEnvio = new RegExp(envio[1]!);
 
@@ -168,7 +171,7 @@ describe('Nginx × API dos Documentos (porte da parte 1)', () => {
       ...documentos,
       rotas: (async (app, opcoes) => {
         app.addHook('onRoute', (r) => {
-          rotas.push(r as RouteOptions);
+          rotas.push(r);
         });
         await documentos.rotas!(app, opcoes);
       }) as typeof documentos.rotas,
@@ -218,7 +221,10 @@ describe('Nginx × API dos Documentos (porte da parte 1)', () => {
     expect(envio[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
     const nomeado = conf.slice(conf.indexOf('location @unificar_documentos_grande {'));
     const corpo = /return 413 '([^']+)';/.exec(nomeado)?.[1];
-    expect(JSON.parse(corpo!)).toEqual({ erro: 'grande', mensagem: Documentos.MENSAGENS_DOCUMENTOS.pedidoGrande });
+    expect(JSON.parse(corpo!)).toEqual({
+      erro: 'grande',
+      mensagem: Documentos.MENSAGENS_DOCUMENTOS.pedidoGrande,
+    });
     expect(nomeado.slice(0, nomeado.indexOf('}'))).toMatch(/Strict-Transport-Security[\s\S]*no-store/);
   });
 
@@ -233,7 +239,9 @@ describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () 
     expect(ler('publicar.sh')).toContain(
       'webapp_conferir_documentos "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/documentos"',
     );
-    expect(ler('nginx/unificar-app.conf')).toMatch(/location = \/app\/api\/healthz\/documentos \{\s*return 404;/);
+    expect(ler('nginx/unificar-app.conf')).toMatch(
+      /location = \/app\/api\/healthz\/documentos \{\s*return 404;/,
+    );
     expect(ler('smoke-test.sh')).toContain('/app/api/healthz/documentos');
   });
 
@@ -280,14 +288,18 @@ describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () 
 describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', () => {
   it('grava só em uploads/layouts e uploads/documentos', () => {
     const unit = ler('systemd/unificar-webapp.service');
-    expect(unit.match(/^ReadWritePaths=.*$/gm)).toEqual(['ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@']);
+    expect(unit.match(/^ReadWritePaths=.*$/gm)).toEqual([
+      'ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@',
+    ]);
     expect(unit).toMatch(/^ProtectSystem=strict$/m);
   });
 
   it('o modelo do webapp.env leva os tetos de envio dos Documentos e nenhum SMTP (o Node não envia e-mail)', () => {
     const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
     expect(Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA)).toBeGreaterThan(0);
-    expect(Number(env.DOCUMENTOS_ENVIOS_MAX)).toBeGreaterThanOrEqual(Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA));
+    expect(Number(env.DOCUMENTOS_ENVIOS_MAX)).toBeGreaterThanOrEqual(
+      Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA),
+    );
     expect(Number(env.DOCUMENTOS_DOWNLOADS_POR_PESSOA)).toBeGreaterThan(0);
     expect(Object.keys(env).filter((k) => /SMTP|MAIL/.test(k))).toEqual([]);
   });

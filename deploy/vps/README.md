@@ -1036,8 +1036,23 @@ Ligado ou desligado, **nenhuma regra do PHP muda**: o Node só recebe
  (Node + Chromium do PDF)                 │
    │  usuário unificar-webapp             │
    ├── MariaDB: usuário unificar_webapp (só as tabelas da lista) ─┤ mesmo banco
+   ├── uploads/layouts e uploads/documentos ──────────────────────┤ mesmas pastas
    └── Redis 127.0.0.1:6379, com senha (sessões)
 ```
+
+Desde o porte da parte 1 dos **Documentos** (`webapp/docs/porte-documentos.md`,
+§16), o app novo atende também `/app/documentos` (controlados, não
+controlados, configuração e notificações) — com o PHP de Documentos no ar,
+lendo e gravando as mesmas linhas e os mesmos arquivos. O que isso pede do
+VPS, e só isso: privilégios por coluna nas tabelas `doc_*` e em
+`notifications`; a pasta `uploads/documentos` dividida com o PHP-FPM por um
+grupo próprio; os limites de corpo de `/app/api/documentos/` no Nginx iguais
+aos da API; e a conferência dessa pasta no `publicar.sh` e no smoke test.
+Continuam no PHP, sem mudança: os indicadores e o resto da parte 2, o
+dashboard e o **cron** dos Documentos (`cron.php --module=documentos`, no
+`unificar-cron.timer`: avisos de validade e o único e-mail do módulo, sobre
+as mesmas tabelas). O Node **não envia e-mail** (§5.1 da especificação: o
+PHP também não envia nas transições), então não há SMTP no `webapp.env`.
 
 ### Decisão: o build roda NO SERVIDOR
 
@@ -1082,7 +1097,8 @@ do `publicar.sh`.
 | `/etc/nginx/snippets/unificar-app.conf` | root | o proxy de `/app/` |
 | `/etc/redis/unificar.conf` | root:redis 0640 | Redis só local, com a senha |
 | `/etc/apparmor.d/unificar-chromium` | root | perfil do sandbox do Chromium |
-| `/srv/unificar/portal/uploads/layouts` | `unificar:unificar-webapp` 0775 | a ÚNICA pasta em que o Node grava (as imagens dos layouts, as mesmas do PHP) |
+| `/srv/unificar/portal/uploads/layouts` | `unificar:unificar-webapp` 0775 | uma das DUAS pastas em que o Node grava (as imagens dos layouts, as mesmas do PHP) |
+| `/srv/unificar/portal/uploads/documentos` | `unificar:unificar-documentos` 3770 (pastas), 0640 (arquivos) | a outra: os arquivos dos Documentos, os mesmos do PHP (grupo só dos dois usuários; o `www-data` não atravessa) |
 
 ### Ligar
 
@@ -1090,7 +1106,9 @@ do `publicar.sh`.
 # 1. No /etc/unificar/unificar.env:  WEBAPP_PUBLICAR=1  (o resto tem padrão)
 sudoedit /etc/unificar/unificar.env
 # 2. Instalar o que o Node precisa e regravar Nginx, sudoers e scripts
-#    (pastas: aplica o grupo do Node em uploads/layouts)
+#    (pastas: aplica o grupo do Node em uploads/layouts e o grupo
+#    unificar-documentos em uploads/documentos; a primeira vez recarrega o
+#    PHP-FPM, para o pool entrar no grupo)
 sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp,nginx,scripts,sudoers,pastas
 # 3. Guardar o /etc/unificar/webapp.env (gerado agora) no cofre de senhas.
 #    Conferir APP_NAME e, se o portal usa Moodle, o bloco MOODLE_* (e rodar
@@ -1112,8 +1130,9 @@ A etapa `webapp` do `provisionar.sh`, na ordem:
 | AppArmor | o perfil `unificar-chromium` (`userns` só para o headless shell; ver abaixo) |
 | `webapp.env` | gerado UMA vez, com `SESSION_SECRET`, a senha do MariaDB e a do Redis aleatórias (`openssl rand -hex`); depois, nunca reescrito |
 | Redis | `/etc/redis/unificar.conf` + `include` no fim do `redis.conf`; confere PONG com a senha e que nada escuta fora do loopback |
-| banco | usuário `unificar_webapp@localhost` (`MAX_USER_CONNECTIONS 20`) com `REVOKE ALL` e um `GRANT` por linha de `mariadb/webapp-privilegios.txt` |
-| pastas | `/srv/unificar/webapp/*` do deploy; `unificar-permissoes` (grupo do Node em `uploads/layouts`) |
+| banco | usuário `unificar_webapp@localhost` (`MAX_USER_CONNECTIONS 20`) com `REVOKE ALL` e um `GRANT` por linha de `mariadb/webapp-privilegios.txt` (nos Documentos, por coluna) |
+| grupo dos Documentos | `unificar-documentos` (`GRUPO_DOCUMENTOS` do `.env`), com o usuário do PHP e o do Node e mais ninguém (`webapp_grupo_documentos` do `lib/webapp.sh`); se o do PHP acabou de entrar, `systemctl reload php8.4-fpm` (os processos do pool só ganham o grupo quando são criados de novo) |
+| pastas | `/srv/unificar/webapp/*` do deploy; `unificar-permissoes` (grupo do Node em `uploads/layouts`, grupo comum em `uploads/documentos`); `uploads/documentos/hospital_<id>` de cada unidade já em 3770 (`webapp_pastas_unidades`: as de `doc_hospitals` e a `default_hospital_id`) |
 | unit | `unificar-webapp.service` + `systemd-analyze verify`; sobe se já houver versão publicada e espera o `/healthz` |
 
 ### Fontes verificáveis
@@ -1139,7 +1158,10 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
 
 - usuário `unificar-webapp`; `EnvironmentFile=/etc/unificar/webapp.env` (o
   systemd lê como root; o processo não lê o arquivo);
-- `ProtectSystem=strict` com `ReadWritePaths` **só** em `uploads/layouts`;
+- `ProtectSystem=strict` com `ReadWritePaths` **só** em `uploads/layouts` e
+  `uploads/documentos` (as duas pastas que o PHP também grava; o grupo
+  `unificar-documentos` vem do `/etc/group`, que o systemd aplica ao
+  usuário da unit);
   `ProtectHome`, `PrivateTmp` (o perfil temporário do Chromium),
   `PrivateDevices`, `NoNewPrivileges`, nenhuma capability, `ProtectKernel*`,
   `ProtectProc=invisible`, `RestrictSUIDSGID`, `LockPersonality`;
@@ -1172,12 +1194,49 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
 — `users` (SELECT; INSERT só para o 1º login pelo Moodle, por coluna; UPDATE
 só de `last_login_at`), a visão `unificar_webapp_contas` (abaixo),
 `login_attempts` (SELECT, INSERT, DELETE), `audit_log` (só INSERT), as da
-Intranet, e o resto só leitura. As tabelas `doc_*` dos Documentos já estão
-no schema (porte em andamento, `webapp/docs/porte-documentos.md`), mas sem
-privilégio (`-`), menos duas lidas só para contar, **só nas colunas usadas**
-(`doc_documents.layout_id`, `doc_hospitals.is_active/deleted_at`). Fora da
-lista, o Node não enxerga nada: RH, enfermagem, o conteúdo dos documentos e
-a leitura da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
+Intranet, as dos Documentos parte 1 **por coluna** (abaixo), e o resto só
+leitura. Fora da lista, o Node não enxerga nada: RH, enfermagem, indicadores
+e a leitura da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
+
+**Documentos (parte 1): por coluna, levantado pelo próprio MariaDB.** As
+linhas de `doc_documents`, `doc_document_versions`, `doc_document_history`,
+`doc_document_acknowledgments`, `doc_document_categories`, `doc_sectors`,
+`doc_user_sectors`, `doc_indicators` e `notifications` têm SÓ as colunas que
+a API lê ou grava. Como a lista saiu (porte-documentos.md §16.1): o e2e
+inteiro rodou com a API num usuário de banco próprio e o `general_log`
+ligado; cada forma de comando que esse usuário mandou foi repetida por um
+usuário que começava só com a lista antiga e, a cada recusa, ganhava
+exatamente a coluna que a mensagem do MariaDB pedia; no fim, cada coluna
+acrescentada foi tirada de novo para ver se fazia falta. Os comandos dos
+testes de integração dos Documentos foram repetidos do mesmo jeito (o que
+faltou ali era só dos próprios testes). O que a lista deixa de fora, de
+propósito:
+
+| Tabela | Fica de fora |
+|---|---|
+| `doc_documents` | DELETE (a exclusão é lógica); UPDATE de `id`, `hospital_id` (a unidade), `is_controlled` (o tipo), `created_by`, `created_at` |
+| `doc_document_versions` | DELETE (as versões ficam) |
+| `doc_document_history` | UPDATE e DELETE (a linha do tempo só cresce); a leitura de `from_status`/`to_status` |
+| `doc_document_acknowledgments` | UPDATE e DELETE; a leitura de `ip_address` (o IP de quem deu ciência é gravado como no PHP e nunca lido pelo Node) |
+| `doc_sectors` | DELETE (exclusão lógica); UPDATE de `id`, `hospital_id`, `created_at` |
+| `doc_user_sectors` | UPDATE (a pessoa entra ou sai do setor) |
+| `doc_indicators` | tudo menos `sector_id` e `deleted_at` (a contagem da aba Setores; o resto é da parte 2) |
+| `notifications` | INSERT (quem cria é o cron do PHP); a leitura de `link`; UPDATE de qualquer coluna além de `read_at` |
+
+Colunas por nome têm outro efeito: uma coluna nova que uma migração do PHP
+acrescente a essas tabelas fica fora do alcance do Node até entrar na lista.
+O `INSERT` do Drizzle cita todas as colunas da tabela (as que não recebem
+valor vão como `DEFAULT`), então o INSERT lista todas; e o `INSERT ...
+ON DUPLICATE KEY UPDATE` das versões pede UPDATE em todas as colunas do
+INSERT (regra do MariaDB, conferida no ensaio).
+
+O `usuario-do-banco.test.ts` monta esses GRANT num usuário descartável e
+roda o fluxo inteiro de um documento (categoria, setor, usuários do setor,
+envio com arquivo, versão nova, enviar/devolver/aprovar/marcar revisado,
+ciência, listas, CSV, papel, notificações e as remoções), confere que cada
+coluna citada existe no schema Drizzle e que o banco recusa o que ficou de
+fora; o e2e inteiro também passou com esse usuário (`E2E_API_DB_USER`,
+README do `webapp/`) e, no ensaio, com o usuário de produção atrás do Nginx.
 
 Dois testes do `pnpm test` (`apps/api/test/integracao/usuario-do-banco.test.ts`)
 montam esses mesmos GRANT num usuário descartável: a lista tem de cobrir o
@@ -1231,6 +1290,18 @@ conferência de saúde do gerador tem vaga própria e não espera na fila dos
 usuários; se duas conferências se cruzarem (`pdf_ocupado`), o `publicar.sh`
 e o `smoke-test.sh` tentam de novo em vez de voltar a versão (pdf2-05).
 
+Tetos dos Documentos no `webapp.env`: `DOCUMENTOS_ENVIOS_POR_PESSOA` (2),
+`DOCUMENTOS_ENVIOS_MAX` (6) e `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (4) — envios
+e downloads ao mesmo tempo (X14 de `webapp/docs/porte-documentos.md`). Um
+`webapp.env` gerado antes dos Documentos não precisa deles: sem a linha, a
+API usa os mesmos valores (o arquivo nunca é reescrito; acrescente à mão só
+para mudar). O tamanho (50 MB por arquivo, 55 MB por envio) é o do PHP e não
+é configurável. As medições de §15.5 da especificação (envio de 50 MB, 5
+simultâneos, lista com 5 000, CSV simultâneo: a API entre 160 e 330 MB)
+foram no contêiner; repetir no VPS com `apps/api/scripts/medir-documentos.mjs`
+(README do `webapp/`, só em banco de teste) e conferir contra o
+`WEBAPP_MEMORIA_MAX` antes de abrir para todos.
+
 ### Nginx (`unificar-app.conf`)
 
 O bloco da §8 da arquitetura, incluído no servidor HTTPS só com o app
@@ -1252,6 +1323,23 @@ ligado, com os acertos que o ensaio pediu:
   gravaria IP e caminho) e os cabeçalhos que identificam quem pede
   (`X-Forwarded-For`, cookie, `User-Agent`, `Referer`...) **apagados aqui**:
   só omitir o `proxy_set_header` faria o Nginx repassar os do cliente.
+- **Documentos** (`location /app/api/documentos/`, prefixo comum dentro do
+  `/app/`, para as negações de oculto e de `.map` continuarem valendo):
+  corpo de até **55 MB** só para gravar documento (`POST
+  /app/api/documentos/documentos` e `PUT .../documentos/<id>`, o
+  multipart com o arquivo: o `post_max_size` do PHP e o teto do Node, X7) e
+  **1 MB** para o resto da API dos Documentos (o `bodyLimit` padrão do
+  Fastify) — mais apertado que os 72 MB do resto de `/app/` (Intranet), não
+  mais frouxo. Acima de 55 MB, o Nginx responde o mesmo 413 em JSON que o
+  Node daria (`{"erro":"grande","mensagem":"O envio passa do limite de 55
+  MB."}`), e a tela mostra a mensagem. O `pnpm test`
+  (`implantacao.test.ts`) enumera as rotas da API e falha se uma rota de
+  envio nova ficar fora da regra, se outra rota do módulo aceitar mais de
+  1 MB ou se o texto do 413 mudar de um lado só. O pedido continua passando
+  pelo buffer do Nginx (como o do PHP pelo FastCGI): um envio lento não
+  segura vaga de envio no Node.
+- `/app/api/healthz/documentos` (a conferência da pasta, abaixo) dá 404 pelo
+  domínio, como a do PDF.
 
 ### Publicar, voltar atrás, desligar
 
@@ -1259,13 +1347,25 @@ Com `WEBAPP=1` no `publicar.conf`, o `unificar-publicar` ganha dois passos:
 **2b** constrói `versoes/<commit>` ANTES de tocar em qualquer coisa (build
 quebrado = nada publicado, nem o PHP; versão já construída é reaproveitada) e
 confere que o Chromium que ela pede está instalado; **7b**, depois do PHP,
-troca o link `atual`, reinicia o `unificar-webapp` e espera o `/healthz` E a
+troca o link `atual`, reinicia o `unificar-webapp` e espera o `/healthz`, a
 conferência do gerador de PDF (`/app/api/healthz/pdf`, só no loopback: abre o
-Chromium com o sandbox e gera uma página) — se um dos dois falhar, o link
-volta para a versão anterior e o serviço é reiniciado nela. O smoke test do
-fim ganha `--app --app-porta`. O Node nunca migra banco. Os mapas de código
-(`*.map`) do build ficam fora da versão publicada (e o Node e o Nginx os
-negam).
+Chromium com o sandbox e gera uma página) E a da pasta dos Documentos
+(`/app/api/healthz/documentos`, só no loopback: o Node cria e apaga um
+temporário em `uploads/documentos` e em cada `hospital_<id>`) — se uma das
+três falhar, o link volta para a versão anterior e o serviço é reiniciado
+nela. A da pasta pega o que só apareceria no primeiro envio de alguém:
+grupo, setgid ou `ReadWritePaths` errados, ou uma pasta de unidade criada
+pelo PHP com 0755 (o `mkdir` do `save_upload`, que não muda) — o passo 5
+(`unificar-permissoes`) acerta essa pasta antes. Uma versão anterior aos
+Documentos (404 sem `"ok"`) passa com aviso. O smoke test do
+fim ganha `--app --app-porta` (nos Documentos: a tela, 401 sem sessão nas
+rotas da API e nos downloads, o 413 em JSON acima de 55 MB, 2 MB passando
+só na rota de envio, `/uploads/documentos/` negado e, com `--raiz`, grupo e
+3770, nenhuma pasta aberta a outros, o Node gravando em cada pasta e o
+`www-data` sem atravessar — um arquivo 0644 gravado pelo PHP não conta: as
+pastas não dão nada aos outros e o `unificar-permissoes` o deixa 0640). O
+Node nunca migra banco. Os mapas de código (`*.map`) do build ficam fora da
+versão publicada (e o Node e o Nginx os negam).
 
 - **Só o PHP desta vez**: `unificar-publicar --sem-webapp`.
 - **Voltar o app novo**: `unificar-publicar --ref <commit anterior>` (a
@@ -1273,9 +1373,12 @@ negam).
   `ln -sfn versoes/<commit> /srv/unificar/webapp/atual && sudo systemctl restart unificar-webapp`.
 - **Desligar**: `WEBAPP_PUBLICAR=0` e
   `sudo provisionar.sh --somente webapp,nginx,sudoers,scripts,pastas`: o
-  serviço para, `/app/` volta ao 404 e `uploads/layouts` volta a ser só do
-  PHP. Versões, `webapp.env` e o usuário do banco ficam (apague à mão, se for
-  definitivo: `DROP USER 'unificar_webapp'@'localhost'`).
+  serviço para, `/app/` volta ao 404 e `uploads/layouts` e
+  `uploads/documentos` voltam a ser só do PHP (0750/0640
+  `unificar:unificar`, sem setgid nem sticky). O grupo
+  `unificar-documentos` fica, sem pasta nenhuma (`groupdel` à mão, se for
+  definitivo). Versões, `webapp.env` e o usuário do banco ficam (apague à
+  mão, se for definitivo: `DROP USER 'unificar_webapp'@'localhost'`).
 - Um restart deixa `/app/` fora por ~1 s (medido no ensaio: da partida ao
   `/healthz` ok, 1,1 s; nesse meio tempo o Nginx responde o 503 de "fora do
   ar"); o PHP não percebe.
@@ -1289,6 +1392,9 @@ negam).
 | erro 500 e "command denied" no journal | uma rota nova toca tabela fora de `webapp-privilegios.txt`: acrescente a linha (com o motivo) e rode `--somente webapp` |
 | PDF falha com "No usable sandbox" | perfil AppArmor: `sudo aa-status \| grep unificar-chromium`; `--somente webapp` recarrega |
 | logo dos layouts não grava | `ls -ld /srv/unificar/portal/uploads/layouts` (tem de ser `unificar:unificar-webapp 775`): `sudo unificar-permissoes` |
+| envio de documento falha com "Erro ao salvar o arquivo." | `curl -s http://127.0.0.1:3000/app/api/healthz/documentos` diz a pasta; `ls -ld /srv/unificar/portal/uploads/documentos{,/hospital_*}` (tem de ser `unificar:unificar-documentos 3770`) e `id unificar-webapp` (no grupo): `sudo unificar-permissoes`; grupo faltando: `sudo provisionar.sh --somente webapp` |
+| o PHP não abre um arquivo enviado pelo app novo (ou o inverso) | o pool do FPM sem o grupo: `grep Groups /proc/$(pgrep -f 'php-fpm: pool unificar' \| head -1)/status` tem de ter o gid de `unificar-documentos`; `sudo systemctl reload php8.4-fpm` |
+| envio grande dá "O envio passa do limite de 55 MB." | esperado: o mesmo teto do PHP (`post_max_size` 55M), aplicado pelo Nginx e pelo Node |
 | build falha no publicar | a saída do pnpm acima do erro; `--sem-webapp` publica só o PHP enquanto isso |
 
 ### Ensaio local do app novo
@@ -1318,10 +1424,11 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 
 | Conferência | O que prova |
 |---|---|
-| e2e do Playwright (os 40 testes do `pnpm e2e`, `E2E_URL`) | as telas da Intranet e dos layouts, o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
+| e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` 404 pelo domínio e (com `--app-porta`) o gerador de PDF de verdade no loopback, nenhum `.map` servido |
-| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts` e em nenhuma outra pasta; o banco recusa RH e o conteúdo dos documentos |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista) |
+| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos deixam de fora (IP da ciência, link das notificações, excluir documento, reescrever a linha do tempo, trocar a unidade) |
+| pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
 | canal sem rastro × error_log | 413 (corpo > 1 MB) e 502 (Node derrubado de propósito) no canal: nada no error_log nem no access log; os controles na rota comum aparecem |
 

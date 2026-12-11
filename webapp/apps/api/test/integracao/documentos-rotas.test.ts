@@ -1082,7 +1082,9 @@ describe('saúde da pasta dos arquivos (/healthz/documentos, publicar.sh 7b)', (
     expect(r.json()).toMatchObject({ ok: true });
     expect(r.headers['cache-control']).toContain('no-store');
     for (const p of ['', 'hospital_1'])
-      expect((await readdir(join(raiz.uploads, 'documentos', p))).filter((n) => n.startsWith('.saude-'))).toEqual([]);
+      expect(
+        (await readdir(join(raiz.uploads, 'documentos', p))).filter((n) => n.startsWith('.saude-')),
+      ).toEqual([]);
     const fora = await amb.app.inject({
       method: 'GET',
       url: `${API}/healthz/documentos`,

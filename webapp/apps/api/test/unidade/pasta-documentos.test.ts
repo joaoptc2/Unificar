@@ -60,7 +60,10 @@ describe('conferirPastasDosDocumentos (/app/api/healthz/documentos)', () => {
   const comUploads = (dir: string | undefined) => ({ UPLOADS_DIR: dir }) as Config;
 
   it('sem UPLOADS_DIR, ou sem a pasta documentos/: sem_pasta', async () => {
-    expect(await conferirPastasDosDocumentos(comUploads(undefined))).toEqual({ ok: false, erro: 'sem_pasta' });
+    expect(await conferirPastasDosDocumentos(comUploads(undefined))).toEqual({
+      ok: false,
+      erro: 'sem_pasta',
+    });
     expect(await conferirPastasDosDocumentos(comUploads(join(raiz, 'nao-existe')))).toEqual({
       ok: false,
       erro: 'sem_pasta',
@@ -74,7 +77,11 @@ describe('conferirPastasDosDocumentos (/app/api/healthz/documentos)', () => {
     writeFileSync(join(uploads, 'documentos', 'hospital_3'), 'não é pasta');
     writeFileSync(join(uploads, 'documentos', 'hospital_1', 'doc_x.pdf'), '%PDF-');
     expect(await conferirPastasDosDocumentos(comUploads(uploads))).toEqual({ ok: true, pastas: 3 });
-    expect(readdirSync(join(uploads, 'documentos')).sort()).toEqual(['hospital_1', 'hospital_12', 'hospital_3']);
+    expect(readdirSync(join(uploads, 'documentos')).sort()).toEqual([
+      'hospital_1',
+      'hospital_12',
+      'hospital_3',
+    ]);
     expect(readdirSync(join(uploads, 'documentos', 'hospital_1'))).toEqual(['doc_x.pdf']);
     expect(readdirSync(join(uploads, 'documentos', 'hospital_12'))).toEqual([]);
   });
