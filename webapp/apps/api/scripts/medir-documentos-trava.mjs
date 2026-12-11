@@ -14,13 +14,52 @@
 /**
  * Nomes de banco de teste: os do ambiente de testes (unificar_testes), do
  * ensaio, das etapas do porte (doc1), da medição, do e2e e o
- * unificar_webapp_test dos testes do Node.
+ * unificar_webapp_test dos testes do Node. A marca tem de ser um SEGMENTO
+ * inteiro do nome (separado por "_"): "unificar_doc1_final" passa;
+ * "producao_doc10", "attestes" e "hospital_contestes" não (v3-trava_deploy-05 —
+ * antes, a marca valia em qualquer posição).
  */
-export const PADRAO_BANCO_DE_TESTE = /teste|ensaio|doc1|medicao|e2e|(^|_)test(_|$)/i;
+export const PADRAO_BANCO_DE_TESTE = /(^|_)(testes?|ensaio|doc1|medicao|e2e|test)(_|$)/i;
+
+/**
+ * Nomes que lembram cópia de dados reais recusam mesmo com a marca: o
+ * unificar_restauro_ensaio do restaurar-ensaio.sh é uma CÓPIA COMPLETA dos
+ * dados de saúde e de RH (v3-trava_deploy-05), e "prod", "producao" e "real"
+ * dizem o mesmo. Para medir num desses, --confirmar-banco.
+ */
+export const PADRAO_COPIA_DE_DADOS_REAIS = /restauro|(^|_)(prod|producao|real)(_|$)/i;
 
 /** O nome do banco parece de teste? */
 export function pareceBancoDeTeste(nome) {
-  return typeof nome === 'string' && nome !== '' && PADRAO_BANCO_DE_TESTE.test(nome);
+  return (
+    typeof nome === 'string' &&
+    nome !== '' &&
+    PADRAO_BANCO_DE_TESTE.test(nome) &&
+    !PADRAO_COPIA_DE_DADOS_REAIS.test(nome)
+  );
+}
+
+/**
+ * Como abrir o banco, na mesma ordem da API (src/dependencias.ts;
+ * v3-trava_deploy-03): DB_SOCKET, quando definido, vence DB_HOST/DB_PORT —
+ * antes era o contrário, e com os dois definidos o script e a API podiam
+ * abrir bancos diferentes. Sem nenhum dos dois, o socket padrão do MariaDB.
+ */
+export function conexaoDoBanco(env) {
+  if (env.DB_SOCKET) return { socketPath: env.DB_SOCKET };
+  if (env.DB_HOST) return { host: env.DB_HOST, port: Number(env.DB_PORT ?? 3306) };
+  return { socketPath: '/run/mysqld/mysqld.sock' };
+}
+
+/** Conta criada pelo script: "medicao.N" com o e-mail medicao.N@teste.invalid. */
+export function ehContaDeMedicao(usuario, email) {
+  const m = /^medicao\.(\d+)$/.exec(String(usuario ?? ''));
+  return m !== null && String(email ?? '') === `medicao.${m[1]}@teste.invalid`;
+}
+
+/** Título de documento criado pelo script: "Medição-porte <8 hex> ...", byte a byte. */
+export function ehTituloDeMedicao(titulo) {
+  return /^Medição-porte [0-9a-f]{8} /.test(String(titulo ?? ''));
 }
 
 /**
@@ -62,7 +101,8 @@ export function decidirModo({ aplicar, banco, confirmarBanco }) {
   return {
     modo: 'recusar',
     motivo:
-      `O banco "${nome}" não parece de teste (o nome não tem teste, ensaio, doc1, medicao, e2e nem _test) ` +
+      `O banco "${nome}" não parece de teste (nenhum segmento do nome é teste, testes, ensaio, doc1, medicao, e2e ` +
+      'ou test, ou um deles lembra cópia de dados reais: restauro, prod, producao, real) ' +
       'e o script cria contas administradoras e milhares de documentos nele. Nada foi gravado. ' +
       `Se é mesmo para medir nele, repita o nome: --aplicar --confirmar-banco ${nome}`,
   };

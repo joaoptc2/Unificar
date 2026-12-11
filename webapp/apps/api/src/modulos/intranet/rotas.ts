@@ -765,7 +765,12 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
         // item 26: as partes HTML do layout pelo cache de sanitizados
         const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, layout);
         const opcoes = amostraDaIntranet(comPartes, ctx.usuario.name);
-        return enviarPapel(reply, config, await papelDaTela(req, reply, chave, opcoes, amb, reservado), nonce);
+        return enviarPapel(
+          reply,
+          config,
+          await papelDaTela(req, reply, chave, opcoes, amb, reservado),
+          nonce,
+        );
       } catch (e) {
         return responderRecusa(reply, e);
       }

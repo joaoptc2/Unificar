@@ -49,7 +49,8 @@ const destino = new Writable({
     feito();
   },
 });
-const registros = () => linhasDeLog.map((l) => JSON.parse(l) as { level: number; msg: string; err?: unknown });
+const registros = () =>
+  linhasDeLog.map((l) => JSON.parse(l) as { level: number; msg: string; err?: unknown });
 
 let amb: AmbienteTeste;
 let raiz: RaizDeTeste;
@@ -111,12 +112,17 @@ function imagemDoLayout(nome: string, bytes: number): string {
   ihdr[17] = 2;
   const cabeca = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ihdr]);
   mkdirSync(join(raiz.uploads, 'layouts'), { recursive: true });
-  writeFileSync(join(raiz.uploads, 'layouts', nome), Buffer.concat([cabeca, randomBytes(bytes - cabeca.length)]));
+  writeFileSync(
+    join(raiz.uploads, 'layouts', nome),
+    Buffer.concat([cabeca, randomBytes(bytes - cabeca.length)]),
+  );
   return `uploads/layouts/${nome}`;
 }
 
 async function criarLayout(campos: Partial<typeof intraLayouts.$inferInsert>): Promise<number> {
-  const [l] = await amb.deps.banco.db.insert(intraLayouts).values({ name: `${P}layout`, kind: 'both', ...campos });
+  const [l] = await amb.deps.banco.db
+    .insert(intraLayouts)
+    .values({ name: `${P}layout`, kind: 'both', ...campos });
   return l.insertId;
 }
 
@@ -266,7 +272,13 @@ describe('v3-carga_pdf-01: as variáveis da capa contam antes de montar', () => 
   it('papel da tela: capa de 20 KB de {{titulo}} com título de aspas (~2,9 MB montado) → 422 papel_grande', async () => {
     const db = amb.deps.banco.db;
     const capa = `<p>${'{{titulo}}'.repeat(2000)}</p>`;
-    const id = await criarDocumento(db, { titulo: TITULO_DE_ASPAS, setor, origem: 'editor', conteudo: '<p>x</p>', capa });
+    const id = await criarDocumento(db, {
+      titulo: TITULO_DE_ASPAS,
+      setor,
+      origem: 'editor',
+      conteudo: '<p>x</p>',
+      capa,
+    });
     const r = await pedir('tudo', `${DOC}/documentos/${id}/papel/pagina`, { 'sec-fetch-dest': 'iframe' });
     expect(r.statusCode, `${r.body.length} bytes`).toBe(422);
     expect(r.json()).toEqual({ erro: 'papel_grande', mensagem: MENSAGENS_INTRANET.papelGrandeDemais });
@@ -278,7 +290,10 @@ describe('v3-carga_pdf-01: as variáveis da capa contam antes de montar', () => 
       conteudo: '<p>x</p>',
       capa: '<p>{{titulo}}</p>',
     });
-    expect((await pedir('tudo', `${DOC}/documentos/${ok}/papel/pagina`, { 'sec-fetch-dest': 'iframe' })).statusCode).toBe(200);
+    expect(
+      (await pedir('tudo', `${DOC}/documentos/${ok}/papel/pagina`, { 'sec-fetch-dest': 'iframe' }))
+        .statusCode,
+    ).toBe(200);
     expect(amb.app.cargaDocumentos.papelMontagem.estado().emUso).toBe(0);
   });
 
@@ -295,7 +310,10 @@ describe('v3-carga_pdf-01: as variáveis da capa contam antes de montar', () => 
       publicToken: token,
       layoutId: layout,
     });
-    const r = await amb.app.inject({ method: 'GET', url: `${API}/publico/intranet/documento/pagina?token=${token}` });
+    const r = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/publico/intranet/documento/pagina?token=${token}`,
+    });
     expect(r.statusCode, `${r.body.length} bytes`).toBe(422);
     expect(r.json()).toMatchObject({ erro: 'papel_grande' });
   });
@@ -307,7 +325,14 @@ describe('v3-carga_pdf-01: as variáveis da capa contam antes de montar', () => 
     const layout = await criarLayout({ logoPath: imagemDoLayout(`${P}logo03.png`, Math.round(0.3 * MB)) });
     const capa = `<p>${'{{logo}}'.repeat(6)}</p>`;
     const doc = () =>
-      criarDocumento(db, { titulo: `${P}logo`, setor, origem: 'editor', conteudo: '<p>x</p>', capa, layoutId: layout });
+      criarDocumento(db, {
+        titulo: `${P}logo`,
+        setor,
+        origem: 'editor',
+        conteudo: '<p>x</p>',
+        capa,
+        layoutId: layout,
+      });
     const [a, b] = [await doc(), await doc()];
     let soltar!: () => void;
     const { spy, montados } = motorQueMonta(new Promise<void>((ok) => (soltar = ok)));
@@ -332,8 +357,17 @@ describe('v3-carga_pdf-01: as variáveis da capa contam antes de montar', () => 
 describe('v3-carga_pdf-02: as imagens do layout contam antes de ler e montar', () => {
   it('fundo de 0,6 MB (três vezes no papel, ~2,4 MB em base64): dois PDFs ao mesmo tempo não cabem em 4 MB', async () => {
     const db = amb.deps.banco.db;
-    const layout = await criarLayout({ backgroundPath: imagemDoLayout(`${P}fundo06.png`, Math.round(0.6 * MB)) });
-    const doc = () => criarDocumento(db, { titulo: `${P}com fundo`, setor, origem: 'editor', conteudo: '<p>x</p>', layoutId: layout });
+    const layout = await criarLayout({
+      backgroundPath: imagemDoLayout(`${P}fundo06.png`, Math.round(0.6 * MB)),
+    });
+    const doc = () =>
+      criarDocumento(db, {
+        titulo: `${P}com fundo`,
+        setor,
+        origem: 'editor',
+        conteudo: '<p>x</p>',
+        layoutId: layout,
+      });
     const [a, b] = [await doc(), await doc()];
     let soltar!: () => void;
     const { spy, montados } = motorQueMonta(new Promise<void>((ok) => (soltar = ok)));
@@ -355,8 +389,16 @@ describe('v3-carga_pdf-02: as imagens do layout contam antes de ler e montar', (
 
   it('fundo de 1,2 MB (~4,8 MB no papel, acima de 3 MB): 422 sem montar nada', async () => {
     const db = amb.deps.banco.db;
-    const layout = await criarLayout({ backgroundPath: imagemDoLayout(`${P}fundo12.png`, Math.round(1.2 * MB)) });
-    const id = await criarDocumento(db, { titulo: `${P}fundo grande`, setor, origem: 'editor', conteudo: '<p>x</p>', layoutId: layout });
+    const layout = await criarLayout({
+      backgroundPath: imagemDoLayout(`${P}fundo12.png`, Math.round(1.2 * MB)),
+    });
+    const id = await criarDocumento(db, {
+      titulo: `${P}fundo grande`,
+      setor,
+      origem: 'editor',
+      conteudo: '<p>x</p>',
+      layoutId: layout,
+    });
     const { spy, montados } = motorQueMonta();
     try {
       const r = await pedir('tudo', `${DOC}/documentos/${id}/pdf`);
@@ -374,8 +416,17 @@ describe('v3-carga_pdf-03: o cabeçalho do layout conta como documento grande no
   it('documento de 8 bytes com cabeçalho de 1,2 MB: disputa a vaga (ocupada → 503) e entra na soma em montagem', async () => {
     const db = amb.deps.banco.db;
     const carga = amb.app.cargaDocumentos;
-    const layout = await criarLayout({ headerHtml: `<p>${'a'.repeat(Math.round(1.2 * MB))}</p>`, headerHeight: 15 });
-    const id = await criarDocumento(db, { titulo: `${P}cabeçalho grande`, setor, origem: 'editor', conteudo: '<p>x</p>', layoutId: layout });
+    const layout = await criarLayout({
+      headerHtml: `<p>${'a'.repeat(Math.round(1.2 * MB))}</p>`,
+      headerHeight: 15,
+    });
+    const id = await criarDocumento(db, {
+      titulo: `${P}cabeçalho grande`,
+      setor,
+      origem: 'editor',
+      conteudo: '<p>x</p>',
+      layoutId: layout,
+    });
     const url = `${DOC}/documentos/${id}/papel/pagina`;
     const iframe = { 'sec-fetch-dest': 'iframe' };
     // a única vaga ocupada (um leitor lento de outro documento grande)
@@ -450,9 +501,9 @@ describe('v3-telas_fidelidade-01: quem cancela a edição enquanto espera a vaga
     const carga = amb.app.cargaDocumentos;
     const titulo = `${P}Edição cancelada`;
     const id = await criarDocumento(db, { titulo, setor, origem: 'editor', conteudo: '<p>v1</p>' });
-    const [{ marco }] = (await db.execute(sql`SELECT COALESCE(MAX(id), 0) AS marco FROM audit_log`))[0] as unknown as [
-      { marco: number },
-    ];
+    const [{ marco }] = (
+      await db.execute(sql`SELECT COALESCE(MAX(id), 0) AS marco FROM audit_log`)
+    )[0] as unknown as [{ marco: number }];
     const campos = {
       controlado: '1',
       titulo: `${titulo} (editado e cancelado)`,
@@ -483,19 +534,29 @@ describe('v3-telas_fidelidade-01: quem cancela a edição enquanto espera a vaga
       vaga();
     }
     // a vaga passou ao pedido cancelado; ele termina sem gravar
-    await vi.waitFor(() => expect(carga.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 }), { timeout: 5_000 });
+    await vi.waitFor(() => expect(carga.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 }), {
+      timeout: 5_000,
+    });
     await new Promise((r) => setTimeout(r, 200));
-    const [doc] = (await db.execute(
-      sql`SELECT title, current_version AS versao FROM doc_documents WHERE id = ${id}`,
-    ))[0] as unknown as { title: string; versao: number }[];
+    const [doc] = (
+      await db.execute(sql`SELECT title, current_version AS versao FROM doc_documents WHERE id = ${id}`)
+    )[0] as unknown as { title: string; versao: number }[];
     // antes: '… (editado e cancelado)' na versão 2, com 'version', 'ack_reset' e 'document_updated'
     expect(doc).toEqual({ title: titulo, versao: 1 });
-    const [versoes] = (await db.execute(sql`SELECT COUNT(*) AS n FROM doc_document_versions WHERE document_id = ${id}`))[0] as unknown as [{ n: number }];
+    const [versoes] = (
+      await db.execute(sql`SELECT COUNT(*) AS n FROM doc_document_versions WHERE document_id = ${id}`)
+    )[0] as unknown as [{ n: number }];
     expect(Number(versoes.n)).toBe(0);
-    const eventos = ((await db.execute(sql`SELECT event FROM doc_document_history WHERE document_id = ${id}`))[0] as unknown as { event: string }[]).map((e) => e.event);
+    const eventos = (
+      (
+        await db.execute(sql`SELECT event FROM doc_document_history WHERE document_id = ${id}`)
+      )[0] as unknown as { event: string }[]
+    ).map((e) => e.event);
     expect(eventos).not.toContain('version');
     expect(eventos).not.toContain('ack_reset');
-    const auditoria = (await db.execute(sql`SELECT action FROM audit_log WHERE id > ${marco}`))[0] as unknown as { action: string }[];
+    const auditoria = (
+      await db.execute(sql`SELECT action FROM audit_log WHERE id > ${marco}`)
+    )[0] as unknown as { action: string }[];
     expect(auditoria.map((a) => a.action)).not.toContain('document_updated');
     expect(registros().some((l) => l.msg === 'envio interrompido pelo cliente')).toBe(true);
     // controle: o mesmo pedido, sem cancelar, grava a versão 2
@@ -527,14 +588,26 @@ describe('v3-telas_fidelidade-04: o {{data}} do papel normaliza dia e mês zero 
     ['2027-08-00 10:00:00', '31/07/2027'],
     ['2027-00-10 10:00:00', '10/12/2026'],
     ['0000-00-00 00:00:00', '30/11/-0001'],
-  ])('updated_at %s → "CAB-DATA %s FIM" (o date("d/m/Y", strtotime()) do PHP)', async (atualizado, esperado) => {
-    const db = amb.deps.banco.db;
-    const layout = await criarLayout({ name: `${P}layout data`, headerHtml: '<p>CAB-DATA {{data}} FIM</p>' });
-    const id = await criarDocumento(db, { titulo: `${P}data ${esperado}`, setor, origem: 'editor', conteudo: '<p>x</p>', layoutId: layout });
-    await db.execute(sql`UPDATE doc_documents SET updated_at = ${atualizado} WHERE id = ${id}`);
-    const r = await pedir('tudo', `${DOC}/documentos/${id}/papel/pagina`, { 'sec-fetch-dest': 'iframe' });
-    expect(r.statusCode).toBe(200);
-    // antes: o texto recortado (00/08/2027, 10/00/2027, 00/00/0000)
-    expect(r.body).toContain(`CAB-DATA ${esperado} FIM`);
-  });
+  ])(
+    'updated_at %s → "CAB-DATA %s FIM" (o date("d/m/Y", strtotime()) do PHP)',
+    async (atualizado, esperado) => {
+      const db = amb.deps.banco.db;
+      const layout = await criarLayout({
+        name: `${P}layout data`,
+        headerHtml: '<p>CAB-DATA {{data}} FIM</p>',
+      });
+      const id = await criarDocumento(db, {
+        titulo: `${P}data ${esperado}`,
+        setor,
+        origem: 'editor',
+        conteudo: '<p>x</p>',
+        layoutId: layout,
+      });
+      await db.execute(sql`UPDATE doc_documents SET updated_at = ${atualizado} WHERE id = ${id}`);
+      const r = await pedir('tudo', `${DOC}/documentos/${id}/papel/pagina`, { 'sec-fetch-dest': 'iframe' });
+      expect(r.statusCode).toBe(200);
+      // antes: o texto recortado (00/08/2027, 10/00/2027, 00/00/0000)
+      expect(r.body).toContain(`CAB-DATA ${esperado} FIM`);
+    },
+  );
 });

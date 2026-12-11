@@ -198,7 +198,7 @@ describe('seg2-01: erro de banco com valor de várias linhas não leva o valor a
   // v3-lgpd_logs-01: o MariaDB põe o valor na mensagem do ER_DUP_ENTRY sem
   // escapar o apóstrofo; a limpeza por expressão regular casava só "'D'" e o
   // resto do nome (com o CPF fictício) ia para cause.message e cause.stack.
-  it("nome de categoria duplicado com apóstrofo (criar e renomear): nada do nome no log; a chave fica", async () => {
+  it('nome de categoria duplicado com apóstrofo (criar e renomear): nada do nome no log; a chave fica', async () => {
     const nome = `${P}Sant'Ana MARCAV3X 000.000.002-72 Bruno Fictício`;
     const corpo = { nome, descricao: 'y', icone: '', ordem: '0' };
     const primeira = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, corpo);
@@ -208,7 +208,7 @@ describe('seg2-01: erro de banco com valor de várias linhas não leva o valor a
       nome: `${P}D'Ávila outra`,
     });
     expect(outra.statusCode, outra.body).toBe(200);
-    const idOutra = (outra.json() as { id: number }).id;
+    const idOutra = outra.json<{ id: number }>().id;
     linhasDeLog.length = 0;
     const r = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, corpo);
     expect(r.statusCode).toBe(500);
@@ -218,7 +218,7 @@ describe('seg2-01: erro de banco com valor de várias linhas não leva o valor a
     expect(linhasDeLog.some((l) => l.includes('criação de categoria falhou'))).toBe(true);
     const linhaEdicao = linhasDeLog.find((l) => l.includes('edição de categoria falhou'));
     expect(linhaEdicao, 'a falha da edição foi registrada').toBeDefined();
-    for (const pedaco of ['000.000.002-72', 'MARCAV3X', 'Bruno', 'Fictício', "Ana "]) {
+    for (const pedaco of ['000.000.002-72', 'MARCAV3X', 'Bruno', 'Fictício', 'Ana ']) {
       expect(log, pedaco).not.toContain(pedaco);
     }
     const err = JSON.parse(linhaEdicao!).err as { cause: { code: string; message: string; stack: string } };

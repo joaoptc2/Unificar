@@ -1075,6 +1075,7 @@ protege quem usa a tela antiga).
 | X19 | Fluxo e edição conferem escopo e remoção antes da trava, e os `UPDATE` não filtram `deleted_at`: na corrida com a remoção, o documento removido é aprovado ou ganha versão nova; na corrida com a troca de setor, quem saiu do escopo grava por cima (PD22)                                 | Depois do `SELECT ... FOR UPDATE`, a linha é relida com `deleted_at IS NULL` e o escopo reaplicado (`travarNoEscopo`); sumiu ou saiu do escopo → 404 "Documento não encontrado.", nada gravado nem auditado. Os `UPDATE` de status, revisão, versão e edição levam `deleted_at IS NULL`                                                                                                                                                                                                                                                                                                                                                                          | Técnica: a trava de X10 só serve se a conferência vier depois dela; sem corrida o resultado é o mesmo                                                                                                                                                                                                      |
 | X20 | Editar documento institucional (sem setor) com um setor em foco: o campo Setor vem com o foco pré-escolhido, e "Atualizar" sem mexer move o documento para o setor em foco (PD23)                                                                                                           | Na edição, o campo vem com o setor do documento — "— Sem setor —" para o institucional; o foco só pré-escolhe no cadastro novo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Segurança: abrir e salvar sem mexer não pode mudar quem vê o documento (a mesma família do PD3/X4). Paridade seria `doc.sectorId ?? foco`; o dono decide (o diferencial fixa a diferença)                                                                                                                  |
 | X21 | A visualização lista todas as versões, cada uma com a nota inteira (`TEXT`, até 64 KB)                                                                                                                                                                                                      | As 200 versões mais recentes (`LIMITE_VERSOES_NA_TELA`), a nota cortada em 1 000 caracteres com "…" (`LIMITE_NOTA_DA_VERSAO`; a consulta já traz só `LEFT(notes, 1001)`); o selo mostra o total ("N versões anteriores") e, quando há mais, "Mostrando as 200 versões mais recentes de N."                                                                                                                                                                                                                                                                                                                                                                       | Carga (carga2-01): um documento com 2 000 versões e notas de 64 KB derrubava o processo com duas aberturas ao mesmo tempo; o PHP-FPM divide a carga em processos, o Node é um só. O papel de cada versão continua aberto pela lista                                                                        |
+| X22 | A visualização lista todas as confirmações de ciência de todos os ciclos anteriores                                                                                                                                                                                                         | As 1 000 confirmações mais recentes dos ciclos anteriores (`LIMITE_CIENCIAS_ANTERIORES_NA_TELA`; o ciclo corrente vem inteiro); o botão mostra o total de ciclos e, quando há mais, "Mostrando as 1000 confirmações mais recentes de N." (v3-carga_pdf-04, §21)                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Ficam **iguais** de propósito (paridade, com o defeito registrado em §11 para
 corrigir nos dois lados juntos): o CSV ignorar o filtro de status (PD5), a
@@ -1558,7 +1559,7 @@ em `HEAD`.
   etapa Integrar (§15.5): o processo da API ficou entre 160 e 330 MB em todas
   as medições (o maior pico com 10 CSV de 5 000 linhas ao mesmo tempo). Sem
   teto, dezenas de CSV ao mesmo tempo derrubavam o processo; o teto da
-  correção 1 (X14, carga-01) segura o pico (§15.5). Repetir no VPS com `apps/api/scripts/medir-documentos.mjs --aplicar` (num banco de teste; trava de §15.5) antes de abrir
+  correção 1 (X14, carga-01) segura o pico (§15.5). Repetir no VPS com `apps/api/scripts/medir-documentos.mjs --aplicar` (num banco de teste, contra uma segunda instância da API ligada a ele; §15.5) antes de abrir
   para todos, com o `MemoryMax` da unit (`deploy/vps`, §16.6).
 - **Notificações**: o link gravado pelo cron não aparece nem no PHP nem no app
   novo (D117); levar a pessoa ao documento pela notificação é melhoria a
@@ -2007,25 +2008,42 @@ com o mesmo método.
   banco seria aceito) e sai com 0 — não abre o banco nem a API e não pede
   `MEDIR_SENHA` nem `--pid`;
 - com `--aplicar` ele recusa, com código 3 e antes de qualquer conexão, um
-  `DB_NAME` sem marca de teste (o nome tem de conter `teste`, `ensaio`,
-  `doc1`, `medicao`, `e2e` ou `_test` — `apps/api/scripts/medir-documentos-trava.mjs`);
+  `DB_NAME` sem marca de teste — um segmento do nome (separado por `_`) tem
+  de ser `teste`, `testes`, `ensaio`, `doc1`, `medicao`, `e2e` ou `test`, e
+  nenhum pode lembrar cópia de dados reais (`restauro`, `prod`, `producao`,
+  `real`; v3-trava_deploy-05, §21) — `apps/api/scripts/medir-documentos-trava.mjs`;
 - outro nome (uma cópia de homologação no VPS, por exemplo) só com
   `--confirmar-banco <nome>` repetindo exatamente o `DB_NAME`; um
   `--confirmar-banco` diferente também recusa. Nunca no banco da produção em
   uso.
 
-Teste: `apps/api/test/unidade/medir-documentos-trava.test.ts` (a regra e o
+**O que ele apaga** (v3-trava_deploy-01 a 04, §21): só o que a execução criou
+— os documentos pelos ids guardados e pela marca sorteada da execução
+("Medição-porte &lt;marca&gt; ...", byte a byte), as contas pelos ids —,
+também com Ctrl+C, SIGTERM ou SIGHUP; sem nada criado, nada. As contas têm uma
+senha sorteada na hora (só na memória). Contas "medicao.N" de antes param o
+script antes de medir (código 4; `--remover-sobras`). Um documento de
+conferência enviado pela API tem de aparecer no banco de `DB_NAME` (senão,
+código 5: a API está em outro banco). O banco é aberto como a API o abre
+(`DB_SOCKET` vence `DB_HOST`), e os pedidos vão sem `Origin` (`--origem` manda
+um). No VPS, a medição usa uma segunda instância da API na caixa da unit,
+ligada ao banco de teste (README do `webapp/`, "Medição de Documentos").
+
+Testes: `apps/api/test/unidade/medir-documentos-trava.test.ts` (a regra e o
 script de verdade, com um socket inexistente: a recusa sai antes de qualquer
-conexão; com o script anterior, 5 dos 10 testes falham).
+conexão) e `apps/api/test/integracao/medir-documentos.test.ts` (o script de
+verdade contra a API e o banco de teste: limpeza, sinal, sobras, banco
+trocado, Origin).
 
 ```bash
 # o plano, sem gravar
 DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --etapas lista,csv
 # a medição
-MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
-  --url http://localhost:3000/app --login teste.qualidade --pid <pid da API> \
+MEDIR_SENHA=... DB_SOCKET=/run/mysqld/mysqld.sock DB_NAME=unificar_testes \
+  node apps/api/scripts/medir-documentos.mjs --aplicar \
+  --url http://127.0.0.1:3000/app --login teste.qualidade --pid <pid da API> \
   [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR>] [--documentos 5000] \
-  [--etapas envio,simultaneos,lista,csv,csv-carga]
+  [--etapas envio,simultaneos,lista,csv,csv-carga] [--origem <APP_URL da API>]
 ```
 
 **Envio de 50 MiB** (52 428 800 bytes, não controlado, PDF fictício, depois do
@@ -2415,8 +2433,10 @@ verify` das units de produção (inclusive `unificar-webapp.service`, com os
 
 - **Medir no VPS** (§12, §15.5), antes de abrir para todos, com
   `apps/api/scripts/medir-documentos.mjs --aplicar` contra o `MemoryMax` da
-  unit (`WEBAPP_MEMORIA_MAX`, 1,5 GB) — num banco de teste do VPS; outro nome
-  só com `--confirmar-banco` (trava de §15.5), nunca o da produção em uso.
+  unit (`WEBAPP_MEMORIA_MAX`, 1,5 GB) — num banco de teste do VPS, servido por
+  uma segunda instância da API na caixa da unit (o script confere que a API e
+  o `DB_NAME` são o mesmo banco; README do `webapp/`); outro nome só com
+  `--confirmar-banco` (trava de §15.5), nunca o da produção em uso.
 - **A virada** (§5.3): o redirecionamento dos endereços antigos do PHP para
   o app novo no Nginx é decisão do dono e não foi feito (como no piloto).
 - **Unidade nova cadastrada depois da publicação**: a pasta dela nasce pelo
@@ -2752,8 +2772,8 @@ mudou de comportamento.
   juntos (PD2, PD5, PD7, PD9, PD11, PD15, PD16, PD18, PD24 e agora PD27, com
   o R22 da Intranet) e os que o app já corrige e o PHP não (PD1, PD3, PD4,
   PD6, PD8, PD20–PD23, PD25, PD26); a virada dos endereços antigos (§5.3).
-- **Medir no VPS** com `medir-documentos.mjs --aplicar` num banco de teste
-  (§15.5, §16.7), contra o `MemoryMax` da unit.
+- **Medir no VPS** com `medir-documentos.mjs --aplicar` num banco de teste,
+  contra uma segunda instância da API na caixa da unit (§15.5, §16.7, §21).
 - **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (§6.1).
 - A verificação adversarial independente das correções carga2-02, carga2-01
   e seg2-01 (orquestrador).
@@ -2945,3 +2965,104 @@ aqui e acharam 39 defeitos, um crítico. A regra que esta parte acrescenta:
 **prever na especificação o que a SPA precisa e o PHP tem de graça**
 (cancelar envio, duas abas, rede que cai, outra pessoa no mesmo navegador,
 progresso), porque foi o maior grupo de achados.
+
+---
+
+## 21. Verificação independente das correções da rodada 2
+
+A verificação independente das correções da rodada 2 (§18, §19) leu de novo
+o porte por quatro lentes (logs e LGPD, carga e PDF, telas e fidelidade,
+trava da medição e deploy) e confirmou, com sondas próprias, 17 achados:
+v3-lgpd_logs-01 e 02, v3-carga_pdf-01 a 05, v3-telas_fidelidade-01, 02 e 04
+e v3-trava_deploy-01 a 07. Todos foram corrigidos no app novo e no
+`deploy/vps`, cada um com um teste que falha sem a correção — provado
+reintroduzindo o defeito (o arquivo de `8015b8b`, o commit da etapa
+anterior, ou só a linha do defeito), rodando o teste e desfazendo; nos e2e,
+com o build da tela com o código de antes. Nenhum achado é defeito do PHP
+(§11 não muda); o PHP legado não foi alterado.
+
+### 21.1 O que mudou, por achado
+
+| Achado                 | O que foi feito                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v3-lgpd_logs-01        | `serializarErro` (`nucleo/logSeguro.ts`) não procura mais literais entre aspas na mensagem do banco (um apóstrofo no valor — "Sant'Ana" — fazia o resto do valor, com o CPF, passar). A mensagem do erro do servidor do MariaDB é montada só com o que não é valor: `ER_DUP_ENTRY` vira `Duplicate entry '?' for key '<chave>'` (a chave sai do fim da mensagem, só com letras, números e `_$.`); os erros de texto fixo (trava, deadlock, conexões, tempo, desligamento) ficam com o texto; os outros, `<código>: texto do banco omitido no log`. Erro de sistema (`errno`) fica com a primeira linha cortada no primeiro apóstrofo.                                                                                                                                                  |
+| v3-lgpd_logs-02        | Multipart malformado (sem boundary, boundary de mais de 256 caracteres, corpo sem o fim) e envio cortado pelo cliente não são mais "erro não tratado" (nível error, stack, 500): `nucleo/pedidoInterrompido.ts` reconhece os erros do parser (`@fastify/busboy`) e o pedido abortado; o envio de documento devolve 400 `requisicao` ou, cortado, registra só `envio interrompido pelo cliente` (nível info) — `EnvioInterrompido` em `modulos/documentos/arquivos.ts`; o tratador geral do `servidor.ts` faz o mesmo para as outras rotas.                                                                                                                                                                                                                                             |
+| v3-carga_pdf-01        | O papel é **medido antes de montar**, com as variáveis do layout já trocadas: `medirPapel` (`packages/documentos/src/renderizar.ts`) soma conteúdo, capa, cabeçalho e rodapé com `tamanhoDoStrtrPhp` (o tamanho do `strtr` sem montar a string), o fundo três vezes (`VEZES_DO_FUNDO_NO_PAPEL`) e 96 KB de texto fixo. Papel da tela, cópia pública e prévias: acima de `PAPEL_MAX_MB` (32) → 422 `papel_grande`; acima de `PAPEL_PESADO_KB`, a vaga do papel pesado e a soma em montagem (`PAPEL_MONTAGEM_MAX_MB`, 64) → 503 com `Retry-After` (`papelDaTela`, `modulos/intranet/papel.ts`). PDF: a mesma medida, com o tamanho das imagens embutidas, contra `PDF_PAPEL_MAX_MB` e `PDF_MONTAGEM_MAX_MB` antes de montar (`montarPapelDoPdf`, `nucleo/documentos/pdf/papelDoPdf.ts`). |
+| v3-carga_pdf-02        | A conferência das imagens do PDF não faz mais `replace(/[A-Z]+/g)` sobre o papel inteiro (com fundo de 5 MB três vezes e a capa, o heap de 512 MB acabava antes do teto `pdf_grande`): `trechosDeImagem` (`pdf/imagens.ts`) anda pelos `data:` com `exec`, sem copiar o papel em minúsculas, e o base64 limpo é decodificado direto. A reserva do PDF já conta as imagens do layout (`tamanhosDasImagens`, `imagensCertasNoPapel`).                                                                                                                                                                                                                                                                                                                                                    |
+| v3-carga_pdf-03        | `papel` e `pagina` reservam a vaga pelo tamanho gravado do papel INTEIRO — conteúdo, capa e as partes dos layouts de página e de capa (`bytesGravadosDoPapel`, `bytesDoLayout`) —, e o papel medido (§ acima) entra na soma em montagem; cabeçalho de 1,2 MB com a vaga ocupada → 503, não mais 200 com o laço preso. A prévia da Intranet e a do layout no admin passaram pelo mesmo caminho.                                                                                                                                                                                                                                                                                                                                                                                         |
+| v3-carga_pdf-04        | A visualização não traz mais todas as ciências de todos os ciclos: o ciclo corrente vem inteiro; os anteriores, as 1 000 confirmações mais recentes (`LIMITE_CIENCIAS_ANTERIORES_NA_TELA`), com `ciclosAnterioresTotal` e `confirmacoesAnterioresTotal` contados no banco (`confirmacoesDoDocumento`, `consultas.ts`). A tela mostra o total de ciclos e o aviso "Mostrando as 1000 confirmações mais recentes de N." (X22).                                                                                                                                                                                                                                                                                                                                                           |
+| v3-carga_pdf-05        | O PDF de fotos legítimo não segura mais o laço de eventos de uma vez: a montagem cede a vez (`setImmediate`) entre medir, montar, estilos e conferir imagens; a conferência é a do item 02 (8 MB × 3 em 0,9 s, antes estourava o heap). O teto da soma em montagem, que deixava dois papéis de 12 MB montarem juntos, foi recalibrado: `PDF_MONTAGEM_MAX_MB` padrão 16 → 12 (um papel de cada vez no teto; o `implantacao.test.ts` amarra o modelo do VPS a ≤ 12).                                                                                                                                                                                                                                                                                                                     |
+| v3-telas_fidelidade-01 | O PUT e o POST de documento grande que esperavam a vaga e cujo cliente desistiu (Cancelar, aba fechada) não gravam mais: depois da vaga, `clienteSaiu(reply)` (o socket da resposta já fechado) devolve `EnvioInterrompido` antes da transação, e o arquivo enviado é apagado. A auditoria não quebra mais com `req.ip` indefinido (socket já fechado): `ipDoCliente` tolera `undefined`, e o contexto autenticado guarda o IP no começo do pedido.                                                                                                                                                                                                                                                                                                                                    |
+| v3-telas_fidelidade-02 | O campo Setor do formulário novo acompanha só a troca do foco feita **nesta aba**, no seletor do topo (`aoTrocarFocoNestaAba`, `SeletorDeSetor.tsx`); antes, seguia a consulta do foco, que é buscada de novo quando a janela volta a ter foco — o foco trocado em outra aba mudava o setor de um formulário já preenchido, e o documento ia para lá. fid-07 (a troca nesta aba leva o campo junto) continua.                                                                                                                                                                                                                                                                                                                                                                          |
+| v3-telas_fidelidade-04 | `{{data}}` no papel (cabeçalho, rodapé, capa) é o `date('d/m/Y', strtotime())` do PHP: `dataBr` (`nucleo/documentos/pagina.ts`) passou a usar `Documentos.dataComoPhp` — dia 0 recua para o último dia do mês anterior, mês 0 para dezembro, "0000-00-00" vira "30/11/-0001" — em vez de recortar a string ("00/08/2027").                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| v3-trava_deploy-01     | A limpeza do `medir-documentos.mjs` apaga só o que a execução criou: os ids que a API devolveu (cada envio), os ids dos INSERTs em lote (`insertId` + `affectedRows`, conferidos pela marca) e os documentos com a marca sorteada da execução ("Medição-porte &lt;8 hex&gt; ...", comparada byte a byte), com os arquivos deles; sem nada criado, nada é apagado. Documentos de outras pessoas com "Medição-porte" no título (qualquer caixa ou acento) ficam.                                                                                                                                                                                                                                                                                                                         |
+| v3-trava_deploy-02     | Ctrl+C, SIGTERM e SIGHUP param a medição (os pedidos em curso são abortados) e passam pela mesma limpeza (saída 130/143/129). As contas "medicao.N" têm senha sorteada na hora (só na memória), não mais o hash da conta de medição. Contas "medicao.N" de antes param o script ANTES de medir (código 4); `--remover-sobras` apaga as de e-mail `medicao.N@teste.invalid` e os documentos com marca de execução. Erros mostram só a mensagem — nunca o SQL, que levava o hash. O cabeçalho foi corrigido.                                                                                                                                                                                                                                                                             |
+| v3-trava_deploy-03     | Antes de medir, um documento de conferência é enviado pela API do `--url` e tem de aparecer no banco de `DB_NAME`; se não aparece, o script o remove pela API e para (código 5). O banco é aberto na ordem da API: `DB_SOCKET` vence `DB_HOST` (`conexaoDoBanco`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| v3-trava_deploy-04     | Os pedidos vão sem `Origin` (a API aceita pedido que não vem de navegador); `--origem` manda o que a pessoa disser. A medição no VPS foi documentada: uma segunda instância da API na caixa da unit (`systemd-run` com o `MemoryMax` e uma cópia do `webapp.env` ligada ao banco de teste) — README do `webapp/`, "Medição de Documentos", e `deploy/vps/README.md`.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| v3-trava_deploy-05     | A marca de teste tem de ser um segmento inteiro do nome (`(^                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | _)(testes? | ensaio | doc1 | medicao | e2e | test)(_ | $)`), e nomes que lembram cópia de dados reais (`restauro`, `prod`, `producao`, `real`) são recusados mesmo com ela: o `unificar_restauro_ensaio`do`restaurar-ensaio.sh`só com`--confirmar-banco`. |
+| v3-trava_deploy-06     | `permissoes.sh`: os `find` do bloco de `uploads/documentos` têm `-ignore_readdir_race` (o temporário que o Node apaga entre a leitura da pasta e o `stat` não derruba mais o `-mmin` com ENOENT), e o `chown`/`chmod` do `-exec` tolera o arquivo que sumiu depois de o `find` listar (refaz um a um; o que falhou e não existe é ignorado; o que falhou e existe continua parando o script). O `publicar.sh` diz qual passo falhou (passo 5) e o que já foi feito.                                                                                                                                                                                                                                                                                                                    |
+| v3-trava_deploy-07     | A poda dos temporários vale só para **arquivo** (`-type f`): uma pasta `.envio-*.part` recebe dono e modo como as outras (antes escapava do `chown`, o `chmod` do site dava EPERM nela e o script parava em toda publicação), com um AVISO no stderr.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+### 21.2 Decisões
+
+- **lgpd_logs-01, nada de expressão regular sobre valores**: como em seg2-01,
+  só sai o que não é valor. O texto do erro de chave duplicada perde o valor
+  e fica com o nome da chave, que basta para saber o que aconteceu.
+- **carga_pdf-01/03, medir em vez de montar**: as variáveis multiplicam o
+  papel depois dos tetos de gravação (`{{titulo}}` de 1 MB na capa repetido
+  dá centenas de MB); medir com o mesmo `strtr` mas só somando tamanhos
+  custa pouco e acontece antes de qualquer string grande existir. A medida
+  é por cima (folga de até 96 KB) — nunca deixa passar um papel maior.
+- **carga_pdf-04, X22**: 1 000 é folga para hospitais grandes (o ciclo
+  corrente, o que importa para a ciência, vem inteiro); o histórico inteiro
+  continua no banco.
+- **carga_pdf-05, 12 MB**: com `PDF_PAPEL_MAX_MB` 12, o teto da soma em 12 faz
+  o segundo papel grande esperar (503 com `Retry-After`), em vez de dois
+  papéis de 12 MB disputarem os 512 MB de heap.
+- **telas_fidelidade-01, o socket da RESPOSTA**: `req.raw.destroyed` fica
+  verdadeiro assim que o corpo é lido, mesmo com o cliente esperando; o que
+  diz "o cliente foi embora" é `reply.raw.destroyed` (sondado no Node 22).
+- **telas_fidelidade-02, como o PHP**: a página aberta não muda sozinha; o
+  envio grava o setor que a tela mostrava. A troca feita na própria aba
+  continua levando o campo (fid-07, §18).
+- **trava_deploy-01/02, marca sorteada**: a marca byte a byte pega também o
+  documento que a API gravou sem chegar a devolver o id (o envio cortado por
+  um sinal); a chance de outra pessoa ter um título com a mesma marca de 8
+  letras hexadecimais é desprezível.
+- **trava_deploy-03, conferir pela escrita**: dois bancos semeados pelo mesmo
+  script têm os mesmos ids; só um documento com título sorteado prova que a
+  API e o `DB_NAME` são o mesmo banco.
+- **trava_deploy-06, tolerar só o que sumiu**: "No such file or directory"
+  de arquivo que não existe mais é corrida esperada (o Node termina envios o
+  tempo todo); qualquer outro erro continua parando o script.
+
+### 21.3 Testes novos e alterados, e a prova de cada um
+
+| Arquivo                                                                                 |        Testes | Achado                                                    | Sem a correção (defeito reintroduzido)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------- | ------------: | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/test/unidade/logSeguro.test.ts`                                               | +4 (17 casos) | lgpd_logs-01                                              | com o `logSeguro.ts` de `8015b8b`: 11 falham, contando o de integração da linha abaixo (Ávila, Ana, avila.MARCAS1…, Arc, 000.000.013-25, 000.000.015-97, datetime, ENOENT…)                                                                                                                                                                                                                                                                                                                                                   |
+| `apps/api/test/integracao/documentos-correcoes2.test.ts`                                |            +1 | lgpd_logs-01                                              | categoria "Sant'Ana" duplicada: `expected '{"level":30…' not to contain '000.000.002-72'`                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `apps/api/test/integracao/documentos-correcoes3.test.ts`                                |     15 (novo) | lgpd_logs-02, carga_pdf-01 a 04, telas_fidelidade-01 e 04 | lgpd-02: `expected 'HTTP/1.1 500 Internal Server Error' to match /^HTTP\/1\.1 400/`; carga-01/02/03 (rotas de `8015b8b`): "2928654 bytes: expected 200 to be 422", "2321478 bytes: expected 200 to be 422", 2× "expected 'pendente' to be 503", "expected 200 to be 503"; carga-04: "expected 1500 to be 1000"; telas-01: o título "(editado e cancelado)" gravado (versão 2) e `TypeError: Cannot read properties of undefined (reading 'trim')`; telas-04: papel sem "CAB-DATA 31/07/2027 FIM", "10/12/2026", "30/11/-0001" |
+| `apps/api/test/unidade/imagens-heap.test.ts` (+ `test/apoio/conferir-imagens-filho.ts`) |      1 (novo) | carga_pdf-02                                              | filho com `--max-old-space-size=512`: "FATAL ERROR: Reached heap limit … JavaScript heap out of memory" (o novo: "ok 4 4")                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `packages/documentos/test/medir.test.ts`                                                |      9 (novo) | carga_pdf-01                                              | (a medida: `tamanhoDoStrtrPhp` = `strtrPhp().length`; `medirPapel` ≥ o papel montado e a menos de 96 KB dele; 1 MB de `{{titulo}}` na capa medido em mais de 156 MB sem montar)                                                                                                                                                                                                                                                                                                                                               |
+| `apps/api/test/unidade/implantacao.test.ts`                                             |            +5 | carga_pdf-05, trava_deploy-06/07                          | modelo com 16: `expected 16 to be less than or equal to 12`; `permissoes.sh`/`publicar.sh` de `8015b8b`: 4 falham — "chown: cannot access '…/doc_some.pdf'", "find: '…/.envio-….part': No such file or directory" (corrida de verdade, 20 000 temporários apagados durante o bloco), a pasta `.envio-*.part` sem `chown`, o `publicar.sh` sem a mensagem do passo 5                                                                                                                                                           |
+| `apps/api/test/unidade/carga.test.ts`                                                   |        ajuste | carga_pdf-01                                              | (as opções novas `papelMaxBytes`, `papelMontagemMaxBytes`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `apps/api/test/diferencial/documentos-regras.test.ts`                                   |            +1 | telas_fidelidade-04                                       | contra o `formatarData` do PHP vivo: `expected '00/08/2027' to be '31/07/2027'`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `apps/api/test/unidade/medir-documentos-trava.test.ts`                                  |       +5 (15) | trava_deploy-03/05                                        | com a regra e a ordem antigas na trava: 4 falham — "unificar_restauro_ensaio: expected true to be false", `{ host: '127.0.0.2', port: 3999 }` em vez do socket, "ECONNREFUSED" em vez de "ENOENT", a simulação dizendo que seguiria                                                                                                                                                                                                                                                                                           |
+| `apps/api/test/integracao/medir-documentos.test.ts`                                     |      6 (novo) | trava_deploy-01 a 04                                      | com o script de `8015b8b`: 6 falham — todos no login (403 por Origin, achado 04); com o de `8015b8b` só com o Origin trocado pela `APP_URL`: os documentos de terceiros apagados (`expected [] to deeply equal [ 149, 150, 151 ]`) na execução que falha e na que termina, SIGINT sem limpeza (`expected null to be 130`), a conta medicao.7 de antes: mede e cai no `Duplicate entry 'medicao.7'` com o SQL e o hash na saída (`expected 1 to be 4`), banco trocado: `expected +0 to be 5`                                   |
+| `apps/web/e2e/documentos-correcoes3.spec.ts`                                            |      2 (novo) | telas_fidelidade-02, carga_pdf-04                         | build com o `Formulario.tsx`/`SeletorDeSetor.tsx` de `8015b8b`: o campo Setor vira a Enfermagem (`Received: "32"`) quando a janela volta a ter foco depois da troca em outra aba; build com as rotas/consultas/tela de `8015b8b`: sem o aviso "Mostrando as 1000 confirmações mais recentes de 1500."                                                                                                                                                                                                                         |
+
+Rodar: `pnpm test` e `pnpm e2e` na raiz do `webapp/`; só o e2e desta
+correção: `pnpm --filter @unificar/web exec playwright test documentos-correcoes3`
+depois de `pnpm build`. Chaves novas no `webapp.env` (e no `.env.example`):
+`PAPEL_MAX_MB` (32) e `PAPEL_MONTAGEM_MAX_MB` (64; nunca menor que o
+anterior, a configuração recusa); `PDF_MONTAGEM_MAX_MB` passou a 12. Um
+`webapp.env` sem as linhas usa os mesmos valores.
+
+### 21.4 O que fica
+
+- **Medir no VPS** (§15.5, §16.7) com a segunda instância da API na caixa da
+  unit, agora que o script confere o banco e só apaga o que criou.
+- **Um `kill -9` no meio da medição** ainda deixa as contas (com senha que
+  ninguém sabe) e os documentos com a marca: a execução seguinte para antes
+  de medir e `--remover-sobras` limpa.

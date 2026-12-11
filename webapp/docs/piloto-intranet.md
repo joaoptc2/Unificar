@@ -1457,36 +1457,36 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 
 ### 5.4 Configuração
 
-| Variável                           | Padrão | O que faz                                                                                                                               |
-| ---------------------------------- | -----: | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `PDF_CHROMIUM_PATH`                |  vazio | caminho do executável; vazio = o do `playwright-core` (`PLAYWRIGHT_BROWSERS_PATH`)                                                      |
-| `PDF_CONCORRENCIA`                 |      2 | PDFs gerados ao mesmo tempo                                                                                                             |
-| `PDF_FILA_MAX`                     |      8 | pedidos esperando vaga                                                                                                                  |
-| `PDF_ESPERA_MAX_MS`                |  10000 | espera máxima na fila                                                                                                                   |
-| `PDF_TEMPO_MAX_MS`                 |  20000 | tempo máximo de geração                                                                                                                 |
-| `PDF_TAMANHO_MAX_MB`               |     40 | tamanho máximo do PDF                                                                                                                   |
-| `PDF_PAGINAS_MAX`                  |    500 | páginas no máximo                                                                                                                       |
-| `PDF_IMAGEM_MAX_MP`                |     40 | megapixels por imagem                                                                                                                   |
-| `PDF_IMAGENS_MAX_MP`               |    150 | megapixels somados                                                                                                                      |
-| `PDF_RENDERIZACOES_POR_NAVEGADOR`  |    100 | reciclagem do navegador                                                                                                                 |
-| `PDF_OCIOSO_MS`                    | 300000 | fecha o navegador ocioso                                                                                                                |
-| `UPLOADS_DIR`                      |      — | pasta `uploads/` do PHP (imagens dos layouts)                                                                                           |
-| `PDF_SEM_SANDBOX`                  |      0 | desliga o sandbox do Chromium; **recusado em produção** (só contêiner de teste)                                                         |
-| `PDF_HTML_MAX_MB`                  |    1,5 | HTML do papel fora das imagens: acima, 422 antes de abrir o navegador (pdf-01)                                                          |
-| `PDF_POR_PESSOA`                   |      2 | PDFs em andamento (gerando ou na fila) por pessoa (seg-04); gerando ao mesmo tempo, no máximo `PDF_CONCORRENCIA − 1` (seg-09)           |
-| `PDF_ELEMENTOS_MAX`                |  25000 | elementos do papel: acima, 422 antes de abrir o navegador (pdf2-01)                                                                     |
-| `PDF_PAPEL_MAX_MB`                 |     12 | papel inteiro do PDF, com as imagens embutidas (conteúdo, capa e layout): acima, 422 antes de abrir o navegador (carga2-02, Documentos) |
+| Variável                           | Padrão | O que faz                                                                                                                                                    |
+| ---------------------------------- | -----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PDF_CHROMIUM_PATH`                |  vazio | caminho do executável; vazio = o do `playwright-core` (`PLAYWRIGHT_BROWSERS_PATH`)                                                                           |
+| `PDF_CONCORRENCIA`                 |      2 | PDFs gerados ao mesmo tempo                                                                                                                                  |
+| `PDF_FILA_MAX`                     |      8 | pedidos esperando vaga                                                                                                                                       |
+| `PDF_ESPERA_MAX_MS`                |  10000 | espera máxima na fila                                                                                                                                        |
+| `PDF_TEMPO_MAX_MS`                 |  20000 | tempo máximo de geração                                                                                                                                      |
+| `PDF_TAMANHO_MAX_MB`               |     40 | tamanho máximo do PDF                                                                                                                                        |
+| `PDF_PAGINAS_MAX`                  |    500 | páginas no máximo                                                                                                                                            |
+| `PDF_IMAGEM_MAX_MP`                |     40 | megapixels por imagem                                                                                                                                        |
+| `PDF_IMAGENS_MAX_MP`               |    150 | megapixels somados                                                                                                                                           |
+| `PDF_RENDERIZACOES_POR_NAVEGADOR`  |    100 | reciclagem do navegador                                                                                                                                      |
+| `PDF_OCIOSO_MS`                    | 300000 | fecha o navegador ocioso                                                                                                                                     |
+| `UPLOADS_DIR`                      |      — | pasta `uploads/` do PHP (imagens dos layouts)                                                                                                                |
+| `PDF_SEM_SANDBOX`                  |      0 | desliga o sandbox do Chromium; **recusado em produção** (só contêiner de teste)                                                                              |
+| `PDF_HTML_MAX_MB`                  |    1,5 | HTML do papel fora das imagens: acima, 422 antes de abrir o navegador (pdf-01)                                                                               |
+| `PDF_POR_PESSOA`                   |      2 | PDFs em andamento (gerando ou na fila) por pessoa (seg-04); gerando ao mesmo tempo, no máximo `PDF_CONCORRENCIA − 1` (seg-09)                                |
+| `PDF_ELEMENTOS_MAX`                |  25000 | elementos do papel: acima, 422 antes de abrir o navegador (pdf2-01)                                                                                          |
+| `PDF_PAPEL_MAX_MB`                 |     12 | papel inteiro do PDF, com as imagens embutidas (conteúdo, capa e layout): acima, 422 antes de abrir o navegador (carga2-02, Documentos)                      |
 | `PDF_MONTAGEM_MAX_MB`              |     12 | soma dos papéis em montagem para PDF ao mesmo tempo: não cabe, 503 `pdf_ocupado`; nunca menor que `PDF_PAPEL_MAX_MB` (carga2-02; 16 → 12 em v3-carga_pdf-05) |
-| `PDF_ENTREGA_MAX_MB`               |     64 | soma dos PDFs prontos ainda saindo pelo socket (cliente lento): no teto, o PDF novo recebe 503 `pdf_ocupado` (carga2-05)                |
-| `PAPEL_CACHE_MB`                   |     64 | memória do conteúdo já sanitizado, reaproveitado entre pedidos (seg-03)                                                                 |
-| `PAPEL_PESADO_KB`                  |   1024 | acima disto (conteúdo + capa + as partes dos layouts; depois, o papel medido com as variáveis) o documento conta como grande (v3-carga_pdf-03) |
-| `PAPEL_MAX_MB`                     |     32 | papel da tela medido antes de montar, com as variáveis do layout trocadas: acima, 422 `papel_grande` (v3-carga_pdf-01)                  |
-| `PAPEL_MONTAGEM_MAX_MB`            |     64 | soma dos papéis grandes da tela em montagem ou à espera de entrega: não cabe, 503; nunca menor que `PAPEL_MAX_MB` (v3-carga_pdf-03)     |
-| `PAPEL_PESADOS_SIMULTANEOS`        |      3 | documentos grandes montados ao mesmo tempo                                                                                              |
-| `PAPEL_PESADOS_FILA`               |     12 | pedidos de documento grande esperando vaga                                                                                              |
-| `PAPEL_PESADOS_ESPERA_MS`          |  10000 | espera máxima por vaga                                                                                                                  |
-| `PAPEL_PESADOS_POR_PESSOA`         |      2 | documentos grandes ao mesmo tempo por pessoa (por IP na cópia pública)                                                                  |
-| `RATE_LIMIT_PAPEL_PUBLICO_PER_MIN` |     60 | teto de pedidos da página da cópia pública, por IP e por minuto                                                                         |
+| `PDF_ENTREGA_MAX_MB`               |     64 | soma dos PDFs prontos ainda saindo pelo socket (cliente lento): no teto, o PDF novo recebe 503 `pdf_ocupado` (carga2-05)                                     |
+| `PAPEL_CACHE_MB`                   |     64 | memória do conteúdo já sanitizado, reaproveitado entre pedidos (seg-03)                                                                                      |
+| `PAPEL_PESADO_KB`                  |   1024 | acima disto (conteúdo + capa + as partes dos layouts; depois, o papel medido com as variáveis) o documento conta como grande (v3-carga_pdf-03)               |
+| `PAPEL_MAX_MB`                     |     32 | papel da tela medido antes de montar, com as variáveis do layout trocadas: acima, 422 `papel_grande` (v3-carga_pdf-01)                                       |
+| `PAPEL_MONTAGEM_MAX_MB`            |     64 | soma dos papéis grandes da tela em montagem ou à espera de entrega: não cabe, 503; nunca menor que `PAPEL_MAX_MB` (v3-carga_pdf-03)                          |
+| `PAPEL_PESADOS_SIMULTANEOS`        |      3 | documentos grandes montados ao mesmo tempo                                                                                                                   |
+| `PAPEL_PESADOS_FILA`               |     12 | pedidos de documento grande esperando vaga                                                                                                                   |
+| `PAPEL_PESADOS_ESPERA_MS`          |  10000 | espera máxima por vaga                                                                                                                                       |
+| `PAPEL_PESADOS_POR_PESSOA`         |      2 | documentos grandes ao mesmo tempo por pessoa (por IP na cópia pública)                                                                                       |
+| `RATE_LIMIT_PAPEL_PUBLICO_PER_MIN` |     60 | teto de pedidos da página da cópia pública, por IP e por minuto                                                                                              |
 
 ### 5.5 Implantação no VPS (para o `deploy/vps`, na etapa de publicação)
 

@@ -17,12 +17,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { docDocumentCategories, docDocumentVersions, docDocuments, type Db } from '@unificar/db';
-import {
-  HtmlPesadoDemais,
-  configDoEditor,
-  scriptPromover,
-  trimPhp,
-} from '@unificar/documentos';
+import { HtmlPesadoDemais, configDoEditor, scriptPromover, trimPhp } from '@unificar/documentos';
 import {
   BYTES_MAX_MEDIUMTEXT,
   Documentos,
@@ -248,7 +243,6 @@ function bytesGravadosDoPapel(p: PapelDoDocumento): number {
   const capa = p.capaLayout && p.capaLayout.id !== p.layout.id ? p.capaLayout : null;
   return p.conteudo.bytes + p.capa.bytes + bytesDoLayout(p.layout) + bytesDoLayout(capa);
 }
-
 
 export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
   const { config } = app.deps;
@@ -1339,7 +1333,12 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         const nonce = novoNonce();
         const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
         // v3-carga_pdf-01: medido antes de montar, com as variáveis do layout.
-        return enviarPapel(reply, config, await papelDaTela(req, reply, chave, opcoes, amb, reservado), nonce);
+        return enviarPapel(
+          reply,
+          config,
+          await papelDaTela(req, reply, chave, opcoes, amb, reservado),
+          nonce,
+        );
       } catch (e) {
         return recusar(reply, e);
       }

@@ -201,7 +201,8 @@ main() {
 
     # ---- 5. permissões -----------------------------------------------------------
     msg "Acertando as pastas de dados"
-    sudo /usr/local/sbin/unificar-permissoes
+    sudo /usr/local/sbin/unificar-permissoes \
+        || erro "o acerto das pastas de dados (unificar-permissoes, passo 5) falhou. O código novo JÁ foi copiado para $RAIZ, mas as migrações e a recarga do PHP-FPM não rodaram: veja a mensagem acima, corrija e publique de novo."
 
     # ---- 6. migrações ------------------------------------------------------------
     if [[ $sem_migracao -eq 0 ]]; then

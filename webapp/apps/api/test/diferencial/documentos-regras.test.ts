@@ -324,7 +324,12 @@ describe('format_date e format_datetime (fid-09)', () => {
     const php = consultarDocumentosPhp<[string, string][]>([{ tipo: 'formatarData', valores }])[0] ?? [];
     expect(php).toHaveLength(valores.length);
     for (const [i, v] of valores.entries()) expect(dataBr(v), v).toBe(php[i]![0]);
-    expect(valores.map(dataBr).slice(0, 4)).toEqual(['15/08/2027', '31/07/2027', '10/12/2026', '30/11/-0001']);
+    expect(valores.map(dataBr).slice(0, 4)).toEqual([
+      '15/08/2027',
+      '31/07/2027',
+      '10/12/2026',
+      '30/11/-0001',
+    ]);
   });
 });
 

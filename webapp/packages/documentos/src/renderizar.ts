@@ -594,7 +594,8 @@ export function medirPapel(
   const comVariaveisMedidas = (html: string, l: LayoutDocumento): number => {
     if (html === '') return 0;
     const tamanhos: Record<string, number> = {};
-    for (const [k, v] of Object.entries(mapaDeVariaveis({ logoPath: null }, meta, amb))) tamanhos[k] = v.length;
+    for (const [k, v] of Object.entries(mapaDeVariaveis({ logoPath: null }, meta, amb)))
+      tamanhos[k] = v.length;
     tamanhos['{{logo}}'] = vazioPhp(l.logoPath) ? 0 : htmlDoLogo('').length + url(l.logoPath!);
     return tamanhoDoStrtrPhp(html, tamanhos);
   };

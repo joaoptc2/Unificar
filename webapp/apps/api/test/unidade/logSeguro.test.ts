@@ -41,7 +41,7 @@ describe('serializarErro (log sem os dados da consulta)', () => {
     ["Sant'Ana MARCAV3X 000.000.002-72 Bruno Fictício", 'uk_doc_cat_name'],
     ["o.d'avila.MARCAS1@exemplo.invalid", 'uq_users_email'],
     ["Joana d'Arc 000.000.010-82", 'uq_users_username'],
-    ["Bar\\ra 000.000.012-44 fim\\", 'uk_doc_cat_name'],
+    ['Bar\\ra 000.000.012-44 fim\\', 'uk_doc_cat_name'],
     ["valor' for key 'falsa' 000.000.013-25", 'uk_doc_cat_name'],
     ["várias\nlinhas 000.000.014-06\n'", 'uk_doc_cat_name'],
   ])('ER_DUP_ENTRY com o valor %j: nada do valor na mensagem nem no stack; a chave fica', (valor, chave) => {
@@ -70,7 +70,13 @@ describe('serializarErro (log sem os dados da consulta)', () => {
   it('erro do mysql2 pela API de promessas (o Error nasce vazio e a mensagem chega depois): stack sem o valor', () => {
     const local = new Error();
     const msg = "Duplicate entry 'Sant'Ana 000.000.015-97' for key 'uk_doc_cat_name'";
-    Object.assign(local, { message: msg, code: 'ER_DUP_ENTRY', errno: 1062, sqlState: '23000', sqlMessage: msg });
+    Object.assign(local, {
+      message: msg,
+      code: 'ER_DUP_ENTRY',
+      errno: 1062,
+      sqlState: '23000',
+      sqlMessage: msg,
+    });
     const s = serializarErro(local);
     expect(JSON.stringify(s)).not.toContain('000.000.015-97');
     expect(JSON.stringify(s)).not.toContain('Ana');
@@ -91,16 +97,22 @@ describe('serializarErro (log sem os dados da consulta)', () => {
       sqlState: 'HY000',
     });
     expect(serializarErro(espera).message).toBe('Lock wait timeout exceeded; try restarting transaction');
-    const semCodigo = Object.assign(new Error("Erro 'D'Ávila 000.000.016-78'"), { errno: 9999, sqlState: 'HY000' });
+    const semCodigo = Object.assign(new Error("Erro 'D'Ávila 000.000.016-78'"), {
+      errno: 9999,
+      sqlState: 'HY000',
+    });
     expect(serializarErro(semCodigo).message).toBe('errno 9999: texto do banco omitido no log');
   });
 
   it('erro de sistema com errno (arquivo, conexão): a linha só até o primeiro apóstrofo', () => {
-    const arquivo = Object.assign(new Error("ENOENT: no such file or directory, open '/x/D'Ávila 000.000.017-59.pdf'"), {
-      code: 'ENOENT',
-      errno: -2,
-      syscall: 'open',
-    });
+    const arquivo = Object.assign(
+      new Error("ENOENT: no such file or directory, open '/x/D'Ávila 000.000.017-59.pdf'"),
+      {
+        code: 'ENOENT',
+        errno: -2,
+        syscall: 'open',
+      },
+    );
     const s = serializarErro(arquivo);
     expect(s.message).toBe("ENOENT: no such file or directory, open '?'");
     expect(JSON.stringify(s)).not.toContain('000.000.017-59');

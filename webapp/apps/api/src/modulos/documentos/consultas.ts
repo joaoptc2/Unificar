@@ -32,8 +32,7 @@ const {
   LIMITE_LINHA_DO_TEMPO,
   LIMITE_NOTA_DA_VERSAO,
   LIMITE_VERSOES_NA_TELA,
-} =
-  Documentos;
+} = Documentos;
 
 const d = docDocuments;
 

@@ -130,6 +130,8 @@ describe('medirPapel', () => {
   it('o fundo das páginas conta três vezes; o da capa, uma', () => {
     const base: OpcoesPapel = { titulo: 'T', layout: { ...LAYOUT, backgroundPath: null }, conteudoHtml: '' };
     const comFundo: OpcoesPapel = { ...base, layout: LAYOUT };
-    expect(medirPapel(comFundo, AMB) - medirPapel(base, AMB)).toBe(3 * URLS['uploads/layouts/fundo.png']!.length);
+    expect(medirPapel(comFundo, AMB) - medirPapel(base, AMB)).toBe(
+      3 * URLS['uploads/layouts/fundo.png']!.length,
+    );
   });
 });

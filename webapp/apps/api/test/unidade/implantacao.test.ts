@@ -330,7 +330,13 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     expect(Number(env.PDF_ENTREGA_MAX_MB)).toBeGreaterThan(0);
     // o mesmo no .env.example do desenvolvimento
     const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
-    for (const k of ['PDF_PAPEL_MAX_MB', 'PDF_MONTAGEM_MAX_MB', 'PDF_ENTREGA_MAX_MB', 'PAPEL_MAX_MB', 'PAPEL_MONTAGEM_MAX_MB']) {
+    for (const k of [
+      'PDF_PAPEL_MAX_MB',
+      'PDF_MONTAGEM_MAX_MB',
+      'PDF_ENTREGA_MAX_MB',
+      'PAPEL_MAX_MB',
+      'PAPEL_MONTAGEM_MAX_MB',
+    ]) {
       expect(exemplo[k], k).toBe(env[k]);
     }
     // e a unit não promete mais que o OOM sempre poupa o Node: depende dos tetos
@@ -402,6 +408,165 @@ describe('carga2-03: o unificar-permissoes não mexe nos temporários que o Node
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * O bloco de uploads/documentos do permissoes.sh, de verdade, numa pasta
+ * temporária (como no carga2-03): chown e chmod de mentira no PATH, que se
+ * comportam como os de verdade com arquivo que não existe ("cannot access",
+ * saída 1) e registram o resto. `sumir` (opcional) é apagado na primeira
+ * chamada do chown — o arquivo que o Node remove depois de o find listar e
+ * antes de o comando agir. `negado` (opcional) dá "Operation not permitted".
+ */
+function rodarBlocoDosDocumentos(
+  preparar: (docs: string) => void,
+  opcoes: { sumir?: string; negado?: string; antes?: string } = {},
+) {
+  const script = ler('permissoes.sh');
+  const inicio = script.indexOf('if [[ $documentos_webapp -eq 1 ]]; then\n    d=$RAIZ/uploads/documentos');
+  const fim = script.indexOf('elif [[ -d $RAIZ/uploads/documentos ]]', inicio);
+  expect(inicio).toBeGreaterThan(-1);
+  expect(fim).toBeGreaterThan(inicio);
+  const bloco = script.slice(inicio, fim) + 'fi\n';
+  const tmp = mkdtempSync(join(tmpdir(), 'perm-docs-'));
+  try {
+    const bin = join(tmp, 'bin');
+    const docs = join(tmp, 'raiz', 'uploads', 'documentos', 'hospital_1');
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(docs, { recursive: true });
+    preparar(docs);
+    if (opcoes.sumir) writeFileSync(join(tmp, 'sumir'), join(docs, opcoes.sumir));
+    for (const cmd of ['chown', 'chmod']) {
+      writeFileSync(
+        join(bin, cmd),
+        [
+          '#!/bin/sh',
+          cmd === 'chown'
+            ? `if [ -e '${tmp}/sumir' ]; then rm -f -- "$(cat '${tmp}/sumir')"; rm -f '${tmp}/sumir'; fi`
+            : ':',
+          'rc=0; alvo=',
+          'for a do',
+          '  case $a in -h|--) continue ;; esac',
+          '  if [ -z "$alvo" ]; then alvo=$a; continue; fi',
+          `  if [ ! -e "$a" ] && [ ! -L "$a" ]; then echo "${cmd}: cannot access '$a': No such file or directory" >&2; rc=1`,
+          `  elif [ "\${a##*/}" = '${opcoes.negado ?? '-'}' ]; then echo "${cmd}: changing '$a': Operation not permitted" >&2; rc=1`,
+          `  else echo "${cmd} $alvo $a" >> '${tmp}/registro'; fi`,
+          'done',
+          'exit $rc',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(join(bin, cmd), 0o755);
+    }
+    const r = spawnSync(
+      'bash',
+      [
+        '-c',
+        [
+          'set -euo pipefail',
+          'sem_link() { :; }',
+          'recusar() { echo "$*" >&2; exit 1; }',
+          'como_app() { "$@"; }',
+          'documentos_webapp=1',
+          `RAIZ='${join(tmp, 'raiz')}'`,
+          'USUARIO_APP=nobody',
+          'GRUPO_DOCUMENTOS=nogroup',
+          opcoes.antes ?? ':',
+          bloco,
+          'echo "bloco inteiro"',
+        ].join('\n'),
+      ],
+      {
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` },
+        encoding: 'utf8',
+        timeout: 60_000,
+      },
+    );
+    let registro = '';
+    try {
+      registro = readFileSync(join(tmp, 'registro'), 'utf8');
+    } catch {
+      // nada registrado
+    }
+    return { codigo: r.status, saida: r.stdout, erro: r.stderr, registro, docs };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+describe('v3-trava_deploy-06: o unificar-permissoes não para quando um arquivo some durante a varredura', () => {
+  it('o arquivo apagado depois de o find listar e antes do chown: o script segue e acerta os outros', () => {
+    const r = rodarBlocoDosDocumentos(
+      (docs) => {
+        for (const n of ['doc_1.pdf', 'doc_some.pdf', 'doc_3.pdf']) writeFileSync(join(docs, n), 'x');
+      },
+      { sumir: 'doc_some.pdf' },
+    );
+    // antes: "chown: cannot access '.../doc_some.pdf'" e o set -e parava o script ali
+    expect(r.codigo, r.erro).toBe(0);
+    expect(r.saida).toContain('bloco inteiro');
+    expect(r.registro).toContain(`chown nobody:nogroup ${join(r.docs, 'doc_1.pdf')}`);
+    expect(r.registro).toContain(`chown nobody:nogroup ${join(r.docs, 'doc_3.pdf')}`);
+    expect(r.registro).toContain(`chmod 0640 ${join(r.docs, 'doc_3.pdf')}`);
+    expect(r.erro).not.toContain('cannot access');
+  });
+
+  it('o erro de verdade (o arquivo existe e o chown falha) continua parando o script', () => {
+    const r = rodarBlocoDosDocumentos(
+      (docs) => {
+        for (const n of ['doc_1.pdf', 'doc_negado.pdf']) writeFileSync(join(docs, n), 'x');
+      },
+      { negado: 'doc_negado.pdf' },
+    );
+    expect(r.codigo).not.toBe(0);
+    expect(r.saida).not.toContain('bloco inteiro');
+    expect(r.erro).toContain('Operation not permitted');
+  });
+
+  it('temporários apagados ENQUANTO o find varre (corrida de verdade): o script vai até o fim', () => {
+    // 20 000 temporários esquecidos (para o -mmin +120 -delete) e um processo
+    // apagando-os ao mesmo tempo, como os envios que terminam durante a
+    // publicação; antes, o find do -mmin saía com "No such file or directory"
+    // (o -mmin precisa olhar o arquivo, que já não estava lá). O documento
+    // que some antes do chown é o caso acima, sem depender de corrida.
+    const r = rodarBlocoDosDocumentos(() => undefined, {
+      antes: [
+        'cd "$RAIZ/uploads/documentos/hospital_1"',
+        "seq -f '%016g' 1 20000 | sed 's/^/.envio-/; s/$/.part/' | xargs touch -d '-3 hours'",
+        'ls -A | xargs -n 40 rm -f &',
+        'cd - >/dev/null',
+      ].join('\n'),
+    });
+    expect(r.codigo, r.erro.slice(0, 400)).toBe(0);
+    expect(r.saida).toContain('bloco inteiro');
+  }, 60_000);
+});
+
+describe('v3-trava_deploy-07: pasta com nome de temporário não escapa do dono e do modo', () => {
+  it('a pasta .envio-*.part (e o que há nela) recebe dono e modo, com aviso; o temporário de verdade continua de fora', () => {
+    const pasta = '.envio-0000000000000000.part';
+    const r = rodarBlocoDosDocumentos((docs) => {
+      mkdirSync(join(docs, pasta));
+      writeFileSync(join(docs, pasta, 'guardado.pdf'), 'x');
+      writeFileSync(join(docs, '.envio-aaaaaaaaaaaaaaaa.part'), 'em andamento');
+    });
+    expect(r.codigo, r.erro).toBe(0);
+    // antes: a pasta era podada pelo nome — nem ela nem o arquivo dela recebiam
+    // o dono, e o chmod do site dava EPERM nelas em toda publicação
+    expect(r.registro).toContain(`chown nobody:nogroup ${join(r.docs, pasta)}\n`);
+    expect(r.registro).toContain(`chown nobody:nogroup ${join(r.docs, pasta, 'guardado.pdf')}`);
+    expect(r.registro).toContain(`chmod 3770 ${join(r.docs, pasta)}\n`);
+    expect(r.registro).toContain(`chmod 0640 ${join(r.docs, pasta, 'guardado.pdf')}`);
+    expect(r.erro).toContain(`AVISO: pasta com nome de temporário do Node em uploads/documentos`);
+    expect(r.erro).toContain(join(r.docs, pasta));
+    expect(r.registro).not.toContain('.envio-aaaaaaaaaaaaaaaa.part');
+  });
+
+  it('o publicar.sh diz qual passo falhou quando o unificar-permissoes para', () => {
+    expect(ler('publicar.sh')).toMatch(
+      /sudo \/usr\/local\/sbin\/unificar-permissoes \\\n\s+\|\| erro "o acerto das pastas de dados \(unificar-permissoes, passo 5\) falhou\./,
+    );
   });
 });
 

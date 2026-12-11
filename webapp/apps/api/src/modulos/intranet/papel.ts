@@ -307,7 +307,8 @@ export function bytesDoLayout(l: LayoutDocumento | null | undefined): number {
  */
 export async function bytesGravadosDoPapel(req: FastifyRequest, p: PapelResolvido): Promise<number> {
   const { db } = req.server.deps.banco;
-  const capa = p.capaLayoutId && p.capaLayoutId !== p.layout.id ? await acharLayout(db, p.capaLayoutId) : null;
+  const capa =
+    p.capaLayoutId && p.capaLayoutId !== p.layout.id ? await acharLayout(db, p.capaLayoutId) : null;
   return p.conteudo.bytes + p.capa.bytes + bytesDoLayout(p.layout) + bytesDoLayout(capa);
 }
 

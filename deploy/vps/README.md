@@ -1319,7 +1319,12 @@ foram no contêiner; repetir no VPS com `apps/api/scripts/medir-documentos.mjs`
 administradoras e milhares de documentos: só num banco de teste (sem
 `--aplicar` ele só mostra o plano; com `--aplicar` recusa banco cujo nome não
 tem marca de teste, a não ser com `--confirmar-banco <nome>`), nunca no banco
-da produção em uso.
+da produção em uso. Ele mede uma API ligada ao **mesmo** banco do `DB_NAME`
+(confere antes de medir e para se não for): no VPS, uma segunda instância da
+API na caixa da unit (`systemd-run` com o `MemoryMax` dela e uma cópia do
+`webapp.env` apontando para o banco de teste, numa porta do loopback) — o
+passo a passo está no README do `webapp/`. A API da unit, ligada à produção,
+não serve para isso.
 
 ### Nginx (`unificar-app.conf`)
 

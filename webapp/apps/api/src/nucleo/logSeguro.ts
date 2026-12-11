@@ -78,7 +78,7 @@ function cortar(texto: string, teto: number): string {
  * resto, só o código — o errno e o sqlState vão em campos próprios.
  */
 function mensagemDoServidorDoBanco(e: Error & Record<string, unknown>): string {
-  const codigo = typeof e.code === 'string' ? e.code : `errno ${String(e.errno ?? '?')}`;
+  const codigo = typeof e.code === 'string' ? e.code : `errno ${typeof e.errno === 'number' ? e.errno : '?'}`;
   if (codigo === 'ER_DUP_ENTRY' || codigo === 'ER_DUP_ENTRY_WITH_KEY_NAME') {
     const texto = typeof e.sqlMessage === 'string' ? e.sqlMessage : e.message;
     const chave = CHAVE_NO_FIM.exec(texto)?.[1] ?? '?';

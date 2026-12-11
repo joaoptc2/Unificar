@@ -260,6 +260,29 @@ if [[ $documentos_webapp -eq 1 ]]; then
     # A mãe (uploads/) é do site: quem cria é o site (ver pasta_app).
     [[ -e $d ]] || como_app mkdir -m 0750 -- "$d"
     [[ -d $d && ! -L $d ]] || recusar "$d não é uma pasta"
+    # Para o -exec do find em uploads/documentos (sh -c, "$0" é o dono ou o
+    # modo): o comando com todos os arquivos de uma vez e, se falhar, um a um;
+    # o arquivo que falhou e já não existe sumiu depois de o find listar (o
+    # envio terminou, o documento foi apagado) e não para o script; o que
+    # falhou e existe é erro de verdade e para (v3-trava_deploy-06).
+    # shellcheck disable=SC2016 # o "$0" e o "$@" são do sh -c, não daqui
+    chown_tolerante='chown -h -- "$0" "$@" 2>/dev/null && exit 0
+r=0
+for f do
+    e=$(chown -h -- "$0" "$f" 2>&1) && continue
+    { [ -e "$f" ] || [ -L "$f" ]; } || continue
+    printf "%s\n" "$e" >&2; r=1
+done
+exit $r'
+    # shellcheck disable=SC2016
+    chmod_tolerante='chmod -- "$0" "$@" 2>/dev/null && exit 0
+r=0
+for f do
+    e=$(chmod -- "$0" "$f" 2>&1) && continue
+    [ -e "$f" ] || continue
+    printf "%s\n" "$e" >&2; r=1
+done
+exit $r'
     # Os temporários que o Node AINDA escreve (.envio-<hex>.part de um envio
     # em andamento, .saude-<hex>.part da conferência) ficam de fora (carga2-03):
     # trocar o dono no meio do envio fazia o link() do Node falhar com EPERM
@@ -267,16 +290,30 @@ if [[ $documentos_webapp -eq 1 ]]; then
     # inteiro, ficava para sempre — numa pasta com sticky, o Node não apaga o
     # que deixou de ser dele. Temporário que ninguém escreve há mais de 2 horas
     # é sobra de envio que caiu: o root apaga (-delete não segue link).
-    find "$d" -type f \( -name '.envio-*.part' -o -name '.saude-*.part' \) -mmin +120 -delete
+    # O Node apaga o temporário quando o envio termina (e um documento
+    # removido sai da pasta) enquanto o find varre (v3-trava_deploy-06):
+    # -ignore_readdir_race pula o que sumiu entre ler a pasta e olhar o
+    # arquivo, e o chown/chmod abaixo toleram o que sumiu entre o find listar
+    # e o comando agir — antes, o set -e parava o script no meio (e o
+    # publicar.sh entre a cópia do código e as migrações).
+    find "$d" -ignore_readdir_race -type f \( -name '.envio-*.part' -o -name '.saude-*.part' \) \
+        -mmin +120 -delete
+    # Só ARQUIVO com nome de temporário fica de fora (v3-trava_deploy-07): uma
+    # pasta com esse nome (o Node não cria pastas assim) recebe dono e modo
+    # como as outras — antes, ela escapava do chown, o chmod do site dava
+    # EPERM nela e o script parava em toda publicação.
+    while IFS= read -r -d '' estranha; do
+        echo "AVISO: pasta com nome de temporário do Node em uploads/documentos (o Node não cria pastas assim; confira e apague): $estranha" >&2
+    done < <(find "$d" -ignore_readdir_race -mindepth 1 -type d \( -name '.envio-*.part' -o -name '.saude-*.part' \) -print0)
     # Dono e grupo pelo root, sem seguir link (-h); o modo pelo próprio site,
     # que é dono depois do chown e está no grupo (sem estar no grupo, o
     # kernel tiraria o setgid em silêncio no chmod).
-    find "$d" \( -name '.envio-*.part' -o -name '.saude-*.part' \) -prune -o \
+    find "$d" -ignore_readdir_race \( -type f \( -name '.envio-*.part' -o -name '.saude-*.part' \) \) -prune -o \
         \( -not -user "$USUARIO_APP" -o -not -group "$GRUPO_DOCUMENTOS" \) \
-        -exec chown -h "$USUARIO_APP:$GRUPO_DOCUMENTOS" {} +
-    como_app find "$d" -type d -not -perm 3770 -exec chmod 3770 {} \;
-    como_app find "$d" -type f -not -name '.envio-*.part' -not -name '.saude-*.part' \
-        -not -perm 0640 -exec chmod 0640 {} +
+        -exec sh -c "$chown_tolerante" "$USUARIO_APP:$GRUPO_DOCUMENTOS" {} +
+    como_app find "$d" -ignore_readdir_race -type d -not -perm 3770 -exec sh -c "$chmod_tolerante" 3770 {} \;
+    como_app find "$d" -ignore_readdir_race -type f -not -name '.envio-*.part' -not -name '.saude-*.part' \
+        -not -perm 0640 -exec sh -c "$chmod_tolerante" 0640 {} +
 elif [[ -d $RAIZ/uploads/documentos ]]; then
     # Desligado depois de ligado: o arvore acima devolveu dono e grupo ao
     # site e o modo 0750, mas o chmod numérico preserva o setgid de pasta.

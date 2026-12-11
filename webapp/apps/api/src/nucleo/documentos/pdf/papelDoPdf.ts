@@ -50,7 +50,8 @@ export async function tamanhosDasImagens(
 ): Promise<Map<string, number>> {
   const caminhos = new Set<string>();
   for (const l of layouts) {
-    for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath]) if (c && !vazioPhp(c)) caminhos.add(c);
+    for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath])
+      if (c && !vazioPhp(c)) caminhos.add(c);
   }
   const tamanhos = new Map<string, number>();
   await Promise.all([...caminhos].map(async (c) => tamanhos.set(c, await tamanhoDoDataUri(config, c))));

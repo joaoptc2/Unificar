@@ -151,19 +151,45 @@ envio de 50 MiB (tempo e memória da API), 5 envios simultâneos, a lista dos
 controlados com N documentos (tempo e SELECTs por pedido, no app novo e, com
 `--php`, na mesma tela do PHP), o CSV sozinho e simultâneo e, com
 `--etapas csv-carga`, 60 exportações ao mesmo tempo contra os tetos do CSV.
-Cria contas **administradoras** "medicao.N" e documentos "Medição-porte ..."
-fictícios e apaga tudo no fim (com `--uploads`, também os arquivos enviados).
 Resultados em `docs/porte-documentos.md`, §15.5.
 
+O que ele cria e apaga (v3-trava_deploy-01/02, §21 da especificação):
+
+- cada execução sorteia uma **marca** (8 letras hexadecimais), e tudo o que
+  ela cria leva no título "Medição-porte &lt;marca&gt; ..."; contas
+  **administradoras** "medicao.N" (e-mail `medicao.N@teste.invalid`) com uma
+  senha sorteada na hora, que só existe na memória do script;
+- no fim — também com **Ctrl+C**, SIGTERM ou SIGHUP, ou depois de um erro —
+  apaga **só o que esta execução criou**: os documentos pelos ids guardados e
+  pela marca dela (com `--uploads`, os arquivos deles) e as contas pelos ids.
+  Sem nada criado, nada é apagado; documentos de outras pessoas com
+  "Medição-porte" no título ficam. Só um `kill -9` pula a limpeza;
+- se já há contas "medicao.N" no banco (sobra de um `kill -9` ou de uma versão
+  anterior do script), ele para **antes de medir** (código 4);
+  `--remover-sobras` apaga essas contas (só as de e-mail
+  `medicao.N@teste.invalid`) e os documentos com a marca de uma execução.
+
+Antes de medir, ele envia pela API do `--url` um documento de conferência e
+confere que ele aparece no banco de `DB_NAME`: se não aparece, a API está
+ligada a outro banco — o script o remove pela API e para (código 5), sem
+medir (v3-trava_deploy-03). O banco é aberto como a API o abre: `DB_SOCKET`,
+quando definido, vence `DB_HOST`/`DB_PORT`. Os pedidos vão **sem** cabeçalho
+`Origin` (a API aceita pedido que não vem de navegador); `--origem` manda um,
+se for preciso — tem de ser a `APP_URL` da API (v3-trava_deploy-04).
+
 Trava contra a produção (`apps/api/scripts/medir-documentos-trava.mjs`, teste
-em `test/unidade/medir-documentos-trava.test.ts`):
+em `test/unidade/medir-documentos-trava.test.ts`; o script de verdade contra a
+API em `test/integracao/medir-documentos.test.ts`):
 
 - **sem `--aplicar`** o script só mostra o que faria (contas, documentos,
   etapas e se o banco seria aceito) e sai — não abre o banco nem a API, não
   grava nada e não precisa de `MEDIR_SENHA` nem de `--pid`;
 - **com `--aplicar`** ele recusa (código 3, nada gravado) um `DB_NAME` que não
-  pareça de teste — o nome tem de conter `teste`, `ensaio`, `doc1`, `medicao`,
-  `e2e` ou `_test`;
+  pareça de teste — um **segmento** do nome (separado por `_`) tem de ser
+  `teste`, `testes`, `ensaio`, `doc1`, `medicao`, `e2e` ou `test`, e nenhum
+  pode lembrar cópia de dados reais (`restauro`, `prod`, `producao`, `real`):
+  o `unificar_restauro_ensaio` do `restaurar-ensaio.sh` é recusado
+  (v3-trava_deploy-05);
 - para medir num banco com outro nome (uma cópia de homologação, por
   exemplo), repita o nome em **`--confirmar-banco <nome>`**. Nunca no banco da
   produção em uso: as contas administradoras existem durante a medição.
@@ -172,10 +198,36 @@ em `test/unidade/medir-documentos-trava.test.ts`):
 # o plano, sem gravar
 DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --etapas lista,csv
 # a medição
-MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
-  --url http://localhost:3000/app --login teste.qualidade --pid <pid do node da API> \
+MEDIR_SENHA=... DB_SOCKET=/run/mysqld/mysqld.sock DB_NAME=unificar_testes \
+  node apps/api/scripts/medir-documentos.mjs --aplicar \
+  --url http://127.0.0.1:3000/app --login teste.qualidade --pid <pid do node da API> \
   [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR da API>] [--documentos 5000] \
-  [--etapas envio,simultaneos,lista,csv,csv-carga]
+  [--etapas envio,simultaneos,lista,csv,csv-carga] [--origem <APP_URL da API>]
+# sobras de uma medição cortada com kill -9
+MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
+  --remover-sobras [--uploads <UPLOADS_DIR da API>]
+```
+
+**No VPS** (v3-trava_deploy-04): a API da unit (`127.0.0.1:3000`) é a da
+produção, ligada ao banco da produção — o script para no código 5 se o
+`DB_NAME` for outro. Para medir com o teto de memória da unit, suba uma
+**segunda instância** da API, na mesma caixa (`MemoryMax`), com uma cópia do
+`webapp.env` ligada ao banco de teste, numa porta só do loopback e com uma
+pasta de uploads de teste, e aponte o `--url` para ela. O usuário do banco do
+`webapp.env` precisa dos mesmos privilégios no banco de teste (os `GRANT` do
+`deploy/vps`). Caminhos do `provisionar.sh` padrão (confira os do seu
+`publicar.conf`):
+
+```bash
+sudo cp -p /etc/unificar/webapp.env /etc/unificar/webapp-medicao.env
+# na cópia: PORT=3199, DB_NAME=unificar_testes, UPLOADS_DIR=<pasta de teste>
+sudo systemd-run --unit=unificar-medicao --uid=unificar-webapp \
+  --property=MemoryMax=1536M --property=EnvironmentFile=/etc/unificar/webapp-medicao.env \
+  --working-directory=/srv/unificar/webapp/atual/api \
+  /opt/unificar/node/atual/bin/node --max-old-space-size=512 dist/index.js
+# medir com --url http://127.0.0.1:3199/app --pid "$(systemctl show -p MainPID --value unificar-medicao)"
+#   e --origem com a APP_URL da cópia, se a API recusar o pedido sem Origin
+sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
 ```
 
 ### E2E contra um servidor já no ar (ensaio do VPS)

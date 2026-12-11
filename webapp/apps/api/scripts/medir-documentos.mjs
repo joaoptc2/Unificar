@@ -13,37 +13,66 @@
  *   pessoa e de dez pessoas, contra os tetos do CSV (X14) — quantas foram
  *   servidas e recusadas, o pico do processo e se ele continua no ar.
  *
- * SÓ PARA BANCO DE TESTE (o do ambiente de testes, por exemplo): cria cinco
- * contas fictícias "medicao.N" (ADMINISTRADORAS, com a mesma senha da conta de
- * medição; mais dez com "csv" ou "csv-carga") e completa os controlados até
- * --documentos com documentos fictícios do editor ("Medição-porte POP fictício
- * NNNNN", ~20 KB de conteúdo cada, como um POP de verdade). No fim apaga os
- * documentos e as contas que criou — e, com --uploads (o UPLOADS_DIR da API),
- * os arquivos enviados. A auditoria dos envios fica (é só de acréscimo). Se as
- * contas "medicao.N" já existem, o script para antes de medir.
+ * SÓ PARA BANCO DE TESTE (o do ambiente de testes, por exemplo). Cada
+ * execução sorteia uma marca (8 letras hexadecimais) e tudo o que cria leva
+ * no título "Medição-porte <marca> ...": um documento de conferência (o
+ * primeiro envio), os PDFs de 50 MiB e os controlados fictícios do editor que
+ * completam a lista até --documentos ("Medição-porte <marca> POP fictício
+ * NNNNN", ~20 KB de conteúdo cada, como um POP de verdade). Com "simultaneos"
+ * cria cinco contas fictícias "medicao.N" (ADMINISTRADORAS), e mais dez com
+ * "csv" ou "csv-carga", com uma senha sorteada na hora, que só existe na
+ * memória do script. No fim — também com Ctrl+C, SIGTERM ou SIGHUP, ou depois
+ * de um erro — apaga SÓ o que esta execução criou (v3-trava_deploy-01/02):
+ * os documentos pelos ids que guardou e pela marca dela (o título comparado
+ * byte a byte), e as contas pelos ids; com --uploads (o UPLOADS_DIR da API),
+ * os arquivos desses documentos. Sem nada criado, nada é apagado. A auditoria
+ * dos envios fica (é só de acréscimo). Só um SIGKILL pula a limpeza.
+ *
+ * Antes de medir (nada é criado antes disso):
+ *  - se já há contas "medicao.N" no banco (sobra de uma medição cortada por
+ *    SIGKILL, ou de uma versão anterior deste script), para com o código 4;
+ *    --remover-sobras apaga essas contas (só as de e-mail
+ *    medicao.N@teste.invalid) e os documentos com a marca de uma execução
+ *    deste script ("Medição-porte <8 hex> ...", byte a byte), e sai;
+ *  - o documento de conferência é enviado pela API do --url e tem de aparecer
+ *    no banco de DB_NAME (v3-trava_deploy-03): se não aparece, a API grava em
+ *    outro banco — o script o remove pela API e para com o código 5, sem
+ *    medir.
  *
  * Trava contra a produção (medir-documentos-trava.mjs):
  *  - sem --aplicar, o script só mostra o que faria e sai — não abre o banco
  *    nem a API, não grava nada (nem precisa de MEDIR_SENHA e --pid);
  *  - com --aplicar, recusa (código 3, nada gravado) um DB_NAME que não
- *    pareça de teste — o nome tem de conter teste, ensaio, doc1, medicao,
- *    e2e ou _test —, a não ser que o nome do banco seja repetido em
- *    --confirmar-banco <nome> (decisão consciente: cria contas
- *    administradoras temporárias no banco; nunca no da produção em uso).
+ *    pareça de teste — um segmento do nome (separado por "_") tem de ser
+ *    teste, testes, ensaio, doc1, medicao, e2e ou test, e nenhum pode
+ *    lembrar cópia de dados reais (restauro, prod, producao, real) —, a não
+ *    ser que o nome do banco seja repetido em --confirmar-banco <nome>
+ *    (decisão consciente: cria contas administradoras temporárias no banco;
+ *    nunca no da produção em uso).
  *
  *   # o plano, sem gravar:
  *   DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --etapas lista,csv
  *   # a medição:
- *   MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
- *     --url http://localhost:3000/app --login teste.qualidade --pid <pid do node da API> \
+ *   MEDIR_SENHA=... DB_SOCKET=/run/mysqld/mysqld.sock DB_NAME=unificar_testes \
+ *     node apps/api/scripts/medir-documentos.mjs --aplicar \
+ *     --url http://127.0.0.1:3000/app --login teste.qualidade --pid <pid do node da API> \
  *     [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR>] [--documentos 5000] \
- *     [--etapas envio,simultaneos,lista,csv,csv-carga]
+ *     [--etapas envio,simultaneos,lista,csv,csv-carga] [--origem <APP_URL da API>]
  *
- * A senha vem só do ambiente (nunca da linha de comando). O banco é lido de
- * DB_SOCKET (padrão /run/mysqld/mysqld.sock) ou DB_HOST/DB_PORT, DB_USER
- * (padrão root), DB_PASSWORD e DB_NAME, como a API. Os SELECTs por pedido
- * saem do Com_select global do MariaDB: rode sem mais ninguém usando o banco.
- * A memória lê /proc (Linux).
+ * O --url é a API ligada ao banco de DB_NAME (no VPS, uma segunda instância
+ * da API, na caixa da unit, com o banco de teste — README do webapp,
+ * "Medição de Documentos"). Os pedidos vão SEM cabeçalho Origin, que a API
+ * aceita (não vêm de navegador); --origem manda um, se for preciso — tem de
+ * ser a APP_URL da API (v3-trava_deploy-04: antes ia a origem do --url, e uma
+ * API em produção, com APP_URL https, recusava o login com 403).
+ *
+ * A senha vem só do ambiente (nunca da linha de comando). O banco é lido como
+ * a API o lê (v3-trava_deploy-03): DB_SOCKET, quando definido, vence
+ * DB_HOST/DB_PORT; sem nenhum dos dois, o socket /run/mysqld/mysqld.sock.
+ * DB_USER (padrão root), DB_PASSWORD e DB_NAME, como a API. Os SELECTs por
+ * pedido saem do Com_select global do MariaDB: rode sem mais ninguém usando o
+ * banco. A memória lê /proc (Linux). Num erro, só a mensagem é mostrada
+ * (nunca o SQL, que levava o hash de senha das contas).
  */
 import { randomBytes } from 'node:crypto';
 import { openAsBlob, readFileSync } from 'node:fs';
@@ -51,12 +80,18 @@ import { mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { hash as hashBcrypt } from '@node-rs/bcrypt';
 import mysql from 'mysql2/promise';
-import { decidirModo } from './medir-documentos-trava.mjs';
+import {
+  conexaoDoBanco,
+  decidirModo,
+  ehContaDeMedicao,
+  ehTituloDeMedicao,
+} from './medir-documentos-trava.mjs';
 
 const { values: arg } = parseArgs({
   options: {
-    url: { type: 'string', default: 'http://localhost:3000/app' },
+    url: { type: 'string', default: 'http://127.0.0.1:3000/app' },
     php: { type: 'string', default: '' },
     login: { type: 'string', default: 'teste.qualidade' },
     pid: { type: 'string', default: '' },
@@ -64,19 +99,24 @@ const { values: arg } = parseArgs({
     documentos: { type: 'string', default: '5000' },
     repeticoes: { type: 'string', default: '20' },
     etapas: { type: 'string', default: 'envio,simultaneos,lista,csv' },
+    origem: { type: 'string', default: '' },
     aplicar: { type: 'boolean', default: false },
     'confirmar-banco': { type: 'string', default: '' },
+    'remover-sobras': { type: 'boolean', default: false },
   },
 });
 const BASE = arg.url.replace(/\/+$/, '');
-const ORIGEM = new URL(BASE).origin;
+// v3-trava_deploy-04: sem Origin, a não ser que a pessoa diga qual (a APP_URL da API).
+const ORIGEM = arg.origem ? new URL(arg.origem).origin : '';
+const comOrigem = (cabecalhos) => (ORIGEM ? { ...cabecalhos, origin: ORIGEM } : cabecalhos);
 const PHP = arg.php.replace(/\/+$/, '');
 const SENHA = process.env.MEDIR_SENHA ?? '';
 const PID = Number(arg.pid) || 0;
 const ETAPAS = new Set(arg.etapas.split(',').map((e) => e.trim()));
 const REPETICOES = Number(arg.repeticoes);
-// Prefixo do título de tudo o que o script cria (e só disso ele apaga no fim).
-const TITULO = 'Medição-porte';
+// A marca desta execução: o título de tudo o que ela cria começa com MARCADO.
+const MARCA = randomBytes(4).toString('hex');
+const MARCADO = `Medição-porte ${MARCA}`;
 // ---- trava contra a produção (antes de abrir o banco ou a API) ---------------
 const decisao = decidirModo({
   aplicar: arg.aplicar,
@@ -92,17 +132,24 @@ if (decisao.modo === 'simular') {
   const plano = [
     `Banco (DB_NAME): ${process.env.DB_NAME || '(não definido)'}; API: ${BASE}${PHP ? `; PHP: ${PHP}` : ''}.`,
     `Etapas: ${[...ETAPAS].join(', ')}.`,
+    'Pararia antes de medir se já houver contas medicao.N no banco (--remover-sobras as apaga).',
+    'Enviaria pela API um documento de conferência "Medição-porte <marca> conferência" e pararia se ele não aparecer no banco de DB_NAME.',
   ];
   if (quer('envio', 'simultaneos'))
-    plano.push('Enviaria PDFs fictícios de 50 MiB como não controlados "Medição-porte ..." pela API.');
-  if (quer('simultaneos')) plano.push('Criaria as contas administradoras medicao.1 a medicao.5.');
+    plano.push(
+      'Enviaria PDFs fictícios de 50 MiB como não controlados "Medição-porte <marca> ..." pela API.',
+    );
+  if (quer('simultaneos'))
+    plano.push('Criaria as contas administradoras medicao.1 a medicao.5 (senha sorteada, só na memória).');
   if (quer('lista', 'csv', 'csv-carga'))
     plano.push(
-      `Completaria os controlados até ${arg.documentos} com documentos fictícios "Medição-porte POP ...".`,
+      `Completaria os controlados até ${arg.documentos} com documentos fictícios "Medição-porte <marca> POP ...".`,
     );
-  if (quer('csv', 'csv-carga')) plano.push('Criaria as contas administradoras medicao.6 a medicao.15.');
+  if (quer('csv', 'csv-carga'))
+    plano.push('Criaria as contas administradoras medicao.6 a medicao.15 (senha sorteada, só na memória).');
   plano.push(
-    'No fim apagaria os documentos e as contas que criou' + (arg.uploads ? ' e os arquivos enviados.' : '.'),
+    'No fim (também com Ctrl+C ou SIGTERM) apagaria só os documentos e as contas que esta execução criou' +
+      (arg.uploads ? ', com os arquivos deles.' : '.'),
   );
   const destino = decidirModo({
     aplicar: true,
@@ -117,20 +164,58 @@ if (decisao.modo === 'simular') {
   console.log(`Simulação — ${decisao.motivo}\n- ${plano.join('\n- ')}`);
   process.exit(0);
 }
-if (!SENHA || !PID) {
+if (!arg['remover-sobras'] && (!SENHA || !PID)) {
   console.error('Defina MEDIR_SENHA no ambiente e passe --pid com o processo da API.');
   process.exit(2);
 }
 
-const banco = await mysql.createConnection({
-  ...(process.env.DB_HOST
-    ? { host: process.env.DB_HOST, port: Number(process.env.DB_PORT ?? 3306) }
-    : { socketPath: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock' }),
-  user: process.env.DB_USER ?? 'root',
-  password: process.env.DB_PASSWORD ?? '',
-  database: process.env.DB_NAME,
-  multipleStatements: false,
-});
+/** Erro com código de saída próprio e mensagem para a pessoa. */
+class Parada extends Error {
+  constructor(codigo, mensagem) {
+    super(mensagem);
+    this.codigo = codigo;
+  }
+}
+/** A mensagem de um erro, sem o SQL (que levava o hash de senha) nem a pilha. */
+function mensagemSegura(e) {
+  if (e instanceof Parada) return e.message;
+  const m = e instanceof Error ? e.message : String(e);
+  return e && typeof e === 'object' && 'code' in e && e.code && !m.startsWith(String(e.code))
+    ? `${e.code}: ${m}`
+    : m;
+}
+
+// ---- Ctrl+C, SIGTERM, SIGHUP: parar e limpar (v3-trava_deploy-02) -------------
+const parada = new AbortController();
+let sinal = '';
+function aoSinal(nome) {
+  if (sinal) {
+    console.error(`${nome}: já estou apagando o que esta execução criou; aguarde.`);
+    return;
+  }
+  sinal = nome;
+  console.error(`${nome}: parando a medição e apagando o que esta execução criou...`);
+  parada.abort(new Parada(nome === 'SIGINT' ? 130 : nome === 'SIGHUP' ? 129 : 143, `interrompido (${nome})`));
+}
+for (const nome of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(nome, () => aoSinal(nome));
+/** Ponto de parada dos laços: depois de um sinal, sai para a limpeza. */
+function seguir() {
+  if (parada.signal.aborted) throw parada.signal.reason;
+}
+
+let banco;
+try {
+  banco = await mysql.createConnection({
+    ...conexaoDoBanco(process.env),
+    user: process.env.DB_USER ?? 'root',
+    password: process.env.DB_PASSWORD ?? '',
+    database: process.env.DB_NAME,
+    multipleStatements: false,
+  });
+} catch (e) {
+  console.error(`Erro ao abrir o banco: ${mensagemSegura(e)}`);
+  process.exit(1);
+}
 const sql = async (q, p = []) => (await banco.query(q, p))[0];
 
 // ---- medidas ----------------------------------------------------------------
@@ -150,11 +235,13 @@ async function comAmostras(fn) {
     }
   })();
   const t0 = performance.now();
-  const r = await fn();
-  const ms = performance.now() - t0;
-  parar = true;
-  await amostras;
-  return { r, ms, pico };
+  try {
+    const r = await fn();
+    return { r, ms: performance.now() - t0, pico };
+  } finally {
+    parar = true;
+    await amostras;
+  }
 }
 const percentil = (xs, q) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -166,19 +253,22 @@ async function comSelect() {
 }
 
 // ---- sessões ----------------------------------------------------------------
-async function entrarNoApp(login) {
+async function entrarNoApp(login, senha = SENHA) {
   const r = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: ORIGEM },
-    body: JSON.stringify({ login, senha: SENHA }),
+    headers: comOrigem({ 'content-type': 'application/json' }),
+    body: JSON.stringify({ login, senha }),
+    signal: parada.signal,
   });
-  if (r.status !== 200) throw new Error(`login de ${login} no app: ${r.status}`);
   await r.arrayBuffer();
+  if (r.status !== 200) throw new Parada(1, `login de ${login} no app (${BASE}): ${r.status}`);
   const cookie = r.headers
     .getSetCookie()
     .map((c) => c.split(';')[0])
     .join('; ');
-  const me = await (await fetch(`${BASE}/api/auth/me`, { headers: { cookie } })).json();
+  const me = await (
+    await fetch(`${BASE}/api/auth/me`, { headers: { cookie }, signal: parada.signal })
+  ).json();
   return { cookie, csrf: me.csrf };
 }
 async function entrarNoPhp(login) {
@@ -187,7 +277,7 @@ async function entrarNoPhp(login) {
     const c = r.headers.getSetCookie().map((x) => x.split(';')[0]);
     if (c.length) cookie = c.join('; ');
   };
-  const tela = await fetch(`${PHP}/index.php?m=auth&a=login`);
+  const tela = await fetch(`${PHP}/index.php?m=auth&a=login`, { signal: parada.signal });
   guardar(tela);
   const csrf = /name="_csrf_token" value="([^"]+)"/.exec(await tela.text())?.[1] ?? '';
   const r = await fetch(`${PHP}/index.php?m=auth&a=do_login`, {
@@ -195,31 +285,47 @@ async function entrarNoPhp(login) {
     headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ login, password: SENHA, _csrf_token: csrf }),
     redirect: 'manual',
+    signal: parada.signal,
   });
   guardar(r);
   await r.arrayBuffer();
   return cookie;
 }
 
-/** Cria as contas fictícias "medicao.N" (de..ate), administradoras, com a senha da conta de medição. */
+// ---- o que esta execução criou (e só isso é apagado no fim) ------------------
+/** Ids dos documentos criados (os que a API devolveu e os dos INSERTs em lote). */
+const criados = new Set();
+/** Ids das contas "medicao.N" criadas. */
+const contas = [];
+let senhaDasContas = '';
+let hashDasContas = '';
+
+/**
+ * Cria as contas fictícias "medicao.N" (de..ate), administradoras, com uma
+ * senha sorteada nesta execução (só na memória; v3-trava_deploy-02 — antes,
+ * o hash da conta de medição era copiado, e uma conta esquecida entrava com
+ * a senha dela).
+ */
 async function criarContas(de, ate) {
-  const [{ password_hash: hash }] = await sql('SELECT password_hash FROM users WHERE username = ?', [
-    arg.login,
-  ]);
+  if (!hashDasContas) {
+    senhaDasContas = randomBytes(18).toString('base64url');
+    hashDasContas = await hashBcrypt(senhaDasContas, { cost: 12, version: '2y' });
+  }
   const criadas = [];
   for (let i = de; i <= ate; i++) {
-    await sql(
+    seguir();
+    const r = await sql(
       `INSERT INTO users (name, username, email, password_hash, is_admin, active, force_password_change)
        VALUES (?, ?, ?, ?, 1, 1, 0)`,
-      [`Medição ${i} (fictício)`, `medicao.${i}`, `medicao.${i}@teste.invalid`, hash],
+      [`Medição ${i} (fictício)`, `medicao.${i}`, `medicao.${i}@teste.invalid`, hashDasContas],
     );
-    contas.push(`medicao.${i}`);
+    contas.push(r.insertId);
     criadas.push(`medicao.${i}`);
   }
   return criadas;
 }
 
-/** Cadastra um não controlado com o arquivo (o mesmo formulário da tela). */
+/** Cadastra um não controlado com o arquivo (o mesmo formulário da tela); guarda o id. */
 async function enviar(sessao, arquivo, titulo) {
   const form = new FormData();
   const campos = {
@@ -236,18 +342,143 @@ async function enviar(sessao, arquivo, titulo) {
   form.append('arquivo', await openAsBlob(arquivo, { type: 'application/pdf' }), 'medicao.pdf');
   const r = await fetch(`${BASE}/api/documentos/documentos`, {
     method: 'POST',
-    headers: { cookie: sessao.cookie, 'x-csrf-token': sessao.csrf, origin: ORIGEM },
+    headers: comOrigem({ cookie: sessao.cookie, 'x-csrf-token': sessao.csrf }),
     body: form,
+    signal: parada.signal,
   });
-  return { status: r.status, corpo: await r.text() };
+  const corpo = await r.text();
+  let id = 0;
+  if (r.status === 200) {
+    try {
+      id = Number(JSON.parse(corpo).id) || 0;
+    } catch {
+      id = 0;
+    }
+    if (id) criados.add(id);
+  }
+  return { status: r.status, corpo, id };
 }
 
-// ---- preparo ----------------------------------------------------------------
+/**
+ * Apaga os documentos de `ids` (ciências, linha do tempo, versões e, com
+ * --uploads, os arquivos deles e das versões) — nada além desses ids.
+ */
+async function apagarDocumentos(ids) {
+  if (!ids.length) return 0;
+  const docs = await sql('SELECT id, hospital_id, file_path FROM doc_documents WHERE id IN (?)', [ids]);
+  if (!docs.length) return 0;
+  const achados = docs.map((d) => d.id);
+  const versoes = await sql(
+    'SELECT v.file_path, d.hospital_id FROM doc_document_versions v JOIN doc_documents d ON d.id = v.document_id WHERE v.document_id IN (?)',
+    [achados],
+  );
+  for (const t of ['doc_document_acknowledgments', 'doc_document_history', 'doc_document_versions']) {
+    await sql(`DELETE FROM ${t} WHERE document_id IN (?)`, [achados]);
+  }
+  await sql('DELETE FROM doc_documents WHERE id IN (?)', [achados]);
+  if (arg.uploads) {
+    for (const { file_path: f, hospital_id: h } of [...docs, ...versoes]) {
+      if (f) await rm(join(arg.uploads, 'documentos', `hospital_${Number(h)}`, basename(f)), { force: true });
+    }
+  }
+  return achados.length;
+}
+
+/** Documentos com o título que começa com `prefixo`, comparado byte a byte (sem caixa nem acento). */
+async function documentosComTitulo(prefixo) {
+  return (
+    await sql('SELECT id, title FROM doc_documents WHERE title COLLATE utf8mb4_bin LIKE ?', [
+      `${prefixo.replace(/[\\%_]/g, '\\$&')}%`,
+    ])
+  ).map((d) => ({ id: Number(d.id), titulo: String(d.title) }));
+}
+
+/** No fim, com erro ou com sinal: só o que esta execução criou. */
+async function limpar(pasta) {
+  // A marca pega também o documento que a API gravou sem chegar a devolver
+  // o id (o envio cortado por um sinal).
+  for (const d of await documentosComTitulo(`${MARCADO} `)) criados.add(d.id);
+  const docs = await apagarDocumentos([...criados]);
+  if (contas.length) await sql('DELETE FROM users WHERE id IN (?)', [contas]);
+  if (pasta) await rm(pasta, { recursive: true, force: true });
+  if (docs || contas.length) {
+    console.error(
+      `Limpeza: ${docs} documento(s) e ${contas.length} conta(s) desta execução (marca ${MARCA}) apagados.`,
+    );
+  }
+}
+
+// ---- antes de medir: sobras de outra medição ---------------------------------
+const sobras = (await sql("SELECT id, username, email FROM users WHERE username LIKE 'medicao.%'")).filter(
+  (u) => /^medicao\.\d+$/.test(u.username),
+);
+if (arg['remover-sobras']) {
+  const nossas = sobras.filter((u) => ehContaDeMedicao(u.username, u.email));
+  const outras = sobras.filter((u) => !ehContaDeMedicao(u.username, u.email));
+  if (nossas.length) await sql('DELETE FROM users WHERE id IN (?)', [nossas.map((u) => u.id)]);
+  const docs = (await documentosComTitulo('Medição-porte ')).filter((d) => ehTituloDeMedicao(d.titulo));
+  const apagados = await apagarDocumentos(docs.map((d) => d.id));
+  console.log(
+    `Sobras removidas: ${nossas.length} conta(s) medicao.N e ${apagados} documento(s) "Medição-porte <marca> ..."` +
+      (arg.uploads ? ' (com os arquivos).' : ' (sem --uploads: os arquivos ficaram na pasta).'),
+  );
+  if (outras.length) {
+    console.log(
+      `Não removidas (o e-mail não é o das contas de medição): ${outras.map((u) => u.username).join(', ')}.`,
+    );
+  }
+  await banco.end();
+  process.exit(0);
+}
+if (sobras.length) {
+  console.error(
+    `Já há contas ${sobras.map((u) => u.username).join(', ')} no banco "${process.env.DB_NAME}" — sobra de uma ` +
+      'medição interrompida? Nada foi medido nem gravado. Confira e rode de novo com --remover-sobras ' +
+      '(apaga só as contas medicao.N de e-mail medicao.N@teste.invalid e os documentos "Medição-porte <marca> ...").',
+  );
+  await banco.end();
+  process.exit(4);
+}
+
+// ---- medição -----------------------------------------------------------------
 const pasta = await mkdtemp(join(tmpdir(), 'medir-documentos-'));
 const resultado = {};
-const contas = [];
+let codigo = 0;
 try {
+  seguir();
   const qualidade = await entrarNoApp(arg.login);
+
+  // Conferência (v3-trava_deploy-03): o documento enviado pela API do --url
+  // tem de aparecer no banco de DB_NAME — senão a API grava em outro banco, e
+  // o que ela gravasse ficaria lá (a limpeza olha o banco de DB_NAME). Serve
+  // também de aquecimento: o detector de MIME carrega no primeiro envio
+  // (≈ 46 MB, §6.2).
+  const pequeno = join(pasta, 'conferencia.pdf');
+  const g = await open(pequeno, 'w');
+  await g.write('%PDF-1.4\n% conferência fictícia\n%%EOF\n');
+  await g.close();
+  const tituloDaConferencia = `${MARCADO} conferência`;
+  const conf = await enviar(qualidade, pequeno, tituloDaConferencia);
+  if (conf.status !== 200 || !conf.id) throw new Parada(1, `envio de conferência pela API: ${conf.status}`);
+  const [noBanco] = await sql('SELECT title FROM doc_documents WHERE id = ?', [conf.id]);
+  if (!noBanco || noBanco.title !== tituloDaConferencia) {
+    criados.delete(conf.id); // não está neste banco: a limpeza daqui não o alcança
+    const r = await fetch(`${BASE}/api/documentos/documentos/${conf.id}`, {
+      method: 'DELETE',
+      headers: comOrigem({ cookie: qualidade.cookie, 'x-csrf-token': qualidade.csrf }),
+      signal: parada.signal,
+    }).then(
+      (x) => x.status,
+      (e) => `erro: ${mensagemSegura(e)}`,
+    );
+    throw new Parada(
+      5,
+      `A API de ${BASE} não grava no banco de DB_NAME ("${process.env.DB_NAME}"): o documento de conferência ` +
+        `${conf.id} ("${tituloDaConferencia}") não apareceu nele. Nada foi medido. O documento foi removido pela ` +
+        `API (resposta ${r}; no banco dela ele fica como removido). Aponte --url para uma API ligada a esse banco ` +
+        '(DB_SOCKET/DB_HOST e DB_NAME iguais aos dela).',
+    );
+  }
 
   if (ETAPAS.has('envio') || ETAPAS.has('simultaneos')) {
     // PDF fictício de exatamente 50 MiB (cabeçalho de PDF + bytes aleatórios).
@@ -259,20 +490,15 @@ try {
     while (escrito < TAM)
       escrito += (await f.write(bloco.subarray(0, Math.min(bloco.length, TAM - escrito)))).bytesWritten;
     await f.close();
-    // Aquecimento: o detector de MIME carrega no primeiro envio (≈ 46 MB, §6.2).
-    const pequeno = join(pasta, 'aquecimento.pdf');
-    const g = await open(pequeno, 'w');
-    await g.write('%PDF-1.4\n% aquecimento fictício\n%%EOF\n');
-    await g.close();
-    await enviar(qualidade, pequeno, `${TITULO} aquecimento`);
 
     if (ETAPAS.has('envio')) {
       const antes = rss();
       const ms = [];
       let pico = 0;
       for (let i = 1; i <= 5; i++) {
-        const m = await comAmostras(() => enviar(qualidade, arquivo, `${TITULO} 50 MiB ${i}`));
-        if (m.r.status !== 200) throw new Error(`envio de 50 MiB: ${m.r.status}`);
+        seguir();
+        const m = await comAmostras(() => enviar(qualidade, arquivo, `${MARCADO} 50 MiB ${i}`));
+        if (m.r.status !== 200) throw new Parada(1, `envio de 50 MiB: ${m.r.status}`);
         ms.push(m.ms);
         pico = Math.max(pico, m.pico);
       }
@@ -287,17 +513,18 @@ try {
 
     if (ETAPAS.has('simultaneos')) {
       const sessoes = [];
-      for (const c of await criarContas(1, 5)) sessoes.push(await entrarNoApp(c));
+      for (const c of await criarContas(1, 5)) sessoes.push(await entrarNoApp(c, senhaDasContas));
       for (const [rotulo, quem] of [
         ['cinco pessoas', sessoes],
         ['mesma pessoa', sessoes.map(() => qualidade)],
       ]) {
+        seguir();
         const antes = rss();
         const m = await comAmostras(() =>
           Promise.all(
             quem.map(async (s, i) => {
               const t0 = performance.now();
-              const r = await enviar(s, arquivo, `${TITULO} simultâneo ${i + 1}`);
+              const r = await enviar(s, arquivo, `${MARCADO} simultâneo ${i + 1}`);
               return { status: r.status, ms: Math.round(performance.now() - t0) };
             }),
           ),
@@ -325,12 +552,13 @@ try {
       ).map((s) => s.id);
       const conteudo = `<h2>Procedimento fictício</h2>${'<p>Texto fictício de medição para encher o conteúdo do documento.</p>'.repeat(300)}`;
       for (let i = 0; i < falta; i += 500) {
+        seguir();
         const linhas = [];
         for (let j = i; j < Math.min(falta, i + 500); j++) {
           const n = Number(ja) + j;
           linhas.push([
             1, // a unidade da instalação
-            `${TITULO} POP fictício ${String(n).padStart(5, '0')}`,
+            `${MARCADO} POP fictício ${String(n).padStart(5, '0')}`,
             ['POPs', 'Protocolos Clínicos', 'Manuais', 'Normas Técnicas'][n % 4],
             setores.length ? setores[n % setores.length] : null,
             1,
@@ -348,12 +576,19 @@ try {
             1,
           ]);
         }
-        await sql(
+        const r = await sql(
           `INSERT INTO doc_documents (hospital_id, title, category, sector_id, is_controlled, status,
              expiration_date, next_review_date, review_interval_months, notify_days_before, document_code,
              responsible, confidentiality, source, content_html, current_version, ack_cycle) VALUES ?`,
           [linhas],
         );
+        // Os ids do lote (v3-trava_deploy-01), conferidos pela marca.
+        const ultimo = Number(r.insertId) + Number(r.affectedRows) - 1;
+        for (const d of await sql(
+          'SELECT id FROM doc_documents WHERE id BETWEEN ? AND ? AND title COLLATE utf8mb4_bin LIKE ?',
+          [r.insertId, ultimo, `${MARCADO} %`],
+        ))
+          criados.add(Number(d.id));
       }
     }
     const [{ n: total }] = await sql(
@@ -369,6 +604,7 @@ try {
       const selects = (await comSelect()) - a;
       const ms = [];
       for (let i = 0; i < REPETICOES; i++) {
+        seguir();
         const t0 = performance.now();
         await fazer();
         ms.push(performance.now() - t0);
@@ -376,17 +612,21 @@ try {
       return { p50: percentil(ms, 50), p95: percentil(ms, 95), selects };
     }
     const doApp = (caminho) => async () => {
-      const r = await fetch(`${BASE}/api/documentos${caminho}`, { headers: { cookie: qualidade.cookie } });
-      if (r.status !== 200) throw new Error(`${caminho}: ${r.status}`);
+      const r = await fetch(`${BASE}/api/documentos${caminho}`, {
+        headers: { cookie: qualidade.cookie },
+        signal: parada.signal,
+      });
+      if (r.status !== 200) throw new Parada(1, `${caminho}: ${r.status}`);
       return r.arrayBuffer();
     };
     const cookiePhp = PHP ? await entrarNoPhp(arg.login) : '';
     const doPhp = (consulta) => async () => {
       const r = await fetch(`${PHP}/index.php?m=documentos&url=documents${consulta}`, {
         headers: { cookie: cookiePhp },
+        signal: parada.signal,
       });
       const t = await r.text();
-      if (r.status !== 200 || !t.includes('Total:')) throw new Error(`PHP ${consulta}: ${r.status}`);
+      if (r.status !== 200 || !t.includes('Total:')) throw new Parada(1, `PHP ${consulta}: ${r.status}`);
       return t;
     };
 
@@ -408,10 +648,11 @@ try {
     // Dez pessoas para os pedidos simultâneos: o teto é de uma exportação por pessoa.
     const dez = [];
     if (ETAPAS.has('csv') || ETAPAS.has('csv-carga')) {
-      for (const c of await criarContas(6, 15)) dez.push(await entrarNoApp(c));
+      for (const c of await criarContas(6, 15)) dez.push(await entrarNoApp(c, senhaDasContas));
     }
     /** Pedidos simultâneos ao CSV, um por sessão; devolve a contagem por resposta. */
     async function simultaneos(sessoes) {
+      seguir();
       const antes = rss();
       const m = await comAmostras(() =>
         Promise.all(
@@ -419,6 +660,7 @@ try {
             try {
               const r = await fetch(`${BASE}/api/documentos/controlados/csv`, {
                 headers: { cookie: s.cookie },
+                signal: parada.signal,
               });
               const b = await r.arrayBuffer();
               return { status: String(r.status), bytes: b.byteLength };
@@ -428,6 +670,7 @@ try {
           }),
         ),
       );
+      seguir();
       const respostas = {};
       for (const x of m.r) respostas[x.status] = (respostas[x.status] ?? 0) + 1;
       return {
@@ -454,7 +697,7 @@ try {
         ['dez pessoas', Array.from({ length: 60 }, (_, i) => dez[i % dez.length])],
       ]) {
         const r = await simultaneos(quem);
-        const saude = await fetch(`${BASE}/api/healthz`).then(
+        const saude = await fetch(`${BASE}/api/healthz`, { signal: parada.signal }).then(
           (x) => x.status,
           (e) => `erro:${e.cause?.code ?? e.message}`,
         );
@@ -463,30 +706,23 @@ try {
       }
     }
   }
+  seguir();
+  console.log(JSON.stringify(resultado, null, 1));
+} catch (e) {
+  const motivo = parada.signal.aborted ? parada.signal.reason : e;
+  codigo = motivo instanceof Parada ? motivo.codigo : 1;
+  if (!parada.signal.aborted) console.error(`Erro: ${mensagemSegura(e)}`);
 } finally {
-  // ---- limpeza: só o que o script criou ---------------------------------------
-  const criados = await sql('SELECT id, hospital_id, file_path FROM doc_documents WHERE title LIKE ?', [
-    `${TITULO} %`,
-  ]);
-  if (criados.length) {
-    const ids = criados.map((d) => d.id);
-    const versoes = await sql(
-      'SELECT v.file_path, d.hospital_id FROM doc_document_versions v JOIN doc_documents d ON d.id = v.document_id WHERE v.document_id IN (?)',
-      [ids],
+  // ---- limpeza: só o que esta execução criou ------------------------------------
+  try {
+    await limpar(pasta);
+  } catch (e) {
+    codigo = codigo || 1;
+    console.error(
+      `A limpeza falhou (${mensagemSegura(e)}): confira os documentos "${MARCADO} ..." e as contas medicao.N ` +
+        '(--remover-sobras).',
     );
-    for (const t of ['doc_document_acknowledgments', 'doc_document_history', 'doc_document_versions']) {
-      await sql(`DELETE FROM ${t} WHERE document_id IN (?)`, [ids]);
-    }
-    await sql('DELETE FROM doc_documents WHERE id IN (?)', [ids]);
-    if (arg.uploads) {
-      for (const { file_path: f, hospital_id: h } of [...criados, ...versoes]) {
-        if (f)
-          await rm(join(arg.uploads, 'documentos', `hospital_${Number(h)}`, basename(f)), { force: true });
-      }
-    }
   }
-  if (contas.length) await sql('DELETE FROM users WHERE username IN (?)', [contas]);
   await banco.end();
-  await rm(pasta, { recursive: true, force: true });
 }
-console.log(JSON.stringify(resultado, null, 1));
+process.exit(codigo);
