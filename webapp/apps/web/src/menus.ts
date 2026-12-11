@@ -5,8 +5,9 @@
  *   tem, por ora, "Layouts de documentos" (núcleo, compartilhado por
  *   Intranet e Documentos). Os demais itens continuam no PHP e apontam para
  *   lá, com os mesmos critérios: "Visão geral" para todos, o resto só para o
- *   admin global. A seção "Configuração dos módulos" (AdminPanel::modulesFor)
- *   depende de dados que o /me não traz e fica no PHP, na Visão geral.
+ *   admin global. Da seção "Configuração dos módulos" (AdminPanel::modulesFor)
+ *   o app novo tem o painel de Documentos (parte 1); os dos outros módulos
+ *   dependem do manifesto PHP e continuam na Visão geral do PHP.
  * - Item ativo: a chave que cada página do PHP passa ao layout ('documents'
  *   no editor de um documento existente e no histórico; 'editor' só em
  *   "Novo documento"; 'layouts' em todo o cadastro de layouts).

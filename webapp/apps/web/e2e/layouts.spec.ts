@@ -60,7 +60,16 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
   await expect(page).toHaveURL(/\/app\/admin\/layouts$/);
   // O menu da Administração (admin_sidebar), com o item ativo.
   const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
-  await expect(lateral.locator('.portal-sidebar-heading')).toHaveText(['Administração', 'Padronização']);
+  // "Configuração dos módulos" (AdminPanel::modulesFor): o painel de Documentos, já do app novo.
+  await expect(lateral.locator('.portal-sidebar-heading')).toHaveText([
+    'Administração',
+    'Padronização',
+    'Configuração dos módulos',
+  ]);
+  await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toHaveAttribute(
+    'href',
+    '/app/admin/documentos',
+  );
   await expect(lateral.getByRole('link', { name: 'Layouts de documentos' })).toHaveClass(/active/);
   await expect(page.getByRole('heading', { name: 'Layouts de documentos' })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Padrão A4 (retrato)' })).toContainText('padrão');

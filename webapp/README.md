@@ -92,9 +92,15 @@ salvo de um lado e do outro). O PHP só precisa do
 pelo `Host`; os arquivos que ele pede ao CDN (Bootstrap, ícones, Quill) são
 respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nesse banco as contas do e2e
 (`e2e/apoio/contas.ts`: admin, os presets editor e leitor da Intranet, só
-`documents.view`, layouts pela chave de Documentos e sem acesso), com a senha
+`documents.view`, layouts pela chave de Documentos, os perfis de Documentos
+do ambiente de testes — Qualidade, Enfermagem, RH, funcionário, primeiro
+acesso, operador e só `sectors.view` — e sem acesso), com a senha
 do admin do banco local, e apaga o que uma execução anterior deixou (títulos
-"E2E ..."). As imagens dos layouts vão para uma pasta temporária
+"E2E ..."). Para Documentos, o `e2e/apoio/documentos.ts` recria os setores
+(Qualidade, Enfermagem, Manutenção, CCIH e o Geral da instalação), quem
+participa de cada um, os cinco documentos de exemplo do roteiro (todos
+fictícios) e três notificações do módulo; os e2e `documentos-*.spec.ts`
+cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -153,11 +159,18 @@ SESSION_SECRET curto ou de exemplo, PDF sem sandbox, etc.).
 - `apps/api` — servidor Fastify: contextos público, autenticado, sem rastro e
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
   auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
-  `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`).
+  `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
+  — e Documentos parte 1 — `docs/porte-documentos.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
-  visualização e impressão do papel, PDF do servidor, cópia pública) e do
-  cadastro de layouts da Administração; e2e em `apps/web/e2e`.
+  visualização e impressão do papel, PDF do servidor, cópia pública), do
+  cadastro de layouts da Administração e de Documentos parte 1
+  (`src/paginas/documentos`: listas dos controlados e não controlados com
+  filtros, CSV e paginação, setor em foco, formulário com arquivo ou editor,
+  visualização com fluxo, ciência e versões, papel com impressão e PDF,
+  notificações e o contador no topo; `src/paginas/admin/documentos`: setores,
+  usuários do setor e categorias). Os itens da parte 2 do menu (Dashboard,
+  Indicadores, Planos de Ação) continuam no PHP. E2e em `apps/web/e2e`.
 - `packages/shared` — contratos Zod, catálogo de permissões gerado (PermKey),
   normalização de login/CPF, regras da senha.
 - `packages/db` — pool mysql2 e schema Drizzle das tabelas que o app toca.
