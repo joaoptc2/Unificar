@@ -35,16 +35,16 @@ import {
   inteiroPhp,
   type LayoutNoEditor,
 } from '@unificar/shared';
-import { autenticado } from '../../contextos/autenticado';
+import { autenticado, pedidoDeNavegacao } from '../../contextos/autenticado';
 import { ipDoCliente } from '../../nucleo/auditoria';
 import { diasAte, hojeSaoPaulo } from '../../nucleo/datas';
-import { PorChave } from '../../nucleo/documentos/carga';
+import { Lotado, PorChave, liberarNoFim, type Liberar } from '../../nucleo/documentos/carga';
 import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
 import { acharLayout, layoutsAtivosDoEditor, type LayoutDoEditor } from '../../nucleo/documentos/layouts';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
 import { bytesForaDasImagens, conferirImagens } from '../../nucleo/documentos/pdf/imagens';
-import { reservarCarga, reservarGravacaoGrande } from '../intranet/papel';
+import { reservarCarga } from '../intranet/papel';
 import {
   PedidoRecusado,
   apagarSemErro,
@@ -70,7 +70,7 @@ import {
   type FiltroLista,
 } from './consultas';
 import { arquivoCsv, carimboSaoPaulo } from './csv';
-import { setorEmFoco, setoresOferecidos } from './escopo';
+import { acharSetorAtivo, escopoDe, setorEmFoco, setorPermitido, setoresOferecidos } from './escopo';
 import { Recusa, conteudoSanitizado, opcoesDoPapel, pedeImpressao, resolverPapel } from './papel';
 import {
   ajustarParaEdicao,
@@ -140,9 +140,50 @@ function recusar(reply: FastifyReply, e: unknown): FastifyReply {
 const naoEncontrado = (reply: FastifyReply) =>
   reply.code(404).send({ erro: 'nao_encontrado', mensagem: M.documentoNaoEncontrado });
 
-/** Trava a linha do documento até o fim da transação (X10). */
-async function travar(tx: Db, id: number): Promise<void> {
-  await tx.select({ id: docDocuments.id }).from(docDocuments).where(eq(docDocuments.id, id)).for('update');
+/**
+ * seg-01: os destinos de Sec-Fetch-Dest de uma navegação (a aba, o iframe do
+ * papel) e de um fetch da tela (CSV e PDF por api.baixar). Sem o cabeçalho
+ * (navegador antigo, curl) também passa.
+ */
+const DESTINOS_DE_NAVEGACAO = new Set(['', 'document', 'iframe', 'frame', 'empty']);
+
+/**
+ * seg-01: hook onRequest das rotas GET que auditam só por serem chamadas
+ * (download, download de versão, CSV, papel com impressão e PDF). Um <img>
+ * (ou CSS, script, mídia, fonte, objeto) com o endereço dessas rotas, posto
+ * no conteúdo de um documento, fazia o navegador de quem abre o documento
+ * gravar na auditoria, em nome dele, downloads, exportações e impressões que
+ * ninguém fez. O subrecurso recebe 403 sem ler nada nem auditar (X18).
+ */
+async function semSubrecurso(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
+  const destino = req.headers['sec-fetch-dest'];
+  const valor = (Array.isArray(destino) ? destino[0] : destino)?.trim().toLowerCase() ?? '';
+  if (DESTINOS_DE_NAVEGACAO.has(valor)) return;
+  return reply.code(403).send({ erro: 'subrecurso', mensagem: M.subrecursoRecusado });
+}
+
+/**
+ * Trava a linha do documento até o fim da transação (X10) e confere de novo,
+ * já com a trava, o que documentoNoEscopo conferiu antes dela (seg-02): quem
+ * esperou a trava de outra gravação não pode aprovar, editar ou remover um
+ * documento que, enquanto esperava, foi removido ou saiu do seu escopo de
+ * setores. null = o documento some para a pessoa (404, nada gravado nem
+ * auditado). Devolve o setor e o intervalo de revisão lidos com a trava.
+ */
+async function travarNoEscopo(tx: Db, req: FastifyRequest, id: number) {
+  const [r] = await tx
+    .select({ sectorId: docDocuments.sectorId, reviewIntervalMonths: docDocuments.reviewIntervalMonths })
+    .from(docDocuments)
+    .where(
+      and(
+        eq(docDocuments.id, id),
+        eq(docDocuments.hospitalId, autenticado(req).sessao.hospitalId),
+        isNull(docDocuments.deletedAt),
+      ),
+    )
+    .for('update');
+  if (!r || !setorPermitido(await escopoDe(req), r.sectorId)) return null;
+  return r;
 }
 
 /** "(int) query('page', 1)" e o paginate() do módulo: menor que 1 vira 1, maior que o total vira a última. */
@@ -211,7 +252,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
   // X14: envios em andamento por pessoa e no processo, e downloads por pessoa.
   const enviosPorPessoa = new PorChave(config.DOCUMENTOS_ENVIOS_POR_PESSOA);
   const enviosNoProcesso = new PorChave(config.DOCUMENTOS_ENVIOS_MAX);
-  const downloadsPorPessoa = new PorChave(config.DOCUMENTOS_DOWNLOADS_POR_PESSOA);
+  const { downloadsPorPessoa } = app.cargaDocumentos;
 
   /**
    * Hook onRequest das gravações (depois da permissão e do CSRF, antes de
@@ -273,6 +314,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       paginacao: { total: p.total, pagina: p.pagina, paginas: p.paginas, porPagina: p.porPagina },
       categorias,
       comSetorEmFoco: foco.id > 0,
+      setorEmFocoId: foco.id,
     };
   }
 
@@ -320,7 +362,53 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
   // CSV (D31–D35)
   // ---------------------------------------------------------------------
 
+  /**
+   * carga-01: a vaga de uma exportação — o teto da pessoa (recusa na hora,
+   * 429) e uma das vagas do processo (fila curta; lotado ou espera demais,
+   * 503). Sai quando a consulta e a montagem acabam E a resposta termina de
+   * sair. null = recusado (a resposta já foi enviada).
+   */
+  async function vagaDeExportacao(req: FastifyRequest, reply: FastifyReply): Promise<Liberar | null> {
+    const { csvPorPessoa, csv } = app.cargaDocumentos;
+    const daPessoa = csvPorPessoa.tentar(`pessoa:${autenticado(req).usuario.id}`);
+    if (!daPessoa) {
+      await reply.code(429).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.exportacoesDemais });
+      return null;
+    }
+    let vaga: Liberar;
+    try {
+      vaga = await csv.entrar();
+    } catch (e) {
+      daPessoa();
+      if (!(e instanceof Lotado)) throw e;
+      req.log.warn({ ...csv.estado() }, 'exportação recusada: lotado');
+      await reply.code(503).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.exportacoesDemais });
+      return null;
+    }
+    return liberarNoFim(reply.raw, () => {
+      vaga();
+      daPessoa();
+    });
+  }
+
   async function exportar(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    controlados: boolean,
+    q: { filtro: string; busca: string; categoria: string },
+  ) {
+    const trabalhoFeito = await vagaDeExportacao(req, reply);
+    if (!trabalhoFeito) return reply;
+    try {
+      // A pessoa desistiu enquanto esperava a vaga: nada a consultar.
+      if (reply.raw.destroyed) return reply;
+      return await montarExportacao(req, reply, controlados, q);
+    } finally {
+      trabalhoFeito();
+    }
+  }
+
+  async function montarExportacao(
     req: FastifyRequest,
     reply: FastifyReply,
     controlados: boolean,
@@ -385,13 +473,21 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
 
   app.get(
     '/controlados/csv',
-    { config: { perm: 'documentos:documents.export' }, schema: { querystring: D.FiltroCsvControlados } },
+    {
+      config: { perm: 'documentos:documents.export' },
+      onRequest: semSubrecurso,
+      schema: { querystring: D.FiltroCsvControlados },
+    },
     async (req, reply) => exportar(req, reply, true, req.query),
   );
 
   app.get(
     '/nao-controlados/csv',
-    { config: { perm: 'documentos:documents.export' }, schema: { querystring: D.FiltroCsvNaoControlados } },
+    {
+      config: { perm: 'documentos:documents.export' },
+      onRequest: semSubrecurso,
+      schema: { querystring: D.FiltroCsvNaoControlados },
+    },
     async (req, reply) => exportar(req, reply, false, { ...req.query, filtro: 'all' }),
   );
 
@@ -445,14 +541,28 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         versaoAtual: doc.currentVersion,
       };
     }
+    // X20: na edição, o setor do documento — o institucional continua sem
+    // setor (no PHP o "?? get_sector_id()" pré-escolhia o setor em foco e
+    // abrir e salvar sem mexer movia o documento para ele, PD23).
     let setorPadraoId: number | null = doc ? doc.sectorId : (await setorEmFoco(req)).id;
     if (!setorPadraoId) setorPadraoId = null;
+    // fid-02: o setor gravado que não está na lista (inativo) e que a gravação mantém (X4).
+    let setorMantido: { id: number; nome: string; codigo: string | null } | null = null;
+    if (doc?.sectorId && !setores.some((s) => s.id === doc.sectorId)) {
+      const s = await acharSetorAtivo(db, doc.sectorId, autenticado(req).sessao.hospitalId, {
+        aceitarInativo: true,
+      });
+      if (s && setorPermitido(await escopoDe(req), s.id)) {
+        setorMantido = { id: s.id, nome: s.name, codigo: s.code ?? null };
+      }
+    }
     return {
       documento,
       controlado,
       categorias,
       setores,
       setorPadraoId,
+      setorMantido,
       layoutsPagina: pagina.map(layoutNoEditor),
       layoutsCapa: capa.map(layoutNoEditor),
       layoutAtualId,
@@ -524,6 +634,34 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
   // Gravação (D47–D64, §3.2)
   // ---------------------------------------------------------------------
 
+  /**
+   * carga-02: a vaga de "documento grande" da gravação conta só o texto que o
+   * servidor sanitiza (o conteúdo do editor e a capa), no fluxo: quando os
+   * dois campos juntos passam de PAPEL_PESADO_KB, o pedido espera uma vaga
+   * (a mesma da leitura do papel) antes de seguir lendo o corpo. Antes a
+   * vaga era pedida pelo Content-Length do multipart, que inclui o arquivo —
+   * ele vai em fluxo para o disco e não passa pelo sanitizador —, e três
+   * leitores lentos do papel faziam qualquer envio de arquivo acima de 1 MB
+   * esperar 10 s e receber 503 com a mensagem da leitura.
+   */
+  function textoGrande(req: FastifyRequest, reply: FastifyReply) {
+    let bytes = 0;
+    let reservado = false;
+    return async (nome: string, valor: string): Promise<void> => {
+      if (reservado || (nome !== 'conteudoHtml' && nome !== 'capaHtml')) return;
+      bytes += Buffer.byteLength(valor);
+      if (bytes <= app.cargaDocumentos.o.pesadoBytes) return;
+      reservado = true;
+      try {
+        await reservarCarga(req, reply, `pessoa:${autenticado(req).usuario.id}`, bytes, M.gravacoesGrandesDemais);
+      } catch (e) {
+        // O resto do corpo (o arquivo, se houver) não é lido: a conexão fecha com a resposta.
+        if (e instanceof Recusa) reply.header('connection', 'close');
+        throw e;
+      }
+    };
+  }
+
   type Gravacao =
     | { tipo: 'erros'; status: number; erros: string[] }
     | { tipo: 'ok'; dados: DadosColetados; arquivo: ArquivoGravado | null; notas: string };
@@ -534,14 +672,18 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
    * tudo passar, grava o arquivo no nome definitivo. Os temporários nunca
    * sobram.
    */
-  async function prepararGravacao(req: FastifyRequest, doc: DocumentoLeve | null): Promise<Gravacao> {
+  async function prepararGravacao(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    doc: DocumentoLeve | null,
+  ): Promise<Gravacao> {
     const ctx = autenticado(req);
     if (!req.isMultipart()) {
       throw new PedidoRecusado(415, 'requisicao', 'Requisição inválida.');
     }
     const pasta = pastaDaUnidade(config, ctx.sessao.hospitalId);
     contarBytesDoPedido(req);
-    const form = await lerFormularioEmFluxo(req, pasta, CAMPOS_DO_FORMULARIO);
+    const form = await lerFormularioEmFluxo(req, pasta, CAMPOS_DO_FORMULARIO, textoGrande(req, reply));
     try {
       const lidos = D.CamposDocumento.safeParse(form.campos);
       if (!lidos.success) throw new PedidoRecusado(400, 'validacao', 'Dados inválidos na requisição.');
@@ -631,14 +773,14 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
     '/documentos',
     {
       config: { perm: 'documentos:documents.create' },
-      onRequest: [reservarEnvio, reservarGravacaoGrande],
+      onRequest: reservarEnvio,
       schema: { response: respostaGravacao },
     },
     async (req, reply) => {
       const ctx = autenticado(req);
       let g: Gravacao;
       try {
-        g = await prepararGravacao(req, null);
+        g = await prepararGravacao(req, reply, null);
       } catch (e) {
         return recusar(reply, e);
       }
@@ -708,7 +850,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
     '/documentos/:id',
     {
       config: { perm: 'documentos:documents.edit' },
-      onRequest: [reservarEnvio, reservarGravacaoGrande],
+      onRequest: reservarEnvio,
       schema: { params: ParamId, response: respostaGravacao },
     },
     async (req, reply) => {
@@ -717,7 +859,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       if (!doc) return naoEncontrado(reply);
       let g: Gravacao;
       try {
-        g = await prepararGravacao(req, doc);
+        g = await prepararGravacao(req, reply, doc);
       } catch (e) {
         return recusar(reply, e);
       }
@@ -728,7 +870,8 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       try {
         r = await db.transaction(async (tx) => {
           const antes = await antesDaEdicao(tx, doc.id, hospital);
-          if (!antes) return null;
+          // seg-02: removido ou fora do escopo enquanto esperava a trava → 404.
+          if (!antes || !setorPermitido(await escopoDe(req), antes.sectorId)) return null;
           const novaVersao = await houveMudanca(antes, d, arquivo !== null, () =>
             capaGravadaVisivel(tx, doc.id),
           );
@@ -776,7 +919,13 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
               fontSize: d.tamanho,
               updatedAt: sql`NOW()`,
             })
-            .where(and(eq(docDocuments.id, doc.id), eq(docDocuments.hospitalId, hospital)));
+            .where(
+              and(
+                eq(docDocuments.id, doc.id),
+                eq(docDocuments.hospitalId, hospital),
+                isNull(docDocuments.deletedAt),
+              ),
+            );
           const mudou = diferencas(antes, d, arquivo !== null);
           if (Object.keys(mudou).length > 0) {
             await registrarEvento(tx, doc.id, 'updated', {
@@ -942,9 +1091,11 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       // X2: fora do escopo ou inexistente → 404, nada gravado nem auditado (PD1, PD10).
       const doc = await documentoNoEscopo(req, req.params.id);
       if (!doc) return naoEncontrado(reply);
+      let removido: boolean;
       try {
-        await db.transaction(async (tx) => {
-          await travar(tx, doc.id);
+        removido = await db.transaction(async (tx) => {
+          // seg-02: removido por outra pessoa enquanto esperava a trava → 404.
+          if (!(await travarNoEscopo(tx, req, doc.id))) return false;
           await registrarEvento(tx, doc.id, 'deleted', {
             resumo: 'Documento removido',
             usuarioId: ctx.usuario.id,
@@ -959,11 +1110,13 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
                 isNull(docDocuments.deletedAt),
               ),
             );
+          return true;
         });
       } catch (e) {
         req.log.error({ err: e, documento: doc.id }, 'remoção de documento falhou');
         return reply.code(500).send({ erro: 'gravacao', mensagem: M.erroRemoverDocumento });
       }
+      if (!removido) return naoEncontrado(reply);
       await auditar(req, 'document_deleted', `id=${doc.id}`);
       return {
         mensagem: M.documentoRemovido,
@@ -985,14 +1138,31 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
     return true;
   }
 
-  const ocupadoDownload = (reply: FastifyReply) =>
-    reply.code(429).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.downloadsDemais });
+  /**
+   * Teto de downloads da pessoa (429). web-02: o "Baixar" é um link que o
+   * navegador abre direto; a navegação volta à visualização do documento com
+   * o aviso (como o 303 de "arquivo-nao-encontrado"), em vez do JSON na aba.
+   */
+  const ocupadoDownload = (req: FastifyRequest, reply: FastifyReply, id: number) =>
+    pedidoDeNavegacao(req)
+      ? reply.code(303).redirect(`${base}/documentos/${id}?aviso=downloads-demais`)
+      : reply.code(429).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.downloadsDemais });
+
+  /** A volta da entrada para quem abriu o link do download sem sessão (web-02): o documento. */
+  const voltaDoDownload = (params: unknown) => {
+    const id = String((params as { id?: unknown }).id ?? '');
+    return /^\d{1,10}$/.test(id) ? `/documentos/${id}` : '/documentos/controlados';
+  };
 
   app.get(
     '/documentos/:id/arquivo',
-    { config: { perm: 'documentos:documents.view' }, schema: { params: ParamId } },
+    {
+      config: { perm: 'documentos:documents.view', voltaSemSessao: voltaDoDownload },
+      onRequest: semSubrecurso,
+      schema: { params: ParamId },
+    },
     async (req, reply) => {
-      if (!vagaDeDownload(req, reply)) return ocupadoDownload(reply);
+      if (!vagaDeDownload(req, reply)) return ocupadoDownload(req, reply, req.params.id);
       const ctx = autenticado(req);
       const doc = await documentoNoEscopo(req, req.params.id);
       // Documento escrito no sistema: o "download" é o papel.
@@ -1013,9 +1183,13 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
 
   app.get(
     '/documentos/:id/versoes/:versaoId/arquivo',
-    { config: { perm: 'documentos:documents.view' }, schema: { params: D.ParamVersaoArquivo } },
+    {
+      config: { perm: 'documentos:documents.view', voltaSemSessao: voltaDoDownload },
+      onRequest: semSubrecurso,
+      schema: { params: D.ParamVersaoArquivo },
+    },
     async (req, reply) => {
-      if (!vagaDeDownload(req, reply)) return ocupadoDownload(reply);
+      if (!vagaDeDownload(req, reply)) return ocupadoDownload(req, reply, req.params.id);
       const ctx = autenticado(req);
       const doc = await documentoNoEscopo(req, req.params.id);
       if (!doc)
@@ -1084,6 +1258,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
     '/documentos/:id/papel/pagina',
     {
       config: { perm: 'documentos:documents.view' },
+      onRequest: semSubrecurso,
       schema: { params: ParamId, querystring: D.ConsultaPaginaPapel },
     },
     async (req, reply) => {
@@ -1109,12 +1284,17 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
     '/documentos/:id/pdf',
     {
       config: { perm: 'documentos:documents.export' },
+      onRequest: semSubrecurso,
       schema: { params: ParamId, querystring: D.ConsultaPapel },
     },
     async (req, reply) => {
       const ctx = autenticado(req);
-      // seg-04: no máximo PDF_POR_PESSOA pedidos em andamento por pessoa.
+      // seg-04: no máximo PDF_POR_PESSOA pedidos em andamento por pessoa. A
+      // vaga sai quando a geração acaba E o PDF termina de sair pelo socket
+      // (carga-03): o Buffer inteiro fica no Node até a entrega, e soltar no
+      // fim da geração deixava a mesma pessoa prender um PDF por pedido não lido.
       const daPessoa = app.cargaDocumentos.pdfPorPessoa.tentar(`pessoa:${ctx.usuario.id}`);
+      const geracaoFeita = daPessoa ? liberarNoFim(reply.raw, daPessoa) : null;
       try {
         if (!daPessoa) throw new ErroPdf('ocupado');
         if (app.motorPdf.lotado()) throw new ErroPdf('ocupado');
@@ -1187,7 +1367,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         }
         return recusar(reply, e);
       } finally {
-        daPessoa?.();
+        geracaoFeita?.();
       }
     },
   );
@@ -1286,17 +1466,23 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         schema: { params: ParamId, response: { 200: D.AcaoFluxoResposta, ...erros } },
       },
       async (req, reply) => {
-        const doc = await documentoControlado(req, reply, req.params.id);
-        if (!doc) return reply;
+        const lido = await documentoControlado(req, reply, req.params.id);
+        if (!lido) return reply;
+        let doc: DocumentoLeve | null;
         try {
-          await db.transaction(async (tx) => {
-            await travar(tx, doc.id);
-            await acao.executar(tx, req, doc);
+          doc = await db.transaction(async (tx) => {
+            // seg-02: removido ou fora do escopo enquanto esperava a trava → 404.
+            const atual = await travarNoEscopo(tx, req, lido.id);
+            if (!atual) return null;
+            const travado = { ...lido, reviewIntervalMonths: atual.reviewIntervalMonths };
+            await acao.executar(tx, req, travado);
+            return travado;
           });
         } catch (e) {
-          req.log.error({ err: e, documento: doc.id, acao: acao.caminho }, 'ação do fluxo falhou');
+          req.log.error({ err: e, documento: lido.id, acao: acao.caminho }, 'ação do fluxo falhou');
           return reply.code(500).send({ erro: 'gravacao', mensagem: acao.falha });
         }
+        if (!doc) return naoEncontrado(reply);
         await auditar(req, acao.auditoria, `id=${doc.id}`);
         return acao.sucesso(doc);
       },

@@ -301,6 +301,13 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
       Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA),
     );
     expect(Number(env.DOCUMENTOS_DOWNLOADS_POR_PESSOA)).toBeGreaterThan(0);
+    // carga-01: a exportação CSV tem teto por pessoa e vagas no processo.
+    expect(Number(env.DOCUMENTOS_CSV_POR_PESSOA)).toBeGreaterThan(0);
+    expect(Number(env.DOCUMENTOS_CSV_SIMULTANEOS)).toBeGreaterThanOrEqual(
+      Number(env.DOCUMENTOS_CSV_POR_PESSOA),
+    );
+    expect(Number(env.DOCUMENTOS_CSV_FILA)).toBeGreaterThanOrEqual(0);
+    expect(Number(env.DOCUMENTOS_CSV_ESPERA_MS)).toBeGreaterThan(0);
     expect(Object.keys(env).filter((k) => /SMTP|MAIL/.test(k))).toEqual([]);
   });
 });

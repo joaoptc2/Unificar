@@ -160,6 +160,15 @@ const EsquemaAmbiente = z
     DOCUMENTOS_ENVIOS_MAX: z.coerce.number().int().min(1).max(100).default(6),
     /** Downloads de arquivo em andamento por pessoa. */
     DOCUMENTOS_DOWNLOADS_POR_PESSOA: z.coerce.number().int().min(1).max(50).default(4),
+    /**
+     * Exportações CSV (até 10 000 linhas cada, inteiras na memória até a
+     * entrega): por pessoa (o resto recebe 429) e no processo, com fila curta
+     * e espera máxima (o resto recebe 503) — carga-01.
+     */
+    DOCUMENTOS_CSV_POR_PESSOA: z.coerce.number().int().min(1).max(10).default(1),
+    DOCUMENTOS_CSV_SIMULTANEOS: z.coerce.number().int().min(1).max(20).default(2),
+    DOCUMENTOS_CSV_FILA: z.coerce.number().int().min(0).max(100).default(6),
+    DOCUMENTOS_CSV_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

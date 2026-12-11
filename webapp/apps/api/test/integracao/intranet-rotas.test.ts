@@ -794,7 +794,10 @@ describe('cabeçalhos', () => {
     const nonce = /style-src 'nonce-([^']+)'/.exec(csp)![1]!;
     expect(csp).toContain(`script-src 'nonce-${nonce}'`);
     expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("img-src 'self' data:");
+    // seg-01 (Documentos): sem 'self' — só data: e as pastas das imagens dos layouts.
+    expect(csp).toContain(
+      'img-src data: http://localhost:5173/uploads/layouts/ http://localhost:5173/uploads/intranet/;',
+    );
     expect(csp).not.toMatch(/script-src[^;]*unsafe/);
     expect(p.body).toContain(`<style nonce="${nonce}">`);
     expect(p.body).toContain(`<script nonce="${nonce}">`);

@@ -355,3 +355,8 @@ body.papel-corpo {
 .doc-timeline > li:last-child {
   padding-bottom: 0 !important;
 }
+/* web-05: a lista da busca anterior, enquanto a nova não chega. */
+.doc-lista-atualizando .table-responsive {
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}

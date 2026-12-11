@@ -904,3 +904,196 @@ describe('notificações — PHP × app novo', () => {
     expect(await estado([t1, t3])).toEqual(await estado([p1, p3]));
   });
 });
+
+// ---------------------------------------------------------------------------
+// O que o §7.2 prometia e faltava (fid-06), e os casos da 1ª verificação
+// (fid-01, fid-03, fid-04)
+// ---------------------------------------------------------------------------
+
+describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP × app novo', () => {
+  const json = { 'content-type': 'application/json' };
+  const ts = (quem: Quem, metodo: 'GET' | 'POST' | 'PUT', caminho: string, corpo?: unknown) =>
+    amb.app.inject({
+      method: metodo,
+      url: `${DOC}${caminho}`,
+      ...comSessao(pessoas[quem].ts, corpo === undefined ? {} : json),
+      ...(corpo === undefined ? {} : { payload: JSON.stringify(corpo) }),
+    });
+
+  it('CSV dos controlados e dos não controlados, com filtros e busca: os mesmos bytes e a mesma auditoria', async () => {
+    // Um controlado de cada lado (gêmeos) e um não controlado, para o CSV não sair vazio.
+    const controlado: Campos = {
+      controlado: '1',
+      titulo: `${P}CSV controlado`,
+      categoria: 'POPs',
+      setorId: String(setor1),
+      validade: '2026-12-20',
+      codigo: 'POP-CSV-001',
+      responsavel: 'Responsável Fictício',
+      status: 'approved',
+    };
+    await gravarNoPhp('a', controlado, { nome: 'csv.pdf', bytes: pdf('csv') });
+    await gravarNoTs('a', controlado, { nome: 'csv.pdf', bytes: pdf('csv') });
+    await gravarNoTs('a', { controlado: '0', titulo: `${P}CSV livre`, categoria: 'Outros', origem: 'upload' }, {
+      nome: 'livre.pdf',
+      bytes: pdf('livre'),
+    });
+    const busca = encodeURIComponent(P);
+    const casos: [string, string, string][] = [
+      ['controlados', `documents/export&search=${busca}`, `/controlados/csv?busca=${busca}`],
+      ['controlados a vencer', `documents/export&filter=expiring&search=${busca}`, `/controlados/csv?filtro=expiring&busca=${busca}`],
+      ['controlados vencidos', `documents/export&filter=expired&search=${busca}`, `/controlados/csv?filtro=expired&busca=${busca}`],
+      ['controlados por categoria', `documents/export&category=POPs&search=${busca}`, `/controlados/csv?categoria=POPs&busca=${busca}`],
+      ['não controlados', `documents/export&type=uncontrolled&search=${busca}`, `/nao-controlados/csv?busca=${busca}`],
+    ]; // prettier-ignore
+    for (const [nome, urlPhp, urlTs] of casos) {
+      const m1 = await marco();
+      const p = await pessoas.a.php.baixar(`${PHP_DOC}${urlPhp}`);
+      const audPhp = await auditoria(m1, {});
+      const m2 = await marco();
+      const t = await ts('a', 'GET', urlTs);
+      const audTs = await auditoria(m2, {});
+      expect(p.status, nome).toBe(200);
+      expect(t.statusCode, nome).toBe(200);
+      // Byte a byte, menos o nome do arquivo (leva a hora).
+      expect(t.rawPayload.equals(p.bytes), `${nome}: corpo`).toBe(true);
+      const nomePhp = /filename="([^"]+)"/.exec(p.cabecalhos.get('content-disposition') ?? '')?.[1] ?? '';
+      const nomeTs = /filename="([^"]+)"/.exec(String(t.headers['content-disposition']))?.[1] ?? '';
+      expect(nomeTs.replace(/_\d{8}_\d{6}\.csv$/, ''), nome).toBe(nomePhp.replace(/_\d{8}_\d{6}\.csv$/, ''));
+      expect(audTs, `${nome}: audit_log`).toEqual(audPhp);
+    }
+    // O CSV dos controlados traz os dois gêmeos.
+    const t = await ts('a', 'GET', `/controlados/csv?busca=${busca}`);
+    expect(t.body.split('\n').filter((l) => l.includes(`${P}CSV controlado`))).toHaveLength(2);
+  }, 60_000);
+
+  it('troca de origem: arquivo → editor → arquivo, com as mesmas linhas, versões e avisos', async () => {
+    const campos: Campos = {
+      controlado: '0',
+      origem: 'upload',
+      titulo: `${P}Troca de origem`,
+      categoria: 'Outros',
+      setorId: String(setor1),
+    };
+    const p = await gravarNoPhp('a', campos, { nome: 'origem.pdf', bytes: pdf('origem-1') });
+    const t = await gravarNoTs('a', campos, { nome: 'origem.pdf', bytes: pdf('origem-1') });
+    await conferirGemeos(p.id!, t.id!, 'cadastro com arquivo');
+    const ids = { php: { doc: p.id }, ts: { doc: t.id } };
+    const editor: Campos = { ...campos, origem: 'editor', conteudoHtml: '<p>Agora escrito no sistema.</p>' };
+    await passo(
+      'arquivo → editor',
+      async () => (await gravarNoPhp('a', editor, undefined, p.id!)).avisos,
+      async () => (await gravarNoTs('a', editor, undefined, t.id!)).avisos,
+      ids,
+      [M.documentoAtualizado(true)],
+    );
+    await conferirGemeos(p.id!, t.id!, 'arquivo → editor');
+    expect(await documento(t.id!)).toMatchObject({ source: 'editor', fileName: null, filePath: null });
+    // De volta ao arquivo sem enviar arquivo: "Envie um arquivo." nos dois lados.
+    await passo(
+      'editor → arquivo sem arquivo',
+      async () => (await gravarNoPhp('a', campos, undefined, p.id!)).avisos,
+      async () => (await gravarNoTs('a', campos, undefined, t.id!)).avisos,
+      ids,
+    );
+    await passo(
+      'editor → arquivo',
+      async () => (await gravarNoPhp('a', campos, { nome: 'origem-2.pdf', bytes: pdf('origem-2') }, p.id!)).avisos,
+      async () => (await gravarNoTs('a', campos, { nome: 'origem-2.pdf', bytes: pdf('origem-2') }, t.id!)).avisos,
+      ids,
+      [M.documentoAtualizado(true)],
+    ); // prettier-ignore
+    await conferirGemeos(p.id!, t.id!, 'editor → arquivo');
+    expect((await versoes(t.id!)).map((v) => v.version)).toEqual([1, 2]);
+    expect(await arquivoNoDisco(t.id!)).toEqual(pdf('origem-2'));
+  }, 60_000);
+
+  it('não controlado com arquivo: arquivo novo cria versão; salvar sem mexer, não', async () => {
+    const campos: Campos = {
+      controlado: '0',
+      origem: 'upload',
+      titulo: `${P}Livre com arquivo`,
+      categoria: 'Outros',
+      observacoes: 'Observação fictícia.',
+    };
+    const p = await gravarNoPhp('a', campos, { nome: 'livre-1.pdf', bytes: pdf('livre-1') });
+    const t = await gravarNoTs('a', campos, { nome: 'livre-1.pdf', bytes: pdf('livre-1') });
+    const ids = { php: { doc: p.id }, ts: { doc: t.id } };
+    await passo(
+      'sem mexer',
+      async () => (await gravarNoPhp('a', campos, undefined, p.id!)).avisos,
+      async () => (await gravarNoTs('a', campos, undefined, t.id!)).avisos,
+      ids,
+      [M.documentoAtualizado(false)],
+    );
+    await passo(
+      'arquivo novo',
+      async () => (await gravarNoPhp('a', { ...campos, notasVersao: 'Nova via' }, { nome: 'livre-2.pdf', bytes: pdf('livre-2') }, p.id!)).avisos,
+      async () => (await gravarNoTs('a', { ...campos, notasVersao: 'Nova via' }, { nome: 'livre-2.pdf', bytes: pdf('livre-2') }, t.id!)).avisos,
+      ids,
+      [M.documentoAtualizado(true)],
+    ); // prettier-ignore
+    await conferirGemeos(p.id!, t.id!, 'não controlado editado');
+    expect(await documento(t.id!)).toMatchObject({ status: 'approved', fileName: 'livre-2.pdf', currentVersion: 2 });
+  }, 60_000);
+
+  it('editar institucional com setor em foco: o PHP pré-escolhe o foco (PD23); o app mantém "— Sem setor —" (X20)', async () => {
+    const [d] = await db()
+      .insert(docDocuments)
+      .values({ hospitalId: 1, title: `${P}Institucional`, category: 'POPs', sectorId: null, isControlled: true, status: 'approved', expirationDate: '2030-01-31', source: 'upload' }); // prettier-ignore
+    const id = d.insertId;
+    await pessoas.a.php.postar(`${PHP_DOC}dashboard/switch-sector`, {
+      sector_id: String(setor1),
+      return: `/${PHP_DOC}documents`,
+    });
+    await ts('a', 'PUT', '/setor-em-foco', { setorId: setor1 });
+    try {
+      const pagina = await pessoas.a.php.get(`${PHP_DOC}documents/edit&id=${id}`);
+      const select = /<select name="sector_id"[\s\S]*?<\/select>/.exec(pagina.corpo)?.[0] ?? '';
+      const escolhido = /<option value="(\d*)"\s*selected/.exec(select)?.[1] ?? '';
+      expect(escolhido, 'PHP: pré-escolhe o setor em foco (PD23)').toBe(String(setor1));
+      const f = (await ts('a', 'GET', `/documentos/${id}/formulario`)).json<{ setorPadraoId: number | null }>();
+      expect(f.setorPadraoId, 'app novo: o institucional continua sem setor (X20)').toBeNull();
+    } finally {
+      await pessoas.a.php.postar(`${PHP_DOC}dashboard/switch-sector`, { sector_id: '0', return: `/${PHP_DOC}documents` });
+      await ts('a', 'PUT', '/setor-em-foco', { setorId: 0 });
+    }
+  }, 60_000);
+
+  it('ordem da categoria digitada: "05", "1e1" e "007" viram 0 e "7" fica 7 nos dois lados (fid-03)', async () => {
+    const valores = ['05', '1e1', '007', '7', ' 8 ', '+9', 'abc'];
+    for (const [i, v] of valores.entries()) {
+      await pessoas.a.php.postar(`${PHP_DOC}admin/category-store`, { name: `${P}Ordem ${i} PHP`, sort_order: v });
+      await ts('a', 'POST', '/configuracao/categorias', { nome: `${P}Ordem ${i} TS`, ordem: v });
+    }
+    const ordem = async (lado: string) =>
+      (
+        await db()
+          .select({ n: docDocumentCategories.name, o: docDocumentCategories.sortOrder })
+          .from(docDocumentCategories)
+          .where(like(docDocumentCategories.name, `${P}Ordem % ${lado}`))
+          .orderBy(docDocumentCategories.name)
+      ).map((c) => c.o);
+    expect(await ordem('TS')).toEqual(await ordem('PHP'));
+    expect(await ordem('PHP')).toEqual([0, 0, 0, 7, 8, 9, 0]);
+  }, 60_000);
+
+  it('usuários do setor com um id inexistente: os dois lados gravam os válidos e o contam como incluído (PD24, fid-04)', async () => {
+    const sp = await criarSetor(db(), `${P}Usuários PHP`);
+    const st = await criarSetor(db(), `${P}Usuários TS`);
+    const audits = await passo(
+      'usuários com id inexistente',
+      async () => avisosDoPhp(await pessoas.a.php.postar(`${PHP_DOC}admin/sector-users-save`, { sector_id: String(sp), user_ids: [String(pessoas.b.id), '999999', String(pessoas.c.id)] })),
+      async () => [(await ts('a', 'PUT', `/configuracao/setores/${st}/usuarios`, { usuarioIds: [pessoas.b.id, 999999, pessoas.c.id] })).json<{ mensagem: string }>().mensagem],
+      { php: { setor: sp }, ts: { setor: st } },
+      ['Usuários do setor atualizados (3 incluído(s), 0 removido(s)).'],
+    ); // prettier-ignore
+    expect(audits.map((a) => a.details)).toEqual(['sector=<setor>, add=3, remove=0']);
+    const vinculos = async (s: number) =>
+      (await db().select({ u: docUserSectors.userId }).from(docUserSectors).where(eq(docUserSectors.sectorId, s)))
+        .map((v) => v.u)
+        .sort(); // prettier-ignore
+    expect(await vinculos(st)).toEqual(await vinculos(sp));
+    expect(await vinculos(st)).toEqual([pessoas.b.id, pessoas.c.id].sort());
+  }, 60_000);
+});

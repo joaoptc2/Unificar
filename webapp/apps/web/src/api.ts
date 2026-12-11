@@ -59,7 +59,15 @@ export class ErroDaApi extends Error {
 
 const SEM_CONEXAO = 'Sem conexão com o servidor. Verifique a rede e tente novamente.';
 
-async function enviar(metodo: string, caminho: string, corpo?: unknown): Promise<Response> {
+/** O envio foi cancelado por quem o fez (AbortController): a tela não mostra erro nem segue adiante. */
+export const ENVIO_CANCELADO = 'cancelado';
+
+async function enviar(
+  metodo: string,
+  caminho: string,
+  corpo?: unknown,
+  sinal?: AbortSignal,
+): Promise<Response> {
   const cabecalhos: Record<string, string> = { accept: 'application/json' };
   // FormData (multipart): o navegador põe o content-type com o boundary.
   const multipart = corpo instanceof FormData;
@@ -71,8 +79,10 @@ async function enviar(metodo: string, caminho: string, corpo?: unknown): Promise
       headers: cabecalhos,
       credentials: 'same-origin',
       body: corpo === undefined ? null : multipart ? corpo : JSON.stringify(corpo),
+      ...(sinal ? { signal: sinal } : {}),
     });
   } catch {
+    if (sinal?.aborted) throw new ErroDaApi(0, ENVIO_CANCELADO, 'Envio cancelado.');
     throw new ErroDaApi(0, 'rede', SEM_CONEXAO);
   }
 }
@@ -119,19 +129,30 @@ async function renovarCsrf(): Promise<boolean> {
   }
 }
 
-async function responder(metodo: string, caminho: string, corpo?: unknown): Promise<Response> {
-  let resposta = await enviar(metodo, caminho, corpo);
+async function responder(
+  metodo: string,
+  caminho: string,
+  corpo?: unknown,
+  sinal?: AbortSignal,
+): Promise<Response> {
+  let resposta = await enviar(metodo, caminho, corpo, sinal);
   if (resposta.status === 403 && metodo !== 'GET') {
     const erro = await erroDe(resposta.clone());
     // Repete UMA vez com o token renovado; um 403 de permissão sai como veio.
-    if (erro.codigo === 'csrf' && (await renovarCsrf())) resposta = await enviar(metodo, caminho, corpo);
+    if (erro.codigo === 'csrf' && (await renovarCsrf())) resposta = await enviar(metodo, caminho, corpo, sinal);
   }
   if (resposta.status === 401 && !caminho.startsWith('/auth/')) ao401();
   return resposta;
 }
 
-async function pedir<T>(metodo: string, caminho: string, esquema: z.ZodType<T>, corpo?: unknown): Promise<T> {
-  const resposta = await responder(metodo, caminho, corpo);
+async function pedir<T>(
+  metodo: string,
+  caminho: string,
+  esquema: z.ZodType<T>,
+  corpo?: unknown,
+  sinal?: AbortSignal,
+): Promise<T> {
+  const resposta = await responder(metodo, caminho, corpo, sinal);
   if (!resposta.ok) throw await erroDe(resposta);
   return esquema.parse(await resposta.json());
 }
@@ -156,9 +177,18 @@ export const api = {
     pedir('POST', caminho, esquema, corpo ?? {}),
   put: <T>(caminho: string, esquema: z.ZodType<T>, corpo: unknown) => pedir('PUT', caminho, esquema, corpo),
   excluir: <T>(caminho: string, esquema: z.ZodType<T>) => pedir('DELETE', caminho, esquema),
-  /** Formulário multipart (layouts com imagens): POST para criar, PUT para gravar. */
-  formulario: <T>(metodo: 'POST' | 'PUT', caminho: string, esquema: z.ZodType<T>, dados: FormData) =>
-    pedir(metodo, caminho, esquema, dados),
+  /**
+   * Formulário multipart (layouts com imagens, documentos com arquivo): POST
+   * para criar, PUT para gravar. Com `sinal`, o envio para quando a tela o
+   * cancela (web-01: sair do formulário no meio do envio).
+   */
+  formulario: <T>(
+    metodo: 'POST' | 'PUT',
+    caminho: string,
+    esquema: z.ZodType<T>,
+    dados: FormData,
+    opcoes: { sinal?: AbortSignal } = {},
+  ) => pedir(metodo, caminho, esquema, dados, opcoes.sinal),
 
   /**
    * Baixa um arquivo (o PDF do servidor) e o entrega ao navegador como

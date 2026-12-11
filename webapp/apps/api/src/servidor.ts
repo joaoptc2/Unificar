@@ -31,6 +31,7 @@ import { contextoEstatico } from './contextos/estatico';
 import { contextoPublico } from './contextos/publico';
 import { contextoSemRastro } from './contextos/semRastro';
 import { CargaDeDocumentos, opcoesDaCarga } from './nucleo/documentos/carga';
+import { fontesDeImagem } from './nucleo/documentos/pagina';
 import { MotorPdf, opcoesDoMotorPdf } from './nucleo/documentos/pdf/motor';
 import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro';
 import type { ModuloDefinido } from './nucleo/modulos';
@@ -92,7 +93,15 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'"],
-        imgSrc: ["'self'", 'data:'],
+        // seg-01: sem 'self' — o Quill do formulário mostra o conteúdo do
+        // documento na própria tela, e um <img> relativo nele fazia o
+        // navegador pedir, com o cookie de quem edita, rotas que auditam (do
+        // app e do PHP). Só data:, as imagens dos layouts e as do próprio app.
+        imgSrc: [
+          ...fontesDeImagem(config),
+          `${config.origem}${config.BASE_PATH}/icones/`,
+          `${config.origem}${config.BASE_PATH}/assets/`,
+        ],
         fontSrc: ["'self'"],
         connectSrc: ["'self'"],
         manifestSrc: ["'self'"],

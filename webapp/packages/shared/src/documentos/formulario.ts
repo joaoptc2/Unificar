@@ -81,8 +81,17 @@ export const DadosFormularioDocumento = z.object({
   /** Categorias ativas; vazia → campo de texto com sugestões (D39). */
   categorias: z.array(CategoriaDoFormulario),
   setores: z.array(SetorOferecido),
-  /** Setor pré-escolhido: o do documento, ou o setor em foco no novo (0 = nenhum). */
+  /**
+   * Setor pré-escolhido: o do documento na edição (institucional continua sem
+   * setor, X20), ou o setor em foco no novo (0 = nenhum).
+   */
   setorPadraoId: z.number().int().nullable(),
+  /**
+   * O setor gravado no documento que não está em `setores` (inativo) e que a
+   * gravação mantém (X4): a tela o mostra como opção "(inativo)", escolhida,
+   * para mostrar o que vai ser gravado (fid-02). null no resto.
+   */
+  setorMantido: SetorOferecido.nullable(),
   /** DocLayout::active('page') e active('cover'), com a configuração do editor de cada um. */
   layoutsPagina: z.array(LayoutNoEditor),
   layoutsCapa: z.array(LayoutNoEditor),

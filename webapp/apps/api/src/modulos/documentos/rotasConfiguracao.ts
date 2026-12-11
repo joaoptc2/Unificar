@@ -5,9 +5,12 @@
  * Administração do app novo (/admin/documentos); as regras e os textos são
  * os do PHP, e a auditoria vai no formato do audit_log() do módulo.
  *
- * Diferença deliberada (X10): salvar os usuários do setor e remover um setor
- * rodam numa transação; no PHP, um id de usuário inexistente gravava parte
- * da lista e mostrava erro (PD11).
+ * Salvar os usuários do setor e remover um setor rodam numa transação (X10,
+ * a regra do piloto: uma falha no meio desfaz tudo). No caminho normal o
+ * resultado é o do PHP — inclusive com um id de usuário inexistente: o
+ * INSERT IGNORE dos dois lados rebaixa a falha da chave estrangeira a aviso,
+ * grava os ids válidos, diz sucesso e conta o inexistente em "incluído(s)" e
+ * no add= da auditoria (PD24, paridade; fid-04).
  */
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
@@ -23,7 +26,7 @@ import {
 import { Documentos, ErroApi, ParamId } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { acharSetor, esquecerEscopo, gravarFoco } from './escopo';
-import { falsoPhp, limparPhp, ouNulo } from './regras';
+import { falsoPhp, inteiroValidado, limparPhp, ouNulo } from './regras';
 
 const D = Documentos;
 const M = D.MENSAGENS_DOCUMENTOS;
@@ -329,7 +332,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
           name: nome,
           description: ouNulo(limparPhp(req.body.descricao)),
           icon: ouNulo(limparPhp(req.body.icone)),
-          sortOrder: req.body.ordem,
+          sortOrder: inteiroValidado(req.body.ordem),
           isActive: true,
         });
         id = r.insertId;
@@ -365,7 +368,7 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
             name: nome,
             description: ouNulo(limparPhp(req.body.descricao)),
             icon: ouNulo(limparPhp(req.body.icone)),
-            sortOrder: req.body.ordem,
+            sortOrder: inteiroValidado(req.body.ordem),
             isActive: req.body.ativa,
           })
           .where(eq(docDocumentCategories.id, id));

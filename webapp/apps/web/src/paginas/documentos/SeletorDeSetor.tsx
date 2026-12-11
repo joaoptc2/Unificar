@@ -6,7 +6,7 @@
  * as listas recarregam com o filtro novo. Ao lado, o selo do filtro ou a
  * explicação do escopo.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Documentos } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
@@ -14,6 +14,25 @@ import { avisarDocumentos } from '../../avisos';
 import { CHAVE } from './chaves';
 
 export const CHAVE_SETOR = [...CHAVE, 'setor-em-foco'] as const;
+
+/**
+ * web-03: o setor em foco mora na sessão do servidor, e outra aba pode
+ * trocá-lo. A tela que recebe do servidor o foco que ele aplicou (a lista, o
+ * formulário novo) o confere com o seletor do topo: diferente, o seletor é
+ * buscado de novo — senão a lista viria filtrada por um setor enquanto o
+ * topo diz "Todos os setores" (no PHP, cada página desenha os dois a partir
+ * da mesma sessão).
+ */
+export function useConferirFoco(focoDoServidor: number | undefined): void {
+  const cliente = useQueryClient();
+  useEffect(() => {
+    if (focoDoServidor === undefined) return;
+    const atual = cliente.getQueryData<Documentos.SetorEmFocoResposta>(CHAVE_SETOR);
+    if (atual && atual.setorId !== focoDoServidor) {
+      void cliente.invalidateQueries({ queryKey: CHAVE_SETOR, exact: true });
+    }
+  }, [focoDoServidor, cliente]);
+}
 
 export function SeletorDeSetor() {
   const id = useId();

@@ -54,30 +54,43 @@ export async function ambienteDoPapel(
   };
 }
 
-/** Origem do PHP, quando ele mora em outro host (as imagens do layout vêm de lá). */
-function origemDoLegado(config: Config): string | null {
+/** As pastas de uploads/ de onde vêm as imagens dos layouts (logo, fundo, fundo da capa). */
+const PASTAS_DE_IMAGEM = ['layouts', 'intranet'] as const;
+
+/**
+ * seg-01: as fontes de imagem do papel e da tela — só data: (as imagens
+ * coladas no editor) e as pastas das imagens dos layouts, onde o PHP as
+ * serve (LEGACY_URL, relativo à origem do app ou em outro host). Antes era
+ * 'self': um <img> relativo no conteúdo de um documento fazia o navegador de
+ * quem o abre pedir, com o cookie dele, qualquer endereço da própria origem
+ * — o download, o CSV, a impressão e o PDF do app (que auditam) e as mesmas
+ * rotas do PHP (index.php), que o app não tem como filtrar.
+ */
+export function fontesDeImagem(config: Config): string[] {
+  let base: URL;
   try {
-    const u = new URL(config.LEGACY_URL);
-    return u.origin !== config.origem ? u.origin : null;
+    base = new URL(config.LEGACY_URL, `${config.origem}/`);
   } catch {
-    return null; // relativo ("/"): mesma origem
+    base = new URL('/', `${config.origem}/`);
   }
+  const raiz = `${base.origin}${base.pathname.replace(/\/+$/, '')}`;
+  return ['data:', ...PASTAS_DE_IMAGEM.map((p) => `${raiz}/uploads/${p}/`)];
 }
 
 /**
  * CSP da página do papel. Só o <style> e o <script> com o nonce rodam; um
  * </style><script> que escapasse dos filtros (D3, D4) não tem o nonce.
  * style-src-attr 'unsafe-inline': o Quill grava cores e alinhamentos em
- * atributos style (já filtrados pelo sanitizador). img-src sem terceiros (D6).
+ * atributos style (já filtrados pelo sanitizador). img-src sem terceiros (D6)
+ * e, na própria origem, só as imagens dos layouts (seg-01).
  */
 export function cspDoPapel(config: Config, nonce: string): string {
-  const legado = origemDoLegado(config);
   return [
     "default-src 'none'",
     `style-src 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
     `script-src 'nonce-${nonce}'`,
-    `img-src 'self' data:${legado ? ` ${legado}` : ''}`,
+    `img-src ${fontesDeImagem(config).join(' ')}`,
     "font-src 'self' data:",
     "base-uri 'none'",
     "form-action 'none'",

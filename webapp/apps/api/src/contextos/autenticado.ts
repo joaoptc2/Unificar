@@ -137,9 +137,24 @@ function tokensIguais(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/**
+ * O navegador abriu o endereço como página (um link, a barra de endereço):
+ * Sec-Fetch-Mode navigate, ou Sec-Fetch-Dest document quando o service
+ * worker repassa o pedido.
+ */
+export function pedidoDeNavegacao(req: FastifyRequest): boolean {
+  return req.headers['sec-fetch-mode'] === 'navigate' || req.headers['sec-fetch-dest'] === 'document';
+}
+
 /** Sem sessão válida → 401 (depois do módulo desativado, como o requireLogin do index.php). */
 async function exigirSessao(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
   if (req.contextoAutenticado) return;
+  // web-02: o link aberto direto pelo navegador vai à entrada, como no PHP.
+  const volta = req.routeOptions.config.voltaSemSessao;
+  if (volta && req.method === 'GET' && pedidoDeNavegacao(req)) {
+    const base = req.server.deps.config.BASE_PATH;
+    return reply.code(303).redirect(`${base}/entrar?volta=${encodeURIComponent(volta(req.params))}`);
+  }
   const falha = req.falhaDeSessao ?? { erro: 'sessao', mensagem: MENSAGENS_ACESSO.sessao };
   return reply.code(401).send(falha);
 }

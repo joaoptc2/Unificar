@@ -3,6 +3,7 @@
  * pdf-03): cache de sanitizados com sanitização única por versão, vagas com
  * fila curta e teto por pessoa.
  */
+import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import {
   CacheDeSanitizados,
@@ -12,6 +13,8 @@ import {
   Vagas,
   grupoDoLayout,
   layoutComPartesSanitizadas,
+  liberarNaEntrega,
+  liberarNoFim,
   type LayoutComPartes,
 } from '../../src/nucleo/documentos/carga';
 
@@ -153,6 +156,11 @@ describe('Vagas e PorChave', () => {
         pesadosEsperaMs: 50,
         pesadosPorPessoa: 1,
         pdfPorPessoa: 1,
+        downloadsPorPessoa: 1,
+        csvPorPessoa: 1,
+        csvSimultaneos: 1,
+        csvFila: 0,
+        csvEsperaMs: 50,
       },
       (h) => h,
     );
@@ -166,5 +174,46 @@ describe('Vagas e PorChave', () => {
     expect(carga.porPessoa.quantos('p:2')).toBe(0);
     g();
     (await carga.reservar('p:2', 500))();
+  });
+});
+
+/** Uma resposta falsa: o EventEmitter faz o papel do http.ServerResponse. */
+function resposta(estado: { destroyed?: boolean; writableFinished?: boolean } = {}) {
+  return Object.assign(new EventEmitter(), { destroyed: false, writableFinished: false, ...estado });
+}
+
+describe('liberarNaEntrega e liberarNoFim (carga-01, carga-03)', () => {
+  it('a vaga sai no finish ou no close, uma vez só', () => {
+    let soltas = 0;
+    const r = resposta();
+    liberarNaEntrega(r, () => soltas++);
+    expect(soltas).toBe(0);
+    r.emit('finish');
+    r.emit('close');
+    expect(soltas).toBe(1);
+  });
+
+  it('conexão já fechada (a pessoa desistiu na fila): sai na hora', () => {
+    let soltas = 0;
+    liberarNaEntrega(resposta({ destroyed: true }), () => soltas++);
+    expect(soltas).toBe(1);
+  });
+
+  it('liberarNoFim: só depois do trabalho E da entrega, em qualquer ordem', () => {
+    let soltas = 0;
+    const r1 = resposta();
+    const fim1 = liberarNoFim(r1, () => soltas++);
+    fim1(); // a geração acabou, a resposta ainda não saiu (cliente lento)
+    expect(soltas).toBe(0);
+    r1.emit('finish');
+    expect(soltas).toBe(1);
+
+    const r2 = resposta();
+    const fim2 = liberarNoFim(r2, () => soltas++);
+    r2.emit('close'); // desistiu no meio da geração
+    expect(soltas).toBe(1);
+    fim2();
+    fim2();
+    expect(soltas).toBe(2);
   });
 });

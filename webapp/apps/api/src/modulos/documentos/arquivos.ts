@@ -254,13 +254,16 @@ const paraNada = () =>
 /**
  * Lê o multipart de um documento: os campos para a memória (cada um até o
  * teto do parser), o arquivo para um temporário em `pasta`, criado com
- * 'wx' (nunca sobrescreve) e contrapressão. Em qualquer erro o temporário é
+ * 'wx' (nunca sobrescreve) e contrapressão. `aoCampo` é chamado a cada campo
+ * aceito, antes da parte seguinte: enquanto ele espera, o resto do corpo não
+ * é lido (a vaga do texto grande, carga-02). Em qualquer erro o temporário é
  * apagado antes de a exceção sair daqui.
  */
 export async function lerFormularioEmFluxo(
   req: FastifyRequest,
   pasta: string | null,
   camposAceitos: ReadonlySet<string>,
+  aoCampo?: (nome: string, valor: string) => Promise<void>,
 ): Promise<FormularioRecebido> {
   const campos: Record<string, string> = {};
   const cortados = new Set<string>();
@@ -294,6 +297,7 @@ export async function lerFormularioEmFluxo(
         if (!camposAceitos.has(nome)) continue;
         if (parte.valueTruncated) cortados.add(nome);
         campos[nome] = typeof parte.value === 'string' ? parte.value : String(parte.value);
+        if (aoCampo) await aoCampo(nome, campos[nome]);
       }
     }
   } catch (e) {

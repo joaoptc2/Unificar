@@ -93,6 +93,49 @@ export class Vagas {
   }
 }
 
+/** O pedaço da resposta do Node que as vagas observam (http.ServerResponse). */
+export interface RespostaObservada {
+  readonly destroyed: boolean;
+  readonly writableFinished: boolean;
+  once(evento: 'finish' | 'close', f: () => void): unknown;
+}
+
+/**
+ * Prende a liberação ao fim da entrega: a vaga sai quando a resposta termina
+ * de sair pelo socket (finish) ou a conexão fecha (close) — a resposta
+ * inteira (o papel, o PDF, o CSV) fica na memória do Node até lá, e com o
+ * Nginx sem arquivo temporário (proxy_max_temp_file_size 0) quem dita esse
+ * tempo é o cliente (carga-03). Se a conexão já fechou (a pessoa desistiu
+ * enquanto esperava na fila), libera na hora: o 'close' já passou e não
+ * viria mais.
+ */
+export function liberarNaEntrega(res: RespostaObservada, liberar: Liberar): void {
+  const uma = umaVez(liberar);
+  if (res.destroyed || res.writableFinished) {
+    uma();
+    return;
+  }
+  res.once('finish', uma);
+  res.once('close', uma);
+}
+
+/**
+ * Libera quando as DUAS coisas terminam: o trabalho do pedido (a geração do
+ * PDF, a consulta do CSV) e a entrega da resposta. Quem desiste no meio não
+ * solta a vaga antes de o trabalho acabar (abrir e fechar não empilha
+ * gerações); a resposta lenta não a solta antes de sair pelo socket. Devolve
+ * a função que o pedido chama quando o trabalho acaba (no finally).
+ */
+export function liberarNoFim(res: RespostaObservada, liberar: Liberar): Liberar {
+  let pendentes = 2;
+  const parte = () => {
+    pendentes--;
+    if (pendentes === 0) liberar();
+  };
+  liberarNaEntrega(res, parte);
+  return umaVez(parte);
+}
+
 /** Teto de pedidos em andamento por chave (pessoa ou IP). */
 export class PorChave {
   private readonly emAndamento = new Map<string, number>();
@@ -260,6 +303,11 @@ export interface OpcoesCarga {
   pesadosEsperaMs: number;
   pesadosPorPessoa: number;
   pdfPorPessoa: number;
+  downloadsPorPessoa: number;
+  csvPorPessoa: number;
+  csvSimultaneos: number;
+  csvFila: number;
+  csvEsperaMs: number;
 }
 
 /** As barreiras de um processo da API (uma instância por servidor). */
@@ -269,6 +317,17 @@ export class CargaDeDocumentos {
   readonly porPessoa: PorChave;
   /** PDFs em andamento por pessoa (seg-04): 1 gerando + 1 na fila, no padrão. */
   readonly pdfPorPessoa: PorChave;
+  /**
+   * Exportações CSV dos Documentos (carga-01): cada uma junta até 10 000
+   * linhas e o arquivo inteiro na memória até a entrega — sem teto, dezenas
+   * de pedidos simultâneos esgotavam o heap de 512 MB e derrubavam o
+   * processo de todos. Teto por pessoa (recusa na hora) e vagas no processo
+   * (fila curta).
+   */
+  readonly csvPorPessoa: PorChave;
+  readonly csv: Vagas;
+  /** Downloads de arquivo em andamento por pessoa (X14). */
+  readonly downloadsPorPessoa: PorChave;
 
   constructor(
     readonly o: OpcoesCarga,
@@ -278,6 +337,9 @@ export class CargaDeDocumentos {
     this.vagas = new Vagas(o.pesadosSimultaneos, o.pesadosFila, o.pesadosEsperaMs);
     this.porPessoa = new PorChave(o.pesadosPorPessoa);
     this.pdfPorPessoa = new PorChave(o.pdfPorPessoa);
+    this.csvPorPessoa = new PorChave(o.csvPorPessoa);
+    this.csv = new Vagas(o.csvSimultaneos, o.csvFila, o.csvEsperaMs);
+    this.downloadsPorPessoa = new PorChave(o.downloadsPorPessoa);
   }
 
   /**
@@ -311,5 +373,10 @@ export function opcoesDaCarga(c: Config): OpcoesCarga {
     pesadosEsperaMs: c.PAPEL_PESADOS_ESPERA_MS,
     pesadosPorPessoa: c.PAPEL_PESADOS_POR_PESSOA,
     pdfPorPessoa: c.PDF_POR_PESSOA,
+    downloadsPorPessoa: c.DOCUMENTOS_DOWNLOADS_POR_PESSOA,
+    csvPorPessoa: c.DOCUMENTOS_CSV_POR_PESSOA,
+    csvSimultaneos: c.DOCUMENTOS_CSV_SIMULTANEOS,
+    csvFila: c.DOCUMENTOS_CSV_FILA,
+    csvEsperaMs: c.DOCUMENTOS_CSV_ESPERA_MS,
   };
 }

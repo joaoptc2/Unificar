@@ -5,7 +5,7 @@
  * (pagination_html). As classes e os textos são os das views do PHP
  * (modules/documentos/views/documents/*).
  */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { Documentos } from '@unificar/shared';
 import { avisarDocumentos } from '../../avisos';
@@ -18,6 +18,8 @@ export const M = Documentos.MENSAGENS_DOCUMENTOS;
 
 export interface ContextoDocumentos extends ContextoShell {
   pode: Pode<'documentos'>;
+  /** A página de erro do módulo esconde o seletor do setor em foco (fid-05). */
+  esconderSeletor: (esconder: boolean) => void;
 }
 
 /**
@@ -38,6 +40,7 @@ export function AreaDosDocumentos() {
   const local = useLocation();
   const navegar = useNavigate();
   const codigo = params.get('aviso');
+  const [semSeletor, esconderSeletor] = useState(false);
 
   useEffect(() => {
     if (codigo === null) return;
@@ -57,8 +60,10 @@ export function AreaDosDocumentos() {
     return <PaginaDeErro status={404} mensagem={M.moduloDesativado} />;
   return (
     <div className="doc-modulo">
-      <SeletorDeSetor />
-      <Outlet context={{ ...ctx, pode: podeNo(me, 'documentos') } satisfies ContextoDocumentos} />
+      {!semSeletor && <SeletorDeSetor />}
+      <Outlet
+        context={{ ...ctx, pode: podeNo(me, 'documentos'), esconderSeletor } satisfies ContextoDocumentos}
+      />
     </div>
   );
 }
@@ -67,9 +72,25 @@ export function useDocumentos(): ContextoDocumentos {
   return useOutletContext<ContextoDocumentos>();
 }
 
+/**
+ * A página de erro de uma tela do módulo (o 403 do core_require, o 404 da
+ * ação desconhecida): como o Core\Layout::renderError do PHP, sem a barra do
+ * setor em foco — no PHP o seletor só entra pela view() do módulo
+ * (M/includes/helpers.php:166-171), e a página de erro não passa por ela
+ * (fid-05).
+ */
+export function PaginaDeErroDoModulo({ status, mensagem }: { status: number; mensagem: string }) {
+  const { esconderSeletor } = useDocumentos();
+  useLayoutEffect(() => {
+    esconderSeletor(true);
+    return () => esconderSeletor(false);
+  }, [esconderSeletor]);
+  return <PaginaDeErro status={status} mensagem={mensagem} />;
+}
+
 /** Página desconhecida dentro do módulo (M/index.php:93). */
 export function PaginaDesconhecidaDoModulo() {
-  return <PaginaDeErro status={404} mensagem={M.paginaNaoEncontrada} />;
+  return <PaginaDeErroDoModulo status={404} mensagem={M.paginaNaoEncontrada} />;
 }
 
 /**
@@ -86,7 +107,7 @@ export function EntradaDosDocumentos() {
     else if (destino?.externo) window.location.assign(destino.rota);
     else if (destino) void navegar(destino.rota, { replace: true });
   }, [destino, navegar]);
-  if (!destino) return <PaginaDeErro status={403} mensagem={M.semPermissao} />;
+  if (!destino) return <PaginaDeErroDoModulo status={403} mensagem={M.semPermissao} />;
   return null;
 }
 

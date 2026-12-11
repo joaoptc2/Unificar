@@ -116,6 +116,12 @@ export const MENSAGENS_DOCUMENTOS = {
   pedidoGrande: `O envio passa do limite de ${UPLOAD_DOCUMENTOS.rotuloMaxPedido}.`,
   enviosDemais: 'Há envios demais em andamento. Tente de novo em instantes.',
   downloadsDemais: 'Há downloads demais em andamento. Tente de novo em instantes.',
+  /** carga-01: exportações CSV em andamento acima do teto (por pessoa ou no processo). */
+  exportacoesDemais: 'Há exportações demais em andamento. Tente de novo em instantes.',
+  /** carga-02: gravação com texto grande (editor ou capa) sem vaga para sanitizar. */
+  gravacoesGrandesDemais: 'Muitos documentos grandes sendo gravados agora. Tente de novo em alguns segundos.',
+  /** seg-01: rota que audita pedida como subrecurso de outra página (<img>, CSS, script...). */
+  subrecursoRecusado: 'Este endereço só abre pela tela do sistema.',
 } as const;
 
 /**
@@ -129,5 +135,7 @@ export const AVISOS_POR_CODIGO = {
   'versao-nao-encontrada': MENSAGENS_DOCUMENTOS.versaoNaoEncontrada,
   'versao-sem-conteudo': MENSAGENS_DOCUMENTOS.versaoSemConteudo,
   'arquivo-enviado': MENSAGENS_DOCUMENTOS.arquivoEnviadoUseDownload,
+  /** web-02: o "Baixar" (link) no teto de downloads da pessoa (X14). */
+  'downloads-demais': MENSAGENS_DOCUMENTOS.downloadsDemais,
 } as const;
 export type CodigoAviso = keyof typeof AVISOS_POR_CODIGO;

@@ -56,13 +56,13 @@ export function AbaCategorias() {
     if (!edicao || salvando) return;
     setSalvando(true);
     setErro(null);
-    // sort_order pelo (int) do PHP: vazio ou texto vira 0.
-    const ordem = Number.parseInt(edicao.ordem, 10);
+    // A ordem vai como foi digitada: o servidor aplica o sanitize_int() do PHP
+    // (FILTER_VALIDATE_INT), em que "05", "1e1" e texto viram 0 (fid-03).
     const corpo = {
       nome: edicao.nome,
       descricao: edicao.descricao,
       icone: edicao.icone,
-      ordem: Number.isFinite(ordem) ? ordem : 0,
+      ordem: edicao.ordem,
       ativa: edicao.ativa,
     };
     try {

@@ -83,5 +83,10 @@ export const ListaDocumentosResposta = z.object({
   categorias: z.array(z.string()),
   /** Há setor em foco: a lista vazia diz "... no setor em foco." (D28, D30). */
   comSetorEmFoco: z.boolean(),
+  /**
+   * O setor em foco que o servidor aplicou (0 = todos). A tela confere com o
+   * seletor do topo: trocado em outra aba, o seletor se atualiza (web-03).
+   */
+  setorEmFocoId: z.number().int().nonnegative(),
 });
 export type ListaDocumentosResposta = z.infer<typeof ListaDocumentosResposta>;

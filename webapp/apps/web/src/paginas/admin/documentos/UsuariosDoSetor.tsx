@@ -8,7 +8,7 @@
  * COMPLETA de marcados (sectors.assign). Sem sectors.assign, as caixas ficam
  * desabilitadas e aparece o aviso do PHP.
  */
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Documentos } from '@unificar/shared';
@@ -16,6 +16,7 @@ import { api, ErroDaApi } from '../../../api';
 import { avisarDocumentos, VoltarComAviso } from '../../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../../componentes/Estados';
 import { useChaveDoMenu } from '../../../menus';
+import { registrarAlteracoes } from '../../../sessao';
 import { useTituloDaTela } from '../../../titulo';
 import { ouTraco } from '../../documentos/comum';
 import { SemPermissaoNaAba, usePainel } from './Painel';
@@ -33,7 +34,11 @@ export function UsuariosDoSetor() {
       api.get(`/documentos/configuracao/setores/${id}/usuarios`, Documentos.UsuariosDoSetorResposta),
     enabled: valido && pode('sectors.view'),
     retry: false,
+    // web-04: nem o foco da janela nem a volta da rede buscam de novo — a
+    // lista seria remontada (key abaixo) e as caixas marcadas, o filtro e o
+    // contador voltariam ao que está gravado, sem aviso.
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const nome = consulta.data?.setor.nome;
   useTituloDaTela(nome !== undefined ? `Administração — Usuários do setor — ${nome}` : null);
@@ -59,6 +64,8 @@ function Lista({ dados }: { dados: Documentos.UsuariosDoSetorResposta }) {
   const [filtro, setFiltro] = useState('');
   const [salvando, setSalvando] = useState(false);
   const total = dados.usuarios.length;
+  // A faixa da sessão sabe que há marcações não salvas.
+  useEffect(() => registrarAlteracoes(() => mexeu), [mexeu]);
 
   const termo = filtro.trim().toLowerCase();
   const visiveis = useMemo(

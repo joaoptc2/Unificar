@@ -12,13 +12,14 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Documentos } from '@unificar/shared';
 import { api, ErroDaApi, PREFIXO_API } from '../../api';
 import { avisarDocumentos } from '../../avisos';
-import { PaginaDeErro } from '../../componentes/Estados';
+import { useConferirFoco } from './SeletorDeSetor';
 import { useTituloDaTela } from '../../titulo';
 import {
   CHAVE,
   FalhaNaLista,
   IconeDoDocumento,
   M,
+  PaginaDeErroDoModulo,
   Paginacao,
   SeloSituacao,
   SeloStatus,
@@ -195,8 +196,12 @@ function Lista({ tipo }: { tipo: Tipo }) {
     enabled: pode('documents.view'),
     placeholderData: keepPreviousData,
   });
+  // web-03: o foco aplicado pelo servidor manda no seletor do topo.
+  useConferirFoco(lista.isPlaceholderData ? undefined : lista.data?.setorEmFocoId);
+  // web-05: enquanto a busca nova não chega, a tabela mostra a anterior marcada como ocupada.
+  const atualizando = lista.isPlaceholderData;
 
-  if (!pode('documents.view')) return <PaginaDeErro status={403} mensagem={M.semPermissao} />;
+  if (!pode('documents.view')) return <PaginaDeErroDoModulo status={403} mensagem={M.semPermissao} />;
 
   async function baixarCsv() {
     setBaixandoCsv(true);
@@ -294,7 +299,16 @@ function Lista({ tipo }: { tipo: Tipo }) {
       />
 
       <div className="card border-0 shadow-sm">
-        <div className="card-body p-0">
+        <div
+          className={`card-body p-0${atualizando ? ' doc-lista-atualizando' : ''}`}
+          aria-busy={lista.isPending || atualizando}
+        >
+          {atualizando && (
+            <div className="text-muted small px-3 py-2 border-bottom" role="status">
+              <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+              Atualizando…
+            </div>
+          )}
           {lista.isPending && (
             <div className="text-center text-muted py-5" role="status">
               <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
@@ -473,7 +487,7 @@ function Lista({ tipo }: { tipo: Tipo }) {
         {dados && dados.itens.length > 0 && (
           <div className="card-footer bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2">
             <small className="text-muted">
-              Total: <strong>{dados.paginacao.total}</strong>
+              Total: <strong>{atualizando ? '…' : dados.paginacao.total}</strong>
             </small>
             <Paginacao paginacao={dados.paginacao} rotulo={`Páginas de ${titulo.toLowerCase()}`} />
           </div>

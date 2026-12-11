@@ -16,12 +16,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Documentos } from '@unificar/shared';
 import { api, ErroDaApi, PREFIXO_API } from '../../api';
 import { avisarDocumentos, VoltarComAviso } from '../../avisos';
-import { Carregando, FalhaAoCarregar, PaginaDeErro } from '../../componentes/Estados';
+import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useChaveDoMenu } from '../../menus';
 import { useTituloDaTela } from '../../titulo';
 import {
   CHAVE,
   M,
+  PaginaDeErroDoModulo,
   SeloSituacao,
   SeloStatus,
   dataBr,
@@ -72,7 +73,7 @@ export function Visualizacao() {
   useTituloDaTela(doc?.titulo);
   useChaveDoMenu(doc ? (doc.controlado ? 'documents' : 'documents-uncontrolled') : null);
 
-  if (!pode('documents.view')) return <PaginaDeErro status={403} mensagem={M.semPermissao} />;
+  if (!pode('documents.view')) return <PaginaDeErroDoModulo status={403} mensagem={M.semPermissao} />;
   if (!valido || (consulta.error instanceof ErroDaApi && consulta.error.status === 404)) {
     return (
       <VoltarComAviso

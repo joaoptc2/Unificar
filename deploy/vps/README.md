@@ -1292,7 +1292,10 @@ e o `smoke-test.sh` tentam de novo em vez de voltar a versão (pdf2-05).
 
 Tetos dos Documentos no `webapp.env`: `DOCUMENTOS_ENVIOS_POR_PESSOA` (2),
 `DOCUMENTOS_ENVIOS_MAX` (6) e `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (4) — envios
-e downloads ao mesmo tempo (X14 de `webapp/docs/porte-documentos.md`). Um
+e downloads ao mesmo tempo (X14 de `webapp/docs/porte-documentos.md`) — e
+`DOCUMENTOS_CSV_POR_PESSOA` (1), `DOCUMENTOS_CSV_SIMULTANEOS` (2),
+`DOCUMENTOS_CSV_FILA` (6) e `DOCUMENTOS_CSV_ESPERA_MS` (10000) — exportações
+CSV ao mesmo tempo (achado carga-01, §17 da especificação). Um
 `webapp.env` gerado antes dos Documentos não precisa deles: sem a linha, a
 API usa os mesmos valores (o arquivo nunca é reescrito; acrescente à mão só
 para mudar). O tamanho (50 MB por arquivo, 55 MB por envio) é o do PHP e não

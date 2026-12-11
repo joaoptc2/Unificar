@@ -70,6 +70,13 @@ declare module 'fastify' {
     moduloAtivoExigido?: Slug;
     /** Texto da recusa por falta de permissão, quando a regra do PHP tem um próprio. */
     mensagemPermissao?: string;
+    /**
+     * web-02: rota que o navegador abre direto (o "Baixar" é um link). Sem
+     * sessão, a NAVEGAÇÃO (Sec-Fetch-Mode: navigate) recebe 303 para a
+     * entrada do app com a volta que esta função der (um caminho do app), em
+     * vez do JSON do 401 na aba; o fetch da tela continua recebendo o 401.
+     */
+    voltaSemSessao?: (params: unknown) => string;
   }
 
   interface FastifyInstance {

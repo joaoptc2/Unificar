@@ -9,7 +9,7 @@ import { intraDocumentVersions, intraDocuments, users, type Db } from '@unificar
 import { trimPhp, type LayoutDocumento, type MetaPapel, type OpcoesPapel } from '@unificar/documentos';
 import { MENSAGENS_INTRANET, type ModoPagina } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
-import { Lotado, layoutComPartesSanitizadas } from '../../nucleo/documentos/carga';
+import { Lotado, layoutComPartesSanitizadas, liberarNaEntrega } from '../../nucleo/documentos/carga';
 import { acharLayout, layoutOuPadrao, type LinhaLayout } from '../../nucleo/documentos/layouts';
 import { dataBr } from '../../nucleo/documentos/pagina';
 
@@ -258,6 +258,7 @@ export async function reservarCarga(
   reply: FastifyReply,
   chavePessoa: string,
   bytes: number,
+  mensagem: string = MENSAGENS_INTRANET.documentoOcupado,
 ): Promise<void> {
   let liberar: () => void;
   try {
@@ -267,12 +268,12 @@ export async function reservarCarga(
       const { ocupadas, naFila } = req.server.cargaDocumentos.vagas.estado();
       req.log.warn({ motivo: e.motivo, bytes, ocupadas, naFila }, 'documento grande recusado: lotado');
       reply.header('retry-after', '5');
-      throw new Recusa(503, 'ocupado', MENSAGENS_INTRANET.documentoOcupado);
+      throw new Recusa(503, 'ocupado', mensagem);
     }
     throw e;
   }
-  reply.raw.once('finish', liberar);
-  reply.raw.once('close', liberar);
+  // Se a pessoa desistiu enquanto esperava na fila, a vaga volta na hora.
+  liberarNaEntrega(reply.raw, liberar);
 }
 
 /**

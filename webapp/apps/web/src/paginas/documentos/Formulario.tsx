@@ -28,12 +28,13 @@ import { Documentos, type ConfigEditor } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisarDocumentos, VoltarComAviso } from '../../avisos';
 import { EditorDeDocumento, type ControleDoEditor } from '../../componentes/editor/EditorDeDocumento';
-import { Carregando, FalhaAoCarregar, PaginaDeErro } from '../../componentes/Estados';
+import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { orientacaoBr } from '../../formatos';
 import { useChaveDoMenu } from '../../menus';
 import { registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
-import { CHAVE, M, useDocumentos } from './comum';
+import { CHAVE, M, PaginaDeErroDoModulo, useDocumentos } from './comum';
+import { useConferirFoco } from './SeletorDeSetor';
 import { chaveDoDetalhe } from './Visualizacao';
 
 const D = Documentos;
@@ -96,7 +97,7 @@ export function Formulario() {
   useChaveDoMenu(consulta.data ? (controlado ? 'documents' : 'documents-uncontrolled') : null);
 
   // A permissão vem antes da existência do documento (core_require primeiro).
-  if (!pode(precisa)) return <PaginaDeErro status={403} mensagem={M.semPermissao} />;
+  if (!pode(precisa)) return <PaginaDeErroDoModulo status={403} mensagem={M.semPermissao} />;
   if (!valido || (consulta.error instanceof ErroDaApi && consulta.error.status === 404)) {
     return (
       <VoltarComAviso
@@ -117,6 +118,8 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
   const cliente = useQueryClient();
   const doc = dados.documento;
   const editando = doc !== null;
+  // web-03: no novo, o setor pré-escolhido é o foco que o servidor aplicou.
+  useConferirFoco(editando ? undefined : (dados.setorPadraoId ?? 0));
   const controlado = dados.controlado;
   const lista = controlado ? '/documentos/controlados' : '/documentos/nao-controlados';
   const temLayouts = dados.layoutsPagina.length > 0;
@@ -173,9 +176,15 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
   const conteudo = useRef<ControleDoEditor>(null);
   const capa = useRef<ControleDoEditor>(null);
   const tocado = useRef(false);
+  const envio = useRef<AbortController | null>(null);
   const config = configDo(layoutId);
 
   useEffect(() => registrarAlteracoes(() => tocado.current || (conteudo.current?.sujo() ?? false)), []);
+  // web-01: sair do formulário (Cancelar, Voltar, outro link) no meio do envio
+  // cancela o envio, como o navegador faz com o POST do PHP: nada é gravado
+  // se o servidor ainda não terminou, e a tela não é levada depois para o
+  // documento nem mostra aviso.
+  useEffect(() => () => envio.current?.abort(), []);
 
   /** Marca o formulário como alterado (para a sessão) e devolve o valor. */
   function mudou<T>(f: (v: T) => void) {
@@ -241,11 +250,16 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
     const escolhido = arquivo.current?.files?.[0];
     if (origem === 'upload' && escolhido) f.set(D.CAMPO_ARQUIVO_DOCUMENTO, escolhido, escolhido.name);
 
+    const controle = new AbortController();
+    envio.current = controle;
+    const opcoes = { sinal: controle.signal };
     setSalvando(true);
     try {
       const r = doc
-        ? await api.formulario('PUT', `/documentos/documentos/${doc.id}`, D.GravacaoDocumentoResposta, f)
-        : await api.formulario('POST', '/documentos/documentos', D.GravacaoDocumentoResposta, f);
+        ? await api.formulario('PUT', `/documentos/documentos/${doc.id}`, D.GravacaoDocumentoResposta, f, opcoes)
+        : await api.formulario('POST', '/documentos/documentos', D.GravacaoDocumentoResposta, f, opcoes);
+      // Cancelado depois de a resposta chegar: a pessoa já saiu do formulário.
+      if (controle.signal.aborted) return;
       tocado.current = false;
       conteudo.current?.marcarLimpo();
       capa.current?.marcarLimpo();
@@ -255,6 +269,7 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
       await cliente.invalidateQueries({ queryKey: CHAVE });
       await navegar(destino);
     } catch (falha) {
+      if (controle.signal.aborted) return;
       if (falha instanceof ErroDaApi && falha.status === 404) {
         avisarDocumentos('erro', falha.message, '/documentos/controlados');
         await navegar('/documentos/controlados');
@@ -412,6 +427,13 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
                           {s.codigo ? ` (${s.codigo})` : ''}
                         </option>
                       ))}
+                      {/* fid-02: o setor inativo que a gravação mantém (X4) aparece como está, escolhido. */}
+                      {dados.setorMantido && (
+                        <option value={String(dados.setorMantido.id)}>
+                          {dados.setorMantido.nome}
+                          {dados.setorMantido.codigo ? ` (${dados.setorMantido.codigo})` : ''} (inativo)
+                        </option>
+                      )}
                     </select>
                   </div>
                   <div className="col-md-4">

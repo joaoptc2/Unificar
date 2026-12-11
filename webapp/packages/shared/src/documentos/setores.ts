@@ -135,12 +135,16 @@ export const ListaCategoriasConfigResposta = z.object({
 });
 export type ListaCategoriasConfigResposta = z.infer<typeof ListaCategoriasConfigResposta>;
 
-/** Nome, descrição e ícone por clean() (descrição e ícone vazios → NULL); `ativa` só na edição. */
+/**
+ * Nome, descrição e ícone por clean() (descrição e ícone vazios → NULL); `ativa` só na edição.
+ * `ordem` vai como a pessoa digitou: o servidor aplica o sanitize_int() do PHP
+ * (FILTER_VALIDATE_INT: "05", "1e1" e texto viram 0 — fid-03); um número também vale.
+ */
 export const SalvarCategoriaEntrada = z.object({
   nome: z.string().max(100_000),
   descricao: z.string().max(100_000).default(''),
   icone: z.string().max(100_000).default(''),
-  ordem: z.number().int().min(-2147483648).max(2147483647).default(0),
+  ordem: z.union([z.number().int().min(-2147483648).max(2147483647), z.string().max(64)]).default(0),
   ativa: z.boolean().default(true),
 });
 export type SalvarCategoriaEntrada = z.input<typeof SalvarCategoriaEntrada>;
