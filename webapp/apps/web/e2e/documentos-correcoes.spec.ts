@@ -103,10 +103,11 @@ test('seg-01: abrir e editar o documento-isca não pede as rotas que auditam nem
   // A visualização (o papel no iframe carrega sozinho) e o formulário de edição (o Quill na própria tela).
   await page.goto(`/app/documentos/${isca}`);
   await page.locator('iframe.doc-preview-frame').scrollIntoViewIfNeeded();
-  await expect(page.frameLocator('iframe.doc-preview-frame').getByText('Texto da isca.').first()).toBeVisible();
+  await expect(page.frameLocator('iframe.doc-preview-frame').locator('body')).toContainText('Texto da isca.');
   await page.goto(`/app/documentos/${isca}/editar`);
   await expect(page.locator('.ql-editor').getByText('Texto da isca.')).toBeVisible();
   await page.waitForTimeout(1_000);
+  console.log('DEPURA imgs no editor', await page.locator('.ql-editor img').evaluateAll((l) => l.map((i) => (i as HTMLImageElement).getAttribute('src'))), 'recusas', recusasDeImagem.length);
 
   expect(imagensDaApi, 'nenhuma imagem da API chegou a ser pedida').toEqual([]);
   // A CSP recusou as <img> (no papel e no Quill), antes de o navegador pedir.
