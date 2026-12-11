@@ -149,15 +149,33 @@ MEDIR_SENHA=... node apps/api/scripts/medir-pdf.mjs --url http://localhost:3000/
 Só em banco de teste (o do ambiente de testes, por exemplo): o script mede o
 envio de 50 MiB (tempo e memória da API), 5 envios simultâneos, a lista dos
 controlados com N documentos (tempo e SELECTs por pedido, no app novo e, com
-`--php`, na mesma tela do PHP) e o CSV sozinho e simultâneo. Cria contas
-"medicao.N" e documentos "Medição-porte ..." fictícios e apaga tudo no fim
-(com `--uploads`, também os arquivos enviados). Resultados em
-`docs/porte-documentos.md`, §15.5:
+`--php`, na mesma tela do PHP), o CSV sozinho e simultâneo e, com
+`--etapas csv-carga`, 60 exportações ao mesmo tempo contra os tetos do CSV.
+Cria contas **administradoras** "medicao.N" e documentos "Medição-porte ..."
+fictícios e apaga tudo no fim (com `--uploads`, também os arquivos enviados).
+Resultados em `docs/porte-documentos.md`, §15.5.
+
+Trava contra a produção (`apps/api/scripts/medir-documentos-trava.mjs`, teste
+em `test/unidade/medir-documentos-trava.test.ts`):
+
+- **sem `--aplicar`** o script só mostra o que faria (contas, documentos,
+  etapas e se o banco seria aceito) e sai — não abre o banco nem a API, não
+  grava nada e não precisa de `MEDIR_SENHA` nem de `--pid`;
+- **com `--aplicar`** ele recusa (código 3, nada gravado) um `DB_NAME` que não
+  pareça de teste — o nome tem de conter `teste`, `ensaio`, `doc1`, `medicao`,
+  `e2e` ou `_test`;
+- para medir num banco com outro nome (uma cópia de homologação, por
+  exemplo), repita o nome em **`--confirmar-banco <nome>`**. Nunca no banco da
+  produção em uso: as contas administradoras existem durante a medição.
 
 ```bash
-MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs \
+# o plano, sem gravar
+DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --etapas lista,csv
+# a medição
+MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
   --url http://localhost:3000/app --login teste.qualidade --pid <pid do node da API> \
-  [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR da API>] [--documentos 5000]
+  [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR da API>] [--documentos 5000] \
+  [--etapas envio,simultaneos,lista,csv,csv-carga]
 ```
 
 ### E2E contra um servidor já no ar (ensaio do VPS)

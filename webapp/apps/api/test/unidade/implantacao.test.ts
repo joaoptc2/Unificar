@@ -20,7 +20,7 @@
  *    usuário deploy lê o que vai ler do repositório (carga-05).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -544,7 +544,18 @@ describe('carga-05: o ensaio confere a leitura do deploy antes de mexer em qualq
   it.skipIf(process.getuid?.() !== 0)(
     'conferir_leitura recusa, dizendo a pasta, o arquivo que o usuário não alcança',
     () => {
-      const base = mkdtempSync(join(tmpdir(), 'unificar-leitura-'));
+      // A pasta-mãe tem de ser atravessável por "nobody": com TMPDIR dentro de
+      // uma pasta 0700 (o rascunho do contêiner), a recusa citaria essa pasta
+      // e não a do repositório — e o caso "aberta" nunca passaria. Nesse caso,
+      // o /tmp do sistema (1777).
+      const atravessavel = (pasta: string): boolean => {
+        for (let p = pasta; ; p = dirname(p)) {
+          if ((statSync(p).mode & 0o001) === 0) return false;
+          if (dirname(p) === p) return true;
+        }
+      };
+      const mae = atravessavel(tmpdir()) ? tmpdir() : '/tmp';
+      const base = mkdtempSync(join(mae, 'unificar-leitura-'));
       try {
         chmodSync(base, 0o755);
         const lib = join(base, 'repo', 'deploy', 'vps', 'lib');

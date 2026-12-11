@@ -19,7 +19,7 @@
  */
 import { and, desc, eq, gt, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
+import { auditLog, docDocuments, intraDocumentVersions, intraDocuments, intraLayouts } from '@unificar/db';
 import { NOS_HTML_MAX } from '@unificar/documentos';
 import { MENSAGENS_LAYOUTS } from '@unificar/shared';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
@@ -901,4 +901,69 @@ describe('layouts: gravar e excluir — PHP × app novo (módulo admin na audito
     await excluir(999_990, 999_991, 'Layout excluído.');
     void like;
   });
+
+  it('Documentos: layout usado só por documento de doc_documents → desativa nos dois lados; usado só como capa → exclui e a capa do documento vira NULL (R96)', async () => {
+    const db = amb.deps.banco.db;
+    const novoLayout = async (nome: string, kind: 'page' | 'cover') =>
+      (await db.insert(intraLayouts).values({ name: `${P}${nome}`, kind }))[0].insertId;
+    const pagPhp = await novoLayout('docs página', 'page');
+    const pagTs = await novoLayout('docs página', 'page');
+    const capaPhp = await novoLayout('docs capa', 'cover');
+    const capaTs = await novoLayout('docs capa', 'cover');
+    const docs: number[] = [];
+    for (const [pag, capa] of [
+      [pagPhp, capaPhp],
+      [pagTs, capaTs],
+    ] as const) {
+      const [d] = await db.insert(docDocuments).values({
+        hospitalId: 1,
+        title: `${P}documento com layout ${pag}`,
+        category: 'POPs',
+        isControlled: true,
+        status: 'approved',
+        expirationDate: '2030-01-31',
+        source: 'editor',
+        contentHtml: '<p>Texto fictício.</p>',
+        layoutId: pag,
+        coverLayoutId: capa,
+      });
+      docs.push(d.insertId);
+    }
+    try {
+      const excluir = async (idPhp: number, idTs: number) => {
+        const marco = await marcoAuditoria();
+        const r = await pessoas.a.php.postar('index.php?m=admin&a=layout_delete', { id: String(idPhp) });
+        const t = await amb.app.inject({
+          method: 'DELETE',
+          url: `${API}/layouts/${idTs}`,
+          ...comSessao(pessoas.a.ts),
+        });
+        const mPhp = r.avisos.map((a) => a.texto).join(' | ');
+        expect(t.json<{ mensagem: string }>().mensagem).toBe(mPhp);
+        expect(await layout(idTs)).toEqual(await layout(idPhp));
+        expect(await auditoria(marco, 'intra_layouts', idTs)).toEqual(
+          await auditoria(marco, 'intra_layouts', idPhp),
+        );
+        return mPhp;
+      };
+      // admin_layouts.php:463-473: o uso em doc_documents.layout_id conta (não só o da Intranet)
+      expect(await excluir(pagPhp, pagTs)).toBe(
+        'Layout em uso por documentos — foi desativado em vez de excluído.',
+      );
+      expect(await layout(pagTs)).toMatchObject({ active: false, isDefault: false });
+      // só como capa não conta: o layout sai e a chave estrangeira (ON DELETE SET NULL) solta a capa
+      expect(await excluir(capaPhp, capaTs)).toBe('Layout excluído.');
+      const linhas = await db
+        .select({ id: docDocuments.id, layoutId: docDocuments.layoutId, capa: docDocuments.coverLayoutId })
+        .from(docDocuments)
+        .where(inArray(docDocuments.id, docs))
+        .orderBy(docDocuments.id);
+      expect(linhas).toEqual([
+        { id: docs[0], layoutId: pagPhp, capa: null },
+        { id: docs[1], layoutId: pagTs, capa: null },
+      ]);
+    } finally {
+      await db.delete(docDocuments).where(inArray(docDocuments.id, docs));
+    }
+  }, 60_000);
 });

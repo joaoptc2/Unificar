@@ -488,6 +488,30 @@ describe('PDF (seg-04, pdf-01)', () => {
       await limpo.encerrar();
     }
   }, 60_000);
+
+  it('carga2-02 (o mesmo teto do PDF dos Documentos): papel com imagens acima de PDF_PAPEL_MAX_MB → 422 pdf_grande sem abrir o navegador', async () => {
+    const limpo = await montarAmbiente({
+      extra: { UPLOADS_DIR: uploads, PDF_SEM_SANDBOX: '1', PDF_PAPEL_MAX_MB: '1', PDF_MONTAGEM_MAX_MB: '2' },
+    });
+    try {
+      const quem = await preparar(limpo, `${P}admin`);
+      // pouco texto e uma foto de ~1,6 MB em base64: a recusa pelo texto (PDF_HTML_MAX_MB) não a pega
+      const foto = await criarDocumento({
+        contentHtml: `<p>Com foto</p><img src="data:image/png;base64,${pngComTexto(1_200_000).toString('base64')}">`,
+      });
+      const r = await pedir(limpo, quem, `/intranet/documentos/${foto.id}/pdf`);
+      expect(r.statusCode).toBe(422);
+      expect(r.json()).toEqual({ erro: 'pdf_grande', mensagem: MENSAGENS_INTRANET.pdfGrandeDemais });
+      expect(await limpo.app.motorPdf.pidDoNavegador()).toBeUndefined();
+      expect(limpo.app.cargaDocumentos.pdfMontagem.estado().emUso).toBe(0);
+      // abaixo do teto, o PDF sai normalmente
+      const comum = await criarDocumento({ contentHtml: '<p>Comunicado comum.</p>' });
+      expect((await pedir(limpo, quem, `/intranet/documentos/${comum.id}/pdf`)).statusCode).toBe(200);
+      expect(limpo.app.cargaDocumentos.pdfMontagem.estado().emUso).toBe(0);
+    } finally {
+      await limpo.encerrar();
+    }
+  }, 60_000);
 });
 
 describe('PDF: páginas, estilos caros e elementos (seg-10, pdf2-01, pdf2-02)', () => {

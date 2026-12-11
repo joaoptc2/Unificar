@@ -2841,3 +2841,14 @@ colunas que a tela mostra; todo limite do PHP que "derruba só o pedido" vira
 teto explícito no Node; comparar as telas com o mesmo **gesto** da pessoa
 (digitar, colar, reabrir), não só com o mesmo dado; e começar cada módulo
 pelo diferencial contra o PHP vivo.
+
+**Atualização depois de Documentos, parte 1** (`docs/porte-documentos.md`,
+§20): ~6 mil linhas de PHP portadas em ~13 h 15 de relógio (≈ 460 linhas
+por hora, 2,4× o ritmo do piloto), com 1,7 linha de TS e 1,8 de testes por
+linha de PHP (aqui: 2,9 e 3,7) — o motor de documentos, os layouts, o
+harness contra o PHP vivo e a publicação do Node vieram prontos, como esta
+seção previa. As duas rodadas de revisão custaram ~47% do tempo e acharam 39
+defeitos (um crítico); o maior grupo foi nas telas — o que a SPA precisa e o
+PHP tem de graça (cancelar envio, duas abas, rede que cai, outra pessoa no
+mesmo navegador). Com isso, a estimativa para o resto (~76 mil linhas, fora
+a parte 2 dos Documentos, ~12–15 h) cai para **180 a 300 h de relógio**.

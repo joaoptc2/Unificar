@@ -1311,8 +1311,12 @@ para mudar). O tamanho (50 MB por arquivo, 55 MB por envio) é o do PHP e não
 é configurável. As medições de §15.5 da especificação (envio de 50 MB, 5
 simultâneos, lista com 5 000, CSV simultâneo: a API entre 160 e 330 MB)
 foram no contêiner; repetir no VPS com `apps/api/scripts/medir-documentos.mjs`
-(README do `webapp/`, só em banco de teste) e conferir contra o
-`WEBAPP_MEMORIA_MAX` antes de abrir para todos.
+(README do `webapp/`, "Medição de Documentos") e conferir contra o
+`WEBAPP_MEMORIA_MAX` antes de abrir para todos. O script cria contas
+administradoras e milhares de documentos: só num banco de teste (sem
+`--aplicar` ele só mostra o plano; com `--aplicar` recusa banco cujo nome não
+tem marca de teste, a não ser com `--confirmar-banco <nome>`), nunca no banco
+da produção em uso.
 
 ### Nginx (`unificar-app.conf`)
 

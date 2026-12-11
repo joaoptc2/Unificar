@@ -1375,3 +1375,103 @@ describe('gatilhos de versão (D59), campos que não geram versão e erros (D50,
     await conferirGemeos(dPhp, dTs, 'D57');
   });
 });
+
+describe('layout e capa desativados depois do cadastro — o mesmo gesto nos dois lados (PD27)', () => {
+  /** O que o navegador envia de um <select>: a opção marcada ou, sem nenhuma, a primeira. */
+  function escolhaDoNavegador(html: string, nome: string): string {
+    const select = new RegExp(`<select name="${nome}"[\\s\\S]*?</select>`).exec(html)?.[0] ?? '';
+    const marcada = /<option value="(\d*)"\s*selected/.exec(select)?.[1];
+    return marcada ?? /<option value="(\d*)"/.exec(select)?.[1] ?? '';
+  }
+
+  it('reabrir e salvar sem mexer: o select cai no primeiro layout ativo e em "Sem capa"; os dois lados gravam versão nova e apagam a capa própria', async () => {
+    const [usado] = await db()
+      .insert(intraLayouts)
+      .values({ name: `${P}pd27 página usada`, kind: 'page' });
+    const [capa] = await db()
+      .insert(intraLayouts)
+      .values({ name: `${P}pd27 capa usada`, kind: 'cover', coverHtml: '<h1>{{titulo}}</h1>' });
+    const campos: Campos = {
+      controlado: '1',
+      origem: 'editor',
+      titulo: `${P}Layout desativado`,
+      categoria: 'POPs',
+      setorId: String(setor1),
+      validade: '2029-05-31',
+      avisoDias: '30',
+      status: 'draft',
+      confidencialidade: 'internal',
+      revisaoMeses: '12',
+      layoutId: String(usado.insertId),
+      capaLayoutId: String(capa.insertId),
+      capaHtml: '<h1>Capa própria do documento</h1>',
+      conteudoHtml: '<p>Procedimento fictício.</p>',
+      fonte: 'Arial',
+      tamanho: '11pt',
+    };
+    const p = await gravarNoPhp('a', campos);
+    const t = await gravarNoTs('a', campos);
+    expect(t.avisos).toEqual(p.avisos);
+    const dPhp = p.id!;
+    const dTs = t.id!;
+    await conferirGemeos(dPhp, dTs, 'cadastro');
+
+    // A Administração desativa o layout de página em uso (excluir → "desativado
+    // em vez de excluído", core/controllers/admin_layouts.php:470) e a capa
+    // (desmarcar "Ativo" no formulário do layout).
+    await db()
+      .update(intraLayouts)
+      .set({ active: false, isDefault: false })
+      .where(inArray(intraLayouts.id, [usado.insertId, capa.insertId]));
+
+    // Reabrir: o que o navegador mandaria de cada lado sem a pessoa mexer.
+    const pagina = await pessoas.a.php.get(`${PHP_DOC}documents/edit&id=${dPhp}`);
+    const doPhp = {
+      layout: escolhaDoNavegador(pagina.corpo, 'layout_id'),
+      capa: escolhaDoNavegador(pagina.corpo, 'cover_layout_id'),
+    };
+    const f = (
+      await amb.app.inject({
+        method: 'GET',
+        url: `${DOC}/documentos/${dTs}/formulario`,
+        ...comSessao(pessoas.a.ts),
+      })
+    ).json<{
+      layoutAtualId: number | null;
+      capaAtualId: number | null;
+      layoutsPagina: { id: number }[];
+      layoutsCapa: { id: number }[];
+    }>();
+    // A mesma regra de Formulario.tsx: o layout do documento só fica escolhido se está na lista.
+    const doApp = {
+      layout: String(
+        f.layoutsPagina.some((l) => l.id === f.layoutAtualId)
+          ? f.layoutAtualId
+          : (f.layoutsPagina[0]?.id ?? ''),
+      ),
+      capa: f.capaAtualId && f.layoutsCapa.some((l) => l.id === f.capaAtualId) ? String(f.capaAtualId) : '',
+    };
+    expect(f.layoutAtualId, 'o app sabe o layout gravado').toBe(usado.insertId);
+    expect(doApp, 'mesmo gesto, mesma escolha').toEqual(doPhp);
+    expect(doPhp.layout, 'o layout desativado não está na lista').not.toBe(String(usado.insertId));
+    expect(doPhp.capa, 'a capa desativada vira "Sem capa"').toBe('');
+
+    // Salvar sem mexer em mais nada: versão nova nos dois lados (PD27, paridade).
+    const reaberto = { ...campos, layoutId: doPhp.layout, capaLayoutId: doPhp.capa };
+    await passo(
+      'reabrir e salvar sem mexer',
+      async () => (await gravarNoPhp('a', reaberto, undefined, dPhp)).avisos,
+      async () => (await gravarNoTs('a', reaberto, undefined, dTs)).avisos,
+      { php: { doc: dPhp }, ts: { doc: dTs } },
+      [M.documentoAtualizado(true)],
+    );
+    await conferirGemeos(dPhp, dTs, 'reaberto');
+    const d = await documento(dTs);
+    expect(d).toMatchObject({ currentVersion: 2, coverLayoutId: null, coverHtml: null });
+    expect(d!.layoutId).toBe(Number(doPhp.layout));
+    // A capa própria só sobrevive na versão 1 do histórico.
+    expect((await versoes(dTs)).map((v) => [v.version, v.coverHtml])).toEqual([
+      [1, '<h1>Capa própria do documento</h1>'],
+    ]);
+  }, 60_000);
+});

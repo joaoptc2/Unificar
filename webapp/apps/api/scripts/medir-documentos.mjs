@@ -14,15 +14,27 @@
  *   servidas e recusadas, o pico do processo e se ele continua no ar.
  *
  * SÓ PARA BANCO DE TESTE (o do ambiente de testes, por exemplo): cria cinco
- * contas fictícias "medicao.N" (administradoras, com a mesma senha da conta de
- * medição; mais dez com "csv" ou "csv-carga") e completa os controlados até --documentos com documentos
- * fictícios do editor ("Medição-porte POP fictício NNNNN", ~20 KB de conteúdo cada,
- * como um POP de verdade). No fim apaga os documentos e as contas que criou —
- * e, com --uploads (o UPLOADS_DIR da API), os arquivos enviados. A auditoria
- * dos envios fica (é só de acréscimo). Se as contas "medicao.N" já existem, o
- * script para antes de medir.
+ * contas fictícias "medicao.N" (ADMINISTRADORAS, com a mesma senha da conta de
+ * medição; mais dez com "csv" ou "csv-carga") e completa os controlados até
+ * --documentos com documentos fictícios do editor ("Medição-porte POP fictício
+ * NNNNN", ~20 KB de conteúdo cada, como um POP de verdade). No fim apaga os
+ * documentos e as contas que criou — e, com --uploads (o UPLOADS_DIR da API),
+ * os arquivos enviados. A auditoria dos envios fica (é só de acréscimo). Se as
+ * contas "medicao.N" já existem, o script para antes de medir.
  *
- *   MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs \
+ * Trava contra a produção (medir-documentos-trava.mjs):
+ *  - sem --aplicar, o script só mostra o que faria e sai — não abre o banco
+ *    nem a API, não grava nada (nem precisa de MEDIR_SENHA e --pid);
+ *  - com --aplicar, recusa (código 3, nada gravado) um DB_NAME que não
+ *    pareça de teste — o nome tem de conter teste, ensaio, doc1, medicao,
+ *    e2e ou _test —, a não ser que o nome do banco seja repetido em
+ *    --confirmar-banco <nome> (decisão consciente: cria contas
+ *    administradoras temporárias no banco; nunca no da produção em uso).
+ *
+ *   # o plano, sem gravar:
+ *   DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --etapas lista,csv
+ *   # a medição:
+ *   MEDIR_SENHA=... DB_NAME=unificar_testes node apps/api/scripts/medir-documentos.mjs --aplicar \
  *     --url http://localhost:3000/app --login teste.qualidade --pid <pid do node da API> \
  *     [--php http://127.0.0.1:8080] [--uploads <UPLOADS_DIR>] [--documentos 5000] \
  *     [--etapas envio,simultaneos,lista,csv,csv-carga]
@@ -40,6 +52,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import mysql from 'mysql2/promise';
+import { decidirModo } from './medir-documentos-trava.mjs';
 
 const { values: arg } = parseArgs({
   options: {
@@ -51,6 +64,8 @@ const { values: arg } = parseArgs({
     documentos: { type: 'string', default: '5000' },
     repeticoes: { type: 'string', default: '20' },
     etapas: { type: 'string', default: 'envio,simultaneos,lista,csv' },
+    aplicar: { type: 'boolean', default: false },
+    'confirmar-banco': { type: 'string', default: '' },
   },
 });
 const BASE = arg.url.replace(/\/+$/, '');
@@ -62,8 +77,48 @@ const ETAPAS = new Set(arg.etapas.split(',').map((e) => e.trim()));
 const REPETICOES = Number(arg.repeticoes);
 // Prefixo do título de tudo o que o script cria (e só disso ele apaga no fim).
 const TITULO = 'Medição-porte';
-if (!SENHA || !process.env.DB_NAME || !PID) {
-  console.error('Defina MEDIR_SENHA e DB_NAME no ambiente e passe --pid com o processo da API.');
+// ---- trava contra a produção (antes de abrir o banco ou a API) ---------------
+const decisao = decidirModo({
+  aplicar: arg.aplicar,
+  banco: process.env.DB_NAME,
+  confirmarBanco: arg['confirmar-banco'],
+});
+if (decisao.modo === 'recusar') {
+  console.error(`Recusado: ${decisao.motivo}`);
+  process.exit(3);
+}
+if (decisao.modo === 'simular') {
+  const quer = (...e) => e.some((x) => ETAPAS.has(x));
+  const plano = [
+    `Banco (DB_NAME): ${process.env.DB_NAME || '(não definido)'}; API: ${BASE}${PHP ? `; PHP: ${PHP}` : ''}.`,
+    `Etapas: ${[...ETAPAS].join(', ')}.`,
+  ];
+  if (quer('envio', 'simultaneos'))
+    plano.push('Enviaria PDFs fictícios de 50 MiB como não controlados "Medição-porte ..." pela API.');
+  if (quer('simultaneos')) plano.push('Criaria as contas administradoras medicao.1 a medicao.5.');
+  if (quer('lista', 'csv', 'csv-carga'))
+    plano.push(
+      `Completaria os controlados até ${arg.documentos} com documentos fictícios "Medição-porte POP ...".`,
+    );
+  if (quer('csv', 'csv-carga')) plano.push('Criaria as contas administradoras medicao.6 a medicao.15.');
+  plano.push(
+    'No fim apagaria os documentos e as contas que criou' + (arg.uploads ? ' e os arquivos enviados.' : '.'),
+  );
+  const destino = decidirModo({
+    aplicar: true,
+    banco: process.env.DB_NAME,
+    confirmarBanco: arg['confirmar-banco'],
+  });
+  plano.push(
+    destino.modo === 'aplicar'
+      ? `Com --aplicar: seguiria (${destino.motivo})`
+      : `Com --aplicar: seria recusado (${destino.motivo})`,
+  );
+  console.log(`Simulação — ${decisao.motivo}\n- ${plano.join('\n- ')}`);
+  process.exit(0);
+}
+if (!SENHA || !PID) {
+  console.error('Defina MEDIR_SENHA no ambiente e passe --pid com o processo da API.');
   process.exit(2);
 }
 
