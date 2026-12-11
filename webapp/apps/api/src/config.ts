@@ -152,6 +152,14 @@ const EsquemaAmbiente = z
     PAPEL_PESADOS_POR_PESSOA: z.coerce.number().int().min(1).max(64).default(2),
     /** Teto próprio, menor, da página da cópia pública (por IP e por minuto). */
     RATE_LIMIT_PAPEL_PUBLICO_PER_MIN: z.coerce.number().int().positive().default(60),
+
+    // Envio e download de arquivos dos Documentos — docs/porte-documentos.md, §6 e X14.
+    /** Envios (gravação com arquivo) em andamento por pessoa: o resto recebe 429. */
+    DOCUMENTOS_ENVIOS_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),
+    /** Envios em andamento no processo inteiro (cada um segura um descritor, disco e o detector de tipo). */
+    DOCUMENTOS_ENVIOS_MAX: z.coerce.number().int().min(1).max(100).default(6),
+    /** Downloads de arquivo em andamento por pessoa. */
+    DOCUMENTOS_DOWNLOADS_POR_PESSOA: z.coerce.number().int().min(1).max(50).default(4),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

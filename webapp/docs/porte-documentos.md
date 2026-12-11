@@ -1287,8 +1287,9 @@ XLS, XLSX, PPT, ZIP, JSON, RTF com nome `.doc`, ELF com nome `.pdf`, GIF com
 nome `.png`, PDF com nome `.docx`, texto UTF-8, Latin-1, CSV, HTML e PHP com
 nome `.txt`, vazio); o `file` 5.45 do sistema divergiu em dois (SVG e vazio),
 por isso não foi escolhido. O teste diferencial guarda esse corpus (gerado na
-hora, sem dado pessoal) e acrescenta arquivos acima de 7 MiB (texto com um
-byte binário depois dos 7 MiB, ZIP com o `[Content_Types].xml` no fim).
+hora, sem dado pessoal) e acrescenta arquivos acima de 7 MiB (zeros, PDF
+e texto com bytes binários depois dos 7 MiB): o mesmo MIME e os mesmos erros
+nos dois lados (§13.3).
 
 ### 7.4 Interoperação com o PHP vivo
 
@@ -1472,9 +1473,16 @@ pública de teste de §7.5. Nenhum foi corrigido nesta etapa.
 
 ## 12. Pendências e riscos
 
-- **Implementar** (etapas seguintes): rotas, telas, e2e e interoperação desta
-  especificação; o campo `setorDocumentos` da sessão (§3.4); o `externo` do
-  menu na tela (§3.6).
+- **Implementar** (etapas seguintes): as telas, os e2e e a interoperação pela
+  tela desta especificação; o `externo` do menu na tela (§3.6). As rotas, o
+  campo `setorDocumentos` da sessão (§3.4) e os testes do servidor ficaram
+  prontos na etapa API (§13).
+- **Privilégios do usuário do Node** (§6.6): as rotas existem, mas
+  `deploy/vps/mariadb/webapp-privilegios.txt` continua com `doc_*` e
+  `notifications` sem privilégio — a etapa Publicar concede (com o
+  `apps/api/test/integracao/usuario-do-banco.test.ts`, que hoje confere que
+  `SELECT title FROM doc_documents` é recusado, passando a conferir os
+  privilégios novos).
 - **Publicar**: o disco compartilhado (§6.5), os privilégios (§6.6), os
   tetos novos no `webapp.env` e o `client_max_body_size` (72 MB, já cobre os
   55 MB) — conferir no ensaio local.
@@ -1487,3 +1495,213 @@ pública de teste de §7.5. Nenhum foi corrigido nesta etapa.
 - **Notificações**: o link gravado pelo cron não aparece nem no PHP nem no app
   novo (D117); levar a pessoa ao documento pela notificação é melhoria a
   combinar com o dono, nos dois lados.
+
+---
+
+## 13. Estado no servidor (etapa API)
+
+A etapa API (11/12/2026) implementou todo o lado do servidor desta parte em
+`apps/api/src/modulos/documentos/` (§3.7), com as rotas de §3.1 exatamente
+como especificadas, e os testes de §7 que não dependem das telas. Nenhuma
+tela foi feita. Nenhum defeito novo do PHP apareceu nesta etapa: os
+diferenciais e os fluxos no PHP vivo deram o mesmo resultado em todos os
+casos fora das divergências X (a lista PD de §11 não mudou).
+
+### 13.1 Requisitos
+
+"Feito" = implementado no servidor e coberto pelos testes indicados; "tela"
+= só aparência/interação, para a etapa Telas (o servidor já entrega os
+dados). Testes: **R** = `apps/api/test/integracao/documentos-rotas.test.ts`
+(inject: matriz de permissões, escopo, envio, download, fluxo, auditoria);
+**G** = `apps/api/test/diferencial/documentos-regras.test.ts` (o código do
+módulo PHP como oráculo, pelo harness `test/diferencial/php/documentos.php`);
+**F** = `apps/api/test/diferencial/documentos-fluxos.test.ts` (PHP vivo ×
+app novo sobre documentos gêmeos, e interoperação).
+
+| D    | No servidor                                                                          | Onde                                                        | Testes                                    |
+| ---- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ----------------------------------------- |
+| D1   | feito                                                                                | catálogo gerado, `modulo.ts`                                | verificar:permkeys                        |
+| D2   | feito                                                                                | `config.perm` de cada rota                                  | R (matriz)                                |
+| D3   | feito                                                                                | catálogo gerado                                             | verificar:permkeys                        |
+| D4   | feito                                                                                | `modulo.ts`, `nucleo/modulos.ts` (`externo` + `LEGACY_URL`) | G (menu)                                  |
+| D5   | feito                                                                                | contexto autenticado, `QUALQUER_DO_MODULO`                  | R                                         |
+| D6   | feito (rotas de §3.1)                                                                | `rotas.ts`, `rotasConfiguracao.ts`, `rotasNotificacoes.ts`  | R                                         |
+| D7   | feito                                                                                | CSRF do contexto autenticado                                | R                                         |
+| D8   | feito no servidor (`mensagem` + `tipo`); mostrar é da tela                           | respostas das rotas                                         | F (avisos)                                |
+| D9   | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D10  | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D11  | feito                                                                                | `escopo.ts`                                                 | G (escopo), R                             |
+| D12  | feito                                                                                | `escopo.ts` (`filtroDeSetor`)                               | G (listas), R                             |
+| D13  | feito                                                                                | `escopo.ts`, `consultas.ts`                                 | G (listas)                                |
+| D14  | feito                                                                                | `setoresOferecidos`                                         | G (escopo)                                |
+| D15  | feito                                                                                | `setorEmFoco` (revalida e grava 0)                          | R                                         |
+| D16  | dados feitos (`GET /setor-em-foco`); seletor é da tela                               | `rotasNotificacoes.ts`                                      | R                                         |
+| D17  | feito                                                                                | `PUT /setor-em-foco`                                        | F, R                                      |
+| D18  | feito (X17)                                                                          | `GET /setor-em-foco`                                        | R                                         |
+| D19  | feito                                                                                | `GET /controlados`                                          | G (listas), R                             |
+| D20  | feito                                                                                | `consultas.ts`                                              | G (listas)                                |
+| D21  | feito                                                                                | `consultas.ts`                                              | G (listas)                                |
+| D22  | feito (+ desempate pelo id, X13)                                                     | `consultas.ts`                                              | G (listas)                                |
+| D23  | feito                                                                                | `rotas.ts`                                                  | G (listas)                                |
+| D24  | feito                                                                                | `categoriasDaLista`                                         | G                                         |
+| D25  | tela (etapa Telas); dados de D19                                                     | —                                                           | —                                         |
+| D26  | tela (etapa Telas); dados de D24                                                     | —                                                           | —                                         |
+| D27  | dados feitos; tela (etapa Telas)                                                     | `listarDocumentos`                                          | R                                         |
+| D28  | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D29  | feito                                                                                | `GET /nao-controlados`                                      | G (listas), R                             |
+| D30  | dados feitos (observações em 300, X13); tela (etapa Telas)                           | `listarDocumentos`                                          | R                                         |
+| D31  | feito                                                                                | `GET /controlados/csv`, `/nao-controlados/csv`              | R                                         |
+| D32  | feito                                                                                | `rotas.ts`                                                  | R                                         |
+| D33  | feito                                                                                | `csv.ts`                                                    | G (byte a byte)                           |
+| D34  | feito                                                                                | `rotas.ts`                                                  | R                                         |
+| D35  | feito                                                                                | `rotas.ts`                                                  | sem teste automático (falha do banco)     |
+| D36  | dados feitos (`GET /formulario`); tela (etapa Telas)                                 | `rotas.ts`                                                  | R                                         |
+| D37  | dados feitos (`GET /documentos/:id/formulario`); tela (etapa Telas)                  | `rotas.ts`                                                  | R                                         |
+| D38  | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D39  | tela (etapa Telas); os campos são os de `CamposDocumento`                            | —                                                           | —                                         |
+| D40  | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D41  | tela (etapa Telas); layouts do editor no formulário                                  | —                                                           | —                                         |
+| D42  | notas gravadas na versão (servidor); tela (etapa Telas)                              | `rotas.ts`, `versoes.ts`                                    | F                                         |
+| D43  | status inicial tratado na coleta (servidor); tela (etapa Telas)                      | `regras.ts`                                                 | G                                         |
+| D44  | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D45  | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D46  | sanitizador e capa vazia no servidor; a montagem é da tela                           | `regras.ts` (`capaOuVazio`)                                 | G, F                                      |
+| D47  | feito                                                                                | `regras.ts`                                                 | G (400 sorteados), F                      |
+| D48  | feito                                                                                | `regras.ts`                                                 | G                                         |
+| D49  | feito (X5)                                                                           | `regras.ts`, `nucleo/datas.ts`                              | G (domínio e divergências)                |
+| D50  | feito                                                                                | `regras.ts`                                                 | G, F                                      |
+| D51  | feito                                                                                | `rotas.ts`                                                  | R, F                                      |
+| D52  | feito (422 com `erros`; X9 é da tela)                                                | `rotas.ts`                                                  | R, F                                      |
+| D53  | feito (X10)                                                                          | `rotas.ts`                                                  | F                                         |
+| D54  | feito                                                                                | `rotas.ts`                                                  | F                                         |
+| D55  | feito                                                                                | `rotas.ts`                                                  | R, F                                      |
+| D56  | feito                                                                                | `ajustarParaEdicao`                                         | G (edição), F                             |
+| D57  | feito                                                                                | `rotas.ts`                                                  | R, F                                      |
+| D58  | feito (422)                                                                          | `rotas.ts`                                                  | R                                         |
+| D59  | feito                                                                                | `houveMudanca`                                              | G (edição), F                             |
+| D60  | feito                                                                                | `guardarVersao`, `subirVersao`                              | F                                         |
+| D61  | feito                                                                                | `rotas.ts`                                                  | F                                         |
+| D62  | feito                                                                                | `rotas.ts`                                                  | F                                         |
+| D63  | feito                                                                                | `rotas.ts`                                                  | F                                         |
+| D64  | feito                                                                                | `regras.ts`                                                 | G                                         |
+| D65  | dados feitos (`DetalheDocumento`)                                                    | `consultas.ts`                                              | R                                         |
+| D66  | feito (X15)                                                                          | `validarArquivo`, `mimeReal`                                | G (corpus), R, F                          |
+| D67  | feito (PD7, X7)                                                                      | `rotas.ts`, `arquivos.ts`                                   | R                                         |
+| D68  | feito                                                                                | `gravarArquivo`                                             | R, F                                      |
+| D69  | feito                                                                                | `GET /documentos/:id/arquivo`                               | R, F                                      |
+| D70  | feito (X8)                                                                           | `enviarArquivo`                                             | R                                         |
+| D71  | feito                                                                                | `GET /documentos/:id/versoes/:versaoId/arquivo`             | R, F                                      |
+| D72  | feito                                                                                | `DELETE /documentos/:id`                                    | F                                         |
+| D73  | dados feitos (`DetalheDocumento`)                                                    | `GET /documentos/:id`                                       | R, F                                      |
+| D74  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D75  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D76  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D77  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D78  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D79  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D80  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D81  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D82  | dados feitos (`DetalheDocumento`); tela (etapa Telas)                                | `GET /documentos/:id`                                       | R                                         |
+| D83  | feito                                                                                | `/papel`, `/papel/pagina`, `/pdf`                           | R                                         |
+| D84  | feito                                                                                | `resolverPapel`                                             | R                                         |
+| D85  | dados feitos (`DadosPapelDocumento`); a barra é da tela (X12)                        | `GET /documentos/:id/papel`                                 | R                                         |
+| D86  | feito (o PDF do servidor também grava, §13.2)                                        | `rotas.ts`                                                  | R (imprimir=1 com e sem documents.export) |
+| D87  | feito                                                                                | `conteudoSanitizado`                                        | R                                         |
+| D88  | feito (motor do piloto)                                                              | `papel.ts`, `nucleo/documentos`                             | R                                         |
+| D89  | feito (409)                                                                          | `documentoControlado`                                       | R                                         |
+| D90  | feito                                                                                | `/enviar-para-revisao`                                      | F, R                                      |
+| D91  | feito                                                                                | `/aprovar`                                                  | F, R                                      |
+| D92  | feito                                                                                | `/devolver`                                                 | F, R                                      |
+| D93  | feito                                                                                | `/marcar-revisado`                                          | F, R                                      |
+| D94  | feito                                                                                | `mudarStatus`, `redefinirCiencia`                           | F                                         |
+| D95  | feito (nada é enviado)                                                               | —                                                           | leitura do código                         |
+| D96  | feito (X3)                                                                           | `/ciencia`, `confirmarCiencia`                              | F, R                                      |
+| D97  | feito                                                                                | `versoes.ts`                                                | F                                         |
+| D98  | feito                                                                                | `redefinirCiencia`                                          | F                                         |
+| D99  | dados feitos                                                                         | `confirmacoesDoDocumento`                                   | R                                         |
+| D100 | feito                                                                                | `registrarEvento`                                           | F                                         |
+| D101 | feito (X2)                                                                           | `DELETE /documentos/:id`                                    | R, F                                      |
+| D102 | permissões e menu feitos; o painel é da tela                                         | `rotasConfiguracao.ts`, `modulo.ts`                         | R, G (menu)                               |
+| D103 | tela (etapa Telas) (rotas da web, §5.3)                                              | —                                                           | —                                         |
+| D104 | dados feitos (`GET /configuracao/setores`); tela (etapa Telas)                       | `rotasConfiguracao.ts`                                      | R                                         |
+| D105 | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D106 | feito                                                                                | `POST /configuracao/setores`                                | F, R                                      |
+| D107 | feito                                                                                | `PUT /configuracao/setores/:id`                             | F, R                                      |
+| D108 | feito                                                                                | `DELETE /configuracao/setores/:id`                          | F, R                                      |
+| D109 | dados feitos                                                                         | `GET /configuracao/setores/:id/usuarios`                    | R                                         |
+| D110 | feito                                                                                | `PUT /configuracao/setores/:id/usuarios`                    | F, R                                      |
+| D111 | dados feitos (`GET /configuracao/categorias`); tela (etapa Telas)                    | `rotasConfiguracao.ts`                                      | R                                         |
+| D112 | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D113 | feito                                                                                | `POST /configuracao/categorias`                             | F, R                                      |
+| D114 | feito                                                                                | `PUT /configuracao/categorias/:id`                          | F                                         |
+| D115 | feito                                                                                | `DELETE /configuracao/categorias/:id`                       | F                                         |
+| D116 | tela (etapa Telas)                                                                   | —                                                           | —                                         |
+| D117 | feito                                                                                | `GET /notificacoes`                                         | R                                         |
+| D118 | feito                                                                                | `POST /notificacoes/:id/lida`                               | F, R                                      |
+| D119 | feito                                                                                | `POST /notificacoes/marcar-todas-lidas`                     | F, R                                      |
+| D120 | feito                                                                                | `DELETE /notificacoes/:id`                                  | F, R                                      |
+| D121 | feito (X17)                                                                          | `GET /notificacoes/contagem`                                | R                                         |
+| D122 | feito (X17)                                                                          | `GET /situacao`                                             | R                                         |
+| D123 | feito                                                                                | `auditar()` de cada rota                                    | F (todas as linhas), R                    |
+| D124 | servidor feito (CSV em dd/mm/aaaa, `diasAte`); a formatação na tela é da etapa Telas | `csv.ts`, `nucleo/datas.ts`                                 | G, R                                      |
+
+### 13.2 Decisões desta etapa
+
+- **PDF do servidor audita como a impressão**: `GET /documentos/:id/pdf`
+  grava `document_printed` com `id=N, version=V`, o mesmo de
+  `papel/pagina?imprimir=1` com `documents.export` (D86) — baixar o PDF é
+  imprimir. Sem `documents.export`, a página não grava nada (como no PHP).
+- **X4 na prática**: só quem tem o escopo total (admin, `sectors.view_all`)
+  chega a editar documento de setor inativo — o escopo dos demais só tem
+  setores ativos (D11), então o documento nem abre para eles, no PHP e no app
+  novo. Para esses, o setor inativo do próprio documento continua; outro
+  setor inativo, ou o cadastro, recusam (G).
+- **Validade**: gravada normalizada (`AAAA-MM-DD`), comparada como o PHP com o
+  texto digitado — "2027-8-31" contra o "2027-08-31" gravado é versão nova e
+  aparece no diff do histórico, nos dois lados (D59; o navegador sempre manda
+  `AAAA-MM-DD`, então pela tela não acontece). Fora do domínio de X5 o PHP
+  aceita e o porte recusa: a lista está no teste "fora do domínio" de G.
+- **Configuração em transação** (a regra X10 estendida): remover setor
+  (vínculos + `deleted_at` + foco), salvar usuários do setor e editar
+  categoria vão numa transação só; o resultado no banco é o do PHP (F).
+- **Pedido acima de 55 MiB**: com `Content-Length`, 413 antes de ler o corpo
+  (X7); sem `Content-Length` (envio em pedaços), a conexão é encerrada ao
+  passar de 55 MiB — não há como responder antes de ler.
+- **Envio em fluxo e memória** (§6.1): medido no teste "envio de 45 MiB em
+  fluxo" de R, com o coletor rodando a cada amostra: o que fica vivo no heap
+  e nos `ArrayBuffer` durante o envio é de 7,1 MiB a mais com um arquivo de
+  15 MiB e de 7,1 a 15 MiB a mais com um de 45 MiB (o bloco de 7 MiB do
+  detector de MIME e os pedaços em trânsito; nunca o arquivo). Sem o coletor
+  a cada amostra, o pico de lixo chega a ~40 MiB nos dois tamanhos e é
+  recolhido depois.
+- **X15 observado**: no corpus, o libmagic 5.45 do PHP 8.4 (o da produção)
+  lê um arquivo de 7,5 MiB de um caractere só com bytes binários no fim como
+  `application/SIMH-tape-data` (ele examina também o fim do arquivo) e o
+  recusa; o 5.43 do PHP 8.3 e o 5.48 do porte o leem como `text/plain`. Com
+  texto de verdade do mesmo tamanho os três concordam. O caso fica num teste
+  próprio de G, que aceita os dois resultados do PHP.
+- **E-mails**: nenhum, como decidido em §5.1 e D95.
+- **Aviso de cada ação**: o texto do flash do PHP volta em `mensagem` (e o
+  `tipo` quando não é sucesso); F compara os dois textos em todos os passos.
+
+### 13.3 Testes desta etapa
+
+| Arquivo                                      | Casos | O que cobre                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------- | ----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/integracao/documentos-rotas.test.ts`   |    62 | as 38 rotas × sem a chave, com a chave, admin e negação individual vencendo o grupo (403 antes do corpo); escopo (outro setor com e sem `sectors.view_all`, sem setor); CSRF, 401, módulo desativado; envio (formato do nome salvo, tipos proibidos, PDF com nome `.docx`, caminho no nome, acima de 50 MiB, acima de 55 MiB, X6, X14, heap); download (X8, `../`, link para fora, documento de outro setor); fluxo, ciência, papel, auditoria, CSV, configuração e notificações |
+| `test/diferencial/documentos-regras.test.ts` |    18 | `clean`, `sanitize_int`, extensão, `basename`; validade (600 sorteadas + divergências de X5), `somarMeses` (≈ 1 000 pares), `days_until`; coleta + validação (400 formulários sorteados) e edição (200, com "versão nova?" e o diff do histórico); escopo por pessoa e unidade; 200 listas sorteadas; categorias; CSV (200 arquivos byte a byte); `validate_upload` e MIME (corpus gerado na hora, com arquivos acima de 7 MiB); menu por pessoa                                 |
+| `test/diferencial/documentos-fluxos.test.ts` |    16 | PHP vivo × app novo: cadastro controlado com arquivo, erros, edição sem e com mudança, enviar/devolver/aprovar/revisar, ciência dupla, remover; editor não controlado com capa; interoperação (abrir e baixar o do outro lado, atual e versão; aprovação começada num lado e terminada no outro; ciência nos dois lados; nome com caminho; outro setor); setores, usuários do setor, categorias, setor em foco e notificações                                                    |
+
+Os três rodam com o PHP local (8.3) e com o da produção
+(`PHP_BIN=/opt/php84/bin/php`).
+
+### 13.4 O que fica para as próximas etapas
+
+- **Telas** (D9, D10, D16, D25–D28, D38–D45, D74–D82, D85, D103, D105, D112,
+  D116 e a formatação de D124, com `expiry_label`/`expiry_class`/`format_bytes`
+  de §7.1) e os e2e do roteiro (§7.6).
+- **Interoperação pela tela** (§7.4): o papel do mesmo documento com o mesmo
+  HTML e 0 pixel diferente, como o `intranet-impressao` do piloto; o
+  servidor já usa o mesmo motor.
+- **Publicar**: privilégios (§6.6, §12), disco (§6.5), tetos no
+  `webapp.env`.

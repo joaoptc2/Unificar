@@ -47,6 +47,13 @@ export interface DadosSessao {
   /** Milissegundos. */
   criadaEm: number;
   ultimaAtividade: number;
+  /**
+   * Setor em foco dos Documentos ($_SESSION['doc_sector_id'] do PHP; 0 ou
+   * ausente = todos). Revalidado a cada pedido do módulo
+   * (modulos/documentos/escopo.ts); independente do foco do PHP até a ponte
+   * de sessão (porte-documentos.md, X1).
+   */
+  setorDocumentos?: number;
 }
 
 export type NovaSessao = Omit<DadosSessao, 'v' | 'csrf' | 'criadaEm' | 'ultimaAtividade'>;

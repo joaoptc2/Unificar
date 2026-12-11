@@ -5,6 +5,7 @@
  * URLs do módulo para o Node (ver docs/arquitetura.md, "Convivência").
  */
 import type { ModuloDefinido } from '../nucleo/modulos';
+import { documentos } from './documentos/modulo';
 import { intranet } from './intranet/modulo';
 
-export const MODULOS: readonly ModuloDefinido[] = [intranet];
+export const MODULOS: readonly ModuloDefinido[] = [intranet, documentos];

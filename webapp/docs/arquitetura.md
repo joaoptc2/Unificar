@@ -588,6 +588,17 @@ de layouts. Tudo especificado em [`piloto-intranet.md`](piloto-intranet.md)
 (98 requisitos com a origem no PHP, rotas, divergências, PDF, diferenciais e
 e2e), com o estado de cada requisito, no servidor e na tela, em §2.K.
 
+**Documentos (parte 1) — servidor pronto, telas por fazer.** As rotas de
+`docs/porte-documentos.md` §3.1 estão em `apps/api/src/modulos/documentos/`
+(listas, CSV, formulário, gravação multipart em fluxo, visualização,
+download e versões, papel e PDF, fluxo de aprovação, ciência, remoção,
+configuração de setores, usuários do setor e categorias, notificações e
+setor em foco na sessão do Node), com o estado de cada requisito em §13
+daquele documento. O menu do módulo entra no `/me` com os itens da parte 2
+(Dashboard, Indicadores, Planos de Ação) marcados `externo` e completados
+com o `LEGACY_URL` pelo registro de módulos (`comLegado`, em
+`nucleo/modulos.ts`).
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -736,8 +747,8 @@ tratado como contrato.
 - Tabelas declaradas: `users`, `user_groups`, `user_group_members`,
   `permission_grants`, `modules`, `settings`, `audit_log`, `login_attempts`,
   `notifications`, `intra_layouts`, `intra_documents`,
-  `intra_document_versions` e, do porte dos Documentos (parte 1, ainda sem
-  rotas; `docs/porte-documentos.md` §9), `doc_hospitals`, `doc_sectors`,
+  `intra_document_versions` e, do porte dos Documentos (parte 1, com rotas
+  desde 11/12/2026; `docs/porte-documentos.md` §9), `doc_hospitals`, `doc_sectors`,
   `doc_user_sectors`, `doc_document_categories`, `doc_documents`,
   `doc_document_versions`, `doc_document_history`,
   `doc_document_acknowledgments` e `doc_indicators`.
@@ -786,6 +797,15 @@ Os testes de integração e os diferenciais compartilham o banco e o IP
 `127.0.0.1` em `login_attempts`: rodam um arquivo por vez
 (`fileParallelism: false`), cada arquivo cria e apaga as próprias fixtures
 (prefixo no `username`) e o Redis usa um prefixo aleatório por execução.
+
+Os Documentos (parte 1) seguem o mesmo desenho: `documentos-rotas.test.ts`
+(integração: matriz de permissões por rota, escopo de setor, envio em fluxo
+com o heap medido, download), `documentos-regras.test.ts` (o código do
+módulo PHP como oráculo pelo harness `diferencial/php/documentos.php`, com
+formulários, listas, CSV e MIME sorteados ou gerados na hora) e
+`documentos-fluxos.test.ts` (PHP vivo × app novo sobre documentos gêmeos, e
+um lado criando e o outro baixando, aprovando e confirmando). A pasta de
+uploads dos testes é temporária (`apoio/documentos.ts`, `raizDeTeste`).
 
 Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)
 congelam o comportamento atual; o diferencial daqui é a ponte entre eles e o
@@ -853,6 +873,11 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   `excecoes.json`; D3–D5, D7, D8 e C5 entram só no porte (recusa de data
   inválida), registrados em `excecoes.json` nessa hora. O resumo de todas as
   correções está em `docs/correcoes-legado.md`.
+- Documentos, parte 1 (`docs/porte-documentos.md`): servidor pronto em
+  11/12/2026 (§13 de lá); faltam as telas, os e2e, a interoperação pela tela
+  (papel com 0 pixel diferente) e, na publicação, os privilégios do usuário
+  do Node em `doc_*` e `notifications` (§6.6 de lá), com o
+  `usuario-do-banco.test.ts` atualizado junto.
 - Piloto da Intranet: concluído em 09/12/2026 (revisado em duas rodadas e
   fechado com a crítica de completude; a velocidade do porte está em
   `piloto-intranet.md`, §13). Ficam: o cabeçalho da capa sobre o conteúdo

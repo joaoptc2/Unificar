@@ -33,12 +33,21 @@ export class ServidorPhp {
     private readonly saida: string[],
   ) {}
 
-  /** `ambiente`: variáveis a mais para o PHP (ex.: UNIFICAR_CONFIG apontando outro config.php). */
-  static async iniciar(banco: string, ambiente: Record<string, string> = {}): Promise<ServidorPhp> {
+  /**
+   * `ambiente`: variáveis a mais para o PHP (ex.: UNIFICAR_CONFIG apontando
+   * outro config.php). `raizPublica`: outra pasta servida (a raiz de teste
+   * dos Documentos, com a própria pasta de uploads — apoio/documentos.ts).
+   */
+  static async iniciar(
+    banco: string,
+    ambiente: Record<string, string> = {},
+    opcoes: { raizPublica?: string } = {},
+  ): Promise<ServidorPhp> {
     const porta = await portaLivre();
     const saida: string[] = [];
-    const processo = spawn(process.env.PHP_BIN ?? 'php', ['-S', `127.0.0.1:${porta}`, '-t', RAIZ], {
-      cwd: RAIZ,
+    const servida = opcoes.raizPublica ?? RAIZ;
+    const processo = spawn(process.env.PHP_BIN ?? 'php', ['-S', `127.0.0.1:${porta}`, '-t', servida], {
+      cwd: servida,
       env: { ...process.env, UNIFICAR_DB_NAME: banco, PHP_CLI_SERVER_WORKERS: '4', ...ambiente },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -155,6 +164,23 @@ export class ClientePhp {
     return { status: r.status, destino: r.headers.get('location'), corpo: texto };
   }
 
+  /** GET sem seguir redirecionamento, com o corpo em bytes (download de arquivo). */
+  async baixar(
+    caminho: string,
+  ): Promise<{ status: number; destino: string | null; cabecalhos: Headers; bytes: Buffer }> {
+    const r = await fetch(`${this.base}/${caminho.replace(/^\//, '')}`, {
+      redirect: 'manual',
+      headers: { cookie: this.cabecalhoCookie() },
+    });
+    this.guardarCookies(r);
+    return {
+      status: r.status,
+      destino: r.headers.get('location'),
+      cabecalhos: r.headers,
+      bytes: Buffer.from(await r.arrayBuffer()),
+    };
+  }
+
   /** GET, seguindo redirecionamentos (como o navegador). */
   async get(caminho: string): Promise<RespostaPhp> {
     let r = await this.bruto('GET', caminho);
@@ -183,7 +209,8 @@ export class ClientePhp {
     for (const [k, v] of Object.entries(campos)) {
       if (v === undefined) continue;
       if (Array.isArray(v)) for (const x of v) corpo.append(`${k}[]`, x);
-      else if (v instanceof Blob) (corpo as FormData).append(k, v, `${k}.bin`);
+      // File leva o nome que o navegador mandaria; Blob solto vira "<campo>.bin".
+      else if (v instanceof Blob) (corpo as FormData).append(k, v, v instanceof File ? v.name : `${k}.bin`);
       else corpo.append(k, v);
     }
     const r = await this.bruto('POST', caminho, corpo);

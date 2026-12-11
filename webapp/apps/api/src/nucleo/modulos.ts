@@ -116,6 +116,18 @@ export function exigirModuloAtivo(slug: string) {
   };
 }
 
+/**
+ * Itens `externo` de um módulo migrado em parte (os Indicadores e o
+ * Dashboard dos Documentos continuam no PHP): o módulo dá o caminho do
+ * index.php e aqui ele vira a URL absoluta do legado (LEGACY_URL).
+ */
+function comLegado(secoes: SecaoMenu[], base: string): SecaoMenu[] {
+  return secoes.map((s) => ({
+    ...s,
+    itens: s.itens.map((i) => (i.externo ? { ...i, rota: `${base}${i.rota.replace(/^\/+/, '')}` } : i)),
+  }));
+}
+
 interface MetaModulo {
   slug: string;
   label: string | null;
@@ -205,7 +217,12 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
       noTopo: m.noTopo,
       migrado: def !== undefined,
       url: def ? `/${m.slug}` : `${base}index.php?m=${encodeURIComponent(m.slug)}`,
-      menu: def ? def.menu((chave: string) => efetivas.has(chave)) : [],
+      menu: def
+        ? comLegado(
+            def.menu((chave: string) => efetivas.has(chave)),
+            base,
+          )
+        : [],
     });
   }
   // fid-07: a tela confere "desativado" antes de "sem acesso", como o index.php
