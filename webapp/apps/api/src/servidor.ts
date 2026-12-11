@@ -35,6 +35,7 @@ import { fontesDeImagem } from './nucleo/documentos/pagina';
 import { MotorPdf, opcoesDoMotorPdf } from './nucleo/documentos/pdf/motor';
 import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro';
 import type { ModuloDefinido } from './nucleo/modulos';
+import { erroDoParserMultipart, pedidoInterrompidoPeloCliente } from './nucleo/pedidoInterrompido';
 import { NAO_ENCONTRADO_API, type Dependencias } from './tipos';
 
 export interface OpcoesApp {
@@ -141,6 +142,15 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
     }
     if (erro.statusCode && erro.statusCode >= 400 && erro.statusCode < 500) {
       return reply.code(erro.statusCode).send({ erro: 'requisicao', mensagem: 'Requisição inválida.' });
+    }
+    // v3-lgpd_logs-02: corpo malformado ou cortado pelo cliente (qualquer rota
+    // com multipart, como a de layouts) não é erro do servidor.
+    if (pedidoInterrompidoPeloCliente(req, erro)) {
+      req.log.info('pedido interrompido pelo cliente');
+      return reply.code(400).send({ erro: 'requisicao', mensagem: 'Requisição inválida.' });
+    }
+    if (erroDoParserMultipart(erro)) {
+      return reply.code(400).send({ erro: 'requisicao', mensagem: 'Requisição inválida.' });
     }
     req.log.error({ err: erro }, 'erro não tratado');
     return reply.code(500).send({

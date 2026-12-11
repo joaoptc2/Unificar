@@ -6,7 +6,15 @@
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { intraDocumentVersions, intraDocuments, users, type Db } from '@unificar/db';
-import { trimPhp, type LayoutDocumento, type MetaPapel, type OpcoesPapel } from '@unificar/documentos';
+import {
+  medirPapel,
+  renderizarPapel,
+  trimPhp,
+  type AmbientePapel,
+  type LayoutDocumento,
+  type MetaPapel,
+  type OpcoesPapel,
+} from '@unificar/documentos';
 import { MENSAGENS_INTRANET, type ModoPagina } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { Lotado, layoutComPartesSanitizadas, liberarNaEntrega } from '../../nucleo/documentos/carga';
@@ -249,9 +257,10 @@ export async function capaSanitizada(
 }
 
 /**
- * Reserva de carga de um documento grande (conteúdo + capa acima de
+ * Reserva de carga de um documento grande (`bytes` acima de
  * PAPEL_PESADO_KB): teto por pessoa e vaga. A reserva vale até a resposta
  * terminar (a resposta inteira fica na memória até sair pelo socket).
+ * Devolve se reservou (documento pequeno não reserva nada).
  */
 export async function reservarCarga(
   req: FastifyRequest,
@@ -259,7 +268,8 @@ export async function reservarCarga(
   chavePessoa: string,
   bytes: number,
   mensagem: string = MENSAGENS_INTRANET.documentoOcupado,
-): Promise<void> {
+): Promise<boolean> {
+  if (bytes <= req.server.cargaDocumentos.o.pesadoBytes) return false;
   let liberar: () => void;
   try {
     liberar = await req.server.cargaDocumentos.reservar(chavePessoa, bytes);
@@ -274,6 +284,69 @@ export async function reservarCarga(
   }
   // Se a pessoa desistiu enquanto esperava na fila, a vaga volta na hora.
   liberarNaEntrega(reply.raw, liberar);
+  return true;
+}
+
+/**
+ * v3-carga_pdf-03: o que um layout põe no papel além do documento — o
+ * cabeçalho, o rodapé e o modelo de capa gravados (MEDIUMTEXT, até 16 MB
+ * cada). Antes a vaga de "documento grande" olhava só o conteúdo e a capa:
+ * um documento de 42 bytes com um cabeçalho de 9 MB (imagem embutida) não
+ * disputava vaga nem tinha teto por pessoa, e 40 leitores lentos do mesmo
+ * papel derrubavam o processo.
+ */
+export function bytesDoLayout(l: LayoutDocumento | null | undefined): number {
+  if (!l) return 0;
+  return (l.headerHtml ?? '').length + (l.footerHtml ?? '').length + (l.coverHtml ?? '').length;
+}
+
+/**
+ * Tudo o que está gravado e entra no papel de um documento da Intranet: o
+ * conteúdo, a capa e as partes dos layouts das páginas e da capa (o tamanho
+ * da reserva de documento grande, antes de sanitizar).
+ */
+export async function bytesGravadosDoPapel(req: FastifyRequest, p: PapelResolvido): Promise<number> {
+  const { db } = req.server.deps.banco;
+  const capa = p.capaLayoutId && p.capaLayoutId !== p.layout.id ? await acharLayout(db, p.capaLayoutId) : null;
+  return p.conteudo.bytes + p.capa.bytes + bytesDoLayout(p.layout) + bytesDoLayout(capa);
+}
+
+/**
+ * v3-carga_pdf-01/03: o papel da TELA com os tetos medidos ANTES de montar.
+ * medirPapel diz o tamanho do papel com as variáveis trocadas (uma capa de
+ * 1 MB de "{{titulo}}" vira 156 MB): acima de PAPEL_MAX_MB → 422
+ * papel_grande; grande e ainda sem vaga (`reservado`: o que estava gravado
+ * era pequeno) → disputa a vaga agora; e o tamanho entra na soma dos papéis
+ * grandes em montagem ou à espera de entrega (PAPEL_MONTAGEM_MAX_MB → 503).
+ * O papel sai como Buffer: o texto montado deixa o heap do V8 na hora, e o
+ * que espera um cliente lento fica fora dele, contado na soma até o fim da
+ * entrega.
+ */
+export async function papelDaTela(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  chave: string,
+  opcoes: OpcoesPapel,
+  amb: AmbientePapel,
+  reservado: boolean,
+): Promise<Buffer> {
+  const carga = req.server.cargaDocumentos;
+  const tamanho = medirPapel(opcoes, amb);
+  if (tamanho > carga.o.papelMaxBytes) {
+    req.log.warn({ tamanho, teto: carga.o.papelMaxBytes }, 'papel recusado: grande demais');
+    throw new Recusa(422, 'papel_grande', MENSAGENS_INTRANET.papelGrandeDemais);
+  }
+  if (tamanho > carga.o.pesadoBytes) {
+    if (!reservado) await reservarCarga(req, reply, chave, tamanho);
+    const soltar = carga.papelMontagem.tentar(tamanho);
+    if (!soltar) {
+      req.log.warn({ tamanho, ...carga.papelMontagem.estado() }, 'papel recusado: soma em montagem no teto');
+      reply.header('retry-after', '5');
+      throw new Recusa(503, 'ocupado', MENSAGENS_INTRANET.documentoOcupado);
+    }
+    liberarNaEntrega(reply.raw, soltar);
+  }
+  return Buffer.from(renderizarPapel(opcoes, amb), 'utf8');
 }
 
 /**
@@ -297,6 +370,8 @@ export async function reservarGravacaoGrande(req: FastifyRequest, reply: Fastify
 
 export interface DocumentoParaPapel extends PapelResolvido {
   opcoes: OpcoesPapel;
+  /** A vaga de documento grande já foi tomada pelo que está gravado (papelDaTela não pede de novo). */
+  reservado: boolean;
 }
 
 /**
@@ -343,8 +418,13 @@ export async function documentoParaPapel(
   versaoPedida: number,
 ): Promise<DocumentoParaPapel> {
   const p = await resolverPapel(req, id, modo, versaoPedida);
-  await reservarCarga(req, reply, `pessoa:${autenticado(req).usuario.id}`, p.conteudo.bytes + p.capa.bytes);
-  return { ...p, opcoes: await opcoesDoPapel(req, p) };
+  const reservado = await reservarCarga(
+    req,
+    reply,
+    `pessoa:${autenticado(req).usuario.id}`,
+    await bytesGravadosDoPapel(req, p),
+  );
+  return { ...p, opcoes: await opcoesDoPapel(req, p), reservado };
 }
 
 /** A cópia pública: o documento já achado pelo token, sempre a versão ATUAL (R56). */

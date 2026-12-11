@@ -34,25 +34,22 @@ const texto = (v: string | number | null | undefined, padrao: string) =>
   escaparHtml(v === null || v === undefined ? padrao : String(v));
 
 /**
- * strtr($texto, $mapa) do PHP com chaves não vazias.
+ * A varredura do strtr() do PHP: chama `aCada(p, k)` em cada posição `p` em
+ * que a chave `k` é trocada, da esquerda para a direita, sem examinar de
+ * novo o que já foi trocado (em cada posição vale a chave mais longa).
  *
  * Pula de candidato em candidato (indexOf do primeiro caractere de cada chave,
- * com a próxima posição guardada) e copia os trechos sem variável inteiros
- * (slice). Antes copiava caractere a caractere: um cabeçalho com 15 MB de
- * imagem embutida custava ~1,5 s de laço de eventos em CADA papel, mesmo com
- * as partes do layout já no cache de sanitizados (item 26 do piloto). Sem
- * nenhuma variável, devolve o próprio texto.
+ * com a próxima posição guardada). Antes copiava caractere a caractere: um
+ * cabeçalho com 15 MB de imagem embutida custava ~1,5 s de laço de eventos em
+ * CADA papel, mesmo com as partes do layout já no cache de sanitizados (item
+ * 26 do piloto).
  */
-export function strtrPhp(entrada: string, mapa: Record<string, string>): string {
-  const chaves = Object.keys(mapa)
-    .filter((k) => k !== '')
-    .sort((a, b) => b.length - a.length);
-  if (chaves.length === 0) return entrada;
+function varrerStrtr(entrada: string, chavesDoMapa: string[], aCada: (p: number, k: string) => void): void {
+  const chaves = chavesDoMapa.filter((k) => k !== '').sort((a, b) => b.length - a.length);
+  if (chaves.length === 0) return;
   const primeiros = [...new Set(chaves.map((k) => k[0]!))];
   // próxima ocorrência de cada primeiro caractere a partir da posição atual (-1 = não há mais)
   const proxima = primeiros.map((c) => entrada.indexOf(c));
-  let saida = '';
-  let copiado = 0;
   let i = 0;
   for (;;) {
     let p = -1;
@@ -60,17 +57,48 @@ export function strtrPhp(entrada: string, mapa: Record<string, string>): string 
       if (proxima[j]! !== -1 && proxima[j]! < i) proxima[j] = entrada.indexOf(primeiros[j]!, i);
       if (proxima[j]! !== -1 && (p === -1 || proxima[j]! < p)) p = proxima[j]!;
     }
-    if (p === -1) break;
+    if (p === -1) return;
     const k = chaves.find((x) => entrada.startsWith(x, p));
     if (k === undefined) {
       i = p + 1;
       continue;
     }
-    saida += entrada.slice(copiado, p) + mapa[k];
+    aCada(p, k);
     i = p + k.length;
-    copiado = i;
   }
+}
+
+/**
+ * strtr($texto, $mapa) do PHP com chaves não vazias. Copia os trechos sem
+ * variável inteiros (slice); sem nenhuma variável, devolve o próprio texto.
+ */
+export function strtrPhp(entrada: string, mapa: Record<string, string>): string {
+  let saida = '';
+  let copiado = 0;
+  varrerStrtr(entrada, Object.keys(mapa), (p, k) => {
+    saida += entrada.slice(copiado, p) + mapa[k];
+    copiado = p + k.length;
+  });
   return copiado === 0 ? entrada : saida + entrada.slice(copiado);
+}
+
+/**
+ * v3-carga_pdf-01: o tamanho (em caracteres) que strtrPhp(entrada, mapa)
+ * TERIA, sem montar o texto. `tamanhos` diz o tamanho de cada valor. Uma capa
+ * de 1 MB com "{{titulo}}" repetido e um título cheio de aspas (cada uma
+ * vira &quot;) dava um papel de 156 MB — medido aqui ANTES de montar.
+ */
+export function tamanhoDoStrtrPhp(entrada: string, tamanhos: Record<string, number>): number {
+  let total = entrada.length;
+  varrerStrtr(entrada, Object.keys(tamanhos), (_p, k) => {
+    total += tamanhos[k]! - k.length;
+  });
+  return total;
+}
+
+/** O {{logo}} do papel: a imagem do logo do layout. */
+export function htmlDoLogo(url: string): string {
+  return `<img src="${escaparHtml(url)}" alt="Logo" style="max-height:14mm">`;
 }
 
 export function mapaDeVariaveis(
@@ -78,9 +106,7 @@ export function mapaDeVariaveis(
   meta: MetaPapel,
   ctx: ContextoVariaveis,
 ): Record<string, string> {
-  const logo = vazioPhp(layout.logoPath)
-    ? ''
-    : `<img src="${escaparHtml(ctx.urlDe(layout.logoPath!))}" alt="Logo" style="max-height:14mm">`;
+  const logo = vazioPhp(layout.logoPath) ? '' : htmlDoLogo(ctx.urlDe(layout.logoPath!));
   const mapa: Record<string, string> = {
     '{{logo}}': logo,
     '{{org}}': escaparHtml(ctx.org),

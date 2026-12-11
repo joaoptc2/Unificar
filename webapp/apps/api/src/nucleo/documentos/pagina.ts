@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyReply } from 'fastify';
 import type { AmbientePapel } from '@unificar/documentos';
+import { Documentos } from '@unificar/shared';
 import type { Config } from '../../config';
 import type { Dependencias } from '../../tipos';
 import { nomeDaMarca } from '../marca';
@@ -25,9 +26,16 @@ export function hojeBr(agora = new Date()): string {
   return `${v('day')}/${v('month')}/${v('year')}`;
 }
 
-/** date('d/m/Y', strtotime('AAAA-MM-DD HH:MM:SS')): a data como o banco a guarda. */
+/**
+ * date('d/m/Y', strtotime('AAAA-MM-DD HH:MM:SS')): o {{data}} do papel
+ * (documents.php:469 e render.php:73/148). O strtotime NORMALIZA: dia 0 é o
+ * último dia do mês anterior, mês 0 é dezembro do ano anterior e
+ * "0000-00-00" vira 30/11/-0001. Antes o texto era só recortado (00/08/2027
+ * onde o PHP imprime 31/07/2027) — fid-09 tinha chegado à tela e ao CSV,
+ * não ao papel (v3-telas_fidelidade-04).
+ */
 export function dataBr(dataHoraBanco: string): string {
-  return `${dataHoraBanco.slice(8, 10)}/${dataHoraBanco.slice(5, 7)}/${dataHoraBanco.slice(0, 4)}`;
+  return Documentos.dataComoPhp(dataHoraBanco);
 }
 
 export function novoNonce(): string {
@@ -102,7 +110,7 @@ export function cspDoPapel(config: Config, nonce: string): string {
 export function enviarPapel(
   reply: FastifyReply,
   config: Config,
-  html: string,
+  html: string | Buffer,
   nonce: string,
   opcoes: { publico?: boolean } = {},
 ): FastifyReply {

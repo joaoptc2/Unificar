@@ -1288,8 +1288,11 @@ custo de memória do Chromium é por elemento, pdf2-01) e `PDF_POR_PESSOA`
 (uma pessoa nunca ocupa sozinha todas as vagas de geração, seg-09), e os
 três tetos de bytes da correção 2 dos Documentos (§18 de
 `webapp/docs/porte-documentos.md`): `PDF_PAPEL_MAX_MB` (12, o papel inteiro
-com as imagens embutidas), `PDF_MONTAGEM_MAX_MB` (16, a soma em montagem) e
-`PDF_ENTREGA_MAX_MB` (64, os PDFs prontos à espera de cliente lento) — o
+com as imagens embutidas), `PDF_MONTAGEM_MAX_MB` (12, a soma em montagem; era
+16 até a verificação independente, §21) e `PDF_ENTREGA_MAX_MB` (64, os PDFs
+prontos à espera de cliente lento) — os dois primeiros contam o papel MEDIDO
+antes de montar, com as variáveis e as imagens do layout. O papel da tela tem
+os seus: `PAPEL_MAX_MB` (32) e `PAPEL_MONTAGEM_MAX_MB` (64) — o
 comentário do `OOMScoreAdjust` da unit diz por que subi-los tira a premissa
 de quem o OOM escolhe. A
 conferência de saúde do gerador tem vaga própria e não espera na fila dos

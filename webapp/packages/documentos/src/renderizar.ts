@@ -39,7 +39,14 @@ import {
 import { escaparHtml, trimPhp } from './php';
 import { sanitizarCssDoLayout } from './sanitizarCss';
 import { refiltrarAtributos, sanitizarHtml, variavelDentroDeTag } from './sanitizarHtml';
-import { substituirVariaveis, type ContextoVariaveis, type MetaPapel } from './variaveis';
+import {
+  htmlDoLogo,
+  mapaDeVariaveis,
+  substituirVariaveis,
+  tamanhoDoStrtrPhp,
+  type ContextoVariaveis,
+  type MetaPapel,
+} from './variaveis';
 
 /** Tokens::printPalette(): as cores e a fonte do papel (o que o renderHtml usa). */
 export interface PaletaImpressao {
@@ -530,6 +537,85 @@ function cssDaFaixaNaImpressao(topo: number, base: number, h: number): string {
   );
 }
 
+/**
+ * A capa que o papel desenha: o HTML da capa (ou o modelo do layout de capa,
+ * quando ele está vazio) e o layout dela — null sem capa. A mesma escolha em
+ * montarPapel e em medirPapel.
+ */
+function capaEscolhida(o: OpcoesPapel): { lc: LayoutDocumento; modelo: string } | null {
+  if (!o.capa) return null;
+  const htmlCapa = trimPhp(o.capa.html ?? '');
+  const layoutPedido = o.capa.layout ?? null;
+  if (htmlCapa === '' && vazioPhp(layoutPedido?.coverHtml)) return null;
+  const lc = layoutPedido ?? o.layout;
+  return { lc, modelo: htmlCapa === '' ? parteDoLayout(lc, 'coverHtml') : htmlCapa };
+}
+
+/** O caminho gravado do fundo da capa: o fundo próprio da capa, senão o das páginas; null sem fundo. */
+function fundoDaCapa(lc: LayoutDocumento): string | null {
+  if (!vazioPhp(lc.coverBackgroundPath)) return lc.coverBackgroundPath!;
+  if (!vazioPhp(lc.backgroundPath)) return lc.backgroundPath!;
+  return null;
+}
+
+/**
+ * Quantas vezes o papel escreve a URL do fundo das páginas: no CSS da folha
+ * da tela (.sheet-body), no CSS das folhas paginadas (.doc-page) e no <img>
+ * fixo da impressão (.doc-bg-fixed). A do fundo da capa sai uma vez.
+ */
+export const VEZES_DO_FUNDO_NO_PAPEL = 3;
+
+/** O texto fixo do papel (CSS, script, moldura), com folga: o que medirPapel soma ao que varia. */
+const TEXTO_FIXO_DO_PAPEL = 96 * 1024;
+
+/**
+ * v3-carga_pdf-01/02/03: o tamanho (em caracteres) do papel que montarPapel
+ * vai produzir, medido ANTES de montar e sem montar nada: o conteúdo e a capa
+ * já sanitizados, o cabeçalho, o rodapé e o modelo de capa com as variáveis
+ * trocadas ({{titulo}} escapado, {{logo}} com a URL inteira — no PDF, o data:
+ * da imagem), as URLs dos fundos quantas vezes o papel as escreve, o CSS do
+ * layout e o texto fixo. Antes os tetos olhavam só o texto gravado (conteúdo
+ * + capa): uma capa de 1 MB de "{{titulo}}" com um título de aspas dava um
+ * papel de 156 MB, e um fundo de 5 MB embutido três vezes no PDF passava sem
+ * conta — os dois esgotavam o heap antes da recusa.
+ *
+ * `tamanhoDaUrl` diz o tamanho da URL de um caminho gravado sem precisar
+ * dela (o PDF mede pelo tamanho do arquivo, antes de lê-lo); sem ele, a URL
+ * de amb.urlDe. A conta é uma estimativa por cima do que varia: o D24
+ * (variável dentro de atributo, refiltrada) pode mudar alguns caracteres.
+ */
+export function medirPapel(
+  o: OpcoesPapel,
+  amb: AmbientePapel,
+  tamanhoDaUrl?: (caminho: string) => number,
+): number {
+  const url = tamanhoDaUrl ?? ((c: string) => escaparHtml(amb.urlDe(c)).length);
+  const meta = o.meta ?? {};
+  const comVariaveisMedidas = (html: string, l: LayoutDocumento): number => {
+    if (html === '') return 0;
+    const tamanhos: Record<string, number> = {};
+    for (const [k, v] of Object.entries(mapaDeVariaveis({ logoPath: null }, meta, amb))) tamanhos[k] = v.length;
+    tamanhos['{{logo}}'] = vazioPhp(l.logoPath) ? 0 : htmlDoLogo('').length + url(l.logoPath!);
+    return tamanhoDoStrtrPhp(html, tamanhos);
+  };
+  const layout = o.layout;
+  let total = TEXTO_FIXO_DO_PAPEL + o.conteudoHtml.length + escaparHtml(o.titulo).length;
+  total += (layout.customCss ?? '').length + (o.cssExtra ?? '').length + (o.barra ?? '').length;
+  total += comVariaveisMedidas(parteDoLayout(layout, 'headerHtml'), layout);
+  total += comVariaveisMedidas(parteDoLayout(layout, 'footerHtml'), layout);
+  if (!vazioPhp(layout.backgroundPath)) total += VEZES_DO_FUNDO_NO_PAPEL * url(layout.backgroundPath!);
+  const escolhida = capaEscolhida(o);
+  if (escolhida) {
+    const { lc, modelo } = escolhida;
+    total += comVariaveisMedidas(modelo, lc);
+    total += comVariaveisMedidas(parteDoLayout(lc, 'headerHtml'), lc);
+    total += comVariaveisMedidas(parteDoLayout(lc, 'footerHtml'), lc);
+    const fundo = fundoDaCapa(lc);
+    if (fundo !== null) total += url(fundo);
+  }
+  return total;
+}
+
 export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizado {
   const layout = o.layout;
   const [w, h] = dimensoes(layout.pageSize, layout.orientation);
@@ -560,29 +646,22 @@ export function montarPapel(o: OpcoesPapel, amb: AmbientePapel): PapelRenderizad
     hh: number;
     fh: number;
   } | null = null;
-  if (o.capa) {
-    const htmlCapa = trimPhp(o.capa.html ?? '');
-    const layoutPedido = o.capa.layout ?? null;
-    if (htmlCapa !== '' || !vazioPhp(layoutPedido?.coverHtml)) {
-      const lc = layoutPedido ?? layout;
-      const modelo = htmlCapa === '' ? parteDoLayout(lc, 'coverHtml') : htmlCapa;
-      capa = {
-        html: comVariaveis(modelo, lc, meta, amb),
-        fundo: !vazioPhp(lc.coverBackgroundPath)
-          ? amb.urlDe(lc.coverBackgroundPath!)
-          : !vazioPhp(lc.backgroundPath)
-            ? amb.urlDe(lc.backgroundPath!)
-            : '',
-        cabecalho: comVariaveis(parteDoLayout(lc, 'headerHtml'), lc, meta, amb),
-        rodape: comVariaveis(parteDoLayout(lc, 'footerHtml'), lc, meta, amb),
-        mt: lc.marginTop,
-        mr: lc.marginRight,
-        mb: lc.marginBottom,
-        ml: lc.marginLeft,
-        hh: lc.headerHeight ?? 0,
-        fh: lc.footerHeight ?? 0,
-      };
-    }
+  const escolhida = capaEscolhida(o);
+  if (escolhida) {
+    const { lc, modelo } = escolhida;
+    const caminhoDoFundo = fundoDaCapa(lc);
+    capa = {
+      html: comVariaveis(modelo, lc, meta, amb),
+      fundo: caminhoDoFundo === null ? '' : amb.urlDe(caminhoDoFundo),
+      cabecalho: comVariaveis(parteDoLayout(lc, 'headerHtml'), lc, meta, amb),
+      rodape: comVariaveis(parteDoLayout(lc, 'footerHtml'), lc, meta, amb),
+      mt: lc.marginTop,
+      mr: lc.marginRight,
+      mb: lc.marginBottom,
+      ml: lc.marginLeft,
+      hh: lc.headerHeight ?? 0,
+      fh: lc.footerHeight ?? 0,
+    };
   }
 
   // O "?:" do PHP: "0" também cai no padrão do layout.

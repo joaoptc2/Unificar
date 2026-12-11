@@ -18,6 +18,13 @@
  *    "Duplicate entry '<valor>' for key ...". Um banco fora do ar no meio de
  *    um login gravava no log o CPF de quem tentava entrar. Aqui saem o tipo,
  *    o código e o SQL com os marcadores (?), nunca os valores.
+ *
+ * Nada aqui apaga valor por expressão regular: o valor pode ter quebra de
+ * linha (seg2-01) ou apóstrofo — o MariaDB não escapa o ' do valor na
+ * mensagem do ER_DUP_ENTRY ("Duplicate entry 'D'Ávila ...' for key ..."),
+ * e uma expressão de literais casava só "'D'" e deixava o resto no log
+ * (v3-lgpd_logs-01). A mensagem que vai ao log é MONTADA só com o que não é
+ * valor: o SQL com marcadores, o código do erro e um texto fixo por código.
  */
 
 interface ErroSerializado {
@@ -32,11 +39,28 @@ interface ErroSerializado {
   cause?: ErroSerializado;
 }
 
-// Literais entre aspas em mensagens do banco ('12345678900', 'joao@x').
-const LITERAL = /'(?:[^'\\]|\\.)*'/g;
+// O nome da chave no fim da mensagem do ER_DUP_ENTRY: o servidor escreve o
+// valor (sem escapar) e DEPOIS " for key '<nome>'"; ancorado no fim, o nome
+// é sempre o da chave, nunca um pedaço do valor.
+const CHAVE_NO_FIM = / for key '([A-Za-z0-9_$.]{1,192})'$/;
+// Mensagens do servidor que são texto fixo (sem valor nenhum dentro).
+const MENSAGENS_FIXAS_DO_BANCO: Readonly<Record<string, string>> = {
+  ER_LOCK_WAIT_TIMEOUT: 'Lock wait timeout exceeded; try restarting transaction',
+  ER_LOCK_DEADLOCK: 'Deadlock found when trying to get lock; try restarting transaction',
+  ER_CON_COUNT_ERROR: 'Too many connections',
+  ER_QUERY_INTERRUPTED: 'Query execution was interrupted',
+  ER_STATEMENT_TIMEOUT: 'Query execution was interrupted (max_statement_time exceeded)',
+  ER_SERVER_SHUTDOWN: 'Server shutdown in progress',
+  ER_OPTION_PREVENTS_STATEMENT: 'The MariaDB server is running with an option that prevents this statement',
+};
 // Defesa extra: nem a mensagem nem o stack passam disto no log.
 export const TETO_MENSAGEM_NO_LOG = 2000;
 export const TETO_STACK_NO_LOG = 8000;
+
+/** Erro devolvido pelo servidor do banco (o mysql2 põe sqlState e sqlMessage). */
+function ehErroDoServidorDoBanco(e: Record<string, unknown>): boolean {
+  return typeof e.sqlMessage === 'string' || typeof e.sqlState === 'string';
+}
 
 function ehErroDeBanco(e: Record<string, unknown>): boolean {
   // mysql2 (sqlState/sqlMessage/errno) ou DrizzleQueryError (query + params).
@@ -48,6 +72,22 @@ function cortar(texto: string, teto: number): string {
 }
 
 /**
+ * A mensagem do servidor do banco, montada sem o texto que ele mandou: o
+ * ER_DUP_ENTRY vira "Duplicate entry '?' for key '<chave>'" (a chave tirada
+ * do sufixo ancorado no fim); os códigos de texto fixo, o texto fixo; o
+ * resto, só o código — o errno e o sqlState vão em campos próprios.
+ */
+function mensagemDoServidorDoBanco(e: Error & Record<string, unknown>): string {
+  const codigo = typeof e.code === 'string' ? e.code : `errno ${String(e.errno ?? '?')}`;
+  if (codigo === 'ER_DUP_ENTRY' || codigo === 'ER_DUP_ENTRY_WITH_KEY_NAME') {
+    const texto = typeof e.sqlMessage === 'string' ? e.sqlMessage : e.message;
+    const chave = CHAVE_NO_FIM.exec(texto)?.[1] ?? '?';
+    return `Duplicate entry '?' for key '${chave}'`;
+  }
+  return MENSAGENS_FIXAS_DO_BANCO[codigo] ?? `${codigo}: texto do banco omitido no log`;
+}
+
+/**
  * A mensagem que pode ir ao log.
  *
  * O DrizzleQueryError monta `Failed query: <sql>\nparams: <valores>`, e a
@@ -55,16 +95,20 @@ function cortar(texto: string, teto: number): string {
  * um valor com quebra de linha (as observações, o HTML do editor) se espalha
  * por várias linhas. Apagar "a linha dos params" não basta (seg2-01): a
  * mensagem é MONTADA de novo só com o SQL, que tem marcadores (?) no lugar
- * dos valores. Outro erro de banco fica só com a primeira linha, sem os
- * literais entre aspas.
+ * dos valores. O erro do servidor do banco vira texto fixo por código
+ * (v3-lgpd_logs-01). Outro erro com errno (de sistema: conexão recusada,
+ * arquivo) fica com a primeira linha só até o primeiro apóstrofo — o que
+ * vem antes é o texto do Node; o que vem depois pode ser valor.
  */
 function mensagemLimpa(e: Error & Record<string, unknown>, deBanco: boolean): string {
   if (typeof e.query === 'string' && 'params' in e)
     return cortar(`Failed query: ${e.query}`, TETO_MENSAGEM_NO_LOG);
   if (!deBanco) return cortar(e.message, TETO_MENSAGEM_NO_LOG);
-  const semLiterais = e.message.replace(LITERAL, "'?'");
-  const fim = semLiterais.indexOf('\n');
-  return cortar(fim === -1 ? semLiterais : semLiterais.slice(0, fim), TETO_MENSAGEM_NO_LOG);
+  if (ehErroDoServidorDoBanco(e)) return mensagemDoServidorDoBanco(e);
+  const fimDaLinha = e.message.indexOf('\n');
+  const linha = fimDaLinha === -1 ? e.message : e.message.slice(0, fimDaLinha);
+  const aspa = linha.indexOf("'");
+  return cortar(aspa === -1 ? linha : `${linha.slice(0, aspa)}'?'`, TETO_MENSAGEM_NO_LOG);
 }
 
 /**

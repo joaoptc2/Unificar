@@ -44,7 +44,7 @@ const DOC = `${API}/documentos`;
 const MB = 1024 * 1024;
 const TODAS = [
   'documents.view', 'documents.create', 'documents.edit', 'documents.export',
-  'sectors.view', 'sectors.assign', 'categories.view', 'categories.create',
+  'sectors.view', 'sectors.assign', 'categories.view', 'categories.create', 'categories.edit',
 ]; // prettier-ignore
 
 const linhasDeLog: string[] = [];
@@ -193,6 +193,38 @@ describe('seg2-01: erro de banco com valor de várias linhas não leva o valor a
     expect(err.message).toMatch(/^Failed query: insert into `doc_document_categories`/);
     expect(err.query).toContain('values (default, ?, ?');
     expect(err.cause.code).toBe('ER_DUP_ENTRY');
+  });
+
+  // v3-lgpd_logs-01: o MariaDB põe o valor na mensagem do ER_DUP_ENTRY sem
+  // escapar o apóstrofo; a limpeza por expressão regular casava só "'D'" e o
+  // resto do nome (com o CPF fictício) ia para cause.message e cause.stack.
+  it("nome de categoria duplicado com apóstrofo (criar e renomear): nada do nome no log; a chave fica", async () => {
+    const nome = `${P}Sant'Ana MARCAV3X 000.000.002-72 Bruno Fictício`;
+    const corpo = { nome, descricao: 'y', icone: '', ordem: '0' };
+    const primeira = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, corpo);
+    expect(primeira.statusCode, primeira.body).toBe(200);
+    const outra = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, {
+      ...corpo,
+      nome: `${P}D'Ávila outra`,
+    });
+    expect(outra.statusCode, outra.body).toBe(200);
+    const idOutra = (outra.json() as { id: number }).id;
+    linhasDeLog.length = 0;
+    const r = await pedir('tudo', 'POST', `${DOC}/configuracao/categorias`, corpo);
+    expect(r.statusCode).toBe(500);
+    const rr = await pedir('tudo', 'PUT', `${DOC}/configuracao/categorias/${idOutra}`, corpo);
+    expect(rr.statusCode).toBe(500);
+    const log = linhasDeLog.join('');
+    expect(linhasDeLog.some((l) => l.includes('criação de categoria falhou'))).toBe(true);
+    const linhaEdicao = linhasDeLog.find((l) => l.includes('edição de categoria falhou'));
+    expect(linhaEdicao, 'a falha da edição foi registrada').toBeDefined();
+    for (const pedaco of ['000.000.002-72', 'MARCAV3X', 'Bruno', 'Fictício', "Ana "]) {
+      expect(log, pedaco).not.toContain(pedaco);
+    }
+    const err = JSON.parse(linhaEdicao!).err as { cause: { code: string; message: string; stack: string } };
+    expect(err.cause.code).toBe('ER_DUP_ENTRY');
+    expect(err.cause.message).toBe("Duplicate entry '?' for key 'uk_doc_cat_name'");
+    expect(err.cause.stack.split('\n')[0]).toBe("Error: Duplicate entry '?' for key 'uk_doc_cat_name'");
   });
 });
 

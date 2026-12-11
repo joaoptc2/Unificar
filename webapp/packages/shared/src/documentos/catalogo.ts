@@ -120,6 +120,15 @@ export const LIMITE_VERSOES_NA_TELA = 200;
 /** carga2-01 (X21): a nota de cada versão vai à tela até este tamanho (caracteres), com "…" quando cortada. */
 export const LIMITE_NOTA_DA_VERSAO = 1000;
 
+/**
+ * v3-carga_pdf-04 (X22): a visualização traz as confirmações de leitura dos
+ * ciclos ANTERIORES até este número (as mais recentes), com o total. O PHP
+ * lista todas: 150 000 confirmações (15 pessoas × 10 000 ciclos) davam uma
+ * resposta de 15 MB e 1,7 s de laço de eventos parado a cada abertura. As do
+ * ciclo corrente vêm todas (uma por pessoa, no máximo).
+ */
+export const LIMITE_CIENCIAS_ANTERIORES_NA_TELA = 1000;
+
 /** Aviso prévio: max(1, min(365, ...)), padrão 30 (documents.php:660). */
 export const AVISO_DIAS = { min: 1, max: 365, padrao: 30 } as const;
 

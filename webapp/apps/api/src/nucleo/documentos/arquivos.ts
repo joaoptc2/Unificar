@@ -50,6 +50,42 @@ export function urlDoLegado(config: Config, caminho: string): string {
 const PASTAS_PERMITIDAS = ['layouts', 'intranet'];
 const BYTES_MAX_EMBUTIDA = 5 * 1024 * 1024;
 
+/** O arquivo que um caminho gravado aponta, se ele pode ser embutido (as regras de dataUriDoUpload). */
+async function arquivoEmbutivel(
+  config: Config,
+  caminho: string,
+): Promise<{ alvo: string; st: Awaited<ReturnType<typeof lstat>> } | null> {
+  if (!config.UPLOADS_DIR) return null;
+  const m = /^\/?uploads\/([a-z]+)\/([A-Za-z0-9_.-]+)$/.exec(caminho);
+  if (!m || !PASTAS_PERMITIDAS.includes(m[1]!) || m[2]!.startsWith('.')) return null;
+  const raiz = await realpath(config.UPLOADS_DIR);
+  const alvo = resolve(raiz, m[1]!, m[2]!);
+  if (!alvo.startsWith(raiz + sep)) return null;
+  const st = await lstat(alvo);
+  if (!st.isFile() || st.isSymbolicLink() || st.size > BYTES_MAX_EMBUTIDA) return null;
+  return { alvo, st };
+}
+
+/** "data:image/jpeg;base64," — o prefixo mais longo que dataUriDoUpload escreve. */
+const PREFIXO_DATA_URI_MAX = 'data:image/jpeg;base64,'.length;
+
+/**
+ * v3-carga_pdf-02: o tamanho (em caracteres) do data: que dataUriDoUpload
+ * devolveria, pelo tamanho do arquivo (lstat), SEM ler a imagem — 0 se ela
+ * não seria embutida. O PDF soma isto (vezes as vezes que o papel repete a
+ * imagem) antes de ler e montar: um fundo de 5 MB vira ~6,7 MB de base64 e
+ * entra três vezes no papel. Pode passar por um caractere (o tipo só se sabe
+ * pelos bytes); nunca fica abaixo.
+ */
+export async function tamanhoDoDataUri(config: Config, caminho: string): Promise<number> {
+  try {
+    const a = await arquivoEmbutivel(config, caminho);
+    return a ? PREFIXO_DATA_URI_MAX + 4 * Math.ceil(Number(a.st.size) / 3) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Lê um caminho gravado ("uploads/layouts/x.png") e devolve um data: URI,
  * ou '' se não puder: caminho fora de uploads/layouts|intranet (sem "..",
@@ -58,15 +94,11 @@ const BYTES_MAX_EMBUTIDA = 5 * 1024 * 1024;
  * nunca vira uma requisição.
  */
 export async function dataUriDoUpload(config: Config, caminho: string): Promise<string> {
-  if (!config.UPLOADS_DIR) return '';
-  const m = /^\/?uploads\/([a-z]+)\/([A-Za-z0-9_.-]+)$/.exec(caminho);
-  if (!m || !PASTAS_PERMITIDAS.includes(m[1]!) || m[2]!.startsWith('.')) return '';
   try {
-    const raiz = await realpath(config.UPLOADS_DIR);
-    const alvo = resolve(raiz, m[1]!, m[2]!);
-    if (!alvo.startsWith(raiz + sep)) return '';
-    const st = await lstat(alvo);
-    if (!st.isFile() || st.isSymbolicLink() || st.size > BYTES_MAX_EMBUTIDA) return '';
+    const a = await arquivoEmbutivel(config, caminho);
+    if (!a) return '';
+    const { alvo } = a;
+    const st = { size: Number(a.st.size) };
     if ((await realpath(alvo)) !== alvo) return '';
     const arq = await open(alvo, 'r');
     try {

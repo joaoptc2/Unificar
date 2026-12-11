@@ -321,10 +321,16 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     // um papel de ~22 MB de fotos já levava o processo a ~740 MB de pico
     expect(papel).toBeLessThanOrEqual(16);
     expect(Number(env.PDF_MONTAGEM_MAX_MB)).toBeGreaterThanOrEqual(papel);
+    // v3-carga_pdf-05: duas montagens de 7,7 MB de fotos ao mesmo tempo (cabiam
+    // nos 16 MB) levaram o processo a 541 MB de RSS — uma grande ou duas de 6 MB
+    expect(Number(env.PDF_MONTAGEM_MAX_MB)).toBeLessThanOrEqual(12);
+    // v3-carga_pdf-01/03: o papel da tela tem teto e soma próprios
+    expect(Number(env.PAPEL_MAX_MB)).toBeGreaterThan(0);
+    expect(Number(env.PAPEL_MONTAGEM_MAX_MB)).toBeGreaterThanOrEqual(Number(env.PAPEL_MAX_MB));
     expect(Number(env.PDF_ENTREGA_MAX_MB)).toBeGreaterThan(0);
     // o mesmo no .env.example do desenvolvimento
     const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
-    for (const k of ['PDF_PAPEL_MAX_MB', 'PDF_MONTAGEM_MAX_MB', 'PDF_ENTREGA_MAX_MB']) {
+    for (const k of ['PDF_PAPEL_MAX_MB', 'PDF_MONTAGEM_MAX_MB', 'PDF_ENTREGA_MAX_MB', 'PAPEL_MAX_MB', 'PAPEL_MONTAGEM_MAX_MB']) {
       expect(exemplo[k], k).toBe(env[k]);
     }
     // e a unit não promete mais que o OOM sempre poupa o Node: depende dos tetos

@@ -18,9 +18,6 @@ import { intraDocumentVersions, intraDocuments } from '@unificar/db';
 import {
   HtmlPesadoDemais,
   configDoEditor,
-  estilosParaPdf,
-  montarPapel,
-  renderizarPapel,
   sanitizarHtml,
   scriptPromover,
   trimPhp,
@@ -51,18 +48,24 @@ import {
   layoutsAtivosDoEditor,
   type LayoutDoEditor,
 } from '../../nucleo/documentos/layouts';
-import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
 import { layoutComPartesSanitizadas, liberarNaEntrega, type Liberar } from '../../nucleo/documentos/carga';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
-import { bytesForaDasImagens, conferirImagens } from '../../nucleo/documentos/pdf/imagens';
+import { bytesForaDasImagens } from '../../nucleo/documentos/pdf/imagens';
+import {
+  imagensCertasNoPapel,
+  montarPapelDoPdf,
+  tamanhosDasImagens,
+} from '../../nucleo/documentos/pdf/papelDoPdf';
 import {
   Recusa,
   acharDocumentoLeve,
   amostraDaIntranet,
+  bytesDoLayout,
   documentoParaPapel,
   exigirNaIntranet,
   opcoesDoPapel,
+  papelDaTela,
   podeNaIntranet,
   porId,
   reservarCarga,
@@ -77,19 +80,6 @@ import { MAX_FONTE, MAX_TAMANHO, bytesUtf8, caracteres, coletarCamposLayout, lin
 
 /** Conteúdo e capa podem ter 16 MB cada; o JSON escapa aspas e barras. */
 export const LIMITE_CORPO_GRAVACAO = 72 * 1024 * 1024;
-
-/** CSP do <meta> do PDF: só data: em imagens e fontes, sem script (§5.2). */
-const CSP_DO_PDF = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
-
-/** Elementos (tags de abertura) do papel: a medida do trabalho do Chromium (pdf2-01). */
-function contarElementos(html: string): number {
-  let n = 0;
-  for (let i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i + 1)) {
-    const c = html.charCodeAt(i + 1);
-    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) n++;
-  }
-  return n;
-}
 
 function responderRecusa(reply: FastifyReply, erro: unknown): FastifyReply {
   if (erro instanceof Recusa)
@@ -625,9 +615,11 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       try {
         const p = await documentoParaPapel(req, reply, req.params.id, req.query.modo, req.query.v);
         const nonce = novoNonce();
-        const amb = await ambienteDoPapel(app.deps, autenticado(req).sessao.hospitalId, { nonce });
-        // Sem barra e sem autoimpressão: as duas ficam na tela (D7).
-        return enviarPapel(reply, config, renderizarPapel(p.opcoes, amb), nonce);
+        const ctx = autenticado(req);
+        const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
+        // Sem barra e sem autoimpressão: as duas ficam na tela (D7). Medido antes de montar (v3-carga_pdf-01/03).
+        const papel = await papelDaTela(req, reply, `pessoa:${ctx.usuario.id}`, p.opcoes, amb, p.reservado);
+        return enviarPapel(reply, config, papel, nonce);
       } catch (e) {
         return responderRecusa(reply, e);
       }
@@ -665,9 +657,20 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
             const p = await resolverPapel(req, req.params.id, 'imprimir', req.query.v);
             ({ titulo, versao } = p);
             documento = p.doc.id;
-            // carga2-02: o papel inteiro (com as imagens embutidas) pelo
-            // tamanho gravado, antes de ler — o processo é de todos.
-            const reserva = carga.reservarMontagemDePdf(p.conteudo.bytes + p.capa.bytes);
+            // carga2-02 + v3-carga_pdf-02/03: o papel pelo que está gravado
+            // (texto, capa e as partes dos layouts) e as imagens dos layouts
+            // pelo tamanho do arquivo, vezes o que o papel as repete — antes
+            // de ler ou sanitizar. O processo é de todos.
+            const capaLayout = p.capaLayoutId ? await acharLayout(db, p.capaLayoutId) : null;
+            const tamanhos = await tamanhosDasImagens(config, [p.layout, capaLayout]);
+            const capaPossivel = p.capa.bytes > 0 || capaLayout !== null;
+            const previsto =
+              p.conteudo.bytes +
+              p.capa.bytes +
+              bytesDoLayout(p.layout) +
+              (capaLayout && capaLayout.id !== p.layout.id ? bytesDoLayout(capaLayout) : 0) +
+              imagensCertasNoPapel(p.layout, capaLayout, capaPossivel, tamanhos);
+            const reserva = carga.reservarMontagemDePdf(previsto);
             if (reserva === 'grande' || reserva === 'ocupado') throw new ErroPdf(reserva);
             soltarMontagem = reserva;
             // pdf2-03: documento grande cuja versão ainda não foi sanitizada —
@@ -686,43 +689,30 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
               }
             }
             const opcoes = await opcoesDoPapel(req, p);
-            // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
-            const caminhos = new Set<string>();
-            for (const l of [p.layout, opcoes.capa?.layout]) {
-              for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath])
-                if (c) caminhos.add(c);
-            }
-            const embutidas = new Map<string, string>();
-            await Promise.all(
-              [...caminhos].map(async (c) => embutidas.set(c, await dataUriDoUpload(config, c))),
-            );
-            const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, {
-              cspMeta: CSP_DO_PDF,
-              urlDe: (c) => embutidas.get(c) ?? '',
+            // v3-carga_pdf-01/02/05: medido com as variáveis antes de ler as
+            // imagens e de montar; montado e conferido cedendo o laço (pdf-04:
+            // o overflow-wrap do papel vale na tela, na impressão e no PDF).
+            const papel = await montarPapelDoPdf({
+              deps: app.deps,
+              carga,
+              hospitalId: ctx.sessao.hospitalId,
+              opcoes,
+              tamanhos,
+              reservado: previsto,
+              aoReservar: (extra) => {
+                const antes = soltarMontagem;
+                soltarMontagem = () => {
+                  antes();
+                  extra();
+                };
+              },
             });
-            // pdf-04: o overflow-wrap: anywhere que só o PDF tinha agora é do papel
-            // (tela, impressão e PDF, nos dois lados) — conteudoCss.ts.
-            const montado = montarPapel(opcoes, amb);
-            const { geometria } = montado;
-            // seg-10/pdf2-02: só no PDF do servidor, os styles do papel sem as
-            // propriedades caras e sem as medidas absurdas (height:3000000mm).
-            const html = estilosParaPdf(montado.html);
-            const { bytesFora } = conferirImagens(html, {
-              megapixelsPorImagem: config.PDF_IMAGEM_MAX_MP,
-              megapixelsNoTotal: config.PDF_IMAGENS_MAX_MP,
-            });
-            // pdf-01: recusa barata pelo tamanho do texto, antes de abrir o navegador.
-            if (bytesFora > limiteDoTexto) throw new ErroPdf('grande');
-            // pdf2-01: e pela estrutura — o custo do Chromium é por elemento.
-            if (contarElementos(html) > config.PDF_ELEMENTOS_MAX) throw new ErroPdf('grande');
-            // carga2-02: de novo com o papel montado (as imagens do layout entram aqui).
-            if (!carga.papelDePdfCabe(html)) throw new ErroPdf('grande');
             return {
-              html,
-              promover: scriptPromover(geometria),
+              html: papel.html,
+              promover: scriptPromover(papel.geometria),
               titulo: p.titulo,
-              criador: amb.org,
-              pagina: { larguraMm: geometria.w, alturaMm: geometria.h },
+              criador: papel.org,
+              pagina: { larguraMm: papel.geometria.w, alturaMm: papel.geometria.h },
             };
           },
           { chave: `pessoa:${ctx.usuario.id}` },
@@ -767,15 +757,18 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
           .send({ erro: 'nao_encontrado', mensagem: MENSAGENS_INTRANET.layoutNaoEncontrado });
       const nonce = novoNonce();
       const ctx = autenticado(req);
-      const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
-      // item 26: as partes HTML do layout pelo cache de sanitizados
-      const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, layout);
-      return enviarPapel(
-        reply,
-        config,
-        renderizarPapel(amostraDaIntranet(comPartes, ctx.usuario.name), amb),
-        nonce,
-      );
+      const chave = `pessoa:${ctx.usuario.id}`;
+      try {
+        // v3-carga_pdf-03: as partes do layout (até 16 MB cada) disputam a vaga de documento grande.
+        const reservado = await reservarCarga(req, reply, chave, bytesDoLayout(layout));
+        const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
+        // item 26: as partes HTML do layout pelo cache de sanitizados
+        const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, layout);
+        const opcoes = amostraDaIntranet(comPartes, ctx.usuario.name);
+        return enviarPapel(reply, config, await papelDaTela(req, reply, chave, opcoes, amb, reservado), nonce);
+      } catch (e) {
+        return responderRecusa(reply, e);
+      }
     },
   );
 };

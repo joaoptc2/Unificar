@@ -344,6 +344,10 @@ export interface OpcoesCarga {
   pdfPapelMaxBytes: number;
   pdfMontagemMaxBytes: number;
   pdfEntregaMaxBytes: number;
+  /** Teto de UM papel da tela, medido antes de montar (medirPapel). */
+  papelMaxBytes: number;
+  /** Soma dos papéis grandes da tela em montagem ou à espera de entrega. */
+  papelMontagemMaxBytes: number;
   downloadsPorPessoa: number;
   csvPorPessoa: number;
   csvSimultaneos: number;
@@ -383,6 +387,12 @@ export class CargaDeDocumentos {
    * prendiam no Node quantos PDFs quisessem (pessoas × PDF_POR_PESSOA).
    */
   readonly pdfEntrega: OrcamentoDeBytes;
+  /**
+   * v3-carga_pdf-03: caracteres dos papéis grandes da TELA em montagem ou
+   * à espera de um cliente lento (a resposta inteira fica no processo até
+   * sair pelo socket). As vagas contam pedidos; isto conta tamanho.
+   */
+  readonly papelMontagem: OrcamentoDeBytes;
 
   constructor(
     readonly o: OpcoesCarga,
@@ -397,6 +407,7 @@ export class CargaDeDocumentos {
     this.downloadsPorPessoa = new PorChave(o.downloadsPorPessoa);
     this.pdfMontagem = new OrcamentoDeBytes(o.pdfMontagemMaxBytes);
     this.pdfEntrega = new OrcamentoDeBytes(o.pdfEntregaMaxBytes);
+    this.papelMontagem = new OrcamentoDeBytes(o.papelMontagemMaxBytes);
   }
 
   /**
@@ -449,6 +460,8 @@ export function opcoesDaCarga(c: Config): OpcoesCarga {
     pdfPapelMaxBytes: Math.round(c.PDF_PAPEL_MAX_MB * 1024 * 1024),
     pdfMontagemMaxBytes: Math.round(c.PDF_MONTAGEM_MAX_MB * 1024 * 1024),
     pdfEntregaMaxBytes: Math.round(c.PDF_ENTREGA_MAX_MB * 1024 * 1024),
+    papelMaxBytes: Math.round(c.PAPEL_MAX_MB * 1024 * 1024),
+    papelMontagemMaxBytes: Math.round(c.PAPEL_MONTAGEM_MAX_MB * 1024 * 1024),
     downloadsPorPessoa: c.DOCUMENTOS_DOWNLOADS_POR_PESSOA,
     csvPorPessoa: c.DOCUMENTOS_CSV_POR_PESSOA,
     csvSimultaneos: c.DOCUMENTOS_CSV_SIMULTANEOS,

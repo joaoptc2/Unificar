@@ -74,10 +74,17 @@ export const CienciaDocumento = z.object({
   /** Do ciclo corrente, da mais recente para a mais antiga. */
   confirmacoes: z.array(ConfirmacaoLeitura),
   euConfirmei: z.boolean(),
-  /** Ciclos anteriores, do mais recente para o mais antigo (recolhidos na tela). */
+  /**
+   * Ciclos anteriores, do mais recente para o mais antigo (recolhidos na tela),
+   * com só as LIMITE_CIENCIAS_ANTERIORES_NA_TELA confirmações mais recentes (X22).
+   */
   ciclosAnteriores: z.array(
     z.object({ ciclo: z.number().int().positive(), confirmacoes: z.array(ConfirmacaoLeitura) }),
   ),
+  /** Quantos ciclos anteriores têm confirmação (pode passar do que veio em ciclosAnteriores). */
+  ciclosAnterioresTotal: z.number().int().nonnegative(),
+  /** Quantas confirmações os ciclos anteriores têm ao todo (o aviso "Mostrando as N mais recentes de M"). */
+  confirmacoesAnterioresTotal: z.number().int().nonnegative(),
 });
 export type CienciaDocumento = z.infer<typeof CienciaDocumento>;
 

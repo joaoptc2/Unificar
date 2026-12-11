@@ -100,6 +100,7 @@ LimitCORE=0
 # em 1536M) a mais que o renderizador. O que o Node pode segurar por causa de
 # pedidos tem teto no webapp.env: pilha de 512 MB (--max-old-space-size),
 # PDF_MONTAGEM_MAX_MB e PDF_ENTREGA_MAX_MB (PDFs prontos à espera de cliente
+# lento), PAPEL_MONTAGEM_MAX_MB (papéis grandes da tela à espera de cliente
 # lento), as vagas do CSV e do papel. Subir esses tetos é tirar a premissa.
 OOMScoreAdjust=100
 # O OOM matar UM processo (um renderizador) não para o serviço: com o padrão

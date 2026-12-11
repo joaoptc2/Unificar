@@ -12,14 +12,15 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { intraDocuments } from '@unificar/db';
-import { renderizarPapel } from '@unificar/documentos';
 import { ConsultaCopiaPublica, CopiaPublicaResposta, ErroApi, MENSAGENS_INTRANET } from '@unificar/shared';
 import { ipDoCliente } from '../../nucleo/auditoria';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import {
   Recusa,
   acharDocumentoLeve,
+  bytesGravadosDoPapel,
   opcoesDoPapel,
+  papelDaTela,
   papelPublico,
   reservarCarga,
   type DocumentoLeve,
@@ -84,11 +85,15 @@ export const rotasPublicasDaIntranet: FastifyPluginAsyncZod = async (app) => {
         // R56: sempre a versão ATUAL, com o layout do documento ou o padrão.
         const p = await papelPublico(req, doc);
         // Documento grande: vaga e teto por IP (sem sessão, o IP é quem pede).
-        await reservarCarga(req, reply, `ip:${ipDoCliente(req.ip)}`, p.conteudo.bytes + p.capa.bytes);
+        // Conta o que está gravado com as partes dos layouts (v3-carga_pdf-03).
+        const chave = `ip:${ipDoCliente(req.ip)}`;
+        const reservado = await reservarCarga(req, reply, chave, await bytesGravadosDoPapel(req, p));
         const opcoes = await opcoesDoPapel(req, p);
         const nonce = novoNonce();
         const amb = await ambienteDoPapel(app.deps, null, { nonce });
-        return enviarPapel(reply, config, renderizarPapel(opcoes, amb), nonce, { publico: true });
+        // Medido antes de montar, com as variáveis do layout (v3-carga_pdf-01).
+        const papel = await papelDaTela(req, reply, chave, opcoes, amb, reservado);
+        return enviarPapel(reply, config, papel, nonce, { publico: true });
       } catch (e) {
         if (e instanceof Recusa) return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
         throw e;

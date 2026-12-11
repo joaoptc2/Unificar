@@ -74,7 +74,10 @@ export async function registrarAuditoria(
  * que o PHP-FPM atrás do mesmo Nginx recebe como "10.0.0.5". Sem isso, o
  * mesmo cliente teria duas chaves diferentes em login_attempts.
  */
-export function ipDoCliente(ip: string): string {
-  const v = ip.trim();
+export function ipDoCliente(ip: string | undefined): string {
+  // v3-telas_fidelidade-01: com o socket já fechado, o Fastify não tem mais
+  // o endereço (req.ip undefined) — a auditoria gravada depois de um commit
+  // não pode lançar por isso.
+  const v = (ip ?? '').trim();
   return v.startsWith('::ffff:') && v.includes('.') ? v.slice(7) : v;
 }

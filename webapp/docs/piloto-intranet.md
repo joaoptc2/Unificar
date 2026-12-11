@@ -1476,10 +1476,12 @@ aberto a qualquer um na internet. Ela mantém "Salvar em PDF / Imprimir" e o
 | `PDF_POR_PESSOA`                   |      2 | PDFs em andamento (gerando ou na fila) por pessoa (seg-04); gerando ao mesmo tempo, no máximo `PDF_CONCORRENCIA − 1` (seg-09)           |
 | `PDF_ELEMENTOS_MAX`                |  25000 | elementos do papel: acima, 422 antes de abrir o navegador (pdf2-01)                                                                     |
 | `PDF_PAPEL_MAX_MB`                 |     12 | papel inteiro do PDF, com as imagens embutidas (conteúdo, capa e layout): acima, 422 antes de abrir o navegador (carga2-02, Documentos) |
-| `PDF_MONTAGEM_MAX_MB`              |     16 | soma dos papéis em montagem para PDF ao mesmo tempo: não cabe, 503 `pdf_ocupado`; nunca menor que `PDF_PAPEL_MAX_MB` (carga2-02)        |
+| `PDF_MONTAGEM_MAX_MB`              |     12 | soma dos papéis em montagem para PDF ao mesmo tempo: não cabe, 503 `pdf_ocupado`; nunca menor que `PDF_PAPEL_MAX_MB` (carga2-02; 16 → 12 em v3-carga_pdf-05) |
 | `PDF_ENTREGA_MAX_MB`               |     64 | soma dos PDFs prontos ainda saindo pelo socket (cliente lento): no teto, o PDF novo recebe 503 `pdf_ocupado` (carga2-05)                |
 | `PAPEL_CACHE_MB`                   |     64 | memória do conteúdo já sanitizado, reaproveitado entre pedidos (seg-03)                                                                 |
-| `PAPEL_PESADO_KB`                  |   1024 | acima disto (conteúdo + capa) o documento conta como grande                                                                             |
+| `PAPEL_PESADO_KB`                  |   1024 | acima disto (conteúdo + capa + as partes dos layouts; depois, o papel medido com as variáveis) o documento conta como grande (v3-carga_pdf-03) |
+| `PAPEL_MAX_MB`                     |     32 | papel da tela medido antes de montar, com as variáveis do layout trocadas: acima, 422 `papel_grande` (v3-carga_pdf-01)                  |
+| `PAPEL_MONTAGEM_MAX_MB`            |     64 | soma dos papéis grandes da tela em montagem ou à espera de entrega: não cabe, 503; nunca menor que `PAPEL_MAX_MB` (v3-carga_pdf-03)     |
 | `PAPEL_PESADOS_SIMULTANEOS`        |      3 | documentos grandes montados ao mesmo tempo                                                                                              |
 | `PAPEL_PESADOS_FILA`               |     12 | pedidos de documento grande esperando vaga                                                                                              |
 | `PAPEL_PESADOS_ESPERA_MS`          |  10000 | espera máxima por vaga                                                                                                                  |

@@ -109,6 +109,10 @@ async function carregarSessaoAutenticada(req: FastifyRequest, reply: FastifyRepl
   }
 
   const usuario = linha.usuario;
+  // O IP lido agora, com a conexão aberta: a auditoria de uma gravação que
+  // termina depois de o cliente sair (o socket fechado não tem mais
+  // endereço) grava o IP de quem pediu (v3-telas_fidelidade-01).
+  const ip = ipDoCliente(req.ip);
   req.contextoAutenticado = {
     idSessao: id,
     sessao,
@@ -124,7 +128,7 @@ async function carregarSessaoAutenticada(req: FastifyRequest, reply: FastifyRepl
           detalhes: detalhes ?? null,
           usuarioId: usuario.id,
           modulo: req.routeOptions.config.modulo ?? null,
-          ip: ipDoCliente(req.ip),
+          ip,
         },
         req.log,
       ),

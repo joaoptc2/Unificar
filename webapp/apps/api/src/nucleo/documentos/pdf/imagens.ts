@@ -50,18 +50,27 @@ interface UrlDeImagem {
   tamanhoNoTexto: number;
 }
 
-/** Cada URL data: de imagem do texto (tipo image/... ou corpo em base64), já decodificada. */
-function* urlsDeImagem(html: string): Generator<UrlDeImagem> {
-  // Minúsculas só ASCII: o comprimento do texto não muda.
-  const baixo = html.replace(/[A-Z]+/g, (m) => m.toLowerCase());
-  let i = 0;
+/**
+ * Onde começa e termina cada URL data: de imagem do texto (tipo image/...
+ * ou corpo em base64): a posição da vírgula, o fim do corpo e o tipo.
+ *
+ * v3-carga_pdf-02/05: sem cópia do papel. Antes, o texto inteiro passava por
+ * replace(/[A-Z]+/g, fn) para ter uma cópia em minúsculas: sobre dezenas de
+ * MB de base64 (o fundo do layout embutido três vezes), o V8 juntava cada
+ * pedaço maiúsculo num FixedArray e esgotava o heap antes de qualquer
+ * recusa. Agora "data:" é achado sem diferenciar maiúsculas (exec com
+ * lastIndex, sem guardar nada) e só o tipo (até 256 caracteres) vai a
+ * minúsculas.
+ */
+function* trechosDeImagem(html: string): Generator<{ tipo: string; virgula: number; fim: number }> {
+  const DATA = /data:/gi;
   for (;;) {
-    const p = baixo.indexOf('data:', i);
-    if (p < 0) return;
-    i = p + 5;
+    const achado = DATA.exec(html);
+    if (!achado) return;
+    const i = achado.index + 5;
     let virgula = -1;
-    for (let k = i; k < Math.min(baixo.length, i + TIPO_MAX); k++) {
-      const c = baixo[k]!;
+    for (let k = i; k < Math.min(html.length, i + TIPO_MAX); k++) {
+      const c = html[k]!;
       if (c === ',') {
         virgula = k;
         break;
@@ -69,18 +78,30 @@ function* urlsDeImagem(html: string): Generator<UrlDeImagem> {
       if (FIM_DO_CORPO.has(c) || c === '\n') break;
     }
     if (virgula < 0) continue;
-    const tipo = baixo.slice(i, virgula).replace(ESPACO_ASCII, '');
-    const base64 = /;base64$/.test(tipo);
-    const mime = tipo.split(';')[0]!;
+    const tipo = html.slice(i, virgula).toLowerCase().replace(ESPACO_ASCII, '');
     // "Data: 09/12/2026, ..." no texto não é imagem; só o tipo image/... ou o corpo em base64.
-    if (!mime.startsWith('image/') && !base64) continue;
+    if (!tipo.split(';')[0]!.startsWith('image/') && !/;base64$/.test(tipo)) continue;
     let fim = virgula + 1;
     while (fim < html.length && !FIM_DO_CORPO.has(html[fim]!)) fim++;
-    const corpo = bytesDoCorpo(html.slice(virgula + 1, fim));
-    const tamanhoNoTexto = fim - virgula - 1;
-    i = fim;
-    const bytes = base64 ? Buffer.from(corpo.toString('latin1').replace(ESPACO_ASCII, ''), 'base64') : corpo;
-    yield { svg: mime.includes('svg'), bytes, tamanhoNoTexto };
+    DATA.lastIndex = fim;
+    yield { tipo, virgula, fim };
+  }
+}
+
+/** Cada URL data: de imagem do texto, já decodificada. */
+function* urlsDeImagem(html: string): Generator<UrlDeImagem> {
+  for (const { tipo, virgula, fim } of trechosDeImagem(html)) {
+    const base64 = /;base64$/.test(tipo);
+    const cru = html.slice(virgula + 1, fim);
+    let bytes: Buffer;
+    if (base64 && !cru.includes('%') && !/[\t\n\f\r ]/.test(cru)) {
+      // o caso comum (o editor e o PDF embutem base64 limpo): decodifica direto, sem cópias
+      bytes = Buffer.from(cru, 'base64');
+    } else {
+      const corpo = bytesDoCorpo(cru);
+      bytes = base64 ? Buffer.from(corpo.toString('latin1').replace(ESPACO_ASCII, ''), 'base64') : corpo;
+    }
+    yield { svg: tipo.split(';')[0]!.includes('svg'), bytes, tamanhoNoTexto: fim - virgula - 1 };
   }
 }
 
@@ -166,29 +187,8 @@ function conferirSvg(bytes: Buffer, limites: LimitesImagens): number {
  */
 export function bytesForaDasImagens(html: string): number {
   let fora = html.length;
-  const baixo = html.replace(/[A-Z]+/g, (m) => m.toLowerCase());
-  let i = 0;
-  for (;;) {
-    const p = baixo.indexOf('data:', i);
-    if (p < 0) return fora;
-    i = p + 5;
-    let virgula = -1;
-    for (let k = i; k < Math.min(baixo.length, i + TIPO_MAX); k++) {
-      const c = baixo[k]!;
-      if (c === ',') {
-        virgula = k;
-        break;
-      }
-      if (FIM_DO_CORPO.has(c) || c === '\n') break;
-    }
-    if (virgula < 0) continue;
-    const tipo = baixo.slice(i, virgula).replace(ESPACO_ASCII, '');
-    if (!tipo.split(';')[0]!.startsWith('image/') && !/;base64$/.test(tipo)) continue;
-    let fim = virgula + 1;
-    while (fim < html.length && !FIM_DO_CORPO.has(html[fim]!)) fim++;
-    fora -= fim - virgula - 1;
-    i = fim;
-  }
+  for (const { virgula, fim } of trechosDeImagem(html)) fora -= fim - virgula - 1;
+  return fora;
 }
 
 /**

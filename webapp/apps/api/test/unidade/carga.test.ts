@@ -179,6 +179,8 @@ describe('Vagas e PorChave', () => {
         pdfPapelMaxBytes: 100,
         pdfMontagemMaxBytes: 100,
         pdfEntregaMaxBytes: 100,
+        papelMaxBytes: 100,
+        papelMontagemMaxBytes: 100,
         downloadsPorPessoa: 1,
         csvPorPessoa: 1,
         csvSimultaneos: 1,

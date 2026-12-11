@@ -31,7 +31,6 @@ import {
   fontesDo,
   minusculasAscii,
   nomeDeFonteLimpo,
-  renderizarPapel,
   sanitizarCssDoLayout,
   sanitizarHtml,
   tamanhosDo,
@@ -70,7 +69,14 @@ import { grupoDoLayout, layoutComPartesSanitizadas } from '../nucleo/documentos/
 import { acharLayout, listaDeLayouts, temModeloDeCapa } from '../nucleo/documentos/layouts';
 import { tabelaAusente } from '../nucleo/errosBanco';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../nucleo/documentos/pagina';
-import { amostraDaAdministracao, reservarGravacaoGrande } from '../modulos/intranet/papel';
+import {
+  Recusa,
+  amostraDaAdministracao,
+  bytesDoLayout,
+  papelDaTela,
+  reservarCarga,
+  reservarGravacaoGrande,
+} from '../modulos/intranet/papel';
 
 type Acao = 'view' | 'create' | 'edit' | 'delete';
 
@@ -240,15 +246,20 @@ export const rotasDeLayouts: FastifyPluginAsyncZod = async (app) => {
     if (!l) return naoEncontrado(reply);
     const ctx = autenticado(req);
     const nonce = novoNonce();
-    const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
-    // item 26: as partes HTML do layout pelo cache de sanitizados
-    const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, l);
-    return enviarPapel(
-      reply,
-      config,
-      renderizarPapel(amostraDaAdministracao(comPartes, ctx.usuario.name), amb),
-      nonce,
-    );
+    const chave = `pessoa:${ctx.usuario.id}`;
+    try {
+      // v3-carga_pdf-03: as partes do layout (até 16 MB cada) disputam a vaga de documento grande.
+      const reservado = await reservarCarga(req, reply, chave, bytesDoLayout(l));
+      const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
+      // item 26: as partes HTML do layout pelo cache de sanitizados
+      const comPartes = await layoutComPartesSanitizadas(app.cargaDocumentos.cache, l);
+      const opcoes = amostraDaAdministracao(comPartes, ctx.usuario.name);
+      // Medido antes de montar, com as variáveis do layout (v3-carga_pdf-01).
+      return enviarPapel(reply, config, await papelDaTela(req, reply, chave, opcoes, amb, reservado), nonce);
+    } catch (e) {
+      if (e instanceof Recusa) return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
+      throw e;
+    }
   });
 
   // ---------------------------------------------------------------------

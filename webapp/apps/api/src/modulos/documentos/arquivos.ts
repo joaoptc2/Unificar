@@ -29,6 +29,7 @@ import { pipeline } from 'node:stream/promises';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Documentos } from '@unificar/shared';
 import type { Config } from '../../config';
+import { erroDoParserMultipart, pedidoInterrompidoPeloCliente } from '../../nucleo/pedidoInterrompido';
 
 const { TIPOS_ARQUIVO_DOCUMENTO, UPLOAD_DOCUMENTOS, MENSAGENS_DOCUMENTOS: M } = Documentos;
 
@@ -233,6 +234,17 @@ export class PedidoRecusado extends Error {
   }
 }
 
+/**
+ * v3-lgpd_logs-02: o cliente fechou a conexão no meio do envio (Cancelar,
+ * sair da tela, rede caiu). Não é erro do servidor: a rota registra em info,
+ * sem stack, e a resposta (400) não chega a ninguém.
+ */
+export class EnvioInterrompido extends PedidoRecusado {
+  constructor() {
+    super(400, 'interrompido', 'Requisição inválida.');
+  }
+}
+
 /** Apaga sem reclamar (o temporário de um envio que não terminou). */
 export async function apagarSemErro(caminho: string | null | undefined): Promise<void> {
   if (!caminho) return;
@@ -307,6 +319,10 @@ export async function lerFormularioEmFluxo(
     if (codigo === 'FST_PARTS_LIMIT' || codigo === 'FST_FILES_LIMIT' || codigo === 'FST_FIELDS_LIMIT') {
       throw new PedidoRecusado(413, 'grande', M.pedidoGrande);
     }
+    // v3-lgpd_logs-02: corpo malformado é recusa do cliente; envio cortado
+    // pelo cliente é o fim do pedido — nenhum dos dois é "erro não tratado".
+    if (pedidoInterrompidoPeloCliente(req, e)) throw new EnvioInterrompido();
+    if (erroDoParserMultipart(e)) throw new PedidoRecusado(400, 'requisicao', 'Requisição inválida.');
     throw e;
   }
   return { campos, arquivo, descartado, cortados };

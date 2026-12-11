@@ -28,6 +28,7 @@ import { eq, inArray, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { docDocuments, docHospitals, docSectors, intraLayouts } from '@unificar/db';
 import { Documentos } from '@unificar/shared';
+import { dataBr } from '../../src/nucleo/documentos/pagina';
 import { menuDosDocumentos } from '../../src/modulos/documentos/modulo';
 import { basenamePhp, extensaoComoOPhp, validarArquivo } from '../../src/modulos/documentos/arquivos';
 import {
@@ -310,6 +311,20 @@ describe('format_date e format_datetime (fid-09)', () => {
     }
     expect(php[0]![0]).toBe('31/07/2027');
     expect(php[2]![0]).toBe('30/11/-0001');
+  });
+
+  // v3-telas_fidelidade-04: o {{data}} do papel (impressão, versão, PDF e o
+  // papel da Intranet) é o mesmo date('d/m/Y', strtotime()) do PHP — antes o
+  // texto era recortado (00/08/2027, 10/00/2027, 00/00/0000).
+  it('o {{data}} do papel (dataBr) sai como o date("d/m/Y", strtotime()) do PHP, também com dia e mês zero', () => {
+    const valores = [
+      '2027-08-15 10:00:00', '2027-08-00 10:00:00', '2027-00-10 10:00:00', '0000-00-00 00:00:00',
+      '2027-00-00 23:59:59', '2024-02-29 00:00:00',
+    ]; // prettier-ignore
+    const php = consultarDocumentosPhp<[string, string][]>([{ tipo: 'formatarData', valores }])[0] ?? [];
+    expect(php).toHaveLength(valores.length);
+    for (const [i, v] of valores.entries()) expect(dataBr(v), v).toBe(php[i]![0]);
+    expect(valores.map(dataBr).slice(0, 4)).toEqual(['15/08/2027', '31/07/2027', '10/12/2026', '30/11/-0001']);
   });
 });
 

@@ -30,7 +30,85 @@ describe('serializarErro (log sem os dados da consulta)', () => {
     expect(s.type).toBe('DrizzleQueryError');
     expect(s.query).toBe('insert into `users` (`username`, `email`) values (?, ?)');
     expect(s.cause).toMatchObject({ code: 'ER_DUP_ENTRY', errno: 1062, sqlState: '23000' });
-    expect(s.cause!.message).toBe("Duplicate entry '?' for key '?'");
+    expect(s.cause!.message).toBe("Duplicate entry '?' for key 'uq_users_username'");
+  });
+
+  // v3-lgpd_logs-01: o MariaDB não escapa o apóstrofo do valor na mensagem do
+  // ER_DUP_ENTRY, e a expressão de literais casava só "'D'" — o resto do valor
+  // (com o CPF) ia para cause.message e para o cabeçalho de cause.stack.
+  it.each([
+    ["D'Ávila 000.000.001-91 X", 'uk_doc_cat_name'],
+    ["Sant'Ana MARCAV3X 000.000.002-72 Bruno Fictício", 'uk_doc_cat_name'],
+    ["o.d'avila.MARCAS1@exemplo.invalid", 'uq_users_email'],
+    ["Joana d'Arc 000.000.010-82", 'uq_users_username'],
+    ["Bar\\ra 000.000.012-44 fim\\", 'uk_doc_cat_name'],
+    ["valor' for key 'falsa' 000.000.013-25", 'uk_doc_cat_name'],
+    ["várias\nlinhas 000.000.014-06\n'", 'uk_doc_cat_name'],
+  ])('ER_DUP_ENTRY com o valor %j: nada do valor na mensagem nem no stack; a chave fica', (valor, chave) => {
+    const msg = `Duplicate entry '${valor}' for key '${chave}'`;
+    const causa = Object.assign(new Error(msg), {
+      code: 'ER_DUP_ENTRY',
+      errno: 1062,
+      sqlState: '23000',
+      sqlMessage: msg,
+      sql: `INSERT INTO t (name) VALUES ('${valor}')`,
+    });
+    const erro = new DrizzleQueryError('insert into `t` (`name`) values (?)', [valor], causa);
+    const s = serializarErro(erro);
+    const texto = JSON.stringify(s);
+    // Cada pedaço do valor com 3 letras ou mais, menos as palavras do próprio texto fixo.
+    const fixas = new Set(['for', 'key', 'falsa', 'uk_doc_cat_name']);
+    for (const pedaco of valor.split(/['\s\\]+/).filter((p) => p.length >= 3 && !fixas.has(p))) {
+      expect(texto, pedaco).not.toContain(pedaco);
+    }
+    expect(texto).not.toContain('falsa');
+    expect(s.cause!.message).toBe(`Duplicate entry '?' for key '${chave}'`);
+    expect(s.cause!.stack.split('\n')[0]).toBe(`Error: Duplicate entry '?' for key '${chave}'`);
+    expect(s.cause).toMatchObject({ code: 'ER_DUP_ENTRY', errno: 1062, sqlState: '23000' });
+  });
+
+  it('erro do mysql2 pela API de promessas (o Error nasce vazio e a mensagem chega depois): stack sem o valor', () => {
+    const local = new Error();
+    const msg = "Duplicate entry 'Sant'Ana 000.000.015-97' for key 'uk_doc_cat_name'";
+    Object.assign(local, { message: msg, code: 'ER_DUP_ENTRY', errno: 1062, sqlState: '23000', sqlMessage: msg });
+    const s = serializarErro(local);
+    expect(JSON.stringify(s)).not.toContain('000.000.015-97');
+    expect(JSON.stringify(s)).not.toContain('Ana');
+    expect(s.stack.split('\n')[0]).toBe("Error: Duplicate entry '?' for key 'uk_doc_cat_name'");
+  });
+
+  it('outros erros do servidor do banco: texto fixo por código, nunca o texto que veio do servidor', () => {
+    const datahora = Object.assign(
+      new Error("Incorrect datetime value: 'x' 000.000.011-63' for column `t`.`d` at row 1"),
+      { code: 'ER_TRUNCATED_WRONG_VALUE', errno: 1292, sqlState: '22007', sqlMessage: 'x' },
+    );
+    const s1 = serializarErro(datahora);
+    expect(s1.message).toBe('ER_TRUNCATED_WRONG_VALUE: texto do banco omitido no log');
+    expect(JSON.stringify(s1)).not.toContain('000.000.011-63');
+    const espera = Object.assign(new Error('Lock wait timeout exceeded; try restarting transaction'), {
+      code: 'ER_LOCK_WAIT_TIMEOUT',
+      errno: 1205,
+      sqlState: 'HY000',
+    });
+    expect(serializarErro(espera).message).toBe('Lock wait timeout exceeded; try restarting transaction');
+    const semCodigo = Object.assign(new Error("Erro 'D'Ávila 000.000.016-78'"), { errno: 9999, sqlState: 'HY000' });
+    expect(serializarErro(semCodigo).message).toBe('errno 9999: texto do banco omitido no log');
+  });
+
+  it('erro de sistema com errno (arquivo, conexão): a linha só até o primeiro apóstrofo', () => {
+    const arquivo = Object.assign(new Error("ENOENT: no such file or directory, open '/x/D'Ávila 000.000.017-59.pdf'"), {
+      code: 'ENOENT',
+      errno: -2,
+      syscall: 'open',
+    });
+    const s = serializarErro(arquivo);
+    expect(s.message).toBe("ENOENT: no such file or directory, open '?'");
+    expect(JSON.stringify(s)).not.toContain('000.000.017-59');
+    const conexao = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:3306'), {
+      code: 'ECONNREFUSED',
+      errno: -111,
+    });
+    expect(serializarErro(conexao).message).toBe('connect ECONNREFUSED 127.0.0.1:3306');
   });
 
   // seg2-01: o Array.toString dos params não tem aspas, e um valor com quebra

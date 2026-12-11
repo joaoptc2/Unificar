@@ -455,9 +455,17 @@ function Detalhe({ dados }: { dados: Documentos.DetalheDocumento }) {
                       onClick={() => setHistoricoAberto((v) => !v)}
                     >
                       <i className="bi bi-clock-history me-1" aria-hidden="true" />
-                      Histórico de ciências anteriores ({anteriores.length} ciclo(s))
+                      Histórico de ciências anteriores ({ciencia!.ciclosAnterioresTotal} ciclo(s))
                     </button>
                     <div className="mt-2" id={idHistorico} hidden={!historicoAberto}>
+                      {ciencia!.confirmacoesAnterioresTotal > Documentos.LIMITE_CIENCIAS_ANTERIORES_NA_TELA && (
+                        // v3-carga_pdf-04 (X22): o PHP lista todas; aqui, só as mais recentes.
+                        <p className="small text-muted mb-2" data-testid="ciencias-cortadas">
+                          <i className="bi bi-info-circle me-1" aria-hidden="true" />
+                          Mostrando as {Documentos.LIMITE_CIENCIAS_ANTERIORES_NA_TELA} confirmações mais recentes
+                          de {ciencia!.confirmacoesAnterioresTotal}.
+                        </p>
+                      )}
                       {anteriores.map((ciclo) => (
                         <div className="border rounded p-2 mb-2" key={ciclo.ciclo}>
                           <div className="small fw-semibold mb-1">

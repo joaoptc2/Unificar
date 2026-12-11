@@ -20,9 +20,6 @@ import { docDocumentCategories, docDocumentVersions, docDocuments, type Db } fro
 import {
   HtmlPesadoDemais,
   configDoEditor,
-  estilosParaPdf,
-  montarPapel,
-  renderizarPapel,
   scriptPromover,
   trimPhp,
 } from '@unificar/documentos';
@@ -45,13 +42,18 @@ import {
   liberarNoFim,
   type Liberar,
 } from '../../nucleo/documentos/carga';
-import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
 import { acharLayout, layoutsAtivosDoEditor, type LayoutDoEditor } from '../../nucleo/documentos/layouts';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
-import { bytesForaDasImagens, conferirImagens } from '../../nucleo/documentos/pdf/imagens';
-import { reservarCarga } from '../intranet/papel';
+import { bytesForaDasImagens } from '../../nucleo/documentos/pdf/imagens';
 import {
+  imagensCertasNoPapel,
+  montarPapelDoPdf,
+  tamanhosDasImagens,
+} from '../../nucleo/documentos/pdf/papelDoPdf';
+import { bytesDoLayout, papelDaTela, reservarCarga } from '../intranet/papel';
+import {
+  EnvioInterrompido,
   PedidoRecusado,
   apagarSemErro,
   contarBytesDoPedido,
@@ -79,7 +81,14 @@ import {
 } from './consultas';
 import { arquivoCsv, carimboSaoPaulo } from './csv';
 import { acharSetorAtivo, escopoDe, setorEmFoco, setorPermitido, setoresOferecidos } from './escopo';
-import { Recusa, conteudoSanitizado, opcoesDoPapel, pedeImpressao, resolverPapel } from './papel';
+import {
+  Recusa,
+  conteudoSanitizado,
+  opcoesDoPapel,
+  pedeImpressao,
+  resolverPapel,
+  type PapelDoDocumento,
+} from './papel';
 import {
   ajustarParaEdicao,
   coletarFormulario,
@@ -119,9 +128,6 @@ const erros = {
   503: ErroApi,
 } as const;
 
-/** CSP do <meta> do PDF: só data: em imagens e fontes, sem script (piloto, §5.2). */
-const CSP_DO_PDF = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
-
 /** Campos de texto aceitos no multipart da gravação (o resto é ignorado, como campos a mais no POST do PHP). */
 const CAMPOS_DO_FORMULARIO = new Set(Object.keys(D.CamposDocumento.shape));
 
@@ -139,6 +145,8 @@ function pode(req: FastifyRequest, chave: string): Promise<boolean> {
 }
 
 function recusar(reply: FastifyReply, e: unknown): FastifyReply {
+  // v3-lgpd_logs-02: o cliente desistiu do envio; nada de stack nem nível error.
+  if (e instanceof EnvioInterrompido) reply.request.log.info('envio interrompido pelo cliente');
   if (e instanceof Recusa || e instanceof PedidoRecusado) {
     return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
   }
@@ -231,15 +239,16 @@ function disposicaoDoPdf(titulo: string, versao: number): string {
   return `attachment; filename="${ascii}.pdf"; filename*=UTF-8''${utf8}.pdf`;
 }
 
-/** Elementos (tags de abertura) do papel: a medida do trabalho do Chromium (pdf2-01). */
-function contarElementos(html: string): number {
-  let n = 0;
-  for (let i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i + 1)) {
-    const c = html.charCodeAt(i + 1);
-    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) n++;
-  }
-  return n;
+/**
+ * Tudo o que está gravado e entra no papel: o conteúdo, a capa e as partes
+ * dos layouts das páginas e da capa (v3-carga_pdf-03) — a reserva de
+ * documento grande e o primeiro teto do PDF, antes de ler ou sanitizar.
+ */
+function bytesGravadosDoPapel(p: PapelDoDocumento): number {
+  const capa = p.capaLayout && p.capaLayout.id !== p.layout.id ? p.capaLayout : null;
+  return p.conteudo.bytes + p.capa.bytes + bytesDoLayout(p.layout) + bytesDoLayout(capa);
 }
+
 
 export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
   const { config } = app.deps;
@@ -681,7 +690,20 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         if (e instanceof Recusa) reply.header('connection', 'close');
         throw e;
       }
+      // v3-telas_fidelidade-01: a pessoa saiu (Cancelar, Voltar, fechar a
+      // aba) enquanto esperava a vaga — o corpo já estava no buffer e, sem
+      // isto, a gravação seguia e criava a versão que ela cancelou.
+      if (clienteSaiu(reply)) throw new EnvioInterrompido();
     };
+  }
+
+  /**
+   * A conexão de quem pediu fechou (o socket, não o corpo: o IncomingMessage
+   * se destrói sozinho ao terminar de ler). Atrás do Nginx, o cancelamento
+   * do navegador fecha a conexão com o Node.
+   */
+  function clienteSaiu(reply: FastifyReply): boolean {
+    return reply.raw.destroyed;
   }
 
   type Gravacao =
@@ -808,6 +830,11 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       }
       if (g.tipo === 'erros') return responderErros(reply, g);
       const { dados: d, arquivo } = g;
+      // v3-telas_fidelidade-01: quem cancelou o envio não ganha um documento novo.
+      if (clienteSaiu(reply)) {
+        await apagarSemErro(arquivo?.caminho);
+        return recusar(reply, new EnvioInterrompido());
+      }
       const hospital = ctx.sessao.hospitalId;
       let id: number;
       try {
@@ -887,6 +914,13 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       }
       if (g.tipo === 'erros') return responderErros(reply, g);
       const { dados: d, arquivo, notas } = g;
+      // v3-telas_fidelidade-01: quem cancelou a edição (saiu da tela enquanto
+      // o pedido esperava a vaga de documento grande) não ganha versão nova
+      // nem as confirmações de leitura zeradas.
+      if (clienteSaiu(reply)) {
+        await apagarSemErro(arquivo?.caminho);
+        return recusar(reply, new EnvioInterrompido());
+      }
       const hospital = ctx.sessao.hospitalId;
       let r: { versao: number; novaVersao: boolean } | null;
       try {
@@ -998,29 +1032,31 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       const doc = await documentoNoEscopo(req, req.params.id);
       if (!doc) return naoEncontrado(reply);
       const eu = autenticado(req).usuario.id;
-      const [versoes, versoesTotal, eventos, confirmacoes, layout, capa] = await Promise.all([
+      const ciclo = Math.max(1, doc.ackCycle);
+      const [versoes, versoesTotal, eventos, ciencias, layout, capa] = await Promise.all([
         versoesDoDocumento(db, doc.id),
         totalDeVersoes(db, doc.id),
         linhaDoTempo(db, doc.id),
-        doc.isControlled ? confirmacoesDoDocumento(db, doc.id) : Promise.resolve([]),
+        doc.isControlled ? confirmacoesDoDocumento(db, doc.id, ciclo) : Promise.resolve(null),
         doc.source === 'editor' && doc.layoutId ? acharLayout(db, doc.layoutId) : Promise.resolve(null),
         doc.source === 'editor' && doc.coverLayoutId
           ? acharLayout(db, doc.coverLayoutId)
           : Promise.resolve(null),
       ]);
       const hoje = hojeSaoPaulo();
-      const ciclo = Math.max(1, doc.ackCycle);
-      const confirmacao = (c: (typeof confirmacoes)[number], comStatus: boolean) => ({
+      type Confirmacao = NonNullable<typeof ciencias>['doCiclo'][number];
+      const confirmacao = (c: Confirmacao, comStatus: boolean) => ({
         usuario: c.usuario,
         em: c.em,
         versao: c.versao,
         status: comStatus ? c.status : null,
       });
+      // v3-carga_pdf-04 (X22): as anteriores já vêm cortadas e em ordem de ciclo;
+      // o agrupamento é linear (antes, um find por confirmação).
       const anteriores: { ciclo: number; confirmacoes: ReturnType<typeof confirmacao>[] }[] = [];
-      for (const c of confirmacoes) {
-        if (c.ciclo === ciclo) continue;
-        let grupo = anteriores.find((g) => g.ciclo === c.ciclo);
-        if (!grupo) anteriores.push((grupo = { ciclo: c.ciclo, confirmacoes: [] }));
+      for (const c of ciencias?.anteriores ?? []) {
+        let grupo = anteriores.at(-1);
+        if (grupo?.ciclo !== c.ciclo) anteriores.push((grupo = { ciclo: c.ciclo, confirmacoes: [] }));
         grupo.confirmacoes.push(confirmacao(c, true));
       }
       return {
@@ -1064,12 +1100,14 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
           cicloCiencia: ciclo,
           cienciaRedefinidaEm: doc.ackResetAt,
         },
-        ciencia: doc.isControlled
+        ciencia: ciencias
           ? {
               ciclo,
-              confirmacoes: confirmacoes.filter((c) => c.ciclo === ciclo).map((c) => confirmacao(c, false)),
-              euConfirmei: confirmacoes.some((c) => c.ciclo === ciclo && c.usuarioId === eu),
+              confirmacoes: ciencias.doCiclo.map((c) => confirmacao(c, false)),
+              euConfirmei: ciencias.doCiclo.some((c) => c.usuarioId === eu),
               ciclosAnteriores: anteriores,
+              ciclosAnterioresTotal: ciencias.ciclosAnterioresTotal,
+              confirmacoesAnterioresTotal: ciencias.confirmacoesAnterioresTotal,
             }
           : null,
         linhaDoTempo: eventos.map((e) => ({
@@ -1294,11 +1332,14 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         if (pedeImpressao(req.query.imprimir) && (await pode(req, 'documents.export'))) {
           await auditar(req, 'document_printed', `id=${p.doc.id}, version=${p.versao}`);
         }
-        await reservarCarga(req, reply, `pessoa:${ctx.usuario.id}`, p.conteudo.bytes + p.capa.bytes);
+        // v3-carga_pdf-03: o que está gravado com as partes dos layouts (o cabeçalho pode ter 16 MB).
+        const chave = `pessoa:${ctx.usuario.id}`;
+        const reservado = await reservarCarga(req, reply, chave, bytesGravadosDoPapel(p));
         const opcoes = await opcoesDoPapel(req, p);
         const nonce = novoNonce();
         const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, { nonce });
-        return enviarPapel(reply, config, renderizarPapel(opcoes, amb), nonce);
+        // v3-carga_pdf-01: medido antes de montar, com as variáveis do layout.
+        return enviarPapel(reply, config, await papelDaTela(req, reply, chave, opcoes, amb, reservado), nonce);
       } catch (e) {
         return recusar(reply, e);
       }
@@ -1339,10 +1380,16 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
             titulo = p.doc.title;
             versao = p.versao;
             documento = p.doc.id;
-            // carga2-02: o papel inteiro (com as imagens do texto e da capa)
-            // pelo tamanho gravado, antes de ler: acima do teto de um papel
-            // → 422; sem lugar na soma dos que estão sendo montados → 503.
-            const reserva = carga.reservarMontagemDePdf(p.conteudo.bytes + p.capa.bytes);
+            // carga2-02 + v3-carga_pdf-02/03: o papel pelo que está gravado
+            // (texto, capa e as partes dos layouts) e as imagens dos layouts
+            // pelo tamanho do arquivo, vezes o que o papel as repete — antes
+            // de ler ou sanitizar: acima do teto de um papel → 422; sem lugar
+            // na soma dos que estão sendo montados → 503.
+            const tamanhos = await tamanhosDasImagens(config, [p.layout, p.capaLayout]);
+            const capaPossivel = p.capa.bytes > 0 || p.capaLayout !== null;
+            const previsto =
+              bytesGravadosDoPapel(p) + imagensCertasNoPapel(p.layout, p.capaLayout, capaPossivel, tamanhos);
+            const reserva = carga.reservarMontagemDePdf(previsto);
             if (reserva === 'grande' || reserva === 'ocupado') throw new ErroPdf(reserva);
             soltarMontagem = reserva;
             // pdf2-03: documento grande ainda não sanitizado — mede o texto cru antes.
@@ -1357,36 +1404,29 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
               }
             }
             const opcoes = await opcoesDoPapel(req, p);
-            // As imagens do layout vão embutidas: o Chromium do PDF não tem rede.
-            const caminhos = new Set<string>();
-            for (const l of [p.layout, opcoes.capa?.layout]) {
-              for (const c of [l?.logoPath, l?.backgroundPath, l?.coverBackgroundPath])
-                if (c) caminhos.add(c);
-            }
-            const embutidas = new Map<string, string>();
-            await Promise.all(
-              [...caminhos].map(async (c) => embutidas.set(c, await dataUriDoUpload(config, c))),
-            );
-            const amb = await ambienteDoPapel(app.deps, ctx.sessao.hospitalId, {
-              cspMeta: CSP_DO_PDF,
-              urlDe: (c) => embutidas.get(c) ?? '',
+            // v3-carga_pdf-01/02/05: medido com as variáveis antes de ler as
+            // imagens e de montar; montado e conferido cedendo o laço.
+            const papel = await montarPapelDoPdf({
+              deps: app.deps,
+              carga,
+              hospitalId: ctx.sessao.hospitalId,
+              opcoes,
+              tamanhos,
+              reservado: previsto,
+              aoReservar: (extra) => {
+                const antes = soltarMontagem;
+                soltarMontagem = () => {
+                  antes();
+                  extra();
+                };
+              },
             });
-            const montado = montarPapel(opcoes, amb);
-            const html = estilosParaPdf(montado.html);
-            const { bytesFora } = conferirImagens(html, {
-              megapixelsPorImagem: config.PDF_IMAGEM_MAX_MP,
-              megapixelsNoTotal: config.PDF_IMAGENS_MAX_MP,
-            });
-            if (bytesFora > limiteDoTexto) throw new ErroPdf('grande');
-            if (contarElementos(html) > config.PDF_ELEMENTOS_MAX) throw new ErroPdf('grande');
-            // carga2-02: de novo com o papel montado (as imagens do layout entram aqui).
-            if (!carga.papelDePdfCabe(html)) throw new ErroPdf('grande');
             return {
-              html,
-              promover: scriptPromover(montado.geometria),
+              html: papel.html,
+              promover: scriptPromover(papel.geometria),
               titulo: p.doc.title,
-              criador: amb.org,
-              pagina: { larguraMm: montado.geometria.w, alturaMm: montado.geometria.h },
+              criador: papel.org,
+              pagina: { larguraMm: papel.geometria.w, alturaMm: papel.geometria.h },
             };
           },
           { chave: `pessoa:${ctx.usuario.id}` },

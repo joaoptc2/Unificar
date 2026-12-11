@@ -78,6 +78,14 @@ export const MENSAGENS_INTRANET = {
   pdfIndisponivel: 'Não foi possível gerar o PDF agora. Use "Salvar em PDF / Imprimir".',
   /** Novo: documento grande com as vagas (ou o teto da pessoa) tomadas — 503 com Retry-After. */
   documentoOcupado: 'Muitos documentos grandes sendo abertos agora. Tente de novo em alguns segundos.',
+  /**
+   * Novo (v3-carga_pdf-01/03): o papel da tela, medido antes de montar (texto,
+   * capa e as partes do layout com as variáveis trocadas), passa de
+   * PAPEL_MAX_MB — 422, antes de montar. No PHP, erro 500 de memória.
+   */
+  papelGrandeDemais:
+    'Este documento ficou grande demais para ser aberto aqui (texto, capa, imagens e layout somados). ' +
+    'Reduza as imagens ou divida o documento.',
 } as const;
 
 /** "52,5" — milímetros com vírgula, até uma casa. */

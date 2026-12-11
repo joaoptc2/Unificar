@@ -10,7 +10,7 @@
  * do processo inteiro. Mesmos filtros, mesma ordem (com desempate pelo id) e
  * o mesmo resultado na tela.
  */
-import { and, asc, desc, eq, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, like, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias, type MySqlColumn } from 'drizzle-orm/mysql-core';
 import type { FastifyRequest } from 'fastify';
 import {
@@ -26,7 +26,13 @@ import { Documentos } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { escopoDe, filtroDeSetor, setorPermitido } from './escopo';
 
-const { DIAS_JANELA_VENCENDO, LIMITE_LINHA_DO_TEMPO, LIMITE_NOTA_DA_VERSAO, LIMITE_VERSOES_NA_TELA } =
+const {
+  DIAS_JANELA_VENCENDO,
+  LIMITE_CIENCIAS_ANTERIORES_NA_TELA,
+  LIMITE_LINHA_DO_TEMPO,
+  LIMITE_NOTA_DA_VERSAO,
+  LIMITE_VERSOES_NA_TELA,
+} =
   Documentos;
 
 const d = docDocuments;
@@ -307,27 +313,58 @@ export function linhaDoTempo(db: Db, id: number) {
 }
 
 /**
- * document_acknowledgment_history(): todas as confirmações, do ciclo mais
- * recente para o mais antigo e, em cada um, da mais recente para a mais
- * antiga — sem o e-mail que o PHP também consulta e a tela não mostra.
- * Duas confirmações no mesmo segundo (acknowledged_at é DATETIME) empatam:
- * o PHP não define o desempate (sai na ordem que o plano do MariaDB der);
- * aqui o desempate é pelo id, na ordem em que foram dadas, a mesma que o
- * PHP mostrou na interoperação (X13).
+ * document_acknowledgment_history(): as confirmações, do ciclo mais recente
+ * para o mais antigo e, em cada um, da mais recente para a mais antiga — sem
+ * o e-mail que o PHP também consulta e a tela não mostra. Duas confirmações
+ * no mesmo segundo (acknowledged_at é DATETIME) empatam: o PHP não define o
+ * desempate (sai na ordem que o plano do MariaDB der); aqui o desempate é
+ * pelo id, na ordem em que foram dadas, a mesma que o PHP mostrou na
+ * interoperação (X13).
+ *
+ * v3-carga_pdf-04 (X22): o ciclo corrente vem inteiro (uma confirmação por
+ * pessoa, no máximo — uk_doc_ack_cycle); dos ciclos anteriores, só as
+ * LIMITE_CIENCIAS_ANTERIORES_NA_TELA mais recentes, com os totais. O PHP
+ * lista todas: 150 000 confirmações davam 15 MB de resposta e 1,7 s de laço
+ * de eventos parado em cada abertura.
  */
-export function confirmacoesDoDocumento(db: Db, id: number) {
+export async function confirmacoesDoDocumento(db: Db, id: number, cicloCorrente: number) {
   const a = docDocumentAcknowledgments;
-  return db
-    .select({
-      ciclo: a.cycle,
-      usuarioId: a.userId,
-      em: a.acknowledgedAt,
-      versao: a.documentVersion,
-      status: a.documentStatus,
-      usuario: users.name,
-    })
-    .from(a)
-    .innerJoin(users, eq(users.id, a.userId))
-    .where(eq(a.documentId, id))
-    .orderBy(desc(a.cycle), desc(a.acknowledgedAt), asc(a.id));
+  const colunas = {
+    ciclo: a.cycle,
+    usuarioId: a.userId,
+    em: a.acknowledgedAt,
+    versao: a.documentVersion,
+    status: a.documentStatus,
+    usuario: users.name,
+  };
+  const ordem = [desc(a.cycle), desc(a.acknowledgedAt), asc(a.id)] as const;
+  const [doCiclo, anteriores, [totais]] = await Promise.all([
+    db
+      .select(colunas)
+      .from(a)
+      .innerJoin(users, eq(users.id, a.userId))
+      .where(and(eq(a.documentId, id), eq(a.cycle, cicloCorrente)))
+      .orderBy(...ordem),
+    db
+      .select(colunas)
+      .from(a)
+      .innerJoin(users, eq(users.id, a.userId))
+      .where(and(eq(a.documentId, id), ne(a.cycle, cicloCorrente)))
+      .orderBy(...ordem)
+      .limit(LIMITE_CIENCIAS_ANTERIORES_NA_TELA),
+    db
+      .select({
+        confirmacoes: sql<number>`COUNT(*)`.mapWith(Number),
+        ciclos: sql<number>`COUNT(DISTINCT ${a.cycle})`.mapWith(Number),
+      })
+      .from(a)
+      .innerJoin(users, eq(users.id, a.userId))
+      .where(and(eq(a.documentId, id), ne(a.cycle, cicloCorrente))),
+  ]);
+  return {
+    doCiclo,
+    anteriores,
+    confirmacoesAnterioresTotal: totais?.confirmacoes ?? 0,
+    ciclosAnterioresTotal: totais?.ciclos ?? 0,
+  };
 }

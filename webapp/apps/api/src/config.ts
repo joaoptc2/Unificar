@@ -152,8 +152,11 @@ const EsquemaAmbiente = z
      * carga2-02: soma dos papéis em montagem para PDF ao mesmo tempo (dois
      * PDFs de 12 MB juntos pesam como um de 24 MB). Não cabe → 503
      * pdf_ocupado com Retry-After. Nunca menor que PDF_PAPEL_MAX_MB.
+     * v3-carga_pdf-05: 12, não 16 — duas montagens de 7,7 MB de fotos ao mesmo
+     * tempo (cabiam nos 16) levaram o processo a 541 MB de RSS; com 12, ou uma
+     * montagem grande ou duas de até 6 MB.
      */
-    PDF_MONTAGEM_MAX_MB: z.coerce.number().positive().default(16),
+    PDF_MONTAGEM_MAX_MB: z.coerce.number().positive().default(12),
     /**
      * carga2-05: soma dos PDFs prontos que ainda não saíram pelo socket
      * (cliente lento). No teto, o PDF novo recebe 503 pdf_ocupado com
@@ -172,6 +175,21 @@ const EsquemaAmbiente = z
     PAPEL_PESADOS_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
     /** Documentos grandes abertos ao mesmo tempo por pessoa (por IP, na cópia pública). */
     PAPEL_PESADOS_POR_PESSOA: z.coerce.number().int().min(1).max(64).default(2),
+    /**
+     * v3-carga_pdf-01/03: o papel da TELA (impressão, versão, cópia pública,
+     * pré-visualização de layout) medido antes de montar — o texto, a capa, o
+     * cabeçalho, o rodapé e o modelo de capa do layout, com as variáveis
+     * trocadas. Acima → 422 papel_grande. Antes não havia teto: uma capa de
+     * 1 MB de "{{titulo}}" dava um papel de 156 MB e dois pedidos derrubavam
+     * o processo; um cabeçalho de 9 MB não contava como documento grande.
+     */
+    PAPEL_MAX_MB: z.coerce.number().positive().default(32),
+    /**
+     * v3-carga_pdf-03: soma dos papéis grandes da tela em montagem ou à espera
+     * de cliente lento. Não cabe → 503 com Retry-After. Nunca menor que
+     * PAPEL_MAX_MB.
+     */
+    PAPEL_MONTAGEM_MAX_MB: z.coerce.number().positive().default(64),
     /** Teto próprio, menor, da página da cópia pública (por IP e por minuto). */
     RATE_LIMIT_PAPEL_PUBLICO_PER_MIN: z.coerce.number().int().positive().default(60),
 
@@ -222,6 +240,13 @@ const EsquemaAmbiente = z
         code: 'custom',
         path: ['PDF_MONTAGEM_MAX_MB'],
         message: 'a soma em montagem não pode ser menor que o teto de um papel (PDF_PAPEL_MAX_MB)',
+      });
+    }
+    if (v.PAPEL_MONTAGEM_MAX_MB < v.PAPEL_MAX_MB) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAPEL_MONTAGEM_MAX_MB'],
+        message: 'a soma em montagem não pode ser menor que o teto de um papel (PAPEL_MAX_MB)',
       });
     }
     try {
