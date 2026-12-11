@@ -689,7 +689,7 @@ function Detalhe({ dados }: { dados: Documentos.DetalheDocumento }) {
               <i className="bi bi-clock-history me-1" aria-hidden="true" />
               Versão v{d.versaoAtual}
             </div>
-            {dados.versoes.length === 0 && (
+            {dados.versoesTotal === 0 && (
               <div className="card-body small text-muted">
                 <i className="bi bi-info-circle me-1" aria-hidden="true" />
                 Ao editar, a versão anterior é salva automaticamente.
@@ -706,9 +706,16 @@ function Detalhe({ dados }: { dados: Documentos.DetalheDocumento }) {
               <i className="bi bi-clock-history me-1" aria-hidden="true" />
               Histórico de versões
             </span>
-            <span className="badge bg-secondary">{dados.versoes.length} versões anteriores</span>
+            <span className="badge bg-secondary">{dados.versoesTotal} versões anteriores</span>
           </div>
           <div className="card-body p-0">
+            {dados.versoesTotal > dados.versoes.length && (
+              // carga2-01 (X21): o PHP lista todas; aqui, só as mais recentes.
+              <p className="small text-muted px-3 pt-2 mb-1" data-testid="versoes-cortadas">
+                <i className="bi bi-info-circle me-1" aria-hidden="true" />
+                Mostrando as {dados.versoes.length} versões mais recentes de {dados.versoesTotal}.
+              </p>
+            )}
             <div className="table-responsive">
               <table className="table table-sm table-hover mb-0 tabela-empilhada">
                 <caption className="visually-hidden">Histórico de versões</caption>

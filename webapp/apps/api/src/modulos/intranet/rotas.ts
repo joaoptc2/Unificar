@@ -52,7 +52,7 @@ import {
   type LayoutDoEditor,
 } from '../../nucleo/documentos/layouts';
 import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
-import { layoutComPartesSanitizadas } from '../../nucleo/documentos/carga';
+import { layoutComPartesSanitizadas, liberarNaEntrega, type Liberar } from '../../nucleo/documentos/carga';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
 import { ErroPdf } from '../../nucleo/documentos/pdf/erros';
 import { bytesForaDasImagens, conferirImagens } from '../../nucleo/documentos/pdf/imagens';
@@ -644,11 +644,17 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
       const ctx = autenticado(req);
       // seg-04: no máximo PDF_POR_PESSOA pedidos em andamento por pessoa
       // (gerando ou na fila) — uma pessoa não ocupa sozinha a fila de todos.
-      const daPessoa = app.cargaDocumentos.pdfPorPessoa.tentar(`pessoa:${ctx.usuario.id}`);
+      const carga = app.cargaDocumentos;
+      const daPessoa = carga.pdfPorPessoa.tentar(`pessoa:${ctx.usuario.id}`);
+      // Solta a reserva da montagem (carga2-02); trocada quando há reserva.
+      let soltarMontagem: Liberar = () => undefined;
       try {
         if (!daPessoa) throw new ErroPdf('ocupado');
         // Fila cheia: recusa antes de ler o documento e montar o papel.
         if (app.motorPdf.lotado()) throw new ErroPdf('ocupado');
+        // carga2-05 (o mesmo teto do PDF dos Documentos): PDFs prontos demais
+        // esperando clientes lentos.
+        if (carga.pdfEntrega.lotado()) throw new ErroPdf('ocupado');
         let titulo = '';
         let versao = 0;
         let documento = 0;
@@ -659,12 +665,17 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
             const p = await resolverPapel(req, req.params.id, 'imprimir', req.query.v);
             ({ titulo, versao } = p);
             documento = p.doc.id;
+            // carga2-02: o papel inteiro (com as imagens embutidas) pelo
+            // tamanho gravado, antes de ler — o processo é de todos.
+            const reserva = carga.reservarMontagemDePdf(p.conteudo.bytes + p.capa.bytes);
+            if (reserva === 'grande' || reserva === 'ocupado') throw new ErroPdf(reserva);
+            soltarMontagem = reserva;
             // pdf2-03: documento grande cuja versão ainda não foi sanitizada —
             // mede o texto cru fora das imagens ANTES de sanitizar e montar o
             // papel. Sem isto, cada 422 pdf_grande de uma versão de 15 MB
             // parava o laço de eventos por 1,7–3,5 s (sanitização inteira
             // jogada fora), e alternar versões refazia tudo a cada pedido.
-            const { cache } = app.cargaDocumentos;
+            const { cache } = carga;
             if (p.conteudo.bytes + p.capa.bytes > limiteDoTexto && !cache.tem(p.conteudo.chave)) {
               const [conteudo, capa] = await Promise.all([
                 p.conteudo.bytes > 0 ? p.conteudo.ler() : '',
@@ -704,6 +715,8 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
             if (bytesFora > limiteDoTexto) throw new ErroPdf('grande');
             // pdf2-01: e pela estrutura — o custo do Chromium é por elemento.
             if (contarElementos(html) > config.PDF_ELEMENTOS_MAX) throw new ErroPdf('grande');
+            // carga2-02: de novo com o papel montado (as imagens do layout entram aqui).
+            if (!carga.papelDePdfCabe(html)) throw new ErroPdf('grande');
             return {
               html,
               promover: scriptPromover(geometria),
@@ -714,12 +727,15 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
           },
           { chave: `pessoa:${ctx.usuario.id}` },
         );
+        soltarMontagem();
+        // carga2-05: o PDF pronto conta no teto do processo até sair pelo socket.
+        liberarNaEntrega(reply.raw, carga.pdfEntrega.somar(r.pdf.byteLength));
         // Log de operação: sem o título (pode ter dado pessoal).
         req.log.info({ documento, paginas: r.paginas, bytes: r.pdf.length, ms: r.ms }, 'pdf gerado');
         return reply
           .type('application/pdf')
           .header('content-disposition', disposicaoDoPdf(titulo, versao))
-          .send(Buffer.from(r.pdf));
+          .send(Buffer.from(r.pdf.buffer, r.pdf.byteOffset, r.pdf.byteLength));
       } catch (e) {
         if (e instanceof ErroPdf) {
           if (e.motivo === 'ocupado') {
@@ -733,6 +749,7 @@ export const rotasDaIntranet: FastifyPluginAsyncZod = async (app) => {
         }
         return responderRecusa(reply, e);
       } finally {
+        soltarMontagem();
         daPessoa?.();
       }
     },

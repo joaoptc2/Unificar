@@ -75,6 +75,11 @@ foreach ($entrada['consultas'] as $c) {
             $saida[] = array_map(static fn (array $p) => Core\Datas::somarMeses((string) $p[0], (int) $p[1]), (array) $c['pares']);
             break;
 
+        // format_date() e format_datetime() das telas e do CSV (fid-09).
+        case 'formatarData':
+            $saida[] = array_map(static fn ($v) => [format_date($v), format_datetime($v)], (array) $c['valores']);
+            break;
+
         case 'diasAte':
             $saida[] = array_map(static fn ($v) => days_until((string) $v), (array) $c['valores']);
             break;

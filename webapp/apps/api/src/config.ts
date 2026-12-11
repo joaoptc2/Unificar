@@ -138,6 +138,28 @@ const EsquemaAmbiente = z
      * sobra uma vaga para os outros (seg-09/pdf2-02).
      */
     PDF_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),
+    /**
+     * carga2-02: o papel INTEIRO de um PDF — texto, capa e as imagens data:
+     * do conteúdo, da capa e do layout. PDF_HTML_MAX_MB só mede o texto fora
+     * das imagens, e o editor embute a foto inteira: um documento com 4 fotos
+     * no texto e 4 na capa (~29 MB) esgotava sozinho o heap de 512 MB e
+     * derrubava o processo (com ~22 MB passava, pico de ~740 MB de RSS).
+     * Acima → 422 pdf_grande, antes de ler o documento (pelo tamanho gravado)
+     * e de novo com o papel montado, antes de abrir o navegador.
+     */
+    PDF_PAPEL_MAX_MB: z.coerce.number().positive().default(12),
+    /**
+     * carga2-02: soma dos papéis em montagem para PDF ao mesmo tempo (dois
+     * PDFs de 12 MB juntos pesam como um de 24 MB). Não cabe → 503
+     * pdf_ocupado com Retry-After. Nunca menor que PDF_PAPEL_MAX_MB.
+     */
+    PDF_MONTAGEM_MAX_MB: z.coerce.number().positive().default(16),
+    /**
+     * carga2-05: soma dos PDFs prontos que ainda não saíram pelo socket
+     * (cliente lento). No teto, o PDF novo recebe 503 pdf_ocupado com
+     * Retry-After, antes de ler o documento — como o CSV e o papel.
+     */
+    PDF_ENTREGA_MAX_MB: z.coerce.number().positive().default(64),
 
     // Páginas pesadas de documento (papel, cópia pública, editor) —
     // nucleo/documentos/carga.ts e docs/piloto-intranet.md, §5.3.
@@ -193,6 +215,13 @@ const EsquemaAmbiente = z
         code: 'custom',
         path: ['PDF_SEM_SANDBOX'],
         message: 'o sandbox do Chromium não pode ser desligado em produção',
+      });
+    }
+    if (v.PDF_MONTAGEM_MAX_MB < v.PDF_PAPEL_MAX_MB) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PDF_MONTAGEM_MAX_MB'],
+        message: 'a soma em montagem não pode ser menor que o teto de um papel (PDF_PAPEL_MAX_MB)',
       });
     }
     try {

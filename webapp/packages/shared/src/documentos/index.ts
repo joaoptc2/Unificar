@@ -11,6 +11,7 @@
  */
 export * from './catalogo';
 export * from './comum';
+export * from './datas';
 export * from './mensagens';
 export * from './listas';
 export * from './formulario';

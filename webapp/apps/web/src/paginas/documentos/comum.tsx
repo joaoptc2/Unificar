@@ -125,17 +125,14 @@ export function ouTraco(v: string | null | undefined): string {
   return vazio(v) ? '—' : (v as string);
 }
 
-/** format_date(): 'AAAA-MM-DD' → dd/mm/aaaa; vazio → "—". */
-export function dataBr(valor: string | null | undefined): string {
-  if (!valor) return '—';
-  return `${valor.slice(8, 10)}/${valor.slice(5, 7)}/${valor.slice(0, 4)}`;
-}
+/**
+ * format_date(): 'AAAA-MM-DD' → dd/mm/aaaa; vazio → "—". Como o strtotime
+ * do PHP, normaliza dia e mês zero (fid-09): 2027-08-00 → 31/07/2027.
+ */
+export const dataBr = Documentos.dataComoPhp;
 
 /** format_datetime(): 'AAAA-MM-DD HH:MM:SS' → dd/mm/aaaa hh:mm; vazio → "—". */
-export function dataHoraBr(valor: string | null | undefined): string {
-  if (!valor) return '—';
-  return `${dataBr(valor)} ${valor.slice(11, 16)}`;
-}
+export const dataHoraBr = Documentos.dataHoraComoPhp;
 
 // ---------------------------------------------------------------------------
 // Selos e ícones (views/documents/index.php, view.php)

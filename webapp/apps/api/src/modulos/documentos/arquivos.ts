@@ -21,8 +21,8 @@
  * caminho em log (LGPD): só o id do documento e o tamanho.
  */
 import { randomBytes, randomInt } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { chmod, link, lstat, mkdir, open, readdir, realpath, stat, unlink } from 'node:fs/promises';
+import { constants as fsConstants, createWriteStream } from 'node:fs';
+import { chmod, copyFile, link, lstat, mkdir, open, readdir, realpath, stat, unlink } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -365,8 +365,21 @@ export async function gravarArquivo(
     try {
       await link(a.temporario, caminho);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST' && tentativa < 5) continue;
-      throw e;
+      const codigo = (e as NodeJS.ErrnoException).code;
+      if (codigo === 'EEXIST' && tentativa < 5) continue;
+      if (codigo !== 'EPERM') throw e;
+      // carga2-03: o temporário mudou de dono no meio do envio (o
+      // unificar-permissoes passou por ele numa publicação) e o
+      // fs.protected_hardlinks recusa o link(). O grupo ainda lê: copia, em
+      // vez de perder o envio com 500. O temporário que sobrar (o Node não
+      // apaga o que não é dele numa pasta com sticky) sai no próximo
+      // unificar-permissoes, que apaga os esquecidos há mais de 2 horas.
+      try {
+        await copyFile(a.temporario, caminho, fsConstants.COPYFILE_EXCL);
+      } catch (e2) {
+        if ((e2 as NodeJS.ErrnoException).code === 'EEXIST' && tentativa < 5) continue;
+        throw e2;
+      }
     }
     await apagarSemErro(a.temporario);
     return {

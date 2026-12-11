@@ -313,6 +313,87 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     expect(Number(env.DOCUMENTOS_CSV_ESPERA_MS)).toBeGreaterThan(0);
     expect(Object.keys(env).filter((k) => /SMTP|MAIL/.test(k))).toEqual([]);
   });
+
+  it('carga2-02/carga2-05: o modelo leva o teto do papel inteiro do PDF, a soma em montagem e a dos PDFs à espera de entrega', () => {
+    const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
+    const papel = Number(env.PDF_PAPEL_MAX_MB);
+    expect(papel).toBeGreaterThan(0);
+    // um papel de ~22 MB de fotos já levava o processo a ~740 MB de pico
+    expect(papel).toBeLessThanOrEqual(16);
+    expect(Number(env.PDF_MONTAGEM_MAX_MB)).toBeGreaterThanOrEqual(papel);
+    expect(Number(env.PDF_ENTREGA_MAX_MB)).toBeGreaterThan(0);
+    // o mesmo no .env.example do desenvolvimento
+    const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
+    for (const k of ['PDF_PAPEL_MAX_MB', 'PDF_MONTAGEM_MAX_MB', 'PDF_ENTREGA_MAX_MB']) {
+      expect(exemplo[k], k).toBe(env[k]);
+    }
+    // e a unit não promete mais que o OOM sempre poupa o Node: depende dos tetos
+    const unit = ler('systemd/unificar-webapp.service');
+    expect(unit).toContain('PDF_ENTREGA_MAX_MB');
+    expect(unit).toMatch(/pontos/);
+  });
+});
+
+describe('carga2-03: o unificar-permissoes não mexe nos temporários que o Node ainda escreve', () => {
+  // O bloco de uploads/documentos do permissoes.sh, rodado de verdade numa
+  // pasta temporária: chown e chmod trocados por registradores no PATH (o
+  // find -exec chama o executável, não uma função do shell), sem_link e
+  // como_app neutros. O dono "nobody"/"nogroup" existe em qualquer máquina.
+  it('o envio em andamento fica com o dono e o modo dele; o temporário esquecido há mais de 2 h é apagado', () => {
+    const script = ler('permissoes.sh');
+    const inicio = script.indexOf('if [[ $documentos_webapp -eq 1 ]]; then\n    d=$RAIZ/uploads/documentos');
+    const fim = script.indexOf('elif [[ -d $RAIZ/uploads/documentos ]]', inicio);
+    expect(inicio).toBeGreaterThan(-1);
+    expect(fim).toBeGreaterThan(inicio);
+    const bloco = script.slice(inicio, fim) + 'fi\n';
+    const tmp = mkdtempSync(join(tmpdir(), 'perm-docs-'));
+    try {
+      const bin = join(tmp, 'bin');
+      const docs = join(tmp, 'raiz', 'uploads', 'documentos', 'hospital_1');
+      mkdirSync(bin, { recursive: true });
+      mkdirSync(docs, { recursive: true });
+      for (const cmd of ['chown', 'chmod']) {
+        writeFileSync(join(bin, cmd), `#!/bin/sh\nfor a in "$@"; do echo "${cmd} $a"; done >> "${tmp}/registro"\n`);
+        chmodSync(join(bin, cmd), 0o755);
+      }
+      writeFileSync(join(docs, 'doc_1.pdf'), 'x');
+      chmodSync(join(docs, 'doc_1.pdf'), 0o600);
+      writeFileSync(join(docs, '.envio-aaaaaaaaaaaaaaaa.part'), 'em andamento');
+      chmodSync(join(docs, '.envio-aaaaaaaaaaaaaaaa.part'), 0o600);
+      writeFileSync(join(docs, '.envio-bbbbbbbbbbbbbbbb.part'), 'sobra de envio que caiu');
+      const r = spawnSync(
+        'bash',
+        [
+          '-c',
+          [
+            'set -euo pipefail',
+            'sem_link() { :; }',
+            'recusar() { echo "$*" >&2; exit 1; }',
+            'como_app() { "$@"; }',
+            'documentos_webapp=1',
+            `RAIZ='${join(tmp, 'raiz')}'`,
+            'USUARIO_APP=nobody',
+            'GRUPO_DOCUMENTOS=nogroup',
+            // o temporário esquecido: sem escrita há 3 horas
+            `touch -d '-3 hours' '${join(docs, '.envio-bbbbbbbbbbbbbbbb.part')}'`,
+            bloco,
+          ].join('\n'),
+        ],
+        { env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` }, encoding: 'utf8' },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      const registro = readFileSync(join(tmp, 'registro'), 'utf8');
+      // o arquivo do documento recebe dono e modo
+      expect(registro).toContain(join(docs, 'doc_1.pdf'));
+      // o envio em andamento, não
+      expect(registro).not.toContain('.envio-aaaaaaaaaaaaaaaa.part');
+      expect(readFileSync(join(docs, '.envio-aaaaaaaaaaaaaaaa.part'), 'utf8')).toBe('em andamento');
+      // e a sobra de 3 horas sumiu
+      expect(() => readFileSync(join(docs, '.envio-bbbbbbbbbbbbbbbb.part'))).toThrow();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('achados da 1ª verificação do piloto no deploy', () => {

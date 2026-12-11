@@ -101,9 +101,17 @@ export const UsuariosDoSetorResposta = z.object({
 });
 export type UsuariosDoSetorResposta = z.infer<typeof UsuariosDoSetorResposta>;
 
+/**
+ * Teto de ids numa gravação dos usuários do setor (carga2-04): um número
+ * plausível de contas de um hospital, quatro vezes o que o PHP de produção
+ * recebe (max_input_vars = 5000 no php-fpm do VPS corta o resto em silêncio).
+ * O de antes (100 000) era maior do que a gravação comportava.
+ */
+export const MAX_USUARIOS_DO_SETOR = 20_000;
+
 /** A lista COMPLETA de usuários do setor: os que faltam entram, os que saíram saem (D110). */
 export const SalvarUsuariosDoSetorEntrada = z.object({
-  usuarioIds: z.array(z.number().int()).max(100_000),
+  usuarioIds: z.array(z.number().int()).max(MAX_USUARIOS_DO_SETOR),
 });
 export type SalvarUsuariosDoSetorEntrada = z.infer<typeof SalvarUsuariosDoSetorEntrada>;
 

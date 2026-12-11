@@ -127,8 +127,10 @@ export const DetalheDocumento = z.object({
   ciencia: CienciaDocumento.nullable(),
   /** Até 200 eventos, do mais recente para o mais antigo. */
   linhaDoTempo: z.array(EventoLinhaDoTempo),
-  /** Da mais nova para a mais antiga. */
+  /** Da mais nova para a mais antiga; só as LIMITE_VERSOES_NA_TELA mais recentes (X21). */
   versoes: z.array(VersaoDocumento),
+  /** Quantas versões anteriores o documento tem (o selo da tela; pode passar do que veio em versoes). */
+  versoesTotal: z.number().int().nonnegative(),
 });
 export type DetalheDocumento = z.infer<typeof DetalheDocumento>;
 

@@ -297,6 +297,22 @@ describe('funções do PHP', () => {
 // Datas
 // ---------------------------------------------------------------------------
 
+describe('format_date e format_datetime (fid-09)', () => {
+  it('dia e mês zero (o 0000-00-00 do legado e o que o PHP de HEAD ainda grava) saem como o strtotime do PHP', () => {
+    const valores = [
+      '2027-08-00', '2027-00-10', '0000-00-00', '2027-00-00', '0001-01-01', '0099-05-07', '1899-12-31',
+      '2027-12-31', '2024-02-29', '2027-01-05 07:08:09', '0000-00-00 00:00:00', '2027-08-00 10:20:30', '',
+    ]; // prettier-ignore
+    const php = consultarDocumentosPhp<[string, string][]>([{ tipo: 'formatarData', valores }])[0] ?? [];
+    expect(php).toHaveLength(valores.length);
+    for (const [i, v] of valores.entries()) {
+      expect([Documentos.dataComoPhp(v), Documentos.dataHoraComoPhp(v)], v).toEqual(php[i]);
+    }
+    expect(php[0]![0]).toBe('31/07/2027');
+    expect(php[2]![0]).toBe('30/11/-0001');
+  });
+});
+
 describe('validade (X5), somarMeses e days_until', () => {
   it('no domínio do porte, o mesmo dia; o porte nunca aceita o que o PHP recusa', () => {
     const r = new Sorteio(20261211);

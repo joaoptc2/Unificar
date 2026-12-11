@@ -21,7 +21,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, desc, eq, gt, inArray, like } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   auditLog,
@@ -249,20 +249,33 @@ async function marco(): Promise<number> {
   return a?.id ?? 0;
 }
 
+/**
+ * As chaves de details que guardam um id (as do Audit::log dos Documentos):
+ * só os valores delas viram marcador. Trocar qualquer número igual ao id
+ * transformava "controlled=1" em "controlled=<doc>" quando o documento do
+ * PHP tinha id 1 — num banco recém-criado, rodando este arquivo sozinho (fid-10).
+ */
+const CHAVES_DE_ID = ['id', 'doc', 'sector', 'sector_id'];
+
 /** As linhas de auditoria depois do marco, com os ids trocados por marcadores. */
+function trocarIds(details: string, ids: Record<string, number | null | undefined>): string {
+  let d = details;
+  for (const [marcador, id] of Object.entries(ids)) {
+    if (!id) continue;
+    for (const chave of CHAVES_DE_ID) {
+      d = d.replace(new RegExp(`(^|, )${chave}=${id}(?=$|,)`, 'g'), `$1${chave}=<${marcador}>`);
+    }
+  }
+  return d;
+}
+
 async function auditoria(desde: number, ids: Record<string, number | null | undefined>) {
   const linhas = await db()
     .select()
     .from(auditLog)
     .where(and(gt(auditLog.id, desde), eq(auditLog.module, 'documentos')))
     .orderBy(auditLog.id);
-  return linhas.map(({ id: _i, createdAt: _c, details, ...r }) => {
-    let d = details ?? '';
-    for (const [marcador, id] of Object.entries(ids)) {
-      if (id) d = d.replace(new RegExp(`(^|[=, ])${id}(?=$|[, ])`, 'g'), `$1<${marcador}>`);
-    }
-    return { ...r, details: d };
-  });
+  return linhas.map(({ id: _i, createdAt: _c, details, ...r }) => ({ ...r, details: trocarIds(details ?? '', ids) }));
 }
 
 async function arquivoNoDisco(id: number): Promise<Buffer | null> {
@@ -304,6 +317,16 @@ async function passo(
 // ---------------------------------------------------------------------------
 // Documento controlado: do cadastro à remoção
 // ---------------------------------------------------------------------------
+
+describe('a troca de ids na auditoria (fid-10)', () => {
+  it('só os valores das chaves de id viram marcador: "controlled=1" fica, mesmo com o documento de id 1', () => {
+    expect(trocarIds('id=1, title=dfdoc_POP, controlled=1, source=upload', { doc: 1 })).toBe(
+      'id=<doc>, title=dfdoc_POP, controlled=1, source=upload',
+    );
+    expect(trocarIds('sector=7, add=7, remove=0', { setor: 7 })).toBe('sector=<setor>, add=7, remove=0');
+    expect(trocarIds('doc=12, version=12', { doc: 12 })).toBe('doc=<doc>, version=12');
+  });
+});
 
 describe('documento controlado com arquivo — PHP × app novo', () => {
   let dPhp = 0;
@@ -942,6 +965,17 @@ describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP
         bytes: pdf('livre'),
       },
     );
+    // fid-09: validade com dia ou mês zero (o PHP de HEAD ainda grava por POST, PD25) e o
+    // 0000-00-00 do legado — o format_date do PHP normaliza (31/07/2027, 30/11/-0001).
+    for (const [titulo, validade] of [
+      [`${P}CSV dia zero`, '2027-08-00'],
+      [`${P}CSV mês zero`, '2027-00-10'],
+      [`${P}CSV legado`, '0000-00-00'],
+    ]) {
+      await db().execute(sql`
+        INSERT INTO doc_documents (hospital_id, title, category, sector_id, is_controlled, status, expiration_date, source, created_by)
+        VALUES (1, ${titulo}, 'POPs', ${setor1}, 1, 'approved', ${validade}, 'upload', ${pessoas.a.id})`);
+    }
     const busca = encodeURIComponent(P);
     const casos: [string, string, string][] = [
       ['controlados', `documents/export&search=${busca}`, `/controlados/csv?busca=${busca}`],
@@ -969,6 +1003,11 @@ describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP
     // O CSV dos controlados traz os dois gêmeos.
     const t = await ts('a', 'GET', `/controlados/csv?busca=${busca}`);
     expect(t.body.split('\n').filter((l) => l.includes(`${P}CSV controlado`))).toHaveLength(2);
+    // e as validades zeradas como o PHP as escreve
+    const linha = (titulo: string) => t.body.split('\n').find((l) => l.includes(titulo)) ?? '';
+    expect(linha(`${P}CSV dia zero`)).toContain(';31/07/2027;');
+    expect(linha(`${P}CSV mês zero`)).toContain(';10/12/2026;');
+    expect(linha(`${P}CSV legado`)).toContain(';30/11/-0001;');
   }, 60_000);
 
   it('troca de origem: arquivo → editor → arquivo, com as mesmas linhas, versões e avisos', async () => {
@@ -1112,4 +1151,151 @@ describe('CSV, troca de origem, não controlado, foco, ordem e usuários — PHP
     expect(await vinculos(st)).toEqual(await vinculos(sp));
     expect(await vinculos(st)).toEqual([pessoas.b.id, pessoas.c.id].sort());
   }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// fid-11: "houve versão nova?" contra o documents_update do PHP VIVO
+// ---------------------------------------------------------------------------
+
+describe('gatilhos de versão (D59), campos que não geram versão e erros (D50, D51, D57, D66) — PHP × app novo', () => {
+  let dPhp = 0;
+  let dTs = 0;
+  let pagA = 0;
+  let pagB = 0;
+  let capa2 = 0;
+  let atual: Campos = {};
+  const ids = () => ({ php: { doc: dPhp }, ts: { doc: dTs } });
+
+  beforeAll(async () => {
+    const [a] = await db().insert(intraLayouts).values({ name: `${P}pagina A`, kind: 'page' });
+    const [b] = await db().insert(intraLayouts).values({ name: `${P}pagina B`, kind: 'page' });
+    const [c] = await db()
+      .insert(intraLayouts)
+      .values({ name: `${P}capa 2`, kind: 'cover', coverHtml: '<h2>{{titulo}}</h2>' });
+    pagA = a.insertId;
+    pagB = b.insertId;
+    capa2 = c.insertId;
+    atual = {
+      controlado: '1',
+      origem: 'editor',
+      titulo: `${P}Gatilhos D59`,
+      categoria: 'POPs',
+      setorId: String(setor1),
+      responsavel: 'Responsável Fictício',
+      validade: '2028-03-31',
+      avisoDias: '30',
+      observacoes: 'Observação inicial.',
+      status: 'draft',
+      codigo: 'POP-GAT-001',
+      orgaoEmissor: 'Comissão Fictícia',
+      baseLegal: 'Norma fictícia 1',
+      confidencialidade: 'internal',
+      revisaoMeses: '12',
+      layoutId: String(pagA),
+      capaLayoutId: String(layoutCapa),
+      capaHtml: '<h1>Capa inicial</h1>',
+      conteudoHtml: '<p>Texto inicial.</p>',
+      fonte: 'Arial',
+      tamanho: '11pt',
+    };
+    const p = await gravarNoPhp('a', atual);
+    const t = await gravarNoTs('a', atual);
+    expect(t.avisos).toEqual(p.avisos);
+    dPhp = p.id!;
+    dTs = t.id!;
+    await conferirGemeos(dPhp, dTs, 'cadastro dos gêmeos');
+  });
+
+  // Um campo por vez, a partir do estado anterior, nos dois lados.
+  async function mudar(campo: string, valor: string, novaVersao: boolean) {
+    atual = { ...atual, [campo]: valor };
+    const aud = await passo(
+      `${campo} → ${valor}`,
+      async () => (await gravarNoPhp('a', atual, undefined, dPhp)).avisos,
+      async () => (await gravarNoTs('a', atual, undefined, dTs)).avisos,
+      ids(),
+      [M.documentoAtualizado(novaVersao)],
+    );
+    expect(aud.map((x) => x.details.endsWith(', new_version')), `${campo}: new_version na auditoria`).toEqual([
+      novaVersao,
+    ]);
+    await conferirGemeos(dPhp, dTs, `${campo} → ${valor}`);
+  }
+
+  it('cada gatilho de D59 sozinho gera versão nos dois lados: layout, layout da capa, fonte, tamanho, capa, conteúdo, título, validade', async () => {
+    await mudar('layoutId', String(pagB), true);
+    await mudar('capaLayoutId', String(capa2), true);
+    await mudar('fonte', 'Georgia', true);
+    await mudar('tamanho', '12pt', true);
+    await mudar('capaHtml', '<h1>Capa nova</h1>', true);
+    await mudar('conteudoHtml', '<p>Texto novo.</p>', true);
+    await mudar('titulo', `${P}Gatilhos D59 (rev.)`, true);
+    await mudar('validade', '2028-06-30', true);
+    expect((await versoes(dTs)).map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('cada campo que não gera versão, sozinho, não gera versão nos dois lados', async () => {
+    const antes = (await versoes(dTs)).length;
+    await mudar('categoria', 'Protocolos', false);
+    await mudar('responsavel', 'Outra Pessoa Fictícia', false);
+    await mudar('setorId', '', false);
+    await mudar('codigo', 'POP-GAT-002', false);
+    await mudar('observacoes', 'Observação trocada.', false);
+    await mudar('orgaoEmissor', 'Outra Comissão Fictícia', false);
+    await mudar('baseLegal', 'Norma fictícia 2', false);
+    await mudar('confidencialidade', 'restricted', false);
+    await mudar('avisoDias', '60', false);
+    await mudar('revisaoMeses', '24', false);
+    // a nota da versão sozinha também não é mudança
+    await mudar('notasVersao', 'Só a nota', false);
+    expect((await versoes(dTs)).length).toBe(antes);
+  });
+
+  it('erros de D50 e D51 no cadastro, um de cada vez: mesmas mensagens nos dois lados, nada gravado', async () => {
+    const base: Campos = { ...atual, titulo: `${P}Erros`, notasVersao: undefined };
+    const casos: [string, Campos, Arquivo | undefined][] = [
+      ['título vazio', { ...base, titulo: '' }, undefined],
+      ['título "0"', { ...base, titulo: '0' }, undefined],
+      ['categoria vazia', { ...base, categoria: '' }, undefined],
+      ['controlado sem validade', { ...base, validade: '' }, undefined],
+      ['validade inválida', { ...base, validade: '2027-13-45' }, undefined],
+      ['editor sem texto', { ...base, conteudoHtml: '<p><br></p>' }, undefined],
+      ['não controlado sem arquivo', { ...base, controlado: '0', origem: 'upload', conteudoHtml: '' }, undefined],
+    ];
+    const antes = await db().select({ id: docDocuments.id }).from(docDocuments).where(like(docDocuments.title, `${P}%`));
+    for (const [nome, campos, arquivo] of casos) {
+      const p = await gravarNoPhp('a', campos, arquivo);
+      const t = await gravarNoTs('a', campos, arquivo);
+      expect(t.avisos, nome).toEqual(p.avisos);
+      expect(p.id, `${nome}: o PHP não gravou`).toBeNull();
+    }
+    const depois = await db().select({ id: docDocuments.id }).from(docDocuments).where(like(docDocuments.title, `${P}%`));
+    expect(depois.length).toBe(antes.length);
+  });
+
+  it('erros de D66 com arquivo: vazio e HTML com nome .txt — mesmas mensagens', async () => {
+    const base: Campos = { ...atual, origem: 'upload', titulo: `${P}Erros de arquivo`, notasVersao: undefined };
+    for (const [nome, arquivo] of [
+      ['arquivo vazio', { nome: 'vazio.pdf', bytes: Buffer.alloc(0) }],
+      ['HTML com nome .txt', { nome: 'nota.txt', bytes: Buffer.from('<!doctype html><html><body>x</body></html>'), tipo: 'text/plain' }],
+    ] as const) {
+      const p = await gravarNoPhp('a', base, arquivo);
+      const t = await gravarNoTs('a', base, arquivo);
+      expect(t.avisos, nome).toEqual(p.avisos);
+      expect(p.id, `${nome}: o PHP não gravou`).toBeNull();
+    }
+  });
+
+  it('D57 na edição: trocar do editor para arquivo sem enviar o arquivo dá "Envie o arquivo do documento." nos dois lados', async () => {
+    const campos = { ...atual, origem: 'upload' };
+    const a = await passo(
+      'editor → arquivo sem arquivo',
+      async () => (await gravarNoPhp('a', campos, undefined, dPhp)).avisos,
+      async () => (await gravarNoTs('a', campos, undefined, dTs)).avisos,
+      ids(),
+      [M.envieArquivo],
+    );
+    expect(a).toEqual([]);
+    await conferirGemeos(dPhp, dTs, 'D57');
+  });
 });

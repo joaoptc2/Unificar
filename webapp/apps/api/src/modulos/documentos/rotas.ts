@@ -38,7 +38,7 @@ import {
 import { autenticado, pedidoDeNavegacao } from '../../contextos/autenticado';
 import { ipDoCliente } from '../../nucleo/auditoria';
 import { diasAte, hojeSaoPaulo } from '../../nucleo/datas';
-import { Lotado, PorChave, liberarNoFim, type Liberar } from '../../nucleo/documentos/carga';
+import { Lotado, PorChave, liberarNaEntrega, liberarNoFim, type Liberar } from '../../nucleo/documentos/carga';
 import { dataUriDoUpload } from '../../nucleo/documentos/arquivos';
 import { acharLayout, layoutsAtivosDoEditor, type LayoutDoEditor } from '../../nucleo/documentos/layouts';
 import { ambienteDoPapel, enviarPapel, novoNonce } from '../../nucleo/documentos/pagina';
@@ -65,6 +65,8 @@ import {
   linhaDoTempo,
   listarDocumentos,
   versoesDoDocumento,
+  totalDeVersoes,
+  notaParaTela,
   vazioPhpSql,
   type DocumentoLeve,
   type FiltroLista,
@@ -443,8 +445,9 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       return reply.code(500).send({ erro: 'exportar', mensagem: M.erroExportar });
     }
     const hoje = hojeSaoPaulo();
-    const data = (v: string | null) => (v ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '—');
-    const dataHora = (v: string) => `${data(v)} ${v.slice(11, 16)}`;
+    // format_date()/format_datetime() do PHP, com a normalização do strtotime (fid-09).
+    const data = D.dataComoPhp;
+    const dataHora = D.dataHoraComoPhp;
     const dados = linhas.map((l) => {
       const linha: Record<string, string> = {
         Código: l.codigo ?? '',
@@ -989,8 +992,9 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       const doc = await documentoNoEscopo(req, req.params.id);
       if (!doc) return naoEncontrado(reply);
       const eu = autenticado(req).usuario.id;
-      const [versoes, eventos, confirmacoes, layout, capa] = await Promise.all([
+      const [versoes, versoesTotal, eventos, confirmacoes, layout, capa] = await Promise.all([
         versoesDoDocumento(db, doc.id),
+        totalDeVersoes(db, doc.id),
         linhaDoTempo(db, doc.id),
         doc.isControlled ? confirmacoesDoDocumento(db, doc.id) : Promise.resolve([]),
         doc.source === 'editor' && doc.layoutId ? acharLayout(db, doc.layoutId) : Promise.resolve(null),
@@ -1083,8 +1087,9 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
           temArquivo: !v.semArquivo,
           por: v.por,
           em: v.em,
-          notas: falsoPhp(v.notas) ? null : v.notas,
+          notas: falsoPhp(v.notas) ? null : notaParaTela(v.notas!),
         })),
+        versoesTotal,
       };
     },
   );
@@ -1307,11 +1312,17 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
       // vaga sai quando a geração acaba E o PDF termina de sair pelo socket
       // (carga-03): o Buffer inteiro fica no Node até a entrega, e soltar no
       // fim da geração deixava a mesma pessoa prender um PDF por pedido não lido.
-      const daPessoa = app.cargaDocumentos.pdfPorPessoa.tentar(`pessoa:${ctx.usuario.id}`);
+      const carga = app.cargaDocumentos;
+      const daPessoa = carga.pdfPorPessoa.tentar(`pessoa:${ctx.usuario.id}`);
       const geracaoFeita = daPessoa ? liberarNoFim(reply.raw, daPessoa) : null;
+      // Solta a reserva da montagem (carga2-02); trocada quando há reserva.
+      let soltarMontagem: Liberar = () => undefined;
       try {
         if (!daPessoa) throw new ErroPdf('ocupado');
         if (app.motorPdf.lotado()) throw new ErroPdf('ocupado');
+        // carga2-05: PDFs prontos demais esperando clientes lentos — recusa
+        // antes de ler o documento (o teto por pessoa não segura o processo).
+        if (carga.pdfEntrega.lotado()) throw new ErroPdf('ocupado');
         let titulo = '';
         let versao = 0;
         let documento = 0;
@@ -1322,8 +1333,14 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
             titulo = p.doc.title;
             versao = p.versao;
             documento = p.doc.id;
+            // carga2-02: o papel inteiro (com as imagens do texto e da capa)
+            // pelo tamanho gravado, antes de ler: acima do teto de um papel
+            // → 422; sem lugar na soma dos que estão sendo montados → 503.
+            const reserva = carga.reservarMontagemDePdf(p.conteudo.bytes + p.capa.bytes);
+            if (reserva === 'grande' || reserva === 'ocupado') throw new ErroPdf(reserva);
+            soltarMontagem = reserva;
             // pdf2-03: documento grande ainda não sanitizado — mede o texto cru antes.
-            const { cache } = app.cargaDocumentos;
+            const { cache } = carga;
             if (p.conteudo.bytes + p.capa.bytes > limiteDoTexto && !cache.tem(p.conteudo.chave)) {
               const [conteudo, capa] = await Promise.all([
                 p.conteudo.bytes > 0 ? p.conteudo.ler() : '',
@@ -1356,6 +1373,8 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
             });
             if (bytesFora > limiteDoTexto) throw new ErroPdf('grande');
             if (contarElementos(html) > config.PDF_ELEMENTOS_MAX) throw new ErroPdf('grande');
+            // carga2-02: de novo com o papel montado (as imagens do layout entram aqui).
+            if (!carga.papelDePdfCabe(html)) throw new ErroPdf('grande');
             return {
               html,
               promover: scriptPromover(montado.geometria),
@@ -1366,6 +1385,10 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
           },
           { chave: `pessoa:${ctx.usuario.id}` },
         );
+        // A montagem acabou: o papel já pode ser coletado.
+        soltarMontagem();
+        // carga2-05: o PDF pronto conta no teto do processo até sair pelo socket.
+        liberarNaEntrega(reply.raw, carga.pdfEntrega.somar(r.pdf.byteLength));
         // Baixar o PDF é imprimir: a mesma auditoria da impressão pedida (D86).
         await auditar(req, 'document_printed', `id=${documento}, version=${versao}`);
         // Log de operação: sem o título (pode ter dado pessoal).
@@ -1373,7 +1396,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         return reply
           .type('application/pdf')
           .header('content-disposition', disposicaoDoPdf(titulo, versao))
-          .send(Buffer.from(r.pdf));
+          .send(Buffer.from(r.pdf.buffer, r.pdf.byteOffset, r.pdf.byteLength));
       } catch (e) {
         if (e instanceof ErroPdf) {
           if (e.motivo === 'ocupado') reply.header('retry-after', '5');
@@ -1381,6 +1404,7 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
         }
         return recusar(reply, e);
       } finally {
+        soltarMontagem();
         geracaoFeita?.();
       }
     },

@@ -15,6 +15,7 @@ import {
   layoutComPartesSanitizadas,
   liberarNaEntrega,
   liberarNoFim,
+  OrcamentoDeBytes,
   type LayoutComPartes,
 } from '../../src/nucleo/documentos/carga';
 
@@ -146,6 +147,25 @@ describe('Vagas e PorChave', () => {
     expect(p.quantos('pessoa:1')).toBe(0);
   });
 
+  it('OrcamentoDeBytes (carga2-02, carga2-05): reserva o que cabe, recusa o que passa e devolve uma vez só', () => {
+    const o = new OrcamentoDeBytes(100);
+    const a = o.tentar(60);
+    expect(a).not.toBeNull();
+    expect(o.tentar(41)).toBeNull();
+    const b = o.tentar(40)!;
+    expect(o.lotado()).toBe(true);
+    a!();
+    a!();
+    expect(o.estado().emUso).toBe(40);
+    // somar não confere (o PDF já pronto), mas conta para o próximo pedido
+    const c = o.somar(500);
+    expect(o.lotado()).toBe(true);
+    expect(o.tentar(1)).toBeNull();
+    c();
+    b();
+    expect(o.estado()).toEqual({ emUso: 0, max: 100 });
+  });
+
   it('reservar: documento pequeno não reserva; grande usa o teto da pessoa e a vaga', async () => {
     const carga = new CargaDeDocumentos(
       {
@@ -156,6 +176,9 @@ describe('Vagas e PorChave', () => {
         pesadosEsperaMs: 50,
         pesadosPorPessoa: 1,
         pdfPorPessoa: 1,
+        pdfPapelMaxBytes: 100,
+        pdfMontagemMaxBytes: 100,
+        pdfEntregaMaxBytes: 100,
         downloadsPorPessoa: 1,
         csvPorPessoa: 1,
         csvSimultaneos: 1,

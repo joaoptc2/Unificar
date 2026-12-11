@@ -260,13 +260,23 @@ if [[ $documentos_webapp -eq 1 ]]; then
     # A mãe (uploads/) é do site: quem cria é o site (ver pasta_app).
     [[ -e $d ]] || como_app mkdir -m 0750 -- "$d"
     [[ -d $d && ! -L $d ]] || recusar "$d não é uma pasta"
+    # Os temporários que o Node AINDA escreve (.envio-<hex>.part de um envio
+    # em andamento, .saude-<hex>.part da conferência) ficam de fora (carga2-03):
+    # trocar o dono no meio do envio fazia o link() do Node falhar com EPERM
+    # (fs.protected_hardlinks), o envio dava 500 e o temporário, com o arquivo
+    # inteiro, ficava para sempre — numa pasta com sticky, o Node não apaga o
+    # que deixou de ser dele. Temporário que ninguém escreve há mais de 2 horas
+    # é sobra de envio que caiu: o root apaga (-delete não segue link).
+    find "$d" -type f \( -name '.envio-*.part' -o -name '.saude-*.part' \) -mmin +120 -delete
     # Dono e grupo pelo root, sem seguir link (-h); o modo pelo próprio site,
     # que é dono depois do chown e está no grupo (sem estar no grupo, o
     # kernel tiraria o setgid em silêncio no chmod).
-    find "$d" \( -not -user "$USUARIO_APP" -o -not -group "$GRUPO_DOCUMENTOS" \) \
+    find "$d" \( -name '.envio-*.part' -o -name '.saude-*.part' \) -prune -o \
+        \( -not -user "$USUARIO_APP" -o -not -group "$GRUPO_DOCUMENTOS" \) \
         -exec chown -h "$USUARIO_APP:$GRUPO_DOCUMENTOS" {} +
     como_app find "$d" -type d -not -perm 3770 -exec chmod 3770 {} \;
-    como_app find "$d" -type f -not -perm 0640 -exec chmod 0640 {} +
+    como_app find "$d" -type f -not -name '.envio-*.part' -not -name '.saude-*.part' \
+        -not -perm 0640 -exec chmod 0640 {} +
 elif [[ -d $RAIZ/uploads/documentos ]]; then
     # Desligado depois de ligado: o arvore acima devolveu dono e grupo ao
     # site e o modo 0750, mas o chmod numérico preserva o setgid de pasta.

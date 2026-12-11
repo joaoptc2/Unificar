@@ -26,7 +26,8 @@ import { Documentos } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { escopoDe, filtroDeSetor, setorPermitido } from './escopo';
 
-const { DIAS_JANELA_VENCENDO, LIMITE_LINHA_DO_TEMPO } = Documentos;
+const { DIAS_JANELA_VENCENDO, LIMITE_LINHA_DO_TEMPO, LIMITE_NOTA_DA_VERSAO, LIMITE_VERSOES_NA_TELA } =
+  Documentos;
 
 const d = docDocuments;
 
@@ -238,7 +239,12 @@ export async function categoriasDaLista(req: FastifyRequest, controlados: boolea
 // Visualização: versões, linha do tempo e ciência (D65, D99, D100)
 // ---------------------------------------------------------------------------
 
-/** document_versions(): da mais nova para a mais antiga, com quem gravou; sem os textos. */
+/**
+ * document_versions(): da mais nova para a mais antiga, com quem gravou; sem
+ * os textos. carga2-01 (X21): só as LIMITE_VERSOES_NA_TELA mais recentes, e a
+ * nota até LIMITE_NOTA_DA_VERSAO + 1 caracteres (o + 1 diz que foi cortada) —
+ * a lista inteira com as notas de 64 KB passava de 100 MB numa resposta.
+ */
 export function versoesDoDocumento(db: Db, id: number) {
   const v = docDocumentVersions;
   return db
@@ -254,12 +260,29 @@ export function versoesDoDocumento(db: Db, id: number) {
       semArquivo: vazioPhpSql(v.filePath),
       por: users.name,
       em: v.createdAt,
-      notas: v.notes,
+      notas: sql<string | null>`LEFT(${v.notes}, ${LIMITE_NOTA_DA_VERSAO + 1})`,
     })
     .from(v)
     .leftJoin(users, eq(users.id, v.createdBy))
     .where(eq(v.documentId, id))
-    .orderBy(desc(v.version));
+    .orderBy(desc(v.version))
+    .limit(LIMITE_VERSOES_NA_TELA);
+}
+
+/** Quantas versões anteriores o documento tem (o selo "N versões anteriores"). */
+export async function totalDeVersoes(db: Db, id: number): Promise<number> {
+  const v = docDocumentVersions;
+  const [r] = await db
+    .select({ n: sql<number>`COUNT(*)`.mapWith(Number) })
+    .from(v)
+    .where(eq(v.documentId, id));
+  return r?.n ?? 0;
+}
+
+/** A nota como a tela a mostra: até LIMITE_NOTA_DA_VERSAO caracteres, "…" quando passou. */
+export function notaParaTela(nota: string): string {
+  const letras = Array.from(nota);
+  return letras.length > LIMITE_NOTA_DA_VERSAO ? `${letras.slice(0, LIMITE_NOTA_DA_VERSAO).join('')}…` : nota;
 }
 
 /** document_history(): os 200 mais recentes, com o nome do usuário. */

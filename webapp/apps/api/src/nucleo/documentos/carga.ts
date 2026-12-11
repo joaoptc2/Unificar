@@ -160,6 +160,43 @@ export class PorChave {
 }
 
 /**
+ * Orçamento de bytes do processo (carga2-02, carga2-05): soma o tamanho do
+ * que está em memória por causa de um pedido (o papel em montagem para o
+ * PDF, o PDF pronto esperando sair pelo socket) e recusa o pedido novo que
+ * passaria do teto. O PHP-FPM paga isso no memory_limit de UM pedido; aqui
+ * o heap e o cgroup são de todos.
+ */
+export class OrcamentoDeBytes {
+  private emUso = 0;
+
+  constructor(readonly max: number) {}
+
+  estado(): { emUso: number; max: number } {
+    return { emUso: this.emUso, max: this.max };
+  }
+
+  /** Já no teto (ou acima): o pedido novo é recusado antes de ler qualquer coisa. */
+  lotado(): boolean {
+    return this.emUso >= this.max;
+  }
+
+  /** Reserva `bytes` se couberem; null = não cabem agora (a rota responde 503). */
+  tentar(bytes: number): Liberar | null {
+    if (this.emUso + bytes > this.max) return null;
+    return this.somar(bytes);
+  }
+
+  /** Soma sem conferir (o que já existe, como o PDF pronto); devolve quem tira. */
+  somar(bytes: number): Liberar {
+    const n = Math.max(0, bytes);
+    this.emUso += n;
+    return umaVez(() => {
+      this.emUso -= n;
+    });
+  }
+}
+
+/**
  * LRU de textos sanitizados com teto em bytes (estimado: 2 bytes por
  * caractere, o pior caso do V8) e sanitização única por chave: quem chega
  * enquanto a mesma chave está sendo carregada espera o mesmo resultado.
@@ -303,6 +340,10 @@ export interface OpcoesCarga {
   pesadosEsperaMs: number;
   pesadosPorPessoa: number;
   pdfPorPessoa: number;
+  /** Teto do papel inteiro de UM PDF (texto, capa e imagens embutidas). */
+  pdfPapelMaxBytes: number;
+  pdfMontagemMaxBytes: number;
+  pdfEntregaMaxBytes: number;
   downloadsPorPessoa: number;
   csvPorPessoa: number;
   csvSimultaneos: number;
@@ -328,6 +369,20 @@ export class CargaDeDocumentos {
   readonly csv: Vagas;
   /** Downloads de arquivo em andamento por pessoa (X14). */
   readonly downloadsPorPessoa: PorChave;
+  /**
+   * carga2-02: bytes de papel sendo montados para PDF ao mesmo tempo (o
+   * conteúdo, a capa e as imagens embutidas). O heap paga muitas vezes esse
+   * tamanho (o texto, a sanitização, o papel montado, a mensagem ao
+   * Chromium, o PDF em base64): um papel de ~29 MB de fotos esgotava sozinho
+   * os 512 MB e derrubava o processo.
+   */
+  readonly pdfMontagem: OrcamentoDeBytes;
+  /**
+   * carga2-05: bytes de PDFs prontos que ainda não saíram pelo socket. A
+   * vaga do motor sai no fim da geração; sem este teto, clientes lentos
+   * prendiam no Node quantos PDFs quisessem (pessoas × PDF_POR_PESSOA).
+   */
+  readonly pdfEntrega: OrcamentoDeBytes;
 
   constructor(
     readonly o: OpcoesCarga,
@@ -340,6 +395,24 @@ export class CargaDeDocumentos {
     this.csvPorPessoa = new PorChave(o.csvPorPessoa);
     this.csv = new Vagas(o.csvSimultaneos, o.csvFila, o.csvEsperaMs);
     this.downloadsPorPessoa = new PorChave(o.downloadsPorPessoa);
+    this.pdfMontagem = new OrcamentoDeBytes(o.pdfMontagemMaxBytes);
+    this.pdfEntrega = new OrcamentoDeBytes(o.pdfEntregaMaxBytes);
+  }
+
+  /**
+   * carga2-02: o papel de um PDF (`bytes`: o conteúdo e a capa gravados, com
+   * as imagens embutidas) passa do teto de um papel → 'grande' (422); não
+   * cabe agora na soma dos papéis em montagem → 'ocupado' (503). Senão,
+   * reserva e devolve quem solta (no fim da geração).
+   */
+  reservarMontagemDePdf(bytes: number): Liberar | 'grande' | 'ocupado' {
+    if (bytes > this.o.pdfPapelMaxBytes) return 'grande';
+    return this.pdfMontagem.tentar(bytes) ?? 'ocupado';
+  }
+
+  /** carga2-02: o papel já montado (com as imagens do layout) ainda cabe no teto de um papel? */
+  papelDePdfCabe(html: string): boolean {
+    return Buffer.byteLength(html, 'utf8') <= this.o.pdfPapelMaxBytes;
   }
 
   /**
@@ -373,6 +446,9 @@ export function opcoesDaCarga(c: Config): OpcoesCarga {
     pesadosEsperaMs: c.PAPEL_PESADOS_ESPERA_MS,
     pesadosPorPessoa: c.PAPEL_PESADOS_POR_PESSOA,
     pdfPorPessoa: c.PDF_POR_PESSOA,
+    pdfPapelMaxBytes: Math.round(c.PDF_PAPEL_MAX_MB * 1024 * 1024),
+    pdfMontagemMaxBytes: Math.round(c.PDF_MONTAGEM_MAX_MB * 1024 * 1024),
+    pdfEntregaMaxBytes: Math.round(c.PDF_ENTREGA_MAX_MB * 1024 * 1024),
     downloadsPorPessoa: c.DOCUMENTOS_DOWNLOADS_POR_PESSOA,
     csvPorPessoa: c.DOCUMENTOS_CSV_POR_PESSOA,
     csvSimultaneos: c.DOCUMENTOS_CSV_SIMULTANEOS,

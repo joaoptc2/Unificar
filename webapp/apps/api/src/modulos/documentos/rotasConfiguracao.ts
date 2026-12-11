@@ -32,6 +32,30 @@ const D = Documentos;
 const M = D.MENSAGENS_DOCUMENTOS;
 const erros = { 404: ErroApi, 422: ErroApi, 500: ErroApi } as const;
 
+/** Linhas por INSERT/DELETE na gravação dos usuários do setor (carga2-04). */
+export const LOTE_USUARIOS_DO_SETOR = 1000;
+
+function* emLotes<T>(itens: readonly T[], tamanho: number): Generator<T[]> {
+  for (let i = 0; i < itens.length; i += tamanho) yield itens.slice(i, i + tamanho);
+}
+
+/**
+ * array_diff dos dois lados (sector_set_users), com Set: O(n + m). Com
+ * includes, 100 000 ids contra 3 000 vínculos paravam o laço de eventos por
+ * ~1,3 s a cada pedido (carga2-04).
+ */
+export function diferencaDeVinculos(
+  atuais: readonly number[],
+  desejados: readonly number[],
+): { incluir: number[]; remover: number[] } {
+  const jaVinculados = new Set(atuais);
+  const querVinculados = new Set(desejados);
+  return {
+    incluir: desejados.filter((u) => !jaVinculados.has(u)),
+    remover: atuais.filter((u) => !querVinculados.has(u)),
+  };
+}
+
 function auditar(req: FastifyRequest, acao: string, detalhes: string): Promise<void> {
   return autenticado(req).auditar(acao, null, null, detalhes);
 }
@@ -256,18 +280,20 @@ export const rotasDaConfiguracao: FastifyPluginAsyncZod = async (app) => {
               .from(docUserSectors)
               .where(eq(docUserSectors.sectorId, setor.id))
           ).map((v) => v.id);
-          const incluir = desejados.filter((u) => !atuais.includes(u));
-          const remover = atuais.filter((u) => !desejados.includes(u));
-          if (incluir.length > 0) {
+          const { incluir, remover } = diferencaDeVinculos(atuais, desejados);
+          // E em lotes: um INSERT de ~97 mil linhas estourava a pilha do
+          // Drizzle (mergeQueries) e a gravação inteira dava 500. O IGNORE
+          // continua linha a linha, como o INSERT IGNORE de cada id do PHP.
+          for (const lote of emLotes(incluir, LOTE_USUARIOS_DO_SETOR)) {
             await tx
               .insert(docUserSectors)
               .ignore()
-              .values(incluir.map((u) => ({ userId: u, sectorId: setor.id })));
+              .values(lote.map((u) => ({ userId: u, sectorId: setor.id })));
           }
-          if (remover.length > 0) {
+          for (const lote of emLotes(remover, LOTE_USUARIOS_DO_SETOR)) {
             await tx
               .delete(docUserSectors)
-              .where(and(eq(docUserSectors.sectorId, setor.id), inArray(docUserSectors.userId, remover)));
+              .where(and(eq(docUserSectors.sectorId, setor.id), inArray(docUserSectors.userId, lote)));
           }
           return { incluidos: incluir, removidos: remover };
         }));

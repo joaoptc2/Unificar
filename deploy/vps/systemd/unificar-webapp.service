@@ -94,6 +94,13 @@ LimitCORE=0
 # em 300, o OOM escolhia o próprio Node com dois PDFs pesados simultâneos e a
 # API inteira caía (achado pdf-01). Com 100, morre o renderizador do PDF que
 # estourou (503 para quem pediu) e a API fica de pé.
+# ATENÇÃO (carga2-05): o kernel escolhe pelos pontos, não só pelo adj —
+# (memória do processo ÷ MemoryMax) × 1000 + adj. Os 200 pontos de vantagem
+# só protegem o Node enquanto ele não segura ~200/1000 do MemoryMax (~300 MB
+# em 1536M) a mais que o renderizador. O que o Node pode segurar por causa de
+# pedidos tem teto no webapp.env: pilha de 512 MB (--max-old-space-size),
+# PDF_MONTAGEM_MAX_MB e PDF_ENTREGA_MAX_MB (PDFs prontos à espera de cliente
+# lento), as vagas do CSV e do papel. Subir esses tetos é tirar a premissa.
 OOMScoreAdjust=100
 # O OOM matar UM processo (um renderizador) não para o serviço: com o padrão
 # do systemd (DefaultOOMPolicy=stop), a morte de um renderizador derrubaria a

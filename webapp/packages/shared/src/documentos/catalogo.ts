@@ -109,6 +109,17 @@ export const LIMITE_LINHAS_CSV = 10_000;
 /** document_history($id, 200) (models/document.php:680). */
 export const LIMITE_LINHA_DO_TEMPO = 200;
 
+/**
+ * carga2-01 (X21): a visualização traz só as versões mais recentes. O PHP
+ * lista todas, com as notas inteiras — um documento com 2 000 versões e notas
+ * de 64 KB dá 500 só naquele pedido do PHP-FPM; aqui, duas aberturas ao mesmo
+ * tempo esgotavam o heap e derrubavam o processo de todos.
+ */
+export const LIMITE_VERSOES_NA_TELA = 200;
+
+/** carga2-01 (X21): a nota de cada versão vai à tela até este tamanho (caracteres), com "…" quando cortada. */
+export const LIMITE_NOTA_DA_VERSAO = 1000;
+
 /** Aviso prévio: max(1, min(365, ...)), padrão 30 (documents.php:660). */
 export const AVISO_DIAS = { min: 1, max: 365, padrao: 30 } as const;
 
