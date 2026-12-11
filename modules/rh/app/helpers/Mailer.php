@@ -12,7 +12,8 @@ class Mailer
     {
         $to = trim($to);
         if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
-            error_log('Mailer: destinatário inválido — ' . $to);
+            // Sem o que foi digitado: costuma ser um e-mail quase certo de alguém.
+            error_log('Mailer: destinatário inválido — e-mail não enviado.');
             return false;
         }
         return Core\Mailer::send($to, $subject, $htmlBody);

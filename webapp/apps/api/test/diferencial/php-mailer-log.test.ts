@@ -8,6 +8,11 @@
  * gestores do vencimento, com o título do documento no assunto), então numa
  * instalação com o envio desligado o log guardava o e-mail de cada
  * funcionário e o título de cada documento. A linha fica, sem os dois.
+ *
+ * Os outros dois registros com o destinatário, do mesmo critério: o
+ * sendMail da Manutenção quando o mail() falha ("sendMail failed to
+ * <endereço>") e o Mailer do RH com destinatário inválido ("destinatário
+ * inválido — <o que foi digitado>", em geral um e-mail quase certo).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -54,5 +59,67 @@ describe('Mailer com o envio desligado (F2 da conferência final)', () => {
     expect(linhas).not.toContain('POP Fictício F2');
     expect(linhas).not.toContain('Gestão Documental');
     expect(linhas).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+  });
+
+  it('Manutenção: o mail() que falha não leva o destinatário ao log', () => {
+    const log = join(pasta, 'php_errors-manutencao.log');
+    const destino = 'pessoa.ficticia.manut@example.com';
+    const saida = execFileSync(
+      process.env.PHP_BIN ?? 'php',
+      [
+        // O mail() chama este "sendmail", que sai com erro: o mail() devolve false.
+        '-d',
+        'sendmail_path=/bin/false',
+        '-r',
+        `require ${JSON.stringify(join(RAIZ, 'core/bootstrap.php'))};
+         require ${JSON.stringify(join(RAIZ, 'modules/manutencao/config.php'))};
+         ini_set('log_errors', '1');
+         ini_set('error_log', $argv[1]);
+         echo sendMail($argv[2], 'OS fictícia', '<p>Corpo fictício.</p>') ? 'enviou' : 'falhou';`,
+        '--',
+        log,
+        destino,
+      ],
+      {
+        cwd: RAIZ,
+        encoding: 'utf8',
+        env: { ...process.env, UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test' },
+      },
+    );
+    expect(saida).toBe('falhou');
+    const linhas = readFileSync(log, 'utf8');
+    expect(linhas).not.toContain('pessoa.ficticia');
+    expect(linhas).toContain('sendMail: mail() falhou');
+    expect(linhas).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+  });
+
+  it('RH: o destinatário inválido não vai para o log', () => {
+    const log = join(pasta, 'php_errors-rh.log');
+    // Inválido só pelo ponto duplo: o que se digita errado costuma ser o e-mail de alguém.
+    const digitado = 'pessoa.ficticia.rh@example..com';
+    const saida = execFileSync(
+      process.env.PHP_BIN ?? 'php',
+      [
+        '-r',
+        `require ${JSON.stringify(join(RAIZ, 'core/bootstrap.php'))};
+         require ${JSON.stringify(join(RAIZ, 'modules/rh/app/helpers/Mailer.php'))};
+         ini_set('log_errors', '1');
+         ini_set('error_log', $argv[1]);
+         echo Mailer::send($argv[2], 'Alerta fictício', '<p>Corpo fictício.</p>') ? 'enviou' : 'recusou';`,
+        '--',
+        log,
+        digitado,
+      ],
+      {
+        cwd: RAIZ,
+        encoding: 'utf8',
+        env: { ...process.env, UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test' },
+      },
+    );
+    expect(saida).toBe('recusou');
+    const linhas = readFileSync(log, 'utf8');
+    expect(linhas).not.toContain('pessoa.ficticia');
+    expect(linhas).toContain('Mailer: destinatário inválido');
+    expect(linhas).not.toContain('example');
   });
 });

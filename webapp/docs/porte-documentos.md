@@ -2804,8 +2804,8 @@ final, depois da verificação independente, está em §21.5.
 Números da parte 1 inteira, para comparar com o piloto
 (`docs/piloto-intranet.md`, §13) e estimar o resto. As linhas (§20.1, §20.2)
 e os testes (§20.3) foram contados em 11/12/2026, no fechamento, com o que
-veio depois resumido no fim de cada seção; o tempo (§20.4) vai até a
-conferência final (§21.5). Mesmo critério do piloto: linhas totais e
+veio depois resumido no fim de cada seção; o tempo (§20.4) vai até as
+sondas ao vivo (§21.6). Mesmo critério do piloto: linhas totais e
 "de código" (sem linhas em branco nem só de comentário). O TypeScript é o
 diff contra `1d1b351` (o commit anterior à parte 1): arquivos novos contados
 inteiros e, nos alterados, as linhas acrescentadas.
@@ -2855,7 +2855,9 @@ corpo de 55 MB só nas rotas de envio, tetos no `webapp.env`, smoke, ensaio e
 `permissoes.sh`) e esta especificação (~2 950 linhas no fechamento; ~3 200
 com §21). Depois do fechamento, a verificação independente e a conferência
 final acrescentaram ~1 370 linhas de código TypeScript (−400) e ~2 090 de
-testes (−40), contra `8015b8b` (§21.3, §21.5).
+testes (−40), contra `8015b8b` (§21.3, §21.5); a medida e as sondas ao vivo,
+~730 linhas de TypeScript (−170) e ~1 500 de testes (−30), com os
+comentários, contra `5eb5d40` (§21.6).
 
 **Proporções** (linhas de código, arquivos novos; os acréscimos em arquivos
 existentes somam ~10% a mais): **1,7 linha de TS por linha de PHP portada**
@@ -2884,7 +2886,9 @@ independente acrescentou uma 9ª spec de e2e (`documentos-correcoes3`, 2
 testes) e testes de unidade, integração e diferencial (§21.3), e a conferência
 final mais 5 (§21.5). No fechamento, o workspace inteiro tinha 911 testes de
 Vitest (4 pulados de propósito, os que dependem do DOM do PHP 8.4) e 134 de
-e2e; agora, 968 passaram e 4 pulados no Vitest e 136 no e2e (§21.5). Cobertura dos requisitos:
+e2e; na conferência final, 968 passaram e 4 pulados no Vitest e 136 no e2e
+(§21.5); depois das sondas ao vivo, 1 017 e 4 pulados no Vitest e 136 no
+e2e (§21.6). Cobertura dos requisitos:
 os 124 com teste (§15.8); os de tela, também pelo mesmo gesto no PHP
 (§15.2, §15.3). O piloto teve 353 testes para 3 457 linhas de PHP; a parte 1,
 273 para 6 065 — menos por linha porque o papel, o sanitizador e o PDF já
@@ -2896,36 +2900,42 @@ Relógio pelas datas dos arquivos de rascunho de cada etapa e pelos commits
 do orquestrador; as revisões rodaram quatro frentes em paralelo (segurança,
 fidelidade, telas, carga e implantação). Tudo em 11/12/2026 (UTC):
 
-| Etapa                                                                                                   | Relógio      | Parte |
-| ------------------------------------------------------------------------------------------------------- | ------------ | ----: |
-| Especificar (00:21–01:22)                                                                               | 1 h          |   ~6% |
-| API (01:22–02:37)                                                                                       | 1 h 15       |   ~7% |
-| Telas (02:37–03:56)                                                                                     | 1 h 20       |   ~8% |
-| Integrar com o PHP vivo (03:56–05:21)                                                                   | 1 h 25       |   ~8% |
-| Publicar no VPS (05:21–06:25)                                                                           | 1 h 05       |   ~6% |
-| 1ª revisão, verificação e correção (06:25–09:39)                                                        | 3 h 10       |  ~19% |
-| 2ª revisão, verificação e correção (09:39–12:38)                                                        | 3 h          |  ~17% |
-| Fechamento (12:38–13:25, com um reinício do contêiner)                                                  | ~45 min      |   ~5% |
-| Verificação independente das correções da rodada 2 (13:26–16:21; 4 lentes, §21)                         | ~2 h 55      |  ~17% |
-| Conferência final (16:21–17:35; rodada limpa numa cópia nova, crítica dos documentos e correção, §21.5) | ~1 h 14      |   ~7% |
-| **Total**                                                                                               | **~17 h 14** |       |
+| Etapa                                                                                                             | Relógio      | Parte |
+| ----------------------------------------------------------------------------------------------------------------- | ------------ | ----: |
+| Especificar (00:21–01:22)                                                                                         | 1 h          |   ~5% |
+| API (01:22–02:37)                                                                                                 | 1 h 15       |   ~6% |
+| Telas (02:37–03:56)                                                                                               | 1 h 20       |   ~7% |
+| Integrar com o PHP vivo (03:56–05:21)                                                                             | 1 h 25       |   ~7% |
+| Publicar no VPS (05:21–06:25)                                                                                     | 1 h 05       |   ~5% |
+| 1ª revisão, verificação e correção (06:25–09:39)                                                                  | 3 h 10       |  ~16% |
+| 2ª revisão, verificação e correção (09:39–12:38)                                                                  | 3 h          |  ~15% |
+| Fechamento (12:38–13:25, com um reinício do contêiner)                                                            | ~45 min      |   ~4% |
+| Verificação independente das correções da rodada 2 (13:26–16:21; 4 lentes, §21)                                   | ~2 h 55      |  ~15% |
+| Conferência final (16:21–17:35; rodada limpa numa cópia nova, crítica dos documentos e correção, §21.5)           | ~1 h 14      |   ~6% |
+| Sondas ao vivo e medida em bytes (17:30–19:57; a medida, três rodadas do kit, as correções e o fechamento, §21.6) | ~2 h 27      |  ~12% |
+| **Total**                                                                                                         | **~19 h 36** |       |
 
-Construir (especificar, API, telas, integrar) levou ~29%; publicar,
-~6%; revisar, verificar e corrigir, ~60% (o piloto, com as duas
-rodadas e o fechamento: ~54%, ~5% e ~37%) — as duas rodadas, ~36%; a
-verificação independente, ~17%; a conferência final, ~7%. As
+Construir (especificar, API, telas, integrar) levou ~26%; publicar,
+~5%; revisar, verificar e corrigir, ~65% (o piloto, com as duas
+rodadas e o fechamento: ~54%, ~5% e ~37%) — as duas rodadas, ~32%; a
+verificação independente, ~15%; a conferência final, ~6%; as sondas
+ao vivo com a medida, ~12%. As
 revisões acharam 37 defeitos reais (18 + 19, os ids de §17 e §18), todos
 corrigidos ou registrados com teste; o fechamento achou mais 2 requisitos sem teste e um
 defeito do PHP (§19.2); a verificação independente, mais 17 (1 refutado,
 §21), quase todos de carga do papel e do PDF e da trava da medição; a
 conferência final, 2 falhas de código (uma do PHP) e 12 de documentação
-(§21.5).
+(§21.5); as sondas ao vivo, 12 falhas de carga (10 no código de `5eb5d40`,
+duas críticas — o processo caía por falta de memória —, e 2 nos contornos
+da medida), 5 corrigidas pela medida e 7 no fechamento, mais um custo que
+a própria prova achou (§21.6).
 
-Ritmo: ~6 060 linhas de PHP em ~17 h 14 ≈ **352 linhas de PHP por
-hora de relógio** com tudo — 1,9× o do piloto (~190), que teve as
-duas rodadas e o fechamento, sem verificação independente nem conferência
-final. Até o fechamento, com o mesmo rigor do piloto, ~464 (2,4×);
-até a verificação independente, ~379 (2,0×).
+Ritmo: ~6 060 linhas de PHP em ~19 h 36 ≈ **309 linhas de PHP por
+hora de relógio** com tudo — 1,6× o do piloto (~190), que teve as
+duas rodadas e o fechamento, sem verificação independente, conferência
+final nem sondas ao vivo. Até o fechamento, com o mesmo rigor do piloto,
+~464 (2,4×); até a verificação independente, ~379 (2,0×); até a
+conferência final, ~352 (1,9×).
 
 ### 20.5 O que foi mais caro
 
@@ -2978,8 +2988,8 @@ até a verificação independente, ~379 (2,0×).
 
 Resultado: o mesmo tipo de módulo (editor, papel, arquivos, fluxo) saiu a
 ~2,4× a velocidade do piloto até o fechamento (~1,9× contando a
-verificação independente e a conferência final), com metade das linhas de
-TS por linha de PHP.
+verificação independente e a conferência final; ~1,6× com as sondas ao
+vivo), com metade das linhas de TS por linha de PHP.
 
 ### 20.7 Estimativa do resto
 
@@ -2992,20 +3002,22 @@ legado tem ~91 mil linhas de PHP/JS/CSS; o piloto e a parte 1 portaram
   datas com muitos ramos (o PHP foi corrigido há pouco, com goldens em
   `tests/caracterizacao`), mas sem papel nem arquivo; no ritmo da parte 1,
   **~12–15 h** (~16–20 h com a verificação independente e a conferência
-  final).
+  final; ~18–23 h com as sondas ao vivo).
 - **O resto** (~76 mil): no ritmo da parte 1 até o fechamento (~460
   linhas/h, o mesmo rigor do piloto) seriam ~165 h; com a verificação
-  independente e a conferência final (~352 linhas/h), ~220 h; no do
-  piloto, ~400 h. RH e Enfermagem (LGPD, regras com muitos ramos)
+  independente e a conferência final (~352 linhas/h), ~220 h; com as
+  sondas ao vivo (~309 linhas/h), ~245 h; no do piloto, ~400 h. RH e Enfermagem (LGPD, regras com muitos ramos)
   puxam para o ritmo do piloto; os CRUDs sem editor nem papel, para um
   ritmo maior que o da parte 1.
 
 Faixa razoável: **180 a 300 h de relógio** para o resto (antes: 250 a 450 h),
-mantendo as duas rodadas de revisão por módulo — elas custaram ~36% do tempo
+mantendo as duas rodadas de revisão por módulo — elas custaram ~32% do tempo
 aqui e acharam 37 defeitos, um crítico; **240 a 400 h** mantendo também a
-verificação independente e a conferência final, que custaram ~24% do tempo
-e acharam mais 17 defeitos e 14 falhas (2 de código, uma delas do PHP). A
-regra que esta parte acrescenta:
+verificação independente e a conferência final, que custaram ~21% do tempo
+e acharam mais 17 defeitos e 14 falhas (2 de código, uma delas do PHP); e
+**270 a 460 h** com as sondas ao vivo nos módulos com carga (papel, PDF,
+arquivos), que custaram ~12% do tempo e acharam 12 falhas de carga, duas
+críticas. A regra que esta parte acrescenta:
 **prever na especificação o que a SPA precisa e o PHP tem de graça**
 (cancelar envio, duas abas, rede que cai, outra pessoa no mesmo navegador,
 progresso), porque foi o maior grupo de achados.
@@ -3193,7 +3205,11 @@ pelo `CONFIG_PHP` deixou sem uso; tirados, os 4 testes, o `docs-ancoras` e o
   e do ramo do F2: `modules/manutencao/config.php` ("sendMail failed to
   &lt;endereço&gt;", quando o `mail()` falha) e
   `modules/rh/app/helpers/Mailer.php` ("destinatário inválido —
-  &lt;o que foi digitado&gt;"). Corrigir com o mesmo critério, à parte.
+  &lt;o que foi digitado&gt;"). Corrigidos depois, com o mesmo critério: as
+  linhas ficam, sem o endereço ("sendMail: mail() falhou — e-mail não
+  enviado." e "Mailer: destinatário inválido — e-mail não enviado."). Os
+  dois casos entraram no `php-mailer-log.test.ts`, que falha com as linhas
+  antigas (`docs/correcoes-legado.md`).
 - **Um `php_errors.log` de antes desta versão** pode ter linhas com endereço
   e título: o rodízio do log as tira.
 - **O config dos testes não lê `DB_SOCKET`** (o `Core\DB` não tem socket
@@ -3462,8 +3478,11 @@ não mudou.
   laço (um worker) é trabalho de outra etapa.
 - O pico de RSS no C2 frio chega a 563–669 MB com a pilha do V8 em 512 MB (o
   RSS soma os buffers do papel montado e do socket); a API ficou de pé em
-  todos os cenários, mas o `MemoryMax` da unit (que também cobre o Chromium)
-  precisa ser conferido contra isso na medição no VPS.
+  todos os cenários. A unit do modelo tem `MemoryHigh` de 1 GB e
+  `MemoryMax` de 1,5 GB (`WEBAPP_MEMORIA_ALTA` e `WEBAPP_MEMORIA_MAX` do
+  `provisionar.sh`), com folga para esse pico; como o mesmo `MemoryMax`
+  também cobre o Chromium do PDF, a soma dos dois fica para a medição no
+  VPS.
 - A refiltragem guardada ajuda o mesmo papel; papéis diferentes com
   refiltragem perto de `REFILTRAGEM_MAX` refazem cada um, limitados pela vaga
   e pela fila (o custo da refiltragem agora conta para a vaga).
@@ -3471,5 +3490,16 @@ não mudou.
   medida, 654; em `5eb5d40`, 105): duas montagens de PDF lado a lado, num
   caminho que esta etapa só tocou na medida (item 6) e na busca do item 8;
   fica para a medição no VPS.
+- O e2e `web-12` (o progresso do envio com a banda limitada pelo CDP)
+  falhou numa das duas rodadas completas desta etapa: o envio terminou em
+  1,8 s, antes de o teste conferir o foco, como se o limite de banda não
+  valesse. A suspeita do service worker não se confirmou: a rota
+  `NetworkOnly` do Workbox para `/app/api/` vale só para GET (o `sw.js`
+  gerado registra a rota com `"GET"`), então o envio (POST) segue pela rede
+  da própria página. Medido com a página controlada pelo service worker, o
+  envio de ~520 KB a 100 KB/s levou 5,4 s em 6 de 6 vezes. O web-12 passou
+  13 vezes sozinho, 3 vezes com o arquivo `documentos-correcoes2` inteiro
+  (33 de 33) e em mais uma rodada completa (136 de 136). A causa segue em
+  aberto; a etapa não mexeu nas telas nem no envio.
 - A medição no VPS (§15.5, §16.7) continua pendente; o F4 e o G3 calibrado
   não foram refeitos (acima).

@@ -382,7 +382,16 @@ avisado. A linha continua (para saber que algo deixou de sair), sem os dois:
 "Mailer desabilitado — e-mail não enviado (Administração > E-mail)."
 Arquivo: `core/src/Mailer.php`. Teste:
 `webapp/apps/api/test/diferencial/php-mailer-log.test.ts` (falha com a linha
-antiga). Detalhes em `webapp/docs/porte-documentos.md`, §21.5 (F2). **Na
+antiga). Detalhes em `webapp/docs/porte-documentos.md`, §21.5 (F2).
+
+Com o mesmo critério, os outros dois registros que levavam o destinatário:
+o `sendMail` da Manutenção, quando o `mail()` falha ("sendMail failed to
+&lt;endereço&gt;", agora "sendMail: mail() falhou — e-mail não enviado."), e
+o `Mailer` do RH com destinatário inválido ("destinatário inválido —
+&lt;o que foi digitado&gt;", em geral um e-mail quase certo de alguém; agora
+"Mailer: destinatário inválido — e-mail não enviado."). Arquivos:
+`modules/manutencao/config.php` e `modules/rh/app/helpers/Mailer.php`; os
+dois casos estão no mesmo teste, que falha com as linhas antigas. **Na
 produção:** nenhuma consulta é necessária; um `php_errors.log` antigo pode
 ter essas linhas, e apagá-lo (ou rodar o rodízio do log) as remove.
 
@@ -906,7 +915,9 @@ testes `apps/api/test/diferencial/{documentos-papel,documentos-papel-chromium,do
 `apps/web/e2e/interoperacao-php.spec.ts` e `apps/web/e2e/barra-do-editor.spec.ts`.
 Canal de denúncias (revisão de segurança): `modules/rh/app/controllers/ComplaintController.php`,
 `models/Complaint.php`, `views/complaints/show.php` e `track.php`. E-mail desligado sem o
-destinatário no log (11/12/2026): `core/src/Mailer.php`. O teste dos
+destinatário no log (11/12/2026): `core/src/Mailer.php`; os outros dois
+registros com o destinatário: `modules/manutencao/config.php` e
+`modules/rh/app/helpers/Mailer.php`. O teste dos
 links e âncoras de todos os documentos: `apps/api/test/unidade/docs-ancoras.test.ts`.
 Documentos novos: [`notas-da-versao.md`](notas-da-versao.md),
 [`ambiente-de-testes.md`](ambiente-de-testes.md) e

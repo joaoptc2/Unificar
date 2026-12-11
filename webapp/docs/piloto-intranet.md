@@ -2858,16 +2858,19 @@ pelo diferencial contra o PHP vivo.
 
 **Atualização depois de Documentos, parte 1** (`docs/porte-documentos.md`,
 §20): ~6 mil linhas de PHP portadas em ~13 h de relógio até o fechamento
-(≈ 460 linhas por hora, 2,4× o ritmo do piloto) e em ~17 h 14 com a
-verificação independente e a conferência final (≈ 352 por hora, 1,9×), com 1,7
+(≈ 460 linhas por hora, 2,4× o ritmo do piloto), em ~17 h 14 com a
+verificação independente e a conferência final (≈ 352 por hora, 1,9×) e em
+~19 h 36 com as sondas ao vivo (≈ 309 por hora, 1,6×), com 1,7
 linha de TS e 1,8 de testes por linha de PHP (aqui: 2,9 e 3,7) — o motor de
 documentos, os layouts, o harness contra o PHP vivo e a publicação do Node
 vieram prontos, como esta seção previa. As duas rodadas de revisão custaram
-~36% do tempo e acharam 37 defeitos (um crítico); a verificação independente
-e a conferência final, mais ~24% e 17 defeitos e 14 falhas. O maior grupo
+~32% do tempo e acharam 37 defeitos (um crítico); a verificação independente
+e a conferência final, mais ~21% e 17 defeitos e 14 falhas; as sondas ao
+vivo, ~12% e 12 falhas de carga (duas críticas: o processo caía). O maior grupo
 foi nas telas — o que a SPA precisa e o PHP tem de graça (cancelar envio,
 duas abas, rede que cai, outra pessoa no mesmo navegador). Com isso, a
 estimativa para o resto (~76 mil linhas, fora a parte 2 dos Documentos,
 ~12–15 h) cai para **180 a 300 h de relógio** com duas rodadas por módulo,
 ou **240 a 400 h** mantendo também a verificação independente e a
-conferência final.
+conferência final, ou **270 a 460 h** com as sondas ao vivo nos módulos com
+carga.

@@ -415,7 +415,8 @@ function sendMail(string $to, string $subject, string $bodyHtml, string $bodyTex
 
     $ok = @mail($to, $subjectEnc, $body, implode($eol, $headers));
     if (!$ok) {
-        error_log('sendMail failed to ' . $to);
+        // Sem o destinatário: o log não guarda o e-mail de quem receberia.
+        error_log('sendMail: mail() falhou — e-mail não enviado.');
     }
     return (bool) $ok;
 }
