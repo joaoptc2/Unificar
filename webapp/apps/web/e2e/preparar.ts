@@ -11,12 +11,19 @@
  *   e garante a Intranet ativa;
  * - recria os setores, os vínculos e os documentos de exemplo do módulo
  *   Documentos (apoio/documentos.ts).
+ *
+ * Antes de tudo, confere que o config do PHP do e2e lê esse banco
+ * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
  */
 import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
+import { EXTERNO } from './apoio/externo';
+import { conferirConfigPhp } from './apoio/uploads';
 
 export default async function preparar(): Promise<void> {
+  // O PHP do e2e lê o banco do teste? Num servidor externo, o PHP é o de lá.
+  if (!EXTERNO) conferirConfigPhp(process.env.DB_NAME ?? 'unificar_webapp_test');
   const banco = abrirBanco();
   const { pool } = banco;
   try {

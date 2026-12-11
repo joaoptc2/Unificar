@@ -371,6 +371,21 @@ ordem da conversa e "aguardando resposta"). No roteiro: RH-44 (passos 5 e
 antes desta versão continuam com o segundo exato no banco e passam a
 aparecer só com a data.
 
+### E-mail desligado: o log sem o destinatário (11/12/2026)
+
+A conferência final do porte de Documentos (parte 1) achou, no
+`php_errors.log` do cron de Documentos, linhas "Mailer desabilitado — e-mail
+para <endereço> não enviado (<assunto>)". Com o envio de e-mail desligado,
+**toda** mensagem passa por esse ramo do `Core\Mailer::sendDetailed`, e o
+log guardava o e-mail de cada funcionário e o título de cada documento
+avisado. A linha continua (para saber que algo deixou de sair), sem os dois:
+"Mailer desabilitado — e-mail não enviado (Administração > E-mail)."
+Arquivo: `core/src/Mailer.php`. Teste:
+`webapp/apps/api/test/diferencial/php-mailer-log.test.ts` (falha com a linha
+antiga). Detalhes em `webapp/docs/porte-documentos.md`, §21.5 (F2). **Na
+produção:** nenhuma consulta é necessária; um `php_errors.log` antigo pode
+ter essas linhas, e apagá-lo (ou rodar o rodízio do log) as remove.
+
 ---
 
 ## 3. Migração nova e ordem
@@ -890,7 +905,8 @@ testes `apps/api/test/diferencial/{documentos-papel,documentos-papel-chromium,do
 `apps/api/test/unidade/carga.test.ts`, `packages/documentos/test/tempo.test.ts`,
 `apps/web/e2e/interoperacao-php.spec.ts` e `apps/web/e2e/barra-do-editor.spec.ts`.
 Canal de denúncias (revisão de segurança): `modules/rh/app/controllers/ComplaintController.php`,
-`models/Complaint.php`, `views/complaints/show.php` e `track.php`. O teste dos
+`models/Complaint.php`, `views/complaints/show.php` e `track.php`. E-mail desligado sem o
+destinatário no log (11/12/2026): `core/src/Mailer.php`. O teste dos
 links e âncoras de todos os documentos: `apps/api/test/unidade/docs-ancoras.test.ts`.
 Documentos novos: [`notas-da-versao.md`](notas-da-versao.md),
 [`ambiente-de-testes.md`](ambiente-de-testes.md) e

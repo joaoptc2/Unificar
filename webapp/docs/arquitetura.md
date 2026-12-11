@@ -594,7 +594,7 @@ de layouts. Tudo especificado em [`piloto-intranet.md`](piloto-intranet.md)
 (98 requisitos com a origem no PHP, rotas, divergências, PDF, diferenciais e
 e2e), com o estado de cada requisito, no servidor e na tela, em §2.K.
 
-**Documentos (parte 1) — concluído em 11/12/2026** (servidor, telas, integração com o PHP vivo, publicação no VPS, duas rodadas de revisão e o fechamento; `docs/porte-documentos.md`, §13 a §20). As rotas de
+**Documentos (parte 1) — concluído em 11/12/2026** (servidor, telas, integração com o PHP vivo, publicação no VPS, duas rodadas de revisão, o fechamento, a verificação independente e a conferência final; `docs/porte-documentos.md`, §13 a §21). As rotas de
 `docs/porte-documentos.md` §3.1 estão em `apps/api/src/modulos/documentos/`
 (listas, CSV, formulário, gravação multipart em fluxo, visualização,
 download e versões, papel e PDF, fluxo de aprovação, ciência, remoção,
@@ -882,8 +882,9 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 - Documentos, parte 1 (`docs/porte-documentos.md`): concluída em
   11/12/2026 — servidor, telas, interoperação com o PHP vivo pela tela (papel
   com 0 pixel diferente), publicação no VPS (privilégios por coluna, pasta
-  compartilhada com o PHP-FPM), duas rodadas de revisão e o fechamento (§19;
-  velocidade em §20). Ficam: as decisões do dono sobre os defeitos do PHP
+  compartilhada com o PHP-FPM), duas rodadas de revisão, o fechamento (§19),
+  a verificação independente e a conferência final (§21); velocidade em §20.
+  Ficam: as decisões do dono sobre os defeitos do PHP
   (§11), a virada dos endereços antigos (§5.3), a medição no VPS e a parte 2
   (indicadores e Dashboard), que continua no PHP com o cron de vencimento.
 - Piloto da Intranet: concluído em 09/12/2026 (revisado em duas rodadas e

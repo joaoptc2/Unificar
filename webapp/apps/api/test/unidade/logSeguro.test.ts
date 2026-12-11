@@ -40,7 +40,7 @@ describe('serializarErro (log sem os dados da consulta)', () => {
     ["D'Ávila 000.000.001-91 X", 'uk_doc_cat_name'],
     ["Sant'Ana MARCAV3X 000.000.002-72 Bruno Fictício", 'uk_doc_cat_name'],
     ["o.d'avila.MARCAS1@exemplo.invalid", 'uq_users_email'],
-    ["Joana d'Arc 000.000.010-82", 'uq_users_username'],
+    ["Joana d'Arc Fictícia 000.000.010-82", 'uq_users_username'],
     ['Bar\\ra 000.000.012-44 fim\\', 'uk_doc_cat_name'],
     ["valor' for key 'falsa' 000.000.013-25", 'uk_doc_cat_name'],
     ["várias\nlinhas 000.000.014-06\n'", 'uk_doc_cat_name'],

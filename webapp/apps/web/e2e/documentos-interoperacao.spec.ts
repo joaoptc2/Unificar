@@ -36,7 +36,7 @@ import { EXTERNO } from './apoio/externo';
 import { avisosDoPhp, entrarNoPhp, PHP, RAIZ_PHP, servirArquivosDoPhp } from './apoio/php';
 import { entrar, unico, vigiar, type Vigia } from './apoio/telas';
 import { aviso, literal } from './apoio/telasDocumentos';
-import { RAIZ_PUBLICA_E2E } from './apoio/uploads';
+import { ambienteDoPhp, RAIZ_PUBLICA_E2E } from './apoio/uploads';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -599,9 +599,7 @@ test('notificações do cron do PHP: lidas, marcadas e removidas dos dois lados'
       encoding: 'utf8',
       env: {
         ...process.env,
-        UNIFICAR_APP: RAIZ_PHP,
-        UNIFICAR_CONFIG: join(RAIZ_PHP, 'config', 'config.php'),
-        UNIFICAR_PUBLIC: RAIZ_PUBLICA_E2E,
+        ...ambienteDoPhp(RAIZ_PHP),
         UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
       },
     },

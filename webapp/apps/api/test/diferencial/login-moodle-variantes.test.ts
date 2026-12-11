@@ -32,7 +32,7 @@ import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/a
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { entrar } from '../apoio/http';
 import { consultarPhp } from '../apoio/php';
-import { ClientePhp, RAIZ, ServidorPhp } from '../apoio/servidorPhp';
+import { CONFIG_PHP, ClientePhp, ServidorPhp } from '../apoio/servidorPhp';
 
 const P = 'dmvar_';
 let amb: AmbienteTeste;
@@ -124,7 +124,7 @@ beforeAll(async () => {
   writeFileSync(
     arquivo,
     `<?php
-$c = require ${JSON.stringify(join(RAIZ, 'config/config.php'))};
+$c = require ${JSON.stringify(CONFIG_PHP)};
 $c['moodle'] = ['enabled' => true, 'url' => ${JSON.stringify(url)}, 'service' => 'moodle_mobile_app',
                 'admin_token' => '', 'default_access' => [], 'link_label' => null];
 return $c;

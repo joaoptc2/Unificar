@@ -17,9 +17,9 @@
  * 8090) no MESMO banco e na MESMA pasta de uploads, para os testes de
  * interoperação (e2e/interoperacao-php.spec.ts, e2e/documentos-interoperacao.spec.ts):
  * servido de uma raiz pública temporária cujo uploads/ é o UPLOADS_DIR da API
- * (apoio/uploads.ts), com o código e o config.php do repositório
- * (UNIFICAR_APP, UNIFICAR_CONFIG); o config.php lê o banco de
- * UNIFICAR_DB_NAME e detecta o BASE_URL pelo Host.
+ * (apoio/uploads.ts), com o código do repositório (UNIFICAR_APP) e o config
+ * versionado dos testes (UNIFICAR_CONFIG: apps/api/test/apoio/config-teste.php),
+ * que lê o banco de UNIFICAR_DB_NAME e detecta o BASE_URL pelo Host.
  *
  * PDF do servidor: o Chromium do PLAYWRIGHT_BROWSERS_PATH, o mesmo do e2e.
  * Rodando como root (contêiner de teste), o sandbox do Chromium não sobe:

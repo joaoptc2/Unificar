@@ -26,7 +26,7 @@ import {
 } from '@unificar/db';
 import { Permissoes } from '../../src/nucleo/permissoes';
 import type { ConsultaPhp } from './php';
-import { RAIZ } from './servidorPhp';
+import { CONFIG_PHP, RAIZ } from './servidorPhp';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), '../diferencial/php/documentos.php');
 
@@ -35,7 +35,11 @@ export function consultarDocumentosPhp<T = unknown>(consultas: ConsultaPhp[]): T
   const saida = execFileSync(process.env.PHP_BIN ?? 'php', [HARNESS], {
     input: JSON.stringify({ consultas }),
     encoding: 'utf8',
-    env: { ...process.env, UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test' },
+    env: {
+      ...process.env,
+      UNIFICAR_CONFIG: CONFIG_PHP,
+      UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
+    },
     maxBuffer: 64 * 1024 * 1024,
   });
   return (JSON.parse(saida) as { resultados: T[] }).resultados;
@@ -46,7 +50,7 @@ export interface RaizDeTeste {
   publica: string;
   /** <publica>/uploads — o UPLOADS_DIR da API nos testes. */
   uploads: string;
-  /** Variáveis do php -S para essa raiz (o código e o config continuam no repositório). */
+  /** Variáveis do php -S para essa raiz (o código no repositório; o config, o CONFIG_PHP). */
   ambientePhp: Record<string, string>;
   apagar(): void;
 }
@@ -64,7 +68,7 @@ export function raizDeTeste(): RaizDeTeste {
     uploads: join(publica, 'uploads'),
     ambientePhp: {
       UNIFICAR_APP: RAIZ,
-      UNIFICAR_CONFIG: join(RAIZ, 'config', 'config.php'),
+      UNIFICAR_CONFIG: CONFIG_PHP,
       UNIFICAR_PUBLIC: publica,
     },
     apagar: () => rmSync(publica, { recursive: true, force: true }),

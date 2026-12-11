@@ -5,7 +5,8 @@
  * CSRF que faz login, envia formulários e lê os avisos (flash) da página de
  * destino — o que uma pessoa veria no navegador.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,42 @@ import { fileURLToPath } from 'node:url';
 const aqui = dirname(fileURLToPath(import.meta.url));
 /** Raiz do repositório (onde está o index.php do portal). */
 export const RAIZ = resolve(aqui, '../../../../..');
+/**
+ * O config.php que o PHP dos testes lê (UNIFICAR_CONFIG): versionado, com o
+ * banco de UNIFICAR_DB_NAME. Não é o config/config.php da máquina, que fica
+ * fora do git e falta num clone novo (F1 da conferência final,
+ * docs/porte-documentos.md §21.5). O vitest.config.ts o exporta para todo
+ * subprocesso; os testes que precisam de outro config partem deste.
+ */
+export const CONFIG_PHP = resolve(aqui, 'config-teste.php');
+
+/**
+ * Falha cedo, com a causa, se o PHP com este config não leria o banco do
+ * teste — sem isto, o PHP caía no config.example.php ('portal_unificado') e
+ * os testes quebravam adiante com "Unknown database", sem dizer por quê.
+ */
+export function conferirConfigPhp(
+  config: string,
+  banco: string,
+  ambiente: Record<string, string> = {},
+): void {
+  const receita = 'webapp/README.md, "Banco e Redis dos testes"';
+  if (!existsSync(config)) {
+    throw new Error(`O config do PHP dos testes não existe: ${config} (UNIFICAR_CONFIG; ${receita}).`);
+  }
+  const lido = execFileSync(
+    process.env.PHP_BIN ?? 'php',
+    ['-r', 'echo json_encode((require $argv[1])["db"]["name"] ?? null);', '--', config],
+    { encoding: 'utf8', env: { ...process.env, UNIFICAR_DB_NAME: banco, ...ambiente } },
+  );
+  const nome = JSON.parse(lido) as unknown;
+  if (nome !== banco) {
+    throw new Error(
+      `O config do PHP dos testes (${config}) lê o banco ${JSON.stringify(nome)}, não "${banco}": ` +
+        `ele tem de ler o nome do banco de UNIFICAR_DB_NAME, como o test/apoio/config-teste.php (${receita}).`,
+    );
+  }
+}
 
 async function portaLivre(): Promise<number> {
   return new Promise((ok, falha) => {
@@ -35,7 +72,8 @@ export class ServidorPhp {
 
   /**
    * `ambiente`: variáveis a mais para o PHP (ex.: UNIFICAR_CONFIG apontando
-   * outro config.php). `raizPublica`: outra pasta servida (a raiz de teste
+   * outro config.php; sem ela, o CONFIG_PHP). Recusa subir se o config não
+   * ler o banco `banco` (conferirConfigPhp). `raizPublica`: outra pasta servida (a raiz de teste
    * dos Documentos, com a própria pasta de uploads — apoio/documentos.ts).
    */
   static async iniciar(
@@ -43,12 +81,20 @@ export class ServidorPhp {
     ambiente: Record<string, string> = {},
     opcoes: { raizPublica?: string } = {},
   ): Promise<ServidorPhp> {
+    const config = ambiente.UNIFICAR_CONFIG ?? CONFIG_PHP;
+    conferirConfigPhp(config, banco, ambiente);
     const porta = await portaLivre();
     const saida: string[] = [];
     const servida = opcoes.raizPublica ?? RAIZ;
     const processo = spawn(process.env.PHP_BIN ?? 'php', ['-S', `127.0.0.1:${porta}`, '-t', servida], {
       cwd: servida,
-      env: { ...process.env, UNIFICAR_DB_NAME: banco, PHP_CLI_SERVER_WORKERS: '4', ...ambiente },
+      env: {
+        ...process.env,
+        UNIFICAR_DB_NAME: banco,
+        PHP_CLI_SERVER_WORKERS: '4',
+        ...ambiente,
+        UNIFICAR_CONFIG: config,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const guardar = (b: Buffer) => {

@@ -1815,9 +1815,11 @@ tabela, a igualdade é exata e conferida.
 As duas telas no **mesmo banco**, como vão conviver até a virada, com a
 mesma pessoa logada nos dois lados. O PHP sobe com
 `php -S 127.0.0.1:<porta> -t <raiz do repositório>` e `UNIFICAR_DB_NAME`
-exportado: o `config/config.php` local já lê o banco dessa variável e,
-com `app.base_url` nulo, o PHP detecta o `BASE_URL` pelo `Host` — não é
-preciso mais nada. No e2e, o `playwright.config.ts` sobe esse PHP ao lado da
+exportado: o config versionado dos testes (`apps/api/test/apoio/config-teste.php`,
+por `UNIFICAR_CONFIG`; até a conferência final dos Documentos era o
+`config/config.php` local, que falta num clone novo) lê o banco dessa
+variável e, com `app.base_url` nulo, o PHP detecta o `BASE_URL` pelo `Host`
+— não é preciso mais nada. No e2e, o `playwright.config.ts` sobe esse PHP ao lado da
 API (porta `E2E_PHP_PORT`, padrão 8090); os pedidos do PHP ao CDN
 (Bootstrap, ícones, Quill 2.0.3) são respondidos com os arquivos do
 `node_modules` e o `/uploads/layouts/` com a pasta de uploads do e2e
@@ -2845,12 +2847,17 @@ teto explícito no Node; comparar as telas com o mesmo **gesto** da pessoa
 pelo diferencial contra o PHP vivo.
 
 **Atualização depois de Documentos, parte 1** (`docs/porte-documentos.md`,
-§20): ~6 mil linhas de PHP portadas em ~13 h 15 de relógio (≈ 460 linhas
-por hora, 2,4× o ritmo do piloto), com 1,7 linha de TS e 1,8 de testes por
-linha de PHP (aqui: 2,9 e 3,7) — o motor de documentos, os layouts, o
-harness contra o PHP vivo e a publicação do Node vieram prontos, como esta
-seção previa. As duas rodadas de revisão custaram ~47% do tempo e acharam 39
-defeitos (um crítico); o maior grupo foi nas telas — o que a SPA precisa e o
-PHP tem de graça (cancelar envio, duas abas, rede que cai, outra pessoa no
-mesmo navegador). Com isso, a estimativa para o resto (~76 mil linhas, fora
-a parte 2 dos Documentos, ~12–15 h) cai para **180 a 300 h de relógio**.
+§20): ~6 mil linhas de PHP portadas em ~13 h de relógio até o fechamento
+(≈ 460 linhas por hora, 2,4× o ritmo do piloto) e em ~17 h 14 com a
+verificação independente e a conferência final (≈ 352 por hora, 1,9×), com 1,7
+linha de TS e 1,8 de testes por linha de PHP (aqui: 2,9 e 3,7) — o motor de
+documentos, os layouts, o harness contra o PHP vivo e a publicação do Node
+vieram prontos, como esta seção previa. As duas rodadas de revisão custaram
+~36% do tempo e acharam 37 defeitos (um crítico); a verificação independente
+e a conferência final, mais ~24% e 17 defeitos e 14 falhas. O maior grupo
+foi nas telas — o que a SPA precisa e o PHP tem de graça (cancelar envio,
+duas abas, rede que cai, outra pessoa no mesmo navegador). Com isso, a
+estimativa para o resto (~76 mil linhas, fora a parte 2 dos Documentos,
+~12–15 h) cai para **180 a 300 h de relógio** com duas rodadas por módulo,
+ou **240 a 400 h** mantendo também a verificação independente e a
+conferência final.

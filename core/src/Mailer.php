@@ -88,7 +88,10 @@ final class Mailer
             return self::finish($res, $t0, self::ERR_BAD_ADDRESS, 'Endereço do remetente inválido: ' . $cfg['from']);
         }
         if ($cfg['enabled'] !== '1') {
-            error_log("Mailer desabilitado — e-mail para {$to} não enviado ({$subject})");
+            // Sem o destinatário e sem o assunto: com o envio desligado, TODA
+            // mensagem passa por aqui, e o log guardaria o e-mail de cada
+            // funcionário e o título de cada documento avisado pelo cron.
+            error_log('Mailer desabilitado — e-mail não enviado (Administração > E-mail).');
             return self::finish($res, $t0, self::ERR_DISABLED,
                 'Envio de e-mail desligado (Administração > E-mail).');
         }

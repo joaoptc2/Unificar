@@ -24,7 +24,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { limparFixtures } from '../apoio/fixtures';
-import { RAIZ } from '../apoio/servidorPhp';
+import { CONFIG_PHP, RAIZ } from '../apoio/servidorPhp';
 
 const P = 'drprod_';
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
@@ -148,7 +148,7 @@ describe('planejamento-recalcular.php (producao-regressao-02)', () => {
       const cfg = join(pasta, 'config.php');
       writeFileSync(
         cfg,
-        `<?php $c = require ${JSON.stringify(join(RAIZ, 'config/config.php'))};
+        `<?php $c = require ${JSON.stringify(CONFIG_PHP)};
         $c['db']['name'] = ${JSON.stringify(BANCO)}; $c['db']['host'] = 'localhost';
         $c['db']['user'] = ${JSON.stringify(usuario)}; $c['db']['pass'] = ${JSON.stringify(senha)}; return $c;`,
       );

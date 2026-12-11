@@ -40,7 +40,7 @@ import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/a
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { entrar } from '../apoio/http';
 import { consultarPhp } from '../apoio/php';
-import { ClientePhp, RAIZ, ServidorPhp, type RespostaPhp } from '../apoio/servidorPhp';
+import { CONFIG_PHP, ClientePhp, RAIZ, ServidorPhp, type RespostaPhp } from '../apoio/servidorPhp';
 
 const P = 'dsenha_';
 const SENHA = 'Senha@Forte1';
@@ -303,7 +303,7 @@ beforeAll(async () => {
   writeFileSync(
     join(pastaDados, 'config.php'),
     `<?php
-$c = require ${JSON.stringify(join(RAIZ, 'config/config.php'))};
+$c = require ${JSON.stringify(CONFIG_PHP)};
 $c['paths']['storage'] = ${JSON.stringify(pastaDados)};
 return $c;
 `,

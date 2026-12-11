@@ -745,7 +745,7 @@ describe('carga-05: o ensaio confere a leitura do deploy antes de mexer em qualq
             ],
             { encoding: 'utf8' },
           );
-        // A pasta do repositório fechada (como um clone em ~pessoa com 0750, ou o scratchpad 0700).
+        // A pasta do repositório fechada (como um clone em ~pessoa com 0750, ou uma pasta temporária 0700).
         chmodSync(join(base, 'repo'), 0o700);
         const fechada = conferir(join(lib, 'comum.sh'));
         expect(fechada.status).toBe(1);

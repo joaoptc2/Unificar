@@ -10,14 +10,26 @@
  * Documentos e as imagens dos layouts), como no servidor, e nenhum teste
  * grava em <repositório>/uploads (docs/porte-documentos.md, §7.5).
  */
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const UPLOADS_E2E = join(tmpdir(), `unificar-e2e-${Number(process.env.E2E_PORT ?? 3100)}`, 'uploads');
 
 /** A raiz pública do PHP no e2e: o uploads/ dela é o UPLOADS_E2E. */
 export const RAIZ_PUBLICA_E2E = dirname(UPLOADS_E2E);
+
+/**
+ * O config do PHP no e2e: o mesmo versionado dos testes da API, com o banco de
+ * UNIFICAR_DB_NAME — não o config/config.php da máquina, que falta num clone
+ * novo (docs/porte-documentos.md, §21.5, F1).
+ */
+export const CONFIG_PHP = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../api/test/apoio/config-teste.php',
+);
 
 /** Monta (ou atualiza) a raiz pública temporária do PHP a partir do repositório. */
 export function montarRaizPublica(repositorio: string): void {
@@ -32,11 +44,32 @@ export function montarRaizPublica(repositorio: string): void {
   }
 }
 
-/** Variáveis do PHP servido dessa raiz: o código e o config continuam no repositório. */
+/** Variáveis do PHP servido dessa raiz: o código no repositório; o config, o CONFIG_PHP. */
 export function ambienteDoPhp(repositorio: string): Record<string, string> {
   return {
     UNIFICAR_APP: repositorio,
-    UNIFICAR_CONFIG: join(repositorio, 'config', 'config.php'),
+    UNIFICAR_CONFIG: CONFIG_PHP,
     UNIFICAR_PUBLIC: RAIZ_PUBLICA_E2E,
   };
+}
+
+/**
+ * Falha cedo, com a causa, se o PHP do e2e não leria o banco `banco` — sem
+ * isto, um config que fixa outro banco só aparecia adiante, como "Unknown
+ * database" no php_errors.log e testes de interoperação quebrados.
+ */
+export function conferirConfigPhp(banco: string): void {
+  if (!existsSync(CONFIG_PHP)) throw new Error(`O config do PHP do e2e não existe: ${CONFIG_PHP}.`);
+  const lido = execFileSync(
+    process.env.PHP_BIN ?? 'php',
+    ['-r', 'echo json_encode((require $argv[1])["db"]["name"] ?? null);', '--', CONFIG_PHP],
+    { encoding: 'utf8', env: { ...process.env, UNIFICAR_DB_NAME: banco } },
+  );
+  const nome = JSON.parse(lido) as unknown;
+  if (nome !== banco) {
+    throw new Error(
+      `O config do PHP do e2e (${CONFIG_PHP}) lê o banco ${JSON.stringify(nome)}, não "${banco}": ` +
+        'ele tem de ler o nome do banco de UNIFICAR_DB_NAME (webapp/README.md, "Banco e Redis dos testes").',
+    );
+  }
 }

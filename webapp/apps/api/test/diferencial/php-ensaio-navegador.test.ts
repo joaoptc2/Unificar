@@ -29,7 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { consultarPhp } from '../apoio/php';
-import { RAIZ, ServidorPhp } from '../apoio/servidorPhp';
+import { CONFIG_PHP, RAIZ, ServidorPhp } from '../apoio/servidorPhp';
 
 // Tipos mínimos do DOM para o código que roda dentro do navegador (o tsconfig da API não tem a lib DOM).
 interface ElementoDom {
@@ -146,7 +146,7 @@ beforeAll(async () => {
   writeFileSync(
     join(pastaDados, 'config.php'),
     `<?php
-$c = require ${JSON.stringify(join(RAIZ, 'config/config.php'))};
+$c = require ${JSON.stringify(CONFIG_PHP)};
 $c['paths']['storage'] = ${JSON.stringify(pastaDados)};
 return $c;
 `,

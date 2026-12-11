@@ -74,6 +74,15 @@ interoperação sobem também o PHP de verdade (`php -S` numa porta livre, na
 raiz do repositório, ou, nos de Documentos, numa raiz pública temporária que
 divide o `uploads/` com a API) e fazem login nele como uma pessoa faria.
 
+O PHP dos testes (vitest e e2e) lê o config versionado
+`apps/api/test/apoio/config-teste.php` (`UNIFICAR_CONFIG`, exportado pelo
+`apps/api/vitest.config.ts` e pelos apoios), não o `config/config.php` da
+máquina: um clone novo não precisa criar config nenhum. Ele pega o banco de
+`UNIFICAR_DB_NAME` e a conexão das mesmas `DB_HOST`, `DB_PORT`, `DB_USER` e
+`DB_PASSWORD` (sem `DB_HOST`, o socket padrão do PHP); e-mail e Moodle vêm
+desligados. Se o config apontado não ler o banco do teste, o `ServidorPhp` e
+o `e2e/preparar.ts` param antes de começar, com a causa.
+
 ### E2E (Playwright)
 
 ```bash
@@ -95,9 +104,9 @@ raiz pública temporária (`$TMPDIR/unificar-e2e-<porta>`, com cópias de
 `index.php`, `localizar.php` e `cron.php` e o código lido do repositório por
 `UNIFICAR_APP`) cujo `uploads/` é o mesmo `UPLOADS_DIR` da API — o arquivo
 enviado num lado é baixado no outro, e nada vai para o `uploads/` do
-repositório. O PHP só precisa do
-`config/config.php` local, que já lê o banco dessa variável e detecta a URL
-pelo `Host`; os arquivos que ele pede ao CDN (Bootstrap, ícones, Quill) são
+repositório. O PHP lê o config versionado dos testes
+(`apps/api/test/apoio/config-teste.php`), que pega o banco dessa variável, e
+detecta a URL pelo `Host`; os arquivos que ele pede ao CDN (Bootstrap, ícones, Quill) são
 respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nesse banco as contas do e2e
 (`e2e/apoio/contas.ts`: admin, os presets editor e leitor da Intranet, só
 `documents.view`, layouts pela chave de Documentos, os perfis de Documentos

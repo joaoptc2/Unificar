@@ -991,7 +991,7 @@ independentes até a ponte de sessão (X1).
 
 | Rota                                                                | Tela                                             | Exige (pelo `/me`)                  |
 | ------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------- |
-| `/documentos`                                                       | redireciona (X18)                                | alguma permissão no módulo          |
+| `/documentos`                                                       | redireciona (X16)                                | alguma permissão no módulo          |
 | `/documentos/controlados?filtro=&status=&categoria=&busca=&pagina=` | lista dos controlados (D19–D28)                  | `documents.view`                    |
 | `/documentos/nao-controlados?categoria=&busca=&pagina=`             | lista dos não controlados (D29, D30)             | `documents.view`                    |
 | `/documentos/novo[?tipo=nao-controlado]`                            | formulário novo (D36–D46)                        | `documents.create`                  |
@@ -1041,7 +1041,10 @@ módulo", para `/admin/documentos` (D4, D102).
 - `apps/web/src/paginas/documentos/` e `apps/web/src/paginas/admin/documentos/`.
 - Configuração nova (`config.ts`, `.env.example`, sem segredo):
   `DOCUMENTOS_ENVIOS_POR_PESSOA` (padrão 2), `DOCUMENTOS_ENVIOS_MAX` (padrão
-  6), `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (padrão 4). A pasta é a
+  6), `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (padrão 4) e, desde a correção 1
+  (carga-01, §17), os tetos do CSV: `DOCUMENTOS_CSV_POR_PESSOA` (1),
+  `DOCUMENTOS_CSV_SIMULTANEOS` (2), `DOCUMENTOS_CSV_FILA` (6) e
+  `DOCUMENTOS_CSV_ESPERA_MS` (10000). A pasta é a
   `UPLOADS_DIR` do piloto (`<UPLOADS_DIR>/documentos/hospital_<id>`).
 
 ---
@@ -1075,7 +1078,7 @@ protege quem usa a tela antiga).
 | X19 | Fluxo e edição conferem escopo e remoção antes da trava, e os `UPDATE` não filtram `deleted_at`: na corrida com a remoção, o documento removido é aprovado ou ganha versão nova; na corrida com a troca de setor, quem saiu do escopo grava por cima (PD22)                                 | Depois do `SELECT ... FOR UPDATE`, a linha é relida com `deleted_at IS NULL` e o escopo reaplicado (`travarNoEscopo`); sumiu ou saiu do escopo → 404 "Documento não encontrado.", nada gravado nem auditado. Os `UPDATE` de status, revisão, versão e edição levam `deleted_at IS NULL`                                                                                                                                                                                                                                                                                                                                                                          | Técnica: a trava de X10 só serve se a conferência vier depois dela; sem corrida o resultado é o mesmo                                                                                                                                                                                                      |
 | X20 | Editar documento institucional (sem setor) com um setor em foco: o campo Setor vem com o foco pré-escolhido, e "Atualizar" sem mexer move o documento para o setor em foco (PD23)                                                                                                           | Na edição, o campo vem com o setor do documento — "— Sem setor —" para o institucional; o foco só pré-escolhe no cadastro novo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Segurança: abrir e salvar sem mexer não pode mudar quem vê o documento (a mesma família do PD3/X4). Paridade seria `doc.sectorId ?? foco`; o dono decide (o diferencial fixa a diferença)                                                                                                                  |
 | X21 | A visualização lista todas as versões, cada uma com a nota inteira (`TEXT`, até 64 KB)                                                                                                                                                                                                      | As 200 versões mais recentes (`LIMITE_VERSOES_NA_TELA`), a nota cortada em 1 000 caracteres com "…" (`LIMITE_NOTA_DA_VERSAO`; a consulta já traz só `LEFT(notes, 1001)`); o selo mostra o total ("N versões anteriores") e, quando há mais, "Mostrando as 200 versões mais recentes de N."                                                                                                                                                                                                                                                                                                                                                                       | Carga (carga2-01): um documento com 2 000 versões e notas de 64 KB derrubava o processo com duas aberturas ao mesmo tempo; o PHP-FPM divide a carga em processos, o Node é um só. O papel de cada versão continua aberto pela lista                                                                        |
-| X22 | A visualização lista todas as confirmações de ciência de todos os ciclos anteriores                                                                                                                                                                                                         | As 1 000 confirmações mais recentes dos ciclos anteriores (`LIMITE_CIENCIAS_ANTERIORES_NA_TELA`; o ciclo corrente vem inteiro); o botão mostra o total de ciclos e, quando há mais, "Mostrando as 1000 confirmações mais recentes de N." (v3-carga_pdf-04, §21)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| X22 | A visualização lista todas as confirmações de ciência de todos os ciclos anteriores                                                                                                                                                                                                         | As 1 000 confirmações mais recentes dos ciclos anteriores (`LIMITE_CIENCIAS_ANTERIORES_NA_TELA`; o ciclo corrente vem inteiro); o botão mostra o total de ciclos e, quando há mais, "Mostrando as 1000 confirmações mais recentes de N." (v3-carga_pdf-04, §21)                                                                                                                                                                                                                                                                                                                                                                                                  | Carga (v3-carga_pdf-04): um documento com milhares de confirmações em ciclos anteriores trazia todas na visualização; o PHP-FPM divide a carga em processos, o Node é um só. O ciclo corrente, o que vale para a ciência, vem inteiro, e o histórico inteiro continua no banco                             |
 
 Ficam **iguais** de propósito (paridade, com o defeito registrado em §11 para
 corrigir nos dois lados juntos): o CSV ignorar o filtro de status (PD5), a
@@ -1083,7 +1086,12 @@ ciência repetida duplicar a linha do tempo (PD9), o arquivo de 50–55 MB
 descartado em silêncio (PD7), a remoção de setor deixar os documentos presos
 ao setor removido (PD2), as transições sem conferir o status de origem
 (PD15), o CSV sem neutralizar fórmulas (PD16), as categorias do filtro sem
-escopo (PD14) e o id de usuário inexistente contado como incluído (PD24).
+escopo (PD14), o id de usuário inexistente contado como incluído (PD24),
+salvar usuários do setor tirar os inativos (PD11), a contagem "N de M" com
+bases misturadas (PD12), o .docx lido como `application/octet-stream`
+(PD13), o intervalo de revisão sem teto no servidor (PD18), o documento novo
+em 8pt quando o layout não tem padrão (PD19) e reabrir documento com layout
+ou capa desativados trocar o layout e apagar a capa (PD27).
 
 ---
 
@@ -1551,9 +1559,10 @@ em `HEAD`.
 - **Disco, tetos e Nginx**: feitos (§16.2 a §16.4).
 - **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (descarte de parte, §6.1).
 - **Corrigir no PHP e no app novo juntos** (decisão do dono): PD2, PD5, PD7,
-  PD9, PD11, PD15, PD16, PD18, PD24, PD27 (com o R22 da Intranet) — e PD1, PD3, PD4, PD6, PD8, PD20, PD21,
-  PD22, PD23, PD25 e PD26 no PHP, que no app novo já saem corrigidos por
-  X2–X6, X13 e X18–X20.
+  PD9, PD11, PD12, PD13, PD14, PD15, PD16, PD18, PD19, PD24 e PD27 (com o R22
+  da Intranet) — e PD1, PD3, PD4, PD6, PD8, PD10, PD17, PD20, PD21, PD22,
+  PD23, PD25 e PD26 no PHP, que no app novo já saem corrigidos por X2–X6, X8,
+  X13 e X18–X20.
 - **Memória**: o detector de MIME ocupa ≈ 46 MB depois do primeiro envio
   (§6.2); o PDF do servidor continua como no piloto. Medido no contêiner na
   etapa Integrar (§15.5): o processo da API ficou entre 160 e 330 MB em todas
@@ -2342,8 +2351,12 @@ com aviso, para a volta de versão funcionar.
   aninhado perder o `error_page 502 504` (no Nginx, um `error_page` no bloco
   de dentro apaga os herdados) ou virar `^~`.
 - **Tetos** no `webapp.env`: `DOCUMENTOS_ENVIOS_POR_PESSOA` (2),
-  `DOCUMENTOS_ENVIOS_MAX` (6), `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (4), X14. Um
-  `webapp.env` antigo não precisa deles (os padrões são os mesmos).
+  `DOCUMENTOS_ENVIOS_MAX` (6), `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (4), X14, e
+  os do CSV desde a correção 1 (carga-01, §17): `DOCUMENTOS_CSV_POR_PESSOA`
+  (1), `DOCUMENTOS_CSV_SIMULTANEOS` (2), `DOCUMENTOS_CSV_FILA` (6) e
+  `DOCUMENTOS_CSV_ESPERA_MS` (10000). Os tetos do PDF e do papel estão em
+  `docs/piloto-intranet.md` §5.4. Um `webapp.env` antigo não precisa deles
+  (os padrões são os mesmos).
 - **SMTP**: nenhum. O Node não envia e-mail na parte 1 (§5.1); o cron e os
   e-mails continuam no PHP (§5.2). O teste confere que o modelo do
   `webapp.env` não tem chave de SMTP.
@@ -2444,7 +2457,8 @@ verify` das units de produção (inclusive `unificar-webapp.service`, com os
   conferência acusa. Rodar `sudo unificar-permissoes` depois de cadastrar uma
   unidade.
 - **Temporários de um envio interrompido** (`.envio-*.part`, se o processo
-  morrer no meio): ficam na pasta, sem nome de arquivo enviado; apagar à mão.
+  morrer no meio): o `unificar-permissoes` apaga os esquecidos há mais de 2 h
+  (carga2-03, §18.1); até lá, ficam na pasta, sem nome de arquivo enviado.
 - **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (§6.1).
 
 ---
@@ -2561,7 +2575,7 @@ pasta `0700`, parou em 0,03 s com "o usuário deploy precisa ler
 ## 18. Correção da 2ª revisão (rodada 2)
 
 A 2ª revisão leu de novo o porte pelas quatro lentes e a verificação
-reproduziu, com sondas próprias, 21 achados: seg2-01, fid-07 a fid-12,
+reproduziu, com sondas próprias, 19 achados: seg2-01, fid-07 a fid-12,
 web-07 a web-13 e carga2-01 a carga2-05. Todos foram corrigidos no app novo
 (ou, nos de fidelidade que são defeito do PHP, registrados em §11), cada um
 com um teste que falha sem a correção — provado reintroduzindo o defeito,
@@ -2714,7 +2728,7 @@ especificação. O trabalho é o diff contra `67f621e` (fim da correção 2).
 | F6  | **Teste que dependia do `TMPDIR`**: o do carga-05 em `implantacao.test.ts` (`conferir_leitura` recusa a pasta que o usuário `nobody` não atravessa) criava a pasta de teste em `os.tmpdir()`; com `TMPDIR` dentro de uma pasta 0700 (o rascunho deste contêiner), a recusa citava essa pasta e o caso "aberta" nunca passava — a rodada final pegou      | O teste usa o `/tmp` do sistema quando alguma pasta acima do `TMPDIR` não é atravessável por outros; passa com e sem o `TMPDIR` do rascunho                                                                                                                                                                                                                             |
 
 Nenhum achado de revisão voltou: a suíte inteira (que tem um teste de
-regressão para cada um dos 39 achados das duas rodadas) passou na rodada
+regressão para cada um dos 37 achados das duas rodadas) passou na rodada
 final (§19.4).
 
 ### 19.3 Os críticos e altos da 2ª revisão, reintroduzidos
@@ -2751,7 +2765,8 @@ recriado, `E2E_PORT=3190`, `E2E_PHP_PORT=8140` e o `TMPDIR` no rascunho:
 Os 4 pulados são os `skipIf` de sempre (dependem do DOM do PHP 8.4). Nenhum
 arquivo do PHP mudou (`git status`: só `webapp/` e `deploy/vps/`), e os
 goldens da caracterização e os testes do ambiente confirmam que o PHP não
-mudou de comportamento.
+mudou de comportamento. Esta é a rodada do fechamento; a da conferência
+final, depois da verificação independente, está em §21.5.
 
 ### 19.5 O que continua no PHP
 
@@ -2769,22 +2784,25 @@ mudou de comportamento.
 ### 19.6 O que fica
 
 - **Decisões do dono**: os PD marcados "paridade" a corrigir nos dois lados
-  juntos (PD2, PD5, PD7, PD9, PD11, PD15, PD16, PD18, PD24 e agora PD27, com
-  o R22 da Intranet) e os que o app já corrige e o PHP não (PD1, PD3, PD4,
-  PD6, PD8, PD20–PD23, PD25, PD26); a virada dos endereços antigos (§5.3).
+  juntos (PD2, PD5, PD7, PD9, PD11, PD12, PD13, PD14, PD15, PD16, PD18, PD19,
+  PD24 e PD27, com o R22 da Intranet) e os que o app já corrige e o PHP não
+  (PD1, PD3, PD4, PD6, PD8, PD10, PD17, PD20–PD23, PD25 e PD26, por X2–X6,
+  X8, X13 e X18–X20); a virada dos endereços antigos (§5.3).
 - **Medir no VPS** com `medir-documentos.mjs --aplicar` num banco de teste,
   contra uma segunda instância da API na caixa da unit (§15.5, §16.7, §21).
 - **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (§6.1).
 - A verificação adversarial independente das correções carga2-02, carga2-01
-  e seg2-01 (orquestrador).
+  e seg2-01: feita (§21; 17 achados confirmados e corrigidos, 1 refutado).
 
 ---
 
 ## 20. Velocidade do porte
 
-Números da parte 1 inteira (especificar → fechamento), para comparar com o
-piloto (`docs/piloto-intranet.md`, §13) e estimar o resto. Contagem em
-11/12/2026, no fechamento, com o mesmo critério do piloto: linhas totais e
+Números da parte 1 inteira, para comparar com o piloto
+(`docs/piloto-intranet.md`, §13) e estimar o resto. As linhas (§20.1, §20.2)
+e os testes (§20.3) foram contados em 11/12/2026, no fechamento, com o que
+veio depois resumido no fim de cada seção; o tempo (§20.4) vai até a
+conferência final (§21.5). Mesmo critério do piloto: linhas totais e
 "de código" (sem linhas em branco nem só de comentário). O TypeScript é o
 diff contra `1d1b351` (o commit anterior à parte 1): arquivos novos contados
 inteiros e, nos alterados, as linhas acrescentadas.
@@ -2831,7 +2849,10 @@ documentos (papel, sanitizadores, PDF — do piloto).
 Fora das tabelas: a implantação em `deploy/vps` (+557 −54 em 12 arquivos:
 privilégios por coluna, grupo e modos da pasta compartilhada, Nginx com o
 corpo de 55 MB só nas rotas de envio, tetos no `webapp.env`, smoke, ensaio e
-`permissoes.sh`) e esta especificação (~2 800 linhas).
+`permissoes.sh`) e esta especificação (~2 950 linhas no fechamento; ~3 200
+com §21). Depois do fechamento, a verificação independente e a conferência
+final acrescentaram ~1 370 linhas de código TypeScript (−400) e ~2 090 de
+testes (−40), contra `8015b8b` (§21.3, §21.5).
 
 **Proporções** (linhas de código, arquivos novos; os acréscimos em arquivos
 existentes somam ~10% a mais): **1,7 linha de TS por linha de PHP portada**
@@ -2855,8 +2876,12 @@ entram um a um; JSON do Vitest e lista do Playwright na rodada final):
 | **Total da parte 1**                |  **273** |                                                                                                                                                                                            |
 | Roteiro (fora da suíte)             | 30 casos | `docs/roteiro-de-testes/documentos.md`, refeito no ambiente de testes (§15.3, §19.1)                                                                                                       |
 
-O workspace inteiro tem agora 911 testes de Vitest (4 pulados de propósito,
-os que dependem do DOM do PHP 8.4) e 134 de e2e. Cobertura dos requisitos:
+A tabela é do fechamento (`8015b8b`). Depois dele, a verificação
+independente acrescentou uma 9ª spec de e2e (`documentos-correcoes3`, 2
+testes) e testes de unidade, integração e diferencial (§21.3), e a conferência
+final mais 5 (§21.5). No fechamento, o workspace inteiro tinha 911 testes de
+Vitest (4 pulados de propósito, os que dependem do DOM do PHP 8.4) e 134 de
+e2e; agora, 968 passaram e 4 pulados no Vitest e 136 no e2e (§21.5). Cobertura dos requisitos:
 os 124 com teste (§15.8); os de tela, também pelo mesmo gesto no PHP
 (§15.2, §15.3). O piloto teve 353 testes para 3 457 linhas de PHP; a parte 1,
 273 para 6 065 — menos por linha porque o papel, o sanitizador e o PDF já
@@ -2864,36 +2889,44 @@ estavam cobertos pelos testes do piloto.
 
 ### 20.4 Tempo
 
-Relógio pelas datas do rascunho de cada etapa
-(`scratchpad/doc1/<etapa>`) e pelos commits do orquestrador; as revisões
-rodaram quatro frentes em paralelo (segurança, fidelidade, telas, carga e
-implantação). Tudo em 11/12/2026 (UTC):
+Relógio pelas datas dos arquivos de rascunho de cada etapa e pelos commits
+do orquestrador; as revisões rodaram quatro frentes em paralelo (segurança,
+fidelidade, telas, carga e implantação). Tudo em 11/12/2026 (UTC):
 
-| Etapa                                                  | Relógio      | Parte |
-| ------------------------------------------------------ | ------------ | ----: |
-| Especificar (00:21–01:22)                              | 1 h          |   ~8% |
-| API (01:22–02:37)                                      | 1 h 15       |   ~9% |
-| Telas (02:37–03:56)                                    | 1 h 20       |  ~10% |
-| Integrar com o PHP vivo (03:56–05:21)                  | 1 h 25       |  ~11% |
-| Publicar no VPS (05:21–06:25)                          | 1 h 05       |   ~8% |
-| 1ª revisão, verificação e correção (06:25–09:39)       | 3 h 10       |  ~24% |
-| 2ª revisão, verificação e correção (09:39–12:38)       | 3 h          |  ~23% |
-| Fechamento (12:38–13:40, com um reinício do contêiner) | ~1 h         |   ~8% |
-| **Total**                                              | **~13 h 15** |       |
+| Etapa                                                                                                   | Relógio      | Parte |
+| ------------------------------------------------------------------------------------------------------- | ------------ | ----: |
+| Especificar (00:21–01:22)                                                                               | 1 h          |   ~6% |
+| API (01:22–02:37)                                                                                       | 1 h 15       |   ~7% |
+| Telas (02:37–03:56)                                                                                     | 1 h 20       |   ~8% |
+| Integrar com o PHP vivo (03:56–05:21)                                                                   | 1 h 25       |   ~8% |
+| Publicar no VPS (05:21–06:25)                                                                           | 1 h 05       |   ~6% |
+| 1ª revisão, verificação e correção (06:25–09:39)                                                        | 3 h 10       |  ~19% |
+| 2ª revisão, verificação e correção (09:39–12:38)                                                        | 3 h          |  ~17% |
+| Fechamento (12:38–13:25, com um reinício do contêiner)                                                  | ~45 min      |   ~5% |
+| Verificação independente das correções da rodada 2 (13:26–16:21; 4 lentes, §21)                         | ~2 h 55      |  ~17% |
+| Conferência final (16:21–17:35; rodada limpa numa cópia nova, crítica dos documentos e correção, §21.5) | ~1 h 14      |   ~7% |
+| **Total**                                                                                               | **~17 h 14** |       |
 
-Construir (especificar, API, telas, integrar) levou ~38%; publicar, 8%;
-revisar, verificar e corrigir, ~47% (o piloto: ~54%, ~5% e ~37%). As
-revisões acharam 39 defeitos reais (18 + 21; 2 refutados), todos corrigidos
-ou registrados com teste; o fechamento achou mais 2 requisitos sem teste e
-um defeito do PHP (§19.2).
+Construir (especificar, API, telas, integrar) levou ~29%; publicar,
+~6%; revisar, verificar e corrigir, ~60% (o piloto, com as duas
+rodadas e o fechamento: ~54%, ~5% e ~37%) — as duas rodadas, ~36%; a
+verificação independente, ~17%; a conferência final, ~7%. As
+revisões acharam 37 defeitos reais (18 + 19, os ids de §17 e §18), todos
+corrigidos ou registrados com teste; o fechamento achou mais 2 requisitos sem teste e um
+defeito do PHP (§19.2); a verificação independente, mais 17 (1 refutado,
+§21), quase todos de carga do papel e do PDF e da trava da medição; a
+conferência final, 2 falhas de código (uma do PHP) e 12 de documentação
+(§21.5).
 
-Ritmo: ~6 060 linhas de PHP em ~13 h 15 ≈ **460 linhas de PHP por hora de
-relógio** — 2,4× o do piloto (~190), com o mesmo rigor (duas rodadas de
-revisão, diferencial contra o PHP vivo, e2e com o mesmo gesto).
+Ritmo: ~6 060 linhas de PHP em ~17 h 14 ≈ **352 linhas de PHP por
+hora de relógio** com tudo — 1,9× o do piloto (~190), que teve as
+duas rodadas e o fechamento, sem verificação independente nem conferência
+final. Até o fechamento, com o mesmo rigor do piloto, ~464 (2,4×);
+até a verificação independente, ~379 (2,0×).
 
 ### 20.5 O que foi mais caro
 
-1. **Telas como SPA** (13 dos 39 achados: web-01 a web-13): cancelar o envio
+1. **Telas como SPA** (13 dos 37 achados: web-01 a web-13): cancelar o envio
    e o documento ser gravado mesmo assim; duas abas com o setor em foco
    trocado; a rede que cai e volta apagando o que foi marcado; outra pessoa
    entrando no mesmo navegador no meio de uma janela; o progresso de um
@@ -2904,7 +2937,7 @@ revisão, diferencial contra o PHP vivo, e2e com o mesmo gesto).
    datas com dia ou mês zero, a ordem da categoria digitada como "05", os
    gatilhos de versão comparados com uma cópia do controlador em vez do PHP
    vivo (fid-11) — só o diferencial com o mesmo gesto pegou.
-3. **Carga num processo só** (10 achados: carga-01 a 05 e carga2-01 a 05),
+3. **Carga num processo só** (9 achados: carga-01 a 03, carga-05 e carga2-01 a 05),
    mesmo com as regras do piloto escritas na especificação (X13, X14): o CSV
    sem teto derrubava o processo, o PDF de um documento com fotos também
    (carga2-02, crítico), mil versões com notas longas na visualização, o
@@ -2941,7 +2974,9 @@ revisão, diferencial contra o PHP vivo, e2e com o mesmo gesto).
   o mesmo padrão (vaga por pessoa, fila curta, recusa barata).
 
 Resultado: o mesmo tipo de módulo (editor, papel, arquivos, fluxo) saiu a
-~2,4× a velocidade do piloto, com metade das linhas de TS por linha de PHP.
+~2,4× a velocidade do piloto até o fechamento (~1,9× contando a
+verificação independente e a conferência final), com metade das linhas de
+TS por linha de PHP.
 
 ### 20.7 Estimativa do resto
 
@@ -2953,15 +2988,21 @@ legado tem ~91 mil linhas de PHP/JS/CSS; o piloto e a parte 1 portaram
   importação, análise, Dashboard: ~5,5 mil linhas de PHP/JS): fórmulas e
   datas com muitos ramos (o PHP foi corrigido há pouco, com goldens em
   `tests/caracterizacao`), mas sem papel nem arquivo; no ritmo da parte 1,
-  **~12–15 h**.
-- **O resto** (~76 mil): no ritmo da parte 1 (~460 linhas/h) seriam ~165 h;
-  no do piloto, ~400 h. RH e Enfermagem (LGPD, regras com muitos ramos)
+  **~12–15 h** (~16–20 h com a verificação independente e a conferência
+  final).
+- **O resto** (~76 mil): no ritmo da parte 1 até o fechamento (~460
+  linhas/h, o mesmo rigor do piloto) seriam ~165 h; com a verificação
+  independente e a conferência final (~352 linhas/h), ~220 h; no do
+  piloto, ~400 h. RH e Enfermagem (LGPD, regras com muitos ramos)
   puxam para o ritmo do piloto; os CRUDs sem editor nem papel, para um
   ritmo maior que o da parte 1.
 
 Faixa razoável: **180 a 300 h de relógio** para o resto (antes: 250 a 450 h),
-mantendo as duas rodadas de revisão por módulo — elas custaram ~47% do tempo
-aqui e acharam 39 defeitos, um crítico. A regra que esta parte acrescenta:
+mantendo as duas rodadas de revisão por módulo — elas custaram ~36% do tempo
+aqui e acharam 37 defeitos, um crítico; **240 a 400 h** mantendo também a
+verificação independente e a conferência final, que custaram ~24% do tempo
+e acharam mais 17 defeitos e 14 falhas (2 de código, uma delas do PHP). A
+regra que esta parte acrescenta:
 **prever na especificação o que a SPA precisa e o PHP tem de graça**
 (cancelar envio, duas abas, rede que cai, outra pessoa no mesmo navegador,
 progresso), porque foi o maior grupo de achados.
@@ -2972,7 +3013,8 @@ progresso), porque foi o maior grupo de achados.
 
 A verificação independente das correções da rodada 2 (§18, §19) leu de novo
 o porte por quatro lentes (logs e LGPD, carga e PDF, telas e fidelidade,
-trava da medição e deploy) e confirmou, com sondas próprias, 17 achados:
+trava da medição e deploy) e confirmou, com sondas próprias, 17 achados (um
+18º, telas-03, foi refutado: só aparecia sem o Nginx na frente):
 v3-lgpd_logs-01 e 02, v3-carga_pdf-01 a 05, v3-telas_fidelidade-01, 02 e 04
 e v3-trava_deploy-01 a 07. Todos foram corrigidos no app novo e no
 `deploy/vps`, cada um com um teste que falha sem a correção — provado
@@ -2999,7 +3041,7 @@ com o build da tela com o código de antes. Nenhum achado é defeito do PHP
 | v3-trava_deploy-02     | Ctrl+C, SIGTERM e SIGHUP param a medição (os pedidos em curso são abortados) e passam pela mesma limpeza (saída 130/143/129). As contas "medicao.N" têm senha sorteada na hora (só na memória), não mais o hash da conta de medição. Contas "medicao.N" de antes param o script ANTES de medir (código 4); `--remover-sobras` apaga as de e-mail `medicao.N@teste.invalid` e os documentos com marca de execução. Erros mostram só a mensagem — nunca o SQL, que levava o hash. O cabeçalho foi corrigido.                                                                                                                                                                                                                                                                             |
 | v3-trava_deploy-03     | Antes de medir, um documento de conferência é enviado pela API do `--url` e tem de aparecer no banco de `DB_NAME`; se não aparece, o script o remove pela API e para (código 5). O banco é aberto na ordem da API: `DB_SOCKET` vence `DB_HOST` (`conexaoDoBanco`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | v3-trava_deploy-04     | Os pedidos vão sem `Origin` (a API aceita pedido que não vem de navegador); `--origem` manda o que a pessoa disser. A medição no VPS foi documentada: uma segunda instância da API na caixa da unit (`systemd-run` com o `MemoryMax` e uma cópia do `webapp.env` ligada ao banco de teste) — README do `webapp/`, "Medição de Documentos", e `deploy/vps/README.md`.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| v3-trava_deploy-05     | A marca de teste tem de ser um segmento inteiro do nome (`(^                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | _)(testes? | ensaio | doc1 | medicao | e2e | test)(_ | $)`), e nomes que lembram cópia de dados reais (`restauro`, `prod`, `producao`, `real`) são recusados mesmo com ela: o `unificar_restauro_ensaio`do`restaurar-ensaio.sh`só com`--confirmar-banco`. |
+| v3-trava_deploy-05     | A marca de teste tem de ser um segmento inteiro do nome (`(^\|_)(testes?\|ensaio\|doc1\|medicao\|e2e\|test)(_\|$)`), e nomes que lembram cópia de dados reais (`restauro`, `prod`, `producao`, `real`) são recusados mesmo com ela: o `unificar_restauro_ensaio` do `restaurar-ensaio.sh` só passa com `--confirmar-banco`.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | v3-trava_deploy-06     | `permissoes.sh`: os `find` do bloco de `uploads/documentos` têm `-ignore_readdir_race` (o temporário que o Node apaga entre a leitura da pasta e o `stat` não derruba mais o `-mmin` com ENOENT), e o `chown`/`chmod` do `-exec` tolera o arquivo que sumiu depois de o `find` listar (refaz um a um; o que falhou e não existe é ignorado; o que falhou e existe continua parando o script). O `publicar.sh` diz qual passo falhou (passo 5) e o que já foi feito.                                                                                                                                                                                                                                                                                                                    |
 | v3-trava_deploy-07     | A poda dos temporários vale só para **arquivo** (`-type f`): uma pasta `.envio-*.part` recebe dono e modo como as outras (antes escapava do `chown`, o `chmod` do site dava EPERM nela e o script parava em toda publicação), com um AVISO no stderr.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -3044,7 +3086,7 @@ com o build da tela com o código de antes. Nenhum achado é defeito do PHP
 | `apps/api/test/integracao/documentos-correcoes2.test.ts`                                |            +1 | lgpd_logs-01                                              | categoria "Sant'Ana" duplicada: `expected '{"level":30…' not to contain '000.000.002-72'`                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `apps/api/test/integracao/documentos-correcoes3.test.ts`                                |     15 (novo) | lgpd_logs-02, carga_pdf-01 a 04, telas_fidelidade-01 e 04 | lgpd-02: `expected 'HTTP/1.1 500 Internal Server Error' to match /^HTTP\/1\.1 400/`; carga-01/02/03 (rotas de `8015b8b`): "2928654 bytes: expected 200 to be 422", "2321478 bytes: expected 200 to be 422", 2× "expected 'pendente' to be 503", "expected 200 to be 503"; carga-04: "expected 1500 to be 1000"; telas-01: o título "(editado e cancelado)" gravado (versão 2) e `TypeError: Cannot read properties of undefined (reading 'trim')`; telas-04: papel sem "CAB-DATA 31/07/2027 FIM", "10/12/2026", "30/11/-0001" |
 | `apps/api/test/unidade/imagens-heap.test.ts` (+ `test/apoio/conferir-imagens-filho.ts`) |      1 (novo) | carga_pdf-02                                              | filho com `--max-old-space-size=512`: "FATAL ERROR: Reached heap limit … JavaScript heap out of memory" (o novo: "ok 4 4")                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `packages/documentos/test/medir.test.ts`                                                |      9 (novo) | carga_pdf-01                                              | (a medida: `tamanhoDoStrtrPhp` = `strtrPhp().length`; `medirPapel` ≥ o papel montado e a menos de 96 KB dele; 1 MB de `{{titulo}}` na capa medido em mais de 156 MB sem montar)                                                                                                                                                                                                                                                                                                                                               |
+| `packages/documentos/test/medir.test.ts`                                                |      8 (novo) | carga_pdf-01                                              | (a medida: `tamanhoDoStrtrPhp` = `strtrPhp().length`; `medirPapel` ≥ o papel montado e a menos de 96 KB dele; 1 MB de `{{titulo}}` na capa medido em mais de 156 MB sem montar)                                                                                                                                                                                                                                                                                                                                               |
 | `apps/api/test/unidade/implantacao.test.ts`                                             |            +5 | carga_pdf-05, trava_deploy-06/07                          | modelo com 16: `expected 16 to be less than or equal to 12`; `permissoes.sh`/`publicar.sh` de `8015b8b`: 4 falham — "chown: cannot access '…/doc_some.pdf'", "find: '…/.envio-….part': No such file or directory" (corrida de verdade, 20 000 temporários apagados durante o bloco), a pasta `.envio-*.part` sem `chown`, o `publicar.sh` sem a mensagem do passo 5                                                                                                                                                           |
 | `apps/api/test/unidade/carga.test.ts`                                                   |        ajuste | carga_pdf-01                                              | (as opções novas `papelMaxBytes`, `papelMontagemMaxBytes`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `apps/api/test/diferencial/documentos-regras.test.ts`                                   |            +1 | telas_fidelidade-04                                       | contra o `formatarData` do PHP vivo: `expected '00/08/2027' to be '31/07/2027'`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -3066,3 +3108,93 @@ anterior, a configuração recusa); `PDF_MONTAGEM_MAX_MB` passou a 12. Um
 - **Um `kill -9` no meio da medição** ainda deixa as contas (com senha que
   ninguém sabe) e os documentos com a marca: a execução seguinte para antes
   de medir e `--remover-sobras` limpa.
+
+### 21.5 Conferência final
+
+A conferência final repetiu a rodada inteira numa cópia nova do repositório
+(um worktree em `691d48f`, só com o que o git traz) e leu de novo os
+documentos contra o código e o git. Achou 14 falhas: 2 na rodada limpa (F1
+e F2) e 12 nos documentos (C1 a C12). Todas se reproduziram antes de
+qualquer mudança; nenhuma foi refutada. As duas de código ganharam um teste
+que falha sem a correção — provado com o arquivo de `691d48f` de volta, o
+teste rodado e a correção refeita; as de texto foram corrigidas onde
+estavam. O PHP legado mudou numa linha (F2, cuja falha é dele), com `php -l`
+no 8.3 e no 8.4 e o `tests/caracterizacao/verificar.php`.
+
+| Falha | O que falhou                                                                                                                                                                                                                                                                                                                                                                                                                                | O que mudou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1    | Uma cópia limpa não tem `config/config.php` (fica fora do git). Os apoios dos testes apontavam o PHP para ele, o bootstrap caía no `config.example.php` (`portal_unificado`) e os diferenciais e os de interoperação quebravam sem dizer por quê: no worktree, `documentos-papel` com 5 falhas e `documentos-regras` com 7, "AVISO: nenhum config.php encontrado; usando config.example.php" e `Unknown database 'portal_unificado'` no log | Config versionado dos testes, `apps/api/test/apoio/config-teste.php`: o banco de `UNIFICAR_DB_NAME`, a conexão das mesmas `DB_HOST`, `DB_PORT`, `DB_USER` e `DB_PASSWORD` do Node, e-mail e Moodle desligados, o resto como o `config.example.php`. O `vitest.config.ts` o exporta (`UNIFICAR_CONFIG`) para todo subprocesso; o `ServidorPhp`, o `consultarPhp`, o `consultarDocumentosPhp`, a raiz de teste dos Documentos e os 8 testes que montam um config próprio partem dele (`CONFIG_PHP`, `test/apoio/servidorPhp.ts`); no e2e, o `ambienteDoPhp` (o `php -S` e o cron do `documentos-interoperacao`). O `ServidorPhp.iniciar` e o `e2e/preparar.ts` conferem, antes de subir, que o config existe e lê o banco do teste (`conferirConfigPhp`) e param com a causa. README do `webapp/` ("Banco e Redis dos testes" e "E2E") e `piloto-intranet.md` §6.8 |
+| F2    | Com o envio de e-mail desligado, o `Core\Mailer::sendDetailed` gravava no `php_errors.log` "Mailer desabilitado — e-mail para &lt;endereço&gt; não enviado (&lt;assunto&gt;)": o cron de Documentos deixou no e2e 4 linhas com endereço e título do documento. Não é regressão do porte (a linha é de antes)                                                                                                                                | `core/src/Mailer.php`: a linha fica, sem o destinatário e sem o assunto — "Mailer desabilitado — e-mail não enviado (Administração > E-mail)."; quem chama continua recebendo `DESABILITADO`. Registrado em `docs/correcoes-legado.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| C1    | §18 dizia 21 achados e listava 19; os totais davam 39 em vez de 37 (§19.2, §20.4, §20.5, §20.7 e `piloto-intranet.md` §13.6), e o grupo de carga de §20.5 contava o carga-04, que nunca se confirmou                                                                                                                                                                                                                                        | 19 em §18; 37 (18 + 19) nos totais; carga com 9 (carga-01 a 03, carga-05 e carga2-01 a 05)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| C2    | As listas de decisões dos PD em §4, §12 e §19.6 não batiam com a coluna "No porte" de §11                                                                                                                                                                                                                                                                                                                                                   | Paridade: PD2, PD5, PD7, PD9, PD11 a PD16, PD18, PD19, PD24 e PD27; o app corrige: PD1, PD3, PD4, PD6, PD8, PD10, PD17, PD20 a PD23, PD25 e PD26 (X2–X6, X8, X13 e X18–X20) — nas três seções                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| C3    | §20 parava no fechamento: sem a verificação independente (13:26–16:21, 17 achados) e com o fechamento até 13:40 (o commit dele é das 13:24)                                                                                                                                                                                                                                                                                                 | §20.4 com o fechamento até 13:25, a verificação independente e esta conferência; ritmo, proporções e estimativa (§20.7 e `piloto-intranet.md` §13.6) refeitos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| C4    | §20.2 e §20.3 traziam os números do fechamento sem dizer que eram dele; §21 não tinha a saída da rodada final                                                                                                                                                                                                                                                                                                                               | §20.2 e §20.3 dizem de quando são e dão os de agora; a rodada final está abaixo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| C5    | `medir.test.ts` com "9 (novo)" em §21.3; são 8                                                                                                                                                                                                                                                                                                                                                                                              | 8                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| C6    | A linha v3-trava_deploy-05 de §21.1 quebrada: as barras da expressão sem escape dividiam a célula e o código ficou colado no texto                                                                                                                                                                                                                                                                                                          | Barras escapadas (`\|`) e espaços de volta                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| C7    | O X22 de §4 sem a coluna "Por quê"                                                                                                                                                                                                                                                                                                                                                                                                          | A justificativa: carga num processo só (v3-carga_pdf-04)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| C8    | §3.5: `/documentos` "redireciona (X18)"                                                                                                                                                                                                                                                                                                                                                                                                     | X16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| C9    | §19.6 ainda dava a verificação independente como pendente; §16.7 mandava apagar à mão os `.envio-*.part` (o `unificar-permissoes` os apaga desde o carga2-03); `arquitetura.md` não citava o §21; §21 não dizia do telas-03 refutado                                                                                                                                                                                                        | Os quatro corrigidos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| C10   | §3.7 e §16.4 listavam 3 das 7 chaves `DOCUMENTOS_*`                                                                                                                                                                                                                                                                                                                                                                                         | As quatro do CSV (carga-01) nas duas listas; §16.4 aponta os tetos do PDF e do papel (`piloto-intranet.md` §5.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| C11   | Caminho de rascunho em §20.4 e num comentário do `implantacao.test.ts`                                                                                                                                                                                                                                                                                                                                                                      | Tirados                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| C12   | "Joana d'Arc" num caso do `logSeguro.test.ts`, sem a marca de fictício                                                                                                                                                                                                                                                                                                                                                                      | "Joana d'Arc Fictícia" (o apóstrofo, que o caso exercita, continua)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+**Decisões.**
+
+- **F1, config dos testes versionado**, em vez de fazer o `config.example.php`
+  ler `UNIFICAR_DB_NAME`: o modelo de produção continua sem ler variável de
+  ambiente, o PHP legado não muda por uma falha que não é dele e um clone
+  novo roda sem passo manual. Os testes deixam de usar o `config/config.php`
+  da máquina também quando ele existe: o PHP e o Node leem a conexão das
+  mesmas variáveis, e a rodada sai igual no notebook e numa cópia limpa (o
+  motivo do `tests/caracterizacao/config.carac.php`).
+- **F2, nem o domínio**: um domínio próprio identifica a pessoa como o
+  endereço; a linha só precisa dizer que algo não saiu. Feito como correção
+  do legado, com teste, à parte do porte.
+
+| Arquivo                                              |   Testes | Falha | Sem a correção                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------- | -------: | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/test/diferencial/php-config-teste.test.ts` | 4 (novo) | F1    | com os apoios, o `vitest.config.ts` e os apoios do e2e de `691d48f`, os 4 falham: o PHP de um subprocesso do vitest carrega `<repositório>/config/config.php`, não o `config-teste.php`; 11 arquivos de teste (os 8 que montam um config, `apoio/documentos.ts`, `e2e/apoio/uploads.ts` e `documentos-interoperacao.spec.ts`) apontam o `config/config.php` (`expected [ …(11) ] to deeply equal []`); o `ServidorPhp` sobe com um config que lê `portal_unificado` e com um config que não existe (`promise resolved … instead of rejecting`) |
+| `apps/api/test/diferencial/php-mailer-log.test.ts`   | 1 (novo) | F2    | com o `Mailer.php` de `691d48f`: `expected '[…] Mailer desabilitado — e-mail para pessoa.ficticia.f2@example.com não enviado ([Gestão Documental] Documento vence em 5 dias: POP Fictício F2)' not to contain 'pessoa.ficticia.f2@example.com'`                                                                                                                                                                                                                                                                                                |
+| `apps/api/test/unidade/logSeguro.test.ts`            |   ajuste | C12   | (só o valor do caso; os 17 continuam passando)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+**Prova na cópia limpa** (F1): o mesmo worktree em `691d48f`, sem
+`config/config.php`, com a correção por cima — `pnpm test` com shared 36, db
+59, documentos 59 e api com 67 arquivos, 813 passaram e 4 pulados; nenhum
+`Unknown database` (a pasta `storage/logs` do worktree nem chegou a ser
+criada).
+
+**Rodada final** (no repositório, banco recriado do zero para o `pnpm test`
+e outro para o `pnpm e2e`):
+
+| Passo                                                                                           | Saída                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`                                                                                | os 5 projetos "Done"                                                                                                                                                                                                    |
+| `pnpm lint`                                                                                     | ESLint sem erro; "All matched files use Prettier code style!"                                                                                                                                                           |
+| `pnpm test` (banco `unificar_doc1_final_fix_test` recriado)                                     | shared 36, db 59, documentos 59; api "Test Files 68 passed (68)", "Tests 814 passed \| 4 skipped (818)"                                                                                                                 |
+| `pnpm e2e` (banco `unificar_doc1_final_fix_e2e` recriado, `E2E_PORT=3399`, `E2E_PHP_PORT=8359`) | "136 passed (6.6m)", sem repetição; no `php_errors.log` do PHP do e2e, as 4 linhas do cron de Documentos são "Mailer desabilitado — e-mail não enviado (Administração > E-mail)": nenhuma com endereço, nenhuma com CPF |
+| `pnpm verificar:permkeys`                                                                       | "catalogo.gerado.ts em dia (8 módulos, 248 permissões)."                                                                                                                                                                |
+| `php -l core/src/Mailer.php` no 8.3 e no 8.4                                                    | "No syntax errors detected" nos dois                                                                                                                                                                                    |
+| `php tests/caracterizacao/verificar.php` (8.3)                                                  | "OK: 7 alvo(s) idênticos ao golden (346 divergência(s) aprovada(s) em excecoes.json)."                                                                                                                                  |
+| o mesmo no 8.4                                                                                  | "DIVERGIU SÓ NA VERSÃO DO PHP: nenhum caso mudou" (o golden é do 8.3; a saída 1 é de propósito)                                                                                                                         |
+| `shellcheck -x -S warning`                                                                      | nenhum `.sh` mudou nesta conferência                                                                                                                                                                                    |
+
+Os 4 pulados são os `skipIf` de sempre (dependem do DOM do PHP 8.4). O
+`pnpm lint` apontou, depois do `pnpm test`, 4 imports de `RAIZ` que a troca
+pelo `CONFIG_PHP` deixou sem uso; tirados, os 4 testes, o `docs-ancoras` e o
+`php-config-teste` rodaram de novo: 6 arquivos, 76 testes passaram.
+
+**O que fica.**
+
+- **Dois outros registros do PHP com o destinatário no log**, fora do porte
+  e do ramo do F2: `modules/manutencao/config.php` ("sendMail failed to
+  &lt;endereço&gt;", quando o `mail()` falha) e
+  `modules/rh/app/helpers/Mailer.php` ("destinatário inválido —
+  &lt;o que foi digitado&gt;"). Corrigir com o mesmo critério, à parte.
+- **Um `php_errors.log` de antes desta versão** pode ter linhas com endereço
+  e título: o rodízio do log as tira.
+- **O config dos testes não lê `DB_SOCKET`** (o `Core\DB` não tem socket
+  configurável): fora do socket padrão do PHP, use `DB_HOST` e `DB_PORT`.
+- **O `config/config.php` local** continua servindo ao portal aberto à mão
+  (`docs/ambiente-de-testes.md`); os testes automáticos não dependem mais
+  dele.
+- O que §21.4 lista (medir no VPS; um `kill -9` no meio da medição).
