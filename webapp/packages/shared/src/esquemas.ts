@@ -55,6 +55,13 @@ export const ItemMenu = z.object({
   rota: z.string(),
   icone: z.string(),
   chave: z.string(),
+  /**
+   * `rota` é uma URL absoluta do PHP (LEGACY_URL): item de um módulo migrado
+   * em parte, que continua no legado (ex.: o Dashboard e os Indicadores de
+   * Documentos, docs/porte-documentos.md §3.6). A tela abre com navegação
+   * normal, fora do roteador.
+   */
+  externo: z.boolean().optional(),
 });
 export type ItemMenu = z.infer<typeof ItemMenu>;
 

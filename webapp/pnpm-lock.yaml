@@ -95,6 +95,9 @@ importers:
       playwright-core:
         specifier: 1.63.0
         version: 1.63.0
+      wasmagic:
+        specifier: 1.0.12
+        version: 1.0.12
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -3224,6 +3227,10 @@ packages:
       jsdom:
         optional: true
 
+  wasmagic@1.0.12:
+    resolution: {integrity: sha512-XEhCmRsO/6iYyBr9Vfckj+YfkxBakdf2m6kryhIPr0FaT+tnZU4cokSzSij1S+j2Oy0s2lon7fZX57C9WQ2MIg==}
+    engines: {node: '>=16.4.0'}
+
   which-boxed-primitive@1.1.1:
     resolution: {integrity: sha512-TbX3mj8n0odCBFVlY8AxkqcHASw3L60jIuF8jFP78az3C2YhmGvqbHBpAjTRH2/xqYunrJ9g1jSyjCjpoWzIAA==}
     engines: {node: '>= 0.4'}
@@ -6327,6 +6334,8 @@ snapshots:
       '@types/node': 22.20.7
     transitivePeerDependencies:
       - msw
+
+  wasmagic@1.0.12: {}
 
   which-boxed-primitive@1.1.1:
     dependencies:

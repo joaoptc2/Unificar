@@ -1,0 +1,1489 @@
+# Porte do módulo Documentos — parte 1 (especificação)
+
+Este documento é a especificação do porte da **parte 1** do módulo
+**Documentos** (gestão documental da qualidade) para o app novo: documentos
+controlados e não controlados, formulário com arquivo enviado ou escrito no
+editor com os layouts do hospital, visualização, download, impressão e PDF,
+exportação CSV, fluxo de aprovação, ciência, revisão e validade, exclusão,
+versões, a configuração do módulo (setores, usuários por setor, categorias),
+as notificações do módulo e o setor em foco.
+
+A **parte 2** — indicadores, planos de ação, modelos de indicador,
+importação, análise, `formula.php` e o Dashboard (que mistura documentos e
+indicadores) — continua no PHP e não é portada aqui; nada desta parte pode
+quebrá-la (§5.4). A rotina `cron/check_expiring.php` também continua no PHP
+(§5.2).
+
+Etapas desta parte, como no piloto (`piloto-intranet.md`): **especificar**
+(este documento, os contratos Zod, o schema Drizzle e as dependências),
+implementar a **API**, as **telas**, **integrar** com o PHP vivo,
+**publicar** no VPS, revisar, verificar, corrigir e conferir a completude.
+
+Convenções:
+
+- **D**_n_ é um **requisito**: um comportamento observável do PHP atual que o
+  porte reproduz. Cada um cita a origem como `arquivo:linha`. Para encurtar,
+  `M/` quer dizer `modules/documentos/` (ex.: `M/controllers/documents.php`).
+  Os outros caminhos são a partir da raiz do repositório. As linhas são as do
+  PHP em `HEAD` (commit `1d1b351`, 10/12/2026), que é a referência — já com as
+  correções da semana (§1.3).
+- **X**_n_ é uma **divergência deliberada** (§4) — só por segurança ou por
+  impossibilidade técnica, cada uma justificada.
+- **PD**_n_ é um **defeito do PHP achado no porte** (§11), com a reprodução.
+  Defeito do PHP não é corrigido nesta etapa: ou o porte o reproduz (paridade,
+  e o PD fica registrado para corrigir nos dois lados juntos, como o R31 e o
+  R68 do piloto), ou há uma divergência X que o cita.
+- "Datas D1, D9–D11" (sem negrito) são os itens de
+  `docs/correcoes-datas-producao.md`, não requisitos deste documento.
+- Textos entre aspas são exatos (acentos, pontuação, travessões). As
+  mensagens estão também em `packages/shared/src/documentos/mensagens.ts`.
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                                            |     Linhas | Papel                                                                   |
+| ------------------------------------------------------------------ | ---------: | ----------------------------------------------------------------------- |
+| `M/module.php`                                                     |        175 | manifesto: permissões, presets, menu, painel de configuração, cron      |
+| `M/index.php`                                                      |        106 | roteador `url=página/ação/param`, contexto de setor, erros              |
+| `M/admin_panel.php`                                                |         57 | abas do painel na Administração central                                 |
+| `M/controllers/documents.php`                                      |        766 | listas, formulário, gravação, papel, download, fluxo, CSV               |
+| `M/controllers/admin.php`                                          |        320 | setores, usuários do setor, categorias                                  |
+| `M/controllers/notifications.php`                                  |         82 | notificações do módulo e contador                                       |
+| `M/controllers/profile.php`                                        |         24 | redirecionamentos e troca de setor (compatibilidade)                    |
+| `M/controllers/api.php` (menos `api_indicator_data`)               |         44 | contador, setores, situação                                             |
+| `M/controllers/dashboard.php` (só `dashboard_switch_sector`)       |         31 | troca do setor em foco                                                  |
+| `M/models/document.php`                                            |        735 | consultas, versões, fluxo, ciência, linha do tempo, categorias          |
+| `M/models/sector.php`                                              |        278 | setores, vínculo usuário ↔ setor, escopo de visibilidade                |
+| `M/models/notification.php`                                        |         84 | notificações (tabela do núcleo, `module = 'documentos'`)                |
+| `M/models/user.php`                                                |         53 | leituras de `users`                                                     |
+| `M/includes/{security,session,helpers,mailer,config,db,cache}.php` |        939 | CSRF, upload/download, sessão/setor, formatação, paginação, CSV, e-mail |
+| `M/includes/html_sanitizer.php`                                    |         23 | `doc_sanitize_html`, `doc_cover_html_or_empty`                          |
+| `M/views/documents/{index,uncontrolled,form,view}.php`             |      1 113 | as quatro telas                                                         |
+| `M/views/admin/{sectors,sector_users,categories}.php`              |        446 | as três abas de configuração                                            |
+| `M/views/notifications/index.php`                                  |         84 | tela de notificações                                                    |
+| `assets/documentos/doc-form.js`                                    |        148 | formulário: origem, layouts, fontes, capa, R31                          |
+| `assets/documentos/app.js` (partes usadas)                         |        160 | aviso que some em 5 s, confirmações, contador (órfão)                   |
+| `sql/modules/documentos.sql` (tabelas `doc_*` da parte 1)          |        449 | esquema; migrações `004`, `012`, `013`                                  |
+| **Total**                                                          | **~5 860** |                                                                         |
+
+Lidos também, por serem chamados: `index.php` (raiz), `localizar.php`,
+`core/bootstrap.php` (raízes, uploads, cabeçalhos), `core/helpers.php`
+(`core_can`, `core_require`, `core_require_any`, `core_admin_url`),
+`core/src/{Perms,Audit,AdminPanel,Layout,Datas}.php`,
+`core/controllers/admin.php` (`a=module`), o `Core\DocLayout` e os
+sanitizadores já portados no piloto (`packages/documentos`) e
+`deploy/vps/php-fpm/unificar.conf` (limites de upload da produção).
+
+### 1.2 O que fica para a parte 2 (não portar, não quebrar)
+
+`M/controllers/{indicators,dashboard,reports}.php` (exceto
+`dashboard_switch_sector`), `api_indicator_data`, `M/models/indicator.php`,
+`M/includes/{formula,analysis,indicator_templates}.php`,
+`M/views/{dashboard,indicators}/*`, `assets/documentos/formula.js` e
+`M/models/setting.php` (só os indicadores o usam). A rotina
+`M/cron/check_expiring.php` fica no PHP (§5.2).
+
+### 1.3 Correções do PHP desta semana que valem como referência
+
+O comportamento de referência é o do PHP atual. Estas correções já estão
+nele e entram no porte como estão (nenhuma é desfeita):
+
+| Correção                                                                       | Onde no PHP                                                                              | Requisitos    |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- | ------------- |
+| R31 — abrir e salvar sem mexer não cria versão                                 | `assets/documentos/doc-form.js:140-147`, `assets/core/doc-editor.js`                     | D46, D59      |
+| R68 — capa entre o cabeçalho e o rodapé                                        | `core/src/DocLayout.php` (porte: `packages/documentos/src/renderizar.ts`)                | D88           |
+| Capa vazia (DOC-16) — `<p><br></p>` vale vazio                                 | `M/includes/html_sanitizer.php:12-15`, `M/controllers/documents.php:256-257,405,421,719` | D48, D59, D84 |
+| Meses de calendário na próxima revisão (datas D1)                              | `M/controllers/documents.php:683-692`, `core/src/Datas.php:55-64`                        | D47, D49      |
+| Validade do ano 0 recusada; anos 1–1899 aceitos (DP-24)                        | `M/controllers/documents.php:731-747,755`                                                | D49, D50      |
+| Permissões PM1–PM7 (porte já em `nucleo/permissoes.ts`)                        | `core/src/Perms.php`                                                                     | D2, D5        |
+| DP-27/DP-28 (papel), DP-29 (versão a mais uma vez), DP-30 (Dashboard, parte 2) | `docs/notas-da-versao.md`, §7                                                            | D59, D88      |
+
+Sobre "F11" e "F14" citados no pedido desta etapa: nos documentos do
+repositório, F11 é um item das **fórmulas dos indicadores** (parte 2) e não
+há item F14. As correções de capa que valem para a parte 1 são o R68 e a
+capa vazia (DOC-16), acima.
+
+---
+
+## 2. Requisitos
+
+### A. Módulo, acesso, menu e roteador
+
+- **D1** Identidade: slug `documentos`, nome "Documentos", ícone
+  `bi-file-earmark-text`, descrição "Gestão documental (controlados e não
+  controlados), editor com layouts do hospital, indicadores de qualidade e
+  planos de ação (PDCA)." (`M/module.php:21-24`). Já vem do catálogo gerado.
+- **D2** Permissões usadas pela parte 1 (`M/module.php:34-97`):
+  `documents.{view,create,edit,delete,approve,acknowledge,export}`
+  (Visualizar, "Criar (upload ou editor)", Editar, Excluir,
+  "Aprovar/Reprovar", "Dar ciência", "Exportar / imprimir PDF"),
+  `sectors.{view,create,edit,delete,assign,view_all}` e
+  `categories.{view,create,edit,delete}`; `layouts.*` é do cadastro de
+  layouts do núcleo, já portado. `dashboard.*`, `indicators.*` e `actions.*`
+  são da parte 2. Já no catálogo gerado.
+- **D3** Presets `admin` (`*`), `gestor` e `operador` (`M/module.php:101-122`).
+  Já no catálogo gerado.
+- **D4** Menu lateral, nesta ordem (`M/module.php:127-155`): seção
+  "Principal" (só aparece com algum item) com "Dashboard" (`dashboard.view`,
+  `bi-speedometer2`, chave `dashboard`), "Documentos controlados"
+  (`documents.view`, `bi-folder2-open`, `documents`), "Documentos não
+  controlados" (`documents.view`, `bi-archive`, `documents-uncontrolled`),
+  "Indicadores" (`indicators.view`, `bi-graph-up`, `indicators`) e "Planos de
+  Ação" (`actions.view`, `bi-list-check`, `indicators-actions`); seção
+  "Padronização" com "Layouts de documentos" (`layouts.view`,
+  `bi-layout-text-window-reverse`, `layouts`, aponta para a Administração).
+  O núcleo acrescenta no fim a seção "Configuração" com "Configurações do
+  módulo" (`bi-gear`, chave `module-settings`) quando a pessoa alcança alguma
+  aba do painel do módulo (admin global, `sectors.view` ou `categories.view`)
+  (`core/src/Layout.php:57-72`, `core/src/AdminPanel.php:42-63`,
+  `M/module.php:158-169`).
+- **D5** Acesso ao módulo (`index.php:63-90`, raiz): módulo desativado → 404
+  "Módulo não encontrado ou desativado."; sem login → entrada; troca de senha
+  obrigatória antes; sem nenhuma permissão no módulo → 403 "Você não tem
+  acesso a este módulo. Solicite ao administrador.". Ação sem a permissão →
+  403 "Você não tem permissão para esta ação. Solicite ao administrador."
+  (`core/src/Perms.php:269-277`).
+- **D6** Roteador (`M/index.php:35-105`): `url=página/ação/param`, página
+  padrão `dashboard`, hífen vira sublinhado na página e na ação; páginas
+  `documents`, `dashboard`, `indicators`, `notifications`, `admin`, `profile`,
+  `api`, `reports`; página ou ação desconhecida → 404 "Página não encontrada
+  neste módulo."; `logout` → núcleo; exceção não tratada → 500 com o texto
+  "Ocorreu um erro interno. Tente novamente ou contate o administrador.".
+- **D7** Toda ação que grava exige POST e o token CSRF (aceita
+  `_csrf_token`, `csrf_token` ou o cabeçalho `X-CSRF-TOKEN`); token inválido →
+  403 "Token CSRF inválido. Recarregue a página e tente novamente."; GET numa
+  ação de gravação só redireciona (`M/includes/security.php:28-33` e o
+  `if (!is_post())` de cada ação).
+- **D8** Avisos (flash) do módulo: tipos sucesso, erro, info e aviso, guardados
+  na sessão e mostrados uma vez no topo da tela seguinte, com ícone
+  (`check-circle`, `exclamation-circle`, `info-circle`,
+  `exclamation-triangle`), botão de fechar e fechamento sozinho em **5 s**
+  (`M/includes/session.php:353-365`, `M/includes/helpers.php:73-85`,
+  `assets/documentos/app.js:8-18`). Erros de validação vêm juntos num aviso só,
+  um por linha.
+- **D9** Confirmação antes das ações destrutivas (`data-confirm`), com os
+  textos de cada tela (`assets/documentos/app.js:70-89`).
+- **D10** Título da aba e item ativo do menu por tela (`page_title`,
+  `menu_key`; `M/includes/helpers.php:56-67`).
+
+### B. Setores: escopo de visibilidade e setor em foco
+
+- **D11** Escopo do usuário: admin global ou `sectors.view_all` → todos os
+  setores; senão, só os setores em que ele está incluído
+  (`doc_user_sectors`), contados só os ativos, não excluídos e da unidade da
+  sessão (`M/models/sector.php:157-174,199-217`).
+- **D12** Documento sem setor (`sector_id` nulo) é institucional e aparece
+  para todos; com setor, só para quem tem o setor no escopo
+  (`M/models/sector.php:226-231`). Isso vale para listas, CSV, visualização,
+  edição, download, papel e fluxo (`M/models/document.php:109-125`).
+- **D13** Filtro das consultas com o setor em foco
+  (`M/models/sector.php:241-267`): escopo total → foco > 0 filtra
+  `sector_id = foco` (sem os institucionais), sem foco não filtra; escopo
+  restrito → foco fora do escopo não devolve nada, foco no escopo filtra
+  `sector_id = foco`, sem foco filtra `sector_id IN (escopo) OR sector_id IS
+NULL`, e escopo vazio filtra só `sector_id IS NULL`.
+- **D14** Setores oferecidos nas telas (seletor e formulário): ativos, não
+  excluídos, da unidade, ordem pelo nome, filtrados pelo escopo
+  (`M/models/sector.php:29-40,273-278`).
+- **D15** Setor em foco guardado na sessão (0 = todos), revalidado a cada
+  pedido do módulo: setor inexistente, inativo, de outra unidade ou fora do
+  escopo volta o foco a 0 (`M/includes/session.php:309-349`,
+  `M/index.php:30-32`).
+- **D16** Seletor no topo de todas as telas do módulo, menos as do painel de
+  configuração (`M/includes/helpers.php:106-143,166-171`): rótulo "Setor em
+  foco:"; opção 0 "Todos os setores" (escopo total) ou "Todos os meus setores";
+  opções "nome (código)"; troca ao escolher (sem botão; "Aplicar" sem
+  JavaScript); ao lado, conforme o caso: selo "Filtrando por: <nome>", "Sem
+  filtro de setor" (escopo total, sem foco), "Você não está incluído em nenhum
+  setor — peça ao administrador para incluí-lo" (restrito, sem setores) ou
+  "<n> setor(es) atribuído(s) a você".
+- **D17** Troca do foco (`M/controllers/dashboard.php:124-154`; o caminho
+  antigo `profile/switch-sector` faz o mesmo, `M/controllers/profile.php:102-106`):
+  POST com CSRF; `sector_id` > 0 tem de ser ativo, da unidade e do escopo,
+  senão aviso de erro "Setor não encontrado ou inativo." (o mesmo texto para
+  setor inexistente e fora do escopo, de propósito) e foco 0; auditoria
+  `sector_context_switch` com `sector_id=<foco gravado>` (também no caso de
+  erro, com 0); volta ao `return` se for caminho interno
+  (`^/(?![/\\])[^\r\n\\]*$`), senão ao Dashboard.
+- **D18** `api/sectors`: JSON `{current, sectors: [{id, name, code}]}` com os
+  setores do escopo; sem login → 401 `{"error":"Não autenticado"}`
+  (`M/controllers/api.php:44-55`).
+
+### C. Listas
+
+- **D19** Controlados (`M/controllers/documents.php:18-54`,
+  `M/models/document.php:43-107`): exige `documents.view`; filtros `filter`
+  (`all`, `valid`, `expiring`, `expired`, `review_pending`; outro valor não
+  filtra), `search` (`clean()`), `category` (igualdade exata) e `status`
+  (qualquer texto não vazio filtra `status = ?`); da unidade, não excluídos,
+  `is_controlled = 1`, escopo e foco (D13).
+- **D20** Busca: `LIKE '%texto%'` em título, responsável, categoria e código,
+  sem escapar `%` e `_` (curingas valem); a collation `utf8mb4_unicode_ci`
+  ignora maiúsculas e acentos (`M/models/document.php:73-77`).
+- **D21** Filtros de validade (`M/models/document.php:56-66`,
+  `M/includes/config.php:49`): vencidos = validade < hoje; vencendo = validade
+  entre hoje e hoje + 30 dias; válidos = validade > hoje + 30 dias (sem validade
+  fica fora); revisão pendente = próxima revisão ≤ hoje. Os 30 dias são fixos
+  (`NOTIFY_DAYS_BEFORE`), não o "aviso prévio" do documento.
+- **D22** Ordem: controlados por "sem validade por último", validade
+  crescente, título; não controlados por título (`M/models/document.php:97-99`).
+- **D23** Paginação de 20 (`M/includes/helpers.php:278-339`,
+  `M/includes/config.php:52`): `page` lido como `(int)`, menor que 1 vira 1,
+  maior que o total de páginas vira a última; controles «, 1, …, atual ± 2, …,
+  última, », preservando os demais parâmetros; só aparecem com mais de uma
+  página.
+- **D24** Opções de categoria do filtro: categorias distintas, não vazias, dos
+  documentos não excluídos daquele tipo, em ordem alfabética — sem o filtro de
+  setor (`M/models/document.php:127-136`; PD14).
+- **D25** Tela dos controlados (`M/views/documents/index.php:13-31`): título
+  "Documentos controlados" (`bi-folder2-open`); botão "CSV" (com
+  `documents.export`) levando os filtros da tela; "Novo documento" (com
+  `documents.create`); texto "Documentos com controle de validade, revisão
+  periódica, aprovação e ciência. Os documentos apenas armazenados ficam em
+  Documentos não controlados." com o link.
+- **D26** Filtros na tela (`M/views/documents/index.php:33-80`): Validade
+  (Todos, Válidos, Vencendo, Vencidos, Revisão pendente), Status (Todos,
+  Rascunho, Em revisão, Aprovado, Arquivado), Categoria (Todas + D24), Buscar
+  (placeholder "Título, código, responsável...") e o botão "Filtrar".
+- **D27** Colunas dos controlados (`M/views/documents/index.php:95-151`,
+  `M/includes/helpers.php:343-376`): **Documento** (ícone
+  `bi-file-earmark-richtext` com o título "Escrito no sistema" para o editor,
+  ou o ícone da extensão; título com link para a visualização; código; "vN");
+  **Categoria** (selo); **Setor** (nome ou "—"); **Validade** (dd/mm/aaaa ou
+  "—"); **Status** (selo Rascunho / Em revisão / Aprovado / Vencido /
+  Arquivado); **Situação** (selo pela contagem de dias: "Sem validade",
+  "Vencido há N dias", "Vence hoje", "Vence em N dias" até 30, "Válido (N
+  dias)"; vermelho, amarelo, verde ou claro); **Ações** (Ver; Editar com
+  `documents.edit`; "Imprimir / PDF" em nova aba para o editor, senão
+  "Baixar" quando há arquivo). Os dias são de calendário, no fuso de São Paulo.
+- **D28** Lista vazia (também por filtro): "Nenhum documento controlado
+  encontrado." — com " no setor em foco" antes do ponto quando há foco — e o
+  botão "Cadastrar" (`documents.create`); rodapé "Total: N" e paginação só com
+  itens (`M/views/documents/index.php:84-93,158-163`).
+- **D29** Não controlados (`M/controllers/documents.php:56-88`,
+  `M/views/documents/uncontrolled.php:1-53`): `documents.view`; só `search` e
+  `category`; título "Documentos não controlados" (`bi-archive`); "CSV" com
+  `type=uncontrolled`; "Novo documento" já no tipo não controlado; texto
+  "Documentos apenas armazenados para acesso fácil (manuais, materiais de
+  apoio, formulários, comunicados): sem validade, sem fluxo de aprovação e sem
+  avisos de vencimento.".
+- **D30** Colunas dos não controlados (`M/views/documents/uncontrolled.php:68-136`):
+  **Documento** (ícone, título, código e as observações numa linha cortada);
+  **Categoria**; **Setor**; **Responsável** (ou "—"); **Origem** ("Editor · vN"
+  ou a extensão em maiúsculas, "ARQUIVO" sem extensão); **Atualizado**
+  (dd/mm/aaaa hh:mm); **Ações** (Ver, Editar, Imprimir/PDF ou Baixar e
+  "Remover" com `documents.delete` e a confirmação "Remover este
+  documento?"). Vazio: "Nenhum documento não controlado encontrado[ no setor
+  em foco]." e "Cadastrar" (`M/views/documents/uncontrolled.php:57-66`).
+
+### D. Exportação CSV
+
+- **D31** `documents/export` (`M/controllers/documents.php:592-606`): exige
+  `documents.export`; lê `filter`, `search`, `category` e `type`
+  (`uncontrolled` → não controlados; qualquer outro → controlados); **o filtro
+  de status da tela é ignorado** (PD5); até 10 000 linhas, na ordem da lista,
+  com escopo e foco.
+- **D32** Colunas (`M/controllers/documents.php:607-627`): Código, Título,
+  Categoria, Setor, Responsável; só nos controlados: Validade (dd/mm/aaaa ou
+  "—"), Status (o valor gravado: `approved`, `pending_review`...), Situação
+  ("Sem validade" ou o rótulo de D27); depois Origem ("Editor"/"Arquivo"),
+  Arquivo (nome original), Versão ("vN"), "Cadastrado em" (dd/mm/aaaa hh:mm).
+- **D33** Formato (`M/includes/helpers.php:257-274`): BOM UTF-8, separador
+  `;`, aspas `"`, escape `\` (o `fputcsv` do PHP: campo entre aspas quando tem
+  separador, aspas, barra invertida, quebra de linha, tabulação ou espaço);
+  cabeçalho = as chaves da primeira linha; sem linhas, o arquivo tem o BOM e
+  uma linha vazia. Nome `documentos_controlados_AAAAMMDD_HHMMSS.csv` ou
+  `documentos_nao_controlados_...` (hora de São Paulo); `Content-Type:
+text/csv; charset=utf-8`, `attachment`.
+- **D34** Auditoria `documents_exported` com `count=N, type=<type>` (`type` é o
+  texto recebido; sem ele, `controlled`) (`M/controllers/documents.php:628`).
+- **D35** Falha do banco → aviso "Erro ao exportar." e volta à lista do tipo
+  (`M/controllers/documents.php:602-606`).
+
+### E. Formulário
+
+- **D36** Novo documento (`M/controllers/documents.php:118-140`): exige
+  `documents.create`; `type=uncontrolled` → não controlado, qualquer outro →
+  controlado; título da tela "Novo documento controlado" ou "Novo documento
+  não controlado".
+- **D37** Editar (`M/controllers/documents.php:142-156`): exige
+  `documents.edit`; documento inexistente ou fora do escopo → aviso
+  "Documento não encontrado." e volta aos controlados; título "Editar
+  documento"; o tipo segue o do documento.
+- **D38** Cabeçalho (`M/views/documents/form.php:23-54`): "Editar documento" ou
+  "Novo documento" com o selo "Controlado"/"Não controlado"; no novo, os
+  botões "Controlado" e "Não controlado" trocam o tipo; "Voltar" para a lista
+  do tipo; no não controlado, o quadro "Documento não controlado: apenas
+  armazenado para acesso fácil — sem validade obrigatória, sem fluxo de
+  aprovação/revisão e sem avisos de vencimento.".
+- **D39** Campos, nesta ordem (`M/views/documents/form.php:67-181`): Código
+  (placeholder "POP-UTI-001"); Título* ("Ex: Alvará de Funcionamento");
+  Categoria* (lista das categorias ativas, ordem `sort_order` e nome, primeira
+  opção "Selecione...", e a categoria gravada como opção extra quando não está
+  na lista; sem categoria ativa nenhuma, campo de texto com as sugestões
+  Políticas, Protocolos Clínicos, POPs, Manuais, Contratos, Alvarás e Licenças,
+  Certificações, Outros); Setor ("— Sem setor —" + D14; pré-escolhido o do
+  documento ou, no novo, o setor em foco); Responsável; só nos controlados:
+  Órgão emissor ("ANVISA, MS, etc"), Validade* (data), Aviso prévio (dias)
+  (1–365, padrão 30), Revisão a cada N meses (1–60 na tela, padrão 12), Base
+  legal / normativa; Confidencialidade (Interno, Público, Restrito,
+  Confidencial; padrão Interno); Observações.
+- **D40** Conteúdo (`M/views/documents/form.php:183-210`): escolha "Enviar
+  arquivo" ou "Escrever no sistema" (desabilitada sem layout de página
+  ativo); o arquivo aceita `.pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.txt`,
+  com a ajuda "Máx: 50 MB — PDF, Word, Excel, imagens ou texto."; na edição,
+  "Atual: <nome do arquivo>".
+- **D41** Editor (`M/views/documents/form.php:212-268`,
+  `M/controllers/documents.php:98-116`, `assets/documentos/doc-form.js`):
+  "Layout de página (papel timbrado)" com os layouts ativos de página
+  (`page`/`both`), rótulo "nome — tamanho paisagem|retrato", pré-escolhido o
+  do documento, senão o padrão, senão o primeiro; "Fonte do texto" e
+  "Tamanho" com as listas do layout (trocar de layout recarrega as listas,
+  mantendo a escolha quando ela existe no novo); "Capa (opcional)" ("Sem capa"
+  - layouts ativos `cover`/`both`); "Conteúdo da capa" só com capa escolhida,
+    com as variáveis `{{titulo}} {{codigo}} {{setor}} {{autor}} {{data}}
+{{versao}} {{subtitulo}} {{org}} {{logo}}` e o placeholder "Conteúdo da capa
+    (título, código, setor...). Deixe vazio para usar o modelo de capa do
+    layout."; "Texto do documento"; sem layout ativo, o aviso "Nenhum layout de
+    página ativo. Cadastre um em Administração › Padronização › Layouts de
+    documentos." com o link.
+- **D42** Na edição, "Notas da alteração" (placeholder "Ex: Renovação do
+  alvará, atualização do protocolo") e a ajuda "Ao alterar arquivo, conteúdo,
+  layout, fonte, título ou validade, a versão anterior é guardada
+  automaticamente (vN → vN+1)." (`M/views/documents/form.php:270-277`).
+- **D43** Só no novo controlado, "Status inicial": Rascunho, "Enviar para
+  revisão" e, com `documents.approve`, "Aprovado (publicar direto)"; padrão
+  Aprovado com a permissão, senão "Enviar para revisão"; ajuda "Você pode
+  publicar direto ou deixar para aprovação." ou "A publicação depende da
+  aprovação de um gestor." (`M/views/documents/form.php:283-300`).
+- **D44** Quadro "Como funciona" e os botões "Atualizar"/"Cadastrar" e
+  "Cancelar" (`M/views/documents/form.php:302-318`).
+- **D45** O editor é o compartilhado (Quill 2.0.3 + `doc-editor.js`), com as
+  correções do piloto (barra com "Padrão", nomes em português, fontes de nome
+  composto, colar do Word/Docs); no app novo, o componente do piloto
+  (`apps/web/src/componentes/editor`).
+- **D46** Ao enviar, o HTML gravado é o que a próxima abertura monta
+  (`DocEditor.html`, R31); capa sem capa escolhida vai vazia
+  (`assets/documentos/doc-form.js:140-147`).
+
+### F. Coleta, validação e gravação (criar)
+
+- **D47** Coleta (`M/controllers/documents.php:644-692`): `is_controlled` =
+  1 só se `(int)` do campo for 1 (padrão 1); origem `editor` só com o texto
+  exato `editor`, senão `upload`; setor: `(int)`, 0 → nenhum; tem de existir,
+  estar ativo, ser da unidade e do escopo, senão fica sem setor (PD3);
+  título, categoria, responsável e observações por `clean()` (remove
+  caracteres de controle, menos tabulação e quebras, e apara); validade (só
+  controlado; texto aparado como veio); aviso = `max(1, min(365, (int) ?: 30))`;
+  status do controlado = o enviado (padrão `approved`), fora de
+  `draft`/`pending_review`/`approved` vira `approved`, e `approved` sem
+  `documents.approve` vira `pending_review` (não controlado: sempre
+  `approved`); código, órgão emissor e base legal por `clean()`, vazio → nulo;
+  confidencialidade fora da lista → `internal`; intervalo de revisão =
+  `max(1, (int) ?: 12)`, sem teto no servidor; próxima revisão = validade
+  normalizada (D49) + intervalo em meses de calendário
+  (`Core\Datas::somarMeses`: dia que não existe no mês de destino fica no
+  último dia dele), só no controlado com validade válida.
+- **D48** Editor (`M/controllers/documents.php:694-726`): layout pelo id
+  quando existe e está ativo, senão o layout padrão (`findOrDefault`); capa
+  pelo id quando existe, está ativa e é `cover`/`both`, senão nenhuma; fonte e
+  tamanho fora das listas do layout viram vazios; conteúdo e capa passam pelo
+  sanitizador (`Core\HtmlSanitizer`); capa só com layout de capa, e capa sem
+  texto nem imagem vale vazia (nulo); fonte/tamanho vazios ficam com o padrão
+  do layout (ou nulo). Arquivo enviado: os campos do editor ficam nulos.
+- **D49** Validade aceita (`M/controllers/documents.php:742-747`,
+  `core/src/Datas.php:44-49`): o texto passa pelo `strtotime`, vira
+  `AAAA-MM-DD` e precisa ser dia de calendário com ano ≥ 1. O ano de 1 a 1899
+  (ano digitado com 2 dígitos, "0027") continua aceito (DP-24); o ano 0 é
+  recusado. (O que o porte aceita está em X5.)
+- **D50** Validação, nesta ordem (`M/controllers/documents.php:749-766`):
+  "Título é obrigatório." (vazio pelo `empty()`, que também recusa "0");
+  "Categoria é obrigatória."; controlado sem validade: "Data de validade é
+  obrigatória para documentos controlados."; validade inválida: "Data de
+  validade inválida."; editor sem texto e sem imagem: "Escreva o conteúdo do
+  documento."; editor sem layout: "Nenhum layout de documento ativo —
+  cadastre um em Administração > Padronização > Layouts de documentos.".
+- **D51** Arquivo na criação (`M/controllers/documents.php:168-181`): com
+  origem "arquivo" e arquivo recebido sem erro → validação (D66), e se passar
+  → gravação no disco (D68; falha → "Erro ao salvar o arquivo."); sem arquivo
+  (ou com erro de envio) num **não controlado** → "Envie um arquivo ou
+  escreva o documento no sistema."; num **controlado**, sem arquivo é aceito
+  (inclusive quando o arquivo foi descartado por tamanho: PD7).
+- **D52** Com erros: aviso de erro com todas as mensagens e volta ao
+  formulário novo do mesmo tipo, que reabre vazio (`M/controllers/documents.php:183-186`;
+  ver X9).
+- **D53** Gravação (`M/models/document.php:146-177`): `INSERT` em
+  `doc_documents` com unidade, título, categoria, responsável, validade (vazia
+  → nula), aviso, observações, os dados do arquivo (nome original, nome
+  salvo, tamanho, extensão, MIME), `created_by` e as colunas presentes entre
+  status, código, órgão, base legal, confidencialidade, intervalo, próxima
+  revisão, setor, controlado, origem, conteúdo, capa, layouts, fonte e
+  tamanho; `created_at`/`updated_at` = agora. Linha do tempo `created`
+  (`to_status`, versão 1, ciclo 1, "Documento cadastrado", quem criou).
+- **D54** Sucesso: auditoria `document_created` com `id=N, title=<título>,
+controlled=0|1, source=upload|editor`; aviso "Documento cadastrado com
+  sucesso!"; vai para a visualização. Falha do banco: "Erro ao salvar
+  documento." e volta ao formulário (`M/controllers/documents.php:188-197`; o
+  arquivo já gravado fica no disco: PD4).
+
+### G. Edição e versões
+
+- **D55** Gravar a edição (`M/controllers/documents.php:200-214`): exige
+  `documents.edit`; documento do id do formulário, no escopo, senão
+  "Documento não encontrado." e volta aos controlados.
+- **D56** O tipo não muda; no não controlado o status fica `approved`, sem
+  validade e sem próxima revisão; no controlado o status não muda pelo
+  formulário (`M/controllers/documents.php:216-225`).
+- **D57** Arquivo na edição (`M/controllers/documents.php:228-240`): só com
+  origem "arquivo" e arquivo recebido sem erro, com a mesma validação; trocar
+  de "editor" para "arquivo" sem mandar arquivo, num documento que não tem
+  arquivo, → "Envie o arquivo do documento.".
+- **D58** Com erros: aviso de erro e volta à edição
+  (`M/controllers/documents.php:242-245`).
+- **D59** Há versão nova quando (`M/controllers/documents.php:248-260`): veio
+  arquivo novo; a validade (como texto) mudou; o título mudou; a origem
+  mudou; ou, no editor, mudou o conteúdo, a capa (a gravada como
+  `<p><br></p>` antes da correção vale vazia), o layout, o layout da capa, a
+  fonte ou o tamanho (comparação como texto, depois do sanitizador; um
+  documento antigo pode ganhar uma versão a mais na primeira vez — DP-29).
+  Mudar só categoria, responsável, setor, código, observações, órgão, base
+  legal, confidencialidade, aviso ou intervalo **não** cria versão.
+- **D60** Com versão nova (`M/models/document.php:437-478`): guarda o estado
+  anterior em `doc_document_versions` (número = versão atual; arquivo, editor,
+  validade, notas, quem e quando; `ON DUPLICATE KEY UPDATE` sobrescreve uma
+  linha com o mesmo número), soma 1 em `current_version`, grava na linha do
+  tempo `version` ("Nova versão do documento (vN)") e redefine a ciência
+  (D98, motivo "nova versão do documento (vN)").
+- **D61** Atualização (`M/models/document.php:183-274`): grava os campos
+  básicos, o arquivo novo (ou limpa os dados do arquivo quando a origem é o
+  editor), as colunas presentes e `updated_at`; lê o "antes" (já com a versão
+  somada) e, se algum campo rastreado mudou, grava na linha do tempo
+  `updated` com o status anterior nos dois lados, a versão atual, "Documento
+  editado: <rótulos>" e os detalhes `{rótulo: {de, para}}` (textos cortados em
+  120 caracteres; conteúdo, capa e observações como "N caracteres"; arquivo
+  como de "<nome>" para "novo arquivo enviado"). Rótulos: Título, Categoria,
+  Responsável, Validade, Aviso (dias), Observações, Setor, Código,
+  Confidencialidade, Intervalo de revisão, Órgão emissor, Base legal,
+  Controlado, Conteúdo do documento, Capa, Layout, Layout da capa, Fonte,
+  Tamanho da fonte.
+- **D62** Notas da versão = `clean(version_notes)`
+  (`M/controllers/documents.php:248`).
+- **D63** Resultado (`M/controllers/documents.php:266-274`): auditoria
+  `document_updated` com `id=N, title=<título>` e `, new_version` quando houve
+  versão; aviso "Documento atualizado com sucesso!" mais " Nova versão
+  registrada." quando houve; falha → "Erro ao atualizar documento."; volta
+  sempre à visualização.
+- **D64** A edição recalcula a próxima revisão a partir da validade (D47),
+  sobrescrevendo a data que "Marcar como revisado" ou a aprovação tinham
+  posto (`M/models/document.php:245-250`).
+- **D65** Versões listadas da mais nova para a mais antiga, com o nome de quem
+  gravou (`M/models/document.php:480-488`).
+
+### H. Upload, arquivo no disco e download
+
+- **D66** Validação do arquivo (`M/includes/security.php:83-113`,
+  `M/includes/config.php:35-46`): erro de envio → só "Erro no envio do arquivo
+  (código N)."; maior que 50 MB → "Arquivo excede o tamanho máximo permitido
+  (50 MB)."; extensão (minúsculas, a partir do último ponto do nome) fora de
+  pdf, doc, docx, xls, xlsx, jpg, jpeg, png, txt → "Tipo de arquivo não
+  permitido (<ext>)."; MIME **real** (libmagic, `finfo`) detectado e fora da
+  lista de MIMEs aceitos → "Tipo MIME do arquivo não é permitido (<mime>).".
+  Extensão e MIME são conferidos **separadamente**: um PDF com nome `.docx`
+  passa (MIME `application/pdf` aceito) e é gravado com extensão `docx` e
+  MIME `application/pdf`; um HTML com nome `.txt` (`text/html`), um `.docx`
+  que o libmagic lê como `application/octet-stream` (PD13) e um arquivo vazio
+  (`application/x-empty`) são recusados.
+- **D67** Limites da produção (`deploy/vps/php-fpm/unificar.conf:78-80`):
+  `upload_max_filesize = 50M` e `post_max_size = 55M`. Arquivo acima de 50 MB
+  chega com o código de erro 1 e é **ignorado em silêncio** (D51; PD7; a
+  mensagem de D66 nunca aparece); pedido acima de 55 MB chega vazio e cai no
+  CSRF (D7).
+- **D68** Gravação no disco (`M/includes/security.php:119-150`,
+  `M/includes/config.php:30-32`): nome `uniqid('doc_', true)` + `.` + extensão
+  (ex.: `doc_6b1b4481708519.70097697.pdf`: `doc_` + 13 hexadecimais + 1
+  dígito + `.` + 8 dígitos); pasta
+  `uploads/documentos/hospital_<unidade da sessão>/` (criada com 0755);
+  grava `file_name` = nome original como veio, `file_path` = só o nome salvo,
+  `file_size` = bytes do envio, `file_type` = extensão, `mime_type` = MIME real
+  (ou o do navegador, se o libmagic não disser nada).
+- **D69** Download (`M/controllers/documents.php:344-362`): `documents.view`;
+  documento no escopo; documento do editor → vai para o papel; sem documento
+  ou sem arquivo → "Arquivo não encontrado." e volta aos controlados; arquivo
+  = pasta da unidade da sessão + `basename(file_path)`; MIME gravado ou
+  `application/octet-stream`; auditoria `document_downloaded` (`id=N`) antes
+  do envio, mesmo que o arquivo falte no disco.
+- **D70** Envio (`M/includes/security.php:161-199`, `core/bootstrap.php:380`):
+  o caminho real tem de estar dentro de `uploads/documentos`, senão 404
+  "Arquivo não encontrado." (texto puro); ilegível → 404 "Arquivo não
+  acessível."; cabeçalhos `Content-Type` (o MIME), `Content-Disposition:
+attachment; filename="<basename do nome original>"` (UTF-8 cru, aspas sem
+  escape: PD17), `Content-Length`, `Cache-Control: private, must-revalidate`,
+  `Pragma: private` e `X-Content-Type-Options: nosniff`; envio em blocos de
+  8 KB, sem guardar o arquivo na memória.
+- **D71** Download de versão (`M/controllers/documents.php:364-382`):
+  `documents.view`; documento no escopo; versão pelo id **e** pelo documento;
+  versão sem arquivo e com conteúdo do editor → papel daquela versão; sem
+  versão ou sem arquivo → "Versão não encontrada." e volta à visualização;
+  auditoria `document_version_downloaded` (`doc=N, version=V`); nome = nome
+  original ou o salvo; MIME da versão.
+- **D72** A exclusão é lógica: não apaga arquivo, versões, ciências nem
+  linha do tempo (`M/models/document.php:276-282`). Nenhuma ação apaga arquivo
+  do disco.
+
+### I. Visualização
+
+- **D73** `documents/view` (`M/controllers/documents.php:300-342`):
+  `documents.view`; inexistente ou fora do escopo → "Documento não
+  encontrado." e volta aos controlados; título da aba = título do documento.
+- **D74** Cabeçalho (`M/views/documents/view.php:21-47`): código (pequeno),
+  ícone (editor ou arquivo) e título; botões "Imprimir / PDF" (editor, nova
+  aba, sem impressão automática) ou "Baixar" (com arquivo), "Editar"
+  (`documents.edit`) e "Voltar" (lista do tipo).
+- **D75** Selos (`M/views/documents/view.php:49-66`): "Controlado"/"Não
+  controlado"; nos controlados, o status e a situação (D27); a
+  confidencialidade com ícone (Público `bi-globe`, Interno `bi-building`,
+  Restrito `bi-lock`, Confidencial `bi-shield-lock`); "Escrito no sistema" ou
+  "Arquivo enviado"; "Revisão pendente" quando controlado e a próxima revisão
+  é hoje ou antes.
+- **D76** Quadro "Informações" (`M/views/documents/view.php:68-129`):
+  Categoria; Setor (ou "—"); Responsável (ou "—"); nos controlados, Órgão
+  emissor e Base legal quando preenchidos, Validade com "(aviso N dias
+  antes)", Próxima revisão com "(a cada N meses)" quando houver, "Aprovado
+  por <nome> em dd/mm/aaaa hh:mm" quando houver; no editor, "Layout / fonte":
+  nome do layout (ou "Layout padrão" quando não existe mais), " · capa:
+  <nome>" e " · <fonte> <tamanho>"; "Cadastrado por <nome ou —> em ...";
+  "Atualizado em ..."; Observações (com as quebras de linha) quando houver.
+- **D77** No editor, o cartão "Pré-visualização (vN)" com "Abrir para
+  imprimir / PDF" e o papel num iframe (`M/views/documents/view.php:132-145`).
+- **D78** Ciência, só nos controlados (`M/views/documents/view.php:147-244`):
+  "Ciência do documento", selo "ciclo N" (título "As confirmações valem para o
+  ciclo atual; mudar o status abre um ciclo novo"), "N leitura(s) neste
+  ciclo"; botão "Confirmar que li este documento" para quem tem
+  `documents.acknowledge` e ainda não confirmou no ciclo, ou "Você já
+  confirmou ciência deste documento."; com redefinição gravada, "As
+  confirmações foram redefinidas em dd/mm/aaaa hh:mm — o documento mudou desde
+  a última leitura. O que foi confirmado antes continua guardado no histórico
+  abaixo."; tabela Usuário / Data / Versão, ou "Ninguém confirmou leitura
+  neste ciclo ainda."; ciclos anteriores recolhidos em "Histórico de ciências
+  anteriores (N ciclo(s))", cada um "Ciclo N — N leitura(s)" com nome, data,
+  "vN · <status>".
+- **D79** "Histórico de modificações" com "N registro(s)" (`M/views/documents/view.php:246-309`):
+  vazio, "Nenhuma modificação registrada ainda. O histórico começa a partir
+  desta versão do sistema."; cada evento com ícone e cor (criado, editado,
+  status, versão, redefinição, ciência, revisão, removido), o resumo (ou o
+  nome do evento), "data · usuário · vN · ciclo N" e os detalhes (`de`
+  riscado → `para`, ou o valor).
+- **D80** Coluna da direita (`M/views/documents/view.php:312-340`): no editor,
+  "Escrito no sistema", "Visualizar" (papel) e "Imprimir / PDF" (papel com
+  impressão automática, só com `documents.export`); com arquivo, o ícone, o
+  nome, o tamanho (B/KB/MB/GB com até 2 casas) e "Baixar"; sem nada, "Nenhum
+  arquivo anexado".
+- **D81** "Ações" (`M/views/documents/view.php:342-404`): nos controlados,
+  "Enviar para revisão" (status rascunho e `documents.create`), "Aprovar" e
+  "Devolver para rascunho" (em revisão e `documents.approve`), "Marcar como
+  revisado" (revisão pendente e `documents.approve`); nos não controlados, a
+  frase "Documento não controlado: sem fluxo de aprovação, revisão ou
+  ciência."; "Editar" (`documents.edit`); "Remover" (`documents.delete`,
+  "Remover este documento?").
+- **D82** Versões (`M/views/documents/view.php:406-470`): cartão "Versão vN"
+  com "Ao editar, a versão anterior é salva automaticamente." quando não há
+  versões; tabela "Histórico de versões" ("N versões anteriores") com Versão,
+  Validade (controlados), Conteúdo ("Editor (fonte tamanho)" ou o nome do
+  arquivo ou "—"), Por, Data, Notas e as ações imprimir (versão do editor) e
+  baixar (versão com arquivo).
+
+### J. Papel: impressão e versões
+
+- **D83** `documents/print/{id}?version=N&pdf=1` (`M/controllers/documents.php:389-431`):
+  `documents.view`; documento no escopo, senão "Documento não encontrado.";
+  com `version` > 0 e diferente da atual, a versão pelo número — inexistente ou
+  sem conteúdo e sem capa → aviso de erro "Versão não encontrada ou sem
+  conteúdo do editor." e volta à visualização; usa o conteúdo, a capa, o
+  layout (o da versão; nulo herda o do documento), o layout da capa (o da
+  versão, sem herdar), a fonte, o tamanho e a data (`created_at` da versão);
+  documento de arquivo sem conteúdo → aviso info "Este documento é um arquivo
+  enviado — use o download." e volta à visualização.
+- **D84** Layout = o do documento ou o padrão; nenhum → página de erro 500
+  "Nenhum layout de documento cadastrado — crie um em Administração >
+  Padronização > Layouts de documentos."; layout da capa pelo id (mesmo
+  inativo); há capa quando o layout da capa existe ou a capa tem conteúdo; a
+  capa gravada como `<p><br></p>` vale vazia (`M/controllers/documents.php:403-439`).
+- **D85** Barra (`M/controllers/documents.php:441-454`): título, "vN", selo
+  "versão do histórico" (amarelo), selo "não controlado" (cinza); botão
+  "Imprimir / Salvar em PDF" (só `documents.export`), "Versão atual" (versão do
+  histórico) e "Voltar".
+- **D86** Impressão automática só com `pdf=1` e `documents.export`; só então
+  a auditoria `document_printed` (`id=N, version=V`) (`M/controllers/documents.php:442,456`).
+- **D87** O conteúdo e a capa passam pelo sanitizador de novo na saída
+  (`M/controllers/documents.php:458-460`).
+- **D88** Papel = `Core\DocLayout::renderHtml` (porte do piloto, com R68,
+  DP-27, DP-28) com o título, o layout, o conteúdo, meta `title`, `author`
+  (quem criou), `date` (dd/mm/aaaa de `updated_at` ou da versão), `version`,
+  `code`, `sector` (nome do setor) e `subtitle` (categoria), a capa e a fonte e
+  o tamanho do documento (`M/controllers/documents.php:462-481`).
+
+### K. Fluxo de aprovação e revisão
+
+- **D89** Só controlados (`M/controllers/documents.php:488-499`): documento
+  fora do escopo → "Documento não encontrado." e volta aos controlados; não
+  controlado → aviso "Documentos não controlados não possuem fluxo de
+  aprovação/revisão." (tipo aviso) e volta à visualização.
+- **D90** Enviar para revisão (`M/controllers/documents.php:501-516`):
+  `documents.create`; status `pending_review` (de qualquer status, PD15);
+  auditoria `document_submitted` (`id=N`); "Documento enviado para revisão.";
+  falha → "Erro ao enviar para revisão.".
+- **D91** Aprovar (`M/controllers/documents.php:518-534`): `documents.approve`;
+  status `approved` com `approved_by`/`approved_at` (sempre regravados, mesmo
+  se já estava aprovado); depois "marcar revisado" com o intervalo do documento
+  (D93); auditoria `document_approved`; "Documento aprovado."; falha → "Erro
+  ao aprovar.".
+- **D92** Devolver (`M/controllers/documents.php:536-551`): `documents.approve`;
+  status `draft`; não há motivo; auditoria `document_rejected`; aviso info
+  "Documento devolvido para rascunho."; falha → "Erro ao rejeitar.".
+- **D93** Marcar como revisado (`M/controllers/documents.php:570-586`,
+  `M/models/document.php:349-360`): `documents.approve`; linha do tempo
+  `reviewed` ("Revisão registrada — próxima em N mês(es)"); `last_reviewed_at`
+  = agora, `next_review_date` = `DATE_ADD(CURDATE(), INTERVAL N MONTH)` (o
+  MariaDB fica no último dia do mês quando o dia não existe); auditoria
+  `document_reviewed`; "Revisão registrada. Próxima em N meses."; falha →
+  "Erro ao registrar revisão.". A ação não confere se a revisão está pendente.
+- **D94** Mudança de status (`M/models/document.php:295-347`): grava o status e
+  `updated_at`; se igual ao anterior, nada mais; senão, linha do tempo
+  `status` ("Status: <rótulo> → <rótulo>", de/para, versão atual, quem) e
+  redefinição da ciência (motivo "status alterado para <rótulo>"). Rótulos:
+  Rascunho, Em revisão, Aprovado, Vencido, Arquivado.
+- **D95** Nenhuma transição envia notificação ou e-mail; só o cron, que fica
+  no PHP (§5.1, §5.2).
+
+### L. Ciência
+
+- **D96** Confirmar leitura (`M/controllers/documents.php:553-568`,
+  `M/models/document.php:522-549`): `documents.acknowledge`; só controlados (de
+  qualquer status); `INSERT IGNORE` com documento, usuário, IP, ciclo, versão e
+  status — a segunda confirmação no mesmo ciclo é ignorada; a linha do tempo
+  `acknowledged` ("Ciência registrada", ciclo, versão, quem) é gravada sempre
+  (PD9); auditoria `document_acknowledged`; "Ciência registrada."; falha →
+  "Erro ao registrar ciência.". O IP vem do `client_ip()` do módulo (PD6).
+- **D97** Ciclo de ciência (`M/models/document.php:503-520`): `ack_cycle` do
+  documento (no mínimo 1); as confirmações valem para o ciclo corrente e as
+  antigas ficam como histórico.
+- **D98** Redefinição (`M/models/document.php:623-643`): `ack_cycle + 1`,
+  `ack_reset_at` = agora, `updated_at` = agora; linha do tempo `ack_reset`
+  (ciclo novo, "Confirmações de leitura redefinidas — <motivo>", detalhes
+  `{ciclo_anterior, ciclo_novo}`, quem).
+- **D99** Leituras (`M/models/document.php:551-616`): as do ciclo corrente com
+  nome, data e versão, da mais recente para a mais antiga; o histórico
+  agrupado por ciclo (mais recente primeiro); "eu já confirmei" = há linha do
+  usuário no ciclo corrente.
+
+### M. Linha do tempo
+
+- **D100** Gravação (`M/models/document.php:654-677`): evento (até 40
+  caracteres), de/para, versão, ciclo, resumo (até 255 caracteres), detalhes
+  em JSON (`JSON_UNESCAPED_UNICODE`; vazio → nulo), usuário (o informado ou o
+  da sessão; 0 → nulo); nunca derruba a ação. Leitura: os 200 mais recentes,
+  com o nome do usuário (`M/models/document.php:680-693`).
+
+### N. Exclusão
+
+- **D101** Remover (`M/controllers/documents.php:277-294`,
+  `M/models/document.php:276-282`): exige só `documents.delete`; POST com
+  CSRF; linha do tempo `deleted` ("Documento removido") e `deleted_at` = agora
+  (se ainda não removido) — **sem conferir o escopo de setor nem se o
+  documento existe** (PD1, PD10); auditoria `document_deleted` (`id=N`);
+  "Documento removido com sucesso."; falha → "Erro ao remover documento.";
+  volta aos não controlados se o documento (achado no escopo) for não
+  controlado, senão aos controlados.
+
+### O. Configuração: setores, usuários do setor, categorias
+
+- **D102** Painel na Administração central (`M/module.php:158-169`,
+  `M/admin_panel.php:38-55`, `core/controllers/admin.php:313-334`): abas
+  "Setores" (`sectors.view`, `bi-diagram-3`), "Categorias"
+  (`categories.view`, `bi-tags`) e "Usuários do setor" (`sectors.view`,
+  escondida da barra); admin global vê todas; sem aba nenhuma → 403 "Você não
+  tem permissão para configurar este módulo."; aba sem permissão → 403 "Você
+  não tem permissão para esta configuração."; sem aba → a primeira acessível;
+  aba desconhecida → 404 "Aba de configuração desconhecida."; módulo
+  desativado → 404 "Este módulo não possui painel de configuração."; sem o
+  seletor de setor.
+- **D103** Caminhos antigos (`M/controllers/admin.php:22-52`): `admin` → aba
+  Setores (com `sectors.view`) ou Categorias (exige uma das duas);
+  `admin/sectors` e `admin/categories` → a aba; `admin/users` → usuários do
+  núcleo; `admin/user-sectors` e `admin/hospitals` → aba Setores. `profile` →
+  perfil do núcleo; `profile/change-password` → segurança do núcleo
+  (`M/controllers/profile.php:93-100`).
+- **D104** Aba Setores (`M/views/admin/sectors.php:8-96`,
+  `M/models/sector.php:42-55`): "Setores da unidade" e o texto sobre setores
+  independentes; "Novo setor" (`sectors.create`); todos os setores não
+  excluídos da unidade (inclusive inativos), por nome; colunas Setor, Sigla
+  (ou "—"), Descrição (ou "—"), Documentos (não excluídos), Indicadores (não
+  excluídos), Usuários (número com link para os usuários do setor; amarelo e
+  título "Nenhum usuário enxerga este setor" quando 0, senão "Ver e editar os
+  usuários deste setor"), Status (Ativo/Inativo); ações "Usuários do setor",
+  "Editar" (`sectors.edit`) e remover (`sectors.delete`) com a confirmação
+  "Remover este setor? Documentos e indicadores vinculados ficam sem setor
+  (institucionais, visíveis a todos) e os usuários perdem o vínculo." (que o
+  PHP não cumpre: PD2); vazio, "Nenhum setor cadastrado." e "Crie setores como
+  UTI, Centro Cirúrgico, PS, etc. e inclua os usuários de cada um.".
+- **D105** Janela do setor (`M/views/admin/sectors.php:98-159`): "Novo Setor"
+  ou "Editar Setor"; Nome* ("UTI Adulto, Centro Cirúrgico..."), Sigla ("UTI,
+  CC, PS..."), Descrição, Status (só na edição: Ativo/Inativo).
+- **D106** Criar setor (`M/controllers/admin.php:131-154`,
+  `M/models/sector.php:69-76`): `sectors.create`; nome, sigla (vazia → nula) e
+  descrição (vazia fica vazia) por `clean()`; nome vazio → "Nome do setor é
+  obrigatório."; grava ativo; auditoria `sector_created` (`id=N, name=<nome>`);
+  "Setor criado com sucesso!"; falha → "Erro ao criar setor.".
+- **D107** Editar setor (`M/controllers/admin.php:156-186`): `sectors.edit`;
+  setor inexistente, de outra unidade ou nome vazio → "Dados inválidos.";
+  status `(int)` ? ativo : inativo (padrão ativo); grava com `updated_at`; se é
+  o setor em foco, desativado zera o foco e renomeado atualiza o nome;
+  auditoria `sector_updated` (`id=N`); "Setor atualizado."; falha → "Erro ao
+  atualizar setor.".
+- **D108** Remover setor (`M/controllers/admin.php:188-209`,
+  `M/models/sector.php:86-94`): `sectors.delete`; inexistente ou de outra
+  unidade → "Setor não encontrado."; apaga os vínculos de usuários, exclusão
+  lógica do setor; documentos e indicadores **continuam** com o setor (PD2);
+  zera o foco se era ele; auditoria `sector_deleted` (`id=N`); "Setor
+  removido."; falha → "Erro ao remover setor.".
+- **D109** Usuários do setor (`M/controllers/admin.php:79-105`,
+  `M/views/admin/sector_users.php`): `sectors.view`; setor (`?sector=`) da
+  unidade, senão "Setor não encontrado." e volta aos setores; título "Usuários
+  do setor — <nome>"; candidatos = todos os usuários ativos por nome, com
+  Nome, Usuário e E-mail; marcados os vinculados; sem `sectors.assign`, caixas
+  desabilitadas e o aviso "Você pode consultar os usuários deste setor, mas
+  não alterá-los (permissão sectors.assign)."; filtro por nome, usuário ou
+  e-mail ("Filtrar por nome, usuário ou e-mail"), que esconde sem desmarcar;
+  "Marcar visíveis" / "Desmarcar visíveis"; contador "<marcados> de <total>
+  usuário(s)" (os marcados contam também vínculos de inativos); vazio
+  "Nenhum usuário ativo na plataforma."; "Salvar usuários do setor" e
+  "Cancelar" só com `sectors.assign` e algum usuário.
+- **D110** Salvar usuários (`M/controllers/admin.php:216-243`,
+  `M/models/sector.php:126-154`): `sectors.assign`; setor da unidade; a lista
+  enviada é a lista **completa** (ausente = nenhum): inclui os que faltam,
+  remove os que saíram (inclusive os inativos que a tela não mostra: PD11);
+  auditoria `sector_users_saved` (`sector=N, add=A, remove=R`); "Usuários do
+  setor atualizados (A incluído(s), R removido(s))."; falha → "Erro ao gravar
+  os usuários do setor."; volta à tela do setor.
+- **D111** Aba Categorias (`M/views/admin/categories.php:8-76`,
+  `M/models/document.php:703-708`): "Categorias de documentos" e "Categorias
+  oferecidas no cadastro de documentos controlados e não controlados.";
+  "Nova categoria" (`categories.create`); todas por ordem e nome; colunas
+  Ícone (`bi-folder` sem ícone), Categoria, Descrição (ou "—"), Ordem, Status
+  (Ativa/Inativa); "Editar" e remover com "Remover esta categoria? Documentos
+  existentes mantêm o nome da categoria."; vazio, "Nenhuma categoria
+  cadastrada.".
+- **D112** Janela da categoria (`M/views/admin/categories.php:78-147`): "Nova
+  Categoria"/"Editar Categoria"; Nome* ("POPs, Protocolos Clínicos..."),
+  Descrição, Ícone ("bi-list-check, bi-shield-check..."), Ordem (0), Status
+  (na edição).
+- **D113** Criar categoria (`M/controllers/admin.php:249-274`): nome vazio →
+  "Nome da categoria é obrigatório."; descrição e ícone vazios → nulos; ordem
+  `(int)`; ativa; auditoria `category_created` (`id=N, name=<nome>`); "Categoria
+  criada com sucesso!"; falha (inclusive nome repetido, pela chave única) →
+  "Erro ao criar categoria (nome duplicado?).".
+- **D114** Editar categoria (`M/controllers/admin.php:276-303`): sem id ou sem
+  nome → "Dados inválidos."; grava todos os campos (status padrão ativo); id
+  inexistente grava nada e diz sucesso; auditoria `category_updated` (`id=N`);
+  "Categoria atualizada."; falha → "Erro ao atualizar categoria.".
+- **D115** Remover categoria (`M/controllers/admin.php:305-320`,
+  `M/models/document.php:733-735`): exclusão física (os documentos guardam o
+  nome como texto); id inexistente diz sucesso; auditoria `category_deleted`
+  (`id=N`); "Categoria removida."; falha → "Erro ao remover categoria.".
+- **D116** Toda gravação do painel volta à aba (`M/controllers/admin.php:127-129`).
+
+### P. Notificações e `api.php`
+
+- **D117** Lista (`M/controllers/notifications.php:7-31`,
+  `M/models/notification.php:12-36`, `M/views/notifications/index.php`): exige
+  login (e o acesso ao módulo, D5); `filter` = `all`, `unread` ou `read` (outro
+  = todas); 20 por página; só as do usuário com `module = 'documentos'`, da
+  mais nova para a mais antiga (data, depois id); título "Notificações";
+  "Marcar todas como lidas"; abas Todas / Não lidas / Lidas; cada uma com o
+  ícone do tipo (`document_expiring`, `document_expired`, `info`, `success`,
+  `warning`, `danger`, senão sino), destaque e título em negrito quando não
+  lida, data, mensagem, "Marcar como lida" (não lidas) e "Remover" ("Remover
+  esta notificação?"); vazio, "Nenhuma notificação encontrada."; o link
+  gravado pelo cron não aparece na tela.
+- **D118** Marcar como lida (`M/controllers/notifications.php:33-44`): só a do
+  usuário, do módulo e ainda não lida; sem aviso; volta à lista sem filtro.
+- **D119** Marcar todas (`M/controllers/notifications.php:57-69`): "Todas as
+  notificações foram marcadas como lidas."; falha → "Erro ao atualizar
+  notificações.".
+- **D120** Remover (`M/controllers/notifications.php:71-82`): só a do usuário
+  e do módulo; sem aviso.
+- **D121** Contador (`M/controllers/notifications.php:46-55`,
+  `M/controllers/api.php:10-19`): JSON `{count}` com as não lidas do módulo;
+  sem login, `{count: 0}`. Nenhuma tela do PHP o usa (o `app.js` procura um
+  `#notif-badge` que não existe).
+- **D122** `api/index`: `{"app":"Gestão Documental","version":"2.0.0","status":"ok"}`
+  (`M/controllers/api.php:57-63`).
+
+### Q. Auditoria — exatamente como o PHP grava
+
+- **D123** Formato (`M/includes/security.php:208-223`,
+  `core/src/Audit.php:10-35`): `audit_log` com `user_id` da sessão, `module =
+'documentos'`, `action` sem ponto, `entity` e `entity_id` **nulos** e
+  `details` em **texto** `chave=valor, ...` (não JSON); IP do `Audit::ip()`.
+  Falha ao auditar não derruba a ação. Ações:
+
+  | Ação                          | `details`                                                | Origem              |
+  | ----------------------------- | -------------------------------------------------------- | ------------------- |
+  | `document_created`            | `id=N, title=<título>, controlled=0\|1, source=<origem>` | `documents.php:190` |
+  | `document_updated`            | `id=N, title=<título>` [+ `, new_version`]               | `documents.php:267` |
+  | `document_deleted`            | `id=N`                                                   | `documents.php:287` |
+  | `document_downloaded`         | `id=N`                                                   | `documents.php:360` |
+  | `document_version_downloaded` | `doc=N, version=V`                                       | `documents.php:380` |
+  | `document_printed`            | `id=N, version=V`                                        | `documents.php:456` |
+  | `document_submitted`          | `id=N`                                                   | `documents.php:509` |
+  | `document_approved`           | `id=N`                                                   | `documents.php:527` |
+  | `document_rejected`           | `id=N`                                                   | `documents.php:544` |
+  | `document_acknowledged`       | `id=N`                                                   | `documents.php:561` |
+  | `document_reviewed`           | `id=N`                                                   | `documents.php:579` |
+  | `documents_exported`          | `count=N, type=<type>`                                   | `documents.php:628` |
+  | `sector_context_switch`       | `sector_id=N`                                            | `dashboard.php:143` |
+  | `sector_created`              | `id=N, name=<nome>`                                      | `admin.php:147`     |
+  | `sector_updated`              | `id=N`                                                   | `admin.php:179`     |
+  | `sector_deleted`              | `id=N`                                                   | `admin.php:202`     |
+  | `sector_users_saved`          | `sector=N, add=A, remove=R`                              | `admin.php:233`     |
+  | `category_created`            | `id=N, name=<nome>`                                      | `admin.php:267`     |
+  | `category_updated`            | `id=N`                                                   | `admin.php:296`     |
+  | `category_deleted`            | `id=N`                                                   | `admin.php:313`     |
+
+  (caminhos sob `M/controllers/`). O título e o nome de setor/categoria vão
+  para a auditoria como no PHP: é o formato que as telas de auditoria do PHP
+  leem. Notificações não são auditadas.
+
+### R. Datas e formatos
+
+- **D124** Datas (`M/includes/helpers.php:202-210,343-361`): data dd/mm/aaaa,
+  data e hora dd/mm/aaaa hh:mm, vazio "—"; "dias até vencer" em dias de
+  calendário contados de hoje (fuso de São Paulo, o do PHP; `CURDATE()` no fuso
+  -03:00 da conexão); "Vencido há 1 dias" como no PHP.
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API autenticada — `{BASE_PATH}/api/documentos/...`
+
+Contexto autenticado (sessão → troca de senha → módulo ativo → 401 → CSRF →
+permissão antes do corpo), `config.modulo = 'documentos'`, auditoria com o
+módulo `documentos` no formato de D123. "Qualquer" quer dizer a lista de
+**todas** as PermKeys `documentos:*` do catálogo (basta uma): é o "ao menos
+uma permissão no módulo" do `index.php` (D5), declarado de forma explícita. O
+setor em foco da sessão (§3.4) é revalidado a cada pedido (D15). Contratos em
+`@unificar/shared` (§8).
+
+| Método | Caminho                                     | `config.perm`           | Contrato                                                              | PHP                                              |
+| ------ | ------------------------------------------- | ----------------------- | --------------------------------------------------------------------- | ------------------------------------------------ |
+| GET    | `/controlados`                              | `documents.view`        | `FiltroDocumentosControlados` → `ListaDocumentosResposta`             | `url=documents`                                  |
+| GET    | `/nao-controlados`                          | `documents.view`        | `FiltroDocumentosNaoControlados` → `ListaDocumentosResposta`          | `url=documents/uncontrolled`                     |
+| GET    | `/controlados/csv`                          | `documents.export`      | `FiltroCsvControlados` → `text/csv`                                   | `documents/export`                               |
+| GET    | `/nao-controlados/csv`                      | `documents.export`      | `FiltroCsvNaoControlados` → `text/csv`                                | `documents/export&type=uncontrolled`             |
+| GET    | `/formulario`                               | `documents.create`      | `ConsultaFormularioNovo` → `DadosFormularioDocumento`                 | `documents/create[&type]`                        |
+| GET    | `/documentos/:id/formulario`                | `documents.edit`        | `ParamId` → `DadosFormularioDocumento`                                | `documents/edit&id`                              |
+| POST   | `/documentos`                               | `documents.create`      | multipart `CamposDocumento` + `arquivo` → `GravacaoDocumentoResposta` | `documents/store`                                |
+| PUT    | `/documentos/:id`                           | `documents.edit`        | idem                                                                  | `documents/update`                               |
+| GET    | `/documentos/:id`                           | `documents.view`        | `ParamId` → `DetalheDocumento`                                        | `documents/view&id`                              |
+| DELETE | `/documentos/:id`                           | `documents.delete`      | `ParamId` → `ExclusaoDocumentoResposta`                               | `documents/delete`                               |
+| GET    | `/documentos/:id/arquivo`                   | `documents.view`        | `ParamId` → arquivo (§6.4) ou 303                                     | `documents/download&id`                          |
+| GET    | `/documentos/:id/versoes/:versaoId/arquivo` | `documents.view`        | `ParamVersaoArquivo` → arquivo ou 303                                 | `documents/download-version`                     |
+| GET    | `/documentos/:id/papel`                     | `documents.view`        | `ConsultaPapel` → `DadosPapelDocumento`                               | `documents/print/{id}` (barra)                   |
+| GET    | `/documentos/:id/papel/pagina`              | `documents.view`        | `ConsultaPaginaPapel` → `text/html` (§3.3)                            | `documents/print/{id}` (papel)                   |
+| GET    | `/documentos/:id/pdf`                       | `documents.export`      | `ConsultaPapel` → `application/pdf`                                   | **novo** (X11)                                   |
+| POST   | `/documentos/:id/enviar-para-revisao`       | `documents.create`      | `ParamId` → `AcaoFluxoResposta`                                       | `documents/submit`                               |
+| POST   | `/documentos/:id/aprovar`                   | `documents.approve`     | idem                                                                  | `documents/approve`                              |
+| POST   | `/documentos/:id/devolver`                  | `documents.approve`     | idem                                                                  | `documents/reject`                               |
+| POST   | `/documentos/:id/marcar-revisado`           | `documents.approve`     | idem                                                                  | `documents/mark-reviewed`                        |
+| POST   | `/documentos/:id/ciencia`                   | `documents.acknowledge` | idem                                                                  | `documents/acknowledge`                          |
+| GET    | `/setor-em-foco`                            | qualquer                | → `SetorEmFocoResposta`                                               | seletor + `api/sectors`                          |
+| PUT    | `/setor-em-foco`                            | qualquer                | `TrocaSetorEntrada` → `TrocaSetorResposta`                            | `dashboard/switch-sector`                        |
+| GET    | `/notificacoes`                             | qualquer                | `FiltroNotificacoes` → `ListaNotificacoesResposta`                    | `notifications`                                  |
+| GET    | `/notificacoes/contagem`                    | qualquer                | → `ContagemNotificacoesResposta`                                      | `notifications/count`, `api/notifications-count` |
+| POST   | `/notificacoes/:id/lida`                    | qualquer                | `ParamIdNotificacao` → `OkResposta`                                   | `notifications/read`                             |
+| POST   | `/notificacoes/marcar-todas-lidas`          | qualquer                | → `MensagemResposta`                                                  | `notifications/readall`                          |
+| DELETE | `/notificacoes/:id`                         | qualquer                | `ParamIdNotificacao` → `OkResposta`                                   | `notifications/delete`                           |
+| GET    | `/situacao`                                 | qualquer                | → `SituacaoModuloResposta`                                            | `api/index`                                      |
+| GET    | `/configuracao/setores`                     | `sectors.view`          | → `ListaSetoresConfigResposta`                                        | aba `sectors`                                    |
+| POST   | `/configuracao/setores`                     | `sectors.create`        | `SalvarSetorEntrada` → `CriacaoConfigResposta`                        | `admin/sector-store`                             |
+| PUT    | `/configuracao/setores/:id`                 | `sectors.edit`          | `ParamId`, `SalvarSetorEntrada` → `MensagemResposta`                  | `admin/sector-update`                            |
+| DELETE | `/configuracao/setores/:id`                 | `sectors.delete`        | `ParamId` → `MensagemResposta`                                        | `admin/sector-delete`                            |
+| GET    | `/configuracao/setores/:id/usuarios`        | `sectors.view`          | `ParamId` → `UsuariosDoSetorResposta`                                 | aba `sector_users`                               |
+| PUT    | `/configuracao/setores/:id/usuarios`        | `sectors.assign`        | `SalvarUsuariosDoSetorEntrada` → `SalvarUsuariosDoSetorResposta`      | `admin/sector-users-save`                        |
+| GET    | `/configuracao/categorias`                  | `categories.view`       | → `ListaCategoriasConfigResposta`                                     | aba `categories`                                 |
+| POST   | `/configuracao/categorias`                  | `categories.create`     | `SalvarCategoriaEntrada` → `CriacaoConfigResposta`                    | `admin/category-store`                           |
+| PUT    | `/configuracao/categorias/:id`              | `categories.edit`       | `ParamId`, `SalvarCategoriaEntrada` → `MensagemResposta`              | `admin/category-update`                          |
+| DELETE | `/configuracao/categorias/:id`              | `categories.delete`     | `ParamId` → `MensagemResposta`                                        | `admin/category-delete`                          |
+
+Respostas de erro: `ErroApi` com os textos de §2 (404 `nao_encontrado`, 403
+`permissao`, 409 `nao_controlado` para D89, 422 `validacao` com a lista
+`erros` — `ErroValidacaoDocumento` —, 413 `grande` para o pedido acima do
+teto, 429 `ocupado` para envios simultâneos demais, 500 com os textos de
+falha do banco do PHP: "Erro ao salvar documento." etc.). Os avisos que o PHP
+mostra depois de redirecionar voltam no campo `mensagem` (com `tipo` quando
+não é sucesso) e a tela os mostra como o `Core\Flash` do piloto.
+
+As rotas que o **navegador abre direto** (download e versões) não respondem
+JSON nos casos em que o PHP redireciona com um aviso: respondem **303** para a
+tela do app novo com `?aviso=<código>` (`documento-nao-encontrado`,
+`arquivo-nao-encontrado`, `versao-nao-encontrada`) e a tela mostra o texto do
+código (um mapa fixo em `MENSAGENS_DOCUMENTOS`, nunca texto vindo da URL).
+Documento do editor → 303 para o papel (D69, D71). Os 404 de disco de D70
+respondem `text/plain` com o texto do PHP.
+
+### 3.2 Gravação (multipart) — `POST /documentos` e `PUT /documentos/:id`
+
+Um pedido `multipart/form-data` só, como o formulário do PHP: os campos de
+`CamposDocumento` (texto, com a semântica `(int)`, `clean()` e `empty()` do PHP
+— §8) e, opcionalmente, **uma** parte de arquivo `arquivo`. Ordem no servidor:
+
+1. permissão (antes do corpo) e CSRF;
+2. documento (edição) no escopo — D55;
+3. leitura do multipart **em fluxo** (§6.1): os campos vão para a memória
+   (com teto por campo), o arquivo vai direto para um arquivo temporário na
+   pasta de destino, contando bytes;
+4. coleta (D47, D48) e validação (D50, D51, D57) na ordem do PHP, mais os
+   limites de coluna (X6);
+5. validação do arquivo (D66) — extensão, MIME real (libmagic, §6.2) — só
+   se o arquivo veio inteiro (arquivo acima de 50 MB é descartado como no PHP:
+   D67, PD7);
+6. transação: documento, versão, linha do tempo e ciência (X10); o arquivo
+   temporário vira o nome definitivo (§6.3) **antes** do `COMMIT`; falha →
+   `ROLLBACK` e o arquivo novo é apagado (X6);
+7. auditoria e resposta (`id`, `versaoAtual`, `novaVersao`, `mensagem`).
+
+### 3.3 A página do papel (`text/html`)
+
+`GET /documentos/:id/papel/pagina?versao=N&imprimir=1` devolve o HTML do porte
+de `renderHtml` (piloto, `nucleo/documentos/pagina.ts`) **sem** a barra e sem
+a impressão automática no HTML (a barra e a impressão ficam na tela, como no
+piloto: X12), com a CSP própria de nonce do piloto (`piloto-intranet.md`,
+§3.4). `imprimir=1` com `documents.export` grava `document_printed` (D86). O
+PDF do servidor (`/pdf`) usa o motor do piloto (`nucleo/documentos/pdf`), com
+as mesmas filas, tetos e conferência de imagens.
+
+### 3.4 Setor em foco na sessão do app novo
+
+O PHP guarda o foco em `$_SESSION['doc_sector_id']`. O app novo guarda o
+número no registro da sessão do Node (`DadosSessao.setorDocumentos`, campo
+opcional novo; ausente = 0) e o revalida a cada pedido do módulo (D15). O
+nome não é guardado: sai da consulta que revalida. Os dois focos são
+independentes até a ponte de sessão (X1).
+
+### 3.5 Rotas da web — `{BASE_PATH}/...`
+
+| Rota                                                                | Tela                                             | Exige (pelo `/me`)                  |
+| ------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------- |
+| `/documentos`                                                       | redireciona (X18)                                | alguma permissão no módulo          |
+| `/documentos/controlados?filtro=&status=&categoria=&busca=&pagina=` | lista dos controlados (D19–D28)                  | `documents.view`                    |
+| `/documentos/nao-controlados?categoria=&busca=&pagina=`             | lista dos não controlados (D29, D30)             | `documents.view`                    |
+| `/documentos/novo[?tipo=nao-controlado]`                            | formulário novo (D36–D46)                        | `documents.create`                  |
+| `/documentos/:id`                                                   | visualização (D73–D82)                           | `documents.view`                    |
+| `/documentos/:id/editar`                                            | formulário de edição                             | `documents.edit`                    |
+| `/documentos/:id/papel[?versao=N][&imprimir=1]`                     | barra + iframe do papel, fora do shell (D83–D88) | `documents.view`                    |
+| `/documentos/notificacoes?filtro=&pagina=`                          | notificações do módulo (D117–D120)               | alguma permissão no módulo          |
+| `/admin/documentos`                                                 | redireciona para a primeira aba acessível (D102) | `sectors.view` ou `categories.view` |
+| `/admin/documentos/setores`                                         | aba Setores (D104–D108)                          | `sectors.view`                      |
+| `/admin/documentos/setores/:id/usuarios`                            | usuários do setor (D109, D110)                   | `sectors.view`                      |
+| `/admin/documentos/categorias`                                      | aba Categorias (D111–D115)                       | `categories.view`                   |
+
+O seletor de setor (D16) fica no topo das telas `/documentos/*` (não nas de
+`/admin`). As listas e a busca vivem na URL (voltar e recarregar repetem o
+filtro, como no PHP). O formulário usa o editor do piloto (carregado sob
+demanda) e a mesma barra; a visualização mostra o papel num iframe como a
+pré-visualização do PHP (D77). Em celular, as tabelas viram cartões como no
+piloto (DOC-38).
+
+### 3.6 Menu (`/me`)
+
+`modulos/documentos/modulo.ts` repete o `menu` do `module.php` (D4) com os
+mesmos critérios, ordem, ícones e chaves; o teste diferencial compara com o
+closure do PHP, como no piloto. Os itens da **parte 2** (Dashboard,
+Indicadores, Planos de Ação) apontam para o PHP (URL absoluta de
+`LEGACY_URL`), marcados com `externo: true` no `ItemMenu` (campo opcional novo
+em `esquemas.ts`; a tela abre esses itens com navegação normal, fora do
+roteador). "Documentos controlados" e "não controlados" apontam para
+`/documentos/controlados` e `/documentos/nao-controlados`; "Layouts de
+documentos", para `/admin/layouts` (já do app novo); "Configurações do
+módulo", para `/admin/documentos` (D4, D102).
+
+### 3.7 Onde mora o código
+
+- `packages/shared/src/documentos/` — contratos Zod, mensagens, catálogos
+  (§8).
+- `packages/db/src/schema/documentos.ts` — as tabelas `doc_*` (§9).
+- `apps/api/src/modulos/documentos/` — `modulo.ts` (menu), `rotas.ts`
+  (documentos, fluxo, papel), `rotasConfiguracao.ts`, `rotasNotificacoes.ts`,
+  `escopo.ts` (D11–D15), `consultas.ts` (listas e CSV, só as colunas
+  mostradas), `regras.ts` (coleta e validação: `clean`, `sanitize_int`,
+  `empty`, validade, próxima revisão), `versoes.ts` (versão, linha do tempo,
+  ciência), `arquivos.ts` (§6), `csv.ts` (`fputcsv`), `papel.ts` (sobre o
+  `nucleo/documentos` do piloto).
+- `apps/api/src/nucleo/datas.ts` — porte de `Core\Datas::dia` e
+  `somarMeses` (o RH e a manutenção vão usar o mesmo).
+- `apps/web/src/paginas/documentos/` e `apps/web/src/paginas/admin/documentos/`.
+- Configuração nova (`config.ts`, `.env.example`, sem segredo):
+  `DOCUMENTOS_ENVIOS_POR_PESSOA` (padrão 2), `DOCUMENTOS_ENVIOS_MAX` (padrão
+  6), `DOCUMENTOS_DOWNLOADS_POR_PESSOA` (padrão 4). A pasta é a
+  `UPLOADS_DIR` do piloto (`<UPLOADS_DIR>/documentos/hospital_<id>`).
+
+---
+
+## 4. Divergências deliberadas
+
+Só por segurança ou impossibilidade técnica. As de segurança têm o defeito do
+PHP correspondente em §11, para corrigir também lá (fechar só de um lado não
+protege quem usa a tela antiga).
+
+| #   | PHP                                                                                                                                                                                                        | App novo                                                                                                                                                                                                  | Por quê                                                                                                                                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| X1  | Setor em foco na sessão do PHP                                                                                                                                                                             | Na sessão do Node, com as mesmas regras (§3.4)                                                                                                                                                            | Técnica: as sessões são separadas até a ponte (arquitetura §8). Escolher um setor numa tela não muda o da outra                                                                          |
+| X2  | Remover não confere escopo nem existência: apaga documento de setor que a pessoa não vê e diz "Documento removido com sucesso." para id inexistente (PD1, PD10)                                            | Documento fora do escopo ou inexistente → 404 "Documento não encontrado.", nada gravado nem auditado                                                                                                      | Segurança: o escopo de setor (D12) é a regra de acesso do módulo; o id no formulário contornava a independência entre setores                                                            |
+| X3  | IP da ciência tirado de `X-Forwarded-For`/`CF-Connecting-IP`/`X-Real-IP` de qualquer origem (PD6)                                                                                                          | IP do pedido pelo `trustProxy` só do loopback (o mesmo da auditoria)                                                                                                                                      | Segurança: a ciência é a prova de leitura que a acreditação pede; um cabeçalho inventado gravava qualquer IP                                                                             |
+| X4  | Editar documento de setor **inativo** apaga o setor (o documento vira institucional, visível a todos) (PD3)                                                                                                | Se o setor enviado é o mesmo já gravado no documento, ele é mantido mesmo inativo; setor diferente segue a regra de D47                                                                                   | Segurança: uma edição comum alargava a visibilidade do documento sem ninguém pedir                                                                                                       |
+| X5  | Validade pelo `strtotime` + conversão do MariaDB: "2027/08/31" e "20270831" gravam; "2027-02-30", "tomorrow", "08/31/2027" passam na validação e caem no banco ("Erro ao salvar documento.", PD8)          | Aceita só `AAAA-M-D` (mês e dia com 1 ou 2 dígitos, ano com 4, inclusive 0001–1899 — DP-24) com dia de calendário real e ano ≥ 1; o resto → "Data de validade inválida."                                  | Técnica: reproduzir o `strtotime` e a conversão de texto do MariaDB não é viável; o navegador só envia `AAAA-MM-DD`, então nenhum gesto da tela muda. Nada é gravado nos dois lados      |
+| X6  | Texto acima da coluna (título 250, código 50, nome do arquivo 255...) → "Erro ao salvar documento." e o arquivo enviado fica órfão no disco (PD4)                                                          | Mensagem por campo (`MENSAGENS_DOCUMENTOS.campoLongo`), nada gravado, e o arquivo novo é apagado em qualquer falha                                                                                        | Técnica (como o D10 do piloto): o modo estrito do banco recusa nos dois lados; aqui a recusa vem antes, com o motivo, e sem deixar arquivo sem dono no disco                             |
+| X7  | Pedido acima de 55 MB chega vazio e cai no CSRF: 403 "Token CSRF inválido..."                                                                                                                              | 413 "O envio passa do limite de 55 MB." (`MENSAGENS_DOCUMENTOS.pedidoGrande`)                                                                                                                             | Técnica: o Node não descarta o corpo em silêncio; o resultado é o mesmo (nada gravado), com o motivo certo                                                                               |
+| X8  | Download: `filename="<nome cru>"` (UTF-8, aspas sem escape), `Cache-Control: private`                                                                                                                      | `filename="<nome em ASCII>"; filename*=UTF-8''<nome>` (RFC 6266), `no-store` (escopo da API), `Content-Security-Policy: sandbox`; o MIME gravado só vale se bem formado, senão `application/octet-stream` | Segurança e técnica: o Node recusa cabeçalho com caracteres fora do Latin-1, e aspas ou quebra de linha no nome quebrariam o cabeçalho                                                   |
+| X9  | Erro de validação volta ao formulário **vazio**                                                                                                                                                            | A tela continua com o que foi preenchido e mostra os erros                                                                                                                                                | Técnica: o formulário é uma tela do SPA que não recarrega; reabrir vazio exigiria apagar de propósito o que a pessoa digitou                                                             |
+| X10 | Documento, versão, linha do tempo e ciência gravados em comandos soltos; a linha do tempo "nunca lança"; duas edições simultâneas podem gravar o mesmo número de versão (o `ON DUPLICATE KEY` sobrescreve) | Uma transação com `SELECT ... FOR UPDATE` no documento: falha no meio desfaz tudo (inclusive a linha do tempo), e a segunda edição simultânea espera a primeira                                           | Técnica (a regra do piloto, arquitetura §9): no caminho normal o resultado no banco é o mesmo                                                                                            |
+| X11 | Só a impressão do navegador                                                                                                                                                                                | Também "Baixar PDF" gerado no servidor, com `documents.export` (motor do piloto)                                                                                                                          | Recurso do piloto, já aprovado; nada muda no papel                                                                                                                                       |
+| X12 | Barra e `window.print()` dentro do HTML do papel                                                                                                                                                           | Barra e impressão na tela; o iframe recebe o papel com CSP de nonce                                                                                                                                       | Segurança (CSP do app), como o D7 do piloto                                                                                                                                              |
+| X13 | Listas e CSV com `SELECT doc_documents.*` (conteúdo do editor de até 16 MB por linha; 10 000 linhas no CSV)                                                                                                | Só as colunas mostradas; observações dos não controlados cortadas em 300 caracteres (a tela mostra uma linha); desempate da ordem pelo id                                                                 | Técnica (regra do §13 do piloto): o heap do Node é de todos; nada muda na tela                                                                                                           |
+| X14 | Sem teto de envios simultâneos (o PHP-FPM limita os processos)                                                                                                                                             | Teto por pessoa (padrão 2) e geral (padrão 6) de envios em andamento → 429 "Há envios demais em andamento. Tente de novo em instantes."; teto de downloads simultâneos por pessoa (padrão 4)              | Técnica: cada envio segura um descritor, disco e até 7 MB do detector de tipo; no Node o processo é de todos                                                                             |
+| X15 | Detecção de MIME pelo libmagic 5.45 embutido no PHP 8.4                                                                                                                                                    | libmagic 5.48 compilado em WebAssembly (`wasmagic`), sobre os mesmos 7 MB iniciais                                                                                                                        | Técnica: não há libmagic nativo no Node; no corpus (§7.3) os dois deram o mesmo MIME em todos os casos. Diferença rara em arquivo exótico continua possível e é coberta pelo diferencial |
+| X16 | O menu leva ao Dashboard do PHP e `index.php?m=documentos` abre o Dashboard                                                                                                                                | `/documentos` leva à lista dos controlados (com `documents.view`), senão ao primeiro item do menu; o Dashboard continua no menu, apontando para o PHP                                                     | Técnica: o Dashboard é da parte 2                                                                                                                                                        |
+| X17 | Endpoints `count`/`sectors`/`index` em JSON no formato do PHP                                                                                                                                              | Os mesmos dados nos contratos do app novo (`naoLidas`, `setores`...)                                                                                                                                      | Técnica: API nova; os endpoints do PHP continuam lá para o PHP                                                                                                                           |
+
+Ficam **iguais** de propósito (paridade, com o defeito registrado em §11 para
+corrigir nos dois lados juntos): o CSV ignorar o filtro de status (PD5), a
+ciência repetida duplicar a linha do tempo (PD9), o arquivo de 50–55 MB
+descartado em silêncio (PD7), a remoção de setor deixar os documentos presos
+ao setor removido (PD2), as transições sem conferir o status de origem
+(PD15), o CSV sem neutralizar fórmulas (PD16) e as categorias do filtro sem
+escopo (PD14).
+
+---
+
+## 5. Decisões de convivência
+
+### 5.1 E-mails das transições
+
+O PHP **não** envia e-mail nem notificação em nenhuma transição (enviar para
+revisão, aprovar, devolver, revisar, ciência): o único envio do módulo é o
+cron (`M/cron/check_expiring.php:56-169`). O app novo também não envia nada
+nesta parte. Não há o que duplicar: o Node não precisa do SMTP para a parte 1,
+e o `mail.enabled` do PHP continua mandando no cron.
+
+### 5.2 O cron fica no PHP
+
+`php cron.php --module=documentos` continua rodando no PHP
+(`M/module.php:172-174`), sobre as mesmas linhas: documentos controlados não
+excluídos com validade entre hoje e hoje + `notify_days_before` (aviso por
+documento, a cada 24 h) e vencidos (às segundas, a cada 7 dias), para os
+gestores (`documents.approve`, admins inclusive), com notificação
+(`module = 'documentos'`, tipo `document_expiring`/`document_expired`, link
+`index.php?m=documentos&url=documents/view&id=N`) e e-mail. O app novo grava
+as mesmas colunas que o cron lê (`is_controlled`, `expiration_date`,
+`notify_days_before`, `deleted_at`, `title`, `category`), então documentos
+cadastrados de um lado ou do outro entram no aviso igual; as notificações que
+o cron cria aparecem na tela de notificações do app novo. O cron migra com o
+worker (arquitetura §12, F1), quando for o caso.
+
+### 5.3 Links antigos
+
+Enquanto o PHP existir, todo `index.php?m=documentos&url=...` continua servido
+pelo PHP, que lê e grava as mesmas linhas e os mesmos arquivos — os dois lados
+valem para o mesmo documento (interoperação, §7.4). Na virada, o Nginx passa a
+redirecionar (301, só GET) as telas da parte 1 para o app novo; os POST do PHP
+não são redirecionados (nenhuma tela os usa depois da virada). Mapa para o
+Nginx:
+
+| URL do PHP (`index.php?m=documentos&...`)                    | Destino no app novo                                                  |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `url=documents[&filter&status&category&search&page]`         | `/app/documentos/controlados[?filtro&status&categoria&busca&pagina]` |
+| `url=documents/uncontrolled[&category&search&page]`          | `/app/documentos/nao-controlados[?categoria&busca&pagina]`           |
+| `url=documents/create[&type=uncontrolled]`                   | `/app/documentos/novo[?tipo=nao-controlado]`                         |
+| `url=documents/view&id=N`                                    | `/app/documentos/N`                                                  |
+| `url=documents/edit&id=N`                                    | `/app/documentos/N/editar`                                           |
+| `url=documents/print/N[&version=V][&pdf=1]`                  | `/app/documentos/N/papel[?versao=V][&imprimir=1]`                    |
+| `url=documents/download&id=N`                                | `/app/api/documentos/documentos/N/arquivo`                           |
+| `url=documents/download-version&id=N&version_id=V`           | `/app/api/documentos/documentos/N/versoes/V/arquivo`                 |
+| `url=documents/export[&type=uncontrolled]&...`               | `/app/api/documentos/controlados/csv` ou `nao-controlados/csv`       |
+| `url=notifications[&filter]`                                 | `/app/documentos/notificacoes[?filtro]`                              |
+| `m=admin&a=module&slug=documentos[&tab=sectors\|categories]` | `/app/admin/documentos[/setores\|/categorias]`                       |
+| `m=admin&a=module&slug=documentos&tab=sector_users&sector=N` | `/app/admin/documentos/setores/N/usuarios`                           |
+| `url=admin`, `url=admin/sectors`, `url=admin/categories`     | `/app/admin/documentos`, `/setores`, `/categorias`                   |
+
+Ficam no PHP, sem redirecionamento: `url=dashboard` (e a página padrão sem
+`url`), `url=indicators...`, `url=reports`, `url=api/indicator-data`,
+`url=profile...` (já redirecionam para o núcleo) e o link das notificações
+antigas do cron, que cai no mapa acima.
+
+### 5.4 A parte 2 não quebra
+
+- O menu do app novo leva os itens da parte 2 ao PHP (§3.6); o menu do PHP,
+  nas telas da parte 2, continua levando "Documentos controlados" ao PHP (e,
+  depois da virada, ao app novo pelo redirecionamento).
+- O Dashboard do PHP lê `doc_documents` e as notificações como sempre: o app
+  novo não muda formato de dado nenhum (datas como texto, flags 0/1, status,
+  `ack_cycle`, `current_version`).
+- O setor em foco do PHP continua sendo o do PHP (X1): o Dashboard filtra pelo
+  foco escolhido no PHP.
+- Os indicadores usam `doc_sectors` e `doc_user_sectors`: o app novo grava
+  essas tabelas com as mesmas regras (D106–D110), então o escopo dos
+  indicadores muda igual quando um setor é editado de qualquer lado.
+- A tabela `doc_indicators` entra no schema só para a contagem da aba Setores
+  (D104), lida só nas colunas `sector_id` e `deleted_at`.
+
+---
+
+## 6. Arquivos
+
+### 6.1 Envio em fluxo
+
+- `@fastify/multipart` (já no projeto) em modo fluxo: nenhuma parte de
+  arquivo é lida para a memória. Limites do parser: 1 arquivo, até 40 campos,
+  campo de até 16 MiB + 1 byte (o conteúdo e a capa cabem em `MEDIUMTEXT`) e
+  arquivo de até **50 MiB** (52 428 800 bytes, o `UPLOAD_MAX_SIZE` e o
+  `upload_max_filesize` da produção); o pedido inteiro, até **55 MiB** (o
+  `post_max_size`), contado no fluxo — acima disso, 413 (X7). O Nginx de
+  `/app` já aceita 72 MB (arquitetura §8).
+- O arquivo é escrito, enquanto chega, num temporário **na própria pasta de
+  destino** (`<pasta>/.envio-<16 hex>.part`, criado com `wx`), com
+  contrapressão (o `pipeline` do Node); nada de `/tmp` (outro sistema de
+  arquivos tornaria o passo final uma cópia).
+- Arquivo que passa de 50 MiB: o parser corta (`truncated`), o restante da
+  parte é drenado e descartado e o temporário é apagado — o documento segue
+  como se não tivesse vindo arquivo, como no PHP (D51, D67, PD7). Atenção à
+  trava de contrapressão do `@fastify/busboy` 3.2.6 ao descartar uma parte
+  (`pnpm-workspace.yaml`): subir para a 3.2.7 a partir de 16/12/2026 e cobrir
+  o descarte com teste.
+- O temporário é apagado em qualquer saída que não termine no passo 6 de §3.2
+  (validação, erro de banco, pedido abortado pelo cliente, teto de tempo).
+- Teto de envios simultâneos (X14): por pessoa e geral, conferido **antes** de
+  ler o corpo (o pedido recusado nem abre o arquivo).
+
+### 6.2 Validação igual à do PHP
+
+Na ordem de `validate_upload` (D66), com os textos dele:
+
+1. tamanho (só alcançável se o teto do parser for mudado: o corte do passo
+   anterior equivale ao `UPLOAD_ERR_INI_SIZE` do PHP);
+2. extensão: `pathinfo(nome, PATHINFO_EXTENSION)` em minúsculas — o trecho
+   depois do último ponto do **nome base** (o nome sem diretório; sem ponto,
+   vazio) —, na lista `pdf, doc, docx, xls, xlsx, jpg, jpeg, png, txt`;
+3. MIME real: os primeiros **7 MiB** do temporário (o `FILE_BYTES_MAX` do
+   libmagic, igual no PHP) passam pelo libmagic do `wasmagic` em modo MIME; um
+   resultado fora da lista de MIMEs aceitos recusa, com o MIME na mensagem. O
+   detector é carregado só no primeiro envio (≈ 46 MB de memória, medido) e
+   usado por um pedido de cada vez (uma vaga): a detecção leva de 2 a 26 ms
+   nos 7 MiB medidos;
+4. extensão e MIME continuam independentes, como no PHP (D66).
+
+### 6.3 Nome, pasta e o que vai ao banco
+
+- Pasta: `<UPLOADS_DIR>/documentos/hospital_<unidade da sessão>`, a mesma do
+  PHP (`DOC_UPLOADS_PATH`); criada se faltar (0770, ver §6.5).
+- Nome: o formato do `uniqid('doc_', true)` — `doc_` + 8 hexadecimais dos
+  segundos + 5 hexadecimais dos microssegundos + 1 dígito + `.` + 8 dígitos
+  (sorteados com `crypto`) + `.` + extensão; o temporário vira esse nome por
+  `link` (falha se o nome existir, e outro é sorteado) seguido de `unlink`.
+- Banco, como o PHP (D68): `file_name` = nome original como veio (com o teto
+  de 255 de X6), `file_path` = só o nome salvo, `file_size` = bytes recebidos,
+  `file_type` = extensão, `mime_type` = o MIME detectado (ou o tipo que o
+  navegador mandou, quando o detector não diz nada).
+- Um arquivo enviado pelo app novo é baixado pelo PHP e vice-versa (mesma
+  pasta, mesmo nome em `file_path`, mesmo MIME) — conferido em §7.4.
+
+### 6.4 Download
+
+- Autorização de D69/D71 (permissão, escopo, versão do documento); arquivo =
+  pasta da unidade da sessão + `file_path`, que precisa casar com
+  `^[A-Za-z0-9_.-]+$` (senão 404 de D70); `realpath` dentro de
+  `<UPLOADS_DIR>/documentos` (um link para fora é recusado como no PHP).
+- Envio com `createReadStream` e contrapressão; `Content-Length` do `stat`;
+  `Content-Type` = MIME gravado se casar com `^[a-z0-9.+-]+/[a-z0-9.+-]+$`,
+  senão `application/octet-stream`; `Content-Disposition: attachment;
+filename="<nome em ASCII, sem aspas, barra invertida nem controles>";
+filename*=UTF-8''<nome em percent-encoding>` (o nome é o `basename` do
+  original, como no PHP); `X-Content-Type-Options: nosniff`;
+  `Content-Security-Policy: default-src 'none'; sandbox`; `Cache-Control:
+no-store` (escopo da API). A auditoria vem antes do envio (D69).
+- Teto de downloads simultâneos por pessoa (X14).
+
+### 6.5 Disco no VPS (para a etapa Publicar)
+
+`uploads/documentos/` é privada (0750/0640, sem travessia para o Nginx;
+`deploy/vps/permissoes.sh:171-212`). Com o app novo ligado, o PHP-FPM e o Node
+precisam ler e gravar a mesma pasta: um grupo comum aos dois usuários, as
+pastas `uploads/documentos` e `hospital_*` com 2770 (setgid, para os arquivos
+herdarem o grupo), arquivos com leitura de grupo (o PHP grava 0644 pelo
+`umask` 022 do FPM; o Node grava 0640) e, como hoje, nenhuma regra do Nginx
+servindo `/uploads/documentos/`. Nenhum dos dois lados apaga arquivo de
+documento (D72), então não há risco de um apagar o do outro.
+
+### 6.6 Privilégios do banco planejados (para a etapa Publicar)
+
+Hoje `deploy/vps/mariadb/webapp-privilegios.txt` lista as tabelas `doc_*` do
+schema sem privilégio (`-`), menos as duas leituras do piloto
+(`doc_documents.layout_id`, `doc_hospitals.is_active/deleted_at`). Quando as
+rotas existirem: `doc_documents` SELECT, INSERT, UPDATE (sem DELETE: a
+exclusão é lógica); `doc_document_versions` SELECT, INSERT, UPDATE (o
+`ON DUPLICATE KEY UPDATE`); `doc_document_history` SELECT, INSERT;
+`doc_document_acknowledgments` SELECT, INSERT; `doc_document_categories`
+SELECT, INSERT, UPDATE, DELETE; `doc_sectors` SELECT, INSERT, UPDATE;
+`doc_user_sectors` SELECT, INSERT, DELETE; `doc_indicators` SELECT(sector_id,
+deleted_at); `doc_hospitals` como está; `notifications` SELECT, UPDATE(read_at),
+DELETE.
+
+---
+
+## 7. Testes
+
+### 7.1 Diferenciais contra o PHP (funções)
+
+Pelo harness do piloto (`test/diferencial/php/harness.php`, PHP 8.4 em
+`/opt/php84/bin/php` quando houver, como a produção), comparando o porte com o
+PHP de verdade:
+
+| Função PHP                                                   | Porte                          | Corpus                                                                                                              |
+| ------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `clean`, `sanitize_int` (`FILTER_VALIDATE_INT`), `empty`     | `regras.ts`                    | controles, NBSP, sinais, zeros à esquerda, "1e2", "0", espaços, texto longo                                         |
+| `_documents_validade_normalizada` + `Core\Datas::somarMeses` | `regras.ts`, `nucleo/datas.ts` | dias 28–31, 29/02, ano 0001/0027/1899/9999, intervalos 1–1200, os casos do DOC-05/DOC-06                            |
+| `_documents_collect_form` / `_documents_validate`            | `regras.ts`                    | formulários sorteados (semente fixa) com todos os campos, com e sem `documents.approve`, setores dentro/fora        |
+| `_document_diff`                                             | `versoes.ts`                   | antes/depois sorteados, textos longos, multibyte (corte em 120 por caractere)                                       |
+| `document_filter_where` + ordem + paginação                  | `consultas.ts`                 | o mesmo banco: ids devolvidos para cada combinação de filtro, busca (com `%`/`_`), categoria, status, foco e escopo |
+| `doc_sector_where`, `doc_sector_allowed`, escopo             | `escopo.ts`                    | usuários com escopo total, restrito, vazio; foco dentro/fora                                                        |
+| `expiry_label`, `expiry_class`, `days_until`, `format_bytes` | `@unificar/shared`             | dias −400..400, tamanhos 0..10 GB                                                                                   |
+| `csv_response` (`fputcsv` com `;`, `"`, `\`)                 | `csv.ts`                       | campos com espaço, aspas, barra invertida antes de aspas, quebras, tabulação, acentos; arquivo byte a byte          |
+| `validate_upload` (extensão e MIME)                          | `arquivos.ts`                  | o corpus de §7.3, mais nomes com vários pontos, sem ponto, maiúsculas, `.PDF`, caminho no nome                      |
+| `menu` do `module.php` + "Configurações do módulo"           | `modulo.ts`                    | conjuntos de permissão (como o diferencial de menu do piloto)                                                       |
+
+### 7.2 Fluxos (efeitos no banco)
+
+Cada fluxo é executado no PHP vivo (`php -S` com a raiz pública de teste,
+§7.5) e no app novo sobre o mesmo banco, comparando as linhas gravadas
+(`doc_documents`, `doc_document_versions`, `doc_document_history`,
+`doc_document_acknowledgments`, `doc_sectors`, `doc_user_sectors`,
+`doc_document_categories`, `notifications`), a auditoria (ação, `details`,
+módulo) e o aviso: criar (controlado/não controlado, arquivo/editor, com e
+sem capa, cada erro de D50/D51/D66), editar sem mudança, editar com cada
+gatilho de versão de D59 e com cada campo que não gera versão, trocar de
+origem, enviar/aprovar/devolver/revisar, ciência (inclusive a repetida),
+remover, trocar o foco, cada ação da configuração e das notificações, o CSV
+(byte a byte, menos o nome com a hora).
+
+### 7.3 Corpus de MIME
+
+Já montado nesta etapa (rascunho da etapa) e conferido: o libmagic do PHP 8.3
+(5.43), o do PHP 8.4 (5.45) e o `wasmagic` 1.0.12 (5.48) deram o **mesmo** MIME
+para os 25 arquivos (PDF, PNG, JPG, GIF, BMP, SVG, DOC, DOCX de duas origens,
+XLS, XLSX, PPT, ZIP, JSON, RTF com nome `.doc`, ELF com nome `.pdf`, GIF com
+nome `.png`, PDF com nome `.docx`, texto UTF-8, Latin-1, CSV, HTML e PHP com
+nome `.txt`, vazio); o `file` 5.45 do sistema divergiu em dois (SVG e vazio),
+por isso não foi escolhido. O teste diferencial guarda esse corpus (gerado na
+hora, sem dado pessoal) e acrescenta arquivos acima de 7 MiB (texto com um
+byte binário depois dos 7 MiB, ZIP com o `[Content_Types].xml` no fim).
+
+### 7.4 Interoperação com o PHP vivo
+
+Pela API e pela tela (e2e): documento criado de um lado, aberto, editado,
+versionado, aprovado e baixado do outro; arquivo enviado pelo app novo
+baixado pelo PHP (mesmo conteúdo, mesmo MIME, nome original no
+`Content-Disposition`) e vice-versa; versão com arquivo baixada dos dois
+lados; papel do mesmo documento (inclusive versão do histórico e capa vazia)
+com o mesmo HTML de `renderHtml` e 0 pixel diferente, como o
+`intranet-impressao` do piloto; ciência dada de um lado aparecendo no ciclo do
+outro; setor criado e usuários incluídos de um lado mudando o escopo do outro;
+categoria criada de um lado aparecendo no formulário do outro; notificação do
+cron lida no app novo.
+
+### 7.5 Pasta de uploads própria nos testes
+
+Nenhum teste grava em `/home/user/Unificar/uploads`. O PHP calcula
+`UPLOADS_PATH` a partir da raiz pública (`core/bootstrap.php:118`), e a raiz
+pública é a pasta do `index.php` (`localizar.php`); por isso os testes montam
+uma raiz pública temporária com cópias de `index.php` e `localizar.php`, o
+link `assets → <repositório>/assets` e a pasta `uploads/`, e sobem o PHP com
+`UNIFICAR_APP=<repositório>` (o código), `UNIFICAR_CONFIG` (o config) e
+`UNIFICAR_DB_NAME`; o harness de linha de comando usa `UNIFICAR_PUBLIC` com a
+mesma raiz. O app novo aponta `UPLOADS_DIR` para o `uploads/` dessa raiz. Foi
+assim que esta etapa observou o PHP (§11).
+
+### 7.6 Casos do roteiro → e2e
+
+Os casos de `docs/roteiro-de-testes/documentos.md` que valem para a parte 1
+viram e2e no app novo (com as contas do ambiente de testes recriadas pelo
+`e2e/preparar.ts`: qualidade, enfermagem, rh, funcionário com o acesso padrão,
+primeiro acesso e sem acesso):
+
+| Caso                           | E2E no app novo                                                                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| DOC-01                         | só a parte do menu (itens, destinos no PHP para Dashboard/Indicadores/Planos, Configurações do módulo); o Dashboard é da parte 2 |
+| DOC-02                         | setor em foco: escolher Enfermagem, lista só com os dois; voltar a "Todos os setores"                                            |
+| DOC-03                         | colunas, situações, filtros Vencidos/Vencendo/Todos, status Em revisão, busca `POP-ENF`, CSV baixado                             |
+| DOC-04                         | selos, Informações (validade, próxima revisão 29/02, layout/fonte), ciência, históricos, Documento, Ações                        |
+| DOC-05                         | próxima revisão 30/06 e 29/02 (meses de calendário), "Nova versão registrada."                                                   |
+| DOC-06                         | novo no editor com layout/fonte/tamanho pré-escolhidos, validade 29/02/2028 → revisão 28/02/2029                                 |
+| DOC-07                         | não controlado com PDF: sem validade, selo "Arquivo enviado", download, frase das Ações                                          |
+| DOC-08                         | aprovar, rascunho, enviar para revisão, devolver; selos e linha do tempo                                                         |
+| DOC-09                         | revisão pendente, "Marcar como revisado", filtro Revisão pendente                                                                |
+| DOC-10                         | validade com ano 0027 aceita e "Vencido" (DP-24)                                                                                 |
+| DOC-11                         | abrir e salvar sem mexer duas vezes: sem "Nova versão registrada."                                                               |
+| DOC-12, DOC-13, DOC-14, DOC-15 | o editor do piloto no formulário de Documentos (ordem da barra, cursor parado, Times New Roman, barra)                           |
+| DOC-16                         | capa com cabeçalho e capa vazia (modelo do layout); "Padrão A4" vazio sem capa e com texto                                       |
+| DOC-17                         | link longo quebra na impressão                                                                                                   |
+| DOC-18                         | visualizar, imprimir/PDF, versão 1 do histórico                                                                                  |
+| DOC-19                         | remover: "Documento removido com sucesso." e some da lista                                                                       |
+| DOC-28                         | configurações: aba Setores (colunas, Novo setor), nova categoria oferecida no formulário                                         |
+| DOC-29                         | usuários do setor Enfermagem: marcados, contador "N de M usuário(s)", salvar muda o escopo                                       |
+| DOC-30, DOC-31                 | já cobertos pelo e2e de layouts do piloto (cadastro do núcleo)                                                                   |
+| DOC-32                         | enfermagem: só os dois documentos, sem Novo/Editar, "Ciência registrada.", nome na lista                                         |
+| DOC-34                         | primeiro acesso: troca obrigatória antes de tudo, depois ciência                                                                 |
+| DOC-35                         | só a parte de documentos: editar e criar pela URL → 403 na tela e na API                                                         |
+| DOC-36                         | RH abre o POP pela URL → "Documento não encontrado."; e tenta removê-lo pela API → 404 (X2)                                      |
+| DOC-37                         | sem acesso: sem o módulo no menu, 403 "Você não tem acesso a este módulo."                                                       |
+| DOC-38                         | celular: menu, lista e documento sem rolagem lateral, ciência e papel                                                            |
+
+Ficam para a parte 2: DOC-20 a DOC-27 (indicadores, fórmulas, lançamentos,
+importação, planos de ação) e DOC-33 (Dashboard do funcionário). Além do
+roteiro, os e2e de interoperação de §7.4 e um teste por divergência X.
+
+---
+
+## 8. Contratos Zod (`packages/shared/src/documentos/`)
+
+Exportados pelo `index.ts` do `@unificar/shared` como o namespace
+`Documentos` (`import { Documentos } from '@unificar/shared'`;
+`Documentos.CamposDocumento`, `Documentos.MENSAGENS_DOCUMENTOS`...): vários
+nomes coincidem com os da Intranet (`StatusDocumento`,
+`ListaDocumentosResposta`, `DocumentoEmEdicao`, `ExclusaoDocumentoResposta`),
+e o namespace evita renomear os do piloto. Os campos do multipart chegam como texto e são lidos com a
+semântica do PHP no servidor (`(int)`, `clean()`, `empty()`); os tetos dos
+contratos só barram abuso — os limites de negócio têm mensagem própria (X6).
+
+| Arquivo           | Conteúdo                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `catalogo.ts`     | status e rótulos, confidencialidade, origem, extensões e MIMEs aceitos, limites (upload, pedido, bytes examinados, colunas), paginação, dias de aviso, rótulos da linha do tempo, `situacaoDaValidade` (D27) |
+| `comum.ts`        | `DataBanco`, parâmetros de caminho (`ParamVersaoArquivo`, `ParamIdNotificacao`), `ErroValidacaoDocumento`, `MensagemResposta`, `TipoAviso`, `Paginacao`                                                      |
+| `mensagens.ts`    | `MENSAGENS_DOCUMENTOS` (todos os textos de §2) e `AVISOS_POR_CODIGO` (§3.1)                                                                                                                                  |
+| `listas.ts`       | filtros das listas e do CSV, `ItemListaDocumento`, `ListaDocumentosResposta`                                                                                                                                 |
+| `formulario.ts`   | `ConsultaFormularioNovo`, `DadosFormularioDocumento`, `CamposDocumento`, `GravacaoDocumentoResposta`                                                                                                         |
+| `detalhe.ts`      | `DetalheDocumento` (informações, ciência, linha do tempo, versões), `ExclusaoDocumentoResposta`, `AcaoFluxoResposta`                                                                                         |
+| `papel.ts`        | `ConsultaPapel`, `ConsultaPaginaPapel`, `DadosPapelDocumento`                                                                                                                                                |
+| `setores.ts`      | setor em foco e a configuração de setores, usuários do setor e categorias                                                                                                                                    |
+| `notificacoes.ts` | filtro, lista, contagem, `SituacaoModuloResposta`                                                                                                                                                            |
+
+E, em `esquemas.ts`, o campo opcional `externo` do `ItemMenu` (§3.6).
+
+Testes desta etapa: `packages/shared/test/documentos.test.ts` (padrões e
+recusas dos contratos) e `apps/api/test/diferencial/documentos-contratos.test.ts`
+(extensões e MIMEs, `UPLOAD_MAX_SIZE` e o rótulo de `format_bytes`,
+`NOTIFY_DAYS_BEFORE`, `PAGINATION_PER_PAGE`, `_document_tracked_fields()`,
+`document_status_label()`, `expiry_class()`/`expiry_label()` de -400 a 400
+dias, comparados com o PHP carregado sem banco; e todo texto fixo de
+`MENSAGENS_DOCUMENTOS` vindo do PHP procurado literalmente no código do
+módulo).
+
+---
+
+## 9. Schema Drizzle
+
+`packages/db/src/schema/documentos.ts`, escrito à mão a partir do
+`information_schema` de um banco recém-criado (`scripts/banco-local.php`, que
+aplica `sql/schema.sql`, `sql/modules/documentos.sql` e as migrações):
+
+| Tabela                         | Lida/gravada na parte 1                                      |
+| ------------------------------ | ------------------------------------------------------------ |
+| `doc_documents`                | documentos (todas as colunas)                                |
+| `doc_document_versions`        | versões                                                      |
+| `doc_document_history`         | linha do tempo                                               |
+| `doc_document_acknowledgments` | ciência                                                      |
+| `doc_document_categories`      | categorias                                                   |
+| `doc_sectors`                  | setores                                                      |
+| `doc_user_sectors`             | usuários do setor (escopo)                                   |
+| `doc_hospitals`                | destino das chaves estrangeiras; o piloto já lê duas colunas |
+| `doc_indicators`               | só a contagem da aba Setores (parte 2 usa o resto)           |
+
+`packages/db/test/schema-confere.test.ts` confere todas: colunas, tipos e
+nulidade e, como nas tabelas do piloto, padrões, índices (inclusive os
+criados pelas chaves estrangeiras, `fk_doc_*`) e chaves estrangeiras com as
+regras de `ON DELETE`/`ON UPDATE`. O `ON UPDATE CURRENT_TIMESTAMP` de
+`updated_at` fica de fora de propósito (o código novo grava `updated_at = NOW()`
+onde o PHP grava, D53, D61, D94, D98). `doc_system_settings` não entra (só a
+parte 2 a usa).
+
+Toda tabela do schema tem linha em `deploy/vps/mariadb/webapp-privilegios.txt`
+(o `apps/api/test/integracao/usuario-do-banco.test.ts` exige): as `doc_*`
+entraram com origem `drizzle` e sem privilégio (`-`), menos `doc_documents`
+e `doc_hospitals`, que mantêm as leituras por coluna do piloto
+(`SELECT(layout_id)`, `SELECT(is_active,deleted_at)`) e passaram de
+`sql-opcional` a `drizzle` — o instalador sempre cria as tabelas do módulo
+(`install.php` aplica `sql/modules/*.sql`), então o provisionamento passa a
+exigir que existam. Os privilégios das rotas estão planejados no §6.6.
+
+---
+
+## 10. Dependências
+
+| Pacote               | Versão         | Onde                    | Por quê                                                                                                                                             |
+| -------------------- | -------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wasmagic`           | 1.0.12 (exata) | `apps/api`              | libmagic 5.48 em WebAssembly para o MIME real (§6.2, X15); publicado em 13/10/2026, licença BSD-2-Clause, sem dependências nem script de instalação |
+| `@fastify/multipart` | 10.1.9         | `apps/api` (já existia) | envio em fluxo (§6.1)                                                                                                                               |
+
+O `wasmagic` fica fora do bundle do esbuild (dependência do npm, como as
+demais), e o `.wasm` vai junto no `pnpm deploy --prod` (arquivo do pacote).
+
+---
+
+## 11. Defeitos do PHP achados no porte
+
+Reproduzidos no PHP 8.4.28 (`/opt/php84/bin/php -S 127.0.0.1:8101`) sobre o
+banco do ambiente de testes (`scripts/ambiente-testes.php`), com a raiz
+pública de teste de §7.5. Nenhum foi corrigido nesta etapa.
+
+| #    | Defeito                                                                                                                                                                                                                                                                                            | Reprodução                                                                                                                                                                                                                       | No porte                                         |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| PD1  | **Remover ignora o escopo de setor** (`M/controllers/documents.php:277-294`): quem tem `documents.delete` remove documento de setor que não vê                                                                                                                                                     | `teste.rh` (só o setor Geral) recebeu `documents.delete`; `documents/view&id=1` (POP da Enfermagem) → "Documento não encontrado."; POST `documents/delete` com `id=1` → "Documento removido com sucesso." e `deleted_at` gravado | X2                                               |
+| PD2  | **Remover setor deixa os documentos presos ao setor removido** (`M/models/sector.php:86-94`): a confirmação promete "ficam sem setor (institucionais, visíveis a todos)", mas `sector_id` fica; quem não tem `sectors.view_all` deixa de ver os documentos, e quem tem vê o nome do setor removido | setor "Setor Sonda" com `teste.rh` incluído e um documento nele; RH abre (200); remover o setor; o documento continua com `sector_id` 6 e RH recebe "Documento não encontrado."                                                  | paridade                                         |
+| PD3  | **Editar documento de setor inativo apaga o setor** (`M/controllers/documents.php:650-653`): o documento vira institucional, visível a todos                                                                                                                                                       | setor Manutenção inativado; salvar a edição do PLN-MAN-001 mandando o próprio `sector_id` → `sector_id` NULL                                                                                                                     | X4                                               |
+| PD4  | **Arquivo órfão** quando a gravação falha depois do upload (título > 250, código > 50, nome de arquivo > 255, validade "2027-02-30")                                                                                                                                                               | três cadastros de não controlado com arquivo e título de 251 caracteres, código de 51, nome de 260 → "Erro ao salvar documento." e três arquivos novos em `uploads/documentos/hospital_1/` sem linha no banco                    | X6                                               |
+| PD5  | **CSV ignora o filtro de Status** (`M/controllers/documents.php:601`): o botão leva o status (`M/views/documents/index.php:2-4`) e a exportação passa `''`                                                                                                                                         | lista com `status=pending_review` mostra só o Protocolo; `documents/export&status=pending_review` traz os quatro controlados                                                                                                     | paridade                                         |
+| PD6  | **IP da ciência forjável** (`M/includes/security.php:245-253`): `client_ip()` aceita `X-Forwarded-For` de qualquer origem                                                                                                                                                                          | `teste.enfermagem` confirma o Protocolo com `X-Forwarded-For: 203.0.113.77` → `ip_address` = 203.0.113.77 na ciência (a auditoria, pelo `Audit::ip()`, grava 127.0.0.1)                                                          | X3                                               |
+| PD7  | **Arquivo de 50–55 MB descartado em silêncio** (`M/controllers/documents.php:170,178`): com `upload_max_filesize` 50M, o arquivo chega com erro 1; o controlado é salvo **sem o arquivo** e com "Documento cadastrado com sucesso!"; a mensagem de tamanho de `validate_upload` é inalcançável     | PHP com `-d upload_max_filesize=1M -d post_max_size=3M` e um PDF de 1,5 MB num controlado → "Documento cadastrado com sucesso!", `file_name`/`file_path` NULL                                                                    | paridade (corrigir junto, com a mensagem de D66) |
+| PD8  | **Validade aceita pela validação e recusada pelo banco**: "2027-02-30", "tomorrow", "08/31/2027" passam no `strtotime` e caem no `INSERT` → "Erro ao salvar documento." em vez de "Data de validade inválida."                                                                                     | os três num cadastro de controlado → "Erro ao salvar documento."; "2027-08-31 garbage" → "Data de validade inválida."                                                                                                            | X5                                               |
+| PD9  | **Ciência repetida duplica a linha do tempo e a auditoria** (`M/models/document.php:539-546`): o `INSERT IGNORE` ignora a segunda confirmação, o histórico e a auditoria não                                                                                                                       | dois POST `documents/acknowledge` seguidos (duplo clique) → 1 linha em `doc_document_acknowledgments`, 2 "Ciência registrada" na linha do tempo e 2 `document_acknowledged`                                                      | paridade                                         |
+| PD10 | **Remover documento inexistente diz sucesso e audita** (`M/controllers/documents.php:283-288`)                                                                                                                                                                                                     | POST `documents/delete` com `id=99999` → "Documento removido com sucesso." e `document_deleted` `id=99999` (a linha do tempo falha em silêncio pela chave estrangeira)                                                           | X2                                               |
+| PD11 | **Salvar usuários do setor tira os inativos** (`M/models/sector.php:126-154`): a tela só lista ativos, então salvar remove o vínculo de quem está inativo; e um id de usuário inexistente grava parte da lista e mostra erro (sem transação)                                                       | leitura do código (`sector_candidate_users` só ativos; `sector_set_users` remove o que não veio; `INSERT` por linha)                                                                                                             | paridade                                         |
+| PD12 | **Contagem "N de M usuário(s)" mistura bases**: N conta vínculos de inativos, M só ativos (`M/views/admin/sector_users.php:168-170,213`)                                                                                                                                                           | leitura do código                                                                                                                                                                                                                | paridade                                         |
+| PD13 | **.docx válido recusado**: o libmagic lê alguns `.docx` (o modelo do `python-docx`) como `application/octet-stream` → "Tipo MIME do arquivo não é permitido (application/octet-stream)."                                                                                                           | `finfo` do PHP 8.3 e 8.4 sobre `docx/templates/default.docx` → `application/octet-stream` (corpus de §7.3)                                                                                                                       | paridade                                         |
+| PD14 | **Categorias do filtro sem escopo** (`M/models/document.php:127-136`): o filtro lista categorias de documentos de setores que a pessoa não vê                                                                                                                                                      | leitura do código                                                                                                                                                                                                                | paridade                                         |
+| PD15 | **Transições sem conferir o status de origem**: enviar, aprovar e devolver aceitam qualquer status por POST; aprovar um aprovado regrava `approved_by`/`approved_at` e a próxima revisão                                                                                                           | leitura do código (`M/controllers/documents.php:501-551`)                                                                                                                                                                        | paridade                                         |
+| PD16 | **CSV sem neutralizar fórmulas** (`=`, `+`, `-`, `@` no começo de um campo): um título como `=HIPERLINK(...)` vira fórmula ao abrir no Excel                                                                                                                                                       | leitura do código (`csv_response`)                                                                                                                                                                                               | paridade                                         |
+| PD17 | **Nome do arquivo cru no `Content-Disposition`** (`M/includes/security.php:179`): aspas no nome original quebram o cabeçalho e o nome chega cortado                                                                                                                                                | leitura do código (`basename` não tira aspas; o UTF-8 vai cru)                                                                                                                                                                   | X8                                               |
+| PD18 | **Intervalo de revisão sem teto no servidor**: a tela limita a 60 meses, o servidor aceita qualquer número (1000 meses → próxima revisão em 2110; um número enorme estoura o ano e cai em "Erro ao salvar documento.")                                                                             | cadastro com `review_interval_months=1000` → `next_review_date` 2110-05-31                                                                                                                                                       | paridade                                         |
+
+---
+
+## 12. Pendências e riscos
+
+- **Implementar** (etapas seguintes): rotas, telas, e2e e interoperação desta
+  especificação; o campo `setorDocumentos` da sessão (§3.4); o `externo` do
+  menu na tela (§3.6).
+- **Publicar**: o disco compartilhado (§6.5), os privilégios (§6.6), os
+  tetos novos no `webapp.env` e o `client_max_body_size` (72 MB, já cobre os
+  55 MB) — conferir no ensaio local.
+- **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (descarte de parte, §6.1).
+- **Corrigir no PHP e no app novo juntos** (decisão do dono): PD2, PD5, PD7,
+  PD9, PD11, PD15, PD16, PD18 — e PD1, PD3, PD4, PD6, PD8 no PHP, que no app
+  novo já saem corrigidos por X2–X6.
+- **Memória**: o detector de MIME ocupa ≈ 46 MB depois do primeiro envio
+  (§6.2); o PDF do servidor continua como no piloto. Medir no VPS com o resto.
+- **Notificações**: o link gravado pelo cron não aparece nem no PHP nem no app
+  novo (D117); levar a pessoa ao documento pela notificação é melhoria a
+  combinar com o dono, nos dois lados.

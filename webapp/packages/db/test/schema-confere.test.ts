@@ -11,7 +11,22 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { SQL, is, type Column } from 'drizzle-orm';
 import { MySqlDialect, getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
-import { criarBanco, intraDocumentVersions, intraDocuments, intraLayouts, schema } from '../src';
+import {
+  criarBanco,
+  docDocumentAcknowledgments,
+  docDocumentCategories,
+  docDocumentHistory,
+  docDocumentVersions,
+  docDocuments,
+  docHospitals,
+  docIndicators,
+  docSectors,
+  docUserSectors,
+  intraDocumentVersions,
+  intraDocuments,
+  intraLayouts,
+  schema,
+} from '../src';
 
 const banco = criarBanco({
   ...(process.env.DB_HOST
@@ -43,10 +58,19 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação e do piloto', () => {
+  it('declara as tabelas da fundação, do piloto e de Documentos (parte 1)', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
+      'doc_document_acknowledgments',
+      'doc_document_categories',
+      'doc_document_history',
+      'doc_document_versions',
+      'doc_documents',
+      'doc_hospitals',
+      'doc_indicators',
+      'doc_sectors',
+      'doc_user_sectors',
       'intra_document_versions',
       'intra_documents',
       'intra_layouts',
@@ -95,8 +119,9 @@ describe('schema Drizzle × information_schema', () => {
 });
 
 /**
- * As tabelas do piloto (documentos, versões e layouts da Intranet) são
- * conferidas também nos padrões, nos índices e nas chaves estrangeiras: o
+ * As tabelas do piloto (documentos, versões e layouts da Intranet) e as de
+ * Documentos (docs/porte-documentos.md, §9) são conferidas também nos
+ * padrões, nos índices e nas chaves estrangeiras: o
  * porte depende deles — o ON DELETE CASCADE apaga o histórico junto com o
  * documento, o SET NULL de layout_id/cover_layout_id é o que deixa excluir
  * um layout usado só como capa, a chave única (document_id, version) é o que
@@ -108,9 +133,27 @@ describe('schema Drizzle × information_schema', () => {
  * Drizzle de propósito: o código novo nunca grava updated_at, para o valor
  * só mudar quando a linha muda, como no PHP.
  */
-describe('tabelas do piloto: padrões, índices e chaves estrangeiras', () => {
+describe('tabelas do piloto e de Documentos: padrões, índices e chaves estrangeiras', () => {
   const dialeto = new MySqlDialect();
-  const piloto = [intraLayouts, intraDocuments, intraDocumentVersions];
+  const piloto = [
+    intraLayouts,
+    intraDocuments,
+    intraDocumentVersions,
+    // Documentos, parte 1: as regras de ON DELETE/ON UPDATE contam — o CASCADE
+    // leva versões, linha do tempo e ciência junto com o documento (que só é
+    // apagado de verdade fora do sistema: a exclusão é lógica), o SET NULL de
+    // sector_id não dispara na exclusão lógica do setor (PD2) e a chave única
+    // (document_id, user_id, cycle) é o INSERT IGNORE da ciência repetida.
+    docHospitals,
+    docSectors,
+    docUserSectors,
+    docDocumentCategories,
+    docDocuments,
+    docDocumentVersions,
+    docDocumentHistory,
+    docDocumentAcknowledgments,
+    docIndicators,
+  ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */
   function padraoDoBanco(v: string | null): string | null {
@@ -161,11 +204,15 @@ describe('tabelas do piloto: padrões, índices e chaves estrangeiras', () => {
           GROUP BY INDEX_NAME, NON_UNIQUE ORDER BY INDEX_NAME`,
         [cfg.name],
       );
-      const doBanco = (linhas as { nome: string; unico: number; colunas: string }[]).map((i) => ({
-        nome: i.nome,
-        unico: Number(i.unico) === 1,
-        colunas: i.colunas,
-      }));
+      // Ordenados dos dois lados pela mesma comparação: o ORDER BY do banco
+      // põe "hosp_del" antes de "hospital" ('_' < 'i'), o localeCompare não.
+      const doBanco = (linhas as { nome: string; unico: number; colunas: string }[])
+        .map((i) => ({
+          nome: i.nome,
+          unico: Number(i.unico) === 1,
+          colunas: i.colunas,
+        }))
+        .sort((a, b) => a.nome.localeCompare(b.nome));
       const doSchema = cfg.indexes
         .map((i) => ({
           nome: i.config.name,

@@ -736,11 +736,15 @@ tratado como contrato.
 - Tabelas declaradas: `users`, `user_groups`, `user_group_members`,
   `permission_grants`, `modules`, `settings`, `audit_log`, `login_attempts`,
   `notifications`, `intra_layouts`, `intra_documents`,
-  `intra_document_versions`.
+  `intra_document_versions` e, do porte dos Documentos (parte 1, ainda sem
+  rotas; `docs/porte-documentos.md` §9), `doc_hospitals`, `doc_sectors`,
+  `doc_user_sectors`, `doc_document_categories`, `doc_documents`,
+  `doc_document_versions`, `doc_document_history`,
+  `doc_document_acknowledgments` e `doc_indicators`.
 - **Em produção, um usuário do MariaDB só do Node**, com privilégio mínimo:
   `deploy/vps/mariadb/webapp-privilegios.txt` lista cada tabela do schema com
-  as operações que a API faz nela (e as duas de outro módulo lidas só para
-  contar, só nas colunas usadas). Tabela nova no schema, ou operação nova
+  as operações que a API faz nela (as `doc_*` com `-`, menos as duas lidas
+  só para contar, só nas colunas usadas). Tabela nova no schema, ou operação nova
   numa tabela, pede a linha correspondente lá — o
   `apps/api/test/integracao/usuario-do-banco.test.ts` falha se uma tabela do
   schema faltar na lista, e no ensaio local o e2e roda com esse usuário (o

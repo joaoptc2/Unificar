@@ -1172,11 +1172,12 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
 — `users` (SELECT; INSERT só para o 1º login pelo Moodle, por coluna; UPDATE
 só de `last_login_at`), a visão `unificar_webapp_contas` (abaixo),
 `login_attempts` (SELECT, INSERT, DELETE), `audit_log` (só INSERT), as da
-Intranet, e o resto só leitura — e duas tabelas dos Documentos lidas só para
-contar, **só nas colunas usadas** (`doc_documents.layout_id`,
-`doc_hospitals.is_active/deleted_at`). Fora da lista, o Node não enxerga
-nada: RH, enfermagem, documentos e a leitura da auditoria são recusados pelo
-banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
+Intranet, e o resto só leitura. As tabelas `doc_*` dos Documentos já estão
+no schema (porte em andamento, `webapp/docs/porte-documentos.md`), mas sem
+privilégio (`-`), menos duas lidas só para contar, **só nas colunas usadas**
+(`doc_documents.layout_id`, `doc_hospitals.is_active/deleted_at`). Fora da
+lista, o Node não enxerga nada: RH, enfermagem, o conteúdo dos documentos e
+a leitura da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
 
 Dois testes do `pnpm test` (`apps/api/test/integracao/usuario-do-banco.test.ts`)
 montam esses mesmos GRANT num usuário descartável: a lista tem de cobrir o

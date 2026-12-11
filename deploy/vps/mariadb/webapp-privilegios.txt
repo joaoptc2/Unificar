@@ -10,8 +10,9 @@
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/
 #  src/schema), cada uma com as operações que a API faz nela (conferido no
-#  código de webapp/apps/api/src), mais as duas tabelas de outro módulo que a
-#  API lê por SQL escrito à mão, só para contar — e só nas colunas usadas.
+#  código de webapp/apps/api/src). As tabelas doc_* dos Documentos já estão
+#  no schema (porte em andamento), mas o Node só lê duas delas, para contar
+#  — e só nas colunas usadas; as demais ficam com "-" até as rotas existirem.
 #  O teste webapp/packages/db/test/privilegios-webapp.test.ts falha se uma
 #  tabela do schema Drizzle não estiver aqui (com privilégios ou com "-").
 #
@@ -63,10 +64,21 @@ intra_documents           SELECT,INSERT,UPDATE,DELETE    drizzle
 # CASCADE, que não pede privilégio na tabela filha).
 intra_document_versions   SELECT,INSERT                  drizzle
 
-# ---- De outros módulos, por SQL à mão, só para contar ---------------------
-# Excluir um layout em uso nos Documentos só o desativa (rotas/layouts.ts):
-# conta as linhas com aquele layout_id. Só a coluna layout_id — o conteúdo
-# dos documentos continua invisível para o Node.
-doc_documents             SELECT(layout_id)              sql-opcional
-# Marca por unidade só com mais de uma unidade ativa (nucleo/marca.ts).
-doc_hospitals             SELECT(is_active,deleted_at)   sql-opcional
+# ---- Documentos (porte da parte 1, webapp/docs/porte-documentos.md) -------
+# As tabelas doc_* entraram no schema Drizzle na etapa de especificação; as
+# rotas ainda não existem. Até lá, o Node continua só com as duas leituras do
+# piloto: excluir um layout em uso nos Documentos só o desativa
+# (rotas/layouts.ts) e conta as linhas com aquele layout_id — só a coluna
+# layout_id, o conteúdo dos documentos continua invisível para o Node —, e a
+# marca por unidade só vale com mais de uma unidade ativa (nucleo/marca.ts).
+# Os privilégios planejados para as rotas estão no §6.6 da especificação (a
+# etapa de publicação os acrescenta aqui).
+doc_documents             SELECT(layout_id)              drizzle
+doc_hospitals             SELECT(is_active,deleted_at)   drizzle
+doc_document_versions     -                              drizzle
+doc_document_history      -                              drizzle
+doc_document_acknowledgments -                           drizzle
+doc_document_categories   -                              drizzle
+doc_sectors               -                              drizzle
+doc_user_sectors          -                              drizzle
+doc_indicators            -                              drizzle
