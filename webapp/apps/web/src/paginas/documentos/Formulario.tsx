@@ -34,7 +34,7 @@ import { useChaveDoMenu } from '../../menus';
 import { registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, M, PaginaDeErroDoModulo, useDocumentos } from './comum';
-import { useConferirFoco, useSetorEmFoco } from './SeletorDeSetor';
+import { aoTrocarFocoNestaAba, useConferirFoco } from './SeletorDeSetor';
 import { chaveDoDetalhe } from './Visualizacao';
 
 const D = Documentos;
@@ -200,16 +200,19 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
   // desenha a página de novo com o setor novo pré-escolhido. Aqui o que foi
   // digitado fica, e o campo Setor acompanha o foco — enquanto a pessoa não
   // escolheu um setor ela mesma (aí a escolha dela vale).
+  // v3-telas_fidelidade-02: só a troca feita no seletor DESTA aba. Antes o
+  // campo seguia a consulta do foco, que é buscada de novo quando a janela
+  // volta a ter foco (ou a rede volta): o foco trocado em outra aba mudava o
+  // setor do formulário já preenchido, e o documento ia para esse setor.
   const setorEscolhido = useRef(false);
-  const focoVisto = useRef(dados.setorPadraoId ?? 0);
-  const focoAtual = useSetorEmFoco().data?.setorId;
   useEffect(() => {
-    if (editando || focoAtual === undefined || focoAtual === focoVisto.current) return;
-    focoVisto.current = focoAtual;
-    if (setorEscolhido.current) return;
-    if (focoAtual === 0) setSetorId('');
-    else if (dados.setores.some((x) => x.id === focoAtual)) setSetorId(String(focoAtual));
-  }, [focoAtual, editando, dados.setores]);
+    if (editando) return;
+    return aoTrocarFocoNestaAba((foco) => {
+      if (setorEscolhido.current) return;
+      if (foco === 0) setSetorId('');
+      else if (dados.setores.some((x) => x.id === foco)) setSetorId(String(foco));
+    });
+  }, [editando, dados.setores]);
   // web-01: sair do formulário (Cancelar, Voltar, outro link) no meio do envio
   // cancela o envio, como o navegador faz com o POST do PHP: nada é gravado
   // se o servidor ainda não terminou, e a tela não é levada depois para o

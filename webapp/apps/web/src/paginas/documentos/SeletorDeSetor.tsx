@@ -34,6 +34,25 @@ export function useConferirFoco(focoDoServidor: number | undefined): void {
   }, [focoDoServidor, cliente]);
 }
 
+/**
+ * v3-telas_fidelidade-02: quem quer saber da troca do foco feita NESTA aba,
+ * no seletor do topo (o formulário novo, fid-07). A consulta do foco também
+ * muda quando a janela volta a ter foco ou a rede volta, com o foco trocado
+ * em OUTRA aba — e o campo Setor do formulário já preenchido não pode mudar
+ * por isso (no PHP, a página aberta não muda e o envio grava o setor que ela
+ * mostrava).
+ */
+type OuvinteDoFoco = (setorId: number) => void;
+const ouvintesDoFoco = new Set<OuvinteDoFoco>();
+
+/** Avisa `f` a cada troca do foco feita no seletor desta aba; devolve quem desliga. */
+export function aoTrocarFocoNestaAba(f: OuvinteDoFoco): () => void {
+  ouvintesDoFoco.add(f);
+  return () => {
+    ouvintesDoFoco.delete(f);
+  };
+}
+
 /** O setor em foco da sessão (o mesmo cache do seletor do topo). */
 export function useSetorEmFoco() {
   return useQuery({
@@ -64,13 +83,14 @@ export function SeletorDeSetor() {
         setorId: Number(valor),
       });
       cliente.setQueryData(CHAVE_SETOR, r);
+      for (const f of ouvintesDoFoco) f(r.setorId);
       if (r.aviso) avisarDocumentos(r.tipoAviso ?? 'erro', r.aviso);
     } catch (e) {
       avisarDocumentos('erro', e instanceof ErroDaApi ? e.message : 'Não foi possível trocar o setor.');
     } finally {
       setTrocando(false);
       // As listas e o resto do módulo dependem do foco; o formulário novo
-      // acompanha o foco pelo cache do seletor (fid-07, Formulario.tsx).
+      // acompanha só a troca feita aqui (aoTrocarFocoNestaAba, fid-07).
       await cliente.invalidateQueries({ queryKey: CHAVE });
     }
   }
