@@ -382,7 +382,7 @@ export function Shell() {
                         {s.itens.map((item) => (
                           <li className="nav-item" key={item.chave}>
                             {item.externo ? (
-                              <a className="nav-link" href={item.rota}>
+                              <a className="nav-link" href={item.rota} onClick={() => setLateralAberta(false)}>
                                 <i className={`bi ${item.icone}`} aria-hidden="true" />
                                 <span className="portal-sidebar-label">{item.rotulo}</span>
                               </a>
@@ -390,6 +390,10 @@ export function Shell() {
                               <NavLink
                                 to={item.rota}
                                 end={ativa !== null}
+                                // Tocar no item da página em que se está também fecha o menu do
+                                // celular (no PHP o link recarrega a página): sem isto, o caminho
+                                // não muda e o menu ficava aberto por cima da tela.
+                                onClick={() => setLateralAberta(false)}
                                 className={({ isActive }) =>
                                   `nav-link${(ativa !== null ? ativa === item.chave : isActive) ? ' active' : ''}`
                                 }

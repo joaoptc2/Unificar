@@ -325,6 +325,14 @@ test.describe('DOC-38: celular (390 px)', () => {
     await lateral.getByRole('link', { name: 'Documentos não controlados' }).click();
     await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
     await expect(lateral).toBeHidden();
+    // Tocar no item da página em que se está também fecha o menu (no PHP o
+    // link recarrega a página). Achado no roteiro (DOC-38): o caminho não
+    // mudava e o menu ficava aberto por cima da lista.
+    await page.getByRole('button', { name: 'Menu do módulo' }).click();
+    await expect(lateral).toBeVisible();
+    await lateral.getByRole('link', { name: 'Documentos não controlados' }).click();
+    await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
+    await expect(lateral).toBeHidden();
     for (const caminho of [
       '/app/documentos/controlados',
       '/app/documentos/nao-controlados',
