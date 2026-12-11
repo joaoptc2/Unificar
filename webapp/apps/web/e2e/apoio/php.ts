@@ -1,8 +1,9 @@
 /**
- * O PHP de verdade no e2e: o portal legado servido pelo `php -S` na raiz do
- * repositório (subido pelo playwright.config.ts), no MESMO banco da API — o
- * estrangulamento como ele vai rodar até a virada, com as duas telas lendo e
- * gravando as mesmas linhas.
+ * O PHP de verdade no e2e: o portal legado servido pelo `php -S` (subido pelo
+ * playwright.config.ts, de uma raiz pública temporária com o código do
+ * repositório — apoio/uploads.ts), no MESMO banco e na MESMA pasta de uploads
+ * da API — o estrangulamento como ele vai rodar até a virada, com as duas
+ * telas lendo e gravando as mesmas linhas e os mesmos arquivos.
  *
  * O PHP carrega Bootstrap, os ícones e o Quill do CDN (jsDelivr). No e2e
  * esses pedidos são respondidos com os arquivos do node_modules (o Quill é a
@@ -19,7 +20,7 @@ import { UPLOADS_E2E } from './uploads';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 
-/** Raiz do repositório (o index.php do portal). */
+/** Raiz do repositório (o código do portal: UNIFICAR_APP do php -S). */
 export const RAIZ_PHP = resolve(aqui, '../../../../..');
 export const PHP_PORTA = Number(process.env.E2E_PHP_PORT ?? 8090);
 /**

@@ -9,13 +9,17 @@
  * demais contas e concessões. Redis local com prefixo próprio.
  *
  * Uploads: uma pasta temporária faz o papel do uploads/ do PHP (logo e
- * fundos dos layouts). Em produção o Nginx serve /uploads do PHP; aqui os
- * testes de layout respondem /uploads/... a partir dessa pasta.
+ * fundos dos layouts, arquivos de Documentos), a mesma para a API e para o
+ * PHP. Em produção o Nginx serve /uploads do PHP; aqui os testes de layout
+ * respondem /uploads/... a partir dessa pasta.
  *
- * PHP: o portal legado de verdade (`php -S` na raiz do repositório, porta
- * E2E_PHP_PORT, padrão 8090) no MESMO banco, para os testes de
- * interoperação (e2e/interoperacao-php.spec.ts): o config.php lê o banco de
- * UNIFICAR_DB_NAME e detecta o BASE_URL pelo Host; nada mais é preciso.
+ * PHP: o portal legado de verdade (`php -S`, porta E2E_PHP_PORT, padrão
+ * 8090) no MESMO banco e na MESMA pasta de uploads, para os testes de
+ * interoperação (e2e/interoperacao-php.spec.ts, e2e/documentos-interoperacao.spec.ts):
+ * servido de uma raiz pública temporária cujo uploads/ é o UPLOADS_DIR da API
+ * (apoio/uploads.ts), com o código e o config.php do repositório
+ * (UNIFICAR_APP, UNIFICAR_CONFIG); o config.php lê o banco de
+ * UNIFICAR_DB_NAME e detecta o BASE_URL pelo Host.
  *
  * PDF do servidor: o Chromium do PLAYWRIGHT_BROWSERS_PATH, o mesmo do e2e.
  * Rodando como root (contêiner de teste), o sandbox do Chromium não sobe:
@@ -27,16 +31,14 @@
  * direto, pelo preparar.ts.
  */
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { ARGS_NAVEGADOR, EXTERNO, INSEGURO, ORIGEM_EXTERNA } from './e2e/apoio/externo';
 import { PHP, PHP_PORTA, RAIZ_PHP } from './e2e/apoio/php';
-import { UPLOADS_E2E } from './e2e/apoio/uploads';
+import { ambienteDoPhp, montarRaizPublica, RAIZ_PUBLICA_E2E, UPLOADS_E2E } from './e2e/apoio/uploads';
 
 const PORTA = Number(process.env.E2E_PORT ?? 3100);
 const ORIGEM = EXTERNO ? ORIGEM_EXTERNA : `http://localhost:${PORTA}`;
-if (!EXTERNO) mkdirSync(join(UPLOADS_E2E, 'layouts'), { recursive: true });
+if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 
@@ -87,14 +89,14 @@ export default defineConfig({
           },
         },
         {
-          command: `${process.env.PHP_BIN ?? 'php'} -S 127.0.0.1:${PHP_PORTA} -t ${RAIZ_PHP}`,
-          cwd: RAIZ_PHP,
+          command: `${process.env.PHP_BIN ?? 'php'} -S 127.0.0.1:${PHP_PORTA} -t ${RAIZ_PUBLICA_E2E}`,
+          cwd: RAIZ_PUBLICA_E2E,
           url: `${PHP}/index.php?m=auth&a=login`,
           reuseExistingServer: false,
           timeout: 15_000,
           // O php -S escreve uma linha por pedido no stderr: fora da saída do e2e.
           stderr: 'ignore',
-          env: { UNIFICAR_DB_NAME: BANCO, PHP_CLI_SERVER_WORKERS: '4' },
+          env: { ...ambienteDoPhp(RAIZ_PHP), UNIFICAR_DB_NAME: BANCO, PHP_CLI_SERVER_WORKERS: '4' },
         },
       ],
 });

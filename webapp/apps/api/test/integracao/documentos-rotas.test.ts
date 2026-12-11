@@ -924,6 +924,34 @@ describe('gravação, versões, fluxo e auditoria (D53–D101, D123)', () => {
     expect(r.json().mensagem).toBe(M.naoControladoSemFluxo);
   });
 
+  it('ciência: confirmações no mesmo segundo saem na ordem em que foram dadas (desempate pelo id, X13)', async () => {
+    // Achado na interoperação: duas pessoas confirmando no mesmo segundo
+    // (acknowledged_at é DATETIME) saíam em ordem diferente do PHP — o
+    // MariaDB não define o desempate e cada consulta seguia o próprio plano.
+    // Oito confirmações no mesmo segundo, dadas numa ordem que não é a dos
+    // ids das pessoas: a tela tem de mostrá-las na ordem em que foram dadas.
+    const db = amb.deps.banco.db;
+    const id = await criarDocumento(db, { titulo: `${P}Empate`, setor: setor1 });
+    const ordem = ['negado', 'tudo', 'vazio', 'admin', 'global', 'leitor', 'sem', 'outro'];
+    for (const quem of ordem) {
+      await db.insert(docDocumentAcknowledgments).values({
+        documentId: id,
+        userId: ids[quem]!,
+        cycle: 1,
+        documentVersion: 1,
+        documentStatus: 'approved',
+        acknowledgedAt: '2026-12-01 10:00:00',
+      });
+    }
+    const esperado = ordem.map((q) => `Pessoa ${q}`);
+    const det = (await pedir('tudo', 'GET', `${DOC}/documentos/${id}`)).json<Documentos.DetalheDocumento>();
+    expect(det.ciencia!.confirmacoes.map((c) => c.usuario)).toEqual(esperado);
+    // E nos ciclos anteriores, igual (o documento passa para o ciclo 2).
+    await db.update(docDocuments).set({ ackCycle: 2 }).where(eq(docDocuments.id, id));
+    const det2 = (await pedir('tudo', 'GET', `${DOC}/documentos/${id}`)).json<Documentos.DetalheDocumento>();
+    expect(det2.ciencia!.ciclosAnteriores[0]!.confirmacoes.map((c) => c.usuario)).toEqual(esperado);
+  });
+
   it('CSV: BOM, separador ";", colunas do PHP, status ignorado (PD5) e auditoria documents_exported', async () => {
     const marco = await marcoAuditoria();
     const r = await pedir('tudo', 'GET', `${DOC}/controlados/csv?busca=${P}POP&status=draft`);

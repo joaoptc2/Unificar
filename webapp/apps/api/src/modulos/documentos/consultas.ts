@@ -287,6 +287,10 @@ export function linhaDoTempo(db: Db, id: number) {
  * document_acknowledgment_history(): todas as confirmações, do ciclo mais
  * recente para o mais antigo e, em cada um, da mais recente para a mais
  * antiga — sem o e-mail que o PHP também consulta e a tela não mostra.
+ * Duas confirmações no mesmo segundo (acknowledged_at é DATETIME) empatam:
+ * o PHP não define o desempate (sai na ordem que o plano do MariaDB der);
+ * aqui o desempate é pelo id, na ordem em que foram dadas, a mesma que o
+ * PHP mostrou na interoperação (X13).
  */
 export function confirmacoesDoDocumento(db: Db, id: number) {
   const a = docDocumentAcknowledgments;
@@ -302,5 +306,5 @@ export function confirmacoesDoDocumento(db: Db, id: number) {
     .from(a)
     .innerJoin(users, eq(users.id, a.userId))
     .where(eq(a.documentId, id))
-    .orderBy(desc(a.cycle), desc(a.acknowledgedAt));
+    .orderBy(desc(a.cycle), desc(a.acknowledgedAt), asc(a.id));
 }
