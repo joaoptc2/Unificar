@@ -27,8 +27,11 @@
 #    --app              O app novo está publicado em /app/ (WEBAPP_PUBLICAR=1):
 #                       confere o proxy para o Node — cabeçalhos sem duplicata
 #                       (a CSP é a do Node, o HSTS é o do Nginx), cache, saúde
-#                       da API, a negação de caminhos que escapam de /app/ e,
-#                       com --log-acesso, o canal sem rastro fora do log.
+#                       da API, a negação de caminhos que escapam de /app/,
+#                       os Documentos (telas, API só com sessão, limites de
+#                       corpo do Nginx iguais aos da API e, com --raiz, a
+#                       pasta uploads/documentos dividida com o PHP) e, com
+#                       --log-acesso, o canal sem rastro fora do log.
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
@@ -61,7 +64,7 @@ APP_PORTA=""
 BASE=""
 
 uso() {
-    sed -n '4,32p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,37p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -529,7 +532,13 @@ if [[ $APP -eq 1 ]]; then
             sleep 5
         done
         if [[ $pdf == *'"ok":true'* ]]; then ok "gerador de PDF do Node responde ($pdf)"; else falha "gerador de PDF do Node: ${pdf:0:160} (journalctl -u unificar-webapp)"; fi
+        # A pasta dos arquivos dos Documentos aceita gravação do Node (cria e
+        # apaga um temporário em uploads/documentos e em cada hospital_<id>).
+        docs=$(curl -sS --noproxy '*' --max-time 15 "http://127.0.0.1:$APP_PORTA/app/api/healthz/documentos" 2>&1 || true)
+        if [[ $docs == *'"ok":true'* ]]; then ok "o Node grava na pasta dos Documentos ($docs)"; else falha "pasta dos Documentos: ${docs:0:160} (sudo unificar-permissoes)"; fi
     fi
+    buscar "$BASE/app/api/healthz/documentos"
+    if [[ $COD == 404 ]]; then ok "/app/api/healthz/documentos pelo domínio → 404 (só no loopback)"; else falha "/app/api/healthz/documentos pelo domínio → HTTP $COD (esperado 404)"; fi
     # Mapas de código (.map) não saem (pdf-08)
     if [[ -n $ativo ]]; then
         buscar "$BASE$ativo.map"
@@ -553,6 +562,76 @@ if [[ $APP -eq 1 ]]; then
                    "/app/api/../../storage/cron.lock" "/app/.git/config" "/app/.env"; do
         negado "$caminho"
     done
+
+    # ---- Documentos (porte da parte 1) ------------------------------------
+    # As telas são do shell do PWA; a API exige sessão (nada sai sem login,
+    # nem o arquivo); os limites de corpo do Nginx são os da API: 55 MB para
+    # gravar documento (com a mesma resposta em JSON que o Node daria) e 1 MB
+    # para o resto (unificar-app.conf).
+    buscar "$BASE/app/documentos/controlados"
+    if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "/app/documentos/controlados → 200 (shell do app)"; else falha "/app/documentos/controlados → HTTP $COD"; fi
+    for caminho in /app/api/documentos/situacao /app/api/documentos/controlados \
+                   /app/api/documentos/documentos/1/arquivo /app/api/documentos/documentos/1/versoes/1/arquivo \
+                   /app/api/documentos/notificacoes/contagem; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    # Acima de 55 MB: o Nginx recusa pelo Content-Length, antes de ler o corpo.
+    buscar "$BASE/app/api/documentos/documentos" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 57671681' -H 'Expect:' --data-binary ''
+    if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q 'limite de 55 MB' "$TMP/corpo"; then
+        ok "gravar documento com mais de 55 MB → 413 em JSON, com a mensagem da API"
+    else
+        falha "gravar documento com mais de 55 MB → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+    fi
+    # 2 MB: passa no Nginx da gravação (chega ao Node, que pede a sessão) e é
+    # recusado no resto da API dos Documentos (1 MB).
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    buscar "$BASE/app/api/documentos/documentos" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/2mb.bin"
+    if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+        ok "gravar documento com 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+    else
+        falha "gravar documento com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+    fi
+    buscar "$BASE/app/api/documentos/configuracao/categorias" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+    if [[ $COD == 413 ]]; then ok "o resto da API dos Documentos com 2 MB → 413 (1 MB, o limite da API)"; else falha "configuração dos Documentos com 2 MB → HTTP $COD (esperado 413)"; fi
+    rm -f "$TMP/2mb.bin"
+    negado "/uploads/documentos/"
+    negado "/uploads/documentos/hospital_1/"
+
+    # Com --raiz (root, nesta máquina): a pasta dividida com o PHP.
+    if [[ -n $RAIZ && -d $RAIZ/uploads/documentos ]]; then
+        GRUPO_DOCUMENTOS=${GRUPO_DOCUMENTOS:-unificar-documentos}
+        USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
+        d=$RAIZ/uploads/documentos
+        info=$(stat -c '%G %a' "$d")
+        if [[ $info == "$GRUPO_DOCUMENTOS 3770" ]]; then ok "uploads/documentos: grupo $GRUPO_DOCUMENTOS, 3770"; else falha "uploads/documentos: '$info' (esperado '$GRUPO_DOCUMENTOS 3770': sudo unificar-permissoes)"; fi
+        ruins=$(find "$d" \( -perm /o=rwx -o -not -group "$GRUPO_DOCUMENTOS" \) -print 2>/dev/null | head -5)
+        if [[ -z $ruins ]]; then ok "nada em uploads/documentos aberto a outros ou fora do grupo"; else falha "em uploads/documentos, aberto a outros ou fora do grupo: $(tr '\n' ' ' <<<"$ruins")"; fi
+        if id "$USUARIO_WEBAPP" >/dev/null 2>&1; then
+            for h in "$d" "$d"/hospital_*; do
+                [[ -d $h ]] || continue
+                t=$h/.smoke-$RANDOM
+                if setpriv --reuid="$USUARIO_WEBAPP" --regid="$USUARIO_WEBAPP" --init-groups -- touch "$t" 2>/dev/null; then
+                    rm -f -- "$t"
+                    ok "o usuário do Node grava em ${h#"$RAIZ"/}"
+                else
+                    falha "o usuário do Node NÃO grava em ${h#"$RAIZ"/} (sudo unificar-permissoes)"
+                fi
+            done
+        fi
+        if id www-data >/dev/null 2>&1 && setpriv --reuid=www-data --regid=www-data --init-groups -- ls "$d" >/dev/null 2>&1; then
+            falha "o www-data lista uploads/documentos"
+        else
+            ok "o www-data não atravessa uploads/documentos"
+        fi
+    fi
 
     if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
         m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')

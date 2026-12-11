@@ -20,6 +20,11 @@
 #      layouts                unificar:<Node> 0775  só com o app novo ligado:
 #                                            o PHP e o Node gravam as imagens
 #                                            dos layouts (as mesmas linhas)
+#      documentos             unificar:unificar-documentos 3770 (pastas) e
+#                             0640 (arquivos), só com o app novo ligado: o
+#                                            PHP e o Node gravam e leem os
+#                                            arquivos dos documentos pelo grupo
+#                                            comum; o www-data continua fora
 #    modules/documentos/logs, cache
 #                             unificar 0770  caminho fixo no código do módulo
 #    <base>/backups           unificar 0750  pacotes do backup interno do sistema
@@ -78,6 +83,9 @@ BACKUPS_DIR=${BACKUPS_DIR:-$BASE/backups}
 # uploads/layouts passa a ser gravável também pelo Node (ver abaixo).
 WEBAPP_PUBLICAR=${WEBAPP_PUBLICAR:-0}
 USUARIO_WEBAPP=${USUARIO_WEBAPP:-unificar-webapp}
+# Grupo dos arquivos de Documentos com o app novo ligado: só o usuário do
+# PHP e o do Node (o provisionar.sh cria e põe os dois; lib/webapp.sh).
+GRUPO_DOCUMENTOS=${GRUPO_DOCUMENTOS:-unificar-documentos}
 
 # Subpastas do RH que o código declara públicas (Upload::$publicSubdirs).
 RH_PUBLICAS=(employees photos announcements rewards)
@@ -203,8 +211,38 @@ if [[ $WEBAPP_PUBLICAR == 1 ]]; then
     fi
 fi
 
+# uploads/documentos com o app novo ligado (docs/porte-documentos.md §6.5 do
+# webapp): o PHP e o Node gravam e leem os MESMOS arquivos (as linhas de
+# doc_documents e doc_document_versions apontam para eles, dos dois lados).
+# Pelo grupo GRUPO_DOCUMENTOS, do qual só os dois usuários fazem parte:
+#   - pastas 3770 unificar:<grupo>: o setgid faz todo arquivo e pasta novos
+#     nascerem com o grupo, quem quer que grave; o sticky impede que um lado
+#     apague ou renomeie o que é do outro (nenhum dos dois apaga arquivo de
+#     documento, D72 — só o Node apaga o temporário DELE, .envio-*.part);
+#   - arquivos 0640: o PHP grava 0644 (umask do FPM) e o Node 0640; aqui
+#     todos viram 0640 do unificar, legíveis pelo grupo;
+#   - "outros" sem nada: o www-data não atravessa a pasta (segunda tranca,
+#     além do "deny all" do Nginx em /uploads/documentos/).
+# O Node não ganha mais nada: storage/, as outras pastas privadas e o resto
+# de uploads/ seguem do site. Desligado, a pasta volta a ser privada do PHP
+# como as outras (0750/0640 unificar:unificar).
+documentos_webapp=0
 if [[ $layouts_webapp -eq 1 ]]; then
-    arvore "$RAIZ/uploads" 0755 0644 "${privadas[@]}" "$RAIZ/uploads/layouts"
+    if ! getent group "$GRUPO_DOCUMENTOS" >/dev/null; then
+        echo "AVISO: o grupo $GRUPO_DOCUMENTOS não existe (rode o provisionar.sh --somente webapp): uploads/documentos fica só do site." >&2
+    elif ! id -nG "$USUARIO_APP" | tr ' ' '\n' | grep -qxF "$GRUPO_DOCUMENTOS" \
+        || ! id -nG "$USUARIO_WEBAPP" | tr ' ' '\n' | grep -qxF "$GRUPO_DOCUMENTOS"; then
+        echo "AVISO: $USUARIO_APP e $USUARIO_WEBAPP precisam estar no grupo $GRUPO_DOCUMENTOS (rode o provisionar.sh --somente webapp): uploads/documentos fica só do site." >&2
+    else
+        documentos_webapp=1
+    fi
+fi
+if [[ $documentos_webapp -eq 1 ]]; then
+    mapfile -t privadas < <(printf '%s\n' "${privadas[@]}" | grep -vxF "$RAIZ/uploads/documentos")
+fi
+
+if [[ $layouts_webapp -eq 1 ]]; then
+    arvore "$RAIZ/uploads" 0755 0644 "${privadas[@]}" "$RAIZ/uploads/layouts" "$RAIZ/uploads/documentos"
 else
     arvore "$RAIZ/uploads" 0755 0644 "${privadas[@]}"
 fi
@@ -212,6 +250,25 @@ for d in "${privadas[@]}"; do
     pasta_app "$d" 0750
     arvore "$d" 0750 0640
 done
+
+if [[ $documentos_webapp -eq 1 ]]; then
+    d=$RAIZ/uploads/documentos
+    sem_link "$d"
+    # A mãe (uploads/) é do site: quem cria é o site (ver pasta_app).
+    [[ -e $d ]] || como_app mkdir -m 0750 -- "$d"
+    [[ -d $d && ! -L $d ]] || recusar "$d não é uma pasta"
+    # Dono e grupo pelo root, sem seguir link (-h); o modo pelo próprio site,
+    # que é dono depois do chown e está no grupo (sem estar no grupo, o
+    # kernel tiraria o setgid em silêncio no chmod).
+    find "$d" \( -not -user "$USUARIO_APP" -o -not -group "$GRUPO_DOCUMENTOS" \) \
+        -exec chown -h "$USUARIO_APP:$GRUPO_DOCUMENTOS" {} +
+    como_app find "$d" -type d -not -perm 3770 -exec chmod 3770 {} \;
+    como_app find "$d" -type f -not -perm 0640 -exec chmod 0640 {} +
+elif [[ -d $RAIZ/uploads/documentos ]]; then
+    # Desligado depois de ligado: o arvore acima devolveu dono e grupo ao
+    # site e o modo 0750, mas o chmod numérico preserva o setgid de pasta.
+    como_app find "$RAIZ/uploads/documentos" -type d -perm /3000 -exec chmod g-s,a-t {} +
+fi
 
 if [[ $layouts_webapp -eq 1 ]]; then
     d=$RAIZ/uploads/layouts

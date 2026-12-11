@@ -22,8 +22,8 @@
  */
 import { randomBytes, randomInt } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { link, lstat, mkdir, open, realpath, unlink } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { chmod, link, lstat, mkdir, open, readdir, realpath, stat, unlink } from 'node:fs/promises';
+import { dirname, join, sep } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -48,6 +48,74 @@ export function raizDosDocumentos(config: Config): string | null {
 export function pastaDaUnidade(config: Config, hospital: number): string | null {
   const raiz = raizDosDocumentos(config);
   return raiz ? join(raiz, `hospital_${Math.trunc(hospital)}`) : null;
+}
+
+/**
+ * Cria a pasta da unidade (e a documentos/, se faltar) com leitura e
+ * gravação para o grupo, qualquer que seja a umask do processo. No VPS a
+ * pasta é dividida com o PHP-FPM por um grupo comum (deploy/vps/permissoes.sh:
+ * documentos/ 3770, setgid e sticky): com a UMask 0022 da unit, o
+ * mkdir(0o770) deixaria a pasta nova em 2750 e o PHP não conseguiria gravar
+ * nela até o próximo unificar-permissoes. Cada pasta criada aqui recebe
+ * 0770 mais o setgid e o sticky da mãe (fora do VPS a mãe não tem esses
+ * bits, e fica 0770).
+ */
+export async function criarPastaDaUnidade(pasta: string): Promise<void> {
+  const primeira = await mkdir(pasta, { recursive: true, mode: 0o770 });
+  if (primeira === undefined) return;
+  const criadas: string[] = [];
+  for (let p = pasta; ; p = dirname(p)) {
+    criadas.unshift(p);
+    if (p === primeira || dirname(p) === p) break;
+  }
+  for (const p of criadas) {
+    const bitsDaMae = (await stat(dirname(p))).mode & 0o3000;
+    await chmod(p, 0o770 | bitsDaMae);
+  }
+}
+
+export type ConferenciaDasPastas =
+  | { ok: true; pastas: number }
+  | { ok: false; erro: 'sem_pasta' | 'sem_gravacao'; pasta?: string };
+
+/**
+ * A API consegue gravar onde os arquivos dos documentos vão? Cria e apaga um
+ * temporário (".saude-<hex>.part", como os do envio) em documentos/ e em
+ * cada documentos/hospital_<id> que já existe. É a conferência que o
+ * publicar.sh e o smoke-test fazem depois de cada publicação
+ * (/app/api/healthz/documentos, só pelo loopback): no VPS a pasta é dividida
+ * com o PHP-FPM por um grupo comum e a unit só libera a gravação nela —
+ * grupo, setgid, ReadWritePaths ou uma pasta de unidade criada pelo PHP com
+ * 0755 só apareceriam no primeiro envio de alguém. Não diz caminho absoluto
+ * nem nome de arquivo de documento.
+ */
+export async function conferirPastasDosDocumentos(config: Config): Promise<ConferenciaDasPastas> {
+  const raiz = raizDosDocumentos(config);
+  if (!raiz) return { ok: false, erro: 'sem_pasta' };
+  let nomes: string[];
+  try {
+    if (!(await lstat(raiz)).isDirectory()) return { ok: false, erro: 'sem_pasta' };
+    nomes = await readdir(raiz);
+  } catch {
+    return { ok: false, erro: 'sem_pasta' };
+  }
+  const pastas = ['', ...nomes.filter((n) => /^hospital_\d+$/.test(n)).sort()];
+  let conferidas = 0;
+  for (const p of pastas) {
+    const dir = p ? join(raiz, p) : raiz;
+    if (p && !(await lstat(dir)).isDirectory()) continue;
+    const temporario = join(dir, `.saude-${randomBytes(8).toString('hex')}.part`);
+    try {
+      const fh = await open(temporario, 'wx', 0o640);
+      await fh.close();
+      await unlink(temporario);
+    } catch {
+      await apagarSemErro(temporario);
+      return { ok: false, erro: 'sem_gravacao', pasta: p ? `documentos/${p}` : 'documentos' };
+    }
+    conferidas++;
+  }
+  return { ok: true, pastas: conferidas };
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +278,7 @@ export async function lerFormularioEmFluxo(
           continue;
         }
         if (!pasta) throw new PedidoRecusado(500, 'sem_pasta', M.erroSalvarArquivo);
-        await mkdir(pasta, { recursive: true, mode: 0o770 });
+        await criarPastaDaUnidade(pasta);
         temporario = join(pasta, `.envio-${randomBytes(8).toString('hex')}.part`);
         const destino = createWriteStream(temporario, { flags: 'wx', mode: 0o640 });
         await pipeline(parte.file, destino);

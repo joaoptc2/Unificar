@@ -3,6 +3,12 @@
  * webapp-privilegios.txt): a lista cobre o schema Drizzle, e com SÓ esses
  * privilégios a API funciona — e não enxerga mais nada.
  *
+ * Documentos (parte 1, porte-documentos.md §16): as colunas da lista foram
+ * levantadas pelo próprio MariaDB; aqui o fluxo inteiro de um documento roda
+ * com esses GRANT, e o que ficou de fora (a exclusão física dos documentos,
+ * reescrever a linha do tempo, trocar a unidade ou o tipo de um documento,
+ * ler o IP de quem deu ciência ou o link das notificações) é recusado.
+ *
  * No VPS o Node não usa o usuário do PHP (que tem tudo no banco): tem o
  * dele, com um GRANT por tabela montado a partir dessa lista pelo
  * provisionar.sh (lib/webapp.sh, webapp_sql_privilegios). Este teste monta
@@ -21,17 +27,32 @@
  */
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { getTableConfig, type MySqlTable } from 'drizzle-orm/mysql-core';
 import mysql from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { intraLayouts, schema, users } from '@unificar/db';
-import { MENSAGENS_SENHA } from '@unificar/shared';
+import {
+  docDocumentAcknowledgments,
+  docDocumentHistory,
+  docDocumentVersions,
+  docDocuments,
+  docSectors,
+  docUserSectors,
+  intraLayouts,
+  notifications,
+  schema,
+  users,
+} from '@unificar/db';
+import { Documentos, MENSAGENS_SENHA } from '@unificar/shared';
 import { provisionarDoMoodle } from '../../src/nucleo/moodle';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
+import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
-import { API, comSessao, entrar } from '../apoio/http';
+import { API, comSessao, entrar, type Sessao } from '../apoio/http';
+import { definirModuloAtivo, multipart } from '../apoio/intranet';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
 const VISOES = new URL('../../../../../deploy/vps/mariadb/webapp-visoes.sql', import.meta.url);
@@ -85,12 +106,25 @@ function privilegiosSql(texto: string): string {
   return partes.join(', ');
 }
 
-const tabelasDrizzle = Object.values(schema as Record<string, unknown>)
-  .filter(
-    (v): v is MySqlTable => typeof v === 'object' && v !== null && Symbol.for('drizzle:IsDrizzleTable') in v,
-  )
-  .map((t) => getTableConfig(t).name)
-  .sort();
+const tabelasDoSchema = Object.values(schema as Record<string, unknown>).filter(
+  (v): v is MySqlTable => typeof v === 'object' && v !== null && Symbol.for('drizzle:IsDrizzleTable') in v,
+);
+const tabelasDrizzle = tabelasDoSchema.map((t) => getTableConfig(t).name).sort();
+const colunasDoSchema = new Map(
+  tabelasDoSchema.map((t) => {
+    const c = getTableConfig(t);
+    return [c.name, new Set(c.columns.map((col) => col.name))] as const;
+  }),
+);
+
+/** "SELECT(a,b),INSERT,DELETE" → { SELECT: ['a','b'], INSERT: 'tabela', DELETE: 'tabela' }. */
+function porOperacao(texto: string): Record<string, string[] | 'tabela'> {
+  const r: Record<string, string[] | 'tabela'> = {};
+  for (const m of texto.matchAll(/([A-Z]+)(?:\(([a-z0-9_,]+)\))?(?:,|$)/g)) {
+    r[m[1]!] = m[2] ? m[2].split(',') : 'tabela';
+  }
+  return r;
+}
 
 describe('a lista de privilégios do Node', () => {
   const lista = lerLista();
@@ -113,6 +147,39 @@ describe('a lista de privilégios do Node', () => {
     expect(() => privilegiosSql('ALL')).toThrow();
     expect(privilegiosSql('SELECT(is_active,deleted_at)')).toBe('SELECT (`is_active`, `deleted_at`)');
   });
+
+  it('toda coluna citada existe na tabela do schema Drizzle (um erro de digitação derrubaria o GRANT no VPS)', () => {
+    for (const l of lista) {
+      if (l.origem !== 'drizzle' || l.privilegios === '-') continue;
+      for (const [op, cols] of Object.entries(porOperacao(l.privilegios))) {
+        if (cols === 'tabela') continue;
+        for (const c of cols) expect(colunasDoSchema.get(l.tabela)?.has(c), `${l.tabela} ${op}(${c})`).toBe(true);
+        expect(new Set(cols).size, `${l.tabela} ${op}: coluna repetida`).toBe(cols.length);
+      }
+    }
+  });
+
+  it('Documentos: só por coluna, sem exclusão física onde ela é lógica, sem reescrever a história', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const docs = ['doc_documents', 'doc_document_versions', 'doc_document_history', 'doc_document_acknowledgments',
+      'doc_document_categories', 'doc_sectors', 'doc_user_sectors', 'doc_hospitals', 'doc_indicators', 'notifications']; // prettier-ignore
+    for (const t of docs)
+      for (const [op, cols] of Object.entries(daLista.get(t) ?? {}))
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+    for (const t of ['doc_documents', 'doc_document_versions', 'doc_document_history', 'doc_document_acknowledgments', 'doc_sectors'])
+      expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined(); // prettier-ignore
+    for (const t of ['doc_document_history', 'doc_document_acknowledgments'])
+      expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined();
+    const updDoc = daLista.get('doc_documents')!.UPDATE as string[];
+    for (const c of ['id', 'hospital_id', 'is_controlled', 'created_by', 'created_at']) expect(updDoc).not.toContain(c);
+    expect(daLista.get('doc_document_acknowledgments')!.SELECT).not.toContain('ip_address');
+    expect(daLista.get('notifications')).toEqual({
+      SELECT: ['id', 'user_id', 'module', 'type', 'title', 'message', 'read_at', 'created_at'],
+      UPDATE: ['read_at'],
+      DELETE: 'tabela',
+    });
+    expect(daLista.get('doc_indicators')).toEqual({ SELECT: ['sector_id', 'deleted_at'] });
+  });
 });
 
 describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da lista', () => {
@@ -121,6 +188,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   let raiz: AmbienteTeste;
   let restrito: AmbienteTeste;
   let conexao: mysql.Connection;
+  let pastas: RaizDeTeste;
 
   /** Os GRANT da lista, como o provisionar.sh monta (opcional ausente = pulado). */
   async function aplicarLista(sem: string[] = []): Promise<void> {
@@ -149,8 +217,14 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await limparFixtures(db, P);
     await db.execute(sql.raw(`CREATE USER '${usuarioBanco}'@'localhost' IDENTIFIED BY '${senhaBanco}'`));
     await aplicarLista();
+    pastas = raizDeTeste();
     restrito = await montarAmbiente({
-      extra: { DB_USER: usuarioBanco, DB_PASSWORD: senhaBanco, DB_CONTAS_PELA_VISAO: '1' },
+      extra: {
+        DB_USER: usuarioBanco,
+        DB_PASSWORD: senhaBanco,
+        DB_CONTAS_PELA_VISAO: '1',
+        UPLOADS_DIR: pastas.uploads,
+      },
     });
     conexao = await mysql.createConnection({
       socketPath: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
@@ -163,7 +237,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   afterAll(async () => {
     await conexao?.end();
     await restrito?.encerrar();
+    pastas?.apagar();
     if (raiz) {
+      await limparDocumentos(raiz.deps.banco.db, P);
       await raiz.deps.banco.db.execute(sql`DELETE FROM intra_layouts WHERE name LIKE ${`${P}%`}`);
       await limparFixtures(raiz.deps.banco.db, P);
       await raiz.deps.banco.db.execute(sql.raw(`DROP USER IF EXISTS '${usuarioBanco}'@'localhost'`));
@@ -196,9 +272,26 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       code: 'ER_TABLEACCESS_DENIED_ERROR',
     });
     if (outras.some((o) => o.t === 'doc_documents')) {
-      await expect(conexao.query('SELECT title FROM doc_documents LIMIT 1')).rejects.toMatchObject({
-        code: 'ER_COLUMNACCESS_DENIED_ERROR',
-      });
+      // Documentos: o que a parte 1 não faz, o banco recusa.
+      for (const [comando, codigo] of [
+        ['SELECT ip_address FROM doc_document_acknowledgments LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['SELECT link FROM notifications LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['SELECT name, formula FROM doc_indicators LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['SELECT cnpj FROM doc_hospitals LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['DELETE FROM doc_documents WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['DELETE FROM doc_document_versions WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['DELETE FROM doc_document_history WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ["UPDATE doc_document_history SET summary = 'x' WHERE id = 0", 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['UPDATE doc_document_acknowledgments SET cycle = 1 WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['DELETE FROM doc_sectors WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+        ['UPDATE doc_documents SET hospital_id = 2 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['UPDATE doc_documents SET is_controlled = 0 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['UPDATE doc_documents SET created_by = NULL WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ['UPDATE doc_sectors SET hospital_id = 2 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ["INSERT INTO notifications (user_id, module, type, title) VALUES (0, 'documentos', 'x', 'x')", 'ER_TABLEACCESS_DENIED_ERROR'],
+      ] as const) {
+        await expect(conexao.query(comando), comando).rejects.toMatchObject({ code: codigo });
+      }
       const [n] = await conexao.query('SELECT COUNT(*) AS n FROM doc_documents WHERE layout_id = 0');
       expect(n).toEqual([{ n: 0 }]);
     }
@@ -372,6 +465,177 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       expect(l?.name).toBe(`${P}protegido`);
     } finally {
       await aplicarLista();
+    }
+  });
+
+  it('Documentos (parte 1) com esse usuário: configuração, envio, versão, fluxo, ciência, papel, CSV, notificações e remoção', async () => {
+    const db = raiz.deps.banco.db;
+    const M = Documentos.MENSAGENS_DOCUMENTOS;
+    const DOC = `${API}/documentos`;
+    const [m] = (await db.execute(
+      sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ${BANCO} AND table_name = 'doc_documents'`,
+    )) as unknown as [{ n: number }[]];
+    if (Number(m[0]!.n) === 0) return; // instalação sem o módulo Documentos
+    const [ativo] = (await db.execute(sql`SELECT active FROM modules WHERE slug = 'documentos'`)) as unknown as [
+      { active: number }[],
+    ];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'documentos', true);
+    try {
+      const hash = await gerarHashSenha('Senha@Forte1');
+      const adminId = await criarUsuario(db, { username: `${P}docadm`, hash, admin: true });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}docadm`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+        url: string,
+        corpo?: unknown,
+        esperado = 200,
+      ) => {
+        const multi = corpo instanceof Object && 'payload' in (corpo as object) && 'headers' in (corpo as object);
+        const r = await restrito.app.inject({
+          method,
+          url,
+          ...comSessao(
+            sessao,
+            corpo === undefined
+              ? {}
+              : multi
+                ? (corpo as { headers: Record<string, string> }).headers
+                : { 'content-type': 'application/json' },
+          ),
+          ...(corpo === undefined
+            ? {}
+            : { payload: multi ? (corpo as { payload: Buffer }).payload : JSON.stringify(corpo) }),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(esperado);
+        return r;
+      };
+
+      // configuração: categoria, setor e usuários do setor
+      const cat = (await pedir('POST', `${DOC}/configuracao/categorias`, { nome: `${P}Categoria`, icone: '', ordem: 1 })).json<{ id: number }>(); // prettier-ignore
+      await pedir('PUT', `${DOC}/configuracao/categorias/${cat.id}`, {
+        nome: `${P}Categoria Nova`,
+        descricao: 'Fictícia',
+        icone: '',
+        ordem: 2,
+        ativa: true,
+      });
+      const setor = (await pedir('POST', `${DOC}/configuracao/setores`, { nome: `${P}Setor`, codigo: 'TST', descricao: '' })).json<{ id: number }>(); // prettier-ignore
+      await pedir('PUT', `${DOC}/configuracao/setores/${setor.id}`, {
+        nome: `${P}Setor`,
+        codigo: 'TS2',
+        descricao: 'x',
+        ativo: true,
+      });
+      const us = await pedir('PUT', `${DOC}/configuracao/setores/${setor.id}/usuarios`, { usuarioIds: [adminId] });
+      expect(us.json()).toMatchObject({ incluidos: 1, removidos: 0 });
+      await pedir('GET', `${DOC}/configuracao/setores`);
+      await pedir('GET', `${DOC}/configuracao/setores/${setor.id}/usuarios`);
+      await pedir('GET', `${DOC}/configuracao/categorias`);
+
+      // envio de um controlado com arquivo, edição com arquivo novo (versão 2)
+      const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+      const campos = {
+        titulo: `${P}Contrato`,
+        categoria: `${P}Categoria Nova`,
+        validade: '2031-05-31',
+        origem: 'upload',
+        setorId: String(setor.id),
+        status: 'approved',
+      };
+      const arquivo = (nome: string, bytes: Buffer, tipo: string) =>
+        multipart(campos, { arquivo: { nome, tipo, bytes } });
+      const criado = await pedir('POST', `${DOC}/documentos`, arquivo('Contrato.pdf', PDF, 'application/pdf'));
+      const id = criado.json<{ id: number }>().id;
+      const novo = Buffer.from('Texto ficticio da versao 2.\n');
+      const editado = await pedir('PUT', `${DOC}/documentos/${id}`, {
+        ...multipart(
+          { ...campos, titulo: `${P}Contrato revisto`, notasVersao: 'Revisão' },
+          { arquivo: { nome: 'Contrato v2.txt', tipo: 'text/plain', bytes: novo } },
+        ),
+      });
+      expect(editado.json()).toMatchObject({ novaVersao: true, versaoAtual: 2 });
+      const [v1] = await db
+        .select({ id: docDocumentVersions.id })
+        .from(docDocumentVersions)
+        .where(eq(docDocumentVersions.documentId, id));
+      expect((await pedir('GET', `${DOC}/documentos/${id}/arquivo`)).rawPayload.equals(novo)).toBe(true);
+      expect((await pedir('GET', `${DOC}/documentos/${id}/versoes/${v1!.id}/arquivo`)).rawPayload.equals(PDF)).toBe(true); // prettier-ignore
+      await pedir('GET', `${DOC}/documentos/${id}/formulario`);
+
+      // fluxo, revisão e ciência
+      for (const acao of ['enviar-para-revisao', 'devolver', 'enviar-para-revisao', 'aprovar', 'marcar-revisado'])
+        await pedir('POST', `${DOC}/documentos/${id}/${acao}`);
+      expect((await pedir('POST', `${DOC}/documentos/${id}/ciencia`)).json()).toMatchObject({ mensagem: M.cienciaRegistrada }); // prettier-ignore
+      const visto = await pedir('GET', `${DOC}/documentos/${id}`);
+      expect(visto.body).not.toContain('127.0.0.1');
+
+      // listas, CSV, setor em foco e situação
+      expect((await pedir('GET', `${DOC}/controlados?busca=${P}`)).body).toContain(`${P}Contrato revisto`);
+      await pedir('GET', `${DOC}/nao-controlados`);
+      expect((await pedir('GET', `${DOC}/controlados/csv`)).body).toContain(`${P}Contrato revisto`);
+      await pedir('PUT', `${DOC}/setor-em-foco`, { setorId: setor.id });
+      await pedir('GET', `${DOC}/setor-em-foco`);
+      await pedir('GET', `${DOC}/situacao`);
+
+      // não controlado no editor, com o papel
+      const [layout] = await db
+        .select({ id: intraLayouts.id })
+        .from(intraLayouts)
+        .where(sql`${intraLayouts.active} = 1`)
+        .limit(1);
+      if (layout) {
+        const ed = await pedir(
+          'POST',
+          `${DOC}/documentos`,
+          multipart({
+            titulo: `${P}Comunicado`,
+            categoria: `${P}Categoria Nova`,
+            controlado: '0',
+            origem: 'editor',
+            layoutId: String(layout.id),
+            conteudoHtml: '<p>Comunicado fictício</p>',
+          }),
+        );
+        const idEd = ed.json<{ id: number }>().id;
+        expect((await pedir('GET', `${DOC}/documentos/${idEd}/papel/pagina?imprimir=1`)).body).toContain('Comunicado fictício'); // prettier-ignore
+        await pedir('DELETE', `${DOC}/documentos/${idEd}`);
+      }
+
+      // notificações (quem cria é o cron do PHP: aqui, o root)
+      await db.insert(notifications).values({
+        userId: adminId,
+        module: 'documentos',
+        type: 'document_expiring',
+        title: `${P}Vence em breve`,
+        message: 'm',
+        link: 'index.php?m=documentos',
+      });
+      const lista = (await pedir('GET', `${DOC}/notificacoes`)).json<Documentos.ListaNotificacoesResposta>();
+      expect(lista.itens.map((i) => i.titulo)).toContain(`${P}Vence em breve`);
+      expect((await pedir('GET', `${DOC}/notificacoes/contagem`)).json()).toEqual({ naoLidas: 1 });
+      await pedir('POST', `${DOC}/notificacoes/${lista.itens[0]!.id}/lida`);
+      await pedir('POST', `${DOC}/notificacoes/marcar-todas-lidas`);
+      await pedir('DELETE', `${DOC}/notificacoes/${lista.itens[0]!.id}`);
+      expect(await db.select().from(notifications).where(eq(notifications.userId, adminId))).toEqual([]);
+
+      // remoção: lógica para o documento e o setor, física para a categoria
+      await pedir('DELETE', `${DOC}/documentos/${id}`);
+      await pedir('DELETE', `${DOC}/configuracao/setores/${setor.id}`);
+      await pedir('DELETE', `${DOC}/configuracao/categorias/${cat.id}`);
+
+      const [d] = await db.select().from(docDocuments).where(eq(docDocuments.id, id));
+      expect(d).toMatchObject({ title: `${P}Contrato revisto`, currentVersion: 2, status: 'approved' });
+      expect(d!.deletedAt).not.toBeNull();
+      expect(await db.select().from(docDocumentAcknowledgments).where(eq(docDocumentAcknowledgments.documentId, id))).toHaveLength(1); // prettier-ignore
+      expect((await db.select().from(docDocumentHistory).where(eq(docDocumentHistory.documentId, id))).length).toBeGreaterThan(5); // prettier-ignore
+      const [s] = await db.select().from(docSectors).where(eq(docSectors.id, setor.id));
+      expect(s!.deletedAt).not.toBeNull();
+      expect(await db.select().from(docUserSectors).where(eq(docUserSectors.sectorId, setor.id))).toEqual([]);
+      expect(await readdir(join(pastas.uploads, 'documentos', 'hospital_1'))).toHaveLength(2);
+    } finally {
+      if (estavaAtivo !== true) await definirModuloAtivo(db, 'documentos', estavaAtivo ?? false);
     }
   });
 });

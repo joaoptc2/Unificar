@@ -119,8 +119,10 @@ test('DOC-03: colunas, situações, filtros de validade e status, busca e CSV ba
     'Situação',
     'Ações',
   ]);
-  // Ordem: validade crescente (D22).
-  expect(await titulosDaLista(page)).toEqual([
+  // Ordem: validade crescente (D22). Com poll: a lista mostra as linhas
+  // anteriores (keepPreviousData) até a resposta da busca chegar — sem ele, o
+  // teste lia a lista sem filtro quando a resposta demorava um pouco mais.
+  await expect.poll(() => titulosDaLista(page)).toEqual([
     SEMEADOS.plano,
     SEMEADOS.alvara,
     SEMEADOS.pop,

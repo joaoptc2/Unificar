@@ -1073,3 +1073,21 @@ describe('gravação, versões, fluxo e auditoria (D53–D101, D123)', () => {
       .where(and(eq(notifications.userId, ids.leitor!), like(notifications.title, '%')));
   });
 });
+
+describe('saúde da pasta dos arquivos (/healthz/documentos, publicar.sh 7b)', () => {
+  it('só pelo loopback; grava e apaga um temporário em documentos/ e em cada hospital_N', async () => {
+    await mkdir(join(raiz.uploads, 'documentos', 'hospital_1'), { recursive: true });
+    const r = await amb.app.inject({ method: 'GET', url: `${API}/healthz/documentos` });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json()).toMatchObject({ ok: true });
+    expect(r.headers['cache-control']).toContain('no-store');
+    for (const p of ['', 'hospital_1'])
+      expect((await readdir(join(raiz.uploads, 'documentos', p))).filter((n) => n.startsWith('.saude-'))).toEqual([]);
+    const fora = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/healthz/documentos`,
+      remoteAddress: '203.0.113.9',
+    });
+    expect(fora.statusCode).toBe(404);
+  });
+});

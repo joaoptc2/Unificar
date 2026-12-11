@@ -31,8 +31,9 @@
 #   2b. build do webapp/ numa versão nova (versoes/<commit>), ANTES de tocar
 #       em qualquer coisa: build quebrado = nada publicado, nem o PHP;
 #   7b. troca do link "atual" para a versão nova, restart do
-#       unificar-webapp e espera do /healthz — se não subir, o link volta
-#       para a versão anterior e o serviço é reiniciado nela.
+#       unificar-webapp e espera do /healthz, do gerador de PDF e da pasta
+#       dos Documentos — se não subir, o link volta para a versão anterior e
+#       o serviço é reiniciado nela.
 #  O Node não migra banco (nunca altera tabela legada): as migrações do
 #  passo 6 continuam sendo só as do PHP.
 #
@@ -223,11 +224,15 @@ main() {
         ln -sfn "versoes/$novo" "$WEBAPP_BASE/atual.novo"
         mv -T "$WEBAPP_BASE/atual.novo" "$WEBAPP_BASE/atual"
         sudo /usr/bin/systemctl restart unificar-webapp.service
-        # /healthz (banco e Redis) E o gerador de PDF (abre o Chromium com o
-        # sandbox): uma versão com o navegador quebrado não fica no ar (pdf-07).
+        # /healthz (banco e Redis), o gerador de PDF (abre o Chromium com o
+        # sandbox) E a pasta dos arquivos dos Documentos (grava e apaga um
+        # temporário, como o Node na caixa da unit): uma versão com o
+        # navegador quebrado (pdf-07) ou sem poder gravar os documentos não
+        # fica no ar.
         if webapp_esperar_saude "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz" 40 \
-            && webapp_conferir_pdf "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/pdf"; then
-            ok "app novo no ar (/app/api/healthz ok, gerador de PDF ok)"
+            && webapp_conferir_pdf "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/pdf" \
+            && webapp_conferir_documentos "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/documentos"; then
+            ok "app novo no ar (/app/api/healthz ok, gerador de PDF ok, pasta dos Documentos ok)"
             webapp_limpar_versoes "$WEBAPP_BASE/versoes" "$WEBAPP_BASE/atual" 3
         else
             if [[ -n $wanterior && $wanterior != "versoes/$novo" && -d $WEBAPP_BASE/$wanterior ]]; then
@@ -236,7 +241,7 @@ main() {
                 sudo /usr/bin/systemctl restart unificar-webapp.service || true
                 aviso "o app novo NÃO subiu na versão nova: o link voltou para $wanterior e o serviço foi reiniciado nela."
             fi
-            erro "o app novo não respondeu no /healthz ou o gerador de PDF falhou (journalctl -u unificar-webapp -n 80). O PHP desta versão JÁ está publicado; o app novo ficou na anterior."
+            erro "o app novo não respondeu no /healthz, o gerador de PDF falhou ou a pasta dos Documentos não aceita gravação (journalctl -u unificar-webapp -n 80; sudo unificar-permissoes). O PHP desta versão JÁ está publicado; o app novo ficou na anterior."
         fi
     fi
 

@@ -97,6 +97,8 @@ WEBAPP_PORTA=${WEBAPP_PORTA:-3000}
 DB_USUARIO_WEBAPP=${DB_USUARIO_WEBAPP:-unificar_webapp}
 WEBAPP_MEMORIA_ALTA=${WEBAPP_MEMORIA_ALTA:-1G}
 WEBAPP_MEMORIA_MAX=${WEBAPP_MEMORIA_MAX:-1536M}
+# Grupo que divide uploads/documentos entre o PHP-FPM e o Node (permissoes.sh).
+GRUPO_DOCUMENTOS=${GRUPO_DOCUMENTOS:-unificar-documentos}
 WEBAPP_BASE=$BASE/webapp
 WEBAPP_ATUAL=$WEBAPP_BASE/atual
 WEBAPP_ENV=/etc/unificar/webapp.env
@@ -541,7 +543,8 @@ IPAddressAllow=localhost"
     fi
     if renderizar "$AQUI/systemd/unificar-webapp.service" "$unit" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
-        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
+        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
         WEBAPP_MEMORIA_ALTA="$WEBAPP_MEMORIA_ALTA" WEBAPP_MEMORIA_MAX="$WEBAPP_MEMORIA_MAX" WEBAPP_REDE="$rede"; then
         mudou=1
         systemctl daemon-reload
@@ -606,11 +609,23 @@ etapa_webapp() {
     # só leitura para o serviço.
     install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 \
         "$WEBAPP_BASE" "$WEBAPP_BASE/versoes" "$WEBAPP_BASE/construcao" "$WEBAPP_BASE/pnpm-store"
-    # uploads/layouts gravável pelo Node (grupo dele), como o permissoes.sh decide.
+    # uploads/documentos dividida com o PHP-FPM por um grupo próprio, só dos
+    # dois usuários (permissoes.sh). Os processos do pool só ganham o grupo
+    # novo quando o FPM os cria de novo: reload só quando o usuário do PHP
+    # acabou de entrar no grupo (a primeira vez).
+    webapp_grupo_documentos "$GRUPO_DOCUMENTOS" "$USUARIO_APP" "$USUARIO_WEBAPP"
+    if [[ $WEBAPP_GRUPO_PHP_MUDOU -eq 1 ]] && systemctl is-active --quiet "php$PHP_VERSAO-fpm"; then
+        systemctl reload "php$PHP_VERSAO-fpm"
+        ok "PHP-FPM recarregado: o pool já entra no grupo $GRUPO_DOCUMENTOS"
+    fi
+    # uploads/layouts (grupo do Node) e uploads/documentos (grupo comum)
+    # graváveis pelo Node, como o permissoes.sh decide; depois, a pasta de
+    # cada unidade já com o grupo gravando (lib/webapp.sh).
     if [[ -f $RAIZ/index.php ]]; then
         "$AQUI/permissoes.sh"
+        webapp_pastas_unidades "$RAIZ" "$DB_NOME" "$USUARIO_APP"
     else
-        lembrar "$RAIZ ainda sem o código: uploads/layouts fica para o primeiro deploy (unificar-permissoes)."
+        lembrar "$RAIZ ainda sem o código: uploads/layouts e uploads/documentos ficam para o primeiro deploy (unificar-permissoes) e um novo '--somente webapp'."
     fi
     webapp_unit
 }

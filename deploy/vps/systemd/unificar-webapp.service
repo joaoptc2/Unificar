@@ -56,7 +56,10 @@ RestartMaxDelaySec=60
 TimeoutStopSec=20
 KillMode=control-group
 # Arquivos novos em uploads/layouts (logo e fundos) precisam ser legíveis
-# pelo Nginx (www-data, "outros") e pelo PHP: 0644.
+# pelo Nginx (www-data, "outros") e pelo PHP: 0644. Em uploads/documentos
+# a API não depende da umask: grava os arquivos com 0640 e as pastas novas
+# com 0770 mais o setgid e o sticky da mãe (arquivos.ts), e o grupo comum
+# com o PHP vem do setgid da pasta (permissoes.sh).
 UMask=0022
 SyslogIdentifier=unificar-webapp
 
@@ -100,13 +103,18 @@ OOMPolicy=continue
 CPUWeight=50
 
 # ---- Caixa (endurecimento) -------------------------------------------------------
-# O disco inteiro SOMENTE LEITURA para o processo, menos uploads/layouts — a
-# única pasta em que a API grava (as imagens do cadastro de layouts, a mesma
-# pasta do PHP; ver permissoes.sh). O resto do que ele lê (o código em
-# @@WEBAPP_ATUAL@@, o Node, o Chromium em /opt/unificar) é do root ou do
-# deploy e não é gravável por ele de qualquer jeito.
+# O disco inteiro SOMENTE LEITURA para o processo, menos as DUAS pastas em
+# que a API grava, as mesmas do PHP (ver permissoes.sh):
+#  - uploads/layouts: as imagens do cadastro de layouts (pelo grupo do Node);
+#  - uploads/documentos: os arquivos enviados nos Documentos (pelo grupo
+#    unificar-documentos, do qual o usuário do Node faz parte — no
+#    /etc/group, posto pelo provisionar.sh; o systemd aplica os grupos do
+#    usuário). O resto de uploads/ e o storage/ nem são legíveis por ele.
+# O resto do que ele lê (o código em @@WEBAPP_ATUAL@@, o Node, o Chromium em
+# /opt/unificar) é do root ou do deploy e não é gravável por ele de qualquer
+# jeito. As duas pastas precisam existir na partida (o permissoes.sh cria).
 ProtectSystem=strict
-ReadWritePaths=@@UPLOADS_LAYOUTS@@
+ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@
 ProtectHome=yes
 # /tmp e /var/tmp próprios: o perfil temporário do Chromium (um por
 # navegador, apagado ao fechar) não fica à vista de nenhum outro processo.

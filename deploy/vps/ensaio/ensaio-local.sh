@@ -64,6 +64,7 @@ export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
 # App novo (subcomandos webapp e webapp-testar): os mesmos nomes da produção,
 # a porta 3103 e tudo o que é do root em $EB/opt (no VPS, /opt/unificar).
 USUARIO_WEBAPP=unificar-webapp
+GRUPO_DOCUMENTOS=unificar-documentos
 WEBAPP_PORTA=${ENSAIO_WEBAPP_PORTA:-3103}
 DB_USUARIO_WEBAPP=unificar_webapp_ens
 WEBAPP_BASE=$EB/webapp
@@ -387,7 +388,8 @@ validar_producao() {
     # exista NESTA máquina (o verify confere o executável), como o PHP_BIN.
     renderizar "$VPS/systemd/unificar-webapp.service" "$P/systemd/unificar-webapp.service" \
         USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
-        NODE_BIN="$(command -v node)" UPLOADS_LAYOUTS=/srv/unificar/portal/uploads/layouts WEBAPP_PORTA=3000 \
+        NODE_BIN="$(command -v node)" UPLOADS_LAYOUTS=/srv/unificar/portal/uploads/layouts \
+        UPLOADS_DOCUMENTOS=/srv/unificar/portal/uploads/documentos WEBAPP_PORTA=3000 \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
         WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
     if SYSTEMD_UNIT_PATH="$P/systemd:" systemd-analyze verify "$P"/systemd/*.service "$P"/systemd/*.timer; then
@@ -926,6 +928,14 @@ parar_node() {
     rm -f "$RUN/webapp.pid"
 }
 
+# O permissoes.sh do VPS com o app novo ligado, nas pastas do ensaio.
+permissoes_com_webapp() {
+    UNIFICAR_ENV=/nao-existe BASE="$EB" RAIZ="$RAIZ" CONFIG_DIR="$CONFIG_DIR" SESSOES_DIR="$EB/sessoes" \
+        BACKUPS_DIR="$EB/backups" USUARIO_APP="$USUARIO_APP" USUARIO_DEPLOY="$USUARIO_DEPLOY" \
+        WEBAPP_PUBLICAR=1 USUARIO_WEBAPP="$USUARIO_WEBAPP" GRUPO_DOCUMENTOS="$GRUPO_DOCUMENTOS" \
+        bash "$VPS/permissoes.sh"
+}
+
 webapp() {
     [[ -S $SOCK ]] || erro "o ensaio não está no ar (rode: $0 subir)"
     msg "App novo: usuário $USUARIO_WEBAPP (o mesmo nome da produção)"
@@ -976,7 +986,8 @@ SQL
     msg "Unit unificar-webapp.service preenchida (para a caixa do ensaio e o systemd-analyze)"
     renderizar "$VPS/systemd/unificar-webapp.service" "$ETC/systemd/unificar-webapp.service" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
-        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
+        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
         WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M \
         WEBAPP_REDE=$'IPAddressDeny=any\nIPAddressAllow=localhost' || true
     if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC/systemd/unificar-webapp.service"; then
@@ -985,11 +996,20 @@ SQL
         erro "systemd-analyze verify reclamou da unit do app novo"
     fi
 
-    msg "uploads/layouts gravável pelo Node (permissoes.sh com WEBAPP_PUBLICAR=1)"
-    UNIFICAR_ENV=/nao-existe BASE="$EB" RAIZ="$RAIZ" CONFIG_DIR="$CONFIG_DIR" SESSOES_DIR="$EB/sessoes" \
-        BACKUPS_DIR="$EB/backups" USUARIO_APP="$USUARIO_APP" USUARIO_DEPLOY="$USUARIO_DEPLOY" \
-        WEBAPP_PUBLICAR=1 USUARIO_WEBAPP="$USUARIO_WEBAPP" bash "$VPS/permissoes.sh"
-    ok "$(stat -c '%n %U:%G %a' "$RAIZ/uploads/layouts")"
+    msg "uploads/documentos dividida com o PHP-FPM (grupo $GRUPO_DOCUMENTOS, webapp_grupo_documentos do lib/webapp.sh)"
+    webapp_grupo_documentos "$GRUPO_DOCUMENTOS" "$USUARIO_APP" "$USUARIO_WEBAPP"
+    if [[ $WEBAPP_GRUPO_PHP_MUDOU -eq 1 && -f $RUN/php-fpm.pid ]]; then
+        # O mesmo reload que o provisionar.sh faz: os processos do pool só
+        # ganham o grupo novo quando o FPM os cria de novo.
+        kill -USR2 "$(cat "$RUN/php-fpm.pid")"
+        sleep 2
+        ok "PHP-FPM do ensaio recarregado: o pool entra no grupo $GRUPO_DOCUMENTOS"
+    fi
+
+    msg "uploads/layouts e uploads/documentos graváveis pelo Node (permissoes.sh com WEBAPP_PUBLICAR=1)"
+    permissoes_com_webapp
+    webapp_pastas_unidades "$RAIZ" "$DB" "$USUARIO_APP"
+    ok "$(stat -c '%n %U:%G %a' "$RAIZ/uploads/layouts" "$RAIZ/uploads/documentos" "$RAIZ"/uploads/documentos/hospital_* | tr '\n' ';')"
 
     msg "Build como o $USUARIO_DEPLOY (webapp_construir, o mesmo do unificar-publicar)"
     install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 \
@@ -1084,6 +1104,7 @@ webapp_testar() {
         --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app --app-porta "$WEBAPP_PORTA" "$URL" || rc=1
 
     conferir_webapp_isolamento || rc=1
+    conferir_pasta_criada_pelo_php || rc=1
     conferir_xff || rc=1
     testar_sem_rastro_error_log || rc=1
     return $rc
@@ -1170,17 +1191,62 @@ conferir_webapp_isolamento() {
     else
         aviso "o usuário do Node não grava em uploads/layouts"; rc=1
     fi
-    if como_webapp touch "$RAIZ/uploads/branding/.teste-$$" 2>/dev/null; then
-        rm -f "$RAIZ/uploads/branding/.teste-$$"; aviso "o usuário do Node grava em uploads/branding"; rc=1
+    local h
+    for h in "$RAIZ/uploads/documentos" "$RAIZ"/uploads/documentos/hospital_*; do
+        if como_webapp touch "$h/.teste-$$" 2>/dev/null; then
+            como_webapp rm -f "$h/.teste-$$"
+            ok "o usuário do Node grava em ${h#"$RAIZ"/} (grupo $GRUPO_DOCUMENTOS, 3770)"
+        else
+            aviso "o usuário do Node não grava em ${h#"$RAIZ"/}"; rc=1
+        fi
+    done
+    for f in "$RAIZ/uploads/branding" "$RAIZ/uploads/chat/attachments" "$RAIZ/uploads/rh" "$RAIZ/storage/uploads"; do
+        [[ -d $f ]] || continue
+        if como_webapp touch "$f/.teste-$$" 2>/dev/null; then
+            rm -f "$f/.teste-$$"; aviso "o usuário do Node grava em ${f#"$RAIZ"/}"; rc=1
+        else
+            ok "o usuário do Node NÃO grava em ${f#"$RAIZ"/}"
+        fi
+    done
+    if setpriv --reuid="$USUARIO_WEB" --regid="$USUARIO_WEB" --init-groups -- ls "$RAIZ/uploads/documentos" >/dev/null 2>&1; then
+        aviso "o $USUARIO_WEB (Nginx) lista uploads/documentos"; rc=1
     else
-        ok "o usuário do Node NÃO grava no resto de uploads/ (branding)"
+        ok "o $USUARIO_WEB (Nginx) não atravessa uploads/documentos"
     fi
     local senha resp
     senha=$(<"$ETC/db-webapp.senha")
     resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e 'SELECT COUNT(*) FROM rh_employees' 2>&1 || true)
     if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: SELECT em rh_employees recusado"; else aviso "rh_employees: $resp"; rc=1; fi
-    resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e 'SELECT title FROM doc_documents LIMIT 1' 2>&1 || true)
-    if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: conteúdo de doc_documents recusado (só layout_id)"; else aviso "doc_documents: $resp"; rc=1; fi
+    local cmd
+    for cmd in 'SELECT ip_address FROM doc_document_acknowledgments LIMIT 1' 'SELECT link FROM notifications LIMIT 1' \
+               'DELETE FROM doc_documents WHERE id = 0' "UPDATE doc_document_history SET summary = 'x' WHERE id = 0" \
+               'UPDATE doc_documents SET hospital_id = 2 WHERE id = 0' 'SELECT formula FROM doc_indicators LIMIT 1'; do
+        resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
+        if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
+    done
+    return $rc
+}
+
+# A pasta de uma unidade criada pelo PHP no primeiro envio nasce 0755 (o
+# mkdir do save_upload, que não muda): o Node não grava nela. A conferência
+# do publicar.sh (/app/api/healthz/documentos) tem de pegar isso, e o
+# unificar-permissoes tem de consertar — o que o publicar roda antes dela.
+conferir_pasta_criada_pelo_php() {
+    local rc=0 d=$RAIZ/uploads/documentos/hospital_99 r
+    msg "Pasta de unidade criada pelo PHP (0755): a conferência reprova e o permissoes.sh conserta"
+    rm -rf -- "$d"
+    # O mesmo mkdir do save_upload (modules/documentos/includes/security.php).
+    # shellcheck disable=SC2016  # código PHP, não do shell
+    setpriv --reuid="$USUARIO_APP" --regid="$USUARIO_APP" --init-groups -- \
+        "$PHP_BIN" -r 'umask(022); mkdir($argv[1], 0755, true);' "$d"
+    printf '    %s\n' "$(stat -c '%n %U:%G %a' "$d")"
+    r=$(curl -sS --noproxy '*' --max-time 15 "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/documentos" || true)
+    if [[ $r == *'"sem_gravacao"'*'hospital_99'* ]]; then ok "conferência reprova: $r"; else aviso "esperado sem_gravacao em hospital_99: $r"; rc=1; fi
+    permissoes_com_webapp >/dev/null
+    printf '    depois do permissoes.sh: %s\n' "$(stat -c '%n %U:%G %a' "$d")"
+    r=$(curl -sS --noproxy '*' --max-time 15 "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/documentos" || true)
+    if [[ $r == *'"ok":true'* ]]; then ok "conferência passa: $r"; else aviso "depois do permissoes.sh: $r"; rc=1; fi
+    rmdir -- "$d"
     return $rc
 }
 

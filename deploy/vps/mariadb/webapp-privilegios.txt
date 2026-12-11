@@ -4,17 +4,18 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH, da enfermagem ou dos documentos, que o PHP continua lendo com o
-#  usuário dele. Sem DDL (o código novo nunca altera tabela legada), sem
-#  GRANT OPTION, sem FILE, sem PROCESS.
+#  as do RH, da enfermagem, dos indicadores ou da auditoria, que o PHP
+#  continua lendo com o usuário dele. Sem DDL (o código novo nunca altera
+#  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/
 #  src/schema), cada uma com as operações que a API faz nela (conferido no
-#  código de webapp/apps/api/src). As tabelas doc_* dos Documentos já estão
-#  no schema (porte em andamento), mas o Node só lê duas delas, para contar
-#  — e só nas colunas usadas; as demais ficam com "-" até as rotas existirem.
-#  O teste webapp/packages/db/test/privilegios-webapp.test.ts falha se uma
-#  tabela do schema Drizzle não estiver aqui (com privilégios ou com "-").
+#  código de webapp/apps/api/src; nos Documentos, conferido pelo próprio
+#  MariaDB coluna a coluna — ver a seção deles). O teste
+#  webapp/apps/api/test/integracao/usuario-do-banco.test.ts falha se uma
+#  tabela do schema Drizzle não estiver aqui (com privilégios ou com "-"),
+#  se uma coluna citada não existir no schema, e confere com estes GRANT o
+#  login, os layouts e o fluxo inteiro de um documento.
 #
 #  Formato: tabela, privilégios separados por vírgula ("-" = nenhum; colunas
 #  entre parênteses = só essas colunas), e a origem: "drizzle" (tabela do
@@ -54,8 +55,10 @@ settings                  SELECT                         drizzle
 audit_log                 INSERT                         drizzle
 # Limite de tentativas: conta, registra e limpa (nucleo/limiteLogin.ts).
 login_attempts            SELECT,INSERT,DELETE           drizzle
-# Declarada no schema para o futuro; a API ainda não usa.
-notifications             -                              drizzle
+# Notificações (Documentos, parte 1; quem cria é o cron do PHP): a tela lista,
+# conta, marca como lida e remove as da própria pessoa. O link gravado pelo
+# cron não é lido (D117).
+notifications             SELECT(id,user_id,module,type,title,message,read_at,created_at),UPDATE(read_at),DELETE drizzle
 
 # ---- Intranet (piloto) ----------------------------------------------------
 intra_layouts             SELECT,INSERT,UPDATE,DELETE    drizzle
@@ -65,20 +68,42 @@ intra_documents           SELECT,INSERT,UPDATE,DELETE    drizzle
 intra_document_versions   SELECT,INSERT                  drizzle
 
 # ---- Documentos (porte da parte 1, webapp/docs/porte-documentos.md) -------
-# As tabelas doc_* entraram no schema Drizzle na etapa de especificação; as
-# rotas ainda não existem. Até lá, o Node continua só com as duas leituras do
-# piloto: excluir um layout em uso nos Documentos só o desativa
-# (rotas/layouts.ts) e conta as linhas com aquele layout_id — só a coluna
-# layout_id, o conteúdo dos documentos continua invisível para o Node —, e a
-# marca por unidade só vale com mais de uma unidade ativa (nucleo/marca.ts).
-# Os privilégios planejados para as rotas estão no §6.6 da especificação (a
-# etapa de publicação os acrescenta aqui).
-doc_documents             SELECT(layout_id)              drizzle
+# As rotas da parte 1 (documentos controlados e não controlados, versões,
+# ciência, fluxo de aprovação, configuração de setores, categorias e
+# usuários do setor, notificações). Cada linha tem SÓ as colunas que a API
+# lê ou grava, levantadas pelo próprio MariaDB (porte-documentos.md §16): o
+# e2e inteiro e os testes de integração rodaram com um usuário de banco
+# próprio, cada comando foi repetido por um usuário que só tinha esta lista
+# e, a cada recusa, entrou a coluna que o banco pediu — depois, cada coluna
+# acrescentada foi tirada de novo para ver se fazia falta. Colunas por nome:
+# uma coluna nova que uma migração do PHP acrescente fica fora do alcance do
+# Node até entrar aqui. Nada de DELETE onde a exclusão é lógica (deleted_at).
+#
+# Documentos: lê tudo (as telas, o papel, o CSV, a versão guardada); o
+# INSERT do Drizzle cita todas as colunas (as que não recebem valor vão
+# como DEFAULT); o UPDATE NÃO alcança id, hospital_id (a unidade),
+# is_controlled (o tipo não muda depois de criado), created_by e
+# created_at. layout_id também é o do piloto: excluir um layout em uso só o
+# desativa (rotas/layouts.ts conta as linhas com aquele layout_id).
+doc_documents             SELECT(id,hospital_id,sector_id,status,is_controlled,title,document_code,category,responsible,issuing_body,legal_basis,confidentiality,expiration_date,notify_days_before,review_interval_months,last_reviewed_at,next_review_date,observations,file_name,file_path,file_size,file_type,mime_type,source,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,current_version,ack_cycle,ack_reset_at,created_by,approved_by,approved_at,created_at,updated_at,deleted_at),INSERT(id,hospital_id,sector_id,status,is_controlled,title,document_code,category,responsible,issuing_body,legal_basis,confidentiality,expiration_date,notify_days_before,review_interval_months,last_reviewed_at,next_review_date,observations,file_name,file_path,file_size,file_type,mime_type,source,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,current_version,ack_cycle,ack_reset_at,created_by,approved_by,approved_at,created_at,updated_at,deleted_at),UPDATE(sector_id,status,title,document_code,category,responsible,issuing_body,legal_basis,confidentiality,expiration_date,notify_days_before,review_interval_months,last_reviewed_at,next_review_date,observations,file_name,file_path,file_size,file_type,mime_type,source,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,current_version,ack_cycle,ack_reset_at,approved_by,approved_at,updated_at,deleted_at) drizzle
+# Versões: copiadas pelo próprio banco (INSERT ... SELECT ... ON DUPLICATE
+# KEY UPDATE, versoes.ts) — o MariaDB pede UPDATE em todas as colunas do
+# INSERT quando há ON DUPLICATE KEY UPDATE. Sem DELETE: a exclusão do
+# documento é lógica e as versões ficam.
+doc_document_versions     SELECT(id,document_id,version,file_name,file_path,file_size,file_type,mime_type,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,expiration_date,notes,created_by,created_at),INSERT(document_id,version,file_name,file_path,file_size,file_type,mime_type,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,expiration_date,notes,created_by,created_at),UPDATE(document_id,version,file_name,file_path,file_size,file_type,mime_type,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,expiration_date,notes,created_by,created_at) drizzle
+# Linha do tempo: só acrescenta (nem UPDATE, nem DELETE: o Node não reescreve
+# a história do documento); a tela não lê from_status/to_status.
+doc_document_history      SELECT(id,document_id,event,version,cycle,summary,details,user_id,created_at),INSERT(id,document_id,event,from_status,to_status,version,cycle,summary,details,user_id,created_at) drizzle
+# Ciência: só acrescenta; o IP de quem deu ciência (gravado como no PHP) não
+# é lido de volta pelo Node.
+doc_document_acknowledgments SELECT(id,document_id,user_id,cycle,document_version,document_status,acknowledged_at),INSERT(id,document_id,user_id,cycle,document_version,document_status,ip_address,acknowledged_at) drizzle
+# Configuração: categorias (a exclusão é física, como no PHP), setores
+# (exclusão lógica; a unidade de um setor não muda) e usuários do setor
+# (o vínculo some com DELETE, como no PHP).
+doc_document_categories   SELECT(id,name,description,icon,sort_order,is_active),INSERT(id,name,description,icon,sort_order,is_active,created_at),UPDATE(name,description,icon,sort_order,is_active),DELETE drizzle
+doc_sectors               SELECT(id,hospital_id,name,code,description,is_active,deleted_at),INSERT(id,hospital_id,name,code,description,is_active,created_at,updated_at,deleted_at),UPDATE(name,code,description,is_active,updated_at,deleted_at) drizzle
+doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,created_at),DELETE drizzle
+# A marca por unidade só vale com mais de uma unidade ativa (nucleo/marca.ts).
 doc_hospitals             SELECT(is_active,deleted_at)   drizzle
-doc_document_versions     -                              drizzle
-doc_document_history      -                              drizzle
-doc_document_acknowledgments -                           drizzle
-doc_document_categories   -                              drizzle
-doc_sectors               -                              drizzle
-doc_user_sectors          -                              drizzle
-doc_indicators            -                              drizzle
+# Indicadores são da parte 2: só a contagem da aba Setores (D104).
+doc_indicators            SELECT(sector_id,deleted_at)   drizzle

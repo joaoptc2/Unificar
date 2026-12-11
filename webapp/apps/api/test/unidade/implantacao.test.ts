@@ -11,7 +11,11 @@
  *  - o pnpm fixado em versoes.conf é o do "packageManager" (o pnpm 10 troca
  *    sozinho de versão se forem diferentes) e o Node atende o "engines";
  *  - o Chromium fixado é o que o playwright-core instalado procura;
- *  - o corpo máximo do Nginx em /app/ é o maior corpo que a API aceita.
+ *  - o corpo máximo do Nginx em /app/ é o maior corpo que a API aceita, e os
+ *    limites de /app/api/documentos/ são os da API dos Documentos (as rotas
+ *    de envio, enumeradas da própria API, e o resto);
+ *  - a unit do Node grava só nas duas pastas de uploads (layouts e
+ *    documentos).
  */
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -20,9 +24,15 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
+import { Documentos } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
+import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
+import { documentos } from '../../src/modulos/documentos/modulo';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
+import { construirApp } from '../../src/servidor';
+import { configDeTeste } from '../apoio/ambiente';
 
 const VPS = new URL('../../../../../deploy/vps/', import.meta.url);
 const ler = (rel: string) => readFileSync(new URL(rel, VPS), 'utf8');
@@ -140,6 +150,146 @@ describe('Nginx do app novo (deploy/vps/nginx/unificar-app.conf)', () => {
 
   it('nenhuma CSP no Nginx: a de /app/ é a do Node', () => {
     expect(conf).not.toMatch(/Content-Security-Policy/i);
+  });
+});
+
+describe('Nginx × API dos Documentos (porte da parte 1)', () => {
+  const conf = ler('nginx/unificar-app.conf');
+  const envio = /location ~ (\^\/app\/api\/documentos\/\S+) \{([\s\S]*?)\n {8}\}/.exec(conf)!;
+  const resto = conf.slice(conf.indexOf('location /app/api/documentos/ {'), conf.indexOf('location ~ ^/app/api/documentos/'));
+  const mb = (trecho: string) => Number(/client_max_body_size (\d+)m;/.exec(trecho)?.[1]) * 1024 * 1024;
+  const reEnvio = new RegExp(envio[1]!);
+
+  /** As rotas que o módulo registra, com as opções do Fastify (a mesma API do VPS). */
+  async function rotasDoModulo(): Promise<RouteOptions[]> {
+    const rotas: RouteOptions[] = [];
+    const deps = criarDependencias(configDeTeste());
+    const modulo = {
+      ...documentos,
+      rotas: (async (app, opcoes) => {
+        app.addHook('onRoute', (r) => {
+          rotas.push(r as RouteOptions);
+        });
+        await documentos.rotas!(app, opcoes);
+      }) as typeof documentos.rotas,
+    };
+    const app = await construirApp(deps, { modulos: [modulo], logger: false });
+    try {
+      await app.ready();
+    } finally {
+      await app.close();
+      await encerrarDependencias(deps);
+    }
+    return rotas;
+  }
+  const temEnvio = (r: RouteOptions) =>
+    [r.onRequest ?? []].flat().some((f) => (f as { name?: string }).name === 'reservarEnvio');
+
+  it('gravar documento (multipart): 55 MB no Nginx, o mesmo teto do pedido na API (X7)', () => {
+    expect(mb(envio[2]!)).toBe(Documentos.UPLOAD_DOCUMENTOS.bytesMaxPedido);
+  });
+
+  it('o resto da API dos Documentos: 1 MB, o bodyLimit padrão do Fastify (nenhuma rota do módulo o aumenta)', async () => {
+    expect(mb(resto)).toBe(1024 * 1024);
+    const rotas = await rotasDoModulo();
+    expect(rotas.length).toBeGreaterThan(30);
+    for (const r of rotas) {
+      expect(r.url, `${String(r.method)} ${r.url}`).toMatch(/^\/app\/api\/documentos\//);
+      expect(r.bodyLimit ?? 1024 * 1024, `${String(r.method)} ${r.url}`).toBeLessThanOrEqual(1024 * 1024);
+    }
+  });
+
+  it('a regra do envio cobre exatamente as rotas que gravam arquivo (as que reservam vaga de envio, X14)', async () => {
+    const rotas = await rotasDoModulo();
+    const comEnvio = rotas.filter(temEnvio);
+    expect(comEnvio.map((r) => `${String(r.method)} ${r.url}`).sort()).toEqual([
+      'POST /app/api/documentos/documentos',
+      'PUT /app/api/documentos/documentos/:id',
+    ]);
+    for (const r of comEnvio) expect(reEnvio.test(r.url.replace(':id', '123'))).toBe(true);
+    // e nenhuma outra rota de corpo (POST/PUT) cai nos 55 MB
+    for (const r of rotas.filter((x) => !temEnvio(x) && ['POST', 'PUT'].includes(String(x.method))))
+      expect(reEnvio.test(r.url.replace(/:[a-zA-Z]+/g, '123')), r.url).toBe(false);
+  });
+
+  it('acima de 55 MB, o Nginx responde o mesmo 413 em JSON da API (a tela mostra a mensagem dela)', () => {
+    expect(envio[2]).toMatch(/error_page 413 = @unificar_documentos_grande;/);
+    // o error_page de dentro apagaria o herdado: o do Node fora do ar é repetido
+    expect(envio[2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    const nomeado = conf.slice(conf.indexOf('location @unificar_documentos_grande {'));
+    const corpo = /return 413 '([^']+)';/.exec(nomeado)?.[1];
+    expect(JSON.parse(corpo!)).toEqual({ erro: 'grande', mensagem: Documentos.MENSAGENS_DOCUMENTOS.pedidoGrande });
+    expect(nomeado.slice(0, nomeado.indexOf('}'))).toMatch(/Strict-Transport-Security[\s\S]*no-store/);
+  });
+
+  it('o bloco dos Documentos é prefixo comum (sem "^~"): as negações de oculto e de .map continuam valendo', () => {
+    expect(conf).toMatch(/\n {4}location \/app\/api\/documentos\/ \{/);
+    expect(conf).not.toMatch(/location \^~ \/app\/api\/documentos/);
+  });
+});
+
+describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () => {
+  it('o publicar confere /healthz/documentos, e o Nginx não a expõe', () => {
+    expect(ler('publicar.sh')).toContain(
+      'webapp_conferir_documentos "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/documentos"',
+    );
+    expect(ler('nginx/unificar-app.conf')).toMatch(/location = \/app\/api\/healthz\/documentos \{\s*return 404;/);
+    expect(ler('smoke-test.sh')).toContain('/app/api/healthz/documentos');
+  });
+
+  it('pasta com problema reprova; versão anterior aos Documentos (404 sem "ok") passa', async () => {
+    const respostas: [number, string][] = [];
+    const srv = createServer((_req, res) => {
+      const [cod, corpo] = respostas.shift()!;
+      res.writeHead(cod, { 'content-type': 'application/json' });
+      res.end(corpo);
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/app/api/healthz/documentos`;
+    const conferir = () =>
+      new Promise<number>((resolver) => {
+        const p = spawn(
+          'bash',
+          [
+            '-c',
+            'source "$1"; source "$2"; webapp_conferir_documentos "$3"',
+            'bash',
+            fileURLToPath(new URL('lib/comum.sh', VPS)),
+            fileURLToPath(new URL('lib/webapp.sh', VPS)),
+            url,
+          ],
+          { stdio: 'ignore' },
+        );
+        p.on('exit', (c) => resolver(c ?? 1));
+      });
+    try {
+      respostas.push([200, '{"ok":true,"pastas":2}']);
+      expect(await conferir()).toBe(0);
+      respostas.push([503, '{"ok":false,"erro":"sem_gravacao","pasta":"documentos/hospital_1"}']);
+      expect(await conferir()).toBe(1);
+      respostas.push([404, '{"erro":"nao_encontrado","mensagem":"x"}']);
+      expect(await conferir()).toBe(0);
+      respostas.push([404, '{"ok":false,"erro":"nao_encontrado"}']); // o Node recusou o IP: não é "versão antiga"
+      expect(await conferir()).toBe(1);
+    } finally {
+      srv.close();
+    }
+  }, 30_000);
+});
+
+describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', () => {
+  it('grava só em uploads/layouts e uploads/documentos', () => {
+    const unit = ler('systemd/unificar-webapp.service');
+    expect(unit.match(/^ReadWritePaths=.*$/gm)).toEqual(['ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@']);
+    expect(unit).toMatch(/^ProtectSystem=strict$/m);
+  });
+
+  it('o modelo do webapp.env leva os tetos de envio dos Documentos e nenhum SMTP (o Node não envia e-mail)', () => {
+    const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
+    expect(Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA)).toBeGreaterThan(0);
+    expect(Number(env.DOCUMENTOS_ENVIOS_MAX)).toBeGreaterThanOrEqual(Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA));
+    expect(Number(env.DOCUMENTOS_DOWNLOADS_POR_PESSOA)).toBeGreaterThan(0);
+    expect(Object.keys(env).filter((k) => /SMTP|MAIL/.test(k))).toEqual([]);
   });
 });
 

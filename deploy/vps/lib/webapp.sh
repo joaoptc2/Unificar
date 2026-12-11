@@ -201,6 +201,68 @@ webapp_sql_privilegios() {
     done <"$lista"
 }
 
+# ---- Pasta de uploads dos Documentos (dividida com o PHP) -------------------------
+
+# webapp_grupo_documentos GRUPO USUARIO_PHP USUARIO_NODE
+#
+# O grupo que divide uploads/documentos entre o PHP-FPM e o Node (o
+# permissoes.sh põe a pasta em 3770 com esse grupo): criado se faltar, com
+# os DOIS usuários e mais ninguém. Deixa WEBAPP_GRUPO_PHP_MUDOU=1 quando o
+# usuário do PHP acabou de entrar no grupo — os processos do FPM só ganham o
+# grupo novo quando são criados de novo (reload), e quem chama decide.
+webapp_grupo_documentos() {
+    local grupo=$1 php=$2 node=$3 u
+    # shellcheck disable=SC2034  # lida por quem chama (provisionar.sh, ensaio)
+    WEBAPP_GRUPO_PHP_MUDOU=0
+    [[ $grupo =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || erro "nome de grupo inválido: $grupo"
+    if ! getent group "$grupo" >/dev/null; then
+        groupadd --system "$grupo"
+    fi
+    for u in "$php" "$node"; do
+        id "$u" >/dev/null 2>&1 || erro "usuário $u não existe"
+        if ! id -nG "$u" | tr ' ' '\n' | grep -qxF "$grupo"; then
+            usermod -aG "$grupo" "$u"
+            # shellcheck disable=SC2034  # lida por quem chama
+            [[ $u == "$php" ]] && WEBAPP_GRUPO_PHP_MUDOU=1
+        fi
+    done
+    # Ninguém além dos dois: um terceiro membro (posto à mão) leria os
+    # documentos enviados. Avisa e não remove (pode ser de propósito).
+    local membros
+    membros=$(getent group "$grupo" | cut -d: -f4 | tr ',' '\n' | grep -vxF -e "$php" -e "$node" | grep -v '^$' || true)
+    [[ -z $membros ]] || aviso "o grupo $grupo tem membros além de $php e $node: $(tr '\n' ' ' <<<"$membros")— confira (eles leem os arquivos dos Documentos)."
+    ok "grupo $grupo: $php (PHP-FPM) e $node (Node)"
+}
+
+# webapp_pastas_unidades RAIZ BANCO USUARIO_PHP
+#
+# Cria uploads/documentos/hospital_<id> de cada unidade (doc_hospitals não
+# excluídas, mais a default_hospital_id dos settings, que é a da sessão do
+# PHP; sem ela, 1), como o usuário do PHP e já em 3770. A pasta que o PHP
+# cria sozinho no primeiro envio nasce 0755 (mkdir do save_upload, que não
+# muda): o Node não gravaria nela até o próximo unificar-permissoes. Com a
+# pasta criada aqui, isso não acontece. Banco sem as tabelas: avisa e sai.
+webapp_pastas_unidades() {
+    local raiz=$1 banco=$2 php=$3 ids id d
+    [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ ]] || erro "banco inválido"
+    d=$raiz/uploads/documentos
+    [[ -d $d && ! -L $d ]] || { aviso "$d não existe ainda: as pastas das unidades ficam para depois."; return 0; }
+    if ! ids=$(mariadb -N -B "$banco" -e "
+        SELECT id FROM doc_hospitals WHERE deleted_at IS NULL
+        UNION SELECT COALESCE((SELECT CAST(setting_value AS UNSIGNED) FROM settings
+                               WHERE setting_key = 'default_hospital_id' LIMIT 1), 1)" 2>/dev/null); then
+        aviso "não consegui ler as unidades em $banco (banco vazio?): as pastas hospital_<id> ficam para depois."
+        return 0
+    fi
+    for id in $ids; do
+        [[ $id =~ ^[1-9][0-9]{0,9}$ ]] || continue
+        if [[ ! -e $d/hospital_$id ]]; then
+            setpriv --reuid="$php" --regid="$php" --init-groups -- mkdir -m 3770 -- "$d/hospital_$id"
+        fi
+    done
+    ok "pastas das unidades em $d: $(find "$d" -mindepth 1 -maxdepth 1 -type d -name 'hospital_*' -printf '%f ' 2>/dev/null)"
+}
+
 # ---- Build e versões publicadas ---------------------------------------------------
 
 # webapp_construir FONTE DESTINO
@@ -302,6 +364,28 @@ webapp_conferir_pdf() {
         sleep 5
     done
     printf '    gerador de PDF: %s\n' "${corpo:-sem resposta}" >&2
+    return 1
+}
+
+# webapp_conferir_documentos URL — a versão no ar grava na pasta dos arquivos
+# dos Documentos (/app/api/healthz/documentos, só no loopback: cria e apaga um
+# temporário em uploads/documentos e em cada hospital_<id>). Uma versão
+# anterior aos Documentos responde 404: não se aplica, passa. {"ok":false}
+# (sem_pasta ou sem_gravacao, com a pasta) reprova: grupo, setgid ou
+# ReadWritePaths errados só apareceriam no primeiro envio de alguém.
+webapp_conferir_documentos() {
+    local url=$1 corpo cod
+    corpo=$(curl -sS --noproxy '*' --max-time 15 -w '\n%{http_code}' "$url" 2>&1 || true)
+    cod=${corpo##*$'\n'}
+    corpo=${corpo%$'\n'*}
+    if [[ $cod == 200 && $corpo == *'"ok":true'* ]]; then
+        return 0
+    fi
+    if [[ $cod == 404 && $corpo != *'"ok"'* ]]; then
+        aviso "esta versão não tem a conferência da pasta dos Documentos (anterior ao porte): não se aplica."
+        return 0
+    fi
+    printf '    pasta dos Documentos: HTTP %s %s\n' "$cod" "${corpo:-sem resposta}" >&2
     return 1
 }
 

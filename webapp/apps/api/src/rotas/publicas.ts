@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { MarcaPublica, SaudeResposta } from '@unificar/shared';
+import { conferirPastasDosDocumentos } from '../modulos/documentos/arquivos';
 import { ErroPdf } from '../nucleo/documentos/pdf/erros';
 import { carregarMarca } from '../nucleo/marca';
 
@@ -17,6 +18,13 @@ const SaudePdf = z.object({
   paginas: z.number().int().optional(),
   ms: z.number().int().optional(),
   erro: z.string().optional(),
+});
+
+const SaudeDocumentos = z.object({
+  ok: z.boolean(),
+  pastas: z.number().int().optional(),
+  erro: z.string().optional(),
+  pasta: z.string().optional(),
 });
 
 /** Um papel mínimo, com a mesma CSP do PDF dos documentos: o motor inteiro, sem banco. */
@@ -74,6 +82,25 @@ export const rotasPublicasDoNucleo: FastifyPluginAsyncZod = async (app) => {
         const motivo = e instanceof ErroPdf ? e.motivo : 'falha';
         return reply.code(503).send({ ok: false, erro: `pdf_${motivo}` });
       }
+    },
+  );
+
+  /**
+   * A pasta dos arquivos dos Documentos aceita gravação? (porte da parte 1:
+   * modulos/documentos/arquivos.ts, conferirPastasDosDocumentos). Só pelo
+   * loopback, como a do PDF; o Nginx também nega o caminho. Usado pelo
+   * publicar.sh (7b) e pelo smoke-test --app-porta.
+   */
+  app.get(
+    '/healthz/documentos',
+    {
+      config: { public: true },
+      schema: { response: { 200: SaudeDocumentos, 404: SaudeDocumentos, 503: SaudeDocumentos } },
+    },
+    async (req, reply) => {
+      if (!LOOPBACK.has(req.ip)) return reply.code(404).send({ ok: false, erro: 'nao_encontrado' });
+      const r = await conferirPastasDosDocumentos(config);
+      return reply.code(r.ok ? 200 : 503).send(r);
     },
   );
 

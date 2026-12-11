@@ -74,8 +74,15 @@ export default defineConfig({
             WEB_DIST: '../web/dist',
             LOG_LEVEL: 'warn',
             DB_SOCKET: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock',
-            DB_USER: process.env.DB_USER ?? 'root',
-            DB_PASSWORD: process.env.DB_PASSWORD ?? '',
+            // E2E_API_DB_USER: só a API com outro usuário do banco (o de
+            // produção, com os GRANT de deploy/vps/mariadb/webapp-privilegios.txt),
+            // enquanto o preparar.ts e os testes continuam com o DB_USER.
+            DB_USER: process.env.E2E_API_DB_USER ?? process.env.DB_USER ?? 'root',
+            DB_PASSWORD: process.env.E2E_API_DB_USER
+              ? (process.env.E2E_API_DB_PASSWORD ?? '')
+              : (process.env.DB_PASSWORD ?? ''),
+            // Com o usuário de produção, as contas são gravadas pela visão (pdf2-04).
+            DB_CONTAS_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
             DB_NAME: BANCO,
             REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
             REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
