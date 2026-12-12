@@ -1,0 +1,359 @@
+/**
+ * Tradutor de endereços antigos (docs/porte-nucleo.md §7.1; NC60–NC64): a
+ * lista dos padrões dos mapas de Documentos e da Intranet, do núcleo e dos
+ * links de NC16, gerada com valores sorteados. Para cada um, os parâmetros
+ * que o PHP lê (parse_str, FILTER_VALIDATE_INT, (int)) são conferidos contra
+ * o PHP de verdade, e o destino é a rota do app equivalente à tela que o PHP
+ * abriria; nenhuma saída começa por `//`, tem esquema, barra invertida ou
+ * espaço, ou sai do BASE_PATH — nem para entradas sorteadas ao acaso.
+ */
+import { describe, expect, it } from 'vitest';
+import { MODULOS } from '../../src/modulos';
+import {
+  destinoDoLink,
+  inteiroPositivoPhp,
+  inteiroValidoPhp,
+  lerConsultaPhp,
+  traduzirEnderecoAntigo,
+} from '../../src/nucleo/tradutor';
+import { consultarNucleoPhp, escolher, sorteador } from '../apoio/nucleo';
+
+const OPCOES = { basePath: '/app', modulos: MODULOS };
+const DO_LINK = { ...OPCOES, appUrl: 'https://portal.exemplo.test' };
+const t = (q: string) => traduzirEnderecoAntigo(q, OPCOES);
+
+describe('mapas de cada padrão (NC61–NC63)', () => {
+  const casos: [string, string | null, boolean?][] = [
+    // núcleo
+    ['', '/app/', true],
+    ['m=auth&a=notifications', '/app/notificacoes', true],
+    ['m=auth&a=notification_open&id=9', '/app/notificacoes', false],
+    ['m=auth&a=login', null],
+    ['m=admin&a=audit', '/app/admin/auditoria', true],
+    ['m=admin&a=audit&module=documentos', '/app/admin/auditoria?modulo=documentos', true],
+    ['m=admin&a=layouts', '/app/admin/layouts', true],
+    ['m=admin&a=layout_form', '/app/admin/layouts/novo', true],
+    ['m=admin&a=layout_form&id=3', '/app/admin/layouts/3', true],
+    ['m=admin&a=layout_preview&id=3', '/app/admin/layouts/3/previa', true],
+    ['m=admin&a=layout_preview', null],
+    ['m=admin&a=users', null],
+    // Documentos (parte 1)
+    ['m=documentos&url=documents', '/app/documentos/controlados', true],
+    [
+      'm=documentos&url=documents&filter=expired&status=approved&category=Qualidade+e+Seguran%C3%A7a&search=a%26b&page=2',
+      '/app/documentos/controlados?filtro=expired&status=approved&categoria=Qualidade%20e%20Seguran%C3%A7a&busca=a%26b&pagina=2',
+      true,
+    ],
+    ['m=documentos&url=documents/uncontrolled&page=3', '/app/documentos/nao-controlados?pagina=3', true],
+    ['m=documentos&url=documents/create', '/app/documentos/novo', true],
+    ['m=documentos&url=documents/create&type=uncontrolled', '/app/documentos/novo?tipo=nao-controlado', true],
+    ['m=documentos&url=documents%2Fview&id=12', '/app/documentos/12', true],
+    ['m=documentos&url=documents/view/12', '/app/documentos/12', true],
+    ['m=documentos&url=documents/view&id=abc', null],
+    ['m=documentos&url=documents/view&id=012', null],
+    ['m=documentos&url=documents/view&id=-1', null],
+    ['m=documentos&url=documents/edit&id=5', '/app/documentos/5/editar', true],
+    [
+      'm=documentos&url=documents/print/5&version=2&pdf=1',
+      '/app/documentos/5/papel?versao=2&imprimir=1',
+      true,
+    ],
+    ['m=documentos&url=documents/print/5&pdf=0', '/app/documentos/5/papel', true],
+    ['m=documentos&url=documents/download&id=5', '/app/api/documentos/documentos/5/arquivo', true],
+    [
+      'm=documentos&url=documents/download-version&id=5&version_id=8',
+      '/app/api/documentos/documentos/5/versoes/8/arquivo',
+      true,
+    ],
+    [
+      'm=documentos&url=documents/export&filter=all&search=x',
+      '/app/api/documentos/controlados/csv?filtro=all&busca=x',
+      true,
+    ],
+    [
+      'm=documentos&url=documents/export&type=uncontrolled&category=c',
+      '/app/api/documentos/nao-controlados/csv?categoria=c',
+      true,
+    ],
+    ['m=documentos&url=notifications&filter=unread', '/app/documentos/notificacoes?filtro=unread', true],
+    ['m=documentos&url=admin', '/app/admin/documentos', true],
+    ['m=documentos&url=admin/sectors', '/app/admin/documentos/setores', true],
+    ['m=documentos&url=admin/categories', '/app/admin/documentos/categorias', true],
+    ['m=admin&a=module&slug=documentos', '/app/admin/documentos', true],
+    ['m=admin&a=module&slug=documentos&tab=categories', '/app/admin/documentos/categorias', true],
+    [
+      'm=admin&a=module&slug=documentos&tab=sector_users&sector=4',
+      '/app/admin/documentos/setores/4/usuarios',
+      true,
+    ],
+    ['m=documentos', '/app/documentos', false],
+    ['m=documentos&url=dashboard', '/app/documentos', false],
+    ['m=documentos&url=indicators/view&id=2', '/app/documentos', false],
+    ['m=documentos&url=documents/approve&id=2', null],
+    ['m=documentos&url=api/indicator-data', null],
+    // Intranet
+    ['m=intranet', '/app/intranet/documentos', true],
+    [
+      'm=intranet&page=documents&q=pol%C3%ADtica&status=published',
+      '/app/intranet/documentos?q=pol%C3%ADtica&status=published',
+      true,
+    ],
+    ['m=intranet&page=editor', '/app/intranet/editor', true],
+    ['m=intranet&page=editor&id=7', '/app/intranet/editor/7', true],
+    ['m=intranet&page=history&id=7', '/app/intranet/documentos/7/historico', true],
+    ['m=intranet&page=view&id=7&v=3', '/app/intranet/documentos/7/ver?v=3', true],
+    ['m=intranet&page=PRINT&id=7abc', '/app/intranet/documentos/7/imprimir', true],
+    ['m=intranet&page=preview&id=2', '/app/intranet/layouts/2/previa', true],
+    ['m=intranet&page=layouts&action=edit&id=2', '/app/admin/layouts', true],
+    [
+      'm=intranet&page=public&token=ABCdef12&pdf=1',
+      '/app/publico/intranet/documento?token=def12&pdf=1',
+      true,
+    ],
+    ['m=intranet&page=public', null],
+    // módulos ainda não portados
+    ['m=rh&page=complaints&action=show&id=5', null],
+    ['m=chat&page=canal&id=1', null],
+    ['m=manutencao&page=os&id=9', null],
+  ];
+  for (const [q, caminho, exato] of casos) {
+    it(q || '(vazio)', () => {
+      const d = t(q);
+      if (caminho === null) expect(d).toBeNull();
+      else expect(d).toEqual({ caminho, exato });
+    });
+  }
+});
+
+describe('os links gravados (NC16, NC60)', () => {
+  const casos: [string | null, string | null][] = [
+    ['index.php?m=documentos&url=documents%2Fview&id=12', '/app/documentos/12'],
+    ['/index.php?m=documentos&url=documents/view&id=12', '/app/documentos/12'],
+    ['index.php?m=intranet&page=view&id=4#topo', '/app/intranet/documentos/4/ver'],
+    [
+      'https://portal.exemplo.test/index.php?m=intranet&page=history&id=4',
+      '/app/intranet/documentos/4/historico',
+    ],
+    ['http://PORTAL.exemplo.test/pasta/index.php?m=intranet', '/app/intranet/documentos'],
+    ['https://atacante.test/index.php?m=intranet', null],
+    ['https://portal.exemplo.test.atacante.test/index.php?m=intranet', null],
+    ['https://usuario:senha@portal.exemplo.test/index.php?m=intranet', null],
+    ['//atacante.test/index.php?m=intranet', null],
+    ['javascript:alert(1)', null],
+    ['index.php\\..\\x', null],
+    ['outra.php?m=intranet', null],
+    ['https://portal.exemplo.test/outra.php?m=intranet', null],
+    ['index.php', '/app/'],
+    ['', null],
+    [null, null],
+    ['index.php?m=rh&page=vacations#ferias', null],
+  ];
+  for (const [link, caminho] of casos) {
+    it(String(link), () => expect(destinoDoLink(link, DO_LINK)?.caminho ?? null).toBe(caminho));
+  }
+});
+
+/** Consultas sorteadas com a cara das que o PHP grava e das que um atacante tentaria. */
+function consultasSorteadas(): string[] {
+  const r = sorteador(4064);
+  const valores = [
+    '12',
+    '0',
+    '-3',
+    '012',
+    '+7',
+    ' 9 ',
+    '7abc',
+    'abc',
+    '',
+    '%20',
+    '%00',
+    '1e3',
+    '99999999999999999999',
+    '3.5',
+  ];
+  const textos = [
+    'a b',
+    'a+b',
+    'a%26b',
+    'ç',
+    '%C3%A7',
+    '%E9',
+    '<x>',
+    'a%2Fb',
+    '..%2F..',
+    'javascript%3A',
+    '%5C',
+  ];
+  const chaves = [
+    'm',
+    'a',
+    'url',
+    'id',
+    'page',
+    'v',
+    'q',
+    'status',
+    'filter',
+    'search',
+    'category',
+    'type',
+    'version',
+    'version_id',
+    'pdf',
+    'token',
+    'tab',
+    'sector',
+    'slug',
+    'module',
+    'id[]',
+    'm[]',
+    'pa.ge',
+    'url ',
+    ' id',
+  ];
+  const ms = ['documentos', 'intranet', 'auth', 'admin', 'rh', 'DOCUMENTOS', 'docu%6Dentos', ''];
+  const urls = [
+    'documents',
+    'documents%2Fview',
+    'documents/view/5',
+    'documents/print/3',
+    'documents/download-version',
+    'admin/sectors',
+    '/documents/edit/',
+    'notifications',
+    'dashboard',
+    '',
+  ];
+  const saida: string[] = [];
+  for (let i = 0; i < 400; i++) {
+    const partes = [`m=${escolher(r, ms)}`];
+    if (r() < 0.7) partes.push(`url=${escolher(r, urls)}`);
+    const n = Math.floor(r() * 5);
+    for (let j = 0; j < n; j++)
+      partes.push(`${escolher(r, chaves)}=${r() < 0.5 ? escolher(r, valores) : escolher(r, textos)}`);
+    saida.push(partes.join('&'));
+  }
+  return saida;
+}
+
+describe('o que o PHP lê da query, conferido contra o PHP (NC60)', () => {
+  it('parse_str, FILTER_VALIDATE_INT e (int) iguais aos do PHP', () => {
+    const consultas = consultasSorteadas();
+    const [lidos, inteirosValidos, inteiros] = consultarNucleoPhp<unknown[]>([
+      { tipo: 'parseStr', valores: consultas },
+      {
+        tipo: 'filtroInteiro',
+        valores: [
+          '12',
+          '0',
+          '-3',
+          '012',
+          '+7',
+          ' 9 ',
+          '7abc',
+          'abc',
+          '',
+          '1e3',
+          '99999999999999999999',
+          '3.5',
+          '\t5\n',
+        ],
+      },
+      {
+        tipo: 'inteiro',
+        valores: ['12', '0', '-3', '012', '+7', ' 9 ', '7abc', 'abc', '', '1e3', '3.5', '\t5\n'],
+      },
+    ]);
+    const chaves = [
+      'm',
+      'a',
+      'url',
+      'id',
+      'page',
+      'v',
+      'q',
+      'status',
+      'filter',
+      'search',
+      'category',
+      'type',
+      'version',
+      'version_id',
+      'pdf',
+      'token',
+      'tab',
+      'sector',
+      'slug',
+      'module',
+      'pa_ge',
+      'url_',
+    ];
+    for (const [i, consulta] of consultas.entries()) {
+      const php = (lidos as Record<string, unknown>[])[i]!;
+      const node = lerConsultaPhp(consulta);
+      for (const k of chaves) {
+        const v = php[k];
+        expect([consulta, k, node.texto(k)]).toEqual([consulta, k, typeof v === 'string' ? v : undefined]);
+      }
+    }
+    const filtros = [
+      '12',
+      '0',
+      '-3',
+      '012',
+      '+7',
+      ' 9 ',
+      '7abc',
+      'abc',
+      '',
+      '1e3',
+      '99999999999999999999',
+      '3.5',
+      '\t5\n',
+    ];
+    expect(filtros.map((v) => inteiroValidoPhp(v))).toEqual(
+      (inteirosValidos as (number | null)[]).map((n) => (n !== null && n > 0 ? n : null)),
+    );
+    const ints = ['12', '0', '-3', '012', '+7', ' 9 ', '7abc', 'abc', '', '1e3', '3.5', '\t5\n'];
+    expect(ints.map((v) => inteiroPositivoPhp(v))).toEqual(
+      (inteiros as number[]).map((n) => (n > 0 ? n : null)),
+    );
+  });
+});
+
+describe('o tradutor nunca devolve endereço para fora do domínio (NC64)', () => {
+  it('nem para consultas sorteadas, nem para links sorteados', () => {
+    const r = sorteador(77);
+    const lixo = [
+      '//',
+      '\\',
+      'http://x',
+      'javascript:',
+      '%2F%2F',
+      '\r\n',
+      ' ',
+      '..',
+      '@',
+      '#',
+      '?',
+      'index.php',
+    ];
+    const entradas = [...consultasSorteadas()];
+    for (let i = 0; i < 300; i++) {
+      entradas.push(
+        Array.from({ length: 1 + Math.floor(r() * 6) }, () =>
+          escolher(r, [...lixo, 'm=intranet&page=public&token=', 'id=1&']),
+        ).join(''),
+      );
+    }
+    for (const e of entradas) {
+      for (const d of [t(e), destinoDoLink(e, DO_LINK), destinoDoLink(`index.php?${e}`, DO_LINK)]) {
+        if (d === null) continue;
+        expect(d.caminho.startsWith('/app/') || d.caminho === '/app/').toBe(true);
+        expect(d.caminho).not.toMatch(/^\/\/|\\|\s|^[a-z]+:/i);
+        expect(d.caminho.startsWith('//')).toBe(false);
+      }
+    }
+  });
+});

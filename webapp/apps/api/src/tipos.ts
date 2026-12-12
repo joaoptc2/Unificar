@@ -19,7 +19,15 @@ import type { MotorPdf } from './nucleo/documentos/pdf/motor';
  */
 export const QUALQUER_USUARIO = '@logado' as const;
 
-export type PermRota = PermKey | readonly PermKey[] | typeof QUALQUER_USUARIO;
+/**
+ * Valor de config.perm das rotas do núcleo que só o administrador global
+ * (users.is_admin) alcança — o Auth::requireGlobalAdmin do PHP (a tela de
+ * auditoria, docs/porte-nucleo.md §3.1). Como QUALQUER_USUARIO, é explícito:
+ * não existe chave de catálogo para "administrador da plataforma".
+ */
+export const ADMIN_GLOBAL = '@admin-global' as const;
+
+export type PermRota = PermKey | readonly PermKey[] | typeof QUALQUER_USUARIO | typeof ADMIN_GLOBAL;
 
 /** Corpo do 404 de toda URL desconhecida sob {BASE_PATH}/api. */
 export const NAO_ENCONTRADO_API = { erro: 'nao_encontrado', mensagem: 'Recurso não encontrado.' } as const;
@@ -62,7 +70,7 @@ declare module 'fastify' {
      */
     modulo?: Slug | 'admin';
     /**
-     * Rota de módulo migrado (preenchido pelo registro de módulos): módulo
+     * Rota de módulo do app (preenchido pelo registro de módulos): módulo
      * desativado → 404 ANTES da sessão e da permissão, como o index.php
      * (fid-07). As rotas do núcleo com permissão de módulo (/layouts) não o
      * têm: valem mesmo com o módulo desativado (R89).
@@ -77,6 +85,12 @@ declare module 'fastify' {
      * vez do JSON do 401 na aba; o fetch da tela continua recebendo o 401.
      */
     voltaSemSessao?: (params: unknown) => string;
+    /**
+     * A rota lê a sessão sem renovar o prazo de inatividade (XN3 de
+     * docs/porte-nucleo.md): o sino e a contagem, que a tela pede sozinha de
+     * tempos em tempos, não mantêm viva a sessão de uma aba esquecida.
+     */
+    naoRenovaSessao?: boolean;
   }
 
   interface FastifyInstance {

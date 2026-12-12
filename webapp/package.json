@@ -1,7 +1,7 @@
 {
   "name": "unificar-webapp",
   "private": true,
-  "description": "Código novo do Unificar (TypeScript ponta a ponta), convivendo com o PHP pelo padrão strangler.",
+  "description": "Código novo do Unificar (TypeScript ponta a ponta): substitui o PHP por inteiro, numa troca única (migração total, docs/migracao-total.md).",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {

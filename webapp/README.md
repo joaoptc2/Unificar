@@ -50,17 +50,18 @@ banco (no banco local: `admin` / `Admin@12345`).
 
 ## Comandos (na pasta `webapp/`)
 
-| Comando                   | O que faz                                                                              |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm dev`                | API (tsx watch) + web (Vite)                                                           |
-| `pnpm build`              | build do web (`apps/web/dist`, com service worker) e da API (`apps/api/dist/index.js`) |
-| `pnpm test`               | Vitest em todos os pacotes: unitários, integração, schema e diferenciais               |
-| `pnpm e2e`                | build + Playwright contra o build de produção servido pela API (ver "E2E" abaixo)      |
-| `pnpm lint`               | ESLint (com tipos) + Prettier                                                          |
-| `pnpm typecheck`          | `tsc` em todos os pacotes                                                              |
-| `pnpm format`             | Prettier gravando                                                                      |
-| `pnpm gerar:permkeys`     | regenera o catálogo de permissões a partir de `modules/*/module.php`                   |
-| `pnpm verificar:permkeys` | falha se o catálogo gerado estiver desatualizado                                       |
+| Comando                                        | O que faz                                                                                                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                     | API (tsx watch) + web (Vite)                                                                                                          |
+| `pnpm build`                                   | build do web (`apps/web/dist`, com service worker) e da API (`apps/api/dist/index.js` e `dist/tarefas.js`)                            |
+| `pnpm test`                                    | Vitest em todos os pacotes: unitários, integração, schema e diferenciais                                                              |
+| `pnpm e2e`                                     | build + Playwright contra o build de produção servido pela API (ver "E2E" abaixo)                                                     |
+| `pnpm lint`                                    | ESLint (com tipos) + Prettier                                                                                                         |
+| `pnpm typecheck`                               | `tsc` em todos os pacotes                                                                                                             |
+| `pnpm format`                                  | Prettier gravando                                                                                                                     |
+| `pnpm gerar:permkeys`                          | regenera o catálogo de permissões a partir de `modules/*/module.php`                                                                  |
+| `pnpm verificar:permkeys`                      | falha se o catálogo gerado estiver desatualizado                                                                                      |
+| `pnpm --filter @unificar/api tarefas --listar` | lista as tarefas agendadas; `... tarefas <nome> [--simular]` roda uma (só com `cron.executor` = `node`; `docs/porte-nucleo.md`, §3.4) |
 
 ### Banco e Redis dos testes
 
@@ -312,8 +313,10 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   filtros, CSV e paginação, setor em foco, formulário com arquivo ou editor,
   visualização com fluxo, ciência e versões, papel com impressão e PDF,
   notificações e o contador no topo; `src/paginas/admin/documentos`: setores,
-  usuários do setor e categorias). Os itens da parte 2 do menu (Dashboard,
-  Indicadores, Planos de Ação) continuam no PHP. E2e em `apps/web/e2e`.
+  usuários do setor e categorias). O topo, o menu e o Início mostram só os
+  módulos e as telas que existem no app: os itens da parte 2 do menu
+  (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da
+  migração total, 12/12/2026). E2e em `apps/web/e2e`.
 - `packages/shared` — contratos Zod, catálogo de permissões gerado (PermKey),
   normalização de login/CPF, regras da senha.
 - `packages/db` — pool mysql2 e schema Drizzle das tabelas que o app toca.

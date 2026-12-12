@@ -1,0 +1,196 @@
+/**
+ * Contratos das notificações do portal (tabela notifications, todos os
+ * módulos): o sino do topo, a tela geral, a abertura e o `notificar` que os
+ * módulos chamam. Requisitos NC1–NC16 e decisões §4.6–§4.7 de
+ * docs/porte-nucleo.md.
+ */
+import { z } from 'zod';
+import { inteiroPhp } from '../intranet/comum';
+import { DataHoraIso, IdLongo, type DataHoraBanco } from './comum';
+
+/** Tamanhos das colunas de notifications (NC1); o `notificar` confere antes de gravar (XN17). */
+export const LIMITES_NOTIFICACAO = {
+  modulo: 40,
+  tipo: 60,
+  titulo: 190,
+  link: 255,
+  /** TEXT: 65 535 bytes em UTF-8. */
+  mensagemBytes: 65_535,
+} as const;
+
+/** Quantas o sino traz (N/Layout.php e o feed) e quantas a tela geral mostra (NC4). */
+export const ULTIMAS_DO_SINO = 10;
+export const ULTIMAS_DA_TELA_GERAL = 200;
+
+const bytesUtf8 = (texto: string): number => new TextEncoder().encode(texto).length;
+const semQuebra = (texto: string): boolean => !/[\r\n\0]/.test(texto);
+
+/**
+ * Link no formato que o PHP grava (NC16): `index.php?...`, relativo. O app
+ * novo grava sempre assim durante o prazo de retorno e traduz na hora de
+ * mostrar (NC60–NC64); um caminho do app novo aqui quebraria o sino do PHP
+ * num retorno.
+ */
+export const LinkFormatoAntigo = z
+  .string()
+  .max(LIMITES_NOTIFICACAO.link)
+  .regex(/^index\.php(?:\?[^\s#]*)?(?:#[A-Za-z0-9_-]*)?$/);
+export type LinkFormatoAntigo = z.infer<typeof LinkFormatoAntigo>;
+
+/**
+ * Entrada do `notificar` (apps/api/src/nucleo/notificacoes.ts): o mesmo para
+ * todos os destinatários. Fora destes limites é erro de programação do
+ * módulo que chama, antes de gravar qualquer linha (XN17).
+ */
+export const NotificacaoNova = z.object({
+  destinatarios: z.array(z.number().int().positive().max(4294967295)).min(1),
+  modulo: z
+    .string()
+    .min(1)
+    .max(LIMITES_NOTIFICACAO.modulo)
+    .regex(/^[a-z0-9_-]+$/),
+  tipo: z.string().max(LIMITES_NOTIFICACAO.tipo).nullable().default(null),
+  titulo: z.string().min(1).max(LIMITES_NOTIFICACAO.titulo).refine(semQuebra),
+  mensagem: z
+    .string()
+    .refine((m) => bytesUtf8(m) <= LIMITES_NOTIFICACAO.mensagemBytes)
+    .nullable()
+    .default(null),
+  link: LinkFormatoAntigo.nullable().default(null),
+  /**
+   * Notificação do canal de denúncias: grava a hora já truncada no próprio
+   * INSERT (XN16). Nunca leva quem denunciou (o `notificar` não recebe
+   * usuário de origem).
+   */
+  canalDeDenuncias: z.boolean().default(false),
+});
+export type NotificacaoNova = z.input<typeof NotificacaoNova>;
+
+/**
+ * "É do canal de denúncias" (§4.7): módulo `rh` e link da tela da comissão,
+ * no formato que o PHP grava (NC15). Sobra de cuidado é melhor que falta:
+ * qualquer link que comece pela tela das denúncias conta.
+ */
+export function ehNotificacaoDoCanal(n: { modulo: string | null; link: string | null }): boolean {
+  return n.modulo === 'rh' && (n.link ?? '').startsWith('index.php?m=rh&page=complaints');
+}
+
+/**
+ * A partir de quando uma notificação do canal pode aparecer (XN4): a hora
+ * cheia seguinte à gravada ("2026-12-12 14:00:00" ou "14:37:12" →
+ * "2026-12-12 15:00:00"). Conta sobre o texto do banco, sem fuso: o banco
+ * e a comparação ficam em -03:00.
+ */
+export function entregaDoCanal(criadaEm: DataHoraBanco): DataHoraBanco {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):/.exec(criadaEm);
+  if (!m) throw new Error('data fora do formato do banco');
+  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]) + 1);
+  const d = new Date(t);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:00:00`;
+}
+
+/**
+ * Intervalos do sino em segundos (NC6, N/Notifications.php:52-58), a partir
+ * dos valores crus de `settings` (undefined = ausente ou nulo → padrão):
+ * aba visível presa em 2..120 (texto vale 0 → 2); escondida em 10..600, com
+ * 0 valendo o padrão 20.
+ */
+export function intervalosDoSino(
+  ativoCru: string | undefined,
+  ocultoCru: string | undefined,
+): { ativo: number; oculto: number } {
+  const ativo = inteiroPhp(ativoCru ?? '5');
+  const oculto = inteiroPhp(ocultoCru ?? '20');
+  return {
+    ativo: Math.max(2, Math.min(120, ativo)),
+    oculto: Math.max(10, Math.min(600, oculto === 0 ? 20 : oculto)),
+  };
+}
+
+/** Cadência do poller da tela (NC13, assets/core/app.js:74-205). */
+export const POLLER_DO_SINO = {
+  partidaAtivoMs: 5000,
+  partidaOcultoMs: 20000,
+  minimoAtivoMs: 2000,
+  minimoOcultoMs: 5000,
+  recuoTetoMs: 120_000,
+  recuoMaxFalhas: 5,
+  avisosPorResposta: 3,
+  avisoDuracaoMs: 8000,
+  avisoTransicaoMs: 300,
+} as const;
+
+/** Espera até o próximo pedido: o intervalo da aba, dobrado a cada falha seguida (até 2 min). */
+export function esperaDoPoller(baseMs: number, falhas: number): number {
+  return falhas > 0 ? Math.min(baseMs * 2 ** falhas, POLLER_DO_SINO.recuoTetoMs) : baseMs;
+}
+
+/**
+ * Uma notificação como a tela recebe (o publicRow do PHP, NC5): só os campos
+ * que a tela usa; nulos viram ''. O link cru gravado não sai do servidor:
+ * vai o destino traduzido, ou nulo quando não há rota interna (XN5).
+ */
+export const ItemNotificacao = z.object({
+  id: IdLongo,
+  titulo: z.string(),
+  mensagem: z.string(),
+  modulo: z.string(),
+  tipo: z.string(),
+  lida: z.boolean(),
+  em: DataHoraIso,
+  destino: z.string().nullable(),
+});
+export type ItemNotificacao = z.infer<typeof ItemNotificacao>;
+
+/** ?desde=<id>: texto lido com (int) e max(0) no servidor, como o since do PHP. */
+export const ConsultaFeed = z.object({
+  desde: z.string().max(32).default('0'),
+});
+export type ConsultaFeed = z.input<typeof ConsultaFeed>;
+
+/**
+ * Resposta do feed (NC5): não lidas de todos os módulos, as 10 últimas, o
+ * maior id entre elas, as que chegaram depois de `desde` (nunca as do canal
+ * de denúncias, XN4) e os intervalos do sino.
+ */
+export const FeedNotificacoes = z.object({
+  naoLidas: z.number().int().nonnegative(),
+  ultimoId: z.number().int().nonnegative(),
+  itens: z.array(ItemNotificacao).max(ULTIMAS_DO_SINO),
+  novas: z.array(ItemNotificacao).max(ULTIMAS_DO_SINO),
+  intervalos: z.object({
+    ativo: z.number().int().min(2).max(120),
+    oculto: z.number().int().min(10).max(600),
+  }),
+});
+export type FeedNotificacoes = z.infer<typeof FeedNotificacoes>;
+
+/** Contagem (NC10) e resposta de marcar como lida (NC7). */
+export const ContagemNaoLidas = z.object({
+  naoLidas: z.number().int().nonnegative(),
+});
+export type ContagemNaoLidas = z.infer<typeof ContagemNaoLidas>;
+
+/** Tela geral (NC11): as 200 últimas. */
+export const ListaNotificacoesGeral = z.object({
+  itens: z.array(ItemNotificacao).max(ULTIMAS_DA_TELA_GERAL),
+});
+export type ListaNotificacoesGeral = z.infer<typeof ListaNotificacoesGeral>;
+
+/**
+ * Abrir (NC9, XN1): marca como lida e devolve o destino traduzido; nulo
+ * quando a notificação não tem link ou o link não tem rota interna (a tela
+ * fica na lista com o aviso).
+ */
+export const AberturaNotificacao = z.object({
+  destino: z.string().nullable(),
+  naoLidas: z.number().int().nonnegative(),
+});
+export type AberturaNotificacao = z.infer<typeof AberturaNotificacao>;
+
+/** :id de uma notificação (BIGINT; o PHP lê com (int)). */
+export const ParamIdNotificacao = z.object({
+  id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+export type ParamIdNotificacao = z.infer<typeof ParamIdNotificacao>;

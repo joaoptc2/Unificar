@@ -13,23 +13,23 @@ import { NOTIFICACOES_SEMEADAS, SEMEADOS, idDoSetor } from './apoio/documentos';
 import { entrar, vigiar } from './apoio/telas';
 import { aviso, filtrar, focarSetor, titulosDaLista } from './apoio/telasDocumentos';
 
-test('DOC-01: menu do módulo — itens da parte 1 no app novo, os da parte 2 no PHP', async ({ page }) => {
+test('DOC-01: menu do módulo — só os itens da parte 1, todos no app', async ({ page }) => {
   const vigia = vigiar(page);
   await entrar(page, 'docQualidade');
   await page.goto('/app/documentos');
-  // X16: /documentos leva aos controlados (o Dashboard é da parte 2).
+  // X16: /documentos leva aos controlados (o Dashboard é da parte 2, ainda não portada).
   await expect(page).toHaveURL(/\/app\/documentos\/controlados$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Documentos controlados' })).toBeVisible();
   await expect(page).toHaveTitle(/^Documentos controlados — /);
 
   const menu = page.getByRole('complementary', { name: 'Menu: Documentos' });
   const rotulos = await menu.locator('.portal-sidebar-label').allInnerTexts();
+  // A conta tem dashboard.view, indicators.view e actions.view (o perfil da
+  // Qualidade), mas o menu mostra só o que existe no app (migracao-total.md,
+  // §6, item 2): Dashboard, Indicadores e Planos de Ação entram com a parte 2.
   expect(rotulos).toEqual([
-    'Dashboard',
     'Documentos controlados',
     'Documentos não controlados',
-    'Indicadores',
-    'Planos de Ação',
     'Layouts de documentos',
     'Configurações do módulo',
   ]);
@@ -38,19 +38,9 @@ test('DOC-01: menu do módulo — itens da parte 1 no app novo, os da parte 2 no
     'Padronização',
     'Configuração',
   ]);
-  // Parte 2 no PHP (link normal, fora do roteador).
-  await expect(menu.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
-    'href',
-    /index\.php\?m=documentos&url=dashboard$/,
-  );
-  await expect(menu.getByRole('link', { name: 'Indicadores' })).toHaveAttribute(
-    'href',
-    /index\.php\?m=documentos&url=indicators$/,
-  );
-  await expect(menu.getByRole('link', { name: 'Planos de Ação' })).toHaveAttribute(
-    'href',
-    /index\.php\?m=documentos&url=indicators\/actions$/,
-  );
+  // Nenhum link do menu (nem da tela) aponta para o PHP.
+  for (const href of await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href'))))
+    expect(href).not.toMatch(/index\.php/);
   await expect(menu.getByRole('link', { name: 'Documentos controlados' })).toHaveAttribute(
     'href',
     '/app/documentos/controlados',

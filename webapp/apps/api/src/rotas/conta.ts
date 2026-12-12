@@ -50,8 +50,7 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
             db,
             permissoes: ctx.permissoes,
             usuario: { id: u.id, nome: u.name },
-            migrados: modulos,
-            legadoUrl: config.LEGACY_URL,
+            definidos: modulos,
           }),
       carregarMarca(db, config.APP_NAME, ctx.sessao.hospitalId),
     ]);
@@ -70,7 +69,6 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
       modulosDesativados: desativados,
       permissoes,
       marca,
-      legadoUrl: config.LEGACY_URL,
       moodle: config.MOODLE_ENABLED ? { url: config.MOODLE_URL, rotulo: config.MOODLE_LINK_LABEL } : null,
     };
   });

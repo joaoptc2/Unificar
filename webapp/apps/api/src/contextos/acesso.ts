@@ -13,7 +13,7 @@
  */
 import type { RouteOptions } from 'fastify';
 import { PERM_KEYS } from '@unificar/shared';
-import { QUALQUER_USUARIO } from '../tipos';
+import { ADMIN_GLOBAL, QUALQUER_USUARIO } from '../tipos';
 
 const CHAVES_VALIDAS = new Set<string>(PERM_KEYS);
 
@@ -30,15 +30,16 @@ export function exigirDeclaracaoDeAcesso(rota: RouteOptions): void {
   if (!temPerm && !publica) {
     throw new Error(
       `Rota ${descricao(rota)} sem declaração de acesso: informe config.perm (PermKey, lista ou ` +
-        `QUALQUER_USUARIO) ou config.public: true. O servidor nega por padrão e não sobe assim.`,
+        `QUALQUER_USUARIO ou ADMIN_GLOBAL) ou config.public: true. O servidor nega por padrão e não sobe assim.`,
     );
   }
   if (temPerm && publica) {
     throw new Error(`Rota ${descricao(rota)} declara config.perm E config.public: escolha um.`);
   }
   if (temPerm) {
-    const lista = c.perm === QUALQUER_USUARIO ? [] : Array.isArray(c.perm) ? c.perm : [c.perm];
-    if (c.perm !== QUALQUER_USUARIO && lista.length === 0) {
+    const especial = c.perm === QUALQUER_USUARIO || c.perm === ADMIN_GLOBAL;
+    const lista = especial ? [] : Array.isArray(c.perm) ? c.perm : [c.perm];
+    if (!especial && lista.length === 0) {
       throw new Error(`Rota ${descricao(rota)} com config.perm vazio.`);
     }
     for (const pk of lista) {

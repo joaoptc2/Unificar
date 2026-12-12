@@ -25,6 +25,10 @@ import {
   intraDocumentVersions,
   intraDocuments,
   intraLayouts,
+  mailQueue,
+  mailTests,
+  notifications,
+  passwordResets,
   schema,
 } from '../src';
 
@@ -58,7 +62,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto e de Documentos (parte 1)', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1) e do núcleo', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -75,8 +79,11 @@ describe('schema Drizzle × information_schema', () => {
       'intra_documents',
       'intra_layouts',
       'login_attempts',
+      'mail_queue',
+      'mail_tests',
       'modules',
       'notifications',
+      'password_resets',
       'permission_grants',
       'settings',
       'user_group_members',
@@ -129,11 +136,18 @@ describe('schema Drizzle × information_schema', () => {
  * intra_document_versions.layout_id é o que permite restaurar uma versão
  * cujo layout já foi excluído (docs/piloto-intranet.md, R47 e D9).
  *
+ * Do núcleo (docs/porte-nucleo.md, §9): o ON DELETE CASCADE de
+ * notifications e de password_resets é o que leva as linhas junto com o
+ * usuário; os padrões de mail_queue (status 'pending', attempts 0) são o que
+ * faz uma linha gravada pelo PHP ou pelo Node entrar na fila do outro; e
+ * mail_tests não tem chave estrangeira (o histórico fica depois que o
+ * usuário sai).
+ *
  * O ON UPDATE CURRENT_TIMESTAMP de updated_at é do banco e não aparece no
  * Drizzle de propósito: o código novo nunca grava updated_at, para o valor
  * só mudar quando a linha muda, como no PHP.
  */
-describe('tabelas do piloto e de Documentos: padrões, índices e chaves estrangeiras', () => {
+describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e chaves estrangeiras', () => {
   const dialeto = new MySqlDialect();
   const piloto = [
     intraLayouts,
@@ -153,6 +167,11 @@ describe('tabelas do piloto e de Documentos: padrões, índices e chaves estrang
     docDocumentHistory,
     docDocumentAcknowledgments,
     docIndicators,
+    // Núcleo (etapas 0 e 1 da migração total).
+    notifications,
+    mailQueue,
+    mailTests,
+    passwordResets,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */

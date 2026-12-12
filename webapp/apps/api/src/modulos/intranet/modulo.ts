@@ -15,6 +15,7 @@
  */
 import type { ChavesDe, SecaoMenu } from '@unificar/shared';
 import { defineModule } from '../../nucleo/modulos';
+import { enderecosAntigosDaIntranet } from './enderecosAntigos';
 import { rotasDaIntranet } from './rotas';
 import { rotasPublicasDaIntranet } from './rotasPublicas';
 
@@ -55,4 +56,5 @@ export const intranet = defineModule({
   menu: menuDaIntranet,
   rotas: rotasDaIntranet,
   rotasPublicas: rotasPublicasDaIntranet,
+  enderecosAntigos: enderecosAntigosDaIntranet,
 });

@@ -27,7 +27,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { settings, users } from '@unificar/db';
-import { separarPermKey, type PermKey } from '@unificar/shared';
+import { Nucleo, separarPermKey, type PermKey } from '@unificar/shared';
 import { exigirRotaComPermissao } from './acesso';
 import { conferirOrigem, metodoSeguro } from './origem';
 import { ipDoCliente, registrarAuditoria } from '../nucleo/auditoria';
@@ -37,8 +37,12 @@ import { exigirModuloAtivo } from '../nucleo/modulos';
 import { Permissoes } from '../nucleo/permissoes';
 import { opcoesCookie } from '../rotas/cookies';
 import { rotasDaConta } from '../rotas/conta';
+import { rotasDeAuditoria } from '../rotas/auditoria';
 import { rotasDeLayouts } from '../rotas/layouts';
-import { QUALQUER_USUARIO, type ContextoAutenticado } from '../tipos';
+import { rotasDeNotificacoes } from '../rotas/notificacoes';
+import { ADMIN_GLOBAL, QUALQUER_USUARIO, type ContextoAutenticado } from '../tipos';
+
+const { MENSAGENS_NUCLEO } = Nucleo;
 
 export const MENSAGENS_ACESSO = {
   sessao: 'Sua sessão expirou. Entre novamente.',
@@ -73,7 +77,7 @@ async function encerrar(
 async function carregarSessaoAutenticada(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const { sessoes, banco, config } = req.server.deps;
   const id = req.cookies[config.nomeCookieSessao];
-  const sessao = await sessoes.ler(id);
+  const sessao = await sessoes.ler(id, { renovar: req.routeOptions.config.naoRenovaSessao !== true });
   if (!sessao || !id) {
     req.falhaDeSessao = { erro: 'sessao', mensagem: MENSAGENS_ACESSO.sessao };
     return;
@@ -199,6 +203,11 @@ async function conferirPermissao(req: FastifyRequest, reply: FastifyReply): Prom
   const perm = req.routeOptions.config.perm;
   if (perm === QUALQUER_USUARIO) return;
   const ctx = autenticado(req);
+  if (perm === ADMIN_GLOBAL) {
+    // Auth::requireGlobalAdmin (N/Auth.php:553-561): só users.is_admin.
+    if (ctx.usuario.isAdmin) return;
+    return reply.code(403).send({ erro: 'permissao', mensagem: MENSAGENS_NUCLEO.acessoRestritoAdmin });
+  }
   const exigidas: readonly PermKey[] =
     perm === undefined ? [] : Array.isArray(perm) ? perm : [perm as PermKey];
   for (const pk of exigidas) {
@@ -234,6 +243,12 @@ function rotasDoModulo(m: ModuloDefinido): FastifyPluginAsyncZod {
         );
       }
       const perm = config.perm;
+      if (perm === ADMIN_GLOBAL) {
+        throw new Error(
+          `Rota ${String(rota.method)} ${rota.url} do módulo ${m.slug} não pode exigir ADMIN_GLOBAL: ` +
+            'o administrador global é do núcleo; o módulo declara as próprias chaves.',
+        );
+      }
       if (perm !== undefined && perm !== QUALQUER_USUARIO) {
         for (const pk of Array.isArray(perm) ? perm : [perm]) {
           if (!String(pk).startsWith(`${m.slug}:`)) {
@@ -266,6 +281,10 @@ export const contextoAutenticado: FastifyPluginAsyncZod<{ modulos: readonly Modu
   await app.register(rotasDaConta, { prefix: '/auth', modulos });
   // Cadastro de layouts de documentos: do núcleo, fora do prefixo de módulo.
   await app.register(rotasDeLayouts, { prefix: '/layouts' });
+  // Serviços do núcleo (docs/porte-nucleo.md §3.1): o sino e a tela geral de
+  // notificações, e a tela de auditoria do administrador global.
+  await app.register(rotasDeNotificacoes, { prefix: '/notificacoes', modulos });
+  await app.register(rotasDeAuditoria, { prefix: '/admin/auditoria' });
   for (const m of modulos) {
     if (m.rotas) await app.register(rotasDoModulo(m), { prefix: `/${m.slug}` });
   }

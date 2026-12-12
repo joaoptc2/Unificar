@@ -959,8 +959,27 @@ function linhasDeTexto(bytes: number): Buffer {
 // Menu lateral (D4)
 // ---------------------------------------------------------------------------
 
+/**
+ * Itens da parte 2 no menu do PHP (Dashboard, Indicadores, Planos de Ação):
+ * o app só mostra o que já existe nele (migracao-total.md, §6, item 2), e
+ * eles voltam ao menu, e saem deste filtro, com o porte da parte 2 (etapa 2).
+ */
+const CHAVES_DA_PARTE_2 = new Set(['dashboard', 'indicators', 'indicators-actions']);
+
+interface SecaoComparada {
+  titulo: string;
+  itens: { rotulo: string; icone: string; chave: string }[];
+}
+
+/** O menu do PHP sem os itens da parte 2 (e sem a seção que ficar vazia). */
+function semParte2(secoes: SecaoComparada[]): SecaoComparada[] {
+  return secoes
+    .map((sec) => ({ ...sec, itens: sec.itens.filter((it) => !CHAVES_DA_PARTE_2.has(it.chave)) }))
+    .filter((sec) => sec.itens.length > 0);
+}
+
 describe('menu lateral — module.php + Layout::render × menuDosDocumentos', () => {
-  it('mesmas seções, itens, rótulos, ícones e chaves para cada pessoa, com o link do painel', async () => {
+  it('mesmas seções, itens, rótulos, ícones e chaves para cada pessoa (sem a parte 2), com o link do painel', async () => {
     const pessoas = [
       'aprova',
       'semAprovar',
@@ -973,16 +992,23 @@ describe('menu lateral — module.php + Layout::render × menuDosDocumentos', ()
       'parte2',
       'nada',
     ];
-    const php = consultarDocumentosPhp<unknown[]>(pessoas.map((p) => ({ tipo: 'menu', user: u[p] })));
+    const php = consultarDocumentosPhp<SecaoComparada[]>(pessoas.map((p) => ({ tipo: 'menu', user: u[p] })));
     for (const [i, p] of pessoas.entries()) {
       const permissoes = new Permissoes(db(), { userId: u[p]!, admin: p === 'admin' });
       const efetivas = await permissoes.efetivas(u[p]!, 'documentos');
-      const ts = menuDosDocumentos((k) => efetivas.has(k)).map((sec) => ({
+      const menu = menuDosDocumentos((k) => efetivas.has(k));
+      const ts = menu.map((sec) => ({
         titulo: sec.titulo,
         itens: sec.itens.map((it) => ({ rotulo: it.rotulo, icone: it.icone, chave: it.chave })),
       }));
-      expect(ts, p).toEqual(php[i]);
+      expect(ts, p).toEqual(semParte2(php[i]!));
+      // Todo item é uma rota do app: nenhum endereço do PHP.
+      for (const it of menu.flatMap((sec) => sec.itens)) expect(it.rota, p).toMatch(/^\/[a-z]/);
     }
+    // O filtro não é vazio: no PHP, quem tem a parte 2 vê os três itens.
+    const doAdmin = php[pessoas.indexOf('admin')]!.flatMap((sec) => sec.itens.map((it) => it.chave));
+    expect(doAdmin.filter((c) => CHAVES_DA_PARTE_2.has(c))).toEqual([...CHAVES_DA_PARTE_2]);
+    expect(php[pessoas.indexOf('parte2')]!.length).toBeGreaterThan(0);
     expect(php[pessoas.indexOf('config')]).toEqual([
       {
         titulo: 'Configuração',

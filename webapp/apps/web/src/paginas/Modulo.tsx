@@ -1,5 +1,5 @@
 /**
- * Entrada de um módulo migrado (ex.: /intranet). As telas do módulo chegam
+ * Entrada de um módulo do app (ex.: /intranet). As telas do módulo chegam
  * com ele; aqui fica a apresentação, e o menu lateral já vem do servidor.
  */
 import { useOutletContext } from 'react-router';

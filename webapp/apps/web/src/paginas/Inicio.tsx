@@ -1,24 +1,10 @@
 /**
  * Página inicial: saudação e os módulos da pessoa em cartões — o portal do
  * PHP (core_auth_render_portal) no formato padrão "cartões com descrição".
+ * Só os módulos que existem no app (docs/migracao-total.md, §6, item 2).
  */
-import type { ReactNode } from 'react';
 import { Link, useOutletContext } from 'react-router';
-import type { ModuloNoMenu } from '@unificar/shared';
 import type { ContextoShell } from '../componentes/Shell';
-
-function Cartao({ m, children }: { m: ModuloNoMenu; children: ReactNode }) {
-  const classe = 'card portal-module-card h-100';
-  return m.migrado ? (
-    <Link className={classe} to={m.url}>
-      {children}
-    </Link>
-  ) : (
-    <a className={classe} href={m.url}>
-      {children}
-    </a>
-  );
-}
 
 export function Inicio() {
   const { me } = useOutletContext<ContextoShell>();
@@ -38,7 +24,7 @@ export function Inicio() {
       <div className="row g-3">
         {me.modulos.map((m) => (
           <div className="col-12 col-sm-6 col-lg-3" key={m.slug}>
-            <Cartao m={m}>
+            <Link className="card portal-module-card h-100" to={`/${m.slug}`}>
               <div className="card-body d-flex flex-column gap-3">
                 <div className="module-icon">
                   <i className={`bi ${m.icone}`} aria-hidden="true" />
@@ -48,7 +34,7 @@ export function Inicio() {
                   {m.descricao && <div className="small text-muted">{m.descricao}</div>}
                 </div>
               </div>
-            </Cartao>
+            </Link>
           </div>
         ))}
       </div>

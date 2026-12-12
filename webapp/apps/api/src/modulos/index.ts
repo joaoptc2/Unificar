@@ -1,8 +1,8 @@
 /**
- * Módulos servidos pelo código novo. Entrar nesta lista é o que "migra" um
- * módulo do ponto de vista do app: o menu passa a apontar para cá. Do ponto
- * de vista do usuário, a virada acontece quando o Nginx passa a mandar as
- * URLs do módulo para o Node (ver docs/arquitetura.md, "Convivência").
+ * Módulos servidos pelo app. Só os desta lista aparecem no topo, no menu e
+ * no Início; os outros módulos do catálogo entram aqui à medida que são
+ * portados. Para os usuários, todos passam ao app de uma vez, no dia da
+ * virada (docs/migracao-total.md, §1 e §5).
  */
 import type { ModuloDefinido } from '../nucleo/modulos';
 import { documentos } from './documentos/modulo';

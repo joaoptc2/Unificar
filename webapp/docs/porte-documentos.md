@@ -96,6 +96,13 @@ sanitizadores já portados no piloto (`packages/documentos`) e
 `M/models/setting.php` (só os indicadores o usam). A rotina
 `M/cron/check_expiring.php` fica no PHP (§5.2).
 
+> **Etapa 0 da migração total (12/12/2026).** A restrição "não quebrar" saiu
+> do código: a parte 2 é a etapa 2 do plano e pré-requisito da virada, e o
+> app não leva mais ao PHP (o menu deixou de mostrar os itens da parte 2 até
+> eles serem portados). Gravar `doc_sectors` e `doc_user_sectors` com
+> D106–D110 continua, porque é o comportamento do módulo
+> ([`migracao-total.md`](migracao-total.md), §6, item 3).
+
 ### 1.3 Correções do PHP desta semana que valem como referência
 
 O comportamento de referência é o do PHP atual. Estas correções já estão
@@ -1001,6 +1008,9 @@ independentes até a ponte de sessão (X1).
 > lados atendendo juntos: o foco da sessão do Node é o que vale, e a
 > divergência X1 deixa de existir na virada. O Dashboard da parte 2 usa este
 > mesmo foco ([`migracao-total.md`](migracao-total.md), §6, item 8).
+> **Feito no código em 12/12/2026 (etapa 0):** a X1 e os comentários dela
+> saíram de `nucleo/sessao.ts`, `documentos/escopo.ts` e do seletor da tela;
+> o código do foco não mudou.
 
 ### 3.5 Rotas da web — `{BASE_PATH}/...`
 
@@ -1039,6 +1049,13 @@ roteador). "Documentos controlados" e "não controlados" apontam para
 documentos", para `/admin/layouts` (já do app novo); "Configurações do
 módulo", para `/admin/documentos` (D4, D102).
 
+> **Etapa 0 da migração total (12/12/2026).** Os itens da parte 2 saíram do
+> menu (e o `externo` do `ItemMenu`): o menu mostra só o que existe no app.
+> Eles voltam, nas mesmas posições e com os mesmos critérios, com o porte da
+> parte 2. O diferencial do menu compara com o closure do PHP sem essas três
+> chaves, e o DOC-01 confere o menu sem elas
+> ([`migracao-total.md`](migracao-total.md), §6, item 2).
+
 ### 3.7 Onde mora o código
 
 - `packages/shared/src/documentos/` — contratos Zod, mensagens, catálogos
@@ -1072,7 +1089,7 @@ protege quem usa a tela antiga).
 
 | #   | PHP                                                                                                                                                                                                                                                                                         | App novo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Por quê                                                                                                                                                                                                                                                                                                    |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| X1  | Setor em foco na sessão do PHP                                                                                                                                                                                                                                                              | Na sessão do Node, com as mesmas regras (§3.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Técnica: as sessões são separadas até a ponte (arquitetura §8). Escolher um setor numa tela não muda o da outra                                                                                                                                                                                            |
+| X1  | Setor em foco na sessão do PHP                                                                                                                                                                                                                                                              | Na sessão do Node, com as mesmas regras (§3.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Técnica: as sessões são separadas até a ponte (arquitetura §8). Escolher um setor numa tela não muda o da outra (**Retirada em 12/12/2026**, etapa 0 da migração total: sem ponte nem os dois lados atendendo juntos, o foco da sessão do app é o único e deixa de ser divergência)                        |
 | X2  | Remover não confere escopo nem existência: apaga documento de setor que a pessoa não vê e diz "Documento removido com sucesso." para id inexistente (PD1, PD10)                                                                                                                             | Documento fora do escopo ou inexistente → 404 "Documento não encontrado.", nada gravado nem auditado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Segurança: o escopo de setor (D12) é a regra de acesso do módulo; o id no formulário contornava a independência entre setores                                                                                                                                                                              |
 | X3  | IP da ciência tirado de `X-Forwarded-For`/`CF-Connecting-IP`/`X-Real-IP` de qualquer origem (PD6)                                                                                                                                                                                           | IP do pedido pelo `trustProxy` só do loopback (o mesmo da auditoria)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Segurança: a ciência é a prova de leitura que a acreditação pede; um cabeçalho inventado gravava qualquer IP                                                                                                                                                                                               |
 | X4  | Editar documento de setor **inativo** apaga o setor (o documento vira institucional, visível a todos) (PD3)                                                                                                                                                                                 | Se o setor enviado é o mesmo já gravado no documento, ele é mantido mesmo inativo; setor diferente segue a regra de D47. Na tela, o campo Setor mostra esse setor marcado como "Nome (código) (inativo)" (a API o manda em `setorMantido`), e escolher "— Sem setor —" o tira (fid-02)                                                                                                                                                                                                                                                                                                                                                                           | Segurança: uma edição comum alargava a visibilidade do documento sem ninguém pedir                                                                                                                                                                                                                         |
@@ -1197,6 +1214,11 @@ antigas do cron, que cai no mapa acima.
   indicadores muda igual quando um setor é editado de qualquer lado.
 - A tabela `doc_indicators` entra no schema só para a contagem da aba Setores
   (D104), lida só nas colunas `sector_id` e `deleted_at`.
+
+> **Etapa 0 da migração total (12/12/2026).** Esta restrição saiu do código:
+> o menu do app não leva mais aos itens da parte 2, e o foco é só o da sessão
+> do app (X1 retirada). Continuam as regras de gravação de `doc_sectors` e
+> `doc_user_sectors` (D106–D110) e a leitura mínima de `doc_indicators`.
 
 ---
 
@@ -2830,6 +2852,8 @@ final, depois da verificação independente, está em §21.5.
 > virada única: a parte 2 e o aviso de vencimento com os e-mails são a próxima
 > etapa de porte, e os endereços antigos passam ao app de uma vez, pelo
 > tradutor único ([`migracao-total.md`](migracao-total.md), §5 e §8.7).
+> Desde a etapa 0 (12/12/2026), o menu do app não aponta mais para a parte 2
+> no PHP: os itens só voltam com o porte dela.
 
 ### 19.6 O que fica
 

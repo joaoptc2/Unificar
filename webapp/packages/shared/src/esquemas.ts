@@ -51,17 +51,15 @@ export const OkResposta = z.object({ ok: z.literal(true) });
 
 export const ItemMenu = z.object({
   rotulo: z.string(),
-  /** Caminho dentro do app novo (relativo ao BASE_PATH), ex.: "/intranet/documentos". */
+  /**
+   * Caminho dentro do app novo (relativo ao BASE_PATH), ex.:
+   * "/intranet/documentos". Todo item aponta para uma tela do app: o que
+   * ainda não foi portado não entra no menu (docs/migracao-total.md, §6,
+   * item 2).
+   */
   rota: z.string(),
   icone: z.string(),
   chave: z.string(),
-  /**
-   * `rota` é uma URL absoluta do PHP (LEGACY_URL): item de um módulo migrado
-   * em parte, que continua no legado (ex.: o Dashboard e os Indicadores de
-   * Documentos, docs/porte-documentos.md §3.6). A tela abre com navegação
-   * normal, fora do roteador.
-   */
-  externo: z.boolean().optional(),
 });
 export type ItemMenu = z.infer<typeof ItemMenu>;
 
@@ -78,10 +76,11 @@ export const ModuloNoMenu = z.object({
   descricao: z.string(),
   /** Aparece na barra superior (modules.show_in_topbar). */
   noTopo: z.boolean(),
-  /** true quando o módulo já é servido pelo código novo. */
-  migrado: z.boolean(),
-  /** Rota no app novo (migrado) ou URL do PHP (ainda no legado). */
-  url: z.string(),
+  /**
+   * Menu lateral. Só vêm módulos definidos no app (defineModule), e a tela
+   * de cada um fica em /<slug>: módulo ainda não portado não aparece no
+   * topo, no menu nem no Início (docs/migracao-total.md, §6, item 2).
+   */
   menu: z.array(SecaoMenu),
 });
 export type ModuloNoMenu = z.infer<typeof ModuloNoMenu>;
@@ -126,8 +125,6 @@ export const MeResposta = z.object({
    */
   permissoes: z.record(z.string(), z.array(z.string())),
   marca: Marca,
-  /** URL base do PHP, para os módulos que ainda vivem lá. */
-  legadoUrl: z.string(),
   /** Link do Moodle no topo (moodle.enabled + moodle.link_label do PHP). */
   moodle: z.object({ url: z.string(), rotulo: z.string() }).nullable(),
 });

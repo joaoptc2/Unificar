@@ -31,7 +31,12 @@ const EsquemaAmbiente = z
       .default('/app'),
     /** Nome de reserva da marca, como app.name no config.php. */
     APP_NAME: z.string().min(1).default('Portal Corporativo'),
-    /** Onde mora o PHP, para os módulos ainda não migrados (links do menu). */
+    /**
+     * Onde o Nginx serve os arquivos gravados (uploads/layouts, uploads/intranet):
+     * as imagens dos layouts no papel e a CSP. Nenhum link de tela aponta para
+     * o PHP; na limpeza depois da virada vira UPLOADS_URL
+     * (docs/migracao-total.md, §6, item 19).
+     */
     LEGACY_URL: z.string().default('/'),
 
     DB_HOST: z.string().default('localhost'),
@@ -97,6 +102,58 @@ const EsquemaAmbiente = z
      * PDF sai sem logo e sem fundo.
      */
     UPLOADS_DIR: z.string().optional(),
+    /**
+     * STORAGE_PATH do PHP: a raiz PRIVADA dos arquivos (<STORAGE_DIR>/uploads,
+     * os tokens storage/uploads/... do RH). Vazio = sem raiz privada
+     * (docs/porte-nucleo.md §3.3 e §3.6).
+     */
+    STORAGE_DIR: z.string().default(''),
+
+    // Serviços do núcleo — docs/porte-nucleo.md §3.6.
+    /**
+     * O valor EXATO da app.key do config.php: a chave das senhas guardadas
+     * (mail.pass, mail.inbox.password, ia.chave; NC29). Vazio → as senhas
+     * cifradas ficam ilegíveis e a fila de e-mail fica retida.
+     */
+    APP_KEY: z.string().default(''),
+    /**
+     * A camada "arquivo" da configuração de e-mail (o bloco mail do
+     * config.php; NC17): vale para a chave que settings não tem. Vazio =
+     * ausente (herda o padrão de fábrica). MAIL_ENCRYPTION aceita tls, ssl ou
+     * nenhuma; MAIL_PASS só no webapp.env do servidor, nunca em modelo.
+     */
+    MAIL_ENABLED: z.string().optional(),
+    MAIL_HOST: z.string().optional(),
+    MAIL_PORT: z.string().optional(),
+    MAIL_ENCRYPTION: z.enum(['', 'tls', 'ssl', 'nenhuma']).optional(),
+    MAIL_USER: z.string().optional(),
+    MAIL_PASS: z.string().optional(),
+    MAIL_FROM: z.string().optional(),
+    MAIL_FROM_NAME: z.string().optional(),
+    MAIL_REPLY_TO: z.string().optional(),
+    MAIL_EHLO: z.string().optional(),
+    MAIL_TIMEOUT: z.string().optional(),
+    /** mail.lock do config.php: com 1, settings é ignorado e só a camada arquivo vale. */
+    MAIL_LOCK: booleano.default(false),
+    /**
+     * Arquivo que o backup do dia escreve ao terminar bem
+     * ({"fim":"AAAA-MM-DD hh:mm:ss","snapshot":"<hex>"}; §4.2). Vazio = a
+     * limpeza não apaga (só simula e registra "recusada").
+     */
+    BACKUP_COMPROVANTE: z.string().default(''),
+    /** A limpeza exige o comprovante do backup do dia? 0 só em desenvolvimento e testes. */
+    LIMPEZA_EXIGE_BACKUP: booleano.default(true),
+    /** Pasta dos pacotes do backup interno (o alvo backup_tmp olha <BACKUP_DIR>/tmp); vazio = alvo pulado. */
+    BACKUP_DIR: z.string().default(''),
+    /** Pastas do alvo `logs` da limpeza, separadas por ':' (XN13); vazio = alvo pulado. */
+    LIMPEZA_LOGS_DIRS: z.string().default(''),
+    /** Mensagens por rodada da tarefa fila-email (1..1000). */
+    TAREFAS_FILA_LIMITE: z.coerce.number().int().min(1).max(1000).default(300),
+    /** Versão publicada (o id curto do commit), gravada no registro de execução das tarefas. */
+    UNIFICAR_VERSAO: z
+      .string()
+      .regex(/^[0-9a-zA-Z._-]{0,40}$/)
+      .default(''),
 
     // PDF gerado no servidor (Chromium headless) — docs/piloto-intranet.md, §5.
     /** Executável do Chromium; vazio = o do playwright-core (PLAYWRIGHT_BROWSERS_PATH). */
@@ -226,6 +283,13 @@ const EsquemaAmbiente = z
         code: 'custom',
         path: ['SESSION_MAX_SECONDS'],
         message: 'o teto absoluto não pode ser menor que a inatividade',
+      });
+    }
+    if (v.NODE_ENV === 'production' && !v.LIMPEZA_EXIGE_BACKUP) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LIMPEZA_EXIGE_BACKUP'],
+        message: 'em produção a limpeza só apaga com o comprovante do backup do dia',
       });
     }
     if (v.NODE_ENV === 'production' && v.PDF_SEM_SANDBOX) {

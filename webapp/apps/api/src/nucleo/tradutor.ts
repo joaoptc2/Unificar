@@ -1,0 +1,257 @@
+/**
+ * Tradutor de endereços antigos (docs/porte-nucleo.md NC60–NC64; plano da
+ * migração total §4.7): recebe a query de um `index.php?...` do PHP — de um
+ * link gravado em notifications.link ou, no dia da virada, de um endereço
+ * pedido ao servidor (etapa 11) — e devolve o caminho da tela equivalente no
+ * app, SEMPRE relativo ao próprio domínio e dentro do BASE_PATH.
+ *
+ * Uma função só, sem banco: o sino e a tela geral traduzem na hora de
+ * mostrar (o link continua gravado no formato antigo durante o prazo de
+ * retorno, para o PHP de retorno entender), e a rota pública da etapa 11 usa
+ * a mesma. Cada módulo registra o seu mapa pelo `enderecosAntigos` do
+ * defineModule; aqui moram só o do núcleo (início, notificações, auditoria
+ * e o cadastro de layouts, que é do núcleo).
+ *
+ * Nada que não tenha rota interna vira destino: módulo ainda não portado,
+ * link de outro host, parâmetro inválido → null (a tela fica onde está). O
+ * caminho sai conferido pelo contrato CaminhoInterno: nunca `//`, esquema,
+ * barra invertida ou espaço, mesmo que um mapa de módulo erre.
+ */
+import { Nucleo, inteiroPhp } from '@unificar/shared';
+import type { ModuloDefinido } from './modulos';
+
+/**
+ * Os parâmetros de um index.php?... como o PHP os enxerga em $_GET
+ * (parse_str): o último valor de um nome repetido vence; `nome[]` vira lista
+ * (aqui: não é texto, e quem pede o texto recebe undefined).
+ */
+export interface ConsultaAntiga {
+  /** $_GET[nome] quando é texto; undefined quando ausente ou lista. */
+  texto(nome: string): string | undefined;
+}
+
+/** O destino que um mapa de módulo devolve: caminho relativo ao BASE_PATH. */
+export interface DestinoNoModulo {
+  /** Começa por '/', sem o BASE_PATH (ex.: '/documentos/12'). */
+  caminho: string;
+  /** Parâmetros da query, na ordem; valores vazios ficam de fora. */
+  consulta?: ReadonlyArray<readonly [string, string]>;
+  /** Falso quando caiu na página inicial do módulo por não haver tela equivalente. */
+  exato: boolean;
+}
+
+/**
+ * Mapa de um módulo. `via` = 'modulo' para `index.php?m=<slug>&...` e
+ * 'admin' para `index.php?m=admin&a=module&slug=<slug>&...` (o painel de
+ * configuração do módulo na Administração do PHP).
+ */
+export type MapaEnderecosAntigos = (q: ConsultaAntiga, via: 'modulo' | 'admin') => DestinoNoModulo | null;
+
+// ---------------------------------------------------------------------------
+// Decodificação como o PHP (php_default_treat_data + php_url_decode)
+// ---------------------------------------------------------------------------
+
+const decodificadorUtf8 = new TextDecoder('utf-8');
+
+/** urldecode() do PHP: '+' vira espaço; %XX vira o byte; % solto fica como está. */
+export function urldecodePhp(texto: string): string {
+  const bytes: number[] = [];
+  const cru = new TextEncoder().encode(texto);
+  for (let i = 0; i < cru.length; i++) {
+    const b = cru[i]!;
+    if (b === 0x2b) {
+      bytes.push(0x20);
+    } else if (b === 0x25 && i + 2 < cru.length && ehHex(cru[i + 1]) && ehHex(cru[i + 2])) {
+      bytes.push(parseInt(String.fromCharCode(cru[i + 1]!, cru[i + 2]!), 16));
+      i += 2;
+    } else {
+      bytes.push(b);
+    }
+  }
+  return decodificadorUtf8.decode(new Uint8Array(bytes));
+}
+
+function ehHex(b: number | undefined): boolean {
+  return (
+    b !== undefined && ((b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x46) || (b >= 0x61 && b <= 0x66))
+  );
+}
+
+/**
+ * parse_str() da query (sem o '?' e sem o fragmento): pares separados por
+ * '&', nome e valor decodificados; espaço e ponto no nome viram '_' (até o
+ * primeiro '['), como o PHP faz ao registrar a variável; nome com '[' vira
+ * lista.
+ */
+export function lerConsultaPhp(query: string): ConsultaAntiga {
+  const valores = new Map<string, string | null>();
+  for (const par of query.split('&')) {
+    if (par === '') continue;
+    const i = par.indexOf('=');
+    let nome = urldecodePhp(i >= 0 ? par.slice(0, i) : par).replace(/^ +/, '');
+    const valor = i >= 0 ? urldecodePhp(par.slice(i + 1)) : '';
+    const colchete = nome.indexOf('[');
+    const base = (colchete >= 0 ? nome.slice(0, colchete) : nome).replace(/[ .]/g, '_');
+    if (base === '' || base.includes('\0')) continue;
+    if (colchete >= 0 && nome.indexOf(']', colchete) > colchete) {
+      valores.set(base, null);
+      continue;
+    }
+    nome = colchete >= 0 ? base + nome.slice(colchete).replace(/\[/, '_') : base;
+    valores.set(nome, valor);
+  }
+  return {
+    texto: (nome) => {
+      const v = valores.get(nome);
+      return typeof v === 'string' ? v : undefined;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Leitura de números como o PHP
+// ---------------------------------------------------------------------------
+
+/**
+ * filter_var($v, FILTER_VALIDATE_INT) (o sanitize_int dos Documentos):
+ * espaços das pontas ignorados, sinal opcional, sem zero à esquerda; fora
+ * disso → null. Só os positivos interessam a um endereço de tela.
+ */
+export function inteiroValidoPhp(v: string | undefined): number | null {
+  if (v === undefined) return null;
+  const t = v.replace(/^[ \t\r\n\v\0]+|[ \t\r\n\v\0]+$/g, '');
+  if (!/^[+-]?(?:0|[1-9]\d*)$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** (int) $v do PHP, só os positivos (o (int) $_GET['id'] da Intranet e do núcleo). */
+export function inteiroPositivoPhp(v: string | undefined): number | null {
+  if (v === undefined) return null;
+  const n = inteiroPhp(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** !empty($_GET[x]) do PHP para um texto: nem vazio, nem "0". */
+export function naoVazioPhp(v: string | undefined): boolean {
+  return v !== undefined && v !== '' && v !== '0';
+}
+
+// ---------------------------------------------------------------------------
+// Núcleo (NC63) e o cadastro de layouts (NC62, a parte m=admin)
+// ---------------------------------------------------------------------------
+
+function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'modulo' {
+  if (m === '') return { caminho: '/', exato: true };
+  if (m === 'auth') {
+    const a = (q.texto('a') ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
+    // Abrir é uma ação (marca como lida): sem equivalente exato (XN1).
+    if (a === 'notification_open') return { caminho: '/notificacoes', exato: false };
+    return null;
+  }
+  if (m === 'admin') {
+    const a = (q.texto('a') ?? 'index').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (a === 'audit') {
+      const modulo = (q.texto('module') ?? '').trim();
+      return { caminho: '/admin/auditoria', consulta: [['modulo', modulo]], exato: true };
+    }
+    if (a === 'layouts') return { caminho: '/admin/layouts', exato: true };
+    if (a === 'layout_form') {
+      const id = inteiroPositivoPhp(q.texto('id'));
+      return { caminho: id ? `/admin/layouts/${id}` : '/admin/layouts/novo', exato: true };
+    }
+    if (a === 'layout_preview') {
+      const id = inteiroPositivoPhp(q.texto('id'));
+      return id ? { caminho: `/admin/layouts/${id}/previa`, exato: true } : null;
+    }
+    if (a === 'module') return 'modulo';
+    return null;
+  }
+  return 'modulo';
+}
+
+// ---------------------------------------------------------------------------
+// Montagem e conferência da saída (NC64)
+// ---------------------------------------------------------------------------
+
+function montar(basePath: string, d: DestinoNoModulo): Nucleo.DestinoTraduzido | null {
+  if (!d.caminho.startsWith('/') || d.caminho.startsWith('//')) return null;
+  const consulta = (d.consulta ?? [])
+    .filter(([, v]) => v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+  const caminho = `${basePath}${d.caminho === '/' ? '/' : d.caminho}${consulta ? `?${consulta}` : ''}`;
+  const conferido = Nucleo.DestinoTraduzido.safeParse({ caminho, exato: d.exato });
+  if (!conferido.success || !conferido.data.caminho.startsWith(`${basePath}/`)) return null;
+  return conferido.data;
+}
+
+export interface OpcoesTradutor {
+  /** O BASE_PATH do app (ex.: '/app'). */
+  basePath: string;
+  /** Os módulos definidos no app: só eles têm mapa. */
+  modulos: readonly ModuloDefinido[];
+}
+
+/**
+ * A query de um index.php?... (sem o '?' e sem o fragmento) → o destino no
+ * app, ou null quando não há rota interna.
+ */
+export function traduzirEnderecoAntigo(
+  query: string,
+  opcoes: OpcoesTradutor,
+): Nucleo.DestinoTraduzido | null {
+  const q = lerConsultaPhp(query);
+  // index.php: o MODULE_SLUG sai de $_GET['m'] com as mesmas regras do PHP
+  // (minúsculas, só [a-z0-9_-]); ausente = o portal.
+  const m = (q.texto('m') ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const nucleo = mapaDoNucleo(q, m);
+  if (nucleo === null) return null;
+  if (nucleo !== 'modulo') return montar(opcoes.basePath, nucleo);
+
+  const via = m === 'admin' ? 'admin' : 'modulo';
+  const slug = via === 'admin' ? (q.texto('slug') ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '') : m;
+  const modulo = opcoes.modulos.find((x) => x.slug === slug);
+  if (!modulo?.enderecosAntigos) return null;
+  const d = modulo.enderecosAntigos(q, via);
+  return d ? montar(opcoes.basePath, d) : null;
+}
+
+export interface OpcoesDoLink extends OpcoesTradutor {
+  /** O APP_URL: um link absoluto só é nosso se for deste host. */
+  appUrl: string;
+}
+
+/**
+ * O destino de um link gravado em notifications.link (NC16): relativo
+ * (`index.php?...`, `/index.php?...`) ou absoluto do mesmo host
+ * (`http(s)://<host>[/<pasta>]/index.php?...`), com ou sem fragmento. Link de
+ * outro host, sem `index.php` ou vazio → null.
+ */
+export function destinoDoLink(link: string | null, opcoes: OpcoesDoLink): Nucleo.DestinoTraduzido | null {
+  const bruto = (link ?? '').trim();
+  if (bruto === '' || /[\s\\]/.test(bruto)) return null;
+  const semFragmento = bruto.split('#', 1)[0]!;
+  let resto: string;
+  if (/^https?:\/\//i.test(semFragmento)) {
+    let url: URL;
+    let nosso: URL;
+    try {
+      url = new URL(semFragmento);
+      nosso = new URL(opcoes.appUrl);
+    } catch {
+      return null;
+    }
+    if (url.hostname.toLowerCase() !== nosso.hostname.toLowerCase() || url.username || url.password) {
+      return null;
+    }
+    if (!/(?:^|\/)index\.php$/.test(url.pathname)) return null;
+    resto = url.search.replace(/^\?/, '');
+  } else {
+    const m = /^\/?index\.php(?:\?(.*))?$/.exec(semFragmento);
+    if (!m) return null;
+    resto = m[1] ?? '';
+  }
+  return traduzirEnderecoAntigo(resto, opcoes);
+}

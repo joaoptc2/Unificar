@@ -1,7 +1,8 @@
 /**
  * Sessões em Redis, com store próprio (sem @fastify/session): o formato do
- * registro é um contrato — na F1 o PHP poderá lê-lo (ver docs/arquitetura.md,
- * "ponte de sessão") — e precisa ficar sob nosso controle.
+ * registro é o da sessão do app e precisa ficar sob nosso controle. Nenhum
+ * outro sistema o lê (no dia da virada cada pessoa entra de novo, uma vez:
+ * docs/migracao-total.md, §6, itens 1 e 7).
  *
  * Chaves (todas sob o REDIS_PREFIX da instalação):
  *   sess:<h>              hash { dados: JSON da sessão, atividade: ms do último
@@ -48,10 +49,9 @@ export interface DadosSessao {
   criadaEm: number;
   ultimaAtividade: number;
   /**
-   * Setor em foco dos Documentos ($_SESSION['doc_sector_id'] do PHP; 0 ou
+   * Setor em foco dos Documentos (o $_SESSION['doc_sector_id'] do PHP; 0 ou
    * ausente = todos). Revalidado a cada pedido do módulo
-   * (modulos/documentos/escopo.ts); independente do foco do PHP até a ponte
-   * de sessão (porte-documentos.md, X1).
+   * (modulos/documentos/escopo.ts).
    */
   setorDocumentos?: number;
 }
@@ -132,8 +132,12 @@ export class ArmazemSessoes {
    * existe, está malformado ou passou da inatividade ou do teto absoluto.
    * As duas expirações são conferidas aqui, e não só pelo TTL do Redis, para
    * que valham também com o relógio dos testes.
+   *
+   * `renovar: false` lê sem marcar a atividade nem renovar o TTL (XN3 de
+   * docs/porte-nucleo.md): o sino pergunta sozinho a cada poucos segundos, e
+   * uma aba esquecida num computador de setor não pode manter a sessão viva.
    */
-  async ler(id: string | undefined): Promise<DadosSessao | null> {
+  async ler(id: string | undefined, opcoes: { renovar?: boolean } = {}): Promise<DadosSessao | null> {
     if (!id || !FORMATO_ID.test(id)) return null;
     const h = this.hash(id);
     const bruto = await this.redis.hgetall(`sess:${h}`);
@@ -157,6 +161,7 @@ export class ArmazemSessoes {
       await this.apagarPorHash(h, s.userId);
       return null;
     }
+    if (opcoes.renovar === false) return s;
     s.ultimaAtividade = agora;
     await this.redis.eval(
       SCRIPT_ATUALIZAR_SE_EXISTIR,

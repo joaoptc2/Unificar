@@ -1,0 +1,1486 @@
+# Porte dos serviços do núcleo — etapas 0 e 1 da migração total (especificação)
+
+Este documento é a especificação das **etapas 0 e 1** do plano da migração
+total ([`migracao-total.md`](migracao-total.md), §4, §5 e §6): tirar do app o
+que só servia à convivência com o PHP (etapa 0) e portar os **serviços do
+núcleo** de que todos os módulos que faltam dependem (etapa 1):
+notificações e sino, arquivos (envio e download), tarefas agendadas, e-mail e
+fila, tela de auditoria e o tradutor de endereços antigos.
+
+Etapas desta frente, como nos portes anteriores: **especificar** (este
+documento, os contratos Zod em `packages/shared/src/nucleo/`, o schema
+Drizzle e as dependências), construir (API, tarefas, telas), revisar,
+verificar e fechar. Nada é publicado em produção antes do dia da virada (o
+deploy prepara, não liga).
+
+Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md)):
+
+- **NC**_n_ é um **requisito**: um comportamento observável do PHP atual que
+  o porte reproduz, com a origem em `arquivo:linha`. Caminhos a partir da
+  raiz do repositório; `N/` quer dizer `core/src/` (ex.: `N/Mailer.php`). As
+  linhas são as do PHP em `HEAD` (commit `8c3c5f3`, 12/12/2026).
+- **XN**_n_ é uma **divergência deliberada** (§5): só por segurança, LGPD ou
+  impossibilidade técnica, cada uma justificada.
+- **PDN**_n_ é um **defeito do PHP achado neste porte** (§6), com a
+  reprodução. Pela regra da migração total (plano, §2, itens 3 e 4), o
+  defeito é corrigido **só no app novo**; o PHP só recebe o que for urgente
+  de segurança, LGPD ou perda de dado.
+- Textos entre aspas são exatos (acentos, pontuação, travessões).
+- "Gesto": o que a pessoa faz na tela. Os diferenciais comparam o mesmo
+  gesto nos dois lados, não só o mesmo dado.
+
+---
+
+## Sumário
+
+1. [Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Decisões desta etapa](#4-decisões-desta-etapa)
+5. [Divergências deliberadas](#5-divergências-deliberadas)
+6. [Defeitos do PHP achados](#6-defeitos-do-php-achados)
+7. [Testes](#7-testes)
+8. [Contratos Zod](#8-contratos-zod)
+9. [Schema Drizzle](#9-schema-drizzle)
+10. [Dependências](#10-dependências)
+11. [Pendências e encaixes para as próximas etapas](#11-pendências-e-encaixes-para-as-próximas-etapas)
+12. [Estado no servidor (etapa API)](#12-estado-no-servidor-etapa-api)
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                                          | Linhas | Papel                                                                       |
+| ---------------------------------------------------------------- | -----: | --------------------------------------------------------------------------- |
+| `N/Notifications.php`                                            |    118 | gravação, contagem, últimas, feed, intervalos do sino, marcar lida          |
+| `core/controllers/auth.php` (334–404, 776–814)                   |    109 | rotas do sino, contagem, feed, marcar, abrir e a tela geral                 |
+| `core/views/layout.php` (102–129)                                |     28 | o sino no topo (contador e lista renderizados no servidor)                  |
+| `N/Layout.php` (107)                                             |      1 | contador de não lidas do topo                                               |
+| `assets/core/app.js` (57–248)                                    |    192 | o poller do sino, a lista, os avisos de canto, os ouvintes dos módulos      |
+| `N/Mailer.php`                                                   |    554 | envio SMTP, códigos de erro, mensagem MIME, versão em texto                 |
+| `N/MailerException.php`                                          |     29 | exceção com código, etapas e transcrição                                    |
+| `N/MailConfig.php`                                               |    288 | configuração efetiva (settings × config.php), validação de endereço         |
+| `N/MailSecret.php`                                               |    108 | cifra das senhas guardadas (AES-256-GCM, `v1:`)                             |
+| `N/MailTemplate.php`                                             |    255 | casca visual única dos e-mails                                              |
+| `N/MailQueue.php`                                                |    250 | fila `mail_queue`: enfileirar, reservar, enviar, reter, estatística         |
+| `N/Audit.php`                                                    |     65 | gravação da auditoria e o IP                                                |
+| `core/controllers/admin.php` (29–52, 74, 241–311, 1396–1700)     |   ~360 | acesso, atividade recente, tela de auditoria, limpeza, fila                 |
+| `N/Cleanup.php`                                                  |    341 | limpeza: 9 alvos, prazos, pisos, lotes, simulação                           |
+| `N/Backup.php` (44–109, 225–380, 1950–2010)                      |   ~260 | pasta de backup, limpeza do `tmp/`, agendamento (o que a limpeza usa)       |
+| `cron.php`                                                       |    337 | ordem do núcleo, travas, marcas, subprocessos dos módulos                   |
+| `N/Settings.php`                                                 |     65 | leitura e gravação de `settings` (valor nulo = ausente)                     |
+| `N/Tokens.php`                                                   |    349 | cor, número, contraste e herança (a casca usa)                              |
+| `N/Branding.php` (120–311)                                       |   ~190 | nome, logo, primária e a sobreposição por unidade                           |
+| `core/helpers.php` (15–57)                                       |     43 | `core_url`, `core_module_url`, `core_redirect`                              |
+| `core/bootstrap.php` (111–118, 263–290, 359–376)                 |    ~50 | raízes, `STORAGE_PATH`, `BASE_URL` na web e na linha de comando             |
+| `modules/rh/app/helpers/Upload.php`                              |    341 | envio do RH: tetos, MIME, nome, raízes pública e privada, tokens            |
+| `modules/rh/app/controllers/DownloadController.php`              |    154 | download autenticado por tipo, com permissão por tipo                       |
+| `modules/chat/app/helpers/Upload.php` e `config/app.php` (12–37) |    181 | envio do chat: 10 MB, MIME × extensão, imagem decodificável                 |
+| `modules/manutencao/config.php` (27–29, 309–375, 455–485)        |   ~100 | envio da manutenção e o aviso aos gestores                                  |
+| Escritores de `notifications` nos módulos (lista em NC16)        |      — | formatos de link que o tradutor precisa entender                            |
+| `modules/rh/app/models/Complaint.php` (150–213)                  |     64 | notificações do canal de denúncias (hora truncada)                          |
+| `sql/schema.sql` e migrações 003 e 010                           |      — | `mail_queue`, `mail_tests`, `password_resets`, `notifications`, `audit_log` |
+
+Lidos também, por serem chamados ou por darem o formato: `N/Auth.php`
+(`requireGlobalAdmin`, as ações que auditam), `index.php` (quando
+`MODULE_SLUG` existe), `N/BackupRestore.php` (1280–1300: o código
+`RESTAURACAO` que a restauração grava na fila), `config/config.example.php`
+(bloco `mail`, `app.key`), `deploy/vps/systemd/unificar-cron.*` e
+`unificar-backup.*`, `deploy/vps/backup.sh` (o backup externo diário) e o
+que o app novo já tem: `nucleo/auditoria.ts`, `nucleo/marca.ts`,
+`nucleo/modulos.ts` (contrato `jobs`), `modulos/documentos/arquivos.ts`,
+`rotasNotificacoes.ts` e `Sino.tsx` de Documentos.
+
+### 1.2 O que fica para as etapas seguintes (deixar o encaixe)
+
+- **Telas de administração do e-mail** (configurar, testar, diagnosticar,
+  fila, caixa de entrada IMAP; `admin_mail.php`, `MailTester`,
+  `MailDiagnostics`, `MailInbox`): etapa 3. Esta etapa entrega o que elas vão
+  usar: a configuração efetiva (NC17–NC19), o envio instrumentado com etapas e
+  transcrição (NC20–NC26), a cifra (NC29) e a fila com estatística (NC30–NC33).
+- **Backup** (decisão N7, plano §10 item 5): etapa 3. A limpeza desta etapa
+  confere o backup do dia pelo comprovante do backup externo (§4.2) e o alvo
+  `backup_tmp` lê a pasta configurada (NC45).
+- **Rotinas dos módulos**: Documentos na etapa 2 (DOC9), RH na etapa 6,
+  Manutenção na etapa 7. Esta etapa entrega o comando, o registro pelo `jobs`
+  do `defineModule`, a trava, o executor único e o registro de execução (§3.4).
+- **Rota pública `/index.php`** do tradutor: etapa 11. Esta etapa entrega a
+  função única e o seu uso no sino.
+- **Configurações** (Administração > Configurações: intervalos do sino, prazos
+  da limpeza, "Executar agora"): etapa 3. As chaves de `settings` e as regras
+  de leitura estão aqui (NC6, NC39–NC42).
+
+### 1.3 Etapa 0: o que sai do código
+
+Do plano, §6 itens 1, 2, 3 e 8 (os testes de interoperação ficam até a
+virada, item 10). Inventário levantado no código em 12/12/2026:
+
+| Item (plano §6)                   | Onde                                                                                                                                                                                                                                                                                                                                                                                                              | O que muda                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Ponte de sessão                | `apps/api/src/nucleo/sessao.ts` (cabeçalho, campo `setorDocumentos`), `modulos/documentos/escopo.ts` (cabeçalho)                                                                                                                                                                                                                                                                                                  | Saem as menções à ponte e o "até a ponte"; o registro deixa de ser contrato externo (fica só por ser a sessão do app)                                                                                                                                                                                                                    |
+| 2. Menu e telas que apontam o PHP | `nucleo/modulos.ts` (`comLegado`, `legadoUrl`, `migrado`, `url` do PHP), `modulos/documentos/modulo.ts` (`noPhp`, itens `externo`), `rotas/conta.ts` (`legadoUrl`), `shared/src/esquemas.ts` (`ItemMenu.externo`, `ModuloNoMenu.migrado`/`url`), `web/src/menus.ts` (links da Administração do PHP), `Shell.tsx`, `Inicio.tsx`, `documentos/comum.tsx`, `NaoEncontrada.tsx` ("ainda não foi migrado"), e2e DOC-01 | O menu, o topo e o Início mostram só módulos definidos no app; módulo sem `defineModule` não aparece; Documentos fica só com os itens da parte 1 (Dashboard, Indicadores e Planos de Ação saem até a etapa 2); a Administração do app mostra só as telas que existem no app; a página de não encontrado diz só que o endereço não existe |
+| 3. "A parte 2 não quebra"         | comentários em `web/src/main.tsx` e `documentos/comum.tsx` (X16)                                                                                                                                                                                                                                                                                                                                                  | Saem as referências à parte 2 continuar no PHP; o X16 continua (a entrada `/documentos` leva aos controlados até a etapa 2 portar o Dashboard)                                                                                                                                                                                           |
+| 8. Divergência X1                 | `nucleo/sessao.ts`, `documentos/escopo.ts`, `rotasNotificacoes.ts`, `rotasConfiguracao.ts`, `web/.../SeletorDeSetor.tsx`                                                                                                                                                                                                                                                                                          | O código do setor em foco fica; saem a divergência e os comentários                                                                                                                                                                                                                                                                      |
+| Descrição do workspace            | `webapp/package.json` ("convivendo com o PHP pelo padrão strangler")                                                                                                                                                                                                                                                                                                                                              | Vira a da migração total                                                                                                                                                                                                                                                                                                                 |
+
+Fica (plano §6, "manter até a virada"): `LEGACY_URL` nas imagens dos layouts e
+na CSP (item 19), o catálogo gerado dos `module.php` (item 20), os
+diferenciais e os testes de interoperação existentes (itens 10, 21 e 22).
+
+> **Feito em 12/12/2026 (construção da etapa 0).** O que mudou e as decisões:
+>
+> - **Contrato do `/me`** (`shared/src/esquemas.ts`): `ModuloNoMenu` sem
+>   `migrado` e sem `url` (a tela de cada módulo é `/<slug>`), `ItemMenu` sem
+>   `externo`, `MeResposta` sem `legadoUrl`. Mudar o contrato quebra a
+>   compilação de quem dependia dos campos: foi o que achou todos os pontos.
+> - **Registro de módulos** (`nucleo/modulos.ts`): `modulosDoUsuario` recebe
+>   `definidos` e só põe no menu os módulos com `defineModule`, na ordem e com
+>   os rótulos da tabela `modules`, para quem tem ao menos uma permissão. As
+>   **permissões e os desativados continuam calculados para o catálogo
+>   inteiro**: servem só para esconder, e há regras que olham outros módulos
+>   (`podeLayouts` aceita `layouts.*` de qualquer módulo que declare o
+>   recurso; a porta de cada módulo confere "desativado" antes de "sem
+>   acesso"). O `NOME_POR_PESSOA` do "Meu espaço" fica pronto para quando o
+>   módulo entrar (um teste de integração o exercita com um "Meu espaço" de
+>   teste).
+> - **Documentos** (`modulos/documentos/modulo.ts`): o menu é o do
+>   `module.php` sem Dashboard, Indicadores e Planos de Ação. O diferencial do
+>   menu compara com o closure do PHP filtrado dessas três chaves (e confere
+>   que o filtro não é vazio); o filtro sai do teste quando a etapa 2 devolver
+>   os itens, nas mesmas posições. Quem só tem permissões da parte 2 vê o
+>   módulo com o menu vazio (ou só com os layouts), e `/documentos` leva ao
+>   primeiro item ou responde "sem permissão" (o Dashboard, que o PHP
+>   abriria, ainda não existe no app).
+> - **Administração** (`web/src/menus.ts`): só "Padronização › Layouts de
+>   documentos" (quem pode ver layouts) e "Configuração dos módulos ›
+>   Documentos" (quem alcança uma aba do painel). A seção "Administração"
+>   (Visão geral e os itens do admin global) volta quando houver tela no app
+>   (auditoria nesta etapa 1; o resto na etapa 3), com os critérios do
+>   `admin_sidebar`.
+> - **Telas:** o Shell e o Início usam só `NavLink`/`Link` do roteador; a
+>   entrada de Documentos navega só para rotas do app; a página de não
+>   encontrado diz "O endereço não existe.".
+> - **Comentários:** saíram a ponte de sessão (`sessao.ts`, `escopo.ts`), a
+>   X1 (`sessao.ts`, `escopo.ts`, `SeletorDeSetor.tsx`) e "a parte 2 continua
+>   no PHP" (`main.tsx`, `comum.tsx`, `modulo.ts`, `modulos/index.ts`). O
+>   comentário do `LEGACY_URL` (`config.ts`, `.env.example`) diz o que ele
+>   ainda faz: as imagens dos layouts e a CSP.
+> - **Testes:** `integracao/acesso.test.ts` (o `/me` só com módulos do app,
+>   sem `index.php` nem `legado`; o nome por pessoa com um módulo de teste),
+>   `diferencial/documentos-regras.test.ts` (menu sem a parte 2), e2e DOC-01
+>   (menu sem a parte 2 e nenhum `href` com `index.php`), `layouts.spec.ts`
+>   (o menu da Administração) e `shell.spec.ts` (Início e topo só com Intranet
+>   e Documentos para o administrador global; `/rh` cai no não encontrado).
+>   Os testes de interoperação não foram tocados.
+
+---
+
+## 2. Requisitos
+
+### A. Notificações e sino
+
+- **NC1** Tabela única `notifications` (`sql/schema.sql`; `N/Notifications.php:8-19`):
+  `id`, `user_id` (obrigatório, FK em `users` com `ON DELETE CASCADE`),
+  `module` (até 40), `type` (até 60), `title` (até 190, obrigatório),
+  `message` (TEXT), `link` (até 255), `read_at` (nulo = não lida),
+  `created_at` (padrão `CURRENT_TIMESTAMP`). `Notifications::add` grava uma
+  linha por destinatário com `module` = o informado ou o `MODULE_SLUG` da
+  requisição; não audita nem loga.
+- **NC2** Limites: nenhum escritor do PHP confere o tamanho de `title` ou de
+  `link` antes do `INSERT`; com o `sql_mode` estrito do VPS, título acima de
+  190 caracteres derruba o pedido no meio de um laço de destinatários (os
+  anteriores já gravados). Ver XN17.
+- **NC3** Contagem de não lidas (`N/Notifications.php:21-31`): `user_id = ? AND read_at IS NULL`,
+  opcionalmente por `module`; o topo conta todas (`N/Layout.php:107`).
+- **NC4** Últimas N (`N/Notifications.php:34-44`): `ORDER BY created_at DESC, id DESC LIMIT max(1, N)`;
+  o sino usa 10, a tela geral 200 (`core/controllers/auth.php:779-782`).
+- **NC5** Feed do sino (`N/Notifications.php:67-108`; `core/controllers/auth.php:350-372`):
+  `since = max(0, (int) since)`; resposta com `count` (não lidas de todos os
+  módulos), `items` (as 10 últimas), `last_id` (o maior id entre os itens),
+  `novas` (itens com id > `since`, só quando `since` > 0) e `poll` (`ativo`,
+  `oculto`, em segundos); cada item só com `id`, `title`, `message` (`''`
+  quando nulo), `link` (`''` quando nulo), `module` (`''`), `type` (`''`),
+  `read` (booleano) e `created_at` em ISO-8601 com o fuso
+  (`2026-12-12T10:00:00-03:00`); `Cache-Control: no-store`; sem sessão, 401
+  com `{"erro":"sessao","count":0,"items":[],"novas":[]}`; a sessão é
+  fechada antes da consulta (o sino não segura a navegação).
+- **NC6** Intervalos do sino (`N/Notifications.php:52-58`): `settings`
+  `notifications.poll_active` (padrão 5) e `notifications.poll_idle` (padrão
+  20), lidos com `(int)`; aba visível presa em 2..120 s; escondida em 10..600
+  s, com 0 (ou texto) valendo o padrão 20. A tela de Configurações grava os
+  mesmos limites (`core/controllers/admin.php:1167-1168`).
+- **NC7** Marcar como lida (`N/Notifications.php:110-117`): com id,
+  `UPDATE ... SET read_at = NOW() WHERE user_id = ? AND id = ?` (regrava
+  `read_at` mesmo se já lida); sem id, todas as não lidas da pessoa. Pela
+  tela (`core/controllers/auth.php:374-385`): POST com CSRF, `id` > 0 marca
+  uma, senão todas; responde `{"ok":true,"count":<não lidas>}`; sem sessão ou
+  sem POST, 401 `{"ok":false}`.
+- **NC8** "Marcar todas como lidas" pelo link (`core/controllers/auth.php:387-391`):
+  GET, marca todas e volta ao `Referer` (ou `index.php`). Ver XN2.
+- **NC9** Abrir uma notificação (`core/controllers/auth.php:393-404`,
+  `core/helpers.php:50-57`): só a da própria pessoa; marca como lida (NC7) e,
+  com link, redireciona para ele — URL `http(s)://` como está, relativa
+  prefixada com `BASE_URL`; sem link ou id alheio, vai para a tela geral. Ver
+  XN1.
+- **NC10** Contagem em JSON (`core/controllers/auth.php:340-343`): `{"count":N}`
+  das não lidas; sem sessão, `{"count":0}`.
+- **NC11** Tela geral (`core/controllers/auth.php:776-814`): título
+  "Notificações" (ícone `bi-bell`), botão "Marcar todas como lidas" (ícone
+  `bi-check2-all`); as 200 últimas (NC4); cada uma com o selo do módulo (ou
+  "portal"), o título, a data `dd/mm/aaaa hh:mm` e a mensagem (se houver,
+  menor e esmaecida); não lida em negrito; cada uma abre por NC9; vazia,
+  "Nenhuma notificação."; sem menu lateral de módulo. Nem a tela geral nem o
+  sino removem notificações: remover existe só nas telas de módulo
+  (Documentos, `porte-documentos.md` D120; Manutenção), sempre restrito à
+  pessoa e ao módulo.
+- **NC12** Sino no topo (`core/views/layout.php:102-129`): ícone `bi-bell`
+  com `aria-label="Notificações"`; contador com as não lidas (acima de 99,
+  "99+"; escondido em 0); menu com o cabeçalho "Notificações" e o link
+  "marcar todas como lidas"; as 10 últimas (selo do módulo ou "portal",
+  título, data `dd/mm/aaaa hh:mm`; não lida em negrito, lida esmaecida); no
+  rodapé, "ver todas" (tela geral). Na primeira pintura (a do servidor,
+  `core/views/layout.php:116-123`) cada item aponta **direto** para o link
+  gravado (ou `#`), sem passar por NC9 — não marca como lida; a primeira
+  resposta do poller (NC13) troca os itens pelos de abrir. No app, todo item
+  abre por NC9 desde a primeira pintura (XN1).
+- **NC13** Poller do sino (`assets/core/app.js:74-205`): um só para o portal
+  (os módulos penduram seus contadores com `aoAtualizar`); intervalos de
+  partida 5 000 e 20 000 ms, trocados pelos do servidor
+  (`ativo = max(2000, poll.ativo·1000)`, `oculto = max(5000, poll.oculto·1000)`);
+  falha seguida afasta os pedidos (`min(base·2^falhas, 120 000)`, `falhas` ≤ 5;
+  zera no sucesso); nunca dois pedidos ao mesmo tempo; voltar à aba (visível)
+  ou ao foco busca na hora; clicar no sino busca antes de abrir; a lista é
+  redesenhada com o link de abrir (NC9) quando a notificação tem link e `#`
+  quando não tem, e o tempo relativo ("agora" abaixo de 60 s, "há N min"
+  abaixo de 1 h, "há N h" abaixo de 24 h, senão `dd/mm/aaaa`); lista vazia,
+  "Nenhuma notificação."; a primeira resposta da página não anuncia nada; as
+  seguintes anunciam até 3 itens com id maior que o maior já visto
+  (`ultimoId`, que passa a `max(ultimoId, last_id)`); os ouvintes recebem a
+  resposta com `novas` calculadas no navegador, e a falha de um não derruba
+  os outros; `atualizar()` força uma busca.
+- **NC14** Avisos de canto (`assets/core/app.js:208-248`): caixa com
+  `aria-live="polite"`; cada aviso com o título (ou "Notificação") e a
+  mensagem, se houver; com link, clicável (`role="link"`, `tabindex="0"`,
+  Enter) e abre por NC9; some em 8 s (300 ms de transição).
+- **NC15** Notificações do canal de denúncias (`modules/rh/app/models/Complaint.php:171-213`):
+  para quem tem `rh:complaints.view` (`Perms::usersWith`), módulo `rh`, link
+  `index.php?m=rh&page=complaints&action=show&id=<id>`; "Nova denúncia
+  <protocolo>" / "Categoria: <rótulo>. Abra para apurar." (tipo `warning`) e
+  "Nova mensagem na denúncia <protocolo>" / "O denunciante respondeu." (tipo
+  `info`); a hora é truncada para `hh:00:00` por um `UPDATE` feito logo depois
+  (título igual, `created_at` no último minuto). Nada de quem denunciou entra
+  na notificação. No PHP, o sino as conta e as anuncia em segundos (NC5,
+  NC13). Ver XN4 e XN16.
+- **NC16** Formatos de link gravados hoje (o que o tradutor precisa
+  entender; levantado nos escritores):
+
+  | Origem                                                                                                                                                      | Formato gravado                                                                                                                                  |
+  | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | Documentos, rotina de vencimento (`modules/documentos/cron/check_expiring.php:52-54`)                                                                       | relativo, com `http_build_query`: `index.php?m=documentos&url=documents%2Fview&id=N` (a barra codificada)                                        |
+  | RH, rotinas e telas (`check_expirations.php:80,104,139`, `check_birthdays.php:48`, `check_vaccines.php:50,55`, controladores e modelos)                     | relativo: `index.php?m=rh&page=...[&action=...][&id=N][#aba]`, inclusive com fragmento (`#tabVacinas`, `#ferias`)                                |
+  | Canal de denúncias (NC15)                                                                                                                                   | relativo: `index.php?m=rh&page=complaints&action=show&id=N`                                                                                      |
+  | Manutenção, rotina (`modules/manutencao/cron/run.php:200`) e telas (`url()` do módulo)                                                                      | relativo `index.php?m=manutencao&page=...`                                                                                                       |
+  | Meu espaço (`modules/meu/pages/solicitacoes.php:62,110`, `formulario.php:81`) e Planejamento (`modules/planejamento/pages/api.php:218,379,444`, `plan_url`) | **absoluto**, pelo `core_module_url`: `<BASE_URL>/index.php?m=...` com o `BASE_URL` detectado do `Host` do pedido (`core/bootstrap.php:361-376`) |
+  | Chat (`modules/chat/app/helpers/Notification.php:53-62`)                                                                                                    | relativo; `index.php?...` sem `m=` ganha `m=chat&`                                                                                               |
+
+### B. E-mail: configuração e envio
+
+- **NC17** Configuração efetiva (`N/MailConfig.php:30-118`): campos e padrões
+  de fábrica `enabled` "0", `host` "", `port` "587", `encryption` "tls"
+  (`tls`, `ssl` ou `''`), `user` "", `from` "", `from_name` "", `reply_to`
+  "", `ehlo` "", `timeout` "15", `fallback_mail` "auto". Três estados por
+  chave em `settings` (`mail.<campo>`): **ausente** (ou valor nulo:
+  `N/Settings.php:22`) herda do bloco `mail` do `config/config.php` (booleano
+  vira "1"/"0") e depois do padrão; **vazio** é vazio deliberado; **valor**
+  sobrescreve. Com `mail.lock = true` no arquivo, `settings` é ignorado. A
+  senha (`mail.pass`) segue a mesma regra, decifrada por NC29
+  (`N/MailConfig.php:196-205`).
+- **NC18** Derivados (`N/MailConfig.php:130-182`, `N/Mailer.php:155-156,402-417`):
+  porta fora de 1..65535 vale 587; remetente = o configurado, senão
+  `mail.from` do arquivo, senão `nao-responda@localhost`; nome do remetente =
+  o configurado, senão o nome da organização (`Branding::name()`: `brand.name`
+  → `org_name` → `app.name` → "Portal Corporativo", `N/Branding.php:287-299`);
+  EHLO = o configurado, senão o nome da máquina se tiver ponto, senão
+  `localhost.localdomain`; tempo limite preso em 3..60 (0 ou texto = 15);
+  `fallback_mail` `1` sempre, `0` nunca, `auto` só sem `host`.
+- **NC19** Endereço e higiene (`N/MailConfig.php:253-287`): endereço válido =
+  não vazio, até 254 caracteres, sem CR, LF ou NUL, e aceito pelo
+  `FILTER_VALIDATE_EMAIL`; `clean()` tira CR, LF e NUL e apara; `redact()`
+  troca por `••••••` a senha, o base64 da senha e o base64 do usuário (só
+  segredos com 3 ou mais caracteres) em qualquer texto mostrado ou gravado.
+- **NC20** Fluxo do envio (`N/Mailer.php:67-144`): aplica a casca (NC27) a
+  menos que o envio seja "cru"; destino inválido → `ENDERECO_INVALIDO`
+  "Endereço de destino inválido."; remetente inválido → `ENDERECO_INVALIDO`
+  "Endereço do remetente inválido: <remetente>"; envio desligado →
+  `DESABILITADO` "Envio de e-mail desligado (Administração > E-mail)." (e
+  uma linha de log sem destinatário nem assunto); com `host`, conversa SMTP
+  (NC22); sem `host` e sem fallback → `SEM_SERVIDOR` "Nenhum servidor SMTP
+  configurado (Administração > E-mail)."; com fallback, a função `mail()` do
+  PHP (`path` = `mail`; falha → `FUNCAO_MAIL`). O resultado traz `ok`,
+  `path` (`nenhum`, `smtp` ou `mail`), `code`, `error` (já com `redact`),
+  `steps` (etapa → ms), `transcript` e `ms`. Ver XN7.
+- **NC21** Códigos de falha (`N/Mailer.php:30-45`): `DESABILITADO`,
+  `SEM_SERVIDOR`, `ENDERECO_INVALIDO`, `DNS`, `CONEXAO`, `TEMPO_ESGOTADO`,
+  `SAUDACAO`, `EHLO`, `STARTTLS`, `TLS`, `AUTENTICACAO`,
+  `AUTENTICACAO_NAO_SUPORTADA`, `REMETENTE_RECUSADO`,
+  `DESTINATARIO_RECUSADO`, `MENSAGEM_RECUSADA`, `FUNCAO_MAIL`; e
+  `RESTAURACAO`, que só a restauração grava na fila
+  (`N/BackupRestore.php:1291-1294`).
+- **NC22** Conversa SMTP (`N/Mailer.php:152-399`), na ordem:
+  1. nome do servidor resolvido antes de conectar (pulado para IP) → `DNS`
+     "Não foi possível resolver o endereço do servidor (<host>).";
+  2. conexão (`ssl://` direto quando `encryption = ssl`), com o certificado
+     conferido (`verify_peer`, `verify_peer_name`, SNI) → falha com "timed out"
+     no texto vira `TEMPO_ESGOTADO`, senão `CONEXAO`: "Conexão com
+     <host>:<porta> falhou: <detalhe ou "sem detalhe">.";
+  3. orçamento **total** de 3× o tempo limite (no PHP, também abaixo de 80%
+     do `max_execution_time`); cada leitura espera no máximo o menor entre o
+     tempo limite e o que sobra; estourou → `TEMPO_ESGOTADO` "A conversa com o
+     servidor passou do tempo previsto." ou "O servidor não respondeu em
+     <t>s.";
+  4. saudação 220, senão `SAUDACAO` "O servidor não apresentou a saudação
+     esperada: <resposta>";
+  5. `EHLO <ehlo>` → 250, senão `EHLO`;
+  6. com `tls`: `STARTTLS` → 220 (senão `STARTTLS`), negociação TLS (falha →
+     `TLS` "O certificado do servidor não pôde ser validado: <detalhe>" quando
+     o detalhe fala de certificado, senão "A negociação TLS falhou: <detalhe>"
+     ou "A negociação TLS falhou."), e `EHLO` de novo (rótulo "EHLO (após
+     TLS)");
+  7. com usuário: sem "AUTH" nas capacidades → `AUTENTICACAO_NAO_SUPORTADA`
+     "O servidor não anunciou suporte a autenticação (AUTH). Se ele não exige
+     usuário e senha, deixe esses campos em branco."; com LOGIN, `AUTH LOGIN`
+     → 334, usuário em base64 → 334, senha em base64 → 235; senão com PLAIN,
+     `AUTH PLAIN base64(\0usuário\0senha)` → 235; senão
+     `AUTENTICACAO_NAO_SUPORTADA` "O servidor só aceita métodos de
+     autenticação que o sistema não implementa (anunciou: <até 200
+     caracteres>)."; recusa → `AUTENTICACAO`;
+  8. `MAIL FROM:<remetente>` → 250 (`REMETENTE_RECUSADO`), `RCPT TO:<destino>`
+     → 250 ou 251 (`DESTINATARIO_RECUSADO`), `DATA` → 354
+     (`MENSAGEM_RECUSADA`);
+  9. a mensagem (NC23) seguida de `\r\n.\r\n` → 250, senão
+     `MENSAGEM_RECUSADA` "A mensagem foi recusada pelo servidor: <resposta>";
+     conexão caída → `MENSAGEM_RECUSADA` "A conexão caiu durante o envio da
+     mensagem.";
+  10. `QUIT` sem esperar resposta: nada depois do 250 transforma o envio em
+      falha.
+
+  Resposta de várias linhas: lê até a linha cujo 4º caractere é espaço (linhas
+  de até 998 bytes). Recusa de um comando: `O servidor recusou na etapa
+"<rótulo>": <resposta>` com o código da etapa; escrita falhou → `CONEXAO`
+  "A conexão caiu durante <rótulo>."; qualquer outra falha → `CONEXAO`. O
+  socket é sempre fechado. Etapas medidas (ms): `dns`, `conexao`,
+  `saudacao`, `ehlo`, `tls`, `ehlo_tls`, `autenticacao`, `envelope`,
+  `mensagem`. A transcrição (só quando pedida) traz `C:`/`S:` com `redact`,
+  os comandos secretos como `••••••` e a mensagem como "<mensagem de N
+  bytes>".
+
+- **NC23** Mensagem MIME (`N/Mailer.php:327-337,435-497`): cabeçalhos nesta
+  ordem — `From: <nome codificado> <remetente>`, `Date:` (RFC 2822 no fuso de
+  São Paulo), `Message-ID: <24 hex aleatórios@domínio do remetente>`,
+  `MIME-Version: 1.0`, `Content-Type: multipart/alternative;
+boundary="=_Portal_<24 hex>"` (ou `text/html; charset=UTF-8` seguido de
+  `Content-Transfer-Encoding: 8bit` quando não há versão em texto),
+  `Auto-Submitted: auto-generated`, `Reply-To: <endereço>` (só se válido),
+  `To: <destino>` (sem nome: `to_name` não é usado), `Subject:` codificado;
+  linha em branco; corpo com a parte em texto **antes** da HTML, as duas
+  `text/...; charset=UTF-8` e `8bit`, fechamento `--<fronteira>--`; quebras
+  normalizadas para CRLF; linha começando com `.` vira `..`.
+- **NC24** Versão em texto (`N/Mailer.php:507-545`): tira `script`, `style`,
+  `head` e o `div` escondido da prévia; link vira "rótulo (endereço)" (o
+  endereço sozinho quando o rótulo é vazio ou igual; `mailto:` vira só o
+  rótulo); `<li>` vira "\n- ", `<br>` "\n", fim de `p`, `div`, `tr`, `h1`–`h6`,
+  `ul`, `ol`, `table` vira "\n\n", `<td>`/`<th>` tabulação; tira as etiquetas,
+  decodifica as entidades (HTML5), junta espaços, apara cada linha, no máximo
+  uma linha em branco seguida e apara o todo.
+- **NC25** Cabeçalho codificado (`N/Mailer.php:547-553`): `clean()` e, com
+  qualquer caractere fora de `\x20-\x7E`, `=?UTF-8?B?<base64 do texto
+inteiro>?=` (sem dobrar a linha).
+- **NC26** Log (`N/Mailer.php:94,111,117`): envio desligado grava "Mailer
+  desabilitado — e-mail não enviado (Administração > E-mail)."; falha SMTP
+  grava "SMTP falhou [<código>]: <mensagem>" — a mensagem traz a resposta do
+  servidor, que costuma repetir o endereço do destinatário (PDN6). Ver XN6.
+
+### C. E-mail: casca, cifra e fila
+
+- **NC27** Casca (`N/MailTemplate.php:27-243`): configuração em `settings`
+  `mail.layout.<chave>` com os padrões `enabled` "1", `header_bg` "" (vazio =
+  primária da marca), `header_text` "" (vazio = contraste), `show_logo` "1",
+  `show_name` "1", `body_bg` "#f3f5f8", `card_bg` "#ffffff", `text_color`
+  "#222222", `link_color` "" (vazio = primária), `font` "Arial, Helvetica,
+  sans-serif", `width` "640", `radius` "12", `signature` "" (vazio = nome da
+  organização), `footer_note` "Esta é uma mensagem automática do portal. Não
+  responda a este e-mail.", `footer_extra` "". Desligada, ou com o corpo já
+  trazendo `<html` (sem diferenciar maiúsculas), o corpo sai intacto. Ligada,
+  monta exatamente: `<!DOCTYPE html><html lang="pt-BR"><head><meta
+charset="UTF-8"><meta name="viewport"
+content="width=device-width,initial-scale=1"><title>` + assunto escapado +
+  `</title></head><body style="margin:0;padding:0;background:<body_bg>;font-family:<font>;color:<text_color>">`,
+  a prévia escondida (opcional), a tabela externa com `padding:24px 12px`, o
+  cartão de `<width>` px com `border-radius:<radius>px`, o cabeçalho
+  (`background:<header_bg>;color:<header_text>;padding:18px 24px`) com o logo
+  (se `show_logo` e houver logo: `<img ... height="36" ...>`), o nome da
+  organização em caixa alta (se `show_name`) e o assunto num `<h1>`; o corpo
+  (`padding:24px;font-size:15px;line-height:1.55`) com
+  `<style>a{color:<link_color>}</style>`, o corpo do remetente e o botão de
+  ação (opcional); o rodapé com a assinatura em negrito, a nota e o extra. A
+  cor do cabeçalho herda pela cadeia `mail` → marca (`N/Tokens.php:285-321`:
+  `brand.primary`, padrão `#0d5c8f`), e a do texto do cabeçalho vem de
+  `Tokens::contrastColor` (`#1f2937` ou `#ffffff`, `N/Tokens.php:196-203`);
+  com `accent` (comunicados urgentes do RH), a cor do cabeçalho daquela
+  mensagem é a dela, e o texto, o contraste dela. O nome da organização e o
+  logo saem da marca da unidade da sessão (`N/Branding.php:194-270`): na
+  fila do cron (linha de comando, sem sessão), a do portal. Ver XN8, XN9 e
+  PDN1.
+- **NC28** Normalização dos campos da casca (`N/MailTemplate.php:89-133`,
+  usada ao gravar pela tela): flags "1"/"0"; cores `#abc`/`#aabbcc` em
+  minúsculas com 6 dígitos (inválida → padrão do campo ou vazio,
+  `N/Tokens.php:62-83`); largura 320..900 (padrão 640) e cantos 0..24
+  (padrão 12) por `Tokens::int` (`N/Tokens.php:86-96`); fonte só das 8 pilhas
+  conhecidas; assinatura sem etiquetas, até 120; nota e extra pelo
+  `HtmlSanitizer::clean`, até 500.
+- **NC29** Cifra das senhas guardadas (`N/MailSecret.php:20-107`): formato
+  `v1:<base64(nonce de 12 bytes | tag de 16 | texto cifrado)>`, AES-256-GCM
+  com a chave `sha256("mail.secret|" + app.key)` em bytes (sem `app.key`,
+  `"sem-chave"`); sem OpenSSL, `p1:<base64>` (só ofuscação); `reveal`:
+  vazio → vazio, `p1:` → base64 decodificado, sem prefixo → o próprio texto
+  (gravado antes do formato), `v1:` com menos de 29 bytes, base64 inválido,
+  tag recusada ou chave errada → vazio; "ilegível" = `v1:` cujo `reveal` dá
+  vazio; "chave de exemplo" = `app.key` vazia ou contendo
+  `troque-esta-chave`. Usada em `mail.pass`, `mail.inbox.password` e
+  `ia.chave` (`N/MailConfig.php:237`, `N/MailInbox.php:83-104`,
+  `N/Assistente.php:88-104`).
+- **NC30** Enfileirar (`N/MailQueue.php:18-68,236-243`): destino aparado e
+  aceito pelo `FILTER_VALIDATE_EMAIL`, senão nada é gravado (devolve 0);
+  assunto cortado em 250 caracteres; `module` = o informado ou o
+  `MODULE_SLUG`; `ref_type`, `ref_id` e `to_name` opcionais; devolve o id. Em
+  lote, ignora vazios e repetidos (minúsculas, aparado). A mensagem de teste
+  vai com `module = 'core'`, `ref_type = 'mail_test'` e `is_test = 1`. O corpo
+  é gravado **sem** a casca: ela é aplicada na hora do envio (NC20).
+- **NC31** Processar a fila (`N/MailQueue.php:90-201`):
+  1. bilhete da rodada de 16 hex; limite preso em 1..1000;
+  2. reserva do lote: `UPDATE mail_queue SET reserved_by = <bilhete>, reserved_at = NOW()
+WHERE status = 'pending' AND attempts < 3 AND (reserved_at IS NULL OR reserved_at < NOW() - INTERVAL 10 MINUTE)
+ORDER BY id ASC LIMIT <limite>`; nenhuma reservada → zeros;
+  3. leitura das reservadas, por id;
+  4. para cada linha, a **reivindicação da linha** troca o bilhete por um
+     bilhete de linha (16 hex) e renova `reserved_at`, com
+     `WHERE id = ? AND reserved_by = <bilhete da rodada> AND status = 'pending'`;
+     0 linhas → foi roubada, pula;
+  5. envio (NC20, com a casca);
+  6. sucesso → `status = 'sent'`, `attempts + 1`, `sent_at = NOW()`,
+     `last_error` e `error_code` nulos, `delivery = <path>`, reserva limpa;
+  7. falha de **configuração** (`DESABILITADO`, `SEM_SERVIDOR`,
+     `AUTENTICACAO`, `AUTENTICACAO_NAO_SUPORTADA`, `DNS`, `FUNCAO_MAIL`) →
+     grava `last_error` (até 500; vazio vira "Falha no envio.") e
+     `error_code`, limpa a reserva e **não** gasta tentativa ("retida");
+  8. outra falha → `attempts + 1`, `status = 'failed'` na 3ª, senão
+     `pending`, `last_error`, `error_code`, reserva limpa;
+  9. toda gravação dos passos 6–8 confere `reserved_by = <bilhete da linha>`;
+  10. devolve `{sent, failed, retried, held}`.
+- **NC32** Estatística e manutenção da fila (`N/MailQueue.php:204-233`):
+  contagem por `status` e "retidas" = `pending` com `error_code` preenchido
+  (PDN4); últimas N (1..500, por id decrescente); "reenfileirar falhas":
+  `failed` → `pending` com `attempts = 0` e reserva limpa.
+- **NC33** Fila na rotina (`cron.php:56-68`): até 300 por rodada; saída
+  "[core] fila de e-mails...", "[core] e-mails: N enviado(s), N falha(s), N
+  reagendado(s), N retida(s)" e, havendo retidas, "[core] as retidas esperam
+  conserto da configuração (Administração > E-mail)"; erro →
+  "[core] ERRO na fila de e-mails: <mensagem>". "Processar agora" da tela usa
+  200 (`core/controllers/admin.php:1684-1689`, etapa 3).
+
+### D. Auditoria
+
+- **NC34** Gravação (`N/Audit.php:10-35`; já portada em `nucleo/auditoria.ts`):
+  `user_id` (o informado ou o da sessão), `module` (o informado ou o
+  `MODULE_SLUG`; nas rotas `m=auth`, nulo), `action`, `entity`, `entity_id`,
+  `details` (texto, ou JSON do `json_encode` com `JSON_UNESCAPED_UNICODE`) e
+  `ip_address`; falha ao gravar vai para o log e não derruba a ação. Na linha
+  de comando, `user_id` nulo e IP vazio (`''`, não nulo). A limpeza audita
+  assim (NC42).
+- **NC35** IP (`N/Audit.php:37-64`): o endereço da conexão; cabeçalhos de
+  proxy só com `security.trust_proxy`. No app, `trustProxy` só do loopback
+  (já portado, `arquitetura.md` §2).
+- **NC36** Tela de auditoria (`core/controllers/admin.php:1396-1439`; acesso
+  em `:36-52`, só administrador global, 403 "Acesso restrito aos
+  administradores da plataforma." — `N/Auth.php:553-561`; item "Auditoria"
+  com `bi-journal-text` no menu da Administração, `:74`): título "Log de
+  auditoria" (`bi-journal-text`); filtro "Todos os módulos", `core`, `admin`
+  e os módulos instalados (`Modules::all()`), que envia ao trocar;
+  `WHERE a.module = ?` quando há filtro; as **300** últimas por id
+  decrescente; colunas Quando (`dd/mm/aaaa hh:mm:ss`), Usuário (nome por
+  `LEFT JOIN users`, ou "—"), Módulo (selo com o módulo ou "core"), Ação,
+  Entidade (`<entidade> #<id>` aparado de `" #"`) e IP; `details` não
+  aparece. Título da aba "Auditoria".
+- **NC37** Atividade recente (`core/controllers/admin.php:257,290-306`, na
+  Visão geral do administrador global): as **12** últimas; colunas Quando
+  (`dd/mm hh:mm`), Usuário, Módulo (selo, "core" quando nulo) e Ação; cartão
+  "Atividade recente". A Visão geral é da etapa 3; a consulta, desta.
+- **NC38** O que não audita: as notificações (nenhuma ação de NC3–NC14); o
+  canal de denúncias (nenhuma ação do denunciante, `arquitetura.md` §3).
+
+### E. Limpeza
+
+- **NC39** Alvos (`N/Cleanup.php:32-87`), na ordem em que rodam:
+
+  | Alvo              | Rótulo                                  | Padrão (dias) | Piso | Tabela e coluna de data           | Condição extra                            |
+  | ----------------- | --------------------------------------- | ------------: | ---: | --------------------------------- | ----------------------------------------- |
+  | `audit`           | Registros de auditoria                  |           365 |   90 | `audit_log.created_at`            | —                                         |
+  | `notifications`   | Notificações já lidas                   |            90 |    7 | `notifications.created_at`        | `read_at IS NOT NULL`                     |
+  | `mail_queue`      | Fila de e-mail (enviados e descartados) |            60 |    7 | `mail_queue.created_at`           | `status IN ('sent','failed','cancelled')` |
+  | `mail_tests`      | Histórico de testes de e-mail           |            30 |    1 | `mail_tests.created_at`           | —                                         |
+  | `login_attempts`  | Tentativas de login                     |            30 |    7 | `login_attempts.attempted_at`     | —                                         |
+  | `password_resets` | Pedidos de redefinição de senha         |             7 |    1 | `password_resets.created_at`      | —                                         |
+  | `doc_history`     | Histórico de modificações de documentos |     0 (nunca) |  365 | `doc_document_history.created_at` | —                                         |
+  | `logs`            | Arquivos de log                         |            60 |    7 | arquivos (NC44)                   | —                                         |
+  | `backup_tmp`      | Arquivos temporários de backup          |             2 |    1 | pastas (NC45)                     | —                                         |
+
+  Os textos de ajuda de cada alvo (`detalhe`) são os de `N/Cleanup.php:37-85`
+  (para a tela da etapa 3). `cancelled` não existe no `ENUM` de
+  `mail_queue.status` (condição morta, sem efeito).
+
+- **NC40** Prazo de cada alvo (`N/Cleanup.php:92-126`): `settings`
+  `cleanup.<alvo>_days`, lido com `(int)` do PHP (texto = 0); 0 ou menos =
+  não limpar; senão `max(piso, valor)`. Gravar (tela): 0 ou entre o piso e
+  3 650.
+- **NC41** Ligada? (`N/Cleanup.php:128-131`): `settings` `cleanup.enabled`,
+  padrão "1"; só "1" liga. A rotina desligada imprime "[core] limpeza:
+  desativada nas configurações" (`cron.php:99-101`).
+- **NC42** Execução (`N/Cleanup.php:145-189`): alvo com prazo 0 é pulado; a
+  falha de um alvo vai para o log e não impede os outros (o item guarda a
+  mensagem); fora da simulação, grava `cleanup.last_run_at` (`AAAA-MM-DD
+hh:mm:ss`, São Paulo) e `cleanup.last_run_count` (total) e, com total > 0,
+  audita `cleanup.run` (entidade `settings`, sem id, detalhes
+  `{"registros":N}`, módulo `core`); devolve o total, os itens (`label`,
+  `dias`, `qtd`, `bytes`, `erro` e `pulado`), se foi simulação e o tempo.
+- **NC43** Alvos de tabela (`N/Cleanup.php:194-249`): tabela inexistente
+  (conferida no `information_schema`) conta 0; condição `<coluna> < NOW() -
+INTERVAL <dias> DAY` (relógio do banco, fuso -03:00) mais a extra; conta
+  antes; na simulação, devolve a contagem; senão apaga em lotes de **2 000**
+  (`DELETE ... LIMIT 2000`) enquanto o lote vier cheio e até **500 000**
+  linhas por alvo e rodada, devolvendo as apagadas.
+- **NC44** Alvo `logs` (`N/Cleanup.php:252-297`): arquivos `*.log*` de
+  `STORAGE_PATH/logs`, `BASE_PATH/logs` e `modules/*/logs` com data de
+  modificação anterior ao prazo; o log em uso pelo PHP (o `error_log` do
+  bootstrap) é **esvaziado**, os outros apagados (falha ao apagar não conta);
+  conta arquivos e bytes. Ver XN13.
+- **NC45** Alvo `backup_tmp` (`N/Cleanup.php:300-325`, `N/Backup.php:283-334,360-380`):
+  na execução, só pastas `backup-*` e `restore-*` (nunca link) de
+  `<pasta de backup>/tmp` cujo arquivo mais recente da árvore seja mais velho
+  que o prazo (`dias × 86 400` s); apaga e conta pastas e bytes (pasta que
+  não sumiu não conta); na simulação, conta **arquivos soltos** de `tmp/`
+  (PDN2). A pasta de backup segue `N/Backup.php:119-200` (`backup.path`, a
+  irmã da instalação ou `storage/backups`).
+- **NC46** Retenção dos pacotes de backup (`N/Cleanup.php:331-340`, chamada
+  pelo `cron.php:93-98` logo depois da limpeza): é do backup (N7, etapa 3).
+- **NC47** "Executar agora" (`core/controllers/admin.php:1505-1524`): GET
+  simula, POST com CSRF executa; aviso "Simulação — seriam removidos N
+  registro(s). <rótulo>: N · ..." ou "Limpeza concluída — removidos N
+  registro(s). ..." ("nada fora do prazo" sem itens). Tela da etapa 3; usa a
+  mesma trava da rotina (§3.4).
+
+### F. Rotinas (cron)
+
+- **NC48** Ordem do núcleo (`cron.php:55-154`), cada passo protegido sozinho
+  (um erro não impede o seguinte): fila de e-mail (NC33) → backup agendado
+  (`Backup::runScheduled`, `N/Backup.php:1958-2000`: depois da hora marcada e
+  com o último pacote mais velho que 20 h) → limpeza (NC41–NC45) e retenção
+  dos pacotes → sonda de exposição (a cada 20 h) → `cron.last_run_at`
+  (`AAAA-MM-DD hh:mm:ss`). A limpeza roda **depois** do backup de propósito
+  ("o backup do dia é feito antes de qualquer coisa ser apagada",
+  `cron.php:81-83`), mas roda mesmo que o backup esteja desligado ou falhe.
+- **NC49** Trava (`cron.php:37-53`): `flock` exclusivo e sem espera em
+  `STORAGE_PATH/cron.lock` (execução completa) ou `cron-<slug>.lock`
+  (`--module=<slug>`); ocupada → "já há um cron em andamento; esta execução
+  não faz nada." e código 0.
+- **NC50** Módulos (`cron.php:162-277`): o `cron` de cada manifesto num
+  subprocesso `php cron.php --module=<slug>`; sem subprocesso, só o
+  primeiro, com `cron.sem_isolamento` = os que não rodaram (vazio quando
+  todos rodam); nenhum módulo com `cron` e módulos ativos no banco → erro;
+  termina com "concluído em <data>".
+- **NC51** Agendamento no VPS (`deploy/vps/systemd/unificar-cron.timer`): de
+  hora em hora aos :05, `Persistent=true`; backup externo diário às 02:40 com
+  até 15 min de atraso aleatório (`unificar-backup.timer`).
+- **NC52** Gatilho por URL com token (`cron.php:20-28`): sai (no VPS o Nginx
+  já não executa `cron.php`; plano §8.5).
+
+### G. Arquivos (envio e download)
+
+- **NC53** Envio do RH (`modules/rh/app/helpers/Upload.php:122-235`): até
+  5 MB (5 242 880 bytes); extensões `pdf, jpg, jpeg, png, doc, docx, xls,
+xlsx` (com restrição opcional por chamada); MIME real
+  (`finfo`) em `application/pdf`, `image/jpeg`, `image/png`,
+  `application/msword`, `.wordprocessingml.document`, `application/vnd.ms-excel`,
+  `.spreadsheetml.sheet`; mensagens "Nenhum arquivo enviado.", "Arquivo excede
+  o tamanho máximo permitido (5MB).", "Extensão de arquivo não permitida:
+  .<ext>", "Tipo de arquivo não permitido: <mime>", "Erro ao mover o
+  arquivo. Verifique as permissões do diretório." e as de erro do PHP
+  (`:329-339`); nome `<32 hex>_<unix>.<ext>`; subpasta só com
+  `[a-z0-9_-]`; subpastas **públicas** `employees`, `photos`,
+  `announcements`, `rewards` em `UPLOADS_PATH/rh/<sub>` (token
+  `uploads/<sub>/<nome>`), as demais **privadas** em
+  `STORAGE_PATH/uploads/rh/<sub>` (token `storage/uploads/<sub>/<nome>`).
+- **NC54** Caminho a partir do token do RH (`Upload.php:258-292`): recusa
+  `..`; `storage/uploads/<resto>` procura em `STORAGE_PATH/uploads/rh` e
+  depois em `UPLOADS_PATH/rh` (arquivos antigos); `uploads/<resto>` (ou sem
+  prefixo) só em `UPLOADS_PATH/rh`; o `realpath` tem de cair dentro da raiz;
+  privado = token começando com `storage/`.
+- **NC55** Download autenticado por tipo (`DownloadController.php:24-153`):
+  exige login; `type` e `id` obrigatórios (400 "Requisição inválida."); cada
+  tipo com a sua permissão (`document` → `employee_documents.view`;
+  `certificate` → `certificates.view`; `expiration` → `expirations.view`;
+  `announcement` → `announcements.view` e a regra de leitura do comunicado;
+  `resume` → `recruitment.view` ou `talent_pool.view`; `vaccine` →
+  `vaccines.view` ou o próprio funcionário; `complaint` → `complaints.view`);
+  tipo desconhecido → 400 "Tipo inválido."; sem linha → 404 "Arquivo não
+  encontrado."; sem arquivo → 404 "Arquivo não disponível."; audita
+  `download` com o tipo e o id **antes** de enviar; envia com o MIME do
+  arquivo, `Content-Disposition: inline; filename="<nome>"` (aspas, barra
+  invertida, CR e LF trocados por `_`; sem extensão, ganha a do arquivo),
+  `nosniff` e `Cache-Control: private, max-age=0, no-cache`.
+- **NC56** Envio do chat (`modules/chat/app/helpers/Upload.php:17-80`,
+  `config/app.php:12-37`): até 10 MB; arquivo vazio recusado; MIME real
+  numa lista fechada e a extensão tem de estar entre as daquele MIME;
+  imagem tem de ser decodificável; nome `<32 hex>.<ext>`; pasta
+  `UPLOADS_PATH/chat/<sub>`; token `uploads/chat/<sub>/<nome>` (relativo à
+  raiz pública); nome original `basename` cortado em 250; `attachments` é
+  privada (entrega pelo endpoint do módulo, a quem é do canal); `emojis` e
+  `avatars`, públicas.
+- **NC57** Envio da manutenção (`modules/manutencao/config.php:27-29,309-375`):
+  até 5 MB; MIME real `image/jpeg`, `image/pjpeg`, `image/png`, `image/gif`,
+  `image/webp`, `application/pdf`, com a extensão canônica do MIME; a
+  extensão declarada também precisa estar na lista; subpasta
+  `[a-z0-9_-]`; nome `<AAAAMMDD_hhmmss>_<12 hex>.<ext>`; pasta
+  `UPLOADS_PATH/manutencao/<sub>`; token `<sub>/<nome>`; qualquer falha
+  devolve nulo, sem mensagem.
+- **NC58** Documentos (já portado, `porte-documentos.md` §6): até 50 MiB, MIME
+  real pelo libmagic, nome no formato do `uniqid`, pasta
+  `UPLOADS_PATH/documentos/hospital_<unidade>`, token = só o nome.
+- **NC59** Raízes e tokens, em resumo: a raiz pública `UPLOADS_PATH`
+  (`<raiz pública>/uploads`, `core/bootstrap.php:118`) e a privada
+  `STORAGE_PATH/uploads` (`core/bootstrap.php:263-290`); o token gravado no
+  banco é um **token**, não um caminho, e cada módulo o interpreta a partir
+  da sua pasta (tabela em §3.3). O canal de denúncias (`rh_complaints.attachment_path`,
+  pasta `complaints/`) fica fora de toda listagem e varredura
+  (`Upload.php:46-48`).
+
+### H. Tradutor de endereços antigos
+
+- **NC60** Entrada: a query de um `index.php?...` (o parâmetro `m` escolhe o
+  módulo; os demais, a tela) vinda (a) de um link gravado em
+  `notifications.link` (NC16: relativo `index.php?`, `/index.php?`, absoluto
+  `http(s)://<host>[/<pasta>]/index.php?`, com a barra de `url=` codificada
+  ou não, com ou sem fragmento) ou (b) de um endereço antigo pedido ao
+  servidor (etapa 11). Query decodificada como o PHP (`application/x-www-form-urlencoded`).
+- **NC61** Mapa de Documentos parte 1 ([`porte-documentos.md`](porte-documentos.md),
+  §5.3), com os parâmetros traduzidos (`filter` → `filtro`, `status` →
+  `status`, `category` → `categoria`, `search` → `busca`, `page` → `pagina`,
+  `type=uncontrolled` → `tipo=nao-controlado`, `version` → `versao`, `pdf=1`
+  → `imprimir=1`, `version_id` → o segmento da versão):
+
+  | `index.php?m=documentos&...`                                                     | Destino                                                                              |
+  | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+  | `url=documents[&filter&status&category&search&page]`                             | `{BASE}/documentos/controlados[?filtro&status&categoria&busca&pagina]`               |
+  | `url=documents/uncontrolled[&category&search&page]`                              | `{BASE}/documentos/nao-controlados[?categoria&busca&pagina]`                         |
+  | `url=documents/create[&type=uncontrolled]`                                       | `{BASE}/documentos/novo[?tipo=nao-controlado]`                                       |
+  | `url=documents/view&id=N`                                                        | `{BASE}/documentos/N`                                                                |
+  | `url=documents/edit&id=N`                                                        | `{BASE}/documentos/N/editar`                                                         |
+  | `url=documents/print/N[&version=V][&pdf=1]`                                      | `{BASE}/documentos/N/papel[?versao=V][&imprimir=1]`                                  |
+  | `url=documents/download&id=N`                                                    | `{BASE}/api/documentos/documentos/N/arquivo`                                         |
+  | `url=documents/download-version&id=N&version_id=V`                               | `{BASE}/api/documentos/documentos/N/versoes/V/arquivo`                               |
+  | `url=documents/export[&type=uncontrolled]&...`                                   | `{BASE}/api/documentos/controlados/csv` ou `.../nao-controlados/csv`, com os filtros |
+  | `url=notifications[&filter]`                                                     | `{BASE}/documentos/notificacoes[?filtro]`                                            |
+  | `m=admin&a=module&slug=documentos[&tab=sectors\|categories]`                     | `{BASE}/admin/documentos[/setores\|/categorias]`                                     |
+  | `m=admin&a=module&slug=documentos&tab=sector_users&sector=N`                     | `{BASE}/admin/documentos/setores/N/usuarios`                                         |
+  | `url=admin`, `url=admin/sectors`, `url=admin/categories`                         | `{BASE}/admin/documentos`, `/setores`, `/categorias`                                 |
+  | sem `url`, `url=dashboard`, `url=indicators...`, `url=reports`, `url=profile...` | `{BASE}/documentos` (sem equivalente exato até a etapa 2)                            |
+
+- **NC62** Mapa da Intranet ([`piloto-intranet.md`](piloto-intranet.md),
+  §3.6):
+
+  | `index.php?m=intranet&...`                                     | Destino                                                  |
+  | -------------------------------------------------------------- | -------------------------------------------------------- |
+  | (sem `page`) ou `page=documents[&q&status]`                    | `{BASE}/intranet/documentos[?q&status]`                  |
+  | `page=editor[&id=N]`                                           | `{BASE}/intranet/editor[/N]`                             |
+  | `page=history&id=N`                                            | `{BASE}/intranet/documentos/N/historico`                 |
+  | `page=view&id=N[&v=X]`                                         | `{BASE}/intranet/documentos/N/ver[?v=X]`                 |
+  | `page=print&id=N[&v=X]`                                        | `{BASE}/intranet/documentos/N/imprimir[?v=X]`            |
+  | `page=preview&id=L`                                            | `{BASE}/intranet/layouts/L/previa`                       |
+  | `page=layouts[...]`                                            | `{BASE}/admin/layouts`                                   |
+  | `page=public&token=T[&pdf=1]`                                  | `{BASE}/publico/intranet/documento?token=T[&pdf=1]`      |
+  | `m=admin&a=layouts` / `layout_form[&id]` / `layout_preview&id` | `{BASE}/admin/layouts`, `/novo` ou `/:id`, `/:id/previa` |
+
+- **NC63** Núcleo desta etapa: sem `m` (ou `index.php` sozinho, o
+  `start_url` do manifesto do PHP) → `{BASE}/`; `m=auth&a=notifications` →
+  `{BASE}/notificacoes`; `m=auth&a=notification_open&id=N` →
+  `{BASE}/notificacoes` (sem equivalente exato: abrir é uma ação, XN1);
+  `m=admin&a=audit[&module=X]` → `{BASE}/admin/auditoria[?modulo=X]`.
+- **NC64** Saída: um caminho **relativo ao próprio domínio**, começando por
+  `{BASE}/` (o `BASE_PATH`, hoje `/app`), nunca `//`, nunca esquema, nunca
+  barra invertida; números só com dígitos; textos e o token codificados com
+  `encodeURIComponent`; mais a marca `exato` (falso quando caiu na página
+  inicial do módulo). Padrão sem destino (módulo ainda não portado, link de
+  outro host, parâmetro inválido) → **nenhum destino**. Cada porte acrescenta
+  os padrões do seu módulo (plano §5).
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API autenticada — `{BASE_PATH}/api/...`
+
+Contexto autenticado (sessão → troca de senha → 401 → CSRF → permissão antes
+do corpo). As rotas do núcleo não são de módulo (não há `moduloAtivoExigido`).
+`ADMIN_GLOBAL` é um valor novo de `config.perm`, como o `QUALQUER_USUARIO`:
+só o administrador global passa, com a recusa "Acesso restrito aos
+administradores da plataforma." (NC36). Contratos em `@unificar/shared`, no
+namespace `Nucleo` (§8).
+
+| Método | Caminho                            | `config.perm`      | Contrato                                                       | PHP                                                        |
+| ------ | ---------------------------------- | ------------------ | -------------------------------------------------------------- | ---------------------------------------------------------- |
+| GET    | `/notificacoes/feed?desde=<id>`    | `QUALQUER_USUARIO` | `ConsultaFeed` → `FeedNotificacoes` (não renova a sessão, XN3) | `m=auth&a=notifications_feed`                              |
+| GET    | `/notificacoes/contagem`           | `QUALQUER_USUARIO` | → `ContagemNaoLidas` (não renova a sessão)                     | `notifications_count`                                      |
+| GET    | `/notificacoes`                    | `QUALQUER_USUARIO` | → `ListaNotificacoesGeral` (as 200 últimas)                    | `notifications`                                            |
+| POST   | `/notificacoes/:id/abrir`          | `QUALQUER_USUARIO` | `ParamIdNotificacao` → `AberturaNotificacao`                   | `notification_open`                                        |
+| POST   | `/notificacoes/:id/lida`           | `QUALQUER_USUARIO` | `ParamIdNotificacao` → `ContagemNaoLidas`                      | `notifications_read_ajax` com id                           |
+| POST   | `/notificacoes/marcar-todas-lidas` | `QUALQUER_USUARIO` | → `ContagemNaoLidas`                                           | `notifications_read_ajax` sem id, `notifications_read_all` |
+| GET    | `/admin/auditoria?modulo=&antes=`  | `ADMIN_GLOBAL`     | `FiltroAuditoria` → `PaginaAuditoria`                          | `m=admin&a=audit`                                          |
+| GET    | `/admin/auditoria/recentes`        | `ADMIN_GLOBAL`     | → `AtividadeRecente` (12 linhas)                               | Visão geral, atividade recente                             |
+| POST   | `/admin/auditoria/:id/ip`          | `ADMIN_GLOBAL`     | `ParamIdAuditoria` → `IpRevelado` (audita, XN10)               | **novo**                                                   |
+
+Respostas de erro: `ErroApi` (404 `nao_encontrado` para notificação ou linha
+de outra pessoa ou inexistente; 403 `permissao` com o texto de NC36; 401 do
+contexto). As notificações e a abertura **não** auditam (NC38); revelar o IP
+audita `audit.ip_revelado` (entidade `audit_log`, id da linha, sem
+detalhes, módulo `admin`).
+
+O **download autenticado por tipo** (NC55) não ganha rota nesta etapa: o
+serviço de arquivos (§3.3) entrega a função de envio e a regra de tipos, e as
+rotas nascem com cada módulo (RH na etapa 6), declarando a permissão do tipo
+em `config.perm`. Documentos passa a usar o serviço sem mudar rota nem
+comportamento.
+
+### 3.2 Rotas da web — `{BASE_PATH}/...`
+
+| Rota                              | Tela                                                                            | Exige (pelo `/me`)   |
+| --------------------------------- | ------------------------------------------------------------------------------- | -------------------- |
+| (todas, no Shell)                 | sino no topo (NC12–NC14), substitui o `SinoDosDocumentos`                       | sessão               |
+| `/notificacoes`                   | tela geral (NC11): abrir marca como lida e só segue para rota interna (XN1)     | sessão               |
+| `/admin/auditoria?modulo=&antes=` | tela de auditoria (NC36), com paginação por cursor (XN11) e IP mascarado (XN10) | administrador global |
+
+O sino segue o padrão das telas do app (TanStack Query, `api.ts`): uma
+consulta só, com a chave `['nucleo','notificacoes','feed']`, intervalo
+calculado como em NC13 e pausada quando a sessão cai (401 leva ao aviso de
+sessão, sem insistir); os módulos leem o mesmo feed por um gancho
+(`useFeedDeNotificacoes`), em vez de abrir outro poller (os "ouvintes" de
+NC13). O que a SPA precisa e o PHP tem de graça: duas abas (cada uma com o
+seu poller, como no PHP; nenhuma grava nada além do "lida"), rede que cai e
+volta (o recuo de NC13), outra pessoa no mesmo navegador (as chaves de
+consulta são limpas no logout, como já é feito), a primeira resposta depois
+de trocar de pessoa não anuncia (NC13).
+
+### 3.3 Serviços do núcleo (funções internas)
+
+`apps/api/src/nucleo/`:
+
+- **`notificacoes.ts`** — `notificar(db, destinatarios, { modulo, tipo,
+titulo, mensagem, link, canalDeDenuncias? })`: um `INSERT` de várias linhas
+  numa transação; título de 1 a 190 caracteres, link no **formato antigo**
+  (NC16; até 255) ou nulo, tipo até 60 — fora disso, erro de programação
+  antes de gravar (XN17); `canalDeDenuncias: true` grava `created_at =
+DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')` no próprio `INSERT` (XN16); não
+  audita e não loga nada além de contagens. Também `contarNaoLidas`,
+  `ultimas`, `feed`, `marcarLida`, `marcarTodas`, `remover` (para as telas de
+  módulo, como a de Documentos) e o filtro do canal (XN4).
+- **`tradutor.ts`** — `traduzirEnderecoAntigo(query, { basePath })` e
+  `destinoDoLink(link, { appUrl, basePath })` (NC60–NC64), puras, sem banco.
+  Os mapas por módulo moram em `modulos/<slug>/enderecosAntigos.ts` e são
+  registrados pelo `defineModule` (campo novo `enderecosAntigos`); os do
+  núcleo, em `nucleo/tradutor.ts`.
+- **`email/`** — `config.ts` (NC17–NC19: `settings` por cima da camada de
+  arquivo, que no Node é o `webapp.env` `MAIL_*`), `smtp.ts` (NC20–NC23, com
+  `node:net`/`node:tls`; nos testes, aceita um `ca` próprio por parâmetro,
+  nunca por configuração), `mensagem.ts` (NC23–NC25), `casca.ts` (NC27,
+  NC28), `segredo.ts` (NC29, `node:crypto`), `fila.ts` (NC30–NC32). Nenhuma
+  função loga destinatário, assunto ou corpo: só ids, códigos e contagens.
+- **`arquivos/`** — tirado de `modulos/documentos/arquivos.ts`, sem mudar o
+  comportamento de Documentos: leitura do multipart em fluxo com teto de
+  arquivo e de pedido, temporário na própria pasta de destino, MIME real
+  (`wasmagic`, os mesmos 7 MiB), validação de extensão e MIME por **perfil**
+  (Documentos, RH, chat, manutenção: NC53–NC58), nome por perfil, gravação
+  atômica (`link` + `unlink`), apagar sem erro, envio com
+  `createReadStream`, `Content-Disposition` seguro (RFC 6266, X8 de
+  Documentos), `nosniff`, `Content-Security-Policy: default-src 'none';
+sandbox` e `no-store`. **Raízes e tokens**:
+
+  | Perfil     | Raiz física                                 | Token no banco                  | Leitura do token                                                         |
+  | ---------- | ------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------ |
+  | Documentos | `UPLOADS_DIR/documentos/hospital_<unidade>` | só o nome (`^[A-Za-z0-9_.-]+$`) | a pasta da unidade da sessão                                             |
+  | RH público | `UPLOADS_DIR/rh/<sub>`                      | `uploads/<sub>/<nome>`          | `UPLOADS_DIR/rh/<resto>`                                                 |
+  | RH privado | `STORAGE_DIR/uploads/rh/<sub>`              | `storage/uploads/<sub>/<nome>`  | `STORAGE_DIR/uploads/rh/<resto>`, depois `UPLOADS_DIR/rh/<resto>` (NC54) |
+  | Chat       | `UPLOADS_DIR/chat/<sub>`                    | `uploads/chat/<sub>/<nome>`     | `UPLOADS_DIR/<resto depois de "uploads/">`                               |
+  | Manutenção | `UPLOADS_DIR/manutencao/<sub>`              | `<sub>/<nome>`                  | `UPLOADS_DIR/manutencao/<token>`                                         |
+
+  Toda leitura recusa `..`, NUL e caminho absoluto, e exige o `realpath`
+  dentro da raiz do perfil. O perfil do RH privado nunca enumera nem lê a
+  subpasta `complaints/` fora da rota da comissão (etapa 6), e nenhuma
+  função desta etapa audita ou loga o nome original do arquivo. Tetos por
+  rota, como configuração do perfil: Documentos 50 MiB (pedido 55 MiB), RH
+  5 MB, manutenção 5 MB, chat 10 MB.
+
+- **`tarefas/`** — o executor (§3.4), as tarefas do núcleo (`fila-email`,
+  `limpeza`) e a leitura do comprovante do backup (§4.2).
+
+### 3.4 Comandos das tarefas
+
+O build da API passa a gerar, além de `dist/index.js`, o **`dist/tarefas.js`**
+(segunda entrada do `scripts/build.mjs`, com o mesmo `.env` da API):
+
+```bash
+node dist/tarefas.js --listar            # JSON: nome, agenda e origem de cada tarefa
+node dist/tarefas.js <nome>              # executa uma tarefa
+node dist/tarefas.js limpeza --simular   # só conta (a "Simulação" do PHP)
+```
+
+- **Registro**: as tarefas do núcleo (`fila-email`, `limpeza`) e as do
+  `jobs` de cada `defineModule` (contrato ampliado: `{ nome, agenda,
+executar(contexto) }`, nome `^[a-z][a-z0-9-]{0,39}$`, prefixado pelo slug
+  do módulo, por exemplo `documentos-vencimentos`). Nome repetido ou fora do
+  padrão: o comando recusa subir. `agenda` é a expressão `OnCalendar` do
+  systemd (fuso do servidor, São Paulo), lida pelo `provisionar.sh` na etapa
+  11 para escrever um timer por tarefa.
+- **Executor único**: antes de tudo, lê `settings` `cron.executor`
+  (aparado, minúsculas); diferente de `node` (inclusive ausente) → imprime
+  "executor é o PHP (cron.executor); nada a fazer" e sai com 0, sem gravar
+  nada. Do lado do PHP, a trava do dia D é o `ACCOUNT LOCK` (plano §8.5).
+- **Trava**: numa conexão própria do pool, `GET_LOCK('unificar:tarefa:<nome>', 0)`;
+  devolveu 0 → "já há uma execução de <nome> em andamento; esta não faz
+  nada." e sai com 0; `RELEASE_LOCK` no fim (e a conexão é devolvida em
+  qualquer saída). O "Processar agora" e o "Executar agora" das telas da
+  etapa 3 pegam a mesma trava (ocupada → 409 com o mesmo texto).
+- **Códigos de saída**: 0 = executou, ou não era a vez (executor, trava); 1
+  = falhou (erro não tratado; a linha de log leva só a classe do erro e o
+  código do banco, nunca a mensagem com valores); 2 = uso inválido (tarefa
+  desconhecida, opção desconhecida); 3 = recusada (a limpeza sem o
+  comprovante do backup do dia, §4.2). 1 e 3 deixam a unit em `failed`
+  (aparece no `systemctl --failed` e no ping de monitoramento).
+- **Tarefas desta etapa**:
+
+  | Tarefa       | O que faz                                                                  | Agenda (proposta)      |
+  | ------------ | -------------------------------------------------------------------------- | ---------------------- |
+  | `fila-email` | NC31 com limite 300                                                        | `*:0/5` (a cada 5 min) |
+  | `limpeza`    | NC40–NC45 (com `cleanup.enabled`), exigindo o comprovante do backup do dia | `*-*-* 04:20` (diária) |
+
+### 3.5 Registro de execução
+
+Sem tabela nova (o esquema não muda até o fim do prazo de retorno, e o Node
+não tem DDL): cada execução que passou pelo executor e pela trava grava
+**uma** chave de `settings` e **uma** linha no journal. O PHP ignora a chave;
+o checkup do Node (etapa 3) a lê.
+
+- `settings` `tarefas.<nome>.ultima_execucao` = JSON:
+
+  ```json
+  {
+    "tarefa": "fila-email",
+    "inicio": "2026-12-12 04:20:01",
+    "fim": "2026-12-12 04:20:03",
+    "duracaoMs": 1834,
+    "situacao": "ok",
+    "motivo": null,
+    "contagens": { "enviados": 3, "falhas": 0, "reagendados": 1, "retidos": 0 },
+    "versao": "8c3c5f3"
+  }
+  ```
+
+  `situacao` ∈ `ok`, `falha`, `recusada`; `motivo` ∈ `null`,
+  `sem_backup_do_dia`, `erro`; `contagens` só com números (limpeza:
+  `{ "total": N, "porAlvo": { "audit": N, ... }, "pulados": ["doc_history"],
+"comErro": ["logs"] }` — nomes de alvo, nunca a mensagem do erro). Datas no
+  formato do banco, em -03:00.
+
+- Journal: `tarefa=<nome> situacao=<...> duracao_ms=<n> <chave>=<n> ...`
+  (só nomes fixos e números).
+- A limpeza grava também, como o PHP, `cleanup.last_run_at` e
+  `cleanup.last_run_count` e a auditoria `cleanup.run` (NC42), para a tela de
+  Configurações (etapa 3) e para um retorno ao PHP.
+- O Node não grava `cron.last_run_at` nem `cron.sem_isolamento` (são do
+  `cron.php`; no retorno R1 o PHP volta a gravá-las).
+
+### 3.6 Configuração nova (`config.ts`, `.env.example`, sem segredo)
+
+| Variável                                                                                                                                                                        | Padrão                    | Para quê                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `APP_KEY`                                                                                                                                                                       | (obrigatória para cifrar) | o valor **exato** da `app.key` do `config.php` (NC29); vazio → senhas ilegíveis, fila retida                             |
+| `STORAGE_DIR`                                                                                                                                                                   | vazio                     | `STORAGE_PATH` do PHP: raiz privada `storage/uploads` (NC59)                                                             |
+| `MAIL_ENABLED`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION`, `MAIL_USER`, `MAIL_PASS`, `MAIL_FROM`, `MAIL_FROM_NAME`, `MAIL_REPLY_TO`, `MAIL_EHLO`, `MAIL_TIMEOUT`, `MAIL_LOCK` | vazios                    | a camada "arquivo" de NC17 (o bloco `mail` do `config.php`); `MAIL_PASS` só no `webapp.env` do servidor, nunca em modelo |
+| `BACKUP_COMPROVANTE`                                                                                                                                                            | vazio                     | arquivo que o backup do dia escreve ao terminar bem (§4.2); vazio = a limpeza não apaga                                  |
+| `LIMPEZA_EXIGE_BACKUP`                                                                                                                                                          | `1`                       | `0` só em desenvolvimento e testes                                                                                       |
+| `BACKUP_DIR`                                                                                                                                                                    | vazio                     | pasta dos pacotes do backup interno (NC45, `tmp/` dentro dela); vazio = alvo `backup_tmp` pulado                         |
+| `LIMPEZA_LOGS_DIRS`                                                                                                                                                             | vazio                     | pastas do alvo `logs`, separadas por `:` (XN13); vazio = alvo pulado                                                     |
+| `TAREFAS_FILA_LIMITE`                                                                                                                                                           | `300`                     | mensagens por rodada da `fila-email` (1..1000)                                                                           |
+
+Os nomes `MAIL_*` repetem as chaves do `config.php` (decisão do dono, plano
+§10 item 13: se ficar só a tela, as variáveis ficam vazias).
+
+### 3.7 Onde mora o código
+
+- `packages/shared/src/nucleo/` — contratos e mensagens (§8).
+- `packages/db/src/schema/nucleo.ts` — `mail_queue`, `mail_tests`,
+  `password_resets` (§9).
+- `apps/api/src/nucleo/` — os serviços de §3.3; `apps/api/src/rotas/notificacoes.ts`
+  e `rotas/auditoria.ts`; `apps/api/src/tarefas.ts` (entrada do comando).
+- `apps/web/src/componentes/Sino.tsx` (+ `useFeedDeNotificacoes`),
+  `apps/web/src/paginas/Notificacoes.tsx`,
+  `apps/web/src/paginas/admin/Auditoria.tsx`.
+
+### 3.8 Privilégios do banco planejados (para a etapa 11)
+
+Nenhum privilégio novo entra agora (as rotas ainda não existem): as três
+tabelas novas do schema entram em `deploy/vps/mariadb/webapp-privilegios.txt`
+com `-`. Quando as rotas e as tarefas existirem: `notifications` ganha
+`INSERT(user_id,module,type,title,message,link,created_at)` e
+`SELECT(link)` (o tradutor lê o link); `audit_log` ganha
+`SELECT(id,user_id,module,action,entity,entity_id,ip_address,created_at)` —
+**sem** `details`, que o Node nunca lê — e `DELETE` (limpeza); `mail_queue`
+`SELECT, INSERT, UPDATE, DELETE`; `mail_tests` `DELETE` (limpeza) e, na
+etapa 3, `SELECT, INSERT, UPDATE`; `password_resets` `DELETE` (e, na etapa
+3, o que a recuperação de senha pede); `login_attempts` já tem `DELETE`;
+`doc_document_history` `DELETE` (só se o prazo deixar de ser "nunca");
+`settings` `INSERT, UPDATE(setting_value)` (registro de execução, marcas da
+limpeza). O levantamento definitivo é o único da etapa 11, pelo e2e inteiro.
+
+---
+
+## 4. Decisões desta etapa
+
+### 4.1 Cadência
+
+Seguindo o plano (§4.2 e §10 item 11): a **fila** a cada 5 minutos, com até
+300 mensagens por rodada (o PHP mandava até 300 por hora; a reserva por
+bilhete e por linha, NC31, já impede duas rodadas de mandar a mesma
+mensagem); a **limpeza** uma vez por dia, às 04:20, depois do backup externo
+das 02:40 (até 02:55 com o atraso aleatório: sobra 1 h 25 para o backup
+terminar, e a limpeza confere o comprovante em vez de confiar no horário,
+§4.2). As rotinas dos módulos continuam de hora em hora
+quando chegarem (mantêm as deduplicações de 24 h e de 7 dias).
+
+### 4.2 Como a limpeza confere o backup do dia (enquanto a N7 não sai)
+
+O `cron.php` garantia a ordem por estar num processo só (NC48); com um
+timer por tarefa, a ordem deixa de ser garantida e um `After=` entre units de
+timers diferentes não encadeia nada. Decisão: a tarefa `limpeza` só apaga
+diante de um **comprovante** do backup do dia.
+
+- O backup externo (`deploy/vps/backup.sh`, root) passa a escrever, ao
+  terminar bem, um arquivo de comprovante (`BACKUP_COMPROVANTE`, por exemplo
+  `/var/lib/unificar/backup-ultimo.json`, modo 0644) com a hora de término e o
+  id curto do snapshot — nada além disso:
+  `{"fim":"2026-12-12 02:58:00","snapshot":"a1b2c3d4"}` (contrato
+  `Nucleo.ComprovanteBackup`; mudança do `deploy/vps`, feita na construção
+  desta etapa).
+- A limpeza lê o comprovante: término **no mesmo dia** (São Paulo) e há
+  menos de 24 h → apaga. Ausente, ilegível, de outro dia ou no futuro → roda
+  **só a simulação**, grava o registro com `situacao = "recusada"`, `motivo =
+"sem_backup_do_dia"` e as contagens simuladas, e sai com 3 (XN12).
+- Quando a decisão N7 sair (etapa 3), o comprovante passa a ser o do backup
+  oficial (o interno portado, se for o caso), sem mudar a regra.
+- `LIMPEZA_EXIGE_BACKUP=0` existe só para desenvolvimento e testes (a API
+  recusa subir com `0` em produção, como o `PDF_SEM_SANDBOX`).
+
+### 4.3 Tela de auditoria: quem vê o IP
+
+A tela continua só do administrador global (NC36). Decisão (plano §10, item
+do N6): o IP aparece **mascarado** na lista (IPv4 com o último octeto como
+`x`, `10.0.0.x`; IPv6 com os 4 primeiros grupos e `::x`; vazio como "—"); o
+IP completo de uma linha só aparece por uma ação explícita ("Mostrar IP"),
+que é um POST com CSRF e **audita** quem viu (`audit.ip_revelado`). O IP
+completo continua no banco, como hoje. Se o dono preferir restringir por
+permissão, falta uma chave no catálogo, que hoje vem dos `module.php` (plano
+§6 item 20): fica registrado como alternativa.
+
+### 4.4 Paginação da auditoria
+
+Por cursor (`antes=<id>`, 50 por página, `ORDER BY id DESC`), em vez das 300
+fixas: anda pela tabela inteira sem `OFFSET` (o índice de `module` já leva o
+id) e com teto por página. A primeira página mostra as 50 mais recentes; o
+botão "Mais antigos" pede a seguinte (XN11).
+
+### 4.5 SMTP de teste
+
+Nos testes, **nunca** um SMTP real. Um servidor SMTP falso escrito no apoio
+dos testes (`apps/api/test/apoio/smtpFalso.ts`, sobre `node:net` e
+`node:tls`, sem dependência nova): escuta só em `127.0.0.1`, numa porta
+livre, guarda as mensagens em memória e é **roteirizado** por teste —
+saudação errada, EHLO recusado, sem STARTTLS, TLS com certificado não
+confiável, AUTH ausente, só PLAIN, LOGIN recusado, MAIL/RCPT/DATA recusados,
+resposta de várias linhas, silêncio até estourar o tempo, conexão derrubada
+depois do 250 do DATA. O certificado de teste é gerado na hora pelo
+`openssl` do sistema numa pasta temporária (o PHP o aceita com
+`-d openssl.cafile=<ca>`; o Node, com o `ca` passado por parâmetro ao
+cliente). O mesmo servidor atende o PHP e o Node nos diferenciais (o mesmo
+roteiro, as mesmas respostas). No VPS de testes, o Mailpit em
+`127.0.0.1:1025` do plano (§4.1) continua sendo o destino.
+
+### 4.6 Sino e sessão
+
+O feed e a contagem **não renovam** a sessão (XN3): uma aba esquecida num
+computador de setor não mantém a sessão viva para sempre (no PHP, o pedido do
+sino a cada 5 s atualizava a última atividade). As outras rotas continuam
+renovando, como hoje.
+
+### 4.7 Denúncias no sino
+
+A regra do plano ("hora truncada, sem anúncio em tempo real, nunca quem
+denunciou") vira três coisas no app: (1) `notificar` com
+`canalDeDenuncias: true` grava a hora já truncada no `INSERT` (XN16); (2) a
+contagem, a lista, o feed e a tela geral só mostram uma notificação do canal
+a partir da **hora cheia seguinte** à gravada (gravada 14:00 por uma denúncia
+das 14:37 → aparece às 15:00), e o feed nunca a põe em `novas` (sem aviso de
+canto) (XN4); (3) nada do denunciante entra em lugar nenhum (o `notificar`
+não recebe usuário de origem; nenhuma auditoria; nenhum log). Uma notificação
+é "do canal" quando `module = 'rh'` e o link começa por
+`index.php?m=rh&page=complaints` — o formato que o PHP grava (NC15) e que o
+porte do RH vai gravar igual durante o prazo de retorno.
+
+---
+
+## 5. Divergências deliberadas
+
+| #    | PHP                                                                                                                   | App novo                                                                                                                                                                                      | Por quê                                                                                                                                            |
+| ---- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| XN1  | Abrir redireciona para qualquer link gravado, inclusive `http(s)://` de outro host (PDN8)                             | Abrir marca como lida e devolve o destino traduzido (NC64); a tela segue só para rota interna; sem destino, fica na tela geral com o aviso "Esta notificação não tem um endereço no sistema." | Segurança: redirecionamento aberto a partir de dado gravado                                                                                        |
+| XN2  | "Marcar todas como lidas" por GET, voltando ao `Referer` (PDN7)                                                       | POST com CSRF; a tela continua onde estava                                                                                                                                                    | Segurança: CSRF por link e redirecionamento pelo `Referer`                                                                                         |
+| XN3  | O sino a cada 5 s renova a sessão (a última atividade): aba aberta nunca expira por inatividade (PDN9)                | Feed e contagem não renovam o prazo de inatividade (8 h); o teto absoluto de 12 h continua                                                                                                    | Segurança: computadores de setor usados por várias pessoas                                                                                         |
+| XN4  | Notificação do canal de denúncias contada e anunciada em segundos                                                     | Entregue (contagem, lista, feed, tela geral) só a partir da hora cheia seguinte à gravada e nunca anunciada (§4.7)                                                                            | LGPD e anonimato: o segundo do aviso diria a hora da denúncia, que a hora truncada esconde                                                         |
+| XN5  | O feed manda ao navegador o link cru gravado                                                                          | O feed manda o destino traduzido (ou nenhum); o link cru não sai do servidor                                                                                                                  | Segurança e técnica: links absolutos antigos e de outro host não chegam à tela; a tradução é feita num lugar só                                    |
+| XN6  | "SMTP falhou [código]: <mensagem do servidor>" no log, com o endereço do destinatário (PDN6)                          | Log com o id da mensagem na fila e o código; a mensagem completa continua só em `mail_queue.last_error` (que já guarda o destinatário)                                                        | LGPD: log sem e-mail de pessoa                                                                                                                     |
+| XN7  | Sem servidor, cai para a função `mail()` do PHP (no VPS falha: `FUNCAO_MAIL`, retida)                                 | Sem servidor, `SEM_SERVIDOR` (retida, sem gastar tentativa); `fallback_mail` é lido e ignorado                                                                                                | Impossibilidade técnica: o Node não tem `mail()` nem MTA local (unit com `NoNewPrivileges`); o efeito na fila é o mesmo (retida)                   |
+| XN8  | Os valores de `mail.layout.*` entram crus no `style=` e no rodapé (só a tela os normaliza ao gravar)                  | Normalizados de novo na leitura (NC28: cores, números, fonte; nota e extra pelo sanitizador já portado)                                                                                       | Segurança: um valor gravado fora da tela (restauração, SQL) não injeta CSS ou HTML em todo e-mail; para tudo o que a tela grava, a saída é a mesma |
+| XN9  | A casca usa a marca da unidade da sessão de quem dispara (o "Processar agora" pela web); na fila do cron, a do portal | Sempre a marca do portal (unidade 0): a fila só é processada pela tarefa e pelo botão, que não pertencem a uma unidade                                                                        | Técnica: o processamento não é de uma pessoa; no caminho normal (o cron) a saída é a mesma                                                         |
+| XN10 | IP completo na tela de auditoria para todo administrador global                                                       | IP mascarado na lista; o completo por ação explícita, auditada (§4.3)                                                                                                                         | LGPD (necessidade) e segurança; decisão do dono pendente (plano §3.5, N6)                                                                          |
+| XN11 | As 300 últimas, sem paginação                                                                                         | 50 por página, por cursor, até o começo da tabela                                                                                                                                             | Técnica: teto explícito por pedido e acesso ao histórico inteiro                                                                                   |
+| XN12 | A limpeza roda depois do backup, mas roda mesmo sem backup (desligado ou falho)                                       | A limpeza só apaga com o comprovante do backup do dia; sem ele, só simula, registra "recusada" e sai com 3 (§4.2)                                                                             | Perda de dado: com um timer por tarefa a ordem não é garantida, e apagar auditoria sem cópia do dia é irreversível                                 |
+| XN13 | Alvo `logs` nas pastas do PHP (`storage/logs`, `logs`, `modules/*/logs`), esvaziando o log em uso                     | As pastas vêm de `LIMPEZA_LOGS_DIRS`; vazio = pulado; o `php_errors.log` é esvaziado, não apagado                                                                                             | Impossibilidade técnica: os logs do Node vão para o journald (retenção do systemd), e a unit não grava em `storage/logs` (`ProtectSystem=strict`)  |
+| XN14 | Trava por `flock` em `storage/cron.lock`                                                                              | `GET_LOCK('unificar:tarefa:<nome>', 0)` no MariaDB, por tarefa                                                                                                                                | Técnica: vale entre processos (tarefa e botão da tela) sem pasta gravável comum                                                                    |
+| XN15 | Quem roda é quem tem o timer ligado                                                                                   | `settings` `cron.executor` decide; os comandos do Node só rodam com `node`                                                                                                                    | Técnica: executor único na virada e no retorno (plano §8.5)                                                                                        |
+| XN16 | Notificação do canal gravada com o segundo exato e truncada por um `UPDATE` em até 1 minuto                           | Hora já truncada no próprio `INSERT`                                                                                                                                                          | LGPD: não existe instante em que o segundo exato esteja gravado; o valor final é o mesmo                                                           |
+| XN17 | Uma notificação por `INSERT`, sem conferir tamanhos (título acima de 190 derruba o pedido no meio do laço, NC2)       | Um `INSERT` de várias linhas numa transação, com título, tipo e link conferidos antes                                                                                                         | Técnica: todos ou nenhum; o erro aparece no teste do módulo, não em produção                                                                       |
+| XN18 | Cada módulo com o seu `Content-Disposition` (o RH com `inline` e o nome só com `_` no lugar de aspas)                 | O envio comum usa o nome seguro de Documentos (RFC 6266, X8), `nosniff`, CSP `sandbox` e `no-store`; `inline` ou `attachment` por perfil                                                      | Segurança e técnica (X8 de `porte-documentos.md`): o Node recusa cabeçalho fora do Latin-1                                                         |
+| XN19 | Execução registrada na saída do cron e em `cron.last_run_at`                                                          | Registro por tarefa em `settings` e no journal, sem dado pessoal (§3.5)                                                                                                                       | Técnica: um timer por tarefa; LGPD (journal só com números)                                                                                        |
+
+Ficam **iguais** de propósito: a regravação de `read_at` ao abrir uma
+notificação já lida (NC7); a contagem e as últimas por todos os módulos;
+`to_name` fora do cabeçalho `To:` (NC23); o assunto codificado sem dobrar a
+linha (NC25); a condição `cancelled` morta na limpeza (NC39); o corte em
+500 000 linhas por alvo (NC43).
+
+---
+
+## 6. Defeitos do PHP achados
+
+Reproduzidos no PHP 8.3 (`/usr/bin/php`) sobre o banco `unificar_nuc1_espec`
+(`scripts/banco-local.php`), com o config de teste do webapp e scripts de
+rascunho. Nenhum foi corrigido no PHP.
+
+> **Em destaque (LGPD) — PDN6.** O PHP grava no `php_errors.log` o endereço
+> de e-mail do destinatário toda vez que o servidor SMTP recusa uma mensagem
+> (a resposta do servidor costuma repetir o endereço). É a mesma família do F2
+> corrigido no PHP na conferência final de Documentos (o log com o envio
+> desligado). Não foi corrigido nesta etapa (é de especificação); fica para o
+> dono decidir se entra como correção urgente no PHP enquanto ele está em
+> produção (plano §2, item 4). O app novo já nasce sem isso (XN6).
+
+| #    | Defeito                                                                                                                                                                                                                                                                                                                                                                                       | Reprodução                                                                                                                                                                                                                                                                                                                          | No porte                                                                                                                                |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| PDN1 | **Logo da casca do e-mail com endereço quebrado** (`N/MailTemplate.php:201-203`, `N/Branding.php:307-311`): `Branding::logoUrl()` já devolve `core_url($logo)` e a casca aplica `core_url` de novo; com `app.base_url` configurado (ou na web), o endereço sai dobrado; na linha de comando sem `app.base_url` (o cron), sai relativo — nos dois casos a imagem não abre no cliente de e-mail | `brand.logo = 'uploads/branding/logo-ficticio.png'`; `MailTemplate::wrap` com `app.base_url = https://portal.exemplo.test` → `src="https://portal.exemplo.test/https://portal.exemplo.test/uploads/branding/logo-ficticio.png"`; sem `app.base_url`, pela linha de comando → `src="/uploads/branding/logo-ficticio.png"`            | Corrigido no app (defeito puro): `APP_URL` + o caminho gravado, uma vez; o diferencial da casca compara sem logo e testa o logo à parte |
+| PDN2 | **A simulação da limpeza não conta os restos de backup** (`N/Cleanup.php:303-316` × `N/Backup.php:283-334`): a simulação conta arquivos soltos de `tmp/`, a execução apaga pastas `backup-*`/`restore-*`; "Simulação — seriam removidos 0" e a execução apaga                                                                                                                                 | `backup.path` numa pasta de rascunho com `tmp/backup-20261201-000000-abcd/` e `tmp/restore-ab12/` de 01/11/2026; `Cleanup::run(true)` → `backup_tmp qtd=0`; `Cleanup::run(false)` → `qtd=2`, pastas apagadas                                                                                                                        | Corrigido no app: a simulação conta as mesmas pastas que a execução apagaria                                                            |
+| PDN3 | **O filtro "core" da auditoria não mostra as linhas sem módulo** (`core/controllers/admin.php:1397-1402,1426`): a tabela rotula `module` nulo como "core" (login, logout, troca de senha, 2FA), mas o filtro "core" consulta `module = 'core'`                                                                                                                                                | `Audit::log('login', 'users', '1', null, 1)` pela linha de comando → `module` NULL; `SELECT COUNT(*) FROM audit_log WHERE module = 'core' AND action = 'login'` → 0                                                                                                                                                                 | Corrigido no app: "core" = `module = 'core' OR module IS NULL`                                                                          |
+| PDN4 | **"Retidas" conta mensagens que só aguardam nova tentativa** (`N/MailQueue.php:176-185` × `:211-214`): a falha comum (destinatário recusado) também grava `error_code`, e a estatística conta como retida toda `pending` com `error_code`                                                                                                                                                     | servidor SMTP falso recusando o RCPT; `MailQueue::process(10)` → `retried: 1, held: 0`; `MailQueue::stats()` → `held: 1`; a linha fica `pending`, `attempts = 1`, `DESTINATARIO_RECUSADO`                                                                                                                                           | Corrigido no app: retida = `pending` com `error_code` de falha de configuração (a lista de NC31)                                        |
+| PDN6 | **Endereço do destinatário no log do PHP** (`N/Mailer.php:111`): "SMTP falhou [código]: <mensagem>", e a mensagem traz a resposta do servidor                                                                                                                                                                                                                                                 | servidor SMTP falso que responde ao RCPT `550 5.1.1 <endereço>: Recipient address rejected`; `Mailer::sendDetailed` com `error_log` num arquivo de rascunho → `SMTP falhou [DESTINATARIO_RECUSADO]: O servidor recusou na etapa "destinatário (RCPT TO)": 550 5.1.1 <pessoa.ficticia.rcpt@example.com>: Recipient address rejected` | XN6; candidato a correção urgente no PHP (em destaque acima)                                                                            |
+| PDN7 | **"Marcar todas como lidas" por GET volta ao `Referer`** (`core/controllers/auth.php:387-391`): um link em outra página marca tudo como lido (CSRF) e devolve a pessoa à página de origem                                                                                                                                                                                                     | leitura do código (`core_redirect($_SERVER['HTTP_REFERER'] ?? 'index.php')`, sem CSRF)                                                                                                                                                                                                                                              | XN2                                                                                                                                     |
+| PDN8 | **Abrir uma notificação redireciona para qualquer endereço gravado** (`core/controllers/auth.php:396-401`, `core/helpers.php:50-56`)                                                                                                                                                                                                                                                          | leitura do código (link `http(s)://` vai como está para o `Location`); o plano já registrava (§3.5, N5)                                                                                                                                                                                                                             | XN1                                                                                                                                     |
+| PDN9 | **A aba aberta mantém a sessão do PHP para sempre** (`N/Session.php:40-45` × `assets/core/app.js:157-181`): o pedido do sino a cada 5 s atualiza `_last_activity`                                                                                                                                                                                                                             | leitura do código (o `notifications_feed` passa pelo `Session::start` do bootstrap antes do `session_write_close`)                                                                                                                                                                                                                  | XN3                                                                                                                                     |
+
+(PDN5 foi descartado durante a leitura: a condição `cancelled` na limpeza da
+fila é morta, mas não muda resultado — NC39.)
+
+**Etapa API (12/12/2026):** nenhum defeito novo. Os diferenciais rodaram o
+PHP de verdade contra o Node em cada serviço e só diferiram onde a tabela
+acima e §5 já diziam: PDN1 (logo), PDN2 (simulação do `backup_tmp`), PDN3
+(filtro "core") e PDN4 ("retidas") estão corrigidos só no app novo e são
+comparados como divergência; PDN6 continua **em destaque**, sem correção no
+PHP (o app novo loga só o id da fila e o código, XN6).
+
+---
+
+## 7. Testes
+
+Princípios da migração total: o PHP é a especificação executável enquanto
+existir; **nenhum** teste novo de interoperação "PHP vivo atendendo junto";
+comparar com o mesmo gesto; começar pelo diferencial. PHP 8.4
+(`/opt/php84/bin/php`) quando houver, como a produção; o harness é o de
+`test/diferencial/php/harness.php` (ou um `núcleo.php` ao lado), com
+`UNIFICAR_CONFIG` = `test/apoio/config-teste.php` e `UNIFICAR_DB_NAME`.
+
+### 7.1 Diferenciais contra o PHP
+
+| O que                                | Como                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Fila** (NC30–NC32)                 | O mesmo banco, as mesmas linhas semeadas (pendentes novas, com 1 e 2 tentativas, reservadas há 5 e há 11 min, `failed`, `sent`, testes); a mesma sequência de respostas do SMTP falso (aceita, recusa de RCPT, AUTH recusado, silêncio, conexão caída depois do 250); `MailQueue::process(N)` no PHP e `processarFila(N)` no Node, cada um numa cópia do banco feita do mesmo estado (`CREATE DATABASE ... ; mariadb-dump                                                                                                                                                                                                                                    | mariadb`); comparadas as linhas (`status`, `attempts`, `error_code`, `last_error`, `delivery`, `reserved_by`nulo,`sent_at`preenchido ou não) e o retorno`{sent, failed, retried, held}`; mais a corrida: duas rodadas ao mesmo tempo no Node não mandam a mesma mensagem duas vezes (o SMTP falso conta) |
+| **Envio SMTP** (NC20–NC22)           | Cada roteiro do SMTP falso (§4.5) contra `Mailer::sendDetailed` e contra o cliente do Node: mesmo `ok`, `code`, `error` (texto), `path`, as mesmas chaves de `steps` e a mesma transcrição (com os segredos trocados por `••••••`); os comandos que chegam ao servidor são os mesmos, na mesma ordem                                                                                                                                                                                                                                                                                                                                                         |
+| **Mensagem MIME** (NC23–NC25)        | A mensagem que chega ao SMTP falso, dos dois lados, comparada byte a byte depois de trocar só `Date`, `Message-ID` e a fronteira (aleatórios); corpus de corpos HTML sorteados com semente fixa (links, listas, tabelas, entidades HTML5, `mailto:`, prévia escondida, linhas começando com ponto, CR/LF soltos, assunto com acento, emoji e 300 caracteres); `htmlParaTexto` comparada função a função                                                                                                                                                                                                                                                      |
+| **Cifra** (NC29)                     | Cifrar no PHP e decifrar no Node, e o contrário, com a mesma `app.key`/`APP_KEY`, para textos vazios, ASCII, acentuados, com NUL e de 4 KB; o Node lê `p1:` e o texto sem prefixo como o PHP; chave errada, tag adulterada, base64 inválido e menos de 29 bytes → vazio dos dois lados; "ilegível" igual                                                                                                                                                                                                                                                                                                                                                     |
+| **Casca** (NC27, NC28)               | `MailTemplate::wrap` × `casca` com os mesmos `settings` (`mail.layout.*`, `brand.*`, `org_name`), sorteados com semente fixa: cores válidas e inválidas, largura e cantos nos limites, as 8 fontes, assinatura vazia e cheia, nota e extra com HTML, prévia, botão, `accent`, layout desligado, corpo com `<html`; saída byte a byte **sem logo**; o logo à parte (PDN1)                                                                                                                                                                                                                                                                                     |
+| **Limpeza** (NC39–NC45)              | Um banco semeado com linhas antes e depois de cada prazo (e exatamente no limite), lidas e não lidas, cada `status` da fila, mais de 2 000 linhas num alvo; prazos variados em `settings` (0, abaixo do piso, texto); `Cleanup::run(false)` numa cópia e a tarefa `limpeza` (com o comprovante) noutra cópia do mesmo estado; comparados os ids que sobraram em cada tabela, o retorno por alvo, `cleanup.last_run_*` e a linha `cleanup.run` da auditoria (ação, entidade, detalhes, módulo, IP vazio, usuário nulo); a simulação comparada com a contagem do PHP (fora `backup_tmp`, PDN2); `logs` e `backup_tmp` sobre pastas de rascunho com datas fixas |
+| **Notificações** (NC3–NC10)          | O mesmo banco com notificações de vários módulos, lidas e não lidas, mesmo `created_at` com ids diferentes: contagem, últimas 10 e 200, feed com `since` 0, no meio e acima do maior, e o intervalo do sino para valores de `settings` sorteados, comparados com as funções do PHP; marcar uma, marcar todas e abrir pelo gesto da tela do PHP (`ServidorPhp`, pedido com a sessão) × a rota do Node: as mesmas linhas no banco (`read_at` preenchido nas mesmas linhas)                                                                                                                                                                                     |
+| **Gravação dos módulos** (NC1, NC15) | `Notifications::add` × `notificar`: as mesmas colunas; a notificação do canal com a mesma hora truncada que o `Complaint::notifyCommittee` do PHP deixa                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **Auditoria** (NC34, NC36, NC37)     | As mesmas linhas semeadas: a tela do PHP (HTML lido pelo `ServidorPhp`) × a rota do Node — mesmas linhas, na mesma ordem, mesma data formatada, mesmo usuário, módulo e entidade; filtro por módulo (com PDN3 registrado como divergência aprovada); IP comparado mascarado                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Tradutor** (NC60–NC64)             | A lista dos padrões dos mapas de Documentos e da Intranet e dos links de NC16, gerada com valores sorteados; para cada um, o destino do Node é a rota do app equivalente à tela que o PHP abriria com aquela query (os parâmetros lidos pelo PHP — `id`, filtros — conferidos pelo harness); nenhuma saída começa por `//`, tem esquema ou sai do `BASE_PATH`                                                                                                                                                                                                                                                                                                |
+| **Arquivos** (NC53–NC57)             | A validação de cada perfil (extensão, MIME real, tamanho) × as funções do PHP sobre o corpus de MIME de Documentos (`porte-documentos.md` §7.3) mais imagens não decodificáveis e PDFs com nome de imagem; os tokens lidos pelo `Upload::resolvePath` do RH × a leitura do Node, com `..`, links para fora e arquivos só na raiz antiga                                                                                                                                                                                                                                                                                                                      |
+
+### 7.2 Integração (API e tarefas)
+
+- Rotas de §3.1: matriz de acesso (sem sessão, troca de senha pendente,
+  pessoa comum, administrador global); notificação de outra pessoa → 404; o
+  feed não renova a sessão (o TTL no Redis não muda) e as outras rotas
+  renovam; denúncias (XN4) com o relógio injetado; o link cru nunca aparece
+  na resposta.
+- Tarefas: executor `php` → nada gravado e código 0; trava ocupada (outra
+  conexão segura o `GET_LOCK`) → código 0 sem efeito; tarefa desconhecida →
+  2; limpeza sem comprovante → 3, só simulação, registro `recusada`;
+  comprovante de ontem → 3; falha no meio → 1, registro `falha`, trava
+  liberada.
+- LGPD: o log do Node e o journal capturados durante a fila (com
+  destinatários e assuntos fictícios marcados), a limpeza e o sino não
+  contêm endereço de e-mail, assunto, título de notificação nem nome
+  (expressões como as do `php-mailer-log.test.ts`).
+- Documentos com o serviço de arquivos: os testes de `documentos-rotas`,
+  `documentos-correcoes*` e o corpus de MIME passam sem mudança.
+
+### 7.3 E2E (Playwright, build de produção)
+
+- **Sino**: contador e lista no topo de qualquer tela; uma notificação nova
+  inserida no banco aparece no sino e num aviso de canto na rodada seguinte;
+  a primeira carga não anuncia; "marcar todas como lidas" zera o contador;
+  abrir uma notificação de Documentos (link antigo
+  `index.php?m=documentos&url=documents%2Fview&id=N`) leva à tela do
+  documento; abrir uma de módulo não portado fica na tela geral com o aviso;
+  a notificação do canal não aparece antes da hora cheia (relógio do
+  navegador e do banco controlados).
+- **Tela geral**: as 200 últimas, negrito nas não lidas, selo do módulo,
+  vazia com "Nenhuma notificação.".
+- **Auditoria**: administrador global vê, pessoa comum recebe 403; filtro
+  por módulo (inclusive "core" com as linhas sem módulo); "Mais antigos"
+  pagina; IP mascarado; "Mostrar IP" revela e grava `audit.ip_revelado`.
+- **Etapa 0**: DOC-01 sem os itens da parte 2; o menu e o Início sem
+  módulos do PHP; nenhum link para `index.php` nas telas do app.
+- Celular sem rolagem lateral, teclado (sino e avisos), nenhum erro de
+  console nem recusa de CSP.
+
+---
+
+## 8. Contratos Zod
+
+`packages/shared/src/nucleo/`, exportados pelo `index.ts` do
+`@unificar/shared` como o namespace `Nucleo` (`import { Nucleo } from
+'@unificar/shared'`), pelo mesmo motivo de `Documentos`: nomes como
+`ListaNotificacoes` já existem lá.
+
+| Arquivo           | Conteúdo                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `comum.ts`        | `DataHoraBanco`, `DataHoraIso` (com o fuso, para o sino), `ParamId`, `IdLongo` (BIGINT)                                                                                                                                                                                                                                                                          |
+| `notificacoes.ts` | `LIMITES_NOTIFICACAO`, `LinkFormatoAntigo`, `NotificacaoNova` (entrada do `notificar`), `ehNotificacaoDoCanal` e `entregaDoCanal` (§4.7), `intervalosDoSino` (NC6), `POLLER_DO_SINO` e `esperaDoPoller` (NC13), `ItemNotificacao`, `ConsultaFeed`, `FeedNotificacoes`, `ContagemNaoLidas`, `ListaNotificacoesGeral`, `AberturaNotificacao`, `ParamIdNotificacao` |
+| `tradutor.ts`     | `CaminhoInterno` e `DestinoTraduzido` (caminho relativo ao domínio + `exato`)                                                                                                                                                                                                                                                                                    |
+| `auditoria.ts`    | `FiltroAuditoria`, `LinhaAuditoria`, `PaginaAuditoria`, `AtividadeRecente`, `ParamIdAuditoria`, `IpRevelado`, `mascararIp`, `MODULOS_FIXOS_AUDITORIA`, `AUDITORIA_POR_PAGINA`, `ACAO_IP_REVELADO`                                                                                                                                                                |
+| `email.ts`        | `CODIGOS_ERRO_EMAIL`, `CODIGOS_RETIDA`, `PADROES_CONFIG_EMAIL`, `CRIPTOGRAFIAS_EMAIL`, `EMAIL_DERIVADOS`, `ETAPAS_SMTP`, `ResultadoEnvio`, `StatusFila`, `FILA_EMAIL`, `EstatisticaFila`, `ResultadoProcessamento`, `PADROES_CASCA`, `FONTES_CASCA`, `LIMITES_CASCA`, `CORES_MARCA`, `SEGREDO_EMAIL`                                                             |
+| `limpeza.ts`      | `ALVOS_LIMPEZA` (rótulo, padrão, piso, detalhe), `LIMPEZA` (lote, teto, prazo máximo), `prazoDoAlvo`, `prazoParaGravar`, `limpezaLigada`, `ItemLimpeza`, `ResultadoLimpeza`, `ComprovanteBackup` e `comprovanteValeHoje` (§4.2)                                                                                                                                  |
+| `tarefas.ts`      | `NomeTarefa`, `TAREFAS_DO_NUCLEO`, `travaDaTarefa`, `chaveExecucao`, `SAIDA_TAREFA`, `SituacaoTarefa`, `MotivoTarefa`, `ContagensTarefa`, `RegistroExecucao` (o JSON de §3.5, sem texto livre)                                                                                                                                                                   |
+| `mensagens.ts`    | `MENSAGENS_NUCLEO`: os textos exatos de §2 que chegam à tela ou à fila, e os novos das divergências                                                                                                                                                                                                                                                              |
+
+Testes desta etapa: `packages/shared/test/nucleo.test.ts` (padrões, limites e
+recusas dos contratos; as regras puras de prazo e de intervalo com os valores
+do PHP — a tabela do teste foi conferida chamando `Notifications::pollSeconds`,
+`Cleanup::dias` e `Cleanup::habilitado` com os mesmos valores gravados em
+`settings`).
+
+---
+
+## 9. Schema Drizzle
+
+`packages/db/src/schema/nucleo.ts`, escrito à mão a partir do
+`information_schema` de um banco recém-criado (`scripts/banco-local.php
+unificar_nuc1_espec --recriar`, que aplica `sql/schema.sql`, os módulos e as
+migrações):
+
+| Tabela                 | Situação     | Lida/gravada por                                                      |
+| ---------------------- | ------------ | --------------------------------------------------------------------- |
+| `notifications`        | já declarada | `notificar`, sino, tela geral, limpeza                                |
+| `audit_log`            | já declarada | gravação (já portada), tela, limpeza                                  |
+| `settings`             | já declarada | configuração do e-mail, casca, intervalos, prazos, executor, registro |
+| `login_attempts`       | já declarada | limpeza                                                               |
+| `doc_document_history` | já declarada | limpeza (prazo padrão "nunca")                                        |
+| `mail_queue`           | **nova**     | fila, limpeza                                                         |
+| `mail_tests`           | **nova**     | limpeza (as telas de teste, na etapa 3)                               |
+| `password_resets`      | **nova**     | limpeza (a recuperação de senha, na etapa 3)                          |
+
+`packages/db/test/schema-confere.test.ts` passa a conferir as três novas e,
+como nas tabelas do piloto e de Documentos, padrões, índices e chaves
+estrangeiras de `mail_queue`, `mail_tests`, `password_resets` e
+`notifications` (o `ON DELETE CASCADE` de `notifications` e de
+`password_resets` é o que leva as linhas junto com o usuário). O `ENUM` de
+`mail_queue.status` fica com os três valores do banco (`pending`, `sent`,
+`failed`); o de `mail_tests.path` e `result`, com os do banco. Toda tabela
+nova do schema tem linha em `deploy/vps/mariadb/webapp-privilegios.txt`
+(`-`, §3.8), como exige o `usuario-do-banco.test.ts`.
+
+---
+
+## 10. Dependências
+
+| Pacote     | Versão        | Onde       | Por quê                                                                                                                                                                                                                                          |
+| ---------- | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `entities` | 9.0.0 (exata) | `apps/api` | decodificar as entidades HTML5 da versão em texto do e-mail como o `html_entity_decode(ENT_QUOTES \| ENT_HTML5)` do PHP (NC24); já estava no lockfile (dependência do `parse5`), publicada em 29/10/2026, licença BSD-2-Clause, sem dependências |
+
+Sem dependência nova para o resto, de propósito: o cliente SMTP é próprio
+(`node:net`/`node:tls`) porque os códigos de erro, a ordem dos comandos, o
+orçamento de tempo e a transcrição precisam ser os do PHP (NC22) — uma
+biblioteca pronta traria outros códigos e outro fluxo; a cifra é do
+`node:crypto`; o SMTP de teste é um servidor roteirizado no apoio dos testes
+(§4.5), com o certificado gerado pelo `openssl` do sistema; o MIME real
+continua no `wasmagic` de Documentos.
+
+---
+
+## 11. Pendências e encaixes para as próximas etapas
+
+- **Decisões do dono**: PDN6 como correção urgente no PHP (em destaque, §6);
+  IP da auditoria (mascarado + revelar auditado, §4.3, ou restringir por
+  permissão); configuração de e-mail no arquivo ou só na tela (plano §10
+  item 13); a cadência da fila (§4.1, plano §10 item 11).
+- **`deploy/vps`** (construção desta etapa e etapa 11): o comprovante do
+  backup no `backup.sh` (§4.2); a unit modelo `unificar-tarefa@.service`
+  (oneshot, usuário do Node, a caixa da unit da API, `ReadWritePaths` só do
+  que a tarefa grava, saída de rede só para o SMTP) e um timer por tarefa a
+  partir do `--listar`; o `webapp.env.modelo` com as variáveis de §3.6
+  vazias.
+- **Etapa 2 (Documentos parte 2)**: a tarefa `documentos-vencimentos` (DOC9)
+  sobre o executor, o `notificar` (link no formato antigo, NC16) e a fila;
+  os itens do menu de volta, agora internos.
+- **Etapa 3**: telas do e-mail, "Processar agora" e "Reenfileirar falhas"
+  (NC32, NC33) com a mesma trava; Configurações (intervalos do sino, prazos
+  e "Executar agora" da limpeza, NC47); Visão geral com a atividade recente
+  (NC37) e o alerta da fila; o backup (N7) e o comprovante oficial; a
+  recuperação de senha pela fila.
+- **Etapa 6 (RH)**: o perfil de arquivos do RH com as rotas de download por
+  tipo (NC55), o canal de denúncias com `canalDeDenuncias: true` e o anexo
+  da comissão fora de toda listagem; as notificações dos módulos sobre o
+  `notificar`.
+- **Etapa 11**: a rota pública `/index.php` sobre o mesmo tradutor (302
+  durante o prazo de retorno), o levantamento único dos privilégios (§3.8) e
+  os gabaritos congelados destes diferenciais.
+
+---
+
+## 12. Estado no servidor (etapa API)
+
+A etapa API (12/12/2026) implementou o lado do servidor de todos os serviços
+da etapa 1, sem telas: as rotas de §3.1 exatamente como especificadas, os
+serviços de §3.3 em `apps/api/src/nucleo/` (`notificacoes.ts`, `tradutor.ts`,
+`settings.ts`, `email/`, `arquivos/`, `limpeza.ts`, `tarefas/`), as rotas em
+`apps/api/src/rotas/notificacoes.ts` e `rotas/auditoria.ts`, os mapas de
+endereços antigos em `modulos/documentos/enderecosAntigos.ts` e
+`modulos/intranet/enderecosAntigos.ts`, e o comando `dist/tarefas.js`
+(`apps/api/src/tarefas.ts`, segunda entrada do `scripts/build.mjs`). Nada foi
+publicado nem mudou em `deploy/vps` (§12.4). Nenhum defeito novo do PHP
+(§6).
+
+### 12.1 Requisitos
+
+"Feito" = implementado no servidor e coberto pelos testes indicados; "tela"
+= aparência e interação, para a etapa Telas (o servidor já entrega os
+dados); "etapa N" = fica para a etapa do plano. Testes (em
+`apps/api/test/`): **E** = `diferencial/nucleo-email.test.ts` (endereço,
+cifra nos dois sentidos, texto, cabeçalho, casca, configuração e conversa
+SMTP contra o `Mailer` do PHP com o SMTP falso); **Fi** =
+`diferencial/nucleo-fila.test.ts` (`MailQueue` × `processarFila` em duas
+cópias do mesmo banco); **L** = `diferencial/nucleo-limpeza.test.ts`
+(`Cleanup::run` × tarefa `limpeza` em duas cópias); **N** =
+`diferencial/nucleo-notificacoes.test.ts`; **T** =
+`diferencial/nucleo-tradutor.test.ts`; **A** =
+`diferencial/nucleo-auditoria.test.ts` (a tela do PHP pelo `ServidorPhp` ×
+a rota); **R** = `integracao/nucleo-rotas.test.ts`; **Ta** =
+`integracao/nucleo-tarefas.test.ts`; **S** =
+`integracao/nucleo-fila-smtp.test.ts`; **Ar** =
+`integracao/nucleo-arquivos.test.ts`; **Doc** = os testes de Documentos
+(`documentos-rotas`, `documentos-correcoes*`, `documentos-regras`,
+`arquivos-eperm`, `pasta-documentos`), que passam sem mudança.
+
+| NC   | No servidor                                                                                                   | Onde                                                        | Testes                                |
+| ---- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------- |
+| NC1  | feito                                                                                                         | `notificar`                                                 | N (gravação)                          |
+| NC2  | feito com XN17 (um `INSERT` de várias linhas numa transação, em lotes de 500; título, tipo e link conferidos) | `notificar`                                                 | N                                     |
+| NC3  | feito                                                                                                         | `contarNaoLidas`                                            | N, R                                  |
+| NC4  | feito (10 e 200)                                                                                              | `ultimas`                                                   | N, R                                  |
+| NC5  | feito com XN5 (o destino traduzido no lugar do link)                                                          | `feed`, `GET /notificacoes/feed`                            | N, R                                  |
+| NC6  | feito                                                                                                         | `intervalosDoSino`                                          | N (valores sorteados)                 |
+| NC7  | feito (`POST /notificacoes/:id/lida`; de outra pessoa ou inexistente → 404, §12.2)                            | `marcarLida`                                                | N, R                                  |
+| NC8  | feito com XN2                                                                                                 | `marcarTodas`, `POST /notificacoes/marcar-todas-lidas`      | N, R                                  |
+| NC9  | feito com XN1                                                                                                 | `abrir`, `POST /notificacoes/:id/abrir`                     | N, R                                  |
+| NC10 | feito                                                                                                         | `GET /notificacoes/contagem`                                | R                                     |
+| NC11 | dados feitos (`GET /notificacoes`); tela                                                                      | `rotas/notificacoes.ts`                                     | R                                     |
+| NC12 | tela                                                                                                          | —                                                           | —                                     |
+| NC13 | tela (o contrato já traz `POLLER_DO_SINO` e `esperaDoPoller`; o feed traz os intervalos de NC6)               | —                                                           | —                                     |
+| NC14 | tela                                                                                                          | —                                                           | —                                     |
+| NC15 | feito com XN4 e XN16 (`canalDeDenuncias: true`)                                                               | `notificar`, `visivelAgora`                                 | N (× `Complaint::notifyCommittee`), R |
+| NC16 | feito (o link continua gravado no formato antigo; o tradutor o lê na hora de mostrar)                         | `tradutor.ts`                                               | T                                     |
+| NC17 | feito (camada arquivo = `MAIL_*`, §12.2)                                                                      | `email/config.ts`                                           | E                                     |
+| NC18 | feito                                                                                                         | `email/config.ts`                                           | E                                     |
+| NC19 | feito (o `FILTER_VALIDATE_EMAIL` do PHP portado)                                                              | `email/enderecos.ts`                                        | E (endereços sorteados)               |
+| NC20 | feito com XN7                                                                                                 | `email/envio.ts`                                            | E                                     |
+| NC21 | feito                                                                                                         | `Nucleo.CODIGOS_ERRO_EMAIL`, `email/smtp.ts`                | E, S                                  |
+| NC22 | feito (cliente próprio sobre `node:net`/`node:tls`)                                                           | `email/smtp.ts`                                             | E (cada roteiro do SMTP falso)        |
+| NC23 | feito                                                                                                         | `email/mensagem.ts`                                         | E (byte a byte)                       |
+| NC24 | feito                                                                                                         | `htmlParaTexto`                                             | E                                     |
+| NC25 | feito                                                                                                         | `codificarCabecalho`                                        | E                                     |
+| NC26 | feito com XN6 (o aviso do envio desligado é o mesmo texto, sem destinatário)                                  | `email/envio.ts`, `email/fila.ts`                           | S, Ta                                 |
+| NC27 | feito com XN9 (PDN1 corrigido)                                                                                | `email/casca.ts`                                            | E (byte a byte, logo à parte)         |
+| NC28 | feito com XN8                                                                                                 | `normalizarCampoCasca`                                      | E                                     |
+| NC29 | feito                                                                                                         | `email/segredo.ts`                                          | E (os dois sentidos)                  |
+| NC30 | feito                                                                                                         | `enfileirar`, `enfileirarVarios`, `enfileirarTeste`         | Fi                                    |
+| NC31 | feito                                                                                                         | `processarFila`                                             | Fi, S, Ta (corrida)                   |
+| NC32 | feito (PDN4 corrigido na estatística)                                                                         | `estatisticaDaFila`, `recentesDaFila`, `reenfileirarFalhas` | Fi                                    |
+| NC33 | feito como a tarefa `fila-email` (`TAREFAS_FILA_LIMITE`, padrão 300); "Processar agora" na etapa 3            | `tarefas/filaEmail.ts`                                      | Ta                                    |
+| NC34 | já portado (`nucleo/auditoria.ts`); usado pela limpeza e pelo `audit.ip_revelado`                             | —                                                           | A, Ta                                 |
+| NC35 | já portado                                                                                                    | —                                                           | —                                     |
+| NC36 | dados feitos com XN10, XN11 e PDN3 (`GET /admin/auditoria`, `POST /admin/auditoria/:id/ip`); tela             | `rotas/auditoria.ts`                                        | A, R                                  |
+| NC37 | dados feitos (`GET /admin/auditoria/recentes`); a Visão geral é da etapa 3                                    | `rotas/auditoria.ts`                                        | A, R                                  |
+| NC38 | feito (nada das notificações audita; nada desta etapa lê o canal de denúncias)                                | —                                                           | R                                     |
+| NC39 | feito                                                                                                         | `nucleo/limpeza.ts`                                         | L                                     |
+| NC40 | feito                                                                                                         | `Nucleo.prazoDoAlvo`                                        | L                                     |
+| NC41 | feito                                                                                                         | `tarefas/limpeza.ts`                                        | Ta                                    |
+| NC42 | feito                                                                                                         | `executarLimpeza`                                           | L, Ta                                 |
+| NC43 | feito (lotes de 2 000, teto de 500 000)                                                                       | `executarLimpeza`                                           | L (mais de 2 000 linhas)              |
+| NC44 | feito com XN13                                                                                                | `executarLimpeza`                                           | L                                     |
+| NC45 | feito (PDN2 corrigido na simulação)                                                                           | `executarLimpeza`                                           | L                                     |
+| NC46 | etapa 3 (backup, N7)                                                                                          | —                                                           | —                                     |
+| NC47 | etapa 3 (tela); a trava que ela usa já existe (`pegarTrava`)                                                  | —                                                           | —                                     |
+| NC48 | feito por tarefa com XN12 (o backup agendado e a sonda de exposição são da etapa 3)                           | `tarefas/`                                                  | Ta                                    |
+| NC49 | feito com XN14                                                                                                | `tarefas/executor.ts`                                       | Ta                                    |
+| NC50 | feito com XN15 (as tarefas do `jobs` de cada `defineModule`; nenhum módulo declara uma ainda)                 | `tarefas/executor.ts`                                       | Ta                                    |
+| NC51 | etapa 11 (um timer por tarefa a partir do `--listar`)                                                         | —                                                           | —                                     |
+| NC52 | não portado (sai; plano §8.5)                                                                                 | —                                                           | —                                     |
+| NC53 | feito como perfil (as rotas do RH são da etapa 6)                                                             | `arquivos/perfis.ts`                                        | Ar                                    |
+| NC54 | feito                                                                                                         | `caminhoDoToken`                                            | Ar                                    |
+| NC55 | feito como serviço (`baixarPorTipo`, `permDaRotaDeDownload`); as rotas nascem com o RH (etapa 6)              | `arquivos/download.ts`                                      | Ar (módulo de teste)                  |
+| NC56 | feito como perfil                                                                                             | `arquivos/perfis.ts`                                        | Ar                                    |
+| NC57 | feito como perfil                                                                                             | `arquivos/perfis.ts`                                        | Ar                                    |
+| NC58 | feito, sem mudar o comportamento de Documentos                                                                | `modulos/documentos/arquivos.ts` sobre `nucleo/arquivos/`   | Doc                                   |
+| NC59 | feito                                                                                                         | `arquivos/raizes.ts`                                        | Ar                                    |
+| NC60 | feito                                                                                                         | `lerConsultaPhp`, `traduzirEnderecoAntigo`                  | T (× `parse_str` e filtros do PHP)    |
+| NC61 | feito                                                                                                         | `modulos/documentos/enderecosAntigos.ts`                    | T                                     |
+| NC62 | feito                                                                                                         | `modulos/intranet/enderecosAntigos.ts`                      | T                                     |
+| NC63 | feito                                                                                                         | `mapaDoNucleo`                                              | T                                     |
+| NC64 | feito                                                                                                         | `destinoDoLink`                                             | T (consultas e links sorteados)       |
+
+As divergências XN1–XN19 estão todas no código, cada uma com o comentário
+que a cita e coberta pelos testes indicados acima.
+
+### 12.2 Decisões da construção
+
+- **`ADMIN_GLOBAL`** (`'@admin-global'`, em `tipos.ts`) é aceito pela
+  negação por padrão como o `QUALQUER_USUARIO`; o contexto autenticado
+  recusa com 403 `permissao` e o texto de NC36. Só rotas do núcleo: uma rota
+  de módulo que o declare faz o servidor recusar subir.
+- **`naoRenovaSessao`** (opção nova do `config` da rota): o feed e a
+  contagem leem a sessão com `sessoes.ler(id, { renovar: false })`, sem
+  tocar a última atividade (XN3); o teto absoluto continua.
+- **XN4 em toda leitura e gravação da pessoa**: contagem, últimas, feed,
+  abrir, marcar uma e marcar todas usam o mesmo filtro (`visivelAgora`).
+  Antes da hora cheia seguinte, a notificação do canal não é contada, nem
+  marcada, nem aberta (404), e nunca entra em `novas`.
+- **`/notificacoes/:id/lida`** de outra pessoa ou inexistente → 404 (o PHP
+  não fazia nada e devolvia a contagem): igual ao abrir, e a resposta não
+  diz se o id existe.
+- **Tradutor**: os mapas vêm do `defineModule` (campo `enderecosAntigos`),
+  então as funções recebem a lista de módulos —
+  `traduzirEnderecoAntigo(query, { basePath, modulos })` e
+  `destinoDoLink(link, { appUrl, basePath, modulos })`. Link absoluto só do
+  mesmo host do `APP_URL`, sem usuário/senha e com o caminho terminando em
+  `index.php`; o fragmento é descartado; todo destino passa pelo
+  `Nucleo.DestinoTraduzido` (começa por `<BASE_PATH>/`, sem `//` nem
+  esquema).
+- **`APP_KEY` vazio** conta como `app.key` ausente: a chave da cifra sai de
+  "sem-chave", como o `Config::get('app.key', 'sem-chave')` do PHP.
+- **`MAIL_*` vazio = ausente** (vale `settings`, depois o padrão de
+  fábrica). Por isso o "sem criptografia" (o `''` do PHP) é
+  `MAIL_ENCRYPTION=nenhuma`.
+- **XN8 também na primária herdada da marca**: a cor que a casca toma de
+  `brand.*` é normalizada na leitura como as de `mail.layout.*`.
+- **SMTP**: o fim da conversa manda o `QUIT` e fecha com `end()`, como o
+  PHP (fechar direto descartava o `QUIT`). O `ca` do certificado de teste só
+  entra por parâmetro, nunca por configuração. Nos diferenciais, o trecho do
+  texto de erro que vem da biblioteca TLS (OpenSSL do PHP × o do Node) é
+  comparado pelo começo; o código, as etapas, os comandos e o resto da
+  transcrição são iguais.
+- **Limpeza recusada** (sem o comprovante do backup do dia): grava o
+  registro `recusada` com as contagens da simulação e sai com 3;
+  `cleanup.last_run_*` e a auditoria `cleanup.run` só na execução de
+  verdade; `--simular` nunca grava marcas. `LIMPEZA_EXIGE_BACKUP=0` é
+  recusado com `NODE_ENV=production`.
+- **Registro de execução**: conferido pelo `Nucleo.RegistroExecucao` antes
+  de gravar; a falha imprime só `tarefa=<nome> erro=<classe>
+codigo=<código do banco>` (nunca a mensagem). `UNIFICAR_VERSAO` (opcional)
+  vai no campo `versao`.
+- **Documentos sobre o serviço de arquivos**: `modulos/documentos/arquivos.ts`
+  mantém os mesmos nomes e assinaturas, agora finos sobre `nucleo/arquivos/`
+  (perfil `PERFIL_DOCUMENTOS`); os testes de Documentos passam sem mudança.
+
+### 12.3 Testes desta etapa
+
+| Arquivo (`apps/api/test/`)                | Testes | O que cobre                                                                                                                                                                                |
+| ----------------------------------------- | -----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `diferencial/nucleo-email.test.ts`        |     37 | endereço, limpeza e ocultação de segredos; cifra PHP→Node e Node→PHP; texto e cabeçalho; casca byte a byte (XN8, PDN1); configuração efetiva; cada roteiro do SMTP falso (§4.5)            |
+| `diferencial/nucleo-fila.test.ts`         |      7 | enfileirar; `MailQueue::process` × `processarFila` com as mesmas linhas e o mesmo SMTP falso; estatística (PDN4); reenfileirar                                                             |
+| `diferencial/nucleo-limpeza.test.ts`      |      3 | prazos; `Cleanup::run` × tarefa `limpeza` nas duas cópias (os ids que sobram); simulação (PDN2)                                                                                            |
+| `diferencial/nucleo-notificacoes.test.ts` |      5 | contagem, últimas, feed e intervalos × PHP; gravação × `Notifications::add` e `Complaint::notifyCommittee` (XN16); canal (XN4)                                                             |
+| `diferencial/nucleo-tradutor.test.ts`     |     74 | cada padrão dos mapas; os links de NC16; `parse_str` e filtros × PHP; consultas e links sorteados nunca saem do domínio                                                                    |
+| `diferencial/nucleo-auditoria.test.ts`    |      5 | a tela do PHP × a rota: linhas, ordem, data, usuário, módulo, entidade; filtro (PDN3); IP mascarado; atividade recente                                                                     |
+| `integracao/nucleo-rotas.test.ts`         |     15 | matriz de acesso das rotas de §3.1; CSRF; 404 de outra pessoa; link cru nunca na resposta; feed sem renovar a sessão; canal; tetos; revelar o IP audita                                    |
+| `integracao/nucleo-tarefas.test.ts`       |      9 | executor ausente/php; tarefa desconhecida; registro de tarefas; trava ocupada e duas execuções ao mesmo tempo; comprovante ausente, de ontem, do futuro, ilegível e de hoje; falha no meio |
+| `integracao/nucleo-fila-smtp.test.ts`     |      5 | entrega com a casca; 450 até a 3ª tentativa; retida (AUTH) sem gastar tentativa e saindo depois; desabilitada; duas rodadas ao mesmo tempo; log só com id e código                         |
+| `integracao/nucleo-arquivos.test.ts`      |     16 | tokens com `..`, NUL, absoluto, esquema, link para fora, outra raiz e `complaints/`; perfis pelo MIME real; download por tipo sem a permissão do tipo; envio do RH, tetos e CSRF           |
+
+LGPD nos testes: só dados fictícios (`@example.com`); o log da fila, a saída
+das tarefas e o registro de execução são capturados e conferidos sem
+endereço, assunto ou conteúdo. O SMTP é sempre o falso local
+(`test/apoio/smtpFalso.ts`, com certificado gerado pelo `openssl` na hora).
+O harness PHP é `test/diferencial/php/nucleo.php`; os diferenciais rodam no PHP do sistema (8.3) e passaram também no 8.4 da produção (`PHP_BIN=/opt/php84/bin/php`, 131 testes); as cópias do banco dos
+diferenciais de fila e limpeza (`<banco>_fila_php`, `_fila_node`,
+`_limp_php`, `_limp_node`) são criadas e apagadas pelo próprio teste.
+
+Ficaram para depois, de propósito: o diferencial de arquivos de §7.1 contra
+o `Upload::resolvePath` do RH (as regras estão portadas e testadas em **Ar**;
+a comparação com o PHP entra com as rotas do RH, na etapa 6) e o e2e de
+§7.3 (etapa Telas).
+
+### 12.4 O que ficou para a publicação e as etapas seguintes
+
+- **`deploy/vps` não mudou nesta etapa.** O `webapp.env.modelo` continua sem
+  as variáveis de §3.6 — o `implantacao.test.ts` ainda garante "nenhum SMTP
+  no modelo" e muda junto, na etapa de publicação, com a unit
+  `unificar-tarefa@.service`, os timers a partir do `--listar` e o
+  comprovante no `backup.sh` (§4.2). O `.env.example` do desenvolvimento já
+  traz as variáveis novas, vazias.
+- **Privilégios** (§3.8): as rotas e as tarefas leem e gravam
+  `notifications`, `audit_log`, `settings`, `mail_queue`, `mail_tests`,
+  `password_resets`, `login_attempts` e `doc_document_history`; o
+  `webapp-privilegios.txt` não mudou (levantamento único na etapa 11).
+- **Telas** (etapa Telas): sino, avisos de canto, tela geral e auditoria.
+- **Encaixes prontos**: `jobs` no `defineModule` (etapas 2, 6 e 7);
+  `pegarTrava`/`soltarTrava`, `processarFila`, `reenfileirarFalhas`,
+  `estatisticaDaFila`, `recentesDaFila`, `enfileirarTeste` e
+  `executarLimpeza` para as telas de e-mail e limpeza (etapa 3);
+  `BACKUP_COMPROVANTE` e `BACKUP_DIR` para o backup N7 (etapa 3); os perfis
+  de arquivo e o `baixarPorTipo` para RH, chat e manutenção.

@@ -1,0 +1,373 @@
+/**
+ * Rotas do núcleo (docs/porte-nucleo.md §3.1, §7.2): o sino, a tela geral e
+ * a abertura de notificações; a tela de auditoria do administrador global.
+ *
+ *  - matriz de acesso: sem sessão, troca de senha pendente, pessoa comum,
+ *    administrador global; CSRF nos POST;
+ *  - notificação de outra pessoa → 404; o link cru nunca aparece na resposta
+ *    (só o destino interno ou nulo, XN1/XN5);
+ *  - o feed e a contagem não renovam a sessão (XN3); as outras rotas renovam;
+ *  - o canal de denúncias só aparece a partir da hora cheia seguinte e nunca
+ *    em `novas` (XN4);
+ *  - tetos: 10 no sino, 200 na tela geral, 50 por página na auditoria;
+ *  - revelar o IP audita quem viu (XN10); nada das notificações audita.
+ */
+import { createHmac } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Nucleo } from '@unificar/shared';
+import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
+import { criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { API, comSessao, entrar, type Sessao } from '../apoio/http';
+
+const PREFIXO = 'nucrotas_';
+const SENHA = 'Senha@Ficticia1';
+const MARCA_LINK = 'marcador-link-cru-7f3a';
+let amb: AmbienteTeste;
+let comum: Sessao;
+let admin: Sessao;
+let trocar: Sessao;
+let idComum = 0;
+let idOutro = 0;
+
+beforeAll(async () => {
+  amb = await montarAmbiente();
+  const { db } = amb.deps.banco;
+  await limparFixtures(db, PREFIXO);
+  idComum = await criarUsuario(db, {
+    username: `${PREFIXO}comum`,
+    senha: SENHA,
+    email: `${PREFIXO}comum@example.com`,
+  });
+  idOutro = await criarUsuario(db, { username: `${PREFIXO}outro`, senha: SENHA });
+  await criarUsuario(db, { username: `${PREFIXO}admin`, senha: SENHA, admin: true });
+  await criarUsuario(db, { username: `${PREFIXO}trocar`, senha: SENHA, trocarSenha: true });
+  comum = (await entrar(amb.app, `${PREFIXO}comum`, SENHA)).sessao!;
+  admin = (await entrar(amb.app, `${PREFIXO}admin`, SENHA)).sessao!;
+  trocar = (await entrar(amb.app, `${PREFIXO}trocar`, SENHA)).sessao!;
+});
+
+afterAll(async () => {
+  const { db } = amb.deps.banco;
+  await db.execute(sql`DELETE FROM notifications WHERE user_id IN (${idComum}, ${idOutro})`);
+  await db.execute(sql`DELETE FROM audit_log WHERE action = ${Nucleo.ACAO_IP_REVELADO}`);
+  await limparFixtures(db, PREFIXO);
+  await amb.encerrar();
+});
+
+async function inserir(
+  usuario: number,
+  campos: { modulo?: string | null; link?: string | null; titulo?: string; em?: string; lida?: boolean } = {},
+) {
+  const r = await amb.deps.banco.db.execute(
+    sql`INSERT INTO notifications (user_id, module, title, link, created_at, read_at)
+        VALUES (${usuario}, ${campos.modulo === undefined ? 'documentos' : campos.modulo}, ${campos.titulo ?? 'Fictícia'},
+                ${campos.link ?? null}, ${sql.raw(campos.em ?? 'NOW()')}, ${campos.lida ? sql`NOW()` : null})`,
+  );
+  return (r as unknown as [{ insertId: number }])[0].insertId;
+}
+
+const ROTAS = [
+  { metodo: 'GET', url: '/notificacoes/feed?desde=0', admin: false },
+  { metodo: 'GET', url: '/notificacoes/contagem', admin: false },
+  { metodo: 'GET', url: '/notificacoes', admin: false },
+  { metodo: 'POST', url: '/notificacoes/marcar-todas-lidas', admin: false },
+  { metodo: 'GET', url: '/admin/auditoria', admin: true },
+  { metodo: 'GET', url: '/admin/auditoria/recentes', admin: true },
+] as const;
+
+describe('matriz de acesso (§3.1)', () => {
+  for (const r of ROTAS) {
+    it(`${r.metodo} ${r.url}`, async () => {
+      const pedir = (s?: Sessao) =>
+        amb.app.inject({ method: r.metodo, url: `${API}${r.url}`, ...(s ? comSessao(s) : {}) });
+      expect((await pedir()).statusCode).toBe(401);
+      const t = await pedir(trocar);
+      expect(t.statusCode).toBe(403);
+      expect(t.json().erro).toBe('troca_de_senha');
+      const c = await pedir(comum);
+      if (r.admin) {
+        expect(c.statusCode).toBe(403);
+        expect(c.json()).toEqual({
+          erro: 'permissao',
+          mensagem: 'Acesso restrito aos administradores da plataforma.',
+        });
+      } else {
+        expect(c.statusCode).toBe(200);
+      }
+      expect((await pedir(admin)).statusCode).toBe(200);
+    });
+  }
+
+  it('POST sem o token CSRF é recusado (marcar, abrir, revelar IP)', async () => {
+    const id = await inserir(idComum);
+    for (const url of [
+      `/notificacoes/${id}/lida`,
+      `/notificacoes/${id}/abrir`,
+      '/notificacoes/marcar-todas-lidas',
+    ]) {
+      const r = await amb.app.inject({
+        method: 'POST',
+        url: `${API}${url}`,
+        cookies: { unificar_sessao: comum.cookie },
+      });
+      expect(r.statusCode).toBe(403);
+      expect(r.json().erro).toBe('csrf');
+    }
+    const r = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/admin/auditoria/1/ip`,
+      cookies: { unificar_sessao: admin.cookie },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(r.json().erro).toBe('csrf');
+  });
+});
+
+describe('notificações (NC5–NC11, XN1–XN5)', () => {
+  it('a de outra pessoa (ou inexistente) é 404 ao marcar e ao abrir, e nada muda', async () => {
+    const daOutra = await inserir(idOutro);
+    for (const url of [
+      `/notificacoes/${daOutra}/lida`,
+      `/notificacoes/${daOutra}/abrir`,
+      '/notificacoes/999999999/abrir',
+    ]) {
+      const r = await amb.app.inject({ method: 'POST', url: `${API}${url}`, ...comSessao(comum) });
+      expect(r.statusCode).toBe(404);
+    }
+    const [l] = (
+      (await amb.deps.banco.db.execute(
+        sql`SELECT read_at FROM notifications WHERE id = ${daOutra}`,
+      )) as unknown as [{ read_at: string | null }[]]
+    )[0];
+    expect(l!.read_at).toBeNull();
+  });
+
+  it('o link cru nunca sai: só o destino interno ou nulo', async () => {
+    await amb.deps.banco.db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
+    const interna = await inserir(idComum, {
+      link: `index.php?m=documentos&url=documents%2Fview&id=12&x=${MARCA_LINK}`,
+    });
+    const fora = await inserir(idComum, {
+      link: `https://atacante.test/index.php?m=documentos&${MARCA_LINK}=1`,
+    });
+    const naoPortado = await inserir(idComum, {
+      modulo: 'rh',
+      link: `index.php?m=rh&page=vacations&${MARCA_LINK}=1`,
+    });
+    const respostas = [
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=1`, ...comSessao(comum) }),
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes`, ...comSessao(comum) }),
+      await amb.app.inject({ method: 'POST', url: `${API}/notificacoes/${fora}/abrir`, ...comSessao(comum) }),
+    ];
+    for (const r of respostas) {
+      expect(r.statusCode).toBe(200);
+      expect(r.body).not.toContain(MARCA_LINK);
+      expect(r.body).not.toContain('atacante.test');
+      expect(r.body).not.toContain('index.php');
+    }
+    const lista = respostas[1]!.json<Nucleo.ListaNotificacoesGeral>();
+    const porId = new Map(lista.itens.map((i) => [i.id, i.destino]));
+    expect(porId.get(interna)).toBe('/app/documentos/12');
+    expect(porId.get(fora)).toBeNull();
+    expect(porId.get(naoPortado)).toBeNull();
+    expect(respostas[2]!.json()).toMatchObject({ destino: null });
+    const aberta = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/${interna}/abrir`,
+      ...comSessao(comum),
+    });
+    expect(aberta.json()).toMatchObject({ destino: '/app/documentos/12' });
+  });
+
+  it('tetos: 10 no sino e 200 na tela geral; o feed traz os intervalos e novas só com desde > 0', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
+    await db.execute(
+      sql.raw(`INSERT INTO notifications (user_id, module, title)
+      SELECT ${idComum}, 'documentos', CONCAT('Fictícia ', seq) FROM
+        (SELECT a.n + b.n * 10 + c.n * 100 AS seq FROM
+          (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a,
+          (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b,
+          (SELECT 0 n UNION SELECT 1 UNION SELECT 2) c) s WHERE seq < 205`),
+    );
+    const feed = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=0`, ...comSessao(comum) })
+    ).json<Nucleo.FeedNotificacoes>();
+    expect(feed.itens).toHaveLength(10);
+    expect(feed.novas).toHaveLength(0);
+    expect(feed.naoLidas).toBe(205);
+    expect(feed.intervalos).toEqual({ ativo: 5, oculto: 20 });
+    const comDesde = (
+      await amb.app.inject({
+        method: 'GET',
+        url: `${API}/notificacoes/feed?desde=${feed.ultimoId - 3}`,
+        ...comSessao(comum),
+      })
+    ).json<Nucleo.FeedNotificacoes>();
+    expect(comDesde.novas.map((n) => n.id)).toEqual(
+      feed.itens.filter((i) => i.id > feed.ultimoId - 3).map((i) => i.id),
+    );
+    const lista = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes`, ...comSessao(comum) })
+    ).json<Nucleo.ListaNotificacoesGeral>();
+    expect(lista.itens).toHaveLength(200);
+    const lixo = await amb.app.inject({
+      method: 'GET',
+      url: `${API}/notificacoes/feed?desde=abc`,
+      ...comSessao(comum),
+    });
+    expect(lixo.statusCode).toBe(200);
+    const todas = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/marcar-todas-lidas`,
+      ...comSessao(comum),
+    });
+    expect(todas.json()).toEqual({ naoLidas: 0 });
+  });
+
+  it('canal de denúncias: invisível antes da hora cheia seguinte; depois, na lista e nunca em novas (XN4)', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
+    const link = 'index.php?m=rh&page=complaints&action=show&id=5';
+    const agora = await inserir(idComum, {
+      modulo: 'rh',
+      link,
+      titulo: 'Nova denúncia P-1',
+      em: `DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')`,
+    });
+    const antiga = await inserir(idComum, {
+      modulo: 'rh',
+      link,
+      titulo: 'Nova denúncia P-0',
+      em: `DATE_FORMAT(NOW() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00')`,
+    });
+    const feed = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=1`, ...comSessao(comum) })
+    ).json<Nucleo.FeedNotificacoes>();
+    expect(feed.itens.map((i) => i.id)).toEqual([antiga]);
+    expect(feed.novas).toEqual([]);
+    expect(feed.naoLidas).toBe(1);
+    const abrir = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/${agora}/abrir`,
+      ...comSessao(comum),
+    });
+    expect(abrir.statusCode).toBe(404);
+    await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/marcar-todas-lidas`,
+      ...comSessao(comum),
+    });
+    const [l] = (
+      (await db.execute(sql`SELECT read_at FROM notifications WHERE id = ${agora}`)) as unknown as [
+        { read_at: string | null }[],
+      ]
+    )[0];
+    expect(l!.read_at).toBeNull();
+  });
+
+  it('nenhuma ação das notificações audita (NC38)', async () => {
+    const { db } = amb.deps.banco;
+    const antes = (
+      (await db.execute(sql`SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ${idComum}`)) as unknown as [
+        { n: number }[],
+      ]
+    )[0][0]!.n;
+    const id = await inserir(idComum);
+    await amb.app.inject({ method: 'POST', url: `${API}/notificacoes/${id}/lida`, ...comSessao(comum) });
+    await amb.app.inject({ method: 'POST', url: `${API}/notificacoes/${id}/abrir`, ...comSessao(comum) });
+    await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/marcar-todas-lidas`,
+      ...comSessao(comum),
+    });
+    const depois = (
+      (await db.execute(sql`SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ${idComum}`)) as unknown as [
+        { n: number }[],
+      ]
+    )[0][0]!.n;
+    expect(Number(depois)).toBe(Number(antes));
+  });
+});
+
+describe('sessão (XN3)', () => {
+  const atividade = async (s: Sessao) => {
+    const h = createHmac('sha256', amb.deps.config.SESSION_SECRET).update(s.cookie).digest('hex');
+    return Number(await amb.deps.redis.hget(`sess:${h}`, 'atividade'));
+  };
+
+  it('o feed e a contagem não renovam a última atividade; a tela geral renova', async () => {
+    const s = (await entrar(amb.app, `${PREFIXO}comum`, SENHA)).sessao!;
+    const inicial = await atividade(s);
+    await new Promise((ok) => setTimeout(ok, 20));
+    await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=0`, ...comSessao(s) });
+    await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/contagem`, ...comSessao(s) });
+    expect(await atividade(s)).toBe(inicial);
+    await amb.app.inject({ method: 'GET', url: `${API}/notificacoes`, ...comSessao(s) });
+    expect(await atividade(s)).toBeGreaterThan(inicial);
+  });
+});
+
+describe('auditoria (NC36, XN10, XN11)', () => {
+  it('IP mascarado na lista; revelar devolve o completo e audita quem viu', async () => {
+    const { db } = amb.deps.banco;
+    const r = await db.execute(
+      sql`INSERT INTO audit_log (user_id, module, action, ip_address) VALUES (${idComum}, 'core', 'teste.ip', '10.20.30.40')`,
+    );
+    const id = (r as unknown as [{ insertId: number }])[0].insertId;
+    const pagina = (
+      await amb.app.inject({ method: 'GET', url: `${API}/admin/auditoria`, ...comSessao(admin) })
+    ).json<Nucleo.PaginaAuditoria>();
+    const linha = pagina.itens.find((i) => i.id === id)!;
+    expect(linha.ipMascarado).toBe('10.20.30.x');
+    expect(JSON.stringify(pagina)).not.toContain('10.20.30.40');
+    const revelado = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/admin/auditoria/${id}/ip`,
+      ...comSessao(admin),
+    });
+    expect(revelado.json()).toEqual({ id, ip: '10.20.30.40' });
+    const aud = (
+      (await db.execute(
+        sql`SELECT module, entity, entity_id, details FROM audit_log WHERE action = ${Nucleo.ACAO_IP_REVELADO} ORDER BY id DESC LIMIT 1`,
+      )) as unknown as [Record<string, unknown>[]]
+    )[0][0];
+    expect(aud).toEqual({ module: 'admin', entity: 'audit_log', entity_id: String(id), details: null });
+    const inexistente = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/admin/auditoria/999999999/ip`,
+      ...comSessao(admin),
+    });
+    expect(inexistente.statusCode).toBe(404);
+    const daPessoaComum = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/admin/auditoria/${id}/ip`,
+      ...comSessao(comum),
+    });
+    expect(daPessoaComum.statusCode).toBe(403);
+    await db.execute(sql`DELETE FROM audit_log WHERE id = ${id}`);
+  });
+
+  it('50 por página, cursor que anda sem repetir, e antes inválido vale do começo', async () => {
+    const p1 = (
+      await amb.app.inject({ method: 'GET', url: `${API}/admin/auditoria`, ...comSessao(admin) })
+    ).json<Nucleo.PaginaAuditoria>();
+    expect(p1.itens.length).toBeLessThanOrEqual(Nucleo.AUDITORIA_POR_PAGINA);
+    const lixo = (
+      await amb.app.inject({ method: 'GET', url: `${API}/admin/auditoria?antes=abc`, ...comSessao(admin) })
+    ).json<Nucleo.PaginaAuditoria>();
+    expect(lixo.itens.map((i) => i.id)).toEqual(p1.itens.map((i) => i.id));
+    if (p1.proximoAntes) {
+      const p2 = (
+        await amb.app.inject({
+          method: 'GET',
+          url: `${API}/admin/auditoria?antes=${p1.proximoAntes}`,
+          ...comSessao(admin),
+        })
+      ).json<Nucleo.PaginaAuditoria>();
+      expect(Math.max(...p2.itens.map((i) => i.id))).toBeLessThan(Math.min(...p1.itens.map((i) => i.id)));
+    }
+    expect(JSON.stringify(p1)).not.toContain('"details"');
+  });
+});

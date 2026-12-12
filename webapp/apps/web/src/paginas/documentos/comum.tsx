@@ -94,18 +94,18 @@ export function PaginaDesconhecidaDoModulo() {
 }
 
 /**
- * /documentos (X16): o PHP abre o Dashboard (parte 2); o app novo leva aos
- * controlados quando há documents.view, senão ao primeiro item do menu.
+ * /documentos (X16): o PHP abre o Dashboard; enquanto ele não for portado
+ * (etapa 2 da migração total), o app leva aos controlados quando há
+ * documents.view, senão ao primeiro item do menu — que só tem telas do app.
  */
 export function EntradaDosDocumentos() {
   const { pode, modulo } = useDocumentos();
   const navegar = useNavigate();
-  const primeiro = modulo?.menu.flatMap((s) => s.itens)[0];
-  const destino = pode('documents.view') ? '/documentos/controlados' : primeiro;
+  const destino = pode('documents.view')
+    ? '/documentos/controlados'
+    : modulo?.menu.flatMap((s) => s.itens)[0]?.rota;
   useEffect(() => {
-    if (typeof destino === 'string') void navegar(destino, { replace: true });
-    else if (destino?.externo) window.location.assign(destino.rota);
-    else if (destino) void navegar(destino.rota, { replace: true });
+    if (destino) void navegar(destino, { replace: true });
   }, [destino, navegar]);
   if (!destino) return <PaginaDeErroDoModulo status={403} mensagem={M.semPermissao} />;
   return null;

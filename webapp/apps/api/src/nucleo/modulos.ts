@@ -10,8 +10,9 @@
  *    rastro, jobs) é escrito em TypeScript, com as chaves de permissão
  *    tipadas: um menu que consulte uma chave inexistente não compila.
  *
- * Um módulo definido aqui é "migrado": o menu e o topo do app novo apontam
- * para as rotas dele no app novo. Os demais continuam apontando para o PHP.
+ * Só um módulo definido aqui aparece no topo, no menu e no Início do app:
+ * módulo do catálogo ainda não portado não aparece, e nenhum item aponta
+ * para o PHP (docs/migracao-total.md, §6, item 2).
  */
 import { eq } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -27,13 +28,17 @@ import {
 } from '@unificar/shared';
 import { modules as tabelaModulos, type Db } from '@unificar/db';
 import type { Permissoes } from './permissoes';
+import type { DeclaracaoTarefa } from './tarefas/tipos';
+import type { MapaEnderecosAntigos } from './tradutor';
 
-/** Job periódico que o worker (F1, BullMQ) vai agendar — o 'cron' do module.php. */
-export interface DeclaracaoJob {
-  nome: string;
-  /** Expressão cron (fuso America/Sao_Paulo). */
-  agenda: string;
-}
+/**
+ * Tarefa agendada de um módulo — o 'cron' do module.php. Roda pelo comando
+ * `node dist/tarefas.js <nome>` (um timer do systemd por tarefa), com a trava
+ * do MariaDB, o executor único e o registro de execução do núcleo
+ * (nucleo/tarefas/, docs/porte-nucleo.md §3.4). O nome começa pelo slug do
+ * módulo (`documentos-vencimentos`).
+ */
+export type DeclaracaoJob = DeclaracaoTarefa;
 
 export interface DefinicaoModulo<S extends Slug> {
   slug: S;
@@ -48,7 +53,15 @@ export interface DefinicaoModulo<S extends Slug> {
    * {BASE_PATH}/api/sem-rastro/<slug>. Reservado ao canal de denúncias do RH.
    */
   rotasSemRastro?: FastifyPluginAsyncZod;
-  jobs?: readonly DeclaracaoJob[];
+  /** Tarefas agendadas do módulo (o 'cron' do module.php). */
+  jobs?: readonly DeclaracaoTarefa[];
+  /**
+   * Mapa dos endereços antigos do módulo (`index.php?m=<slug>&...` e
+   * `index.php?m=admin&a=module&slug=<slug>&...`) para as telas do app: o
+   * tradutor único do núcleo (nucleo/tradutor.ts) o usa no sino e, no dia da
+   * virada, na rota pública /index.php (docs/porte-nucleo.md NC60–NC64).
+   */
+  enderecosAntigos?: MapaEnderecosAntigos;
 }
 
 /**
@@ -94,7 +107,7 @@ export const NOME_POR_PESSOA: Partial<Record<Slug, (nomeDoUsuario: string) => st
 export const MENSAGEM_MODULO_DESATIVADO = 'Módulo não encontrado ou desativado.';
 
 /**
- * Hook das rotas de um módulo migrado: modules.active = 0 (Administração >
+ * Hook das rotas de um módulo do app: modules.active = 0 (Administração >
  * Módulos do PHP) → 404, como o index.php:51-55. Sem linha na tabela, o
  * módulo vale ativo (o padrão do PHP). Lido a cada pedido: desativar no PHP
  * vale na hora para os dois lados.
@@ -116,18 +129,6 @@ export function exigirModuloAtivo(slug: string) {
   };
 }
 
-/**
- * Itens `externo` de um módulo migrado em parte (os Indicadores e o
- * Dashboard dos Documentos continuam no PHP): o módulo dá o caminho do
- * index.php e aqui ele vira a URL absoluta do legado (LEGACY_URL).
- */
-function comLegado(secoes: SecaoMenu[], base: string): SecaoMenu[] {
-  return secoes.map((s) => ({
-    ...s,
-    itens: s.itens.map((i) => (i.externo ? { ...i, rota: `${base}${i.rota.replace(/^\/+/, '')}` } : i)),
-  }));
-}
-
 interface MetaModulo {
   slug: string;
   label: string | null;
@@ -141,16 +142,19 @@ export interface ContextoMenu {
   db: Db;
   permissoes: Permissoes;
   usuario: { id: number; nome: string };
-  migrados: readonly ModuloDefinido[];
-  legadoUrl: string;
+  /** Os módulos definidos no app (modulos/index.ts). */
+  definidos: readonly ModuloDefinido[];
 }
 
 /**
- * Modules::all() + Modules::forUser() + o menu de cada módulo migrado.
+ * Modules::all() + Modules::forUser() + o menu de cada módulo do app.
  *
  * Ordem, ativação, rótulo e ícone vêm da tabela modules (Administração >
  * Módulos do PHP), com os mesmos padrões: sort_order 999, ativo, no topo. Um
- * módulo só aparece para quem tem ao menos uma permissão nele.
+ * módulo só aparece para quem tem ao menos uma permissão nele, e só se está
+ * definido no app. As permissões e os desativados continuam valendo para o
+ * catálogo inteiro: servem às regras que olham outros módulos (os layouts
+ * de qualquer módulo que declare o recurso, a porta do módulo).
  */
 export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
   modulos: ModuloNoMenu[];
@@ -173,7 +177,7 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
     // tabela ausente: segue com os padrões, como o PHP
   }
   const porSlug = new Map(metas.map((m) => [m.slug, m]));
-  const migrados = new Map(ctx.migrados.map((m) => [m.slug as string, m]));
+  const definidos = new Map(ctx.definidos.map((m) => [m.slug as string, m]));
 
   const todos = SLUGS.map((slug) => {
     const c = CATALOGO[slug];
@@ -194,12 +198,12 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
 
   const modulos: ModuloNoMenu[] = [];
   const permissoes: Record<string, string[]> = {};
-  const base = ctx.legadoUrl.endsWith('/') ? ctx.legadoUrl : `${ctx.legadoUrl}/`;
 
   for (const m of todos) {
     const efetivas = await ctx.permissoes.efetivas(ctx.usuario.id, m.slug);
     if (efetivas.size > 0) permissoes[m.slug] = [...efetivas];
-    if (!m.ativo || efetivas.size === 0) continue;
+    const def = definidos.get(m.slug);
+    if (!def || !m.ativo || efetivas.size === 0) continue;
 
     let nome = m.nome;
     const porPessoa = NOME_POR_PESSOA[m.slug];
@@ -208,21 +212,13 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
       if (n !== '') nome = n;
     }
 
-    const def = migrados.get(m.slug);
     modulos.push({
       slug: m.slug,
       nome,
       icone: m.icone,
       descricao: m.descricao,
       noTopo: m.noTopo,
-      migrado: def !== undefined,
-      url: def ? `/${m.slug}` : `${base}index.php?m=${encodeURIComponent(m.slug)}`,
-      menu: def
-        ? comLegado(
-            def.menu((chave: string) => efetivas.has(chave)),
-            base,
-          )
-        : [],
+      menu: def.menu((chave: string) => efetivas.has(chave)),
     });
   }
   // fid-07: a tela confere "desativado" antes de "sem acesso", como o index.php

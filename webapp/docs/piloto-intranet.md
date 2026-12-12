@@ -1146,6 +1146,11 @@ e o da folha (`doc-editor.css`) entram pelo Vite.
   "Padronização › Layouts de documentos" é a tela nova. A seção
   "Configuração dos módulos" depende de dados que o `/me` não traz e fica
   na Visão geral do PHP (§11).
+  **Etapa 0 da migração total (12/12/2026):** o menu da Administração mostra
+  só as telas que existem no app (os layouts e, desde Documentos parte 1, o
+  painel de Documentos em "Configuração dos módulos"); a Visão geral e os
+  itens do admin global voltam quando cada tela for portada
+  ([`migracao-total.md`](migracao-total.md), §6, item 2).
 - O papel (visualizar, imprimir, pré-visualizar, cópia pública) abre fora
   do shell: a barra `.intra-toolbar` do PHP (mesmas cores da marca e
   medidas) e o documento num `<iframe>`. Ctrl+P na moldura ou dentro do
@@ -2270,6 +2275,8 @@ cssString`) e `fonts[]`/`default_font` filtrados na gravação
    (conferido pelos testes de fluxo).
    **Migração total (12/12/2026):** a ponte não será feita; os dois lados não
    atendem juntos em produção ([`migracao-total.md`](migracao-total.md), §6).
+   Na etapa 0 (12/12/2026) saíram do código as menções à ponte, e o menu do
+   app deixou de levar ao PHP.
 8. Fontes substitutas no servidor (§5.5): o PDF do servidor pode paginar
    diferente da impressão do navegador quando o layout usa fontes sem
    equivalente métrico. O teste de paginação usa as fontes da máquina nos

@@ -16,13 +16,16 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  char,
   datetime,
   index,
   int,
+  mediumtext,
   mysqlEnum,
   mysqlTable,
   primaryKey,
   text,
+  tinyint,
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/mysql-core';
@@ -181,4 +184,89 @@ export const notifications = mysqlTable(
     createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
   },
   (t) => [index('idx_notif_user').on(t.userId, t.readAt)],
+);
+
+/**
+ * Fila de e-mail (Core\MailQueue; docs/porte-nucleo.md NC30–NC32). O corpo
+ * é gravado SEM a casca, que é aplicada na hora do envio. `to_email`,
+ * `to_name`, `subject`, `body_html` e `last_error` (que costuma repetir o
+ * destinatário na resposta do servidor) são dado pessoal: nunca vão para log,
+ * journal ou auditoria — só o id e o código.
+ */
+export const mailQueue = mysqlTable(
+  'mail_queue',
+  {
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    toEmail: varchar('to_email', { length: 190 }).notNull(),
+    toName: varchar('to_name', { length: 150 }),
+    subject: varchar('subject', { length: 250 }).notNull(),
+    bodyHtml: mediumtext('body_html').notNull(),
+    module: varchar('module', { length: 40 }),
+    refType: varchar('ref_type', { length: 60 }),
+    refId: int('ref_id', { unsigned: true }),
+    /** O ENUM do banco tem só estes três: a condição 'cancelled' da limpeza do PHP é morta (NC39). */
+    status: mysqlEnum('status', ['pending', 'sent', 'failed']).notNull().default('pending'),
+    attempts: tinyint('attempts', { unsigned: true }).notNull().default(0),
+    /** Bilhete da rodada (16 hex) e, durante o envio, o da linha (NC31). */
+    reservedBy: varchar('reserved_by', { length: 40 }),
+    reservedAt: datetime('reserved_at', { mode: 'string' }),
+    lastError: varchar('last_error', { length: 500 }),
+    errorCode: varchar('error_code', { length: 40 }),
+    /** smtp ou mail (o caminho do envio que deu certo). */
+    delivery: varchar('delivery', { length: 10 }),
+    isTest: flagPhp('is_test').notNull().default(false),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+    sentAt: datetime('sent_at', { mode: 'string' }),
+  },
+  (t) => [
+    index('idx_mq_status').on(t.status, t.id),
+    index('idx_mq_ref').on(t.module, t.refType, t.refId),
+    index('idx_mq_reserved').on(t.reservedBy),
+  ],
+);
+
+/**
+ * Histórico dos testes de envio da tela de e-mail (etapa 3). Nesta etapa só
+ * a limpeza mexe nela (NC39). Sem chave estrangeira em user_id: o histórico
+ * fica mesmo depois que o usuário sai.
+ */
+export const mailTests = mysqlTable(
+  'mail_tests',
+  {
+    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+    finishedAt: datetime('finished_at', { mode: 'string' }),
+    userId: int('user_id', { unsigned: true }),
+    userName: varchar('user_name', { length: 150 }),
+    toEmail: varchar('to_email', { length: 190 }).notNull(),
+    path: mysqlEnum('path', ['smtp', 'mail', 'queue']).notNull().default('smtp'),
+    result: mysqlEnum('result', ['running', 'ok', 'fail']).notNull().default('running'),
+    errorCode: varchar('error_code', { length: 40 }),
+    errorMessage: varchar('error_message', { length: 500 }),
+    durationMs: int('duration_ms', { unsigned: true }),
+    steps: text('steps'),
+    transcript: mediumtext('transcript'),
+    queueId: bigint('queue_id', { mode: 'number', unsigned: true }),
+    ip: varchar('ip', { length: 45 }),
+  },
+  (t) => [index('idx_mt_created').on(t.createdAt), index('idx_mt_user').on(t.userId, t.createdAt)],
+);
+
+/**
+ * Pedidos de redefinição de senha (a recuperação é da etapa 3). Nesta etapa
+ * só a limpeza mexe nela (NC39). Guarda o sha256 do token, nunca o token.
+ */
+export const passwordResets = mysqlTable(
+  'password_resets',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    userId: int('user_id', { unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: char('token_hash', { length: 64 }).notNull(),
+    expiresAt: datetime('expires_at', { mode: 'string' }).notNull(),
+    usedAt: datetime('used_at', { mode: 'string' }),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+  },
+  (t) => [index('idx_pr_token').on(t.tokenHash), index('fk_pr_user').on(t.userId)],
 );

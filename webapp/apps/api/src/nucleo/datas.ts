@@ -100,3 +100,62 @@ export function diasAte(data: string, hoje = hojeSaoPaulo()): number | null {
     diasCivis(Number(h[1]), Number(h[2]), Number(h[3]))
   );
 }
+
+const formatoDoFuso = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Sao_Paulo',
+  timeZoneName: 'longOffset',
+});
+
+/** Deslocamento de São Paulo num instante, em minutos (ex.: -180). */
+function deslocamentoSaoPaulo(instanteMs: number): number {
+  const nome = formatoDoFuso
+    .formatToParts(new Date(instanteMs))
+    .find((p) => p.type === 'timeZoneName')?.value;
+  const m = /GMT([+-])(\d{2}):?(\d{2})?/.exec(nome ?? '');
+  if (!m) return 0;
+  const minutos = Number(m[2]) * 60 + Number(m[3] ?? 0);
+  return m[1] === '-' ? -minutos : minutos;
+}
+
+/**
+ * date('c', strtotime($dataDoBanco)) do PHP no fuso America/Sao_Paulo: a
+ * data e hora do banco ('AAAA-MM-DD hh:mm:ss', hora de Brasília) em ISO-8601
+ * COM o deslocamento ("2026-12-12T10:00:00-03:00"), como o feed do sino a
+ * manda (N/Notifications.php:96-106). Datas antigas do horário de verão saem
+ * com -02:00, como no PHP.
+ */
+export function isoSaoPaulo(dataBanco: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(dataBanco);
+  if (!m) throw new Error('data fora do formato do banco');
+  const parede = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    Number(m[6]),
+  );
+  let desloc = deslocamentoSaoPaulo(parede + 3 * 3600_000);
+  const confirmado = deslocamentoSaoPaulo(parede - desloc * 60_000);
+  if (confirmado !== desloc) desloc = confirmado;
+  const sinal = desloc < 0 ? '-' : '+';
+  const abs = Math.abs(desloc);
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${sinal}${p2(Math.floor(abs / 60))}:${p2(abs % 60)}`;
+}
+
+/** date('Y-m-d H:i:s') no fuso de São Paulo (o formato das datas do banco). */
+export function agoraSaoPaulo(agora = new Date()): string {
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(agora);
+  const v = (t: string) => p.find((x) => x.type === t)?.value ?? '';
+  return `${v('year')}-${v('month')}-${v('day')} ${v('hour')}:${v('minute')}:${v('second')}`;
+}

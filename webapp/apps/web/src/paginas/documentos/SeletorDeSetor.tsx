@@ -2,7 +2,7 @@
  * Seletor do setor em foco — _doc_sector_selector_html
  * (M/includes/helpers.php:106-143, D16, D17): no topo de todas as telas do
  * módulo (menos as do painel de configuração). Escolher na lista já aplica
- * (sem botão, como o onchange do PHP); o setor fica na sessão do Node (X1) e
+ * (sem botão, como o onchange do PHP); o setor fica na sessão do servidor e
  * as listas recarregam com o filtro novo. Ao lado, o selo do filtro ou a
  * explicação do escopo.
  */

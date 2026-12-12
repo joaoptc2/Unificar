@@ -1,13 +1,14 @@
 /**
  * Menus laterais que o shell monta na própria tela.
  *
- * - Administração (core/controllers/admin.php, admin_sidebar): o app novo só
- *   tem, por ora, "Layouts de documentos" (núcleo, compartilhado por
- *   Intranet e Documentos). Os demais itens continuam no PHP e apontam para
- *   lá, com os mesmos critérios: "Visão geral" para todos, o resto só para o
- *   admin global. Da seção "Configuração dos módulos" (AdminPanel::modulesFor)
- *   o app novo tem o painel de Documentos (parte 1); os dos outros módulos
- *   dependem do manifesto PHP e continuam na Visão geral do PHP.
+ * - Administração (core/controllers/admin.php, admin_sidebar): só as telas
+ *   que já existem no app (docs/migracao-total.md, §6, item 2) — por ora
+ *   "Layouts de documentos" (núcleo, compartilhado por Intranet e
+ *   Documentos) e, da seção "Configuração dos módulos"
+ *   (AdminPanel::modulesFor), o painel de Documentos. A Visão geral e os
+ *   itens do admin global (usuários, grupos, módulos, configurações,
+ *   aparência, migrações, backup, e-mail, assistente, auditoria) entram,
+ *   com os mesmos critérios do PHP, quando cada tela for portada.
  * - Item ativo: a chave que cada página do PHP passa ao layout ('documents'
  *   no editor de um documento existente e no histórico; 'editor' só em
  *   "Novo documento"; 'layouts' em todo o cadastro de layouts).
@@ -18,11 +19,10 @@ import { podeLayouts, podeNo } from './permissoes';
 
 export interface ItemLateral {
   rotulo: string;
-  /** Rota do app novo, ou URL absoluta do PHP quando `externo`. */
+  /** Rota do app (relativa ao BASE_PATH). */
   rota: string;
   icone: string;
   chave: string;
-  externo?: boolean;
 }
 
 export interface SecaoLateral {
@@ -30,31 +30,8 @@ export interface SecaoLateral {
   itens: ItemLateral[];
 }
 
-const ITENS_DO_ADMIN_GLOBAL: [string, string, string, string][] = [
-  ['Usuários', 'users', 'bi-people', 'users'],
-  ['Grupos de permissões', 'groups', 'bi-diagram-3', 'groups'],
-  ['Módulos', 'modules', 'bi-grid', 'modules'],
-  ['Configurações', 'settings', 'bi-sliders', 'settings'],
-  ['Aparência', 'appearance', 'bi-palette', 'appearance'],
-  ['Atualizações de banco', 'migrations', 'bi-database-up', 'migrations'],
-  ['Backup', 'backup', 'bi-hdd-stack', 'backup'],
-  ['E-mail', 'mail', 'bi-envelope-at', 'mail'],
-  ['Assistente (IA)', 'assistente', 'bi-stars', 'assistente'],
-  ['Auditoria', 'audit', 'bi-journal-text', 'audit'],
-];
-
 export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
-  const base = me.legadoUrl.endsWith('/') ? me.legadoUrl : `${me.legadoUrl}/`;
-  const admin = `${base}index.php?m=admin`;
-  const nucleo: ItemLateral[] = [
-    { rotulo: 'Visão geral', rota: admin, icone: 'bi-speedometer2', chave: 'index', externo: true },
-  ];
-  if (me.usuario.admin) {
-    for (const [rotulo, a, icone, chave] of ITENS_DO_ADMIN_GLOBAL) {
-      nucleo.push({ rotulo, rota: `${admin}&a=${a}`, icone, chave, externo: true });
-    }
-  }
-  const secoes: SecaoLateral[] = [{ titulo: 'Administração', itens: nucleo }];
+  const secoes: SecaoLateral[] = [];
   if (podeLayouts(me, 'view')) {
     secoes.push({
       titulo: 'Padronização',
@@ -69,8 +46,7 @@ export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
     });
   }
   // "Configuração dos módulos" (AdminPanel::modulesFor): por ora só o painel
-  // de Documentos, que já é do app novo; os dos outros módulos dependem do
-  // manifesto PHP e continuam na Visão geral do PHP.
+  // de Documentos; o de cada outro módulo entra com o porte dele.
   if (podeConfigurarDocumentos(me)) {
     secoes.push({
       titulo: 'Configuração dos módulos',

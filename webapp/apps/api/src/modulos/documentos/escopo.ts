@@ -11,8 +11,8 @@
  *  - Documento sem setor é institucional e aparece para todos.
  *  - O setor em foco só ESTREITA a visão, nunca a amplia.
  *
- * O foco do app novo mora na sessão do Node (DadosSessao.setorDocumentos,
- * X1): as sessões do PHP e do Node são separadas até a ponte de sessão.
+ * O foco mora na sessão do app (DadosSessao.setorDocumentos), com as mesmas
+ * regras do $_SESSION['doc_sector_id'] do PHP.
  */
 import { and, asc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { MySqlColumn } from 'drizzle-orm/mysql-core';

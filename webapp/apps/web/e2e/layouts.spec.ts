@@ -58,14 +58,16 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
     .getByRole('link', { name: 'Layouts de documentos' })
     .click();
   await expect(page).toHaveURL(/\/app\/admin\/layouts$/);
-  // O menu da Administração (admin_sidebar), com o item ativo.
+  // O menu da Administração (admin_sidebar), com o item ativo: só as telas que
+  // já existem no app — os layouts e, de "Configuração dos módulos"
+  // (AdminPanel::modulesFor), o painel de Documentos. A Visão geral e os itens
+  // do admin global entram com o porte de cada tela (migracao-total.md, §6, item 2).
   const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
-  // "Configuração dos módulos" (AdminPanel::modulesFor): o painel de Documentos, já do app novo.
   await expect(lateral.locator('.portal-sidebar-heading')).toHaveText([
-    'Administração',
     'Padronização',
     'Configuração dos módulos',
   ]);
+  await expect(lateral.getByRole('link')).toHaveText(['Layouts de documentos', 'Documentos']);
   await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toHaveAttribute(
     'href',
     '/app/admin/documentos',
@@ -271,9 +273,9 @@ test('layouts pela chave do módulo Documentos: cria e edita, não exclui', asyn
   const linha = page.getByRole('row').filter({ hasText: nome });
   await expect(linha.getByRole('link', { name: `Editar ${nome}` })).toBeVisible();
   await expect(linha.getByRole('button', { name: `Excluir ${nome}` })).toHaveCount(0);
-  // Sem admin global: o menu da Administração só tem a Visão geral (PHP) e os layouts.
+  // Sem admin global e sem o painel de Documentos: o menu da Administração só tem os layouts.
   const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
-  await expect(lateral.getByRole('link')).toHaveText(['Visão geral', 'Layouts de documentos']);
+  await expect(lateral.getByRole('link')).toHaveText(['Layouts de documentos']);
   expect((await chamarApi(page, 'DELETE', `/layouts/${id}`)).status).toBe(403);
   vigia.conferir();
   await page.context().close();

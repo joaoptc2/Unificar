@@ -48,9 +48,14 @@ webapp/
 │   │   ├── contextos/            raiz/público/autenticado/sem rastro/estático
 │   │   ├── nucleo/               porte do núcleo PHP: sessão, auth, limite de
 │   │   │                         login, TOTP, Moodle, Perms, Branding, módulos, auditoria;
-│   │   │                         documentos/ (layouts no banco, imagens, página do papel, PDF)
+│   │   │                         documentos/ (layouts no banco, imagens, página do papel, PDF);
+│   │   │                         serviços da etapa 1: notificações, tradutor de endereços
+│   │   │                         antigos, email/ (SMTP, casca, cifra, fila), arquivos/
+│   │   │                         (envio, tokens, download), limpeza, tarefas/ (executor)
 │   │   ├── rotas/                conta (/me, /logout, /senha), entrada (/login, /2fa),
-│   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo)
+│   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo),
+│   │   │                         notificações (sino) e auditoria (administrador global)
+│   │   ├── tarefas.ts            o comando das tarefas agendadas (dist/tarefas.js)
 │   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
@@ -70,12 +75,25 @@ o primeiro job real (os `cron` de documentos, RH e manutenção).
 > vira um comando do mesmo build da API, chamado por um timer do systemd, com
 > trava no banco e executor único
 > ([`migracao-total.md`](migracao-total.md), §4.2).
+>
+> **Etapa 1, servidor (12/12/2026).** O comando existe: `node dist/tarefas.js
+--listar | <nome> [--simular]` (`src/tarefas.ts`). Só roda com a
+> configuração `cron.executor` = `node` (senão sai com 0 sem gravar nada),
+> pega `GET_LOCK('unificar:tarefa:<nome>', 0)` numa conexão própria (ocupada
+> = sai com 0), grava o registro `tarefas.<nome>.ultima_execucao` em
+> `settings` só com números e sai com 0 (feito), 1 (falha), 2 (uso
+> inválido) ou 3 (recusada). Tarefas do núcleo: `fila-email` e `limpeza` (só
+> apaga diante do comprovante do backup do dia); as dos módulos vêm do
+> `jobs` do `defineModule`. Detalhes em
+> [`porte-nucleo.md`](porte-nucleo.md#34-comandos-das-tarefas), §3.4, §3.5
+> e §12.
 
 Os pacotes do workspace são TypeScript puro, sem build próprio: quem os
 consome é um empacotador ou carregador (esbuild no build da API, Vite no web,
 Vitest nos testes, tsx no dev). O build de produção da API
-(`apps/api/scripts/build.mjs`) gera um único `dist/index.js` com os pacotes do
-workspace embutidos e as dependências do npm de fora.
+(`apps/api/scripts/build.mjs`) gera o `dist/index.js` (o servidor) e o
+`dist/tarefas.js` (o comando das tarefas), com os pacotes do workspace
+embutidos e as dependências do npm de fora.
 
 ---
 
@@ -205,7 +223,12 @@ declarar nenhum dos dois, declarar os dois, citar uma PermKey inexistente, ou
 estiver no contexto errado (pública no autenticado, com permissão num contexto
 sem sessão). Rotas que só exigem login usam o valor explícito
 `QUALQUER_USUARIO` — "esqueci de declarar" e "qualquer usuário logado" não
-podem parecer iguais. O contexto estático também passa por isso: o
+podem parecer iguais. As rotas do núcleo só do administrador global (a tela
+de auditoria) usam `ADMIN_GLOBAL`, que recusa com 403 e o texto do PHP
+("Acesso restrito aos administradores da plataforma."); rota de módulo não
+pode usá-lo. A opção `naoRenovaSessao` (o feed e a contagem do sino) lê a
+sessão sem tocar a última atividade: uma aba aberta não mantém a sessão viva
+para sempre (`porte-nucleo.md`, XN3). O contexto estático também passa por isso: o
 `@fastify/static` entra só como motor de envio (`serve: false`) e as rotas são
 declaradas à mão. Testado em `test/unidade/nega-por-padrao.test.ts`.
 
@@ -251,7 +274,9 @@ ficar sob nosso controle.
 
 > **Migração total (12/12/2026).** Não haverá ponte: o registro deixa de ser
 > contrato com o PHP e continua sob nosso controle só por ser a sessão do app
-> ([`migracao-total.md`](migracao-total.md), §6, itens 1 e 7).
+> ([`migracao-total.md`](migracao-total.md), §6, itens 1 e 7). Feito no
+> código na etapa 0 (12/12/2026): o cabeçalho de `nucleo/sessao.ts` não fala
+> mais em ponte, e o campo `setorDocumentos` deixou de citar a X1.
 
 | Chave (sob `REDIS_PREFIX`) | Conteúdo                                                                                                                                                    | Vida                                                       |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -572,8 +597,11 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 - **código** em TypeScript, com chaves tipadas por módulo:
   `menu(pode)` (mesmo formato de seções/itens do PHP), `rotas` (contexto
   autenticado, sob `/api/<slug>`), `rotasPublicas` (o `is_public`, sob
-  `/api/publico/<slug>`), `rotasSemRastro` (sob `/api/sem-rastro/<slug>`) e
-  `jobs` (o `cron`, para o worker da F1).
+  `/api/publico/<slug>`), `rotasSemRastro` (sob `/api/sem-rastro/<slug>`),
+  `jobs` (o `cron`: tarefas `{ nome, agenda, executar }` com o nome
+  prefixado pelo slug, rodadas pelo `dist/tarefas.js`) e `enderecosAntigos`
+  (o mapa dos `index.php?m=<slug>&...` para as telas do app, usado pelo
+  tradutor do sino).
 
 As rotas de um módulo recebem `config.modulo` (vai para `audit_log.module`) e
 só podem exigir permissões **do próprio módulo** — o servidor recusa subir se
@@ -586,6 +614,15 @@ do PHP), visível só para quem tem ao menos uma permissão, o nome por pessoa d
 que nenhum `display_name` do PHP ficou sem equivalente). Módulo migrado aponta
 para a rota do app novo e traz o menu; módulo ainda no PHP aponta para
 `LEGACY_URL + index.php?m=<slug>`.
+
+> **Etapa 0 da migração total (12/12/2026).** O `/me` traz só os módulos
+> definidos no app (`defineModule`), cada um com a tela em `/<slug>` e o menu;
+> módulo ainda não portado não aparece no topo, no menu nem no Início, e
+> nenhum item aponta para o PHP. Saíram `migrado`, `url` e `legadoUrl` do
+> contrato e o `externo` do `ItemMenu`. As permissões e os desativados
+> continuam vindo para o catálogo inteiro (só escondem; há regras que olham
+> outros módulos). Ver [`migracao-total.md`](migracao-total.md), §6, item 2,
+> e [`porte-nucleo.md`](porte-nucleo.md#13-etapa-0-o-que-sai-do-código), §1.3.
 
 **Módulo desativado** (`modules.active = 0`, Administração > Módulos do
 PHP): toda rota do módulo, autenticada ou pública, responde 404 "Módulo não
@@ -628,6 +665,10 @@ daquele documento. O menu do módulo entra no `/me` com os itens da parte 2
 com o `LEGACY_URL` pelo registro de módulos (`comLegado`, em
 `nucleo/modulos.ts`).
 
+> **Etapa 0 da migração total (12/12/2026).** O menu de Documentos não mostra
+> mais os itens da parte 2: eles entram, nas mesmas posições, com o porte
+> dela (etapa 2). O `comLegado` saiu do registro de módulos.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -652,6 +693,36 @@ rede, tempo, tamanho e megapixels máximos, fila com espera limitada e
 navegador reciclado (`piloto-intranet.md`, §5). O `playwright-core` só é
 carregado no primeiro PDF (pesa ~95 MB no processo); as medições de tempo e
 memória estão em `piloto-intranet.md`, §12.
+
+**Serviços do núcleo (etapa 1 da migração total; servidor em 12/12/2026).**
+O que todos os módulos que faltam usam, especificado em
+[`porte-nucleo.md`](porte-nucleo.md) (NC1–NC64) e com o estado em §12
+daquele documento:
+
+- **Notificações** (`nucleo/notificacoes.ts`, `rotas/notificacoes.ts`):
+  `notificar()` grava várias linhas num `INSERT` só, numa transação, com o
+  link no formato antigo do PHP; o sino lê feed, contagem e lista; abrir
+  marca como lida e devolve só um destino interno, traduzido do link na hora
+  de mostrar. A notificação do canal de denúncias nasce com a hora já
+  truncada e só aparece a partir da hora cheia seguinte; nada disso audita.
+- **Tradutor de endereços antigos** (`nucleo/tradutor.ts` e os
+  `enderecosAntigos.ts` de cada módulo): a query de um `index.php?m=...`
+  vira um caminho sempre relativo ao próprio domínio, ou nada.
+- **E-mail** (`nucleo/email/`): configuração (`settings` por cima de
+  `MAIL_*`), cliente SMTP próprio com os códigos de falha do PHP, mensagem
+  MIME, casca com a marca, a cifra das senhas guardadas com a mesma
+  `app.key` (`APP_KEY`) e a fila `mail_queue` com as mesmas reservas e
+  tentativas. Log só com o id da fila e o código.
+- **Arquivos** (`nucleo/arquivos/`): o envio em fluxo e a gravação atômica
+  tirados de Documentos, os perfis (Documentos, RH, chat, manutenção) com os
+  tetos e o MIME real, as raízes `uploads/` e `storage/uploads/` com os
+  tokens como o banco guarda, e o download por tipo com a permissão de cada
+  tipo. Documentos usa o serviço sem mudar de comportamento.
+- **Auditoria** (`rotas/auditoria.ts`): a tela do administrador global com
+  filtro por módulo, paginação por cursor e IP mascarado (revelar audita).
+- **Limpeza** (`nucleo/limpeza.ts`) e **tarefas** (`nucleo/tarefas/`): o
+  `Core\Cleanup` com os nove alvos, prazos e pisos, e o executor descrito em
+  §1.
 
 ---
 
@@ -846,6 +917,14 @@ formulários, listas, CSV e MIME sorteados ou gerados na hora) e
 um lado criando e o outro baixando, aprovando e confirmando). A pasta de
 uploads dos testes é temporária (`apoio/documentos.ts`, `raizDeTeste`).
 
+Os serviços do núcleo (etapa 1) seguem o mesmo desenho: diferenciais
+`nucleo-*.test.ts` com o harness `diferencial/php/nucleo.php` (e-mail e
+cifra nos dois sentidos, fila e limpeza em duas cópias do mesmo banco,
+notificações, tradutor, auditoria pela tela do PHP) e integração
+(`nucleo-rotas`, `nucleo-tarefas`, `nucleo-fila-smtp`, `nucleo-arquivos`).
+O SMTP é sempre um servidor falso local e roteirizado
+(`test/apoio/smtpFalso.ts`), nunca um de verdade.
+
 Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)
 congelam o comportamento atual; o diferencial daqui é a ponte entre eles e o
 código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
@@ -882,16 +961,17 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 - ~~Ponte de sessão com o PHP (§8)~~ — não será feita: migração total
   (12/12/2026), [`migracao-total.md`](migracao-total.md), §6.
 - Cifra do segredo TOTP (`docs/adr/0002`) e telas de ativar/desativar 2FA.
-- `apps/worker` com BullMQ, quando o primeiro `cron` migrar. (Migração total,
-  12/12/2026: todas as rotinas passam ao Node antes da virada; a proposta é
-  usar timers do systemd chamando comandos do Node, com trava no banco —
-  [`migracao-total.md`](migracao-total.md), §4.2.)
+- ~~`apps/worker` com BullMQ, quando o primeiro `cron` migrar~~ — substituído
+  pelo comando `dist/tarefas.js` (etapa 1, 12/12/2026; §1). Falta a unit e os
+  timers no VPS (publicação da etapa 1 e etapa 11).
 - Acessos padrão de usuários vindos do Moodle no modelo de micropermissões.
 - Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`).
 - Tema escuro, CSS livre do administrador, logo e fundo do login no shell
   (hoje: nome, cores do tema claro e o ícone padrão).
-- Sino de notificações no topo.
-- Recuperação de senha por e-mail (no PHP, `forgot`/`reset`).
+- Sino de notificações no topo: o servidor está pronto (etapa 1); falta a
+  tela.
+- Recuperação de senha por e-mail (no PHP, `forgot`/`reset`): a fila de
+  e-mail já existe no Node (etapa 1); a tela é da etapa 3.
 - Vacinação do RH, quando migrar: portar o motor **já corrigido** no PHP
   (`Vaccine::evaluate`/`computeDates`; V1, V2, V7–V10, V13, V14, D2 e D6,
   corrigidos em 07/12/2026 — `docs/correcoes-vacinacao-producao.md`) e

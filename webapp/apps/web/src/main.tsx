@@ -127,8 +127,8 @@ const roteador = createBrowserRouter(
                   ],
                 },
                 {
-                  // Documentos, parte 1 (docs/porte-documentos.md, §3.5); a parte 2
-                  // continua no PHP (os itens do menu apontam para lá).
+                  // Documentos, parte 1 (docs/porte-documentos.md, §3.5); as telas da
+                  // parte 2 entram aqui com o porte dela (etapa 2 da migração total).
                   path: 'documentos',
                   element: <AreaDosDocumentos />,
                   children: [

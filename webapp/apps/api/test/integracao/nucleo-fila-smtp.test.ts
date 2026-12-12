@@ -1,0 +1,239 @@
+/**
+ * Fila de e-mail com o SMTP DE TESTE (docs/porte-nucleo.md §3.6, §7.2;
+ * NC30–NC33): a entrega com a casca aplicada na hora do envio, a falha
+ * temporária que gasta tentativa até a 3ª virar failed, a falha de
+ * configuração que fica "retida" sem gastar tentativa e sai quando a
+ * configuração é consertada, e o log da rodada sem dado pessoal (só o id da
+ * linha e o código). Nunca um SMTP real: o servidor é o SmtpFalso local.
+ */
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Banco } from '@unificar/db';
+import type { Config } from '../../src/config';
+import { enfileirar, estatisticaDaFila, processarFila } from '../../src/nucleo/email/fila';
+import { cifrarSegredo } from '../../src/nucleo/email/segredo';
+import { configDeTeste } from '../apoio/ambiente';
+import { APP_KEY_TESTE, BANCO_TESTE, bancoDaCopia, definirSettings } from '../apoio/nucleo';
+import { SmtpFalso, type Roteiro } from '../apoio/smtpFalso';
+
+let config: Config;
+let banco: Banco;
+
+/** Um log que guarda tudo o que recebe, para conferir que nada pessoal passa. */
+function logCapturado() {
+  const linhas: string[] = [];
+  const guardar = (obj: unknown, msg?: string) => {
+    linhas.push(JSON.stringify(obj) + ' ' + (msg ?? ''));
+  };
+  return { linhas, log: { info: guardar, warn: guardar } as never };
+}
+
+async function linha(id: number) {
+  const r = (await banco.db.execute(
+    sql`SELECT status, attempts, error_code, delivery, reserved_by, sent_at IS NOT NULL AS enviado FROM mail_queue WHERE id = ${id}`,
+  )) as unknown as [Record<string, unknown>[]];
+  const l = r[0][0]!;
+  return { ...l, attempts: Number(l.attempts), enviado: Number(l.enviado) };
+}
+
+async function configurar(porta: number, extra: Record<string, string> = {}) {
+  await definirSettings(banco.db, {
+    'mail.enabled': '1',
+    'mail.host': '127.0.0.1',
+    'mail.port': String(porta),
+    'mail.encryption': '',
+    'mail.user': '',
+    'mail.pass': '',
+    'mail.from': 'portal@example.com',
+    'mail.from_name': 'Portal Fictício',
+    'mail.reply_to': '',
+    'mail.ehlo': 'teste.example.com',
+    'mail.timeout': '3',
+    'mail.fallback_mail': '0',
+    ...extra,
+  });
+}
+
+async function comServidor(roteiro: Roteiro, fn: (s: SmtpFalso) => Promise<void>) {
+  const s = await SmtpFalso.iniciar(roteiro);
+  try {
+    await fn(s);
+  } finally {
+    await s.parar();
+  }
+}
+
+beforeAll(() => {
+  config = configDeTeste({ APP_KEY: APP_KEY_TESTE });
+  banco = bancoDaCopia(BANCO_TESTE);
+});
+
+afterAll(async () => {
+  await banco.db.execute(sql`DELETE FROM mail_queue`);
+  await banco.db.execute(sql`DELETE FROM settings WHERE setting_key LIKE 'mail.%'`);
+  await banco.encerrar();
+});
+
+describe('fila com o SMTP de teste', () => {
+  it('entrega: sent, 1 tentativa, caminho smtp, casca aplicada no envio e o corpo guardado sem ela', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({}, async (s) => {
+      await configurar(s.porta);
+      const id = await enfileirar(banco.db, {
+        para: 'destino.1@example.com',
+        assunto: 'Aviso fictício',
+        html: '<p>Olá, conteúdo fictício.</p>',
+        modulo: 'core',
+      });
+      const { linhas, log } = logCapturado();
+      expect(await processarFila(banco.db, config, 50, { log })).toEqual({
+        enviados: 1,
+        falhas: 0,
+        reagendados: 0,
+        retidos: 0,
+      });
+      expect(await linha(id)).toMatchObject({
+        status: 'sent',
+        attempts: 1,
+        error_code: null,
+        delivery: 'smtp',
+        reserved_by: null,
+        enviado: 1,
+      });
+      expect(s.mensagens).toHaveLength(1);
+      expect(s.mensagens[0]!.para).toBe('destino.1@example.com');
+      expect(s.mensagens[0]!.de).toBe('portal@example.com');
+      expect(s.mensagens[0]!.dados).toContain('<!DOCTYPE html>');
+      expect(s.mensagens[0]!.dados).toContain('Olá, conteúdo fictício.');
+      expect(s.conexoes[0]![0]).toBe('EHLO teste.example.com');
+      const guardado = (await banco.db.execute(
+        sql`SELECT body_html FROM mail_queue WHERE id = ${id}`,
+      )) as unknown as [{ body_html: string }[]];
+      expect(guardado[0][0]!.body_html).toBe('<p>Olá, conteúdo fictício.</p>');
+      expect(linhas.join('\n')).not.toMatch(/example\.com|Aviso fictício|conteúdo fictício/);
+    });
+  });
+
+  it('falha temporária (450): reagendada em 1 e 2, failed na 3ª; o log só leva id e código', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({ porDestinatario: () => '450 4.2.0 caixa ocupada, tente depois' }, async (s) => {
+      await configurar(s.porta);
+      const id = await enfileirar(banco.db, {
+        para: 'ocupado@example.com',
+        assunto: 'Assunto fictício',
+        html: '<p>x</p>',
+        modulo: 'core',
+      });
+      const { linhas, log } = logCapturado();
+      expect(await processarFila(banco.db, config, 50, { log })).toMatchObject({ reagendados: 1 });
+      expect(await linha(id)).toMatchObject({
+        status: 'pending',
+        attempts: 1,
+        error_code: 'DESTINATARIO_RECUSADO',
+      });
+      expect(await processarFila(banco.db, config, 50, { log })).toMatchObject({ reagendados: 1 });
+      expect(await linha(id)).toMatchObject({ status: 'pending', attempts: 2 });
+      expect(await processarFila(banco.db, config, 50, { log })).toMatchObject({ falhas: 1 });
+      expect(await linha(id)).toMatchObject({ status: 'failed', attempts: 3, reserved_by: null, enviado: 0 });
+      // Depois de failed, nenhuma rodada a pega de novo.
+      expect(await processarFila(banco.db, config, 50, { log })).toEqual({
+        enviados: 0,
+        falhas: 0,
+        reagendados: 0,
+        retidos: 0,
+      });
+      expect(s.mensagens).toHaveLength(0);
+      // Por rodada: o envio (só o código) e a fila (id da linha e código).
+      expect(linhas).toEqual(
+        Array.from({ length: 3 }, () => [
+          '{"codigo":"DESTINATARIO_RECUSADO"} SMTP falhou',
+          `{"fila":${id},"codigo":"DESTINATARIO_RECUSADO"} fila de e-mail: envio não aceito`,
+        ]).flat(),
+      );
+    });
+  });
+
+  it('retida: AUTH recusado não gasta tentativa; consertada a senha, a mensagem sai', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({ respostas: { senha: '535 5.7.8 credenciais recusadas' } }, async (s) => {
+      await configurar(s.porta, {
+        'mail.user': 'usuario.teste',
+        'mail.pass': cifrarSegredo('senha-errada-ficticia', APP_KEY_TESTE),
+      });
+      const id = await enfileirar(banco.db, {
+        para: 'retida@example.com',
+        assunto: 'Assunto fictício',
+        html: '<p>x</p>',
+        modulo: 'core',
+      });
+      for (let i = 0; i < 4; i++) {
+        expect(await processarFila(banco.db, config, 50)).toEqual({
+          enviados: 0,
+          falhas: 0,
+          reagendados: 0,
+          retidos: 1,
+        });
+      }
+      expect(await linha(id)).toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        error_code: 'AUTENTICACAO',
+        reserved_by: null,
+      });
+      expect((await estatisticaDaFila(banco.db)).retidos).toBe(1);
+
+      s.trocar({});
+      await configurar(s.porta, {
+        'mail.user': 'usuario.teste',
+        'mail.pass': cifrarSegredo('senha-certa-ficticia', APP_KEY_TESTE),
+      });
+      expect(await processarFila(banco.db, config, 50)).toMatchObject({ enviados: 1 });
+      expect(await linha(id)).toMatchObject({ status: 'sent', attempts: 1, error_code: null });
+      // A senha decifrada com a mesma chave chega ao servidor (AUTH LOGIN em base64).
+      const ultima = s.conexoes.at(-1)!;
+      expect(ultima).toContain(Buffer.from('senha-certa-ficticia').toString('base64'));
+    });
+  });
+
+  it('desabilitada: retida com DESABILITADO, sem conexão e sem gastar tentativa', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({}, async (s) => {
+      await configurar(s.porta, { 'mail.enabled': '0' });
+      const id = await enfileirar(banco.db, {
+        para: 'parada@example.com',
+        assunto: 'Assunto fictício',
+        html: '<p>x</p>',
+        modulo: 'core',
+      });
+      expect(await processarFila(banco.db, config, 50)).toMatchObject({ retidos: 1 });
+      expect(await linha(id)).toMatchObject({ status: 'pending', attempts: 0, error_code: 'DESABILITADO' });
+      expect(s.conexoes).toHaveLength(0);
+    });
+  });
+
+  it('duas rodadas ao mesmo tempo: cada mensagem sai uma vez', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({ demoraNoFim: 150 }, async (s) => {
+      await configurar(s.porta);
+      for (let i = 0; i < 4; i++) {
+        await enfileirar(banco.db, {
+          para: `corrida.${i}@example.com`,
+          assunto: 'Assunto fictício',
+          html: '<p>x</p>',
+          modulo: 'core',
+        });
+      }
+      const [a, b] = await Promise.all([
+        processarFila(banco.db, config, 50),
+        processarFila(banco.db, config, 50),
+      ]);
+      expect(a.enviados + b.enviados).toBe(4);
+      expect(s.mensagens.map((m) => m.para).sort()).toEqual([
+        'corrida.0@example.com',
+        'corrida.1@example.com',
+        'corrida.2@example.com',
+        'corrida.3@example.com',
+      ]);
+    });
+  });
+});

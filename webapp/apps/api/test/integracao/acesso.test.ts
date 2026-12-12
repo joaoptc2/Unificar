@@ -311,12 +311,15 @@ describe('/me', () => {
     const me = MeResposta.parse(r.json());
     expect(me.csrf).toBe(s.csrf);
     expect(me.permissoes.intranet?.sort()).toEqual(['documents.export', 'documents.view']);
-    const slugs = me.modulos.map((m) => m.slug);
-    expect(slugs).toContain('intranet');
-    expect(slugs).toContain('meu'); // 'todos': todo mundo tem
-    expect(slugs).not.toContain('rh');
+    // Só os módulos definidos no app (migracao-total.md, §6, item 2): o "Meu
+    // espaço" ('todos': todo mundo tem) ainda não foi portado e não aparece,
+    // embora as permissões dele venham no /me (servem às regras que olham o
+    // catálogo inteiro); o RH, a pessoa nem alcança.
+    expect(me.modulos.map((m) => m.slug)).toEqual(['intranet']);
+    expect(me.permissoes.meu?.length).toBeGreaterThan(0);
+    expect(me.permissoes.rh).toBeUndefined();
     const intra = me.modulos.find((m) => m.slug === 'intranet')!;
-    expect(intra).toMatchObject({ migrado: true, url: '/intranet' });
+    expect(Object.keys(intra).sort()).toEqual(['descricao', 'icone', 'menu', 'noTopo', 'nome', 'slug']);
     expect(intra.menu).toEqual([
       {
         titulo: 'Intranet',
@@ -325,13 +328,27 @@ describe('/me', () => {
         ],
       },
     ]);
-    // display_name do módulo "Meu espaço": o primeiro nome da pessoa.
-    expect(me.modulos.find((m) => m.slug === 'meu')).toMatchObject({
-      nome: 'Joana',
-      migrado: false,
-      url: '/index.php?m=meu',
-    });
+    // Nenhum endereço do PHP no /me: nem o LEGACY_URL, nem um index.php.
+    expect(JSON.stringify(r.json())).not.toMatch(/index\.php|legado/i);
     expect(me.marca.variaveis['--portal-primary']).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('o nome por pessoa do "Meu espaço" (display_name) vale quando o módulo estiver no app', async () => {
+    // O módulo ainda não foi portado; um "Meu espaço" de teste, só com o menu,
+    // mostra que o registro continua aplicando o display_name do PHP.
+    const meuDeTeste = defineModule({ slug: 'meu', menu: () => [] });
+    const outro = await montarAmbiente({ modulos: [intranetComRotas, meuDeTeste] });
+    try {
+      await limparTentativas(outro.deps);
+      const { sessao } = await entrar(outro.app, `${P}leitor`, SENHA);
+      if (!sessao) throw new Error('login do leitor falhou');
+      const r = await outro.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(sessao) });
+      const me = MeResposta.parse(r.json());
+      expect(me.modulos.map((m) => m.slug).sort()).toEqual(['intranet', 'meu']);
+      expect(me.modulos.find((m) => m.slug === 'meu')).toMatchObject({ nome: 'Joana', menu: [] });
+    } finally {
+      await outro.encerrar();
+    }
   });
 });
 

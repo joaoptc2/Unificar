@@ -59,6 +59,14 @@ login_attempts            SELECT,INSERT,DELETE           drizzle
 # conta, marca como lida e remove as da própria pessoa. O link gravado pelo
 # cron não é lido (D117).
 notifications             SELECT(id,user_id,module,type,title,message,read_at,created_at),UPDATE(read_at),DELETE drizzle
+# Fila de e-mail, testes de envio e pedidos de redefinição de senha:
+# declaradas no schema pela especificação das etapas 0 e 1 da migração total
+# (webapp/docs/porte-nucleo.md §9), mas nenhuma rota ou tarefa do Node as
+# usa ainda. Os privilégios entram com a fila, a limpeza e as telas, no
+# levantamento único da etapa 11 (porte-nucleo.md §3.8).
+mail_queue                -                              drizzle
+mail_tests                -                              drizzle
+password_resets           -                              drizzle
 
 # ---- Intranet (piloto) ----------------------------------------------------
 intra_layouts             SELECT,INSERT,UPDATE,DELETE    drizzle

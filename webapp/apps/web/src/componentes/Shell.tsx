@@ -3,9 +3,10 @@
  * com o seletor de módulos e o menu do usuário, menu lateral do módulo
  * ativo e a área de conteúdo. Tudo montado de /api/auth/me.
  *
- * Os módulos já migrados abrem aqui dentro (React Router); os que ainda
- * vivem no PHP são links normais para lá. Os menus abrem por estado do
- * React — sem o JavaScript do Bootstrap, mas com o comportamento dele
+ * O topo e os menus mostram só os módulos e as telas que existem no app
+ * (docs/migracao-total.md, §6, item 2): tudo abre aqui dentro, pelo React
+ * Router. Os menus abrem por estado do React — sem o JavaScript do
+ * Bootstrap, mas com o comportamento dele
  * (web-08): Esc e clique fora fecham o menu do usuário e o do topo, e o
  * lateral do celular é um diálogo (role="dialog", aria-modal) com o foco
  * dentro, Esc para fechar e o foco devolvido ao botão.
@@ -15,7 +16,7 @@
  * falha da busca em segundo plano mostra a faixa de sessão e NÃO desmonta a
  * tela (o editor, com o texto digitado).
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResposta, ModuloNoMenu } from '@unificar/shared';
@@ -41,26 +42,6 @@ export interface ContextoShell {
   modulo: ModuloNoMenu | null;
 }
 
-function LinkDeModulo({
-  m,
-  className,
-  children,
-}: {
-  m: ModuloNoMenu;
-  className: string;
-  children: ReactNode;
-}) {
-  return m.migrado ? (
-    <NavLink to={m.url} className={({ isActive }) => `${className}${isActive ? ' active' : ''}`}>
-      {children}
-    </NavLink>
-  ) : (
-    <a href={m.url} className={className}>
-      {children}
-    </a>
-  );
-}
-
 export function Shell() {
   const { data: me, error } = useMe();
   const local = useLocation();
@@ -72,7 +53,7 @@ export function Shell() {
   const chaveDaTela = useChaveDaTela();
 
   const slugAtivo = local.pathname.split('/')[1] ?? '';
-  const modulo = me?.modulos.find((m) => m.slug === slugAtivo && m.migrado) ?? null;
+  const modulo = me?.modulos.find((m) => m.slug === slugAtivo) ?? null;
   // A Administração não é um módulo do catálogo: o menu dela é montado aqui.
   const naAdministracao = slugAtivo === 'admin';
 
@@ -287,10 +268,13 @@ export function Shell() {
                 .filter((m) => m.noTopo)
                 .map((m) => (
                   <li className="nav-item" key={m.slug}>
-                    <LinkDeModulo m={m} className="nav-link">
+                    <NavLink
+                      to={`/${m.slug}`}
+                      className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                    >
                       <i className={`bi ${m.icone} me-1`} aria-hidden="true" />
                       {m.nome}
-                    </LinkDeModulo>
+                    </NavLink>
                   </li>
                 ))}
               {me.moodle && (
@@ -381,32 +365,21 @@ export function Shell() {
                       <ul className="nav flex-column">
                         {s.itens.map((item) => (
                           <li className="nav-item" key={item.chave}>
-                            {item.externo ? (
-                              <a
-                                className="nav-link"
-                                href={item.rota}
-                                onClick={() => setLateralAberta(false)}
-                              >
-                                <i className={`bi ${item.icone}`} aria-hidden="true" />
-                                <span className="portal-sidebar-label">{item.rotulo}</span>
-                              </a>
-                            ) : (
-                              <NavLink
-                                to={item.rota}
-                                end={ativa !== null}
-                                // Tocar no item da página em que se está também fecha o menu do
-                                // celular (no PHP o link recarrega a página): sem isto, o caminho
-                                // não muda e o menu ficava aberto por cima da tela.
-                                onClick={() => setLateralAberta(false)}
-                                className={({ isActive }) =>
-                                  `nav-link${(ativa !== null ? ativa === item.chave : isActive) ? ' active' : ''}`
-                                }
-                                aria-current={ativa === item.chave ? 'page' : undefined}
-                              >
-                                <i className={`bi ${item.icone}`} aria-hidden="true" />
-                                <span className="portal-sidebar-label">{item.rotulo}</span>
-                              </NavLink>
-                            )}
+                            <NavLink
+                              to={item.rota}
+                              end={ativa !== null}
+                              // Tocar no item da página em que se está também fecha o menu do
+                              // celular (no PHP o link recarrega a página): sem isto, o caminho
+                              // não muda e o menu ficava aberto por cima da tela.
+                              onClick={() => setLateralAberta(false)}
+                              className={({ isActive }) =>
+                                `nav-link${(ativa !== null ? ativa === item.chave : isActive) ? ' active' : ''}`
+                              }
+                              aria-current={ativa === item.chave ? 'page' : undefined}
+                            >
+                              <i className={`bi ${item.icone}`} aria-hidden="true" />
+                              <span className="portal-sidebar-label">{item.rotulo}</span>
+                            </NavLink>
                           </li>
                         ))}
                       </ul>
