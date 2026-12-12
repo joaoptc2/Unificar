@@ -153,12 +153,20 @@ export type ConsultaFeed = z.input<typeof ConsultaFeed>;
  * Resposta do feed (NC5): não lidas de todos os módulos, as 10 últimas, o
  * maior id entre elas, as que chegaram depois de `desde` (nunca as do canal
  * de denúncias, XN4) e os intervalos do sino.
+ *
+ * `semAviso`: os ids, entre os `itens`, que a tela nunca anuncia (as do canal
+ * de denúncias, XN4). O sino calcula as novidades no navegador, como o
+ * app.js do PHP (NC13: com a caixa vazia na primeira carga, `desde` fica 0 e
+ * o servidor não manda `novas`), e o link cru não chega à tela (XN5): sem
+ * esta lista, uma notificação do canal que fica visível na hora cheia viraria
+ * aviso de canto.
  */
 export const FeedNotificacoes = z.object({
   naoLidas: z.number().int().nonnegative(),
   ultimoId: z.number().int().nonnegative(),
   itens: z.array(ItemNotificacao).max(ULTIMAS_DO_SINO),
   novas: z.array(ItemNotificacao).max(ULTIMAS_DO_SINO),
+  semAviso: z.array(IdLongo).max(ULTIMAS_DO_SINO),
   intervalos: z.object({
     ativo: z.number().int().min(2).max(120),
     oculto: z.number().int().min(10).max(600),

@@ -14,6 +14,8 @@ interface Conta {
   setoresDoc?: string[];
   /** Troca obrigatória de senha no primeiro acesso (force_password_change = 1). */
   trocarSenha?: boolean;
+  /** E-mail fictício (sem ele, `<usuario>@e2e.invalid`). */
+  email?: string;
 }
 
 /** As chaves de um recurso inteiro de Documentos ('documents.*' do preset). */
@@ -138,6 +140,33 @@ export const CONTAS = {
     usuario: 'e2e_doc_setores',
     nome: 'Sara Setores (e2e)',
     concessoes: { documentos: ['sectors.view'] },
+  },
+  /**
+   * Serviços do núcleo (docs/porte-nucleo.md §7.3): quem recebe as
+   * notificações do e2e do sino — lê Documentos e não entra na
+   * Administração. Entra no setor Enfermagem (para abrir o POP de exemplo) só
+   * durante o nucleo-notificacoes.spec.ts, para não mudar as contagens de
+   * usuários do setor que os e2e de Documentos conferem.
+   */
+  nucleoLeitora: {
+    usuario: 'e2e_nucleo_leitora',
+    nome: 'Nara Notificada (e2e)',
+    email: 'nara.notificada@example.com',
+    concessoes: { documentos: LEITURA_DOC },
+  },
+  /** Entra na Administração pelo painel de Documentos, sem ser admin global: não vê a auditoria. */
+  nucleoGestor: {
+    usuario: 'e2e_nucleo_gestor',
+    nome: 'Gil Gestor (e2e)',
+    email: 'gil.gestor@example.com',
+    concessoes: { documentos: ['sectors.view', 'categories.view'] },
+  },
+  /** Nenhuma notificação: o sino e a tela geral vazios. */
+  nucleoVazio: {
+    usuario: 'e2e_nucleo_vazio',
+    nome: 'Vânia Vazia (e2e)',
+    email: 'vania.vazia@example.com',
+    concessoes: { intranet: ['documents.view'] },
   },
   /** Nenhuma permissão na Intranet. */
   semAcesso: {

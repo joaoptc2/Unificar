@@ -167,10 +167,13 @@ describe('feed, lista e abertura', () => {
       ultimoId: 10,
       itens: [item],
       novas: [],
+      semAviso: [],
       intervalos: { ativo: 5, oculto: 20 },
     };
     expect(Nucleo.FeedNotificacoes.safeParse(feed).success).toBe(true);
     expect(Nucleo.FeedNotificacoes.safeParse({ ...feed, itens: Array(11).fill(item) }).success).toBe(false);
+    expect(Nucleo.FeedNotificacoes.safeParse({ ...feed, semAviso: Array(11).fill(1) }).success).toBe(false);
+    expect(Nucleo.FeedNotificacoes.safeParse({ ...feed, semAviso: undefined }).success).toBe(false);
     expect(Nucleo.FeedNotificacoes.safeParse({ ...feed, intervalos: { ativo: 1, oculto: 20 } }).success).toBe(
       false,
     );

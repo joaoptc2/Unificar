@@ -1887,6 +1887,11 @@ cache, downloads inclusive (`documentos-permissoes`).
   topo das telas de Documentos mostra só o contador das notificações do
   módulo (D117), que leva à tela de notificações. O sino unificado é do
   núcleo e vem com ele.
+  > **Etapa 1 da migração total, web (12/12/2026).** O sino unificado chegou
+  > (`porte-nucleo.md`, §13): o contador de Documentos no topo
+  > (`SinoDosDocumentos`, `Sino.tsx`) saiu e o do topo, em todas as telas, é
+  > o do sino — as não lidas de todos os módulos, como no PHP. A tela de
+  > notificações do módulo continua igual, e as ações dela atualizam o sino.
 - **Menu "Configuração dos módulos"** na Administração: só com o item
   Documentos (o único módulo com painel no app novo), visível com
   `sectors.view` ou `categories.view`.

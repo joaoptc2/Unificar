@@ -143,6 +143,46 @@ body.portal-body {
   font-size: 0.85rem;
 }
 
+/* ---------- Sino de notificações (assets/core/app.css:161-186) ----------
+   O menu do sino e o contador encostado no topo-direita do próprio ícone (as
+   utilitárias do Bootstrap jogavam o número para longe do sino). */
+.portal-notif-menu {
+  width: 340px;
+  max-width: 92vw;
+}
+.portal-notif-list {
+  max-height: 340px;
+  overflow-y: auto;
+}
+.portal-sino {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.portal-sino .portal-sino-contador {
+  top: 0.15rem;
+  right: 0.1rem;
+  transform: translate(45%, 0);
+  min-width: 1.05rem;
+  height: 1.05rem;
+  padding: 0 0.3em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.18);
+}
+/* "marcar todas como lidas" é um botão (POST), com a cor de link do PHP, e
+   não a cor do texto do topo que os .btn-link do topo recebem. */
+.portal-topbar .portal-notif-menu .portal-sino-acao {
+  color: var(--bs-link-color);
+}
+.portal-topbar .portal-notif-menu .portal-sino-acao:hover {
+  color: var(--bs-link-hover-color);
+}
+
 /* ---------- Shell: menu lateral + conteúdo ---------- */
 .portal-shell {
   display: flex;
@@ -426,4 +466,70 @@ body.portal-bare {
 }
 .badge.bg-info {
   color: var(--portal-on-info);
+}
+
+/* ---------- Avisos de notificação (canto da tela; assets/core/app.css:737-773) ----------
+   Aparecem quando uma notificação chega com a aba à frente. Curtos e
+   discretos: o registro fica no sino, isto é só o aviso de chegada. */
+.portal-avisos-canto {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1090;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: min(22rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+.portal-aviso {
+  background: var(--portal-surface, var(--bs-body-bg));
+  color: var(--bs-body-color);
+  border: 1px solid var(--portal-border, var(--bs-border-color));
+  border-left: 3px solid var(--portal-primary, var(--bs-primary));
+  border-radius: var(--portal-radius, 0.5rem);
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+  padding: 0.625rem 0.875rem;
+  opacity: 0;
+  transform: translateY(0.5rem);
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+.portal-aviso.visivel {
+  opacity: 1;
+  transform: translateY(0);
+}
+.portal-aviso-titulo {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.portal-aviso-corpo {
+  font-size: 0.825rem;
+  color: var(--bs-secondary-color);
+  margin-top: 0.125rem;
+}
+.portal-aviso-link {
+  cursor: pointer;
+}
+.portal-aviso-link:hover {
+  border-left-color: var(--portal-primary-dark, var(--portal-primary, var(--bs-primary)));
+}
+.portal-aviso-link:focus-visible {
+  outline: 2px solid var(--portal-primary, var(--bs-primary));
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-aviso {
+    transition: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+@media print {
+  .portal-avisos-canto {
+    display: none;
+  }
 }

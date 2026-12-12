@@ -247,6 +247,8 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
     ).json<Nucleo.FeedNotificacoes>();
     expect(feed.itens.map((i) => i.id)).toEqual([antiga]);
     expect(feed.novas).toEqual([]);
+    // As novidades que o sino calcula no navegador também a deixam de fora (semAviso).
+    expect(feed.semAviso).toEqual([antiga]);
     expect(feed.naoLidas).toBe(1);
     const abrir = await amb.app.inject({
       method: 'POST',

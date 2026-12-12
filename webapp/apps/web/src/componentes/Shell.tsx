@@ -11,6 +11,11 @@
  * lateral do celular é um diálogo (role="dialog", aria-modal) com o foco
  * dentro, Esc para fechar e o foco devolvido ao botão.
  *
+ * No topo, o sino unificado (componentes/Sino.tsx; docs/porte-nucleo.md
+ * §13): as notificações de todos os módulos em qualquer tela, com os avisos
+ * de canto; e, no menu do usuário, "Administração" para quem alcança alguma
+ * tela dela (AdminPanel::canAccess, o admin_link do layout.php).
+ *
  * Sessão (web-01, web-02, web-07): sem /me na memória, a falha leva à
  * entrada (com a volta) ou à página de erro; com o /me na memória, uma
  * falha da busca em segundo plano mostra a faixa de sessão e NÃO desmonta a
@@ -26,8 +31,13 @@ import { Avisos } from '../avisos';
 import { esquecerPessoaDaTela, useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
 import { tituloAtualDaTela } from '../titulo';
-import { chaveAtiva, menuDaAdministracao, useChaveDaTela, type SecaoLateral } from '../menus';
-import { SinoDosDocumentos } from '../paginas/documentos/Sino';
+import {
+  chaveAtiva,
+  menuDaAdministracao,
+  podeAdministrar,
+  useChaveDaTela,
+  type SecaoLateral,
+} from '../menus';
 import {
   AVISO_ALTERACOES,
   comVolta,
@@ -36,6 +46,7 @@ import {
   haAlteracoesNaoSalvas,
 } from '../sessao';
 import { AvisoDeSessao } from './AvisoDeSessao';
+import { AvisosDeCanto, limparAvisosDeCanto, Sino } from './Sino';
 
 export interface ContextoShell {
   me: MeResposta;
@@ -204,6 +215,7 @@ export function Shell() {
       await api.post('/auth/logout', OkResposta);
     } finally {
       esquecerPessoaDaTela();
+      limparAvisosDeCanto();
       cliente.clear();
       await navegar('/entrar', { replace: true });
     }
@@ -288,9 +300,8 @@ export function Shell() {
             </ul>
 
             <ul className="navbar-nav align-items-lg-center">
-              {slugAtivo === 'documentos' && me.modulos.some((m) => m.slug === 'documentos') && (
-                <SinoDosDocumentos />
-              )}
+              {/* O sino unificado (NC12): as notificações de todos os módulos, em qualquer tela. */}
+              <Sino usuario={me.usuario.id} />
               <li ref={areaUsuario} className="nav-item dropdown ms-lg-2">
                 <button
                   ref={botaoUsuario}
@@ -316,6 +327,19 @@ export function Shell() {
                       Alterar senha
                     </Link>
                   </li>
+                  {podeAdministrar(me) && (
+                    <>
+                      <li>
+                        <hr className="dropdown-divider" />
+                      </li>
+                      <li>
+                        <Link className="dropdown-item" to="/admin">
+                          <i className="bi bi-gear me-2" aria-hidden="true" />
+                          Administração
+                        </Link>
+                      </li>
+                    </>
+                  )}
                   <li>
                     <hr className="dropdown-divider" />
                   </li>
@@ -405,6 +429,7 @@ export function Shell() {
           </div>
         </main>
       </div>
+      <AvisosDeCanto />
     </>
   );
 }

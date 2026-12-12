@@ -2,13 +2,15 @@
  * Menus laterais que o shell monta na própria tela.
  *
  * - Administração (core/controllers/admin.php, admin_sidebar): só as telas
- *   que já existem no app (docs/migracao-total.md, §6, item 2) — por ora
- *   "Layouts de documentos" (núcleo, compartilhado por Intranet e
- *   Documentos) e, da seção "Configuração dos módulos"
- *   (AdminPanel::modulesFor), o painel de Documentos. A Visão geral e os
+ *   que já existem no app (docs/migracao-total.md, §6, item 2), com os
+ *   critérios do PHP — a seção "Administração" com a Visão geral (todos que
+ *   entram na Administração) e a Auditoria (só o admin global;
+ *   docs/porte-nucleo.md NC36); "Layouts de documentos" (núcleo,
+ *   compartilhado por Intranet e Documentos); e, da seção "Configuração dos
+ *   módulos" (AdminPanel::modulesFor), o painel de Documentos. Os outros
  *   itens do admin global (usuários, grupos, módulos, configurações,
- *   aparência, migrações, backup, e-mail, assistente, auditoria) entram,
- *   com os mesmos critérios do PHP, quando cada tela for portada.
+ *   aparência, migrações, backup, e-mail, assistente) entram na mesma
+ *   posição quando cada tela for portada (etapa 3).
  * - Item ativo: a chave que cada página do PHP passa ao layout ('documents'
  *   no editor de um documento existente e no histórico; 'editor' só em
  *   "Novo documento"; 'layouts' em todo o cadastro de layouts).
@@ -31,7 +33,15 @@ export interface SecaoLateral {
 }
 
 export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
-  const secoes: SecaoLateral[] = [];
+  // Sem acesso à Administração (a recusa da tela já diz por quê): sem menu.
+  if (!podeAdministrar(me)) return [];
+  const nucleo: ItemLateral[] = [
+    { rotulo: 'Visão geral', rota: '/admin', icone: 'bi-speedometer2', chave: 'index' },
+  ];
+  if (me.usuario.admin) {
+    nucleo.push({ rotulo: 'Auditoria', rota: '/admin/auditoria', icone: 'bi-journal-text', chave: 'audit' });
+  }
+  const secoes: SecaoLateral[] = [{ titulo: 'Administração', itens: nucleo }];
   if (podeLayouts(me, 'view')) {
     secoes.push({
       titulo: 'Padronização',
@@ -64,6 +74,30 @@ export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
 }
 
 /**
+ * AdminPanel::canAccess (o link "Administração" do menu do usuário e a Visão
+ * geral): admin global, quem gerencia layouts ou quem alcança o painel de
+ * algum módulo.
+ */
+export function podeAdministrar(me: MeResposta): boolean {
+  return me.usuario.admin || podeLayouts(me, 'view') || podeConfigurarDocumentos(me);
+}
+
+/**
+ * As abas do painel de Documentos que a pessoa alcança (AdminPanel::tabsFor:
+ * todas para o admin global; a escondida "Usuários do setor" conta, como no
+ * PHP) — o subtítulo do cartão do módulo na Visão geral.
+ */
+export function abasDoPainelDeDocumentos(me: MeResposta): string[] {
+  if (me.modulosDesativados.includes('documentos')) return [];
+  const pode = podeNo(me, 'documentos');
+  const abas: string[] = [];
+  if (pode('sectors.view')) abas.push('Setores');
+  if (pode('categories.view')) abas.push('Categorias');
+  if (pode('sectors.view')) abas.push('Usuários do setor');
+  return abas;
+}
+
+/**
  * AdminPanel::tabsFor('documentos') não vazio: alguma aba do painel do módulo
  * (sectors.view ou categories.view; o admin global tem todas as chaves) e o
  * módulo ativo.
@@ -76,6 +110,8 @@ export function podeConfigurarDocumentos(me: MeResposta): boolean {
 
 /** A chave do item ativo do menu lateral para o caminho atual (null = pelo caminho do link). */
 export function chaveAtiva(caminho: string): string | null {
+  if (/^\/admin\/?$/.test(caminho)) return 'index';
+  if (/^\/admin\/auditoria(\/|$)/.test(caminho)) return 'audit';
   if (/^\/intranet\/editor\/?$/.test(caminho)) return 'editor';
   if (/^\/intranet\/(documentos|editor)(\/|$)/.test(caminho)) return 'documents';
   if (/^\/admin\/layouts(\/|$)/.test(caminho)) return 'layouts';

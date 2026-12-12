@@ -10,7 +10,9 @@
  * - apaga os documentos e layouts que um e2e anterior deixou (prefixo "E2E ")
  *   e garante a Intranet ativa;
  * - recria os setores, os vínculos e os documentos de exemplo do módulo
- *   Documentos (apoio/documentos.ts).
+ *   Documentos (apoio/documentos.ts);
+ * - apaga as notificações e as linhas de auditoria que os e2e do sino e da
+ *   auditoria deixaram (apoio/nucleo.ts).
  *
  * Antes de tudo, confere que o config do PHP do e2e lê esse banco
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
@@ -19,6 +21,7 @@ import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
 import { EXTERNO } from './apoio/externo';
+import { limparNucleo } from './apoio/nucleo';
 import { conferirConfigPhp } from './apoio/uploads';
 
 export default async function preparar(): Promise<void> {
@@ -51,7 +54,13 @@ export default async function preparar(): Promise<void> {
          VALUES (?, ?, ?, ?, 0, 1, ?)
          ON DUPLICATE KEY UPDATE name = VALUES(name), password_hash = VALUES(password_hash),
            is_admin = 0, active = 1, force_password_change = VALUES(force_password_change), two_factor_enabled = 0`,
-        [conta.nome, conta.usuario, `${conta.usuario}@e2e.invalid`, hash, trocar],
+        [
+          conta.nome,
+          conta.usuario,
+          'email' in conta ? conta.email : `${conta.usuario}@e2e.invalid`,
+          hash,
+          trocar,
+        ],
       );
       const [linhas] = (await pool.query('SELECT id FROM users WHERE username = ?', [
         conta.usuario,
@@ -83,6 +92,8 @@ export default async function preparar(): Promise<void> {
       await pool.query("UPDATE intra_layouts SET is_default = 1 WHERE name = 'Padrão A4 (retrato)'");
     }
     await prepararDocumentos(pool);
+    // Restos dos e2e do sino e da auditoria (apoio/nucleo.ts) de uma execução cortada.
+    await limparNucleo(pool);
   } finally {
     await banco.encerrar();
   }

@@ -724,6 +724,19 @@ daquele documento:
   `Core\Cleanup` com os nove alvos, prazos e pisos, e o executor descrito em
   §1.
 
+**Telas dos serviços do núcleo (etapa Web, 12/12/2026;
+[`porte-nucleo.md`](porte-nucleo.md#13-estado-na-web-etapa-web), §13).** O
+sino unificado fica no `Shell`, em todas as telas: um poller só por aba (a
+consulta `['nucleo','notificacoes','feed']` do TanStack Query, com os
+intervalos e o recuo do `app.js` do PHP), os avisos de canto e o gesto de
+abrir, que segue só para rota interna (`web/src/notificacoes.ts`,
+`web/src/componentes/Sino.tsx`). Os módulos leem o mesmo feed pelo gancho
+`useFeedDeNotificacoes`, em vez de abrir outro poller, e as ações deles que
+mudam notificações refazem toda consulta com `notificacoes` na chave (o
+contador de Documentos no topo virou o do sino). A tela geral
+(`/notificacoes`), a Visão geral (`/admin`, com a atividade recente) e o log
+de auditoria (`/admin/auditoria`, só o admin global) completam a etapa.
+
 ---
 
 ## 8. Convivência com o PHP
@@ -968,8 +981,9 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 - Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`).
 - Tema escuro, CSS livre do administrador, logo e fundo do login no shell
   (hoje: nome, cores do tema claro e o ícone padrão).
-- Sino de notificações no topo: o servidor está pronto (etapa 1); falta a
-  tela.
+- ~~Sino de notificações no topo~~ — feito na etapa Web da etapa 1
+  (12/12/2026; [`porte-nucleo.md`](porte-nucleo.md#13-estado-na-web-etapa-web), §13).
+  Falta a tela de Configurações com os intervalos (etapa 3).
 - Recuperação de senha por e-mail (no PHP, `forgot`/`reset`): a fila de
   e-mail já existe no Node (etapa 1); a tela é da etapa 3.
 - Vacinação do RH, quando migrar: portar o motor **já corrigido** no PHP

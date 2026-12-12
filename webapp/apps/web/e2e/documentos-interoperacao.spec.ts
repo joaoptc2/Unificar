@@ -295,16 +295,27 @@ async function notificacoesNoApp(): Promise<Map<string, boolean>> {
   return new Map(itens.map((i) => [`${i.titulo} | ${i.mensagem}`, i.lida]));
 }
 
-/** Não lidas do módulo: o contador do PHP (notifications/count) e o do topo do app novo. */
+/**
+ * Não lidas: as do módulo (o notifications/count do PHP e a contagem do
+ * módulo no app novo) e as do sino do topo — no PHP e no app, o sino unificado
+ * conta as de todos os módulos (m=auth&a=notifications_count; porte-nucleo.md NC12).
+ */
 async function mesmasNaoLidas(): Promise<number> {
   const r = await php.request.get(phpDoc('notifications/count'));
   const { count } = (await r.json()) as { count: number };
+  const doModulo = (await app.request
+    .get('/app/api/documentos/notificacoes/contagem')
+    .then((x) => x.json())) as { naoLidas: number };
+  expect(doModulo.naoLidas).toBe(count);
+  const todas = (await php.request
+    .get(`${PHP}/index.php?m=auth&a=notifications_count`)
+    .then((x) => x.json())) as { count: number };
   await app.goto('/app/documentos/controlados');
-  const sino = app.getByRole('link', { name: /^Notificações de Documentos/ });
+  const sino = app.getByRole('button', { name: /^Notificações/ });
   await expect(sino).toHaveAccessibleName(
-    count === 0
-      ? 'Notificações de Documentos'
-      : `Notificações de Documentos: ${count} não lida${count === 1 ? '' : 's'}`,
+    todas.count === 0
+      ? 'Notificações'
+      : `Notificações: ${todas.count} não lida${todas.count === 1 ? '' : 's'}`,
   );
   return count;
 }

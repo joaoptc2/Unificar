@@ -11,6 +11,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Documentos, OkResposta } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisarDocumentos } from '../../avisos';
+import { atualizarNotificacoes } from '../../notificacoes';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, FalhaNaLista, M, Paginacao, dataHoraBr } from './comum';
 
@@ -47,8 +48,10 @@ export function Notificacoes() {
     placeholderData: keepPreviousData,
   });
 
+  // As listas do módulo e o sino do topo (o `PortalNotificacoes.atualizar()`
+  // do assets/documentos/app.js): o contador do topo agora é o do sino unificado.
   async function depois() {
-    await cliente.invalidateQueries({ queryKey: [...CHAVE, 'notificacoes'] });
+    await atualizarNotificacoes(cliente);
   }
 
   async function marcarTodas() {

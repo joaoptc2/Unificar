@@ -4,6 +4,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { MarcaPublica, MeResposta } from '@unificar/shared';
 import { api, definirCsrf, definirUsuarioDaTela, ErroDaApi, usuarioAtualDaTela } from './api';
+import { recomecarNovidades } from './notificacoes';
 import { haAlteracoesNaoSalvas } from './sessao';
 
 /** Códigos das recusas da própria tela ao adotar um /me novo (a faixa de sessão os explica). */
@@ -58,6 +59,7 @@ async function buscarMe(): Promise<MeResposta> {
 export function esquecerPessoaDaTela(): void {
   definirUsuarioDaTela(null);
   ultimo = undefined;
+  recomecarNovidades();
 }
 
 export function useMe() {

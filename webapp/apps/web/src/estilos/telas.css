@@ -360,3 +360,10 @@ body.papel-corpo {
   opacity: 0.5;
   transition: opacity 0.15s;
 }
+
+/* Títulos e mensagens livres (notificações): quebram em qualquer ponto em vez
+   de empurrar a tela para o lado no celular. */
+.portal-quebra {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

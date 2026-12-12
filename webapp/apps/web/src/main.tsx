@@ -23,14 +23,19 @@ import { AvisoDeVersao, avisarVersaoNova } from './componentes/AvisoDeVersao';
 import { Carregando } from './componentes/Estados';
 import { ErroDaTela } from './componentes/ErroDaTela';
 import { Shell } from './componentes/Shell';
+import { limparAvisosDeCanto } from './componentes/Sino';
+import { recomecarNovidades } from './notificacoes';
 import { Entrar } from './paginas/Entrar';
 import { Inicio } from './paginas/Inicio';
 import { Modulo } from './paginas/Modulo';
 import { NaoEncontrada } from './paginas/NaoEncontrada';
+import { Notificacoes as NotificacoesGerais } from './paginas/Notificacoes';
 import { PreviaLayout } from './paginas/PreviaLayout';
 import { TrocarSenha } from './paginas/TrocarSenha';
+import { Auditoria } from './paginas/admin/Auditoria';
 import { FormularioLayout } from './paginas/admin/FormularioLayout';
 import { ListaLayouts } from './paginas/admin/ListaLayouts';
+import { VisaoGeral } from './paginas/admin/VisaoGeral';
 import { AreaDaIntranet, PaginaDesconhecida, useIntranet } from './paginas/intranet/AreaDaIntranet';
 import { Documentos } from './paginas/intranet/Documentos';
 import { Historico } from './paginas/intranet/Historico';
@@ -113,6 +118,11 @@ const roteador = createBrowserRouter(
               errorElement: <ErroDaTela />,
               children: [
                 { index: true, element: <Inicio /> },
+                // Serviços do núcleo (docs/porte-nucleo.md, §3.2): a tela geral de
+                // notificações, a Visão geral da Administração e a auditoria.
+                { path: 'notificacoes', element: <NotificacoesGerais /> },
+                { path: 'admin', element: <VisaoGeral /> },
+                { path: 'admin/auditoria', element: <Auditoria /> },
                 {
                   path: 'intranet',
                   element: <AreaDaIntranet />,
@@ -190,7 +200,11 @@ definirAo401(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
 // decide (com algo por salvar, a faixa; sem nada, a tela troca de pessoa).
 definirAoOutraPessoa(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
 // Trocou de pessoa sem nada por salvar: as outras consultas eram da anterior.
-definirAoTrocarDePessoa(() => void cliente.resetQueries({ predicate: (q) => q.queryKey[0] !== 'me' }));
+definirAoTrocarDePessoa(() => {
+  limparAvisosDeCanto();
+  recomecarNovidades();
+  void cliente.resetQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+});
 
 // Service worker só no build de produção (em dev o Vite serve tudo). Modo
 // "prompt": a versão nova espera a pessoa clicar em "Atualizar" (web-11).

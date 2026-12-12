@@ -45,6 +45,7 @@ Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md)):
 10. [Dependências](#10-dependências)
 11. [Pendências e encaixes para as próximas etapas](#11-pendências-e-encaixes-para-as-próximas-etapas)
 12. [Estado no servidor (etapa API)](#12-estado-no-servidor-etapa-api)
+13. [Estado na web (etapa Web)](#13-estado-na-web-etapa-web)
 
 ---
 
@@ -1329,10 +1330,10 @@ a rota); **R** = `integracao/nucleo-rotas.test.ts`; **Ta** =
 | NC8  | feito com XN2                                                                                                 | `marcarTodas`, `POST /notificacoes/marcar-todas-lidas`      | N, R                                  |
 | NC9  | feito com XN1                                                                                                 | `abrir`, `POST /notificacoes/:id/abrir`                     | N, R                                  |
 | NC10 | feito                                                                                                         | `GET /notificacoes/contagem`                                | R                                     |
-| NC11 | dados feitos (`GET /notificacoes`); tela                                                                      | `rotas/notificacoes.ts`                                     | R                                     |
-| NC12 | tela                                                                                                          | —                                                           | —                                     |
-| NC13 | tela (o contrato já traz `POLLER_DO_SINO` e `esperaDoPoller`; o feed traz os intervalos de NC6)               | —                                                           | —                                     |
-| NC14 | tela                                                                                                          | —                                                           | —                                     |
+| NC11 | dados feitos (`GET /notificacoes`); tela feita (§13)                                                          | `rotas/notificacoes.ts`                                     | R                                     |
+| NC12 | tela feita (§13)                                                                                              | —                                                           | —                                     |
+| NC13 | tela feita (§13); o feed traz os intervalos de NC6 e `semAviso` (XN4)                                         | `feed`                                                      | R                                     |
+| NC14 | tela feita (§13)                                                                                              | —                                                           | —                                     |
 | NC15 | feito com XN4 e XN16 (`canalDeDenuncias: true`)                                                               | `notificar`, `visivelAgora`                                 | N (× `Complaint::notifyCommittee`), R |
 | NC16 | feito (o link continua gravado no formato antigo; o tradutor o lê na hora de mostrar)                         | `tradutor.ts`                                               | T                                     |
 | NC17 | feito (camada arquivo = `MAIL_*`, §12.2)                                                                      | `email/config.ts`                                           | E                                     |
@@ -1354,8 +1355,8 @@ a rota); **R** = `integracao/nucleo-rotas.test.ts`; **Ta** =
 | NC33 | feito como a tarefa `fila-email` (`TAREFAS_FILA_LIMITE`, padrão 300); "Processar agora" na etapa 3            | `tarefas/filaEmail.ts`                                      | Ta                                    |
 | NC34 | já portado (`nucleo/auditoria.ts`); usado pela limpeza e pelo `audit.ip_revelado`                             | —                                                           | A, Ta                                 |
 | NC35 | já portado                                                                                                    | —                                                           | —                                     |
-| NC36 | dados feitos com XN10, XN11 e PDN3 (`GET /admin/auditoria`, `POST /admin/auditoria/:id/ip`); tela             | `rotas/auditoria.ts`                                        | A, R                                  |
-| NC37 | dados feitos (`GET /admin/auditoria/recentes`); a Visão geral é da etapa 3                                    | `rotas/auditoria.ts`                                        | A, R                                  |
+| NC36 | dados feitos com XN10, XN11 e PDN3 (`GET /admin/auditoria`, `POST /admin/auditoria/:id/ip`); tela feita (§13) | `rotas/auditoria.ts`                                        | A, R                                  |
+| NC37 | dados feitos (`GET /admin/auditoria/recentes`); o cartão na Visão geral feito (§13)                           | `rotas/auditoria.ts`                                        | A, R                                  |
 | NC38 | feito (nada das notificações audita; nada desta etapa lê o canal de denúncias)                                | —                                                           | R                                     |
 | NC39 | feito                                                                                                         | `nucleo/limpeza.ts`                                         | L                                     |
 | NC40 | feito                                                                                                         | `Nucleo.prazoDoAlvo`                                        | L                                     |
@@ -1463,7 +1464,7 @@ diferenciais de fila e limpeza (`<banco>_fila_php`, `_fila_node`,
 Ficaram para depois, de propósito: o diferencial de arquivos de §7.1 contra
 o `Upload::resolvePath` do RH (as regras estão portadas e testadas em **Ar**;
 a comparação com o PHP entra com as rotas do RH, na etapa 6) e o e2e de
-§7.3 (etapa Telas).
+§7.3 (feito na etapa Web, §13.3).
 
 ### 12.4 O que ficou para a publicação e as etapas seguintes
 
@@ -1477,10 +1478,161 @@ a comparação com o PHP entra com as rotas do RH, na etapa 6) e o e2e de
   `notifications`, `audit_log`, `settings`, `mail_queue`, `mail_tests`,
   `password_resets`, `login_attempts` e `doc_document_history`; o
   `webapp-privilegios.txt` não mudou (levantamento único na etapa 11).
-- **Telas** (etapa Telas): sino, avisos de canto, tela geral e auditoria.
+- **Telas** (etapa Telas): sino, avisos de canto, tela geral e auditoria —
+  feitas na etapa Web (§13).
 - **Encaixes prontos**: `jobs` no `defineModule` (etapas 2, 6 e 7);
   `pegarTrava`/`soltarTrava`, `processarFila`, `reenfileirarFalhas`,
   `estatisticaDaFila`, `recentesDaFila`, `enfileirarTeste` e
   `executarLimpeza` para as telas de e-mail e limpeza (etapa 3);
   `BACKUP_COMPROVANTE` e `BACKUP_DIR` para o backup N7 (etapa 3); os perfis
   de arquivo e o `baixarPorTipo` para RH, chat e manutenção.
+
+---
+
+## 13. Estado na web (etapa Web)
+
+A etapa Web (12/12/2026) construiu as telas desta etapa sobre as rotas de
+§3.1, comparando com o PHP rodando no mesmo banco (`php -S`, mesma conta,
+mesmo gesto, a 1280 px e a 390 px): o **sino unificado no Shell** (contador,
+lista, "marcar todas como lidas", "ver todas" e os avisos de canto), a
+**tela geral de notificações**, o **log de auditoria** e a **Visão geral** da
+Administração com a atividade recente. O contador que Documentos tinha no
+topo (`SinoDosDocumentos`, D121) saiu: o do topo é o do sino unificado, em
+todas as telas.
+
+Código (`apps/web/src/`):
+
+- `notificacoes.ts` — o poller (`useFeedDeNotificacoes`, uma consulta do
+  TanStack Query com a chave `['nucleo','notificacoes','feed']`), as
+  novidades calculadas no navegador (`novidadesDoFeed`), o tempo relativo,
+  a conferência do destino antes de seguir (`rotaDoDestino`) e as ações
+  (abrir, marcar todas, atualizar as consultas de notificações).
+- `componentes/Sino.tsx` — o sino do topo, os avisos de canto
+  (`AvisosDeCanto`) e o gesto de abrir (`useAbrirNotificacao`), usado pelo
+  sino, pelos avisos e pela tela geral.
+- `paginas/Notificacoes.tsx` — a tela geral (`/notificacoes`).
+- `paginas/admin/Auditoria.tsx` — o log (`/admin/auditoria`).
+- `paginas/admin/VisaoGeral.tsx` — a Visão geral (`/admin`).
+- `menus.ts` — a seção "Administração" do menu (Visão geral; Auditoria só
+  para o admin global) e `podeAdministrar` (o `AdminPanel::canAccess`, que
+  também mostra o item "Administração" no menu do usuário, como o
+  `admin_link` do `core/views/layout.php`).
+- `estilos/portal.css` — o recorte de `assets/core/app.css` do sino
+  (161-186) e dos avisos de canto (737-773).
+
+### 13.1 Requisitos na tela
+
+"Feito" = na tela e coberto pelo e2e indicado: **Nn** =
+`e2e/nucleo-notificacoes.spec.ts`; **Na** = `e2e/nucleo-auditoria.spec.ts`;
+**Dl** = `e2e/documentos-listas.spec.ts` (o contador do topo de Documentos,
+agora o do sino).
+
+| NC / XN   | Na web                                                                                                                                                                                                                                                                                                                              | E2E    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| NC5, XN5  | feito: o sino lê o feed (`?desde=` = o maior id já visto); só o destino traduzido chega à tela                                                                                                                                                                                                                                      | Nn     |
+| NC6       | feito: os intervalos vêm do feed (`settings`), presos às faixas do PHP; sem resposta ainda, 5 s / 20 s                                                                                                                                                                                                                              | Nn     |
+| NC7, XN2  | feito: "marcar todas como lidas" no sino e na tela geral, POST com CSRF; a tela fica onde está e o contador muda na hora. Marcar **uma** só existe abrindo (o PHP também não tem botão para isso; a rota `POST /notificacoes/:id/lida` fica para as telas de módulo)                                                                | Nn, Dl |
+| NC9, XN1  | feito no sino, nos avisos e na tela geral: abrir marca como lida pelo servidor e segue só para rota interna (tela pelo roteador; endereço da API, como um download, por navegação no mesmo domínio); sem destino, a tela geral com o aviso "Esta notificação não tem um endereço no sistema."                                       | Nn     |
+| NC11      | feito: título, ícone, botão, selo do módulo (ou "portal"), título, data `dd/mm/aaaa hh:mm`, mensagem esmaecida, negrito nas não lidas, "Nenhuma notificação."; sem menu lateral; nenhuma remoção                                                                                                                                    | Nn     |
+| NC12      | feito: ícone, `aria-label` ("Notificações" ou "Notificações: N não lidas"), contador escondido em 0 e "99+" acima de 99, menu com cabeçalho, as 10 últimas (selo, título, tempo; não lida em negrito, lida esmaecida), "ver todas"                                                                                                  | Nn, Dl |
+| NC13      | feito: um poller só para a aba (os módulos leem o mesmo feed pelo gancho), intervalos do servidor, recuo `min(base·2^falhas, 120 s)`, nunca dois pedidos ao mesmo tempo, voltar à aba busca na hora, abrir o sino busca antes, a primeira resposta (e a primeira depois de trocar de pessoa) não anuncia, até 3 avisos por resposta | Nn     |
+| NC14      | feito: caixa `aria-live="polite"`, título (ou "Notificação") e mensagem; com destino, `role="link"`, `tabindex="0"`, Enter abre; some em 8 s (+300 ms de saída)                                                                                                                                                                     | Nn     |
+| NC15, XN4 | feito: a do canal não aparece antes da hora cheia seguinte (servidor) e nunca vira aviso de canto (`semAviso`, §13.2), mesmo quando fica visível depois da primeira resposta                                                                                                                                                        | Nn     |
+| NC36      | feito: só o admin global (os outros recebem "Acesso restrito aos administradores da plataforma.", sem pedir nada à API); título, filtro que troca na hora, colunas do PHP, `dd/mm/aaaa hh:mm:ss`, "—" sem usuário, selo "core" sem módulo                                                                                           | Na     |
+| XN10      | feito: IP mascarado na lista ("—" quando vazio); "Mostrar IP" revela o daquela linha e grava `audit.ip_revelado`                                                                                                                                                                                                                    | Na     |
+| XN11      | feito: 50 por página, "Mais antigos" e "Mais recentes" (o cursor fica no endereço: voltar do navegador funciona)                                                                                                                                                                                                                    | Na     |
+| PDN3      | feito: o filtro "core" mostra as linhas sem módulo                                                                                                                                                                                                                                                                                  | Na     |
+| NC37      | feito: o cartão "Atividade recente" (12 linhas, `dd/mm hh:mm`, selo "core" sem módulo) na Visão geral do admin global; os números do topo e o alerta da fila ficam para a etapa 3 (§13.4)                                                                                                                                           | Na     |
+| NC38      | feito: nenhuma tela desta etapa audita, fora "Mostrar IP"                                                                                                                                                                                                                                                                           | Na     |
+
+### 13.2 Decisões da construção (web)
+
+- **`semAviso` no feed** (contrato `Nucleo.FeedNotificacoes` e `feed()` da
+  API; testes em `packages/shared/test/nucleo.test.ts` e
+  `integracao/nucleo-rotas.test.ts`): os ids, entre os itens, que a tela
+  nunca anuncia — os do canal de denúncias. O sino calcula as novidades no
+  navegador, como o `app.js` (com a caixa vazia na primeira carga, `desde`
+  fica 0 e o servidor não manda `novas`), e o link cru não chega à tela
+  (XN5): sem essa lista, uma notificação do canal que fica visível na hora
+  cheia viraria aviso de canto. Os diferenciais do feed contra o PHP não
+  mudam (comparam itens e `novas`).
+- **Item sem destino no sino**: no PHP, item sem link aponta para `#` e não
+  faz nada; no app, todo item abre pelo servidor (marca como lida) e, sem
+  destino, vai à tela geral com o aviso — a tela não sabe se faltava o link
+  ou se o módulo ainda não foi portado, porque o link cru não sai do
+  servidor (XN5).
+- **Sem "remover" e sem "marcar como lida" por item** no sino e na tela
+  geral, como no PHP (NC11). A tela de Documentos continua com os dois
+  (D117–D120), e as ações dela refazem toda consulta de notificações (o
+  `PortalNotificacoes.atualizar()` do `assets/documentos/app.js`): o
+  contador do topo muda junto.
+- **Tempo relativo acima de 24 h**: `dd/mm/aaaa` do dia gravado em São Paulo
+  (o `app.js` usava o fuso do navegador); a data da tela geral é recortada
+  do texto, como as outras telas do app (`formatos.ts`).
+- **Avisos de canto**: com o ponteiro em cima ou o foco dentro, o aviso
+  espera (só volta a contar os 8 s quando sai); Esc no aviso focado o
+  fecha. Acréscimos de acessibilidade (WCAG 2.2.1); a aparência e o resto
+  do comportamento são os do PHP. Sair (ou outra pessoa entrar no mesmo
+  navegador) limpa os avisos da pessoa anterior.
+- **Teclado no sino** (o dropdown do Bootstrap, sem o JavaScript dele):
+  Enter/Espaço abre e busca; seta para baixo abre e vai ao primeiro item;
+  setas andam pelo menu; Esc fecha e devolve o foco ao sino; clique fora
+  fecha.
+- **Celular**: como no PHP, o sino fica no menu do topo (hambúrguer), só
+  com o ícone; o nome e as não lidas vão no `aria-label`.
+- **Sessão**: com 401 o poller para (o shell mostra a faixa "Sua sessão
+  terminou") e recomeça quando o `/me` volta ou a aba volta ao foco; o feed
+  continua sem renovar a sessão (XN3).
+- **Visão geral** (`/admin`): volta ao menu da Administração (a etapa 0 a
+  tinha tirado por falta de tela), com o que esta etapa tem — a atividade
+  recente (admin global) e os cartões de "Configuração dos módulos"
+  (`admin_module_cards`: Documentos, com as abas que a pessoa alcança,
+  inclusive a escondida "Usuários do setor", como o `AdminPanel::tabsFor`);
+  para quem entra só por um módulo ou pelos layouts, o título
+  "Administração" e o texto do PHP. Sem acesso: 403 com o texto do PHP.
+- **Auditoria**: o filtro ganhou um rótulo para o leitor de tela (o PHP não
+  tinha); tabela vazia diz "Nenhum registro de auditoria."; no celular, cada
+  linha vira um cartão (`tabela-empilhada`), sem rolagem lateral.
+- **Mudanças em e2e existentes** (a tela mudou, o que o teste prova não):
+  `documentos-listas` (o contador do topo é o do sino), `layouts` (o menu da
+  Administração com a seção "Administração") e `documentos-interoperacao`
+  (que fica até a virada, plano §6 item 10): as não lidas **do módulo** são
+  comparadas pela contagem do módulo no app × `notifications/count` do PHP,
+  e o sino do topo × `m=auth&a=notifications_count` — os dois lados contam
+  todos os módulos.
+
+### 13.3 Testes desta etapa (web)
+
+| Arquivo (`apps/web/e2e/`)     | Testes | O que cobre                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------- | -----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nucleo-notificacoes.spec.ts` |      7 | `notificar()` (o mesmo serviço dos módulos, link no formato antigo) → contador, lista, aviso de canto na rodada seguinte, nenhum aviso na primeira carga; abrir pelo aviso leva ao documento (`url=documents%2Fview`) e marca como lida; módulo não portado → tela geral com o aviso; marcar todas; tela geral; vazia; canal de denúncias; link da Intranet; teclado; celular; service worker sem `/api` |
+| `nucleo-auditoria.spec.ts`    |      3 | admin global: Visão geral com 12 linhas, log com filtro, 50 por página, "Mais antigos"/"Mais recentes", IP mascarado, "Mostrar IP" gravando `audit.ip_revelado`, filtro "core" com as linhas sem módulo; sem a permissão: sem item, 403 na tela e na API (o IP não sai), sem "Administração" para quem não alcança nada; celular                                                                         |
+
+Contas novas no preparo (`e2e/apoio/contas.ts`): a leitora do núcleo (lê
+Documentos; entra no setor Enfermagem só durante o
+`nucleo-notificacoes.spec.ts`, para as contagens de usuários do setor dos e2e
+de Documentos não mudarem), o gestor (entra na Administração pelo
+painel de Documentos, sem ser admin global) e uma conta sem notificação;
+`e2e/apoio/nucleo.ts` cria as notificações pelo `notificar()` da API e as
+linhas de auditoria no formato do `Core\Audit`, tudo marcado e apagado no
+fim e no `preparar.ts`. Dados fictícios: e-mails `@example.com`, IPs de
+documentação (`192.0.2.0/24`).
+
+Comparação com o PHP (o mesmo banco, a mesma conta admin, `php -S` na porta
+8203): o sino, a tela geral, o log e a Visão geral saem com as mesmas classes
+e a mesma aparência; as diferenças vistas são as das divergências (IP
+mascarado e "Mostrar IP", "Mais antigos", "—" no IP vazio) e o que ainda não
+existe no app (os números do topo da Visão geral, os itens do admin global
+que não são desta etapa, os módulos não portados no topo e nos cartões).
+
+### 13.4 O que ficou para as etapas seguintes
+
+- **Etapa 3**: os quatro números da Visão geral (Usuários, Ativos, Grupos,
+  Contas Moodle) e o alerta da fila de e-mails; a tela de Configurações com
+  os intervalos do sino (`notifications.poll_active`/`poll_idle`); os
+  outros itens do admin global no menu.
+- **Decisão do dono** (§4.3): IP mascarado com revelação auditada (o que
+  está feito) ou restrito por permissão.
+- **Módulos**: cada porte acrescenta os mapas de endereços antigos dele
+  (NC64); as notificações que hoje caem na tela geral com o aviso passam a
+  abrir a tela do módulo sem mudar nada no sino.

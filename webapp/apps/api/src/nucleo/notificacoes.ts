@@ -172,13 +172,12 @@ export async function feed(
   ]);
   const itens = linhas.map((l) => itemParaTela(l, traduzir));
   const ultimoId = linhas.reduce((maior, l) => Math.max(maior, l.id), 0);
+  const doCanal = (l: LinhaNotificacao) => N.ehNotificacaoDoCanal({ modulo: l.modulo, link: l.link });
   const novas =
-    desde > 0
-      ? linhas
-          .filter((l) => l.id > desde && !N.ehNotificacaoDoCanal({ modulo: l.modulo, link: l.link }))
-          .map((l) => itemParaTela(l, traduzir))
-      : [];
-  return { naoLidas, ultimoId, itens, novas, intervalos };
+    desde > 0 ? linhas.filter((l) => l.id > desde && !doCanal(l)).map((l) => itemParaTela(l, traduzir)) : [];
+  // XN4 também nas novidades que a tela calcula (o sino, NC13): as do canal nunca viram aviso.
+  const semAviso = linhas.filter(doCanal).map((l) => l.id);
+  return { naoLidas, ultimoId, itens, novas, semAviso, intervalos };
 }
 
 /**
