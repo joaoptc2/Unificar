@@ -1,0 +1,22 @@
+qrcode.js — biblioteca "qrcode-generator", versão 1.4.4 (licença MIT; o aviso de
+copyright e a licença estão no cabeçalho do próprio arquivo e ficam como vieram).
+Usada só pela tela "Senha e 2FA" (core/controllers/auth.php + assets/core/twofa-qr.js)
+para desenhar o QR do autenticador no navegador, sem mandar o segredo a serviço nenhum.
+
+Origem e conferência (12/12/2026):
+  pacote ........ https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-1.4.4.tgz
+  integridade ... sha512-HM7yY8O2ilqhmULxGMpcHSF1EhJJ9yBj8gvDEuZ6M+KGJ0YY2hKpnXvRD+hZPLrDVck3ExIGhmPtSdcjC+guuw==
+                  (a publicada pelo registro do npm, campo dist.integrity; conferida no
+                  arquivo baixado, e a assinatura do registro sobre ela também confere)
+  shasum ........ 63f771224854759329a99048806a53ed278740e7 (SHA-1 do pacote, dist.shasum)
+  arquivo ....... package/qrcode.js do pacote, copiado sem alteração
+  SHA-256 ....... 18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780
+
+Para conferir de novo:
+  curl -sO https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-1.4.4.tgz
+  echo "sha512-$(openssl dgst -sha512 -binary qrcode-generator-1.4.4.tgz | base64 -w0)"
+  tar -xzf qrcode-generator-1.4.4.tgz package/qrcode.js && sha256sum package/qrcode.js
+
+O teste webapp/apps/api/test/diferencial/php-2fa-qr-local.test.ts confere o SHA-256 do
+arquivo no repositório e do arquivo servido. Não edite este arquivo: para trocar de
+versão, baixe outra pasta qrcode-generator-<versão>, confira e atualize o teste.

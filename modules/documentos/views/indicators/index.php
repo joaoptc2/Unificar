@@ -207,7 +207,7 @@ $sector_label = get_sector_id() > 0 ? get_sector_name() : 'Todos os setores';
             <div class="card-header bg-white fw-semibold"><i class="bi bi-bar-chart-steps me-1"></i>Situação por categoria</div>
             <div class="card-body" style="min-height:220px">
                 <canvas id="chartByCat" height="200"
-                        data-labels='<?php echo json_encode(array_keys($by_cat_chart), JSON_UNESCAPED_UNICODE); ?>'
+                        data-labels="<?php echo e(json_encode(array_keys($by_cat_chart), JSON_UNESCAPED_UNICODE)); ?>"
                         data-met='<?php echo json_encode(array_column($by_cat_chart, 'met')); ?>'
                         data-tolerance='<?php echo json_encode(array_column($by_cat_chart, 'tolerance')); ?>'
                         data-missed='<?php echo json_encode(array_column($by_cat_chart, 'missed')); ?>'

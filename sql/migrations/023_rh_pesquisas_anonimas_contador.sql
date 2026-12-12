@@ -1,0 +1,25 @@
+-- ============================================================================
+--  023 — RH/Pesquisas: contador de ids das respostas ACIMA da faixa dos ids
+--  aleatórios das respostas anônimas (correção urgente U4 da migração total,
+--  docs/correcoes-legado.md)
+--
+--  As respostas de pesquisa anônima são gravadas com id aleatório entre 1 e
+--  2^40 (Survey::ID_ANONIMO_MAX), para o id não seguir a ordem de chegada.
+--  Mas um id explícito MAIOR que o contador (AUTO_INCREMENT) o empurra para
+--  id + 1, e a próxima resposta identificada (com usuário e hora exata)
+--  ganhava esse número: o salto na sequência das identificadas apontava a
+--  linha anônima e a janela de segundos em que ela entrou — com os horários
+--  de entrada no portal, quem a escreveu.
+--
+--  Com o contador em 2^41, todo id aleatório fica abaixo dele e não o move
+--  (um id explícito menor que o contador não muda o contador); as
+--  identificadas seguem em sequência a partir de 2^41, sem saltos. O BIGINT
+--  da coluna comporta, e 2^41 ainda é número exato no JavaScript.
+--
+--  Idempotente: o comando só sobe o contador (se já houver id maior, o
+--  MariaDB usa o maior + 1). O código também confere o contador antes de
+--  gravar respostas (Survey::garantirContador), para o caso de um TRUNCATE.
+--  Instalações novas: o mesmo valor está no CREATE TABLE de sql/modules/rh.sql.
+-- ============================================================================
+
+ALTER TABLE rh_survey_responses AUTO_INCREMENT = 2199023255552;

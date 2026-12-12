@@ -37,6 +37,31 @@ class Upload
     private static int $maxSize = 5242880; // 5MB
 
     /**
+     * TODAS as colunas do RH que guardam um arquivo enviado por handle(),
+     * levantadas no esquema (sql/modules/rh.sql) e nos controllers. A
+     * limpeza de órfãos (cron/cleanup.php) só apaga o que nenhuma delas
+     * cita, e scripts/rh-arquivos-perdidos.php confere se cada arquivo
+     * citado existe. Coluna nova de arquivo entra aqui.
+     *
+     * Fora, de propósito: rh_complaints.attachment_path (canal de denúncias:
+     * a limpeza e o script não leem nada dele; a pasta complaints/ não é
+     * varrida).
+     */
+    public const COLUNAS_DE_ARQUIVO = [
+        ['rh_employee_documents',   'file_path'],         // documents/
+        ['rh_expirations',          'file_path'],         // documents/
+        ['rh_training_records',     'certificate_path'],  // documents/ (certificado de treinamento)
+        ['rh_warnings',             'file_path'],         // documents/ (anexo de advertência)
+        ['rh_medical_certificates', 'file_path'],         // certificates/
+        ['rh_candidates',           'resume_path'],       // resumes/
+        ['rh_employee_vaccines',    'file_path'],         // vaccines/
+        ['rh_announcements',        'attachment_path'],   // announcement_files/
+        ['rh_announcements',        'image_path'],        // announcements/ (pública)
+        ['rh_rewards',              'image_path'],        // rewards/ (pública)
+        ['rh_employees',            'photo'],             // employees/ (pública)
+    ];
+
+    /**
      * Subdiretórios considerados "públicos" (acessíveis diretamente por URL —
      * ex.: fotos de perfil exibidas em <img src>). Os demais são gravados em
      * storage/uploads/rh/ (fora da área pública) e só acessíveis via

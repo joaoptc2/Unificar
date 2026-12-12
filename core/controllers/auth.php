@@ -229,23 +229,31 @@ switch ($action) {
         core_redirect('index.php?m=auth&a=security');
         break;
 
+    // O segredo em configuração fica na sessão em '2fa_setup_local'. A chave de
+    // antes ('2fa_setup_secret') é da tela que mostrava o QR por api.qrserver.com:
+    // um segredo guardado nela já foi a esse serviço, e a sessão sobrevive à
+    // publicação — então ele é descartado, nunca mostrado nem ativado. A ativação
+    // grava {"qr":"local"} na auditoria: é por essa marca que
+    // sql/consultas/2fa-qr-externo-producao.sql separa os segredos expostos.
     case 'twofa_setup':
         Auth::requireLogin();
         Csrf::check();
+        unset($_SESSION['2fa_setup_secret']);
         $secret = Totp::generateSecret();
-        $_SESSION['2fa_setup_secret'] = $secret;
+        $_SESSION['2fa_setup_local'] = $secret;
         core_redirect('index.php?m=auth&a=security');
         break;
 
     case 'twofa_activate':
         Auth::requireLogin();
         Csrf::check();
-        $secret = (string) ($_SESSION['2fa_setup_secret'] ?? '');
+        unset($_SESSION['2fa_setup_secret']);
+        $secret = (string) ($_SESSION['2fa_setup_local'] ?? '');
         $code   = (string) ($_POST['code'] ?? '');
         if ($secret !== '' && Totp::verify($secret, $code)) {
             DB::execute('UPDATE users SET two_factor_secret = ?, two_factor_enabled = 1 WHERE id = ?', [$secret, Auth::id()]);
-            unset($_SESSION['2fa_setup_secret']);
-            Core\Audit::log('2fa.enable', 'users', (string) Auth::id());
+            unset($_SESSION['2fa_setup_local']);
+            Core\Audit::log('2fa.enable', 'users', (string) Auth::id(), ['qr' => 'local']);
             Flash::set('success', 'Verificação em duas etapas ativada.');
         } else {
             Flash::set('error', 'Código inválido — o 2FA não foi ativado.');
@@ -635,7 +643,8 @@ function core_auth_render_security(): void
 {
     $user        = Auth::user();
     $force       = !empty($user['force_password_change']) || isset($_GET['force']);
-    $setupSecret = $_SESSION['2fa_setup_secret'] ?? null;
+    unset($_SESSION['2fa_setup_secret']); // da tela de antes: já foi ao serviço externo (ver twofa_setup)
+    $setupSecret = $_SESSION['2fa_setup_local'] ?? null;
     ob_start(); ?>
     <h1 class="h4 mb-3"><i class="bi bi-shield-lock me-2"></i>Senha e verificação em duas etapas</h1>
     <?php if ($force): ?>
@@ -686,9 +695,12 @@ function core_auth_render_security(): void
                         <p class="small text-muted">1. Adicione a chave abaixo no Google/Microsoft Authenticator (ou leia o QR):</p>
                         <div class="p-2 bg-light border rounded font-monospace small mb-2"><?= core_e($setupSecret) ?></div>
                         <?php $uri = Core\Totp::provisioningUri($setupSecret, (string) $user['email'], Core\Branding::name()); ?>
+                        <?php // O QR é desenhado aqui mesmo (assets/core/twofa-qr.js): antes era uma imagem
+                              // de api.qrserver.com, que recebia na URL o segredo e o e-mail. ?>
                         <div class="text-center mb-3">
-                            <img alt="QR Code 2FA" width="180" height="180"
-                                 src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&amp;data=<?= urlencode($uri) ?>">
+                            <div id="twofa-qr" class="d-inline-block" data-otpauth="<?= core_e($uri) ?>" data-rotulo="QR Code 2FA">
+                                <noscript><span class="small text-muted">Sem JavaScript o QR não aparece: digite a chave acima no aplicativo.</span></noscript>
+                            </div>
                         </div>
                         <p class="small text-muted">2. Digite o código gerado para confirmar:</p>
                         <form method="post" action="<?= core_url('index.php?m=auth&a=twofa_activate') ?>" class="d-flex gap-2">
@@ -708,7 +720,15 @@ function core_auth_render_security(): void
         </div>
     </div>
     <?php
-    Core\Layout::render(['title' => 'Senha e 2FA', 'content' => (string) ob_get_clean(), 'module' => null, 'sidebar' => null]);
+    // Os scripts do QR só entram na etapa que mostra o QR; da mesma origem, sem nada inline.
+    $scripts = '';
+    if (empty($user['two_factor_enabled']) && $setupSecret) {
+        $scripts = '<script src="' . core_e(core_asset('core/vendor/qrcode-generator-1.4.4/qrcode.js')) . '"></script>' . "\n"
+                 . '<script src="' . core_e(core_asset('core/twofa-qr.js')) . '"></script>';
+    }
+    // 'vendor_local': o Bootstrap e os ícones saem de assets/core/vendor, não do CDN
+    // do layout — a página que mostra o segredo não carrega nada de outro host.
+    Core\Layout::render(['title' => 'Senha e 2FA', 'content' => (string) ob_get_clean(), 'module' => null, 'sidebar' => null, 'scripts' => $scripts, 'vendor_local' => true]);
 }
 
 function core_auth_render_forgot(): void

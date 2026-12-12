@@ -1,0 +1,26 @@
+bootstrap-icons.min.css e fonts/bootstrap-icons.woff2|.woff — Bootstrap Icons 1.11.3
+(licença MIT, em LICENSE e no cabeçalho do CSS). São os MESMOS arquivos que
+core/views/layout.php busca em cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3 em toda tela;
+esta cópia só é usada pela tela "Senha e 2FA" (core/controllers/auth.php, opção
+'vendor_local' do Core\Layout::render). O CSS aponta as fontes por caminho relativo
+(fonts/...), por isso a pasta fonts/ fica ao lado dele, como no pacote.
+
+Origem e conferência (12/12/2026):
+  pacote ........ https://registry.npmjs.org/bootstrap-icons/-/bootstrap-icons-1.11.3.tgz
+  integridade ... sha512-+3lpHrCw/it2/7lBL15VR0HEumaBss0+f/Lb6ZvHISn1mlK83jjFpooTLsMWbIjJMDjDjOExMsTxnXSIT4k4ww==
+                  (a publicada pelo registro do npm, campo dist.integrity; conferida no
+                  arquivo baixado)
+  shasum ........ 03f9cb754ec005c52f9ee616e2e84a82cab3084b (SHA-1 do pacote, dist.shasum)
+  arquivos ...... package/font/bootstrap-icons.min.css, package/font/fonts/bootstrap-icons.woff2,
+                  package/font/fonts/bootstrap-icons.woff e package/LICENSE, sem alteração
+  SHA-256 ....... f643d6fe7e679f9de3e16311600c5ef5cd6b098f7a3a8828fcc29255d2b33e62  bootstrap-icons.min.css
+                  476adf42b40325098fcfa8b36ab3e769186bb4f6ce6a249753e2e1a9c22bf99e  fonts/bootstrap-icons.woff2
+                  bb1de989b83970f6f4e54de1cd974c5cba55b73582da5e1b225a6d0edf029483  fonts/bootstrap-icons.woff
+
+Para conferir de novo:
+  curl -sO https://registry.npmjs.org/bootstrap-icons/-/bootstrap-icons-1.11.3.tgz
+  echo "sha512-$(openssl dgst -sha512 -binary bootstrap-icons-1.11.3.tgz | base64 -w0)"
+  tar -xzf bootstrap-icons-1.11.3.tgz package/font && sha256sum package/font/bootstrap-icons.min.css package/font/fonts/*
+
+O teste webapp/apps/api/test/diferencial/php-2fa-qr-local.test.ts confere o SHA-256 dos
+arquivos no repositório e dos servidos. Não edite estes arquivos.

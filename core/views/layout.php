@@ -4,7 +4,7 @@
  * Variáveis disponíveis (ver Core\Layout::render):
  * $title, $content, $head, $scripts, $fluid, $body_class, $active,
  * $user, $module_slug, $topbar_active, $manifest, $sidebar, $modules_nav,
- * $unread, $flash, $admin_link, $migrations_pending
+ * $unread, $flash, $admin_link, $migrations_pending, $vendor_local
  */
 $appName    = Core\Branding::name();
 $shortName  = Core\Branding::shortName();
@@ -24,11 +24,16 @@ $temaLivre  = Core\Branding::get('theme_toggle') === '1' || Core\Branding::get('
     <meta name="base-url" content="<?= core_e(BASE_URL) ?>">
     <?php if ($module_slug): ?><meta name="module" content="<?= core_e($module_slug) ?>"><?php endif; ?>
     <?php if ($user): ?><meta name="user-id" content="<?= (int) $user['id'] ?>"><?php endif; ?>
+    <?php if (!empty($vendor_local)): // os mesmos arquivos do CDN, conferidos (assets/core/vendor/*/ORIGEM.txt) ?>
+    <link rel="stylesheet" href="<?= core_asset('core/vendor/bootstrap-5.3.2/bootstrap.min.css') ?>">
+    <link rel="stylesheet" href="<?= core_asset('core/vendor/bootstrap-icons-1.11.3/bootstrap-icons.min.css') ?>">
+    <?php else: ?>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <?php endif; ?>
     <link rel="stylesheet" href="<?= core_asset('core/app.css') ?>">
     <?= Core\Branding::faviconTag() ?>
-    <?= Core\Branding::fontTag() ?>
+    <?= empty($vendor_local) ? Core\Branding::fontTag() : '' /* fonte da web vem do Google; sem ela vale a pilha de reserva */ ?>
     <?= Core\Branding::metaTags() ?>
     <?= $head ?>
     <?= Core\Branding::cssVariables() ?>
@@ -233,7 +238,11 @@ $temaLivre  = Core\Branding::get('theme_toggle') === '1' || Core\Branding::get('
     </main>
 </div>
 
+<?php if (!empty($vendor_local)): ?>
+<script src="<?= core_asset('core/vendor/bootstrap-5.3.2/bootstrap.bundle.min.js') ?>"></script>
+<?php else: ?>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<?php endif; ?>
 <script src="<?= core_asset('core/app.js') ?>"></script>
 <!-- Pré-visualização ao vivo das telas de personalização (~4 KB, com cache).
      Vai em todas as páginas de propósito: condicionar ao módulo dependeria de

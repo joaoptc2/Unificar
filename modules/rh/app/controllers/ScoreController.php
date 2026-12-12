@@ -50,8 +50,9 @@ class ScoreController
             'created_by'  => Session::userId(),
         ]);
 
-        AuditLog::log('create', 'employee_scores', (int)$this->db->lastInsertId(), null,
-            ['employee_id' => $employeeId, 'points' => $points, 'reason' => $reason]);
+        // Só os nomes dos campos (LGPD): o motivo é texto livre sobre a pessoa.
+        AuditLog::campos('create', 'employee_scores', (int)$this->db->lastInsertId(),
+            ['employee_id', 'points', 'reason'], ['employee_id' => $employeeId]);
 
         Session::flash('success', 'Pontos lançados com sucesso.');
         header('Location: index.php?m=rh&page=employees&action=show&id=' . $employeeId);

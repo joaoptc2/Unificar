@@ -6,9 +6,10 @@
  * destino — o que uma pessoa veria no navegador.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
@@ -68,6 +69,8 @@ export class ServidorPhp {
     /** Origem do PHP (o BASE_URL que ele detecta): http://127.0.0.1:<porta> */
     readonly url: string,
     private readonly saida: string[],
+    /** Pasta das sessões deste php -S (opção `sessoesProprias`); null = a padrão do PHP. */
+    readonly pastaSessoes: string | null = null,
   ) {}
 
   /**
@@ -75,18 +78,30 @@ export class ServidorPhp {
    * outro config.php; sem ela, o CONFIG_PHP). Recusa subir se o config não
    * ler o banco `banco` (conferirConfigPhp). `raizPublica`: outra pasta servida (a raiz de teste
    * dos Documentos, com a própria pasta de uploads — apoio/documentos.ts).
+   * `sessoesProprias`: as sessões do PHP numa pasta temporária só deste
+   * servidor, apagada no parar() — sem isso elas ficam na pasta padrão do PHP
+   * (/var/lib/php/sessions), com o que o teste pôs nelas (ex.: o segredo do
+   * 2FA em configuração).
    */
   static async iniciar(
     banco: string,
     ambiente: Record<string, string> = {},
-    opcoes: { raizPublica?: string } = {},
+    opcoes: { raizPublica?: string; sessoesProprias?: boolean } = {},
   ): Promise<ServidorPhp> {
     const config = ambiente.UNIFICAR_CONFIG ?? CONFIG_PHP;
     conferirConfigPhp(config, banco, ambiente);
     const porta = await portaLivre();
     const saida: string[] = [];
     const servida = opcoes.raizPublica ?? RAIZ;
-    const processo = spawn(process.env.PHP_BIN ?? 'php', ['-S', `127.0.0.1:${porta}`, '-t', servida], {
+    const sessoes = opcoes.sessoesProprias ? mkdtempSync(join(tmpdir(), 'php-sessoes-')) : null;
+    const argumentos = [
+      ...(sessoes ? ['-d', `session.save_path=${sessoes}`] : []),
+      '-S',
+      `127.0.0.1:${porta}`,
+      '-t',
+      servida,
+    ];
+    const processo = spawn(process.env.PHP_BIN ?? 'php', argumentos, {
       cwd: servida,
       env: {
         ...process.env,
@@ -114,11 +129,12 @@ export class ServidorPhp {
       }
       if (Date.now() > limite || processo.exitCode !== null) {
         processo.kill();
+        if (sessoes) rmSync(sessoes, { recursive: true, force: true });
         throw new Error(`php -S não subiu: ${saida.join('').slice(-2000)}`);
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    return new ServidorPhp(processo, url, saida);
+    return new ServidorPhp(processo, url, saida, sessoes);
   }
 
   /** Últimas linhas do log do php -S (para a mensagem de um teste que falhou). */
@@ -127,11 +143,13 @@ export class ServidorPhp {
   }
 
   async parar(): Promise<void> {
-    if (this.processo.exitCode !== null) return;
-    await new Promise<void>((ok) => {
-      this.processo.once('exit', () => ok());
-      this.processo.kill('SIGTERM');
-    });
+    if (this.processo.exitCode === null) {
+      await new Promise<void>((ok) => {
+        this.processo.once('exit', () => ok());
+        this.processo.kill('SIGTERM');
+      });
+    }
+    if (this.pastaSessoes) rmSync(this.pastaSessoes, { recursive: true, force: true });
   }
 }
 
@@ -173,6 +191,11 @@ export class ClientePhp {
   private csrf = '';
 
   constructor(private readonly base: string) {}
+
+  /** O valor de um cookie da sessão (ex.: o id da sessão do PHP, "portal_sess"). */
+  cookie(nome: string): string | undefined {
+    return this.cookies.get(nome);
+  }
 
   private cabecalhoCookie(): string {
     return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');

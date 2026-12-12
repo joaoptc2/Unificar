@@ -68,7 +68,8 @@ function _doc_active_key($page_title) {
 
 /**
  * HTML das flash messages do módulo (renderizadas dentro do conteúdo,
- * já que o layout agora é do núcleo).
+ * já que o layout agora é do núcleo). A mensagem de set_flash() é texto e é
+ * escapada aqui; só a de set_flash_html() (session.php) sai como HTML.
  */
 function _doc_flash_html() {
     $html = '';
@@ -76,8 +77,10 @@ function _doc_flash_html() {
         if (!has_flash($type)) continue;
         $icon = ['success' => 'check-circle', 'danger' => 'exclamation-circle',
                  'info' => 'info-circle', 'warning' => 'exclamation-triangle'][$css];
+        $msg  = get_flash($type);
+        $msg  = is_array($msg) ? (string) ($msg['html'] ?? '') : htmlspecialchars((string) $msg, ENT_QUOTES, 'UTF-8');
         $html .= '<div class="alert alert-' . $css . ' alert-dismissible fade show" role="alert">'
-               . '<i class="bi bi-' . $icon . ' me-2"></i>' . get_flash($type)
+               . '<i class="bi bi-' . $icon . ' me-2"></i>' . $msg
                . '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>'
                . '</div>';
     }

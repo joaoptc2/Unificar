@@ -260,7 +260,11 @@ TOTP, perfil, troca de senha, "esqueci a senha" (token guardado como sha256 em
 - **Falta:** recuperação de senha (pela fila de e-mail e com limite por IP e
   por conta, para não revelar se o e-mail existe nem permitir disparo em
   massa); perfil com "Meus acessos" e grupos; ativar e desativar 2FA com o QR
-  **gerado no próprio app** (hoje o PHP manda o segredo a um serviço externo);
+  **gerado no próprio app** e nenhum host externo na tela que mostra o
+  segredo (o PHP mandava o segredo a um serviço externo; corrigido no PHP em
+  12/12/2026, U1, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-12122026): o
+  porte já nasce assim, e também com a marca da ativação feita pela tela
+  nova na auditoria, que a consulta de produção da U1 usa);
   volta à URL pretendida depois do login; acessos padrão das contas do Moodle
   no modelo de micropermissões (decisão do dono); a visão de contas que hoje
   impede o Node de trocar a senha de administrador (§10, item 7).
@@ -583,10 +587,13 @@ auditoria; limpeza (`cron/cleanup.php`).
 - **Falta:** schema das 43 tabelas, upload e download privado no Node (o
   config só tem `UPLOADS_DIR`), `INSERT` em `notifications`, o worker, as abas
   da Administração, o menu em `defineModule` e o mapa das URLs antigas.
-- **Riscos:** a limpeza de órfãos só considera duas colunas como referência da
-  pasta `documents`: certificados de treinamento e anexos de advertência na
-  mesma pasta **são apagados depois de 24 h** (perda de dado que já existe
-  hoje: candidato a correção urgente no PHP, §10, item 5); fotos de
+- **Riscos:** a limpeza de órfãos considerava só duas colunas como referência
+  da pasta `documents`, e certificados de treinamento e anexos de advertência
+  na mesma pasta **eram apagados depois de 24 h**: corrigido no PHP em
+  12/12/2026 (U3, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-12122026)). O
+  porte da limpeza já nasce com a correção: todas as colunas de arquivo do
+  RH (`Upload::COLUNAS_DE_ARQUIVO`) como referência e, na dúvida, não apagar
+  (referência ilegível suspende a rodada); fotos de
   funcionário públicas por URL; avisos com HTML cru no PHP viram texto no
   React; páginas com CDN (empacotar).
 
@@ -605,9 +612,13 @@ só com ids). Departamentos e cargos.
 - **Falta:** tudo, inclusive ampliar os privilégios do banco do Node em
   `users` e `permission_grants` (hoje mínimos) e a gravação de concessões
   (N2).
-- **Riscos:** a anonimização grava a linha inteira (com PII) na auditoria, e
-  create/update/delete também: o dado pessoal sobrevive à anonimização (no
-  app, auditoria só com ids; candidato a correção urgente no PHP por LGPD); a
+- **Riscos:** a anonimização gravava a linha inteira (com PII) na auditoria,
+  e create/update/delete também, e o título do vencimento do conselho
+  guardava o número: corrigido no PHP em 12/12/2026 (U2,
+  [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-12122026)). O porte já nasce
+  com a auditoria só com ids e nomes de campos (`{"campos": [...]}`), também
+  na edição de vencimento, nas férias e nos pontos, e com a anonimização que
+  tira o conselho e o número do vencimento e da agenda; a
   anonimização não limpa dependentes, agenda (nome e CID), pedidos, salário,
   advertências, assinaturas e elogios; o CPF de anonimização colide no
   `UNIQUE` (ids 5 e 1005); atestados com CID aparecem para quem tem só
@@ -742,10 +753,14 @@ Comunicados em HTML sanitizado, capa, anexo, público por setor, leitura
 registrada, notificação e e-mail pela fila ao publicar. Pesquisas com 8 tipos
 de pergunta, anônimas ou identificadas, resposta única, estatísticas.
 
-- **Riscos:** pesquisa "anônima" não é anônima: resposta e participação
-  gravadas no mesmo segundo, um JOIN por horário identifica quem respondeu
-  (no app, desacoplar as horas; candidato a correção urgente no PHP por
-  LGPD); o corpo do comunicado depende inteiramente do sanitizador (usar o
+- **Riscos:** a pesquisa "anônima" era identificável (resposta e
+  participação no mesmo segundo, números em ordem de chegada, e o salto do
+  contador da tabela): corrigido no PHP em 12/12/2026 (U4,
+  [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-12122026)). O porte já nasce
+  com a correção: na anônima, a resposta com a data fixa da pesquisa e
+  número aleatório abaixo do contador (que fica em 2^41, migração 023), a
+  participação só com o dia, e a resposta identificada nunca vizinha de uma
+  anônima na sequência (ou uma tabela separada para as anônimas); o corpo do comunicado depende inteiramente do sanitizador (usar o
   mesmo, já conferido); publicar para o hospital inteiro gera muitas linhas de
   uma vez (medir no worker). O componente de perguntas serve também ao Meu
   espaço.
@@ -926,9 +941,14 @@ fórmulas dos modelos passam na validação nova.
 Ações corretivas, preventivas ou de melhoria ligadas a um indicador do
 escopo, com status, verificação de eficácia e troca do indicador vinculado.
 
-- **Riscos:** **XSS armazenado no PHP** (o aviso de vínculo junta o nome do
-  indicador sem escapar e é impresso como HTML, sem CSP): candidato a
-  correção urgente no PHP (§10, item 5); não há edição nem exclusão de ação
+- **Riscos:** o **XSS armazenado do PHP** (o aviso de vínculo juntava o nome
+  do indicador sem escapar e saía como HTML, sem CSP; a categoria escapava do
+  atributo do gráfico; o código da variável saía cru na importação e no
+  testador de fórmula) foi corrigido no PHP em 12/12/2026 (U5,
+  [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-12122026)). O porte já nasce
+  com a correção: aviso como texto, nada de HTML montado com dado do usuário
+  (`dangerouslySetInnerHTML`), rótulos de gráfico como dado e não como
+  atributo; não há edição nem exclusão de ação
   (embora a permissão exista); a troca de status filtra pelo setor em foco.
 
 #### DOC8. Dashboard e Conformidade
@@ -1808,12 +1828,23 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      pela tela (trocar por dump do MariaDB + cópia externa + tela de status:
      proposta), Assistente, e-mail pessoal do Meu espaço, sonda de exposição,
      tela de Atualizações de banco.
-   - Candidatos a **correção urgente no PHP** achados no levantamento: o QR do
-     2FA gerado por serviço externo que recebe o segredo; a anonimização do RH
-     gravando o dado pessoal inteiro na auditoria; a limpeza de órfãos do RH
-     apagando certificados de treinamento e anexos de advertência; a pesquisa
-     "anônima" identificável pelo horário; o XSS armazenado no aviso dos planos
-     de ação. Para cada um: corrigir já no PHP (com teste) ou esperar o D.
+   - **Correções urgentes no PHP: feitas em 12/12/2026.** Os cinco
+     candidatos do levantamento foram corrigidos no PHP, cada um com teste de
+     regressão e verificação independente
+     ([correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-12122026)): o QR do 2FA
+     feito na própria página, sem host externo na tela (U1, item N1); a
+     auditoria do RH só com ids e nomes de campos (U2, RH2); a limpeza de
+     órfãos que não apaga mais certificados e advertências (U3, RH1); a
+     pesquisa anônima sem horário nem número que liguem a resposta à pessoa,
+     com a migração 023 (U4, RH10); e o XSS dos avisos de Documentos (U5,
+     DOC7). O app novo porta cada um já com a correção. **Fica para o
+     dono:** rodar as consultas somente leitura e, depois do backup, os
+     scripts com `--aplicar` (U2, U4); avisar as pessoas com o segredo do 2FA
+     exposto para reconfigurar, ou decidir forçar a desativação em massa
+     (U1); recuperar do backup os arquivos já apagados (U3); decidir se trava
+     a troca "anônima" ↔ "identificada" com respostas registradas (U4); e
+     decidir se as outras telas do PHP passam a servir o Bootstrap localmente
+     (ou com SRI) até o D (U1).
 6. **Defeitos do PHP que mudam regra de negócio** (o resto entra como correção
    no app, §2, item 3): **PD2** (documentos de setor removido viram
    institucionais, visíveis a todos, ou a mensagem muda); **PD15** (quais

@@ -345,9 +345,20 @@ $f = function($key, $default = '') use ($ind) {
         container.querySelectorAll('.var-code').forEach(function(codeInp) {
             var code = (codeInp.value || '').trim();
             if (!code) return;
+            // Pelo DOM, não por innerHTML: o código vira texto e atributo, nunca HTML
+            // (a tela só aceita [a-zA-Z][a-zA-Z0-9_]*, mas o que veio do banco não passa por ela).
             var wrap = document.createElement('div');
-            wrap.innerHTML = '<label class="form-label mb-0">'+code+'</label>'
-                +'<input type="number" step="any" data-var="'+code+'" class="form-control form-control-sm test-var" style="width:90px">';
+            var label = document.createElement('label');
+            label.className = 'form-label mb-0';
+            label.textContent = code;
+            var inp = document.createElement('input');
+            inp.type = 'number';
+            inp.step = 'any';
+            inp.setAttribute('data-var', code);
+            inp.className = 'form-control form-control-sm test-var';
+            inp.style.width = '90px';
+            wrap.appendChild(label);
+            wrap.appendChild(inp);
             testBox.appendChild(wrap);
         });
         testBox.querySelectorAll('.test-var').forEach(function(i) {

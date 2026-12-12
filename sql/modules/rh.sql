@@ -594,7 +594,9 @@ CREATE TABLE IF NOT EXISTS `rh_survey_responses` (
     KEY `idx_rh_sr_survey` (`survey_id`),
     CONSTRAINT `fk_rh_sr_survey` FOREIGN KEY (`survey_id`) REFERENCES `rh_surveys`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_rh_sr_question` FOREIGN KEY (`question_id`) REFERENCES `rh_survey_questions`(`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=2199023255552 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- AUTO_INCREMENT=2^41: acima da faixa dos ids aleatórios das respostas anônimas
+-- (Survey::ID_ANONIMO_MAX = 2^40) — ver sql/migrations/023_rh_pesquisas_anonimas_contador.sql.
 
 -- Quem já respondeu (controle de participação — mesmo em pesquisas anônimas
 -- as respostas não são vinculadas ao usuário, apenas a participação).

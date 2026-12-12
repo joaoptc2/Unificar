@@ -224,11 +224,27 @@ class SurveyController
         }
 
         $respUser = (int)$survey['anonymous'] ? null : $userId;
+        // O contador de ids acima da faixa dos ids anônimos (migração 023):
+        // antes de QUALQUER resposta e fora da transação (ALTER TABLE a encerraria).
+        try {
+            Survey::garantirContador($this->db);
+        } catch (\Throwable $e) {
+            error_log('RH surveys.respond: não foi possível conferir o contador de ids: ' . $e->getMessage());
+        }
         $this->db->beginTransaction();
         try {
-            $ins = $this->db->prepare('INSERT INTO rh_survey_responses (survey_id, question_id, user_id, rating, answer) VALUES (?,?,?,?,?)');
-            foreach ($rows as [$qid, $rating, $answer]) { $ins->execute([$surveyId, $qid, $respUser, $rating, $answer]); }
-            $this->db->prepare('INSERT INTO rh_survey_participations (survey_id, user_id) VALUES (?, ?)')->execute([$surveyId, $userId]);
+            if ((int)$survey['anonymous']) {
+                // Anônima: nada que ligue a resposta à participação — a
+                // resposta leva a data fixa da pesquisa e id aleatório; a
+                // participação, só o dia (antes: as duas no mesmo segundo).
+                Survey::gravarRespostasAnonimas($this->db, $survey, $rows);
+                $this->db->prepare('INSERT INTO rh_survey_participations (survey_id, user_id, completed_at) VALUES (?, ?, ?)')
+                    ->execute([$surveyId, $userId, date('Y-m-d') . ' 00:00:00']);
+            } else {
+                $ins = $this->db->prepare('INSERT INTO rh_survey_responses (survey_id, question_id, user_id, rating, answer) VALUES (?,?,?,?,?)');
+                foreach ($rows as [$qid, $rating, $answer]) { $ins->execute([$surveyId, $qid, $respUser, $rating, $answer]); }
+                $this->db->prepare('INSERT INTO rh_survey_participations (survey_id, user_id) VALUES (?, ?)')->execute([$surveyId, $userId]);
+            }
             $this->db->commit();
         } catch (\Throwable $e) {
             $this->db->rollBack();

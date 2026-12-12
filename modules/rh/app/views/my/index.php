@@ -320,7 +320,7 @@ require __DIR__ . '/_top.php';
                             </div>
                             <div class="card-footer bg-transparent">
                                 <?php if ($done): ?>
-                                    <span class="small text-success"><i class="bi bi-check-circle me-1"></i>Respondida em <?= Sanitize::formatDateTime($s['completed_at']) ?></span>
+                                    <span class="small text-success"><i class="bi bi-check-circle me-1"></i>Respondida em <?= ((int)$s['anonymous'] || substr((string)$s['completed_at'], 11) === '00:00:00') ? Sanitize::formatDate(substr((string)$s['completed_at'], 0, 10)) /* anônima (ou respondida quando era): só o dia é gravado */ : Sanitize::formatDateTime($s['completed_at']) ?></span>
                                 <?php else: ?>
                                     <a href="index.php?m=rh&page=my&action=survey&id=<?= (int)$s['id'] ?>" class="btn btn-primary btn-sm w-100"><i class="bi bi-pencil-square me-1"></i> Responder</a>
                                 <?php endif; ?>

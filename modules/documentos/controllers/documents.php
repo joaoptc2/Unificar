@@ -181,7 +181,7 @@ function documents_store($param = null) {
     }
 
     if (!empty($errors)) {
-        set_flash('error', implode('<br>', $errors));
+        set_flash_html('error', implode('<br>', $errors));
         redirect($back);
     }
 
@@ -240,7 +240,7 @@ function documents_update($param = null) {
     }
 
     if (!empty($errors)) {
-        set_flash('error', implode('<br>', $errors));
+        set_flash_html('error', implode('<br>', $errors));
         redirect('documents/edit?id=' . $id);
     }
 

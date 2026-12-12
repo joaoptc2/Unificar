@@ -5,7 +5,9 @@ dono, com os ajustes das rodadas de integração, de revisão e de completude de
 08/12/2026, a rodada de 09/12/2026 (reenvio da senha padrão, que decide o
 L10, e os estouros de mês achados de passagem) e a **versão para testes**
 de 09 e 10/12/2026 (capa e impressão, editor, os defeitos achados navegando
-com cada perfil de teste, o ambiente de testes e o PHP 8.4).
+com cada perfil de teste, o ambiente de testes e o PHP 8.4). As **correções
+urgentes da migração total** são de 12/12/2026 (seção 2,
+["Correções urgentes da migração total"](#correções-urgentes-da-migração-total-12122026)).
 **Decisão do dono (07/12/2026):** "O login do Moodle pode ficar ligado em
 produção. Corrija todos os erros de php."
 **Decisão do dono (09/12/2026):** "As senhas vamos reenviar, mantendo a mesma
@@ -92,9 +94,20 @@ somente leitura; os scripts que gravam só gravam com uma opção explícita
     diferenças de arredondamento e de soma de dias negativos foram corrigidas
     ([correcoes-php84.md](correcoes-php84.md)), e o 8.3 e o 8.4 dão a mesma
     saída em todos os casos de caracterização.
-- **Uma migração nova**, `022_rh_vacinas_calendario_sorologia.sql`, só para a
-  vacinação. Ela não apaga nem reescreve registro de funcionário. A versão
-  para testes não criou migração.
+- **Correções urgentes da migração total (12/12/2026):** com o PHP congelado
+  até a virada para o app novo, os cinco candidatos a correção urgente do
+  levantamento foram corrigidos no PHP, cada um com teste de regressão e
+  verificação independente: o QR do 2FA feito na própria página (U1), a
+  auditoria do RH só com ids e nomes de campos (U2), a limpeza do RH que
+  não apaga mais certificados e advertências (U3), a pesquisa anônima sem
+  horário nem número que liguem a resposta à pessoa (U4) e o XSS dos avisos
+  de Documentos (U5). Cada um traz consulta somente leitura e, onde há dado
+  já gravado a corrigir, script que só grava com `--aplicar`.
+- **Duas migrações novas**: `022_rh_vacinas_calendario_sorologia.sql`, só
+  para a vacinação, e `023_rh_pesquisas_anonimas_contador.sql` (12/12/2026,
+  U4), que só sobe o contador de números das respostas de pesquisa. Nenhuma
+  apaga nem reescreve registro de funcionário. A versão para testes não
+  criou migração.
 - **Golden de caracterização:** 346 casos aprovados em `excecoes.json`, em 7
   alvos (328 desta lista e 18 da soma de dias negativos do PHP 8.4). Só o
   golden de `vacina` foi regenerado (seção 8).
@@ -395,20 +408,323 @@ dois casos estão no mesmo teste, que falha com as linhas antigas. **Na
 produção:** nenhuma consulta é necessária; um `php_errors.log` antigo pode
 ter essas linhas, e apagá-lo (ou rodar o rodízio do log) as remove.
 
+### Correções urgentes da migração total (12/12/2026)
+
+Até a virada para o app novo, o PHP só recebe correção urgente de segurança,
+LGPD ou perda de dado
+([`webapp/docs/migracao-total.md`, §10, item 5](../webapp/docs/migracao-total.md#10-decisões-do-dono)).
+Os cinco candidatos que o levantamento da migração achou foram corrigidos no
+PHP, cada um com teste de regressão contra o PHP de verdade (falha no código
+anterior pelo motivo do item e passa no novo, no 8.3 e no 8.4). Uma
+verificação independente conferiu cada um; o que ela achou também foi
+corrigido, com teste. Nenhuma correção toca o canal de denúncias nem reduz o
+anonimato dele.
+
+#### U1 — QR do 2FA gerado por serviço externo
+
+**O problema.** A tela "Senha e 2FA" mostrava o QR como imagem de
+`api.qrserver.com`, com a URI `otpauth://` na URL. Ao abrir a etapa de
+configuração, o navegador mandava a esse serviço o segredo do TOTP, o e-mail
+da pessoa e o nome do portal, mesmo para quem digitava a chave, porque a
+imagem carregava sozinha. A página também carregava o Bootstrap e os ícones
+do CDN (`cdn.jsdelivr.net`), sem conferência de integridade, com o segredo na
+tela.
+
+**A correção.**
+
+- O QR é desenhado na própria página pela biblioteca qrcode-generator 1.4.4
+  (MIT), guardada sem alteração em `assets/core/vendor/qrcode-generator-1.4.4/`
+  e servida pela mesma origem, com `assets/core/twofa-qr.js` (sem script
+  inline nem `eval`: cabe numa CSP `script-src 'self'`). O PHP não tem CSP, e
+  nada precisou ser afrouxado.
+- Na tela "Senha e 2FA", o Bootstrap 5.3.2 e os Bootstrap Icons 1.11.3 vêm de
+  cópias em `assets/core/vendor/` (os mesmos arquivos do CDN, pela opção
+  `vendor_local` do `Core\Layout::render`), e a fonte da web do Google, se
+  escolhida na Aparência, não é carregada nela. A página que mostra o segredo
+  não pede nada a outro host.
+- Cada arquivo de terceiros foi baixado do registro do npm e conferido contra
+  o `dist.integrity` publicado; a procedência e o passo a passo para conferir
+  de novo estão no `ORIGEM.txt` de cada pasta.
+- Um segredo em configuração gerado pela tela antiga, que ficou na sessão (a
+  sessão sobrevive à publicação), é descartado: não aparece de novo nem pode
+  ser ativado (a chave da sessão passou de `2fa_setup_secret` para
+  `2fa_setup_local`). A ativação grava `{"qr":"local"}` na auditoria
+  (`2fa.enable`).
+
+**Arquivos:** `core/controllers/auth.php`, `core/src/Layout.php`,
+`core/views/layout.php`, `assets/core/twofa-qr.js` e as pastas
+`assets/core/vendor/qrcode-generator-1.4.4/`, `bootstrap-5.3.2/` e
+`bootstrap-icons-1.11.3/`.
+
+**Teste:** `webapp/apps/api/test/diferencial/php-2fa-qr-local.test.ts`, com o
+leitor de QR `test/apoio/lerQr.ts`: a página não cita host nenhum além da
+origem e, no navegador, não pede nada a outro host; o QR desenhado decodifica
+para a URI do `Core\Totp`, e o código tirado dele ativa o 2FA; o segredo
+pendente da tela antiga não volta nem ativa; os arquivos de terceiros, no
+repositório e servidos, têm o SHA-256 conferido. As sessões do PHP do teste
+ficam numa pasta temporária, apagada no fim.
+
+**Na produção:** todo segredo ativado pela tela antiga passou pelo serviço
+externo. `sql/consultas/2fa-qr-externo-producao.sql`, só leitura, conta e
+lista por id as contas com 2FA ativo cuja última ativação não tem a marca da
+tela nova, administradores primeiro. Não depende de hora nem de fuso e pode
+rodar a qualquer tempo depois da publicação. Cada pessoa resolve em "Senha e
+2FA": Desativar (com o código atual) e Configurar de novo. Até lá o 2FA
+continua valendo; o risco é de quem tiver o segredo e a senha. O e-mail
+também foi a esse terceiro: registrar como transferência de dado pessoal a
+terceiro, para a avaliação de LGPD. Não há script que grave: forçar a
+desativação em massa é decisão do dono.
+
+**O que resta:** as outras telas do PHP continuam carregando o Bootstrap e os
+ícones do CDN, sem SRI (nenhuma mostra o segredo do 2FA; servir os arquivos
+localmente em todas mexe em todas as telas, fora do congelamento). O app novo
+tem de gerar o QR localmente também
+([migração total, N1](../webapp/docs/migracao-total.md#n1-login-sessão-e-2fa-com-perfil-troca-e-recuperação-de-senha)).
+
+#### U2 — Auditoria do cadastro de funcionários com dado pessoal
+
+**O problema.** Cadastrar, editar, excluir e anonimizar (LGPD) um funcionário
+gravava em `audit_log` a linha inteira, antes e depois: nome, CPF,
+nascimento, telefone, e-mail, endereço e observações. Trocar o CPF gravava o
+antigo e o novo (`employee_access.rename`). Em volta da ficha, o mesmo com
+texto sobre a pessoa: a edição de vencimento (o título do vencimento do
+conselho leva o conselho e o número), o cadastro de férias (observações) e o
+de pontos (motivo). E a anonimização deixava o conselho e o número no título
+do vencimento do conselho e no compromisso da agenda que o espelha. Depois da
+anonimização, o dado pessoal continuava no banco.
+
+**A correção.** A auditoria segue o formato que o resto do sistema já usa para
+LGPD: só a ação, os ids e os **nomes** dos campos (`{"campos": [...]}`):
+
+- no cadastro, os campos preenchidos; na edição, os que mudaram; na
+  anonimização, os que ela apaga; na exclusão, só o id;
+- na troca de login, `{"employee_id": N, "campos": ["username"]}`;
+- na edição de vencimento, nas férias e nos pontos,
+  `{"employee_id": N, "campos": [...]}`.
+
+A anonimização troca o título do vencimento do conselho por "Conselho
+Regional" (também na agenda) e tira o número do conselho de qualquer
+vencimento ou compromisso da pessoa (`Lgpd::limparConselho`). O que aparece
+para quem usa as telas não mudou.
+
+**Arquivos:** `modules/rh/app/helpers/AuditLog.php`, `Lgpd.php` e
+`EmployeeAccess.php`; os controladores `EmployeeController.php`,
+`ExpirationController.php`, `VacationController.php` e `ScoreController.php`
+de `modules/rh/app/controllers/`.
+
+**Teste:** `webapp/apps/api/test/diferencial/php-rh-auditoria.test.ts`, com
+PHP de verdade: cadastra, edita, desliga, anonimiza e exclui funcionários
+fictícios (um deles com conselho, renovação do vencimento, férias com
+observação e pontos com motivo) e confere que nenhum valor pessoal fica na
+auditoria inteira (de todos os módulos), nem no vencimento e na agenda.
+Também o script e a consulta, com linhas no formato antigo e um funcionário
+já anonimizado pela rotina antiga, e o script contra um banco errado.
+
+**Na produção:** as linhas antigas continuam com o dado pessoal. Primeiro,
+`sql/consultas/rh-auditoria-producao.sql`, só leitura e sem mostrar o
+conteúdo:
+
+- bloco 1: as linhas com dado pessoal, por entidade e ação;
+- bloco 2: quantos funcionários já anonimizados ainda aparecem nelas
+  (contando a troca de login e as linhas de vencimento, férias e pontos);
+- bloco 3: o que sobra no formato antigo, só status (para informação);
+- bloco 4: os vencimentos do conselho de quem já foi anonimizado que ainda
+  têm o número no título.
+
+Depois do backup, `php scripts/rh-auditoria-reescrever.php`: sem `--aplicar`
+mostra só contagens e ids; com `--aplicar` reescreve as linhas (só ids e
+nomes de campos) e os títulos, numa transação. Rodar de novo deve dar 0. Com
+o banco errado, o script diz o motivo e sai com código 1, sem gravar.
+
+**O que resta:** os backups anteriores guardam as linhas antigas até saírem
+do rodízio. Um vencimento ou compromisso digitado à mão com o número do
+conselho de quem já foi anonimizado não é achado (a ficha já apagou o
+número); só o vencimento automático. O histórico da ficha
+(`rh_employee_records`) não é auditoria, e a anonimização já o reescreve.
+
+#### U3 — Limpeza do RH apagava certificados de treinamento e anexos de advertência
+
+**O problema.** A limpeza de hora em hora do RH apagava, 24 h depois do
+envio, todo arquivo da pasta de documentos que não fosse documento do
+funcionário nem anexo de vencimento. Os **certificados de treinamento** e os
+**anexos de advertência** ficam na mesma pasta e eram apagados; o registro
+continuava apontando para um arquivo que não existe mais.
+
+**A correção.** A limpeza considera como referência todas as colunas de
+arquivo do RH (`Upload::COLUNAS_DE_ARQUIVO`, levantadas no esquema e nas
+chamadas de upload), para todas as pastas varridas. Na dúvida, não apaga: se
+alguma referência não puder ser lida, nada é apagado na rodada, e a saída do
+cron registra; arquivo com nome que o upload do RH não gera fica e só é
+contado. O arquivo órfão de verdade, com mais de 24 h, continua sendo
+apagado. A rotina não lê nada do canal de denúncias.
+
+**Arquivos:** `modules/rh/cron/cleanup.php`, `modules/rh/app/helpers/Upload.php`.
+
+**Teste:** `webapp/apps/api/test/diferencial/php-rh-limpeza-orfaos.test.ts`:
+certificado e advertência (nas duas raízes) sobrevivem, o órfão antigo é
+apagado, o recente fica, o nome estranho fica e é registrado, e a falha de
+leitura não apaga nada. Também o script e a consulta de produção, e o script
+contra um banco errado.
+
+**Na produção:** a perda já aconteceu para quem anexou certificado de
+treinamento ou advertência. `sql/consultas/rh-arquivos-producao.sql`, só
+leitura, dá o teto pelo banco (registros com mais de 24 h, com datas). No
+servidor do portal, `php scripts/rh-arquivos-perdidos.php`, só leitura (não
+tem `--aplicar`), conta por tabela e coluna os registros cujo arquivo não
+existe mais, pelo mesmo caminho do download; com `--ids`, mostra os ids, sem
+nome de pessoa nem de arquivo. Se alguma coluna não puder ser lida (banco
+errado), ele avisa e sai com código 1, e o total não vale. Para recuperar,
+use um pacote de backup anterior (ele inclui `storage/uploads/`):
+`scripts/restore.php --restore=ID --target=<banco de teste> --files --files-dir=<pasta separada>`
+extrai os arquivos à parte, para copiar só os que faltam.
+
+**O que resta:** arquivos já apagados só voltam de backup. Arquivos antigos
+com nome fora do padrão deixam de ser apagados e ficam só contados. As
+pastas de vacinas, de denúncias e de anexos de comunicado continuam sem
+limpeza de órfãos, como antes (sem perda de dado).
+
+#### U4 — Pesquisa "anônima" do RH identificável pelo horário
+
+**O problema.** Numa pesquisa anônima, a resposta (sem usuário) e a
+participação (com usuário) eram gravadas no mesmo segundo, e os números das
+respostas seguiam a ordem de chegada: uma consulta que cruzasse os horários
+dizia quem respondeu o quê. A primeira versão da correção (resposta com data
+fixa e número aleatório) deixava dois furos, achados na verificação:
+
+- um número aleatório maior que o contador da tabela o empurrava, e a
+  resposta identificada seguinte ganhava esse número + 1: o salto na
+  sequência das identificadas apontava a linha anônima e a janela de
+  segundos em que ela entrou;
+- o script de produção escolhia as pesquisas pela marca de hoje ("anônima"),
+  e deixava de fora a pesquisa respondida anônima e trocada para identificada
+  depois (e mexia nas respostas com usuário de pesquisa hoje anônima).
+
+**A correção.** Nas pesquisas anônimas:
+
+- a resposta é gravada com a data em que a pesquisa foi criada (a mesma para
+  todas, sem hora) e com número aleatório até 2^40;
+- a participação guarda só o dia;
+- o contador de números das respostas fica em 2^41, acima de todo número
+  aleatório: a migração 023, o esquema de instalação e uma conferência no
+  código antes de gravar qualquer resposta (para o caso de um `TRUNCATE`).
+  As identificadas seguem em sequência, sem saltos.
+
+Os resultados da pesquisa não mudam (médias, contagens e textos, estes agora
+em ordem aleatória). A Minha Área mostra "Respondida em dd/mm/aaaa", sem
+hora, nas anônimas e nas que foram respondidas quando eram anônimas. As
+pesquisas identificadas continuam como eram.
+
+**Arquivos:** `modules/rh/app/models/Survey.php`,
+`modules/rh/app/controllers/SurveyController.php`,
+`modules/rh/app/views/my/index.php`,
+`sql/migrations/023_rh_pesquisas_anonimas_contador.sql` e `sql/modules/rh.sql`
+(instalação nova).
+
+**Teste:** `webapp/apps/api/test/diferencial/php-rh-pesquisa-anonima.test.ts`:
+duas pessoas fictícias respondem em segundos diferentes e, pelo banco, não
+dá para ligar resposta a pessoa (nem pelo horário, nem pela ordem dos
+números); com o contador baixo, as respostas identificadas antes e depois
+das anônimas ficam com números seguidos; a migração 023 põe o contador no
+lugar; o script e a consulta pegam a pesquisa trocada para identificada e
+não tocam a resposta com usuário. Também resultados, Minha Área, pesquisa
+identificada e o script contra um banco errado.
+
+**Na produção:** as respostas já gravadas continuam ligáveis.
+`sql/consultas/rh-pesquisas-anonimas-producao.sql`, só leitura, só contagens
+e ids de pesquisa:
+
+- bloco 1: respostas sem usuário e participações com horário, quantas o
+  cruzamento pelo segundo liga e quantas pesquisas;
+- bloco 2: o mesmo por pesquisa, com a marca de hoje;
+- bloco 3: respostas com usuário em pesquisa hoje anônima (criada
+  identificada e marcada anônima depois: foram dadas identificadas);
+- bloco 4: se o contador já está acima da faixa dos números anônimos.
+
+A migração 023 entra na publicação (seção 3). Depois do backup,
+`php scripts/rh-pesquisas-anonimas.php`: sem `--aplicar` só conta; com
+`--aplicar` sobe o contador, se preciso, e, numa transação, trunca os
+horários e embaralha os números das respostas **sem usuário**, de qualquer
+pesquisa, sem tocar as respostas com usuário. Os resultados ficam iguais.
+Rodar de novo deve dar 0. Com o banco errado, o script diz o motivo e sai com
+código 1, sem gravar.
+
+**O que resta:** se o log binário do banco estiver ligado, ele registra a
+gravação com hora. Dois backups seguidos, comparados, mostram quais respostas
+entraram entre um e outro. Em pesquisa com público muito pequeno, ou pelo
+conteúdo de um texto livre, a pessoa ainda pode ser reconhecida. A
+participação guarda o dia: o RH sabe quem respondeu em qual dia, mas não o
+quê. Com o contador baixo (antes da migração), a primeira resposta faz o
+único salto, que marca um momento mas não aponta a linha anônima. O
+formulário ainda deixa trocar "anônima" e "identificada" com respostas
+registradas: com esta correção a troca não deixa nada ligável, e as
+respostas dadas identificadas continuam com o usuário (bloco 3); travar a
+troca fica para decisão do dono.
+
+#### U5 — XSS armazenado nos avisos de Documentos
+
+**O problema.** O aviso do módulo saía como HTML, e a troca do indicador de um
+plano de ação montava "Plano de ação vinculado a "&lt;nome&gt;"." sem
+escapar: quem podia cadastrar indicador punha HTML/JS no nome, e ele rodava
+no navegador de quem vinculasse um plano (o PHP não tem CSP). O mesmo padrão
+na tela Indicadores: a categoria (texto livre) ia para `data-labels='…'` do
+gráfico com `json_encode`, que não escapa o apóstrofo, e ganhava atributos
+(`onmouseover`). E, como endurecimento, o código da variável do indicador
+saía cru no exemplo da importação CSV e no testador de fórmula da edição
+(pela tela só entram letras, números e `_`, mas o que veio do banco não
+passa por ela).
+
+**A correção.** `set_flash()` guarda texto e `_doc_flash_html()` escapa na
+saída (`htmlspecialchars`, `ENT_QUOTES`, UTF-8). Os avisos que já eram HTML de
+propósito (erros com `<br>`, modelo em `<strong>`, erro de schema) passam por
+`set_flash_html()`, com os dados já escapados. O `data-labels` sai escapado
+entre aspas duplas, o que também conserta o gráfico, que quebrava com uma
+categoria comum com apóstrofo. O código da variável sai escapado no exemplo
+da importação, e o testador de fórmula monta o campo pelo DOM
+(`textContent`, `setAttribute`), não por `innerHTML`. Nomes comuns aparecem
+iguais.
+
+**Arquivos:** `modules/documentos/includes/{session,helpers}.php`,
+`modules/documentos/controllers/{documents,indicators}.php` e
+`modules/documentos/views/indicators/{index,import,form}.php`.
+
+**Teste:** `webapp/apps/api/test/diferencial/php-documentos-xss-avisos.test.ts`:
+nome com `<img onerror>` e aspas aparece escapado no aviso e na lista e, no
+navegador, nenhum elemento é criado nem o script roda; nome comum com
+acentos diz o mesmo de antes; os avisos com `<strong>` e `<br>` continuam
+formatados; o `<canvas>` do gráfico só tem os atributos dele; o código de
+variável com HTML, gravado direto no banco, sai como texto na importação e
+no testador, e o testador continua fazendo a conta com códigos comuns; a
+consulta de produção, rodada como o dono roda (cliente no padrão, nome com
+acento).
+
+**Na produção:** `sql/consultas/documentos-xss-avisos-producao.sql`, só
+leitura, mostra se alguém já gravou HTML/JS no nome ou na categoria de
+indicador, inclusive dos excluídos (esperado 0 e 0). Ela faz `SET NAMES
+utf8mb4`, para nome e categoria com acento saírem certos. Se houver, depois
+da publicação o conteúdo aparece como texto; corrija o nome pela tela e veja
+quem cadastrou em `created_by`. A lista pode ter falso positivo (um
+apóstrofo legítimo): é para revisar, não para apagar. Sem script que grave.
+
+**O que resta:** um aviso montado pelo código antigo e ainda na sessão de
+alguém sai escapado uma vez (mostra `<br>` literal). Efeito único e
+inofensivo.
+
 ---
 
 ## 3. Migração nova e ordem
 
-Só uma migração foi criada:
+Duas migrações foram criadas:
 
 | Ordem | Arquivo | O que faz |
 |---|---|---|
 | 1 (depois da 021) | [`sql/migrations/022_rh_vacinas_calendario_sorologia.sql`](../sql/migrations/022_rh_vacinas_calendario_sorologia.sql) | Acrescenta ao catálogo de vacinas o calendário por dose (`dose_schedule_days`, `dose_min_gap_days`, `dose_min_from_first_days`) e a sorologia obrigatória (`serology_required`); acrescenta o tipo de registro `esquema_previo`. Preenche só a hepatite B e o HPV do catálogo, e só se ainda não configurados. **Não apaga nem reescreve registro de funcionário.** Pode ser repetida sem erro |
+| 2 (depois da 022; 12/12/2026) | [`sql/migrations/023_rh_pesquisas_anonimas_contador.sql`](../sql/migrations/023_rh_pesquisas_anonimas_contador.sql) | Sobe o contador de números (`AUTO_INCREMENT`) de `rh_survey_responses` para 2^41, acima da faixa dos números aleatórios das respostas anônimas (U4). Não mexe em linha nenhuma. Pode ser repetida sem erro |
 
 Como aplicar: publicar o código e, logo em seguida, aplicar a migração pelo
 executor de sempre (Administração > Atualizações de banco, ou
 `php scripts/migrate.php`). O esperado é
-`022_rh_vacinas_calendario_sorologia.sql: OK`; uma segunda execução diz
+`022_rh_vacinas_calendario_sorologia.sql: OK` e
+`023_rh_pesquisas_anonimas_contador.sql: OK`; uma segunda execução diz
 "Nada pendente". Até a migração entrar, as telas de vacina funcionam, mas
 salvar o catálogo ou registrar "Esquema anterior completo" dá erro. **Não**
 rodar `sql/modules/rh.sql` num banco existente: é só para instalação nova
@@ -515,13 +831,21 @@ mudança e são a lista da revisão de depois.
 10. **Configuração:** gravar as chaves da seção 4 no `config.php` e no
     `/etc/unificar/webapp.env`, com os mesmos valores. A versão para testes
     não criou chave nova.
+11. **Correções urgentes da migração total (12/12/2026)**, para saber o
+    tamanho (seção 2, ["Correções urgentes"](#correções-urgentes-da-migração-total-12122026)):
+    `sql/consultas/rh-auditoria-producao.sql` (U2),
+    `rh-arquivos-producao.sql` (U3), `rh-pesquisas-anonimas-producao.sql`
+    (U4) e `documentos-xss-avisos-producao.sql` (U5), todas só leitura, e,
+    no servidor do portal, `php scripts/rh-arquivos-perdidos.php` (U3, só
+    leitura; `--ids` para recuperar do backup). A de U1,
+    `2fa-qr-externo-producao.sql`, roda depois de publicar (seção 6).
 
 ---
 
 ## 6. Publicar e depois de publicar
 
-**Publicar:** o código (PHP e app novo juntos) e, logo em seguida, a
-migração 022 (seção 3). Conferir o bloco 9 de `vacinacao-producao.sql` e
+**Publicar:** o código (PHP e app novo juntos) e, logo em seguida, as
+migrações 022 e 023 (seção 3; o `publicar.sh` do VPS as aplica sozinho). Conferir o bloco 9 de `vacinacao-producao.sql` e
 rodar `php scripts/vacinas-revisar.php`, guardando a saída. Não é preciso
 derrubar sessões: o papel de administrador é relido a cada tela.
 
@@ -582,6 +906,20 @@ própria tela, com quem cuida dele):
    perdem nada, e apagar histórico não é desejável. Trechos que já perderam a
    fonte de nome composto (D22 na edição) foram gravados assim; a correção não
    os devolve. A capa e a impressão mudam sem tocar nos documentos gravados.
+10. **Correções urgentes da migração total (12/12/2026)** (seção 2,
+    ["Correções urgentes"](#correções-urgentes-da-migração-total-12122026)),
+    cada uma depois do backup:
+    - **U1:** `sql/consultas/2fa-qr-externo-producao.sql` lista por id as
+      contas com o segredo do 2FA exposto; avisar cada pessoa para
+      desativar e configurar de novo em "Senha e 2FA" (administradores
+      primeiro);
+    - **U2:** `php scripts/rh-auditoria-reescrever.php`, sem `--aplicar`
+      para ver, com `--aplicar` para reescrever; rodar de novo dá 0;
+    - **U3:** recuperar do backup os arquivos que `rh-arquivos-perdidos.php
+      --ids` apontar;
+    - **U4:** conferir o bloco 4 da consulta (contador acima da faixa) e
+      rodar `php scripts/rh-pesquisas-anonimas.php`, sem e com `--aplicar`;
+    - **U5:** corrigir pela tela o que a consulta listar (esperado: nada).
 
 ### Marcador de cursor do editor (consulta opcional)
 
@@ -889,7 +1227,8 @@ vacina, a aba "Acessos dos funcionários" (`views/admin/access.php` e
 `access_reenvio.php`, nova) e os campos de data do RH, e
 `cron/check_vaccines.php`.
 
-**Banco:** `sql/migrations/022_rh_vacinas_calendario_sorologia.sql` e
+**Banco:** `sql/migrations/022_rh_vacinas_calendario_sorologia.sql`,
+`sql/migrations/023_rh_pesquisas_anonimas_contador.sql` (12/12/2026) e
 `sql/modules/rh.sql` (instalação nova).
 
 **Versão para testes (09 e 10/12/2026):** `core/src/DocLayout.php`,
@@ -923,13 +1262,38 @@ Documentos novos: [`notas-da-versao.md`](notas-da-versao.md),
 [`ambiente-de-testes.md`](ambiente-de-testes.md) e
 [`roteiro-de-testes/`](roteiro-de-testes/README.md).
 
-**Consultas e scripts de produção:** `sql/consultas/*.sql` (10 arquivos;
-de 09/12/2026, os blocos 7a a 7c de `login-producao.sql`, os blocos 5 a 7 de
+**Correções urgentes da migração total (12/12/2026):** U1:
+`core/controllers/auth.php`, `core/src/Layout.php`, `core/views/layout.php`,
+`assets/core/twofa-qr.js` e `assets/core/vendor/` (pastas novas
+`qrcode-generator-1.4.4/`, `bootstrap-5.3.2/` e `bootstrap-icons-1.11.3/`,
+cada uma com `ORIGEM.txt`). U2: `modules/rh/app/helpers/AuditLog.php`,
+`Lgpd.php`, `EmployeeAccess.php`, `controllers/EmployeeController.php`,
+`ExpirationController.php`, `VacationController.php` e `ScoreController.php`.
+U3: `modules/rh/cron/cleanup.php` e `modules/rh/app/helpers/Upload.php`. U4:
+`modules/rh/app/models/Survey.php`, `controllers/SurveyController.php`,
+`views/my/index.php`, a migração 023 e `sql/modules/rh.sql`. U5:
+`modules/documentos/includes/session.php`, `helpers.php`,
+`controllers/documents.php`, `indicators.php` e as telas
+`views/indicators/index.php`, `import.php` e `form.php`. Testes (no
+`webapp/apps/api/test/`): `diferencial/php-2fa-qr-local.test.ts`,
+`php-documentos-xss-avisos.test.ts`, `php-rh-auditoria.test.ts`,
+`php-rh-limpeza-orfaos.test.ts` e `php-rh-pesquisa-anonima.test.ts`, o leitor
+de QR `apoio/lerQr.ts` e, em `apoio/servidorPhp.ts`, a pasta de sessões
+própria de cada servidor de teste (opção `sessoesProprias`) e o
+`ClientePhp.cookie()`.
+
+**Consultas e scripts de produção:** `sql/consultas/*.sql` (de 09/12/2026,
+os blocos 7a a 7c de `login-producao.sql`, os blocos 5 a 7 de
 `datas-producao.sql` e os novos `datas-corrigir-revisao-documentos.sql` e
-`datas-corrigir-periodo-ferias.sql`, que só gravam com `COMMIT` digitado),
+`datas-corrigir-periodo-ferias.sql`, que só gravam com `COMMIT` digitado; de
+12/12/2026, os somente leitura `2fa-qr-externo-producao.sql`,
+`documentos-xss-avisos-producao.sql`, `rh-auditoria-producao.sql`,
+`rh-arquivos-producao.sql` e `rh-pesquisas-anonimas-producao.sql`),
 `scripts/indicadores-recalcular.php`, `planejamento-recalcular.php`,
-`vacinas-revisar.php`, `permissoes-revisar.php`, `layouts-css-filtrado.php` e
-`senhas-reenviar.php` (novo, 09/12/2026; só grava com `--aplicar`).
+`vacinas-revisar.php`, `permissoes-revisar.php`, `layouts-css-filtrado.php`,
+`senhas-reenviar.php` (novo, 09/12/2026; só grava com `--aplicar`) e, de
+12/12/2026, `rh-auditoria-reescrever.php` e `rh-pesquisas-anonimas.php` (só
+gravam com `--aplicar`) e `rh-arquivos-perdidos.php` (só leitura).
 
 **App novo (`webapp/`):** `apps/api/src/config.ts`,
 `nucleo/autenticacao.ts`, `limiteLogin.ts`, `ipsIsentos.ts`, `moodle.ts`,

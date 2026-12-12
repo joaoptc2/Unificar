@@ -94,6 +94,9 @@ final class Layout
             'scripts'     => $opts['scripts'] ?? '',
             'fluid'       => (bool) ($opts['fluid'] ?? false),
             'body_class'  => $opts['body_class'] ?? '',
+            // Bootstrap e ícones das cópias em assets/core/vendor em vez do CDN
+            // (hoje só a tela "Senha e 2FA", que mostra o segredo do TOTP).
+            'vendor_local' => !empty($opts['vendor_local']),
             'active'      => $active,
             'user'        => $user,
             'module_slug' => $moduleSlug,

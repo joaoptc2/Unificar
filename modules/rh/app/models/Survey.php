@@ -114,6 +114,78 @@ class Survey extends Model
         return empty($s['department_id']) || (int)$s['department_id'] === (int)$deptId;
     }
 
+    /** Teto dos ids aleatórios das respostas anônimas (2^40: cabe no BIGINT e no número do JavaScript). */
+    public const ID_ANONIMO_MAX = 1099511627776;
+
+    /**
+     * Mínimo do contador de ids (AUTO_INCREMENT) de rh_survey_responses: 2^41,
+     * acima de todo id aleatório. Um id explícito maior que o contador o
+     * empurra para id + 1, e a resposta identificada seguinte ganhava esse
+     * número — o salto na sequência das identificadas apontava a linha
+     * anônima e quando ela entrou. Abaixo do contador, o id aleatório não o
+     * move (migração 023 e sql/modules/rh.sql).
+     */
+    public const CONTADOR_MINIMO = 2199023255552;
+
+    /**
+     * Sobe o contador para CONTADOR_MINIMO se ele estiver na faixa dos ids
+     * aleatórios (tabela de antes da migração 023, ou depois de um TRUNCATE).
+     * Fora de transação (ALTER TABLE encerra a transação aberta). Chamado
+     * antes de gravar QUALQUER resposta, para que o único salto possível
+     * (o de agora) não coincida com uma resposta anônima em particular.
+     */
+    public static function garantirContador(PDO $db): void
+    {
+        $atual = (int)$db->query(
+            "SELECT AUTO_INCREMENT FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rh_survey_responses'"
+        )->fetchColumn();
+        if ($atual > self::ID_ANONIMO_MAX) {
+            return;
+        }
+        $db->exec('ALTER TABLE rh_survey_responses AUTO_INCREMENT = ' . self::CONTADOR_MINIMO);
+    }
+
+    /**
+     * Data gravada em TODAS as respostas de uma pesquisa anônima: o dia em
+     * que a pesquisa foi criada, sem hora. A resposta e a participação eram
+     * gravadas no mesmo segundo, e um JOIN pelo horário dizia quem respondeu
+     * o quê (correção urgente U4 da migração total, 12/12/2026). Um valor
+     * fixo por pesquisa não diz nada de ninguém (o dia da resposta diria:
+     * quem respondeu sozinho num dia ficaria identificado).
+     */
+    public static function diaDasRespostasAnonimas(array $s): string
+    {
+        return substr((string)$s['created_at'], 0, 10) . ' 00:00:00';
+    }
+
+    /**
+     * Grava as respostas de UMA pessoa numa pesquisa anônima: sem user_id,
+     * com a data fixa da pesquisa e com id ALEATÓRIO — o AUTO_INCREMENT
+     * segue a ordem de chegada e, com o dia da participação, a ordem também
+     * apontava quem respondeu. Roda na mesma transação que grava a
+     * participação (que guarda só o dia, sem hora).
+     *
+     * @param array<int, array{0:int, 1:?int, 2:?string}> $rows [question_id, rating, answer]
+     */
+    public static function gravarRespostasAnonimas(PDO $db, array $survey, array $rows): void
+    {
+        $ins = $db->prepare('INSERT INTO rh_survey_responses (id, survey_id, question_id, user_id, rating, answer, created_at)
+                             VALUES (?, ?, ?, NULL, ?, ?, ?)');
+        $dia = self::diaDasRespostasAnonimas($survey);
+        foreach ($rows as [$qid, $rating, $answer]) {
+            for ($tentativa = 1; ; $tentativa++) {
+                try {
+                    $ins->execute([random_int(1, self::ID_ANONIMO_MAX), (int)$survey['id'], $qid, $rating, $answer, $dia]);
+                    break;
+                } catch (PDOException $e) {
+                    // id sorteado já usado (chave duplicada, 1062): sorteia outro
+                    if ($tentativa >= 5 || (int)($e->errorInfo[1] ?? 0) !== 1062) throw $e;
+                }
+            }
+        }
+    }
+
     public static function hasParticipated(int $surveyId, int $userId): bool
     {
         $stmt = self::db()->prepare('SELECT 1 FROM rh_survey_participations WHERE survey_id = ? AND user_id = ?');

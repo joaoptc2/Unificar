@@ -254,7 +254,11 @@ class ExpirationController
         // Atualiza o compromisso espelhado na agenda.
         self::syncToSchedule($this->db, $id, (int)$data['employee_id'], $data['title'], $data['expiry_date'], $data['description'] ?? '');
 
-        AuditLog::log('update', 'expirations', $id, $old, $data);
+        // Só os NOMES dos campos alterados (LGPD): o título do vencimento do
+        // conselho leva o número do conselho, e old/new ia inteiro para a auditoria.
+        $alterados = AuditLog::camposAlterados($old, $data);
+        if ((string)$filePath !== (string)$old['file_path']) $alterados[] = 'file_path';
+        AuditLog::campos('update', 'expirations', $id, $alterados, ['employee_id' => (int)$data['employee_id']]);
 
         Session::flash('success', 'Vencimento atualizado com sucesso.');
         header('Location: index.php?m=rh&page=expirations');

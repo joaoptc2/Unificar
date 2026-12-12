@@ -621,7 +621,8 @@ class EmployeeAccess
             return 'O login do usuário vinculado NÃO foi alterado para o novo CPF: já existe outro usuário com o login ou o e-mail ' . Sanitize::formatCpf($newCpf) . '.';
         }
         Core\DB::execute('UPDATE users SET username = ? WHERE id = ?', [$newCpf, (int)$linked['id']]);
-        Core\Audit::log('employee_access.rename', 'users', (string)$linked['id'], ['employee_id' => $employeeId, 'from' => $oldCpf, 'to' => $newCpf], $by, 'rh');
+        // Só ids e o nome do campo (LGPD): o CPF antigo e o novo iam para a auditoria.
+        Core\Audit::log('employee_access.rename', 'users', (string)$linked['id'], ['employee_id' => $employeeId, 'campos' => ['username']], $by, 'rh');
         return 'Login do usuário vinculado atualizado para o novo CPF (' . Sanitize::formatCpf($newCpf) . ').';
     }
 

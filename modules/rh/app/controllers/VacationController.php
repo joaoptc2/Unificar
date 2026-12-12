@@ -52,7 +52,8 @@ class VacationController
         $id = Vacation::insert($data);
         // Cria bloqueio na agenda
         $this->syncSchedule($id, $data);
-        AuditLog::log('create', 'vacations', $id, null, $data);
+        // Só os nomes dos campos preenchidos (LGPD): as observações são texto livre sobre a pessoa.
+        AuditLog::campos('create', 'vacations', $id, AuditLog::camposPreenchidos($data), ['employee_id' => (int)$data['employee_id']]);
         Session::flash('success', 'Férias cadastradas.');
         header('Location: index.php?m=rh&page=vacations'); exit;
     }

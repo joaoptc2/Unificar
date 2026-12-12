@@ -8,6 +8,50 @@
  */
 class Lgpd
 {
+    /** Colunas de rh_employees que a anonimização apaga ou substitui (auditoria só com os nomes). */
+    public const CAMPOS_ANONIMIZADOS = [
+        'full_name', 'cpf', 'email', 'phone',
+        'address_street', 'address_number', 'address_complement', 'address_neighborhood',
+        'address_city', 'address_state', 'address_zip',
+        'regional_council', 'council_number', 'notes', 'photo',
+    ];
+
+    /** Título do vencimento do conselho depois da anonimização (sem conselho nem número). */
+    public const TITULO_CONSELHO_ANONIMIZADO = 'Conselho Regional';
+
+    /**
+     * Tira o conselho e o número do conselho do vencimento e da agenda de um
+     * funcionário (anonimização; também usado por scripts/rh-auditoria-reescrever.php
+     * para quem já foi anonimizado, sem o número, que a ficha já apagou).
+     * Devolve quantas linhas mudaram.
+     */
+    public static function limparConselho(PDO $db, int $employeeId, string $numero = ''): int
+    {
+        $n = 0;
+        $st = $db->prepare("UPDATE rh_expirations SET title = ? WHERE employee_id = ? AND type = 'conselho_regional' AND title <> ?");
+        $st->execute([self::TITULO_CONSELHO_ANONIMIZADO, $employeeId, self::TITULO_CONSELHO_ANONIMIZADO]);
+        $n += $st->rowCount();
+        $numero = trim($numero);
+        if (mb_strlen($numero) >= 3) {
+            foreach (['rh_expirations', 'rh_schedules'] as $tabela) {
+                $st = $db->prepare(
+                    "UPDATE {$tabela} SET title = TRIM(REPLACE(title, ?, '')), description = REPLACE(description, ?, '[anonimizado]')
+                      WHERE employee_id = ? AND (INSTR(title, ?) > 0 OR INSTR(COALESCE(description, ''), ?) > 0)"
+                );
+                $st->execute([$numero, $numero, $employeeId, $numero, $numero]);
+                $n += $st->rowCount();
+            }
+        }
+        // A agenda repete o título do vencimento ("Vencimento: <título>").
+        $st = $db->prepare(
+            "UPDATE rh_schedules s JOIN rh_expirations e ON e.id = s.expiration_id
+                SET s.title = CONCAT('Vencimento: ', e.title)
+              WHERE e.employee_id = ? AND e.type = 'conselho_regional' AND s.title <> CONCAT('Vencimento: ', e.title)"
+        );
+        $st->execute([$employeeId]);
+        return $n + $st->rowCount();
+    }
+
     /**
      * Anonimiza um funcionário desligado: substitui PII por placeholders e
      * remove arquivos sensíveis. Marca `anonymized_at`.
@@ -39,6 +83,13 @@ class Lgpd
                  WHERE id = ?'
             );
             $stmt->execute([$placeholderName, $placeholderCpf, $employeeId]);
+
+            // O cadastro copiou o conselho e o número dele para o título do
+            // vencimento automático ("Conselho Regional — COREN 123456") e para a
+            // agenda que o espelha (ExpirationController::syncToSchedule): os dois
+            // campos que acabaram de sair da ficha. O título vira o genérico, e o
+            // número sai de qualquer outro vencimento ou compromisso da pessoa.
+            self::limparConselho($db, $employeeId, (string)($emp['council_number'] ?? ''));
 
             // Apaga foto.
             if (!empty($emp['photo'])) Upload::delete($emp['photo']);
@@ -103,7 +154,9 @@ class Lgpd
             if ($user && empty($user['is_admin'])) {
                 Core\Audit::log('employee_access.anonymize', 'users', (string)$user['id'], ['employee_id' => $employeeId], null, 'rh');
             }
-            AuditLog::log('lgpd_anonymize', 'employees', $employeeId, $emp);
+            // Só os nomes dos campos apagados: gravar a linha antiga aqui
+            // guardava na auditoria exatamente o que a anonimização apaga.
+            AuditLog::campos('lgpd_anonymize', 'employees', $employeeId, self::CAMPOS_ANONIMIZADOS);
             return true;
         } catch (\Throwable $e) {
             $db->rollBack();

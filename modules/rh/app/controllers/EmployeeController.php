@@ -175,7 +175,10 @@ class EmployeeController
             exit;
         }
 
-        AuditLog::log('create', 'employees', $employeeId, null, $data);
+        // Só os NOMES dos campos preenchidos (LGPD): a linha com nome, CPF,
+        // nascimento e contato ficava na auditoria mesmo depois de anonimizar.
+        AuditLog::campos('create', 'employees', $employeeId,
+            array_merge(AuditLog::camposPreenchidos($data), $photoPath ? ['photo'] : []));
         FileCache::forget('dashboard.global.' . date('Y-m-d'));
 
         $msg = 'Funcionário cadastrado com sucesso.';
@@ -461,7 +464,10 @@ class EmployeeController
         $accessNotes[] = EmployeeAccess::syncUsername($id, (string)$old['cpf'], (string)$data['cpf'], Session::userId());
         $accessNotes = array_filter($accessNotes);
 
-        AuditLog::log('update', 'employees', $id, $old, $data);
+        // Só os NOMES dos campos alterados, nunca os valores antigos e novos (LGPD).
+        $camposAlterados = AuditLog::camposAlterados($old, $data);
+        if ((string)$photoPath !== (string)$old['photo']) $camposAlterados[] = 'photo';
+        AuditLog::campos('update', 'employees', $id, $camposAlterados);
         FileCache::forget('dashboard.global.' . date('Y-m-d'));
 
         Session::flash('success', 'Funcionário atualizado com sucesso.' . ($accessNotes ? ' ' . Sanitize::e(implode(' ', $accessNotes)) : ''));
@@ -612,7 +618,7 @@ class EmployeeController
             if ($employee['photo']) Upload::delete($employee['photo']);
             $stmt = $this->db->prepare('DELETE FROM rh_employees WHERE id = ?');
             $stmt->execute([$id]);
-            AuditLog::log('delete', 'employees', $id, $employee);
+            AuditLog::campos('delete', 'employees', $id, []); // só o id (LGPD)
             FileCache::forget('dashboard.global.' . date('Y-m-d'));
             Session::flash('success', 'Funcionário excluído com sucesso.');
         }

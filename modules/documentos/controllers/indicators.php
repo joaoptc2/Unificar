@@ -146,7 +146,7 @@ function indicators_create($param = null) {
             'template_slug' => $template_slug,
         ];
         $variables = $tpl['variables'] ?? [];
-        set_flash('info', 'Template carregado: <strong>' . e($tpl['name']) . '</strong>. Revise os campos e salve.');
+        set_flash_html('info', 'Template carregado: <strong>' . e($tpl['name']) . '</strong>. Revise os campos e salve.');
     }
 
     // Voltando de uma recusa ao salvar: o formulário volta com o que a pessoa
@@ -258,7 +258,7 @@ function indicators_store($param = null) {
     $errors = _indicators_validate($input);
 
     if (!empty($errors)) {
-        set_flash('error', implode('<br>', $errors));
+        set_flash_html('error', implode('<br>', $errors));
         _indicators_keep_input('create', $input);
         redirect('indicators/create');
     }
@@ -270,7 +270,7 @@ function indicators_store($param = null) {
         redirect('indicators/view?id=' . $id);
     } catch (Exception $ex) {
         log_error('indicators_store', $ex);
-        set_flash('error', _indicators_format_error('Erro ao criar indicador', $ex));
+        set_flash_html('error', _indicators_format_error('Erro ao criar indicador', $ex));
         _indicators_keep_input('create', $input);
         redirect('indicators/create');
     }
@@ -299,7 +299,7 @@ function indicators_update($param = null) {
     $errors = _indicators_validate($input);
 
     if (!empty($errors)) {
-        set_flash('error', implode('<br>', $errors));
+        set_flash_html('error', implode('<br>', $errors));
         _indicators_keep_input('edit:' . $id, $input);
         redirect('indicators/edit?id=' . $id);
     }
@@ -311,7 +311,7 @@ function indicators_update($param = null) {
         redirect('indicators/view?id=' . $id);
     } catch (Exception $ex) {
         log_error('indicators_update', $ex);
-        set_flash('error', _indicators_format_error('Erro ao atualizar indicador', $ex));
+        set_flash_html('error', _indicators_format_error('Erro ao atualizar indicador', $ex));
         _indicators_keep_input('edit:' . $id, $input);
         redirect('indicators/edit?id=' . $id);
     }
@@ -501,7 +501,7 @@ function indicators_store_data($param = null) {
     }
 
     if (!empty($errors)) {
-        set_flash('error', implode('<br>', $errors));
+        set_flash_html('error', implode('<br>', $errors));
         redirect('indicators/data?id=' . $indicator_id);
     }
 

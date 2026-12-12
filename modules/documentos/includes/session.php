@@ -96,9 +96,20 @@ function doc_sectors_ensure_loaded() {
 }
 
 // ── Flash messages (namespace do módulo) ────────────────────────────────────
+//
+// set_flash() guarda TEXTO: _doc_flash_html() (helpers.php) escapa na saída,
+// então nome de indicador, título e afins entram direto na mensagem. Antes o
+// aviso saía como HTML e "Plano de ação vinculado a "<nome>"" rodava o script
+// que alguém pusesse no nome do indicador. Só o que já é HTML montado de
+// propósito — e com cada pedaço vindo de dado passado por e() — usa
+// set_flash_html(): os erros juntados com <br>, o nome do modelo em <strong>.
 
 function set_flash($type, $message) {
     $_SESSION['doc_flash'][$type] = $message;
+}
+
+function set_flash_html($type, $html) {
+    $_SESSION['doc_flash'][$type] = ['html' => (string) $html];
 }
 
 function get_flash($type) {

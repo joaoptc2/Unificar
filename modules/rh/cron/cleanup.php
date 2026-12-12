@@ -27,34 +27,48 @@ if (!defined('CRON_AUTORIZADO')) {
     http_response_code(404);
     exit;
 }
+
+/** Pastas varridas pela limpeza (as outras nunca são apagadas por ela). */
+const RH_PASTAS_LIMPAS = ['documents', 'certificates', 'resumes'];
+
 /**
- * Remove arquivos em {storage/uploads/rh | uploads/rh}/{sub}/ que não são
- * referenciados no banco. Arquivos com menos de 24h são preservados (margem
- * para uploads pendentes).
+ * Remove arquivos em {storage/uploads/rh | uploads/rh}/{documents,
+ * certificates,resumes}/ que nenhuma coluna de arquivo do RH referencia
+ * (Upload::COLUNAS_DE_ARQUIVO — todas, e não só as da pasta: a mesma pasta
+ * documents/ guarda documentos, anexos de vencimento, certificados de
+ * treinamento e anexos de advertência; com só as duas primeiras, os outros
+ * eram apagados 24 h depois do envio — correção urgente U3, 12/12/2026).
+ * Arquivos com menos de 24h são preservados (margem para uploads pendentes).
+ *
+ * Na dúvida, não apaga: se alguma referência não puder ser lida, nada é
+ * apagado nesta rodada; arquivo com nome que o Upload não gera (32 hex +
+ * "_" + data + extensão) fica e só é contado. A saída registra os dois casos
+ * sem nomes de arquivo (um nome posto à mão pode ter o nome de alguém).
+ *
+ * @return array{removidos:int, duvida:int, suspensa:?string}
  */
-function rh_cleanup_orphan_files(PDO $db): int
+function rh_cleanup_orphan_files(PDO $db): array
 {
-    $count = 0;
+    $r = ['removidos' => 0, 'duvida' => 0, 'suspensa' => null];
     $roots = array_unique([rtrim(Upload::privateDir(), '/') . '/', rtrim(Upload::baseDir(), '/') . '/']);
-    $map = [
-        'documents'    => ['table' => 'rh_employee_documents',   'col' => 'file_path'],
-        'certificates' => ['table' => 'rh_medical_certificates', 'col' => 'file_path'],
-        'resumes'      => ['table' => 'rh_candidates',           'col' => 'resume_path'],
-    ];
 
-    // Vencimentos podem usar qualquer subdir — lista separada.
-    $expStmt = $db->query("SELECT file_path FROM rh_expirations WHERE file_path IS NOT NULL");
-    $expirationPaths = array_map(fn($r) => basename($r['file_path']), $expStmt->fetchAll());
-
-    foreach ($map as $sub => $cfg) {
-        $referenced = [];
-        $stmt = $db->query("SELECT {$cfg['col']} FROM {$cfg['table']} WHERE {$cfg['col']} IS NOT NULL");
-        foreach ($stmt->fetchAll() as $row) {
-            $path = $row[$cfg['col']] ?? null;
-            if ($path) $referenced[basename($path)] = true;
+    $referenced = [];
+    foreach (Upload::COLUNAS_DE_ARQUIVO as [$table, $col]) {
+        try {
+            $stmt = $db->query("SELECT `{$col}` FROM `{$table}` WHERE `{$col}` IS NOT NULL AND `{$col}` <> ''");
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $path) {
+                $referenced[basename((string)$path)] = true;
+            }
+        } catch (\Throwable $e) {
+            // Sem conferir todas as referências, qualquer apagamento é chute.
+            $r['suspensa'] = "{$table}.{$col}";
+            error_log("rh cleanup: limpeza de órfãos suspensa — não foi possível ler {$table}.{$col} ("
+                . get_class($e) . '); nada foi apagado');
+            return $r;
         }
-        foreach ($expirationPaths as $b) $referenced[$b] = true;
+    }
 
+    foreach (RH_PASTAS_LIMPAS as $sub) {
         foreach ($roots as $root) {
             $dir = $root . $sub . '/';
             if (!is_dir($dir)) continue;
@@ -63,14 +77,18 @@ function rh_cleanup_orphan_files(PDO $db): int
                 $base = basename($file);
                 if ($base === '.htaccess' || $base === '.gitkeep') continue;
                 if (filemtime($file) > time() - 86400) continue;
-                if (!isset($referenced[$base])) {
-                    @unlink($file);
-                    $count++;
+                if (isset($referenced[$base])) continue;
+                if (!preg_match('/^[0-9a-f]{32}_\d+\.[a-z0-9]+$/', $base)) {
+                    $r['duvida']++;
+                    continue;
+                }
+                if (@unlink($file)) {
+                    $r['removidos']++;
                 }
             }
         }
     }
-    return $count;
+    return $r;
 }
 
 echo "[" . date('Y-m-d H:i:s') . "] [rh] Iniciando limpeza...\n";
@@ -119,7 +137,14 @@ try {
 
     // 4. Arquivos órfãos em /storage/uploads/rh/ e /uploads/rh/
     $orphans = rh_cleanup_orphan_files($db);
-    echo "  Arquivos órfãos removidos: {$orphans}\n";
+    if ($orphans['suspensa'] !== null) {
+        echo "  Arquivos órfãos: limpeza de órfãos suspensa — não foi possível ler {$orphans['suspensa']}; nada foi apagado\n";
+    } else {
+        echo "  Arquivos órfãos removidos: {$orphans['removidos']}\n";
+        if ($orphans['duvida'] > 0) {
+            echo "  Sem referência, mantido(s) na dúvida (nome que o upload do RH não gera): {$orphans['duvida']}\n";
+        }
+    }
 
     // 5. Cache em arquivo expirado
     if (class_exists('FileCache')) {

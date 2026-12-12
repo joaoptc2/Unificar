@@ -79,7 +79,7 @@
                 <p class="mb-1"><strong>Exemplo:</strong></p>
                 <pre class="bg-light p-2 rounded mb-0" style="font-size:.75rem">data;<?php
                     if (!empty($variables)) {
-                        echo implode(';', array_column($variables, 'code'));
+                        echo e(implode(';', array_column($variables, 'code')));
                     } else { echo 'valor'; }
                     echo ';observacoes'; ?>
 01/01/2025;<?php
