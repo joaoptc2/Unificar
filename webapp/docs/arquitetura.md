@@ -11,6 +11,13 @@ como está, para o VPS; o código novo nasce ao lado, no mesmo banco, e o Nginx
 manda cada módulo para o lado que estiver pronto. Não há big bang: a qualquer
 momento o sistema inteiro funciona, metade em PHP, metade em TypeScript.
 
+> **Migração total (12/12/2026).** O dono decidiu que os dois sistemas não vão
+> atender juntos: tudo é portado e a troca é feita de uma vez, num único dia,
+> com o mesmo banco e a mesma pasta `uploads/`, um período de estabilização e
+> retorno ao PHP possível. A convivência descrita aqui (e no §8) passa a valer
+> só no período de porte e de testes, nunca em produção. O plano está em
+> [`migracao-total.md`](migracao-total.md).
+
 ---
 
 ## 1. Layout do monorepo
@@ -58,6 +65,12 @@ esqueleto sem uso seria código a manter sem propósito. O contrato já está
 reservado — `defineModule({ jobs: [...] })` — e o worker nasce na F1 junto com
 o primeiro job real (os `cron` de documentos, RH e manutenção).
 
+> **Migração total (12/12/2026).** Todas as rotinas passam ao Node antes da
+> virada. A proposta deixa de ser um `apps/worker` com BullMQ: cada rotina
+> vira um comando do mesmo build da API, chamado por um timer do systemd, com
+> trava no banco e executor único
+> ([`migracao-total.md`](migracao-total.md), §4.2).
+
 Os pacotes do workspace são TypeScript puro, sem build próprio: quem os
 consome é um empacotador ou carregador (esbuild no build da API, Vite no web,
 Vitest nos testes, tsx no dev). O build de produção da API
@@ -67,6 +80,12 @@ workspace embutidos e as dependências do npm de fora.
 ---
 
 ## 2. Ciclo de vida de uma requisição
+
+> **Migração total (12/12/2026).** O desenho abaixo (Nginx dividindo por
+> módulo entre Node e PHP-FPM) vale só no ambiente de testes durante o porte.
+> Em produção, até o dia da virada só o PHP atende; depois dele, só o Node, e
+> o `/index.php` antigo passa a um tradutor de endereços no Node
+> ([`migracao-total.md`](migracao-total.md), §8.7 e §8.8).
 
 ```
 navegador ──https──▶ Nginx (TLS, rota por módulo)
@@ -229,6 +248,10 @@ não tem o nonce. Detalhes em `piloto-intranet.md`, §3.4.
 Store próprio em Redis (`nucleo/sessao.ts`), sem `@fastify/session`: o formato
 do registro é um contrato — a ponte com o PHP na F1 vai lê-lo — e precisa
 ficar sob nosso controle.
+
+> **Migração total (12/12/2026).** Não haverá ponte: o registro deixa de ser
+> contrato com o PHP e continua sob nosso controle só por ser a sessão do app
+> ([`migracao-total.md`](migracao-total.md), §6, itens 1 e 7).
 
 | Chave (sob `REDIS_PREFIX`) | Conteúdo                                                                                                                                                    | Vida                                                       |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -634,6 +657,16 @@ memória estão em `piloto-intranet.md`, §12.
 
 ## 8. Convivência com o PHP
 
+> **Migração total (12/12/2026).** A convivência desta seção fica restrita ao
+> período de porte e de testes (ambiente de testes, ensaio local, e2e). Em
+> produção o `/app` fica desligado até o dia da virada, e então o Node passa a
+> atender tudo de uma vez. Não haverá virada do Nginx por módulo (o
+> redirecionamento dos endereços antigos é aplicado inteiro no dia da virada,
+> por um tradutor único) nem ponte de sessão (no dia da virada cada pessoa
+> entra de novo, uma vez). O bloco do canal de denúncias abaixo continua
+> valendo e é estendido às telas do canal. Ver
+> [`migracao-total.md`](migracao-total.md), §1, §6 e §8.
+
 **Nesta fase** o app novo vive sob um prefixo próprio (`BASE_PATH=/app`) no
 mesmo domínio, com **login próprio contra a mesma tabela `users`** (mesmas
 senhas, mesmo limite de tentativas, mesma auditoria). O Nginx manda `/app/`
@@ -846,9 +879,13 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 
 ## 12. Pendências conhecidas (F1 e adiante)
 
-- Ponte de sessão com o PHP (§8).
+- ~~Ponte de sessão com o PHP (§8)~~ — não será feita: migração total
+  (12/12/2026), [`migracao-total.md`](migracao-total.md), §6.
 - Cifra do segredo TOTP (`docs/adr/0002`) e telas de ativar/desativar 2FA.
-- `apps/worker` com BullMQ, quando o primeiro `cron` migrar.
+- `apps/worker` com BullMQ, quando o primeiro `cron` migrar. (Migração total,
+  12/12/2026: todas as rotinas passam ao Node antes da virada; a proposta é
+  usar timers do systemd chamando comandos do Node, com trava no banco —
+  [`migracao-total.md`](migracao-total.md), §4.2.)
 - Acessos padrão de usuários vindos do Moodle no modelo de micropermissões.
 - Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`).
 - Tema escuro, CSS livre do administrador, logo e fundo do login no shell

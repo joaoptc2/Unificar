@@ -8,6 +8,13 @@ login próprio contra a mesma tabela `users`.
 A arquitetura, as regras de convivência com o PHP e as decisões estão em
 [`docs/arquitetura.md`](docs/arquitetura.md).
 
+> **Migração total (12/12/2026).** A convivência por estrangulamento deixou de
+> ser o destino: o dono decidiu portar tudo e trocar de uma vez, sem período em
+> que PHP e app novo atendem usuários juntos. A convivência descrita aqui vale
+> só durante o porte e os testes; em produção o `/app` fica desligado até o
+> dia da virada. O plano (inventário, ordem, virada, retorno ao PHP e
+> estimativa) está em [`docs/migracao-total.md`](docs/migracao-total.md).
+
 ## Requisitos
 
 - Node 22.22 ou mais novo e pnpm 10 (`corepack enable` ou `npm i -g pnpm@10`)

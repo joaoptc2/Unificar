@@ -8,6 +8,13 @@ passa a mandar cada módulo para o lado que estiver pronto. Nada de big bang:
 este documento só cuida de o PHP de hoje rodar bem — e com segurança — no
 servidor novo.
 
+> **Migração total (12/12/2026).** O estrangulamento deixou de ser o destino:
+> o dono decidiu portar tudo e trocar de uma vez. Este runbook continua
+> valendo como a mudança de servidor do PHP, feita semanas antes do dia da
+> virada (nunca no mesmo dia). O "Nginx passa a mandar cada módulo para o
+> lado que estiver pronto" não acontece mais; o plano está em
+> [`webapp/docs/migracao-total.md`](../../webapp/docs/migracao-total.md).
+
 Tudo aqui é configuração como código: os modelos e scripts desta pasta são
 o que vai para o VPS, e o **ensaio local** (`ensaio/ensaio-local.sh`) sobe o
 sistema atrás desses mesmos modelos antes de qualquer coisa tocar a produção.
@@ -1015,9 +1022,27 @@ Com `WEBAPP_PUBLICAR=0` (o padrão) este Nginx não encaminha nada para
 hora, está na seção 20 — o bloco da §8 de `webapp/docs/arquitetura.md`, com o
 canal sem rastro fora dos dois logs e `X-Forwarded-For $remote_addr`.
 
+> **Migração total (12/12/2026).** Não haverá `location` por módulo nem
+> período com os dois atendendo: o PHP atende sozinho até o dia da virada, e
+> então o Node passa a atender tudo de uma vez, com uma configuração única do
+> Nginx (endereços antigos traduzidos pelo Node, PHP-FPM parado mas instalado
+> durante o prazo de retorno). O bloco do canal de denúncias continua. O plano,
+> com o modo "sem PHP" destes scripts, está em
+> [`webapp/docs/migracao-total.md`](../../webapp/docs/migracao-total.md), §8.
+
 ---
 
 ## 20. App novo (/app): publicação opcional do Node
+
+> **Migração total (12/12/2026).** Em produção o `/app` **não é publicado**
+> antes do dia da virada (`WEBAPP_PUBLICAR=0`): publicar seria pôr os dois
+> sistemas para atender ao mesmo tempo. `WEBAPP_PUBLICAR=1` fica para o VPS
+> de testes. Na produção, o Node é instalado sem publicar uma semana antes
+> (um modo novo, a escrever) e o Nginx troca de uma vez no dia da virada. A
+> convivência de Documentos descrita abaixo (pasta dividida com o PHP-FPM,
+> cron no PHP, Node sem e-mail) vale só no ambiente de testes durante o porte
+> ([`webapp/docs/migracao-total.md`](../../webapp/docs/migracao-total.md),
+> §6, §8.1 e §8.8).
 
 O código novo (`webapp/`: API Fastify + PWA React) roda **ao lado** do PHP,
 no mesmo domínio e no mesmo banco, sob `/app/`. É **opcional** e começa

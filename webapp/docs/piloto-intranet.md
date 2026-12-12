@@ -1237,6 +1237,12 @@ documento`, `Layouts de documentos`…, seguidos de " — " e do nome do
   O cadastro de layouts da Administração vira junto: ele é compartilhado com
   Documentos, que continua no PHP lendo a mesma tabela.
 
+> **Migração total (12/12/2026).** Não haverá virada da Intranet sozinha: este
+> mapa entra no tradutor único de endereços antigos, aplicado inteiro no dia
+> da virada de todos os módulos (o link público antigo continua redirecionado
+> para sempre). Até lá, o `/app` fica desligado na produção
+> ([`migracao-total.md`](migracao-total.md), §4.7 e §8.7).
+
 ### 3.7 Onde mora o código
 
 O plano era um diretório `apps/api/src/nucleo/docLayout/`. Na implementação o
@@ -2262,6 +2268,8 @@ cssString`) e `fonts[]`/`default_font` filtrados na gravação
    "Layouts de documentos" a partir de Documentos (PHP) cai no cadastro do
    PHP, e vice-versa — os dois gravam a mesma tabela com as mesmas regras
    (conferido pelos testes de fluxo).
+   **Migração total (12/12/2026):** a ponte não será feita; os dois lados não
+   atendem juntos em produção ([`migracao-total.md`](migracao-total.md), §6).
 8. Fontes substitutas no servidor (§5.5): o PDF do servidor pode paginar
    diferente da impressão do navegador quando o layout usa fontes sem
    equivalente métrico. O teste de paginação usa as fontes da máquina nos
@@ -2460,6 +2468,10 @@ documento/pagina` (seg-03) precisa de uma zona no contexto `http` (um
     não lê), o que muda o desenho do login — fica para a F1, com a ponte de
     sessão (arquitetura §8). Também por causa da visão: em produção, a senha
     de um administrador é trocada no PHP (D28).
+    **Migração total (12/12/2026):** sem PHP depois da virada, a decisão sobre
+    a visão de contas e o verificador separado deixa de esperar a ponte e vai
+    para a preparação da virada, com o dono
+    ([`migracao-total.md`](migracao-total.md), §10, item 7).
 
 26. ~~HTMLs do layout sanitizados a cada papel, sem cache~~ — **corrigido em
     09/12/2026**: o cabeçalho, o rodapé e o modelo de capa passam pelo mesmo
@@ -2874,3 +2886,13 @@ estimativa para o resto (~76 mil linhas, fora a parte 2 dos Documentos,
 ou **240 a 400 h** mantendo também a verificação independente e a
 conferência final, ou **270 a 460 h** com as sondas ao vivo nos módulos com
 carga.
+
+**Migração total (12/12/2026).** Com a decisão de portar tudo e trocar de uma
+vez, a estimativa foi refeita em [`migracao-total.md`](migracao-total.md#11-estimativa),
+§11, a partir dos mesmos ritmos (~464, ~352 e ~309 linhas de PHP por hora na
+parte 1; ~190 no piloto) e das ~76 a 82 mil linhas que faltam, descontando o
+que era só da convivência (18 a 28 h) e somando a etapa da virada (61 a 96 h):
+**225 a 350 h** com duas rodadas de revisão, **286 a 437 h** com a
+verificação independente e a conferência final, **321 a 486 h** com as sondas
+ao vivo em tudo; recomendado **~270 a 420 h**, com o rigor escolhido por tipo
+de módulo.

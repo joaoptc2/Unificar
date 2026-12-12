@@ -14,6 +14,14 @@ indicadores) — continua no PHP e não é portada aqui; nada desta parte pode
 quebrá-la (§5.4). A rotina `cron/check_expiring.php` também continua no PHP
 (§5.2).
 
+> **Migração total (12/12/2026).** O dono decidiu que o PHP e o app novo não
+> vão atender juntos em produção: tudo é portado e a troca é feita de uma vez
+> ([`migracao-total.md`](migracao-total.md)). Com isso, a parte 2 (incluindo
+> agora o aviso automático de vencimento e os e-mails) é a próxima etapa de
+> porte e pré-requisito da virada; as seções de convivência deste documento
+> (§5, X1, §6.5, §7.4, §15.2, §16) ficam como registro do que foi feito, e o
+> que delas sai ou continua está na §6 do plano.
+
 Etapas desta parte, como no piloto (`piloto-intranet.md`): **especificar**
 (este documento, os contratos Zod, o schema Drizzle e as dependências),
 implementar a **API**, as **telas**, **integrar** com o PHP vivo,
@@ -32,7 +40,9 @@ Convenções:
 - **PD**_n_ é um **defeito do PHP achado no porte** (§11), com a reprodução.
   Defeito do PHP não é corrigido nesta etapa: ou o porte o reproduz (paridade,
   e o PD fica registrado para corrigir nos dois lados juntos, como o R31 e o
-  R68 do piloto), ou há uma divergência X que o cita.
+  R68 do piloto), ou há uma divergência X que o cita. (Migração total,
+  12/12/2026: os PD de paridade passam a ser corrigidos só no app novo — ver
+  a nota do §11.)
 - "Datas D1, D9–D11" (sem negrito) são os itens de
   `docs/correcoes-datas-producao.md`, não requisitos deste documento.
 - Textos entre aspas são exatos (acentos, pontuação, travessões). As
@@ -987,6 +997,11 @@ opcional novo; ausente = 0) e o revalida a cada pedido do módulo (D15). O
 nome não é guardado: sai da consulta que revalida. Os dois focos são
 independentes até a ponte de sessão (X1).
 
+> **Migração total (12/12/2026).** Não haverá ponte de sessão nem os dois
+> lados atendendo juntos: o foco da sessão do Node é o que vale, e a
+> divergência X1 deixa de existir na virada. O Dashboard da parte 2 usa este
+> mesmo foco ([`migracao-total.md`](migracao-total.md), §6, item 8).
+
 ### 3.5 Rotas da web — `{BASE_PATH}/...`
 
 | Rota                                                                | Tela                                             | Exige (pelo `/me`)                  |
@@ -1093,9 +1108,26 @@ bases misturadas (PD12), o .docx lido como `application/octet-stream`
 em 8pt quando o layout não tem padrão (PD19) e reabrir documento com layout
 ou capa desativados trocar o layout e apagar a capa (PD27).
 
+> **Migração total (12/12/2026).** "Corrigir nos dois lados juntos" deixa de
+> valer: estes PD passam a ser corrigidos só no app novo, cada um com teste e
+> com o diferencial registrando a divergência aprovada. PD2, PD15 e PD19
+> mudam regra de negócio e esperam a decisão do dono
+> ([`migracao-total.md`](migracao-total.md), §2, item 3, e §10, item 6).
+
 ---
 
 ## 5. Decisões de convivência
+
+> **Migração total (12/12/2026).** Esta seção descreve a convivência como foi
+> planejada e fica como registro. Com a migração total: o aviso de vencimento
+> e os e-mails (§5.1, §5.2) passam ao Node, junto com a parte 2, antes da
+> virada, e o `cron.php` do PHP desliga no mesmo passo em que o agendador do
+> Node liga; o mapa de §5.3 não vira mais por telas nem por módulo — entra no
+> tradutor único de endereços antigos, aplicado inteiro no dia da virada, e
+> os endereços que aqui "ficam no PHP" (Dashboard, indicadores, relatórios)
+> passam a ter destino no app; a restrição de §5.4 deixa de existir, porque a
+> parte 1 do app nunca vai atender ao lado da parte 2 do PHP. Ver
+> [`migracao-total.md`](migracao-total.md), §5, §6 e §8.7.
 
 ### 5.1 E-mails das transições
 
@@ -1514,6 +1546,13 @@ PD25 e PD26, da verificação da 2ª revisão (§18), também no PHP em `HEAD`;
 PD27, do fechamento (§19), reproduzido pelo teste diferencial contra o PHP
 em `HEAD`.
 
+> **Migração total (12/12/2026).** A coluna "No porte" continua dizendo o que
+> foi feito na parte 1. Daqui em diante: os PD que o app já corrige ficam como
+> estão; os de paridade são corrigidos só no app novo (PD2, PD15 e PD19
+> esperam a decisão do dono, porque mudam regra de negócio); o PHP só recebe
+> correção urgente de segurança, LGPD ou perda de dado
+> ([`migracao-total.md`](migracao-total.md), §2, itens 3 e 4).
+
 | #    | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Reprodução                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | No porte                                                                        |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | PD1  | **Remover ignora o escopo de setor** (`M/controllers/documents.php:277-294`): quem tem `documents.delete` remove documento de setor que não vê                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `teste.rh` (só o setor Geral) recebeu `documents.delete`; `documents/view&id=1` (POP da Enfermagem) → "Documento não encontrado."; POST `documents/delete` com `id=1` → "Documento removido com sucesso." e `deleted_at` gravado                                                                                                                                                                                                                                                                                                                                                                           | X2                                                                              |
@@ -1563,6 +1602,9 @@ em `HEAD`.
   da Intranet) — e PD1, PD3, PD4, PD6, PD8, PD10, PD17, PD20, PD21, PD22,
   PD23, PD25 e PD26 no PHP, que no app novo já saem corrigidos por X2–X6, X8,
   X13 e X18–X20.
+  **Migração total (12/12/2026):** os de paridade passam a ser corrigidos só
+  no app novo e os já corrigidos no app não voltam ao PHP
+  ([`migracao-total.md`](migracao-total.md), §2, item 3).
 - **Memória**: o detector de MIME ocupa ≈ 46 MB depois do primeiro envio
   (§6.2); o PDF do servidor continua como no piloto. Medido no contêiner na
   etapa Integrar (§15.5): o processo da API ficou entre 160 e 330 MB em todas
@@ -2784,6 +2826,11 @@ final, depois da verificação independente, está em §21.5.
 - **Os endereços antigos** (`index.php?m=documentos&url=...`) só passam ao
   app novo na virada pelo Nginx (§5.3), decisão do dono.
 
+> **Migração total (12/12/2026).** Nada disto continua no PHP depois da
+> virada única: a parte 2 e o aviso de vencimento com os e-mails são a próxima
+> etapa de porte, e os endereços antigos passam ao app de uma vez, pelo
+> tradutor único ([`migracao-total.md`](migracao-total.md), §5 e §8.7).
+
 ### 19.6 O que fica
 
 - **Decisões do dono**: os PD marcados "paridade" a corrigir nos dois lados
@@ -2791,6 +2838,9 @@ final, depois da verificação independente, está em §21.5.
   PD24 e PD27, com o R22 da Intranet) e os que o app já corrige e o PHP não
   (PD1, PD3, PD4, PD6, PD8, PD10, PD17, PD20–PD23, PD25 e PD26, por X2–X6,
   X8, X13 e X18–X20); a virada dos endereços antigos (§5.3).
+  Com a migração total (12/12/2026), os de paridade são corrigidos só no app
+  novo, e só PD2, PD15 e PD19 voltam ao dono
+  ([`migracao-total.md`](migracao-total.md), §10, item 6).
 - **Medir no VPS** com `medir-documentos.mjs --aplicar` num banco de teste,
   contra uma segunda instância da API na caixa da unit (§15.5, §16.7, §21).
 - **`@fastify/busboy` 3.2.7** a partir de 16/12/2026 (§6.1).
@@ -2992,6 +3042,15 @@ verificação independente e a conferência final; ~1,6× com as sondas ao
 vivo), com metade das linhas de TS por linha de PHP.
 
 ### 20.7 Estimativa do resto
+
+> **Migração total (12/12/2026).** A estimativa abaixo é a do
+> estrangulamento. A da migração total, que parte destes ritmos, desconta o
+> que era só da convivência e soma o núcleo, as rotinas, o e-mail, o backup, a
+> administração, o ensaio e a virada, está em
+> [`migracao-total.md`](migracao-total.md#11-estimativa), §11: **225 a 350 h**
+> com duas rodadas de revisão, **286 a 437 h** com a verificação independente
+> e a conferência final, **321 a 486 h** com as sondas ao vivo em tudo
+> (recomendado: ~270 a 420 h, com o rigor por tipo de módulo).
 
 Atualiza a de `docs/piloto-intranet.md`, §13.6 (lá também resumida). O
 legado tem ~91 mil linhas de PHP/JS/CSS; o piloto e a parte 1 portaram
