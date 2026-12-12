@@ -193,7 +193,11 @@ $c['paths']['storage'] = ${JSON.stringify(pastaDados)};
 return $c;
 `,
   );
-  php = await ServidorPhp.iniciar(BANCO, { UNIFICAR_CONFIG: join(pastaDados, 'config.php') });
+  php = await ServidorPhp.iniciar(
+    BANCO,
+    { UNIFICAR_CONFIG: join(pastaDados, 'config.php') },
+    { sessoesProprias: true },
+  );
   admin = new ClientePhp(php.url);
   await admin.entrar(`${P}adm`, SENHA);
 });
@@ -345,7 +349,7 @@ describe('RH, funcionários: auditoria só com ids e nomes de campos (U2)', () =
       employee_id: String(id),
       type: 'conselho_regional',
       title: String(venc!.title),
-      description: String(venc!.description ?? ''),
+      description: typeof venc!.description === 'string' ? venc!.description : '',
       issue_date: '',
       expiry_date: '2027-06-30',
       alert_days: '30',
@@ -405,9 +409,8 @@ describe('RH, funcionários: auditoria só com ids e nomes de campos (U2)', () =
       SELECT 'rh_expirations' AS t, title, description FROM rh_expirations WHERE employee_id = ${id}
       UNION ALL SELECT 'rh_schedules', title, description FROM rh_schedules WHERE employee_id = ${id}`);
     expect(restos.length).toBeGreaterThanOrEqual(2);
-    const comNumero = restos.filter((l) =>
-      `${String(l.title)} ${String(l.description ?? '')}`.includes(CONSELHO),
-    );
+    const texto = (v: unknown) => (typeof v === 'string' ? v : '');
+    const comNumero = restos.filter((l) => `${texto(l.title)} ${texto(l.description)}`.includes(CONSELHO));
     expect(comNumero.map((l) => l.t)).toEqual([]);
     const [vencDepois] = await consulta(sql`SELECT title FROM rh_expirations WHERE id = ${venc!.id}`);
     expect(vencDepois?.title).toBe('Conselho Regional');

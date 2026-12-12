@@ -195,7 +195,11 @@ $c['paths']['storage'] = ${JSON.stringify(pastaDados)};
 return $c;
 `,
   );
-  php = await ServidorPhp.iniciar(BANCO, { UNIFICAR_CONFIG: join(pastaDados, 'config.php') });
+  php = await ServidorPhp.iniciar(
+    BANCO,
+    { UNIFICAR_CONFIG: join(pastaDados, 'config.php') },
+    { sessoesProprias: true },
+  );
 
   await criarUsuario(amb.deps.banco.db, { username: `${P}adm`, hash, admin: true });
   admin = new ClientePhp(php.url);

@@ -436,7 +436,10 @@ tela.
   (MIT), guardada sem alteração em `assets/core/vendor/qrcode-generator-1.4.4/`
   e servida pela mesma origem, com `assets/core/twofa-qr.js` (sem script
   inline nem `eval`: cabe numa CSP `script-src 'self'`). O PHP não tem CSP, e
-  nada precisou ser afrouxado.
+  nada precisou ser afrouxado. Sem JavaScript, a tela mostra a chave para
+  digitar. O gerador em PHP de `modules/manutencao/lib/qrcode.php`
+  (`man_qr_svg`) também serviria, no servidor; não foi usado para não ligar o
+  núcleo a um arquivo de módulo durante o congelamento.
 - Na tela "Senha e 2FA", o Bootstrap 5.3.2 e os Bootstrap Icons 1.11.3 vêm de
   cópias em `assets/core/vendor/` (os mesmos arquivos do CDN, pela opção
   `vendor_local` do `Core\Layout::render`), e a fonte da web do Google, se
