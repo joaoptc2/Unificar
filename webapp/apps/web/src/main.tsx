@@ -147,6 +147,10 @@ const roteador = createBrowserRouter(
                     { path: 'nao-controlados', element: <ListaNaoControlados /> },
                     { path: 'novo', element: <FormularioComChave /> },
                     { path: 'notificacoes', element: <Notificacoes /> },
+                    // Itens do menu da parte 2 cujas telas ainda não existem: a página
+                    // desconhecida do módulo, não a visualização de um documento.
+                    { path: 'indicadores/*', element: <PaginaDesconhecidaDoModulo /> },
+                    { path: 'planos-de-acao/*', element: <PaginaDesconhecidaDoModulo /> },
                     { path: ':id', element: <Visualizacao /> },
                     { path: ':id/editar', element: <FormularioComChave /> },
                     { path: '*', element: <PaginaDesconhecidaDoModulo /> },

@@ -4,8 +4,8 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH, da enfermagem ou dos indicadores, que o PHP continua lendo com
-#  o usuário dele. Sem DDL (o código novo nunca altera
+#  as do RH ou da enfermagem, que o PHP continua lendo com o usuário
+#  dele. Sem DDL (o código novo nunca altera
 #  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/
@@ -136,12 +136,19 @@ doc_sectors               SELECT(id,hospital_id,name,code,description,is_active,
 doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,created_at),DELETE drizzle
 # A marca por unidade só vale com mais de uma unidade ativa (nucleo/marca.ts).
 doc_hospitals             SELECT(is_active,deleted_at)   drizzle
-# Indicadores são da parte 2: só a contagem da aba Setores (D104).
-doc_indicators            SELECT(sector_id,deleted_at)   drizzle
-# Parte 2 (docs/porte-documentos-parte2.md, §8): declaradas no schema na
-# etapa Especificar, ainda sem rota. Os privilégios por coluna da §8 entram
-# com as rotas e a tarefa, e o levantamento definitivo é o único da etapa 11.
-doc_indicator_variables   -                              drizzle
-doc_indicator_data        -                              drizzle
-doc_indicator_data_values -                              drizzle
-doc_indicator_actions     -                              drizzle
+
+# ---- Documentos, parte 2 (webapp/docs/porte-documentos-parte2.md, §8) ----
+# Indicadores, variáveis, lançamentos, valores das variáveis e planos de
+# ação (rotas de indicadores/rotas.ts) e a tarefa documentos-vencimentos.
+# Mesmo critério da parte 1: SELECT e UPDATE só nas colunas que a API lê e
+# grava; o INSERT do Drizzle cita todas as colunas (as sem valor vão como
+# DEFAULT). Sem DELETE onde a exclusão é lógica (indicadores, lançamentos e
+# ações); as variáveis e os valores das variáveis saem com DELETE, como no
+# PHP. O UPDATE de doc_indicators NÃO alcança id, hospital_id (a unidade),
+# created_by e created_at; o das ações só a situação, a verificação e o
+# vínculo. A contagem da aba Setores (D104) usa sector_id e deleted_at.
+doc_indicators            SELECT(id,hospital_id,sector_id,name,type,unit,goal,variables,formula,goal_numeric,goal_direction,goal_tolerance,benchmark_value,benchmark_source,responsible_user_id,accreditation,template_slug,chart_type,category,decimal_places,description,created_by,created_at,updated_at,deleted_at),INSERT(id,hospital_id,sector_id,name,type,unit,goal,variables,formula,goal_numeric,goal_direction,goal_tolerance,benchmark_value,benchmark_source,responsible_user_id,accreditation,template_slug,chart_type,category,decimal_places,description,created_by,created_at,updated_at,deleted_at),UPDATE(sector_id,name,type,unit,goal,variables,formula,goal_numeric,goal_direction,goal_tolerance,benchmark_value,benchmark_source,responsible_user_id,accreditation,template_slug,chart_type,category,decimal_places,description,updated_at,deleted_at) drizzle
+doc_indicator_variables   SELECT(id,indicator_id,code,label,unit,display_order,created_at),INSERT(id,indicator_id,code,label,unit,display_order,created_at),UPDATE(code,label,unit,display_order),DELETE drizzle
+doc_indicator_data        SELECT(id,indicator_id,reference_date,value,observations,recorded_by,created_at,deleted_at),INSERT(id,indicator_id,reference_date,value,observations,recorded_by,created_at,deleted_at),UPDATE(value,observations,recorded_by,deleted_at) drizzle
+doc_indicator_data_values SELECT(id,data_id,variable_id,value),INSERT(id,data_id,variable_id,value),DELETE drizzle
+doc_indicator_actions     SELECT(id,indicator_id,title,description,action_type,responsible,due_date,status,deleted_at),INSERT(id,indicator_id,data_id,title,description,action_type,root_cause,verification,verified_at,responsible,due_date,status,completed_at,created_by,created_at,updated_at,deleted_at),UPDATE(status,updated_at,completed_at,verification,verified_at,indicator_id) drizzle

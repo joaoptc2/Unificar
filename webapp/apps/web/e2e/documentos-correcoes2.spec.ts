@@ -407,9 +407,11 @@ test('web-12: envio do arquivo com progresso anunciado (role=status) e o foco no
       timeout: 10_000,
     })
     .toBeGreaterThan(0);
-  expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
-    'progresso-do-envio',
-  );
+  // O foco vai para o estado do envio logo depois do clique; com a máquina
+  // carregada ele pode chegar um instante depois da primeira porcentagem.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')))
+    .toBe('progresso-do-envio');
   await expect(page).toHaveURL(/\/app\/documentos\/\d+$/, { timeout: 30_000 });
   await expect(aviso(page, 'Documento cadastrado com sucesso!')).toBeVisible();
   await cdp.send('Network.emulateNetworkConditions', {

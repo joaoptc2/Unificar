@@ -99,6 +99,7 @@ import {
   validarFormulario,
   type DadosColetados,
 } from './regras';
+import { rotasDosIndicadores } from './indicadores/rotas';
 import { rotasDaConfiguracao } from './rotasConfiguracao';
 import { rotasDeNotificacoes } from './rotasNotificacoes';
 import {
@@ -1583,6 +1584,11 @@ export const rotasDosDocumentos: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------------------
   await app.register(rotasDaConfiguracao, { prefix: '/configuracao' });
   await app.register(rotasDeNotificacoes);
+
+  // Parte 2 (docs/porte-documentos-parte2.md §3): indicadores, lançamentos,
+  // importação e exportação, planos de ação e o Dashboard, no mesmo escopo
+  // (o multipart registrado acima vale para a importação).
+  await app.register(rotasDosIndicadores);
 };
 
 /**

@@ -94,16 +94,18 @@ export function PaginaDesconhecidaDoModulo() {
 }
 
 /**
- * /documentos (X16): o PHP abre o Dashboard; enquanto ele não for portado
- * (etapa 2 da migração total), o app leva aos controlados quando há
- * documents.view, senão ao primeiro item do menu — que só tem telas do app.
+ * /documentos (X16): o PHP abre o Dashboard; enquanto a tela dele não for
+ * portada (etapa 2 da migração total, telas), o app leva aos controlados
+ * quando há documents.view, senão ao primeiro item do menu que não seja a
+ * própria entrada (o servidor já devolve o "Dashboard" em /documentos, DI2;
+ * sem este filtro a entrada redirecionaria para si mesma e ficaria em branco).
  */
 export function EntradaDosDocumentos() {
   const { pode, modulo } = useDocumentos();
   const navegar = useNavigate();
   const destino = pode('documents.view')
     ? '/documentos/controlados'
-    : modulo?.menu.flatMap((s) => s.itens)[0]?.rota;
+    : modulo?.menu.flatMap((s) => s.itens).find((i) => i.rota !== '/documentos')?.rota;
   useEffect(() => {
     if (destino) void navegar(destino, { replace: true });
   }, [destino, navegar]);

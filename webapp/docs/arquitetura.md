@@ -669,6 +669,22 @@ com o `LEGACY_URL` pelo registro de módulos (`comLegado`, em
 > mais os itens da parte 2: eles entram, nas mesmas posições, com o porte
 > dela (etapa 2). O `comLegado` saiu do registro de módulos.
 
+**Documentos (parte 2) — servidor em 22/12/2026** (`docs/porte-documentos-parte2.md`, §13).
+As rotas de indicadores, lançamentos, importação e exportação, planos de ação
+e o Dashboard moram em `apps/api/src/modulos/documentos/indicadores/`,
+registradas dentro das rotas da parte 1 (mesmo contexto, mesmo multipart).
+O motor de fórmulas, a leitura dos números (F7), o texto do `float` e o
+`number_format` do PHP, a análise estatística e os modelos ficam em
+`packages/shared/src/documentos/` (`formula.ts`, `numeros.ts`,
+`analise.ts`, `modelos.ts`): funções puras, o mesmo código no servidor e na
+tela, conferidas contra o PHP de verdade. A rotina de vencimento do PHP
+(`cron/check_expiring.php`) virou a tarefa `documentos-vencimentos` do
+`jobs` do `defineModule` (`indicadores/vencimentos.ts`), que passa pelo
+executor, pela trava e pelo registro do núcleo e usa o `notificar` e o
+`enfileirar`. O menu voltou a ter Dashboard, Indicadores e Planos de Ação
+nas posições do PHP, e o tradutor de endereços antigos ganhou os padrões
+desta parte (DI110).
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -874,7 +890,10 @@ tratado como contrato.
   desde 11/12/2026; `docs/porte-documentos.md` §9), `doc_hospitals`, `doc_sectors`,
   `doc_user_sectors`, `doc_document_categories`, `doc_documents`,
   `doc_document_versions`, `doc_document_history`,
-  `doc_document_acknowledgments` e `doc_indicators`.
+  `doc_document_acknowledgments` e `doc_indicators`; da parte 2
+  (`docs/porte-documentos-parte2.md` §10, com rotas desde 22/12/2026),
+  `doc_indicator_variables`, `doc_indicator_data`,
+  `doc_indicator_data_values` e `doc_indicator_actions`.
 - **Em produção, um usuário do MariaDB só do Node**, com privilégio mínimo:
   `deploy/vps/mariadb/webapp-privilegios.txt` lista cada tabela do schema com
   as operações que a API faz nela (as `doc_*` com `-`, menos as duas lidas
@@ -929,6 +948,16 @@ formulários, listas, CSV e MIME sorteados ou gerados na hora) e
 `documentos-fluxos.test.ts` (PHP vivo × app novo sobre documentos gêmeos, e
 um lado criando e o outro baixando, aprovando e confirmando). A pasta de
 uploads dos testes é temporária (`apoio/documentos.ts`, `raizDeTeste`).
+
+A parte 2 dos Documentos segue o mesmo desenho: as funções puras contra o
+PHP pelo harness `diferencial/php/documentos2.php` (fórmulas com o golden e
+20 000 expressões sorteadas, números e formatos, análise, modelos, o
+`mail_template`), `documentos2-fluxos.test.ts` (PHP vivo × app sobre
+indicadores gêmeos, linha a linha, e interoperação), a rotina contra o
+`cron.php` de verdade em duas cópias do mesmo banco
+(`documentos-vencimentos.test.ts`, com a segunda-feira sob a libfaketime) e
+a integração `documentos-indicadores.test.ts` (matriz das 21 rotas, tetos,
+logs sem dado pessoal).
 
 Os serviços do núcleo (etapa 1) seguem o mesmo desenho: diferenciais
 `nucleo-*.test.ts` com o harness `diferencial/php/nucleo.php` (e-mail e
@@ -998,6 +1027,9 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   conferir com o golden de `vacina`, regenerado em 08/12/2026, mais as 11
   saídas de `excecoes.json` do V10; V3 e V6 entram
   só no porte, registrados em `tests/caracterizacao/excecoes.json` nessa hora.
+- Indicadores (Documentos): o servidor está feito (22/12/2026,
+  `docs/porte-documentos-parte2.md` §13) com o avaliador corrigido abaixo em
+  `packages/shared/src/documentos/formula.ts`; faltam as telas.
 - Indicadores (Documentos) e Planejamento, quando migrarem: portar o
   avaliador de fórmulas **já corrigido** no PHP (F1–F3, F5, F6, F8, F9 e F11,
   07/12/2026 — `docs/correcoes-formulas-planejamento-producao.md`) como **um

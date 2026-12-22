@@ -274,6 +274,19 @@ const EsquemaAmbiente = z
     DOCUMENTOS_CSV_SIMULTANEOS: z.coerce.number().int().min(1).max(20).default(2),
     DOCUMENTOS_CSV_FILA: z.coerce.number().int().min(0).max(100).default(6),
     DOCUMENTOS_CSV_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
+
+    // Indicadores (Documentos, parte 2) — docs/porte-documentos-parte2.md, XI2 e XI13.
+    /** Importação CSV: tamanho máximo do arquivo (o arquivo inteiro fica na memória durante a leitura). */
+    DOCUMENTOS_IMPORTACAO_MAX_BYTES: z.coerce.number().int().min(1024).max(52428800).default(2097152),
+    /** Importação CSV: linhas depois do cabeçalho (acima, o arquivo é recusado antes de gravar). */
+    DOCUMENTOS_IMPORTACAO_MAX_LINHAS: z.coerce.number().int().min(1).max(1000000).default(5000),
+    /** Importação CSV: tempo máximo de gravação; passou, para com o total já gravado. */
+    DOCUMENTOS_IMPORTACAO_TEMPO_MS: z.coerce.number().int().min(1000).default(60000),
+    /** Importações em andamento por pessoa e no processo (o resto recebe 429). */
+    DOCUMENTOS_IMPORTACOES_POR_PESSOA: z.coerce.number().int().min(1).max(10).default(1),
+    DOCUMENTOS_IMPORTACOES_MAX: z.coerce.number().int().min(1).max(50).default(2),
+    /** Pontos de UMA série lidos para a lista e a análise (acima, os mais recentes, com aviso). */
+    DOCUMENTOS_SERIE_MAX_PONTOS: z.coerce.number().int().min(100).max(1000000).default(50000),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

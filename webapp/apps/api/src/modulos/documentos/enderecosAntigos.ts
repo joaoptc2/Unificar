@@ -1,12 +1,14 @@
 /**
- * Endereços antigos dos Documentos (parte 1) → telas do app
+ * Endereços antigos dos Documentos → telas do app
  * (docs/porte-documentos.md §5.3; docs/porte-nucleo.md NC61). Lidos como o
  * roteador do PHP os lê (modules/documentos/index.php:36-44): `url` sem as
  * barras das pontas, partido em página/ação/parâmetro, hífen da ação virando
  * sublinhado; o id vem do parâmetro do caminho ou de `id`, pelo sanitize_int
- * (FILTER_VALIDATE_INT). Telas da parte 2 (Dashboard, Indicadores,
- * Relatórios, Perfil) caem na entrada do módulo (`exato: false`) até a
- * etapa 2; ações (gravar, aprovar, remover) e a API não têm tela: null.
+ * (FILTER_VALIDATE_INT). Parte 2 (docs/porte-documentos-parte2.md, DI110):
+ * Dashboard, Conformidade, indicadores, modelos, lançamento, importação,
+ * exportação, planos de ação e a série da API; o Perfil cai na entrada do
+ * módulo (`exato: false`) até as telas do núcleo de perfil existirem. Ações
+ * (gravar, aprovar, remover, trocar o setor) não têm tela: null.
  */
 import {
   inteiroPositivoPhp,
@@ -44,10 +46,21 @@ export const enderecosAntigosDosDocumentos: MapaEnderecosAntigos = (q, via) => {
 
   switch (pagina) {
     case 'dashboard':
-    case 'indicators':
+      return acao === 'index' ? { caminho: '/documentos', exato: true } : null;
     case 'reports':
+      // reports redireciona para dashboard#conformidade (DI95).
+      return acao === 'index' ? { caminho: '/documentos#conformidade', exato: true } : null;
     case 'profile':
-      return { caminho: '/documentos', exato: false };
+      return acao === 'index' || acao === 'change_password' ? { caminho: '/documentos', exato: false } : null;
+    case 'api':
+      if (acao !== 'indicator_data') return null;
+      {
+        // api_indicator_data lê só o id da query (controllers/api.php:25).
+        const id = inteiroValidoPhp(texto(q.texto('id')));
+        return id ? { caminho: `/api/documentos/indicadores/${id}/serie`, exato: true } : null;
+      }
+    case 'indicators':
+      return indicadores(q, acao, idDoPedido);
     case 'documents':
       switch (acao) {
         case 'index':
@@ -146,3 +159,83 @@ export const enderecosAntigosDosDocumentos: MapaEnderecosAntigos = (q, via) => {
       return null;
   }
 };
+
+/** As telas de indicadores e planos (controllers/indicators.php; DI110). */
+function indicadores(
+  q: Parameters<MapaEnderecosAntigos>[0],
+  acao: string,
+  idDoPedido: () => number | null,
+): ReturnType<MapaEnderecosAntigos> {
+  switch (acao) {
+    case 'index':
+    case 'dashboard':
+      return {
+        caminho: '/documentos/indicadores',
+        consulta: [
+          ['periodicidade', texto(q.texto('type'))],
+          ['busca', texto(q.texto('search'))],
+          ['categoria', texto(q.texto('category'))],
+          ['acreditacao', texto(q.texto('accreditation'))],
+          ['responsavel', String(inteiroValidoPhp(texto(q.texto('responsible_user_id'))) ?? '')],
+          ['meta', texto(q.texto('goal'))],
+        ],
+        exato: true,
+      };
+    case 'templates':
+      return {
+        caminho: '/documentos/indicadores/modelos',
+        consulta: [
+          ['categoria', texto(q.texto('category'))],
+          ['busca', texto(q.texto('search'))],
+        ],
+        exato: true,
+      };
+    case 'create':
+      return {
+        caminho: '/documentos/indicadores/novo',
+        consulta: [['modelo', texto(q.texto('template'))]],
+        exato: true,
+      };
+    case 'view': {
+      const id = idDoPedido();
+      return id ? { caminho: `/documentos/indicadores/${id}`, exato: true } : null;
+    }
+    case 'edit': {
+      const id = idDoPedido();
+      return id ? { caminho: `/documentos/indicadores/${id}/editar`, exato: true } : null;
+    }
+    case 'data': {
+      const id = idDoPedido();
+      if (!id) return null;
+      return {
+        caminho: `/documentos/indicadores/${id}/lancamento`,
+        consulta: [['lancamento', String(inteiroValidoPhp(texto(q.texto('data_id'))) ?? '')]],
+        exato: true,
+      };
+    }
+    case 'import': {
+      // indicators_import lê só o id da query (controllers/indicators.php:940).
+      const id = inteiroValidoPhp(texto(q.texto('id')));
+      return id ? { caminho: `/documentos/indicadores/${id}/importar`, exato: true } : null;
+    }
+    case 'export': {
+      const id = idDoPedido();
+      if (!id) return null;
+      return {
+        caminho: `/api/documentos/indicadores/${id}/exportar`,
+        consulta: [['formato', texto(q.texto('format'))]],
+        exato: true,
+      };
+    }
+    case 'actions':
+      return {
+        caminho: '/documentos/planos-de-acao',
+        consulta: [['indicador', String(inteiroValidoPhp(texto(q.texto('indicator_id'))) ?? '')]],
+        exato: true,
+      };
+    default:
+      // store, update, delete, store_data, delete_data, action_store,
+      // action_update_status, action_relink: gravações, sem tela.
+      return null;
+  }
+}

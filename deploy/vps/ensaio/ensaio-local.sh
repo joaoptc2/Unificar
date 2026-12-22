@@ -1282,7 +1282,7 @@ conferir_webapp_isolamento() {
     # mensagem da fila e apagar a linha do tempo dos Documentos.
     for cmd in 'SELECT ip_address FROM doc_document_acknowledgments LIMIT 1' "UPDATE notifications SET link = 'x' WHERE id = 0" \
                'DELETE FROM doc_documents WHERE id = 0' "UPDATE doc_document_history SET summary = 'x' WHERE id = 0" \
-               'UPDATE doc_documents SET hospital_id = 2 WHERE id = 0' 'SELECT formula FROM doc_indicators LIMIT 1' \
+               'UPDATE doc_documents SET hospital_id = 2 WHERE id = 0' 'DELETE FROM doc_indicators WHERE id = 0' \
                'SELECT details FROM audit_log LIMIT 1' "UPDATE settings SET setting_value = 'node' WHERE setting_key = 'cron.executor'" \
                "UPDATE mail_queue SET to_email = 'x' WHERE id = 0" 'DELETE FROM doc_document_history WHERE id = 0'; do
         resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)

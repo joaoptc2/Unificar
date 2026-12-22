@@ -104,6 +104,9 @@ const rotasDeTeste: FastifyPluginAsyncZod = async (app) => {
         }
       },
     },
+    // As recusas DEVOLVEM o corpo (reply.code + return), sem reply.send(): com
+    // send() a resposta saía antes do `finally` apagar o temporário, e o teste
+    // "nada gravado" contava o .part ainda no disco (falha intermitente).
     async (req, reply) => {
       const destino = destinoDoEnvio(PERFIL_RH, raizes, { sub: 'documents' })!;
       let temporario: string | null = null;
@@ -114,20 +117,25 @@ const rotasDeTeste: FastifyPluginAsyncZod = async (app) => {
           mensagens: { semPasta: 'Sem pasta.', pedidoGrande: 'O envio passou do limite.' },
         });
         temporario = f.arquivo?.temporario ?? null;
-        if (!f.arquivo)
-          return reply
-            .code(400)
-            .send({ erro: 'validacao', mensagem: f.descartado ? 'descartado' : 'sem arquivo' });
+        if (!f.arquivo) {
+          reply.code(400);
+          return { erro: 'validacao', mensagem: f.descartado ? 'descartado' : 'sem arquivo' };
+        }
         const v = await PERFIL_RH.validar(f.arquivo);
-        if (v.erros.length > 0) return reply.code(400).send({ erro: 'validacao', mensagem: v.erros[0] });
+        if (v.erros.length > 0) {
+          reply.code(400);
+          return { erro: 'validacao', mensagem: v.erros[0] };
+        }
         const { nome } = await gravarAtomico(destino.pasta, f.arquivo.temporario, () =>
           PERFIL_RH.nomeNoDisco(v.extensao),
         );
         temporario = null;
         return { token: destino.token(nome), mime: v.mime };
       } catch (e) {
-        if (e instanceof PedidoRecusado)
-          return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
+        if (e instanceof PedidoRecusado) {
+          reply.code(e.status);
+          return { erro: e.codigo, mensagem: e.message };
+        }
         throw e;
       } finally {
         await apagarSemErro(temporario);

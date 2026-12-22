@@ -1,0 +1,23 @@
+# Os avisos de vencimento de Documentos (o check_expiring do cron do módulo
+# no PHP) de hora em hora, aos 5 minutos: vencendo em 30 dias todo dia e
+# vencidos às segundas (fuso de São Paulo, no código). Não manda e-mail: só
+# grava notificações e põe as mensagens na fila (quem manda é a fila-email);
+# por isso nenhum complemento de rede. O "já avisado" (1 dia para vencendo,
+# 7 para vencidos) impede aviso repetido a cada hora.
+# Persistent=true: se a máquina estava desligada, roda na volta.
+# Só é ativado no dia da virada (TAREFAS_NODE=1 no unificar.env).
+# A agenda é a do código (AGENDA_DOS_VENCIMENTOS em
+# webapp/apps/api/src/modulos/documentos/indicadores/vencimentos.ts; o
+# implantacao.test.ts confere) e é um "padrão a confirmar pelo dono"
+# (webapp/docs/porte-documentos-parte2.md, §10 item 11).
+[Unit]
+Description=Unificar - agenda da tarefa documentos-vencimentos (de hora em hora)
+
+[Timer]
+OnCalendar=*-*-* *:05:00
+RandomizedDelaySec=60
+Persistent=true
+Unit=unificar-tarefa@documentos-vencimentos.service
+
+[Install]
+WantedBy=timers.target

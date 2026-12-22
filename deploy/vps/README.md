@@ -1254,8 +1254,8 @@ só de `last_login_at`), a visão `unificar_webapp_contas` (abaixo),
 `login_attempts` (SELECT, INSERT, DELETE), os serviços do núcleo
 (auditoria, notificações, fila de e-mail, limpeza; abaixo), as da
 Intranet, as dos Documentos parte 1 **por coluna** (abaixo), e o resto só
-leitura. Fora da lista, o Node não enxerga nada: RH, enfermagem, indicadores
-e o `details` da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
+leitura. Fora da lista, o Node não enxerga nada: RH, enfermagem e o
+`details` da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
 
 **Documentos (parte 1): por coluna, levantado pelo próprio MariaDB.** As
 linhas de `doc_documents`, `doc_document_versions`, `doc_document_history`,
@@ -1279,7 +1279,11 @@ propósito:
 | `doc_document_acknowledgments` | UPDATE e DELETE; a leitura de `ip_address` (o IP de quem deu ciência é gravado como no PHP e nunca lido pelo Node) |
 | `doc_sectors` | DELETE (exclusão lógica); UPDATE de `id`, `hospital_id`, `created_at` |
 | `doc_user_sectors` | UPDATE (a pessoa entra ou sai do setor) |
-| `doc_indicators` | tudo menos `sector_id` e `deleted_at` (a contagem da aba Setores; o resto é da parte 2) |
+| `doc_indicators` | DELETE (a exclusão é lógica); UPDATE de `id`, `hospital_id` (a unidade), `created_by`, `created_at` |
+| `doc_indicator_data` | DELETE (a exclusão do lançamento é lógica); UPDATE de `id`, `indicator_id`, `reference_date`, `created_at` |
+| `doc_indicator_data_values` | UPDATE (os valores saem e entram de novo, como no PHP) |
+| `doc_indicator_actions` | DELETE; UPDATE de título, descrição, tipo, causa, responsável e prazo (a ação não é reescrita); a leitura de `root_cause` e `verification` |
+| `doc_indicator_imports`, `doc_system_settings` | tudo (o PHP também não usa) |
 | `notifications` | UPDATE de qualquer coluna além de `read_at` (desde os serviços do núcleo o Node também cria notificações e lê o `link`, para traduzi-lo; abaixo) |
 
 Colunas por nome têm outro efeito: uma coluna nova que uma migração do PHP
@@ -1465,6 +1469,7 @@ Cada rotina do núcleo é um comando do mesmo build da API (plano §4.2):
 ```bash
 sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
     /srv/unificar/webapp/atual/api/dist/tarefas.js --listar      # nome e agenda
+# documentos-vencimentos  *-*-* *:05:00  avisos de vencimento de Documentos (notificações e fila)
 # fila-email   *:0/5            a fila de e-mail (até TAREFAS_FILA_LIMITE por rodada)
 # limpeza      *-*-* 04:20      os prazos da Administração > Limpeza, depois do backup
 ```
@@ -1480,6 +1485,7 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
 | `unificar-tarefa@fila-email.timer` | a cada 5 min (+ até 30 s), `Persistent=true` |
 | `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
+| `unificar-tarefa@documentos-vencimentos.timer` | de hora em hora aos 5 min (+ até 60 s), `Persistent=true` — só grava notificações e põe e-mails na fila (sem rede além do banco) |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
 | `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
 | `unificar-tarefa-falhou@.service` | o `OnFailure=`: `unificar-tarefa-falhou <nome>` chama `MONITOR_TAREFAS_URL/fail` (sem o nome da tarefa, sem trecho de log) |
@@ -1575,6 +1581,8 @@ sudo systemctl start unificar-tarefa@fila-email.service
 journalctl -u unificar-tarefa@fila-email -n 20
 sudo systemctl start unificar-tarefa@limpeza.service   # com o comprovante do dia
 journalctl -u unificar-tarefa@limpeza -n 20
+sudo systemctl start unificar-tarefa@documentos-vencimentos.service
+journalctl -u unificar-tarefa@documentos-vencimentos -n 20   # só contagens
 # só então: TAREFAS_NODE=1 no unificar.env, e
 sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp   # liga os timers
 sudo unificar-smoke-test --tarefas https://<DOMINIO>

@@ -26,3 +26,7 @@ export * from './indicadores';
 export * from './lancamentos';
 export * from './planos';
 export * from './painel';
+export * from './numeros';
+export * from './formula';
+export * from './analise';
+export * from './modelos';

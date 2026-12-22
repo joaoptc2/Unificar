@@ -270,6 +270,10 @@ export const DetalheIndicador = z.object({
 });
 export type DetalheIndicador = z.infer<typeof DetalheIndicador>;
 
+/** `format` do PHP: 'csv' exporta o CSV; qualquer outro valor (padrão 'json'), o JSON (DI67–DI69). */
+export const ConsultaExportacaoIndicador = z.object({ formato: z.string().max(32).default('json') });
+export type ConsultaExportacaoIndicador = z.input<typeof ConsultaExportacaoIndicador>;
+
 /** api/indicator-data (DI70, XI21). */
 export const SerieIndicadorResposta = z.object({
   indicadorId: z.number().int().positive(),
