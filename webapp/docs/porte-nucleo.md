@@ -2307,7 +2307,33 @@ O resumo de §15.6 não muda: 56 feitos, 4 com o encaixe pronto, 1 preparado,
 
 ### 16.5 Rodada final
 
-(preenchida ao fim da rodada)
+Com todas as mudanças desta revisão (22/12/2026), com os bancos recriados
+por `scripts/banco-local.php --recriar`:
+
+- `pnpm typecheck`: sem erro (5 projetos). `pnpm lint` (ESLint e
+  Prettier): sem erro.
+- `pnpm test` (banco de testes da revisão): shared 75, db 74, documentos
+  82 e API **1 120 passaram, 7 pulados** (95 arquivos, 1 pulado; os 7 são
+  os condicionais de antes e as medições), em 12 min.
+- `pnpm e2e` (porta 3280, PHP em 8280): **153 passaram** (12,5 min).
+- `pnpm verificar:permkeys`: em dia (8 módulos, 248 permissões).
+- `php tests/caracterizacao/verificar.php` no PHP 8.3.6: "OK: 7 alvo(s)
+  idênticos ao golden (346 divergência(s) aprovada(s) em excecoes.json)".
+- `deploy/vps`: `bash -n` e `shellcheck -x` sem aviso em `provisionar.sh`,
+  `executor.sh`, `smoke-test.sh`, `lib/comum.sh`, `lib/webapp.sh` e
+  `ensaio/ensaio-local.sh`. Ensaio local, num banco próprio: `subir`;
+  `validar` (`nginx -t`, `php-fpm -t`, `systemd-analyze`, `visudo` e o
+  `shellcheck` de todos os `.sh`); `webapp` (versão construída, o Node atrás
+  do Nginx, `/healthz` 200); `tarefas`: executor `php` não roda; `node`
+  entrega pela fila; a trava com o nome novo, ocupada no banco do ensaio,
+  faz a segunda execução sair com 0; a limpeza é recusada sem o comprovante
+  e, com ele, apaga as 6 linhas vencidas com o usuário de banco de produção,
+  sem erro de privilégio (a auditoria e a fila pelas visões); o smoke
+  `--tarefas` deu "TUDO CERTO: 84 conferências", com o frescor
+  ("fila-email: última execução ok, há 0 min (prazo 15)"); `ACCOUNT LOCK` e
+  retorno. Com o usuário do Node do ensaio, à mão: DELETE recente em
+  `audit_log` → 1142, DELETE em `mail_queue` → 1142, INSERT com
+  `created_at` → 1143. Por fim, `limpar` e o banco do ensaio apagado.
 
 ### 16.6 Pendências
 
