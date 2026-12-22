@@ -138,3 +138,22 @@ doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,
 doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
+
+# ---- Manutenção (parte a, webapp/docs/porte-manutencao.md) ----------------
+# Declaradas no schema Drizzle na etapa de especificação (§10 do porte),
+# ainda sem rota nenhuma no Node: nenhum privilégio até a etapa API, que
+# troca cada "-" pelas colunas de §8 (o que a parte a lê e grava), conferidas
+# pelo próprio MariaDB como em Documentos.
+man_hospitals             -                              drizzle
+man_sectors               -                              drizzle
+man_equipment_categories  -                              drizzle
+man_equipment             -                              drizzle
+man_service_orders        -                              drizzle
+man_os_history            -                              drizzle
+man_parts                 -                              drizzle
+man_os_parts              -                              drizzle
+man_stock_movements       -                              drizzle
+man_technicians           -                              drizzle
+man_qr_locations          -                              drizzle
+man_maintenance_plans     -                              drizzle
+man_equipment_calibrations -                             drizzle

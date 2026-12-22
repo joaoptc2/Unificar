@@ -27,6 +27,19 @@ import {
   intraLayouts,
   mailQueue,
   mailTests,
+  manEquipment,
+  manEquipmentCalibrations,
+  manEquipmentCategories,
+  manHospitals,
+  manMaintenancePlans,
+  manOsHistory,
+  manOsParts,
+  manParts,
+  manQrLocations,
+  manSectors,
+  manServiceOrders,
+  manStockMovements,
+  manTechnicians,
   notifications,
   passwordResets,
   schema,
@@ -62,7 +75,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1) e do núcleo', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo e da Manutenção (parte a)', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -81,6 +94,19 @@ describe('schema Drizzle × information_schema', () => {
       'login_attempts',
       'mail_queue',
       'mail_tests',
+      'man_equipment',
+      'man_equipment_calibrations',
+      'man_equipment_categories',
+      'man_hospitals',
+      'man_maintenance_plans',
+      'man_os_history',
+      'man_os_parts',
+      'man_parts',
+      'man_qr_locations',
+      'man_sectors',
+      'man_service_orders',
+      'man_stock_movements',
+      'man_technicians',
       'modules',
       'notifications',
       'password_resets',
@@ -147,7 +173,7 @@ describe('schema Drizzle × information_schema', () => {
  * Drizzle de propósito: o código novo nunca grava updated_at, para o valor
  * só mudar quando a linha muda, como no PHP.
  */
-describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e chaves estrangeiras', () => {
+describe('tabelas do piloto, de Documentos, do núcleo e da Manutenção: padrões, índices e chaves estrangeiras', () => {
   const dialeto = new MySqlDialect();
   const piloto = [
     intraLayouts,
@@ -172,6 +198,24 @@ describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e ch
     mailQueue,
     mailTests,
     passwordResets,
+    // Manutenção, parte (a) (docs/porte-manutencao.md, §10): o CASCADE leva o
+    // histórico e as peças junto com a OS, o RESTRICT de man_os_parts.part_id
+    // impede excluir peça usada, o SET NULL solta equipamento, setor,
+    // categoria e pessoas, e as chaves únicas de asset_code, os_number e do
+    // token do local são a garantia atômica contra duplicados (MA16, MA46).
+    manHospitals,
+    manSectors,
+    manEquipmentCategories,
+    manEquipment,
+    manServiceOrders,
+    manOsHistory,
+    manParts,
+    manOsParts,
+    manStockMovements,
+    manTechnicians,
+    manQrLocations,
+    manMaintenancePlans,
+    manEquipmentCalibrations,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */
