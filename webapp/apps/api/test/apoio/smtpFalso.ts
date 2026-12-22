@@ -50,6 +50,16 @@ export interface Roteiro {
   demoraNoFim?: number;
   /** TLS desde o primeiro byte (encryption = ssl, porta 465); precisa do certificado. */
   sslDireto?: boolean;
+  /**
+   * No lugar da saudação, uma resposta que não termina (carga1-02, carga1-03):
+   * 'continuacao' ("220-" + 1000 'A' por linha) ou 'sem-quebra' (blocos de 'A'
+   * sem \n), até `tetoBytes` (padrão 32 MB; depois fica calado); ou
+   * `{ gotejarMs }`: "220-ainda aqui" a cada tantos ms, para sempre.
+   */
+  saudacaoSemFim?: 'continuacao' | 'sem-quebra' | { gotejarMs: number };
+  tetoBytes?: number;
+  /** Só conta as mensagens (o `dados` fica vazio): para as rodadas de mensagens grandes (carga1-01). */
+  naoGuardarDados?: boolean;
 }
 
 export interface MensagemRecebida {
@@ -68,8 +78,12 @@ export interface Certificado {
   pasta: string;
 }
 
-/** Certificado autoassinado para localhost e 127.0.0.1, válido por 2 dias. */
-export function gerarCertificado(): Certificado {
+/**
+ * Certificado autoassinado, válido por 2 dias: por padrão para localhost e
+ * 127.0.0.1; `nomes` troca o subjectAltName (ex.: 'DNS:localhost' só, para
+ * o host em IP do seg1-04).
+ */
+export function gerarCertificado(nomes = 'DNS:localhost,IP:127.0.0.1'): Certificado {
   const pasta = mkdtempSync(join(tmpdir(), 'smtp-falso-'));
   execFileSync(
     'openssl',
@@ -88,7 +102,7 @@ export function gerarCertificado(): Certificado {
       '-subj',
       '/CN=localhost',
       '-addext',
-      'subjectAltName=DNS:localhost,IP:127.0.0.1',
+      `subjectAltName=${nomes}`,
     ],
     { stdio: 'ignore' },
   );
@@ -237,7 +251,8 @@ export class SmtpFalso {
         if (typeof r === 'string' && r.startsWith('334')) etapa = 'usuario';
         enviar(r);
       } else if (maiusc.startsWith('AUTH PLAIN')) {
-        enviar(this.resposta('AUTH PLAIN'));
+        // "{token}" na resposta repete o token recebido (o servidor do seg1-07).
+        enviar(this.resposta('AUTH PLAIN').replace('{token}', linha.slice('AUTH PLAIN '.length)));
       } else if (maiusc.startsWith('MAIL FROM:')) {
         de = linha.slice(10).replace(/^<|>$/g, '');
         enviar(this.resposta('MAIL'));
@@ -258,16 +273,27 @@ export class SmtpFalso {
       }
     };
 
+    let buscarDesde = 0;
     const aoDados = (d: Buffer): void => {
       buffer += d.toString('latin1');
       for (;;) {
         if (etapa === 'dados') {
-          const fim = buffer.indexOf('\r\n.\r\n');
-          if (fim < 0) return;
+          // Procura o fim só no que chegou agora (mais 4 bytes): mensagens grandes sem custo quadrático.
+          const fim = buffer.indexOf('\r\n.\r\n', buscarDesde);
+          if (fim < 0) {
+            buscarDesde = Math.max(0, buffer.length - 4);
+            return;
+          }
+          buscarDesde = 0;
           dados = buffer.slice(0, fim);
           buffer = buffer.slice(fim + 5);
           etapa = 'cmd';
-          this.mensagens.push({ de, para, dados: Buffer.from(dados, 'latin1').toString('utf8') });
+          this.mensagens.push({
+            de,
+            para,
+            dados: this.roteiro.naoGuardarDados ? '' : Buffer.from(dados, 'latin1').toString('utf8'),
+          });
+          dados = '';
           const responder = () =>
             enviar(this.resposta('FIM'), () => {
               if (this.roteiro.derrubarDepoisDoFim) {
@@ -304,6 +330,35 @@ export class SmtpFalso {
       return;
     }
     cru.on('data', aoDados);
+    const semFim = this.roteiro.saudacaoSemFim;
+    if (semFim !== undefined) {
+      this.semFim(cru, semFim, this.roteiro.tetoBytes ?? 32 * 1024 * 1024);
+      return;
+    }
     enviar(this.resposta('saudacao'));
+  }
+
+  /** A saudação que não termina (carga1-02/03); para quando o cliente fecha. */
+  private semFim(s: Socket, modo: NonNullable<Roteiro['saudacaoSemFim']>, teto: number): void {
+    if (typeof modo === 'object') {
+      const t = setInterval(() => {
+        if (s.destroyed) clearInterval(t);
+        else s.write('220-ainda aqui\r\n');
+      }, modo.gotejarMs);
+      s.on('close', () => clearInterval(t));
+      return;
+    }
+    const bloco = modo === 'continuacao' ? `220-${'A'.repeat(1000)}\r\n`.repeat(64) : 'A'.repeat(64 * 1024);
+    let enviados = 0;
+    const encher = (): void => {
+      while (!s.destroyed && enviados < teto) {
+        enviados += bloco.length;
+        if (!s.write(bloco)) {
+          s.once('drain', encher);
+          return;
+        }
+      }
+    };
+    encher();
   }
 }

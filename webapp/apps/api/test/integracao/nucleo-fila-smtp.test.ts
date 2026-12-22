@@ -203,6 +203,67 @@ describe('fila com o SMTP de teste', () => {
     });
   });
 
+  /** A rodada com um teto de tempo: devolve o resultado ou 'travou'. */
+  async function rodadaComTeto(ms: number) {
+    let t: NodeJS.Timeout | undefined;
+    const teto = new Promise<'travou'>((ok) => (t = setTimeout(() => ok('travou'), ms)));
+    try {
+      return await Promise.race([processarFila(banco.db, config, 50), teto]);
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  it('carga1-02: resposta sem fim (continuação ou bytes sem quebra) gasta uma tentativa e não esgota a memória', async () => {
+    for (const modo of ['continuacao', 'sem-quebra'] as const) {
+      await banco.db.execute(sql`DELETE FROM mail_queue`);
+      await comServidor({ saudacaoSemFim: modo }, async (s) => {
+        await configurar(s.porta);
+        const id = await enfileirar(banco.db, {
+          para: 'inundada@example.com',
+          assunto: 'Assunto fictício',
+          html: '<p>x</p>',
+          modulo: 'core',
+        });
+        const t0 = performance.now();
+        expect(await rodadaComTeto(20_000), modo).toEqual({
+          enviados: 0,
+          falhas: 0,
+          reagendados: 1,
+          retidos: 0,
+        });
+        expect(performance.now() - t0, modo).toBeLessThan(3000);
+        expect(await linha(id), modo).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          error_code: 'SAUDACAO',
+        });
+        const [r] = (await banco.db.execute(
+          sql`SELECT last_error FROM mail_queue WHERE id = ${id}`,
+        )) as unknown as [{ last_error: string }[]];
+        expect(r[0]!.last_error).toContain('A resposta do servidor passou do tamanho aceito.');
+      });
+    }
+  }, 60_000);
+
+  it('carga1-03: um servidor que pinga "220-" sem terminar não passa do orçamento de 3× o tempo limite', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({ saudacaoSemFim: { gotejarMs: 500 } }, async (s) => {
+      await configurar(s.porta, { 'mail.timeout': '3' });
+      const id = await enfileirar(banco.db, {
+        para: 'gotejada@example.com',
+        assunto: 'Assunto fictício',
+        html: '<p>x</p>',
+        modulo: 'core',
+      });
+      const t0 = performance.now();
+      expect(await rodadaComTeto(25_000)).toEqual({ enviados: 0, falhas: 0, reagendados: 1, retidos: 0 });
+      // 3 s × 3 = 9 s de orçamento (mais o arredondamento da espera de uma linha).
+      expect(performance.now() - t0).toBeLessThan(12_000);
+      expect(await linha(id)).toMatchObject({ status: 'pending', attempts: 1, error_code: 'TEMPO_ESGOTADO' });
+    });
+  }, 60_000);
+
   it('desabilitada: retida com DESABILITADO, sem conexão e sem gastar tentativa', async () => {
     await banco.db.execute(sql`DELETE FROM mail_queue`);
     await comServidor({}, async (s) => {

@@ -142,16 +142,21 @@ export function naoVazioPhp(v: string | undefined): boolean {
 // ---------------------------------------------------------------------------
 
 function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'modulo' {
-  if (m === '') return { caminho: '/', exato: true };
-  if (m === 'auth') {
+  // index.php:55-58: m vazio e m=auth vão ao mesmo core/controllers/auth.php, que lê a ação de `a`
+  // (vazia = 'portal' com sessão, :22-25); ação que ele não conhece é 404 (:406-407).
+  if (m === '' || m === 'auth') {
     const a = (q.texto('a') ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (a === '' || a === 'portal') return { caminho: '/', exato: true };
     if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
     // Abrir é uma ação (marca como lida): sem equivalente exato (XN1).
     if (a === 'notification_open') return { caminho: '/notificacoes', exato: false };
+    // Perfil, segurança, sair, login...: as telas da conta são da etapa 3; sem rota interna por ora.
     return null;
   }
   if (m === 'admin') {
+    // core/controllers/admin.php:31: sem `a`, 'index' (a Visão geral da Administração).
     const a = (q.texto('a') ?? 'index').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (a === 'index') return { caminho: '/admin', exato: true };
     if (a === 'audit') {
       const modulo = (q.texto('module') ?? '').trim();
       return { caminho: '/admin/auditoria', consulta: [['modulo', modulo]], exato: true };

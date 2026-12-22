@@ -7,7 +7,7 @@
  * abriria; nenhuma saída começa por `//`, tem esquema, barra invertida ou
  * espaço, ou sai do BASE_PATH — nem para entradas sorteadas ao acaso.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MODULOS } from '../../src/modulos';
 import {
   destinoDoLink,
@@ -16,7 +16,10 @@ import {
   lerConsultaPhp,
   traduzirEnderecoAntigo,
 } from '../../src/nucleo/tradutor';
+import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
+import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { consultarNucleoPhp, escolher, sorteador } from '../apoio/nucleo';
+import { ClientePhp, ServidorPhp } from '../apoio/servidorPhp';
 
 const OPCOES = { basePath: '/app', modulos: MODULOS };
 const DO_LINK = { ...OPCOES, appUrl: 'https://portal.exemplo.test' };
@@ -29,6 +32,20 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=auth&a=notifications', '/app/notificacoes', true],
     ['m=auth&a=notification_open&id=9', '/app/notificacoes', false],
     ['m=auth&a=login', null],
+    // fid1-02: m vazio é o mesmo controlador de m=auth, que lê a ação de `a` (index.php:55-58).
+    ['a=notifications', '/app/notificacoes', true],
+    ['a=notification_open&id=5', '/app/notificacoes', false],
+    ['a=profile', null],
+    ['a=security', null],
+    ['a=logout', null],
+    ['a=portal', '/app/', true],
+    ['a=acao-que-nao-existe', null],
+    ['m=auth', '/app/', true],
+    ['m=auth&a=portal', '/app/', true],
+    ['m=auth&a=', '/app/', true],
+    ['m=admin', '/app/admin', true],
+    ['m=admin&a=index', '/app/admin', true],
+    ['m=admin&a=', null],
     ['m=admin&a=audit', '/app/admin/auditoria', true],
     ['m=admin&a=audit&module=documentos', '/app/admin/auditoria?modulo=documentos', true],
     ['m=admin&a=layouts', '/app/admin/layouts', true],
@@ -355,5 +372,60 @@ describe('o tradutor nunca devolve endereço para fora do domínio (NC64)', () =
         expect(d.caminho.startsWith('//')).toBe(false);
       }
     }
+  });
+});
+
+describe('a tela que o PHP abre para cada endereço do núcleo é a do destino (fid1-02, NC63)', () => {
+  const PREFIXO = 'nuctrad_';
+  const SENHA = 'Senha@Ficticia1';
+  let amb: AmbienteTeste;
+  let servidor: ServidorPhp;
+
+  beforeAll(async () => {
+    amb = await montarAmbiente();
+    await limparFixtures(amb.deps.banco.db, PREFIXO);
+    await criarUsuario(amb.deps.banco.db, { username: `${PREFIXO}admin`, senha: SENHA, admin: true });
+    servidor = await ServidorPhp.iniciar(
+      process.env.DB_NAME ?? 'unificar_webapp_test',
+      {},
+      { sessoesProprias: true },
+    );
+  }, 60_000);
+
+  afterAll(async () => {
+    await servidor?.parar();
+    await limparFixtures(amb.deps.banco.db, PREFIXO);
+    await amb.encerrar();
+  });
+
+  it('m vazio = m=auth (a ação vem de a), m=admin sem a = a Visão geral', async () => {
+    const php = new ClientePhp(servidor.url);
+    await php.entrar(`${PREFIXO}admin`, SENHA);
+    // [query, título da tela do PHP (null = 404 "Ação não encontrada"), destino no app, exato]
+    const casos: [string, string | null, string | null, boolean?][] = [
+      ['', 'Início', '/app/', true],
+      ['a=portal', 'Início', '/app/', true],
+      ['m=auth', 'Início', '/app/', true],
+      ['m=auth&a=portal', 'Início', '/app/', true],
+      ['a=notifications', 'Notificações', '/app/notificacoes', true],
+      ['m=auth&a=notifications', 'Notificações', '/app/notificacoes', true],
+      ['a=profile', 'Meu perfil', null],
+      ['a=acao-inexistente', null, null],
+      ['m=admin', 'Administração', '/app/admin', true],
+      ['m=admin&a=index', 'Administração', '/app/admin', true],
+      ['m=admin&a=audit', 'Auditoria', '/app/admin/auditoria', true],
+    ];
+    for (const [q, titulo, caminho, exato] of casos) {
+      const r = await php.get(`index.php${q === '' ? '' : `?${q}`}`);
+      const tituloPhp = /<title>([^<]*)<\/title>/.exec(r.corpo)?.[1] ?? '';
+      if (titulo === null) expect(r.status, q).toBe(404);
+      else {
+        expect(r.status, q).toBe(200);
+        expect(tituloPhp.split(' — ')[0], q).toBe(titulo);
+      }
+      expect(t(q), q).toEqual(caminho === null ? null : { caminho, exato });
+    }
+    // Abrir (marca como lida) leva o PHP de volta à tela geral: o app vai à tela geral, sem "exato".
+    expect(t('a=notification_open&id=5')).toEqual({ caminho: '/app/notificacoes', exato: false });
   });
 });

@@ -586,6 +586,24 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
       expect(conferir().status).toBe(1);
       writeFileSync(env, 'APP_KEY=\n');
       expect(conferir().status).toBe(2);
+      // fid1-04: app.key presente e vazia (ou null) não tem APP_KEY equivalente — código próprio
+      for (const vazia of ["''", 'null']) {
+        writeFileSync(cfg, `<?php return ['app' => ['key' => ${vazia}]];`);
+        for (const chave of ['', 'sem-chave', 'chave-ficticia-do-teste']) {
+          writeFileSync(env, `APP_KEY=${chave}\n`);
+          expect(conferir().status, `${vazia} × '${chave}'`).toBe(4);
+        }
+      }
+      // app.key AUSENTE: o PHP usa 'sem-chave'; APP_KEY=sem-chave equivale, vazio é recusado pela fila em produção
+      writeFileSync(cfg, "<?php return ['app' => ['name' => 'Portal fictício']];");
+      writeFileSync(env, 'APP_KEY=sem-chave\n');
+      expect(conferir().status).toBe(0);
+      writeFileSync(env, 'APP_KEY=\n');
+      expect(conferir().status).toBe(5);
+      writeFileSync(env, 'APP_KEY=chave-ficticia-do-teste\n');
+      expect(conferir().status).toBe(1);
+      writeFileSync(cfg, '<?php return 42;');
+      expect(conferir().status).toBe(3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -623,7 +641,14 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
     const ligar = prov.indexOf('systemctl enable --now "$t"');
     expect(ligar).toBeGreaterThan(prov.indexOf('if [[ $TAREFAS_NODE == 1 ]]; then'));
     expect(prov.indexOf('systemctl enable --now "$t"', ligar + 1)).toBe(-1);
+    // o timer do cron.php e o TAREFAS_NODE=0 passam pelas funções de lib/comum.sh,
+    // exercitadas de verdade em test/integracao/executor-unico.test.ts
+    expect(prov).toMatch(/^\s+executor_ajustar_cron_do_php "\$DB_NOME" "\$RAIZ" "\$CONFIG_DIR"$/m);
     expect(prov).toMatch(
+      /executor_desligar_tarefas_do_node "\$DB_NOME" "TAREFAS_NODE=0" \$\(timers_das_tarefas\)/,
+    );
+    expect(prov).not.toMatch(/LOWER\(TRIM\(setting_value\)\)/);
+    expect(ler('lib/comum.sh')).toMatch(
       /if \[\[ \$executor == node \]\]; then[\s\S]{0,200}systemctl disable --now unificar-cron\.timer/,
     );
   });

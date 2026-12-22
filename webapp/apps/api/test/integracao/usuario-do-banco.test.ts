@@ -163,7 +163,12 @@ describe('a lista de privilégios do Node', () => {
         .map((l) => l.tabela)
         .sort(),
     ).toEqual([...VISOES_CRIADAS].sort());
-    expect(VISOES_CRIADAS).toEqual(['unificar_webapp_contas', 'unificar_webapp_configuracoes']);
+    expect(VISOES_CRIADAS).toEqual([
+      'unificar_webapp_contas',
+      'unificar_webapp_configuracoes',
+      'unificar_webapp_auditoria_vencida',
+      'unificar_webapp_fila_vencida',
+    ]);
   });
 
   it('núcleo: settings só por leitura direta, a auditoria sem os detalhes, a fila sem reescrever a mensagem', () => {
@@ -176,10 +181,25 @@ describe('a lista de privilégios do Node', () => {
     const auditoria = daLista.get('audit_log')!;
     expect(auditoria.SELECT).not.toContain('details');
     expect(auditoria.UPDATE).toBeUndefined();
+    // seg1-06: nada de DELETE direto na trilha, e o INSERT sem id nem created_at
+    expect(auditoria.DELETE).toBeUndefined();
+    expect(auditoria.INSERT).toEqual([
+      'user_id',
+      'module',
+      'action',
+      'entity',
+      'entity_id',
+      'details',
+      'ip_address',
+    ]);
     const fila = daLista.get('mail_queue')!;
     for (const c of ['to_email', 'to_name', 'subject', 'body_html', 'module', 'ref_type', 'ref_id', 'is_test', 'created_at'])
       expect(fila.UPDATE, `mail_queue UPDATE(${c})`).not.toContain(c); // prettier-ignore
     expect(fila.SELECT).not.toContain('to_name');
+    expect(fila.DELETE).toBeUndefined();
+    // a limpeza apaga a auditoria e a fila só pelas visões com o piso do alvo
+    for (const v of ['unificar_webapp_auditoria_vencida', 'unificar_webapp_fila_vencida'])
+      expect(daLista.get(v), v).toEqual({ SELECT: 'tabela', DELETE: 'tabela' });
     for (const t of ['mail_tests', 'password_resets'])
       expect(daLista.get(t), t).toEqual({ SELECT: ['created_at'], DELETE: 'tabela' });
     expect(daLista.get('doc_document_history')!.DELETE).toBeUndefined();
@@ -222,6 +242,10 @@ describe('a lista de privilégios do Node', () => {
     for (const c of ['id', 'hospital_id', 'is_controlled', 'created_by', 'created_at'])
       expect(updDoc).not.toContain(c);
     expect(daLista.get('doc_document_acknowledgments')!.SELECT).not.toContain('ip_address');
+    // Notificações: o UPDATE só alcança read_at, mas a linha não é imutável —
+    // o DELETE (remoção por pessoa da tela de Documentos, e a limpeza) mais o
+    // INSERT com id trocam uma notificação por outra (seg1-06; esse mesmo SQL
+    // já notifica qualquer pessoa, então a troca não dá alcance novo).
     expect(daLista.get('notifications')).toEqual({
       SELECT: ['id', 'user_id', 'module', 'type', 'title', 'message', 'link', 'read_at', 'created_at'],
       INSERT: ['id', 'user_id', 'module', 'type', 'title', 'message', 'link', 'read_at', 'created_at'],
@@ -317,6 +341,23 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await expect(conexao.query("UPDATE audit_log SET action = 'x' WHERE id = 0")).rejects.toMatchObject({
       code: 'ER_TABLEACCESS_DENIED_ERROR',
     });
+    // seg1-06: a trilha recente não se apaga, nem se forja uma linha com outra data
+    for (const [comando, codigo] of [
+      ['DELETE FROM audit_log WHERE created_at > NOW() - INTERVAL 1 DAY', 'ER_TABLEACCESS_DENIED_ERROR'],
+      ['DELETE FROM mail_queue WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+      [
+        "INSERT INTO audit_log (module, action, created_at) VALUES ('core', 'x', '2025-01-01 03:00:00')",
+        'ER_COLUMNACCESS_DENIED_ERROR',
+      ],
+      ["INSERT INTO audit_log (id, module, action) VALUES (1, 'core', 'x')", 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ['INSERT INTO unificar_webapp_auditoria_vencida (id) VALUES (1)', 'ER_TABLEACCESS_DENIED_ERROR'],
+      [
+        "UPDATE unificar_webapp_fila_vencida SET status = 'pending' WHERE id = 0",
+        'ER_TABLEACCESS_DENIED_ERROR',
+      ],
+    ] as const) {
+      await expect(conexao.query(comando), comando).rejects.toMatchObject({ code: codigo });
+    }
     // settings: nem direto, nem pela visão com outra chave (CHECK OPTION)
     await expect(
       conexao.query("UPDATE settings SET setting_value = 'x' WHERE setting_key = 'mail.host'"),
@@ -389,6 +430,54 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       }
       const [n] = await conexao.query('SELECT COUNT(*) AS n FROM doc_documents WHERE layout_id = 0');
       expect(n).toEqual([{ n: 0 }]);
+    }
+  });
+
+  it('seg1-06: pelas visões da limpeza só se apaga o que passou do piso (auditoria 90 dias; fila enviada/falhada 7 dias)', async () => {
+    const db = raiz.deps.banco.db;
+    const idDe = (r: unknown) => Number((r as [{ insertId: number }])[0].insertId);
+    const recente = idDe(
+      await db.execute(sql`INSERT INTO audit_log (module, action) VALUES ('core', ${`${P}seg106-recente`})`),
+    );
+    const velha = idDe(
+      await db.execute(
+        sql`INSERT INTO audit_log (module, action, created_at) VALUES ('core', ${`${P}seg106-velha`}, NOW() - INTERVAL 100 DAY)`,
+      ),
+    );
+    const fila = async (status: string, dias: number) =>
+      idDe(
+        await db.execute(
+          sql`INSERT INTO mail_queue (to_email, subject, body_html, module, status, created_at)
+              VALUES (${`${P}seg106@example.com`}, 'Fictício', '<p>Fictício</p>', 'core', ${status}, NOW() - INTERVAL ${dias} DAY)`,
+        ),
+      );
+    const pendenteVelha = await fila('pending', 30);
+    const enviadaRecente = await fila('sent', 3);
+    const enviadaVelha = await fila('sent', 30);
+    const falhadaVelha = await fila('failed', 30);
+    try {
+      // o "DELETE recente" do revisor: pela tabela é recusado (teste acima); pela visão, não alcança
+      const [a] = (await conexao.query(
+        `DELETE FROM unificar_webapp_auditoria_vencida WHERE id IN (${recente}, ${velha})`,
+      )) as unknown as [{ affectedRows: number }];
+      expect(a.affectedRows).toBe(1);
+      const [q] = (await conexao.query(
+        `DELETE FROM unificar_webapp_fila_vencida WHERE id IN (${pendenteVelha}, ${enviadaRecente}, ${enviadaVelha}, ${falhadaVelha}) LIMIT 2000`,
+      )) as unknown as [{ affectedRows: number }];
+      expect(q.affectedRows).toBe(2);
+      const [sobra] = (await db.execute(sql`SELECT
+          (SELECT GROUP_CONCAT(id ORDER BY id) FROM audit_log WHERE id IN (${recente}, ${velha})) AS a,
+          (SELECT GROUP_CONCAT(id ORDER BY id) FROM mail_queue WHERE to_email = ${`${P}seg106@example.com`}) AS q`)) as unknown as [
+        { a: string; q: string }[],
+      ];
+      expect(sobra[0]).toEqual({ a: String(recente), q: `${pendenteVelha},${enviadaRecente}` });
+      // e a mensagem pendente não é trocada por outra com o mesmo id
+      await expect(conexao.query(`DELETE FROM mail_queue WHERE id = ${pendenteVelha}`)).rejects.toMatchObject(
+        { code: 'ER_TABLEACCESS_DENIED_ERROR' },
+      );
+    } finally {
+      await db.execute(sql`DELETE FROM audit_log WHERE action LIKE ${`${P}seg106-%`}`);
+      await db.execute(sql`DELETE FROM mail_queue WHERE to_email = ${`${P}seg106@example.com`}`);
     }
   });
 

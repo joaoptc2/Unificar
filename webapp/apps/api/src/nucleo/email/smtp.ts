@@ -8,10 +8,17 @@
  *  1. DNS (pulado para IP; só IPv4, como o gethostbyname) → DNS;
  *  2. conexão (TLS direto com `ssl`), certificado conferido, SNI → CONEXAO
  *     ou TEMPO_ESGOTADO;
- *  3. orçamento TOTAL de 3× o tempo limite; cada leitura espera no máximo o
- *     menor entre o tempo limite e o que sobra;
+ *  3. orçamento TOTAL de 3× o tempo limite; cada LINHA espera no máximo o
+ *     menor entre o tempo limite e o que sobra — também dentro de uma
+ *     resposta de várias linhas (carga1-03) —, e uma resposta passa de no
+ *     máximo 100 linhas ou 64 KB (carga1-02: um servidor que não termina a
+ *     resposta não esgota a memória). XN23: o PHP não tem nenhum dos dois
+ *     (PDN14);
  *  4. saudação 220 → SAUDACAO; 5. EHLO → EHLO; 6. STARTTLS (com `tls`) →
- *     STARTTLS/TLS e EHLO de novo; 7. AUTH LOGIN ou PLAIN → AUTENTICACAO(_NAO_
+ *     STARTTLS/TLS e EHLO de novo — o certificado conferido contra o host
+ *     configurado, também quando é um IP (seg1-04), e nada do que chegou em
+ *     claro junto com o 220 é lido como se viesse cifrado (seg1-05: sobrou
+ *     texto, falha TLS; XN24 — o PHP o lê, PDN12); 7. AUTH LOGIN ou PLAIN → AUTENTICACAO(_NAO_
  *     SUPORTADA); 8. MAIL FROM/RCPT TO/DATA → REMETENTE_RECUSADO/
  *     DESTINATARIO_RECUSADO/MENSAGEM_RECUSADA; 9. a mensagem e o "."; 10. QUIT
  *     sem esperar: nada depois do 250 transforma o envio em falha.
@@ -95,10 +102,17 @@ function detalheDaConexao(e: NodeJS.ErrnoException): string {
  * até o "\n" (inclusive) ou 997 bytes, o que vier antes; no fim da conexão,
  * o que sobrou (ou null). Espera no máximo `esperaMs` por linha.
  */
+/** Teto de uma resposta (carga1-02): linhas e bytes; e do que fica no buffer sem ser lido. */
+const TETO_LINHAS_DA_RESPOSTA = 100;
+const TETO_BYTES_DA_RESPOSTA = 64 * 1024;
+const TETO_BUFFER = 256 * 1024;
+
 class Leitor {
   private buffer = Buffer.alloc(0);
   private fim = false;
   private aguardando: (() => void) | null = null;
+  /** O servidor mandou mais do que cabe no buffer sem ninguém ler: a conexão foi derrubada. */
+  excesso = false;
 
   constructor(private socket: Socket) {
     this.prender(socket);
@@ -108,6 +122,12 @@ class Leitor {
     this.socket = socket;
     socket.on('data', (d: Buffer) => {
       this.buffer = Buffer.concat([this.buffer, d]);
+      if (this.buffer.length > TETO_BUFFER) {
+        this.excesso = true;
+        this.fim = true;
+        this.buffer = Buffer.alloc(0);
+        socket.destroy();
+      }
       this.acordar();
     });
     socket.on('end', () => {
@@ -124,8 +144,14 @@ class Leitor {
     });
   }
 
-  /** Para a troca por TLS: o que chegar no socket antigo não conta mais. */
+  /** Bytes recebidos e ainda não lidos (o que chegou junto com a última resposta). */
+  pendente(): number {
+    return this.buffer.length;
+  }
+
+  /** Para a troca por TLS: o que chegar no socket antigo não conta mais (e o que sobrou é jogado fora). */
   soltar(): void {
+    this.buffer = Buffer.alloc(0);
     this.socket.removeAllListeners('data');
     this.socket.removeAllListeners('end');
     this.socket.removeAllListeners('close');
@@ -254,16 +280,23 @@ export async function conversarSmtp(
     const leitor = new Leitor(socket);
 
     const ler = async (): Promise<string> => {
-      const espera = sobra() * 1000;
       let dados = '';
+      let linhas = 0;
       for (;;) {
-        const l = await leitor.linha(espera);
+        // O prazo total vale a cada linha (carga1-03): um servidor que pinga "220-" não segura a conversa.
+        const l = await leitor.linha(sobra() * 1000);
         if (l === 'tempo') throw new Falha(`TIMEOUT:${M.servidorNaoRespondeu(tempoLimite)}`);
+        if (leitor.excesso) throw new Falha(`RESPOSTA:${M.respostaGrandeDemais}`);
         if (l === null) break;
         const texto = l.toString('latin1');
         dados += texto;
+        linhas++;
         dizer(`S: ${Buffer.from(texto, 'latin1').toString('utf8')}`);
         if (texto.length > 3 && texto[3] === ' ') break;
+        // carga1-02: continuação sem fim (ou bytes sem quebra de linha) não esgota a memória.
+        if (linhas >= TETO_LINHAS_DA_RESPOSTA || dados.length >= TETO_BYTES_DA_RESPOSTA) {
+          throw new Falha(`RESPOSTA:${M.respostaGrandeDemais}`);
+        }
       }
       return Buffer.from(dados, 'latin1').toString('utf8');
     };
@@ -305,7 +338,14 @@ export async function conversarSmtp(
       }
     };
 
-    const saudacao = await ler();
+    let saudacao: string;
+    try {
+      saudacao = await ler();
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (msg.startsWith('RESPOSTA:')) throw erro('SAUDACAO', msg.slice(9));
+      throw e;
+    }
     if (inteiroPhp(saudacao.slice(0, 3)) !== 220)
       throw erro('SAUDACAO', M.saudacaoInesperada(trimPhp(saudacao)));
     t = marcar('saudacao', t);
@@ -315,12 +355,18 @@ export async function conversarSmtp(
 
     if (enc === 'tls') {
       await tentar('STARTTLS', [220], R.starttls, 'STARTTLS');
+      // seg1-05: o que veio em claro junto com o 220 não pode virar resposta "do canal cifrado"
+      // (quem está no caminho escolheria o AUTH ou responderia pela conversa inteira).
+      if (leitor.pendente() > 0) throw erro('TLS', M.tlsFalhou(M.dadosEmClaroNoStarttls));
       leitor.soltar();
       const simples = socket;
       try {
         socket = await new Promise<TLSSocket>((ok, falha) => {
           const s = conectarTls({
             socket: simples,
+            // seg1-04: a identidade do certificado é conferida contra o host configurado — sem
+            // `host`, um IP (que não vai no SNI) era conferido contra "localhost".
+            host,
             rejectUnauthorized: true,
             ...(isIP(host) === 0 ? { servername: host } : {}),
             ...(o.ca ? { ca: o.ca } : {}),

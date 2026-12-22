@@ -143,8 +143,11 @@ export async function processarFila(
   );
   if (reservadas < 1) return r;
 
+  // Só o id e as tentativas do lote (carga1-01): o corpo de cada mensagem é lido na hora de
+  // enviá-la — um comunicado com imagem colada tem ~1 MB por destinatário, e o lote de 300 inteiro
+  // na memória passava do heap da unit (256 MB).
   const linhas = await db
-    .select({ id: q.id, para: q.toEmail, assunto: q.subject, html: q.bodyHtml, tentativas: q.attempts })
+    .select({ id: q.id, tentativas: q.attempts })
     .from(q)
     .where(eq(q.reservedBy, bilhete))
     .orderBy(q.id);
@@ -165,8 +168,14 @@ export async function processarFila(
          WHERE id = ${linha.id} AND reserved_by = ${bilhete} AND status = 'pending'`),
     );
     if (minha < 1) continue;
+    const [mensagem] = await db
+      .select({ para: q.toEmail, assunto: q.subject, html: q.bodyHtml })
+      .from(q)
+      .where(and(eq(q.id, linha.id), eq(q.reservedBy, bilheteLinha)))
+      .limit(1);
+    if (!mensagem) continue;
 
-    const envio = await enviarEmail(db, config, linha.para, linha.assunto, linha.html, {
+    const envio = await enviarEmail(db, config, mensagem.para, mensagem.assunto, mensagem.html, {
       efetiva,
       contextoCasca,
       ...(opcoes.log ? { log: opcoes.log } : {}),

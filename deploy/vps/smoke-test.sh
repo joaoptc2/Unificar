@@ -37,11 +37,13 @@
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
 #    --tarefas          As rotinas NESTA máquina (precisa de root): o
 #                       executor único (unificar-executor estado: nunca as
-#                       rotinas nos dois lados), a unit modelo e um timer por
-#                       tarefa do Node instalados e válidos, e — com
-#                       cron.executor = node — o registro da última execução
-#                       de cada tarefa sem falha e o comprovante do backup do
-#                       dia. Só nomes, estados e contagens na saída.
+#                       rotinas nos dois lados, nem em nenhum), a unit modelo
+#                       e um timer por tarefa do Node instalados e válidos, e
+#                       — com cron.executor = node — o registro da última
+#                       execução de cada tarefa sem falha E recente (fila-email
+#                       há até 15 min, limpeza há até 26 h) e o comprovante do
+#                       backup do dia. Só nomes, estados e contagens na saída.
+#                       Sem url-base ("smoke-test.sh --tarefas"), só isso.
 #
 #  Sai com 0 se tudo passou e 1 se qualquer conferência falhou.
 #
@@ -72,7 +74,7 @@ TAREFAS=0
 BASE=""
 
 uso() {
-    sed -n '4,44p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,48p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -91,9 +93,16 @@ while [[ $# -gt 0 ]]; do
         *) BASE=$1; shift ;;
     esac
 done
-[[ -n $BASE ]] || uso
-BASE=${BASE%/}
-[[ $BASE =~ ^https?://[^/]+ ]] || { echo "url-base inválida: $BASE" >&2; exit 2; }
+# Só --tarefas, sem url-base: só a seção 8 (as rotinas desta máquina), sem
+# falar com o site — para o monitoramento conferir o frescor das tarefas.
+SO_TAREFAS=0
+if [[ -z $BASE ]]; then
+    [[ $TAREFAS -eq 1 && -z $RAIZ && -z $LOG_ACESSO && $APP -eq 0 && -z $APP_PORTA ]] || uso
+    SO_TAREFAS=1
+else
+    BASE=${BASE%/}
+    [[ $BASE =~ ^https?://[^/]+ ]] || { echo "url-base inválida: $BASE" >&2; exit 2; }
+fi
 
 ESQUEMA=${BASE%%://*}
 HOSTPORTA=${BASE#*://}; HOSTPORTA=${HOSTPORTA%%/*}
@@ -180,6 +189,115 @@ negado() {
         *) falha "$caminho → HTTP $COD (esperado 403 ou 404)" ;;
     esac
 }
+
+# ---------------------------------------------------------------------------
+# prazo_da_tarefa NOME — minutos sem uma execução "ok" que ainda contam como
+# em dia (carga1-05): mais ou menos o dobro do intervalo da agenda, com a
+# folga do RandomizedDelaySec e de uma rodada longa. fila-email (a cada 5
+# min): 15; limpeza (diária, 04:20): 26 h. Tarefa nova sem prazo aqui: a
+# diária.
+prazo_da_tarefa() {
+    case $1 in
+        fila-email) printf '15' ;;
+        *) printf '1560' ;;
+    esac
+}
+
+# conferir_tarefas — a seção 8 (--tarefas): executor único, units das
+# tarefas e, com cron.executor = node, o registro (situação e frescor) de
+# cada uma e o comprovante do backup do dia. Sem url-base, só ela roda.
+conferir_tarefas() {
+    titulo "8. Rotinas: executor único e tarefas agendadas do Node"
+    ENV_ARQ=${UNIFICAR_ENV:-/etc/unificar/unificar.env}
+    EXECUTOR=${UNIFICAR_EXECUTOR:-/usr/local/sbin/unificar-executor}
+    UNITS=${UNIFICAR_SYSTEMD_DIR:-/etc/systemd/system}
+    # Só as chaves que interessam, sem executar o arquivo (é do root, 600).
+    valor_do_env() { sed -n "s/^$1=//p" "$ENV_ARQ" 2>/dev/null | tail -1 | tr -d "\"'"; }
+    DB_T=$(valor_do_env DB_NOME); DB_T=${DB_T:-portal_unificado}
+    COMPROVANTE_T=$(valor_do_env BACKUP_COMPROVANTE)
+    COMPROVANTE_T=${COMPROVANTE_T:-/var/lib/unificar/backup-comprovante/ultimo.json}
+    if [[ -x $EXECUTOR ]] && "$EXECUTOR" estado >"$TMP/executor" 2>&1; then
+        ok "executor único: $(grep -o 'executor único: o [A-Za-z]*' "$TMP/executor" | head -1 | cut -d: -f2 | sed 's/^ //')"
+    else
+        falha "executor: $(grep -E 'PERIGO|ERRO' "$TMP/executor" 2>/dev/null | head -1 || echo "não consegui rodar $EXECUTOR estado")"
+    fi
+    if [[ ! $DB_T =~ ^[A-Za-z0-9_]{1,64}$ ]]; then
+        falha "DB_NOME inválido em $ENV_ARQ"
+    fi
+    # A regra de leitura do cron.executor é a do Node e do unificar-executor
+    # (seg1-08; executor_normalizado em lib/comum.sh): sem espaço ASCII
+    # nenhum, minúsculas. --raw: o valor cru, sem o escape do -B.
+    if exe_t=$(mariadb -N -B --raw --default-character-set=utf8mb4 "$DB_T" -e "SELECT setting_value FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null); then
+        exe_t=$(LC_ALL=C tr -d ' \t\n\r\v\f' <<<"$exe_t" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    else
+        falha "não consegui ler cron.executor em $DB_T (banco fora do ar?)"
+        exe_t='?'
+    fi
+    tarefas_t=()
+    for f in "$UNITS"/unificar-tarefa@*.timer; do
+        [[ -e $f ]] || continue
+        t=${f##*/unificar-tarefa@}
+        tarefas_t+=("${t%.timer}")
+    done
+    if [[ -f $UNITS/unificar-tarefa@.service && ${#tarefas_t[@]} -gt 0 ]]; then
+        ok "unit modelo e ${#tarefas_t[@]} timer(s) das tarefas instalados: ${tarefas_t[*]}"
+        if command -v systemd-analyze >/dev/null && SYSTEMD_UNIT_PATH="$UNITS:" systemd-analyze verify "$UNITS"/unificar-tarefa@*.timer >"$TMP/verify" 2>&1 && [[ ! -s $TMP/verify ]]; then
+            ok "systemd-analyze verify das tarefas sem aviso"
+        else
+            falha "systemd-analyze verify das tarefas: $(head -c 200 "$TMP/verify" 2>/dev/null | tr '\n' ' ')"
+        fi
+    else
+        falha "unit modelo ou timers das tarefas ausentes em $UNITS (sudo provisionar.sh --somente webapp)"
+    fi
+    if [[ $exe_t == node ]]; then
+        for t in "${tarefas_t[@]}"; do
+            reg=$(mariadb -N -B "$DB_T" -e "SELECT CONCAT_WS('|', JSON_VALUE(setting_value, '$.situacao'), JSON_VALUE(setting_value, '$.fim')) FROM settings WHERE setting_key = 'tarefas.$t.ultima_execucao'" 2>/dev/null || true)
+            sit=${reg%%|*}
+            fim_reg=""; [[ $reg == *'|'* ]] && fim_reg=${reg#*|}
+            case $sit in
+                ok)
+                    # Frescor (carga1-05): um registro "ok" de dias atrás não
+                    # prova que a tarefa roda. O "fim" é a hora de São Paulo.
+                    prazo_t=$(prazo_da_tarefa "$t")
+                    if ! fim_s=$(TZ=America/Sao_Paulo date -d "$fim_reg" +%s 2>/dev/null); then
+                        falha "tarefa $t: registro sem a hora do fim"
+                    elif idade_t=$((($(date +%s) - fim_s) / 60)); [[ $idade_t -gt $prazo_t ]]; then
+                        falha "tarefa $t: última execução ok, mas há $idade_t min (prazo $prazo_t min): o timer parou? (systemctl list-timers 'unificar-tarefa@*')"
+                    else
+                        ok "tarefa $t: última execução ok, há $idade_t min (prazo $prazo_t)"
+                    fi
+                    ;;
+                recusada) falha "tarefa $t: última execução RECUSADA (limpeza sem o comprovante do backup do dia?)" ;;
+                falha) falha "tarefa $t: última execução FALHOU (journalctl -u unificar-tarefa@$t)" ;;
+                *) falha "tarefa $t: nenhuma execução registrada (rode à mão: systemctl start unificar-tarefa@$t)" ;;
+            esac
+        done
+        fim_t=$(sed -n 's/.*"fim":"\([0-9-]\{10\}\) .*/\1/p' "$COMPROVANTE_T" 2>/dev/null || true)
+        if [[ -n $fim_t && $fim_t == "$(TZ=America/Sao_Paulo date +%F)" ]]; then
+            ok "comprovante do backup do dia: $fim_t"
+        else
+            falha "comprovante do backup do dia ausente ou antigo (${fim_t:-nenhum}) em $COMPROVANTE_T: a limpeza de hoje é recusada"
+        fi
+    else
+        ok "cron.executor = ${exe_t:-ausente (php)}: as rotinas são do cron.php; o registro das tarefas do Node não se aplica"
+    fi
+}
+
+resumo() {
+    local onde=${BASE:-esta máquina (só --tarefas)}
+    printf '\n'
+    if [[ $FALHAS -eq 0 ]]; then
+        printf '\033[32mTUDO CERTO\033[0m: %d conferências passaram em %s\n' "$TOTAL" "$onde"
+        exit 0
+    fi
+    printf '\033[31m%d de %d conferências FALHARAM\033[0m em %s\n' "$FALHAS" "$TOTAL" "$onde"
+    exit 1
+}
+
+if [[ $SO_TAREFAS -eq 1 ]]; then
+    conferir_tarefas
+    resumo
+fi
 
 # ---------------------------------------------------------------------------
 titulo "1. O portal responde ($BASE)"
@@ -674,66 +792,8 @@ if [[ $APP -eq 1 ]]; then
 fi
 
 if [[ $TAREFAS -eq 1 ]]; then
-    titulo "8. Rotinas: executor único e tarefas agendadas do Node"
-    ENV_ARQ=${UNIFICAR_ENV:-/etc/unificar/unificar.env}
-    EXECUTOR=${UNIFICAR_EXECUTOR:-/usr/local/sbin/unificar-executor}
-    UNITS=${UNIFICAR_SYSTEMD_DIR:-/etc/systemd/system}
-    # Só as chaves que interessam, sem executar o arquivo (é do root, 600).
-    valor_do_env() { sed -n "s/^$1=//p" "$ENV_ARQ" 2>/dev/null | tail -1 | tr -d "\"'"; }
-    DB_T=$(valor_do_env DB_NOME); DB_T=${DB_T:-portal_unificado}
-    COMPROVANTE_T=$(valor_do_env BACKUP_COMPROVANTE)
-    COMPROVANTE_T=${COMPROVANTE_T:-/var/lib/unificar/backup-comprovante/ultimo.json}
-    if [[ -x $EXECUTOR ]] && "$EXECUTOR" estado >"$TMP/executor" 2>&1; then
-        ok "executor único: $(grep -o 'executor único: o [A-Za-z]*' "$TMP/executor" | head -1 | cut -d: -f2 | sed 's/^ //')"
-    else
-        falha "executor: $(grep -E 'PERIGO|ERRO' "$TMP/executor" 2>/dev/null | head -1 || echo "não consegui rodar $EXECUTOR estado")"
-    fi
-    if [[ ! $DB_T =~ ^[A-Za-z0-9_]{1,64}$ ]]; then
-        falha "DB_NOME inválido em $ENV_ARQ"
-    fi
-    exe_t=$(mariadb -N -B "$DB_T" -e "SELECT LOWER(TRIM(setting_value)) FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null || true)
-    tarefas_t=()
-    for f in "$UNITS"/unificar-tarefa@*.timer; do
-        [[ -e $f ]] || continue
-        t=${f##*/unificar-tarefa@}
-        tarefas_t+=("${t%.timer}")
-    done
-    if [[ -f $UNITS/unificar-tarefa@.service && ${#tarefas_t[@]} -gt 0 ]]; then
-        ok "unit modelo e ${#tarefas_t[@]} timer(s) das tarefas instalados: ${tarefas_t[*]}"
-        if command -v systemd-analyze >/dev/null && SYSTEMD_UNIT_PATH="$UNITS:" systemd-analyze verify "$UNITS"/unificar-tarefa@*.timer >"$TMP/verify" 2>&1 && [[ ! -s $TMP/verify ]]; then
-            ok "systemd-analyze verify das tarefas sem aviso"
-        else
-            falha "systemd-analyze verify das tarefas: $(head -c 200 "$TMP/verify" 2>/dev/null | tr '\n' ' ')"
-        fi
-    else
-        falha "unit modelo ou timers das tarefas ausentes em $UNITS (sudo provisionar.sh --somente webapp)"
-    fi
-    if [[ $exe_t == node ]]; then
-        for t in "${tarefas_t[@]}"; do
-            sit=$(mariadb -N -B "$DB_T" -e "SELECT JSON_VALUE(setting_value, '$.situacao') FROM settings WHERE setting_key = 'tarefas.$t.ultima_execucao'" 2>/dev/null || true)
-            case $sit in
-                ok) ok "tarefa $t: última execução ok" ;;
-                recusada) falha "tarefa $t: última execução RECUSADA (limpeza sem o comprovante do backup do dia?)" ;;
-                falha) falha "tarefa $t: última execução FALHOU (journalctl -u unificar-tarefa@$t)" ;;
-                *) falha "tarefa $t: nenhuma execução registrada (rode à mão: systemctl start unificar-tarefa@$t)" ;;
-            esac
-        done
-        fim_t=$(sed -n 's/.*"fim":"\([0-9-]\{10\}\) .*/\1/p' "$COMPROVANTE_T" 2>/dev/null || true)
-        if [[ -n $fim_t && $fim_t == "$(TZ=America/Sao_Paulo date +%F)" ]]; then
-            ok "comprovante do backup do dia: $fim_t"
-        else
-            falha "comprovante do backup do dia ausente ou antigo (${fim_t:-nenhum}) em $COMPROVANTE_T: a limpeza de hoje é recusada"
-        fi
-    else
-        ok "cron.executor = ${exe_t:-ausente (php)}: as rotinas são do cron.php; o registro das tarefas do Node não se aplica"
-    fi
+    conferir_tarefas
 fi
 
 # ---------------------------------------------------------------------------
-printf '\n'
-if [[ $FALHAS -eq 0 ]]; then
-    printf '\033[32mTUDO CERTO\033[0m: %d conferências passaram em %s\n' "$TOTAL" "$BASE"
-    exit 0
-fi
-printf '\033[31m%d de %d conferências FALHARAM\033[0m em %s\n' "$FALHAS" "$TOTAL" "$BASE"
-exit 1
+resumo

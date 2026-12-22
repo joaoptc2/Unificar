@@ -10,7 +10,10 @@
  *    traduzido, só para rota interna, ou nulo (XN1, XN5).
  *  - Marcar todas é POST com CSRF (XN2); nada aqui audita (NC38) nem loga
  *    título, mensagem ou link.
+ *  - As do canal de denúncias saem com id opaco e hora cheia (XN21); abrir e
+ *    marcar aceitam o id opaco (negativo) e nunca o do banco de uma do canal.
  */
+import { createHmac } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { ErroApi, Nucleo, inteiroPhp } from '@unificar/shared';
 import { autenticado } from '../contextos/autenticado';
@@ -37,6 +40,11 @@ export const rotasDeNotificacoes: FastifyPluginAsyncZod<{ modulos: readonly Modu
   const { config } = app.deps;
   const traduzir = (link: string | null): string | null =>
     destinoDoLink(link, { appUrl: config.APP_URL, basePath: config.BASE_PATH, modulos })?.caminho ?? null;
+  // XN21: o id opaco das do canal é um HMAC com uma chave derivada do segredo da sessão.
+  const segredo = createHmac('sha256', config.SESSION_SECRET)
+    .update('notificacoes:id-opaco-do-canal')
+    .digest('hex');
+  const tela = { traduzir, segredo };
   const naoEncontrada = { erro: NAO_ENCONTRADO_API.erro, mensagem: NAO_ENCONTRADO_API.mensagem };
 
   // NC5: feed do sino — `desde` lido com (int) e max(0), como o since do PHP.
@@ -48,7 +56,7 @@ export const rotasDeNotificacoes: FastifyPluginAsyncZod<{ modulos: readonly Modu
     },
     async (req) => {
       const desde = Math.max(0, inteiroPhp(req.query.desde));
-      return feed(db, autenticado(req).usuario.id, desde, traduzir);
+      return feed(db, autenticado(req).usuario.id, desde, tela);
     },
   );
 
@@ -67,8 +75,9 @@ export const rotasDeNotificacoes: FastifyPluginAsyncZod<{ modulos: readonly Modu
     '/',
     { config: { perm: QUALQUER_USUARIO }, schema: { response: { 200: N.ListaNotificacoesGeral } } },
     async (req) => {
-      const linhas = await ultimas(db, autenticado(req).usuario.id, N.ULTIMAS_DA_TELA_GERAL);
-      return { itens: linhas.map((l) => itemParaTela(l, traduzir)) };
+      const usuario = autenticado(req).usuario.id;
+      const linhas = await ultimas(db, usuario, N.ULTIMAS_DA_TELA_GERAL);
+      return { itens: linhas.map((l) => itemParaTela(l, usuario, tela)) };
     },
   );
 
@@ -81,7 +90,7 @@ export const rotasDeNotificacoes: FastifyPluginAsyncZod<{ modulos: readonly Modu
     },
     async (req, reply) => {
       const usuario = autenticado(req).usuario.id;
-      const aberta = await abrir(db, usuario, req.params.id);
+      const aberta = await abrir(db, usuario, req.params.id, segredo);
       if (!aberta) return reply.code(404).send(naoEncontrada);
       return { destino: traduzir(aberta.link), naoLidas: await contarNaoLidas(db, usuario) };
     },
@@ -96,7 +105,8 @@ export const rotasDeNotificacoes: FastifyPluginAsyncZod<{ modulos: readonly Modu
     },
     async (req, reply) => {
       const usuario = autenticado(req).usuario.id;
-      if (!(await marcarLida(db, usuario, req.params.id))) return reply.code(404).send(naoEncontrada);
+      if (!(await marcarLida(db, usuario, req.params.id, segredo)))
+        return reply.code(404).send(naoEncontrada);
       return { naoLidas: await contarNaoLidas(db, usuario) };
     },
   );

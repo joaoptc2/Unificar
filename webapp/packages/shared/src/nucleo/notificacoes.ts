@@ -6,7 +6,7 @@
  */
 import { z } from 'zod';
 import { inteiroPhp } from '../intranet/comum';
-import { DataHoraIso, IdLongo, type DataHoraBanco } from './comum';
+import { DataHoraIso, type DataHoraBanco } from './comum';
 
 /** Tamanhos das colunas de notifications (NC1); o `notificar` confere antes de gravar (XN17). */
 export const LIMITES_NOTIFICACAO = {
@@ -127,12 +127,26 @@ export function esperaDoPoller(baseMs: number, falhas: number): number {
 }
 
 /**
+ * O id de uma notificação como a tela recebe e devolve (abrir, marcar): o do
+ * banco (positivo) ou, nas do canal de denúncias, um id opaco negativo (XN21)
+ * — o do banco, AUTO_INCREMENT global, diria entre quais notificações comuns
+ * ela foi gravada.
+ */
+export const IdNotificacaoDaTela = z
+  .number()
+  .int()
+  .min(-Number.MAX_SAFE_INTEGER)
+  .max(Number.MAX_SAFE_INTEGER)
+  .refine((v) => v !== 0);
+
+/**
  * Uma notificação como a tela recebe (o publicRow do PHP, NC5): só os campos
  * que a tela usa; nulos viram ''. O link cru gravado não sai do servidor:
- * vai o destino traduzido, ou nulo quando não há rota interna (XN5).
+ * vai o destino traduzido, ou nulo quando não há rota interna (XN5). A do
+ * canal vem com o id opaco e a hora cheia (XN21).
  */
 export const ItemNotificacao = z.object({
-  id: IdLongo,
+  id: IdNotificacaoDaTela,
   titulo: z.string(),
   mensagem: z.string(),
   modulo: z.string(),
@@ -166,7 +180,7 @@ export const FeedNotificacoes = z.object({
   ultimoId: z.number().int().nonnegative(),
   itens: z.array(ItemNotificacao).max(ULTIMAS_DO_SINO),
   novas: z.array(ItemNotificacao).max(ULTIMAS_DO_SINO),
-  semAviso: z.array(IdLongo).max(ULTIMAS_DO_SINO),
+  semAviso: z.array(IdNotificacaoDaTela).max(ULTIMAS_DO_SINO),
   intervalos: z.object({
     ativo: z.number().int().min(2).max(120),
     oculto: z.number().int().min(10).max(600),
@@ -197,8 +211,8 @@ export const AberturaNotificacao = z.object({
 });
 export type AberturaNotificacao = z.infer<typeof AberturaNotificacao>;
 
-/** :id de uma notificação (BIGINT; o PHP lê com (int)). */
+/** :id de uma notificação (BIGINT; o PHP lê com (int)) ou o id opaco de uma do canal (XN21). */
 export const ParamIdNotificacao = z.object({
-  id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  id: z.coerce.number().pipe(IdNotificacaoDaTela),
 });
 export type ParamIdNotificacao = z.infer<typeof ParamIdNotificacao>;

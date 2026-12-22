@@ -19,7 +19,7 @@
  * comissão (etapa 6) a pede, explicitamente.
  */
 import { lstat, realpath } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { Config } from '../../config';
 import type { PerfilArquivo } from './perfis';
 
@@ -117,6 +117,11 @@ async function dentroDaRaiz(raiz: string, relativo: string): Promise<string | nu
   }
 }
 
+/** A primeira pasta do caminho real abaixo da raiz real ('complaints', 'documents'...). */
+async function primeiroSegmento(raiz: string, real: string): Promise<string> {
+  return relative(await realpath(raiz), real).split(sep)[0] ?? '';
+}
+
 /**
  * O arquivo de um token gravado, como o PHP do perfil o acharia (NC54 para o
  * RH: storage/uploads/... procura na raiz privada e depois na pública —
@@ -152,11 +157,17 @@ export async function caminhoDoToken(
       }
       resto = resto.replace(/^\/+/, '');
       if (resto === '') return null;
+      // O RH grava <sub saneada>/<nome>: segmento "." ou vazio é token fora do formato (seg1-03).
+      if (resto.split('/').some((s) => s === '' || s === '.')) return null;
       if (!opcoes.permitirDenuncias && resto.split('/')[0] === SUBPASTA_DENUNCIAS) return null;
       for (const raiz of raizesRh) {
         if (!raiz) continue;
         const achado = await dentroDaRaiz(raiz, resto);
-        if (achado) return achado;
+        if (!achado) continue;
+        // A guarda vale sobre o caminho resolvido: um link simbólico dentro da raiz não leva ao canal.
+        if (!opcoes.permitirDenuncias && (await primeiroSegmento(raiz, achado)) === SUBPASTA_DENUNCIAS)
+          return null;
+        return achado;
       }
       return null;
     }

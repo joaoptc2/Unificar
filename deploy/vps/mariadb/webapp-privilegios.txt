@@ -58,28 +58,44 @@ modules                   SELECT                         drizzle
 # por outra fora dela.
 settings                  SELECT                         drizzle
 unificar_webapp_configuracoes INSERT(setting_key,setting_value),UPDATE(setting_key,setting_value) visao
-# Auditoria (etapa 1 da migração total): acrescenta (nucleo/auditoria.ts,
-# INSERT do Drizzle com todas as colunas); a tela do administrador global
-# (rotas/auditoria.ts) lê as colunas da lista e o IP de uma linha só pelo
-# "Mostrar IP", que também audita — NUNCA `details` (o JSON da ação, que o
-# Node não mostra); a limpeza apaga o que passou do prazo (365 dias, piso 90).
-audit_log                 SELECT(id,user_id,module,action,entity,entity_id,ip_address,created_at),INSERT,DELETE drizzle
+# Auditoria (etapa 1 da migração total): acrescenta (nucleo/auditoria.ts) —
+# por COLUNA, sem id e sem created_at: o banco numera e põe a hora, e quem
+# tivesse SQL no Node não grava uma linha com a data que quiser (seg1-06); a
+# tela do administrador global (rotas/auditoria.ts) lê as colunas da lista e
+# o IP de uma linha só pelo "Mostrar IP", que também audita — NUNCA
+# `details` (o JSON da ação, que o Node não mostra). Nenhum UPDATE nem
+# DELETE direto: a limpeza apaga o que passou do prazo (365 dias) pela visão
+# unificar_webapp_auditoria_vencida, que só enxerga o que tem mais de 90
+# dias (o piso do alvo; webapp-visoes.sql). Antes, com DELETE direto, a
+# trilha recente podia ser apagada (achado seg1-06).
+audit_log                 SELECT(id,user_id,module,action,entity,entity_id,ip_address,created_at),INSERT(user_id,module,action,entity,entity_id,details,ip_address) drizzle
+unificar_webapp_auditoria_vencida SELECT,DELETE          visao
 # Limite de tentativas: conta, registra e limpa (nucleo/limiteLogin.ts).
 login_attempts            SELECT,INSERT,DELETE           drizzle
 # Notificações: o sino e a tela geral (etapa 1) listam, contam, abrem e
 # marcam como lidas as da própria pessoa; o link gravado (formato antigo,
 # index.php?m=...) é lido para ser TRADUZIDO na hora de mostrar (nunca vai
 # cru para a tela); notificar() grava (INSERT do Drizzle, todas as colunas,
-# num INSERT de várias linhas); a tela de Documentos remove; a limpeza apaga
-# as lidas com mais de 90 dias. Nenhum UPDATE além de read_at.
+# num INSERT de várias linhas; o canal de denúncias grava a hora cheia, por
+# isso created_at fica no INSERT); a tela de Documentos remove (por pessoa e
+# documento); a limpeza apaga as lidas com mais de 90 dias. Nenhum UPDATE
+# além de read_at — mas isso NÃO torna a linha imutável: com o DELETE e o
+# INSERT acima, quem tivesse SQL no Node apaga uma notificação e grava outra
+# com o mesmo id (achado seg1-06). Não dá alcance novo: esse mesmo SQL já
+# lê e notifica qualquer pessoa. O DELETE fica direto porque a remoção da
+# tela de Documentos é por pessoa e não cabe numa visão com piso.
 notifications             SELECT(id,user_id,module,type,title,message,link,read_at,created_at),INSERT(id,user_id,module,type,title,message,link,read_at,created_at),UPDATE(read_at),DELETE drizzle
 # Fila de e-mail (etapa 1, nucleo/email/fila.ts e a tarefa fila-email):
 # enfileira (INSERT do Drizzle, todas as colunas), reserva por bilhete e por
-# linha, envia e marca o resultado, e a limpeza apaga as enviadas e falhadas
-# antigas. O UPDATE só alcança as colunas de estado: destinatário, assunto e
-# corpo de uma mensagem já na fila não são reescritos. to_name, ref_type e
-# ref_id nunca são lidos.
-mail_queue                SELECT(id,to_email,subject,body_html,module,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(id,to_email,to_name,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at),DELETE drizzle
+# linha, envia e marca o resultado. O UPDATE só alcança as colunas de
+# estado, e não há DELETE direto: a limpeza apaga as enviadas e falhadas
+# antigas pela visão unificar_webapp_fila_vencida (só status sent/failed com
+# mais de 7 dias, o piso do alvo). Assim, destinatário, assunto e corpo de
+# uma mensagem pendente não são reescritos nem por UPDATE nem por DELETE e
+# INSERT com o mesmo id (achado seg1-06: antes o DELETE direto permitia).
+# to_name, ref_type e ref_id nunca são lidos.
+mail_queue                SELECT(id,to_email,subject,body_html,module,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(id,to_email,to_name,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at) drizzle
+unificar_webapp_fila_vencida SELECT,DELETE               visao
 # Testes de envio e pedidos de redefinição de senha: nesta etapa só a
 # limpeza mexe nelas (apaga pelo created_at; nenhuma outra coluna é lida —
 # os testes guardam IP e a conversa com o servidor, os pedidos o resumo do

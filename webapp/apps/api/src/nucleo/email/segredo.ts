@@ -8,8 +8,14 @@
  *   AES-256-GCM, chave = sha256("mail.secret|" + app.key) em bytes
  *
  * O APP_KEY do Node é o valor exato da app.key do config.php; vazio conta
- * como app.key ausente ("sem-chave", o padrão do Config::get do PHP). Usada
- * em mail.pass, mail.inbox.password e ia.chave.
+ * como app.key AUSENTE ("sem-chave", o padrão do Config::get do PHP, que só
+ * vale quando a chave não existe no config.php). Uma app.key presente e
+ * vazia (ou null) faz o PHP usar sha256("mail.secret|"), que nenhum APP_KEY
+ * reproduz (fid1-04): é config.php editado à mão — o install.php sempre gera
+ * a chave — e o caminho é gerar uma, gravá-la nos dois e cadastrar de novo as
+ * senhas. Em produção a fila recusa o APP_KEY vazio (tarefas/filaEmail.ts);
+ * para um config.php sem app.key, APP_KEY=sem-chave é o equivalente exato.
+ * Usada em mail.pass, mail.inbox.password e ia.chave.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { Nucleo } from '@unificar/shared';

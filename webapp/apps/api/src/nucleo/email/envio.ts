@@ -6,7 +6,10 @@
  * transcrição e o tempo.
  *
  * Divergências: sem servidor configurado é sempre SEM_SERVIDOR (XN7 — o Node
- * não tem a função mail(); `fallback_mail` é lido e ignorado); o log de uma
+ * não tem a função mail(); `fallback_mail` é lido e ignorado: com servidor e
+ * `fallback_mail = '1'`, a falha do SMTP fica com o código real e gasta
+ * tentativa, como no padrão 'auto' do PHP, onde o PHP do VPS cairia no mail()
+ * e reteria tudo como FUNCAO_MAIL — fid1-01); o log de uma
  * falha leva só o código (XN6 — nunca a resposta do servidor, que costuma
  * repetir o endereço do destinatário). Nunca loga destinatário, assunto ou
  * corpo.

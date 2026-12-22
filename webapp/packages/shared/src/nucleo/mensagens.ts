@@ -46,6 +46,10 @@ export const MENSAGENS_NUCLEO = {
   conexaoFalhou: (host: string, porta: number, detalhe: string) =>
     `Conexão com ${host}:${porta} falhou: ${detalhe === '' ? 'sem detalhe' : detalhe}.`,
   conversaEstourou: 'A conversa com o servidor passou do tempo previsto.',
+  /** novo (carga1-02): resposta sem fim (continuação sem a última linha ou bytes sem quebra) */
+  respostaGrandeDemais: 'A resposta do servidor passou do tamanho aceito.',
+  /** novo (seg1-05): o detalhe do tlsFalhou quando sobra texto em claro depois do 220 do STARTTLS */
+  dadosEmClaroNoStarttls: 'o servidor mandou dados em claro junto com a resposta ao STARTTLS',
   servidorNaoRespondeu: (segundos: number) => `O servidor não respondeu em ${segundos}s.`,
   saudacaoInesperada: (resposta: string) => `O servidor não apresentou a saudação esperada: ${resposta}`,
   certificadoInvalido: (detalhe: string) => `O certificado do servidor não pôde ser validado: ${detalhe}`,
@@ -82,6 +86,9 @@ export const MENSAGENS_NUCLEO = {
   executorEhPhp: 'executor é o PHP (cron.executor); nada a fazer',
   /** novo (XN14), mesmo sentido do "já há um cron em andamento" (cron.php:51) */
   tarefaEmAndamento: (nome: string) => `já há uma execução de ${nome} em andamento; esta não faz nada.`,
+  /** novo (fid1-04): em produção a fila não roda sem a chave das senhas guardadas */
+  filaSemAppKey:
+    'fila-email recusada: APP_KEY vazio no webapp.env. Copie o valor exato da app.key do config.php; se o config.php não tem app.key, use APP_KEY=sem-chave; se a app.key do config.php é vazia, gere uma, grave-a nos dois e cadastre de novo as senhas do e-mail',
   /** novo (XN12) */
   limpezaSemBackup: 'limpeza recusada: sem o comprovante do backup do dia; só a simulação foi feita',
   limpezaDesativada: '[core] limpeza: desativada nas configurações',

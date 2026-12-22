@@ -12,8 +12,9 @@
  * contexto SEM RASTRO (canal de denúncias) não a recebe — por construção,
  * não por disciplina.
  */
+import { sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
-import { auditLog, type Db } from '@unificar/db';
+import type { Db } from '@unificar/db';
 
 export interface RegistroAuditoria {
   acao: string;
@@ -47,21 +48,23 @@ export async function registrarAuditoria(
   r: RegistroAuditoria,
   log: FastifyBaseLogger,
 ): Promise<void> {
+  const entidadeId = r.entidadeId === undefined || r.entidadeId === null ? null : String(r.entidadeId);
+  const detalhes =
+    r.detalhes === undefined || r.detalhes === null
+      ? null
+      : typeof r.detalhes === 'string'
+        ? r.detalhes
+        : jsonComoPhp(r.detalhes);
   try {
-    await db.insert(auditLog).values({
-      userId: r.usuarioId,
-      module: r.modulo ?? null,
-      action: r.acao,
-      entity: r.entidade ?? null,
-      entityId: r.entidadeId === undefined || r.entidadeId === null ? null : String(r.entidadeId),
-      details:
-        r.detalhes === undefined || r.detalhes === null
-          ? null
-          : typeof r.detalhes === 'string'
-            ? r.detalhes
-            : jsonComoPhp(r.detalhes),
-      ipAddress: r.ip.slice(0, 45),
-    });
+    // Só as colunas que o Core\Audit::log grava: id e created_at ficam com o
+    // banco (AUTO_INCREMENT e o DEFAULT), e o usuário do banco do Node em
+    // produção só tem INSERT nessas colunas (seg1-06,
+    // deploy/vps/mariadb/webapp-privilegios.txt) — o INSERT do Drizzle cita
+    // todas as colunas da tabela e seria recusado.
+    await db.execute(
+      sql`INSERT INTO audit_log (user_id, module, action, entity, entity_id, details, ip_address)
+          VALUES (${r.usuarioId}, ${r.modulo ?? null}, ${r.acao}, ${r.entidade ?? null}, ${entidadeId}, ${detalhes}, ${r.ip.slice(0, 45)})`,
+    );
   } catch (erro) {
     log.error({ err: erro, acao: r.acao }, 'audit_log falhou');
   }

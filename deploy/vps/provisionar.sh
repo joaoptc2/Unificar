@@ -476,6 +476,8 @@ webapp_conferir_env() {
         0) ok "APP_KEY do webapp.env igual à app.key do config.php (comparadas pelo sha256, sem mostrar)" ;;
         1) lembrar "APP_KEY do webapp.env DIFERENTE da app.key do config.php: as senhas guardadas no banco (SMTP, caixa IMAP) ficam ilegíveis e a fila de e-mail retida. Copie o valor exato (sudoedit $WEBAPP_ENV) e reinicie o unificar-webapp." ;;
         2) lembrar "APP_KEY vazio no webapp.env: copie a app.key do config.php (o valor exato; README, 'Tarefas agendadas do app novo'). Sem ela, a fila de e-mail fica retida." ;;
+        4) lembrar "a app.key do $CONFIG_DIR/config.php existe mas está VAZIA: o PHP cifra as senhas com a chave vazia, que nenhum APP_KEY do Node reproduz (o vazio do Node é 'sem chave'). Gere uma chave (openssl rand -hex 32), grave a MESMA em app.key e no APP_KEY do webapp.env, reinicie o PHP-FPM e o unificar-webapp e recadastre as senhas do e-mail (e da caixa IMAP) na tela." ;;
+        5) lembrar "APP_KEY vazio no webapp.env e a app.key ausente do config.php: a fila-email recusa APP_KEY vazio em produção. Grave APP_KEY=sem-chave (é a chave de exemplo que o PHP usa sem app.key) ou, melhor, gere uma chave e grave a MESMA nos dois, recadastrando as senhas." ;;
         *) lembrar "não consegui ler a app.key de $CONFIG_DIR/config.php para conferir o APP_KEY do webapp.env: confira à mão." ;;
     esac
     [[ $(webapp_valor DB_CONFIGURACOES_PELA_VISAO) == 1 ]] \
@@ -654,18 +656,18 @@ webapp_tarefas() {
         done
         ok "timers das tarefas do Node LIGADOS (TAREFAS_NODE=1): $(timers_das_tarefas | tr '\n' ' ')"
     else
-        for t in $(timers_das_tarefas); do
-            if systemctl is-enabled --quiet "$t" 2>/dev/null || systemctl is-active --quiet "$t" 2>/dev/null; then
-                systemctl disable --now "$t" >/dev/null 2>&1 || true
-                lembrar "timer $t DESLIGADO (TAREFAS_NODE=0: até a virada, quem roda as rotinas é o cron.php)."
-            fi
-        done
-        ok "tarefas do Node instaladas e desligadas (TAREFAS_NODE=0): $(timers_das_tarefas | tr '\n' ' ')"
+        # Até a virada, quem roda as rotinas é o cron.php: os timers ficam
+        # desligados. Depois dela (cron.executor = node), TAREFAS_NODE=0 é
+        # engano de operação: os timers NÃO são desligados (ninguém rodaria
+        # as rotinas) e o aviso diz PERIGO (carga1-05). lib/comum.sh.
+        # shellcheck disable=SC2046  # um nome de timer por palavra
+        executor_desligar_tarefas_do_node "$DB_NOME" "TAREFAS_NODE=0" $(timers_das_tarefas)
+        ok "tarefas do Node instaladas (TAREFAS_NODE=0): $(timers_das_tarefas | tr '\n' ' ')"
     fi
     # Executor único (§8.5): o que está valendo, e o alarme se as rotinas
     # puderem rodar nos dois lados.
     if ! UNIFICAR_ENV=$ENV_ARQ UNIFICAR_LIB=$AQUI/lib/comum.sh "$AQUI/executor.sh" estado; then
-        lembrar "PERIGO: as rotinas podem rodar no PHP e no Node ao mesmo tempo (unificar-executor estado, acima)."
+        lembrar "PERIGO: as rotinas podem rodar nos dois lados (PHP e Node) ou em nenhum (unificar-executor estado, acima)."
     fi
 }
 
@@ -675,11 +677,13 @@ etapa_webapp() {
         local t parou=0
         for t in $(timers_das_tarefas); do
             if systemctl is-enabled --quiet "$t" 2>/dev/null || systemctl is-active --quiet "$t" 2>/dev/null; then
-                systemctl disable --now "$t" >/dev/null 2>&1 || true
-                lembrar "timer $t DESLIGADO (WEBAPP_PUBLICAR=0)."
                 parou=1
             fi
         done
+        # Com cron.executor = node, os timers ficam (PERIGO no aviso): sem
+        # eles, ninguém rodaria as rotinas (carga1-05).
+        # shellcheck disable=SC2046  # um nome de timer por palavra
+        executor_desligar_tarefas_do_node "$DB_NOME" "WEBAPP_PUBLICAR=0" $(timers_das_tarefas)
         if systemctl is-enabled --quiet unificar-webapp.service 2>/dev/null \
             || systemctl is-active --quiet unificar-webapp.service 2>/dev/null; then
             systemctl disable --now unificar-webapp.service >/dev/null 2>&1 || true
@@ -929,22 +933,11 @@ etapa_systemd() {
         || lembrar "systemd-analyze verify reclamou das units (acima)."
     # Executor único (plano §8.5): com settings cron.executor = node, as
     # rotinas são do Node e o timer do cron.php fica desligado — um
-    # provisionamento depois da virada não pode religá-lo.
-    local executor
-    executor=$(mariadb -N -B "$DB_NOME" -e "SELECT LOWER(TRIM(setting_value)) FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null || true)
-    if [[ $executor == node ]]; then
-        if systemctl is-enabled --quiet unificar-cron.timer 2>/dev/null; then
-            systemctl disable --now unificar-cron.timer >/dev/null 2>&1 || true
-            lembrar "unificar-cron.timer DESLIGADO: cron.executor = node (as rotinas são do Node; o retorno é 'unificar-executor php')."
-        else
-            ok "unificar-cron.timer desligado (cron.executor = node)"
-        fi
-    elif [[ -f $RAIZ/cron.php && -f $CONFIG_DIR/config.php ]]; then
-        systemctl enable --now unificar-cron.timer >/dev/null 2>&1
-        ok "unificar-cron.timer ativo ($(systemctl show -P NextElapseUSecRealtime unificar-cron.timer 2>/dev/null || echo '?'))"
-    else
-        lembrar "unificar-cron.timer NÃO ativado: falta o código ou o config.php. Rode esta etapa de novo depois do primeiro deploy."
-    fi
+    # provisionamento depois da virada não pode religá-lo, nem com o banco
+    # fora do ar (a consulta que falha não mexe no timer: carga1-07), nem com
+    # "node" escrito com espaço ou tab (a regra de leitura é a do Node:
+    # seg1-08). lib/comum.sh, executor_ajustar_cron_do_php.
+    executor_ajustar_cron_do_php "$DB_NOME" "$RAIZ" "$CONFIG_DIR"
     if [[ -n $RESTIC_REPOSITORY ]]; then
         systemctl enable --now unificar-backup.timer unificar-restic-check.timer >/dev/null 2>&1
         ok "backup e restic check agendados"
@@ -1014,7 +1007,7 @@ etapa_resumo() {
             "$(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo 'nenhuma publicada')"
         printf '    tarefas:  %s (TAREFAS_NODE=%s; cron.executor = %s)\n' \
             "$(timers_das_tarefas | tr '\n' ' ')" "$TAREFAS_NODE" \
-            "$(mariadb -N -B "$DB_NOME" -e "SELECT setting_value FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null || echo '?')"
+            "$(ler_executor "$DB_NOME" || echo '?')"
     else
         printf '    app novo: desligado (WEBAPP_PUBLICAR=0)\n'
     fi

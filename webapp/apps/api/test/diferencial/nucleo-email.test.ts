@@ -11,17 +11,21 @@
  * Nunca um SMTP real: o servidor falso escuta em 127.0.0.1 e o certificado é
  * gerado na hora (test/apoio/smtpFalso.ts).
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { criarBanco, type Banco } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
 import type { Config } from '../../src/config';
 import { aplicarCasca, contextoDaCasca, normalizarCampoCasca } from '../../src/nucleo/email/casca';
-import { ehEmail, emailValidoPhp, limpar } from '../../src/nucleo/email/enderecos';
+import { ehEmail, emailValidoPhp, limpar, ocultarSegredos } from '../../src/nucleo/email/enderecos';
 import { enviarEmail } from '../../src/nucleo/email/envio';
 import { codificarCabecalho, htmlParaTexto } from '../../src/nucleo/email/mensagem';
 import { cifrarSegredo, revelarSegredo, segredoIlegivel } from '../../src/nucleo/email/segredo';
 import { configDeTeste } from '../apoio/ambiente';
+import { CONFIG_PHP } from '../apoio/servidorPhp';
 import {
   APP_KEY_TESTE,
   apagarSettings,
@@ -43,6 +47,7 @@ import {
 let config: Config;
 let banco: Banco;
 let cert: Certificado | null = null;
+let certSoDeNome: Certificado | null = null;
 
 beforeAll(() => {
   config = configDeTeste({ APP_KEY: APP_KEY_TESTE });
@@ -53,12 +58,14 @@ beforeAll(() => {
     database: config.DB_NAME,
   });
   cert = gerarCertificado();
+  certSoDeNome = gerarCertificado('DNS:localhost');
 });
 
 afterAll(async () => {
   await apagarSettings(banco.db, 'mail.', 'brand.name', 'brand.primary', 'brand.logo', 'org_name');
   await banco.encerrar();
   apagarCertificado(cert);
+  apagarCertificado(certSoDeNome);
 });
 
 // ---------------------------------------------------------------------------
@@ -180,6 +187,46 @@ describe('cifra das senhas compatível com o PHP (NC29)', () => {
       casos.map((c) => Buffer.from(revelarSegredo(c, APP_KEY_TESTE), 'utf8').toString('base64')),
     ).toEqual(revelados);
     expect(casos.map((c) => segredoIlegivel(c, APP_KEY_TESTE))).toEqual(ilegiveis);
+  });
+});
+
+describe('app.key presente e vazia, nula ou ausente no config.php (fid1-04)', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'nucleo-appkey-'));
+  const configCom = (nome: string, linha: string) => {
+    const arquivo = join(pasta, `${nome}.php`);
+    writeFileSync(arquivo, `<?php\n$c = require ${JSON.stringify(CONFIG_PHP)};\n${linha}\nreturn $c;\n`);
+    return arquivo;
+  };
+  afterAll(() => rmSync(pasta, { recursive: true, force: true }));
+
+  const idaEVolta = (config: string, appKey: string) => {
+    const [cifradoPhp] = consultarNucleoPhp<string[]>([{ tipo: 'cifrar', valores: ['senha-ficticia'] }], {
+      config,
+    });
+    const doNode = cifrarSegredo('senha-ficticia', appKey);
+    const [reveladoPhp] = consultarNucleoPhp<string[]>([{ tipo: 'revelar', valores: [doNode] }], { config });
+    return {
+      phpParaNode: revelarSegredo(cifradoPhp![0]!, appKey),
+      nodeParaPhp: Buffer.from(reveladoPhp![0]!, 'base64').toString('utf8'),
+    };
+  };
+
+  it('ausente: o APP_KEY vazio e o "sem-chave" explícito leem e gravam como o PHP', () => {
+    const ausente = configCom('ausente', "unset($c['app']['key']);");
+    expect(idaEVolta(ausente, '')).toEqual({ phpParaNode: 'senha-ficticia', nodeParaPhp: 'senha-ficticia' });
+    expect(idaEVolta(ausente, Nucleo.SEGREDO_EMAIL.chaveAusente)).toEqual({
+      phpParaNode: 'senha-ficticia',
+      nodeParaPhp: 'senha-ficticia',
+    });
+  });
+
+  it('presente e vazia ou nula: nenhum APP_KEY lê (divergência registrada; em produção a fila recusa o vazio)', () => {
+    for (const linha of ["$c['app']['key'] = '';", "$c['app']['key'] = null;"]) {
+      const config = configCom(`vazia-${linha.includes('null') ? 'nula' : 'texto'}`, linha);
+      for (const appKey of ['', Nucleo.SEGREDO_EMAIL.chaveAusente]) {
+        expect(idaEVolta(config, appKey)).toEqual({ phpParaNode: '', nodeParaPhp: '' });
+      }
+    }
   });
 });
 
@@ -425,6 +472,8 @@ interface CasoSmtp {
   semCa?: boolean;
   /** O texto do erro depende da biblioteca TLS (OpenSSL do PHP × Node): compara só o começo. */
   erroPeloComeco?: string;
+  /** O certificado do servidor só com DNS:localhost (o host em IP do seg1-04). */
+  certificadoSoDeNome?: boolean;
 }
 
 const SENHA_SMTP = 'senha-smtp-ficticia';
@@ -490,6 +539,14 @@ function casosSmtp(): CasoSmtp[] {
       erroPeloComeco: 'O certificado do servidor não pôde ser validado: ',
     },
     {
+      // seg1-04: com o host em IP, a identidade é conferida contra o IP (o PHP também recusa).
+      nome: 'STARTTLS com host em IP e certificado só de nome',
+      roteiro: { starttls: true },
+      settings: { ...base, 'mail.encryption': 'tls', 'mail.host': '127.0.0.1' },
+      certificadoSoDeNome: true,
+      erroPeloComeco: 'O certificado do servidor não pôde ser validado: ',
+    },
+    {
       nome: 'MAIL recusado',
       roteiro: { respostas: { MAIL: '553 5.1.8 remetente invalido' } },
       settings: base,
@@ -536,7 +593,8 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
     '<p>Olá, este é um aviso fictício.</p>\n.linha começando com ponto\n<ul><li>um</li></ul><a href="https://exemplo.test/a">link</a>';
 
   async function rodar(caso: CasoSmtp, porta: number): Promise<void> {
-    const servidor = await SmtpFalso.iniciar(caso.roteiro, cert);
+    const certDoCaso = caso.certificadoSoDeNome ? certSoDeNome : cert;
+    const servidor = await SmtpFalso.iniciar(caso.roteiro, certDoCaso);
     try {
       await apagarSettings(banco.db, 'mail.');
       await definirSettings(banco.db, {
@@ -555,7 +613,7 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
         steps: string[];
         transcript: string[];
       }>([{ tipo: 'enviar', para, assunto: ASSUNTO, html: HTML, opcoes: { raw: true } }], {
-        argumentos: caso.semCa ? [] : ['-d', `openssl.cafile=${cert!.caminhoCa}`],
+        argumentos: caso.semCa ? [] : ['-d', `openssl.cafile=${certDoCaso!.caminhoCa}`],
       });
       const comandosPhp = servidor.conexoes.map((c) => [...c]);
       const mensagensPhp = servidor.mensagens.map((m) => ({ ...m, dados: normalizarMensagemSmtp(m.dados) }));
@@ -564,7 +622,7 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
       const n = await enviarEmail(banco.db, config, para, ASSUNTO, HTML, {
         cru: true,
         transcricao: true,
-        ...(caso.semCa ? {} : { ca: cert!.ca }),
+        ...(caso.semCa ? {} : { ca: certDoCaso!.ca }),
       });
       // O QUIT sai sem esperar resposta: dá tempo de ele chegar ao servidor
       // (o processo do PHP já tinha terminado quando os comandos dele foram lidos).
@@ -625,6 +683,116 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
         settings: casosSmtp()[0]!.settings,
       },
       0,
+    );
+  }, 40_000);
+
+  /** O mesmo envio pelo PHP e pelo Node, sem comparar: para os defeitos do PHP que o Node corrige. */
+  async function osDois(roteiro: Roteiro, settings: Record<string, string>) {
+    const servidor = await SmtpFalso.iniciar(roteiro, cert);
+    try {
+      await apagarSettings(banco.db, 'mail.');
+      await definirSettings(banco.db, {
+        ...settings,
+        'mail.port': String(servidor.porta),
+        'mail.pass': cifrarSegredo(SENHA_SMTP, APP_KEY_TESTE),
+      });
+      const [php] = await consultarNucleoPhpAssincrono<{
+        ok: boolean;
+        code: string;
+        error: string;
+        transcript: string[];
+      }>([{ tipo: 'enviar', para: DESTINO, assunto: ASSUNTO, html: HTML, opcoes: { raw: true } }], {
+        argumentos: ['-d', `openssl.cafile=${cert!.caminhoCa}`],
+      });
+      const comandosPhp = servidor.conexoes.map((c) => [...c]);
+      const aceitasPhp = servidor.mensagens.length;
+      servidor.limpar();
+      const node = await enviarEmail(banco.db, config, DESTINO, ASSUNTO, HTML, {
+        cru: true,
+        transcricao: true,
+        ca: cert!.ca,
+      });
+      await new Promise((ok) => setTimeout(ok, 150));
+      return {
+        php: php!,
+        comandosPhp,
+        aceitasPhp,
+        node,
+        comandosNode: servidor.conexoes.map((c) => [...c]),
+        aceitasNode: servidor.mensagens.length,
+      };
+    } finally {
+      await servidor.parar();
+    }
+  }
+
+  const comTls = {
+    ...casosSmtp()[0]!.settings,
+    'mail.host': 'localhost',
+    'mail.encryption': 'tls',
+    'mail.user': 'usuario-smtp',
+  };
+
+  it('seg1-05: texto em claro junto com o 220 do STARTTLS não vira resposta cifrada (o PHP o lê: PDN12)', async () => {
+    // O servidor só anuncia AUTH LOGIN pelo canal cifrado; quem está no caminho injeta "AUTH PLAIN".
+    const injeta = await osDois(
+      {
+        starttls: true,
+        auth: 'LOGIN',
+        respostas: { STARTTLS: '220 pronto\r\n250-INJETADO-EM-CLARO\r\n250 AUTH PLAIN' },
+      },
+      comTls,
+    );
+    expect(injeta.comandosPhp[0]!.some((c) => c.startsWith('AUTH PLAIN'))).toBe(true);
+    expect(injeta.node.ok).toBe(false);
+    expect(injeta.node.codigo).toBe('TLS');
+    expect(injeta.node.erro).toBe(
+      Nucleo.MENSAGENS_NUCLEO.tlsFalhou(Nucleo.MENSAGENS_NUCLEO.dadosEmClaroNoStarttls),
+    );
+    expect(injeta.comandosNode[0]).toEqual(['EHLO teste.example.com', 'STARTTLS']);
+    // A conversa inteira injetada: o PHP dá ok sem o servidor aceitar nada; o Node não.
+    const tudo = await osDois(
+      {
+        starttls: true,
+        auth: 'LOGIN',
+        respostas: {
+          STARTTLS:
+            '220 pronto\r\n250 ehlo-injetado\r\n250 mail-injetado\r\n250 rcpt-injetado\r\n354 data-injetado\r\n250 fim-injetado',
+          DATA: 'derrubar',
+        },
+      },
+      { ...comTls, 'mail.user': '' },
+    );
+    expect(tudo.php.ok).toBe(true);
+    expect(tudo.aceitasPhp).toBe(0);
+    expect(tudo.node.ok).toBe(false);
+    expect(tudo.node.codigo).toBe('TLS');
+    expect(tudo.aceitasNode).toBe(0);
+  }, 40_000);
+
+  it('seg1-07: o token do AUTH PLAIN repetido na recusa não leva a senha ao erro nem à transcrição (o PHP leva: PDN13)', async () => {
+    const r = await osDois(
+      {
+        starttls: true,
+        auth: 'PLAIN',
+        respostas: { 'AUTH PLAIN': '535 5.7.8 Authentication failed for {token}' },
+      },
+      comTls,
+    );
+    const token = Buffer.from(`\0usuario-smtp\0${SENHA_SMTP}`, 'utf8').toString('base64');
+    expect(r.php.code).toBe('AUTENTICACAO');
+    expect(r.php.error).toContain(token);
+    expect(r.node.codigo).toBe('AUTENTICACAO');
+    expect(r.node.erro).toBe(
+      Nucleo.MENSAGENS_NUCLEO.etapaRecusada('autenticação', '535 5.7.8 Authentication failed for ••••••'),
+    );
+    const tudoDoNode = JSON.stringify([r.node.erro, r.node.transcricao]);
+    expect(tudoDoNode).not.toContain(token);
+    expect(tudoDoNode).not.toContain(SENHA_SMTP);
+    // Qualquer palavra que decodificada contenha a senha também sai (outra ordem no token).
+    const outro = Buffer.from(`usuario-smtp\0${SENHA_SMTP}\0`, 'utf8').toString('base64');
+    expect(ocultarSegredos(`535 eco ${outro} fim`, { senha: SENHA_SMTP, usuario: 'usuario-smtp' })).toMatch(
+      /^535 eco (••••••)+ fim$/,
     );
   }, 40_000);
 

@@ -134,3 +134,81 @@ escapar_sql() {
     local s=${1//\\/\\\\}
     printf '%s' "${s//\'/\'\'}"
 }
+
+# ---- Executor único (cron.executor; webapp/docs/migracao-total.md §8.5) ----
+
+# executor_normalizado VALOR — a regra ÚNICA de leitura do cron.executor
+# (achado seg1-08): minúsculas ASCII e sem nenhum espaço ASCII (espaço, tab,
+# quebra de linha, CR, VT, FF), em qualquer posição. É a mesma do Node
+# (Nucleo.executorNormalizado, packages/shared/src/nucleo/tarefas.ts) e a
+# do smoke-test.sh. Antes, o Node aparava com o trim() do JS e rodava as
+# tarefas com "node<tab>", enquanto o TRIM do MariaDB e o `mariadb -B` (que
+# escapa o tab como os dois caracteres "\t") davam "node\t" ao provisionar e
+# ao unificar-executor: os dois lados discordavam sobre quem roda.
+executor_normalizado() {
+    LC_ALL=C tr -d ' \t\n\r\v\f' <<<"$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+
+# ler_executor BANCO — imprime o cron.executor de settings, normalizado
+# (vazio = ausente; o NULL do banco sai "null", que também não é "node").
+# Sai com 1 se a consulta falhar (banco fora do ar, sem a tabela): quem
+# chama NÃO pode tratar a falha como "não é node" e religar o cron.php
+# (achados seg1-08 e carga1-07). --raw: o valor sai cru, sem o escape do -B.
+ler_executor() {
+    local v
+    [[ $1 =~ ^[A-Za-z0-9_]{1,64}$ ]] || return 1
+    v=$(mariadb -N -B --raw --default-character-set=utf8mb4 "$1" -e "SELECT setting_value FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null) || return 1
+    executor_normalizado "$v"
+}
+
+# executor_ajustar_cron_do_php BANCO RAIZ CONFIG_DIR — o unificar-cron.timer
+# do PHP conforme o cron.executor (etapa systemd do provisionar.sh): com
+# "node", desligado (um provisionamento depois da virada não pode religá-lo);
+# com outro valor (ou ausente) e o código e o config.php no lugar, ligado.
+# Se a consulta FALHAR, o timer não é tocado (antes, a falha virava "não é
+# node" e o timer era religado — carga1-07). Usa lembrar() de quem chama.
+executor_ajustar_cron_do_php() {
+    local banco=$1 raiz=$2 config=$3 executor
+    if ! executor=$(ler_executor "$banco"); then
+        lembrar "não consegui ler cron.executor no banco $banco (fora do ar?): o unificar-cron.timer NÃO foi tocado (está: $(systemctl is-enabled unificar-cron.timer 2>/dev/null || echo '?')). Rode a etapa de novo com o banco no ar."
+        return 0
+    fi
+    if [[ $executor == node ]]; then
+        if systemctl is-enabled --quiet unificar-cron.timer 2>/dev/null; then
+            systemctl disable --now unificar-cron.timer >/dev/null 2>&1 || true
+            lembrar "unificar-cron.timer DESLIGADO: cron.executor = node (as rotinas são do Node; o retorno é 'unificar-executor php')."
+        else
+            ok "unificar-cron.timer desligado (cron.executor = node)"
+        fi
+    elif [[ -f $raiz/cron.php && -f $config/config.php ]]; then
+        systemctl enable --now unificar-cron.timer >/dev/null 2>&1
+        ok "unificar-cron.timer ativo ($(systemctl show -P NextElapseUSecRealtime unificar-cron.timer 2>/dev/null || echo '?'))"
+    else
+        lembrar "unificar-cron.timer NÃO ativado: falta o código ou o config.php. Rode esta etapa de novo depois do primeiro deploy."
+    fi
+}
+
+# executor_desligar_tarefas_do_node BANCO MOTIVO TIMER... — desliga os
+# timers das tarefas do Node (TAREFAS_NODE=0 ou WEBAPP_PUBLICAR=0), MAS só
+# se o cron.executor não for "node": depois da virada o cron.php está
+# desligado, e desligar os timers deixaria as rotinas sem ninguém (achado
+# carga1-05). Com "node", ou com a consulta falhando, nada é tocado e o
+# aviso diz por quê. Usa lembrar() de quem chama.
+executor_desligar_tarefas_do_node() {
+    local banco=$1 motivo=$2 exe t
+    shift 2
+    if ! exe=$(ler_executor "$banco"); then
+        lembrar "não consegui ler cron.executor no banco $banco (fora do ar?): os timers das tarefas do Node NÃO foram tocados ($motivo)."
+        return 0
+    fi
+    if [[ $exe == node ]]; then
+        lembrar "PERIGO: $motivo, mas cron.executor = node: desligar os timers das tarefas deixaria as rotinas sem NINGUÉM (o cron.php fica desligado depois da virada). Os timers NÃO foram tocados. Depois da virada, TAREFAS_NODE=1 no unificar.env; para voltar ao PHP, antes 'unificar-executor php --confirmar' (§8.12)."
+        return 0
+    fi
+    for t in "$@"; do
+        if systemctl is-enabled --quiet "$t" 2>/dev/null || systemctl is-active --quiet "$t" 2>/dev/null; then
+            systemctl disable --now "$t" >/dev/null 2>&1 || true
+            lembrar "timer $t DESLIGADO ($motivo; cron.executor = ${exe:-ausente}: quem roda as rotinas é o cron.php)."
+        fi
+    done
+}

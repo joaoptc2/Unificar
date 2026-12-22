@@ -420,19 +420,49 @@ valor_env() {
 
 # webapp_conferir_app_key CONFIG_PHP WEBAPP_ENV PHP_BIN
 #
-# O APP_KEY do webapp.env é a app.key do config.php? Compara o sha256 das
-# duas, sem mostrar nenhuma (nem no terminal, nem num argumento de processo).
-# Devolve 0 = iguais, 1 = diferentes, 2 = APP_KEY vazio, 3 = config.php
-# ilegível ou sem app.key. Com outra chave, as senhas cifradas no banco
+# O APP_KEY do webapp.env cifra as senhas como a app.key do config.php?
+# Compara o sha256 das duas, sem mostrar nenhuma (nem no terminal, nem num
+# argumento de processo). Com outra chave, as senhas cifradas no banco
 # (mail.pass, a caixa IMAP, a IA) viram lixo e a fila fica retida calada.
+# Devolve:
+#   0 = equivalentes (a mesma chave; ou app.key AUSENTE do config.php e
+#       APP_KEY=sem-chave, a chave de exemplo que o PHP usa nesse caso);
+#   1 = diferentes;
+#   2 = APP_KEY vazio, com a app.key preenchida (copiar o valor);
+#   3 = config.php ilegível;
+#   4 = app.key PRESENTE e vazia (ou null) no config.php: o PHP cifra com a
+#       chave vazia, que NENHUM APP_KEY reproduz — o vazio do Node é
+#       "ausente" (achado fid1-04). Gerar uma chave nos dois e recadastrar
+#       as senhas;
+#   5 = APP_KEY vazio e app.key ausente do config.php: equivalem na cifra,
+#       mas a fila-email recusa APP_KEY vazio em produção (fid1-04): gravar
+#       APP_KEY=sem-chave (ou, melhor, gerar uma chave nos dois).
 webapp_conferir_app_key() {
-    local cfg=$1 env=$2 php=$3 do_php do_node
-    [[ -n $(valor_env "$env" APP_KEY) ]] || return 2
+    local cfg=$1 env=$2 php=$3 do_php do_node app_key
     [[ -r $cfg && -x $php ]] || return 3
+    # O Config::get do PHP só cai no padrão ('sem-chave') quando a chave NÃO
+    # existe (array_key_exists); presente e vazia ou null é a chave vazia.
     # shellcheck disable=SC2016  # código PHP, não do shell
-    do_php=$("$php" -r '$c = @include $argv[1]; $k = is_array($c) ? (string)($c["app"]["key"] ?? "") : ""; echo $k === "" ? "" : hash("sha256", $k);' "$cfg" 2>/dev/null) || return 3
-    [[ -n $do_php ]] || return 3
-    do_node=$(valor_env "$env" APP_KEY | sha256sum | cut -d' ' -f1)
+    do_php=$("$php" -r '$c = @include $argv[1];
+        if (!is_array($c)) { echo "ilegivel"; exit; }
+        $a = $c["app"] ?? null;
+        if (!is_array($a) || !array_key_exists("key", $a)) { echo "ausente"; exit; }
+        $k = $a["key"];
+        echo ($k === null || (string)$k === "") ? "vazia" : hash("sha256", (string)$k);' "$cfg" 2>/dev/null) || return 3
+    case $do_php in
+        ilegivel | "") return 3 ;;
+        vazia) return 4 ;;
+    esac
+    app_key=$(valor_env "$env" APP_KEY)
+    if [[ -z $app_key ]]; then
+        [[ $do_php == ausente ]] && return 5
+        return 2
+    fi
+    if [[ $do_php == ausente ]]; then
+        [[ $app_key == sem-chave ]]
+        return
+    fi
+    do_node=$(printf '%s' "$app_key" | sha256sum | cut -d' ' -f1)
     [[ $do_php == "$do_node" ]]
 }
 

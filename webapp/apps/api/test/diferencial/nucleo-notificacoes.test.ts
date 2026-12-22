@@ -53,6 +53,8 @@ afterAll(async () => {
 const traduzir = (link: string | null) =>
   destinoDoLink(link, { appUrl: amb.deps.config.APP_URL, basePath: '/app', modulos: MODULOS })?.caminho ??
   null;
+/** Chave do id opaco das do canal (XN21) nos testes desta camada. */
+const SEGREDO_DO_ID = 'segredo-de-teste-do-id-opaco-do-canal';
 
 /** Notificações de vários módulos e formatos de link (NC16), algumas com o mesmo created_at. */
 async function semear(): Promise<void> {
@@ -190,7 +192,7 @@ describe('notificações: as funções do PHP × as do Node (NC3–NC6)', () => 
     expect((await ultimas(db, usuario, 10)).map((l) => l.id)).toEqual(php!.ultimas10);
     expect(todas.map((l) => l.id)).toEqual(php!.ultimas200);
     for (const [i, desde] of desdes.entries()) {
-      const f = await feed(db, usuario, Math.max(0, desde), traduzir);
+      const f = await feed(db, usuario, Math.max(0, desde), { traduzir, segredo: SEGREDO_DO_ID });
       const p = php!.feeds[i]!;
       expect(f.naoLidas).toBe(p.count);
       expect(f.ultimoId).toBe(p.last_id);
@@ -308,7 +310,7 @@ describe('gravação (NC1, NC15, XN16)', () => {
     )) as unknown as [{ t: string }[]];
     const depois = umaHoraDepois[0][0]!.t;
     expect(await contarNaoLidas(db, usuario, { agora: depois })).toBe(1);
-    const f = await feed(db, usuario, 1, traduzir, { agora: depois });
+    const f = await feed(db, usuario, 1, { traduzir, segredo: SEGREDO_DO_ID }, { agora: depois });
     expect(f.itens).toHaveLength(1);
     expect(f.novas).toHaveLength(0);
     expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'rh', link: doNode[0]!.link! })).toBe(true);

@@ -43,3 +43,27 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
    WHERE setting_key LIKE 'tarefas.%'
       OR setting_key IN ('cleanup.last_run_at', 'cleanup.last_run_count')
   WITH CASCADED CHECK OPTION;
+
+-- ============================================================================
+--  unificar_webapp_auditoria_vencida e unificar_webapp_fila_vencida (achado
+--  seg1-06 da revisão do núcleo): o DELETE da limpeza (nucleo/limpeza.ts)
+--  passa por estas visões, que só enxergam o que já passou do PISO do alvo
+--  (Nucleo.ALVOS_LIMPEZA: auditoria 90 dias; fila, enviadas e falhadas com
+--  mais de 7 dias). Antes, com DELETE direto em audit_log, quem tivesse SQL
+--  no Node apagava a trilha de auditoria recente (inclusive o "Mostrar IP" e
+--  as ações do PHP); com DELETE direto em mail_queue, apagava uma mensagem
+--  pendente e a regravava com o mesmo id e outro destinatário (o UPDATE por
+--  coluna não impedia). O prazo configurado na tela (365 dias, por exemplo)
+--  continua no WHERE da limpeza; a visão só põe o piso. Sem INSERT nem
+--  UPDATE nelas (só SELECT e DELETE, webapp-privilegios.txt).
+-- ============================================================================
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_auditoria_vencida` AS
+  SELECT id, created_at
+    FROM audit_log
+   WHERE created_at < NOW() - INTERVAL 90 DAY;
+
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_fila_vencida` AS
+  SELECT id, status, created_at
+    FROM mail_queue
+   WHERE status IN ('sent', 'failed')
+     AND created_at < NOW() - INTERVAL 7 DAY;

@@ -1219,7 +1219,8 @@ está no banco).
 - Um timer por rotina, com `Persistent=true`; falha aparece no
   `systemctl --failed` e no ping de monitoramento.
 - **Trava dupla:** o systemd não sobrepõe a mesma unit `oneshot`, e cada
-  comando pega `GET_LOCK('unificar:tarefa:<nome>')` no MariaDB.
+  comando pega `GET_LOCK('unificar:tarefa:<nome>:<md5 do banco, 7>')` no
+  MariaDB (o nome leva o banco, como a trava do RH no PHP).
 - **Executor único:** `settings` `cron.executor` = `php` ou `node`; os comandos
   do Node só rodam com `node`. Do lado do PHP, a trava no D é o `ACCOUNT LOCK`
   do usuário do banco do PHP (o `cron.php` não conecta), sem mexer no código

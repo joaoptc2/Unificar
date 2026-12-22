@@ -1190,8 +1190,8 @@ A etapa `webapp` do `provisionar.sh`, na ordem:
 | grupo dos Documentos | `unificar-documentos` (`GRUPO_DOCUMENTOS` do `.env`), com o usuário do PHP e o do Node e mais ninguém (`webapp_grupo_documentos` do `lib/webapp.sh`); se o do PHP acabou de entrar, `systemctl reload php8.4-fpm` (os processos do pool só ganham o grupo quando são criados de novo) |
 | pastas | `/srv/unificar/webapp/*` do deploy; `unificar-permissoes` (grupo do Node em `uploads/layouts`, grupo comum em `uploads/documentos`); `uploads/documentos/hospital_<id>` de cada unidade já em 3770 (`webapp_pastas_unidades`: as de `doc_hospitals` e a `default_hospital_id`) |
 | unit | `unificar-webapp.service` + `systemd-analyze verify`; sobe se já houver versão publicada e espera o `/healthz` |
-| `webapp.env` × `config.php` | `APP_KEY` igual à `app.key` (comparadas pelo sha256, sem mostrar); as chaves das tarefas presentes — o arquivo nunca é reescrito, então o que falta vira lembrete para acrescentar à mão |
-| tarefas | `unificar-tarefa@.service`, um timer por tarefa, os complementos, `unificar-tarefa-falhou` e `unificar-executor`; `systemd-analyze verify`; toda tarefa do `dist/tarefas.js --listar` publicado tem timer; timers **desligados** com `TAREFAS_NODE=0` (o padrão); o `unificar-executor estado` no fim (PERIGO se as rotinas puderem rodar nos dois lados) |
+| `webapp.env` × `config.php` | `APP_KEY` igual à `app.key` (comparadas pelo sha256, sem mostrar), com lembrete próprio para a `app.key` presente e **vazia** no `config.php` (nenhum `APP_KEY` a reproduz: gerar uma chave nos dois e recadastrar as senhas) e para o `APP_KEY` vazio com a `app.key` ausente (gravar `APP_KEY=sem-chave`; a fila recusa vazio em produção — achado fid1-04); as chaves das tarefas presentes — o arquivo nunca é reescrito, então o que falta vira lembrete para acrescentar à mão |
+| tarefas | `unificar-tarefa@.service`, um timer por tarefa, os complementos, `unificar-tarefa-falhou` e `unificar-executor`; `systemd-analyze verify`; toda tarefa do `dist/tarefas.js --listar` publicado tem timer; timers **desligados** com `TAREFAS_NODE=0` (o padrão) — **menos** com `cron.executor = node`, quando ficam como estão, com PERIGO (desligá-los deixaria as rotinas sem ninguém; carga1-05), e nada é tocado se o banco não responde; o `unificar-executor estado` no fim (PERIGO se as rotinas puderem rodar nos dois lados ou em nenhum) |
 
 ### Fontes verificáveis
 
@@ -1315,9 +1315,11 @@ das tarefas — e, no ensaio, pela unit modelo com o usuário de produção:
 
 | Tabela | O Node pode | Fica de fora |
 |---|---|---|
-| `audit_log` | INSERT; ler as colunas da tela; DELETE (a limpeza) | `details` (o JSON da ação, que a tela não mostra); UPDATE |
-| `notifications` | ler, criar (`notificar`), marcar `read_at`, DELETE | UPDATE de título, mensagem, link, dono |
-| `mail_queue` | enfileirar; ler o que a fila e a tela usam; UPDATE só das colunas de estado (reserva, tentativas, resultado); DELETE (a limpeza) | reescrever destinatário, assunto ou corpo de uma mensagem já na fila; ler `to_name`, `ref_type`, `ref_id` |
+| `audit_log` | INSERT só nas colunas do `Core\Audit::log` (sem `id` e sem `created_at`: o banco numera e põe a hora); ler as colunas da tela | `details` (o JSON da ação, que a tela não mostra); UPDATE; DELETE direto (seg1-06) |
+| visão `unificar_webapp_auditoria_vencida` | SELECT e DELETE (a limpeza) | qualquer linha com menos de 90 dias, o piso do alvo |
+| `notifications` | ler, criar (`notificar`), marcar `read_at`, DELETE (a remoção por pessoa da tela de Documentos e a limpeza) | UPDATE de título, mensagem, link, dono. Não é imutabilidade: com DELETE e INSERT, uma notificação dá lugar a outra com o mesmo id; quem tem esse SQL já notifica qualquer pessoa, então a troca não dá alcance novo (seg1-06) |
+| `mail_queue` | enfileirar; ler o que a fila e a tela usam; UPDATE só das colunas de estado (reserva, tentativas, resultado) | reescrever destinatário, assunto ou corpo de uma mensagem já na fila, nem por UPDATE nem por DELETE e INSERT com o mesmo id (sem DELETE direto, seg1-06); ler `to_name`, `ref_type`, `ref_id` |
+| visão `unificar_webapp_fila_vencida` | SELECT e DELETE (a limpeza) | mensagem pendente; enviada ou falhada com menos de 7 dias, o piso do alvo |
 | `mail_tests`, `password_resets` | ler `created_at` e DELETE (só a limpeza mexe nelas nesta etapa) | toda outra coluna (IP e conversa com o servidor; o resumo do token) |
 | `settings` | SELECT (marca, e-mail, prazos, `cron.executor`) | qualquer gravação direta |
 | visão `unificar_webapp_configuracoes` | INSERT/UPDATE das chaves `tarefas.%` (o registro de cada execução) e `cleanup.last_run_*` (as marcas da limpeza) | toda outra chave, inclusive trocar uma chave da visão por outra de fora (`CHECK OPTION`) |
@@ -1326,6 +1328,13 @@ das tarefas — e, no ensaio, pela unit modelo com o usuário de produção:
 A visão segue o padrão da de contas (abaixo): criada pelo
 `webapp-visoes.sql` antes dos GRANT, `SQL SECURITY DEFINER`, `WITH CASCADED
 CHECK OPTION`; o `webapp.env` liga o uso dela (`DB_CONFIGURACOES_PELA_VISAO=1`).
+A mesma variável faz a limpeza apagar a auditoria e a fila pelas duas visões
+"vencidas" (achado seg1-06 da revisão do núcleo): antes, com DELETE direto
+em `audit_log`, quem tivesse SQL no Node apagava a trilha recente (o "Mostrar
+IP", as ações do PHP); com DELETE direto em `mail_queue`, trocava uma
+mensagem pendente por outra com o mesmo id. As visões só põem o piso; o
+prazo da tela (365 dias para a auditoria, por exemplo) continua no `WHERE`
+da limpeza.
 O MariaDB não tem GRANT por linha: sem a visão, o UPDATE em `settings` daria
 ao Node trocar o `cron.executor`, a configuração do SMTP ou a marca. O
 `INSERT ... ON DUPLICATE KEY UPDATE` do registro pede UPDATE também em
@@ -1512,7 +1521,9 @@ mudam, `TAREFAS_SMTP_REDE` no `unificar.env` fixa as redes dele;
 
 **Três trancas contra a dupla execução** (plano §8.5): o systemd não
 sobrepõe a mesma unit `oneshot`; cada comando pega
-`GET_LOCK('unificar:tarefa:<nome>')` no MariaDB; e só roda com
+`GET_LOCK('unificar:tarefa:<nome>:<7 primeiros do md5 do banco>')` no
+MariaDB (o nome leva o banco: a trava vale para o servidor inteiro, e duas
+instalações no mesmo MariaDB não se bloqueiam; carga1-06); e só roda com
 `cron.executor = node`. Do lado do PHP,
 sem mudar código, a tranca do dia da virada é o **`ACCOUNT LOCK`** do
 usuário do banco do PHP: o `cron.php` não conecta mais, nem por engano, nem
@@ -1533,7 +1544,13 @@ contagens; nada pessoal) pela visão `unificar_webapp_configuracoes`.
 **`webapp.env`** (seção "Serviços do núcleo" do modelo): `APP_KEY` **tem de
 ser igual à `app.key` do `config.php`** — a senha do SMTP gravada pela tela
 é cifrada com ela; o `provisionar.sh` compara as duas pelo sha256, sem
-mostrar. `MAIL_*` só valem para o que a tela não configurou, ou para tudo
+mostrar. Dois casos à parte (achado fid1-04): `app.key` **ausente** do
+`config.php` faz o PHP usar a chave de exemplo `sem-chave`, que o
+`APP_KEY=sem-chave` reproduz (vazio também, mas a fila-email recusa
+`APP_KEY` vazio em produção, com saída 3 e motivo `sem_app_key`); `app.key`
+**presente e vazia** (ou `null`) faz o PHP cifrar com a chave vazia, que
+nenhum `APP_KEY` reproduz — gere uma chave (`openssl rand -hex 32`), grave
+a mesma nos dois e recadastre as senhas na tela. `MAIL_*` só valem para o que a tela não configurou, ou para tudo
 com `MAIL_LOCK=1`. Mais `TAREFAS_FILA_LIMITE`, `DB_CONFIGURACOES_PELA_VISAO=1`,
 `BACKUP_COMPROVANTE`, `LIMPEZA_EXIGE_BACKUP=1`. O `webapp.env` de uma
 instalação anterior **não é reescrito**: o `provisionar.sh` lembra cada chave
@@ -1550,8 +1567,15 @@ sudo unificar-executor destravar-php --confirmar
 ```
 
 O `estado` sai com 1 (e o `provisionar.sh` e o `smoke-test --tarefas`
-mostram PERIGO) se as rotinas puderem rodar nos dois lados. Os outros só
-agem com `--confirmar`:
+mostram PERIGO) se as rotinas puderem rodar nos dois lados ou, com o
+executor `node` e o systemd, em nenhum (nenhum timer de tarefa do Node
+ligado — o certo só na janela da virada, entre o `node --confirmar` e a
+primeira rodada à mão; carga1-05). O `cron.executor` é lido do mesmo jeito
+no Node, no `unificar-executor`, no `provisionar.sh` e no smoke: sem nenhum
+espaço ASCII (espaço, tab, quebra de linha) e em minúsculas — `executor_normalizado`
+do `lib/comum.sh` e `Nucleo.executorNormalizado` (achado seg1-08: antes o
+Node rodava com `node<tab>` e o deploy via `node\t`). Os outros só agem com
+`--confirmar`:
 
 - `node`: desliga o `unificar-cron.timer` e espera o `cron.php` em andamento
   terminar; confere o cron por URL desligado (`cron_secret` vazio); grava
@@ -1584,7 +1608,8 @@ sudo unificar-smoke-test --tarefas https://<DOMINIO>
 `unificar-executor php --confirmar`; `unificar-executor destravar-php
 --confirmar`; `systemctl enable --now php8.4-fpm unificar-cron.timer`. O
 `provisionar.sh` também nunca religa o `unificar-cron.timer` enquanto o
-executor for `node`.
+executor for `node` — nem quando não consegue ler o `cron.executor` (banco
+fora do ar): aí o timer fica como está, com aviso (achado carga1-07).
 
 > **O `cron.php` sai com 0 mesmo sem conseguir conectar** (escreve "ERRO" por
 > rotina e segue; `webapp/docs/porte-nucleo.md` §6, PDN10). Com o `ACCOUNT
@@ -1594,8 +1619,12 @@ executor for `node`.
 
 `unificar-smoke-test --tarefas` (root) confere o executor único, a unit
 modelo e um timer por tarefa válidos (`systemd-analyze verify`) e, com o
-executor `node`, o registro da última execução de cada tarefa sem falha e o
-comprovante do backup do dia.
+executor `node`, o registro da última execução de cada tarefa sem falha
+**e recente** (fila-email há até 15 min, limpeza há até 26 h: um "ok" de dias
+atrás não prova que o timer roda — carga1-05) e o comprovante do backup do
+dia. Sem a url-base (`sudo unificar-smoke-test --tarefas`), só essa parte, sem
+falar com o site: é a conferência a pôr no monitoramento (saída 1 = algo
+parado).
 
 ### Publicar, voltar atrás, desligar
 
@@ -1655,7 +1684,7 @@ versão publicada (e o Node e o Nginx os negam).
 | quem roda as rotinas? | `sudo unificar-executor` (executor, timers dos dois lados, PHP-FPM, usuário do PHP travado; sai com 1 se puderem rodar nos dois lados) |
 | `unificar-tarefa@<nome>` em `failed` | `journalctl -u unificar-tarefa@<nome> -n 50` (só ids e contagens); saída 3 na limpeza = sem o comprovante do backup do dia: `cat /var/lib/unificar/backup-comprovante/ultimo.json` e `journalctl -u unificar-backup` |
 | fila de e-mail parada com o executor `node` | "executor é o PHP" no journal: `cron.executor` não é `node`; `codigo=CONEXAO` ou `TEMPO_ESGOTADO`: o `IPAddressAllow` do `smtp.conf` × o servidor da tela (`sudo provisionar.sh --somente webapp`); `retidos` subindo (`codigo=AUTENTICACAO`, `SEM_SERVIDOR`…): a configuração do e-mail ou o `APP_KEY` diferente da `app.key` |
-| tarefa diz "já há uma execução de <nome> em andamento" | outra rodada segura o `GET_LOCK`: espere; se persistir, `SELECT IS_USED_LOCK('unificar:tarefa:<nome>')` mostra a conexão |
+| tarefa diz "já há uma execução de <nome> em andamento" | outra rodada segura o `GET_LOCK`: espere; se persistir, `SELECT IS_USED_LOCK(CONCAT('unificar:tarefa:<nome>', ':', LEFT(MD5(DATABASE()), 7)))`, no banco da instalação, mostra a conexão |
 
 ### Ensaio local do app novo
 
@@ -1712,7 +1741,7 @@ banco de produção:
 | `unificar-executor node` | a `fila-email` entrega uma mensagem fictícia a um SMTP de teste local (que só conta); o registro passa pela visão; o journal sem destinatário, assunto ou corpo |
 | trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada |
 | limpeza | com uma linha fictícia vencida em cada tabela (auditoria, notificação lida, fila, teste de e-mail, tentativa de login, pedido de senha): sem o comprovante do dia sai com 3, registra `recusada` e não apaga nenhuma; com o comprovante do `backup` do ensaio, apaga as seis pelo usuário de banco de produção, sem erro de privilégio |
-| `smoke-test.sh --tarefas` | o executor único, as units e os registros |
+| `smoke-test.sh --tarefas` | o executor único, as units e os registros (situação e frescor); sem url-base, só isso |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
 | `unificar-executor php` | a tarefa volta a não fazer nada; o `estado` fecha com "executor único: o PHP" |
 

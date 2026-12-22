@@ -17,12 +17,35 @@ export const TAREFAS_DO_NUCLEO = {
   limpeza: { agenda: '*-*-* 04:20' },
 } as const;
 
-/** Só roda quando settings cron.executor (aparado, minúsculas) é este valor. */
+/** Só roda quando settings cron.executor (normalizado, abaixo) é este valor. */
 export const EXECUTOR_NODE = 'node';
 export const CHAVE_EXECUTOR = 'cron.executor';
 
-/** Nome da trava do MariaDB de uma tarefa (GET_LOCK(..., 0)). */
+/**
+ * A regra ÚNICA de leitura do cron.executor (seg1-08): minúsculas ASCII e
+ * sem nenhum espaço ASCII (espaço, tab, quebra de linha, CR, VT, FF), em
+ * qualquer posição. É a mesma do deploy (executor_normalizado em
+ * deploy/vps/lib/comum.sh, usada pelo unificar-executor e pelo
+ * provisionar.sh, e a do smoke-test.sh): antes o Node aparava com o trim()
+ * do JS e rodava com "node\t", enquanto o TRIM do MariaDB e o `mariadb -B`
+ * (que escapa o tab) davam "node\t" ao deploy — os dois lados discordavam
+ * sobre quem roda as rotinas.
+ */
+export function executorNormalizado(valor: string | null | undefined): string {
+  return (valor ?? '').replace(/[ \t\n\r\v\f]/g, '').replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+/**
+ * Começo do nome da trava do MariaDB de uma tarefa (GET_LOCK(..., 0)). O
+ * GET_LOCK vale para o SERVIDOR inteiro: o executor acrescenta
+ * `:<7 primeiros hex do MD5(DATABASE())>` (carga1-06; a regra do
+ * EmployeeAccess.php do RH), para que instalações no mesmo MariaDB (testes,
+ * ensaio, VPS de testes) não se bloqueiem. Até 64 caracteres: 16 + 40 + 1 + 7.
+ */
 export const travaDaTarefa = (nome: NomeTarefa): string => `unificar:tarefa:${nome}`;
+
+/** A expressão SQL do nome completo da trava (o `?` é o travaDaTarefa). */
+export const SQL_NOME_DA_TRAVA = "CONCAT(?, ':', LEFT(MD5(DATABASE()), 7))";
 
 /** Chave de settings do registro da última execução. */
 export const chaveExecucao = (nome: NomeTarefa): string => `tarefas.${nome}.ultima_execucao`;
@@ -35,14 +58,15 @@ export const SAIDA_TAREFA = {
   falha: 1,
   /** Tarefa ou opção desconhecida. */
   usoInvalido: 2,
-  /** Recusada (a limpeza sem o comprovante do backup do dia). */
+  /** Recusada (a limpeza sem o comprovante do backup do dia; a fila em produção sem APP_KEY). */
   recusada: 3,
 } as const;
 
 export const SituacaoTarefa = z.enum(['ok', 'falha', 'recusada']);
 export type SituacaoTarefa = z.infer<typeof SituacaoTarefa>;
 
-export const MotivoTarefa = z.enum(['sem_backup_do_dia', 'erro']);
+/** sem_app_key: a fila em produção com o APP_KEY vazio (fid1-04). */
+export const MotivoTarefa = z.enum(['sem_backup_do_dia', 'sem_app_key', 'erro']);
 export type MotivoTarefa = z.infer<typeof MotivoTarefa>;
 
 /**

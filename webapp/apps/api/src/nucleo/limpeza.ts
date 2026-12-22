@@ -10,6 +10,12 @@
  * apagá-lo; o alvo `backup_tmp` conta na simulação as MESMAS pastas que a
  * execução apagaria (PDN2). A falha de um alvo vai para o log só com o nome
  * do alvo e o código do erro — nunca a mensagem, que pode ter valores.
+ *
+ * Em produção (DB_CONFIGURACOES_PELA_VISAO=1) o usuário do banco do Node não
+ * tem DELETE direto em audit_log nem em mail_queue (achado seg1-06): a
+ * auditoria e a fila são apagadas pelas visões com o piso do alvo
+ * (VISAO_DE_LIMPEZA, deploy/vps/mariadb/webapp-visoes.sql). O WHERE é o
+ * mesmo; a visão só garante que nada abaixo do piso seja alcançável.
  */
 import { lstat, readdir, rm, stat, truncate, unlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -41,6 +47,17 @@ const TABELAS: Partial<Record<Alvo, { tabela: string; coluna: string; extra?: st
   doc_history: { tabela: 'doc_document_history', coluna: 'created_at' },
 };
 
+/**
+ * Os alvos que, em produção, são apagados por uma visão com o piso do alvo
+ * (auditoria: mais de 90 dias; fila: enviadas e falhadas com mais de 7). O
+ * prazo da tela nunca fica abaixo do piso (Nucleo.prazoDoAlvo), então o
+ * DELETE pela visão apaga exatamente o que o DELETE na tabela apagaria.
+ */
+export const VISAO_DE_LIMPEZA: Partial<Record<Alvo, string>> = {
+  audit: 'unificar_webapp_auditoria_vencida',
+  mail_queue: 'unificar_webapp_fila_vencida',
+};
+
 /** O log em uso pelo PHP é esvaziado, não apagado (apagar deixaria o PHP escrevendo num descritor órfão). */
 const LOG_EM_USO = 'php_errors.log';
 
@@ -60,12 +77,19 @@ async function temTabela(db: Db, tabela: string): Promise<boolean> {
   }
 }
 
-/** Cleanup::porData (NC43): conta; na execução, apaga em lotes de 2 000 até 500 000 por alvo. */
+/**
+ * Cleanup::porData (NC43): conta; na execução, apaga em lotes de 2 000 até
+ * 500 000 por alvo. Com `pelaVisao`, o DELETE dos alvos de VISAO_DE_LIMPEZA
+ * vai pela visão (seg1-06); a contagem continua na tabela (SELECT nas
+ * colunas do WHERE), que dá o mesmo número porque o prazo nunca fica abaixo
+ * do piso.
+ */
 async function porData(
   db: Db,
   alvo: Alvo,
   dias: number,
   simular: boolean,
+  pelaVisao: boolean,
 ): Promise<{ qtd: number; bytes: number }> {
   const t = TABELAS[alvo]!;
   if (!(await temTabela(db, t.tabela))) return { qtd: 0, bytes: 0 };
@@ -73,12 +97,13 @@ async function porData(
   const c = await db.execute(sql`SELECT COUNT(*) AS n FROM ${sql.identifier(t.tabela)} WHERE ${onde}`);
   const qtd = Number((c as unknown as [{ n: number }[]])[0][0]?.n ?? 0);
   if (simular || qtd === 0) return { qtd, bytes: 0 };
+  const alvoDoDelete = (pelaVisao ? VISAO_DE_LIMPEZA[alvo] : undefined) ?? t.tabela;
   let apagadas = 0;
   let n: number;
   do {
     n = linhasAfetadas(
       await db.execute(
-        sql`DELETE FROM ${sql.identifier(t.tabela)} WHERE ${onde} LIMIT ${sql.raw(String(L.lote))}`,
+        sql`DELETE FROM ${sql.identifier(alvoDoDelete)} WHERE ${onde} LIMIT ${sql.raw(String(L.lote))}`,
       ),
     );
     apagadas += n;
@@ -272,7 +297,7 @@ export async function executarLimpeza(
         r =
           config.BACKUP_DIR === '' ? { qtd: 0, bytes: 0 } : await backupTmp(config.BACKUP_DIR, dias, simular);
       } else {
-        r = await porData(db, alvo, dias, simular);
+        r = await porData(db, alvo, dias, simular, config.DB_CONFIGURACOES_PELA_VISAO);
       }
       item.qtd = r.qtd;
       item.bytes = r.bytes;

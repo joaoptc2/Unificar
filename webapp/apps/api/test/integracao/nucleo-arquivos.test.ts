@@ -259,6 +259,34 @@ describe('tokens e raízes (NC54, NC59)', () => {
       }),
     ).not.toBeNull();
   });
+
+  it('nem com segmento "." ou vazio no token, nem por link simbólico dentro da raiz (seg1-03)', async () => {
+    gravar('storage/uploads/rh/complaints/anexo.pdf');
+    gravar('storage/uploads/rh/documents/bom.pdf');
+    mkdirSync(join(pasta, 'storage/uploads/rh/documents'), { recursive: true });
+    rmSync(join(pasta, 'storage/uploads/rh/documents/atalho.pdf'), { force: true });
+    symlinkSync('../complaints/anexo.pdf', join(pasta, 'storage/uploads/rh/documents/atalho.pdf'));
+    for (const token of [
+      'storage/uploads/./complaints/anexo.pdf',
+      'storage/uploads/.//complaints/anexo.pdf',
+      'storage/uploads/documents/./../complaints/anexo.pdf',
+      'storage/uploads/documents//../complaints/anexo.pdf',
+      'storage/uploads/documents/atalho.pdf',
+      'uploads/./complaints/anexo.pdf',
+      './complaints/anexo.pdf',
+    ]) {
+      expect(await caminhoDoToken(PERFIL_RH, raizes, token), token).toBeNull();
+    }
+    // O caminho comum continua achando o que é dele; com a permissão do canal, o atalho chega ao anexo.
+    expect(await caminhoDoToken(PERFIL_RH, raizes, 'storage/uploads/documents/bom.pdf')).toBe(
+      join(pasta, 'storage/uploads/rh/documents/bom.pdf'),
+    );
+    expect(
+      await caminhoDoToken(PERFIL_RH, raizes, 'storage/uploads/documents/atalho.pdf', {
+        permitirDenuncias: true,
+      }),
+    ).toBe(join(pasta, 'storage/uploads/rh/complaints/anexo.pdf'));
+  });
 });
 
 describe('perfis: o MIME real decide (NC53, NC56)', () => {

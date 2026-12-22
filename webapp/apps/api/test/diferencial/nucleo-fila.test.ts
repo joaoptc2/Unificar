@@ -133,7 +133,12 @@ async function configurar(porta: number, extra: Record<string, string> = {}): Pr
 }
 
 /** O mesmo estado em duas cópias; o PHP processa numa, o Node na outra, com o mesmo SMTP de teste. */
-async function rodarNasDuas(roteiro: Roteiro, limite: number, settings: Record<string, string> = {}) {
+async function rodarNasDuas(
+  roteiro: Roteiro,
+  limite: number,
+  settings: Record<string, string> = {},
+  argumentosPhp: string[] = [],
+) {
   const servidor = await SmtpFalso.iniciar(roteiro);
   try {
     await semear();
@@ -145,7 +150,7 @@ async function rodarNasDuas(roteiro: Roteiro, limite: number, settings: Record<s
       failed: number;
       retried: number;
       held: number;
-    }>([{ tipo: 'processarFila', limite }], { banco: COPIA_PHP });
+    }>([{ tipo: 'processarFila', limite }], { banco: COPIA_PHP, argumentos: argumentosPhp });
     const mensagensPhp = servidor.mensagens.map((m) => m.para);
     servidor.limpar();
     const node = bancoDaCopia(COPIA_NODE);
@@ -200,6 +205,39 @@ describe('processar a fila: o mesmo banco e o mesmo SMTP para o PHP e para o Nod
     expect(r.node.retidos).toBeGreaterThan(0);
     expect(r.node.enviados + r.node.falhas + r.node.reagendados).toBe(0);
   }, 60_000);
+
+  it('XN7 (fid1-01): fallback_mail=1 com servidor e sem MTA, o PHP retém tudo como FUNCAO_MAIL; o Node grava o código real', async () => {
+    // O VPS: o unificar-cron.service roda com NoNewPrivileges e sem MTA — a mail() do PHP falha.
+    const semMta = ['-d', 'sendmail_path=/bin/false'];
+    const r = await rodarNasDuas(
+      { porDestinatario: POR_DESTINATARIO },
+      300,
+      { 'mail.fallback_mail': '1' },
+      semMta,
+    );
+    const recusaPhp = r.linhasPhp.find(
+      (l) => l.id === r.linhasNode.find((n) => n.error_code === 'DESTINATARIO_RECUSADO')?.id,
+    );
+    // PHP: toda falha do SMTP (550, 450, queda) vira "retida", sem gastar tentativa e sem o código real.
+    expect(r.php.reagendados + r.php.falhas).toBe(0);
+    expect(r.php.retidos).toBeGreaterThan(0);
+    expect(recusaPhp).toMatchObject({ status: 'pending', error_code: 'FUNCAO_MAIL' });
+    // Node: o mesmo do PHP no padrão "auto" — o código real, uma tentativa por rodada, failed na 3ª.
+    expect(r.node.retidos).toBe(0);
+    expect(r.node.falhas).toBe(1);
+    expect(r.node.reagendados).toBeGreaterThan(0);
+    // O que o servidor aceitou é o mesmo nos dois.
+    expect(r.mensagensNode).toEqual(r.mensagensPhp);
+    // Controle: com "auto" (o padrão) e o mesmo PHP sem MTA, os dois lados são iguais.
+    const auto = await rodarNasDuas(
+      { porDestinatario: POR_DESTINATARIO },
+      300,
+      { 'mail.fallback_mail': 'auto' },
+      semMta,
+    );
+    expect(auto.node).toEqual(auto.php);
+    expect(auto.linhasNode).toEqual(auto.linhasPhp);
+  }, 120_000);
 
   it('envio desligado: retidas com DESABILITADO', async () => {
     const r = await rodarNasDuas({}, 300, { 'mail.enabled': '0' });

@@ -14,9 +14,12 @@
  *  - XN4: as do canal de denúncias nunca viram aviso de canto.
  *
  * Teclado (o dropdown do Bootstrap, sem o JavaScript dele): Enter/Espaço no
- * sino abre e busca; seta para baixo abre e vai ao primeiro item; setas
- * andam pelo menu; Esc fecha e devolve o foco ao sino; clique fora fecha.
- * Os avisos clicáveis recebem foco (Tab) e abrem com Enter, como no PHP.
+ * sino abre e busca; seta para baixo abre e vai à primeira notificação; as
+ * setas andam SÓ pelas notificações (os .dropdown-item, como o Bootstrap —
+ * "marcar todas" e "ver todas" ficam no Tab: web1-03); Esc fecha e devolve o
+ * foco ao sino; clique fora ou Tab para fora fecha, sem puxar o foco de volta
+ * (web1-04). Os avisos clicáveis recebem foco (Tab) e abrem com Enter, como
+ * no PHP.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as TeclaReact } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -179,7 +182,7 @@ export function AvisosDeCanto() {
 export function Sino({ usuario }: { usuario: number }) {
   const cliente = useQueryClient();
   const feed = useFeedDeNotificacoes(usuario);
-  const { data: me } = useMe();
+  const { data: me, dataUpdatedAt: meAtualizadoEm } = useMe();
   const abrir = useAbrirNotificacao();
   const [aberto, setAberto] = useState(false);
   const [marcando, setMarcando] = useState(false);
@@ -197,11 +200,16 @@ export function Sino({ usuario }: { usuario: number }) {
     }
   }, [usuario, data, dataUpdatedAt]);
 
-  // A sessão voltou (o /me de novo): o feed parado pelo 401 recomeça.
-  const { refetch, error } = feed;
+  // A sessão voltou (o /me respondeu de novo DEPOIS do 401 do feed): o feed
+  // parado recomeça. Só o sucesso do /me conta (web1-01): o `me` antigo fica
+  // nos dados mesmo com o /me recusado, e refazer a cada erro novo do feed
+  // virava um laço de centenas de pedidos por segundo com a sessão encerrada.
+  const { refetch, error, errorUpdatedAt } = feed;
   useEffect(() => {
-    if (me && error instanceof ErroDaApi && error.status === 401) void refetch();
-  }, [me, error, refetch]);
+    if (me && error instanceof ErroDaApi && error.status === 401 && meAtualizadoEm > errorUpdatedAt) {
+      void refetch();
+    }
+  }, [me, meAtualizadoEm, error, errorUpdatedAt, refetch]);
 
   // Esc fecha (o foco volta ao sino); clique fora fecha.
   useEffect(() => {
@@ -214,23 +222,35 @@ export function Sino({ usuario }: { usuario: number }) {
     function fora(e: PointerEvent) {
       if (!area.current?.contains(e.target as Node)) setAberto(false);
     }
+    // Tab (ou o foco que vai por outro caminho) para fora da área fecha, como o
+    // clearMenus do Bootstrap no keyup do Tab — sem devolver o foco ao sino.
+    function focoSaiu(e: FocusEvent) {
+      const destino = e.relatedTarget;
+      if (destino instanceof Node && !area.current?.contains(destino)) setAberto(false);
+    }
+    const li = area.current;
     document.addEventListener('keydown', tecla);
     document.addEventListener('pointerdown', fora);
+    li?.addEventListener('focusout', focoSaiu);
     return () => {
       document.removeEventListener('keydown', tecla);
       document.removeEventListener('pointerdown', fora);
+      li?.removeEventListener('focusout', focoSaiu);
     };
   }, [aberto]);
 
-  // Aberto pela seta para baixo: o foco vai ao primeiro item do menu.
+  // Aberto pela seta para baixo: o foco vai à primeira notificação.
   useEffect(() => {
     if (!aberto || !focarPrimeiro.current) return;
     focarPrimeiro.current = false;
     focaveisDoMenu()[0]?.focus();
   });
 
+  /** O que as setas percorrem: só as notificações (o seletor do dropdown do Bootstrap 5.3). */
   function focaveisDoMenu(): HTMLElement[] {
-    return [...(menu.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [])];
+    return [
+      ...(menu.current?.querySelectorAll<HTMLElement>('.dropdown-item:not(.disabled):not(:disabled)') ?? []),
+    ];
   }
 
   function alternar() {

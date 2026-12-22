@@ -313,7 +313,7 @@ test('admin: o link antigo da Intranet abre a lista da Intranet', async ({ page 
   vigia.conferir();
 });
 
-test('teclado: o sino abre com Enter, as setas andam pelo menu, Esc fecha; o aviso abre com Enter', async ({
+test('teclado: o sino abre com Enter, as setas andam pelas notificações, Esc fecha; o aviso abre com Enter', async ({
   page,
 }) => {
   const vigia = vigiar(page);
@@ -323,20 +323,18 @@ test('teclado: o sino abre com Enter, as setas andam pelo menu, Esc fecha; o avi
   await sino(page).focus();
   await page.keyboard.press('Enter');
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('button', { name: 'marcar todas como lidas', exact: true })).toBeFocused();
-  // A seta só alcança o item que já está na lista: enquanto a primeira resposta
-  // do feed não chega, o próximo do menu é o "Ver todas".
+  // As setas só passam pelas notificações (o .dropdown-item do Bootstrap, web1-03): "marcar
+  // todas como lidas" e "Ver todas" ficam no Tab. A seta alcança o item que já está na lista.
   await expect(listaDoSino(page)).toContainText(`Primeira ${MARCA}`);
   await page.keyboard.press('ArrowDown');
   await expect(listaDoSino(page).locator('.dropdown-item').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(sino(page)).toBeFocused();
-  // Seta para baixo no sino fechado: abre e vai ao primeiro item do menu.
+  // Seta para baixo no sino fechado: abre e vai à primeira notificação.
   await page.keyboard.press('ArrowDown');
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: 'marcar todas como lidas', exact: true })).toBeFocused();
+  await expect(listaDoSino(page).locator('.dropdown-item').first()).toBeFocused();
   await page.keyboard.press('Escape');
 
   await notificarPeloNucleo(banco, 'nucleoLeitora', {

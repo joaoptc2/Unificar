@@ -82,11 +82,22 @@ afterAll(async () => {
 
 describe('executor único e uso inválido (§3.4)', () => {
   it('cron.executor ausente ou php: nada a fazer, código 0, nada gravado', async () => {
-    for (const valor of [null, 'php', ' PHP ', 'nodejs']) {
+    // 'node' + espaço não ASCII (NBSP): o deploy não o tira, então o Node também não (seg1-08)
+    for (const valor of [null, 'php', ' PHP ', 'nodejs', 'node\u00a0']) {
       await definirSettings(banco.db, { 'cron.executor': valor, [Nucleo.chaveExecucao('fila-email')]: null });
       const r = await rodar('fila-email');
       expect(r).toEqual({ codigo: 0, linhas: ['executor é o PHP (cron.executor); nada a fazer'] });
       expect(await registro('fila-email')).toBeNull();
+    }
+  });
+
+  it('seg1-08: "node" com espaço ASCII em qualquer posição roda — a mesma regra do deploy (executor_normalizado)', async () => {
+    for (const valor of ['node\t', '\tNODE\r\n', ' No De ']) {
+      await definirSettings(banco.db, { 'cron.executor': valor, [Nucleo.chaveExecucao('fila-email')]: null });
+      const r = await rodar('fila-email');
+      expect(r.linhas, JSON.stringify(valor)).not.toContain('executor é o PHP (cron.executor); nada a fazer');
+      expect(r.codigo, JSON.stringify(valor)).toBe(0);
+      expect((await registro('fila-email'))?.situacao, JSON.stringify(valor)).toBe('ok');
     }
   });
 
@@ -114,6 +125,26 @@ describe('executor único e uso inválido (§3.4)', () => {
   });
 });
 
+describe('fila em produção sem APP_KEY (fid1-04)', () => {
+  it('recusa com o porquê (código 3, motivo sem_app_key) e não toca na fila; com APP_KEY, roda', async () => {
+    await definirSettings(banco.db, {
+      'cron.executor': 'node',
+      'mail.enabled': '0',
+      [Nucleo.chaveExecucao('fila-email')]: null,
+    });
+    const producao = { ...config(), NODE_ENV: 'production' as const, APP_KEY: '' };
+    const r = await rodar('fila-email', { cfg: producao });
+    expect(r.codigo).toBe(3);
+    expect(r.linhas[0]).toBe(Nucleo.MENSAGENS_NUCLEO.filaSemAppKey);
+    expect(await registro('fila-email')).toMatchObject({ situacao: 'recusada', motivo: 'sem_app_key' });
+    // A simulação só conta e continua valendo; com a chave, a rodada roda.
+    expect((await rodar('fila-email', { cfg: producao, simular: true })).codigo).toBe(0);
+    expect((await rodar('fila-email', { cfg: { ...producao, APP_KEY: 'sem-chave' } })).codigo).toBe(0);
+    // Fora de produção, o vazio continua valendo "app.key ausente".
+    expect((await rodar('fila-email', { cfg: { ...config(), APP_KEY: '' } })).codigo).toBe(0);
+  });
+});
+
 describe('trava (XN14)', () => {
   it('ocupada por outra conexão: nada a fazer, código 0, nada gravado', async () => {
     await definirSettings(banco.db, { 'cron.executor': 'node', [Nucleo.chaveExecucao('fila-email')]: null });
@@ -134,6 +165,36 @@ describe('trava (XN14)', () => {
     } finally {
       await soltarTrava(trava!, 'fila-email');
       await outro.encerrar();
+    }
+  });
+
+  it('carga1-06: a trava leva o banco — a de outra instalação no mesmo MariaDB não bloqueia esta', async () => {
+    await definirSettings(banco.db, {
+      'cron.executor': 'node',
+      'mail.enabled': '0',
+      [Nucleo.chaveExecucao('fila-email')]: null,
+    });
+    // Outra instalação: outra conexão, noutro banco do mesmo servidor, segura a fila-email dela.
+    const outraInstalacao = criarBanco({
+      socketPath: '/run/mysqld/mysqld.sock',
+      user: 'root',
+      database: 'information_schema',
+    });
+    const trava = await pegarTrava(outraInstalacao, 'fila-email');
+    expect(trava).not.toBeNull();
+    try {
+      const r = await rodar('fila-email');
+      expect(r.codigo).toBe(0);
+      expect(r.linhas).not.toContain('já há uma execução de fila-email em andamento; esta não faz nada.');
+      expect(await registro('fila-email')).toMatchObject({ tarefa: 'fila-email', situacao: 'ok' });
+      // E o nome cabe nos 64 caracteres mesmo com o maior nome de tarefa.
+      const [l] = (await banco.db.execute(
+        sql`SELECT LENGTH(CONCAT(${Nucleo.travaDaTarefa('a'.repeat(40))}, ':', LEFT(MD5(DATABASE()), 7))) AS n`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(l[0]!.n)).toBeLessThanOrEqual(64);
+    } finally {
+      await soltarTrava(trava!, 'fila-email');
+      await outraInstalacao.encerrar();
     }
   });
 
@@ -292,7 +353,7 @@ describe('falha no meio (§3.4)', () => {
       contagens: {},
     });
     const livre = (await banco.db.execute(
-      sql`SELECT IS_FREE_LOCK(${Nucleo.travaDaTarefa('intranet-falha')}) AS livre`,
+      sql`SELECT IS_FREE_LOCK(CONCAT(${Nucleo.travaDaTarefa('intranet-falha')}, ':', LEFT(MD5(DATABASE()), 7))) AS livre`,
     )) as unknown as [{ livre: number }[]];
     expect(Number(livre[0][0]!.livre)).toBe(1);
   });

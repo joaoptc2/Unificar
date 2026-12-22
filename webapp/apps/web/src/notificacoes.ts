@@ -6,10 +6,11 @@
  *
  *  - Cadência do PHP (NC13): 5 s com a aba à frente e 20 s escondida, trocados
  *    pelos intervalos que o servidor manda (settings, NC6); falha seguida
- *    afasta os pedidos (dobra até 2 min); voltar à aba busca na hora; nunca
- *    dois pedidos ao mesmo tempo.
+ *    afasta os pedidos (dobra até 2 min, contada aqui: web1-02); voltar à aba
+ *    busca na hora; nunca dois pedidos ao mesmo tempo.
  *  - Sessão: o feed não renova a sessão (XN3); com 401 a consulta para (o
- *    shell mostra a faixa de sessão) e volta sozinha quando a sessão volta.
+ *    shell mostra a faixa de sessão) e volta sozinha quando o /me volta a
+ *    responder (o sino; web1-01: sem laço de pedidos).
  *  - Os módulos leem o MESMO feed por `useFeedDeNotificacoes` (os "ouvintes"
  *    do PHP), sem abrir outro poller.
  *  - As novidades são calculadas aqui, como no app.js: a primeira resposta da
@@ -26,6 +27,8 @@ import { api, BASE, ErroDaApi } from './api';
 const N = Nucleo;
 const P = N.POLLER_DO_SINO;
 
+const sessaoCaiu = (erro: unknown) => erro instanceof ErroDaApi && erro.status === 401;
+
 /** Toda consulta de notificações do núcleo; as dos módulos também têm 'notificacoes' na chave. */
 export const CHAVE_NOTIFICACOES = ['nucleo', 'notificacoes'] as const;
 export const CHAVE_FEED = [...CHAVE_NOTIFICACOES, 'feed'] as const;
@@ -35,7 +38,7 @@ export const CHAVE_FEED = [...CHAVE_NOTIFICACOES, 'feed'] as const;
  * pessoa: trocar de pessoa no mesmo navegador recomeça do zero, e a primeira
  * resposta da pessoa nova não anuncia nada (§3.2).
  */
-const estado = { usuario: null as number | null, primeira: true, ultimoId: 0, resposta: 0 };
+const estado = { usuario: null as number | null, primeira: true, ultimoId: 0, resposta: 0, falhas: 0 };
 
 function estadoDe(usuario: number): typeof estado {
   if (estado.usuario !== usuario) {
@@ -43,8 +46,27 @@ function estadoDe(usuario: number): typeof estado {
     estado.primeira = true;
     estado.ultimoId = 0;
     estado.resposta = 0;
+    estado.falhas = 0;
   }
   return estado;
+}
+
+/**
+ * Falhas SEGUIDAS do feed (o `falhas` do app.js: soma no erro, até 5, e zera
+ * no sucesso). Não dá para usar o fetchFailureCount do TanStack: ele volta a
+ * 0 a cada pedido novo, e com retry: false o recuo ficava preso no primeiro
+ * degrau — 10 s para sempre, em vez de 10, 20, 40… até 2 min (web1-02).
+ */
+async function pedirFeed(usuario: number): Promise<Nucleo.FeedNotificacoes> {
+  const e = estadoDe(usuario);
+  try {
+    const feed = await api.get(`/notificacoes/feed?desde=${e.ultimoId}`, Nucleo.FeedNotificacoes);
+    e.falhas = 0;
+    return feed;
+  } catch (erro) {
+    if (!sessaoCaiu(erro)) e.falhas = Math.min(e.falhas + 1, P.recuoMaxFalhas);
+    throw erro;
+  }
 }
 
 /**
@@ -67,8 +89,6 @@ export function proximoPedidoMs(
   return N.esperaDoPoller(oculta ? oculto : ativo, Math.min(falhas, P.recuoMaxFalhas));
 }
 
-const sessaoCaiu = (erro: unknown) => erro instanceof ErroDaApi && erro.status === 401;
-
 /**
  * O feed do sino. Todo componente que o usa divide o mesmo pedido (a mesma
  * chave e as mesmas opções); só o sino anuncia (`novidadesDoFeed`).
@@ -76,7 +96,7 @@ const sessaoCaiu = (erro: unknown) => erro instanceof ErroDaApi && erro.status =
 export function useFeedDeNotificacoes(usuario: number) {
   return useQuery({
     queryKey: CHAVE_FEED,
-    queryFn: () => api.get(`/notificacoes/feed?desde=${estadoDe(usuario).ultimoId}`, Nucleo.FeedNotificacoes),
+    queryFn: () => pedirFeed(usuario),
     // Sem repetição rápida: a próxima tentativa é o próximo pedido, afastado (NC13).
     retry: false,
     staleTime: 0,
@@ -87,7 +107,7 @@ export function useFeedDeNotificacoes(usuario: number) {
       // Sessão encerrada: para de perguntar (o shell já mostra a faixa); volta
       // quando a sessão voltar (foco na aba ou o /me de novo, no sino).
       if (sessaoCaiu(q.state.error)) return false;
-      return proximoPedidoMs(q.state.data?.intervalos, document.hidden, q.state.fetchFailureCount);
+      return proximoPedidoMs(q.state.data?.intervalos, document.hidden, q.state.error ? estado.falhas : 0);
     },
   });
 }

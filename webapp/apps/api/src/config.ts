@@ -85,7 +85,11 @@ const EsquemaAmbiente = z
      * tarefas e marcas da limpeza) pela visão unificar_webapp_configuracoes,
      * que só enxerga essas chaves (nucleo/settings.ts). Ligado em produção (o
      * usuário do banco do Node não grava em settings); desligado nos testes e
-     * no desenvolvimento.
+     * no desenvolvimento. Ligado, a limpeza também apaga a auditoria e a
+     * fila de e-mail pelas visões com o piso do alvo
+     * (unificar_webapp_auditoria_vencida e unificar_webapp_fila_vencida,
+     * nucleo/limpeza.ts): o usuário do banco do Node não tem DELETE direto
+     * nessas tabelas (achado seg1-06).
      */
     DB_CONFIGURACOES_PELA_VISAO: booleano.default(false),
 
@@ -120,8 +124,9 @@ const EsquemaAmbiente = z
     // Serviços do núcleo — docs/porte-nucleo.md §3.6.
     /**
      * O valor EXATO da app.key do config.php: a chave das senhas guardadas
-     * (mail.pass, mail.inbox.password, ia.chave; NC29). Vazio → as senhas
-     * cifradas ficam ilegíveis e a fila de e-mail fica retida.
+     * (mail.pass, mail.inbox.password, ia.chave; NC29). Vazio = app.key
+     * ausente ("sem-chave" do PHP); em produção a fila recusa o vazio
+     * (fid1-04) — para um config.php sem app.key, APP_KEY=sem-chave.
      */
     APP_KEY: z.string().default(''),
     /**

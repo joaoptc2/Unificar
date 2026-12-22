@@ -16,7 +16,10 @@
 #  O QUE CADA UM FAZ
 #    estado         settings cron.executor, os timers do PHP e do Node, o
 #                   PHP-FPM e se o usuário do banco do PHP está travado; sai
-#                   com 1 se as rotinas puderem rodar nos DOIS lados.
+#                   com 1 se as rotinas puderem rodar nos DOIS lados ou, com
+#                   o executor node e o systemd, em NENHUM (nenhum timer de
+#                   tarefa do Node ligado: carga1-05). O cron.executor é lido
+#                   pela regra única (executor_normalizado, lib/comum.sh).
 #    node           desliga o unificar-cron.timer e espera o cron.php em
 #                   andamento terminar; confere o cron por URL desligado
 #                   (cron_secret vazio); grava cron.executor = node. NÃO liga
@@ -85,13 +88,16 @@ if [[ $ACAO != estado && $CONFIRMAR -ne 1 ]]; then
 fi
 
 # ---- systemd ----------------------------------------------------------------
+# As duas pastas podem ser trocadas por variável só para os testes
+# (implantacao.test.ts), com um systemctl falso no PATH.
 TEM_SYSTEMD=0
-[[ -d /run/systemd/system ]] && TEM_SYSTEMD=1
+[[ -d ${UNIFICAR_RUN_SYSTEMD:-/run/systemd/system} ]] && TEM_SYSTEMD=1
+UNITS=${UNIFICAR_SYSTEMD_DIR:-/etc/systemd/system}
 
 # Os timers das tarefas do Node instalados (um por tarefa, provisionar.sh).
 timers_do_node() {
     local f
-    for f in /etc/systemd/system/unificar-tarefa@*.timer; do
+    for f in "$UNITS"/unificar-tarefa@*.timer; do
         [[ -e $f ]] && basename -- "$f"
     done
     return 0
@@ -126,12 +132,9 @@ esperar_inativa() {
 }
 
 # ---- banco ------------------------------------------------------------------
+# A regra é a do Node (seg1-08): lib/comum.sh, ler_executor.
 executor_atual() {
-    local v
-    v=$(mariadb -N -B "$DB_NOME" -e "SELECT setting_value FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null) \
-        || erro "não consegui ler settings em $DB_NOME (o root entra pelo socket?)"
-    v=$(tr '[:upper:]' '[:lower:]' <<<"$v" | tr -d '[:space:]')
-    printf '%s' "${v:-}"
+    ler_executor "$DB_NOME" || erro "não consegui ler settings em $DB_NOME (o root entra pelo socket?)"
 }
 
 gravar_executor() {
@@ -200,7 +203,14 @@ estado() {
         elif [[ $travado != sim ]]; then
             aviso "cron.executor = node, mas o usuário $DB_USUARIO do banco não está travado (§8.5 passo 3: 'unificar-executor travar-php --confirmar', com o PHP-FPM parado)."
         fi
-        [[ $TEM_SYSTEMD -eq 1 && $ligados -eq 0 ]] && aviso "nenhum timer de tarefa do Node ligado: depois da primeira rodada à mão, TAREFAS_NODE=1 no unificar.env e 'provisionar.sh --somente webapp'."
+        # Ninguém roda as rotinas (carga1-05): o cron.php fica desligado com o
+        # executor node, e sem timer as tarefas do Node também não rodam. É o
+        # estado certo só na janela da virada, entre o "node --confirmar" e a
+        # primeira rodada à mão (§8.5 passo 6) — e o alarme vale lá também.
+        if [[ $TEM_SYSTEMD -eq 1 && $ligados -eq 0 ]]; then
+            aviso "PERIGO: cron.executor = node e nenhum timer de tarefa do Node ligado: NINGUÉM roda as rotinas (fila de e-mail, limpeza). Depois da primeira rodada à mão, TAREFAS_NODE=1 no unificar.env e 'provisionar.sh --somente webapp'."
+            rc=1
+        fi
         [[ $rc -eq 0 ]] && ok "executor único: o Node"
     else
         [[ -n $exe && $exe != php ]] && aviso "cron.executor = '$exe' não é 'php' nem 'node': as tarefas do Node não rodam (só com 'node'), o cron.php roda."

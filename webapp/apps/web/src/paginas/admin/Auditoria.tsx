@@ -13,7 +13,7 @@
  *  - PDN3 (corrigido no servidor): o filtro "core" traz também as linhas sem
  *    módulo, que a coluna Módulo rotula "core".
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Nucleo } from '@unificar/shared';
@@ -39,9 +39,20 @@ export function SeloDoModulo({ modulo }: { modulo: string | null }) {
 function CelulaDoIp({ linha }: { linha: Nucleo.LinhaAuditoria }) {
   const [ip, setIp] = useState<string | null | undefined>(undefined);
   const [ocupado, setOcupado] = useState(false);
+  const revelado = useRef<HTMLSpanElement>(null);
+  // O botão some quando o IP aparece: o foco vai para o IP revelado, e não para o <body> (web1-05).
+  useEffect(() => {
+    if (ip !== undefined) revelado.current?.focus();
+  }, [ip]);
   if (linha.ipMascarado === null) return <>{M.semUsuario}</>;
-  if (ip !== undefined) return <span data-teste="ip-revelado">{ip ?? M.semUsuario}</span>;
+  if (ip !== undefined)
+    return (
+      <span ref={revelado} tabIndex={-1} data-teste="ip-revelado">
+        {ip ?? M.semUsuario}
+      </span>
+    );
   async function revelar() {
+    if (ocupado) return;
     setOcupado(true);
     try {
       const r = await api.post(`/admin/auditoria/${linha.id}/ip`, Nucleo.IpRevelado);
@@ -58,7 +69,7 @@ function CelulaDoIp({ linha }: { linha: Nucleo.LinhaAuditoria }) {
       <button
         type="button"
         className="btn btn-link btn-sm p-0 align-baseline"
-        disabled={ocupado}
+        aria-disabled={ocupado}
         onClick={() => void revelar()}
       >
         {M.mostrarIp}
@@ -85,6 +96,23 @@ export function Auditoria() {
     placeholderData: keepPreviousData,
   });
 
+  // Trocar de página ("Mais antigos"/"Mais recentes") só muda a query: quando a
+  // página nova chega, o título vai para a vista e recebe o foco (web1-07) —
+  // sem isso a pessoa ficava no meio da página nova, com 30 linhas acima.
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const antesAnterior = useRef(antes);
+  const levarAoTopo = useRef(false);
+  if (antesAnterior.current !== antes) {
+    antesAnterior.current = antes;
+    levarAoTopo.current = true;
+  }
+  useEffect(() => {
+    if (!levarAoTopo.current || !pagina.data || pagina.isPlaceholderData) return;
+    levarAoTopo.current = false;
+    titulo.current?.scrollIntoView({ block: 'start' });
+    titulo.current?.focus({ preventScroll: true });
+  });
+
   // Só o administrador global (Auth::requireGlobalAdmin); o servidor recusa do mesmo jeito.
   if (!me.usuario.admin) return <PaginaDeErro status={403} mensagem={M.acessoRestritoAdmin} />;
   if (pagina.isError && !pagina.data) return <FalhaAoCarregar erro={pagina.error} />;
@@ -104,7 +132,7 @@ export function Auditoria() {
   return (
     <>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h1 className="h4 mb-0">
+        <h1 ref={titulo} tabIndex={-1} className="h4 mb-0">
           <i className="bi bi-journal-text me-2" aria-hidden="true" />
           {M.auditoriaTitulo}
         </h1>

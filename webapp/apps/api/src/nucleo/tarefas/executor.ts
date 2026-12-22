@@ -5,12 +5,14 @@
  *
  *  1. Registro: as tarefas do núcleo e as do `jobs` de cada defineModule;
  *     nome fora do padrão ou repetido → recusa subir.
- *  2. Executor único: settings `cron.executor` (aparado, minúsculas)
- *     diferente de `node` — inclusive ausente — → nada a fazer, código 0,
- *     nada gravado (o PHP é quem roda; plano §8.5).
- *  3. Trava: GET_LOCK('unificar:tarefa:<nome>', 0) numa conexão própria do
- *     pool; ocupada → nada a fazer, código 0. Liberada (e a conexão
- *     devolvida) em qualquer saída.
+ *  2. Executor único: settings `cron.executor` (sem espaço ASCII nenhum,
+ *     minúsculas: Nucleo.executorNormalizado, a mesma regra do deploy —
+ *     seg1-08) diferente de `node` — inclusive ausente — → nada a fazer,
+ *     código 0, nada gravado (o PHP é quem roda; plano §8.5).
+ *  3. Trava: GET_LOCK('unificar:tarefa:<nome>:<md5 do banco, 7>', 0) numa
+ *     conexão própria do pool — o nome leva o banco, porque o GET_LOCK vale
+ *     para o servidor inteiro (carga1-06) —; ocupada → nada a fazer, código
+ *     0. Liberada (e a conexão devolvida) em qualquer saída.
  *  4. Registro de execução: `tarefas.<nome>.ultima_execucao` em settings (o
  *     JSON de Nucleo.RegistroExecucao; em produção, pela visão
  *     unificar_webapp_configuracoes — nucleo/settings.ts) e uma linha no
@@ -97,7 +99,9 @@ function linhaDoJournal(r: Nucleo.RegistroExecucao): string {
 export async function pegarTrava(banco: Banco, nome: string): Promise<PoolConnection | null> {
   const conexao = await banco.pool.getConnection();
   try {
-    const [linhas] = await conexao.query('SELECT GET_LOCK(?, 0) AS ok', [T.travaDaTarefa(nome)]);
+    const [linhas] = await conexao.query(`SELECT GET_LOCK(${T.SQL_NOME_DA_TRAVA}, 0) AS ok`, [
+      T.travaDaTarefa(nome),
+    ]);
     if (Number((linhas as { ok: number | null }[])[0]?.ok) === 1) return conexao;
   } catch (e) {
     conexao.release();
@@ -109,7 +113,7 @@ export async function pegarTrava(banco: Banco, nome: string): Promise<PoolConnec
 
 export async function soltarTrava(conexao: PoolConnection, nome: string): Promise<void> {
   try {
-    await conexao.query('SELECT RELEASE_LOCK(?)', [T.travaDaTarefa(nome)]);
+    await conexao.query(`SELECT RELEASE_LOCK(${T.SQL_NOME_DA_TRAVA})`, [T.travaDaTarefa(nome)]);
   } finally {
     conexao.release();
   }
@@ -130,7 +134,7 @@ export async function executarTarefa(nome: string, o: OpcoesExecucao): Promise<n
     return T.SAIDA_TAREFA.usoInvalido;
   }
   const { db } = o.banco;
-  const executor = ((await lerConfiguracao(db, T.CHAVE_EXECUTOR)) ?? '').trim().toLowerCase();
+  const executor = T.executorNormalizado(await lerConfiguracao(db, T.CHAVE_EXECUTOR));
   if (executor !== T.EXECUTOR_NODE) {
     o.saida(M.executorEhPhp);
     return T.SAIDA_TAREFA.ok;

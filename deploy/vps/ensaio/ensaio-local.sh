@@ -1279,12 +1279,14 @@ conferir_webapp_isolamento() {
     # O link das notificações o Node lê desde os serviços do núcleo (para
     # traduzi-lo); o que continua de fora: reescrevê-lo, o details da
     # auditoria, gravar em settings direto (o cron.executor!), reescrever uma
-    # mensagem da fila e apagar a linha do tempo dos Documentos.
+    # mensagem da fila, apagar a linha do tempo dos Documentos e (seg1-06)
+    # apagar auditoria ou fila direto — a limpeza passa pelas visões com piso.
     for cmd in 'SELECT ip_address FROM doc_document_acknowledgments LIMIT 1' "UPDATE notifications SET link = 'x' WHERE id = 0" \
                'DELETE FROM doc_documents WHERE id = 0' "UPDATE doc_document_history SET summary = 'x' WHERE id = 0" \
                'UPDATE doc_documents SET hospital_id = 2 WHERE id = 0' 'SELECT formula FROM doc_indicators LIMIT 1' \
                'SELECT details FROM audit_log LIMIT 1' "UPDATE settings SET setting_value = 'node' WHERE setting_key = 'cron.executor'" \
-               "UPDATE mail_queue SET to_email = 'x' WHERE id = 0" 'DELETE FROM doc_document_history WHERE id = 0'; do
+               "UPDATE mail_queue SET to_email = 'x' WHERE id = 0" 'DELETE FROM doc_document_history WHERE id = 0' \
+               'DELETE FROM audit_log WHERE created_at > NOW() - INTERVAL 1 DAY' 'DELETE FROM mail_queue WHERE id = 0'; do
         resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
         if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
     done
@@ -1597,8 +1599,11 @@ tarefas() {
         ok "o journal da tarefa sem destinatário, assunto ou corpo (só ids e contagens)"
     fi
 
-    msg "3. Trava: com GET_LOCK('unificar:tarefa:fila-email') ocupado, a segunda execução não faz nada"
-    mariadb -N -B -e "SELECT GET_LOCK('unificar:tarefa:fila-email', 0), SLEEP(8)" >/dev/null &
+    # O nome da trava leva o banco (carga1-06: GET_LOCK vale para o servidor
+    # inteiro, e duas instalações no mesmo MariaDB se bloqueavam): a sessão
+    # que ocupa a trava tem de estar no MESMO banco.
+    msg "3. Trava: com GET_LOCK('unificar:tarefa:fila-email:<md5 do banco>') ocupado, a segunda execução não faz nada"
+    mariadb -N -B "$DB" -e "SELECT GET_LOCK(CONCAT('unificar:tarefa:fila-email', ':', LEFT(MD5(DATABASE()), 7)), 0), SLEEP(8)" >/dev/null &
     local trava=$!
     sleep 1.5
     rodar fila-email

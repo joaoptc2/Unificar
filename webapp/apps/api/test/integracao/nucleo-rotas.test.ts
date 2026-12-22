@@ -245,10 +245,13 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
     const feed = (
       await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=1`, ...comSessao(comum) })
     ).json<Nucleo.FeedNotificacoes>();
-    expect(feed.itens.map((i) => i.id)).toEqual([antiga]);
+    // Só a antiga; com o id opaco (XN21), não o do banco.
+    expect(feed.itens.map((i) => i.titulo)).toEqual(['Nova denúncia P-0']);
+    expect(feed.itens[0]!.id).toBeLessThan(0);
+    expect(feed.itens[0]!.id).not.toBe(antiga);
     expect(feed.novas).toEqual([]);
     // As novidades que o sino calcula no navegador também a deixam de fora (semAviso).
-    expect(feed.semAviso).toEqual([antiga]);
+    expect(feed.semAviso).toEqual([feed.itens[0]!.id]);
     expect(feed.naoLidas).toBe(1);
     const abrir = await amb.app.inject({
       method: 'POST',
@@ -267,6 +270,101 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
       ]
     )[0];
     expect(l!.read_at).toBeNull();
+  });
+
+  it('canal de denúncias: o id do banco não sai e a hora vai cheia, mesmo com o segundo gravado (XN21)', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
+    const link = 'index.php?m=rh&page=complaints&action=show&id=888888';
+    // seg1-01: comum A, a do canal e comum B, gravadas nessa ordem (ids seguidos) — duas horas atrás,
+    // para a do canal já estar visível; a do canal com a hora cheia (XN16).
+    const hora = `DATE_FORMAT(NOW() - INTERVAL 2 HOUR, '%Y-%m-%d %H`;
+    const a = await inserir(idComum, { titulo: 'Comum A', em: `${hora}:30:01')` });
+    const canal = await inserir(idComum, {
+      modulo: 'rh',
+      link,
+      titulo: 'Nova mensagem na denúncia VS-FICT-1',
+      em: `${hora}:00:00')`,
+    });
+    const b = await inserir(idComum, { titulo: 'Comum B', em: `${hora}:30:04')` });
+    // seg1-02: uma do canal antiga, com o segundo exato (gravada pelo PHP antes da correção).
+    const antiga = await inserir(idComum, {
+      modulo: 'rh',
+      link,
+      titulo: 'Nova mensagem na denúncia VS-FICT-2',
+      em: `NOW() - INTERVAL 2 DAY - INTERVAL 1234 SECOND`,
+    });
+    const [gravadas] = (await db.execute(
+      sql`SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS em FROM notifications WHERE id = ${antiga}`,
+    )) as unknown as [{ em: string }[]];
+    expect(gravadas[0]!.em).not.toMatch(/:00:00$/);
+
+    const feedR = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=0`, ...comSessao(comum) })
+    ).json<Nucleo.FeedNotificacoes>();
+    const geral = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes`, ...comSessao(comum) })
+    ).json<Nucleo.ListaNotificacoesGeral>();
+    for (const itens of [feedR.itens, geral.itens]) {
+      const ids = itens.map((i) => i.id);
+      // As comuns com o id do banco; as do canal com um id opaco negativo, que não é o do banco.
+      expect(ids).toContain(a);
+      expect(ids).toContain(b);
+      expect(ids).not.toContain(canal);
+      expect(ids).not.toContain(antiga);
+      const doCanal = itens.filter((i) => i.titulo.startsWith('Nova mensagem na denúncia'));
+      expect(doCanal).toHaveLength(2);
+      for (const i of doCanal) {
+        expect(i.id).toBeLessThan(0);
+        // A hora cheia, também na antiga com o segundo gravado.
+        expect(i.em).toMatch(/T\d{2}:00:00-0[23]:00$/);
+      }
+      // A ordem usa a hora cheia: a do canal depois (mais antiga que) das duas comuns da mesma hora.
+      const pos = (titulo: string) => itens.findIndex((i) => i.titulo === titulo);
+      expect(pos('Comum B')).toBeLessThan(pos('Comum A'));
+      expect(pos('Comum A')).toBeLessThan(pos('Nova mensagem na denúncia VS-FICT-1'));
+    }
+    // O ultimoId não conta as do canal; o semAviso traz os ids opacos.
+    expect(feedR.ultimoId).toBe(b);
+    expect(feedR.semAviso.every((id) => id < 0)).toBe(true);
+    expect(feedR.semAviso).toHaveLength(2);
+    // Pelo id do banco, a do canal não é achada (senão "marcar" diria que o id é dela)...
+    for (const acao of ['lida', 'abrir'] as const) {
+      const r = await amb.app.inject({
+        method: 'POST',
+        url: `${API}/notificacoes/${canal}/${acao}`,
+        ...comSessao(comum),
+      });
+      expect(r.statusCode).toBe(404);
+    }
+    // ...e pelo id opaco, sim: abrir marca como lida e devolve o destino (nenhum, no RH).
+    const opaco = feedR.itens.find((i) => i.titulo === 'Nova mensagem na denúncia VS-FICT-1')!.id;
+    const aberta = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/${opaco}/abrir`,
+      ...comSessao(comum),
+    });
+    expect(aberta.statusCode).toBe(200);
+    expect(aberta.json()).toMatchObject({ destino: null });
+    const opacoAntiga = feedR.itens.find((i) => i.titulo === 'Nova mensagem na denúncia VS-FICT-2')!.id;
+    const lida = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/${opacoAntiga}/lida`,
+      ...comSessao(comum),
+    });
+    expect(lida.statusCode).toBe(200);
+    const [lidas] = (await db.execute(
+      sql`SELECT id FROM notifications WHERE user_id = ${idComum} AND read_at IS NOT NULL ORDER BY id`,
+    )) as unknown as [{ id: number }[]];
+    expect(lidas.map((l) => Number(l.id))).toEqual([canal, antiga]);
+    // O id opaco é da pessoa: outra pessoa com o mesmo número não acha nada.
+    const outraR = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/notificacoes/${opaco}/abrir`,
+      ...comSessao(admin),
+    });
+    expect(outraR.statusCode).toBe(404);
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
   });
 
   it('nenhuma ação das notificações audita (NC38)', async () => {

@@ -11,6 +11,9 @@
  *  - "Marcar todas como lidas" é POST com CSRF e a tela continua aqui (XN2).
  *  - Nem esta tela nem o sino removem notificações: remover existe só nas
  *    telas dos módulos (Documentos), restrito à pessoa e ao módulo (NC11).
+ *  - Durante o pedido, os botões ficam com aria-disabled (não `disabled`):
+ *    um botão desabilitado perde o foco para o <body> e o leitor de tela não
+ *    diz nada (web1-05); quem fica na tela continua com o foco onde estava.
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +38,7 @@ export function Notificacoes() {
   });
 
   async function marcarTodas() {
+    if (ocupado !== null) return;
     setOcupado('todas');
     try {
       await marcarTodasComoLidas(cliente);
@@ -46,6 +50,7 @@ export function Notificacoes() {
   }
 
   async function abrirItem(id: number) {
+    if (ocupado !== null) return;
     setOcupado(id);
     try {
       await abrir(id);
@@ -66,8 +71,8 @@ export function Notificacoes() {
         </h1>
         <button
           type="button"
-          className="btn btn-sm btn-outline-secondary"
-          disabled={ocupado !== null}
+          className={`btn btn-sm btn-outline-secondary${ocupado === 'todas' ? ' disabled' : ''}`}
+          aria-disabled={ocupado !== null}
           onClick={() => void marcarTodas()}
         >
           <i className="bi bi-check2-all me-1" aria-hidden="true" />
@@ -89,7 +94,7 @@ export function Notificacoes() {
                 key={n.id}
                 type="button"
                 className={`list-group-item list-group-item-action${n.lida ? '' : ' fw-semibold'}`}
-                disabled={ocupado === n.id}
+                aria-disabled={ocupado === n.id}
                 onClick={() => void abrirItem(n.id)}
               >
                 <span className="d-flex justify-content-between gap-2">

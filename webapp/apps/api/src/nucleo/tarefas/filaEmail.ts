@@ -17,6 +17,12 @@ export const tarefaFilaEmail: DeclaracaoTarefa = {
       const e = await estatisticaDaFila(ctx.banco.db);
       return { situacao: 'ok', motivo: null, contagens: { pendentes: e.pendentes, retidos: e.retidos } };
     }
+    // fid1-04 (XN22): nenhum APP_KEY reproduz a chave de uma app.key presente e vazia no config.php, e o
+    // vazio daqui vale "app.key ausente"; em produção, vazio é esquecimento — recusa com o porquê.
+    if (ctx.config.NODE_ENV === 'production' && ctx.config.APP_KEY === '') {
+      ctx.linha(Nucleo.MENSAGENS_NUCLEO.filaSemAppKey);
+      return { situacao: 'recusada', motivo: 'sem_app_key', contagens: {} };
+    }
     const r = await processarFila(ctx.banco.db, ctx.config, ctx.config.TAREFAS_FILA_LIMITE, {
       log: logDaTarefa(ctx.linha),
     });

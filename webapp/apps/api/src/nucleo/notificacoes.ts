@@ -12,10 +12,17 @@
  *  - notificação do canal de denúncias (§4.7) só aparece a partir da hora
  *    cheia seguinte à gravada e nunca entra em `novas` (XN4): o segundo do
  *    aviso diria a hora da denúncia, que a hora truncada esconde;
+ *  - a do canal também não sai com nada que a situe abaixo da hora (XN21):
+ *    a hora vai truncada mesmo quando a linha tem o segundo exato (gravada
+ *    pelo PHP antes da correção ou com o UPDATE que falhou), a ordem da lista
+ *    usa a hora truncada e o id do banco (AUTO_INCREMENT global, que diria
+ *    entre quais notificações comuns ela foi gravada) é trocado por um id
+ *    opaco, negativo, derivado por HMAC — fora do `ultimoId`;
  *  - nada aqui audita (NC38) nem loga título, mensagem, link ou destinatário:
  *    no máximo contagens.
  */
-import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { createHmac } from 'node:crypto';
+import { and, desc, eq, isNull, not, sql, type SQL } from 'drizzle-orm';
 import { notifications, type Db } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
 import { isoSaoPaulo } from './datas';
@@ -30,6 +37,13 @@ const LINHAS_POR_INSERT = 500;
 /** Início do link que o PHP grava nas notificações do canal (NC15); o porte do RH grava igual. */
 const LINK_DO_CANAL = 'index.php?m=rh&page=complaints';
 
+/** "É do canal de denúncias" em SQL: o mesmo critério de Nucleo.ehNotificacaoDoCanal. */
+const DO_CANAL: SQL = sql`(${n.module} <=> 'rh' AND COALESCE(${n.link}, '') LIKE ${`${LINK_DO_CANAL}%`})`;
+
+/** A hora gravada, truncada na hora cheia nas do canal (XN21); as outras como estão. */
+const HORA_PARA_A_TELA: SQL = sql`CASE WHEN ${DO_CANAL}
+  THEN DATE_FORMAT(${n.createdAt}, '%Y-%m-%d %H:00:00') ELSE ${n.createdAt} END`;
+
 /**
  * A notificação já pode aparecer (XN4)? Fora do canal, sempre; do canal, a
  * partir da hora cheia seguinte à gravada (a do PHP chega com o segundo exato
@@ -38,9 +52,49 @@ const LINK_DO_CANAL = 'index.php?m=rh&page=complaints';
  */
 export function visivelAgora(agora?: string): SQL {
   const referencia = agora === undefined ? sql`NOW()` : sql`${agora}`;
-  return sql`NOT (${n.module} <=> 'rh'
-    AND COALESCE(${n.link}, '') LIKE ${`${LINK_DO_CANAL}%`}
+  return sql`NOT (${DO_CANAL}
     AND DATE_FORMAT(${n.createdAt}, '%Y-%m-%d %H:00:00') + INTERVAL 1 HOUR > ${referencia})`;
+}
+
+/**
+ * O id que a tela recebe de uma notificação do canal (XN21): negativo (nunca
+ * colide com um id do banco), derivado por HMAC do id e da pessoa com o
+ * segredo do servidor — quem vê não consegue voltar ao id nem compará-lo com
+ * os das notificações comuns. 48 bits: cabe num inteiro seguro do JS.
+ */
+export function idOpacoDoCanal(segredo: string, usuarioId: number, id: number): number {
+  const h = createHmac('sha256', segredo).update(`notificacao-do-canal\0${usuarioId}\0${id}`).digest();
+  return -(h.readUIntBE(0, 6) || 1);
+}
+
+/** O que a tela precisa para montar um item: o tradutor do link e o segredo do id opaco do canal. */
+export interface ParaTela {
+  traduzir: (link: string | null) => string | null;
+  segredo: string;
+}
+
+/**
+ * A condição sobre a linha que a tela chamou por `idTela` (o do banco, ou o
+ * opaco do canal): com id positivo, nunca uma do canal — senão "marcar como
+ * lida" num id qualquer diria que aquele id é uma notificação do canal da
+ * pessoa —; com id negativo, a do canal da pessoa cujo id opaco bate. Null
+ * quando nenhuma bate.
+ */
+async function linhaDaTela(
+  db: Db,
+  usuarioId: number,
+  idTela: number,
+  segredo: string,
+  opcoes: OpcoesLeitura,
+): Promise<SQL | null> {
+  if (idTela > 0) return and(eq(n.id, idTela), not(DO_CANAL))!;
+  if (idTela === 0) return null;
+  const doCanal = await db
+    .select({ id: n.id })
+    .from(n)
+    .where(and(eq(n.userId, usuarioId), DO_CANAL, visivelAgora(opcoes.agora)));
+  const achada = doCanal.find((l) => idOpacoDoCanal(segredo, usuarioId, l.id) === idTela);
+  return achada ? eq(n.id, achada.id) : null;
 }
 
 export interface OpcoesLeitura {
@@ -106,7 +160,11 @@ export interface LinhaNotificacao {
   em: string;
 }
 
-/** Notifications::latest (NC4): as N últimas por created_at DESC, id DESC (de todos os módulos). */
+/**
+ * Notifications::latest (NC4): as N últimas por created_at DESC, id DESC (de
+ * todos os módulos) — com a hora das do canal truncada na hora cheia, na
+ * ordem e no valor (XN21). Devolve o id do banco: só o servidor o vê.
+ */
 export async function ultimas(
   db: Db,
   usuarioId: number,
@@ -122,28 +180,32 @@ export async function ultimas(
       modulo: n.module,
       tipo: n.type,
       lidaEm: n.readAt,
-      em: n.createdAt,
+      em: sql<string>`${HORA_PARA_A_TELA}`,
     })
     .from(n)
     .where(and(eq(n.userId, usuarioId), visivelAgora(opcoes.agora)))
-    .orderBy(desc(n.createdAt), desc(n.id))
+    .orderBy(desc(HORA_PARA_A_TELA), desc(n.id))
     .limit(Math.max(1, Math.trunc(limite)));
 }
 
-/** O que a tela recebe de uma linha (o publicRow do PHP, com o destino traduzido no lugar do link). */
-export function itemParaTela(
-  l: LinhaNotificacao,
-  traduzir: (link: string | null) => string | null,
-): Nucleo.ItemNotificacao {
+const doCanal = (l: LinhaNotificacao): boolean => N.ehNotificacaoDoCanal({ modulo: l.modulo, link: l.link });
+
+/**
+ * O que a tela recebe de uma linha (o publicRow do PHP, com o destino
+ * traduzido no lugar do link). Na do canal (XN21): o id opaco e a hora cheia
+ * — mesmo que a linha venha com o segundo exato, a hora é truncada de novo.
+ */
+export function itemParaTela(l: LinhaNotificacao, usuarioId: number, tela: ParaTela): Nucleo.ItemNotificacao {
+  const canal = doCanal(l);
   return {
-    id: l.id,
+    id: canal ? idOpacoDoCanal(tela.segredo, usuarioId, l.id) : l.id,
     titulo: l.titulo,
     mensagem: l.mensagem ?? '',
     modulo: l.modulo ?? '',
     tipo: l.tipo ?? '',
     lida: l.lidaEm !== null && l.lidaEm !== '',
-    em: isoSaoPaulo(l.em),
-    destino: traduzir(l.link),
+    em: isoSaoPaulo(canal ? `${l.em.slice(0, 13)}:00:00` : l.em),
+    destino: tela.traduzir(l.link),
   };
 }
 
@@ -156,13 +218,14 @@ export async function intervalosDoSino(db: Db): Promise<{ ativo: number; oculto:
 /**
  * Notifications::feed (NC5): não lidas de todos os módulos, as 10 últimas,
  * o maior id entre elas e, com `desde` > 0, as que chegaram depois — sem as
- * do canal de denúncias (XN4) — mais os intervalos do sino.
+ * do canal de denúncias (XN4), que também ficam fora do `ultimoId` (XN21) —
+ * mais os intervalos do sino.
  */
 export async function feed(
   db: Db,
   usuarioId: number,
   desde: number,
-  traduzir: (link: string | null) => string | null,
+  tela: ParaTela,
   opcoes: OpcoesLeitura = {},
 ): Promise<Nucleo.FeedNotificacoes> {
   const [linhas, naoLidas, intervalos] = await Promise.all([
@@ -170,30 +233,34 @@ export async function feed(
     contarNaoLidas(db, usuarioId, opcoes),
     intervalosDoSino(db),
   ]);
-  const itens = linhas.map((l) => itemParaTela(l, traduzir));
-  const ultimoId = linhas.reduce((maior, l) => Math.max(maior, l.id), 0);
-  const doCanal = (l: LinhaNotificacao) => N.ehNotificacaoDoCanal({ modulo: l.modulo, link: l.link });
+  const itens = linhas.map((l) => itemParaTela(l, usuarioId, tela));
+  const comuns = linhas.filter((l) => !doCanal(l));
+  const ultimoId = comuns.reduce((maior, l) => Math.max(maior, l.id), 0);
   const novas =
-    desde > 0 ? linhas.filter((l) => l.id > desde && !doCanal(l)).map((l) => itemParaTela(l, traduzir)) : [];
+    desde > 0 ? comuns.filter((l) => l.id > desde).map((l) => itemParaTela(l, usuarioId, tela)) : [];
   // XN4 também nas novidades que a tela calcula (o sino, NC13): as do canal nunca viram aviso.
-  const semAviso = linhas.filter(doCanal).map((l) => l.id);
+  const semAviso = itens.filter((_, i) => doCanal(linhas[i]!)).map((i) => i.id);
   return { naoLidas, ultimoId, itens, novas, semAviso, intervalos };
 }
 
 /**
  * Notifications::markRead com id (NC7): regrava read_at mesmo se já lida,
- * só na da própria pessoa (e só se ela já pode aparecer). Devolve se achou.
+ * só na da própria pessoa (e só se ela já pode aparecer). `idTela` é o id
+ * que a tela recebeu (o opaco, na do canal: XN21). Devolve se achou.
  */
 export async function marcarLida(
   db: Db,
   usuarioId: number,
-  id: number,
+  idTela: number,
+  segredo: string,
   opcoes: OpcoesLeitura = {},
 ): Promise<boolean> {
+  const linha = await linhaDaTela(db, usuarioId, idTela, segredo, opcoes);
+  if (!linha) return false;
   const [r] = await db
     .update(n)
     .set({ readAt: sql`NOW()` })
-    .where(and(eq(n.id, id), eq(n.userId, usuarioId), visivelAgora(opcoes.agora)));
+    .where(and(linha, eq(n.userId, usuarioId), visivelAgora(opcoes.agora)));
   return r.affectedRows > 0;
 }
 
@@ -209,29 +276,38 @@ export async function marcarTodas(db: Db, usuarioId: number, opcoes: OpcoesLeitu
 /**
  * Abrir (NC9, XN1): a notificação da própria pessoa é marcada como lida e
  * devolve o link gravado (quem chama traduz); null quando não é dela, não
- * existe ou ainda não pode aparecer.
+ * existe ou ainda não pode aparecer. `idTela` como em `marcarLida`.
  */
 export async function abrir(
   db: Db,
   usuarioId: number,
-  id: number,
+  idTela: number,
+  segredo: string,
   opcoes: OpcoesLeitura = {},
 ): Promise<{ link: string | null } | null> {
+  const condicao = await linhaDaTela(db, usuarioId, idTela, segredo, opcoes);
+  if (!condicao) return null;
   const [linha] = await db
-    .select({ link: n.link })
+    .select({ id: n.id, link: n.link })
     .from(n)
-    .where(and(eq(n.id, id), eq(n.userId, usuarioId), visivelAgora(opcoes.agora)))
+    .where(and(condicao, eq(n.userId, usuarioId), visivelAgora(opcoes.agora)))
     .limit(1);
   if (!linha) return null;
-  await marcarLida(db, usuarioId, id, opcoes);
+  await db
+    .update(n)
+    .set({ readAt: sql`NOW()` })
+    .where(and(eq(n.id, linha.id), eq(n.userId, usuarioId)));
   return { link: linha.link };
 }
 
 /**
  * Remover (telas de módulo, como a de Documentos — D120): só a da pessoa e
- * do módulo. A tela geral e o sino não removem (NC11).
+ * do módulo, pelo id do banco — e nunca uma do canal, cujo id do banco a tela
+ * não recebe (XN21). A tela geral e o sino não removem (NC11).
  */
 export async function remover(db: Db, usuarioId: number, id: number, modulo: string): Promise<boolean> {
-  const [r] = await db.delete(n).where(and(eq(n.id, id), eq(n.userId, usuarioId), eq(n.module, modulo)));
+  const [r] = await db
+    .delete(n)
+    .where(and(eq(n.id, id), eq(n.userId, usuarioId), eq(n.module, modulo), not(DO_CANAL)));
   return r.affectedRows > 0;
 }

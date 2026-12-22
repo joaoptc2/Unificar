@@ -52,20 +52,35 @@ export function limpar(valor: string): string {
 
 export const SEGREDO_OCULTO = '••••••';
 
+/** Uma "palavra" que pode ser base64 (o token do AUTH que um servidor repete na recusa). */
+const PALAVRA_BASE64 = /[A-Za-z0-9+/]{4,}={0,2}/g;
+
 /**
  * MailConfig::redact: troca por "••••••" a senha, o base64 da senha e o
  * base64 do usuário (só segredos com 3 bytes ou mais) em qualquer texto
- * mostrado ou gravado.
+ * mostrado ou gravado. Além do PHP (seg1-07, XN25; o PHP não oculta,
+ * PDN13): o token do AUTH PLAIN (base64 de "\0usuário\0senha") e qualquer
+ * palavra que, decodificada do base64, contenha a senha — um servidor que
+ * repete o token na recusa não leva a senha para o erro, a transcrição ou o
+ * last_error da fila.
  */
 export function ocultarSegredos(texto: string, credenciais: { senha: string; usuario: string }): string {
+  const { senha, usuario } = credenciais;
   const segredos = [
-    credenciais.senha,
-    credenciais.senha !== '' ? Buffer.from(credenciais.senha, 'utf8').toString('base64') : '',
-    credenciais.usuario !== '' ? Buffer.from(credenciais.usuario, 'utf8').toString('base64') : '',
+    senha,
+    senha !== '' ? Buffer.from(senha, 'utf8').toString('base64') : '',
+    usuario !== '' ? Buffer.from(usuario, 'utf8').toString('base64') : '',
+    senha !== '' ? Buffer.from(`\0${usuario}\0${senha}`, 'utf8').toString('base64') : '',
   ].filter((s) => s !== '');
   let saida = texto;
   for (const s of segredos) {
     if (bytesUtf8(s) >= 3) saida = saida.split(s).join(SEGREDO_OCULTO);
+  }
+  if (bytesUtf8(senha) >= 3) {
+    const crua = Buffer.from(senha, 'utf8');
+    saida = saida.replace(PALAVRA_BASE64, (p) =>
+      Buffer.from(p, 'base64').includes(crua) ? SEGREDO_OCULTO : p,
+    );
   }
   return saida;
 }
