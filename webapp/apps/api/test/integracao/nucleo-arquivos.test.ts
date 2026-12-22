@@ -28,7 +28,7 @@ import { join } from 'node:path';
 import multipart from '@fastify/multipart';
 import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { MODULOS } from '../../src/modulos';
 import {
@@ -386,7 +386,12 @@ describe('envio pelo perfil do RH (NC53, teto por rota)', () => {
     const r = await enviar(soDocumentos, m.corpo, m.tipo);
     expect(r.statusCode).toBe(400);
     expect(r.json().mensagem).toBe('Tipo de arquivo não permitido: text/plain');
-    expect(readdirSync(join(pasta, 'storage/uploads/rh/documents')).length).toBe(antes);
+    // O temporário sai no finally da rota, que pode rodar depois de a resposta
+    // já ter chegado ao inject: espera o estado final em vez de olhar na hora.
+    await vi.waitFor(
+      () => expect(readdirSync(join(pasta, 'storage/uploads/rh/documents')).length).toBe(antes),
+      { timeout: 2000, interval: 20 },
+    );
   });
 
   it('Content-Length acima do teto do perfil: 413 antes de ler o corpo', async () => {

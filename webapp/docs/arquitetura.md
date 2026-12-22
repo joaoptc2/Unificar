@@ -56,7 +56,7 @@ webapp/
 │   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo),
 │   │   │                         notificações (sino) e auditoria (administrador global)
 │   │   ├── tarefas.ts            o comando das tarefas agendadas (dist/tarefas.js)
-│   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet)
+│   │   └── modulos/              defineModule() de cada módulo migrado (intranet, documentos, enfermagem)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
@@ -669,6 +669,20 @@ com o `LEGACY_URL` pelo registro de módulos (`comLegado`, em
 > mais os itens da parte 2: eles entram, nas mesmas posições, com o porte
 > dela (etapa 2). O `comLegado` saiu do registro de módulos.
 
+**Enfermagem/CCIH — servidor pronto (etapa 5, API, 22/12/2026).** As 21
+rotas de `docs/porte-enfermagem.md` §3.1 estão em
+`apps/api/src/modulos/enfermagem/`: regras puras (`regras.ts`, conferidas com
+os goldens `enf_alerta` e `enfermagem`), consultas só com as colunas de cada
+tela (`consultas.ts`, o relatório em lotes por id em `relatorio.ts`),
+importação de CSV tudo ou nada numa transação com `GET_LOCK`
+(`importacao.ts`), auditoria só com ids (`auditoria.ts`) e os endereços
+antigos no tradutor (`enderecosAntigos.ts`). É o primeiro módulo com dado de
+saúde: nada de nome, celular, procedimento ou dado clínico em URL, log,
+auditoria ou mensagem de erro; `Cache-Control: no-store` em toda resposta;
+a busca por nome vai no corpo de um POST. Sem tarefas, notificações, e-mails
+nem arquivos. Estado de cada requisito em §13 daquele documento; as telas
+são a etapa seguinte.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -944,6 +958,14 @@ Na etapa Integrar ([`porte-nucleo.md`](porte-nucleo.md#15-estado-final-etapa-int
 `MEDIR_NUCLEO=1`). O SMTP é sempre um servidor falso local e roteirizado
 (`test/apoio/smtpFalso.ts`), nunca um de verdade.
 
+A Enfermagem/CCIH segue o mesmo desenho: `enfermagem-golden.test.ts` (os
+goldens da caracterização com `excecoes.json` e as divergências só do app,
+em `diferencial/enfermagem-divergencias.ts`), `enfermagem-fluxos.test.ts`
+(o mesmo gesto no PHP vivo e no app sobre cirurgias gêmeas, com o harness
+`diferencial/php/enfermagem.php`; a porta do PHP pode ser fixada em
+`ENF_PHP_PORTA`) e `integracao/enfermagem-rotas.test.ts` (matriz de
+permissões, tetos, auditoria e log sem dado de paciente, tradutor).
+
 Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)
 congelam o comportamento atual; o diferencial daqui é a ponte entre eles e o
 código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
@@ -1008,7 +1030,12 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   comparar com os goldens `formula` e `planejamento` mais `excecoes.json`
   (38 saídas novas). O `round()` imita o PHP 8.4 da produção (P1); P2
   (progresso dos contêineres limitado a 0..100) entra só no porte.
-- Enfermagem/CCIH, manutenção e as datas do RH, quando migrarem: portar as
+- Enfermagem/CCIH: regras portadas no servidor em 22/12/2026 (etapa 5,
+  `docs/porte-enfermagem.md` §13), conferidas com os goldens; as 17
+  divergências só do app ficam em `diferencial/enfermagem-divergencias.ts`
+  até o fechamento.
+- Manutenção e as datas do RH, quando migrarem (a Enfermagem já seguiu
+  esta regra): portar as
   regras **já corrigidas** no PHP (C1, C4, C6–C13; D1, D9, D10 e D11 —
   `docs/correcoes-enfermagem-producao.md` e
   `docs/correcoes-datas-producao.md`) e conferir com os goldens

@@ -32,9 +32,9 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   // da tela aponta para o PHP.
   const topo = page.getByRole('navigation', { name: 'Módulos' });
   const cartoes = await page.locator('.portal-module-card .fw-semibold').allInnerTexts();
-  expect(cartoes.sort()).toEqual(['Documentos', 'Intranet']);
+  expect(cartoes.sort()).toEqual(['Documentos', 'Enfermagem', 'Intranet']);
   const noTopo = await topo.locator('.portal-module-nav .nav-link:not([target])').allInnerTexts();
-  expect(noTopo.map((t) => t.trim()).sort()).toEqual(['Documentos', 'Intranet']);
+  expect(noTopo.map((t) => t.trim()).sort()).toEqual(['Documentos', 'Enfermagem', 'Intranet']);
   for (const href of await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href'))))
     expect(href).not.toMatch(/index\.php/);
   // Um módulo do catálogo ainda não portado: a página de não encontrado, sem

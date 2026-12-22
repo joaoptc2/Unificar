@@ -109,3 +109,17 @@ export function dataBr(data: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
 }
+
+/**
+ * enf_pct (lib.php:645-648): percentual (0 a 1) com 1 casa, vírgula decimal,
+ * ponto de milhar e "%" — o number_format($v * 100, 1, ',', '.') do PHP, que
+ * arredonda o meio para longe do zero depois de um pré-arredondamento em 15
+ * algarismos significativos.
+ */
+export function percentualBr(v: number): string {
+  const x = Number((v * 1000).toPrecision(15));
+  const arredondado = (x < 0 ? -Math.round(-x) : Math.round(x)) / 10;
+  const [inteira, fracao] = Math.abs(arredondado).toFixed(1).split('.') as [string, string];
+  const sinal = arredondado < 0 ? '-' : '';
+  return `${sinal}${inteira.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${fracao}%`;
+}

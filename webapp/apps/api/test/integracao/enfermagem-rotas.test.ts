@@ -1,0 +1,1093 @@
+/**
+ * Rotas da Busca Fonada da CCIH, de ponta a ponta (inject) —
+ * docs/porte-enfermagem.md §7.3:
+ *  - matriz de permissões de cada rota (sem acesso, só ver, operador, CCIH,
+ *    só importar, só listas, só exportar, administrador global) e módulo
+ *    desativado; CSRF; 404 e a ordem 403 → 404 (XE18);
+ *  - `Cache-Control: no-store` em toda resposta (XE6);
+ *  - gravações da ficha, cadastro, listas e importação com as mensagens e as
+ *    linhas gravadas; auditoria só com ids (XE1); log sem dado de paciente
+ *    (XE16);
+ *  - tetos: lista acima de PE7, arquivo acima de 5 MiB, 10 001 linhas, duas
+ *    importações ao mesmo tempo, falha de banco no meio (XE8);
+ *  - exclusão sem confirmação (XE4); janela de vigilância (XE2); filtros
+ *    "fila" e "retorno vencido" (XE13); ano do filtro de mês (XE14);
+ *  - tradutor dos endereços antigos (EF85, XE3).
+ */
+import { Writable } from 'node:stream';
+import { and, desc, eq, gt, like, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { auditLog, enfCirurgias, enfMedicos, enfProcedimentos } from '@unificar/db';
+import { Enfermagem } from '@unificar/shared';
+import { MODULOS } from '../../src/modulos';
+import { TRAVA_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
+import { traduzirEnderecoAntigo } from '../../src/nucleo/tradutor';
+import { gerarHashSenha } from '../../src/nucleo/senhas';
+import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
+import {
+  criarCirurgia,
+  criarTentativa,
+  definirConfigEnf,
+  diasAtras,
+  limparEnfermagem,
+  tentativasDe,
+} from '../apoio/enfermagem';
+import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { API, comSessao, entrar, type Sessao } from '../apoio/http';
+import { definirModuloAtivo, multipart } from '../apoio/intranet';
+
+const E = Enfermagem;
+const M = E.MENSAGENS_ENFERMAGEM;
+const P = 'enf5rt_';
+/** O paciente dos testes: fictício, com o prefixo (a limpeza apaga só estes). */
+const PAC = 'ENF5RT_';
+const SENHA = 'Senha@Forte1';
+const BASE = `${API}/enfermagem`;
+
+const linhasDoLog: string[] = [];
+const destino = new Writable({
+  write(pedaco: Buffer, _c, feito) {
+    linhasDoLog.push(pedaco.toString());
+    feito();
+  },
+});
+
+let amb: AmbienteTeste;
+const sessoes: Record<string, Sessao> = {};
+const ids: Record<string, number> = {};
+
+const PERFIS: Record<string, readonly string[] | 'admin'> = {
+  semAcesso: [],
+  ver: ['ccih.view'],
+  operador: ['ccih.view', 'ccih.manage', 'ccih.export'],
+  ccih: ['ccih.view', 'ccih.manage', 'ccih.classify', 'ccih.import', 'ccih.export', 'ccih.config'],
+  importar: ['ccih.import'],
+  listas: ['ccih.config'],
+  exportar: ['ccih.export'],
+  admin: 'admin',
+};
+
+beforeAll(async () => {
+  amb = await montarAmbiente({ modulos: MODULOS, logger: { level: 'info', stream: destino } });
+  const db = amb.deps.banco.db;
+  await limparFixtures(db, P);
+  await limparEnfermagem(db, PAC);
+  await definirConfigEnf(db, E.CONFIGURACOES_ENFERMAGEM.resultadosEncerram.chave, undefined);
+  await definirConfigEnf(db, E.CONFIGURACOES_ENFERMAGEM.questionarioExigeTodas.chave, undefined);
+  const hash = await gerarHashSenha(SENHA);
+  for (const [nome, chaves] of Object.entries(PERFIS)) {
+    const id = await criarUsuario(db, { username: `${P}${nome}`, hash, admin: chaves === 'admin' });
+    if (chaves !== 'admin') await conceder(db, 'user', id, 'enfermagem', chaves);
+    ids[nome] = id;
+    await limparTentativas(amb.deps);
+    sessoes[nome] = (await entrar(amb.app, `${P}${nome}`, SENHA)).sessao!;
+  }
+}, 60_000);
+
+afterAll(async () => {
+  const db = amb.deps.banco.db;
+  await limparEnfermagem(db, PAC);
+  await definirConfigEnf(db, E.CONFIGURACOES_ENFERMAGEM.resultadosEncerram.chave, undefined);
+  await definirConfigEnf(db, E.CONFIGURACOES_ENFERMAGEM.questionarioExigeTodas.chave, undefined);
+  await definirModuloAtivo(db, 'enfermagem', true);
+  await db.execute(sql`DELETE FROM modules WHERE slug = 'enfermagem'`);
+  await limparFixtures(db, P);
+  await amb.encerrar();
+});
+
+type Metodo = 'GET' | 'POST' | 'PUT' | 'DELETE';
+function pedir(
+  perfil: string,
+  metodo: Metodo,
+  caminho: string,
+  corpo?: unknown,
+  extra: Record<string, string> = {},
+) {
+  return amb.app.inject({
+    method: metodo,
+    url: `${BASE}${caminho}`,
+    ...comSessao(sessoes[perfil]!, extra),
+    ...(corpo !== undefined ? { payload: corpo as object } : {}),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Permissões, CSRF, módulo desativado, no-store
+// ---------------------------------------------------------------------------
+
+describe('matriz de permissões', () => {
+  let cid: number;
+  beforeAll(async () => {
+    cid = await criarCirurgia(amb.deps.banco.db, { paciente: `${PAC}MATRIZ`, protese: 1, prazoDias: 90 });
+  });
+
+  // [método, caminho, corpo, quem passa]
+  const rotas = (): [Metodo, string, unknown, string[]][] => {
+    const ver = ['ver', 'operador', 'ccih', 'admin'];
+    const mexer = ['operador', 'ccih', 'admin'];
+    return [
+      ['GET', '/painel', undefined, ver],
+      ['POST', '/cirurgias/consulta', {}, ver],
+      ['GET', '/opcoes', undefined, ver],
+      ['GET', `/cirurgias/${cid}`, undefined, ver],
+      ['POST', '/cirurgias', {}, mexer],
+      ['PUT', `/cirurgias/${cid}`, {}, mexer],
+      ['DELETE', `/cirurgias/${cid}`, {}, mexer],
+      ['POST', `/cirurgias/${cid}/tentativas`, {}, mexer],
+      ['PUT', `/cirurgias/${cid}/questionario`, {}, mexer],
+      ['PUT', `/cirurgias/${cid}/retornos/60`, {}, mexer],
+      ['PUT', `/cirurgias/${cid}/avaliacao`, { classificacao: 'em_investigacao' }, ['ccih', 'admin']],
+      ['GET', '/relatorio', undefined, ver],
+      ['GET', '/importacao/modelo', undefined, ['importar', 'ccih', 'admin']],
+      ['GET', '/listas', undefined, ['listas', 'ccih', 'admin']],
+      ['POST', '/listas/procedimentos', { nome: '' }, ['listas', 'ccih', 'admin']],
+      ['POST', '/listas/procedimentos/999999/alternar', undefined, ['listas', 'ccih', 'admin']],
+      ['DELETE', '/listas/procedimentos/999999', undefined, ['listas', 'ccih', 'admin']],
+      ['POST', '/listas/medicos', { nome: '' }, ['listas', 'ccih', 'admin']],
+      ['POST', '/listas/medicos/999999/alternar', undefined, ['listas', 'ccih', 'admin']],
+      ['DELETE', '/listas/medicos/999999', undefined, ['listas', 'ccih', 'admin']],
+    ];
+  };
+
+  it('cada rota × cada perfil: 403 com a mensagem padrão para quem não tem a chave, outro código para quem tem', async () => {
+    for (const [metodo, caminho, corpo, passam] of rotas()) {
+      for (const perfil of Object.keys(PERFIS)) {
+        const r = await pedir(perfil, metodo, caminho, corpo);
+        expect(r.headers['cache-control'], `${metodo} ${caminho} ${perfil}`).toBe('no-store');
+        if (passam.includes(perfil)) {
+          expect(r.statusCode, `${metodo} ${caminho} ${perfil}`).not.toBe(403);
+        } else {
+          expect(r.statusCode, `${metodo} ${caminho} ${perfil}`).toBe(403);
+          expect(r.json()).toEqual({ erro: 'permissao', mensagem: M.semPermissao });
+        }
+      }
+    }
+    // A importação (multipart): sem arquivo, quem tem a chave recebe 422; os outros, 403.
+    for (const perfil of Object.keys(PERFIS)) {
+      const mp = multipart({ outro: 'x' });
+      const r = await pedir(perfil, 'POST', '/importacao', mp.payload, mp.headers);
+      expect(r.headers['cache-control'], `POST /importacao ${perfil}`).toBe('no-store');
+      expect(r.statusCode, `POST /importacao ${perfil}`).toBe(
+        ['importar', 'ccih', 'admin'].includes(perfil) ? 422 : 403,
+      );
+    }
+    // A cirurgia da matriz foi apagada sem confirmação? Não: o DELETE sem EXCLUIR recusa.
+    expect(await amb.deps.banco.db.select().from(enfCirurgias).where(eq(enfCirurgias.id, cid))).toHaveLength(
+      1,
+    );
+  });
+
+  it('POST sem o token CSRF → 403 antes de qualquer gravação; importação também', async () => {
+    const r = await amb.app.inject({
+      method: 'POST',
+      url: `${BASE}/cirurgias`,
+      cookies: { unificar_sessao: sessoes.ccih!.cookie },
+      payload: { dataCirurgia: diasAtras(1), paciente: `${PAC}CSRF`, medico: 'X', procedimento: 'Y' },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(r.json<{ erro: string }>().erro).toBe('csrf');
+    expect(
+      await amb.deps.banco.db
+        .select()
+        .from(enfCirurgias)
+        .where(eq(enfCirurgias.paciente, `${PAC}CSRF`)),
+    ).toEqual([]);
+  });
+
+  it('sem sessão → 401; módulo desativado → 404 em todas as rotas, antes da sessão e da permissão', async () => {
+    const semSessao = await amb.app.inject({ method: 'GET', url: `${BASE}/painel` });
+    expect(semSessao.statusCode).toBe(401);
+    await definirModuloAtivo(amb.deps.banco.db, 'enfermagem', false);
+    try {
+      for (const [metodo, caminho, corpo] of rotas()) {
+        for (const perfil of ['semAcesso', 'ccih', 'admin']) {
+          const r = await pedir(perfil, metodo, caminho, corpo);
+          expect(r.statusCode, `${metodo} ${caminho}`).toBe(404);
+          expect(r.json()).toEqual({ erro: 'nao_encontrado', mensagem: M.moduloDesativado });
+        }
+      }
+      const anonimo = await amb.app.inject({ method: 'GET', url: `${BASE}/painel` });
+      expect(anonimo.statusCode).toBe(404);
+    } finally {
+      await definirModuloAtivo(amb.deps.banco.db, 'enfermagem', true);
+    }
+  });
+
+  it('XE18: permissão antes da existência; id inexistente ou malformado → 404 "Cirurgia não encontrada."', async () => {
+    expect((await pedir('ver', 'PUT', '/cirurgias/999999999/questionario', {})).statusCode).toBe(403);
+    for (const id of ['999999999', '0', '-3', 'abc', '12abc', '1e3']) {
+      const r = await pedir('ccih', 'GET', `/cirurgias/${id}`);
+      expect(r.statusCode, id).toBe(404);
+      expect(r.json()).toEqual({ erro: 'nao_encontrado', mensagem: M.cirurgiaNaoEncontrada });
+      const g = await pedir('ccih', 'POST', `/cirurgias/${id}/tentativas`, { resultado: 'caixa' });
+      expect(g.statusCode, id).toBe(404);
+    }
+  });
+
+  it('menu: a seção sai mesmo vazia (só ccih.export), com os itens de cada chave', () => {
+    const m = MODULOS.find((x) => x.slug === 'enfermagem')!;
+    expect(m.menu(() => false)).toEqual([{ titulo: 'Busca Fonada da CCIH', itens: [] }]);
+    expect(m.menu((k) => k === 'ccih.import')[0]!.itens.map((i) => i.rota)).toEqual(['/enfermagem/importar']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cadastro e edição (EF56-EF63)
+// ---------------------------------------------------------------------------
+
+async function marcoAuditoria(): Promise<number> {
+  const [a] = await amb.deps.banco.db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .orderBy(desc(auditLog.id))
+    .limit(1);
+  return a?.id ?? 0;
+}
+
+async function auditoriaDepois(marco: number) {
+  return amb.deps.banco.db
+    .select({
+      userId: auditLog.userId,
+      module: auditLog.module,
+      action: auditLog.action,
+      entity: auditLog.entity,
+      entityId: auditLog.entityId,
+      details: auditLog.details,
+    })
+    .from(auditLog)
+    .where(and(gt(auditLog.id, marco), like(auditLog.action, 'enf.%')))
+    .orderBy(auditLog.id);
+}
+
+describe('cadastro e edição', () => {
+  it('valida na ordem do PHP e junta as mensagens com um espaço (nada gravado)', async () => {
+    const r = await pedir('operador', 'POST', '/cirurgias', { dataCirurgia: '', email: 'x@' });
+    expect(r.statusCode).toBe(422);
+    const corpo = r.json<{ erros: string[]; mensagem: string }>();
+    expect(corpo.erros).toEqual([
+      M.informeData,
+      M.informePaciente,
+      M.informeMedico,
+      M.escolhaProcedimento,
+      M.emailInvalido,
+    ]);
+    expect(corpo.mensagem).toBe(corpo.erros.join(' '));
+    const anoMax = Number(diasAtras(0).slice(0, 4)) + 1;
+    for (const d of [
+      '0026-12-01',
+      '20261-12-01',
+      '2027-02-30',
+      '01/02/2027',
+      `${anoMax + 1}-01-01`,
+      ' 1999-12-31 ',
+    ]) {
+      const x = await pedir('operador', 'POST', '/cirurgias', {
+        dataCirurgia: d,
+        paciente: `${PAC}DATA`,
+        medico: 'M',
+        procedimento: 'P',
+      });
+      expect(x.json<{ erros: string[] }>().erros, d).toEqual([M.dataCirurgiaInvalida(d.trim(), anoMax)]);
+    }
+  });
+
+  it('cadastra (cortes, celular, prótese, prazo, médico sugerido) e audita só o id', async () => {
+    const marco = await marcoAuditoria();
+    const longo = `${PAC}${'N'.repeat(250)}`;
+    const r = await pedir('operador', 'POST', '/cirurgias', {
+      dataCirurgia: ` ${diasAtras(10)} `,
+      paciente: `  ${longo}  `,
+      medico: `${PAC}Dr. Novo`,
+      celular: '(00) 9 0000-0604',
+      email: 'paciente@example.com',
+      procedimento: 'MAMOPLASTIA',
+      protese: true,
+    });
+    expect(r.statusCode).toBe(201);
+    const { id, mensagem } = r.json<{ id: number; mensagem: string }>();
+    expect(mensagem).toBe(M.cirurgiaCadastrada);
+    const [c] = await amb.deps.banco.db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+    expect(c).toMatchObject({
+      dataCirurgia: diasAtras(10),
+      paciente: longo.slice(0, 200),
+      celular: '00900000604',
+      email: 'paciente@example.com',
+      protese: 1,
+      prazoDias: 90,
+      createdBy: ids.operador,
+    });
+    const meds = await amb.deps.banco.db
+      .select()
+      .from(enfMedicos)
+      .where(eq(enfMedicos.nome, `${PAC}Dr. Novo`));
+    expect(meds).toHaveLength(1);
+    // Mesmo nome com outra caixa: não entra outra sugestão (chave única sem caixa, EF60).
+    await pedir('operador', 'PUT', `/cirurgias/${id}`, {
+      dataCirurgia: diasAtras(10),
+      paciente: longo,
+      medico: `${PAC}DR. NOVO`,
+      procedimento: 'MAMOPLASTIA',
+      celular: '0',
+    });
+    const meds2 = await amb.deps.banco.db
+      .select()
+      .from(enfMedicos)
+      .where(like(enfMedicos.nome, `${PAC}%`));
+    expect(meds2).toHaveLength(1);
+    const [editada] = await amb.deps.banco.db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+    // XE12: celular "0" grava "0"; sem prótese → 30 dias; e-mail vazio → NULL.
+    expect(editada).toMatchObject({ celular: '0', protese: 0, prazoDias: 30, email: null });
+    const aud = await auditoriaDepois(marco);
+    expect(aud).toEqual([
+      {
+        userId: ids.operador,
+        module: 'enfermagem',
+        action: 'enf.cirurgia_criar',
+        entity: 'enf_cirurgias',
+        entityId: String(id),
+        details: null,
+      },
+      {
+        userId: ids.operador,
+        module: 'enfermagem',
+        action: 'enf.cirurgia_editar',
+        entity: 'enf_cirurgias',
+        entityId: String(id),
+        details: JSON.stringify({ campos: ['medico', 'celular', 'email', 'protese', 'prazo_dias'] }),
+      },
+    ]);
+  });
+
+  it('PUT de id inexistente → 404 antes de validar', async () => {
+    const r = await pedir('operador', 'PUT', '/cirurgias/999999999', {});
+    expect(r.statusCode).toBe(404);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ficha: leitura e gravações (EF37-EF55)
+// ---------------------------------------------------------------------------
+
+describe('ficha e gravações', () => {
+  it('ficha: derivado, tentativas em ordem e padrões dos formulários', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarCirurgia(db, {
+      paciente: `${PAC}FICHA`,
+      dataCirurgia: diasAtras(95),
+      protese: 1,
+      prazoDias: 90,
+      contato60Data: diasAtras(30),
+      contato60Resultado: 'atendeu',
+      contato60Sinais: 0,
+    });
+    const t2 = await criarTentativa(db, { cirurgiaId: id, data: diasAtras(60), resultado: 'caixa' });
+    const t1 = await criarTentativa(db, { cirurgiaId: id, data: diasAtras(61), resultado: 'nao_atendeu' });
+    const r = await pedir('ver', 'GET', `/cirurgias/${id}`);
+    expect(r.statusCode).toBe(200);
+    const f = r.json<Enfermagem.FichaResposta>();
+    expect(f.tentativas.map((t) => t.id)).toEqual([t1, t2]);
+    expect(f.derivado).toMatchObject({
+      status: 'em_andamento',
+      protese: true,
+      r60: 'realizado',
+      r90: 'vencido',
+    });
+    expect(f.formularios).toMatchObject({
+      dataMinima: diasAtras(95),
+      dataMaxima: diasAtras(0),
+      exigeTodas: true,
+      contatoData: diasAtras(0),
+      retornos: {
+        '60': { data: diasAtras(30), resultado: 'atendeu', sinais: 0 },
+        '90': { data: diasAtras(0), resultado: 'atendeu', sinais: null },
+      },
+    });
+  });
+
+  it('tentativa: resultado, sucesso recusado nas três fases, XE17, data, observação, encerramento e óbito', async () => {
+    const db = amb.deps.banco.db;
+    const sem = await criarCirurgia(db, { paciente: `${PAC}TENT`, dataCirurgia: diasAtras(40) });
+    const com = await criarCirurgia(db, {
+      paciente: `${PAC}TENTP`,
+      dataCirurgia: diasAtras(100),
+      protese: 1,
+    });
+    const t = (id: number, corpo: object) => pedir('operador', 'POST', `/cirurgias/${id}/tentativas`, corpo);
+    expect((await t(sem, {})).json()).toMatchObject({ mensagem: M.escolhaResultado });
+    expect((await t(sem, { resultado: 'atendeu' })).json()).toMatchObject({ mensagem: M.falouNoContato30 });
+    expect((await t(com, { resultado: 'whatsapp', fase: 'd60' })).json()).toMatchObject({
+      mensagem: M.falouNoRetorno(60),
+    });
+    expect((await t(com, { resultado: 'atendeu', fase: 'd90' })).json()).toMatchObject({
+      mensagem: M.falouNoRetorno(90),
+    });
+    // XE17: d60 numa cirurgia sem prótese
+    expect((await t(sem, { resultado: 'caixa', fase: 'd60' })).json()).toMatchObject({
+      mensagem: M.semProtese(60),
+    });
+    expect((await t(sem, { resultado: 'caixa', data: diasAtras(-1) })).json()).toMatchObject({
+      mensagem: M.dataForaDoPeriodo('tentativa', diasAtras(-1), E.dataBr(diasAtras(40))),
+    });
+    expect(await tentativasDe(db, [sem, com])).toEqual([]);
+    const ok = await t(sem, { resultado: 'caixa', fase: 'xpto', observacao: ` ${'o'.repeat(600)} ` });
+    expect(ok.json()).toEqual({ mensagem: M.tentativaRegistrada, tipo: 'sucesso' });
+    const zero = await t(sem, { resultado: 'recusou', observacao: '0' });
+    expect(zero.json()).toEqual({ mensagem: M.tentativaEncerrou('PACIENTE RECUSOU'), tipo: 'sucesso' });
+    const obito = await t(com, { resultado: 'faleceu', fase: 'd60' });
+    expect(obito.json()).toEqual({ mensagem: M.avisoObito(true), tipo: 'aviso' });
+    const gravadas = await tentativasDe(db, [sem, com]);
+    expect(
+      gravadas.map((g) => [g.fase, g.data, g.resultado, g.sucesso, g.observacao?.length ?? null]),
+    ).toEqual([
+      ['d30', diasAtras(0), 'caixa', 0, 500],
+      ['d30', diasAtras(0), 'recusou', 0, 1],
+      ['d60', diasAtras(0), 'faleceu', 0, null],
+    ]);
+    expect(gravadas[1]!.observacao).toBe('0');
+  });
+
+  it('cirurgia futura com data vazia → mensagem do PHP; data inválida', async () => {
+    const db = amb.deps.banco.db;
+    const futura = await criarCirurgia(db, { paciente: `${PAC}FUT`, dataCirurgia: diasAtras(-10) });
+    const r = await pedir('operador', 'POST', `/cirurgias/${futura}/tentativas`, { resultado: 'caixa' });
+    expect(r.json()).toMatchObject({ mensagem: M.cirurgiaFutura(E.dataBr(diasAtras(-10))) });
+    const inv = await pedir('operador', 'POST', `/cirurgias/${futura}/tentativas`, {
+      resultado: 'caixa',
+      data: '2027-02-30',
+    });
+    const anoMax = Number(diasAtras(0).slice(0, 4)) + 1;
+    expect(inv.json()).toMatchObject({ mensagem: M.dataInvalida('tentativa', '2027-02-30', anoMax) });
+  });
+
+  it('questionário: 7 respostas (EF9 ligado e desligado), antecipado, C10, gravação e tentativa única', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarCirurgia(db, { paciente: `${PAC}QUEST`, dataCirurgia: diasAtras(40) });
+    const q = (corpo: object) => pedir('operador', 'PUT', `/cirurgias/${id}/questionario`, corpo);
+    const todas = {
+      febre: '0',
+      vermelhidao: '0',
+      dor: '1',
+      secrecao: 'clara',
+      feridaAbriu: '0',
+      antibiotico: '0',
+      retornoMedico: 'nao',
+    };
+    expect((await q({ febre: '1' })).json()).toMatchObject({ mensagem: M.responda7 });
+    // antecipado: antes do marco (dia 10)
+    const ant = await q({ ...todas, contatoData: diasAtras(30) });
+    expect(ant.json()).toEqual({
+      mensagem: M.questionarioAntecipado(E.dataBr(diasAtras(10))),
+      tipo: 'sucesso',
+    });
+    // depois do marco: realizado
+    const dep = await q({
+      ...todas,
+      contatoData: diasAtras(5),
+      contatoResultado: 'whatsapp',
+      observacoes: '0',
+    });
+    expect(dep.json()).toEqual({ mensagem: M.questionarioRegistrado, tipo: 'sucesso' });
+    // de novo depois do marco: não duplica a tentativa
+    await q({ ...todas, contatoData: diasAtras(4) });
+    // C10: antecipado depois de realizado → recusa
+    const c10 = await q({ ...todas, contatoData: diasAtras(29) });
+    expect(c10.json()).toMatchObject({
+      mensagem: M.contatoJaRealizado(E.dataBr(diasAtras(4)), E.dataBr(diasAtras(10))),
+    });
+    const [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+    expect(c).toMatchObject({
+      contatoData: diasAtras(4),
+      contatoResultado: 'atendeu',
+      dor: 1,
+      secrecao: 'clara',
+      observacoes: null,
+    });
+    const ts = await tentativasDe(db, [id]);
+    expect(ts.map((t) => [t.data, t.resultado, t.sucesso])).toEqual([
+      [diasAtras(30), 'atendeu', 1],
+      [diasAtras(5), 'whatsapp', 1],
+    ]);
+    // EF9 desligado: respostas faltando gravam NULL
+    await definirConfigEnf(db, E.CONFIGURACOES_ENFERMAGEM.questionarioExigeTodas.chave, ' NÃO ');
+    try {
+      const parcial = await q({ febre: '1', contatoData: diasAtras(4) });
+      expect(parcial.json()).toEqual({ mensagem: M.questionarioRegistrado, tipo: 'sucesso' });
+      const [p] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+      expect([p!.febre, p!.dor, p!.secrecao]).toEqual([1, null, null]);
+    } finally {
+      await definirConfigEnf(db, E.CONFIGURACOES_ENFERMAGEM.questionarioExigeTodas.chave, undefined);
+    }
+  });
+
+  it('retornos 60/90: sem prótese, sem sucesso, óbito, antecipado e realizado (C7)', async () => {
+    const db = amb.deps.banco.db;
+    const sem = await criarCirurgia(db, { paciente: `${PAC}RETS`, dataCirurgia: diasAtras(100) });
+    const com = await criarCirurgia(db, { paciente: `${PAC}RETP`, dataCirurgia: diasAtras(100), protese: 1 });
+    const r = (id: number, dias: number, corpo: object) =>
+      pedir('operador', 'PUT', `/cirurgias/${id}/retornos/${dias}`, corpo);
+    expect((await r(sem, 60, {})).json()).toMatchObject({ mensagem: M.semProtese(60) });
+    expect((await r(com, 60, { resultado: 'caixa', sinais: '1' })).json()).toEqual({
+      mensagem: M.retornoPendente(60),
+      tipo: 'sucesso',
+    });
+    let [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, com));
+    expect([c!.contato60Data, c!.contato60Resultado, c!.contato60Sinais]).toEqual([null, null, null]);
+    expect((await r(com, 60, { resultado: 'xpto', data: diasAtras(50), sinais: '1' })).json()).toEqual({
+      mensagem: M.retornoAntecipado(60, E.dataBr(diasAtras(40))),
+      tipo: 'sucesso',
+    });
+    expect((await r(com, 90, { data: diasAtras(5), sinais: 'x' })).json()).toEqual({
+      mensagem: M.retornoRegistrado(90),
+      tipo: 'sucesso',
+    });
+    expect((await r(com, 90, { resultado: 'faleceu' })).json()).toEqual({
+      mensagem: M.avisoObito(true),
+      tipo: 'aviso',
+    });
+    [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, com));
+    expect(c).toMatchObject({
+      contato60Data: diasAtras(50),
+      contato60Resultado: 'atendeu',
+      contato60Sinais: 1,
+      contato90Data: diasAtras(5),
+      contato90Resultado: 'atendeu',
+      contato90Sinais: null,
+    });
+    const ts = await tentativasDe(db, [com]);
+    expect(ts.map((t) => [t.fase, t.resultado, t.sucesso])).toEqual([
+      ['d60', 'caixa', 0],
+      ['d60', 'atendeu', 1],
+      ['d90', 'atendeu', 1],
+      ['d90', 'faleceu', 0],
+    ]);
+  });
+
+  it('avaliação da CCIH: listas, data do diagnóstico vazia → NULL, responsável "0" grava "0"', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarCirurgia(db, { paciente: `${PAC}AVAL`, dataCirurgia: diasAtras(40) });
+    const a = await pedir('ccih', 'PUT', `/cirurgias/${id}/avaliacao`, {
+      classificacao: 'isc_profunda',
+      dataDiagnostico: '',
+      notificado: 'xpto',
+      responsavelCcih: '0',
+    });
+    expect(a.json()).toEqual({ mensagem: M.avaliacaoSalva, tipo: 'sucesso' });
+    const [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+    expect([c!.classificacao, c!.dataDiagnostico, c!.notificado, c!.responsavelCcih]).toEqual([
+      'isc_profunda',
+      null,
+      null,
+      '0',
+    ]);
+    const futura = await pedir('ccih', 'PUT', `/cirurgias/${id}/avaliacao`, {
+      dataDiagnostico: diasAtras(-2),
+    });
+    expect(futura.statusCode).toBe(422);
+  });
+
+  it('XE4: exclusão sem EXCLUIR → 422 e nada apagado; com → cascata e auditoria com a contagem', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarCirurgia(db, { paciente: `${PAC}EXCL` });
+    await criarTentativa(db, { cirurgiaId: id });
+    await criarTentativa(db, { cirurgiaId: id });
+    const sem = await pedir('operador', 'DELETE', `/cirurgias/${id}`, { confirmacao: 'excluir' });
+    expect(sem.statusCode).toBe(422);
+    expect(sem.json()).toMatchObject({ mensagem: M.confirmacaoExclusaoAusente });
+    const semCorpo = await pedir('operador', 'DELETE', `/cirurgias/${id}`);
+    expect(semCorpo.statusCode).toBe(422);
+    expect(await tentativasDe(db, [id])).toHaveLength(2);
+    const marco = await marcoAuditoria();
+    const ok = await pedir('operador', 'DELETE', `/cirurgias/${id}`, { confirmacao: 'EXCLUIR' });
+    expect(ok.json()).toEqual({ mensagem: M.cirurgiaExcluida, tipo: 'sucesso' });
+    expect(await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id))).toEqual([]);
+    expect(await tentativasDe(db, [id])).toEqual([]);
+    expect((await auditoriaDepois(marco)).map((a) => [a.action, a.entityId, a.details])).toEqual([
+      ['enf.cirurgia_excluir', String(id), JSON.stringify({ tentativas: 2 })],
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Painel e lista (EF25-EF36, XE2, XE7, XE13, XE14)
+// ---------------------------------------------------------------------------
+
+describe('painel e lista', () => {
+  const ids2: Record<string, number> = {};
+  beforeAll(async () => {
+    const db = amb.deps.banco.db;
+    ids2.ligar = await criarCirurgia(db, { paciente: `${PAC}L1 Ação`, dataCirurgia: diasAtras(35) });
+    ids2.andamento = await criarCirurgia(db, { paciente: `${PAC}L2 100%_x`, dataCirurgia: diasAtras(36) });
+    await criarTentativa(db, { cirurgiaId: ids2.andamento, data: diasAtras(1) });
+    ids2.aguardando = await criarCirurgia(db, { paciente: `${PAC}L3`, dataCirurgia: diasAtras(5) });
+    ids2.vencido = await criarCirurgia(db, {
+      paciente: `${PAC}L4`,
+      dataCirurgia: diasAtras(95),
+      protese: 1,
+      prazoDias: 90,
+      contatoData: diasAtras(60),
+      secrecao: 'pus',
+    });
+    ids2.antiga = await criarCirurgia(db, { paciente: `${PAC}L5 ANTIGA`, dataCirurgia: diasAtras(400) });
+  });
+
+  async function lista(perfil: string, filtro: Enfermagem.FiltroCirurgiasEntrada) {
+    const r = await pedir(perfil, 'POST', '/cirurgias/consulta', filtro);
+    expect(r.statusCode, JSON.stringify(r.json())).toBe(200);
+    return r.json<Enfermagem.ListaCirurgiasResposta>();
+  }
+  const nossos = (l: Enfermagem.ListaCirurgiasResposta) =>
+    l.itens.filter((i) => i.paciente.startsWith(PAC)).map((i) => i.paciente.split(' ')[0]);
+
+  it('XE2: a janela tira a cirurgia antiga do painel e da lista; "Todas as datas" a traz de volta', async () => {
+    const p = await pedir('ver', 'GET', '/painel');
+    const painel = p.json<Enfermagem.PainelResposta>();
+    expect(painel.janela).toEqual({ dias: 180, desde: diasAtras(180) });
+    const naFila = painel.fila.itens.filter((i) => i.paciente.startsWith(PAC)).map((i) => i.id);
+    expect(naFila).toContain(ids2.ligar);
+    expect(naFila).toContain(ids2.andamento);
+    expect(naFila).not.toContain(ids2.antiga);
+    expect(painel.vermelhos.itens.map((i) => i.id)).toContain(ids2.vencido);
+    expect(painel.retornos.itens.map((i) => i.id)).toContain(ids2.vencido);
+    expect(nossos(await lista('ver', { busca: PAC }))).not.toContain(`${PAC}L5`);
+    expect(nossos(await lista('ver', { busca: PAC, todasAsDatas: true }))).toContain(`${PAC}L5`);
+  });
+
+  it('XE13: o número do cartão é o total da lista com o mesmo filtro (fila, vencidos, status, alerta)', async () => {
+    const painel = (await pedir('ver', 'GET', '/painel')).json<Enfermagem.PainelResposta>();
+    const total = async (f: Enfermagem.FiltroCirurgiasEntrada) => (await lista('ver', f)).paginacao.total;
+    expect(await total({ status: 'ligar' })).toBe(painel.cartoes.ligar);
+    expect(await total({ status: 'em_andamento' })).toBe(painel.cartoes.emAndamento);
+    expect(await total({ status: 'aguardando' })).toBe(painel.cartoes.aguardando);
+    expect(await total({ status: 'nao_localizado' })).toBe(painel.cartoes.naoLocalizados);
+    expect(await total({ alerta: 'vermelho' })).toBe(painel.cartoes.avisarCcih);
+    expect(await total({ retorno: 'vencido' })).toBe(painel.cartoes.retornosVencidos);
+    expect(await total({ status: 'fila' })).toBe(painel.fila.total);
+  });
+
+  it('busca com acento, %, _ e sem caixa; status/alerta desconhecido → vazia; mês e ano (XE14)', async () => {
+    expect(nossos(await lista('ver', { busca: `${PAC.toLowerCase()}l1 acao` }))).toEqual([`${PAC}L1`]);
+    expect(nossos(await lista('ver', { busca: '100%_' }))).toEqual([`${PAC}L2`]);
+    expect(nossos(await lista('ver', { busca: '100%x' }))).toEqual([]);
+    expect((await lista('ver', { status: 'xpto' })).itens).toEqual([]);
+    expect((await lista('ver', { alerta: '' + 'sem' })).paginacao.total).toBe(0);
+    const d = diasAtras(400);
+    const doMes = await lista('ver', { busca: PAC, mes: String(Number(d.slice(5, 7))), ano: d.slice(0, 4) });
+    expect(nossos(doMes)).toEqual([`${PAC}L5`]);
+    expect(doMes.janela).toBeNull();
+    // XE14: ano acima de 9999 ignora o filtro de mês (e a janela volta)
+    const anoGrande = await lista('ver', { busca: PAC, mes: '1', ano: '99999' });
+    expect(anoGrande.janela).not.toBeNull();
+    expect(nossos(anoGrande)).not.toContain(`${PAC}L5`);
+  });
+
+  it('paginação: página além do fim vira a última; menor que 1 vira 1', async () => {
+    const r = await lista('ver', { busca: PAC, pagina: '999' });
+    expect(r.paginacao.pagina).toBe(r.paginacao.paginas);
+    expect((await lista('ver', { busca: PAC, pagina: '-4' })).paginacao.pagina).toBe(1);
+  });
+
+  it('PE7: filtro calculado acima de 20 000 cirurgias → 422 com a mensagem; nada lido além da contagem', async () => {
+    const db = amb.deps.banco.db;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET SESSION max_recursive_iterations = 100000`);
+      await tx.execute(sql`INSERT INTO enf_cirurgias (data_cirurgia, medico, paciente, procedimento)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= ${E.TETO_CIRURGIAS_POR_CONSULTA})
+        SELECT ${diasAtras(10)}, 'DR. CARGA', CONCAT(${`${PAC}CARGA`}, i), 'ABDOMINOPLASTIA' FROM n`);
+      await tx.execute(sql`SET SESSION max_recursive_iterations = DEFAULT`);
+    });
+    try {
+      const r = await pedir('ver', 'POST', '/cirurgias/consulta', { status: 'aguardando' });
+      expect(r.statusCode).toBe(422);
+      expect(r.json()).toMatchObject({ mensagem: M.consultaGrande });
+      // Sem filtro calculado, a página sai do banco.
+      const p = await lista('ver', {});
+      expect(p.itens).toHaveLength(E.POR_PAGINA);
+    } finally {
+      await db.delete(enfCirurgias).where(like(enfCirurgias.paciente, `${PAC}CARGA%`));
+    }
+  });
+
+  it('opções: procedimentos ativos e sugestões de médicos', async () => {
+    const r = (await pedir('operador', 'GET', '/opcoes')).json<Enfermagem.OpcoesResposta>();
+    expect(r.procedimentos.length).toBeGreaterThan(0);
+    expect(r.medicos).toContain('DR. FICTICIO');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Relatório (EF75-EF77)
+// ---------------------------------------------------------------------------
+
+describe('relatório', () => {
+  it('mês e ano fora da faixa viram os atuais; rótulo e ignorados da configuração', async () => {
+    const hoje = diasAtras(0);
+    const r = (await pedir('ver', 'GET', '/relatorio?mes=13&ano=1999')).json<Enfermagem.RelatorioResposta>();
+    expect([r.mes, r.ano]).toEqual([Number(hoje.slice(5, 7)), Number(hoje.slice(0, 4))]);
+    expect(r.rotuloEncerrado).toBe('Encerrado (faleceu / recusou / duplicado)');
+    await definirConfigEnf(
+      amb.deps.banco.db,
+      E.CONFIGURACOES_ENFERMAGEM.resultadosEncerram.chave,
+      'atendeu, X ,caixa',
+    );
+    try {
+      const c = (await pedir('ver', 'GET', '/relatorio?mes=2&ano=2027')).json<Enfermagem.RelatorioResposta>();
+      expect([c.mes, c.ano]).toEqual([2, 2027]);
+      expect(c.periodo).toEqual({ inicio: '2027-02-01', fim: '2027-02-28' });
+      expect(c.rotuloEncerrado).toBe('Encerrado (caixa postal)');
+      expect(c.ignorados).toEqual(['atendeu', 'x']);
+    } finally {
+      await definirConfigEnf(
+        amb.deps.banco.db,
+        E.CONFIGURACOES_ENFERMAGEM.resultadosEncerram.chave,
+        undefined,
+      );
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Importação (EF64-EF73, XE8, XE9, XE15)
+// ---------------------------------------------------------------------------
+
+describe('importação', () => {
+  const enviar = (bytes: Buffer, perfil = 'importar', nome = 'planilha.csv') => {
+    const mp = multipart({}, { arquivo: { nome, tipo: 'text/csv', bytes } });
+    return amb.app.inject({
+      method: 'POST',
+      url: `${BASE}/importacao`,
+      ...comSessao(sessoes[perfil]!, mp.headers),
+      payload: mp.payload,
+    });
+  };
+  const csv = (linhas: string[]) => Buffer.from(linhas.join('\r\n'), 'utf8');
+  const cab = 'DATA DA CIRURGIA;MÉDICO;PACIENTE;CELULAR;E-MAIL;PROCEDIMENTO;COLOCOU PRÓTESE';
+
+  beforeEach(async () => {
+    await limparEnfermagem(amb.deps.banco.db, `${PAC}IMP`);
+  });
+
+  it('modelo: BOM, cabeçalho e exemplos com e-mail @example.com (XE15)', async () => {
+    const r = await pedir('importar', 'GET', '/importacao/modelo');
+    expect(r.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(r.headers['content-disposition']).toBe('attachment; filename="modelo_busca_fonada.csv"');
+    expect(r.rawPayload.subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+    expect(r.rawPayload.toString('utf8').slice(1).split('\n')[0]).toBe(
+      '"DATA DA CIRURGIA",MEDICO,PACIENTE,CELULAR,E-MAIL,PROCEDIMENTO,"COLOCOU PROTESE"',
+    );
+    expect(r.body).toContain('maria@example.com');
+  });
+
+  it('importa (XE9: cabeçalho acentuado, campo com quebra de linha), pula repetidas e inválidas, audita contagens', async () => {
+    const marco = await marcoAuditoria();
+    const r = await enviar(
+      csv([
+        cab,
+        `${diasAtras(10)};${PAC}DR IMP;${PAC}IMP UM;(00) 9000-0605;um@example.com;MAMOPLASTIA DE AUMENTO (PRÓTESE);`,
+        '',
+        `01/01/1999;X;${PAC}IMP DOIS;;;ABDOMINOPLASTIA;sim`,
+        `;X;${PAC}IMP TRES;;;ABDOMINOPLASTIA;`,
+        `${diasAtras(10)};${PAC}DR IMP;${PAC}imp um;;;mamoplastia de aumento (prótese);`,
+        `${diasAtras(12)};${PAC}DR IMP;"${PAC}IMP QUATRO\nSEGUNDA";;;ABDOMINOPLASTIA;X`,
+      ]),
+    );
+    expect(r.statusCode).toBe(200);
+    const corpo = r.json<Enfermagem.ResultadoImportacao>();
+    const anoMax = Number(diasAtras(0).slice(0, 4)) + 1;
+    expect(corpo).toEqual({
+      inseridos: 2,
+      pulados: 3,
+      erros: [M.linhaDataInvalida(4, '01/01/1999', anoMax), M.linhaIncompleta(5)],
+      mensagem: M.importacaoConcluida(2, 3),
+      tipo: 'sucesso',
+    });
+    const gravadas = await amb.deps.banco.db
+      .select()
+      .from(enfCirurgias)
+      .where(like(enfCirurgias.paciente, `${PAC}IMP%`))
+      .orderBy(enfCirurgias.id);
+    expect(gravadas.map((g) => [g.paciente, g.protese, g.prazoDias, g.celular, g.medico])).toEqual([
+      [`${PAC}IMP UM`, 1, 90, '0090000605', `${PAC}DR IMP`],
+      [`${PAC}IMP QUATRO\nSEGUNDA`, 1, 90, null, `${PAC}DR IMP`],
+    ]);
+    expect((await auditoriaDepois(marco)).map((a) => [a.action, a.entity, a.details])).toEqual([
+      ['enf.importacao', null, JSON.stringify({ inseridos: 2, pulados: 3 })],
+    ]);
+  });
+
+  it('Windows-1252, separador vírgula, prótese "S"; arquivo vazio; sem arquivo', async () => {
+    const latin = Buffer.from(
+      `DATA,MEDICO,PACIENTE,PROCEDIMENTO,PROTESE\n${diasAtras(3)},Dr. Jo\xe3o,${PAC}IMP Jos\xe9,ABDOMINOPLASTIA,S\n`,
+      'latin1',
+    );
+    const r = (await enviar(latin)).json<Enfermagem.ResultadoImportacao>();
+    expect(r.inseridos).toBe(1);
+    const [g] = await amb.deps.banco.db
+      .select()
+      .from(enfCirurgias)
+      .where(like(enfCirurgias.paciente, `${PAC}IMP%`));
+    expect([g!.paciente, g!.medico, g!.protese]).toEqual([`${PAC}IMP José`, 'Dr. João', 1]);
+    await amb.deps.banco.db.delete(enfMedicos).where(eq(enfMedicos.nome, 'Dr. João'));
+    const vazio = (await enviar(Buffer.alloc(0))).json<Enfermagem.ResultadoImportacao>();
+    expect(vazio).toMatchObject({
+      inseridos: 0,
+      pulados: 0,
+      tipo: 'erro',
+      mensagem: M.importacaoConcluida(0, 0),
+    });
+    const mp = multipart({ outro: 'x' });
+    const sem = await amb.app.inject({
+      method: 'POST',
+      url: `${BASE}/importacao`,
+      ...comSessao(sessoes.importar!, mp.headers),
+      payload: mp.payload,
+    });
+    expect(sem.statusCode).toBe(422);
+    expect(sem.json()).toMatchObject({ mensagem: M.selecioneCsv });
+  });
+
+  it('tetos: 5 MiB + 1 → 413; 10 001 linhas → 422 sem gravar; duas ao mesmo tempo → 409', async () => {
+    const grande = await enviar(Buffer.alloc(E.TETO_BYTES_IMPORTACAO + 1, 0x41));
+    expect(grande.statusCode).toBe(413);
+    expect(grande.json()).toMatchObject({ mensagem: M.arquivoGrande });
+    const exato = await enviar(Buffer.alloc(E.TETO_BYTES_IMPORTACAO, 0x41));
+    expect(exato.statusCode).toBe(200);
+    const muitas = [cab];
+    for (let i = 0; i <= E.TETO_LINHAS_IMPORTACAO; i++) {
+      muitas.push(`${diasAtras(3)};D;${PAC}IMP ${i};;;P;`);
+    }
+    const r = await enviar(csv(muitas));
+    expect(r.statusCode).toBe(422);
+    expect(r.json()).toMatchObject({ mensagem: M.linhasDemais });
+    expect(
+      await amb.deps.banco.db
+        .select()
+        .from(enfCirurgias)
+        .where(like(enfCirurgias.paciente, `${PAC}IMP%`)),
+    ).toEqual([]);
+    const outra = await amb.deps.banco.pool.getConnection();
+    try {
+      await outra.query('SELECT GET_LOCK(?, 0)', [TRAVA_IMPORTACAO]);
+      const ocupada = await enviar(csv([cab, `${diasAtras(3)};D;${PAC}IMP X;;;P;`]));
+      expect(ocupada.statusCode).toBe(409);
+      expect(ocupada.json()).toMatchObject({ mensagem: M.importacaoEmAndamento });
+    } finally {
+      await outra.query('SELECT RELEASE_LOCK(?)', [TRAVA_IMPORTACAO]);
+      outra.release();
+    }
+  });
+
+  it('XE8: falha de banco no meio desfaz tudo (nenhuma linha gravada) e o log não leva a planilha', async () => {
+    const db = amb.deps.banco.db;
+    await db.execute(
+      sql.raw(`CREATE TRIGGER enf5_falha_forcada BEFORE INSERT ON enf_cirurgias FOR EACH ROW
+      BEGIN IF NEW.paciente = '${PAC}IMP FALHA' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'falha forçada'; END IF; END`),
+    );
+    linhasDoLog.length = 0;
+    try {
+      const r = await enviar(
+        csv([cab, `${diasAtras(3)};D;${PAC}IMP OK1;;;P;`, `${diasAtras(3)};D;${PAC}IMP FALHA;;;P;`]),
+      );
+      expect(r.statusCode).toBe(500);
+      expect(r.json()).toEqual({ erro: 'importacao_desfeita', mensagem: M.importacaoDesfeita });
+      expect(
+        await db
+          .select()
+          .from(enfCirurgias)
+          .where(like(enfCirurgias.paciente, `${PAC}IMP%`)),
+      ).toEqual([]);
+      const log = linhasDoLog.join('');
+      expect(log).toContain('importação da enfermagem desfeita');
+      expect(log).not.toContain(`${PAC}IMP`);
+    } finally {
+      await db.execute(sql.raw('DROP TRIGGER IF EXISTS enf5_falha_forcada'));
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Listas (EF79-EF82)
+// ---------------------------------------------------------------------------
+
+describe('listas', () => {
+  it('procedimento: salvar (repetido com outra caixa reativa), alternar, remover; médico idem; auditoria só com ids', async () => {
+    const db = amb.deps.banco.db;
+    const marco = await marcoAuditoria();
+    const nome = `${PAC}Proc Teste`;
+    expect(
+      (await pedir('listas', 'POST', '/listas/procedimentos', { nome: `  ${nome}  `, protese: true })).json(),
+    ).toEqual({
+      mensagem: M.procedimentoSalvo,
+    });
+    const [p] = await db.select().from(enfProcedimentos).where(eq(enfProcedimentos.nome, nome));
+    expect([p!.protesePadrao, p!.prazoPadrao, p!.ativo]).toEqual([1, 90, 1]);
+    expect((await pedir('listas', 'POST', `/listas/procedimentos/${p!.id}/alternar`)).json()).toEqual({
+      mensagem: null,
+    });
+    await pedir('listas', 'POST', '/listas/procedimentos', { nome: nome.toUpperCase() });
+    const [p2] = await db.select().from(enfProcedimentos).where(eq(enfProcedimentos.id, p!.id));
+    expect([p2!.nome, p2!.protesePadrao, p2!.prazoPadrao, p2!.ativo, p2!.ordem]).toEqual([
+      nome,
+      0,
+      30,
+      1,
+      p!.ordem,
+    ]);
+    expect((await pedir('listas', 'POST', '/listas/procedimentos', { nome: '   ' })).json()).toEqual({
+      mensagem: null,
+    });
+    expect((await pedir('listas', 'DELETE', `/listas/procedimentos/${p!.id}`)).json()).toEqual({
+      mensagem: M.procedimentoRemovido,
+    });
+    expect((await pedir('listas', 'DELETE', '/listas/procedimentos/999999')).json()).toEqual({
+      mensagem: M.procedimentoRemovido,
+    });
+    const med = `${PAC}Dra. Lista`;
+    expect((await pedir('listas', 'POST', '/listas/medicos', { nome: med })).json()).toEqual({
+      mensagem: M.medicoSalvo,
+    });
+    const [m] = await db.select().from(enfMedicos).where(eq(enfMedicos.nome, med));
+    await pedir('listas', 'POST', `/listas/medicos/${m!.id}/alternar`);
+    expect((await db.select().from(enfMedicos).where(eq(enfMedicos.id, m!.id)))[0]!.ativo).toBe(0);
+    await pedir('listas', 'POST', '/listas/medicos', { nome: med });
+    expect((await db.select().from(enfMedicos).where(eq(enfMedicos.id, m!.id)))[0]!.ativo).toBe(1);
+    expect((await pedir('listas', 'DELETE', `/listas/medicos/${m!.id}`)).json()).toEqual({
+      mensagem: M.medicoRemovido,
+    });
+    const lista = (await pedir('listas', 'GET', '/listas')).json<Enfermagem.ListasResposta>();
+    expect(lista.procedimentos.length).toBeGreaterThan(0);
+    const aud = await auditoriaDepois(marco);
+    expect(aud.map((a) => a.action)).toEqual([
+      'enf.procedimento_salvar',
+      'enf.procedimento_alternar',
+      'enf.procedimento_salvar',
+      'enf.procedimento_remover',
+      'enf.medico_salvar',
+      'enf.medico_alternar',
+      'enf.medico_salvar',
+      'enf.medico_remover',
+    ]);
+    expect(aud.every((a) => a.details === null && /^\d+$/.test(a.entityId ?? ''))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// LGPD: auditoria e log sem dado de paciente (XE1, XE16)
+// ---------------------------------------------------------------------------
+
+describe('nada de dado de paciente na auditoria nem no log', () => {
+  it('um fluxo completo com textos marcados não deixa nenhum deles em audit_log nem no log do servidor', async () => {
+    const db = amb.deps.banco.db;
+    const marco = await marcoAuditoria();
+    linhasDoLog.length = 0;
+    const MARCA = `${PAC}SIGILO`;
+    const nova = await pedir('operador', 'POST', '/cirurgias', {
+      dataCirurgia: diasAtras(40),
+      paciente: `${MARCA} PACIENTE`,
+      medico: `${MARCA} MEDICO`,
+      celular: '00900000606',
+      email: 'sigilo@example.com',
+      procedimento: `${MARCA} PROCEDIMENTO`,
+      protese: true,
+    });
+    const id = nova.json<{ id: number }>().id;
+    await pedir('operador', 'POST', '/cirurgias/consulta', { busca: `${MARCA} BUSCA` });
+    await pedir('operador', 'POST', `/cirurgias/${id}/tentativas`, {
+      resultado: 'desligou',
+      observacao: `${MARCA} OBS`,
+    });
+    await pedir('operador', 'POST', `/cirurgias/${id}/tentativas`, {
+      resultado: 'caixa',
+      data: `${MARCA}DATA`,
+    });
+    await pedir('operador', 'PUT', `/cirurgias/${id}/questionario`, {
+      febre: '1',
+      vermelhidao: '1',
+      dor: '1',
+      secrecao: 'pus',
+      feridaAbriu: '1',
+      antibiotico: '1',
+      retornoMedico: 'reoperacao',
+      observacoes: `${MARCA} RELATO`,
+    });
+    await pedir('ccih', 'PUT', `/cirurgias/${id}/avaliacao`, {
+      classificacao: 'isc_orgao',
+      responsavelCcih: `${MARCA} RESP`,
+    });
+    await pedir('ccih', 'GET', `/cirurgias/${id}`);
+    const aud = await auditoriaDepois(marco);
+    expect(aud.length).toBeGreaterThanOrEqual(4);
+    const textoAud = JSON.stringify(aud);
+    const log = linhasDoLog.join('');
+    for (const proibido of [
+      MARCA,
+      '00900000606',
+      'sigilo@example.com',
+      'desligou',
+      'isc_orgao',
+      'reoperacao',
+      'pus',
+    ]) {
+      expect(textoAud, proibido).not.toContain(proibido);
+      expect(log, proibido).not.toContain(proibido);
+    }
+    await db.delete(enfMedicos).where(eq(enfMedicos.nome, `${MARCA} MEDICO`));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tradutor dos endereços antigos (EF85, XE3)
+// ---------------------------------------------------------------------------
+
+describe('tradutor dos endereços antigos da Enfermagem', () => {
+  const t = (q: string) => traduzirEnderecoAntigo(q, { basePath: '/app', modulos: MODULOS });
+
+  it('cada padrão vai ao destino certo', () => {
+    expect(t('m=enfermagem')).toEqual({ caminho: '/app/enfermagem', exato: true });
+    expect(t('m=enfermagem&page=PAINEL')).toEqual({ caminho: '/app/enfermagem', exato: true });
+    expect(
+      t('m=enfermagem&page=pacientes&status=ligar&alerta=vermelho&protese=1&mes=3&ano=2027&p=2'),
+    ).toEqual({
+      caminho: '/app/enfermagem/pacientes?status=ligar&alerta=vermelho&protese=1&mes=3&ano=2027&p=2',
+      exato: true,
+    });
+    expect(t('m=enfermagem&page=paciente&id=42')).toEqual({
+      caminho: '/app/enfermagem/cirurgias/42',
+      exato: true,
+    });
+    expect(t('m=enfermagem&page=paciente&id=abc')).toBeNull();
+    expect(t('m=enfermagem&page=editar')).toEqual({ caminho: '/app/enfermagem/cirurgias/nova', exato: true });
+    expect(t('m=enfermagem&page=editar&id=7')).toEqual({
+      caminho: '/app/enfermagem/cirurgias/7/editar',
+      exato: true,
+    });
+    expect(t('m=enfermagem&page=relatorio&mes=2&ano=2027')).toEqual({
+      caminho: '/app/enfermagem/relatorio?mes=2&ano=2027',
+      exato: true,
+    });
+    expect(t('m=enfermagem&page=roteiro')?.caminho).toBe('/app/enfermagem/roteiro');
+    expect(t('m=enfermagem&page=importar&modelo=1')?.caminho).toBe('/app/enfermagem/importar');
+    expect(t('m=enfermagem&page=config')?.caminho).toBe('/app/enfermagem/listas');
+    expect(t('m=enfermagem&page=xpto')).toBeNull();
+    expect(t('m=enfermagem&page=')).toBeNull();
+    expect(t('m=admin&a=module&slug=enfermagem')).toBeNull();
+  });
+
+  it('q, proc e medico nunca chegam ao destino; status desconhecido fica de fora; nada sai do domínio', () => {
+    const d = t(
+      'm=enfermagem&page=pacientes&q=MARIA%20DA%20SILVA&proc=MAMOPLASTIA&medico=DR.%20X&status=MARIA&alerta=%2F%2Fmal.example.com',
+    );
+    expect(d).toEqual({ caminho: '/app/enfermagem/pacientes', exato: true });
+    for (const q of [
+      'm=enfermagem&page=paciente&id=1%2F..%2F..%2F',
+      'm=enfermagem&page=pacientes&status=%2F%2Fexample.com',
+      'm=enfermagem&page=paciente&id=%2F%2Fexample.com',
+      'm=enfermagem&page=relatorio&mes=javascript:alert(1)',
+    ]) {
+      const r = t(q);
+      if (r) {
+        expect(r.caminho.startsWith('/app/enfermagem')).toBe(true);
+        expect(r.caminho).not.toMatch(/\/\/|\\|javascript:|example\.com|MARIA/i);
+      }
+    }
+  });
+});

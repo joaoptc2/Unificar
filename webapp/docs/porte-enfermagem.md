@@ -60,6 +60,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 10. [Schema Drizzle](#10-schema-drizzle)
 11. [Dependências](#11-dependências)
 12. [Pendências e encaixes para as próximas etapas](#12-pendências-e-encaixes-para-as-próximas-etapas)
+13. [Estado no servidor (etapa API)](#13-estado-no-servidor-etapa-api)
 
 ---
 
@@ -933,6 +934,17 @@ para o orquestrador decidir.
   `paciente.php:77` aceita a fase `d60`/`d90` de um POST forjado sem
   conferir a prótese, que o formulário do retorno recusa
   (`paciente.php:189-192`). **Corrigido no app** (XE17).
+- **PDE14 — Importação de arquivo vazio (ou com a primeira linha em branco)
+  responde 500.** Achado na etapa API. `importar.php:73-80`: com o arquivo
+  vazio, `$linhas[0]` é `''` e o `str_getcsv('')` devolve `[null]`; o
+  `$norm(null)` sob `declare(strict_types=1)` lança `TypeError` e a pessoa vê
+  a página de erro do servidor, sem mensagem. Reprodução (8.3): logado com
+  `ccih.import`, enviar em "Importar cirurgias" um `.csv` de 0 byte, ou um
+  que comece com uma linha em branco seguida de dados → HTTP 500, nada
+  gravado. Sem perda de dado nem LGPD. **Corrigido no app** (a leitura trata
+  o cabeçalho vazio como sem colunas: "Importação concluída: 0
+  cadastrada(s), …", aviso de erro, nada gravado); asserido dos dois lados no
+  diferencial (`enfermagem-fluxos.test.ts`, "PDE14").
 - **Já conhecido do plano (§3.6, riscos), lembrado aqui:** a busca por nome
   vai na URL (`pacientes.php:83-89`, formulário GET): no VPS o Nginx grava o
   access log sem a query string (`deploy/vps/nginx/unificar.conf:89`), mas o
@@ -981,7 +993,7 @@ entrada"):
 
 ### 7.2 Diferenciais contra o PHP vivo
 
-Como em Documentos: o `ServidorPhp` (porta da etapa, 8601) e o `ClientePhp`
+Como em Documentos: o `ServidorPhp` (porta da etapa em `ENF_PHP_PORTA`, ou uma livre) e o `ClientePhp`
 logam no PHP com as mesmas contas; cada caso faz o **mesmo gesto** nos dois
 lados, sobre linhas iguais criadas nos dois (ou numa cópia do mesmo banco), e
 compara as linhas gravadas (`enf_cirurgias`, `enf_tentativas`,
@@ -1171,8 +1183,8 @@ núcleo.
 - **Para o orquestrador:** levar as 17 divergências só do app ao
   `tests/caracterizacao/excecoes.json` (fora de `webapp/`), se quiser o
   registro no mesmo lugar dos outros módulos.
-- **Etapa API:** `regras.ts` primeiro, com o golden (§7.1) verde antes de
-  qualquer rota; depois as rotas com os diferenciais de §7.2.
+- **Etapa API:** feita (22/12/2026); o estado de cada requisito está em
+  §13.
 - **Etapa Web:** as telas de §3.2, com a folha de impressão do relatório e o
   diálogo de PE3.
 - **Etapa 11:** as colunas de §8 nos privilégios (trocar o `-` das quatro
@@ -1181,3 +1193,179 @@ núcleo.
   de 6 MiB só em `/app/api/enfermagem/importacao` (o resto do módulo, 1 MiB).
 - **Anonimizador:** nenhuma tabela nova; as tabelas `enf_*` e as chaves
   `enf.*` já estão classificadas em `scripts/anonimizar-copia.php`.
+
+---
+
+## 13. Estado no servidor (etapa API)
+
+A etapa API (22/12/2026) implementou todo o lado do servidor em
+`apps/api/src/modulos/enfermagem/` (§3.6), com as 21 rotas de §3.1 como
+especificadas, o módulo registrado em `apps/api/src/modulos/index.ts` e os
+testes de §7.1 a §7.3. Nenhuma tela foi feita (o cartão "Enfermagem" já
+aparece no Início e no topo para quem tem alguma chave `ccih.*`; as telas de
+§3.2 são da etapa Web). Nenhuma tarefa agendada, notificação, e-mail ou
+arquivo guardado (EF86): o módulo não declara `jobs`, não chama o
+`notificar()` nem o serviço de arquivos, e a importação lê o envio na
+memória. Um defeito novo do PHP apareceu (PDE14, §6). No núcleo, só um
+teste instável apareceu e foi corrigido nesta etapa:
+`integracao/nucleo-arquivos.test.ts` ("conteúdo que não bate") olhava a
+pasta logo depois da resposta, mas o temporário sai no `finally` da rota,
+que pode rodar depois de a resposta chegar ao `inject`; com o módulo a mais
+o atraso apareceu (1 falha em 3 rodadas). O teste agora espera o estado
+final; o código do núcleo não mudou.
+
+### 13.1 Requisitos
+
+"Feito" = implementado no servidor e coberto pelos testes indicados; "tela"
+= só aparência e interação, para a etapa Web (o servidor já entrega os
+dados). Testes: **G** = `apps/api/test/diferencial/enfermagem-golden.test.ts`
+(os goldens `enf_alerta` e `enfermagem` com `excecoes.json`, as 17
+divergências só do app e os casos novos de §7.1, inclusive a fixture
+`enf_base` gravada no banco numa transação desfeita); **F** =
+`apps/api/test/diferencial/enfermagem-fluxos.test.ts` (o mesmo gesto no PHP
+vivo e no app, sobre linhas gêmeas, comparando as linhas gravadas e a
+mensagem; harness `diferencial/php/enfermagem.php` para menu, configuração,
+sugestões e percentual); **R** =
+`apps/api/test/integracao/enfermagem-rotas.test.ts` (inject: matriz de
+permissões, CSRF, tetos, auditoria, log, tradutor).
+
+| EF   | No servidor                                                                                                                                                                       | Onde                                                                     | Testes                          |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------- |
+| EF1  | feito: módulo desativado → 404 antes da sessão; sem a chave da rota → 403 com o texto de EF5 (a página "sem acesso ao módulo" é da tela, pelo `/me`)                              | contexto autenticado, registro do módulo                                 | R                               |
+| EF2  | feito (já no catálogo gerado)                                                                                                                                                     | `catalogo.gerado.ts`                                                     | verificar:permkeys, F (menu)    |
+| EF3  | feito                                                                                                                                                                             | `modulo.ts` (`menuDaEnfermagem`)                                         | F (menu × closure), R           |
+| EF4  | rotas de §3.1; o 404 de página é da tela                                                                                                                                          | `rotas.ts`                                                               | R                               |
+| EF5  | feito                                                                                                                                                                             | `config.perm` de cada rota                                               | R (8 perfis × 21 rotas)         |
+| EF6  | feito (403 `csrf` do contexto; 413 do multipart)                                                                                                                                  | contexto autenticado                                                     | R                               |
+| EF7  | feito                                                                                                                                                                             | `regras.ts` (`resultadoDeSucesso`, `rotuloDoResultado`)                  | G                               |
+| EF8  | feito                                                                                                                                                                             | `lerResultadosQueEncerram`, `rotuloEncerrado`, `lerConfigRegras`         | G, F (configuração), R          |
+| EF9  | feito                                                                                                                                                                             | `lerExigeTodas`                                                          | G, F                            |
+| EF10 | feito (valores do catálogo; leitura de EF47)                                                                                                                                      | `packages/shared/src/enfermagem/catalogo.ts`, `rotas.ts`                 | F, R                            |
+| EF11 | feito                                                                                                                                                                             | `prazoDias`                                                              | G, F                            |
+| EF12 | feito (XE10)                                                                                                                                                                      | `somarDias`                                                              | G (com 10 divergências)         |
+| EF13 | feito                                                                                                                                                                             | `dataValida`                                                             | G, F, R                         |
+| EF14 | feito                                                                                                                                                                             | `antesDe`                                                                | G                               |
+| EF15 | feito                                                                                                                                                                             | `encerrada`, `obitoRelatado`                                             | G                               |
+| EF16 | feito (PE8)                                                                                                                                                                       | `derivar`; tentativas em bloco por `data, id` (`tentativasEmBloco`)      | G, F                            |
+| EF17 | feito                                                                                                                                                                             | `statusDe`                                                               | G                               |
+| EF18 | feito                                                                                                                                                                             | `questionarioPreenchido`                                                 | G                               |
+| EF19 | feito (coerções `intPhp`/`vazioPhp`)                                                                                                                                              | `alertaDe`                                                               | G (17.514 casos)                |
+| EF20 | feito (XE12)                                                                                                                                                                      | `soDigitosDoCelular`                                                     | F, R                            |
+| EF21 | feito                                                                                                                                                                             | `sugestoesDeMedicos`, `comparacaoNaturalSemCaixa`                        | F (opções × `enf_medicos()`), R |
+| EF22 | feito                                                                                                                                                                             | `consultas.ts` (`procedimentos`)                                         | F, R                            |
+| EF23 | feito                                                                                                                                                                             | `contar`, `relatorio.ts` (`indicadores`, uma passada em lotes)           | G, F (relatório)                |
+| EF24 | percentual pronto em `percentualBr` (igual ao `enf_pct`, em `packages/shared`); datas dd/mm/aaaa são da tela                                                                      | `packages/shared/src/enfermagem/comum.ts`                                | F (percentual)                  |
+| EF25 | feito (XE2)                                                                                                                                                                       | `GET /painel`, `cirurgiasDoPainel`                                       | F (painel), R                   |
+| EF26 | dados feitos (contagens; os links levam a filtros que batem, XE13); ícones e cores são da tela                                                                                    | `GET /painel`                                                            | F, R                            |
+| EF27 | tela (a permissão vem do `/me`)                                                                                                                                                   | —                                                                        | —                               |
+| EF28 | feito (30 primeiros; total = ligar + em andamento, XE13); empate em "Ligar a partir de": os "ligar" antes dos "em andamento", cada grupo por id (o `usort` estável do PHP 8)      | `GET /painel`                                                            | F, R                            |
+| EF29 | feito                                                                                                                                                                             | `GET /painel`                                                            | F                               |
+| EF30 | feito                                                                                                                                                                             | `GET /painel`                                                            | F                               |
+| EF31 | feito (XE3, XE14)                                                                                                                                                                 | `POST /cirurgias/consulta`, `consultas.ts` (`padraoDeBusca`)             | F (20 filtros), R               |
+| EF32 | feito (+ `status=fila` e `retorno=vencido`, XE13; teto PE7)                                                                                                                       | `POST /cirurgias/consulta`                                               | F, R                            |
+| EF33 | feito (25 por página; fora da faixa vira a ponta)                                                                                                                                 | `POST /cirurgias/consulta`                                               | F, R                            |
+| EF34 | dados feitos (o total); tela                                                                                                                                                      | `POST /cirurgias/consulta`                                               | F                               |
+| EF35 | dados feitos (`GET /opcoes`: procedimentos ativos e sugestões); o formulário é da tela                                                                                            | `GET /opcoes`                                                            | F, R                            |
+| EF36 | dados feitos (status, alerta, prótese de cada item); tela                                                                                                                         | `POST /cirurgias/consulta`                                               | R                               |
+| EF37 | feito: id que não é inteiro positivo, ou inexistente → 404 "Cirurgia não encontrada." (a API não aceita "12abc" como o `(int)` do PHP; os endereços antigos passam pelo tradutor) | `idDe`, `fichaDaCirurgia`                                                | R                               |
+| EF38 | tela (XE5: `TITULO_FICHA` no catálogo)                                                                                                                                            | —                                                                        | —                               |
+| EF39 | dados feitos                                                                                                                                                                      | `GET /cirurgias/:id`                                                     | R                               |
+| EF40 | dados feitos (tentativas por `data, id`; o rótulo ou a chave crua é da tela)                                                                                                      | `tentativasDaFicha`                                                      | R, F                            |
+| EF41 | dados feitos (padrões e limites); tela                                                                                                                                            | `GET /cirurgias/:id` (`formularios`)                                     | R                               |
+| EF42 | dados feitos (data padrão do contato, `exigeTodas`, contato antecipado)                                                                                                           | `GET /cirurgias/:id`                                                     | R                               |
+| EF43 | dados feitos (padrões de cada retorno)                                                                                                                                            | `GET /cirurgias/:id` (`padraoDoRetorno`)                                 | R                               |
+| EF44 | tela (a permissão `ccih.classify` vem do `/me`)                                                                                                                                   | —                                                                        | —                               |
+| EF45 | tela (o diálogo); a exclusão no servidor é XE4                                                                                                                                    | —                                                                        | —                               |
+| EF46 | feito (`dataMinima`, `dataMaxima` na ficha)                                                                                                                                       | `GET /cirurgias/:id`                                                     | R                               |
+| EF47 | feito                                                                                                                                                                             | `rotas.ts` (`simNao`, listas do catálogo)                                | F, R                            |
+| EF48 | feito                                                                                                                                                                             | `dataDoFormulario`                                                       | F, R                            |
+| EF49 | feito (XE17, XE12)                                                                                                                                                                | `POST /cirurgias/:id/tentativas`                                         | F, R                            |
+| EF50 | feito                                                                                                                                                                             | `PUT /cirurgias/:id/questionario`                                        | F, R                            |
+| EF51 | feito (PDE8 mantido, igual nos dois)                                                                                                                                              | `PUT /cirurgias/:id/retornos/:dias`                                      | F, R                            |
+| EF52 | feito (XE12)                                                                                                                                                                      | `PUT /cirurgias/:id/avaliacao`                                           | F, R                            |
+| EF53 | feito (XE4; o `ON DELETE CASCADE` leva as tentativas)                                                                                                                             | `DELETE /cirurgias/:id`                                                  | F, R                            |
+| EF54 | sem equivalente: cada operação é uma rota; outra → 404 do Fastify                                                                                                                 | —                                                                        | —                               |
+| EF55 | feito                                                                                                                                                                             | `POST /cirurgias/:id/tentativas`, retornos                               | F, R                            |
+| EF56 | feito                                                                                                                                                                             | `POST /cirurgias`, `PUT /cirurgias/:id`                                  | R                               |
+| EF57 | feito                                                                                                                                                                             | `rotas.ts` (`cortar`, `soDigitosDoCelular`)                              | F, R                            |
+| EF58 | feito (422 com `erros` e `mensagem` juntadas por um espaço; XE19 é da tela)                                                                                                       | `POST /cirurgias`, `PUT /cirurgias/:id`                                  | F, R                            |
+| EF59 | feito                                                                                                                                                                             | idem                                                                     | F, R                            |
+| EF60 | feito                                                                                                                                                                             | `INSERT IGNORE` em `enf_medicos`                                         | F (outra caixa e inativo), R    |
+| EF61 | dados feitos (`GET /opcoes`); tela                                                                                                                                                | `GET /opcoes`                                                            | R                               |
+| EF62 | dados feitos (prótese padrão de cada procedimento em `GET /opcoes`); tela                                                                                                         | `GET /opcoes`                                                            | R                               |
+| EF63 | feito                                                                                                                                                                             | `POST /cirurgias`                                                        | R                               |
+| EF64 | feito (XE15)                                                                                                                                                                      | `GET /importacao/modelo` (`linhaCsv`)                                    | F (byte a byte), R              |
+| EF65 | feito (5 MiB + 1 → 413; sem arquivo → 422)                                                                                                                                        | `POST /importacao`                                                       | R                               |
+| EF66 | feito (XE9; PDE14 corrigido)                                                                                                                                                      | `importacao.ts` (`textoDoArquivo`, `lerRegistro`, `normalizarCabecalho`) | F, R                            |
+| EF67 | feito (XE9; o "0" da planilha fica no celular e no e-mail, XE12)                                                                                                                  | `lerPlanilha`                                                            | F, R                            |
+| EF68 | feito                                                                                                                                                                             | `dataDaPlanilha`                                                         | F                               |
+| EF69 | feito                                                                                                                                                                             | `lerPlanilha`                                                            | F (16 erros, 15 mensagens), R   |
+| EF70 | feito                                                                                                                                                                             | `gravarLinhas`                                                           | F                               |
+| EF71 | feito (pela collation do banco, linha a linha dentro da transação)                                                                                                                | `gravarLinhas`                                                           | F, R                            |
+| EF72 | feito (XE8: transação única, `GET_LOCK`, teto de linhas)                                                                                                                          | `POST /importacao`, `gravarLinhas`                                       | F, R                            |
+| EF73 | feito (`inseridos`, `pulados`, `erros`, `mensagem`, `tipo`)                                                                                                                       | `POST /importacao`                                                       | F, R                            |
+| EF74 | tela                                                                                                                                                                              | —                                                                        | —                               |
+| EF75 | feito (XE11)                                                                                                                                                                      | `GET /relatorio`, `periodoDoMes`, `MesInvalido`                          | F, R                            |
+| EF76 | dados feitos (as contagens do mês e do acumulado); as linhas e os rótulos são da tela                                                                                             | `GET /relatorio`                                                         | F (tabela do PHP lida do HTML)  |
+| EF77 | dados feitos (período, rótulo de EF8, itens ignorados); "Imprimir" pela permissão do `/me`; tela                                                                                  | `GET /relatorio`                                                         | F, R                            |
+| EF78 | tela (os textos já estão no catálogo)                                                                                                                                             | —                                                                        | —                               |
+| EF79 | feito                                                                                                                                                                             | `POST /listas/procedimentos`                                             | F, R                            |
+| EF80 | feito                                                                                                                                                                             | `POST …/alternar`, `DELETE /listas/procedimentos/:id`                    | F, R                            |
+| EF81 | feito                                                                                                                                                                             | `/listas/medicos…`                                                       | F, R                            |
+| EF82 | dados feitos (`GET /listas`); tela                                                                                                                                                | `GET /listas`                                                            | R                               |
+| EF83 | feito                                                                                                                                                                             | gravações                                                                | F (linhas comparadas)           |
+| EF84 | feito (as comparações ficam no banco)                                                                                                                                             | `consultas.ts`, `gravarLinhas`                                           | F, R                            |
+| EF85 | feito (status e alerta só com valores conhecidos; `mes`, `ano`, `p` pelo `(int)`)                                                                                                 | `enderecosAntigos.ts`                                                    | R (tradutor)                    |
+| EF86 | feito: sem `jobs`, sem `notificar()`, sem arquivos; a auditoria é nova (XE1)                                                                                                      | `modulo.ts`, `auditoria.ts`                                              | R (auditoria)                   |
+
+### 13.2 Divergências e padrões no servidor
+
+- **XE1** (auditoria): `auditoria.ts`, uma linha por ação, só ids, contagens
+  e nomes de campos (na edição, os nomes das colunas que mudaram). O teste
+  "nada de dado de paciente" de R passa um fluxo completo com textos
+  marcados e confere `audit_log` e o log capturado.
+- **XE2, XE13, XE14, XE3, XE7**: no `POST /cirurgias/consulta` e no
+  `GET /painel` (a busca só no corpo; colunas mínimas por tela; o relatório
+  sem nome, celular, e-mail, médico, procedimento ou observação).
+- **XE4**: `confirmacao: 'EXCLUIR'` (`CONFIRMACAO_EXCLUSAO`), aparada; sem
+  ela, 422 e nada apagado.
+- **XE6**: `Cache-Control: no-store` em toda resposta (conferido na matriz).
+- **XE8**: `GET_LOCK('unificar:enfermagem:importacao', 0)` (409 com outra em
+  andamento), uma transação; falha no meio → 500 `importacao_desfeita`, nada
+  gravado, e o log leva só a contagem (R força a falha com um gatilho
+  temporário no banco de teste).
+- **XE9, XE10, XE11, XE12, XE15, XE16, XE17, XE18**: asseridos dos dois
+  lados em F (ou em G, para XE10 e XE11) e em R. O XE12 vale também para o
+  celular e o e-mail da planilha (o PHP grava NULL para "0").
+- **PE1–PE7** nas constantes de `packages/shared/src/enfermagem/catalogo.ts`
+  (PE2: com `AUDITAR_LEITURA_DA_FICHA = true`, abrir a ficha grava
+  `enf.cirurgia_ver` só com o id; desligado por padrão). PE4 e PE5 são da
+  tela. PE8 e PE9 em `regras.ts` (`derivar`). Todos continuam **padrões a
+  confirmar pelo dono**.
+
+### 13.3 Como rodar
+
+Com MariaDB e Redis locais e um banco de teste do app
+(`php scripts/banco-local.php <banco> --recriar`):
+
+```sh
+cd webapp/apps/api
+export DB_NAME=<banco> UNIFICAR_DB_NAME=<banco>
+npx vitest run test/diferencial/enfermagem-golden.test.ts   # G
+npx vitest run test/integracao/enfermagem-rotas.test.ts     # R
+ENF_PHP_PORTA=<porta> npx vitest run test/diferencial/enfermagem-fluxos.test.ts   # F (PHP vivo)
+```
+
+Sem `ENF_PHP_PORTA`, o diferencial sobe o PHP numa porta livre. Os três
+entram no `pnpm test`. Os pacientes, médicos e procedimentos dos testes
+levam prefixos próprios (`ENF5RT_`, `ENF5DF_`) e são apagados no começo e
+no fim de cada arquivo.
+
+### 13.4 O que fica
+
+- **Etapa Web:** as telas de §3.2 (o cartão do Início já aparece e leva a
+  uma rota que a web ainda não tem); PE4, PE5, XE5, XE19 e o diálogo de XE4.
+- **Etapa 11 / publicação:** os privilégios das quatro tabelas `enf_*`
+  (§8) e o `client_max_body_size` de 6 MiB só na rota da importação (§12).
+- **Orquestrador:** PDE14 no PHP em produção (não urgente: só a página de
+  erro); levar as 17 divergências de G ao `excecoes.json` (§12).
