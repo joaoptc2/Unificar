@@ -16,11 +16,26 @@
  *    de envio, enumeradas da própria API, e o resto);
  *  - a unit do Node grava só nas duas pastas de uploads (layouts e
  *    documentos);
+ *  - as tarefas agendadas (etapa 1 da migração total): a unit modelo tem a
+ *    caixa da API, não grava pasta nenhuma e só sai para o SMTP; há um timer
+ *    por tarefa do código, com a agenda do código e Persistent=true; a
+ *    limpeza espera o backup do dia; o backup grava o comprovante no
+ *    formato que a limpeza lê; o modelo do webapp.env leva o APP_KEY e o
+ *    MAIL_* vazios;
  *  - o ensaio local confere, antes de criar ou instalar qualquer coisa, que o
  *    usuário deploy lê o que vai ler do repositório (carga-05).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -29,8 +44,10 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { Documentos } from '@unificar/shared';
+import { Documentos, Nucleo } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
+import { MODULOS } from '../../src/modulos';
+import { listarTarefas } from '../../src/nucleo/tarefas/executor';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { documentos } from '../../src/modulos/documentos/modulo';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
@@ -70,6 +87,7 @@ describe('webapp.env.modelo (o /etc/unificar/webapp.env do VPS)', () => {
       WEBAPP_ATUAL: '/srv/unificar/webapp/atual',
       UPLOADS_DIR: '/srv/unificar/portal/uploads',
       PW_BROWSERS: '/opt/unificar/pw-browsers',
+      BACKUP_COMPROVANTE: '/var/lib/unificar/backup-comprovante/ultimo.json',
     };
     const v = exemplos[chave];
     if (v === undefined) throw new Error(`marcador sem exemplo no teste: ${chave}`);
@@ -297,7 +315,7 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     expect(unit).toMatch(/^ProtectSystem=strict$/m);
   });
 
-  it('o modelo do webapp.env leva os tetos de envio dos Documentos e nenhum SMTP (o Node não envia e-mail)', () => {
+  it('o modelo do webapp.env leva os tetos de envio dos Documentos', () => {
     const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
     expect(Number(env.DOCUMENTOS_ENVIOS_POR_PESSOA)).toBeGreaterThan(0);
     expect(Number(env.DOCUMENTOS_ENVIOS_MAX)).toBeGreaterThanOrEqual(
@@ -311,7 +329,6 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     );
     expect(Number(env.DOCUMENTOS_CSV_FILA)).toBeGreaterThanOrEqual(0);
     expect(Number(env.DOCUMENTOS_CSV_ESPERA_MS)).toBeGreaterThan(0);
-    expect(Object.keys(env).filter((k) => /SMTP|MAIL/.test(k))).toEqual([]);
   });
 
   it('carga2-02/carga2-05: o modelo leva o teto do papel inteiro do PDF, a soma em montagem e a dos PDFs à espera de entrega', () => {
@@ -343,6 +360,272 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     const unit = ler('systemd/unificar-webapp.service');
     expect(unit).toContain('PDF_ENTREGA_MAX_MB');
     expect(unit).toMatch(/pontos/);
+  });
+});
+
+describe('serviços do núcleo no webapp.env.modelo (etapa 1 da migração total)', () => {
+  const texto = ler('webapp/webapp.env.modelo');
+  const env = lerAmbiente(texto);
+
+  it('APP_KEY e MAIL_* presentes e SEM valor (segredo só no servidor), com a nota da app.key', () => {
+    expect(env.APP_KEY).toBe('');
+    for (const k of [
+      'MAIL_ENABLED',
+      'MAIL_HOST',
+      'MAIL_PORT',
+      'MAIL_ENCRYPTION',
+      'MAIL_USER',
+      'MAIL_PASS',
+      'MAIL_FROM',
+      'MAIL_FROM_NAME',
+      'MAIL_REPLY_TO',
+      'MAIL_EHLO',
+      'MAIL_TIMEOUT',
+    ])
+      // prettier-ignore
+      expect(env[k], k).toBe('');
+    expect(env.MAIL_LOCK).toBe('0');
+    expect(texto).toMatch(/TEM DE SER IGUAL[\s\S]{0,120}app\.key do\s+# config\.php/);
+  });
+
+  it('registro pela visão, limpeza só com o comprovante e alvos de arquivo vazios até a virada', () => {
+    expect(env.DB_CONFIGURACOES_PELA_VISAO).toBe('1');
+    expect(env.LIMPEZA_EXIGE_BACKUP).toBe('1');
+    expect(env.BACKUP_COMPROVANTE).toBe('@@BACKUP_COMPROVANTE@@');
+    expect(env.LIMPEZA_LOGS_DIRS).toBe('');
+    expect(env.BACKUP_DIR).toBe('');
+    expect(Number(env.TAREFAS_FILA_LIMITE)).toBe(300);
+  });
+
+  it('o comprovante: o mesmo caminho padrão no provisionar.sh e no backup.sh, e o formato que a limpeza lê', () => {
+    const padrao = '/var/lib/unificar/backup-comprovante/ultimo.json';
+    expect(ler('provisionar.sh')).toContain(`BACKUP_COMPROVANTE=\${BACKUP_COMPROVANTE:-${padrao}}`);
+    const backup = ler('backup.sh');
+    expect(backup).toContain(`COMPROVANTE=\${BACKUP_COMPROVANTE:-${padrao}}`);
+    // o printf do backup.sh, com valores de exemplo, passa no contrato da limpeza
+    const formato =
+      /printf '(\{"fim":"%s","snapshot":"%s"\})\\n' "\$\(TZ=America\/Sao_Paulo date '\+%F %T'\)"/.exec(
+        backup,
+      );
+    expect(formato, 'printf do comprovante').not.toBeNull();
+    const exemplo = formato![1]!.replace('%s', '2026-12-12 02:58:00').replace('%s', 'a1b2c3d4');
+    expect(Nucleo.ComprovanteBackup.parse(JSON.parse(exemplo))).toEqual({
+      fim: '2026-12-12 02:58:00',
+      snapshot: 'a1b2c3d4',
+    });
+    // a unit do backup pode gravar a pasta do comprovante (o resto é só leitura)
+    expect(ler('systemd/unificar-backup.service')).toMatch(
+      /^ReadWritePaths=@@BACKUP_TRABALHO@@ @@RESTIC_CACHE@@ -@@BACKUP_COMPROVANTE_DIR@@$/m,
+    );
+  });
+});
+
+describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
+  const modelo = ler('systemd/unificar-tarefa@.service');
+  const api = ler('systemd/unificar-webapp.service');
+  const valor = (unit: string, chave: string) =>
+    [...unit.matchAll(new RegExp(`^${chave}=(.*)$`, 'gm'))].map((m) => m[1]!);
+  const timers = readdirSync(new URL('systemd/', VPS)).filter((f) => /^unificar-tarefa@.+\.timer$/.test(f));
+
+  it('a unit modelo: oneshot, o usuário e o webapp.env da API, o comando das tarefas com o nome da instância', () => {
+    expect(valor(modelo, 'Type')).toEqual(['oneshot']);
+    expect(valor(modelo, 'User')).toEqual(['@@USUARIO_WEBAPP@@']);
+    expect(valor(modelo, 'EnvironmentFile')).toEqual(valor(api, 'EnvironmentFile'));
+    expect(valor(modelo, 'ExecStart')[0]).toMatch(
+      /^@@NODE_BIN@@ .*@@WEBAPP_ATUAL@@\/api\/dist\/tarefas\.js %i$/,
+    );
+    expect(valor(modelo, 'OnFailure')).toEqual(['unificar-tarefa-falhou@%i.service']);
+    expect(valor(modelo, 'LimitCORE')).toEqual(['0']);
+  });
+
+  it('a mesma caixa da unit da API (e mais apertada onde a API só abre por causa do Chromium)', () => {
+    for (const k of [
+      'ProtectSystem',
+      'ProtectHome',
+      'PrivateTmp',
+      'PrivateDevices',
+      'NoNewPrivileges',
+      'CapabilityBoundingSet',
+      'AmbientCapabilities',
+      'ProtectKernelTunables',
+      'ProtectKernelModules',
+      'ProtectKernelLogs',
+      'ProtectControlGroups',
+      'ProtectClock',
+      'ProtectHostname',
+      'ProtectProc',
+      'RestrictSUIDSGID',
+      'RestrictRealtime',
+      'LockPersonality',
+      'SystemCallArchitectures',
+    ])
+      // prettier-ignore
+      expect(valor(modelo, k), k).toEqual(valor(api, k));
+    expect(valor(api, 'RestrictNamespaces')).toEqual(['user pid net']);
+    expect(valor(modelo, 'RestrictNamespaces')).toEqual(['yes']);
+    const familias = (u: string) => valor(u, 'RestrictAddressFamilies')[0]!.split(' ');
+    expect(familias(modelo).every((f) => familias(api).includes(f))).toBe(true);
+    expect(familias(modelo)).not.toContain('AF_NETLINK');
+  });
+
+  it('não grava pasta nenhuma e só fala com a própria máquina (o SMTP só no complemento da fila-email)', () => {
+    expect(valor(modelo, 'ReadWritePaths')).toEqual([]);
+    expect(valor(modelo, 'IPAddressDeny')).toEqual(['any']);
+    expect(valor(modelo, 'IPAddressAllow')).toEqual(['localhost']);
+    const complementos = readdirSync(new URL('systemd/', VPS)).filter((f) => f.endsWith('.service.d'));
+    expect(complementos.sort()).toEqual([
+      'unificar-tarefa@fila-email.service.d',
+      'unificar-tarefa@limpeza.service.d',
+    ]);
+    expect(ler('systemd/unificar-tarefa@fila-email.service.d/smtp.conf')).toMatch(
+      /^\[Service\]\n@@SMTP_REDE@@$/m,
+    );
+    expect(ler('systemd/unificar-tarefa@limpeza.service.d/limpeza.conf')).not.toMatch(/IPAddress/);
+  });
+
+  it('um timer por tarefa do código, com a agenda do código, Persistent=true e a instância certa', () => {
+    const tarefas = listarTarefas(MODULOS);
+    expect(timers.map((t) => t.replace(/^unificar-tarefa@(.+)\.timer$/, '$1')).sort()).toEqual(
+      tarefas.map((t) => t.nome).sort(),
+    );
+    for (const t of tarefas) {
+      const timer = ler(`systemd/unificar-tarefa@${t.nome}.timer`);
+      expect(valor(timer, 'OnCalendar'), t.nome).toEqual([t.agenda]);
+      expect(valor(timer, 'Persistent'), t.nome).toEqual(['true']);
+      expect(valor(timer, 'Unit'), t.nome).toEqual([`unificar-tarefa@${t.nome}.service`]);
+      expect(valor(timer, 'WantedBy'), t.nome).toEqual(['timers.target']);
+    }
+    expect(tarefas.find((t) => t.nome === 'fila-email')?.agenda).toBe('*:0/5');
+  });
+
+  it('a limpeza espera o backup do dia (After=, sem Requires=/Wants=, que rodariam um backup novo)', () => {
+    const limpeza = ler('systemd/unificar-tarefa@limpeza.service.d/limpeza.conf');
+    expect(valor(limpeza, 'After')).toEqual(['unificar-backup.service']);
+    expect(limpeza).not.toMatch(/^(Requires|Wants|BindsTo)=/m);
+    expect(limpeza).toMatch(/^\[Service\]\n@@LIMPEZA_ESCRITA@@$/m);
+    // e a agenda dela é depois da janela do backup (02:40 + até 15 min)
+    const backup = valor(ler('systemd/unificar-backup.timer'), 'OnCalendar')[0]!;
+    expect(backup).toBe('*-*-* 02:40:00');
+    expect(valor(ler('systemd/unificar-tarefa@limpeza.timer'), 'OnCalendar')).toEqual(['*-*-* 04:20']);
+  });
+
+  /** Uma função do lib/webapp.sh, rodada de verdade pelo bash. */
+  function bashLib(script: string, ...args: string[]) {
+    return spawnSync(
+      'bash',
+      ['-c', `source "$1"; source "$2"; shift 2; ${script}`, 'bash', fileURLToPath(new URL('lib/comum.sh', VPS)),
+        fileURLToPath(new URL('lib/webapp.sh', VPS)), ...args], // prettier-ignore
+      { encoding: 'utf8' },
+    );
+  }
+
+  it('a rede da fila-email: só os endereços do SMTP (MAIL_LOCK=1 sem consultar o banco), as redes fixadas ou nada', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      writeFileSync(env, 'MAIL_LOCK=1\nMAIL_HOST=192.0.2.25\n');
+      expect(bashLib('webapp_smtp_rede "$1" banco_x', env).stdout).toMatch(/^IPAddressAllow=192\.0\.2\.25$/m);
+      writeFileSync(env, 'MAIL_LOCK=1\nMAIL_HOST=\n');
+      const vazio = bashLib('webapp_smtp_rede "$1" banco_x', env);
+      expect(vazio.status).toBe(0);
+      expect(vazio.stdout).not.toMatch(/^IPAddress/m);
+      expect(bashLib('webapp_smtp_rede "$1" banco_x "198.51.100.0/24 2001:db8::/32"', env).stdout).toMatch(
+        /^IPAddressAllow=198\.51\.100\.0\/24 2001:db8::\/32$/m,
+      );
+      expect(bashLib('webapp_smtp_rede "$1" banco_x "evil;rm"', env).status).not.toBe(0);
+      expect(bashLib('webapp_smtp_rede "$1" banco_x qualquer', env).stdout).toMatch(/^IPAddressDeny=$/m);
+      writeFileSync(env, 'MAIL_LOCK=1\nMAIL_HOST=smtp.example.com;x\n');
+      expect(bashLib('webapp_smtp_rede "$1" banco_x', env).status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('as pastas da limpeza: as do webapp.env (com "-"), nenhuma quando vazias, e caminho estranho recusado', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      writeFileSync(
+        env,
+        'LIMPEZA_LOGS_DIRS=/srv/unificar/portal/storage/logs\nBACKUP_DIR="/srv/unificar/backups"\n',
+      );
+      expect(bashLib('webapp_limpeza_escrita "$1"', env).stdout).toMatch(
+        /^ReadWritePaths=-\/srv\/unificar\/portal\/storage\/logs -\/srv\/unificar\/backups\/tmp$/m,
+      );
+      writeFileSync(env, 'LIMPEZA_LOGS_DIRS=\nBACKUP_DIR=\n');
+      expect(bashLib('webapp_limpeza_escrita "$1"', env).stdout).not.toMatch(/^ReadWritePaths/m);
+      writeFileSync(env, 'LIMPEZA_LOGS_DIRS=/srv/x y\nBACKUP_DIR=\n');
+      expect(bashLib('webapp_limpeza_escrita "$1"', env).status).not.toBe(0);
+      writeFileSync(env, 'LIMPEZA_LOGS_DIRS=/\nBACKUP_DIR=\n');
+      expect(bashLib('webapp_limpeza_escrita "$1"', env).status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('o APP_KEY é conferido contra a app.key do config.php sem mostrar nenhuma das duas', () => {
+    const php = ['/usr/bin/php8.4', '/usr/bin/php8.3', '/usr/bin/php'].find((p) => {
+      try {
+        return statSync(p).isFile();
+      } catch {
+        return false;
+      }
+    });
+    if (!php) return;
+    const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      const cfg = join(dir, 'config.php');
+      writeFileSync(cfg, "<?php return ['app' => ['key' => 'chave-ficticia-do-teste']];");
+      const conferir = () => bashLib('webapp_conferir_app_key "$1" "$2" "$3"', cfg, env, php);
+      writeFileSync(env, 'APP_KEY=chave-ficticia-do-teste\n');
+      const igual = conferir();
+      expect(igual.status).toBe(0);
+      expect(igual.stdout + igual.stderr).not.toContain('chave-ficticia');
+      writeFileSync(env, 'APP_KEY="outra-chave"\n');
+      expect(conferir().status).toBe(1);
+      writeFileSync(env, 'APP_KEY=\n');
+      expect(conferir().status).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.getuid?.() !== 0)(
+    'unificar-executor: trocar o executor ou travar o PHP exige --confirmar (nada é tocado sem ele)',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'executor-'));
+      try {
+        const env = join(dir, 'unificar.env');
+        writeFileSync(env, 'DB_NOME=banco_que_nao_existe\nDB_USUARIO=ninguem\n');
+        chmodSync(env, 0o600);
+        for (const acao of ['node', 'php', 'travar-php', 'destravar-php']) {
+          const r = spawnSync('bash', [fileURLToPath(new URL('executor.sh', VPS)), acao], {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              UNIFICAR_ENV: env,
+              UNIFICAR_LIB: fileURLToPath(new URL('lib/comum.sh', VPS)),
+            },
+          });
+          expect(r.status, acao).toBe(1);
+          expect(r.stderr, acao).toContain('--confirmar');
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('o provisionar.sh só liga os timers das tarefas com TAREFAS_NODE=1 e desliga o do cron.php com cron.executor = node', () => {
+    const prov = ler('provisionar.sh');
+    expect(prov).toMatch(/TAREFAS_NODE=\$\{TAREFAS_NODE:-0\}/);
+    const ligar = prov.indexOf('systemctl enable --now "$t"');
+    expect(ligar).toBeGreaterThan(prov.indexOf('if [[ $TAREFAS_NODE == 1 ]]; then'));
+    expect(prov.indexOf('systemctl enable --now "$t"', ligar + 1)).toBe(-1);
+    expect(prov).toMatch(
+      /if \[\[ \$executor == node \]\]; then[\s\S]{0,200}systemctl disable --now unificar-cron\.timer/,
+    );
   });
 });
 

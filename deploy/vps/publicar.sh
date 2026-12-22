@@ -235,6 +235,17 @@ main() {
             && webapp_conferir_documentos "http://127.0.0.1:$WEBAPP_PORTA/app/api/healthz/documentos"; then
             ok "app novo no ar (/app/api/healthz ok, gerador de PDF ok, pasta dos Documentos ok)"
             webapp_limpar_versoes "$WEBAPP_BASE/versoes" "$WEBAPP_BASE/atual" 3
+            # As tarefas agendadas da versão nova (o --listar do dist/tarefas.js)
+            # têm o timer delas? Tarefa nova sem timer não roda: o timer é do
+            # provisionar.sh (deploy/vps/systemd/unificar-tarefa@<nome>.timer).
+            if [[ -f $wversao/api/dist/tarefas.js ]]; then
+                local nome faltam=""
+                while IFS= read -r nome; do
+                    [[ -f /etc/systemd/system/unificar-tarefa@$nome.timer ]] || faltam+=" $nome"
+                done < <("$NODE_DIR/bin/node" "$wversao/api/dist/tarefas.js" --listar 2>/dev/null \
+                    | grep -o '"nome":"[a-z][a-z0-9-]*"' | cut -d'"' -f4 || true)
+                [[ -z $faltam ]] || aviso "tarefa(s) desta versão sem timer instalado:$faltam — rode 'sudo $REPO/deploy/vps/provisionar.sh --somente webapp'."
+            fi
         else
             if [[ -n $wanterior && $wanterior != "versoes/$novo" && -d $WEBAPP_BASE/$wanterior ]]; then
                 ln -sfn "$wanterior" "$WEBAPP_BASE/atual.novo"

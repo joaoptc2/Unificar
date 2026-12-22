@@ -35,6 +35,13 @@
 #    --app-porta N      Porta do Node NESTA máquina (127.0.0.1:N, a
 #                       WEBAPP_PORTA): confere o gerador de PDF de verdade
 #                       (/app/api/healthz/pdf, que pelo domínio dá 404).
+#    --tarefas          As rotinas NESTA máquina (precisa de root): o
+#                       executor único (unificar-executor estado: nunca as
+#                       rotinas nos dois lados), a unit modelo e um timer por
+#                       tarefa do Node instalados e válidos, e — com
+#                       cron.executor = node — o registro da última execução
+#                       de cada tarefa sem falha e o comprovante do backup do
+#                       dia. Só nomes, estados e contagens na saída.
 #
 #  Sai com 0 se tudo passou e 1 se qualquer conferência falhou.
 #
@@ -61,10 +68,11 @@ RAIZ=""
 LOG_ACESSO=""
 APP=0
 APP_PORTA=""
+TAREFAS=0
 BASE=""
 
 uso() {
-    sed -n '4,37p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,44p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -77,6 +85,7 @@ while [[ $# -gt 0 ]]; do
         --log-acesso) LOG_ACESSO=${2:?--log-acesso precisa de um arquivo}; shift 2 ;;
         --app) APP=1; shift ;;
         --app-porta) APP_PORTA=${2:?--app-porta precisa de uma porta}; shift 2 ;;
+        --tarefas) TAREFAS=1; shift ;;
         -h|--help) uso ;;
         -*) echo "opção desconhecida: $1" >&2; uso ;;
         *) BASE=$1; shift ;;
@@ -93,6 +102,10 @@ if [[ -z $HTTP_BASE ]]; then
     HTTP_BASE="http://$HOST"
 fi
 
+if [[ $TAREFAS -eq 1 && $EUID -ne 0 ]]; then
+    echo "--tarefas precisa de root (lê o unificar.env e o banco pelo socket)." >&2
+    exit 2
+fi
 if [[ -n $RAIZ ]]; then
     [[ $EUID -eq 0 ]] || { echo "--raiz precisa de root (as iscas são gravadas em pastas do site)." >&2; exit 2; }
     [[ -f $RAIZ/index.php ]] || { echo "--raiz $RAIZ não tem index.php: não é a pasta servida." >&2; exit 2; }
@@ -570,9 +583,13 @@ if [[ $APP -eq 1 ]]; then
     # para o resto (unificar-app.conf).
     buscar "$BASE/app/documentos/controlados"
     if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "/app/documentos/controlados → 200 (shell do app)"; else falha "/app/documentos/controlados → HTTP $COD"; fi
+    # (e as rotas dos serviços do núcleo: o sino, a tela geral de
+    # notificações e a auditoria do administrador global)
     for caminho in /app/api/documentos/situacao /app/api/documentos/controlados \
                    /app/api/documentos/documentos/1/arquivo /app/api/documentos/documentos/1/versoes/1/arquivo \
-                   /app/api/documentos/notificacoes/contagem; do
+                   /app/api/documentos/notificacoes/contagem \
+                   /app/api/notificacoes/contagem '/app/api/notificacoes/feed?desde=0' /app/api/notificacoes \
+                   /app/api/admin/auditoria /app/api/admin/auditoria/recentes; do
         buscar "$BASE$caminho"
         if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
             ok "$caminho sem sessão → 401 em JSON, no-store"
@@ -653,6 +670,62 @@ if [[ $APP -eq 1 ]]; then
         sleep 1
         if grep -qF "smoke-app-$m" "$LOG_ACESSO"; then ok "pedido comum a /app/ registrado (o log certo está sendo lido)"; else falha "pedido a /app/api/healthz NÃO apareceu em $LOG_ACESSO"; fi
         if grep -qF "smoke-semrastro-$m" "$LOG_ACESSO"; then falha "o canal sem rastro (/app/api/sem-rastro) apareceu no access log"; else ok "nenhum pedido a /app/api/sem-rastro foi registrado (com e sem a barra)"; fi
+    fi
+fi
+
+if [[ $TAREFAS -eq 1 ]]; then
+    titulo "8. Rotinas: executor único e tarefas agendadas do Node"
+    ENV_ARQ=${UNIFICAR_ENV:-/etc/unificar/unificar.env}
+    EXECUTOR=${UNIFICAR_EXECUTOR:-/usr/local/sbin/unificar-executor}
+    UNITS=${UNIFICAR_SYSTEMD_DIR:-/etc/systemd/system}
+    # Só as chaves que interessam, sem executar o arquivo (é do root, 600).
+    valor_do_env() { sed -n "s/^$1=//p" "$ENV_ARQ" 2>/dev/null | tail -1 | tr -d "\"'"; }
+    DB_T=$(valor_do_env DB_NOME); DB_T=${DB_T:-portal_unificado}
+    COMPROVANTE_T=$(valor_do_env BACKUP_COMPROVANTE)
+    COMPROVANTE_T=${COMPROVANTE_T:-/var/lib/unificar/backup-comprovante/ultimo.json}
+    if [[ -x $EXECUTOR ]] && "$EXECUTOR" estado >"$TMP/executor" 2>&1; then
+        ok "executor único: $(grep -o 'executor único: o [A-Za-z]*' "$TMP/executor" | head -1 | cut -d: -f2 | sed 's/^ //')"
+    else
+        falha "executor: $(grep -E 'PERIGO|ERRO' "$TMP/executor" 2>/dev/null | head -1 || echo "não consegui rodar $EXECUTOR estado")"
+    fi
+    if [[ ! $DB_T =~ ^[A-Za-z0-9_]{1,64}$ ]]; then
+        falha "DB_NOME inválido em $ENV_ARQ"
+    fi
+    exe_t=$(mariadb -N -B "$DB_T" -e "SELECT LOWER(TRIM(setting_value)) FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null || true)
+    tarefas_t=()
+    for f in "$UNITS"/unificar-tarefa@*.timer; do
+        [[ -e $f ]] || continue
+        t=${f##*/unificar-tarefa@}
+        tarefas_t+=("${t%.timer}")
+    done
+    if [[ -f $UNITS/unificar-tarefa@.service && ${#tarefas_t[@]} -gt 0 ]]; then
+        ok "unit modelo e ${#tarefas_t[@]} timer(s) das tarefas instalados: ${tarefas_t[*]}"
+        if command -v systemd-analyze >/dev/null && SYSTEMD_UNIT_PATH="$UNITS:" systemd-analyze verify "$UNITS"/unificar-tarefa@*.timer >"$TMP/verify" 2>&1 && [[ ! -s $TMP/verify ]]; then
+            ok "systemd-analyze verify das tarefas sem aviso"
+        else
+            falha "systemd-analyze verify das tarefas: $(head -c 200 "$TMP/verify" 2>/dev/null | tr '\n' ' ')"
+        fi
+    else
+        falha "unit modelo ou timers das tarefas ausentes em $UNITS (sudo provisionar.sh --somente webapp)"
+    fi
+    if [[ $exe_t == node ]]; then
+        for t in "${tarefas_t[@]}"; do
+            sit=$(mariadb -N -B "$DB_T" -e "SELECT JSON_VALUE(setting_value, '$.situacao') FROM settings WHERE setting_key = 'tarefas.$t.ultima_execucao'" 2>/dev/null || true)
+            case $sit in
+                ok) ok "tarefa $t: última execução ok" ;;
+                recusada) falha "tarefa $t: última execução RECUSADA (limpeza sem o comprovante do backup do dia?)" ;;
+                falha) falha "tarefa $t: última execução FALHOU (journalctl -u unificar-tarefa@$t)" ;;
+                *) falha "tarefa $t: nenhuma execução registrada (rode à mão: systemctl start unificar-tarefa@$t)" ;;
+            esac
+        done
+        fim_t=$(sed -n 's/.*"fim":"\([0-9-]\{10\}\) .*/\1/p' "$COMPROVANTE_T" 2>/dev/null || true)
+        if [[ -n $fim_t && $fim_t == "$(TZ=America/Sao_Paulo date +%F)" ]]; then
+            ok "comprovante do backup do dia: $fim_t"
+        else
+            falha "comprovante do backup do dia ausente ou antigo (${fim_t:-nenhum}) em $COMPROVANTE_T: a limpeza de hoje é recusada"
+        fi
+    else
+        ok "cron.executor = ${exe_t:-ausente (php)}: as rotinas são do cron.php; o registro das tarefas do Node não se aplica"
     fi
 fi
 

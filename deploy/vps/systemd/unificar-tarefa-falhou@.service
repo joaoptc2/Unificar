@@ -1,0 +1,32 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — aviso de falha de uma tarefa agendada do app novo
+#
+#  Disparado pelo OnFailure= de unificar-tarefa@.service quando a tarefa sai
+#  com 1, 2 ou 3. Chama MONITOR_TAREFAS_URL/fail (convenção do healthchecks;
+#  /usr/local/sbin/unificar-tarefa-falhou, deploy/vps/tarefa-falhou.sh) e
+#  nada mais vai junto: nem o nome da tarefa, nem trecho do journal. Sem
+#  MONITOR_TAREFAS_URL no unificar.env, só a linha no journal e o
+#  "systemctl --failed". Roda como root porque o unificar.env é do root (600).
+# ============================================================================
+[Unit]
+Description=Unificar - aviso de falha da tarefa %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@@TAREFA_FALHOU_BIN@@ %i
+TimeoutStartSec=2min
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

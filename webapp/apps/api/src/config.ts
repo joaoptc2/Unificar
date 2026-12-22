@@ -80,6 +80,14 @@ const EsquemaAmbiente = z
      * colunas de users); desligado nos testes e no desenvolvimento.
      */
     DB_CONTAS_PELA_VISAO: booleano.default(false),
+    /**
+     * As chaves de settings que o Node grava (registro de execução das
+     * tarefas e marcas da limpeza) pela visão unificar_webapp_configuracoes,
+     * que só enxerga essas chaves (nucleo/settings.ts). Ligado em produção (o
+     * usuário do banco do Node não grava em settings); desligado nos testes e
+     * no desenvolvimento.
+     */
+    DB_CONFIGURACOES_PELA_VISAO: booleano.default(false),
 
     MOODLE_ENABLED: booleano.default(false),
     MOODLE_URL: z.string().default(''),

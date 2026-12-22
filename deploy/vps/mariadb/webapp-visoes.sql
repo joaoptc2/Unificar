@@ -23,3 +23,23 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_contas` AS
     FROM users
    WHERE is_admin = 0
   WITH CASCADED CHECK OPTION;
+
+-- ============================================================================
+--  unificar_webapp_configuracoes (etapa 1 da migração total): as chaves de
+--  settings que o Node GRAVA — o registro de execução das tarefas agendadas
+--  (tarefas.<nome>.ultima_execucao) e as marcas da limpeza
+--  (cleanup.last_run_at, cleanup.last_run_count), como o Core\Cleanup do PHP.
+--  O MariaDB não dá privilégio por linha: com INSERT/UPDATE direto em
+--  settings, quem tivesse SQL no Node trocaria o servidor de e-mail
+--  (mail.host, mail.user), a época das sessões ou a marca do portal. Pela
+--  visão, só essas chaves existem, e o CHECK OPTION recusa gravar (ou
+--  renomear para) qualquer outra. A LEITURA de settings continua direta
+--  (SELECT na tabela, webapp-privilegios.txt). As telas de configuração das
+--  próximas etapas acrescentam aqui as chaves que gravarem.
+-- ============================================================================
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
+  SELECT setting_key, setting_value
+    FROM settings
+   WHERE setting_key LIKE 'tarefas.%'
+      OR setting_key IN ('cleanup.last_run_at', 'cleanup.last_run_count')
+  WITH CASCADED CHECK OPTION;

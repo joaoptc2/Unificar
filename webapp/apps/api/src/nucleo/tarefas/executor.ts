@@ -12,8 +12,10 @@
  *     pool; ocupada → nada a fazer, código 0. Liberada (e a conexão
  *     devolvida) em qualquer saída.
  *  4. Registro de execução: `tarefas.<nome>.ultima_execucao` em settings (o
- *     JSON de Nucleo.RegistroExecucao) e uma linha no journal — só nomes
- *     fixos e números, nunca dado pessoal nem a mensagem de um erro.
+ *     JSON de Nucleo.RegistroExecucao; em produção, pela visão
+ *     unificar_webapp_configuracoes — nucleo/settings.ts) e uma linha no
+ *     journal — só nomes fixos e números, nunca dado pessoal nem a mensagem
+ *     de um erro.
  *
  * Códigos de saída: 0 executou (ou não era a vez), 1 falhou, 2 uso inválido,
  * 3 recusada (a limpeza sem o comprovante do backup do dia).
@@ -24,7 +26,7 @@ import { Nucleo } from '@unificar/shared';
 import type { Config } from '../../config';
 import { agoraSaoPaulo } from '../datas';
 import type { ModuloDefinido } from '../modulos';
-import { gravarConfiguracao, lerConfiguracao } from '../settings';
+import { gravarConfiguracao, lerConfiguracao, tabelaDeConfiguracoes } from '../settings';
 import { tarefaFilaEmail } from './filaEmail';
 import { tarefaLimpeza } from './limpeza';
 import type { ContextoTarefa, DeclaracaoTarefa, ResultadoTarefa } from './tipos';
@@ -170,7 +172,12 @@ export async function executarTarefa(nome: string, o: OpcoesExecucao): Promise<n
       contagens: resultado.contagens,
       versao: o.config.UNIFICAR_VERSAO,
     });
-    await gravarConfiguracao(db, T.chaveExecucao(nome), JSON.stringify(execucao));
+    await gravarConfiguracao(
+      db,
+      T.chaveExecucao(nome),
+      JSON.stringify(execucao),
+      tabelaDeConfiguracoes(o.config),
+    );
     o.saida(linhaDoJournal(execucao));
     return codigo;
   } finally {

@@ -24,7 +24,10 @@
 #
 #  O app novo (etapa webapp, README "App novo (/app)") é OPCIONAL: com
 #  WEBAPP_PUBLICAR=0 no .env (o padrão) nada do Node é instalado e o site do
-#  Nginx sai igual ao de antes, com /app/ caindo no 404.
+#  Nginx sai igual ao de antes, com /app/ caindo no 404. Com ele, a etapa
+#  webapp instala também as tarefas agendadas do Node (unificar-tarefa@,
+#  README "Tarefas agendadas do app novo") — DESLIGADAS até o dia da virada
+#  (TAREFAS_NODE=0): quem roda as rotinas continua sendo o cron.php.
 # ============================================================================
 set -euo pipefail
 
@@ -108,6 +111,20 @@ NODE_DIR=$OPT_UNIFICAR/node/atual
 PNPM_CJS=$OPT_UNIFICAR/pnpm/atual/package/bin/pnpm.cjs
 DOWNLOADS_CACHE=/var/cache/unificar-downloads
 [[ $WEBAPP_PUBLICAR == 0 || $WEBAPP_PUBLICAR == 1 ]] || erro "WEBAPP_PUBLICAR precisa ser 0 ou 1 (está '$WEBAPP_PUBLICAR')"
+# Tarefas agendadas do Node (só com WEBAPP_PUBLICAR=1): 0 = units e timers
+# instalados e DESLIGADOS (até o dia da virada, quem roda é o cron.php);
+# 1 = timers ligados (depois do "unificar-executor node" e da primeira rodada
+# à mão; plano §8.5). Mesmo ligados, os comandos só fazem algo com settings
+# cron.executor = node.
+TAREFAS_NODE=${TAREFAS_NODE:-0}
+[[ $TAREFAS_NODE == 0 || $TAREFAS_NODE == 1 ]] || erro "TAREFAS_NODE precisa ser 0 ou 1 (está '$TAREFAS_NODE')"
+# Redes do SMTP liberadas para a fila-email no lugar de resolver o servidor
+# na hora (vazio = resolver; "qualquer" = sem filtro de endereço).
+TAREFAS_SMTP_REDE=${TAREFAS_SMTP_REDE:-}
+# O comprovante do backup do dia (backup.sh grava; a limpeza do Node lê).
+BACKUP_COMPROVANTE=${BACKUP_COMPROVANTE:-/var/lib/unificar/backup-comprovante/ultimo.json}
+[[ $BACKUP_COMPROVANTE =~ ^/[A-Za-z0-9._/-]+\.json$ ]] || erro "BACKUP_COMPROVANTE inválido: $BACKUP_COMPROVANTE"
+BACKUP_COMPROVANTE_DIR=$(dirname -- "$BACKUP_COMPROVANTE")
 
 AVISOS=()
 lembrar() { AVISOS+=("$*"); aviso "$*"; }
@@ -409,10 +426,7 @@ SQL
 
 # webapp_valor CHAVE — o valor da chave no webapp.env (sem as aspas).
 webapp_valor() {
-    local v
-    v=$(sed -n "s/^$1=//p" "$WEBAPP_ENV" | tail -1)
-    v=${v#\"}
-    printf '%s' "${v%\"}"
+    valor_env "$WEBAPP_ENV" "$1"
 }
 
 webapp_env() {
@@ -443,12 +457,31 @@ webapp_env() {
             DB_USUARIO_WEBAPP="$DB_USUARIO_WEBAPP" DB_SENHA_WEBAPP="$db_senha" DB_NOME="$DB_NOME" \
             REDIS_URL="redis://:$redis_senha@127.0.0.1:6379" REDIS_PREFIXO="unificar:" \
             SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 \
-            WEBAPP_ATUAL="$WEBAPP_ATUAL" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS"
+            WEBAPP_ATUAL="$WEBAPP_ATUAL" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS" \
+            BACKUP_COMPROVANTE="$BACKUP_COMPROVANTE"
     ) || true
     [[ -s $WEBAPP_ENV ]] || erro "não consegui gerar $WEBAPP_ENV (marcador sem valor no modelo? veja acima)"
     chown root:root "$WEBAPP_ENV"
     chmod 0600 "$WEBAPP_ENV"
     lembrar "webapp.env NOVO em $WEBAPP_ENV, com segredos gerados agora — COPIE PARA O COFRE DE SENHAS (junto com o unificar.env). Confira APP_NAME e, se usar, o bloco do Moodle."
+}
+
+# webapp_conferir_env — as chaves dos serviços do núcleo (etapa 1 da
+# migração total) no webapp.env, que o provisionar.sh nunca reescreve: um
+# arquivo gerado antes delas recebe só o aviso do que acrescentar à mão.
+webapp_conferir_env() {
+    local rc=0
+    webapp_conferir_app_key "$CONFIG_DIR/config.php" "$WEBAPP_ENV" "$PHP_BIN" || rc=$?
+    case $rc in
+        0) ok "APP_KEY do webapp.env igual à app.key do config.php (comparadas pelo sha256, sem mostrar)" ;;
+        1) lembrar "APP_KEY do webapp.env DIFERENTE da app.key do config.php: as senhas guardadas no banco (SMTP, caixa IMAP) ficam ilegíveis e a fila de e-mail retida. Copie o valor exato (sudoedit $WEBAPP_ENV) e reinicie o unificar-webapp." ;;
+        2) lembrar "APP_KEY vazio no webapp.env: copie a app.key do config.php (o valor exato; README, 'Tarefas agendadas do app novo'). Sem ela, a fila de e-mail fica retida." ;;
+        *) lembrar "não consegui ler a app.key de $CONFIG_DIR/config.php para conferir o APP_KEY do webapp.env: confira à mão." ;;
+    esac
+    [[ $(webapp_valor DB_CONFIGURACOES_PELA_VISAO) == 1 ]] \
+        || lembrar "DB_CONFIGURACOES_PELA_VISAO=1 falta no webapp.env (as tarefas gravam o registro pela visão unificar_webapp_configuracoes; sem a linha, o banco recusa): acrescente à mão."
+    [[ $(webapp_valor BACKUP_COMPROVANTE) == "$BACKUP_COMPROVANTE" ]] \
+        || lembrar "BACKUP_COMPROVANTE=$BACKUP_COMPROVANTE falta (ou difere) no webapp.env: sem ele a limpeza diária do Node nunca apaga (fica 'recusada'). Acrescente à mão."
 }
 
 webapp_apparmor() {
@@ -565,14 +598,93 @@ IPAddressAllow=localhost"
     fi
 }
 
+# Os timers das tarefas do Node instalados nesta máquina.
+timers_das_tarefas() {
+    local f
+    for f in /etc/systemd/system/unificar-tarefa@*.timer; do
+        [[ -e $f ]] && basename -- "$f"
+    done
+    return 0
+}
+
+# webapp_tarefas — a unit modelo unificar-tarefa@.service, o aviso de falha,
+# um timer por tarefa e os complementos (a rede do SMTP para a fila-email;
+# o After= do backup e as pastas da limpeza), a partir de deploy/vps/systemd.
+# Os timers só ligam com TAREFAS_NODE=1 (plano §8.5): até o dia da virada,
+# ficam instalados e desligados.
+webapp_tarefas() {
+    local smtp escrita t nome
+    install -d -m 0755 /usr/local/lib/unificar
+    install -m 0644 "$AQUI/lib/comum.sh" /usr/local/lib/unificar/comum.sh
+    install -m 0755 "$AQUI/tarefa-falhou.sh" /usr/local/sbin/unificar-tarefa-falhou
+    install -m 0755 "$AQUI/executor.sh" /usr/local/sbin/unificar-executor
+    smtp=$(webapp_smtp_rede "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
+    escrita=$(webapp_limpeza_escrita "$WEBAPP_ENV")
+    webapp_renderizar_tarefas "$AQUI/systemd" /etc/systemd/system \
+        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
+        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" \
+        TAREFA_FALHOU_BIN=/usr/local/sbin/unificar-tarefa-falhou
+    # Tarefa que saiu do código (o timer ficou de uma versão anterior): para e sai.
+    for t in $(timers_das_tarefas); do
+        if [[ ! -f $AQUI/systemd/$t ]]; then
+            systemctl disable --now "$t" >/dev/null 2>&1 || true
+            rm -f "/etc/systemd/system/$t"
+            rm -rf "/etc/systemd/system/${t%.timer}.service.d"
+            WEBAPP_TAREFAS_MUDOU=1
+            lembrar "timer $t removido (a tarefa não está mais em deploy/vps/systemd)."
+        fi
+    done
+    [[ $WEBAPP_TAREFAS_MUDOU -eq 1 ]] && systemctl daemon-reload
+    # Cada timer carrega a instância da unit modelo, os complementos dela e
+    # o aviso de falha (OnFailure=): o verify confere os três.
+    systemd-analyze verify /etc/systemd/system/unificar-tarefa@*.timer \
+        || lembrar "systemd-analyze verify reclamou das units das tarefas (acima)."
+    printf '    fila-email, rede: %s\n' "$(grep -h '^IPAddress' /etc/systemd/system/unificar-tarefa@fila-email.service.d/smtp.conf 2>/dev/null | tr '\n' ' ' || echo '?')"
+    # Toda tarefa do código publicado tem o seu timer?
+    if [[ -f $WEBAPP_ATUAL/api/dist/tarefas.js ]]; then
+        while IFS= read -r nome; do
+            [[ -f /etc/systemd/system/unificar-tarefa@$nome.timer ]] \
+                || lembrar "a tarefa '$nome' da versão publicada não tem timer (deploy/vps/systemd/unificar-tarefa@$nome.timer): ela não roda."
+        done < <(webapp_tarefas_do_codigo "$(readlink -f "$WEBAPP_ATUAL")" "$USUARIO_WEBAPP" || true)
+    fi
+    if [[ $TAREFAS_NODE == 1 ]]; then
+        for t in $(timers_das_tarefas); do
+            systemctl enable --now "$t" >/dev/null 2>&1 \
+                || lembrar "não consegui ligar $t: systemctl status $t"
+        done
+        ok "timers das tarefas do Node LIGADOS (TAREFAS_NODE=1): $(timers_das_tarefas | tr '\n' ' ')"
+    else
+        for t in $(timers_das_tarefas); do
+            if systemctl is-enabled --quiet "$t" 2>/dev/null || systemctl is-active --quiet "$t" 2>/dev/null; then
+                systemctl disable --now "$t" >/dev/null 2>&1 || true
+                lembrar "timer $t DESLIGADO (TAREFAS_NODE=0: até a virada, quem roda as rotinas é o cron.php)."
+            fi
+        done
+        ok "tarefas do Node instaladas e desligadas (TAREFAS_NODE=0): $(timers_das_tarefas | tr '\n' ' ')"
+    fi
+    # Executor único (§8.5): o que está valendo, e o alarme se as rotinas
+    # puderem rodar nos dois lados.
+    if ! UNIFICAR_ENV=$ENV_ARQ UNIFICAR_LIB=$AQUI/lib/comum.sh "$AQUI/executor.sh" estado; then
+        lembrar "PERIGO: as rotinas podem rodar no PHP e no Node ao mesmo tempo (unificar-executor estado, acima)."
+    fi
+}
+
 etapa_webapp() {
     if [[ $WEBAPP_PUBLICAR != 1 ]]; then
         msg "App novo: desligado (WEBAPP_PUBLICAR=0) — só o PHP"
+        local t parou=0
+        for t in $(timers_das_tarefas); do
+            if systemctl is-enabled --quiet "$t" 2>/dev/null || systemctl is-active --quiet "$t" 2>/dev/null; then
+                systemctl disable --now "$t" >/dev/null 2>&1 || true
+                lembrar "timer $t DESLIGADO (WEBAPP_PUBLICAR=0)."
+                parou=1
+            fi
+        done
         if systemctl is-enabled --quiet unificar-webapp.service 2>/dev/null \
             || systemctl is-active --quiet unificar-webapp.service 2>/dev/null; then
             systemctl disable --now unificar-webapp.service >/dev/null 2>&1 || true
             lembrar "unificar-webapp PARADO e desativado (WEBAPP_PUBLICAR=0). Ficaram as versões, o webapp.env e o usuário do banco; rode também '--somente nginx,sudoers,scripts' para o /app/ voltar ao 404."
-        else
+        elif [[ $parou -eq 0 ]]; then
             ok "nada a fazer"
         fi
         return 0
@@ -603,6 +715,7 @@ etapa_webapp() {
     instalar_chromium "$PW_BROWSERS" "$DOWNLOADS_CACHE"
     webapp_apparmor
     webapp_env
+    webapp_conferir_env
     webapp_redis
     webapp_banco
     # Versões publicadas e a pasta de construção: do deploy (dono do código),
@@ -628,6 +741,7 @@ etapa_webapp() {
         lembrar "$RAIZ ainda sem o código: uploads/layouts e uploads/documentos ficam para o primeiro deploy (unificar-permissoes) e um novo '--somente webapp'."
     fi
     webapp_unit
+    webapp_tarefas
 }
 
 etapa_nginx() {
@@ -719,6 +833,9 @@ etapa_pastas() {
     # com segredo lá dentro (unificar.env, restic.senha) são 0600 cada um.
     install -d -m 0755 /etc/unificar
     install -d -m 0700 "$BACKUP_TRABALHO" "$RESTIC_CACHE"
+    # O comprovante do backup do dia: o backup (root) grava, a limpeza do
+    # Node lê — a pasta e o arquivo são legíveis por todos, só o root grava.
+    install -d -m 0755 "$BACKUP_COMPROVANTE_DIR"
     if [[ -n $REPO_URL && ! -d $REPO/.git ]]; then
         if [[ -z $(ls -A "$REPO") ]]; then
             msg "Clonando $REPO_URL em $REPO"
@@ -749,6 +866,8 @@ etapa_scripts() {
     install -m 0755 "$AQUI/publicar.sh" /usr/local/bin/unificar-publicar
     install -m 0755 "$AQUI/smoke-test.sh" /usr/local/bin/unificar-smoke-test
     install -m 0755 "$AQUI/conferir-telas.sh" /usr/local/bin/unificar-conferir-telas
+    install -m 0755 "$AQUI/executor.sh" /usr/local/sbin/unificar-executor
+    install -m 0755 "$AQUI/tarefa-falhou.sh" /usr/local/sbin/unificar-tarefa-falhou
     # Configuração do publicar.sh: só o que não é segredo (o deploy não lê o
     # unificar.env, que é do root).
     cat >/etc/unificar/publicar.conf <<CONF
@@ -773,7 +892,7 @@ CONF
     chmod 0644 /etc/unificar/publicar.conf
     chmod 0755 /etc/unificar
     chmod 0600 "$ENV_ARQ"
-    ok "unificar-publicar, -smoke-test, -conferir-telas, -permissoes, -backup, -restaurar-ensaio"
+    ok "unificar-publicar, -smoke-test, -conferir-telas, -permissoes, -backup, -restaurar-ensaio, -executor, -tarefa-falhou"
 }
 
 etapa_sudoers() {
@@ -802,12 +921,25 @@ etapa_systemd() {
         renderizar "$AQUI/systemd/$u" "/etc/systemd/system/$u" \
             USUARIO_APP="$USUARIO_APP" RAIZ="$RAIZ" PHP_BIN="$PHP_BIN" BACKUPS_DIR="$BACKUPS_DIR" \
             BACKUP_BIN=/usr/local/sbin/unificar-backup BACKUP_TRABALHO="$BACKUP_TRABALHO" \
-            RESTIC_CACHE="$RESTIC_CACHE" && mudou=1
+            RESTIC_CACHE="$RESTIC_CACHE" BACKUP_COMPROVANTE_DIR="$BACKUP_COMPROVANTE_DIR" && mudou=1
     done
+    install -d -m 0755 "$BACKUP_COMPROVANTE_DIR"
     if [[ $mudou -eq 1 ]]; then systemctl daemon-reload; fi
     systemd-analyze verify /etc/systemd/system/unificar-*.service /etc/systemd/system/unificar-*.timer \
         || lembrar "systemd-analyze verify reclamou das units (acima)."
-    if [[ -f $RAIZ/cron.php && -f $CONFIG_DIR/config.php ]]; then
+    # Executor único (plano §8.5): com settings cron.executor = node, as
+    # rotinas são do Node e o timer do cron.php fica desligado — um
+    # provisionamento depois da virada não pode religá-lo.
+    local executor
+    executor=$(mariadb -N -B "$DB_NOME" -e "SELECT LOWER(TRIM(setting_value)) FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null || true)
+    if [[ $executor == node ]]; then
+        if systemctl is-enabled --quiet unificar-cron.timer 2>/dev/null; then
+            systemctl disable --now unificar-cron.timer >/dev/null 2>&1 || true
+            lembrar "unificar-cron.timer DESLIGADO: cron.executor = node (as rotinas são do Node; o retorno é 'unificar-executor php')."
+        else
+            ok "unificar-cron.timer desligado (cron.executor = node)"
+        fi
+    elif [[ -f $RAIZ/cron.php && -f $CONFIG_DIR/config.php ]]; then
         systemctl enable --now unificar-cron.timer >/dev/null 2>&1
         ok "unificar-cron.timer ativo ($(systemctl show -P NextElapseUSecRealtime unificar-cron.timer 2>/dev/null || echo '?'))"
     else
@@ -880,6 +1012,9 @@ etapa_resumo() {
         printf '    app novo: https://%s/app/  (unificar-webapp: %s; versão %s)\n' "$DOMINIO" \
             "$(systemctl is-active unificar-webapp 2>/dev/null || echo '?')" \
             "$(head -1 "$WEBAPP_ATUAL/VERSAO" 2>/dev/null || echo 'nenhuma publicada')"
+        printf '    tarefas:  %s (TAREFAS_NODE=%s; cron.executor = %s)\n' \
+            "$(timers_das_tarefas | tr '\n' ' ')" "$TAREFAS_NODE" \
+            "$(mariadb -N -B "$DB_NOME" -e "SELECT setting_value FROM settings WHERE setting_key = 'cron.executor'" 2>/dev/null || echo '?')"
     else
         printf '    app novo: desligado (WEBAPP_PUBLICAR=0)\n'
     fi

@@ -1,0 +1,18 @@
+# A limpeza do núcleo uma vez por dia, às 04:20: depois do backup externo
+# (02:40 + até 15 min), com a ordem garantida pelo After= e pelo comprovante
+# do backup do dia (unificar-tarefa@limpeza.service.d/limpeza.conf).
+# Persistent=true: se a máquina estava desligada, roda na volta (e, se o
+# backup do dia ainda não saiu, é recusada e avisa, em vez de apagar).
+# Só é ativado no dia da virada (TAREFAS_NODE=1 no unificar.env).
+# A agenda é a do código (TAREFAS_DO_NUCLEO; o implantacao.test.ts confere).
+[Unit]
+Description=Unificar - agenda da tarefa limpeza (diária, depois do backup)
+
+[Timer]
+OnCalendar=*-*-* 04:20
+RandomizedDelaySec=5min
+Persistent=true
+Unit=unificar-tarefa@limpeza.service
+
+[Install]
+WantedBy=timers.target

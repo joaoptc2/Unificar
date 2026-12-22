@@ -46,6 +46,7 @@ Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md)):
 11. [Pendências e encaixes para as próximas etapas](#11-pendências-e-encaixes-para-as-próximas-etapas)
 12. [Estado no servidor (etapa API)](#12-estado-no-servidor-etapa-api)
 13. [Estado na web (etapa Web)](#13-estado-na-web-etapa-web)
+14. [Estado na publicação (etapa Deploy)](#14-estado-na-publicação-etapa-deploy)
 
 ---
 
@@ -952,6 +953,11 @@ etapa 3, `SELECT, INSERT, UPDATE`; `password_resets` `DELETE` (e, na etapa
 `settings` `INSERT, UPDATE(setting_value)` (registro de execução, marcas da
 limpeza). O levantamento definitivo é o único da etapa 11, pelo e2e inteiro.
 
+**Etapa Deploy (12/12/2026):** os privilégios entraram, por coluna, com
+diferenças do que está acima (`settings` só pela visão
+`unificar_webapp_configuracoes`, `doc_document_history` sem DELETE,
+`mail_tests` e `password_resets` só `created_at`) — §14.2.
+
 ---
 
 ## 4. Decisões desta etapa
@@ -1093,16 +1099,17 @@ rascunho. Nenhum foi corrigido no PHP.
 > dono decidir se entra como correção urgente no PHP enquanto ele está em
 > produção (plano §2, item 4). O app novo já nasce sem isso (XN6).
 
-| #    | Defeito                                                                                                                                                                                                                                                                                                                                                                                       | Reprodução                                                                                                                                                                                                                                                                                                                          | No porte                                                                                                                                |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| PDN1 | **Logo da casca do e-mail com endereço quebrado** (`N/MailTemplate.php:201-203`, `N/Branding.php:307-311`): `Branding::logoUrl()` já devolve `core_url($logo)` e a casca aplica `core_url` de novo; com `app.base_url` configurado (ou na web), o endereço sai dobrado; na linha de comando sem `app.base_url` (o cron), sai relativo — nos dois casos a imagem não abre no cliente de e-mail | `brand.logo = 'uploads/branding/logo-ficticio.png'`; `MailTemplate::wrap` com `app.base_url = https://portal.exemplo.test` → `src="https://portal.exemplo.test/https://portal.exemplo.test/uploads/branding/logo-ficticio.png"`; sem `app.base_url`, pela linha de comando → `src="/uploads/branding/logo-ficticio.png"`            | Corrigido no app (defeito puro): `APP_URL` + o caminho gravado, uma vez; o diferencial da casca compara sem logo e testa o logo à parte |
-| PDN2 | **A simulação da limpeza não conta os restos de backup** (`N/Cleanup.php:303-316` × `N/Backup.php:283-334`): a simulação conta arquivos soltos de `tmp/`, a execução apaga pastas `backup-*`/`restore-*`; "Simulação — seriam removidos 0" e a execução apaga                                                                                                                                 | `backup.path` numa pasta de rascunho com `tmp/backup-20261201-000000-abcd/` e `tmp/restore-ab12/` de 01/11/2026; `Cleanup::run(true)` → `backup_tmp qtd=0`; `Cleanup::run(false)` → `qtd=2`, pastas apagadas                                                                                                                        | Corrigido no app: a simulação conta as mesmas pastas que a execução apagaria                                                            |
-| PDN3 | **O filtro "core" da auditoria não mostra as linhas sem módulo** (`core/controllers/admin.php:1397-1402,1426`): a tabela rotula `module` nulo como "core" (login, logout, troca de senha, 2FA), mas o filtro "core" consulta `module = 'core'`                                                                                                                                                | `Audit::log('login', 'users', '1', null, 1)` pela linha de comando → `module` NULL; `SELECT COUNT(*) FROM audit_log WHERE module = 'core' AND action = 'login'` → 0                                                                                                                                                                 | Corrigido no app: "core" = `module = 'core' OR module IS NULL`                                                                          |
-| PDN4 | **"Retidas" conta mensagens que só aguardam nova tentativa** (`N/MailQueue.php:176-185` × `:211-214`): a falha comum (destinatário recusado) também grava `error_code`, e a estatística conta como retida toda `pending` com `error_code`                                                                                                                                                     | servidor SMTP falso recusando o RCPT; `MailQueue::process(10)` → `retried: 1, held: 0`; `MailQueue::stats()` → `held: 1`; a linha fica `pending`, `attempts = 1`, `DESTINATARIO_RECUSADO`                                                                                                                                           | Corrigido no app: retida = `pending` com `error_code` de falha de configuração (a lista de NC31)                                        |
-| PDN6 | **Endereço do destinatário no log do PHP** (`N/Mailer.php:111`): "SMTP falhou [código]: <mensagem>", e a mensagem traz a resposta do servidor                                                                                                                                                                                                                                                 | servidor SMTP falso que responde ao RCPT `550 5.1.1 <endereço>: Recipient address rejected`; `Mailer::sendDetailed` com `error_log` num arquivo de rascunho → `SMTP falhou [DESTINATARIO_RECUSADO]: O servidor recusou na etapa "destinatário (RCPT TO)": 550 5.1.1 <pessoa.ficticia.rcpt@example.com>: Recipient address rejected` | XN6; candidato a correção urgente no PHP (em destaque acima)                                                                            |
-| PDN7 | **"Marcar todas como lidas" por GET volta ao `Referer`** (`core/controllers/auth.php:387-391`): um link em outra página marca tudo como lido (CSRF) e devolve a pessoa à página de origem                                                                                                                                                                                                     | leitura do código (`core_redirect($_SERVER['HTTP_REFERER'] ?? 'index.php')`, sem CSRF)                                                                                                                                                                                                                                              | XN2                                                                                                                                     |
-| PDN8 | **Abrir uma notificação redireciona para qualquer endereço gravado** (`core/controllers/auth.php:396-401`, `core/helpers.php:50-56`)                                                                                                                                                                                                                                                          | leitura do código (link `http(s)://` vai como está para o `Location`); o plano já registrava (§3.5, N5)                                                                                                                                                                                                                             | XN1                                                                                                                                     |
-| PDN9 | **A aba aberta mantém a sessão do PHP para sempre** (`N/Session.php:40-45` × `assets/core/app.js:157-181`): o pedido do sino a cada 5 s atualiza `_last_activity`                                                                                                                                                                                                                             | leitura do código (o `notifications_feed` passa pelo `Session::start` do bootstrap antes do `session_write_close`)                                                                                                                                                                                                                  | XN3                                                                                                                                     |
+| #     | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                 | Reprodução                                                                                                                                                                                                                                                                                                                                                                                 | No porte                                                                                                                                                                                                                                               |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PDN1  | **Logo da casca do e-mail com endereço quebrado** (`N/MailTemplate.php:201-203`, `N/Branding.php:307-311`): `Branding::logoUrl()` já devolve `core_url($logo)` e a casca aplica `core_url` de novo; com `app.base_url` configurado (ou na web), o endereço sai dobrado; na linha de comando sem `app.base_url` (o cron), sai relativo — nos dois casos a imagem não abre no cliente de e-mail                                           | `brand.logo = 'uploads/branding/logo-ficticio.png'`; `MailTemplate::wrap` com `app.base_url = https://portal.exemplo.test` → `src="https://portal.exemplo.test/https://portal.exemplo.test/uploads/branding/logo-ficticio.png"`; sem `app.base_url`, pela linha de comando → `src="/uploads/branding/logo-ficticio.png"`                                                                   | Corrigido no app (defeito puro): `APP_URL` + o caminho gravado, uma vez; o diferencial da casca compara sem logo e testa o logo à parte                                                                                                                |
+| PDN2  | **A simulação da limpeza não conta os restos de backup** (`N/Cleanup.php:303-316` × `N/Backup.php:283-334`): a simulação conta arquivos soltos de `tmp/`, a execução apaga pastas `backup-*`/`restore-*`; "Simulação — seriam removidos 0" e a execução apaga                                                                                                                                                                           | `backup.path` numa pasta de rascunho com `tmp/backup-20261201-000000-abcd/` e `tmp/restore-ab12/` de 01/11/2026; `Cleanup::run(true)` → `backup_tmp qtd=0`; `Cleanup::run(false)` → `qtd=2`, pastas apagadas                                                                                                                                                                               | Corrigido no app: a simulação conta as mesmas pastas que a execução apagaria                                                                                                                                                                           |
+| PDN3  | **O filtro "core" da auditoria não mostra as linhas sem módulo** (`core/controllers/admin.php:1397-1402,1426`): a tabela rotula `module` nulo como "core" (login, logout, troca de senha, 2FA), mas o filtro "core" consulta `module = 'core'`                                                                                                                                                                                          | `Audit::log('login', 'users', '1', null, 1)` pela linha de comando → `module` NULL; `SELECT COUNT(*) FROM audit_log WHERE module = 'core' AND action = 'login'` → 0                                                                                                                                                                                                                        | Corrigido no app: "core" = `module = 'core' OR module IS NULL`                                                                                                                                                                                         |
+| PDN4  | **"Retidas" conta mensagens que só aguardam nova tentativa** (`N/MailQueue.php:176-185` × `:211-214`): a falha comum (destinatário recusado) também grava `error_code`, e a estatística conta como retida toda `pending` com `error_code`                                                                                                                                                                                               | servidor SMTP falso recusando o RCPT; `MailQueue::process(10)` → `retried: 1, held: 0`; `MailQueue::stats()` → `held: 1`; a linha fica `pending`, `attempts = 1`, `DESTINATARIO_RECUSADO`                                                                                                                                                                                                  | Corrigido no app: retida = `pending` com `error_code` de falha de configuração (a lista de NC31)                                                                                                                                                       |
+| PDN6  | **Endereço do destinatário no log do PHP** (`N/Mailer.php:111`): "SMTP falhou [código]: <mensagem>", e a mensagem traz a resposta do servidor                                                                                                                                                                                                                                                                                           | servidor SMTP falso que responde ao RCPT `550 5.1.1 <endereço>: Recipient address rejected`; `Mailer::sendDetailed` com `error_log` num arquivo de rascunho → `SMTP falhou [DESTINATARIO_RECUSADO]: O servidor recusou na etapa "destinatário (RCPT TO)": 550 5.1.1 <pessoa.ficticia.rcpt@example.com>: Recipient address rejected`                                                        | XN6; candidato a correção urgente no PHP (em destaque acima)                                                                                                                                                                                           |
+| PDN7  | **"Marcar todas como lidas" por GET volta ao `Referer`** (`core/controllers/auth.php:387-391`): um link em outra página marca tudo como lido (CSRF) e devolve a pessoa à página de origem                                                                                                                                                                                                                                               | leitura do código (`core_redirect($_SERVER['HTTP_REFERER'] ?? 'index.php')`, sem CSRF)                                                                                                                                                                                                                                                                                                     | XN2                                                                                                                                                                                                                                                    |
+| PDN8  | **Abrir uma notificação redireciona para qualquer endereço gravado** (`core/controllers/auth.php:396-401`, `core/helpers.php:50-56`)                                                                                                                                                                                                                                                                                                    | leitura do código (link `http(s)://` vai como está para o `Location`); o plano já registrava (§3.5, N5)                                                                                                                                                                                                                                                                                    | XN1                                                                                                                                                                                                                                                    |
+| PDN9  | **A aba aberta mantém a sessão do PHP para sempre** (`N/Session.php:40-45` × `assets/core/app.js:157-181`): o pedido do sino a cada 5 s atualiza `_last_activity`                                                                                                                                                                                                                                                                       | leitura do código (o `notifications_feed` passa pelo `Session::start` do bootstrap antes do `session_write_close`)                                                                                                                                                                                                                                                                         | XN3                                                                                                                                                                                                                                                    |
+| PDN10 | **O `cron.php` sai com 0 sem ter conseguido falar com o banco** (`cron.php:58-67`, `:102-105`, `:239-256` e `:277`, e os `cron` de `manutencao` e `rh`): cada rotina pega a exceção, escreve "ERRO" e segue; os módulos escrevem "ok" depois dos próprios erros; o script termina com "concluído" e código 0. Para o systemd (`unificar-cron.service`) e para quem monitora o código de saída, uma rodada que não fez nada é um sucesso | ensaio local do `deploy/vps` (banco `unificar_nuc1_ensaio`): `ALTER USER 'unificar_ensaio'@'localhost' ACCOUNT LOCK`; `php8.3 cron.php` como o usuário do site → `[core] ERRO na fila de e-mails: SQLSTATE[HY000] [4151] Access denied, this account is locked`, o mesmo na limpeza, `[manutencao] ok`, `[rh] ok`, `concluído em …`, **código 0**; `cron.last_run_at` igual antes e depois | Não muda o porte: `dist/tarefas.js` sai com 1 (erro), 2 (configuração) ou 3 (recusada) e a unit fica em `failed` com aviso (§14). Na virada, o timer do PHP é desligado antes do `ACCOUNT LOCK`, e quem confere a trava é o `unificar-executor estado` |
 
 (PDN5 foi descartado durante a leitura: a condição `cancelled` na limpeza da
 fila é morta, mas não muda resultado — NC39.)
@@ -1113,6 +1120,12 @@ acima e §5 já diziam: PDN1 (logo), PDN2 (simulação do `backup_tmp`), PDN3
 (filtro "core") e PDN4 ("retidas") estão corrigidos só no app novo e são
 comparados como divergência; PDN6 continua **em destaque**, sem correção no
 PHP (o app novo loga só o id da fila e o código, XN6).
+
+**Etapa Deploy (12/12/2026):** PDN10, achado no ensaio do `ACCOUNT LOCK`
+(§14). Não é de segurança, LGPD nem perda de dado (o cron que não conecta
+também não grava); não foi corrigido. Pesa no runbook: o
+`unificar-cron.service` verde não prova que as rotinas rodaram — até a
+virada, o journal dele (as linhas "ERRO") é a conferência.
 
 ---
 
@@ -1265,7 +1278,8 @@ continua no `wasmagic` de Documentos.
   (oneshot, usuário do Node, a caixa da unit da API, `ReadWritePaths` só do
   que a tarefa grava, saída de rede só para o SMTP) e um timer por tarefa a
   partir do `--listar`; o `webapp.env.modelo` com as variáveis de §3.6
-  vazias.
+  vazias. **Feito na etapa Deploy (§14)**, sem ligar; o que sobra é da
+  etapa 11 (§14.4).
 - **Etapa 2 (Documentos parte 2)**: a tarefa `documentos-vencimentos` (DOC9)
   sobre o executor, o `notificar` (link no formato antigo, NC16) e a fila;
   os itens do menu de volta, agora internos.
@@ -1468,6 +1482,7 @@ a comparação com o PHP entra com as rotas do RH, na etapa 6) e o e2e de
 
 ### 12.4 O que ficou para a publicação e as etapas seguintes
 
+- **Etapa Deploy (12/12/2026):** os dois itens abaixo foram feitos (§14).
 - **`deploy/vps` não mudou nesta etapa.** O `webapp.env.modelo` continua sem
   as variáveis de §3.6 — o `implantacao.test.ts` ainda garante "nenhum SMTP
   no modelo" e muda junto, na etapa de publicação, com a unit
@@ -1636,3 +1651,132 @@ que não são desta etapa, os módulos não portados no topo e nos cartões).
 - **Módulos**: cada porte acrescenta os mapas de endereços antigos dele
   (NC64); as notificações que hoje caem na tela geral com o aviso passam a
   abrir a tela do módulo sem mudar nada no sino.
+
+---
+
+## 14. Estado na publicação (etapa Deploy)
+
+A etapa Deploy (12/12/2026) preparou o `deploy/vps` para os serviços desta
+etapa **sem ligar nada em produção**: a produção continua com
+`WEBAPP_PUBLICAR=0` até o dia da virada (plano §8.1), as tarefas são
+instaladas desligadas (`TAREFAS_NODE=0`) e o `cron.executor` continua `php`.
+O runbook está em `deploy/vps/README.md`, seção 20, "Tarefas agendadas do
+app novo"; o plano, em `migracao-total.md` §4.2, §8.5, §8.11 e §8.12.
+
+### 14.1 O que foi feito
+
+| Item                                                     | Onde (`deploy/vps/`)                                                                                                                      | Prova                                                                                                                                          |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit modelo das tarefas                                  | `systemd/unificar-tarefa@.service`                                                                                                        | `systemd-analyze verify` e `security` (2.7 OK); `implantacao.test.ts` (a mesma caixa da unit da API, chave por chave)                          |
+| Um timer por tarefa do `--listar`, `Persistent=true`     | `systemd/unificar-tarefa@fila-email.timer` (`*:0/5`), `unificar-tarefa@limpeza.timer` (`*-*-* 04:20`)                                     | `implantacao.test.ts` (cada tarefa de `listarTarefas()` tem timer com a agenda dela); `provisionar.sh` e `publicar.sh` avisam tarefa sem timer |
+| Saída de rede só para o SMTP                             | `unificar-tarefa@fila-email.service.d/smtp.conf`, `lib/webapp.sh` (`webapp_smtp_rede`)                                                    | testes da função no `implantacao.test.ts`; no ensaio, `IPAddressAllow` do SMTP de teste                                                        |
+| Limpeza depois do backup do dia                          | `unificar-tarefa@limpeza.service.d/limpeza.conf` (`After=`), `backup.sh` (comprovante), `systemd/unificar-backup.service`                 | `implantacao.test.ts` (o formato do `printf` é lido por `Nucleo.ComprovanteBackup`); ensaio `backup` e `tarefas`                               |
+| Aviso de falha                                           | `systemd/unificar-tarefa-falhou@.service`, `tarefa-falhou.sh` (`MONITOR_TAREFAS_URL`)                                                     | `systemd-analyze verify` (carregado pelo `OnFailure=`)                                                                                         |
+| Privilégios do banco por coluna e a visão das tarefas    | `mariadb/webapp-privilegios.txt`, `mariadb/webapp-visoes.sql` (`unificar_webapp_configuracoes`)                                           | `usuario-do-banco.test.ts`: o núcleo inteiro com o usuário restrito; o banco recusa o que ficou de fora                                        |
+| `webapp.env.modelo`                                      | seção "Serviços do núcleo": `APP_KEY`, `MAIL_*`, `MAIL_LOCK`, `TAREFAS_FILA_LIMITE`, `DB_CONFIGURACOES_PELA_VISAO`, `BACKUP_COMPROVANTE`… | `implantacao.test.ts` (vazios, a nota de que `APP_KEY` tem de ser a `app.key` do `config.php`)                                                 |
+| `APP_KEY` × `app.key`                                    | `lib/webapp.sh` (`webapp_conferir_app_key`), `provisionar.sh`                                                                             | comparadas pelo sha256, sem mostrar; testada no `implantacao.test.ts` e no ensaio                                                              |
+| Executor único e `ACCOUNT LOCK` (plano §8.5), preparados | `executor.sh` (`unificar-executor`)                                                                                                       | ensaio `tarefas`; o `provisionar.sh` não religa o `unificar-cron.timer` com o executor `node`                                                  |
+| Smoke                                                    | `smoke-test.sh --tarefas`; `--app` com 401 nas rotas novas (notificações e auditoria)                                                     | ensaio                                                                                                                                         |
+| Ensaio local                                             | `ensaio/ensaio-local.sh tarefas` (também no `tudo-webapp`)                                                                                | §14.3                                                                                                                                          |
+
+No código do Node, uma mudança só: as gravações em `settings` (o registro das
+tarefas e as marcas da limpeza) passam por `tabelaDeConfiguracoes(config)`
+(`nucleo/settings.ts`), que devolve a visão com `DB_CONFIGURACOES_PELA_VISAO=1`
+(produção) e `settings` sem ela (desenvolvimento e testes, como antes).
+
+### 14.2 Decisões da publicação
+
+- **`settings` pela visão.** O MariaDB não tem GRANT por linha: com UPDATE em
+  `settings`, um Node invadido trocaria o `cron.executor`, a configuração do
+  SMTP ou a marca do portal. A visão `unificar_webapp_configuracoes`
+  (`SQL SECURITY DEFINER`, `WITH CASCADED CHECK OPTION`) só enxerga
+  `tarefas.%` e `cleanup.last_run_at`/`cleanup.last_run_count`; o
+  `INSERT ... ON DUPLICATE KEY UPDATE` pede UPDATE também em `setting_key`
+  (conferido no MariaDB), e o `CHECK OPTION` impede usar isso para mover uma
+  linha para fora da visão (`ER_VIEW_CHECK_FAILED`, testado). Mesmo padrão da
+  visão de contas (pdf2-04).
+- **Diferenças para o planejado em §3.8**, cada uma pelo que o código faz:
+  `notifications` com INSERT nas 9 colunas (o INSERT do Drizzle cita todas;
+  as sem valor vão como `DEFAULT`); `mail_queue` por coluna, sem UPDATE de
+  destinatário, assunto ou corpo e sem ler `to_name`/`ref_type`/`ref_id`;
+  `mail_tests` e `password_resets` só `SELECT(created_at)` e DELETE (nada
+  mais é lido nesta etapa); `doc_document_history` **sem** DELETE (o prazo do
+  PHP é "nunca"; com um prazo gravado à mão o alvo sai com erro de
+  privilégio no registro, sem parar os outros); `settings` só pela visão.
+- **Rede por endereço resolvido no provisionamento.** `IPAddressAllow` não
+  aceita nome. O `provisionar.sh` resolve o servidor da tela (ou o
+  `MAIL_HOST` com `MAIL_LOCK=1`) e grava os endereços; `TAREFAS_SMTP_REDE`
+  fixa redes de um provedor que muda de endereço, ou `qualquer`. O DNS sai
+  pelo resolvedor local (`127.0.0.53`, dentro de `localhost`).
+- **Três trancas na ordem backup → limpeza**: o horário (02:40 e 04:20), o
+  `After=unificar-backup.service` sem `Requires=` (que dispararia um backup
+  a cada limpeza) e o comprovante do dia, que é a que vale.
+- **`RestrictNamespaces=yes`** nas tarefas (a API precisa de `user pid net`
+  só pelo Chromium) e famílias de endereço sem `AF_NETLINK`; nenhuma
+  `ReadWritePaths` (a limpeza ganha as pastas de logs e de restos do backup
+  só no modo sem PHP, quando o `webapp.env` as define).
+- **Monitoramento à parte** (`MONITOR_TAREFAS_URL`, só `/fail`): a
+  verificação do backup espera um ping por dia; misturar avisos de outra
+  rotina nela confundiria as duas.
+- **Saída 0 para "executor é o PHP" e "trava ocupada"**: não é falha, e um
+  timer ligado por engano antes da virada não encheria o `systemctl
+--failed`.
+- **`ACCOUNT LOCK` preparado, não aplicado**: o `unificar-executor
+travar-php` recusa com o PHP-FPM ou o `unificar-cron` no ar e avisa das
+  conexões que ficaram abertas (o lock só barra as novas). A alternativa
+  opcional de §8.5 (três linhas no `cron.php`) não foi feita: o PHP é só
+  leitura nesta etapa, e o lock já basta.
+
+### 14.3 Testes e ensaio desta etapa
+
+- `implantacao.test.ts`: as duas seções novas ("serviços do núcleo no
+  webapp.env.modelo" e "tarefas agendadas") — a unit modelo com a mesma
+  caixa da API, um timer por tarefa com a agenda do código, os complementos,
+  as funções `webapp_smtp_rede`, `webapp_limpeza_escrita` e
+  `webapp_conferir_app_key`, o comprovante com o mesmo caminho no
+  `provisionar.sh` e no `backup.sh`, e o `provisionar.sh` só ligando os
+  timers com `TAREFAS_NODE=1`.
+- `usuario-do-banco.test.ts`: o teste "núcleo (etapa 1) com esse usuário"
+  roda, com os GRANT da lista num usuário descartável e
+  `DB_CONFIGURACOES_PELA_VISAO=1`, o `notificar`, o sino, a tela geral, a
+  auditoria (lista, filtro "core", recentes, "Mostrar IP" auditado), a
+  `fila-email` pelo executor com um SMTP falso, a `limpeza` apagando o que
+  passou do prazo em cada tabela e o registro pela visão; e confere a saída
+  das tarefas sem destinatário, assunto ou nome. O teste de recusas cobre
+  `details` da auditoria, `settings` direto, chave de fora pela visão,
+  reescrever uma mensagem da fila e apagar a linha do tempo.
+- Ensaio local (`deploy/vps/ensaio/ensaio-local.sh`, sem systemd no
+  contêiner; a caixa da unit imitada): `validar` (as units de produção,
+  `systemd-analyze verify` e `security`), `webapp` (build com
+  `dist/tarefas.js`, `APP_KEY` conferido), `backup` (o comprovante gravado
+  de dentro da caixa da unit do backup) e `tarefas` — executor `php` e
+  ausente sem efeito; `unificar-executor node`; a fila entregando a um SMTP
+  de teste local que só conta; a trava; a limpeza recusada sem o comprovante
+  (saída 3) e feita com ele; `smoke-test.sh --tarefas` (84 conferências);
+  o `ACCOUNT LOCK` recusando o `cron.php` real (PDN10); o retorno ao
+  executor `php`.
+
+### 14.4 Pendências
+
+- **Cadência × tentativas da fila (decisão do dono, antes de
+  `TAREFAS_NODE=1`).** A fila não espera entre tentativas (como o PHP), e
+  agora roda a cada 5 min: uma falha de conexão gasta uma tentativa por
+  rodada, e a mensagem vira `failed` em cerca de 10 min (no PHP, de hora em
+  hora, eram cerca de 2 h). Um SMTP fora do ar por 15 min — ou o provedor
+  trocando de endereço antes do `provisionar.sh` liberar o novo — deixa
+  falhadas as mensagens do período (não se perdem: o "Reenfileirar falhas"
+  da etapa 3 as devolve). Caminhos: uma espera mínima entre tentativas na
+  fila (mudança no Node, sem coluna nova: o `reserved_at` da última
+  tentativa serve), a fila de hora em hora como no PHP, ou aceitar e
+  monitorar.
+- **Instalar o Node sem publicar** (plano §8.1, T-7): as tarefas só são
+  instaladas com `WEBAPP_PUBLICAR=1`; o modo "instalado, não publicado" da
+  produção continua a escrever (etapa 11), e com ele as tarefas passam a ser
+  instaladas desligadas na produção.
+- **Modo sem PHP** (etapa 11): `LIMPEZA_LOGS_DIRS` e `BACKUP_DIR` no
+  `webapp.env`, o dono das pastas pelo `permissoes.sh` e as `ReadWritePaths`
+  da limpeza (já geradas pelo `webapp_limpeza_escrita`).
+- **Sonda de exposição** como timer diário do `smoke-test --raiz` (plano
+  §4.2): fica para quando o `cron.php` sair (etapa 11).
+- **PDN10** (§6): o `cron.php` com código 0 sem banco; o runbook já conta com
+  isso.

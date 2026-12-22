@@ -4,8 +4,8 @@
 #  Lido pelo provisionar.sh (etapa webapp) e pelo ensaio local, que montam os
 #  GRANT a partir destas linhas: primeiro REVOKE ALL, depois só o que está
 #  aqui. Fora desta lista o usuário do Node não enxerga NENHUMA tabela — nem
-#  as do RH, da enfermagem, dos indicadores ou da auditoria, que o PHP
-#  continua lendo com o usuário dele. Sem DDL (o código novo nunca altera
+#  as do RH, da enfermagem ou dos indicadores, que o PHP continua lendo com
+#  o usuário dele. Sem DDL (o código novo nunca altera
 #  tabela legada), sem GRANT OPTION, sem FILE, sem PROCESS.
 #
 #  De onde sai a lista: das tabelas do schema Drizzle (webapp/packages/db/
@@ -48,25 +48,45 @@ user_groups               -                              drizzle
 user_group_members        SELECT                         drizzle
 permission_grants         SELECT                         drizzle
 modules                   SELECT                         drizzle
-# Marca, segurança e paleta: a API só lê (quem grava é o PHP).
+# Marca, segurança, paleta, e-mail, prazos da limpeza e o executor das
+# tarefas (cron.executor): a API e as tarefas só LEEM settings direto. O que
+# o Node grava (o registro de execução das tarefas e as marcas da limpeza)
+# vai pela visão unificar_webapp_configuracoes, que só enxerga essas chaves
+# (webapp-visoes.sql; DB_CONFIGURACOES_PELA_VISAO=1 no webapp.env). O
+# INSERT ... ON DUPLICATE KEY UPDATE pede UPDATE em todas as colunas do
+# INSERT (regra do MariaDB); o CHECK OPTION da visão recusa trocar a chave
+# por outra fora dela.
 settings                  SELECT                         drizzle
-# Auditoria: só acrescenta (nucleo/auditoria.ts). Sem SELECT: o Node não lê
-# o histórico de auditoria de ninguém.
-audit_log                 INSERT                         drizzle
+unificar_webapp_configuracoes INSERT(setting_key,setting_value),UPDATE(setting_key,setting_value) visao
+# Auditoria (etapa 1 da migração total): acrescenta (nucleo/auditoria.ts,
+# INSERT do Drizzle com todas as colunas); a tela do administrador global
+# (rotas/auditoria.ts) lê as colunas da lista e o IP de uma linha só pelo
+# "Mostrar IP", que também audita — NUNCA `details` (o JSON da ação, que o
+# Node não mostra); a limpeza apaga o que passou do prazo (365 dias, piso 90).
+audit_log                 SELECT(id,user_id,module,action,entity,entity_id,ip_address,created_at),INSERT,DELETE drizzle
 # Limite de tentativas: conta, registra e limpa (nucleo/limiteLogin.ts).
 login_attempts            SELECT,INSERT,DELETE           drizzle
-# Notificações (Documentos, parte 1; quem cria é o cron do PHP): a tela lista,
-# conta, marca como lida e remove as da própria pessoa. O link gravado pelo
-# cron não é lido (D117).
-notifications             SELECT(id,user_id,module,type,title,message,read_at,created_at),UPDATE(read_at),DELETE drizzle
-# Fila de e-mail, testes de envio e pedidos de redefinição de senha:
-# declaradas no schema pela especificação das etapas 0 e 1 da migração total
-# (webapp/docs/porte-nucleo.md §9), mas nenhuma rota ou tarefa do Node as
-# usa ainda. Os privilégios entram com a fila, a limpeza e as telas, no
-# levantamento único da etapa 11 (porte-nucleo.md §3.8).
-mail_queue                -                              drizzle
-mail_tests                -                              drizzle
-password_resets           -                              drizzle
+# Notificações: o sino e a tela geral (etapa 1) listam, contam, abrem e
+# marcam como lidas as da própria pessoa; o link gravado (formato antigo,
+# index.php?m=...) é lido para ser TRADUZIDO na hora de mostrar (nunca vai
+# cru para a tela); notificar() grava (INSERT do Drizzle, todas as colunas,
+# num INSERT de várias linhas); a tela de Documentos remove; a limpeza apaga
+# as lidas com mais de 90 dias. Nenhum UPDATE além de read_at.
+notifications             SELECT(id,user_id,module,type,title,message,link,read_at,created_at),INSERT(id,user_id,module,type,title,message,link,read_at,created_at),UPDATE(read_at),DELETE drizzle
+# Fila de e-mail (etapa 1, nucleo/email/fila.ts e a tarefa fila-email):
+# enfileira (INSERT do Drizzle, todas as colunas), reserva por bilhete e por
+# linha, envia e marca o resultado, e a limpeza apaga as enviadas e falhadas
+# antigas. O UPDATE só alcança as colunas de estado: destinatário, assunto e
+# corpo de uma mensagem já na fila não são reescritos. to_name, ref_type e
+# ref_id nunca são lidos.
+mail_queue                SELECT(id,to_email,subject,body_html,module,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(id,to_email,to_name,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at),DELETE drizzle
+# Testes de envio e pedidos de redefinição de senha: nesta etapa só a
+# limpeza mexe nelas (apaga pelo created_at; nenhuma outra coluna é lida —
+# os testes guardam IP e a conversa com o servidor, os pedidos o resumo do
+# token). As telas de e-mail e a recuperação de senha (etapa 3) acrescentam o
+# que pedirem.
+mail_tests                SELECT(created_at),DELETE      drizzle
+password_resets           SELECT(created_at),DELETE      drizzle
 
 # ---- Intranet (piloto) ----------------------------------------------------
 intra_layouts             SELECT,INSERT,UPDATE,DELETE    drizzle
@@ -100,7 +120,10 @@ doc_documents             SELECT(id,hospital_id,sector_id,status,is_controlled,t
 # documento é lógica e as versões ficam.
 doc_document_versions     SELECT(id,document_id,version,file_name,file_path,file_size,file_type,mime_type,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,expiration_date,notes,created_by,created_at),INSERT(document_id,version,file_name,file_path,file_size,file_type,mime_type,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,expiration_date,notes,created_by,created_at),UPDATE(document_id,version,file_name,file_path,file_size,file_type,mime_type,content_html,cover_html,layout_id,cover_layout_id,font_family,font_size,expiration_date,notes,created_by,created_at) drizzle
 # Linha do tempo: só acrescenta (nem UPDATE, nem DELETE: o Node não reescreve
-# a história do documento); a tela não lê from_status/to_status.
+# a história do documento); a tela não lê from_status/to_status. O alvo
+# doc_history da limpeza tem prazo "nunca" por padrão (é a prova de quem
+# alterou): sem DELETE aqui, um prazo posto à mão em settings faz a limpeza
+# do Node registrar o alvo em comErro, em vez de apagar a história.
 doc_document_history      SELECT(id,document_id,event,version,cycle,summary,details,user_id,created_at),INSERT(id,document_id,event,from_status,to_status,version,cycle,summary,details,user_id,created_at) drizzle
 # Ciência: só acrescenta; o IP de quem deu ciência (gravado como no PHP) não
 # é lido de volta pelo Node.

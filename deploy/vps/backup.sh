@@ -36,6 +36,12 @@
 #  dentro do cofre). Este fica no cofre de senhas da TI.
 #
 #  Retenção: 7 diários, 4 semanais, 12 mensais (restic forget --prune).
+#  Comprovante: ao terminar bem o envio, grava BACKUP_COMPROVANTE (padrão
+#  /var/lib/unificar/backup-comprovante/ultimo.json, 0644) só com a hora de
+#  término e o id curto do snapshot — {"fim":"AAAA-MM-DD hh:mm:ss",
+#  "snapshot":"<hex>"}. A limpeza diária do app novo só apaga diante do
+#  comprovante do dia (webapp/docs/porte-nucleo.md §4.2): é a ordem "backup
+#  antes da limpeza" que o cron.php garantia por rodar tudo num processo só.
 #  Monitoramento: se MONITOR_URL estiver no .env, chama a URL ao terminar bem
 #  e URL/fail quando falha (convenção do healthchecks). Só o resultado vai —
 #  nenhum dado, nenhum trecho de log.
@@ -64,6 +70,7 @@ BASE=${BASE:-/srv/unificar}
 RAIZ=${RAIZ:-$BASE/portal}
 CONFIG_DIR=${CONFIG_DIR:-$BASE/portal-config}
 TRABALHO=${BACKUP_TRABALHO:-/var/lib/unificar/backup-trabalho}
+COMPROVANTE=${BACKUP_COMPROVANTE:-/var/lib/unificar/backup-comprovante/ultimo.json}
 export RESTIC_CACHE_DIR=${RESTIC_CACHE_DIR:-/var/cache/unificar-restic}
 : "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY vazio no $ENV_ARQ}"
 : "${RESTIC_PASSWORD_FILE:?RESTIC_PASSWORD_FILE vazio no $ENV_ARQ}"
@@ -99,7 +106,7 @@ avisar() {
 # o monitoramento.
 final() {
     local cod=$?
-    [[ -n ${TRABALHO:-} ]] && rm -rf -- "${TRABALHO:?}/banco"
+    [[ -n ${TRABALHO:-} ]] && rm -rf -- "${TRABALHO:?}/banco" "${TRABALHO:?}/restic-saida.txt"
     if [[ $cod -ne 0 ]]; then
         avisar /fail
         printf '\033[1;31mERRO:\033[0m o %s terminou com código %s\n' "$MODO" "$cod" >&2
@@ -182,7 +189,29 @@ restic backup --host "$HOST_RESTIC" --tag unificar \
     --exclude "$RAIZ/storage/backups" \
     --exclude "$RAIZ/storage/cron*.lock" \
     --exclude "$RAIZ/storage/logs/*.tmp" \
-    "${caminhos[@]}"
+    "${caminhos[@]}" | tee "$TRABALHO/restic-saida.txt"
+
+# escrever_comprovante SNAPSHOT — o comprovante do backup do dia, por troca
+# de nome (a limpeza nunca lê um arquivo pela metade). Um comprovante que
+# não grava NÃO derruba o backup (os dados já estão no repositório): a
+# limpeza do dia é que fica recusada, e avisa.
+escrever_comprovante() {
+    local snap=$1 dir tmp
+    dir=$(dirname -- "$COMPROVANTE")
+    if [[ ! $snap =~ ^[0-9a-f]{8,64}$ ]]; then
+        aviso "não achei o id do snapshot na saída do restic: comprovante do backup do dia NÃO gravado (a limpeza de hoje será recusada)."
+        return 0
+    fi
+    if [[ ! -d $dir ]] || ! tmp=$(mktemp "$dir/.comprovante.XXXXXX" 2>/dev/null); then
+        aviso "não consegui gravar em $dir: comprovante do backup do dia NÃO gravado (a limpeza de hoje será recusada; 'provisionar.sh --somente systemd' cria a pasta)."
+        return 0
+    fi
+    printf '{"fim":"%s","snapshot":"%s"}\n' "$(TZ=America/Sao_Paulo date '+%F %T')" "$snap" >"$tmp"
+    chmod 0644 "$tmp"
+    mv -f -- "$tmp" "$COMPROVANTE"
+    ok "comprovante do backup do dia: $COMPROVANTE (snapshot $snap)"
+}
+escrever_comprovante "$(sed -n 's/^snapshot \([0-9a-f]\{8,64\}\) saved$/\1/p' "$TRABALHO/restic-saida.txt" | tail -1)"
 
 msg "Retenção: 7 diários, 4 semanais, 12 mensais"
 restic forget --host "$HOST_RESTIC" --tag unificar --group-by host,tags \

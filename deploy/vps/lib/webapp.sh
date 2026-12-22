@@ -402,3 +402,153 @@ webapp_limpar_versoes() {
         fi
     done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -not -name '*.construindo' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
 }
+
+# ---- webapp.env -------------------------------------------------------------------
+
+# valor_env ARQUIVO CHAVE — o valor da chave num arquivo no formato do
+# systemd (a última linha vale; aspas simples ou duplas em volta, tiradas).
+valor_env() {
+    local v
+    v=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1)
+    if [[ $v == \"*\" && ${#v} -ge 2 ]]; then
+        v=${v:1:${#v}-2}
+    elif [[ $v == \'*\' && ${#v} -ge 2 ]]; then
+        v=${v:1:${#v}-2}
+    fi
+    printf '%s' "$v"
+}
+
+# webapp_conferir_app_key CONFIG_PHP WEBAPP_ENV PHP_BIN
+#
+# O APP_KEY do webapp.env é a app.key do config.php? Compara o sha256 das
+# duas, sem mostrar nenhuma (nem no terminal, nem num argumento de processo).
+# Devolve 0 = iguais, 1 = diferentes, 2 = APP_KEY vazio, 3 = config.php
+# ilegível ou sem app.key. Com outra chave, as senhas cifradas no banco
+# (mail.pass, a caixa IMAP, a IA) viram lixo e a fila fica retida calada.
+webapp_conferir_app_key() {
+    local cfg=$1 env=$2 php=$3 do_php do_node
+    [[ -n $(valor_env "$env" APP_KEY) ]] || return 2
+    [[ -r $cfg && -x $php ]] || return 3
+    # shellcheck disable=SC2016  # código PHP, não do shell
+    do_php=$("$php" -r '$c = @include $argv[1]; $k = is_array($c) ? (string)($c["app"]["key"] ?? "") : ""; echo $k === "" ? "" : hash("sha256", $k);' "$cfg" 2>/dev/null) || return 3
+    [[ -n $do_php ]] || return 3
+    do_node=$(valor_env "$env" APP_KEY | sha256sum | cut -d' ' -f1)
+    [[ $do_php == "$do_node" ]]
+}
+
+# ---- Tarefas agendadas (unificar-tarefa@<nome>) -----------------------------------
+
+# webapp_smtp_rede WEBAPP_ENV BANCO [REDES_FIXAS]
+#
+# As linhas do complemento da fila-email (smtp.conf): IPAddressAllow= com os
+# endereços do SMTP que a fila vai usar. A ordem é a do
+# nucleo/email/config.ts: o mail.host de settings (a tela), ou o MAIL_HOST
+# do webapp.env quando settings não tem a chave ou com MAIL_LOCK=1.
+# REDES_FIXAS (o TAREFAS_SMTP_REDE do unificar.env): endereços/redes
+# separados por espaço, no lugar da resolução — para provedores que publicam
+# as faixas —, ou "qualquer" (a fila sai para qualquer endereço; último
+# recurso). O nome do servidor vai no comentário (não é dado pessoal).
+webapp_smtp_rede() {
+    local env=$1 banco=$2 fixas=${3:-} host="" origem="" bruto ips
+    if [[ -n $fixas ]]; then
+        if [[ $fixas == qualquer ]]; then
+            printf '# TAREFAS_SMTP_REDE=qualquer no unificar.env: a fila-email sai para\n# qualquer endereço (último recurso; prefira as redes do provedor).\nIPAddressDeny=\n'
+            return 0
+        fi
+        local r
+        for r in $fixas; do
+            [[ $r =~ ^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$ ]] || erro "TAREFAS_SMTP_REDE: '$r' não é um endereço nem uma rede (CIDR)"
+        done
+        printf '# TAREFAS_SMTP_REDE do unificar.env (redes fixadas pela TI).\nIPAddressAllow=%s\n' "$fixas"
+        return 0
+    fi
+    [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ ]] || erro "banco inválido"
+    if [[ $(valor_env "$env" MAIL_LOCK) != 1 ]]; then
+        bruto=$(mariadb -N -B "$banco" -e "SELECT setting_value FROM settings WHERE setting_key = 'mail.host' AND setting_value IS NOT NULL" 2>/dev/null || true)
+        if [[ -n $bruto ]]; then
+            host=$bruto
+            origem="mail.host de settings (a tela de e-mail)"
+        fi
+    fi
+    if [[ -z $origem ]]; then
+        host=$(valor_env "$env" MAIL_HOST)
+        origem="MAIL_HOST do webapp.env"
+    fi
+    host=$(tr -d '[:space:]' <<<"$host")
+    if [[ -z $host ]]; then
+        printf '# Nenhum servidor SMTP configurado (nem na tela, nem no MAIL_HOST): nada\n# liberado além da máquina; a fila fica retida até a configuração.\n'
+        return 0
+    fi
+    [[ $host =~ ^[A-Za-z0-9._:-]{1,253}$ ]] || erro "servidor SMTP com caracteres inesperados ($origem)"
+    if [[ $host =~ ^[0-9.]+$ || $host == *:* ]]; then
+        ips=$host
+    else
+        ips=$(getent ahosts "$host" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//')
+    fi
+    if [[ -z $ips ]]; then
+        printf '# %s (%s) não resolveu no provisionamento: nada liberado;\n# a fila fica retida. Confira o nome e rode o provisionar.sh de novo.\n' "$host" "$origem"
+        return 0
+    fi
+    printf '# %s, de %s, resolvido no provisionamento.\nIPAddressAllow=%s\n' "$host" "$origem" "$ips"
+}
+
+# webapp_limpeza_escrita WEBAPP_ENV — a ReadWritePaths da tarefa limpeza: as
+# pastas de LIMPEZA_LOGS_DIRS e o <BACKUP_DIR>/tmp, quando o webapp.env os
+# tem (vazios até o modo sem PHP: as pastas são do PHP). O "-" faz o systemd
+# seguir sem a pasta (a limpeza pula o alvo).
+webapp_limpeza_escrita() {
+    local env=$1 bk p saida=""
+    local -a dirs=()
+    IFS=: read -ra dirs <<<"$(valor_env "$env" LIMPEZA_LOGS_DIRS)"
+    bk=$(valor_env "$env" BACKUP_DIR)
+    for p in "${dirs[@]}"; do
+        [[ -n $p ]] || continue
+        [[ $p =~ ^/[A-Za-z0-9._/-]+$ && $p != / ]] || erro "LIMPEZA_LOGS_DIRS: caminho inválido '$p'"
+        saida+=" -$p"
+    done
+    if [[ -n $bk ]]; then
+        [[ $bk =~ ^/[A-Za-z0-9._/-]+$ && $bk != / ]] || erro "BACKUP_DIR: caminho inválido '$bk'"
+        saida+=" -${bk%/}/tmp"
+    fi
+    if [[ -z $saida ]]; then
+        printf '# LIMPEZA_LOGS_DIRS e BACKUP_DIR vazios no webapp.env: a limpeza só apaga\n# linhas do banco (os alvos de arquivo ficam com o cron.php até a virada).\n'
+    else
+        printf 'ReadWritePaths=%s\n' "${saida# }"
+    fi
+}
+
+# webapp_renderizar_tarefas MODELOS DESTINO CHAVE=valor...
+#
+# Grava em DESTINO (a /etc/systemd/system, ou a pasta do ensaio) a unit
+# modelo unificar-tarefa@.service, o aviso de falha, um timer por tarefa
+# (os unificar-tarefa@<nome>.timer de MODELOS, a pasta deploy/vps/systemd) e
+# os complementos de cada tarefa (unificar-tarefa@<nome>.service.d/*.conf).
+# As chaves: USUARIO_WEBAPP WEBAPP_ENV WEBAPP_ATUAL NODE_BIN SMTP_REDE
+# LIMPEZA_ESCRITA TAREFA_FALHOU_BIN. Deixa WEBAPP_TAREFAS_MUDOU=1 quando algum
+# arquivo mudou (quem chama recarrega o systemd).
+webapp_renderizar_tarefas() {
+    local modelos=${1%/} destino=${2%/} f rel
+    shift 2
+    # shellcheck disable=SC2034  # lida por quem chama (provisionar.sh, ensaio)
+    WEBAPP_TAREFAS_MUDOU=0
+    for f in "$modelos"/unificar-tarefa@.service "$modelos"/unificar-tarefa-falhou@.service \
+             "$modelos"/unificar-tarefa@*.timer "$modelos"/unificar-tarefa@*.service.d/*.conf; do
+        [[ -f $f ]] || continue
+        rel=${f#"$modelos"/}
+        # shellcheck disable=SC2034
+        if renderizar "$f" "$destino/$rel" "$@"; then WEBAPP_TAREFAS_MUDOU=1; fi
+        chmod 0644 "$destino/$rel"
+    done
+}
+
+# webapp_tarefas_do_codigo VERSAO_DIR USUARIO — os nomes que o
+# "dist/tarefas.js --listar" da versão publicada declara, um por linha.
+# Roda como o usuário do Node, sem privilégio e com o ambiente limpo: o
+# código da versão é do deploy, e o root não executa código de outro dono.
+webapp_tarefas_do_codigo() {
+    local versao=$1 usuario=$2 json
+    [[ -f $versao/api/dist/tarefas.js ]] || return 1
+    json=$(cd / && setpriv --reuid="$usuario" --regid="$usuario" --init-groups --no-new-privs -- \
+        env -i PATH=/usr/bin:/bin HOME=/nonexistent "${NODE_DIR:?}/bin/node" "$versao/api/dist/tarefas.js" --listar 2>/dev/null) || return 1
+    grep -o '"nome":"[a-z][a-z0-9-]*"' <<<"$json" | cut -d'"' -f4
+}

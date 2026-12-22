@@ -120,6 +120,10 @@ uma regra do Nginx sumir, o disco recusa (é a segunda tranca que os
 | `redis/unificar.conf` | Redis só em localhost, com senha, `noeviction` |
 | `apparmor/unificar-chromium` | o perfil que libera o sandbox do Chromium no Ubuntu 24.04 |
 | `lib/webapp.sh` | downloads conferidos, privilégios do banco, build e troca de versão (provisionar, publicar e ensaio) |
+| `mariadb/webapp-visoes.sql` | as visões pelas quais o Node grava contas comuns e as chaves de `settings` das tarefas (nada além delas) |
+| `systemd/unificar-tarefa@.service` + `unificar-tarefa@<nome>.timer` + `unificar-tarefa@<nome>.service.d/` | as tarefas agendadas do Node (fila de e-mail, limpeza): unit modelo, um timer por tarefa, os complementos de cada uma; instaladas desligadas até a virada |
+| `systemd/unificar-tarefa-falhou@.service` + `tarefa-falhou.sh` | o aviso de falha de uma tarefa (`OnFailure=`) ao monitoramento (`unificar-tarefa-falhou`) |
+| `executor.sh` | quem roda as rotinas, o `cron.php` ou o Node, e o `ACCOUNT LOCK` do usuário do PHP para o dia da virada (`unificar-executor`) |
 
 Os modelos têm marcadores entre `@@`. Quem os preenche é sempre a mesma
 função (`renderizar`, em `lib/comum.sh`), que **recusa gravar** se sobrar
@@ -666,6 +670,14 @@ código é **somente leitura** para o usuário do site — de propósito. O test
 equivalente, por fora, é o `unificar-smoke-test --raiz` (planta iscas como
 root e confere que nenhuma sai).
 
+**Executor único (migração total, 12/12/2026).** No dia da virada as
+rotinas passam do `cron.php` para as tarefas agendadas do Node, e as duas
+nunca podem rodar ao mesmo tempo (as OS de preventiva dobram, medido). Quem
+vale é o `settings` `cron.executor` (`php`, ou ausente, até a virada); o
+`unificar-executor` mostra o estado e faz a troca, nos dois sentidos, com o
+`ACCOUNT LOCK` do usuário do banco do PHP. Nada disso muda o PHP nem este
+timer até o runbook: seção 20, "Tarefas agendadas do app novo".
+
 ---
 
 ## 13. Backup e restauração
@@ -708,6 +720,16 @@ O backup falha por inteiro (e avisa) se uma contagem de linhas não sair: um
 campo vazio no `contagens-*.tsv` só seria descoberto meses depois, no ensaio
 de restauração. O `--conferir` de domingo **espera** até 2 h se cair em cima
 de um backup demorado, em vez de dar um "falhou" falso.
+
+**Comprovante do backup do dia.** Ao terminar bem, o backup grava
+`BACKUP_COMPROVANTE` (padrão `/var/lib/unificar/backup-comprovante/ultimo.json`,
+0644): só a hora do fim, no fuso de São Paulo, e o id curto do snapshot —
+`{"fim":"AAAA-MM-DD hh:mm:ss","snapshot":"<hex>"}`. É o que a limpeza diária
+do app novo exige antes de apagar qualquer linha (seção 20, "Tarefas
+agendadas do app novo"): sem o comprovante do dia, ela não apaga nada e
+avisa. Um comprovante que não pôde ser gravado vira aviso no journal, não
+falha do backup. A unit do backup só pode gravar nessa pasta, além das
+suas.
 
 ```bash
 sudo unificar-backup                     # agora
@@ -980,6 +1002,7 @@ muda e as portas comuns ficam livres). Depois:
 | `backup` | `backup.sh` dentro da caixa da unit, segundo backup incremental, ping de monitoramento, `--conferir` e `restaurar-ensaio.sh` com contagem por tabela |
 | `publicar` | o `publicar.sh --simular` de verdade, como `deploy`, a partir de um clone (com o app novo ligado: o passo 2b diz o que construiria; um commit sem `webapp/` é avisado) |
 | `webapp`, `webapp-testar` | o app novo: Node, pnpm e Chromium conferidos, build como `deploy`, Node na caixa da unit atrás do Nginx, e2e + smoke `--app` + sandbox, isolamento e canal sem rastro (seção 20) |
+| `tarefas` | as tarefas agendadas do Node na caixa da unit modelo: com o executor `php` não fazem nada; com o `node`, a fila entrega por um SMTP de teste e a limpeza só apaga com o comprovante do backup do dia; trava, `ACCOUNT LOCK` do usuário do PHP, retorno e `smoke-test.sh --tarefas` (seção 20) |
 
 `ensaio-local.sh parar` para o Nginx, o PHP-FPM e o Node do ensaio; `limpar`
 apaga a pasta e os usuários do banco.
@@ -996,7 +1019,7 @@ apaga a pasta e os usuários do banco.
 | "Permission denied" no log do PHP | `sudo unificar-permissoes` |
 | página de instalação / 403 em `install.php` | o `config.php` não está em `/srv/unificar/portal-config/` ou não é legível pelo grupo `unificar` |
 | imagem do chat/RH some | só `png/jpg/gif/webp` das pastas públicas saem; confira o nome no `unificar.error.log` ("access forbidden by rule") |
-| e-mail não sai | Administração → E-mail → Diagnóstico; `journalctl -u unificar-cron` (a fila roda no cron) |
+| e-mail não sai | Administração → E-mail → Diagnóstico; `journalctl -u unificar-cron` (a fila roda no cron); depois da virada, `journalctl -u unificar-tarefa@fila-email` e `sudo unificar-executor` |
 | lentidão | `/var/log/php8.4-fpm-unificar-lento.log` (pedidos > 10 s, com a pilha); `pm.max_children` atingido aparece no log do FPM |
 
 Logs: Nginx em `/var/log/nginx/unificar.{access,error}.log`; PHP em
@@ -1077,7 +1100,14 @@ Continuam no PHP, sem mudança: os indicadores e o resto da parte 2, o
 dashboard e o **cron** dos Documentos (`cron.php --module=documentos`, no
 `unificar-cron.timer`: avisos de validade e o único e-mail do módulo, sobre
 as mesmas tabelas). O Node **não envia e-mail** (§5.1 da especificação: o
-PHP também não envia nas transições), então não há SMTP no `webapp.env`.
+PHP também não envia nas transições).
+
+> **Serviços do núcleo (etapa 1 da migração total, 12/12/2026).** O Node
+> ganhou notificações, auditoria, a fila de e-mail e a limpeza
+> (`webapp/docs/porte-nucleo.md`). O `webapp.env` passa a ter `APP_KEY` e
+> `MAIL_*`, e há tarefas agendadas do Node — **instaladas e desligadas**:
+> quem envia e-mail e limpa continua sendo o `cron.php` até o dia da virada.
+> Ver "Tarefas agendadas do app novo", abaixo.
 
 ### Decisão: o build roda NO SERVIDOR
 
@@ -1136,8 +1166,9 @@ sudoedit /etc/unificar/unificar.env
 #    PHP-FPM, para o pool entrar no grupo)
 sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp,nginx,scripts,sudoers,pastas
 # 3. Guardar o /etc/unificar/webapp.env (gerado agora) no cofre de senhas.
-#    Conferir APP_NAME e, se o portal usa Moodle, o bloco MOODLE_* (e rodar
-#    "--somente webapp" de novo: libera a rede de saída da unit).
+#    Conferir APP_NAME, o APP_KEY (igual à app.key do config.php) e, se o
+#    portal usa Moodle, o bloco MOODLE_* (e rodar "--somente webapp" de
+#    novo: libera a rede de saída da unit).
 # 4. Publicar (como deploy): constrói o webapp/ do commit, sobe o serviço
 sudo -iu deploy unificar-publicar
 # 5. Conferir
@@ -1159,6 +1190,8 @@ A etapa `webapp` do `provisionar.sh`, na ordem:
 | grupo dos Documentos | `unificar-documentos` (`GRUPO_DOCUMENTOS` do `.env`), com o usuário do PHP e o do Node e mais ninguém (`webapp_grupo_documentos` do `lib/webapp.sh`); se o do PHP acabou de entrar, `systemctl reload php8.4-fpm` (os processos do pool só ganham o grupo quando são criados de novo) |
 | pastas | `/srv/unificar/webapp/*` do deploy; `unificar-permissoes` (grupo do Node em `uploads/layouts`, grupo comum em `uploads/documentos`); `uploads/documentos/hospital_<id>` de cada unidade já em 3770 (`webapp_pastas_unidades`: as de `doc_hospitals` e a `default_hospital_id`) |
 | unit | `unificar-webapp.service` + `systemd-analyze verify`; sobe se já houver versão publicada e espera o `/healthz` |
+| `webapp.env` × `config.php` | `APP_KEY` igual à `app.key` (comparadas pelo sha256, sem mostrar); as chaves das tarefas presentes — o arquivo nunca é reescrito, então o que falta vira lembrete para acrescentar à mão |
+| tarefas | `unificar-tarefa@.service`, um timer por tarefa, os complementos, `unificar-tarefa-falhou` e `unificar-executor`; `systemd-analyze verify`; toda tarefa do `dist/tarefas.js --listar` publicado tem timer; timers **desligados** com `TAREFAS_NODE=0` (o padrão); o `unificar-executor estado` no fim (PERIGO se as rotinas puderem rodar nos dois lados) |
 
 ### Fontes verificáveis
 
@@ -1218,10 +1251,11 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
 (`webapp/packages/db/src/schema`) com as operações que a API faz em cada uma
 — `users` (SELECT; INSERT só para o 1º login pelo Moodle, por coluna; UPDATE
 só de `last_login_at`), a visão `unificar_webapp_contas` (abaixo),
-`login_attempts` (SELECT, INSERT, DELETE), `audit_log` (só INSERT), as da
+`login_attempts` (SELECT, INSERT, DELETE), os serviços do núcleo
+(auditoria, notificações, fila de e-mail, limpeza; abaixo), as da
 Intranet, as dos Documentos parte 1 **por coluna** (abaixo), e o resto só
 leitura. Fora da lista, o Node não enxerga nada: RH, enfermagem, indicadores
-e a leitura da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
+e o `details` da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
 
 **Documentos (parte 1): por coluna, levantado pelo próprio MariaDB.** As
 linhas de `doc_documents`, `doc_document_versions`, `doc_document_history`,
@@ -1246,7 +1280,7 @@ propósito:
 | `doc_sectors` | DELETE (exclusão lógica); UPDATE de `id`, `hospital_id`, `created_at` |
 | `doc_user_sectors` | UPDATE (a pessoa entra ou sai do setor) |
 | `doc_indicators` | tudo menos `sector_id` e `deleted_at` (a contagem da aba Setores; o resto é da parte 2) |
-| `notifications` | INSERT (quem cria é o cron do PHP); a leitura de `link`; UPDATE de qualquer coluna além de `read_at` |
+| `notifications` | UPDATE de qualquer coluna além de `read_at` (desde os serviços do núcleo o Node também cria notificações e lê o `link`, para traduzi-lo; abaixo) |
 
 Colunas por nome têm outro efeito: uma coluna nova que uma migração do PHP
 acrescente a essas tabelas fica fora do alcance do Node até entrar na lista.
@@ -1270,6 +1304,33 @@ recusa. E o código que lia tabela de outro módulo com `try/catch` agora só
 engole **tabela ausente** — permissão negada sobe (antes, um GRANT faltando
 faria a exclusão de um layout em uso nos Documentos apagá-lo em vez de
 desativá-lo; o teste prova). No ensaio, o e2e inteiro roda com esse usuário.
+
+**Serviços do núcleo (etapa 1 da migração total), por coluna.** O que as
+rotas de notificações e de auditoria e as tarefas `fila-email` e `limpeza`
+leem e gravam (`webapp/docs/porte-nucleo.md`), conferido pelo
+`usuario-do-banco.test.ts` com esses GRANT num usuário descartável — o sino,
+a tela geral, a auditoria com o "Mostrar IP", a fila entregando num SMTP
+falso, a limpeza apagando o que passou do prazo em cada tabela e o registro
+das tarefas — e, no ensaio, pela unit modelo com o usuário de produção:
+
+| Tabela | O Node pode | Fica de fora |
+|---|---|---|
+| `audit_log` | INSERT; ler as colunas da tela; DELETE (a limpeza) | `details` (o JSON da ação, que a tela não mostra); UPDATE |
+| `notifications` | ler, criar (`notificar`), marcar `read_at`, DELETE | UPDATE de título, mensagem, link, dono |
+| `mail_queue` | enfileirar; ler o que a fila e a tela usam; UPDATE só das colunas de estado (reserva, tentativas, resultado); DELETE (a limpeza) | reescrever destinatário, assunto ou corpo de uma mensagem já na fila; ler `to_name`, `ref_type`, `ref_id` |
+| `mail_tests`, `password_resets` | ler `created_at` e DELETE (só a limpeza mexe nelas nesta etapa) | toda outra coluna (IP e conversa com o servidor; o resumo do token) |
+| `settings` | SELECT (marca, e-mail, prazos, `cron.executor`) | qualquer gravação direta |
+| visão `unificar_webapp_configuracoes` | INSERT/UPDATE das chaves `tarefas.%` (o registro de cada execução) e `cleanup.last_run_*` (as marcas da limpeza) | toda outra chave, inclusive trocar uma chave da visão por outra de fora (`CHECK OPTION`) |
+| `doc_document_history` | ler e acrescentar (como nos Documentos) | DELETE: a limpeza não apaga a linha do tempo dos Documentos; com um prazo gravado à mão, o alvo sai com erro de privilégio no registro, e o resto continua |
+
+A visão segue o padrão da de contas (abaixo): criada pelo
+`webapp-visoes.sql` antes dos GRANT, `SQL SECURITY DEFINER`, `WITH CASCADED
+CHECK OPTION`; o `webapp.env` liga o uso dela (`DB_CONFIGURACOES_PELA_VISAO=1`).
+O MariaDB não tem GRANT por linha: sem a visão, o UPDATE em `settings` daria
+ao Node trocar o `cron.executor`, a configuração do SMTP ou a marca. O
+`INSERT ... ON DUPLICATE KEY UPDATE` do registro pede UPDATE também em
+`setting_key` (regra do MariaDB, conferida); o `CHECK OPTION` impede que isso
+mova uma linha para fora das chaves da visão.
 
 **Contas de administrador fora do alcance do Node** (pdf2-04). Senha, troca
 obrigatória, vínculo pelo Moodle, nome e e-mail não são gravados direto em
@@ -1390,6 +1451,152 @@ ligado, com os acertos que o ensaio pediu:
 - `/app/api/healthz/documentos` (a conferência da pasta, abaixo) dá 404 pelo
   domínio, como a do PDF.
 
+### Tarefas agendadas do app novo
+
+> **Etapa 1 da migração total (12/12/2026). Preparado, não ligado.** Até o
+> dia da virada quem envia e-mail e limpa é o `cron.php`, no
+> `unificar-cron.timer` (seção 12): o `settings` `cron.executor` fica `php`
+> (ou ausente, que vale o mesmo), `TAREFAS_NODE=0` e os timers abaixo ficam
+> instalados e **desligados**. Mesmo se alguém os ligar, as tarefas saem sem
+> fazer nada enquanto o executor não for `node`.
+
+Cada rotina do núcleo é um comando do mesmo build da API (plano §4.2):
+
+```bash
+sudo -u unificar-webapp /opt/unificar/node/atual/bin/node \
+    /srv/unificar/webapp/atual/api/dist/tarefas.js --listar      # nome e agenda
+# fila-email   *:0/5            a fila de e-mail (até TAREFAS_FILA_LIMITE por rodada)
+# limpeza      *-*-* 04:20      os prazos da Administração > Limpeza, depois do backup
+```
+
+Saída: **0** ok ou nada a fazer (executor `php`, trava ocupada); **1** erro;
+**2** configuração inválida; **3** recusada (a limpeza sem o comprovante do
+backup do dia). Diferente de 0, a unit fica em `failed` (`systemctl
+--failed`) e o `OnFailure=` avisa. O journal só tem ids e contagens (nada de
+destinatário, assunto, nome ou corpo; nada do canal de denúncias).
+
+| Arquivo (em `/etc/systemd/system`) | O quê |
+|---|---|
+| `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
+| `unificar-tarefa@fila-email.timer` | a cada 5 min (+ até 30 s), `Persistent=true` |
+| `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
+| `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
+| `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
+| `unificar-tarefa-falhou@.service` | o `OnFailure=`: `unificar-tarefa-falhou <nome>` chama `MONITOR_TAREFAS_URL/fail` (sem o nome da tarefa, sem trecho de log) |
+
+**A caixa** é a da unit da API (`ProtectSystem=strict`, `ProtectHome`,
+`PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, nenhuma capability,
+`ProtectKernel*`, `ProtectProc=invisible`…), mais fechada onde o Chromium
+não está: `RestrictNamespaces=yes` (a API precisa de `user pid net`) e
+famílias de endereço sem `AF_NETLINK`. **Nenhuma `ReadWritePaths`**: a fila
+só fala com o banco e com o SMTP. A limpeza só ganha as pastas de
+`LIMPEZA_LOGS_DIRS` e o `<BACKUP_DIR>/tmp` quando o `webapp.env` os define
+(no modo sem PHP; até lá ficam vazios e esses dois alvos são pulados).
+`systemd-analyze security`: **2.7 OK** (a da API, 3.2).
+
+**Rede**: `IPAddressDeny=any` + `IPAddressAllow=localhost` em todas;
+a `fila-email` ganha só os endereços do servidor SMTP, resolvidos **no
+provisionamento** (`IPAddressAllow` não aceita nome): o `mail.host` da
+Administração > E-mail ou, com `MAIL_LOCK=1`, o `MAIL_HOST` do `webapp.env`.
+O nome continua sendo resolvido na hora do envio pelo resolvedor local do
+Ubuntu (`127.0.0.53`, dentro de `localhost`); um `resolv.conf` apontando
+direto para um DNS de fora seria bloqueado (a fila fica "retida", código
+`DNS`). Trocou o servidor na tela, ou o provedor trocou de endereço: `sudo
+provisionar.sh --somente webapp` de novo, **logo** — com o endereço
+bloqueado cada rodada falha por conexão e gasta uma tentativa, e na 3ª (10
+min depois, com a rodada a cada 5 min) a mensagem vira falha; não se perde,
+mas só volta à fila pelo "reenfileirar falhas" (pendência em
+`webapp/docs/porte-nucleo.md` §14). Para um provedor com endereços que
+mudam, `TAREFAS_SMTP_REDE` no `unificar.env` fixa as redes dele;
+`qualquer` tira o filtro de endereço (último recurso; anote o motivo).
+
+**Três trancas contra a dupla execução** (plano §8.5): o systemd não
+sobrepõe a mesma unit `oneshot`; cada comando pega
+`GET_LOCK('unificar:tarefa:<nome>')` no MariaDB; e só roda com
+`cron.executor = node`. Do lado do PHP,
+sem mudar código, a tranca do dia da virada é o **`ACCOUNT LOCK`** do
+usuário do banco do PHP: o `cron.php` não conecta mais, nem por engano, nem
+pela hospedagem antiga.
+
+**Backup antes da limpeza** (o `cron.php` fazia os dois num processo, nessa
+ordem): o horário; o `After=unificar-backup.service` (se o backup ainda
+estiver rodando, a limpeza espera — sem `Requires=`, que dispararia um
+backup novo); e o **comprovante** que o `backup.sh` grava ao terminar bem
+(seção 13). Sem o comprovante do dia (fuso de São Paulo) a limpeza só
+simula, registra `recusada` e sai com 3. `LIMPEZA_EXIGE_BACKUP=0` é recusado
+em produção.
+
+**Registro**: cada execução grava `settings`
+`tarefas.<nome>.ultima_execucao` (início, fim, duração, situação, motivo,
+contagens; nada pessoal) pela visão `unificar_webapp_configuracoes`.
+
+**`webapp.env`** (seção "Serviços do núcleo" do modelo): `APP_KEY` **tem de
+ser igual à `app.key` do `config.php`** — a senha do SMTP gravada pela tela
+é cifrada com ela; o `provisionar.sh` compara as duas pelo sha256, sem
+mostrar. `MAIL_*` só valem para o que a tela não configurou, ou para tudo
+com `MAIL_LOCK=1`. Mais `TAREFAS_FILA_LIMITE`, `DB_CONFIGURACOES_PELA_VISAO=1`,
+`BACKUP_COMPROVANTE`, `LIMPEZA_EXIGE_BACKUP=1`. O `webapp.env` de uma
+instalação anterior **não é reescrito**: o `provisionar.sh` lembra cada chave
+que falta, para acrescentar à mão (`sudoedit`).
+
+#### Quem roda as rotinas: `unificar-executor`
+
+```bash
+sudo unificar-executor                         # estado: executor, timers, PHP-FPM, usuário do PHP travado
+sudo unificar-executor node --confirmar        # virada (§8.5 passos 1 e 4)
+sudo unificar-executor travar-php --confirmar  # virada (§8.5 passo 3; com o PHP-FPM já parado)
+sudo unificar-executor php --confirmar         # retorno R1 (§8.12)
+sudo unificar-executor destravar-php --confirmar
+```
+
+O `estado` sai com 1 (e o `provisionar.sh` e o `smoke-test --tarefas`
+mostram PERIGO) se as rotinas puderem rodar nos dois lados. Os outros só
+agem com `--confirmar`:
+
+- `node`: desliga o `unificar-cron.timer` e espera o `cron.php` em andamento
+  terminar; confere o cron por URL desligado (`cron_secret` vazio); grava
+  `cron.executor = node`. **Não** liga os timers do Node.
+- `travar-php`: `ALTER USER '<DB_USUARIO>'@'localhost' ACCOUNT LOCK`. Recusa
+  com o PHP-FPM ou o `unificar-cron` no ar (o site inteiro cairia): no
+  runbook, vem junto com o `systemctl disable --now php8.4-fpm` (§8.11,
+  passo 7). As conexões abertas não caem; o `estado` mostra se sobrou alguma.
+- `php`: desliga os timers das tarefas, espera as que estiverem rodando e
+  grava `cron.executor = php`.
+- `destravar-php`: `ACCOUNT UNLOCK`, antes de religar o PHP-FPM e o timer.
+
+**No dia da virada** (plano §8.11, nesta ordem):
+
+```bash
+sudo unificar-executor node --confirmar          # passos 2 e 5
+sudo systemctl disable --now php8.4-fpm          # passo 7
+sudo unificar-executor travar-php --confirmar    # passo 7
+# passo 15: a primeira rodada de cada tarefa à mão, olhando o journal
+sudo systemctl start unificar-tarefa@fila-email.service
+journalctl -u unificar-tarefa@fila-email -n 20
+sudo systemctl start unificar-tarefa@limpeza.service   # com o comprovante do dia
+journalctl -u unificar-tarefa@limpeza -n 20
+# só então: TAREFAS_NODE=1 no unificar.env, e
+sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente webapp   # liga os timers
+sudo unificar-smoke-test --tarefas https://<DOMINIO>
+```
+
+**Retorno R1** (§8.12): `TAREFAS_NODE=0` no `unificar.env`;
+`unificar-executor php --confirmar`; `unificar-executor destravar-php
+--confirmar`; `systemctl enable --now php8.4-fpm unificar-cron.timer`. O
+`provisionar.sh` também nunca religa o `unificar-cron.timer` enquanto o
+executor for `node`.
+
+> **O `cron.php` sai com 0 mesmo sem conseguir conectar** (escreve "ERRO" por
+> rotina e segue; `webapp/docs/porte-nucleo.md` §6, PDN10). Com o `ACCOUNT
+> LOCK`, o `unificar-cron.service` ficaria verde sem ter feito nada: por isso
+> o timer dele é desligado ANTES, e quem confere a trava é o `estado`, não o
+> `systemctl --failed`. As tarefas do Node saem com 1 nesse caso.
+
+`unificar-smoke-test --tarefas` (root) confere o executor único, a unit
+modelo e um timer por tarefa válidos (`systemd-analyze verify`) e, com o
+executor `node`, o registro da última execução de cada tarefa sem falha e o
+comprovante do backup do dia.
+
 ### Publicar, voltar atrás, desligar
 
 Com `WEBAPP=1` no `publicar.conf`, o `unificar-publicar` ganha dois passos:
@@ -1445,6 +1652,10 @@ versão publicada (e o Node e o Nginx os negam).
 | o PHP não abre um arquivo enviado pelo app novo (ou o inverso) | o pool do FPM sem o grupo: `grep Groups /proc/$(pgrep -f 'php-fpm: pool unificar' \| head -1)/status` tem de ter o gid de `unificar-documentos`; `sudo systemctl reload php8.4-fpm` |
 | envio grande dá "O envio passa do limite de 55 MB." | esperado: o mesmo teto do PHP (`post_max_size` 55M), aplicado pelo Nginx e pelo Node |
 | build falha no publicar | a saída do pnpm acima do erro; `--sem-webapp` publica só o PHP enquanto isso |
+| quem roda as rotinas? | `sudo unificar-executor` (executor, timers dos dois lados, PHP-FPM, usuário do PHP travado; sai com 1 se puderem rodar nos dois lados) |
+| `unificar-tarefa@<nome>` em `failed` | `journalctl -u unificar-tarefa@<nome> -n 50` (só ids e contagens); saída 3 na limpeza = sem o comprovante do backup do dia: `cat /var/lib/unificar/backup-comprovante/ultimo.json` e `journalctl -u unificar-backup` |
+| fila de e-mail parada com o executor `node` | "executor é o PHP" no journal: `cron.executor` não é `node`; `codigo=CONEXAO` ou `TEMPO_ESGOTADO`: o `IPAddressAllow` do `smtp.conf` × o servidor da tela (`sudo provisionar.sh --somente webapp`); `retidos` subindo (`codigo=AUTENTICACAO`, `SEM_SERVIDOR`…): a configuração do e-mail ou o `APP_KEY` diferente da `app.key` |
+| tarefa diz "já há uma execução de <nome> em andamento" | outra rodada segura o `GET_LOCK`: espere; se persistir, `SELECT IS_USED_LOCK('unificar:tarefa:<nome>')` mostra a conexão |
 
 ### Ensaio local do app novo
 
@@ -1453,6 +1664,7 @@ sudo deploy/vps/ensaio/ensaio-local.sh subir
 sudo deploy/vps/ensaio/ensaio-local.sh validar        # + unit, Nginx com e sem /app/, Redis, AppArmor
 sudo deploy/vps/ensaio/ensaio-local.sh webapp         # instala, constrói e sobe o Node (3103)
 sudo deploy/vps/ensaio/ensaio-local.sh webapp-testar  # e2e + smoke --app + conferências
+sudo deploy/vps/ensaio/ensaio-local.sh tarefas        # tarefas agendadas, executor e ACCOUNT LOCK
 sudo deploy/vps/ensaio/ensaio-local.sh parar
 # ou tudo de uma vez: ensaio-local.sh tudo-webapp
 ```
@@ -1482,10 +1694,27 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 | e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
 | `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista) |
-| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos deixam de fora (IP da ciência, link das notificações, excluir documento, reescrever a linha do tempo, trocar a unidade) |
+| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
 | canal sem rastro × error_log | 413 (corpo > 1 MB) e 502 (Node derrubado de propósito) no canal: nada no error_log nem no access log; os controles na rota comum aparecem |
+
+O `tarefas` preenche as units das tarefas com os valores do ensaio
+(`webapp_renderizar_tarefas`, a mesma função do `provisionar.sh`), passa no
+`systemd-analyze verify`, confere que toda tarefa do `dist/tarefas.js
+--listar` tem timer e roda o `ExecStart` da unit modelo como o usuário do
+Node, na mesma imitação da caixa, contra o banco do ensaio com o usuário de
+banco de produção:
+
+| Passo | O que prova |
+|---|---|
+| executor `php` (e sem `cron.executor`) | a tarefa sai com 0, "executor é o PHP", sem registro e sem enviar nada |
+| `unificar-executor node` | a `fila-email` entrega uma mensagem fictícia a um SMTP de teste local (que só conta); o registro passa pela visão; o journal sem destinatário, assunto ou corpo |
+| trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada |
+| limpeza | sem o comprovante do dia sai com 3 e registra `recusada`; com o comprovante do `backup` do ensaio, apaga sem erro de privilégio |
+| `smoke-test.sh --tarefas` | o executor único, as units e os registros |
+| `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
+| `unificar-executor php` | a tarefa volta a não fazer nada; o `estado` fecha com "executor único: o PHP" |
 
 O que o ensaio **não** imita (não há systemd no contêiner): `MemoryMax`,
 `TasksMax`, `IPAddressDeny`, `RestrictNamespaces` e `RestrictAddressFamilies`

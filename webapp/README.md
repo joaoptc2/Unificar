@@ -144,7 +144,9 @@ pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
 `DB_USER` (root, no contêiner). Com `E2E_API_DB_USER` (e
 `E2E_API_DB_PASSWORD`), só a API passa a usar essa conta, lendo as contas
-pela visão `unificar_webapp_contas` (`DB_CONTAS_PELA_VISAO=1`, como no VPS);
+pela visão `unificar_webapp_contas` (`DB_CONTAS_PELA_VISAO=1`, como no VPS)
+e gravando as chaves de `settings` do Node pela `unificar_webapp_configuracoes`
+(`DB_CONFIGURACOES_PELA_VISAO=1`);
 o `e2e/preparar.ts` e os apoios continuam com o `DB_USER` para semear. Crie a
 conta com os GRANT de `deploy/vps/mariadb/webapp-privilegios.txt` (o SQL sai
 de `webapp_sql_privilegios`, em `deploy/vps/lib/webapp.sh`) e o e2e inteiro

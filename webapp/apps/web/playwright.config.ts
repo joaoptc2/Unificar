@@ -81,8 +81,10 @@ export default defineConfig({
             DB_PASSWORD: process.env.E2E_API_DB_USER
               ? (process.env.E2E_API_DB_PASSWORD ?? '')
               : (process.env.DB_PASSWORD ?? ''),
-            // Com o usuário de produção, as contas são gravadas pela visão (pdf2-04).
+            // Com o usuário de produção, as contas são gravadas pela visão (pdf2-04),
+            // e as chaves de settings que o Node grava, pela outra visão.
             DB_CONTAS_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
+            DB_CONFIGURACOES_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
             DB_NAME: BANCO,
             REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
             REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,

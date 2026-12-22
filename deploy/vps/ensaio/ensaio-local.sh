@@ -21,10 +21,14 @@
 #      ensaio-local.sh webapp-testar  # e2e do Playwright e smoke-test --app contra
 #                                 # https://portal.ensaio.test:18443/app/, mais as
 #                                 # conferências do canal sem rastro e do sandbox
+#      ensaio-local.sh tarefas    # as tarefas agendadas do Node (unificar-tarefa@)
+#                                 # na caixa da unit, contra o banco do ensaio com o
+#                                 # usuário de banco de produção: executor php (não
+#                                 # roda), node (roda), trava, ACCOUNT LOCK do PHP
 #      ensaio-local.sh parar      # para o Nginx, o PHP-FPM e o Node do ensaio
 #      ensaio-local.sh limpar     # parar + apagar pasta, banco e usuário do banco
 #      ensaio-local.sh tudo [--recriar-banco]   # subir validar testar cron backup publicar parar
-#      ensaio-local.sh tudo-webapp [--recriar-banco]  # subir validar webapp webapp-testar parar
+#      ensaio-local.sh tudo-webapp [--recriar-banco]  # subir validar webapp webapp-testar tarefas parar
 #
 #  Portas altas (18080/18443) e um Nginx/FPM PRÓPRIOS (nginx -c, php-fpm -y):
 #  nada do /etc/nginx nem do /etc/php é alterado, e as portas comuns que
@@ -66,6 +70,8 @@ export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
 USUARIO_WEBAPP=unificar-webapp
 GRUPO_DOCUMENTOS=unificar-documentos
 WEBAPP_PORTA=${ENSAIO_WEBAPP_PORTA:-3103}
+# O SMTP de teste local das tarefas (nunca um SMTP de verdade).
+SMTP_PORTA=${ENSAIO_SMTP_PORTA:-18025}
 DB_USUARIO_WEBAPP=unificar_webapp_ens
 WEBAPP_BASE=$EB/webapp
 OPT=$EB/opt
@@ -206,7 +212,8 @@ renderizar_tudo() {
              unificar-restic-check.service unificar-restic-check.timer; do
         renderizar "$VPS/systemd/$u" "$ETC/systemd/$u" \
             USUARIO_APP="$USUARIO_APP" RAIZ="$RAIZ" PHP_BIN="$PHP_BIN" BACKUPS_DIR="$EB/backups" \
-            BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO="$EB/trabalho" RESTIC_CACHE="$EB/restic-cache" || true
+            BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO="$EB/trabalho" RESTIC_CACHE="$EB/restic-cache" \
+            BACKUP_COMPROVANTE_DIR="$EB/backup-comprovante" || true
     done
     install -m 0755 "$VPS/backup.sh" "$EB/sbin/unificar-backup"
     # Com a linha do app novo (a forma mais longa do modelo, para o visudo -c).
@@ -255,7 +262,7 @@ subir() {
     [[ ${1:-} == --recriar-banco ]] && recriar=1
     preparar_usuarios
     msg "Pastas do ensaio em $EB (mesmo desenho de /srv/unificar)"
-    install -d -m 0755 "$EB" "$ETC" "$RUN" "$LOG" "$EB/acme" "$EB/sbin"
+    install -d -m 0755 "$EB" "$ETC" "$RUN" "$LOG" "$EB/acme" "$EB/sbin" "$EB/backup-comprovante"
     install -d -m 0700 "$EB/tls" "$EB/trabalho" "$EB/restic-cache"
     install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 "$RAIZ"
     install -d -o root -g "$USUARIO_APP" -m 0750 "$CONFIG_DIR"
@@ -314,16 +321,16 @@ subir() {
 
 parar() {
     local p
-    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid" "$RUN/webapp.pid"; do
+    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid" "$RUN/webapp.pid" "$RUN/smtp.pid"; do
         if [[ -f $p ]] && kill -0 "$(cat "$p")" 2>/dev/null; then
             kill "$(cat "$p")"
         fi
     done
     sleep 1
-    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid" "$RUN/webapp.pid"; do
+    for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid" "$RUN/webapp.pid" "$RUN/smtp.pid"; do
         rm -f "$p"
     done
-    ok "Nginx, PHP-FPM, Node e monitor do ensaio parados"
+    ok "Nginx, PHP-FPM, Node, monitor e SMTP de teste do ensaio parados"
 }
 
 # ---------------------------------------------------------------------------
@@ -382,8 +389,19 @@ validar_producao() {
         renderizar "$VPS/systemd/$u" "$P/systemd/$u" \
             USUARIO_APP="$USUARIO_APP" RAIZ=/srv/unificar/portal PHP_BIN="$PHP_BIN" BACKUPS_DIR=/srv/unificar/backups \
             BACKUP_BIN="$EB/sbin/unificar-backup" BACKUP_TRABALHO=/var/lib/unificar/backup-trabalho \
-            RESTIC_CACHE=/var/cache/unificar-restic || true
+            RESTIC_CACHE=/var/cache/unificar-restic BACKUP_COMPROVANTE_DIR=/var/lib/unificar/backup-comprovante || true
     done
+    # As tarefas agendadas do Node com os valores de produção: a unit modelo,
+    # o aviso de falha, um timer por tarefa e os complementos (a rede da
+    # fila-email com um SMTP de exemplo; a limpeza com as pastas do modo sem
+    # PHP, a forma mais longa do complemento). O verify carrega cada instância
+    # pelo timer, com os complementos e o OnFailure=.
+    webapp_renderizar_tarefas "$VPS/systemd" "$P/systemd" \
+        USUARIO_WEBAPP=unificar-webapp WEBAPP_ENV=/etc/unificar/webapp.env WEBAPP_ATUAL=/srv/unificar/webapp/atual \
+        NODE_BIN="$(command -v node)" SMTP_REDE=$'# smtp.exemplo.com.br (exemplo)\nIPAddressAllow=192.0.2.25 2001:db8::25' \
+        LIMPEZA_ESCRITA='ReadWritePaths=-/srv/unificar/portal/storage/logs -/srv/unificar/backups/tmp' \
+        TAREFA_FALHOU_BIN="$EB/sbin/unificar-tarefa-falhou"
+    install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
     # A unit do app novo com os valores de produção. NODE_BIN: um node que
     # exista NESTA máquina (o verify confere o executável), como o PHP_BIN.
     renderizar "$VPS/systemd/unificar-webapp.service" "$P/systemd/unificar-webapp.service" \
@@ -401,6 +419,8 @@ validar_producao() {
     # sandbox do Chromium impede alguns itens; ver o comentário na unit).
     systemd-analyze security --offline=true "$P/systemd/unificar-webapp.service" 2>/dev/null \
         | grep -E 'Overall exposure level' | sed 's/^/    unificar-webapp.service: /' || true
+    systemd-analyze security --offline=true "$P/systemd/unificar-tarefa@.service" 2>/dev/null \
+        | grep -E 'Overall exposure level' | sed 's/^/    unificar-tarefa@.service: /' || true
     validar_redis "$P" || rc=1
     validar_apparmor "$P" || rc=1
     # O modelo do webapp.env preenche sem sobrar marcador (o pnpm test confere
@@ -409,7 +429,8 @@ validar_producao() {
         WEBAPP_PORTA=3000 APP_URL=https://portal.exemplo.com.br DB_USUARIO_WEBAPP=unificar_webapp \
         DB_SENHA_WEBAPP=x DB_NOME=portal_unificado REDIS_URL=redis://:x@127.0.0.1:6379 REDIS_PREFIXO=unificar: \
         SESSION_SECRET=x RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 WEBAPP_ATUAL=/srv/unificar/webapp/atual \
-        UPLOADS_DIR=/srv/unificar/portal/uploads PW_BROWSERS=/opt/unificar/pw-browsers || true
+        UPLOADS_DIR=/srv/unificar/portal/uploads PW_BROWSERS=/opt/unificar/pw-browsers \
+        BACKUP_COMPROVANTE=/var/lib/unificar/backup-comprovante/ultimo.json || true
     [[ -s $P/webapp.env ]] && ok "webapp.env.modelo preenchido sem marcador sobrando"
     return $rc
 }
@@ -758,6 +779,7 @@ RESTIC_CACHE_DIR=$EB/restic-cache
 BACKUP_TRABALHO=$EB/trabalho
 PHP_BIN=$PHP_BIN
 MONITOR_URL=http://127.0.0.1:18099/ping-ensaio
+BACKUP_COMPROVANTE=$EB/backup-comprovante/ultimo.json
 ENV
     )
     chown root:root "$envarq"
@@ -778,6 +800,15 @@ ENV
     msg "Segundo backup (incremental: quase nada novo sobe)"
     UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-backup" 2>&1 | grep -E 'Added to the repo|snapshot .* saved|concluído' | sed 's/^/      /' || rc=1
     if grep -q 'GET /ping-ensaio ' "$LOG/monitor.log"; then ok "o monitoramento recebeu o ping"; else aviso "o ping de monitoramento não chegou"; rc=1; fi
+    # O comprovante do backup do dia (a limpeza do Node só apaga diante dele):
+    # gravado de dentro da caixa da unit, com a data de hoje em São Paulo.
+    local comp=$EB/backup-comprovante/ultimo.json
+    if [[ -f $comp ]] && grep -qE "^\{\"fim\":\"$(TZ=America/Sao_Paulo date +%F) [0-9:]{8}\",\"snapshot\":\"[0-9a-f]{8,64}\"\}$" "$comp" \
+        && [[ $(stat -c '%a' "$comp") == 644 ]]; then
+        ok "comprovante do backup do dia: $(cat "$comp") (0644)"
+    else
+        aviso "comprovante do backup do dia ausente ou fora do formato: $(cat "$comp" 2>/dev/null || echo nenhum)"; rc=1
+    fi
     msg "backup.sh --conferir (restic check)"
     UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-backup" --conferir || rc=1
     UNIFICAR_ENV=$envarq UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-backup" --listar || rc=1
@@ -981,12 +1012,34 @@ SQL
             DB_USUARIO_WEBAPP="$DB_USUARIO_WEBAPP" DB_SENHA_WEBAPP="$(<"$senha_db")" DB_NOME="$DB" \
             REDIS_URL="redis://127.0.0.1:6379" REDIS_PREFIXO="unificar-ensaio-$(openssl rand -hex 3):" \
             SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=300 RATE_LIMIT_PUBLICO=600 \
-            WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS"
+            WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS" \
+            BACKUP_COMPROVANTE="$EB/backup-comprovante/ultimo.json"
     ) || true
     [[ -s $ETC/webapp.env ]] || erro "não consegui gerar $ETC/webapp.env"
     chown root:root "$ETC/webapp.env"
     chmod 0600 "$ETC/webapp.env"
-    ok "$ETC/webapp.env (root, 0600)"
+    # APP_KEY = a app.key do config.php do ensaio (o passo manual do VPS),
+    # copiada pelo próprio PHP para o arquivo: o valor não passa por argumento
+    # de processo nem pela saída. E o e-mail do ensaio: o SMTP de teste local
+    # da subcomando "tarefas" (MAIL_LOCK=1: o settings do banco não vale).
+    # shellcheck disable=SC2016  # código PHP, não do shell
+    "$PHP_BIN" -r '
+        $c = require $argv[1];
+        $env = file_get_contents($argv[2]);
+        $env = preg_replace("/^APP_KEY=.*$/m", "APP_KEY=" . $c["app"]["key"], $env, 1);
+        $env = preg_replace("/^MAIL_ENABLED=.*$/m", "MAIL_ENABLED=1", $env, 1);
+        $env = preg_replace("/^MAIL_HOST=.*$/m", "MAIL_HOST=127.0.0.1", $env, 1);
+        $env = preg_replace("/^MAIL_PORT=.*$/m", "MAIL_PORT=" . $argv[3], $env, 1);
+        $env = preg_replace("/^MAIL_ENCRYPTION=.*$/m", "MAIL_ENCRYPTION=nenhuma", $env, 1);
+        $env = preg_replace("/^MAIL_FROM=.*$/m", "MAIL_FROM=nao-responda@example.com", $env, 1);
+        $env = preg_replace("/^MAIL_TIMEOUT=.*$/m", "MAIL_TIMEOUT=5", $env, 1);
+        $env = preg_replace("/^MAIL_LOCK=.*$/m", "MAIL_LOCK=1", $env, 1);
+        file_put_contents($argv[2], $env);' "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$SMTP_PORTA"
+    if webapp_conferir_app_key "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$PHP_BIN"; then
+        ok "$ETC/webapp.env (root, 0600); APP_KEY igual à app.key do config.php (webapp_conferir_app_key)"
+    else
+        erro "APP_KEY do webapp.env do ensaio não confere com a app.key do config.php"
+    fi
 
     msg "Unit unificar-webapp.service preenchida (para a caixa do ensaio e o systemd-analyze)"
     renderizar "$VPS/systemd/unificar-webapp.service" "$ETC/systemd/unificar-webapp.service" \
@@ -1223,9 +1276,15 @@ conferir_webapp_isolamento() {
     resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e 'SELECT COUNT(*) FROM rh_employees' 2>&1 || true)
     if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: SELECT em rh_employees recusado"; else aviso "rh_employees: $resp"; rc=1; fi
     local cmd
-    for cmd in 'SELECT ip_address FROM doc_document_acknowledgments LIMIT 1' 'SELECT link FROM notifications LIMIT 1' \
+    # O link das notificações o Node lê desde os serviços do núcleo (para
+    # traduzi-lo); o que continua de fora: reescrevê-lo, o details da
+    # auditoria, gravar em settings direto (o cron.executor!), reescrever uma
+    # mensagem da fila e apagar a linha do tempo dos Documentos.
+    for cmd in 'SELECT ip_address FROM doc_document_acknowledgments LIMIT 1' "UPDATE notifications SET link = 'x' WHERE id = 0" \
                'DELETE FROM doc_documents WHERE id = 0' "UPDATE doc_document_history SET summary = 'x' WHERE id = 0" \
-               'UPDATE doc_documents SET hospital_id = 2 WHERE id = 0' 'SELECT formula FROM doc_indicators LIMIT 1'; do
+               'UPDATE doc_documents SET hospital_id = 2 WHERE id = 0' 'SELECT formula FROM doc_indicators LIMIT 1' \
+               'SELECT details FROM audit_log LIMIT 1' "UPDATE settings SET setting_value = 'node' WHERE setting_key = 'cron.executor'" \
+               "UPDATE mail_queue SET to_email = 'x' WHERE id = 0" 'DELETE FROM doc_document_history WHERE id = 0'; do
         resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
         if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
     done
@@ -1338,6 +1397,283 @@ testar_sem_rastro_error_log() {
     return $rc
 }
 
+# ---------------------------------------------------------------------------
+# Tarefas agendadas do Node (unificar-tarefa@<nome>; webapp/docs/migracao-total.md
+# §4.2 e §8.5): as units de deploy/vps/systemd preenchidas pela MESMA função do
+# provisionar.sh (webapp_renderizar_tarefas), e cada tarefa rodada na imitação
+# da caixa da unit — o ExecStart com o nome da instância, o usuário, a umask, o
+# EnvironmentFile lido como root e as ReadWritePaths da unit e dos complementos —
+# contra o banco do ensaio com o usuário de banco de produção (a lista de
+# privilégios e as visões). A troca de executor e a trava do PHP são as do
+# unificar-executor (deploy/vps/executor.sh), sem systemd: só os passos do banco.
+# O que não dá para imitar sem systemd (IPAddressDeny/Allow, MemoryMax,
+# OnFailure=) é conferido pelo systemd-analyze verify/security.
+
+# smtp_de_teste — um SMTP local mínimo (só 127.0.0.1, sem TLS e sem AUTH) que
+# aceita tudo e anota UMA linha por mensagem recebida, sem conteúdo nenhum:
+# nunca um SMTP de verdade.
+smtp_de_teste() {
+    : >"$RUN/smtp-recebidas"
+    if [[ -f $RUN/smtp.pid ]] && kill -0 "$(cat "$RUN/smtp.pid")" 2>/dev/null; then
+        return 0
+    fi
+    cat >"$RUN/smtp-teste.py" <<'PY'
+import socketserver, sys
+porta, saida = int(sys.argv[1]), sys.argv[2]
+class Sessao(socketserver.StreamRequestHandler):
+    def handle(self):
+        def w(t):
+            self.wfile.write((t + "\r\n").encode()); self.wfile.flush()
+        w("220 ensaio.test ESMTP")
+        dados = False
+        while True:
+            linha = self.rfile.readline()
+            if not linha:
+                return
+            if dados:
+                if linha in (b".\r\n", b".\n"):
+                    dados = False
+                    with open(saida, "a") as f:
+                        f.write("mensagem\n")
+                    w("250 2.0.0 recebida")
+                continue
+            c = linha.decode("latin-1").strip().upper()
+            if c.startswith("EHLO"):
+                w("250-ensaio.test"); w("250 8BITMIME")
+            elif c.startswith(("HELO", "MAIL", "RCPT", "RSET", "NOOP")):
+                w("250 ok")
+            elif c == "DATA":
+                w("354 termine com ."); dados = True
+            elif c == "QUIT":
+                w("221 tchau"); return
+            else:
+                w("502 comando desconhecido")
+socketserver.ThreadingTCPServer.allow_reuse_address = True
+with socketserver.ThreadingTCPServer(("127.0.0.1", porta), Sessao) as s:
+    s.serve_forever()
+PY
+    python3 "$RUN/smtp-teste.py" "$SMTP_PORTA" "$RUN/smtp-recebidas" >"$LOG/smtp.log" 2>&1 &
+    echo $! >"$RUN/smtp.pid"
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        (exec 3<>"/dev/tcp/127.0.0.1/$SMTP_PORTA") 2>/dev/null && break
+        sleep 0.3
+    done
+    [[ $i -lt 10 ]] || erro "o SMTP de teste não subiu na porta $SMTP_PORTA"
+    ok "SMTP de teste em 127.0.0.1:$SMTP_PORTA (pid $(cat "$RUN/smtp.pid"); anota só a contagem)"
+}
+
+# executar_tarefa_na_caixa NOME — a unificar-tarefa@NOME.service preenchida,
+# em primeiro plano, como o systemd a rodaria; devolve o código de saída do
+# comando e a saída dele (o "journal").
+executar_tarefa_na_caixa() {
+    local nome=$1 unit=$ETC/systemd/unificar-tarefa@.service
+    [[ -f $unit ]] || erro "rode '$0 tarefas' (as units não foram preenchidas)"
+    local rw=() linha p usuario dir_trab umask_unit envarq exec_start
+    while IFS= read -r linha; do
+        for p in ${linha#ReadWritePaths=}; do rw+=("${p#-}"); done
+    done < <(cat "$unit" "$ETC/systemd/unificar-tarefa@$nome.service.d"/*.conf 2>/dev/null | grep '^ReadWritePaths=' || true)
+    usuario=$(grep '^User=' "$unit" | cut -d= -f2)
+    dir_trab=$(grep '^WorkingDirectory=' "$unit" | cut -d= -f2-)
+    umask_unit=$(grep '^UMask=' "$unit" | cut -d= -f2)
+    envarq=$(grep '^EnvironmentFile=' "$unit" | cut -d= -f2-)
+    exec_start=$(grep '^ExecStart=' "$unit" | cut -d= -f2-)
+    exec_start=${exec_start//%i/$nome}
+    # shellcheck disable=SC2086  # o ExecStart é dividido em palavras, como o systemd faz
+    unshare -m -- bash -s -- "$usuario" "$umask_unit" "$dir_trab" "$envarq" "${#rw[@]}" "${rw[@]}" $exec_start <<'CAIXA'
+set -euo pipefail
+usuario=$1 umask_unit=$2 dir_trab=$3 envarq=$4 n=$5
+shift 5
+rw=("${@:1:$n}")
+shift "$n"
+mount --make-rprivate /
+for p in "${rw[@]}"; do
+    [[ -d $p ]] && mount --bind "$p" "$p"
+done
+mount -t tmpfs -o mode=1777,size=64m tmpfs /tmp
+mount -t tmpfs -o mode=1777,size=16m tmpfs /var/tmp
+mount -t tmpfs -o mode=0755,size=1m tmpfs /home
+mount -t tmpfs -o mode=0700,size=1m tmpfs /root
+mount -o remount,bind,ro /
+if touch /var/lib/.teste-caixa-$$ 2>/dev/null; then
+    rm -f /var/lib/.teste-caixa-$$
+    echo "ERRO: a caixa não ficou somente leitura" >&2
+    exit 97
+fi
+mapfile -t vars < <(grep -E '^[A-Z0-9_]+=' "$envarq" | sed -E 's/^([A-Z0-9_]+)="(.*)"$/\1=\2/')
+cd "$dir_trab"
+umask "$umask_unit"
+exec setpriv --reuid="$usuario" --regid="$usuario" --init-groups --no-new-privs \
+    --bounding-set=-all --inh-caps=-all -- \
+    env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/nonexistent USER="$usuario" LOGNAME="$usuario" LANG=C.UTF-8 "${vars[@]}" "$@"
+CAIXA
+}
+
+tarefas() {
+    local rc=0 envx=$ETC/unificar-tarefas.env comp=$EB/backup-comprovante/ultimo.json
+    [[ -f $WEBAPP_BASE/atual/api/dist/tarefas.js && -f $ETC/webapp.env ]] || erro "rode '$0 webapp' antes (falta a versão construída ou o webapp.env)"
+    msg "Tarefas agendadas do Node: as units de produção preenchidas para o ensaio (webapp_renderizar_tarefas)"
+    install -m 0755 "$VPS/tarefa-falhou.sh" "$EB/sbin/unificar-tarefa-falhou"
+    install -m 0755 "$VPS/executor.sh" "$EB/sbin/unificar-executor"
+    local smtp escrita
+    smtp=$(webapp_smtp_rede "$ETC/webapp.env" "$DB")
+    escrita=$(webapp_limpeza_escrita "$ETC/webapp.env")
+    webapp_renderizar_tarefas "$VPS/systemd" "$ETC/systemd" \
+        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
+        NODE_BIN="$NODE_DIR/bin/node" SMTP_REDE="$smtp" LIMPEZA_ESCRITA="$escrita" \
+        TAREFA_FALHOU_BIN="$EB/sbin/unificar-tarefa-falhou"
+    if SYSTEMD_UNIT_PATH="$ETC/systemd:" systemd-analyze verify "$ETC"/systemd/unificar-tarefa@*.timer; then
+        ok "systemd-analyze verify: unit modelo, timers, complementos e o aviso de falha sem erro"
+    else
+        aviso "systemd-analyze verify reclamou das units das tarefas"; rc=1
+    fi
+    printf '    fila-email, rede liberada: %s\n' "$(grep -h '^IPAddress' "$ETC/systemd/unificar-tarefa@fila-email.service.d/smtp.conf" | tr '\n' ' ')"
+    local nome
+    while IFS= read -r nome; do
+        if [[ -f $ETC/systemd/unificar-tarefa@$nome.timer ]]; then
+            ok "tarefa $nome do código (dist/tarefas.js --listar, como o usuário do Node) tem timer: $(grep '^OnCalendar=' "$ETC/systemd/unificar-tarefa@$nome.timer" | cut -d= -f2), $(grep '^Persistent=' "$ETC/systemd/unificar-tarefa@$nome.timer")"
+        else
+            aviso "a tarefa $nome do código não tem timer"; rc=1
+        fi
+    done < <(NODE_DIR=$NODE_DIR webapp_tarefas_do_codigo "$(readlink -f "$WEBAPP_BASE/atual")" "$USUARIO_WEBAPP")
+
+    # O unificar.env do ensaio, só com o que o unificar-executor lê.
+    (umask 077; printf 'DB_NOME=%s\nDB_USUARIO=%s\nPHP_VERSAO=%s\nBASE=%s\nCONFIG_DIR=%s\nBACKUP_COMPROVANTE=%s\n' \
+        "$DB" "$DB_USUARIO" "$PHP_VERSAO" "$EB" "$CONFIG_DIR" "$comp" >"$envx")
+    ex() {
+        local saida_ex cod_ex=0
+        saida_ex=$(UNIFICAR_ENV=$envx UNIFICAR_LIB=$VPS/lib/comum.sh "$EB/sbin/unificar-executor" "$@" 2>&1) || cod_ex=$?
+        { grep -v 'sem systemd' <<<"$saida_ex" || true; } | sed 's/^/    | /'
+        return "$cod_ex"
+    }
+    registro() { mariadb -N -B "$DB" -e "SELECT setting_value FROM settings WHERE setting_key = 'tarefas.$1.ultima_execucao'"; }
+    local saida codigo
+    rodar() {
+        codigo=0
+        saida=$(executar_tarefa_na_caixa "$1" 2>&1) || codigo=$?
+        printf '%s\n' "$saida" | sed 's/^/      journal: /'
+    }
+
+    smtp_de_teste
+    mariadb "$DB" -e "DELETE FROM settings WHERE setting_key LIKE 'tarefas.%'; DELETE FROM mail_queue WHERE to_email = 'ensaio-fila@example.com'"
+    local id_fila
+    id_fila=$(mariadb -N -B "$DB" -e "INSERT INTO mail_queue (to_email, subject, body_html, module) VALUES ('ensaio-fila@example.com', 'Ensaio da fila', '<p>Mensagem fictícia do ensaio.</p>', 'core'); SELECT LAST_INSERT_ID()")
+
+    msg "1. Executor PHP (o valor até a virada): a tarefa roda na caixa e não faz nada"
+    ex php --confirmar || rc=1
+    rodar fila-email
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && -z $(registro fila-email) && ! -s $RUN/smtp-recebidas ]]; then
+        ok "saiu com 0, 'executor é o PHP', nenhum registro gravado, nada enviado"
+    else
+        aviso "com executor php: código $codigo, registro '$(registro fila-email)'"; rc=1
+    fi
+    mariadb "$DB" -e "DELETE FROM settings WHERE setting_key = 'cron.executor'"
+    rodar fila-email
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && -z $(registro fila-email) ]]; then
+        ok "sem cron.executor no banco: o mesmo (ausente = php)"
+    else
+        aviso "sem cron.executor: código $codigo"; rc=1
+    fi
+
+    msg "2. unificar-executor node: a fila entrega pelo SMTP de teste, com o usuário de banco de produção"
+    ex node --confirmar || rc=1
+    rodar fila-email
+    local status
+    status=$(mariadb -N -B "$DB" -e "SELECT CONCAT(status, '/', attempts) FROM mail_queue WHERE id = $id_fila")
+    if [[ $codigo -eq 0 && $saida == *'1 enviado(s)'* && $status == sent/1 && $(wc -l <"$RUN/smtp-recebidas") -eq 1 ]]; then
+        ok "saiu com 0; a mensagem $id_fila saiu (sent/1) e o SMTP de teste recebeu 1"
+    else
+        aviso "fila-email com executor node: código $codigo, mensagem $status, recebidas $(wc -l <"$RUN/smtp-recebidas")"; rc=1
+    fi
+    if [[ $(registro fila-email) == *'"situacao":"ok"'* ]]; then
+        ok "registro tarefas.fila-email.ultima_execucao gravado pela visão unificar_webapp_configuracoes: $(registro fila-email | head -c 160)"
+    else
+        aviso "registro da fila-email ausente: '$(registro fila-email)'"; rc=1
+    fi
+    if grep -qiE 'example\.com|Ensaio da fila|fictícia' <<<"$saida"; then
+        aviso "a saída da tarefa (o journal) tem destinatário, assunto ou corpo"; rc=1
+    else
+        ok "o journal da tarefa sem destinatário, assunto ou corpo (só ids e contagens)"
+    fi
+
+    msg "3. Trava: com GET_LOCK('unificar:tarefa:fila-email') ocupado, a segunda execução não faz nada"
+    mariadb -N -B -e "SELECT GET_LOCK('unificar:tarefa:fila-email', 0), SLEEP(8)" >/dev/null &
+    local trava=$!
+    sleep 1.5
+    rodar fila-email
+    wait "$trava" || true
+    if [[ $codigo -eq 0 && $saida == *'já há uma execução de fila-email em andamento'* ]]; then
+        ok "saiu com 0 sem fazer nada (trava ocupada)"
+    else
+        aviso "com a trava ocupada: código $codigo"; rc=1
+    fi
+
+    msg "4. Limpeza: sem o comprovante do backup do dia é recusada (3); com o de hoje, apaga"
+    local guardado=""
+    if [[ -f $comp ]]; then guardado=$RUN/comprovante.guardado; mv -f "$comp" "$guardado"; fi
+    rodar limpeza
+    if [[ $codigo -eq 3 && $(registro limpeza) == *'"situacao":"recusada"'*'sem_backup_do_dia'* ]]; then
+        ok "sem comprovante: saiu com 3 (a unit ficaria em failed e o OnFailure= avisaria), registro 'recusada'"
+    else
+        aviso "limpeza sem comprovante: código $codigo, registro '$(registro limpeza | head -c 120)'"; rc=1
+    fi
+    if [[ -n $guardado ]] && grep -q "\"fim\":\"$(TZ=America/Sao_Paulo date +%F) " "$guardado"; then
+        mv -f "$guardado" "$comp"
+        ok "comprovante de hoje do backup.sh do ensaio de volta: $(cat "$comp")"
+    else
+        # O mesmo formato do backup.sh (sem restic aqui: o "backup" do ensaio o grava de verdade).
+        printf '{"fim":"%s","snapshot":"%s"}\n' "$(TZ=America/Sao_Paulo date '+%F %T')" "$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" >"$comp"
+        chmod 0644 "$comp"
+        rm -f "$guardado"
+        ok "comprovante de hoje no formato do backup.sh: $(cat "$comp")"
+    fi
+    rodar limpeza
+    if [[ $codigo -eq 0 && $(registro limpeza) == *'"situacao":"ok"'* && $(registro limpeza) == *'"comErro":[]'* ]]; then
+        ok "com o comprovante: saiu com 0, registro 'ok', nenhum alvo com erro de privilégio"
+    else
+        aviso "limpeza com comprovante: código $codigo, registro '$(registro limpeza | head -c 200)'"; rc=1
+    fi
+    msg "smoke-test.sh --tarefas com o executor node (registros e comprovante)"
+    UNIFICAR_ENV=$envx UNIFICAR_LIB=$VPS/lib/comum.sh UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor UNIFICAR_SYSTEMD_DIR=$ETC/systemd \
+        bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base nao --tarefas "$URL" 2>&1 | sed -n '/^8\. \|8\. Rotinas/,$p' || rc=1
+
+    msg "5. ACCOUNT LOCK no usuário do PHP (unificar-executor travar-php): o cron.php não conecta"
+    local antes depois cod_cron=0 saida_cron cmd
+    ex travar-php --confirmar || rc=1
+    antes=$(mariadb -N -B -e "SELECT setting_value FROM settings WHERE setting_key='cron.last_run_at'" "$DB")
+    cmd=$(grep '^ExecStart=' "$ETC/systemd/unificar-cron.service" | cut -d= -f2-)
+    # shellcheck disable=SC2086
+    saida_cron=$(executar_na_caixa unificar-cron.service "$USUARIO_APP" -- $cmd 2>&1) || cod_cron=$?
+    depois=$(mariadb -N -B -e "SELECT setting_value FROM settings WHERE setting_key='cron.last_run_at'" "$DB")
+    printf '%s\n' "$saida_cron" | grep -iE 'locked|denied|erro' | head -3 | sed 's/^/      cron: /' || true
+    # O cron.php não para no erro de conexão: escreve "ERRO" por rotina e sai
+    # com 0 (defeito PDN10, webapp/docs/porte-nucleo.md §6). O que prova a
+    # trava é a recusa do banco e nenhuma marca gravada.
+    if grep -qi 'account is locked' <<<"$saida_cron" && [[ $depois == "$antes" ]]; then
+        ok "o banco recusou o cron.php (account is locked; saiu com $cod_cron) e nada foi gravado (cron.last_run_at igual)"
+    else
+        aviso "com ACCOUNT LOCK o cron.php saiu com $cod_cron e cron.last_run_at foi de '$antes' para '$depois'"; rc=1
+    fi
+    ex destravar-php --confirmar || rc=1
+
+    msg "6. Retorno (unificar-executor php): a tarefa volta a não fazer nada"
+    local reg_antes
+    reg_antes=$(registro fila-email)
+    ex php --confirmar || rc=1
+    rodar fila-email
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(registro fila-email) == "$reg_antes" ]]; then
+        ok "saiu com 0, 'executor é o PHP', o registro não mudou"
+    else
+        aviso "depois do retorno: código $codigo"; rc=1
+    fi
+    ex estado || true
+
+    mariadb "$DB" -e "DELETE FROM mail_queue WHERE to_email = 'ensaio-fila@example.com'"
+    if [[ -f $RUN/smtp.pid ]]; then kill "$(cat "$RUN/smtp.pid")" 2>/dev/null || true; rm -f "$RUN/smtp.pid"; fi
+    return $rc
+}
+
 limpar() {
     parar || true
     mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_WEBAPP'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`" || true
@@ -1354,6 +1690,7 @@ case ${1:-} in
     publicar) publicar ;;
     webapp) webapp ;;
     webapp-testar) webapp_testar ;;
+    tarefas) tarefas ;;
     parar) parar ;;
     limpar) limpar ;;
     tudo)
@@ -1374,7 +1711,8 @@ case ${1:-} in
         validar || rc=1
         webapp || rc=1
         webapp_testar || rc=1
+        tarefas || rc=1
         parar
         exit $rc ;;
-    *) sed -n '11,27p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
+    *) sed -n '11,31p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
 esac

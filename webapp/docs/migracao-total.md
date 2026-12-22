@@ -1589,6 +1589,20 @@ três linhas no último `cron.php` para sair sem fazer nada quando
 `cron.executor` não for `php` (seria a única mudança no PHP, justificada por
 integridade de dados).
 
+> **Etapa 1 no `deploy/vps` (12/12/2026).** Os passos 1, 2 (o `cron_secret`),
+> 3 e 4 viraram o `unificar-executor` (`deploy/vps/executor.sh`): `node`
+> desliga o `unificar-cron.timer`, espera o `cron.php` em andamento, confere o
+> `cron_secret` vazio e grava `cron.executor`; `travar-php` aplica o
+> `ACCOUNT LOCK` (recusa com o PHP-FPM no ar); `php` e `destravar-php` fazem o
+> retorno R1; `estado` sai com 1 se as rotinas puderem rodar nos dois lados.
+> As tarefas do Node (`unificar-tarefa@<nome>`, um timer por tarefa) são
+> instaladas desligadas (`TAREFAS_NODE=0`); o passo 6 é ligar com
+> `TAREFAS_NODE=1` depois da rodada à mão. Ensaiado localmente, sem nada
+> ligado em produção (`porte-nucleo.md` §14, `deploy/vps/README.md` §20). A
+> opção das três linhas no `cron.php` não foi feita. Achado no ensaio: o
+> `cron.php` sai com 0 mesmo sem conseguir conectar (PDN10), então o
+> `systemctl --failed` não mostra a trava — quem a confere é o `estado`.
+
 ### 8.6 E-mail
 
 A fila pendente no D é enviada pelo Node (mesma tabela, mesma reserva). No D:

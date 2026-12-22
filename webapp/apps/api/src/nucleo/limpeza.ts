@@ -20,7 +20,7 @@ import { Nucleo } from '@unificar/shared';
 import type { Config } from '../config';
 import { registrarAuditoria } from './auditoria';
 import { agoraSaoPaulo } from './datas';
-import { gravarConfiguracao, lerConfiguracoes } from './settings';
+import { gravarConfiguracao, lerConfiguracoes, tabelaDeConfiguracoes } from './settings';
 
 type Alvo = Nucleo.NomeAlvoLimpeza;
 const L = Nucleo.LIMPEZA;
@@ -289,8 +289,9 @@ export async function executarLimpeza(
   }
 
   if (!simular) {
-    await gravarConfiguracao(db, 'cleanup.last_run_at', agoraSaoPaulo());
-    await gravarConfiguracao(db, 'cleanup.last_run_count', String(total));
+    const tabela = tabelaDeConfiguracoes(config);
+    await gravarConfiguracao(db, 'cleanup.last_run_at', agoraSaoPaulo(), tabela);
+    await gravarConfiguracao(db, 'cleanup.last_run_count', String(total), tabela);
     if (total > 0) {
       // Pela linha de comando: usuário nulo e IP vazio (NC34), módulo core.
       await registrarAuditoria(

@@ -7,7 +7,15 @@
  * levantadas pelo próprio MariaDB; aqui o fluxo inteiro de um documento roda
  * com esses GRANT, e o que ficou de fora (a exclusão física dos documentos,
  * reescrever a linha do tempo, trocar a unidade ou o tipo de um documento,
- * ler o IP de quem deu ciência ou o link das notificações) é recusado.
+ * ler o IP de quem deu ciência) é recusado.
+ *
+ * Serviços do núcleo (etapa 1 da migração total, porte-nucleo.md §14): com
+ * esses GRANT, notificar() grava, o sino traduz o link, a tela de auditoria
+ * lê e revela o IP (auditando), a tarefa fila-email entrega pelo SMTP de
+ * teste e a limpeza apaga os nove alvos; o registro de execução e as marcas
+ * da limpeza passam pela visão unificar_webapp_configuracoes. O que ficou de
+ * fora (ler os detalhes da auditoria, gravar outra chave de settings,
+ * reescrever destinatário ou corpo de uma mensagem da fila) é recusado.
  *
  * No VPS o Node não usa o usuário do PHP (que tem tudo no banco): tem o
  * dele, com um GRANT por tabela montado a partir dessa lista pelo
@@ -45,14 +53,20 @@ import {
   schema,
   users,
 } from '@unificar/db';
-import { Documentos, MENSAGENS_SENHA } from '@unificar/shared';
+import { Documentos, MENSAGENS_SENHA, Nucleo } from '@unificar/shared';
+import { MODULOS } from '../../src/modulos';
+import { enfileirar } from '../../src/nucleo/email/fila';
 import { provisionarDoMoodle } from '../../src/nucleo/moodle';
+import { notificar } from '../../src/nucleo/notificacoes';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
+import { executarTarefa } from '../../src/nucleo/tarefas/executor';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { definirModuloAtivo, multipart } from '../apoio/intranet';
+import { definirSettings } from '../apoio/nucleo';
+import { SmtpFalso } from '../apoio/smtpFalso';
 
 const LISTA = new URL('../../../../../deploy/vps/mariadb/webapp-privilegios.txt', import.meta.url);
 const VISOES = new URL('../../../../../deploy/vps/mariadb/webapp-visoes.sql', import.meta.url);
@@ -65,15 +79,19 @@ interface Linha {
   origem: 'drizzle' | 'sql-opcional' | 'visao';
 }
 
-/** O CREATE VIEW de webapp-visoes.sql, sem os comentários (como o provisionar.sh o aplica). */
-function sqlDasVisoes(): string {
+/** Os CREATE VIEW de webapp-visoes.sql, sem os comentários, um por item (como o provisionar.sh os aplica). */
+function sqlDasVisoes(): string[] {
   return readFileSync(VISOES, 'utf8')
     .split('\n')
     .filter((l) => !l.trim().startsWith('--'))
     .join('\n')
-    .trim()
-    .replace(/;$/, '');
+    .split(/;\s*(?:\n|$)/)
+    .map((c) => c.trim())
+    .filter((c) => c !== '');
 }
+
+/** As visões que webapp-visoes.sql cria (a coluna "visao" da lista tem de bater). */
+const VISOES_CRIADAS = sqlDasVisoes().map((c) => /VIEW `([a-z_]+)`/.exec(c)![1]!);
 
 function lerLista(): Linha[] {
   return readFileSync(LISTA, 'utf8')
@@ -138,6 +156,35 @@ describe('a lista de privilégios do Node', () => {
     expect(new Set(lista.map((l) => l.tabela)).size).toBe(lista.length);
   });
 
+  it('toda visão da lista é criada por webapp-visoes.sql, e vice-versa', () => {
+    expect(
+      lista
+        .filter((l) => l.origem === 'visao')
+        .map((l) => l.tabela)
+        .sort(),
+    ).toEqual([...VISOES_CRIADAS].sort());
+    expect(VISOES_CRIADAS).toEqual(['unificar_webapp_contas', 'unificar_webapp_configuracoes']);
+  });
+
+  it('núcleo: settings só por leitura direta, a auditoria sem os detalhes, a fila sem reescrever a mensagem', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    expect(daLista.get('settings')).toEqual({ SELECT: 'tabela' });
+    expect(daLista.get('unificar_webapp_configuracoes')).toEqual({
+      INSERT: ['setting_key', 'setting_value'],
+      UPDATE: ['setting_key', 'setting_value'],
+    });
+    const auditoria = daLista.get('audit_log')!;
+    expect(auditoria.SELECT).not.toContain('details');
+    expect(auditoria.UPDATE).toBeUndefined();
+    const fila = daLista.get('mail_queue')!;
+    for (const c of ['to_email', 'to_name', 'subject', 'body_html', 'module', 'ref_type', 'ref_id', 'is_test', 'created_at'])
+      expect(fila.UPDATE, `mail_queue UPDATE(${c})`).not.toContain(c); // prettier-ignore
+    expect(fila.SELECT).not.toContain('to_name');
+    for (const t of ['mail_tests', 'password_resets'])
+      expect(daLista.get(t), t).toEqual({ SELECT: ['created_at'], DELETE: 'tabela' });
+    expect(daLista.get('doc_document_history')!.DELETE).toBeUndefined();
+  });
+
   it('só concede SELECT, INSERT, UPDATE e DELETE (nada de DDL, GRANT ou FILE)', () => {
     for (const l of lista) {
       expect(['drizzle', 'sql-opcional', 'visao']).toContain(l.origem);
@@ -176,7 +223,8 @@ describe('a lista de privilégios do Node', () => {
       expect(updDoc).not.toContain(c);
     expect(daLista.get('doc_document_acknowledgments')!.SELECT).not.toContain('ip_address');
     expect(daLista.get('notifications')).toEqual({
-      SELECT: ['id', 'user_id', 'module', 'type', 'title', 'message', 'read_at', 'created_at'],
+      SELECT: ['id', 'user_id', 'module', 'type', 'title', 'message', 'link', 'read_at', 'created_at'],
+      INSERT: ['id', 'user_id', 'module', 'type', 'title', 'message', 'link', 'read_at', 'created_at'],
       UPDATE: ['read_at'],
       DELETE: 'tabela',
     });
@@ -200,8 +248,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     )) as unknown as [{ t: string }[]];
     const nomes = new Set(existentes.map((e) => e.t));
     // as visões antes dos GRANT, como o webapp_sql_privilegios (pdf2-04)
-    await db.execute(sql.raw(sqlDasVisoes()));
-    nomes.add('unificar_webapp_contas');
+    for (const comando of sqlDasVisoes()) await db.execute(sql.raw(comando));
+    for (const v of VISOES_CRIADAS) nomes.add(v);
     await db.execute(sql.raw(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${usuarioBanco}'@'localhost'`));
     for (const l of lerLista()) {
       if (l.privilegios === '-' || sem.includes(l.tabela) || !nomes.has(l.tabela)) continue;
@@ -225,6 +273,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         DB_USER: usuarioBanco,
         DB_PASSWORD: senhaBanco,
         DB_CONTAS_PELA_VISAO: '1',
+        DB_CONFIGURACOES_PELA_VISAO: '1',
+        LIMPEZA_EXIGE_BACKUP: '0',
         UPLOADS_DIR: pastas.uploads,
       },
     });
@@ -249,7 +299,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     }
   });
 
-  it('fora da lista, o banco recusa: outro módulo, leitura da auditoria, conteúdo dos documentos, DDL', async () => {
+  it('fora da lista, o banco recusa: outro módulo, detalhes da auditoria, conteúdo dos documentos, DDL', async () => {
     const listadas = new Set(lerLista().map((l) => l.tabela));
     const [outras] = (await raiz.deps.banco.db.execute(
       sql`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ${BANCO} ORDER BY table_name`,
@@ -261,9 +311,52 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         code: 'ER_TABLEACCESS_DENIED_ERROR',
       });
     }
-    await expect(conexao.query('SELECT id FROM audit_log LIMIT 1')).rejects.toMatchObject({
+    await expect(conexao.query('SELECT details FROM audit_log LIMIT 1')).rejects.toMatchObject({
+      code: 'ER_COLUMNACCESS_DENIED_ERROR',
+    });
+    await expect(conexao.query("UPDATE audit_log SET action = 'x' WHERE id = 0")).rejects.toMatchObject({
       code: 'ER_TABLEACCESS_DENIED_ERROR',
     });
+    // settings: nem direto, nem pela visão com outra chave (CHECK OPTION)
+    await expect(
+      conexao.query("UPDATE settings SET setting_value = 'x' WHERE setting_key = 'mail.host'"),
+    ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+    await expect(
+      conexao.query("INSERT INTO settings (setting_key, setting_value) VALUES ('mail.host', 'x')"),
+    ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+    for (const chave of ['mail.host', 'security.session_epoch', 'cron.executor', 'brand.logo']) {
+      await expect(
+        conexao.query(
+          'INSERT INTO unificar_webapp_configuracoes (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+          [chave, 'x'],
+        ),
+        chave,
+      ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
+    }
+    // uma chave da visão também não vira outra (renomear para fora dela)
+    await conexao.query(
+      "INSERT INTO unificar_webapp_configuracoes (setting_key, setting_value) VALUES ('tarefas.sonda-tusrdb', '1')",
+    );
+    try {
+      await expect(
+        conexao.query(
+          "UPDATE unificar_webapp_configuracoes SET setting_key = 'mail.host' WHERE setting_key = 'tarefas.sonda-tusrdb'",
+        ),
+      ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
+    } finally {
+      await raiz.deps.banco.db.execute(sql`DELETE FROM settings WHERE setting_key = 'tarefas.sonda-tusrdb'`);
+    }
+    // a fila: a mensagem enfileirada não é reescrita; o nome do destinatário não é lido
+    for (const [comando, codigo] of [
+      ["UPDATE mail_queue SET to_email = 'x@example.com' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ["UPDATE mail_queue SET body_html = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ['SELECT to_name FROM mail_queue LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ['SELECT transcript FROM mail_tests LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ['SELECT token_hash FROM password_resets LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+      ['DELETE FROM doc_document_history WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
+    ] as const) {
+      await expect(conexao.query(comando), comando).rejects.toMatchObject({ code: codigo });
+    }
     await expect(conexao.query('DROP TABLE intra_documents')).rejects.toMatchObject({
       code: 'ER_TABLEACCESS_DENIED_ERROR',
     });
@@ -277,7 +370,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       // Documentos: o que a parte 1 não faz, o banco recusa.
       for (const [comando, codigo] of [
         ['SELECT ip_address FROM doc_document_acknowledgments LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
-        ['SELECT link FROM notifications LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ["UPDATE notifications SET link = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
+        ["UPDATE notifications SET title = 'x' WHERE id = 0", 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['SELECT name, formula FROM doc_indicators LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['SELECT cnpj FROM doc_hospitals LIMIT 1', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['DELETE FROM doc_documents WHERE id = 0', 'ER_TABLEACCESS_DENIED_ERROR'],
@@ -290,10 +384,6 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         ['UPDATE doc_documents SET is_controlled = 0 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['UPDATE doc_documents SET created_by = NULL WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
         ['UPDATE doc_sectors SET hospital_id = 2 WHERE id = 0', 'ER_COLUMNACCESS_DENIED_ERROR'],
-        [
-          "INSERT INTO notifications (user_id, module, type, title) VALUES (0, 'documentos', 'x', 'x')",
-          'ER_TABLEACCESS_DENIED_ERROR',
-        ],
       ] as const) {
         await expect(conexao.query(comando), comando).rejects.toMatchObject({ code: codigo });
       }
@@ -654,6 +744,162 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       expect(await readdir(join(pastas.uploads, 'documentos', 'hospital_1'))).toHaveLength(2);
     } finally {
       if (estavaAtivo !== true) await definirModuloAtivo(db, 'documentos', estavaAtivo ?? false);
+    }
+  });
+
+  it('núcleo (etapa 1) com esse usuário: notificar, sino, auditoria, fila-email, limpeza e o registro pela visão', async () => {
+    const db = raiz.deps.banco.db;
+    const restritoDb = restrito.deps.banco.db;
+    const hash = await gerarHashSenha('Senha@Forte1');
+    const admId = await criarUsuario(db, { username: `${P}nucadm`, hash, admin: true });
+    const chavesDoTeste = [
+      'cron.executor',
+      'cleanup.enabled',
+      'cleanup.last_run_at',
+      'cleanup.last_run_count',
+      Nucleo.chaveExecucao('fila-email'),
+      Nucleo.chaveExecucao('limpeza'),
+    ];
+    const settingsAntes = (await db.execute(
+      sql`SELECT setting_key AS k, setting_value AS v FROM settings
+           WHERE setting_key IN (${sql.join(
+             chavesDoTeste.map((c) => sql`${c}`),
+             sql`, `,
+           )}) OR setting_key LIKE 'mail.%'`,
+    )) as unknown as [{ k: string; v: string | null }[]];
+    const smtp = await SmtpFalso.iniciar();
+    try {
+      // notificar() grava com esse usuário; o sino traduz o link antigo
+      expect(
+        await notificar(restritoDb, {
+          destinatarios: [admId],
+          modulo: 'documentos',
+          tipo: 'document_expiring',
+          titulo: `${P}Vence em breve`,
+          mensagem: 'Fictícia',
+          link: 'index.php?m=documentos&url=documents%2Fview&id=4242',
+        }),
+      ).toBe(1);
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}nucadm`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (method: 'GET' | 'POST', url: string) => {
+        const r = await restrito.app.inject({ method, url: `${API}${url}`, ...comSessao(sessao) });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(200);
+        return r;
+      };
+      const feed = (await pedir('GET', '/notificacoes/feed?desde=0')).json<Nucleo.FeedNotificacoes>();
+      const item = feed.itens.find((i) => i.titulo === `${P}Vence em breve`)!;
+      expect(item.destino).toBe('/app/documentos/4242');
+      await pedir('GET', '/notificacoes/contagem');
+      await pedir('GET', '/notificacoes');
+      expect((await pedir('POST', `/notificacoes/${item.id}/abrir`)).json()).toMatchObject({
+        destino: '/app/documentos/4242',
+      });
+      await pedir('POST', '/notificacoes/marcar-todas-lidas');
+
+      // auditoria: a lista, a atividade recente e o "Mostrar IP" (que audita)
+      const lista = (await pedir('GET', '/admin/auditoria')).json<Nucleo.PaginaAuditoria>();
+      expect(lista.itens.length).toBeGreaterThan(0);
+      await pedir('GET', '/admin/auditoria?modulo=core');
+      await pedir('GET', '/admin/auditoria/recentes');
+      const alvo = lista.itens[0]!.id;
+      await pedir('POST', `/admin/auditoria/${alvo}/ip`);
+      const [revelado] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM audit_log WHERE action = ${Nucleo.ACAO_IP_REVELADO} AND entity_id = ${String(alvo)} AND user_id = ${admId}`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(revelado[0]!.n)).toBe(1);
+
+      // fila-email pela tarefa, com o SMTP de teste, executor node
+      await definirSettings(db, {
+        'cron.executor': 'node',
+        'mail.enabled': '1',
+        'mail.host': '127.0.0.1',
+        'mail.port': String(smtp.porta),
+        'mail.encryption': '',
+        'mail.user': '',
+        'mail.pass': '',
+        'mail.from': 'portal@example.com',
+        'mail.from_name': 'Portal Fictício',
+        'mail.ehlo': 'teste.example.com',
+        'mail.timeout': '3',
+        'mail.fallback_mail': '0',
+      });
+      const idFila = await enfileirar(restritoDb, {
+        para: `${P}destino@example.com`,
+        assunto: `${P}Assunto fictício`,
+        html: '<p>Corpo fictício</p>',
+        modulo: 'core',
+      });
+      expect(idFila).toBeGreaterThan(0);
+      const linhas: string[] = [];
+      const rodar = (nome: string) =>
+        executarTarefa(nome, {
+          banco: restrito.deps.banco,
+          config: restrito.deps.config,
+          modulos: MODULOS,
+          saida: (l) => linhas.push(l),
+        });
+      expect(await rodar('fila-email')).toBe(Nucleo.SAIDA_TAREFA.ok);
+      expect(smtp.mensagens.length).toBeGreaterThanOrEqual(1);
+      const [fila] = (await db.execute(
+        sql`SELECT status, attempts FROM mail_queue WHERE id = ${idFila}`,
+      )) as unknown as [{ status: string; attempts: number }[]];
+      expect(fila[0]).toMatchObject({ status: 'sent', attempts: 1 });
+
+      // limpeza: um registro velho de cada alvo de tabela, apagado com esse usuário
+      await definirSettings(db, { 'cleanup.enabled': '1' });
+      await db.execute(
+        sql`INSERT INTO audit_log (user_id, module, action, created_at) VALUES (NULL, 'core', ${`${P}velha`}, NOW() - INTERVAL 400 DAY)`,
+      );
+      await db.execute(
+        sql`INSERT INTO notifications (user_id, module, title, read_at, created_at) VALUES (${admId}, 'core', ${`${P}velha`}, NOW() - INTERVAL 100 DAY, NOW() - INTERVAL 100 DAY)`,
+      );
+      await db.execute(sql`UPDATE mail_queue SET created_at = NOW() - INTERVAL 70 DAY WHERE id = ${idFila}`);
+      await db.execute(
+        sql`INSERT INTO mail_tests (to_email, created_at) VALUES (${`${P}t@example.com`}, NOW() - INTERVAL 40 DAY)`,
+      );
+      await db.execute(
+        sql`INSERT INTO password_resets (user_id, token_hash, expires_at, created_at) VALUES (${admId}, ${'0'.repeat(64)}, NOW() - INTERVAL 9 DAY, NOW() - INTERVAL 10 DAY)`,
+      );
+      expect(await rodar('limpeza')).toBe(Nucleo.SAIDA_TAREFA.ok);
+      const [sobra] = (await db.execute(sql`SELECT
+          (SELECT COUNT(*) FROM audit_log WHERE action = ${`${P}velha`}) AS a,
+          (SELECT COUNT(*) FROM notifications WHERE title = ${`${P}velha`}) AS n,
+          (SELECT COUNT(*) FROM mail_queue WHERE id = ${idFila}) AS q,
+          (SELECT COUNT(*) FROM mail_tests WHERE to_email = ${`${P}t@example.com`}) AS t,
+          (SELECT COUNT(*) FROM password_resets WHERE user_id = ${admId}) AS r`)) as unknown as [
+        Record<string, number>[],
+      ];
+      expect(Object.values(sobra[0]!).map(Number)).toEqual([0, 0, 0, 0, 0]);
+
+      // o registro de execução e as marcas da limpeza passaram pela visão
+      const [gravadas] = (await db.execute(
+        sql`SELECT setting_key AS k, setting_value AS v FROM settings
+             WHERE setting_key IN (${Nucleo.chaveExecucao('fila-email')}, ${Nucleo.chaveExecucao('limpeza')}, 'cleanup.last_run_at', 'cleanup.last_run_count')`,
+      )) as unknown as [{ k: string; v: string }[]];
+      const porChave = new Map(gravadas.map((g) => [g.k, g.v]));
+      expect(JSON.parse(porChave.get(Nucleo.chaveExecucao('fila-email'))!)).toMatchObject({ situacao: 'ok' });
+      const reg = Nucleo.RegistroExecucao.parse(JSON.parse(porChave.get(Nucleo.chaveExecucao('limpeza'))!));
+      expect(reg.situacao).toBe('ok');
+      expect(reg.contagens).toMatchObject({ comErro: [] });
+      expect(Number(porChave.get('cleanup.last_run_count'))).toBeGreaterThanOrEqual(5);
+      // nada pessoal no que a tarefa escreveu (o journal)
+      const saida = linhas.join('\n');
+      for (const sensivel of ['@example.com', 'Assunto fictício', 'Corpo fictício', `${P}nucadm`])
+        expect(saida).not.toContain(sensivel);
+    } finally {
+      await smtp.parar();
+      await db.execute(
+        sql`DELETE FROM settings WHERE setting_key IN (${sql.join(
+          chavesDoTeste.map((c) => sql`${c}`),
+          sql`, `,
+        )}) OR setting_key LIKE 'mail.%'`,
+      );
+      for (const { k, v } of settingsAntes[0])
+        await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${k}, ${v})`);
+      await db.execute(sql`DELETE FROM notifications WHERE user_id = ${admId}`);
+      await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
+      await db.execute(sql`DELETE FROM audit_log WHERE user_id = ${admId} OR action = 'cleanup.run'`);
     }
   });
 });

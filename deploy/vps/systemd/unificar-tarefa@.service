@@ -1,0 +1,129 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — uma tarefa agendada do app novo (Node)
+#
+#  MODELO do systemd (o "%i" é o nome da tarefa): unificar-tarefa@fila-email,
+#  unificar-tarefa@limpeza e, com o porte de cada módulo, as tarefas que o
+#  `jobs` do defineModule declarar. Quem chama é o timer de cada uma
+#  (unificar-tarefa@<nome>.timer); o comando é o mesmo build da API:
+#      node <versão>/api/dist/tarefas.js <nome>
+#  (webapp/docs/migracao-total.md §4.2; webapp/docs/porte-nucleo.md §3.4).
+#
+#  EXECUTOR ÚNICO (§8.5 do plano): o comando só faz alguma coisa quando
+#  settings cron.executor = node. Com "php" (o valor até o dia da virada) ele
+#  imprime "executor é o PHP (cron.executor); nada a fazer", sai com 0 e não
+#  grava nada — a unit pode até rodar por engano sem dobrar a rotina do
+#  cron.php. A troca é do unificar-executor (deploy/vps/executor.sh).
+#  TRAVA DUPLA: o systemd não sobrepõe duas execuções da mesma unit oneshot,
+#  e o comando segura GET_LOCK('unificar:tarefa:<nome>') no MariaDB (o
+#  "Processar agora" das telas pega a mesma trava).
+#
+#  Códigos de saída: 0 = executou (ou não era a vez: executor ou trava);
+#  1 = falhou; 2 = uso inválido; 3 = recusada (a limpeza sem o comprovante do
+#  backup do dia). 1, 2 e 3 deixam a unit em "failed" (systemctl --failed).
+#
+#  JOURNAL SEM DADO PESSOAL: a saída do comando só tem nomes fixos, ids e
+#  contagens (tarefa=..., situacao=..., enviados=N...). Nunca e-mail,
+#  assunto, nome nem a mensagem de um erro; nada do canal de denúncias.
+#
+#  À mão (a primeira rodada de cada tarefa no dia da virada é assim):
+#     sudo systemctl start unificar-tarefa@fila-email.service
+#     journalctl -u unificar-tarefa@fila-email.service -n 30
+#     systemctl list-timers 'unificar-tarefa@*'
+# ============================================================================
+
+[Unit]
+Description=Unificar - tarefa agendada do app novo (%i)
+# Runbook: deploy/vps/README.md, seção "Tarefas agendadas do app novo".
+After=network-online.target mariadb.service
+Wants=network-online.target
+# Falhou (1, 2 ou 3): além do "systemctl --failed", o ping de falha do
+# monitoramento (MONITOR_TAREFAS_URL do unificar.env), dado pela unit do
+# root — esta não fala com nada fora da máquina além do SMTP.
+OnFailure=unificar-tarefa-falhou@%i.service
+
+[Service]
+Type=oneshot
+User=@@USUARIO_WEBAPP@@
+Group=@@USUARIO_WEBAPP@@
+# O MESMO webapp.env da API (banco, APP_KEY, MAIL_*, prazos), lido pelo
+# systemd como root antes de trocar de usuário: o processo recebe as
+# variáveis e não consegue ler o arquivo.
+EnvironmentFile=@@WEBAPP_ENV@@
+# "atual" é o link da versão publicada: a tarefa roda sempre o código da
+# versão no ar (o systemd resolve o link a cada partida).
+WorkingDirectory=@@WEBAPP_ATUAL@@/api
+ExecStart=@@NODE_BIN@@ --enable-source-maps --max-old-space-size=256 @@WEBAPP_ATUAL@@/api/dist/tarefas.js %i
+# Uma rodada nunca encosta na hora seguinte (como o cron.php). A fila de
+# 300 mensagens com o SMTP lento é o caso mais longo; a trava do banco e a
+# reserva das linhas (10 min por linha) impedem a dupla entrega mesmo se
+# uma rodada for interrompida aqui.
+TimeoutStartSec=55min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+UMask=0027
+SyslogIdentifier=unificar-tarefa
+
+# ---- Limites -------------------------------------------------------------------
+# Só o Node, sem o Chromium do PDF: uma fração do teto da API. Um laço que
+# segurasse memória bate aqui, longe do MariaDB, do PHP e da API.
+MemoryHigh=384M
+MemoryMax=512M
+MemorySwapMax=128M
+TasksMax=64
+LimitNOFILE=1024
+# Sem core dump: a memória da tarefa tem a fila de e-mail (destinatários,
+# assuntos e corpos com dados de RH e de saúde).
+LimitCORE=0
+# Num aperto da máquina, a tarefa morre antes da API (100), do MariaDB e do
+# PHP: o timer a roda de novo na próxima vez.
+OOMScoreAdjust=300
+# Rotina de fundo: as telas têm prioridade.
+CPUWeight=20
+
+# ---- Caixa (endurecimento) -------------------------------------------------------
+# A MESMA caixa da unificar-webapp.service, mais apertada onde a API só abre
+# por causa do Chromium (que a tarefa não usa): nenhum namespace e nada de
+# AF_NETLINK.
+# O disco inteiro SOMENTE LEITURA para o processo. As tarefas desta etapa não
+# gravam arquivo nenhum (a fila e o registro de execução vão para o banco):
+# o modelo não libera pasta. A tarefa que precisar (a limpeza, quando a
+# pasta dos logs ou a dos pacotes do backup forem do Node) ganha a
+# ReadWritePaths dela num complemento próprio
+# (unificar-tarefa@<nome>.service.d/), escrito pelo provisionar.sh.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# AF_UNIX: o socket do MariaDB; AF_INET/INET6: o SMTP (só a fila-email, ver
+# a rede abaixo) e o resolvedor de nomes local (127.0.0.53).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# FICAM DE FORA, como na API: MemoryDenyWriteExecute (o JIT do V8 não sobe
+# com ele) e SystemCallFilter (sem o systemd no ensaio local, um filtro de
+# chamadas não teria como ser provado antes do VPS de testes; quando for
+# medido lá, entra aqui).
+
+# ---- Rede ---------------------------------------------------------------------
+# Nada fora da máquina: o banco é pelo socket e a resolução de nomes pelo
+# systemd-resolved em 127.0.0.53. A ÚNICA tarefa que fala com fora é a
+# fila-email, e só com o servidor SMTP: o complemento dela
+# (unificar-tarefa@fila-email.service.d/smtp.conf) acrescenta os endereços
+# do SMTP a esta lista. As tarefas dos módulos só ENFILEIRAM e-mail (a
+# mail_queue), não falam com o SMTP.
+IPAddressDeny=any
+IPAddressAllow=localhost
