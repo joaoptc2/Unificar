@@ -138,3 +138,32 @@ doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,
 doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
+
+# ---- Comunicação (chat, etapa 10 da migração total, webapp/docs/porte-chat.md)
+# Por TABELA, com só as operações que o módulo faz em cada uma (conferido no
+# código de apps/api/src/modulos/chat; porte-chat.md §10 lista as colunas).
+# O recorte por coluna, como o dos Documentos, é do levantamento único da
+# etapa 11. Com esses GRANT, o fluxo inteiro do chat roda em
+# usuario-do-banco.test.ts. As linhas filhas de uma mensagem apagada
+# (reações, anexos, menções) saem por ON DELETE CASCADE, que não pede
+# privilégio nelas. As duas chaves chat.* de settings vão pela visão
+# unificar_webapp_configuracoes.
+#
+# Canais: nascem e mudam (editar, configurar, arquivar); nenhum é apagado.
+chat_channels             SELECT,INSERT,UPDATE           drizzle
+# Membros: entrar (INSERT IGNORE), sair ou ser removido, última lida.
+chat_channel_members      SELECT,INSERT,UPDATE,DELETE    drizzle
+# Mensagens: envio, edição, exclusão (lógica, com o texto apagado), fixar,
+# contadores; DELETE só pela rotina de retenção (chat-retencao).
+chat_messages             SELECT,INSERT,UPDATE,DELETE    drizzle
+chat_message_reactions    SELECT,INSERT,DELETE           drizzle
+# Anexos: o registro do arquivo; a exclusão da mensagem apaga a linha.
+chat_message_attachments  SELECT,INSERT,DELETE           drizzle
+# Menções: só acrescenta (ninguém lê de volta nesta etapa).
+chat_mentions             INSERT                         drizzle
+chat_channel_categories   SELECT,INSERT,UPDATE,DELETE    drizzle
+chat_custom_emojis        SELECT,INSERT,DELETE           drizzle
+chat_channel_favorites    SELECT,INSERT,DELETE           drizzle
+# Presença: INSERT ... ON DUPLICATE KEY UPDATE do status e do visto por último
+# (o "online" e o "digitando" ficam no Redis).
+chat_presence             SELECT,INSERT,UPDATE           drizzle

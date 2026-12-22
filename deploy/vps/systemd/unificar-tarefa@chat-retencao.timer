@@ -1,0 +1,20 @@
+# A retenção do chat uma vez por dia, às 03:40 (webapp/docs/porte-chat.md
+# §3.6; plano §10, item 20): cumpre o retention_days de cada canal e limpa
+# os anexos e o texto das mensagens excluídas. Persistent=true: se a máquina
+# estava desligada, roda na volta.
+# Só é ativado no dia da virada (TAREFAS_NODE=1 no unificar.env).
+# A agenda é a do código (AGENDA_RETENCAO; o implantacao.test.ts confere).
+# Pendente para a etapa 11: o complemento com o ReadWritePaths de
+# uploads/chat/attachments (sem ele, a tarefa apaga as linhas e não consegue
+# apagar os arquivos).
+[Unit]
+Description=Unificar - agenda da tarefa chat-retencao (diária)
+
+[Timer]
+OnCalendar=*-*-* 03:40
+RandomizedDelaySec=5min
+Persistent=true
+Unit=unificar-tarefa@chat-retencao.service
+
+[Install]
+WantedBy=timers.target

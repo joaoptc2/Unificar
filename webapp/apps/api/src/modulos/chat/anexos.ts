@@ -1,0 +1,171 @@
+/**
+ * Arquivos do chat pelo serviço do núcleo (perfil `chat`, NC56;
+ * docs/porte-chat.md CH28, CH29, CH39, D4, D5): o anexo da mensagem em
+ * uploads/chat/attachments (negado no Nginx: só sai pela API, a membros), o
+ * emoji personalizado em uploads/chat/emojis (público) e a remoção dos
+ * arquivos de mensagens excluídas e de emojis.
+ *
+ * Nenhuma linha daqui grava em log o nome do arquivo, o caminho ou o
+ * conteúdo.
+ */
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { Chat } from '@unificar/shared';
+import type { Config } from '../../config';
+import {
+  apagarSemErro,
+  basenamePhp,
+  caminhoDoToken,
+  destinoDoEnvio,
+  enviarArquivoDoDisco,
+  gravarAtomico,
+  lerFormularioEmFluxo,
+  PERFIL_CHAT,
+  raizesDaConfig,
+  type ArquivoRecebido,
+  type FormularioRecebido,
+  type PerfilArquivo,
+  type RaizesDeArquivo,
+} from '../../nucleo/arquivos';
+import { RecusaChat } from './comum';
+import { mbSubstr } from './regras';
+
+const M = Chat.MENSAGENS_CHAT;
+
+/** A lista branca do chat (config/app.php: allowed_files): o tipo gravado só vai no Content-Type se estiver aqui. */
+export const TIPOS_DO_CHAT: ReadonlySet<string> = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/zip',
+  'application/x-zip-compressed',
+  'text/plain',
+  'text/csv',
+]);
+
+/**
+ * D5 (padrão a confirmar pelo dono): teto da imagem do emoji personalizado,
+ * que é pública. O PHP aceita 10 MB.
+ */
+export const BYTES_MAX_EMOJI = 256 * 1024;
+/** "256 KB", como o Upload::formatSize do PHP escreveria. */
+export const TETO_EMOJI_EM_TEXTO = '256 KB';
+
+/** O perfil do emoji: o do chat com o teto reduzido (o parser descarta o que passa). */
+export const PERFIL_EMOJI: PerfilArquivo = {
+  ...PERFIL_CHAT,
+  tetos: { arquivo: BYTES_MAX_EMOJI, pedido: BYTES_MAX_EMOJI + 64 * 1024 },
+};
+
+export function raizesDoChat(config: Config): RaizesDeArquivo {
+  return raizesDaConfig(config);
+}
+
+/** Lê o multipart da rota (campos aceitos e um arquivo) direto para a pasta de destino. */
+export async function receberFormulario(
+  req: FastifyRequest,
+  config: Config,
+  sub: 'attachments' | 'emojis',
+  campoArquivo: string,
+  camposAceitos: ReadonlySet<string>,
+): Promise<{ form: FormularioRecebido; pasta: string; token: (nome: string) => string }> {
+  const destino = destinoDoEnvio(PERFIL_CHAT, raizesDoChat(config), { sub });
+  if (!destino) throw new RecusaChat(500, 'sem_pasta', M.semPastaDeEnvio);
+  const form = await lerFormularioEmFluxo(req, destino.pasta, {
+    campoArquivo,
+    camposAceitos,
+    mensagens: { semPasta: M.semPastaDeEnvio, pedidoGrande: M.envioGrande },
+  });
+  return { form, pasta: destino.pasta, token: (nome) => destino.token(nome) };
+}
+
+export interface ArquivoGuardado {
+  token: string;
+  nomeOriginal: string;
+  mime: string;
+  bytes: number;
+}
+
+/**
+ * Upload::handle depois de recebido: valida pelo perfil (tamanho, MIME real ×
+ * extensão, imagem decodificável) e grava com o nome sorteado. Em erro, o
+ * temporário é apagado e sai a mensagem do PHP (422).
+ */
+export async function validarEGuardar(
+  arquivo: ArquivoRecebido,
+  pasta: string,
+  token: (nome: string) => string,
+  opcoes: { soImagens?: boolean } = {},
+): Promise<ArquivoGuardado> {
+  const v = await PERFIL_CHAT.validar(arquivo, { soImagens: opcoes.soImagens === true });
+  if (v.erros.length > 0) {
+    await apagarSemErro(arquivo.temporario);
+    throw new RecusaChat(422, 'arquivo', v.erros[0]!);
+  }
+  const gravado = await gravarAtomico(pasta, arquivo.temporario, () => PERFIL_CHAT.nomeNoDisco(v.extensao));
+  return {
+    token: token(gravado.nome),
+    nomeOriginal: mbSubstr(basenamePhp(arquivo.nome), 250),
+    mime: v.mime,
+    bytes: arquivo.bytes,
+  };
+}
+
+/** Apaga do disco os arquivos dos tokens (só dentro de uploads/chat; sem erro se já não existem). */
+export async function apagarArquivos(raizes: RaizesDeArquivo, tokens: readonly string[]): Promise<number> {
+  let n = 0;
+  for (const token of tokens) {
+    const real = await caminhoDoToken(PERFIL_CHAT, raizes, token);
+    if (real) {
+      await apagarSemErro(real);
+      n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * downloadAttachment (CH29): o arquivo do token dentro de uploads/chat/, com
+ * o tipo gravado se estiver na lista branca (senão octet-stream); imagem
+ * inline, o resto como anexo; cabeçalhos do núcleo (XC24).
+ */
+export async function enviarAnexo(
+  reply: FastifyReply,
+  raizes: RaizesDeArquivo,
+  anexo: { token: string; nome: string; tipo: string },
+): Promise<FastifyReply> {
+  const token = anexo.token.replace(/^\/+/, '');
+  if (!token.startsWith('uploads/chat/') || token.includes('..')) {
+    return reply.code(400).send({ erro: 'invalido', mensagem: M.anexoInvalido });
+  }
+  const real = await caminhoDoToken(PERFIL_CHAT, raizes, token);
+  if (!real) return reply.code(404).send({ erro: 'indisponivel', mensagem: M.arquivoIndisponivel });
+  const conhecido = TIPOS_DO_CHAT.has(anexo.tipo);
+  const imagem = conhecido && anexo.tipo.startsWith('image/');
+  return enviarArquivoDoDisco(reply, real, {
+    nome: anexo.nome || 'anexo',
+    mime: conhecido ? anexo.tipo : 'application/octet-stream',
+    disposicao: imagem ? 'inline' : 'attachment',
+    naoAcessivel: M.arquivoIndisponivel,
+  });
+}
+
+/**
+ * Endereço público da imagem de um emoji (Upload::url): a raiz do PHP
+ * (LEGACY_URL) + o caminho gravado, só para caminhos de emoji do chat
+ * (emojis/ e, dos migrados, avatars/); outro caminho → null.
+ */
+export function urlDoEmoji(config: Pick<Config, 'LEGACY_URL'>, caminho: string): string | null {
+  const c = caminho.replace(/^\/+/, '');
+  if (!/^uploads\/chat\/(?:emojis|avatars)\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(c) || c.includes('..'))
+    return null;
+  const base = config.LEGACY_URL.endsWith('/') ? config.LEGACY_URL : `${config.LEGACY_URL}/`;
+  return `${base}${c}`;
+}

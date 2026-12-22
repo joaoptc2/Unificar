@@ -7,3 +7,5 @@ export * from './intranet';
 export * as Documentos from './documentos';
 // Serviços do núcleo (notificações, auditoria, e-mail, limpeza, tarefas) como namespace.
 export * as Nucleo from './nucleo';
+// Comunicação (chat) como namespace: nomes como MensagemResposta coincidem com os de outros contratos.
+export * as Chat from './chat';

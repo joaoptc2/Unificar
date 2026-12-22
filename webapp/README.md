@@ -183,6 +183,19 @@ cd apps/api && MEDIR_NUCLEO=1 MEDIR_NUCLEO_SAIDA=/caminho/medicoes.jsonl DB_NAME
   npx vitest run test/integracao/nucleo-medicoes.test.ts
 ```
 
+### Medição do chat
+
+O polling do chat (2 s com a aba visível, 8 s em segundo plano, pulso de
+30 s, "digitando" e envios) contra o build da API como processo único, numa
+cópia do banco de testes apagada no fim; fica pulado no `pnpm test`
+(resultados em `docs/porte-chat.md`, §12):
+
+```bash
+pnpm --filter @unificar/api build
+cd apps/api && MEDIR_CHAT=1 MEDIR_CHAT_PESSOAS=300 DB_NAME=<banco de testes> \
+  npx vitest run test/integracao/chat-medicoes.test.ts
+```
+
 ### Medição de Documentos
 
 Só em banco de teste (o do ambiente de testes, por exemplo): o script mede o
@@ -326,7 +339,8 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
   auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  — e Documentos parte 1 — `docs/porte-documentos.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` — e, no servidor, a
+  Comunicação (chat) — `docs/porte-chat.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do

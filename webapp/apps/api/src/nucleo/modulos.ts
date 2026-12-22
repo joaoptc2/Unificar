@@ -62,6 +62,14 @@ export interface DefinicaoModulo<S extends Slug> {
    * virada, na rota pública /index.php (docs/porte-nucleo.md NC60–NC64).
    */
   enderecosAntigos?: MapaEnderecosAntigos;
+  /**
+   * As telas do módulo ainda não existem no app (a etapa da API pronta, a das
+   * telas por vir): as rotas da API, as tarefas e os privilégios valem, mas o
+   * módulo fica FORA do topo, do menu e do Início, e o tradutor não leva os
+   * endereços antigos dele a uma tela que daria "Página não encontrada"
+   * (docs/migracao-total.md, §6, item 2). A etapa das telas tira a marca.
+   */
+  semTelas?: boolean;
 }
 
 /**
@@ -203,7 +211,7 @@ export async function modulosDoUsuario(ctx: ContextoMenu): Promise<{
     const efetivas = await ctx.permissoes.efetivas(ctx.usuario.id, m.slug);
     if (efetivas.size > 0) permissoes[m.slug] = [...efetivas];
     const def = definidos.get(m.slug);
-    if (!def || !m.ativo || efetivas.size === 0) continue;
+    if (!def || def.semTelas || !m.ativo || efetivas.size === 0) continue;
 
     let nome = m.nome;
     const porPessoa = NOME_POR_PESSOA[m.slug];

@@ -213,7 +213,8 @@ export function traduzirEnderecoAntigo(
   const via = m === 'admin' ? 'admin' : 'modulo';
   const slug = via === 'admin' ? (q.texto('slug') ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '') : m;
   const modulo = opcoes.modulos.find((x) => x.slug === slug);
-  if (!modulo?.enderecosAntigos) return null;
+  // módulo sem telas no app ainda (semTelas): nenhum destino interno
+  if (!modulo?.enderecosAntigos || modulo.semTelas) return null;
   const d = modulo.enderecosAntigos(q, via);
   return d ? montar(opcoes.basePath, d) : null;
 }

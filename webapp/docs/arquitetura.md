@@ -56,12 +56,14 @@ webapp/
 │   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo),
 │   │   │                         notificações (sino) e auditoria (administrador global)
 │   │   ├── tarefas.ts            o comando das tarefas agendadas (dist/tarefas.js)
-│   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet)
+│   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet,
+│   │                             documentos e chat)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
     ├── arquitetura.md      este arquivo
     ├── piloto-intranet.md  especificação do piloto: requisitos, rotas, PDF, diferenciais
+    ├── porte-chat.md       especificação e estado do porte da Comunicação (chat)
     └── adr/                decisões curtas (TypeScript 6; segredo TOTP em claro)
 ```
 
@@ -601,7 +603,12 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
   `jobs` (o `cron`: tarefas `{ nome, agenda, executar }` com o nome
   prefixado pelo slug, rodadas pelo `dist/tarefas.js`) e `enderecosAntigos`
   (o mapa dos `index.php?m=<slug>&...` para as telas do app, usado pelo
-  tradutor do sino).
+  tradutor do sino);
+- **`semTelas`** (etapa 10, núcleo): a API do módulo está pronta e as telas
+  ainda não — rotas, tarefas e privilégios valem, mas o módulo fica fora do
+  topo, do menu e do Início, e o tradutor não leva os endereços antigos dele
+  a uma tela inexistente (§6, item 2, da migração total). A etapa das telas
+  tira a marca.
 
 As rotas de um módulo recebem `config.modulo` (vai para `audit_log.module`) e
 só podem exigir permissões **do próprio módulo** — o servidor recusa subir se
@@ -736,6 +743,30 @@ mudam notificações refazem toda consulta com `notificacoes` na chave (o
 contador de Documentos no topo virou o do sino). A tela geral
 (`/notificacoes`), a Visão geral (`/admin`, com a atividade recente) e o log
 de auditoria (`/admin/auditoria`, só o admin global) completam a etapa.
+
+**Comunicação (chat) — etapa 10 da migração total; servidor em 22/12/2026.**
+Especificado em [`porte-chat.md`](porte-chat.md) (CH1–CH48, divergências
+XC1–XC24, defeitos PDC1–PDC18), com o estado no servidor em §12 daquele
+documento. As rotas de `/api/chat/...` (canais, membros, conversa direta,
+mensagens, threads, reações, fixados, anexos, presença, "digitando", busca e
+a configuração da Administração central) estão em
+`apps/api/src/modulos/chat/`, sobre os serviços do núcleo: `notificar()` em
+todo aviso (dentro da mesma transação da mensagem), o perfil `chat` do
+serviço de arquivos (anexos em `uploads/chat/attachments`, só pela API e só
+para membros; emojis em `uploads/chat/emojis`, com teto reduzido), a
+auditoria do contexto sem o texto das mensagens e o tradutor com os
+endereços antigos do módulo. Presença, status escolhido e "digitando" moram
+no Redis com validade (`chat:vivo:`, `chat:status:`, `chat:digitando:`;
+`chat_presence` continua gravada no formato do PHP). O tempo real continua
+por polling HTTP (2 s / 8 s / pulso de 30 s), medido com o processo único:
+300 pessoas, 113 pedidos/s, 37% de um núcleo, p95 de 88 ms. O polling, o
+pulso e o "digitando" não renovam a sessão. A conversa direta é criada sob
+`GET_LOCK` do par, na mesma conexão da trava. A rotina `chat-retencao`
+(`jobs` do módulo, timer instalado desligado) cumpre o `retention_days` de
+cada canal e limpa anexo e texto das mensagens excluídas. Até a etapa das
+telas o módulo vem com `semTelas` (fora do topo, do menu, do Início e do
+tradutor); as dez tabelas entraram na lista de privilégios do Node por tabela
+e as duas chaves `chat.*` na visão de configurações.
 
 ---
 

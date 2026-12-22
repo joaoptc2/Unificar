@@ -1,0 +1,930 @@
+# Porte da Comunicação (chat) — etapa 10 da migração total (especificação)
+
+Este documento especifica o porte do módulo **Comunicação** (`modules/chat`)
+para o app novo: canais públicos, privados e diretos, mensagens, threads,
+menções, reações, fixados, favoritos, presença, "digitando", busca, anexos e
+a configuração na Administração central (CHAT1 e CHAT2 de
+[`migracao-total.md`](migracao-total.md), §3.8). Segue os princípios da §2
+do plano: mesmo banco, mesmo esquema e mesmos formatos até o fim do prazo de
+retorno; o PHP é a especificação nos testes diferenciais; os defeitos do PHP
+são corrigidos só no app novo, com teste e registro de divergência, exceto os
+que mudam regra de negócio.
+
+Os serviços do núcleo usados aqui são os da etapa 1
+([`porte-nucleo.md`](porte-nucleo.md)): `notificar()` para toda
+notificação, o serviço de arquivos (perfil `chat`, NC56) para o envio e o
+download, as tarefas agendadas (`dist/tarefas.js`, `GET_LOCK`,
+`cron.executor`) para a rotina de retenção, a auditoria do contexto
+autenticado e o tradutor de endereços antigos. O chat não envia e-mail.
+
+## Sumário
+
+- [1. Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+- [2. Requisitos](#2-requisitos)
+- [3. Superfície nova](#3-superfície-nova)
+- [4. Decisões do dono que tocam esta etapa](#4-decisões-do-dono-que-tocam-esta-etapa)
+- [5. Divergências deliberadas](#5-divergências-deliberadas)
+- [6. Defeitos do PHP achados](#6-defeitos-do-php-achados)
+- [7. Testes](#7-testes)
+- [8. Contratos Zod](#8-contratos-zod)
+- [9. Schema Drizzle](#9-schema-drizzle)
+- [10. Colunas lidas e gravadas](#10-colunas-lidas-e-gravadas)
+- [11. Pendências e encaixes](#11-pendências-e-encaixes)
+- [12. Estado no servidor (etapa API)](#12-estado-no-servidor-etapa-api)
+
+---
+
+## 1. Escopo e fontes lidas
+
+Lido linha a linha:
+
+| Arquivo                                                       | Linhas | O que tem                                                                   |
+| ------------------------------------------------------------- | -----: | --------------------------------------------------------------------------- |
+| `modules/chat/module.php`                                     |    146 | catálogo de permissões, presets, menu, abas da Administração                |
+| `modules/chat/index.php` e `admin_panel.php`                  |    136 | roteador, páginas descontinuadas, painel central                            |
+| `modules/chat/config/app.php`                                 |     48 | tetos do envio, intervalos do polling, paginação                            |
+| `modules/chat/app/controllers/ApiController.php`              |    838 | envio, polling, edição, exclusão, reações, fixados, thread, pulso, anexos   |
+| `modules/chat/app/controllers/ChannelController.php`          |    518 | criar, editar, configurar, arquivar, membros, entrar, sair, conversa direta |
+| `modules/chat/app/controllers/ChatController.php`             |    208 | tela principal, abrir canal, entrada automática nos gerais                  |
+| `modules/chat/app/controllers/SearchController.php`           |    102 | busca de mensagens, pessoas e canais                                        |
+| `modules/chat/app/controllers/AdminController.php`            |    226 | categorias, emojis, janela de exclusão                                      |
+| `modules/chat/app/models/{Channel,Message,User,Model}.php`    |    936 | consultas                                                                   |
+| `modules/chat/app/helpers/*.php`                              |    691 | saneamento, envio, auditoria, notificação, sessão, CSRF                     |
+| `assets/chat/chat.js`                                         |  1 276 | polling, pulso, presença, digitando, desenho do conteúdo                    |
+| `sql/modules/chat.sql` e `sql/migrations/005_chat.sql`        |    470 | esquema                                                                     |
+| `docs/roteiro-de-testes/chat.md`                              |      — | casos CHAT-01 a CHAT-20 dos testadores                                      |
+| `core/src/{Audit,Notifications,Settings}.php` (partes usadas) |      — | o que o módulo chama do núcleo                                              |
+
+Fora do escopo: as tabelas e telas descontinuadas (equipes, tarefas,
+reuniões, calendário, processos, enquetes, exportações, painel), que o PHP já
+não usa; `chat_bookmarks` e `chat_settings`, que nenhuma tela lê; as telas do
+app (etapa seguinte).
+
+---
+
+## 2. Requisitos
+
+Cada requisito tem a origem no PHP. "Gestão do canal" (G) é: ter a
+permissão indicada **ou** ser o criador do canal **ou** ter o papel `owner`
+ou `admin` no próprio canal (`ChannelController::canManageChannel`). "Gestão
+de membros" é a gestão com `channels.edit` mais, em canal que não é público,
+ser membro (`canManageMembers`). "Qualquer chave" é qualquer permissão do
+módulo (o acesso ao módulo que o `index.php` do portal exige).
+
+### A. Acesso, menu e regra geral
+
+- **CH1** Catálogo de permissões do `module.php` (gerado em
+  `@unificar/shared`): `chat.view|create|edit|delete|moderate`,
+  `settings.view|edit`, `channels.view|create|edit|delete`, `search.view`,
+  `categories.view|create|edit|delete`, `emojis.view|create|delete`; presets
+  `admin`, `manager`, `member`. Toda rota declara `perm` (nega por padrão).
+- **CH2** Menu (`module.php:96-118`): seção "Comunicação" com "Chat"
+  (`chat.view`, `bi-chat-dots`), "Canais" (`channels.view`, `bi-hash`) e
+  "Buscar mensagens" (`search.view`, `bi-search`); o núcleo acrescenta
+  "Configurações do módulo" a quem alcança alguma aba do painel
+  (`categories.view`, `emojis.view` ou `settings.view`).
+- **CH3** Regra geral (`ApiController:14-16`): nenhuma ação (ler, enviar,
+  editar, excluir, reagir, fixar, baixar anexo) em canal de que a pessoa não
+  participa, nem para quem tem `chat.moderate` — com três exceções: excluir
+  como moderador em canal **público**, ver os membros de canal público e
+  entrar em canal público.
+- **CH4** Rotas descontinuadas (`index.php:43-49`): `tasks`, `teams`,
+  `meetings`, `calendar`, `processes`, `polls`, `export` voltam ao chat com o
+  aviso "Função descontinuada: o módulo Comunicação agora é somente chat.";
+  `profile` vai ao perfil do núcleo; `login`/`auth` vão ao chat.
+
+### B. Canais
+
+- **CH5** Lista dos canais da pessoa (`Channel::userChannels`), uma
+  consulta: canais não arquivados de que participa, com papel, não lidas
+  (raízes não excluídas com id acima de `last_read_message_id`, de outra
+  pessoa ou de sistema), data da última mensagem, categoria, favorito e, nas
+  conversas diretas, o interlocutor (o menor id entre os outros membros) com
+  cargo e presença. Ordem: gerais primeiro, depois categorias com ordem (sem
+  categoria no fim), depois a última mensagem mais recente (sem mensagem no
+  fim), depois o nome. Antes, a pessoa entra em todo canal geral não
+  arquivado (`ensureGeneralMembership`, `INSERT IGNORE`).
+- **CH6** Explorar (`channels.view`, `publicChannelsFor`): canais públicos
+  não arquivados com categoria, contagem de membros e se a pessoa participa;
+  gerais primeiro, depois o nome.
+- **CH7** Criar canal (`channels.create`, `store`): nome obrigatório
+  ("O nome do canal é obrigatório."), cortado em 200 caracteres; descrição;
+  tipo `public` ou `private` (outro valor vira `public`); categoria; slug do
+  nome (`Sanitize::slug`, ou `canal`), com `-<time()>` se já existe; o
+  criador entra como `owner`; os membros escolhidos entram como `member`
+  (sem repetir, sem o criador); auditoria `create`/`channel` com
+  `{"old":null,"new":{"name","type"}}`.
+- **CH8** Editar (`channels.view` + G com `channels.edit`; nunca conversa
+  direta, "Canal não encontrado."): nome (vazio mantém o atual), descrição,
+  tópico (500) e categoria; auditoria `update`/`channel` com os valores
+  antigos e novos de nome, descrição, tópico e categoria.
+- **CH9** Configurações do canal (`channels.view` + G com `channels.edit`;
+  nunca conversa direta, "Sem permissão."): somente leitura, retenção em dias
+  (vazio ou 0 → nulo), modo lento de 0 a 3 600 s, máximo de fixadas de 1 a
+  200, threads ligadas; auditoria `update_channel_settings`; a tela mostra
+  "Arquivar" a quem tem G com `channels.delete` e o canal não é geral.
+- **CH10** Arquivar (qualquer chave + G com `channels.delete`): o canal geral
+  não ("O canal geral não pode ser arquivado."); `is_archived = 1`, mensagem
+  de sistema "Este canal foi arquivado por <nome>." e auditoria
+  `archive`/`channel`.
+- **CH11** Membros. Listar (`chat.view`; canal público ou membro): ativos,
+  por nome, com cargo, setor, papel no canal, presença e se a pessoa pode
+  gerir. Adicionar (qualquer chave + gestão de membros; nunca em conversa
+  direta, "Dados inválidos."): pessoa ativa ("Usuário não encontrado."), que
+  ainda não é membro (409 "Usuário já é membro deste canal."); mensagem de
+  sistema "<nome> entrou no canal.", notificação `channel` "<quem> adicionou
+  você ao canal #<canal>" e auditoria `add_member` com `{"user_id"}`.
+  Remover: membro (404 "Usuário não é membro deste canal."), mensagem de
+  sistema "<nome> saiu do canal." e auditoria `remove_member`.
+- **CH12** Entrar (`channels.view`): só canal público não arquivado ("Canal
+  não encontrado ou não é público."); se ainda não é membro, entra com a
+  mensagem de sistema "<nome> entrou no canal.". Abrir um canal público pelo
+  endereço (`action=channel&id=N`) faz entrar (`ChatController:79-88`).
+- **CH13** Sair (`chat.view`): nunca do canal geral ("Não é possível sair do
+  canal geral."); sendo membro, sai com a mensagem de sistema "<nome> saiu
+  do canal.".
+- **CH14** Conversa direta (`chat.view`, `direct`): com outra pessoa ativa
+  ("Usuário inválido.", "Usuário não encontrado."); acha a conversa direta
+  em que os dois são os únicos membros; senão cria (nome e slug
+  `dm-<menor>-<maior>`, com `-<time()>` se o slug existe) com os dois como
+  `member`.
+- **CH15** Favorito do canal (`chat.view`, membro): alterna e devolve o novo
+  estado.
+- **CH16** Marcar como lido (`chat.view`, membro): `last_read_message_id`
+  passa ao maior id não excluído do canal, sem nunca voltar (`GREATEST`).
+
+### C. Mensagens
+
+- **CH17** Enviar (`chat.create`, `sendMessage`), na ordem do PHP: canal
+  existe e não está arquivado (400 "Canal inválido."); membro (403 "Você não
+  é membro deste canal."); somente leitura, exceto para quem tem
+  `chat.moderate` (403 "Este canal está em modo somente leitura."); modo
+  lento, exceto moderador (429 "Modo lento: aguarde Ns para enviar outra
+  mensagem.", contado pelo relógio do banco); conteúdo saneado (aparado,
+  `\r\n` e `\r` viram `\n`) e cortado em 10 000 caracteres; sem texto e sem
+  anexo → 422 "Mensagem vazia."; resposta: pai do mesmo canal e não excluído
+  (422 "Mensagem pai inválida."), resposta a uma resposta vai para a raiz,
+  threads desligadas → 403 "Threads desativadas neste canal."; o anexo é
+  validado antes de gravar; tipo `file` quando só há anexo; `reply_count` do
+  pai + 1; o remetente já leu a própria mensagem; menções (CH25);
+  notificações (CH26); auditoria `send_message`/`message`.
+- **CH18** Polling (`chat.view`, membro, `getMessages`): as raízes novas
+  depois de `after_id` (até 200, por id) com autor, presença, anexos e
+  reações; a última vira lida; as alterações (edição, exclusão, fixação,
+  respostas, reações) das raízes já exibidas, com as reações delas; quem
+  está digitando no canal.
+- **CH19** Anteriores (`chat.view`, membro, `getOlderMessages`): as 50 raízes
+  antes de `before_id`, mais recentes primeiro na consulta e devolvidas em
+  ordem; `has_more` quando vieram 50.
+- **CH20** Editar (`chat.edit`): só o autor, mensagem não excluída e não de
+  sistema (403 "Sem permissão para editar."), ainda membro do canal (403);
+  conteúdo não vazio (422 "Dados inválidos."); `is_edited = 1`,
+  `edited_at = NOW()`; auditoria `edit_message`.
+- **CH21** Excluir (`deleteMessage`): moderador (`chat.moderate`) num canal
+  de que participa ou público, ou o autor membro com `chat.delete` (403 "Sem
+  permissão para excluir."); janela de exclusão de `settings`
+  `chat.delete_window_seconds` (padrão 60; vazio ou não numérico → 60; de 0
+  a 86 400; 0 = ninguém exclui), medida pelo relógio do banco
+  (`TIMESTAMPDIFF(SECOND, created_at, NOW()) <= janela`); o moderador só
+  passa da janela com `chat.moderator_bypass_delete_window = '1'`; fora da
+  janela, 403 com `code` `DELETE_WINDOW` e o texto "Só é possível excluir
+  mensagens até <1 minuto|5 minutos|2 horas|30 segundos> após o envio." ou
+  "A exclusão de mensagens está desabilitada neste portal."; exclusão lógica
+  (`deleted_at = NOW()`, `is_pinned = 0`) e `reply_count` do pai − 1, sem
+  ficar negativo; auditoria `delete_message`.
+- **CH22** Reações (`chat.view`): emoji de verdade (não vazio, até 12
+  caracteres, sem `<`, `>`, aspas, espaço ou letra e dígito ASCII) ou
+  personalizado `:nome:` (`[a-z0-9_]{1,48}`), senão 422 "Emoji inválido.";
+  mensagem não excluída de canal de que participa (404); alterna;
+  `reaction_count` recontado e `updated_at = NOW()`; devolve as reações
+  agrupadas por emoji (contagem, nomes e ids de quem reagiu).
+- **CH23** Fixar (`chat.moderate`, 403 "Sem permissão para fixar mensagens
+  (requer moderação do chat)."; membro): alterna; ao fixar, o limite
+  `max_pinned` do canal (0 = sem limite) → 422 "Limite de N mensagens
+  fixadas atingido neste canal."; `pinned_by`, `pinned_at`; auditoria
+  `pin_message`/`unpin_message`; devolve a contagem. A lista de fixadas
+  (`chat.view`, membro) vem por `pinned_at` decrescente, com quem fixou.
+- **CH24** Thread (`chat.view`, membro): a raiz não excluída (404) e as
+  respostas não excluídas em ordem de criação.
+- **CH25** Menções (`processMentions`): tokens `@` seguidos de letras,
+  números, `_`, `.` e `-`, sem letra ASCII, dígito, `_` ou `@` antes;
+  repetidos contam uma vez; ponto final do token ignorado. Coletivas:
+  `@canal`, `@channel`, `@todos` → todos os membros ativos; `@here`, `@aqui`
+  → os membros online; gravam `chat_mentions` com `user_id` nulo e tipo
+  `channel` ou `here`. Individuais: o nome sem espaços ou o login, comparados
+  pelo banco (sem diferença de maiúsculas e acentos); só membros do canal;
+  gravam `chat_mentions` tipo `user`. Ninguém é avisado duas vezes nem o
+  remetente; aviso `mention` com "<quem> mencionou você em #<canal>" (ou
+  "mencionou @<grupo> em ..."; "mensagem direta" no lugar do canal), trecho
+  de 120 caracteres e link `index.php?m=chat&page=chat&channel_id=N#msg-M`.
+- **CH26** Notificações (`notificar()`, módulo `chat`): conversa direta →
+  cada outro membro recebe `dm` "<quem> enviou uma mensagem" com o trecho de
+  100 caracteres (ou "Enviou um arquivo") e link do canal; resposta em
+  thread → o autor da raiz recebe `thread` "<quem> respondeu sua mensagem em #<canal>" com trecho de 100 e link `...#msg-<raiz>`; adicionado ao canal →
+  CH11. Links no formato antigo, traduzidos na hora de mostrar.
+- **CH27** Conteúdo desenhado pela tela (`chat.js:603-622`): texto puro com
+  quebras de linha, citação por "> ", links `http(s)` como link,
+  menções destacadas (a da própria pessoa à parte), `:nome:` como a imagem do
+  emoji personalizado. O servidor devolve o texto como foi gravado; a tela
+  nunca o injeta como HTML.
+
+### D. Anexos
+
+- **CH28** Envio (`Upload::handle`, perfil `chat` do núcleo, NC56): até
+  10 MB; MIME real na lista branca (imagens, PDF, Office, zip, texto) com a
+  extensão coerente; imagem decodificável; nome `bin2hex(random_bytes(16))`
+  com a extensão; pasta `uploads/chat/attachments`, token
+  `uploads/chat/attachments/<nome>`; nome original pelo `basename`, até 250
+  caracteres. Envio maior que o teto do pedido → 413.
+- **CH29** Download (`chat.view`, `downloadAttachment`): anexo de mensagem
+  não excluída (404 "Anexo não encontrado."), de canal de que participa
+  (403); token dentro de `uploads/chat/` (400 "Anexo inválido."); arquivo
+  presente (404 "Arquivo indisponível."); tipo gravado se está na lista
+  branca, senão `application/octet-stream`; imagem `inline`, o resto
+  `attachment`; `nosniff` e CSP restritiva. A pasta
+  `uploads/chat/attachments` continua negada no Nginx: o download só passa
+  pela API.
+
+### E. Presença, digitando e pulso
+
+- **CH30** Status (`chat.view`, `userStatus`): `online`, `away`, `dnd` ou
+  `offline` (422 "Status inválido."); gravado em `chat_presence` (`status`,
+  `last_seen_at`).
+- **CH31** "Visto por último" (`User::updateLastSeen`): `last_seen_at`
+  gravado no máximo uma vez por minuto por pessoa, em todo pedido do chat.
+- **CH32** Pulso (`chat.view`, `heartbeat`): não lidas por canal (as mesmas
+  de CH5) e a presença dos interlocutores das conversas diretas.
+- **CH33** Digitando (`chat.view`, `typing`): marca por canal e pessoa,
+  válida por 5 s; membro (não membro recebe sucesso sem efeito); o polling
+  devolve quem está digitando, sem a própria pessoa.
+- **CH34** Intervalos (cliente): polling a cada 2 s com a aba visível e 8 s
+  em segundo plano; pulso a cada 30 s; status `away` ao esconder a aba (salvo
+  "Não perturbe") e `offline` ao sair da página.
+
+### F. Busca
+
+- **CH35** Busca (`search.view`): mensagens não excluídas e não de sistema
+  dos canais de que a pessoa participa (inclusive respostas e canais
+  arquivados), com `LIKE` escapado, mais recentes primeiro (50 na página, 10
+  na busca rápida); pessoas ativas por nome ou e-mail (20, por nome; a busca
+  rápida tira a própria pessoa); canais públicos não arquivados cujo nome ou
+  descrição contém o texto. Termo cortado em 200 caracteres; a busca rápida
+  exige 2.
+- **CH36** Pessoas para menção, conversa direta e convite (`chat.view`,
+  `searchUsers`): termo até 100 caracteres, até 20 pessoas ativas.
+- **CH37** Emojis personalizados do seletor (`chat.view`): nome e endereço da
+  imagem, por nome.
+
+### G. Configuração na Administração central (CHAT2)
+
+- **CH38** Categorias. Listar (`categories.view`): por ordem e nome, com os
+  canais não diretos e não arquivados. Salvar (`categories.create` ou, com
+  id, `categories.edit`): nome obrigatório ("O nome da categoria é
+  obrigatório.", 200), ordem ≥ 0, id inexistente → "Categoria não
+  encontrada."; os canais escolhidos substituem a seleção anterior (só os
+  não diretos); auditoria `create_category`/`update_category` com nome,
+  ordem e canais. Excluir (`categories.delete`): os canais ficam sem
+  categoria, a categoria sai, auditoria `delete_category`.
+- **CH39** Emojis. Listar (`emojis.view`) por nome, com quem criou.
+  Adicionar (`emojis.create`): nome sem `:` nem espaço nas pontas, em
+  minúsculas, o que não é `[a-z0-9_]` vira `_`, até 50, sem `_` nas pontas
+  (vazio → "Informe o nome do emoji (letras minúsculas, números e "_")."),
+  repetido → "Já existe um emoji com o nome :<nome>:."; imagem JPEG, PNG,
+  GIF ou WebP decodificável em `uploads/chat/emojis`; auditoria
+  `create_emoji`. Excluir (`emojis.delete`): apaga o arquivo e a linha,
+  auditoria `delete_emoji` com o nome. Emojis migrados do sistema antigo
+  moram em `uploads/chat/avatars`.
+- **CH40** Mensagens (`settings.view`, `settings.edit`): janela de exclusão
+  de 0 a 86 400 s (padrão 60) e a exceção do moderador, em `settings`;
+  auditoria `chat_settings_saved` com os dois valores.
+
+### H. Rotinas, LGPD, endereços antigos e virada
+
+- **CH41** Retenção por canal (§10, item 20; decisão D1): o
+  `retention_days` que a tela mostra passa a ser cumprido por uma rotina
+  diária do agendador do núcleo.
+- **CH42** Auditoria sem conteúdo de mensagem (§10, item 20): nem no envio,
+  nem na edição, nem na exclusão.
+- **CH43** Anexos das mensagens excluídas apagados (§10, item 20).
+- **CH44** Imagens externas embutidas não carregam (decisão D3).
+- **CH45** Endereços antigos do módulo no tradutor do núcleo, sempre para
+  dentro do domínio (§4.7 do plano).
+- **CH46** Abas abertas com o `chat.js` antigo no dia da virada são forçadas a
+  recarregar.
+- **CH47** Tempo real por polling HTTP com os mesmos intervalos, medido sob
+  carga com o processo único do Node (decisão D2).
+- **CH48** Módulo desativado em Administração > Módulos → 404 em todas as
+  rotas (o núcleo, `exigirModuloAtivo`).
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API autenticada — `{BASE_PATH}/api/chat/...`
+
+Todas no contexto autenticado (sessão, CSRF nos métodos que gravam, módulo
+ativo), com `config.perm` declarado. "G" e "gestão de membros" como na §2;
+"qualquer chave" é a lista de todas as chaves do módulo.
+
+| Método e caminho                        | Permissão                        | Requisito                 |
+| --------------------------------------- | -------------------------------- | ------------------------- |
+| `GET /canais`                           | `chat.view`                      | CH5                       |
+| `GET /canais/explorar`                  | `channels.view`                  | CH6                       |
+| `POST /canais`                          | `channels.create`                | CH7                       |
+| `GET /canais/:id`                       | `chat.view`                      | abrir o canal (CH5, CH18) |
+| `PUT /canais/:id`                       | `channels.view` + G              | CH8                       |
+| `GET /canais/:id/configuracoes`         | `channels.view` + G              | CH9                       |
+| `PUT /canais/:id/configuracoes`         | `channels.view` + G              | CH9                       |
+| `POST /canais/:id/arquivar`             | qualquer chave + G               | CH10                      |
+| `GET /canais/:id/membros`               | `chat.view`                      | CH11                      |
+| `POST /canais/:id/membros`              | qualquer chave + gestão          | CH11                      |
+| `DELETE /canais/:id/membros/:usuarioId` | qualquer chave + gestão          | CH11                      |
+| `POST /canais/:id/entrar`               | `channels.view`                  | CH12                      |
+| `POST /canais/:id/sair`                 | `chat.view`                      | CH13                      |
+| `POST /canais/:id/favorito`             | `chat.view`                      | CH15                      |
+| `POST /canais/:id/lido`                 | `chat.view`                      | CH16                      |
+| `POST /diretas`                         | `chat.view`                      | CH14                      |
+| `GET /canais/:id/mensagens`             | `chat.view`                      | CH18 (polling)            |
+| `GET /canais/:id/mensagens/anteriores`  | `chat.view`                      | CH19                      |
+| `POST /canais/:id/mensagens`            | `chat.create`                    | CH17 (JSON, sem anexo)    |
+| `POST /canais/:id/mensagens/anexo`      | `chat.create`                    | CH17, CH28 (multipart)    |
+| `PUT /mensagens/:id`                    | `chat.edit`                      | CH20                      |
+| `DELETE /mensagens/:id`                 | `chat.delete` ou `chat.moderate` | CH21                      |
+| `POST /mensagens/:id/reacoes`           | `chat.view`                      | CH22                      |
+| `POST /mensagens/:id/fixar`             | `chat.moderate`                  | CH23                      |
+| `GET /canais/:id/fixadas`               | `chat.view`                      | CH23                      |
+| `GET /mensagens/:id/thread`             | `chat.view`                      | CH24                      |
+| `GET /anexos/:id`                       | `chat.view`                      | CH29                      |
+| `GET /pulso`                            | `chat.view`                      | CH32                      |
+| `GET /status`, `PUT /status`            | `chat.view`                      | CH30                      |
+| `POST /canais/:id/digitando`            | `chat.view`                      | CH33                      |
+| `GET /busca`                            | `search.view`                    | CH35                      |
+| `GET /usuarios`                         | `chat.view`                      | CH36                      |
+| `GET /emojis`                           | `chat.view`                      | CH37                      |
+| `GET /configuracao/categorias`          | `categories.view`                | CH38                      |
+| `POST /configuracao/categorias`         | `categories.create`              | CH38                      |
+| `PUT /configuracao/categorias/:id`      | `categories.edit`                | CH38                      |
+| `DELETE /configuracao/categorias/:id`   | `categories.delete`              | CH38                      |
+| `GET /configuracao/emojis`              | `emojis.view`                    | CH39                      |
+| `POST /configuracao/emojis`             | `emojis.create`                  | CH39 (multipart)          |
+| `DELETE /configuracao/emojis/:id`       | `emojis.delete`                  | CH39                      |
+| `GET /configuracao/mensagens`           | `settings.view`                  | CH40                      |
+| `PUT /configuracao/mensagens`           | `settings.edit`                  | CH40                      |
+
+O polling (`GET /canais/:id/mensagens`), o pulso e o "digitando" leem a
+sessão sem renovar o prazo de inatividade (`naoRenovaSessao`, como o sino,
+XN3): uma aba esquecida aberta no chat não mantém a sessão viva (XC10).
+
+### 3.2 Rotas da web (planejadas para a etapa das telas)
+
+`/chat` (o primeiro canal da lista), `/chat/canal/:id` (abrir; canal
+público de que não participa → a tela chama `POST /canais/:id/entrar`, como
+o PHP), `/chat/canais` (explorar), `/chat/canais/novo`,
+`/chat/canal/:id/editar`, `/chat/canal/:id/configuracoes`,
+`/chat/direta/:usuarioId` (a tela chama `POST /diretas` e abre o canal),
+`/chat/busca?q=`, `/admin/chat` com as abas `categorias`, `emojis` e
+`mensagens`. O tradutor (§3.5) e o menu já apontam para elas.
+
+### 3.3 Serviços do módulo
+
+`apps/api/src/modulos/chat/`:
+
+- `modulo.ts` — `defineModule` com menu, rotas, `jobs` e
+  `enderecosAntigos`.
+- `regras.ts` — funções puras portadas do PHP: saneamento
+  (`Sanitize::string`, `mb_substr`), slug, validação do emoji da reação,
+  extração dos tokens de menção, menções coletivas, normalização do nome do
+  emoji, janela em texto, título de notificação cortado.
+- `consultas.ts` — as consultas de `Channel`, `Message` e `User`, com só as
+  colunas que a tela mostra.
+- `canais.ts`, `mensagens.ts` — as gravações (canais, membros, conversa
+  direta, envio, edição, exclusão, reações, fixados, menções, notificações),
+  cada gravação de várias linhas numa transação.
+- `presenca.ts` — presença, status e "digitando" no Redis (§3.4) e
+  `chat_presence` no formato do PHP.
+- `anexos.ts` — envio e download pelo serviço de arquivos do núcleo
+  (perfil `chat`), e a remoção dos arquivos.
+- `retencao.ts` — a rotina `chat-retencao` (§3.6).
+- `enderecosAntigos.ts` — o mapa do tradutor e o reconhecimento dos pedidos
+  do `chat.js` antigo (§3.5).
+- `rotas.ts`, `rotasConfiguracao.ts` — as rotas da §3.1.
+
+### 3.4 Redis
+
+Chaves sob o `REDIS_PREFIX` da configuração (nos testes, um prefixo
+aleatório por execução):
+
+| Chave                    | Valor                                            | Validade                                 |
+| ------------------------ | ------------------------------------------------ | ---------------------------------------- |
+| `chat:vivo:<pessoa>`     | `1` — a pessoa tem o chat aberto                 | 90 s, renovada pelo polling e pelo pulso |
+| `chat:status:<pessoa>`   | status escolhido (`online`, `away`, `dnd`)       | 30 dias                                  |
+| `chat:visto:<pessoa>`    | trava de um minuto do `last_seen_at`             | 60 s (`SET NX`)                          |
+| `chat:digitando:<canal>` | conjunto ordenado: pessoa → fim da validade (ms) | 6 s por pessoa; a chave, 10 s            |
+
+Presença efetiva: sem `chat:vivo` → `offline`; com ela, o status escolhido
+(padrão `online`). Escolher `offline` apaga `chat:vivo`. Nenhum nome é
+guardado no Redis: o nome de quem digita vem do banco na hora. `@here` usa
+a presença efetiva.
+
+### 3.5 Endereços antigos e o `chat.js` antigo
+
+Mapa do tradutor (`index.php?m=chat&...` e
+`index.php?m=admin&a=module&slug=chat&tab=...`), com `page` e `action` lidos
+como o roteador do PHP (aparados, só `[a-zA-Z0-9_-]`, sem trocar caixa):
+
+| Endereço antigo                                             | Destino                        |
+| ----------------------------------------------------------- | ------------------------------ |
+| sem `page`, `page=chat` (`channel_id=N`)                    | `/chat` (`/chat/canal/N`)      |
+| `page=chat&action=channel&id=N`                             | `/chat/canal/N`                |
+| `page=channels` (`browse`, `index`)                         | `/chat/canais`                 |
+| `page=channels&action=create`                               | `/chat/canais/novo`            |
+| `page=channels&action=edit&id=N`                            | `/chat/canal/N/editar`         |
+| `page=channels&action=settings&id=N`                        | `/chat/canal/N/configuracoes`  |
+| `page=channels&action=direct&user_id=N`                     | `/chat/direta/N`               |
+| `page=search` (`query=X`)                                   | `/chat/busca` (`?q=X`)         |
+| `page=admin` (`action=categories                            | emojis                         | settings`) | `/admin/chat` (`/admin/chat/<aba>`) |
+| `page=login`, `page=auth`, páginas descontinuadas           | `/chat` (não exato)            |
+| `m=admin&a=module&slug=chat&tab=<aba>`                      | `/admin/chat/<aba>`            |
+| `page=api`, `page=search&action=api`, membros (JSON), resto | nenhum (a tela fica onde está) |
+
+O fragmento `#msg-N` dos links gravados é descartado pelo `destinoDoLink`
+do núcleo (§11, pendência P1).
+
+**JS antigo no dia da virada (CH46).** O `chat.js` chama
+`index.php?m=chat&page=api&action=...` (e `page=channels` para membros e
+convites) com `X-Requested-With: XMLHttpRequest` e, numa resposta 401,
+navega para `index.php?m=auth&a=login`. A função
+`pedidoDoChatJsAntigo(query, cabecalhos)` reconhece esses pedidos; a rota
+pública que atende `/index.php` no dia da virada (etapa 11) responde a eles
+401 com `{"success":false,"error":"O chat foi atualizado. A página será recarregada."}`:
+a aba antiga sai da tela velha e cai na entrada do app.
+
+### 3.6 Rotina de retenção
+
+`node dist/tarefas.js chat-retencao` (agenda proposta `*-*-* 03:40`,
+diária), registrada pelo `jobs` do `defineModule`, com o executor único, a
+trava `GET_LOCK('unificar:tarefa:chat-retencao')` e o registro de execução
+do núcleo. Em cada canal com `retention_days` > 0 (arquivado ou não), com o
+limite `NOW() - INTERVAL retention_days DAY`:
+
+1. apaga as respostas criadas antes do limite (o `reply_count` da raiz
+   desconta as que não estavam excluídas);
+2. apaga as raízes criadas antes do limite que não têm mais respostas (a
+   thread sai inteira quando a última resposta passa do limite: D1);
+3. as reações, os anexos e as menções saem pela chave estrangeira; os
+   arquivos dos anexos são apagados do disco depois da transação.
+
+Depois, em todo o banco, as mensagens já excluídas (pelo app ou pelo PHP)
+perdem os anexos (arquivo e linha) e o texto (D4). Lotes de 500 mensagens
+por transação. `--simular` só conta. Registro e journal só com contagens:
+`canais`, `respostas`, `raizes`, `anexos`, `excluidasLimpas`.
+
+---
+
+## 4. Decisões do dono que tocam esta etapa
+
+Cada uma segue o padrão indicado, é **padrão a confirmar pelo dono** e
+está num lugar só do código, para trocar sem reescrever.
+
+- **D1 — Retenção do chat (§10, item 20).** Rotina diária `chat-retencao`
+  (§3.6) cumpre o `retention_days` de cada canal. A unidade é a mensagem; a
+  raiz de uma thread fica até a última resposta passar do limite (assim
+  nenhuma resposta dentro do prazo some com a raiz). Constantes em
+  `retencao.ts` (`LOTE`, agenda).
+- **D2 — Tempo real.** Polling HTTP com os intervalos do PHP (2 s visível,
+  8 s em segundo plano, pulso de 30 s), medido sob carga com o processo
+  único do Node (§12). SSE só se a medição mostrar que não aguenta, como
+  proposta ao dono.
+- **D3 — Imagens externas embutidas (LGPD).** O PHP embute
+  `<img src="https://...">` para todo link que termina em extensão de
+  imagem, o que avisa o servidor de fora (com o IP) de cada pessoa que lê.
+  No app, todo link externo é só link. Requisito da tela; o servidor nunca
+  devolve HTML.
+- **D4 — Texto da mensagem excluída.** A exclusão continua lógica
+  (`deleted_at`, o formato que o PHP de retorno lê), e o app apaga na hora o
+  anexo (arquivo e linha, §10 item 20) e o texto (`content = ''`). A rotina
+  diária faz o mesmo com as excluídas antes da virada. Constante
+  `APAGAR_TEXTO_DA_EXCLUIDA` em `mensagens.ts`; com `false`, o texto fica
+  como no PHP.
+- **D5 — Teto do emoji personalizado.** A imagem é pública e o PHP aceita
+  10 MB. Teto proposto: 256 KiB (`BYTES_MAX_EMOJI` em
+  `rotasConfiguracao.ts`), só JPEG, PNG, GIF e WebP decodificáveis.
+- **D6 — Auditoria sem conteúdo (§10, item 20).** `send_message`,
+  `edit_message` e `delete_message` continuam uma linha por ação, com a
+  entidade `message` e o id, e sem `details` (o PHP gravava o texto antigo
+  e o novo na edição).
+- **D7 — E-mail fora das respostas.** O PHP devolve o e-mail de cada membro e
+  de cada pessoa da pesquisa, e a tela o mostra quando a pessoa não tem
+  cargo. No app vão cargo e setor; o e-mail continua servindo à pesquisa,
+  mas não sai do servidor.
+
+---
+
+## 5. Divergências deliberadas
+
+Correções de defeitos do PHP (§6) e mudanças de forma que o app novo faz.
+Cada uma tem teste; os diferenciais registram a divergência.
+
+- **XC1 — Menção por nome não avisa a pessoa errada (PDC1).** Os
+  candidatos são só os membros do canal; o login exato vence; sem login,
+  o nome sem espaços só vale se for de **um** membro — nome de dois membros
+  não avisa ninguém. A tela pode mandar, com a mensagem, os ids escolhidos
+  no autocompletar (`mencoes`): cada id vale se é membro e se o texto tem o
+  token do nome dele.
+- **XC2 — Conversa direta nunca duplica (PDC3).** Procura e criação sob
+  `GET_LOCK('unificar:chat:direta:<menor>-<maior>')`, com nova procura
+  depois da trava, numa transação.
+- **XC3 — Conversa direta não se arquiva nem se deixa (PDC2, PDC4).**
+  Arquivar e sair recusam conversa direta (422).
+- **XC4 — Auditoria sem conteúdo (D6).**
+- **XC5 — Exclusão apaga o anexo e o texto (D4, PDC5).**
+- **XC6 — Sincronização sem janela de 20 s (PDC6).** O polling recebe o
+  cursor `desde` (o relógio do banco devolvido no polling anterior) e
+  devolve as raízes com `updated_at >= desde`; cursor ausente, mais velho
+  que 24 h ou mais de 200 alterações → `recarregar: true` (a tela recarrega
+  o canal).
+- **XC7 — Título de notificação cortado em 190 caracteres (PDC7).** O
+  `notificar()` do núcleo recusa título maior; o chat corta antes (os nomes
+  de canal vão até 200).
+- **XC8 — Presença e "digitando" no Redis (PDC9, PDC10, PDC12).** Online é
+  ter feito polling ou pulso nos últimos 90 s (sem pulso, offline, mesmo que
+  a aba tenha morrido sem avisar); o status escolhido fica guardado (o "Não
+  perturbe" sobrevive ao recarregar: a tela lê `GET /status` em vez de
+  gravar `online`); "digitando" vale 6 s e a tela o renova a cada 3 s
+  enquanto há texto. `chat_presence` continua gravada como no PHP (status ao
+  escolher, `last_seen_at` a cada minuto), para o PHP de retorno.
+- **XC9 — Pulso sem o contador do sino (PDC11).** O sino é do núcleo, com o
+  feed dele; o pulso devolve só não lidas e presença.
+- **XC10 — Polling, pulso e "digitando" não renovam a sessão** (§3.1).
+- **XC11 — Status ao sair da página.** O `sendBeacon` não manda cabeçalho, e
+  o CSRF do app é o cabeçalho `X-CSRF-TOKEN`: a tela usa `fetch` com
+  `keepalive`.
+- **XC12 — Imagens externas como link (D3, PDC15).**
+- **XC13 — Sem e-mail nas respostas (D7).**
+- **XC14 — Slug sem erro de banco (PDC13).** A base do slug é cortada para
+  caber em 200 com o sufixo, e uma colisão (dois canais com o mesmo nome no
+  mesmo segundo) sorteia outro sufixo em vez de 500.
+- **XC15 — Tetos explícitos.** Descrição do canal acima de 65 535 bytes (o
+  `TEXT`) → 422 "A descrição do canal é longa demais."; nome de categoria e
+  de canal, tópico e conteúdo cortados como no PHP; anexo acima de 10 MB →
+  "Arquivo muito grande (máximo 10 MB)."; pedido acima do teto → 413; corpo
+  JSON acima de 1 MiB → 413 do Fastify.
+- **XC16 — Categoria inexistente vira nula (PDC14)** na criação, na edição e
+  no salvar da categoria.
+- **XC17 — Membros iniciais só ativos.** O `store` do PHP aceita qualquer id
+  (o `INSERT IGNORE` só pula o inexistente); o app só adiciona pessoas
+  ativas, como o `addMember`.
+- **XC18 — Menção dentro de conversa direta não duplica o aviso.** O PHP
+  manda o aviso `mention` e o `dm` à mesma pessoa; o app grava a menção e
+  manda só o `dm`.
+- **XC19 — Reação em corrida sem 500 (PDC18).** Alternância por
+  `DELETE` e, se nada saiu, `INSERT IGNORE`, numa transação.
+- **XC20 — Teto do emoji (D5).**
+- **XC21 — Transação nas gravações de várias linhas.** Envio (mensagem,
+  anexo, `reply_count`, leitura, menções e notificações), criação de canal
+  com membros, conversa direta, arquivar (canal e mensagem de sistema),
+  adicionar e remover membro, salvar categoria, retenção.
+- **XC22 — Conversa direta só por POST (PDC17).** O `GET
+...action=direct&user_id=N` do PHP cria o canal sem CSRF; no app o
+  endereço antigo leva à tela, que faz o POST.
+- **XC23 — Retenção cumprida (D1, PDC8).**
+- **XC24 — Download do anexo pelo serviço do núcleo.** Cabeçalhos do núcleo
+  (CSP `default-src 'none'; sandbox`, `nosniff`, nome seguro RFC 6266); o
+  tipo enviado é o gravado, se está na lista branca do chat.
+
+## 6. Defeitos do PHP achados
+
+Nenhum deles é urgente de segurança ou de perda de dado em produção além do
+que a §10, item 20, já trata (retenção, anexos de excluídas, auditoria com
+texto). Corrigidos só no app (§5). Reproduções feitas com o PHP 8.4 num banco
+fictício.
+
+- **PDC1 — Menção a homônimo.** `ApiController:816-823` escolhe uma pessoa
+  qualquer entre os homônimos (`LIMIT 1` sem ordem). Se a escolhida não é
+  membro do canal, ninguém é avisado. Reprodução: duas pessoas com o mesmo
+  nome, só a segunda no canal; `@Nome.Sobrenome` → nenhuma linha em
+  `chat_mentions`, nenhuma notificação.
+- **PDC2 — Conversa direta arquivada pelo criador.** O `archive`
+  (`ChannelController:161-188`) aceita conversa direta, e o criador passa na
+  gestão; depois disso as duas pessoas não conseguem mais conversar (a
+  procura acha a arquivada e o envio recusa). Reprodução: POST
+  `page=channels&action=archive` com o id da conversa direta.
+- **PDC3 — Conversa direta duplicada em corrida.** Procura e criação sem
+  trava (`ChannelController:399-414`). Reprodução: 15 rodadas de dois
+  pedidos simultâneos para o mesmo par → duas conversas em 4 rodadas e
+  erro 500 (slug repetido) em outras 4.
+- **PDC4 — Sair de conversa direta pelo endereço.** O `leave`
+  (`ChannelController:332-358`) aceita conversa direta; a conversa fica com
+  um membro só e a próxima procura cria outra.
+- **PDC5 — Texto na auditoria e na exclusão.** A edição grava o texto
+  antigo e o novo em `audit_log.details` (`ApiController:254`); a exclusão
+  mantém o texto e o anexo no disco (`Message:417-426`).
+- **PDC6 — Sincronização perde alterações.** `Message::changedSince` olha só
+  os últimos 20 s; uma aba que fica mais que isso sem polling (computador
+  suspenso, rede caída) não fica sabendo de edições e exclusões.
+  Reprodução: editar uma mensagem e fazer o polling seguinte 22 s depois.
+- **PDC7 — Título longo derruba o aviso.** Canal com nome de 180
+  caracteres: o título "X respondeu sua mensagem em #..." passa de 190, o
+  banco em modo estrito recusa a notificação e o envio responde 500 com a
+  resposta já gravada; a tela diz que falhou e oferece reenviar, que
+  duplica a mensagem.
+- **PDC8 — Retenção nunca cumprida.** A tela de configurações do canal
+  oferece "retenção em dias" e nada apaga.
+- **PDC9 — Presença presa em "online".** O status só muda pelo cliente;
+  aba fechada sem o `pagehide` (queda, celular) deixa a pessoa online para
+  sempre, e o `@here` a avisa.
+- **PDC10 — "Não perturbe" perdido ao recarregar.** O `initPresence` grava
+  `online` a cada carga da tela.
+- **PDC11 — Pulso troca o contador do sino.** O `heartbeat` devolve as não
+  lidas só do chat, e o `chat.js` as escreve no contador do sino do portal.
+- **PDC12 — "Digitando" some em 5 s com a pessoa digitando.** O cliente
+  manda `typing=1` uma vez e o arquivo vence em 5 s.
+- **PDC13 — Slug duplicado ou longo.** Dois canais com o mesmo nome no
+  mesmo segundo repetem o slug (500); nome de 200 caracteres com o sufixo
+  passa dos 200 do slug (500 em modo estrito).
+- **PDC14 — Categoria inexistente gravada.** `category_id` sem chave
+  estrangeira aceita qualquer número.
+- **PDC15 — Imagens externas embutidas** (`chat.js:610-613`).
+- **PDC16 — Roteiro CHAT-14.** O roteiro diz que abrir `channel_id=N` de um
+  canal público faz entrar; isso só vale para `action=channel&id=N`.
+- **PDC17 — Conversa direta criada por GET** (`direct` aceita GET sem CSRF).
+- **PDC18 — Reação em corrida.** Dois cliques simultâneos: o segundo
+  `INSERT` bate na chave única e responde 500.
+
+Mantidos como no PHP por serem regra de negócio (para o dono, se quiser
+mudar): qualquer membro pode usar `@todos` num canal de qualquer tamanho; a
+janela de exclusão vale também para o moderador (salvo a exceção); as
+mensagens de sistema levam o nome de quem entrou, saiu ou arquivou; as
+mensagens de sistema contam como não lidas.
+
+---
+
+## 7. Testes
+
+### 7.1 Diferenciais contra o PHP (`apps/api/test/diferencial/chat-*.test.ts`)
+
+- **Regras** (`chat-regras.test.ts`, harness `php/chat.php`): saneamento e
+  corte, slug, validação do emoji da reação, tokens de menção, nome do
+  emoji, janela em texto — com um corpus de casos de borda e um gerador com
+  semente fixa, contra as funções de verdade do PHP (`Sanitize`, os métodos
+  privados do `ApiController` e do `AdminController` por reflexão).
+- **Fluxos** (`chat-fluxos.test.ts`): o PHP de verdade (`php -S` em
+  127.0.0.1:9102) numa cópia do banco e o app noutra cópia do mesmo estado
+  recebem o mesmo gesto da pessoa, passo a passo (criar canal, entrar, sair,
+  membros, enviar, responder, mencionar, editar, excluir na janela e fora
+  dela, reagir, fixar, favoritar, marcar lido, conversa direta, categorias,
+  janela de exclusão); depois de cada passo as linhas de `chat_*`,
+  `notifications` e `audit_log` das duas cópias são comparadas linha a linha
+  (os ids coincidem: mesmo estado, mesma ordem), com as divergências da §5
+  aplicadas e conferidas.
+- **Leituras nos dois sentidos**: o que o app grava aparece nas consultas do
+  PHP (lista de canais, não lidas, mensagens, busca) e o que o PHP grava
+  aparece nas do app, nas mesmas cópias.
+- **Rotina**: o PHP não tem rotina de retenção; o diferencial confere que,
+  depois da `chat-retencao`, as leituras do PHP (canal, thread, busca, não
+  lidas) continuam coerentes e que nada fora do prazo sobrou.
+
+### 7.2 Integração (`apps/api/test/integracao/chat-*.test.ts`)
+
+- Matriz de permissões de cada rota: sem sessão (401), sem a chave (403),
+  com a chave e sem a regra do canal (403/404), com tudo (2xx); CSRF ausente
+  ou errado (403) em todo método que grava; módulo desativado (404).
+- Tetos: conteúdo cortado em 10 000, descrição grande (422), anexo acima de
+  10 MB, pedido acima do teto (413), emoji acima de 256 KiB, termo de busca
+  cortado.
+- Conversa direta em corrida: 20 pedidos simultâneos → uma conversa.
+- Menção a homônimo, menção explícita por id e menção coletiva com presença
+  do Redis.
+- Presença, status e "digitando" no Redis com validade (prefixo próprio do
+  teste, apagado no fim).
+- Anexo entregue só a membros; anexo e texto apagados na exclusão.
+- LGPD: nenhum texto de mensagem, nome ou e-mail no log do Fastify nem no
+  registro e no journal da rotina; auditoria sem `details` nas mensagens.
+- Tradutor: todo endereço antigo do módulo vai para `/app/...` e nunca para
+  fora do domínio (corpus e sorteio); `pedidoDoChatJsAntigo`.
+- Rotina `chat-retencao` pelo comando (`tsx src/tarefas.ts`), com executor
+  `node` e com `php`, e com a trava ocupada.
+
+### 7.3 Medição
+
+`test/integracao/chat-medicoes.test.ts` (pulado no `pnpm test`, ligado com
+`MEDIR_CHAT=1`): o build da API como processo único, N pessoas fictícias
+fazendo polling a 2 s e 8 s, pulso a 30 s e envios; tempos (p50, p95, p99),
+erros, CPU e memória do processo. Resultado na §12.
+
+---
+
+## 8. Contratos Zod
+
+`packages/shared/src/chat/` (exportado como o namespace `Chat` de
+`@unificar/shared`): `mensagens.ts` (os textos do PHP e os novos),
+`contratos.ts` (entradas e respostas das rotas da §3.1). O servidor devolve
+camelCase, datas no formato do banco (`AAAA-MM-DD hh:mm:ss`, -03:00) e
+nunca HTML.
+
+## 9. Schema Drizzle
+
+`packages/db/src/schema/chat.ts`: `chat_presence`, `chat_channel_categories`,
+`chat_channels`, `chat_channel_members`, `chat_messages`,
+`chat_message_reactions`, `chat_message_attachments`, `chat_mentions`,
+`chat_custom_emojis`, `chat_channel_favorites` — escritas à mão e conferidas
+contra o `information_schema` (colunas, tipos, nulidade, padrões, índices e
+chaves estrangeiras) por `packages/db/test/schema-confere.test.ts`. Nenhuma
+tabela nova: o chat não precisa de tabela só do Node (presença e
+"digitando" vão para o Redis).
+
+## 10. Colunas lidas e gravadas
+
+Para o levantamento único de privilégios (etapa 11). Nesta etapa as dez
+tabelas entraram em `deploy/vps/mariadb/webapp-privilegios.txt` por TABELA,
+com só as operações de cada uma (o recorte por coluna, como o dos
+Documentos, fica para o levantamento), e as duas chaves `chat.*` entraram na
+visão `unificar_webapp_configuracoes` (`webapp-visoes.sql`); com esses
+GRANT, o fluxo inteiro do chat roda em `usuario-do-banco.test.ts` (§12.4).
+
+| Tabela                     | Lê                                                                                                                                   | Grava                                                                                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat_channels`            | todas menos `metadata` (não há)                                                                                                      | INSERT (`name`, `slug`, `description`, `type`, `created_by`, `is_archived`, `category_id`); UPDATE de `name`, `description`, `topic`, `category_id`, `is_archived`, `is_readonly`, `retention_days`, `slow_mode_seconds`, `max_pinned`, `allow_threads` |
+| `chat_channel_members`     | `channel_id`, `user_id`, `role`, `last_read_message_id`, `joined_at`                                                                 | INSERT IGNORE, DELETE, UPDATE `last_read_message_id`                                                                                                                                                                                                    |
+| `chat_messages`            | todas menos `metadata`                                                                                                               | INSERT; UPDATE `content`, `is_edited`, `edited_at`, `is_pinned`, `pinned_by`, `pinned_at`, `reply_count`, `reaction_count`, `updated_at`, `deleted_at`; DELETE (retenção)                                                                               |
+| `chat_message_reactions`   | `message_id`, `user_id`, `emoji`, `id`                                                                                               | INSERT IGNORE, DELETE                                                                                                                                                                                                                                   |
+| `chat_message_attachments` | todas                                                                                                                                | INSERT, DELETE                                                                                                                                                                                                                                          |
+| `chat_mentions`            | —                                                                                                                                    | INSERT                                                                                                                                                                                                                                                  |
+| `chat_channel_categories`  | `id`, `name`, `order_num`                                                                                                            | INSERT (`name`, `order_num`, `created_by`, `created_at`), UPDATE, DELETE                                                                                                                                                                                |
+| `chat_custom_emojis`       | `id`, `name`, `image_path`, `created_by`, `created_at`                                                                               | INSERT, DELETE                                                                                                                                                                                                                                          |
+| `chat_channel_favorites`   | `id`, `channel_id`, `user_id`                                                                                                        | INSERT IGNORE, DELETE                                                                                                                                                                                                                                   |
+| `chat_presence`            | `user_id`, `status`                                                                                                                  | INSERT ... ON DUPLICATE KEY UPDATE `status`, `last_seen_at`                                                                                                                                                                                             |
+| `users`                    | `id`, `name`, `username` (só na comparação da menção), `email` (só no filtro da pesquisa), `avatar`, `job_title`, `sector`, `active` | —                                                                                                                                                                                                                                                       |
+| `notifications`            | — (o núcleo)                                                                                                                         | INSERT pelo `notificar()`                                                                                                                                                                                                                               |
+| `audit_log`                | —                                                                                                                                    | INSERT pela auditoria do contexto                                                                                                                                                                                                                       |
+| `settings`                 | `chat.delete_window_seconds`, `chat.moderator_bypass_delete_window`, `cron.executor`                                                 | as duas chaves `chat.*` (pela visão de configurações em produção); o registro da rotina                                                                                                                                                                 |
+
+## 11. Pendências e encaixes
+
+- **P1 — Fragmento dos links (núcleo, não bloqueia).** O `destinoDoLink`
+  (`apps/api/src/nucleo/tradutor.ts`) descarta o `#msg-N`: um link de
+  menção abre o canal sem destacar a mensagem. Proposta para o núcleo:
+  devolver o fragmento quando ele é `^msg-[0-9]{1,10}$`.
+- **P2 — Etapa 11 (virada):** a rota pública de `/index.php` usa o
+  `pedidoDoChatJsAntigo` (§3.5) e precisa levar `index.php?m=auth&a=login`
+  à entrada do app (o tradutor do núcleo não mapeia `m=auth&a=login`);
+  o Nginx ganha `location /app/api/chat/` com `client_max_body_size` de 1m
+  (11m na rota do anexo, 1m na do emoji); o recorte por coluna dos GRANT do
+  chat (hoje por tabela, §10); ligar o timer `unificar-tarefa@chat-retencao`;
+  `uploads/chat/attachments` e `uploads/chat/emojis` no `ReadWritePaths` da
+  unit e no `permissoes.sh`.
+- **P3 — Telas:** tirar o `semTelas` do `modulo.ts` (o menu e o tradutor
+  passam a valer); os requisitos marcados como da tela (CH27, CH34, D3, XC8,
+  XC11) e os casos do roteiro dos testadores reescritos para o app.
+
+---
+
+## 12. Estado no servidor (etapa API)
+
+Etapa API concluída em 22/12/2026. O módulo está registrado em
+`apps/api/src/modulos/index.ts` com `semTelas: true` (núcleo, §12.2): as
+rotas da API, a rotina e os privilégios valem, mas "Comunicação" fica fora
+do topo, do menu e do Início, e o tradutor não leva os endereços antigos do
+chat a telas que ainda não existem. A etapa das telas tira a marca.
+
+### 12.1 Requisitos
+
+"Servidor" = feito e testado na API; "tela" = o servidor entrega o que a
+tela precisa e a regra é da etapa das telas.
+
+| Requisito  | Estado                          | Onde e como foi conferido                                                                                                                                                                                 |
+| ---------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CH1        | servidor                        | `config.perm` em toda rota; matriz de acesso (401, 403, CSRF) de cada rota em `chat-rotas.test.ts`                                                                                                        |
+| CH2        | servidor                        | `menuDoChat` (`modulo.ts`); fora do `/me` até as telas (`semTelas`, §12.2)                                                                                                                                |
+| CH3        | servidor                        | `membroOu403`, `ehMembro` nas gravações; testes de não membro (envio, reação, anexo, thread, favorito)                                                                                                    |
+| CH4        | servidor                        | tradutor: descontinuadas, `login`, `auth` → `/chat`; `profile` → nenhum (`chat-enderecos.test.ts`)                                                                                                        |
+| CH5        | servidor                        | `canaisDaPessoa`; diferencial de leitura contra `Channel::userChannels` nas duas cópias                                                                                                                   |
+| CH6        | servidor                        | `canaisPublicos`; diferencial contra `publicChannelsFor`                                                                                                                                                  |
+| CH7        | servidor                        | `criarCanal`; diferencial (gesto `store`) e integração (slug, membros, auditoria)                                                                                                                         |
+| CH8, CH9   | servidor                        | `editarCanal`, `configurarCanal`; diferencial (`update`, `updateSettings`)                                                                                                                                |
+| CH10       | servidor                        | `arquivarCanal`; diferencial (`archive`); geral e direta recusados                                                                                                                                        |
+| CH11       | servidor                        | `adicionarMembro`, `removerMembro`, `podeGerirMembros`; diferencial e integração (privado exige ser membro)                                                                                               |
+| CH12       | servidor + tela                 | `POST /canais/:id/entrar`; abrir canal público sem participar → 403 `podeEntrar: true` (a tela chama a entrada)                                                                                           |
+| CH13       | servidor                        | `sairDoCanal`; diferencial (`leave`)                                                                                                                                                                      |
+| CH14       | servidor                        | `abrirDireta`; diferencial (`direct` por POST); corrida em `chat-rotas.test.ts`                                                                                                                           |
+| CH15, CH16 | servidor                        | diferencial (`toggleFavorite`, `markChannelRead`)                                                                                                                                                         |
+| CH17       | servidor                        | `conferirCanalDoEnvio`, `conferirConteudo`, `gravarMensagem`; diferencial (envio, thread, resposta da resposta, só anexo) e integração (somente leitura, modo lento, threads desligadas, corte de 10 000) |
+| CH18, CH19 | servidor                        | `GET /canais/:id/mensagens` (com `desde`, XC6) e `/anteriores`; integração                                                                                                                                |
+| CH20       | servidor                        | `editarMensagem`; diferencial (`editMessage`, com D6)                                                                                                                                                     |
+| CH21       | servidor                        | `excluirMensagem`; diferencial (`deleteMessage`, com D4 e XC5) e integração (janela, moderador, exceção, janela 0)                                                                                        |
+| CH22       | servidor                        | `emojiDaReacaoValido` (diferencial de regras com as regex do próprio PHP), `alternarReacao` (diferencial `toggleReaction`)                                                                                |
+| CH23       | servidor                        | `alternarFixada`, `mensagensFixadas`; diferencial (`pinMessage`) e leitura de fixadas                                                                                                                     |
+| CH24       | servidor                        | `respostasDaThread`; diferencial de leitura contra `threadReplies`                                                                                                                                        |
+| CH25       | servidor                        | `tokensDeMencao` (diferencial de regras) e `processarMencoes` (diferencial e integração: homônimo, `@todos`, `@aqui`)                                                                                     |
+| CH26       | servidor                        | avisos `dm`, `thread`, `mention`, `channel` pelo `notificar()`; diferencial linha a linha de `notifications`                                                                                              |
+| CH27       | tela                            | o servidor devolve o texto como gravado e nunca HTML                                                                                                                                                      |
+| CH28       | servidor                        | `POST /canais/:id/mensagens/anexo` (perfil `chat`); diferencial (só anexo) e integração (tipo, extensão, tetos)                                                                                           |
+| CH29       | servidor                        | `GET /anexos/:id`; integração (membro, não membro, excluída)                                                                                                                                              |
+| CH30, CH31 | servidor                        | `PresencaChat.escolher` e `tocar`; diferencial (`userStatus`, `chat_presence`)                                                                                                                            |
+| CH32       | servidor                        | `GET /pulso`; integração                                                                                                                                                                                  |
+| CH33       | servidor                        | `POST /canais/:id/digitando` e o polling; integração                                                                                                                                                      |
+| CH34       | tela                            | `INTERVALOS_CHAT` nos contratos                                                                                                                                                                           |
+| CH35, CH36 | servidor                        | `GET /busca`, `GET /usuarios`; diferencial de leitura contra `Message::search` e `User::search`                                                                                                           |
+| CH37       | servidor                        | `GET /emojis`                                                                                                                                                                                             |
+| CH38       | servidor                        | `rotasConfiguracao.ts`; diferencial (`saveCategory`, `deleteCategory`)                                                                                                                                    |
+| CH39       | servidor                        | emojis com `nomeDoEmoji` (diferencial de regras) e teto D5 (integração)                                                                                                                                   |
+| CH40       | servidor                        | diferencial (`saveSettings`)                                                                                                                                                                              |
+| CH41, CH43 | servidor                        | `chat-retencao` (`retencao.ts`); diferencial (o PHP lê coerente depois da rotina) e comando (`chat-tarefas.test.ts`)                                                                                      |
+| CH42       | servidor                        | auditoria sem `details` nas mensagens (diferencial e integração)                                                                                                                                          |
+| CH44       | tela                            | —                                                                                                                                                                                                         |
+| CH45       | servidor                        | `enderecosAntigosDoChat`; corpus e sorteio (`chat-enderecos.test.ts`); o tradutor só o consulta sem o `semTelas`                                                                                          |
+| CH46       | servidor (a rota é da etapa 11) | `pedidoDoChatJsAntigo` e `respostaAoJsAntigo`                                                                                                                                                             |
+| CH47       | servidor                        | medição (§12.3)                                                                                                                                                                                           |
+| CH48       | servidor                        | módulo desativado → 404 (integração)                                                                                                                                                                      |
+
+### 12.2 Decisões da construção
+
+- **Transação com o aviso dentro.** O envio grava mensagem, `reply_count`,
+  anexo, leitura, menções e avisos numa transação só (o `notificar()` recebe
+  a transação); um impasse do InnoDB (dois cliques na mesma reação, duas
+  respostas na mesma thread) repete a transação inteira até 5 vezes
+  (`comRetentativa`).
+- **Conversa direta na conexão da trava.** A procura e a criação depois do
+  `GET_LOCK` rodam na mesma conexão da trava: com a trava numa conexão e as
+  consultas em outras, vinte pedidos simultâneos esgotavam o pool de dez e
+  esperavam o tempo da trava (achado do teste de corrida).
+- **Abrir canal não entra sozinho.** O `GET /canais/:id` de um canal público
+  de que a pessoa não participa responde 403 com `podeEntrar`; a entrada é o
+  `POST /entrar` (GET sem efeito colateral). A tela faz os dois, e o
+  diferencial confere o mesmo resultado do `action=channel` do PHP.
+- **Mesmo gesto nos diferenciais.** Ações do PHP que redirecionam para a
+  página do chat (criar, entrar, conversa direta, editar, sair, arquivar)
+  abrem a lista e o canal no PHP; o lado do app faz o mesmo que a tela fará
+  depois da ação (`GET /canais` e `GET /canais/:id`), e só assim as leituras,
+  a entrada nos gerais e a presença batem.
+- **O `\s` e o `\w` do PHP.** O PHP liga o PCRE2_UCP com o `/u`: o `\s` da
+  validação do emoji é o `\h`+`\v` do Unicode (com U+0085 e U+180E, sem
+  U+FEFF) e o `\w` da menção é `[\p{L}\p{N}_]`. O diferencial de regras
+  achou as duas diferenças (NBSP aceito no emoji; menção depois de letra
+  acentuada) e o porte usa as classes do PHP.
+- **Fragmento dos links.** O link gravado continua
+  `...channel_id=N#msg-M` (formato antigo); o tradutor do núcleo descarta o
+  fragmento (P1).
+- **Timer da retenção.** `deploy/vps/systemd/unificar-tarefa@chat-retencao.timer`
+  (instalado desligado, como os do núcleo; o `implantacao.test.ts` exige um
+  timer por tarefa). O complemento com o `ReadWritePaths` de
+  `uploads/chat/attachments` fica para a etapa 11 (P2).
+- **Módulo sem telas (núcleo).** Registrar o módulo punha "Comunicação" no
+  topo e no Início com links para telas inexistentes (o e2e `shell.spec.ts`
+  confere a regra do §6, item 2, da migração total). O `defineModule` ganhou
+  o campo opcional `semTelas`: o `/me` pula o módulo (as chaves continuam em
+  `permissoes`) e o `traduzirEnderecoAntigo` devolve nada para ele.
+  Conferido em `chat-rotas.test.ts` e `chat-enderecos.test.ts`; o mapa do
+  chat é testado como ficará com as telas.
+- **Privilégios do banco.** Registrar o módulo pôs as dez tabelas no schema
+  Drizzle, e o `usuario-do-banco.test.ts` exige cada uma na lista de
+  privilégios do Node: entraram por tabela, com só as operações do código
+  (nenhum DELETE em canais; menções só INSERT), e as duas chaves da aba
+  "Mensagens" na visão de configurações, que as recusaria (CHECK OPTION)
+  com `DB_CONFIGURACOES_PELA_VISAO=1`.
+
+### 12.3 Medição do polling (D2)
+
+`test/integracao/chat-medicoes.test.ts`, build da API como processo único
+(`dist/index.js`), pessoas fictícias em canais de 30 com 200 mensagens cada,
+70% com a aba visível (polling a 2 s) e 30% em segundo plano (8 s), pulso a
+30 s, "digitando" e envio em 2% dos ciclos visíveis, 60 s de carga, na
+máquina de desenvolvimento (4 CPUs divididas com outras frentes, carga 3 a 4
+durante a medição; as consultas do MariaDB são o contador global):
+
+| Pessoas | Pedidos/s | Erros | CPU da API | RSS máx. | Polling p50 / p95 / p99 | Consultas do banco/s |
+| ------: | --------: | ----: | ---------: | -------: | ----------------------- | -------------------: |
+|     300 |       113 |     0 |        37% |  279 MiB | 20,5 / 88 / 494 ms      |                1 202 |
+|     600 |       222 |     0 |        61% |  321 MiB | 24,1 / 192 / 1 333 ms   |                2 351 |
+
+O processo único aguenta o polling com os intervalos do PHP: com 300
+pessoas usa um terço de um núcleo e responde 95% dos pedidos em menos de
+90 ms; com 600, dois terços, sem erro. O p99 alto vem das pausas de coleta e
+da máquina dividida. **Polling mantido; nenhuma proposta de SSE.** Se o
+número de pessoas com o chat aberto ao mesmo tempo passar de ~600, refazer a
+medição no VPS de testes antes de pensar em SSE.
+
+### 12.4 Testes desta etapa
+
+- `test/diferencial/chat-regras.test.ts` (6 testes, corpus + 300 sorteados):
+  saneamento, corte, slug, janela, emoji, menção, nome do emoji.
+- `test/diferencial/chat-fluxos.test.ts` (21 testes): 31 gestos no PHP
+  (127.0.0.1:9102) e no app, comparados linha a linha a cada passo; leituras
+  nos dois sentidos (9 consultas, 4 pessoas, 2 cópias); rotina de retenção.
+- `test/integracao/chat-rotas.test.ts` (74 testes): matriz de acesso de 43
+  rotas, regras de canal, mensagens, menções, presença, anexos, busca,
+  configuração, tetos e LGPD no log.
+- `test/integracao/chat-tarefas.test.ts` (3 testes) e
+  `test/unidade/chat-enderecos.test.ts` (35 testes).
+- `packages/db/test/schema-confere.test.ts`: as dez tabelas do chat.
+- `test/integracao/usuario-do-banco.test.ts`: o chat inteiro (canais,
+  membros, mensagens, thread, menção, reação, fixar, anexo, exclusão,
+  conversa direta, presença, busca, emojis, categorias, a janela de exclusão
+  pela visão e a rotina de retenção) com SÓ os GRANT da lista.
+
+### 12.5 Pendências desta etapa
+
+- P1 (núcleo, não bloqueia) e P2, P3 da §11.
+- Os casos do roteiro dos testadores (`docs/roteiro-de-testes/chat.md`)
+  reescritos para o app ficam para a etapa das telas; o PDC16 já está
+  registrado.
