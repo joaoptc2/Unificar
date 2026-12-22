@@ -25,3 +25,16 @@ export const flagPhp = customType<{ data: boolean; driverData: number | boolean 
   fromDriver: (valor) => (typeof valor === 'boolean' ? valor : Number(valor) !== 0),
   toDriver: (valor) => (valor ? 1 : 0),
 });
+
+/**
+ * TINYINT(1) lido como o NÚMERO gravado, para as regras que comparam
+ * `(int) coluna === 1` (a Busca Fonada da CCIH: prótese, sinais, sucesso,
+ * ativo; docs/porte-enfermagem.md §10). Um 2 gravado por SQL manual não é
+ * "sim" ali, e o flagPhp diria que é. O dataType é o mesmo 'boolean' (=
+ * tinyint(1)) que o teste do schema compara com o information_schema.
+ */
+export const flagNumerica = customType<{ data: number; driverData: number | boolean | string }>({
+  dataType: () => 'boolean',
+  fromDriver: (valor) => (typeof valor === 'boolean' ? (valor ? 1 : 0) : Number(valor)),
+  toDriver: (valor) => valor,
+});

@@ -22,6 +22,10 @@ import {
   docIndicators,
   docSectors,
   docUserSectors,
+  enfCirurgias,
+  enfMedicos,
+  enfProcedimentos,
+  enfTentativas,
   intraDocumentVersions,
   intraDocuments,
   intraLayouts,
@@ -62,7 +66,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1) e do núcleo', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo e da Enfermagem', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -75,6 +79,10 @@ describe('schema Drizzle × information_schema', () => {
       'doc_indicators',
       'doc_sectors',
       'doc_user_sectors',
+      'enf_cirurgias',
+      'enf_medicos',
+      'enf_procedimentos',
+      'enf_tentativas',
       'intra_document_versions',
       'intra_documents',
       'intra_layouts',
@@ -172,6 +180,15 @@ describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e ch
     mailQueue,
     mailTests,
     passwordResets,
+    // Enfermagem (etapa 5, docs/porte-enfermagem.md §10): o CASCADE leva as
+    // tentativas junto com a cirurgia (EF53), o SET NULL de created_by deixa a
+    // linha quando o usuário sai, e as chaves únicas dos nomes (sem caixa nem
+    // acento, pela collation) são o INSERT IGNORE / ON DUPLICATE KEY das
+    // listas (EF60, EF79, EF81).
+    enfProcedimentos,
+    enfMedicos,
+    enfCirurgias,
+    enfTentativas,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */

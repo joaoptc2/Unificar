@@ -1,0 +1,1183 @@
+# Porte da Enfermagem/CCIH — etapa 5 da migração total (especificação)
+
+Este documento é a especificação da **etapa 5** do plano da migração total
+([`migracao-total.md`](migracao-total.md), §3.6 item ENF, §5): a **Busca
+Fonada da CCIH**, a vigilância pós-alta de infecção de sítio cirúrgico (ISC)
+que substituiu a planilha `BUSCA_FONADA_CCIH`. Uma linha por cirurgia,
+vigilância de 30 dias (90 com prótese), tentativas de ligação, questionário
+dos 30 dias, retornos de 60 e 90 dias, classificação pela CCIH, status e
+alerta calculados na hora, indicadores mensais, importação por CSV, listas de
+procedimentos e médicos, painel, relatório e roteiro da ligação.
+
+Etapas desta frente, como nos portes anteriores: **especificar** (este
+documento, os contratos Zod em `packages/shared/src/enfermagem/`, o schema
+Drizzle das tabelas `enf_*` e as dependências), construir (API, telas),
+integrar, revisar, verificar e fechar. Nada é publicado em produção antes do
+dia da virada (o deploy prepara, não liga).
+
+É a primeira etapa com **dado de saúde** no app novo (paciente, celular,
+procedimento, sintomas, classificação de infecção). Ela treina o padrão LGPD
+que o RH vai seguir (plano, §5): auditoria só com ids, nada de dado clínico em
+log, auditoria, URL, registro ou mensagem de erro.
+
+Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
+[`porte-documentos.md`](porte-documentos.md)):
+
+- **EF**_n_ é um **requisito**: um comportamento observável do PHP atual que
+  o porte reproduz, com a origem em `arquivo:linha`. `E/` quer dizer
+  `modules/enfermagem/`; os outros caminhos partem da raiz do repositório. As
+  linhas são as do PHP em `9ec2aea` (22/12/2026), o mesmo PHP da produção:
+  as correções C1, C4 e C6–C13 já estão nele.
+- **XE**_n_ é uma **divergência deliberada** (§5): segurança, LGPD, defeito do
+  PHP corrigido só no app ou impossibilidade técnica, cada uma justificada e
+  com o teste que a prova.
+- **PE**_n_ é um **padrão a confirmar pelo dono** (§4): a escolha que o porte
+  faz enquanto o dono não decide, feita para ser fácil de trocar (uma
+  constante ou uma chave, num lugar só).
+- **PDE**_n_ é um **defeito do PHP achado neste porte** (§6), com a
+  reprodução. Pela regra da migração total (plano, §2, itens 3 e 4), o
+  defeito é corrigido **só no app novo**, com teste e divergência registrada;
+  os que mudam regra de negócio mantêm o comportamento do PHP e ficam para o
+  dono.
+- Textos entre aspas são exatos (acentos, pontuação, travessões). `AAAA+1`
+  quer dizer "o ano que vem" (`enf_ano_maximo()`), calculado na hora.
+- "Gesto": o que a pessoa faz na tela. Os diferenciais comparam o mesmo gesto
+  nos dois lados, não só o mesmo dado.
+
+---
+
+## Sumário
+
+1. [Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Padrões a confirmar pelo dono](#4-padrões-a-confirmar-pelo-dono)
+5. [Divergências deliberadas](#5-divergências-deliberadas)
+6. [Defeitos do PHP achados](#6-defeitos-do-php-achados)
+7. [Testes](#7-testes)
+8. [Colunas que o módulo lê e grava](#8-colunas-que-o-módulo-lê-e-grava)
+9. [Contratos Zod](#9-contratos-zod)
+10. [Schema Drizzle](#10-schema-drizzle)
+11. [Dependências](#11-dependências)
+12. [Pendências e encaixes para as próximas etapas](#12-pendências-e-encaixes-para-as-próximas-etapas)
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                                                                                                                                                                                                  | Linhas | O que é                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -----: | ---------------------------------------------------------------------------------------- |
+| `E/module.php`                                                                                                                                                                                                           |     91 | manifesto: catálogo de micropermissões, presets, menu                                    |
+| `E/index.php`                                                                                                                                                                                                            |     33 | roteador das páginas                                                                     |
+| `E/lib.php`                                                                                                                                                                                                              |    665 | vocabulários, datas e prazos, status, alerta, derivação, indicadores                     |
+| `E/pages/painel.php`                                                                                                                                                                                                     |    144 | painel: cartões, fila de ligações, alertas, retornos vencidos                            |
+| `E/pages/pacientes.php`                                                                                                                                                                                                  |    197 | lista com busca, filtros e paginação                                                     |
+| `E/pages/paciente.php`                                                                                                                                                                                                   |    558 | ficha: tentativas, questionário, retornos 60/90, avaliação da CCIH, exclusão             |
+| `E/pages/editar.php`                                                                                                                                                                                                     |    168 | cadastro e edição da cirurgia                                                            |
+| `E/pages/importar.php`                                                                                                                                                                                                   |    206 | importação por CSV e modelo                                                              |
+| `E/pages/relatorio.php`                                                                                                                                                                                                  |    156 | relatório de indicadores (mês e acumulado)                                               |
+| `E/pages/roteiro.php`                                                                                                                                                                                                    |     84 | roteiro da ligação (texto fixo)                                                          |
+| `E/pages/config.php`                                                                                                                                                                                                     |    141 | listas de procedimentos e médicos                                                        |
+| **Total do módulo**                                                                                                                                                                                                      |  2 443 | (o módulo não tem assets próprios: o único JS é o do `editar.php`, embutido)             |
+| `sql/modules/enfermagem.sql` (= `sql/migrations/020_enfermagem.sql`)                                                                                                                                                     |    161 | as 4 tabelas `enf_*` e a semente dos 20 procedimentos (os dois arquivos têm o mesmo SQL) |
+| `tests/caracterizacao/alvos/enf_alerta.php`, `alvos/enfermagem.php`                                                                                                                                                      |    454 | o harness dos dois alvos e a fixture `enf_base`                                          |
+| `tests/caracterizacao/golden/enf_alerta.json`, `golden/enfermagem.json`                                                                                                                                                  |      — | 17.514 + 387 casos (PHP 8.3)                                                             |
+| `tests/caracterizacao/excecoes.json` (alvos `enf_alerta` e `enfermagem`)                                                                                                                                                 |      — | 55 + 119 divergências aprovadas (C1/C4, C6, C10, C11 e D8)                               |
+| `docs/correcoes-legado.md` (Enfermagem/CCIH)                                                                                                                                                                             |      — | C1, C4, C6–C13                                                                           |
+| `docs/analise-comportamentos-legado.md` §3.3 (C1–C14) e §3.1 (D3–D5, D7, D8)                                                                                                                                             |      — | os comportamentos que parecem bug, com as recomendações para o porte                     |
+| `docs/correcoes-enfermagem-producao.md`, `sql/consultas/enfermagem-producao.sql`                                                                                                                                         |      — | o que o dono roda na produção (somente leitura)                                          |
+| `docs/roteiro-de-testes/enfermagem.md`                                                                                                                                                                                   |    856 | ENF-01 a ENF-32                                                                          |
+| Do núcleo: `index.php` (raiz) :51–90, `core/helpers.php` :23–122, `core/src/Perms.php` :269–277, `core/src/Csrf.php` :40–56, `core/src/Settings.php` :12–23, `core/src/Layout.php` :50–72, `assets/core/app.js` :324–325 |      — | entrada do módulo, permissão, CSRF, `settings`, menu e `data-confirm`                    |
+
+### 1.2 O que o módulo **não** tem (conferido por busca em todo o repositório)
+
+- **Notificações:** nenhuma chamada a `Notifications::create`/`notify` no
+  módulo; nenhum link `m=enfermagem` em `notifications.link`. O `notificar()`
+  do núcleo não é usado nesta etapa (EF86).
+- **E-mail:** nenhum.
+- **Rotinas:** o manifesto não declara `cron`; nenhum arquivo em `cron/`. O
+  catálogo gerado diz `temCron: false`. Nenhuma tarefa no agendador.
+- **Arquivos guardados:** a importação lê o CSV enviado e o descarta; nada vai
+  para `uploads/` nem `storage/`. O serviço de arquivos do núcleo não é usado
+  (só a leitura do multipart, com teto).
+- **Auditoria:** nenhuma ação audita (plano, §3.6, risco). O app passa a
+  auditar só com ids (XE1).
+- **Exportação de dados:** não há CSV nem PDF das cirurgias. O `ccih.export`
+  só mostra o botão "Imprimir" do relatório (EF77).
+- **Painel na Administração central:** o manifesto não tem `admin`; o menu não
+  ganha "Configurações do módulo" (`core/src/Layout.php:59-71`).
+- **Fora do módulo**, só leem ou gravam `enf_*`: o semeador do ambiente de
+  testes (`scripts/ambiente-testes.php:960-1000`), o anonimizador
+  (`scripts/anonimizar-copia.php:404-407`, que apaga cirurgias e tentativas,
+  troca os nomes dos médicos e mantém o catálogo de procedimentos, e mantém
+  as duas chaves `enf.*` de `settings`), os testes do ambiente e a
+  caracterização. Nenhum outro módulo lê as tabelas.
+
+### 1.3 Base e estado do app
+
+Branch `migracao/etapa5-enfermagem`, criado de `9ec2aea` (fechamento das
+etapas 0 e 1). Já existe no app: o catálogo gerado com `enfermagem:ccih.*`
+(`packages/shared/src/permissoes/catalogo.gerado.ts`), o `defineModule`, o
+tradutor de endereços antigos, a auditoria (`registrarAuditoria`), a leitura
+de `settings` (`nucleo/settings.ts`), as datas de São Paulo
+(`nucleo/datas.ts`), o validador de e-mail igual ao `FILTER_VALIDATE_EMAIL`
+(`nucleo/email/enderecos.ts`) e o log sem query string nem dado pessoal
+(`nucleo/logSeguro.ts`). Esta etapa usa esses serviços; não reinventa nenhum.
+
+---
+
+## 2. Requisitos
+
+### A. Acesso, menu e roteamento
+
+- **EF1 — Entrada no módulo.** Só entra quem tem ao menos uma micropermissão
+  `ccih.*` no módulo (`index.php:78-90`, `Perms::hasAny`); senão, 403 com
+  "Você não tem acesso a este módulo. Solicite ao administrador.". Módulo
+  desativado em Administração > Módulos (`modules.active = 0`) responde 404
+  "Módulo não encontrado ou desativado." antes (`index.php:51-55`). Nada é
+  `'todos' => true` (`E/module.php:12-14`): é dado de saúde. O administrador
+  global tem todas as chaves.
+- **EF2 — Catálogo e presets.** Seis ações em `ccih` — `view` "Ver a
+  vigilância, o painel e o relatório", `manage` "Cadastrar cirurgias e
+  registrar ligações/questionário", `classify` "Avaliação da CCIH
+  (classificação ANVISA e notificação)", `import` "Importar cirurgias de
+  planilha", `export` "Exportar / imprimir o relatório de indicadores",
+  `config` "Gerenciar as listas (procedimentos e médicos)"
+  (`E/module.php:30-42`) — e quatro presets: `admin` (`*`), `ccih`
+  (`ccih.*`), `operador` (`view`, `manage`, `export`), `visualizador`
+  (`view`, `export`) (`E/module.php:47-67`). Já estão no catálogo gerado.
+- **EF3 — Menu lateral.** Uma seção "Busca Fonada da CCIH"
+  (`E/module.php:72-90`): com `ccih.view`, "Painel" (`bi-speedometer2`,
+  chave `painel`), "Pacientes" (`bi-telephone`, `pacientes`), "Relatório"
+  (`bi-clipboard-data`, `relatorio`), "Roteiro" (`bi-card-checklist`,
+  `roteiro`); com `ccih.import`, "Importar" (`bi-upload`, `importar`); com
+  `ccih.config`, "Listas" (`bi-list-ul`, `config`). Nessa ordem. A seção sai
+  mesmo vazia (quem só tem `export` vê o título sem itens).
+- **EF4 — Roteador.** `page` em minúsculas, só `[a-z0-9-]`, ausente =
+  `painel` (`E/index.php:14`); oito páginas (`painel`, `pacientes`,
+  `paciente`, `editar`, `roteiro`, `relatorio`, `importar`, `config`,
+  `E/index.php:16-25`); outra → 404 "Página não encontrada na Enfermagem."
+  (`E/index.php:27-31`).
+- **EF5 — Permissão por tela e ação** (recusa: 403 "Você não tem permissão
+  para esta ação. Solicite ao administrador.", `core/src/Perms.php:269-277`):
+
+  | Tela ou ação                                               | Exige           | Origem                                                                                   |
+  | ---------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------- |
+  | Painel, Pacientes, ficha (ver), Relatório, Roteiro         | `ccih.view`     | `painel.php:9`, `pacientes.php:9`, `paciente.php:11`, `relatorio.php:8`, `roteiro.php:8` |
+  | Cadastro e edição (abrir **e** gravar)                     | `ccih.manage`   | `editar.php:11`                                                                          |
+  | Tentativa, questionário, retornos 60/90, exclusão          | `ccih.manage`   | `paciente.php:76,111,184,243`                                                            |
+  | Avaliação da CCIH                                          | `ccih.classify` | `paciente.php:227`                                                                       |
+  | Importar (inclusive baixar o modelo)                       | `ccih.import`   | `importar.php:11`                                                                        |
+  | Listas                                                     | `ccih.config`   | `config.php:11`                                                                          |
+  | Botão "Imprimir" do relatório (o relatório em si é `view`) | `ccih.export`   | `relatorio.php:19,83-85`                                                                 |
+
+  Na ficha, a ordem do PHP é: `ccih.view` → cirurgia existe (404) → CSRF →
+  permissão da operação (`paciente.php:11-24`). Os botões e formulários que a
+  pessoa não pode usar ficam escondidos ou desabilitados (EF38–EF45).
+
+- **EF6 — CSRF.** Todo POST confere o token (`Csrf::check`); falha → 419
+  "Sessão expirada ou token inválido. Volte e tente novamente."; corpo maior
+  que o `post_max_size` → 413 (`core/src/Csrf.php:40-56`). No app, o contexto
+  autenticado já faz a conferência com a mensagem dele.
+
+### B. Vocabulários e regras (`E/lib.php`)
+
+- **EF7 — Resultados de contato** (`lib.php:27-46`), na ordem, com o rótulo e
+  se conta como "falou com o paciente": `atendeu` "ATENDEU" (sim), `whatsapp`
+  "RESPONDEU POR WHATSAPP/E-MAIL" (sim), `nao_atendeu` "NÃO ATENDEU",
+  `caixa` "CAIXA POSTAL", `incorreto` "NÚMERO INCORRETO", `desligou`
+  "PACIENTE DESLIGOU", `recusou` "PACIENTE RECUSOU", `duplicado` "PACIENTE
+  DUPLICADO", `faleceu` "PACIENTE FALECEU" (não). Chave desconhecida = não
+  falou.
+- **EF8 — Resultados que encerram a vigilância** (`lib.php:61-97`). Chave
+  `settings` `enf.resultados_encerram`, padrão `faleceu,recusou,duplicado`
+  (ausente **ou NULL** → padrão, pelo `??` do `Settings::get`,
+  `core/src/Settings.php:22`; texto vazio → nenhum resultado encerra). Lida
+  separando por vírgula, `strtolower(trim())` em cada item, sem vazios e sem
+  repetidos. Valem só as chaves de EF7 que não são de sucesso; as outras são
+  "ignoradas" e o relatório avisa (EF77). Rótulo da linha do relatório:
+  "Encerrado (" + nomes juntados por " / " + ")", com os nomes `faleceu`,
+  `recusou`, `duplicado`, `não atendeu`, `caixa postal`, `número incorreto`,
+  `desligou`; lista vazia → "Encerrado (nenhum resultado encerra)".
+- **EF9 — Questionário exige as 7 respostas** (`lib.php:108-112`). Chave
+  `enf.questionario_exige_todas`, padrão `1`; `mb_strtolower(trim())` igual a
+  `0`, `nao`, `não`, `false` ou `off` desliga; qualquer outro valor mantém a
+  exigência.
+- **EF10 — Opções e selos** (exatos, na ordem):
+  - secreção `nao` "NÃO", `clara` "SIM — CLARA/AMARELADA", `pus` "SIM — COM
+    PUS (grossa, esverdeada, cheiro ruim)" (`lib.php:114-121`);
+  - voltou ao médico `nao` "NÃO", `rotina` "SIM — CONSULTA DE ROTINA",
+    `extra` "SIM — CONSULTA EXTRA POR QUEIXA", `reinternacao` "SIM —
+    REINTERNAÇÃO", `reoperacao` "SIM — REOPERAÇÃO" (`lib.php:123-132`);
+  - classificação `sem_infeccao` "SEM INFECÇÃO", `em_investigacao` "EM
+    INVESTIGAÇÃO", `isc_superficial` "ISC INCISIONAL SUPERFICIAL",
+    `isc_profunda` "ISC INCISIONAL PROFUNDA", `isc_orgao` "ISC
+    ÓRGÃO/CAVIDADE", `outra` "OUTRA COMPLICAÇÃO (NÃO INFECCIOSA)"
+    (`lib.php:134-144`); contam como ISC as três `isc_*`
+    (`lib.php:147-150`);
+  - notificado `sim` "SIM", `nao` "NÃO", `na` "NÃO SE APLICA"
+    (`lib.php:152-155`);
+  - status `aguardando` "Aguardando 30 dias" (azul), `ligar` "Ligar"
+    (amarelo), `em_andamento` "Em andamento" (ciano), `realizado` "Contato
+    realizado" (verde), `nao_localizado` "Não localizado" (cinza),
+    `encerrado` "Encerrado" (escuro) (`lib.php:158-168`);
+  - alerta `vermelho` "AVISAR CCIH" (vermelho), `amarelo` "Observar"
+    (amarelo), `verde` "Sem queixas" (verde), vazio "—" (claro com borda)
+    (`lib.php:171-179`);
+  - meses em minúsculas, de "janeiro" a "dezembro"; as telas mostram com a
+    primeira letra maiúscula (`lib.php:661-665`).
+- **EF11 — Prazo de vigilância.** 90 dias com prótese, 30 sem
+  (`lib.php:184-187`); gravado em `prazo_dias` no cadastro, na edição e na
+  importação. O prazo **gravado** decide o "Vigiar até"; a **prótese** decide
+  os retornos de 60/90 (fixture `cirurgia_17` e `cirurgia_18` do golden).
+- **EF12 — Soma de dias** (`lib.php:198-202`): `data + N dias` com o sinal
+  certo (D8 já corrigido no PHP). Com data inválida o PHP devolve a própria
+  entrada ("abc" + 30 = "abc") e normaliza dia inexistente ("2027-02-30" +
+  0 = "2027-03-02"); o app recusa (XE10).
+- **EF13 — Validação única das datas digitadas** (`lib.php:205-238`): só
+  `AAAA-MM-DD` (após `trim`), de calendário real (`checkdate`), com ano de
+  2000 até `AAAA+1`. Vale para a data da cirurgia (cadastro e importação), o
+  contato de 30 dias, as tentativas, os retornos e a data do diagnóstico.
+- **EF14 — "Antes do marco"** (`lib.php:246-251`): compara só datas de
+  calendário reais; data vazia, zerada ou ilegível nunca é "antes" (o
+  registro continua valendo, C2).
+- **EF15 — Encerrada e óbito** (`lib.php:258-277`): a cirurgia está
+  encerrada quando algum resultado de EF8 aparece em qualquer tentativa (de
+  qualquer fase) ou em `contato60_resultado`/`contato90_resultado`. Óbito
+  relatado = `faleceu` em qualquer desses lugares.
+- **EF16 — Derivação** (`lib.php:288-334`), calculada na hora, nunca gravada:
+  - `_protese` = `(int) protese === 1`;
+  - "Ligar a partir de" = data + 30; "Vigiar até" = data + `(int)
+prazo_dias`; retornos = data + 60 e data + 90 (C14: a cirurgia é o dia 0);
+  - status (EF17) e alerta (EF19); **óbito relatado → alerta vermelho**,
+    sempre (mesmo que `faleceu` não encerre);
+  - retornos 60/90 (só com prótese; sem prótese = `na`): `realizado` quando
+    há data e o resultado é de sucesso **ou nulo** (registro antigo) e a data
+    não é antes do marco; senão `encerrado` se a cirurgia está encerrada
+    (EF15); senão `vencido` se hoje ≥ marco; senão `aguardando`;
+  - "hoje" = a data de São Paulo (`date('Y-m-d')` com o fuso do
+    `config.php`). As tentativas vêm em bloco, ordenadas por `data, id`
+    (`lib.php:626-642`); sem bloco, a função consulta o banco.
+- **EF17 — Status do contato de 30 dias** (`lib.php:353-376`), nesta ordem:
+  `realizado` se há `contato_data` não antes do marco (data + 30); ou se há
+  tentativa de sucesso (`(int) sucesso === 1`) da fase `d30` (fase ausente =
+  `d30`) não antes do marco; `encerrado` se EF15; `nao_localizado` com 3 ou
+  mais tentativas `d30` não antes do marco (todas sem sucesso);
+  `em_andamento` com 1 ou 2; `ligar` se hoje ≥ marco; senão `aguardando`.
+  Contato e tentativas antes do marco não fecham a vigilância (C10).
+- **EF18 — Questionário preenchido** (`lib.php:384-395`): há `contato_data`
+  (pelo `empty()` do PHP: `''` e `'0'` não contam; `'0000-00-00'` conta, C2)
+  ou qualquer das sete respostas não nula. O alerta e os relatos do
+  relatório usam a mesma regra (C1, C4).
+- **EF19 — Alerta** (`lib.php:417-450`), triagem e não diagnóstico:
+  vermelho se `(int) contato60_sinais === 1` ou `(int) contato90_sinais ===
+1` (com ou sem questionário, com ou sem prótese, C6); vazio se o
+  questionário não foi preenchido (EF18); sinais **fortes** — secreção `pus`,
+  `(int) ferida_abriu === 1`, retorno `reinternacao`/`reoperacao`; sinais
+  **leves** — `(int) febre/vermelhidao/dor/antibiotico === 1`, secreção
+  `clara`, retorno `extra`; vermelho com 1 forte ou 2 leves; amarelo com 1
+  leve; senão verde. As coerções do PHP valem (golden `fora_do_dominio/*`):
+  `'1'` e `true` contam como 1, `2` não; `'PUS'` em maiúsculas não é pus;
+  `''` em secreção ou retorno conta como resposta gravada.
+- **EF20 — Celular** (`lib.php:493-496`): só os dígitos; até 20 caracteres
+  (`editar.php:33`, `importar.php:108`); vazio grava NULL.
+- **EF21 — Sugestões de médicos** (`lib.php:478-490`): os nomes ativos de
+  `enf_medicos` (por `ordem, nome`) mais os nomes distintos já usados em
+  `enf_cirurgias.medico` que não estão na lista (comparação exata, com
+  caixa), sem vazios, em ordem natural sem caixa (`SORT_NATURAL |
+SORT_FLAG_CASE`).
+- **EF22 — Procedimentos** (`lib.php:467-475`): ativos (ou todos, nas Listas)
+  por `ordem, nome`.
+- **EF23 — Indicadores** (`lib.php:508-617`): o mês (1º ao último dia, pela
+  **data da cirurgia**, regra ANVISA) e o acumulado (todas as cirurgias), cada
+  um com os contadores: cirurgias, com/sem prótese, `sem_info_protese` (sempre
+  0), os seis status, total de tentativas (todas as fases), os dez relatos
+  (só de questionário preenchido, EF18), os três alertas, retornos 60/90
+  (realizado, vencido, com sinais — só cirurgias com prótese), as seis
+  classificações (outra classificação não conta), ISC total, ISC com
+  prótese, notificados (`notificado = 'sim'`, com ou sem ISC), ISC não
+  notificadas; e os percentuais `pct_vigilancia` = realizados ÷ cirurgias,
+  `taxa_isc` = ISC ÷ cirurgias, `taxa_isc_protese` = ISC com prótese ÷ com
+  prótese (0 quando o divisor é 0).
+- **EF24 — Formatos de tela**: percentual com 1 casa, vírgula decimal, ponto
+  de milhar e "%" (`lib.php:645-648`); data dd/mm/aaaa, vazia para nula e
+  `0000-00-00` (`lib.php:651-658`).
+
+### C. Painel (`E/pages/painel.php`)
+
+- **EF25 — Contagens** (`painel.php:11-27`): todas as cirurgias com as
+  tentativas em bloco; contagem por status; listas "ligar" (status
+  `ligar`), "em andamento", "vermelhos" (alerta vermelho) e "retornos
+  vencidos" (com prótese e `_r60` ou `_r90` vencido). O app limita à janela
+  de vigilância (XE2).
+- **EF26 — Cartões** (`painel.php:33-40, 53-65`), cada um com ícone, cor,
+  número e link para a lista filtrada: "Ligar (30 dias)"
+  (`bi-telephone-outbound`, amarelo, `status=ligar`), "Em andamento"
+  (`bi-telephone`, ciano, `status=em_andamento`), "Aguardando 30 dias"
+  (`bi-hourglass-split`, azul, `status=aguardando`), "Avisar CCIH"
+  (`bi-exclamation-octagon`, vermelho, `alerta=vermelho`), "Retornos
+  vencidos" (`bi-shield-exclamation`, escuro, `protese=1` — PDE6), "Não
+  localizados" (`bi-question-circle`, cinza, `status=nao_localizado`).
+- **EF27 — Cabeçalho** (`painel.php:43-51`): "Painel — Busca Fonada"; botão
+  "Roteiro"; "Nova cirurgia" só com `ccih.manage`.
+- **EF28 — Ligações do dia** (`painel.php:68-97`): "ligar" + "em andamento",
+  ordenadas por "Ligar a partir de" (texto crescente; empate na ordem do
+  banco, por id), as 30 primeiras; cada item com o nome do paciente (link
+  para a ficha), "Operada em dd/mm/aaaa · procedimento", botão de ligar
+  (`tel:`) quando há celular e o selo do status. O número no cabeçalho do
+  cartão conta **só** os "ligar". Vazia: "Nenhuma ligação pendente. Tudo em
+  dia."; mais de 30: "Ver todas" (para `status=ligar`, PDE6).
+- **EF29 — Avisar CCIH** (`painel.php:101-118`): o total e os 10 primeiros
+  (ordem do banco), com o nome (link) e a data do contato; vazio "Nenhum
+  alerta vermelho.".
+- **EF30 — Retornos 60/90 vencidos** (`painel.php:120-140`): o total e os 10
+  primeiros, com o nome (link) e os selos "60d"/"90d"; vazio "Nenhum retorno
+  de prótese vencido.".
+
+### D. Lista de pacientes (`E/pages/pacientes.php`)
+
+- **EF31 — Filtros no banco** (`pacientes.php:12-43`): busca `q` (aparada)
+  em `paciente`, `medico` **ou** `celular`, com `LIKE '%…%'` e `\`, `%`, `_`
+  escapados; prótese só `1` ou `0`; procedimento e médico por igualdade;
+  mês 1–12 com ano ≥ 2000 → `data_cirurgia` entre o 1º e o último dia do mês
+  (mês ou ano fora disso: sem filtro de mês); ordem `data_cirurgia DESC, id
+DESC`. Pela collation `utf8mb4_unicode_ci`, igualdade e `LIKE` não
+  distinguem caixa nem acento (EF84).
+- **EF32 — Filtros calculados** (`pacientes.php:46-53`): status e alerta
+  comparados com o derivado (EF16); valor desconhecido devolve lista vazia;
+  não há filtro "sem alerta".
+- **EF33 — Paginação** (`pacientes.php:21, 55-58, 66-73, 189-195`): 25 por
+  página; página `(int)` menor que 1 vira 1, maior que o total vira a última;
+  "Anterior · p / N · Próxima" (desabilitados nas pontas), só com mais de uma
+  página; os links mantêm os filtros não vazios.
+- **EF34 — Cabeçalho** (`pacientes.php:76-81`): "Pacientes (N)", com N = total
+  depois dos filtros; "Nova cirurgia" só com `ccih.manage`.
+- **EF35 — Formulário de filtros** (`pacientes.php:83-153`): "Buscar"
+  (placeholder "Nome, médico ou celular"); "Status" ("Todos" + os seis);
+  "Alerta" ("Todos", "Avisar CCIH", "Observar", "Sem queixas"); "Prótese"
+  ("Todas", "Com prótese", "Sem prótese"); "Mês da cirurgia" (mês + ano,
+  placeholder o ano atual, de 2000 a `AAAA+1`); "Procedimento" ("Todos" + os
+  **ativos**); "Médico" ("Todos" + as sugestões de EF21); "Filtrar" e
+  "Limpar".
+- **EF36 — Tabela** (`pacientes.php:155-187`): "Paciente" (link para a ficha;
+  ícone de prótese com o título "Prótese — 90 dias"; no celular, a data e o
+  médico embaixo), "Cirurgia" (data e médico; telas médias), "Procedimento"
+  (telas grandes), "Status" e "Alerta" (selos de EF10); a linha inteira abre
+  a ficha. Vazia: "Nenhuma cirurgia encontrada com esses filtros.".
+
+### E. Ficha da cirurgia (`E/pages/paciente.php`, leitura)
+
+- **EF37 — Carga** (`paciente.php:13-18`): `id` pelo `(int)` do PHP; ausente,
+  zero, negativo ou inexistente → 404 "Cirurgia não encontrada.".
+- **EF38 — Cabeçalho** (`paciente.php:277-287`): voltar para Pacientes; o
+  nome do paciente como título da página; "Editar" só com `ccih.manage`. O
+  `<title>` do PHP é o nome do paciente (`paciente.php:558`; XE5).
+- **EF39 — Identificação** (`paciente.php:291-311`): selos do status, do
+  alerta e "Prótese · 90 dias" (quando há prótese, mesmo com outro prazo
+  gravado); "Cirurgia", "Procedimento", "Médico", "Celular" (link `tel:` ou
+  "—"), "E-mail" (ou "—"), "Ligar a partir de", "Vigiar até".
+- **EF40 — Tentativas** (`paciente.php:314-339`): quantidade; a lista (por
+  `data, id`) com a data, a fase em maiúsculas (D30, D60, D90), o ícone de
+  sucesso, o rótulo do resultado (ou a chave crua, se desconhecida) e a
+  observação; vazia "Nenhuma ligação registrada ainda.".
+- **EF41 — Formulário da tentativa** (`paciente.php:341-368`): só com
+  `ccih.manage` **e** status diferente de `realizado`; fase `d30` fixa; data
+  (padrão hoje, limites de EF46); resultado só entre os **sem** sucesso;
+  observação de até 500 caracteres ("Observação (opcional)"); "Registrar
+  tentativa"; ajuda "Não conseguiu falar? Registre a tentativa. Se falou, use
+  o questionário ao lado.".
+- **EF42 — Questionário de 30 dias** (`paciente.php:375-449`): selo
+  "Contato antecipado em dd/mm/aaaa — ligar de novo a partir de dd/mm/aaaa"
+  (contato antes do marco) ou "Contato em dd/mm/aaaa"; "Data do contato"
+  (padrão: hoje se o contato foi antecipado, senão a data gravada ou hoje);
+  "Como falou" ("Atendeu (telefone)", "WhatsApp / e-mail"); as sete
+  perguntas — "1. Febre ≥ 37,8 °C", "2. Vermelhidão/calor/inchaço", "3. Dor
+  piorando", "4. Secreção (líquido)", "5. Ferida abriu", "6. Usou
+  antibiótico", "7. Voltou ao médico" — com "—"/"Sim"/"Não" ou as opções de
+  EF10, obrigatórias quando EF9 exige; "Observações (nas palavras do
+  paciente)"; sem `ccih.manage`, tudo desabilitado e sem botão; com ele,
+  "Salvar questionário" e "O alerta é calculado automaticamente a partir das
+  respostas.".
+- **EF43 — Retornos de 60 e 90 dias** (`paciente.php:451-499`): só com
+  prótese; um cartão por retorno com o selo ("Realizado", "Vencido —
+  ligar", "Encerrado" ou "Aguardando"), "Ligar a partir de dd/mm/aaaa", "Data
+  do contato" (a gravada se realizado, senão hoje), "Resultado" (os nove de
+  EF7; o gravado se realizado, senão "ATENDEU"), "Sinais de infecção
+  relatados?" (o gravado se realizado, senão "—") e "Salvar retorno de N
+  dias" (só com `ccih.manage`).
+- **EF44 — Avaliação da CCIH** (`paciente.php:502-544`): sem
+  `ccih.classify`, a nota "Preenchida apenas pela enfermeira ou médico da
+  CCIH." e os campos desabilitados; "Classificação (ANVISA)", "Data do
+  diagnóstico", "Notificado?", "Responsável na CCIH" (até 160); "Salvar
+  avaliação".
+- **EF45 — Excluir** (`paciente.php:546-554`): só com `ccih.manage`; o
+  `data-confirm` do PHP pede uma confirmação do navegador: "Excluir esta
+  cirurgia e todo o histórico de ligações? Não dá para desfazer." (XE4).
+- **EF46 — Limites dos campos de data** (`paciente.php:262-267`): mínimo = a
+  data da cirurgia (se válida, EF13; senão 2000-01-01), máximo = hoje. Numa
+  cirurgia futura o mínimo passa do máximo e o navegador recusa.
+
+### F. Ações da ficha (`E/pages/paciente.php`, gravação)
+
+- **EF47 — Leitura dos campos** (`paciente.php:27-34`): Sim/Não só `'1'` e
+  `'0'` (outro → NULL); listas só com os valores conhecidos (outro → NULL).
+- **EF48 — Datas do formulário** (`paciente.php:45-68`), com os rótulos "da
+  tentativa", "do contato", "do retorno", "do diagnóstico":
+  - vazia → hoje (no diagnóstico, NULL); com hoje antes da data da cirurgia:
+    "A cirurgia está marcada para dd/mm/aaaa: ainda não há ligação a
+    registrar. Se a data da cirurgia estiver errada, corrija em Editar.";
+  - fora de EF13: "Data {rótulo} inválida ({digitado}). Confira o dia, o mês
+    e o ano com 4 dígitos (de 2000 a AAAA+1).";
+  - depois de hoje ou antes da cirurgia (se a data da cirurgia for válida):
+    "Data {rótulo} fora do período ({digitado}): precisa estar entre a data
+    da cirurgia (dd/mm/aaaa) e hoje. Se a data da cirurgia estiver errada,
+    corrija em Editar.".
+
+  Em todos os casos nada é gravado e a ficha volta com a mensagem de erro.
+
+- **EF49 — Registrar tentativa** (`paciente.php:75-108`): fase `d30`, `d60`
+  ou `d90` (outra → `d30`; a tela só manda `d30`); resultado obrigatório entre
+  os de EF7 ("Escolha o resultado da tentativa."); resultado de sucesso
+  recusado — `d30`: "Conseguiu falar com o paciente? Preencha o questionário
+  de 30 dias ao lado."; `d60`/`d90`: "Conseguiu falar com o paciente?
+  Registre pelo formulário do retorno de 60 dias." (ou 90) (C8); data por
+  EF48; grava a linha com `sucesso = 0`, a observação aparada (até 500, vazia
+  → NULL) e `created_by`. Mensagem: óbito → aviso (amarelo) de EF55;
+  resultado que encerra → "Tentativa registrada. A vigilância deste paciente
+  foi encerrada (RÓTULO): não é preciso ligar de novo."; senão "Tentativa
+  registrada.".
+- **EF50 — Salvar o questionário** (`paciente.php:110-181`):
+  - "Como falou" `atendeu`/`whatsapp` (outro → `atendeu`); data por EF48;
+  - as sete respostas por EF47; com EF9 ligado e alguma nula: "Responda as 7
+    perguntas do questionário antes de salvar. Se a ligação caiu, registre
+    uma tentativa (PACIENTE DESLIGOU)." (C9);
+  - questionário com data **antes do marco** numa cirurgia cujo contato de 30
+    dias já está `realizado`: recusa "O contato de 30 dias já foi realizado em
+    dd/mm/aaaa. Um questionário com data antes do 30º dia (dd/mm/aaaa) não
+    substitui esse contato; para corrigir as respostas, use a data do contato
+    realizado." (o " em dd/mm/aaaa" some se não houver data válida do
+    contato realizado; a data vem do `contato_data` ou da primeira tentativa
+    `d30` de sucesso não antes do marco) (C10);
+  - grava data, "como falou", as sete respostas (NULL onde não respondeu) e
+    as observações (aparadas, até 5000, vazias → NULL) — sobrescreve o
+    questionário anterior;
+  - garante **uma** tentativa `d30` de sucesso do mesmo lado do marco (antes
+    ou a partir dele), com a data e o resultado do questionário, sem
+    observação; não duplica se já houver;
+  - mensagem: antecipado → "Questionário registrado ANTES do 30º dia: o
+    alerta já vale, mas a vigilância de 30 dias continua — ligue de novo a
+    partir de dd/mm/aaaa."; senão "Questionário de 30 dias registrado. Confira
+    o alerta.".
+- **EF51 — Salvar retorno de 60/90 dias** (`paciente.php:183-224`):
+  - cirurgia sem prótese: "Cirurgia sem prótese: não há retorno de N dias (a
+    vigilância é de 30 dias). Se a cirurgia tem prótese, corrija em Editar.";
+  - resultado entre os de EF7 (outro → `atendeu`); data por EF48;
+  - só quando **falou** (resultado de sucesso) grava `contatoN_data`,
+    `contatoN_resultado` e `contatoN_sinais` (Sim/Não ou NULL) (C7); em
+    todos os casos grava uma tentativa da fase `dN` com o `sucesso` certo;
+  - mensagem: sem sucesso → óbito, o aviso de EF55, senão "Tentativa
+    registrada; o retorno de N dias continua pendente."; com sucesso antes
+    do marco → "Retorno de N dias registrado ANTES do Nº dia: continua
+    pendente — ligue de novo a partir de dd/mm/aaaa."; senão "Retorno de N
+    dias registrado.".
+- **EF52 — Salvar a avaliação da CCIH** (`paciente.php:226-240`):
+  classificação (EF10 ou NULL), data do diagnóstico (EF48, vazia → NULL),
+  notificado (EF10 ou NULL), responsável (aparado, até 160, vazio → NULL);
+  sobrescreve as quatro colunas; "Avaliação da CCIH salva.".
+- **EF53 — Excluir a cirurgia** (`paciente.php:242-247`): apaga a linha; o
+  `ON DELETE CASCADE` leva as tentativas (`sql/modules/enfermagem.sql:133`);
+  "Cirurgia excluída." e volta para Pacientes.
+- **EF54 — Operação desconhecida** (`paciente.php:249`): volta para a ficha
+  sem mensagem e sem gravar.
+- **EF55 — Aviso de óbito** (`paciente.php:72-73`): "Tentativa registrada:
+  PACIENTE FALECEU. AVISAR CCIH no mesmo dia." + " A vigilância deste
+  paciente foi encerrada." quando `faleceu` está em EF8.
+
+### G. Cadastro e edição (`E/pages/editar.php`)
+
+- **EF56 — Acesso** (`editar.php:11-18`): `ccih.manage` para abrir e para
+  gravar; `id` > 0 inexistente → 404 "Cirurgia não encontrada.".
+- **EF57 — Campos** (`editar.php:29-37`): data (EF13); médico, paciente,
+  e-mail e procedimento aparados e cortados em 160, 200, 190 e 200
+  caracteres; celular por EF20; prótese = caixa marcada; prazo por EF11.
+- **EF58 — Validação** (`editar.php:39-55`), nesta ordem, juntadas por um
+  espaço numa só mensagem de erro: "Informe a data da cirurgia." (vazia) ou
+  "Data da cirurgia inválida ({digitado}): confira o dia, o mês e o ano com 4
+  dígitos (de 2000 a AAAA+1)."; "Informe o nome do paciente."; "Informe o
+  médico."; "Escolha o procedimento."; "E-mail inválido." (preenchido e
+  recusado pelo `FILTER_VALIDATE_EMAIL`). Com erro, nada é gravado e o
+  formulário volta (o PHP perde o que foi digitado).
+- **EF59 — Gravação** (`editar.php:57-72, 77`): edição atualiza data, médico,
+  paciente, celular, e-mail, procedimento, prótese e prazo ("Cirurgia
+  atualizada."); cadastro insere com `created_by` ("Cirurgia cadastrada.
+  Registre as ligações quando chegar o prazo."); celular e e-mail vazios →
+  NULL; depois, a ficha.
+- **EF60 — Médico vira sugestão** (`editar.php:74-76`): `INSERT IGNORE` do
+  nome em `enf_medicos` (um nome já cadastrado com outra caixa ou acento não
+  entra, pela chave única; um inativo continua inativo).
+- **EF61 — Formulário** (`editar.php:84-153`): título "Nova cirurgia" ou
+  "Editar cirurgia"; "Voltar"; "Data da cirurgia \*" (de 2000-01-01 a
+  `AAAA+1`-12-31), "Paciente \*", "Médico \*" (com as sugestões de EF21),
+  "Celular (com DDD)" (placeholder com um número fictício), "E-mail",
+  "Procedimento \*" ("— escolha —" + os **ativos**), a chave "Colocou
+  prótese/implante?" com "— com prótese, a vigilância passa a ser de 90 dias
+  (regra ANVISA), com ligações extras aos 60 e 90 dias."; "Cadastrar" ou
+  "Salvar"; "Cancelar" (para a ficha ou para a lista).
+- **EF62 — Prótese sugerida pelo procedimento** (`editar.php:155-166`):
+  escolher um procedimento com prótese padrão **marca** a chave; nunca
+  desmarca; quem manda no envio é a chave.
+- **EF63 — Procedimento é texto livre no servidor** (`editar.php:35`): o
+  servidor não confere a lista (a tela só oferece os ativos; a importação
+  também aceita qualquer nome, EF70).
+
+### H. Importação por CSV (`E/pages/importar.php`)
+
+- **EF64 — Modelo** (`importar.php:14-25`): `text/csv; charset=utf-8`,
+  anexo `modelo_busca_fonada.csv`, BOM UTF-8, separador vírgula, aspas só
+  quando preciso; cabeçalho `DATA DA CIRURGIA, MEDICO, PACIENTE, CELULAR,
+E-MAIL, PROCEDIMENTO, COLOCOU PROTESE` e duas linhas de exemplo com nomes,
+  telefones e e-mail fictícios (XE15).
+- **EF65 — Envio** (`importar.php:55-63`): sem arquivo ou com erro de envio →
+  "Selecione um arquivo CSV válido."; acima de 5 MB (5 × 1024 × 1024 bytes)
+  → "Arquivo inválido ou grande demais (máx. 5 MB)."; o PHP não confere
+  extensão nem tipo.
+- **EF66 — Leitura** (`importar.php:65-81`): texto que não é UTF-8 válido é
+  lido como Windows-1252; tira o BOM; quebra em linhas (`\r\n`, `\r`, `\n`);
+  separador = `;` se houver mais `;` que `,` no cabeçalho, senão `,`;
+  cabeçalhos normalizados (minúsculas, sem acento, só letras;
+  `importar.php:28-33`, PDE1); cabeçalho repetido: vale o último.
+- **EF67 — Colunas e valores** (`importar.php:82-111`): data `datadacirurgia`
+  | `datacirurgia` | `data`; paciente `paciente` | `nome`; `medico`;
+  `procedimento`; celular `celular` | `telefone`; `email`; prótese
+  `colocouprotese` | `protese` (PDE2). Valores aparados; paciente, médico,
+  procedimento e e-mail cortados em 200, 160, 200 e 190; celular por EF20;
+  prótese "sim", "s", "1", "true" ou "x" (sem caixa) = sim, qualquer outro =
+  não. O e-mail da planilha **não** é validado.
+- **EF68 — Datas da planilha** (`importar.php:36-48, 102-104`): `aaaa-mm-dd`
+  (o resto da célula é ignorado) ou `d/m/aa(aa)` / `d-m-aa(aa)`, com ano de 2
+  dígitos + 2000; `checkdate`; depois EF13 (ano de 2000 a `AAAA+1`).
+- **EF69 — Linhas puladas** (`importar.php:95-127`): linha em branco é
+  ignorada sem contar; data preenchida e inválida → pulada com "Linha N: data
+  da cirurgia inválida ({digitado}) — use dd/mm/aaaa, com ano de 2000 a
+  AAAA+1."; faltando data, paciente, médico ou procedimento → pulada com
+  "Linha N: faltam dados obrigatórios (data/paciente/médico/procedimento).";
+  no máximo 15 mensagens; N é o número da linha no arquivo (o cabeçalho é a
+  linha 1).
+- **EF70 — Prótese pelo procedimento** (`importar.php:128-133`): procedimento
+  igual (maiúsculas, `mb_strtoupper`) a um da lista **com prótese padrão**,
+  ativo ou não, força prótese; o prazo segue EF11. Procedimento fora da lista
+  entra como está.
+- **EF71 — Repetidas** (`importar.php:135-140`): mesma data, paciente e
+  procedimento já no banco (inclusive linha anterior do mesmo arquivo) →
+  pulada, sem mensagem. A comparação segue a collation (EF84).
+- **EF72 — Gravação** (`importar.php:142-148`): insere como o cadastro
+  (EF59, `created_by`, celular e e-mail vazios → NULL) e o médico vira
+  sugestão (EF60). Linha a linha, sem transação (PDE4).
+- **EF73 — Resultado** (`importar.php:151-167`): aviso "Importação concluída:
+  X cadastrada(s), Y pulada(s)." (verde se X > 0, senão erro) e o quadro "X
+  cirurgia(s) importada(s), Y pulada(s) (duplicadas ou incompletas)." com as
+  mensagens de EF69.
+- **EF74 — Tela** (`importar.php:156-204`): "Importar cirurgias"; "Enviar
+  arquivo CSV" com "Arquivo (.csv, até 5 MB)" (`accept=".csv,text/csv"`),
+  "Importar" e "Baixar modelo"; "Como preparar" com a lista das colunas e a
+  nota "Cadastros iguais (mesma pessoa, data e procedimento) são ignorados,
+  então dá para reenviar sem duplicar. O prazo de vigilância e as datas de
+  ligar são calculados sozinhos.".
+
+### I. Relatório (`E/pages/relatorio.php`)
+
+- **EF75 — Mês e ano** (`relatorio.php:10-13`): `(int)` dos parâmetros,
+  padrão o mês e o ano atuais; mês fora de 1–12 vira o atual; ano fora de
+  2000 a `AAAA+1` vira o atual. A função de indicadores com mês 13 lança
+  `TypeError` e com mês 0 monta o período invertido (C5; só a tela a chama).
+- **EF76 — Linhas** (`relatorio.php:22-77`), exatas, em sete seções, com o
+  valor do mês e o acumulado: "1. CIRURGIAS" (cadastradas, "Com prótese /
+  implante", "Sem prótese"); "2. CONTATO DE 30 DIAS" ("Contato realizado
+  (falou com o paciente)", "Em andamento (tentando)", "Pendente — já pode
+  ligar", "Aguardando os 30 dias", "Não localizado após 3 tentativas", o
+  rótulo de EF8, "% de vigilância pós-alta realizada (indicador ANVISA)");
+  "3. TENTATIVAS DE LIGAÇÃO" ("Total de ligações feitas"); "4. RELATOS DOS
+  PACIENTES (sobre questionários respondidos)" (Febre, "Vermelhidão / calor
+  / inchaço", "Dor piorando", "Secreção COM PUS", "Secreção
+  clara/amarelada", "Ferida abriu", "Usou antibiótico após a alta",
+  "Consulta extra por queixa", "Reinternação", "Reoperação"); "5. ALERTAS"
+  ("Avisar CCIH (suspeita de infecção)", "Observar", "Sem queixas"); "6.
+  RETORNOS 60 / 90 DIAS (só prótese)" (realizado, "vencido e sem contato",
+  "sinais de infecção relatados", para 60 e 90); "7. CLASSIFICAÇÃO FINAL DA
+  CCIH (ANVISA)" (as seis, "TOTAL DE ISC CONFIRMADAS" em destaque, "Taxa de
+  ISC (%) = ISC ÷ cirurgias", "Taxa de ISC em cirurgias com prótese (%)",
+  "Casos notificados", "ISC confirmadas ainda NÃO notificadas" em
+  destaque).
+- **EF77 — Tela** (`relatorio.php:79-154`): "Relatório de indicadores";
+  "Imprimir" (impressão do navegador) só com `ccih.export`; o formulário
+  (mês, ano de 2000 a `AAAA+1`, "Atualizar") e o botão somem na impressão;
+  com itens ignorados em EF8, o aviso "A configuração
+  `enf.resultados_encerram` tem itens que não valem e foram ignorados:
+  **a, b**. Valem só as chaves do sistema de resultados sem sucesso
+  (nao_atendeu, caixa, incorreto, desligou, recusou, duplicado, faleceu)."
+  (fora da impressão); cabeçalho "Mês de AAAA · período dd/mm/aaaa a
+  dd/mm/aaaa (pela data da cirurgia)"; a tabela "Indicador / Mês /
+  Acumulado"; o rodapé "Tudo calculado automaticamente a partir das
+  cirurgias cadastradas. A infecção é contada no mês da cirurgia (regra
+  ANVISA); "vigilância pós-alta realizada" = contatos de 30 dias concluídos
+  ÷ cirurgias do período.".
+
+### J. Roteiro (`E/pages/roteiro.php`)
+
+- **EF78 — Textos fixos** (`roteiro.php:10-82`): "Roteiro da ligação", o
+  botão "Painel", a introdução, "Apresentação" (fala e duas notas), as oito
+  perguntas (título e texto), "Encerramento" (fala e a nota da prótese), "O
+  que fazer depois da ligação" (vermelho, amarelo, verde) e o quadro das
+  palavras que indicam infecção com o aviso "Dados de saúde são sigilosos
+  (LGPD): não compartilhe fora da CCIH.". As duas listas do PHP (perguntas e
+  avisos) vão exatas para o catálogo (`PERGUNTAS_ROTEIRO`,
+  `AVISOS_ROTEIRO`); o resto do texto fica na própria tela. Sem banco.
+
+### K. Listas (`E/pages/config.php`)
+
+- **EF79 — Adicionar procedimento** (`config.php:19-34`): nome aparado (até
+  200); vazio → nada acontece, sem mensagem; prótese = caixa; prazo 90/30;
+  `ordem` = maior + 1; nome já existente (pela chave única, sem caixa nem
+  acento) → atualiza prótese e prazo e reativa, mantendo o nome e a ordem
+  antigos; "Procedimento salvo.".
+- **EF80 — Ativar/inativar e remover procedimento** (`config.php:35-39`):
+  alterna `ativo` (sem mensagem); remover apaga a linha de verdade
+  ("Procedimento removido.", mesmo para id inexistente). As cirurgias guardam
+  o nome como texto e não mudam.
+- **EF81 — Médicos** (`config.php:40-51`): adicionar = `INSERT IGNORE` (até 160) + reativar pelo nome ("Médico salvo."; vazio → nada); alternar (sem
+  mensagem); remover ("Médico removido.").
+- **EF82 — Tela** (`config.php:56-138`): "Listas"; a nota "As opções que
+  aparecem nos menus do cadastro. Procedimentos com prótese entram com 90
+  dias de vigilância (ANVISA)."; "Procedimentos" (todos, por `ordem, nome`;
+  selos "90d" e "inativo"; "Novo procedimento", "Prótese (90d)",
+  "Adicionar"; botões de alternar e remover, este com "Remover "nome"?");
+  "Médicos" (todos; "Novo médico", "Adicionar"; vazio: "Nenhum médico
+  cadastrado. Os nomes digitados no cadastro de cirurgias também viram
+  sugestões.").
+
+### L. Banco e formatos
+
+- **EF83 — Formato gravado**: datas `AAAA-MM-DD`; flags 0/1; `secrecao`,
+  `retorno_medico`, `classificacao`, `notificado` e `fase` com os valores de
+  EF10; resultados com as chaves de EF7; `created_by` = quem gravou;
+  `updated_at` pelo `ON UPDATE CURRENT_TIMESTAMP` do banco (o app não grava
+  essa coluna). Os textos opcionais vazios gravam NULL.
+- **EF84 — Collation `utf8mb4_unicode_ci`** nas quatro tabelas: filtros de
+  procedimento e médico, a busca, a conferência de repetidas e os nomes
+  únicos das listas não distinguem caixa nem acento.
+
+### M. Endereços antigos
+
+- **EF85 — Padrões `index.php?m=enfermagem&…`** (o `page` lido como em EF4):
+
+  | Endereço antigo                                                         | Tela do app (XE3)                                                                     |
+  | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+  | `m=enfermagem`, `page=painel`                                           | `/enfermagem`                                                                         |
+  | `page=pacientes` (com `status`, `alerta`, `protese`, `mes`, `ano`, `p`) | `/enfermagem/pacientes` com esses filtros; **`q`, `proc` e `medico` são descartados** |
+  | `page=paciente&id=N`                                                    | `/enfermagem/cirurgias/N` (sem id válido: sem destino)                                |
+  | `page=editar`                                                           | `/enfermagem/cirurgias/nova`                                                          |
+  | `page=editar&id=N`                                                      | `/enfermagem/cirurgias/N/editar`                                                      |
+  | `page=relatorio` (com `mes`, `ano`)                                     | `/enfermagem/relatorio` com `mes` e `ano`                                             |
+  | `page=roteiro`                                                          | `/enfermagem/roteiro`                                                                 |
+  | `page=importar` (com ou sem `modelo=1`)                                 | `/enfermagem/importar`                                                                |
+  | `page=config`                                                           | `/enfermagem/listas`                                                                  |
+  | outro `page`; `m=admin&a=module&slug=enfermagem`                        | sem destino (o módulo não tem painel na Administração)                                |
+
+### N. O que não existe
+
+- **EF86** — Nenhuma notificação, e-mail, rotina agendada, arquivo guardado,
+  exportação de dados ou auditoria no PHP (§1.2). A etapa não registra
+  tarefa no agendador nem chama o `notificar()`.
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API autenticada — `{BASE_PATH}/api/enfermagem/...`
+
+Contexto autenticado (sessão → troca de senha → 401 → CSRF → permissão antes
+do corpo) e `exigirModuloAtivo('enfermagem')` (EF1). Contratos no namespace
+`Enfermagem` de `@unificar/shared` (§9). **Toda resposta leva
+`Cache-Control: no-store`** (XE6). Nenhuma rota recebe dado de paciente na
+URL (XE3): o que tem nome, celular, procedimento ou médico vai no corpo.
+
+| Método | Caminho                              | `config.perm`                | Contrato                                                         | PHP                                    |
+| ------ | ------------------------------------ | ---------------------------- | ---------------------------------------------------------------- | -------------------------------------- |
+| GET    | `/painel`                            | `ccih.view`                  | → `PainelResposta`                                               | `page=painel`                          |
+| POST   | `/cirurgias/consulta`                | `ccih.view`                  | `FiltroCirurgias` → `ListaCirurgiasResposta`                     | `page=pacientes` (GET com filtros)     |
+| GET    | `/opcoes`                            | `ccih.view` ou `ccih.manage` | → `OpcoesResposta` (procedimentos ativos e sugestões de médicos) | `enf_procedimentos()`, `enf_medicos()` |
+| GET    | `/cirurgias/:id`                     | `ccih.view`                  | `ParamIdCirurgia` → `FichaResposta`                              | `page=paciente&id=N`                   |
+| POST   | `/cirurgias`                         | `ccih.manage`                | `CirurgiaEntrada` → `CirurgiaGravadaResposta`                    | `page=editar` (POST)                   |
+| PUT    | `/cirurgias/:id`                     | `ccih.manage`                | `CirurgiaEntrada` → `CirurgiaGravadaResposta`                    | `page=editar&id=N` (POST)              |
+| DELETE | `/cirurgias/:id`                     | `ccih.manage`                | `ExclusaoEntrada` → `MensagemResposta`                           | `op=excluir`                           |
+| POST   | `/cirurgias/:id/tentativas`          | `ccih.manage`                | `TentativaEntrada` → `MensagemResposta`                          | `op=tentativa`                         |
+| PUT    | `/cirurgias/:id/questionario`        | `ccih.manage`                | `QuestionarioEntrada` → `MensagemResposta`                       | `op=questionario`                      |
+| PUT    | `/cirurgias/:id/retornos/:dias`      | `ccih.manage`                | `ParamRetorno` + `RetornoEntrada` → `MensagemResposta`           | `op=c60`, `op=c90`                     |
+| PUT    | `/cirurgias/:id/avaliacao`           | `ccih.classify`              | `AvaliacaoEntrada` → `MensagemResposta`                          | `op=ccih`                              |
+| GET    | `/relatorio?mes=&ano=`               | `ccih.view`                  | `ConsultaRelatorio` → `RelatorioResposta`                        | `page=relatorio`                       |
+| GET    | `/importacao/modelo`                 | `ccih.import`                | → `text/csv` (EF64, XE15)                                        | `page=importar&modelo=1`               |
+| POST   | `/importacao`                        | `ccih.import`                | multipart (`arquivo`) → `ResultadoImportacao`                    | `page=importar` (POST)                 |
+| GET    | `/listas`                            | `ccih.config`                | → `ListasResposta`                                               | `page=config`                          |
+| POST   | `/listas/procedimentos`              | `ccih.config`                | `ProcedimentoEntrada` → `AcaoListaResposta`                      | `op=proc_add`                          |
+| POST   | `/listas/procedimentos/:id/alternar` | `ccih.config`                | `ParamIdLista` → `AcaoListaResposta`                             | `op=proc_toggle`                       |
+| DELETE | `/listas/procedimentos/:id`          | `ccih.config`                | `ParamIdLista` → `AcaoListaResposta`                             | `op=proc_del`                          |
+| POST   | `/listas/medicos`                    | `ccih.config`                | `MedicoEntrada` → `AcaoListaResposta`                            | `op=med_add`                           |
+| POST   | `/listas/medicos/:id/alternar`       | `ccih.config`                | `ParamIdLista` → `AcaoListaResposta`                             | `op=med_toggle`                        |
+| DELETE | `/listas/medicos/:id`                | `ccih.config`                | `ParamIdLista` → `AcaoListaResposta`                             | `op=med_del`                           |
+
+Respostas de erro: `ErroApi` (404 `nao_encontrado` "Cirurgia não
+encontrada."; 403 `permissao` com o texto de EF5; 422 `validacao` com
+`erros: string[]` e `mensagem` = as mensagens juntadas como o PHP as junta;
+409 `ocupado` para a importação em andamento, XE8; 413 para o arquivo acima
+do teto). O roteiro (EF78) é texto do catálogo, sem rota.
+
+O que a SPA precisa e o PHP tem de graça, previsto aqui:
+
+- **Duas abas e envio duplo:** cada botão de gravação fica desabilitado
+  enquanto o pedido está em andamento (o duplo clique do PHP gravava duas
+  tentativas); depois de gravar, a ficha é relida inteira (status, alerta e
+  tentativas mudam juntos). Não há trava otimista: a última gravação vence,
+  como no PHP (duas pessoas no mesmo questionário).
+- **Rede que cai:** a gravação que falhou mostra o erro e não é repetida
+  sozinha (nada de POST repetido); o que estava digitado continua na tela.
+- **Outra pessoa no mesmo navegador:** as consultas do módulo são limpas no
+  logout (o padrão do app) e os filtros com texto (busca, procedimento,
+  médico) vivem só na memória da tela (PE4); nada em `localStorage` ou
+  `sessionStorage`; o service worker não guarda resposta de
+  `/api/enfermagem` (XE6).
+- **Cancelar a importação:** o envio pode ser cancelado antes de terminar;
+  como a gravação é numa transação só (XE8), um envio cortado não deixa
+  metade gravada.
+
+### 3.2 Rotas da web — `{BASE_PATH}/enfermagem/...`
+
+| Rota                               | Tela                                                                                              | Exige (pelo `/me`) |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------ |
+| `/enfermagem`                      | Painel (EF25–EF30), com a nota da janela (XE2)                                                    | `ccih.view`        |
+| `/enfermagem/pacientes`            | Lista (EF31–EF36); na URL só `status`, `alerta`, `protese`, `retorno`, `mes`, `ano`, `todas`, `p` | `ccih.view`        |
+| `/enfermagem/cirurgias/nova`       | Cadastro (EF56–EF62)                                                                              | `ccih.manage`      |
+| `/enfermagem/cirurgias/:id`        | Ficha (EF37–EF55), título "Ficha da cirurgia" (XE5)                                               | `ccih.view`        |
+| `/enfermagem/cirurgias/:id/editar` | Edição                                                                                            | `ccih.manage`      |
+| `/enfermagem/relatorio?mes=&ano=`  | Relatório (EF75–EF77), com folha de impressão                                                     | `ccih.view`        |
+| `/enfermagem/roteiro`              | Roteiro (EF78)                                                                                    | `ccih.view`        |
+| `/enfermagem/importar`             | Importação (EF64–EF74)                                                                            | `ccih.import`      |
+| `/enfermagem/listas`               | Listas (EF79–EF82)                                                                                | `ccih.config`      |
+
+Menu do `defineModule`: o de EF3, com as rotas acima. O e2e do menu confere
+com o closure do PHP (diferencial de menu, como Documentos).
+
+### 3.3 Tarefas, notificações e e-mails
+
+Nenhum (EF86). O módulo não declara `jobs` nem chama o `notificar()`.
+
+### 3.4 Funções internas (`apps/api/src/modulos/enfermagem/`)
+
+- **`regras.ts`** (puras, sem banco; todas recebem `hoje` explícito, nunca o
+  relógio): `somarDias(data, dias)` (AAAA-MM-DD real ou `null`, XE10),
+  `dataValida(texto, hoje)` (EF13), `antesDe`, `resultadosQueEncerram` e
+  `ignorados` (EF8), `exigeTodas` (EF9), `encerrada`, `obitoRelatado`
+  (EF15), `statusDe` (EF17), `questionarioPreenchido` (EF18), `alertaDe`
+  (EF19, com as coerções `intPhp`/`vazioPhp`), `derivar` (EF16),
+  `contar` (EF23) e `rotuloEncerrado`. São elas que o golden compara (§7.1).
+- **`consultas.ts`**: as leituras com **só as colunas de cada tela** (XE7) —
+  painel e lista sem `observacoes`, `email` nem as colunas da avaliação; o
+  relatório sem nome, celular, e-mail, médico, procedimento nem observações,
+  em lotes de 1 000 por id; as tentativas em bloco só com `cirurgia_id`,
+  `fase`, `data`, `resultado`, `sucesso` (a ficha também lê `id` e
+  `observacao`).
+- **`importacao.ts`**: leitura do CSV com a semântica de EF66–EF71 e as
+  correções de XE9; teto de bytes e de linhas; transação e trava (XE8).
+- **`enderecosAntigos.ts`**: o mapa de EF85 para o tradutor do núcleo.
+- **`auditoria.ts`**: os nomes das ações e a montagem dos detalhes só com ids
+  e nomes de campos (XE1).
+
+### 3.5 Tetos (o que no PHP "derruba só o pedido")
+
+| Teto                                      | Valor (constante em `catalogo.ts`)                                         | No PHP                                          |
+| ----------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
+| Janela do painel e da lista padrão        | 180 dias (`JANELA_VIGILANCIA_DIAS`, PE1)                                   | carrega tudo, a cada abertura                   |
+| Cirurgias derivadas por consulta da lista | 20 000 (`TETO_CIRURGIAS_POR_CONSULTA`, PE7)                                | sem teto (memória e tempo do pedido)            |
+| Arquivo da importação                     | 5 MiB (`TETO_BYTES_IMPORTACAO`), Nginx 6 MiB na rota                       | 5 MiB (`filesize`), `post_max_size` do servidor |
+| Linhas de dados por importação            | 10 000 (`TETO_LINHAS_IMPORTACAO`, PE6)                                     | sem teto (o `max_execution_time` corta no meio) |
+| Importações ao mesmo tempo                | 1 (`GET_LOCK('unificar:enfermagem:importacao', 0)`)                        | sem trava                                       |
+| Relatório (acumulado)                     | lotes de 1 000 cirurgias, colunas mínimas                                  | `SELECT *` de todas                             |
+| Textos recebidos                          | barreira no contrato; o servidor corta como o PHP (EF57, EF49, EF50, EF52) | `mb_substr` no tamanho da coluna                |
+
+### 3.6 Onde mora o código
+
+- `packages/shared/src/enfermagem/` — contratos, catálogo e mensagens (§9).
+- `packages/db/src/schema/enfermagem.ts` — `enf_procedimentos`,
+  `enf_medicos`, `enf_cirurgias`, `enf_tentativas` (§10).
+- `apps/api/src/modulos/enfermagem/` — `modulo.ts` (o `defineModule`),
+  `rotas.ts`, `regras.ts`, `consultas.ts`, `importacao.ts`,
+  `enderecosAntigos.ts`, `auditoria.ts`.
+- `apps/web/src/paginas/enfermagem/` — as telas de §3.2.
+
+---
+
+## 4. Padrões a confirmar pelo dono
+
+Nenhuma decisão da §10 do plano é específica desta etapa. Os padrões abaixo
+são escolhas do porte, cada uma num lugar só para trocar.
+
+| #   | Padrão adotado                                                                                                                                                                                                                                    | Onde trocar                                  | Alternativas                                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| PE1 | **Janela de vigilância de 180 dias** no painel e na lista padrão: só cirurgias com data a partir de hoje − 180 dias (sem limite para o futuro). A lista tem "Todas as datas" e o filtro de mês para ver as antigas; o painel diz qual é a janela. | `JANELA_VIGILANCIA_DIAS`                     | 120 ou 365 dias; sem janela (como o PHP)                           |
+| PE2 | **Auditoria só das ações** (gravar, excluir, importar, listas), com ids e nomes de campos. Abrir a ficha, o painel, a lista ou o relatório não audita, como no PHP.                                                                               | `AUDITAR_LEITURA_DA_FICHA = false`           | auditar a abertura da ficha (`enf.cirurgia_ver`, só o id)          |
+| PE3 | **Exclusão com segunda confirmação**: o diálogo diz quantas ligações serão apagadas e pede para digitar EXCLUIR; a API recusa sem `confirmacao: 'EXCLUIR'`.                                                                                       | `CONFIRMACAO_EXCLUSAO`                       | só o diálogo, sem digitar; exclusão só pela CCIH (`ccih.classify`) |
+| PE4 | **Busca, procedimento e médico só na memória da tela**: não vão para a URL nem para o armazenamento do navegador; recarregar ou sair do módulo limpa.                                                                                             | `apps/web/src/paginas/enfermagem/filtros.ts` | `sessionStorage` da aba (some ao fechar a aba)                     |
+| PE5 | **Título da ficha sem o nome do paciente**: "Ficha da cirurgia" na aba e no histórico do navegador (o nome continua no cabeçalho da tela).                                                                                                        | `TITULO_FICHA`                               | o nome, como o PHP                                                 |
+| PE6 | **Importação tudo ou nada, até 10 000 linhas, uma por vez**: qualquer erro de banco desfaz a importação inteira; acima do teto, recusa antes de gravar.                                                                                           | `TETO_LINHAS_IMPORTACAO`                     | gravar o que der, como o PHP                                       |
+| PE7 | **Teto de 20 000 cirurgias por consulta** com filtro de status, alerta ou retorno: acima, a lista pede para escolher a janela ou o mês.                                                                                                           | `TETO_CIRURGIAS_POR_CONSULTA`                | outro número                                                       |
+| PE8 | **Data da cirurgia ilegível** (só por SQL manual: `0000-00-00`): datas derivadas vazias, status "Ligar", retornos "vencido", e a ficha avisa "Data da cirurgia inválida — corrija em Editar." (D7).                                               | `regras.ts` (`derivar`)                      | —                                                                  |
+| PE9 | **C14 sem mudança**: "Ligar a partir de", "Vigiar até" e os retornos continuam `data + N` (a cirurgia é o dia 0); o prazo continua decidido pela prótese.                                                                                         | `regras.ts` (`derivar`)                      | `data + N − 1` (dia 1 = cirurgia, NHSN), depois da decisão da CCIH |
+
+---
+
+## 5. Divergências deliberadas
+
+Cada uma tem teste que a prova (§7); no diferencial, a divergência é
+asserida dos dois lados (o PHP faz X, o app faz Y).
+
+| #    | O quê                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Por quê                                                                                  | Teste                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| XE1  | **Auditoria só com ids.** Ações (módulo `enfermagem`, entidade = tabela): `enf.cirurgia_criar`, `enf.cirurgia_editar` (detalhes: os nomes dos campos que mudaram, sem valores), `enf.cirurgia_excluir` (detalhes: quantas tentativas saíram), `enf.tentativa_registrar` (entidade `enf_tentativas`; detalhes: `cirurgia_id` e `fase`), `enf.questionario_salvar`, `enf.retorno_registrar` (detalhes: `fase`), `enf.avaliacao_salvar`, `enf.importacao` (detalhes: contagens), `enf.procedimento_salvar`/`_alternar`/`_remover`, `enf.medico_salvar`/`_alternar`/`_remover` (só o id). Nunca nome, celular, e-mail, procedimento, médico, resultado da ligação, resposta, classificação ou data clínica. | PHP sem auditoria (plano, risco); LGPD (dado de saúde)                                   | integração: cada ação grava uma linha; nenhum `details` contém os textos semeados (nome, celular, procedimento, resultado)              |
+| XE2  | **Janela de vigilância** (PE1) no painel e na lista padrão; os cartões e a lista usam a mesma janela, então o número do cartão é o da lista.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | o PHP carrega todas as cirurgias e tentativas a cada abertura (plano, risco)             | integração e diferencial: cirurgia fora da janela some do painel e volta com "Todas as datas"; contagens iguais ao PHP dentro da janela |
+| XE3  | **Busca por nome fora da URL**: a lista é um POST com o filtro no corpo; a URL da tela leva só filtros sem texto livre; o tradutor descarta `q`, `proc` e `medico` dos endereços antigos.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | o Nginx e o Node não podem gravar a query string; histórico do navegador (plano, risco)  | e2e: depois de buscar, `page.url()` não tem o termo e o pedido é POST; unidade do tradutor                                              |
+| XE4  | **Exclusão com segunda confirmação** (PE3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | o `confirm()` do PHP apaga cirurgia e histórico num clique (plano, risco)                | integração: DELETE sem `confirmacao` → 422 e nada apagado; e2e do diálogo                                                               |
+| XE5  | **Título "Ficha da cirurgia"** (PE5), sem o nome do paciente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | o `<title>` do PHP põe o nome no histórico e na aba de computador compartilhado (PDE9)   | e2e: `document.title` sem o nome                                                                                                        |
+| XE6  | **Nada guardado no navegador**: `Cache-Control: no-store` em toda resposta do módulo; o service worker não guarda `/api/enfermagem`; filtros de texto só em memória; consultas limpas no logout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | dado de saúde em computador compartilhado                                                | integração (cabeçalho); e2e (Cache Storage sem o módulo; logout e outra conta não veem a busca anterior)                                |
+| XE7  | **Só as colunas de cada tela** (§3.4); lista sem filtro calculado paginada no banco; com filtro calculado, teto de PE7; relatório em lotes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | regra dos portes (§20 de Documentos): o `SELECT *` de todas as linhas derruba o processo | integração: consulta acima do teto → 422 com a mensagem; medição na etapa Integrar                                                      |
+| XE8  | **Importação tudo ou nada, com teto de linhas e uma por vez** (PE6).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | PDE4: o PHP grava metade e para sem relatório quando o tempo ou o banco falha            | integração: falha forçada no meio → nada gravado; 10 001 linhas → 422; duas ao mesmo tempo → 409                                        |
+| XE9  | **Leitura do CSV corrigida**: cabeçalho normalizado com Unicode ("MÉDICO" vale `medico`, "COLOCOU PRÓTESE" vale `colocouprotese`); o apelido "COLOCOU PROTESE (SIM OU NAO)" vale; campo entre aspas com quebra de linha não parte a linha (RFC 4180, e N continua sendo a linha onde o registro começa).                                                                                                                                                                                                                                                                                                                                                                                                | PDE1, PDE2, PDE3                                                                         | diferencial: os mesmos arquivos nos dois lados; esses três casos asseridos como divergência                                             |
+| XE10 | **Datas só AAAA-MM-DD de calendário** (D3–D5, D7 no porte): `somarDias` recusa data inválida (`null`); data da cirurgia ilegível segue PE8. D8 (sinal) já está no PHP e no `excecoes.json`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | D7: devolver a entrada deixaria a cirurgia "aguardando" para sempre                      | golden: as 17 divergências só do app (§7.1)                                                                                             |
+| XE11 | **C5**: a função de indicadores recusa mês fora de 1–12; a rota corrige como a tela (EF75), sem 422.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | "corrigir só no TS" (análise, C5)                                                        | golden: `enf_indicadores/2027-13` (os dois recusam) e os 6 `2027-00@*` (divergência só do app)                                          |
+| XE12 | **Texto "0" grava "0"** (observação, observações, responsável, celular), em vez de NULL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | PDE5 (perda silenciosa)                                                                  | diferencial: o mesmo gesto com "0" asserido como divergência                                                                            |
+| XE13 | **Cartão "Retornos vencidos" e "Ver todas" com filtros que batem**: a lista ganha `retorno=vencido` e `status=fila` (ligar + em andamento).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | PDE6 (o número do cartão não é o da lista)                                               | integração: contagem do cartão = total da lista filtrada                                                                                |
+| XE14 | **Ano do filtro de mês fora de 2000–9999 ignora o filtro** (o PHP ignora só abaixo de 2000).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | PDE7                                                                                     | integração e diferencial (ano 99999)                                                                                                    |
+| XE15 | **Modelo CSV com e-mail no domínio reservado `example.com`**; o resto do arquivo é igual byte a byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | o modelo do PHP usa um domínio comum, registrável (`exemplo.com`)                        | diferencial: bytes iguais fora do e-mail                                                                                                |
+| XE16 | **Mensagens só na resposta**: as mensagens de validação (que repetem a data digitada ou a data da cirurgia) vão no 422 para quem pediu e nunca no log; o log do Node leva só rota, método e código (o `logSeguro` já tira a query e o corpo).                                                                                                                                                                                                                                                                                                                                                                                                                                                           | LGPD                                                                                     | integração: log capturado sem os textos semeados                                                                                        |
+| XE17 | **Tentativa `d60`/`d90` em cirurgia sem prótese** é recusada com a mensagem do retorno (EF51).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | PDE13 (o PHP aceita pela tentativa o que recusa pelo retorno)                            | diferencial: POST forjado nos dois lados                                                                                                |
+| XE18 | **Ordem 403/404 na ficha**: a permissão da ação é conferida antes de procurar a cirurgia (o contexto confere antes do corpo); no PHP, cirurgia inexistente dá 404 mesmo sem a permissão da ação.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | padrão do app (negar antes de ler)                                                       | integração                                                                                                                              |
+| XE19 | **Formulário com erro mantém o digitado** (o PHP redireciona e perde, EF58).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | SPA; nenhum dado muda                                                                    | e2e                                                                                                                                     |
+
+---
+
+## 6. Defeitos do PHP achados
+
+Nenhum é urgente de segurança, perda de dado em produção ou LGPD grave; dois
+tocam a LGPD de leve (PDE9 e a busca na URL, já conhecida do plano) e ficam
+para o orquestrador decidir.
+
+- **PDE1 — Cabeçalho do CSV com maiúscula acentuada não é reconhecido.**
+  `importar.php:28-33` usa `strtolower` (só ASCII no PHP 8) antes do mapa de
+  acentos minúsculos. Reprodução (8.3 e 8.4): "MÉDICO" → `mdico`, "COLOCOU
+  PRÓTESE" → `colocouprtese`. Uma planilha com "MÉDICO" no cabeçalho tem
+  todas as linhas puladas por "faltam dados obrigatórios"; com "COLOCOU
+  PRÓTESE", a prótese só vem do procedimento. **Corrigido no app** (XE9).
+- **PDE2 — Apelidos mortos.** `colocouprotesesimou nao` (com espaço) e
+  `e-mail` (com hífen) nunca casam: a normalização tira espaços e hífens
+  (`importar.php:109-110`). "COLOCOU PROTESE (SIM OU NAO)" vira
+  `colocouprotesesimounao`. **Corrigido no app** (XE9).
+- **PDE3 — CSV lido por linha física.** `preg_split` antes do `str_getcsv`
+  (`importar.php:71, 97`): um campo entre aspas com quebra de linha parte o
+  registro em dois (o primeiro sem colunas, o segundo deslocado).
+  **Corrigido no app** (XE9).
+- **PDE4 — Importação sem transação nem teto.** Cada linha faz SELECT,
+  INSERT e INSERT IGNORE (`importar.php:95-149`); um arquivo de 5 MB tem
+  dezenas de milhares de linhas, e o `max_execution_time` (ou um erro de
+  banco) corta no meio: metade gravada, nenhum relatório, e reenviar pula as
+  já gravadas sem dizer quais. **Corrigido no app** (XE8).
+- **PDE5 — Texto "0" vira NULL.** `mb_substr(...) ?: null` (`paciente.php:98,
+157, 234`; `editar.php:61, 68`; `importar.php:145`): uma observação "0", um
+  responsável "0" ou um celular "0" somem. **Corrigido no app** (XE12).
+- **PDE6 — Cartão e lista não batem.** "Retornos vencidos" leva a
+  `protese=1` (todas as cirurgias com prótese, `painel.php:38`); "Ver todas"
+  da fila leva a `status=ligar`, mas a fila inclui "em andamento"
+  (`painel.php:75, 94`); o número do cabeçalho da fila conta só os "ligar"
+  (`painel.php:73`). **Corrigido no app** (XE13); o número do cabeçalho
+  passa a ser o da fila.
+- **PDE7 — Ano acima de 9999 no filtro de mês.** `strtotime('99999-01-01')`
+  devolve 2009-01-01: o período sai `99999-01-01` a `2009-01-31` e a lista
+  vem vazia (`pacientes.php:34-38`; só pela URL, o campo limita o ano).
+  **Corrigido no app** (XE14).
+- **PDE8 — Retorno de 60/90 antecipado sobrescreve um já realizado.** O
+  questionário recusa uma data antes do marco quando o contato já foi feito
+  (`paciente.php:128-151`, C10), mas o retorno de 60/90 não
+  (`paciente.php:202-207`): um retorno registrado com data anterior ao marco
+  troca a data e o resultado do retorno realizado, que volta a "vencido" (a
+  tentativa antiga fica no histórico). Reprodução: prótese há 95 dias,
+  retorno de 60 com "ATENDEU" no dia 62, depois outro com "ATENDEU" no dia
+  40 → o selo passa de "Realizado" a "Vencido — ligar". **Muda regra
+  (estender a guarda do C10 aos retornos): o app mantém o PHP e fica para o
+  dono** (a análise já registrava a lacuna no C10, "Fica de fora").
+- **PDE9 — Nome do paciente no título da página.** `paciente.php:558`: o
+  nome vai para a aba e para o histórico do navegador (computador
+  compartilhado do posto de enfermagem). **LGPD leve, no PHP em produção;
+  não corrigido no PHP** (o orquestrador decide); corrigido no app (XE5).
+- **PDE10 — Sugestões de médico repetidas por caixa.** `lib.php:478-490`
+  junta os nomes com comparação exata, mas o banco compara sem caixa:
+  "Dr. Fulano" (de uma cirurgia) e "DR. FULANO" (da lista) aparecem os dois
+  nas sugestões e no filtro, e qualquer um deles filtra os dois. Cosmético;
+  **o app mantém** (paridade da lista de sugestões).
+- **PDE11 — "Avisar CCIH" para sempre.** O alerta vermelho não sai depois da
+  avaliação da CCIH (`painel.php:25`): um caso já classificado continua no
+  painel. **Regra: o app mantém** (com a janela de PE1, a lista para de
+  crescer); para o dono decidir se a classificação tira o caso do painel.
+- **PDE12 — Sem "não localizado" nos retornos de 60/90.** Depois de várias
+  ligações sem resposta, o retorno fica "Vencido — ligar" para sempre
+  (registrado na análise, C7, "Furos"). **Regra: o app mantém.**
+- **PDE13 — Tentativa de 60/90 dias aceita em cirurgia sem prótese.**
+  `paciente.php:77` aceita a fase `d60`/`d90` de um POST forjado sem
+  conferir a prótese, que o formulário do retorno recusa
+  (`paciente.php:189-192`). **Corrigido no app** (XE17).
+- **Já conhecido do plano (§3.6, riscos), lembrado aqui:** a busca por nome
+  vai na URL (`pacientes.php:83-89`, formulário GET): no VPS o Nginx grava o
+  access log sem a query string (`deploy/vps/nginx/unificar.conf:89`), mas o
+  termo fica no histórico do navegador; e nenhuma ação audita. Os dois saem
+  no app (XE3, XE1).
+- **C14 em aberto** (registrado, não é defeito ainda): a contagem do dia 1
+  fica `data + N` até a CCIH decidir (PE9).
+
+---
+
+## 7. Testes
+
+### 7.1 Goldens da caracterização (obrigatórios antes do D)
+
+Um teste do Vitest (`apps/api/test/diferencial/enfermagem-golden.test.ts`)
+lê `tests/caracterizacao/golden/enf_alerta.json` e `golden/enfermagem.json`,
+aplica `tests/caracterizacao/excecoes.json` e compara caso a caso com as
+funções de `regras.ts`, com o comparador do README da caracterização
+(`[]` ≡ `{}`, número por valor, `avisos` ignorados, exceção = "recusou a
+entrada"):
+
+- **`enf_alerta`**: os 17.514 casos (17.496 combinações + 14 fora do domínio
+  - 4 de chaves ausentes), com as 55 saídas de `excecoes.json` (C1). Nenhum
+    depende de hoje.
+- **`enfermagem`**: os 387 casos. A fixture `enf_base` é gravada num banco de
+  teste (`unificar_enf5_*`, numa transação desfeita no fim de cada data), e
+  `hoje` vem do caso (ou de uma das seis datas de referência) como parâmetro
+  das funções — sem relógio falso. As 119 saídas de `excecoes.json` (C4, C6,
+  C10, C11, D8) valem.
+- **Adaptação** entre o golden (a linha do PHP com `_ligar_a_partir`,
+  `_status`...) e o app: data derivada `null` ↔ `''`; as chaves de
+  `ContagemIndicadores` são as do PHP (§9), sem tradução.
+- **Divergências só do app** (17, em
+  `apps/api/test/diferencial/enfermagem-divergencias.ts`, cada uma com o
+  motivo e o XE): `enf_add_dias/{30,60,90,0,-1}/abc` e
+  `enf_add_dias/{30,60,90,0,-1}/2027-02-30` (10, XE10: o app devolve
+  "sem data"); `enf_status/data_texto` ("aguardando" → "ligar", XE10/PE8); os
+  6 `enf_indicadores/2027-00@*` (XE11). Ficam no `webapp/` porque o porte não
+  edita `tests/` (fora de `webapp/`); levá-las ao `excecoes.json` como
+  `mudanca_de_regra` sem `saida_esperada` é passo do fechamento, com o aval
+  do orquestrador.
+- **Casos novos** que o golden não tem e o porte acrescenta como teste de
+  unidade: retorno de 60 com "NÃO ATENDEU" (C7), óbito só no retorno de 90,
+  `enf.resultados_encerram` vazio, com item ignorado e com `nao_atendeu`;
+  data da cirurgia `0000-00-00` (PE8).
+
+### 7.2 Diferenciais contra o PHP vivo
+
+Como em Documentos: o `ServidorPhp` (porta da etapa, 8601) e o `ClientePhp`
+logam no PHP com as mesmas contas; cada caso faz o **mesmo gesto** nos dois
+lados, sobre linhas iguais criadas nos dois (ou numa cópia do mesmo banco), e
+compara as linhas gravadas (`enf_cirurgias`, `enf_tentativas`,
+`enf_procedimentos`, `enf_medicos`, menos ids e carimbos de hora) e a
+mensagem (o `Flash` do PHP × o `mensagem` da API). As datas são relativas a
+hoje, nos dois lados no mesmo dia. Sem interoperação (nenhum teste "um lado
+grava, o outro abre"; plano, §6 item 10).
+
+1. **Contratos e cadastro**: válidos; datas `0026-12-01`, `20261-12-01`,
+   `2027-02-30`, `01/02/2027`, vazia, ano `AAAA+2`; campos vazios em todas as
+   combinações (mensagens juntadas na mesma ordem); e-mail inválido; nome de
+   201 caracteres (cortado); celular com máscara; prótese marcada e não;
+   médico novo e o mesmo com outra caixa (EF60).
+2. **Ficha**: tentativa com cada resultado (sucesso recusado nas três fases,
+   XE17 para `d60`/`d90` sem prótese), observação de 501 caracteres e "0"
+   (XE12); questionário completo, parcial com EF9 ligado e desligado,
+   antecipado, antecipado com contato realizado, data futura, cirurgia
+   futura com data vazia; retornos sem prótese, com sucesso, sem sucesso,
+   óbito, antecipado (e PDE8 asserido igual nos dois); avaliação; exclusão
+   (cascata). Depois de cada gesto, a ficha dos dois lados mostra o mesmo
+   status, alerta, selos dos retornos e tentativas.
+3. **Lista**: os mesmos filtros (busca com `%`, `_` e acento, prótese,
+   procedimento, médico, mês, status, alerta, página além do fim) → os mesmos
+   ids na mesma ordem e o mesmo total, com "Todas as datas" no app (o PHP não
+   tem janela); e o caso da janela (XE2) asserido.
+4. **Painel**: banco com cirurgias só dentro da janela → os mesmos números e
+   as mesmas listas (ordem da fila, 30 primeiros, 10 vermelhos, 10 retornos);
+   uma cirurgia fora da janela asserida como XE2; os links dos cartões
+   (XE13).
+5. **Relatório**: vários meses e o acumulado, com `enf.resultados_encerram`
+   ausente, vazio, com item inválido e com `faleceu` fora; os números, os
+   percentuais formatados, o rótulo de EF8 e o aviso dos ignorados iguais
+   (tabela do PHP lida do HTML); mês e ano inválidos na URL (EF75).
+6. **Importação**: os mesmos arquivos — vírgula e ponto e vírgula, BOM,
+   Windows-1252, datas nos formatos aceitos e recusados, linhas em branco,
+   16 erros (só 15 mensagens), repetidas (no banco e no próprio arquivo, com
+   outra caixa), procedimento com prótese padrão, prótese "x"/"S"/"yes" →
+   mesmas linhas, contagens e mensagens; os casos de XE9 asseridos como
+   divergência.
+7. **Modelo**: bytes iguais fora do e-mail (XE15).
+8. **Listas**: adicionar (inclusive nome repetido com outra caixa e vazio),
+   alternar, remover (inclusive id inexistente), nos dois lados.
+9. **Menu**: o closure do PHP × o `defineModule`, para cada preset (o padrão
+   do diferencial de menu).
+
+### 7.3 Integração (API, sem PHP)
+
+- Matriz de permissões por rota (sem acesso ao módulo, só `view`,
+  operador, CCIH, só `import`, só `config`, só `export`, admin global, módulo
+  desativado), CSRF, 404 e a ordem de XE18.
+- `Cache-Control: no-store` em todas as respostas (XE6).
+- Auditoria (XE1): uma linha por ação, com a ação, a entidade, o id e só os
+  detalhes previstos; nenhum `details` com os textos semeados.
+- Log (XE16): o log capturado de cada rota não tem nome, celular, e-mail,
+  procedimento, médico, resultado, nem a busca do POST.
+- Tetos (§3.5): lista acima de PE7 → 422; arquivo de 5 MiB + 1 → 413; 10 001
+  linhas → 422 sem gravar; duas importações → 409; falha de banco forçada no
+  meio → nada gravado (XE8).
+- Exclusão sem confirmação → 422; com confirmação → cirurgia e tentativas
+  apagadas, auditoria com a contagem.
+- Tradutor (EF85): cada padrão antigo vai ao destino certo; `q`, `proc` e
+  `medico` nunca aparecem no destino; nenhum destino sai do domínio.
+
+### 7.4 E2E (Playwright, build de produção, `--workers=2`)
+
+Os casos ENF-01 a ENF-32 de `docs/roteiro-de-testes/enfermagem.md`
+reescritos para o app (mesmos códigos), com contas do e2e (operador, CCIH,
+visualizador, sem acesso) e pacientes fictícios semeados por um apoio
+(`e2e/apoio/enfermagem.ts`, datas relativas como o `scripts/ambiente-testes.php`),
+apagados no fim. Mais: busca fora da URL (XE3); título sem nome (XE5);
+segunda confirmação (XE4); duplo clique em "Registrar tentativa" grava uma
+só; rede cortada numa gravação (nada duplicado, o digitado fica); logout e
+outra conta no mesmo navegador sem a busca anterior; Cache Storage sem
+`/api/enfermagem`; impressão do relatório (só com `export`); celular (o
+ENF-32, discador por `tel:` sem completar a ligação).
+
+### 7.5 O que fica para as etapas seguintes
+
+- Na etapa Integrar: rodar o ENF-01..ENF-32 do app no banco do
+  `scripts/ambiente-testes.php`; medir painel, lista e relatório com 25 mil
+  cirurgias e 100 mil tentativas (fictícias) contra o PHP.
+- No fechamento: os casos do roteiro reescritos em
+  `docs/roteiro-de-testes/enfermagem.md` (plano, §7.3); os padrões de EF85 no
+  tradutor (já nesta etapa) e na lista do §7.5 do plano; as colunas de §8 no
+  levantamento único de privilégios (etapa 11).
+
+---
+
+## 8. Colunas que o módulo lê e grava
+
+Para o levantamento único de privilégios da etapa 11 (plano, §6 item 24).
+Nenhuma tabela nova; nenhuma alteração de tabela legada. Até lá, as quatro
+tabelas `enf_*` estão em `deploy/vps/mariadb/webapp-privilegios.txt` com
+`-` (nenhum privilégio): o teste `usuario-do-banco.test.ts` exige toda tabela
+do schema Drizzle na lista, e o usuário do Node em produção não enxerga dado
+de saúde antes de uma rota precisar.
+
+| Tabela              | Lê                                                                                                                                                                                                                                                                                                                                                                                                     | Grava                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enf_cirurgias`     | todas as colunas menos `created_by`, `created_at` e `updated_at` (a ficha); painel e lista: `id`, `data_cirurgia`, `paciente`, `medico`, `procedimento`, `celular`, `protese`, `prazo_dias`, `contato_data`, as sete respostas e `contato60_*`/`contato90_*`; relatório: sem `paciente`, `medico`, `celular`, `email`, `procedimento`, `observacoes`, `responsavel_ccih`; sugestões: `DISTINCT medico` | `INSERT(data_cirurgia, medico, paciente, celular, email, procedimento, protese, prazo_dias, created_by)`; `UPDATE` das mesmas menos `created_by`, de `contato_data`, `contato_resultado`, `febre`, `vermelhidao`, `dor`, `secrecao`, `ferida_abriu`, `antibiotico`, `retorno_medico`, `observacoes`, `contato60_*`, `contato90_*`, `classificacao`, `data_diagnostico`, `notificado`, `responsavel_ccih`; `DELETE` |
+| `enf_tentativas`    | `id`, `cirurgia_id`, `fase`, `data`, `resultado`, `sucesso`, `observacao`                                                                                                                                                                                                                                                                                                                              | `INSERT(cirurgia_id, fase, data, resultado, sucesso, observacao, created_by)`; a exclusão é pela cascata da cirurgia (o MariaDB não confere privilégio na tabela filha)                                                                                                                                                                                                                                            |
+| `enf_procedimentos` | `id`, `nome`, `protese_padrao`, `ativo`, `ordem`                                                                                                                                                                                                                                                                                                                                                       | `INSERT(nome, protese_padrao, prazo_padrao, ordem)` com `ON DUPLICATE KEY UPDATE` de `protese_padrao`, `prazo_padrao`, `ativo`; `UPDATE(ativo)`; `DELETE`                                                                                                                                                                                                                                                          |
+| `enf_medicos`       | `id`, `nome`, `ativo`, `ordem`                                                                                                                                                                                                                                                                                                                                                                         | `INSERT(nome)` (IGNORE); `UPDATE(ativo)`; `DELETE`                                                                                                                                                                                                                                                                                                                                                                 |
+| `settings`          | `setting_value` de `enf.resultados_encerram` e `enf.questionario_exige_todas` (leitura direta, como hoje)                                                                                                                                                                                                                                                                                              | —                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `audit_log`         | —                                                                                                                                                                                                                                                                                                                                                                                                      | o `INSERT` que o núcleo já tem                                                                                                                                                                                                                                                                                                                                                                                     |
+| `modules`           | `active` (o `exigirModuloAtivo` do núcleo)                                                                                                                                                                                                                                                                                                                                                             | —                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+`users` só pela chave estrangeira de `created_by` (o app não lê nome de
+quem gravou: a tela do PHP não mostra).
+
+---
+
+## 9. Contratos Zod
+
+Em `packages/shared/src/enfermagem/`, exportados como o namespace
+`Enfermagem` de `@unificar/shared`:
+
+- **`catalogo.ts`** — os vocabulários de EF7 e EF10 (com rótulos e cores), os
+  rótulos de EF8, as chaves e os padrões de EF8 e EF9, os prazos (EF11), os
+  limites de ano (EF13), os tamanhos das colunas (o que o servidor corta), os
+  tetos e os padrões de §3.5 e §4, os textos do roteiro (EF78) e as linhas
+  do modelo CSV (EF64, XE15).
+- **`comum.ts`** — `DataIso`, `IdCirurgia` (BIGINT), `ParamIdCirurgia`,
+  `ParamIdLista`, `ParamRetorno` (60 ou 90), os enums
+  (`ResultadoContato`, `FaseTentativa`, `Secrecao`, `RetornoMedico`,
+  `Classificacao`, `Notificado`, `StatusVigilancia`, `Alerta`,
+  `EstadoRetorno`), `MensagemResposta` e `ErroValidacaoEnfermagem`.
+- **`mensagens.ts`** — os textos exatos do PHP (EF48–EF59, EF65, EF69,
+  EF73, EF79–EF81) e os novos (marcados "novo").
+- **`painel.ts`**, **`lista.ts`**, **`ficha.ts`**, **`formularios.ts`**,
+  **`relatorio.ts`**, **`importacao.ts`**, **`listas.ts`** — os contratos de
+  §3.1.
+
+Critérios: os campos de formulário são **texto** com teto de abuso, como no
+PHP (o servidor lê Sim/Não, listas, datas e cortes com a mesma semântica e
+as mesmas mensagens, EF47–EF58); o filtro da lista aceita texto (valor
+desconhecido → lista vazia, EF32); as respostas trazem os dados como o banco
+os guarda (datas `AAAA-MM-DD`, flags 0/1/NULL) e o derivado calculado; as
+chaves de `ContagemIndicadores` são as do PHP (`a_vermelho`, `c60_ok`,
+`pct_vigilancia`...), para o golden comparar sem tradução.
+
+---
+
+## 10. Schema Drizzle
+
+`packages/db/src/schema/enfermagem.ts`, escrito à mão a partir do
+`information_schema` de um banco recém-criado (`scripts/banco-local.php
+unificar_enf5_espec --recriar`, 22/12/2026) e conferido pelo
+`packages/db/test/schema-confere.test.ts`: colunas, tipos, nulidade,
+padrões, `auto_increment`, índices (inclusive os que o MariaDB cria para as
+chaves estrangeiras, `fk_enf_cir_user` e `fk_enf_tent_user`) e as chaves
+estrangeiras com as regras (`created_by` → `users.id` `ON DELETE SET NULL`;
+`enf_tentativas.cirurgia_id` → `enf_cirurgias.id` `ON DELETE CASCADE`, que
+usa o índice `idx_enf_tent_cir`).
+
+- As colunas `TINYINT(1)` do módulo usam um tipo novo, **`flagNumerica`**
+  (`schema/flag.ts`): o `dataType` é `boolean` (o que o teste compara com
+  `tinyint(1)`), mas o valor lido é o número. O PHP compara essas colunas com
+  `(int) … === 1` (EF16, EF17, EF19): um 2 gravado por SQL não é "sim"; o
+  `flagPhp` do núcleo (qualquer diferente de 0 é verdadeiro) daria outro
+  status e outro alerta.
+- O `ON UPDATE CURRENT_TIMESTAMP` de `enf_cirurgias.updated_at` fica de fora
+  de propósito, como nas outras tabelas: o app nunca grava essa coluna.
+- As datas são `date(..., { mode: 'string' })` e os carimbos `datetime(...,
+{ mode: 'string' })`, como o banco os devolve com `dateStrings`.
+
+---
+
+## 11. Dependências
+
+Nenhuma dependência nova. A leitura do CSV (com aspas multilinha, XE9) é
+código do módulo; a conversão de Windows-1252 usa o `TextDecoder` do Node (ICU
+completo do Node 22), que dá o mesmo texto do `mb_convert_encoding` do PHP,
+inclusive nos bytes que o Windows-1252 não define (`0x81` vira U+0081 nos
+dois; conferido no 8.3 e no 8.4); a conferência UTF-8 é o `TextDecoder` com
+`fatal: true`, como o `mb_check_encoding`. O multipart usa o
+`@fastify/multipart` que a API já tem; o e-mail, o `emailValidoPhp` do
+núcleo.
+
+---
+
+## 12. Pendências e encaixes para as próximas etapas
+
+- **Para o dono:** os padrões de §4 (PE1–PE9); PDE8, PDE11 e PDE12 (regras);
+  C14 (contagem do dia 1, com a CCIH e a nota técnica vigente); se o PHP em
+  produção deve receber a correção de PDE9 (título) antes do D.
+- **Para o orquestrador:** levar as 17 divergências só do app ao
+  `tests/caracterizacao/excecoes.json` (fora de `webapp/`), se quiser o
+  registro no mesmo lugar dos outros módulos.
+- **Etapa API:** `regras.ts` primeiro, com o golden (§7.1) verde antes de
+  qualquer rota; depois as rotas com os diferenciais de §7.2.
+- **Etapa Web:** as telas de §3.2, com a folha de impressão do relatório e o
+  diálogo de PE3.
+- **Etapa 11:** as colunas de §8 nos privilégios (trocar o `-` das quatro
+  linhas `enf_*` de `webapp-privilegios.txt`, conferindo pelo MariaDB como
+  nos Documentos); o `client_max_body_size`
+  de 6 MiB só em `/app/api/enfermagem/importacao` (o resto do módulo, 1 MiB).
+- **Anonimizador:** nenhuma tabela nova; as tabelas `enf_*` e as chaves
+  `enf.*` já estão classificadas em `scripts/anonimizar-copia.php`.

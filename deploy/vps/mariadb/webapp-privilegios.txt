@@ -138,3 +138,14 @@ doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,
 doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
+
+# ---- Enfermagem / CCIH (etapa 5, webapp/docs/porte-enfermagem.md) --------
+# Declaradas no schema Drizzle na especificação; nenhuma rota do Node as
+# lê ou grava ainda. Ficam sem privilégio ("-") até o levantamento único
+# da etapa 11, que parte das colunas de porte-enfermagem.md §8 (dado de
+# saúde: só as colunas que as rotas usarem, conferidas pelo MariaDB como
+# nos Documentos).
+enf_cirurgias             -                              drizzle
+enf_tentativas            -                              drizzle
+enf_procedimentos         -                              drizzle
+enf_medicos               -                              drizzle

@@ -7,3 +7,5 @@ export * from './intranet';
 export * as Documentos from './documentos';
 // Serviços do núcleo (notificações, auditoria, e-mail, limpeza, tarefas) como namespace.
 export * as Nucleo from './nucleo';
+// Enfermagem (Busca Fonada da CCIH) como namespace: vários nomes coincidem com os de outros módulos.
+export * as Enfermagem from './enfermagem';
