@@ -6,9 +6,10 @@
  *   node dist/tarefas.js limpeza --simular   # só conta (a "Simulação" do PHP)
  *
  * Um timer do systemd por tarefa chama este comando (a unit modelo
- * unificar-tarefa@.service, etapa 11). Ele só roda quando settings
- * cron.executor = node, segura GET_LOCK('unificar:tarefa:<nome>') durante a
- * execução e grava o registro sem dado pessoal (nucleo/tarefas/executor.ts).
+ * deploy/vps/systemd/unificar-tarefa@.service, ligada só no dia da
+ * virada). Ele só roda quando settings cron.executor = node, segura
+ * GET_LOCK('unificar:tarefa:<nome>') durante a execução e grava o registro
+ * sem dado pessoal (nucleo/tarefas/executor.ts).
  * Códigos de saída: 0 executou ou não era a vez, 1 falhou, 2 uso inválido,
  * 3 recusada.
  */

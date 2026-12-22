@@ -5,7 +5,8 @@
  * byte, e o envio SMTP — cada roteiro do SMTP de teste contra o
  * Mailer::sendDetailed do PHP e contra o cliente do Node: mesmo ok, código,
  * erro, caminho, etapas, transcrição, os mesmos comandos no servidor e a
- * mesma mensagem (trocando só Date, Message-ID e a fronteira).
+ * mesma mensagem (trocando só Date, Message-ID e a fronteira, com as partes
+ * decodificadas: o Node manda quoted-printable, o PHP "8bit" — PDN11).
  *
  * Nunca um SMTP real: o servidor falso escuta em 127.0.0.1 e o certificado é
  * gerado na hora (test/apoio/smtpFalso.ts).
@@ -28,6 +29,7 @@ import {
   consultarNucleoPhpAssincrono,
   definirSettings,
   escolher,
+  normalizarMensagemSmtp,
   sorteador,
 } from '../apoio/nucleo';
 import {
@@ -395,12 +397,13 @@ interface ResultadoComparavel {
   transcricao: string[];
 }
 
-/** A mensagem com Date, Message-ID e a fronteira trocados (são aleatórios). */
-function normalizarMensagem(dados: string): string {
-  const fronteira = /boundary="([^"]+)"/.exec(dados)?.[1];
-  let m = dados.replace(/^Date: .*$/m, 'Date: X').replace(/^Message-ID: <[0-9a-f]{24}@/m, 'Message-ID: <X@');
-  if (fronteira) m = m.split(fronteira).join('=_Portal_X');
-  return m;
+/**
+ * O tamanho da mensagem na transcrição ("<mensagem de N bytes>"): o Node
+ * manda as partes em quoted-printable (PDN11), então o N é outro; a mensagem
+ * em si é comparada decodificada (normalizarMensagemSmtp).
+ */
+function semTamanhoDaMensagem(transcricao: string[]): string[] {
+  return transcricao.map((l) => l.replace(/^C: <mensagem de \d+ bytes>$/, 'C: <mensagem de N bytes>'));
 }
 
 async function portaFechada(): Promise<number> {
@@ -555,7 +558,7 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
         argumentos: caso.semCa ? [] : ['-d', `openssl.cafile=${cert!.caminhoCa}`],
       });
       const comandosPhp = servidor.conexoes.map((c) => [...c]);
-      const mensagensPhp = servidor.mensagens.map((m) => ({ ...m, dados: normalizarMensagem(m.dados) }));
+      const mensagensPhp = servidor.mensagens.map((m) => ({ ...m, dados: normalizarMensagemSmtp(m.dados) }));
       servidor.limpar();
 
       const n = await enviarEmail(banco.db, config, para, ASSUNTO, HTML, {
@@ -567,7 +570,7 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
       // (o processo do PHP já tinha terminado quando os comandos dele foram lidos).
       await new Promise((ok) => setTimeout(ok, 150));
       const comandosNode = servidor.conexoes.map((c) => [...c]);
-      const mensagensNode = servidor.mensagens.map((m) => ({ ...m, dados: normalizarMensagem(m.dados) }));
+      const mensagensNode = servidor.mensagens.map((m) => ({ ...m, dados: normalizarMensagemSmtp(m.dados) }));
 
       const doPhp: ResultadoComparavel = {
         ok: php!.ok,
@@ -575,7 +578,7 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
         codigo: php!.code,
         erro: php!.error,
         etapas: php!.steps,
-        transcricao: php!.transcript,
+        transcricao: semTamanhoDaMensagem(php!.transcript),
       };
       const doNode: ResultadoComparavel = {
         ok: n.ok,
@@ -583,7 +586,7 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
         codigo: n.codigo ?? '',
         erro: n.erro,
         etapas: Object.keys(n.etapas),
-        transcricao: n.transcricao,
+        transcricao: semTamanhoDaMensagem(n.transcricao),
       };
       if (caso.erroPeloComeco) {
         expect(doPhp.erro.startsWith(caso.erroPeloComeco), doPhp.erro).toBe(true);

@@ -2,9 +2,10 @@
  * A mensagem MIME como o Mailer do PHP a monta (NC23–NC25;
  * N/Mailer.php:327-337, 435-553): cabeçalhos na mesma ordem, a versão em
  * texto ANTES da HTML, quebras CRLF, linha começando com ponto dobrada e o
- * assunto codificado sem dobrar a linha. O diferencial compara a mensagem
- * que chega ao SMTP de teste, byte a byte, trocando só Date, Message-ID e a
- * fronteira (aleatórios).
+ * assunto codificado sem dobrar a linha. Uma divergência: as partes vão em
+ * quoted-printable, não em "8bit" (PDN11). O diferencial compara a mensagem
+ * que chega ao SMTP de teste byte a byte depois de decodificar as partes,
+ * trocando só Date, Message-ID e a fronteira (aleatórios).
  */
 import { randomBytes } from 'node:crypto';
 import { decodeHTMLStrict } from 'entities';
@@ -121,6 +122,46 @@ export function dataRfc2822(agora = new Date()): string {
   return `${semana}, ${String(dia).padStart(2, '0')} ${MESES[mes - 1]} ${ano} ${v('hour')}:${v('minute')}:${v('second')} ${desloc}`;
 }
 
+/**
+ * Quoted-printable (RFC 2045 §6.7) de um texto já com quebras CRLF: as
+ * quebras ficam (são as do texto); cada linha vira linhas de no máximo 76
+ * caracteres, com "=" no fim das quebras suaves; fora de "!".."~" (e o
+ * próprio "="), o byte vira "=XX" — inclusive o espaço ou a tabulação no
+ * fim de uma linha e o "." no começo de uma (não depende do ponto dobrado
+ * da conversa SMTP).
+ *
+ * PDN11 (docs/porte-nucleo.md §6): o PHP manda as partes em "8bit", sem
+ * limite de linha, e a casca sozinha já passa de 998 bytes numa linha só —
+ * acima do limite do SMTP (RFC 5321 §4.5.3.1.6). Um servidor no caminho
+ * pode recusar a mensagem ou quebrar a linha no meio (de um endereço de
+ * link ou de uma letra acentuada). O cliente de e-mail decodifica e mostra
+ * o mesmo texto.
+ */
+export function codificarQuotedPrintable(texto: string): string {
+  return texto.split('\r\n').map(linhaQuotedPrintable).join('\r\n');
+}
+
+function linhaQuotedPrintable(linha: string): string {
+  const bytes = Buffer.from(linha, 'utf8');
+  const saida: string[] = [];
+  let atual = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    const literal =
+      (b >= 0x21 && b <= 0x7e && b !== 0x3d) || ((b === 0x20 || b === 0x09) && i < bytes.length - 1);
+    let pedaco = literal ? String.fromCharCode(b) : `=${b.toString(16).toUpperCase().padStart(2, '0')}`;
+    // 75 + o "=" da quebra suave = 76, o máximo da RFC 2045.
+    if (atual.length + pedaco.length > 75) {
+      saida.push(`${atual}=`);
+      atual = '';
+    }
+    if (atual === '' && pedaco === '.') pedaco = '=2E';
+    atual += pedaco;
+  }
+  saida.push(atual);
+  return saida.join('\r\n');
+}
+
 /** Mailer::boundary: "=_Portal_" + 24 hexadecimais. */
 export function fronteiraNova(): string {
   return `=_Portal_${randomBytes(12).toString('hex')}`;
@@ -152,26 +193,31 @@ export function cabecalhos(
       ? `Content-Type: multipart/alternative; boundary="${fronteira}"`
       : 'Content-Type: text/html; charset=UTF-8',
   ];
-  if (fronteira === null) linhas.push('Content-Transfer-Encoding: 8bit');
+  // PDN11: quoted-printable no lugar do 8bit do PHP (linhas de até 76 caracteres).
+  if (fronteira === null) linhas.push('Content-Transfer-Encoding: quoted-printable');
   linhas.push('Auto-Submitted: auto-generated');
   if (responder !== '' && ehEmail(responder)) linhas.push(`Reply-To: <${responder}>`);
   return linhas;
 }
 
-/** Mailer::body: com texto, multipart/alternative (texto primeiro); quebras normalizadas para CRLF. */
+/**
+ * Mailer::body: com texto, multipart/alternative (texto primeiro); quebras
+ * normalizadas para CRLF; cada parte em quoted-printable (PDN11 — o PHP
+ * manda "8bit", com linhas acima do limite do SMTP).
+ */
 export function corpoDaMensagem(html: string, texto: string | null, fronteira: string | null): string {
-  const crlf = (t: string) => t.replace(/\r\n|\r|\n/g, '\r\n');
-  if (texto === null || fronteira === null) return crlf(html);
-  return crlf(
+  const qp = (t: string) => codificarQuotedPrintable(t.replace(/\r\n|\r|\n/g, '\r\n'));
+  if (texto === null || fronteira === null) return qp(html);
+  return (
     `--${fronteira}\r\n` +
-      'Content-Type: text/plain; charset=UTF-8\r\n' +
-      'Content-Transfer-Encoding: 8bit\r\n\r\n' +
-      `${texto}\r\n\r\n` +
-      `--${fronteira}\r\n` +
-      'Content-Type: text/html; charset=UTF-8\r\n' +
-      'Content-Transfer-Encoding: 8bit\r\n\r\n' +
-      `${html}\r\n\r\n` +
-      `--${fronteira}--\r\n`,
+    'Content-Type: text/plain; charset=UTF-8\r\n' +
+    'Content-Transfer-Encoding: quoted-printable\r\n\r\n' +
+    `${qp(texto)}\r\n\r\n` +
+    `--${fronteira}\r\n` +
+    'Content-Type: text/html; charset=UTF-8\r\n' +
+    'Content-Transfer-Encoding: quoted-printable\r\n\r\n' +
+    `${qp(html)}\r\n\r\n` +
+    `--${fronteira}--\r\n`
   );
 }
 

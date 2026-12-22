@@ -935,7 +935,13 @@ Os serviços do núcleo (etapa 1) seguem o mesmo desenho: diferenciais
 cifra nos dois sentidos, fila e limpeza em duas cópias do mesmo banco,
 notificações, tradutor, auditoria pela tela do PHP) e integração
 (`nucleo-rotas`, `nucleo-tarefas`, `nucleo-fila-smtp`, `nucleo-arquivos`).
-O SMTP é sempre um servidor falso local e roteirizado
+Na etapa Integrar ([`porte-nucleo.md`](porte-nucleo.md#15-estado-final-etapa-integrar),
+§15) entraram os de ponta a ponta com o **comando** das tarefas num processo
+à parte: a fila entre o PHP e o Node nos dois sentidos
+(`nucleo-fila-ponta-a-ponta`), a limpeza num banco do ambiente de testes
+(`nucleo-limpeza-semeado`), as notificações gravadas pelo PHP no sino do app
+(`nucleo-sino-php`) e as medições (`integracao/nucleo-medicoes`, só com
+`MEDIR_NUCLEO=1`). O SMTP é sempre um servidor falso local e roteirizado
 (`test/apoio/smtpFalso.ts`), nunca um de verdade.
 
 Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)

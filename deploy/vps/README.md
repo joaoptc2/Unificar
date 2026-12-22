@@ -1711,7 +1711,7 @@ banco de produção:
 | executor `php` (e sem `cron.executor`) | a tarefa sai com 0, "executor é o PHP", sem registro e sem enviar nada |
 | `unificar-executor node` | a `fila-email` entrega uma mensagem fictícia a um SMTP de teste local (que só conta); o registro passa pela visão; o journal sem destinatário, assunto ou corpo |
 | trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada |
-| limpeza | sem o comprovante do dia sai com 3 e registra `recusada`; com o comprovante do `backup` do ensaio, apaga sem erro de privilégio |
+| limpeza | com uma linha fictícia vencida em cada tabela (auditoria, notificação lida, fila, teste de e-mail, tentativa de login, pedido de senha): sem o comprovante do dia sai com 3, registra `recusada` e não apaga nenhuma; com o comprovante do `backup` do ensaio, apaga as seis pelo usuário de banco de produção, sem erro de privilégio |
 | `smoke-test.sh --tarefas` | o executor único, as units e os registros |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
 | `unificar-executor php` | a tarefa volta a não fazer nada; o `estado` fecha com "executor único: o PHP" |

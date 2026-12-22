@@ -8,6 +8,7 @@
  * fim do teste; nada aqui toca outro banco.
  */
 import { execFileSync, execSync, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
@@ -146,6 +147,136 @@ export async function definirSettings(db: Db, valores: Record<string, string | n
 /** Apaga as chaves de settings que começam por um dos prefixos. */
 export async function apagarSettings(db: Db, ...prefixos: string[]): Promise<void> {
   for (const p of prefixos) await db.execute(sql`DELETE FROM settings WHERE setting_key LIKE ${`${p}%`}`);
+}
+
+/** Decodifica quoted-printable (RFC 2045 §6.7): tira as quebras suaves e troca "=XX" pelo byte; o resto é UTF-8. */
+export function decodificarQuotedPrintable(texto: string): string {
+  const semQuebras = texto.replace(/=\r\n/g, '');
+  const bytes: number[] = [];
+  for (let i = 0; i < semQuebras.length; i++) {
+    const c = semQuebras[i]!;
+    if (c === '=' && /^[0-9A-F]{2}$/.test(semQuebras.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(semQuebras.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(...Buffer.from(c, 'utf8'));
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+/**
+ * A mensagem que chegou ao SMTP de teste num formato comparável entre o PHP
+ * e o Node: o ponto dobrado da conversa desfeito, as partes em
+ * quoted-printable (o Node, PDN11) decodificadas e marcadas "8bit" como as
+ * do PHP, e Date, Message-ID e a fronteira trocados (são aleatórios).
+ */
+export function normalizarMensagemSmtp(dados: string): string {
+  const qp = 'Content-Transfer-Encoding: quoted-printable';
+  const semPonto = dados.replace(/(^|\n)\.\./g, '$1.');
+  const fim = semPonto.indexOf('\r\n\r\n');
+  let cabecalho = semPonto.slice(0, fim);
+  let corpo = semPonto.slice(fim + 4);
+  const fronteira = /boundary="([^"]+)"/.exec(cabecalho)?.[1];
+  if (cabecalho.includes(qp)) {
+    cabecalho = cabecalho.replace(qp, 'Content-Transfer-Encoding: 8bit');
+    corpo = decodificarQuotedPrintable(corpo);
+  } else if (fronteira) {
+    corpo = corpo
+      .split(`--${fronteira}`)
+      .map((parte) => {
+        const i = parte.indexOf('\r\n\r\n');
+        if (i < 0 || !parte.slice(0, i).includes(qp)) return parte;
+        return `${parte.slice(0, i).replace(qp, 'Content-Transfer-Encoding: 8bit')}\r\n\r\n${decodificarQuotedPrintable(parte.slice(i + 4))}`;
+      })
+      .join(`--${fronteira}`);
+  }
+  let m = `${cabecalho}\r\n\r\n${corpo}`
+    .replace(/^Date: .*$/m, 'Date: X')
+    .replace(/^Message-ID: <[0-9a-f]{24}@/m, 'Message-ID: <X@');
+  if (fronteira) m = m.split(fronteira).join('=_Portal_X');
+  return m;
+}
+
+/** A linha mais longa da mensagem, em bytes (sem o CRLF). */
+export function linhaMaisLonga(dados: string): number {
+  return Math.max(...dados.split('\r\n').map((l) => Buffer.byteLength(l, 'utf8')));
+}
+
+export interface ExecucaoDoComando {
+  codigo: number | null;
+  /** A saída inteira do comando (o que o journal guardaria). */
+  saida: string;
+  /** Tempo de parede, do spawn ao fim (ms). */
+  ms: number;
+  /** Pico de memória residente do processo (VmHWM, KiB), lido do /proc enquanto roda; 0 sem /proc. */
+  picoKiB: number;
+}
+
+/**
+ * O comando das tarefas de verdade (`src/tarefas.ts` pelo tsx, ou o
+ * `dist/tarefas.js` do build com `compilado`), num processo à parte, contra
+ * o banco `banco`: lê a configuração do ambiente como em produção
+ * (carregarConfig). Assíncrono: o SMTP de teste roda neste processo e
+ * precisa do laço livre. Nenhuma variável MAIL_* do ambiente de quem testa
+ * passa adiante. O pico de memória só vale para o compilado (o tsx abre um
+ * segundo processo).
+ */
+export function rodarComandoDasTarefas(
+  argumentos: string[],
+  banco: string,
+  extra: Record<string, string> = {},
+  opcoes: { compilado?: boolean } = {},
+): Promise<ExecucaoDoComando> {
+  const api = resolve(aqui, '../..');
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !k.startsWith('MAIL_')) env[k] = v;
+  }
+  Object.assign(env, {
+    NODE_ENV: 'test',
+    APP_URL: 'http://localhost:5173',
+    BASE_PATH: '/app',
+    LOG_LEVEL: 'silent',
+    ...(process.env.DB_HOST
+      ? { DB_HOST: process.env.DB_HOST, DB_PORT: process.env.DB_PORT ?? '3306' }
+      : { DB_SOCKET: process.env.DB_SOCKET ?? '/run/mysqld/mysqld.sock' }),
+    DB_USER: process.env.DB_USER ?? 'root',
+    DB_PASSWORD: process.env.DB_PASSWORD ?? '',
+    DB_NAME: banco,
+    SESSION_SECRET: 'segredo-de-teste-com-mais-de-32-caracteres-0123456789',
+    APP_KEY: APP_KEY_TESTE,
+    ...extra,
+  });
+  const [programa, args] = opcoes.compilado
+    ? [process.execPath, ['dist/tarefas.js', ...argumentos]]
+    : [resolve(api, 'node_modules/.bin/tsx'), ['src/tarefas.ts', ...argumentos]];
+  return new Promise((ok, falha) => {
+    const t0 = performance.now();
+    const filho = spawn(programa, args, { cwd: api, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let saida = '';
+    let picoKiB = 0;
+    const amostrar = () => {
+      try {
+        const m = /VmHWM:\s+(\d+) kB/.exec(readFileSync(`/proc/${filho.pid}/status`, 'utf8'));
+        if (m) picoKiB = Math.max(picoKiB, Number(m[1]));
+      } catch {
+        // o processo acabou (ou não há /proc)
+      }
+    };
+    const relogio = setInterval(amostrar, 20);
+    filho.stdout.on('data', (d: Buffer) => (saida += d.toString('utf8')));
+    filho.stderr.on('data', (d: Buffer) => (saida += d.toString('utf8')));
+    filho.on('error', (e) => {
+      clearInterval(relogio);
+      falha(e);
+    });
+    filho.on('exit', amostrar);
+    filho.on('close', (codigo) => {
+      clearInterval(relogio);
+      ok({ codigo, saida, ms: Math.round(performance.now() - t0), picoKiB });
+    });
+  });
 }
 
 /** Gerador pseudoaleatório com semente fixa (mulberry32): os sorteios dos diferenciais se repetem. */

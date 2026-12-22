@@ -2,18 +2,29 @@
  * Apoio dos e2e dos serviços do núcleo (docs/porte-nucleo.md §7.3): as
  * notificações são criadas pelo MESMO `notificar()` que os módulos e as
  * tarefas do app chamam (apps/api/src/nucleo/notificacoes.ts) — com o link no
- * formato antigo, como o PHP grava — e as linhas de auditoria entram direto
- * no banco, no formato do Core\Audit.
+ * formato antigo, como o PHP grava — ou pelo próprio Notifications::add do
+ * PHP (`notificarPeloPhp`), e as linhas de auditoria entram direto no banco,
+ * no formato do Core\Audit.
  *
  * Tudo fictício e marcado: os títulos das notificações levam MARCA e as
  * ações da auditoria começam por ACAO_E2E; o preparar.ts e o fim de cada
  * spec apagam o que sobrou.
  */
+import { execFileSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Nucleo } from '@unificar/shared';
 import { notificar } from '../../../api/src/nucleo/notificacoes';
 import type { abrirBanco } from './banco';
 import { CONTAS, type NomeConta } from './contas';
 import { SEMEADOS } from './documentos';
+import { CONFIG_PHP } from './uploads';
+
+/** O harness do núcleo dos testes da API: chama o código PHP de verdade (Notifications::add). */
+const HARNESS_NUCLEO = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../api/test/diferencial/php/nucleo.php',
+);
 
 type Banco = ReturnType<typeof abrirBanco>;
 type Pool = Banco['pool'];
@@ -83,6 +94,36 @@ export async function notificarPeloNucleo(
     [usuario, `${entrada.titulo} ${MARCA}`],
   )) as unknown as [{ id: number }[]];
   return Number(linhas[0]!.id);
+}
+
+/**
+ * Notificações gravadas PELO PHP (o Notifications::add de verdade, pelo
+ * harness do núcleo dos testes da API) — como as rotinas e as telas dos
+ * módulos ainda no PHP gravam, com o link no formato delas (NC16). A marca
+ * vai no título, para a limpeza de sempre.
+ */
+export function notificarPeloPhp(
+  usuario: number,
+  entradas: { modulo: string; titulo: string; link: string | null }[],
+): void {
+  const consultas = entradas.map((e) => ({
+    tipo: 'notificar',
+    destinatarios: [usuario],
+    titulo: `${e.titulo} ${MARCA}`,
+    mensagem: null,
+    link: e.link,
+    tipoNotificacao: 'info',
+    modulo: e.modulo,
+  }));
+  execFileSync(process.env.PHP_BIN ?? 'php', [HARNESS_NUCLEO], {
+    input: JSON.stringify({ consultas }),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      UNIFICAR_CONFIG: CONFIG_PHP,
+      UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
+    },
+  });
 }
 
 /** A notificação está lida (read_at preenchido)? */

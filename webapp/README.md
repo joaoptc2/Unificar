@@ -169,6 +169,20 @@ MEDIR_SENHA=... node apps/api/scripts/medir-pdf.mjs --url http://localhost:3000/
   --login admin --pid <pid do node da API> [--repeticoes 20] [--simultaneos 10]
 ```
 
+### Medição dos serviços do núcleo
+
+A fila de e-mail (300 mensagens pelo comando `fila-email`, com o SMTP de
+teste local), a limpeza com tabelas grandes e o feed do sino com 10 000
+notificações, contra o PHP nos mesmos dados (resultados em
+`docs/porte-nucleo.md`, §15.5). Usa o `dist/tarefas.js` do build e cópias do
+banco de testes, que apaga no fim; fica pulado no `pnpm test`:
+
+```bash
+pnpm --filter @unificar/api build
+cd apps/api && MEDIR_NUCLEO=1 MEDIR_NUCLEO_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
+  npx vitest run test/integracao/nucleo-medicoes.test.ts
+```
+
 ### Medição de Documentos
 
 Só em banco de teste (o do ambiente de testes, por exemplo): o script mede o

@@ -13,7 +13,13 @@ import type { Config } from '../../src/config';
 import { enfileirar, estatisticaDaFila, processarFila } from '../../src/nucleo/email/fila';
 import { cifrarSegredo } from '../../src/nucleo/email/segredo';
 import { configDeTeste } from '../apoio/ambiente';
-import { APP_KEY_TESTE, BANCO_TESTE, bancoDaCopia, definirSettings } from '../apoio/nucleo';
+import {
+  APP_KEY_TESTE,
+  BANCO_TESTE,
+  bancoDaCopia,
+  definirSettings,
+  normalizarMensagemSmtp,
+} from '../apoio/nucleo';
 import { SmtpFalso, type Roteiro } from '../apoio/smtpFalso';
 
 let config: Config;
@@ -103,8 +109,10 @@ describe('fila com o SMTP de teste', () => {
       expect(s.mensagens).toHaveLength(1);
       expect(s.mensagens[0]!.para).toBe('destino.1@example.com');
       expect(s.mensagens[0]!.de).toBe('portal@example.com');
-      expect(s.mensagens[0]!.dados).toContain('<!DOCTYPE html>');
-      expect(s.mensagens[0]!.dados).toContain('Olá, conteúdo fictício.');
+      // As partes vão em quoted-printable (PDN11): o texto aparece decodificado.
+      const dados = normalizarMensagemSmtp(s.mensagens[0]!.dados);
+      expect(dados).toContain('<!DOCTYPE html>');
+      expect(dados).toContain('Olá, conteúdo fictício.');
       expect(s.conexoes[0]![0]).toBe('EHLO teste.example.com');
       const guardado = (await banco.db.execute(
         sql`SELECT body_html FROM mail_queue WHERE id = ${id}`,

@@ -23,6 +23,7 @@ import {
   MARCA,
   noSetorDoPop,
   notificarPeloNucleo,
+  notificarPeloPhp,
 } from './apoio/nucleo';
 import { entrar, semRolagemHorizontal, vigiar } from './apoio/telas';
 
@@ -249,6 +250,54 @@ test('canal de denúncias: nada antes da hora cheia seguinte e nunca um aviso de
   vigia.conferir();
 });
 
+test('gravadas pelo PHP: cada link vira a rota do app ou a tela geral, e nenhum clique sai do domínio (NC16, XN1, XN5)', async ({
+  page,
+}) => {
+  const vigia = vigiar(page);
+  const pop = await idDoPop(banco.pool);
+  // O Notifications::add do PHP, com os formatos que as rotinas e as telas dos módulos gravam.
+  notificarPeloPhp(await idDaConta(banco.pool, 'nucleoLeitora'), [
+    // A rotina de vencimento de Documentos (http_build_query: a barra codificada).
+    { modulo: 'documentos', titulo: 'Vence em breve (PHP)', link: linkAntigoDoDocumento(pop) },
+    // RH, ainda não portado, com fragmento.
+    {
+      modulo: 'rh',
+      titulo: 'Vacina vencendo (PHP)',
+      link: 'index.php?m=rh&page=employees&action=show&id=4#tabVacinas',
+    },
+    // O core_module_url com o host de quem fez o pedido: outro host não é nosso.
+    {
+      modulo: 'meu',
+      titulo: 'Host de fora (PHP)',
+      link: `http://portal.invasor.example/index.php?m=documentos&url=documents%2Fview&id=${pop}`,
+    },
+  ]);
+
+  await entrar(page, 'nucleoLeitora');
+  const origem = new URL(page.url()).origin;
+  const abrirPeloSino = async (titulo: string) => {
+    await sino(page).click();
+    await listaDoSino(page)
+      .locator('.dropdown-item', { hasText: `${titulo} ${MARCA}` })
+      .click();
+  };
+
+  await abrirPeloSino('Vence em breve (PHP)');
+  await expect(page).toHaveURL(new RegExp(`/app/documentos/${pop}$`));
+  expect(new URL(page.url()).origin).toBe(origem);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(SEMEADOS.pop);
+
+  for (const titulo of ['Vacina vencendo (PHP)', 'Host de fora (PHP)']) {
+    await abrirPeloSino(titulo);
+    await expect(page).toHaveURL(/\/app\/notificacoes$/);
+    expect(new URL(page.url()).origin).toBe(origem);
+    await expect(page.getByRole('alert').filter({ hasText: SEM_ENDERECO })).toBeVisible();
+  }
+  // Nenhum endereço de fora chegou à página (nem num href).
+  expect(await page.content()).not.toContain('invasor.example');
+  vigia.conferir();
+});
+
 test('admin: o link antigo da Intranet abre a lista da Intranet', async ({ page }) => {
   const vigia = vigiar(page);
   await notificarPeloNucleo(banco, 'admin', {
@@ -276,6 +325,9 @@ test('teclado: o sino abre com Enter, as setas andam pelo menu, Esc fecha; o avi
   await expect(sino(page)).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('button', { name: 'marcar todas como lidas', exact: true })).toBeFocused();
+  // A seta só alcança o item que já está na lista: enquanto a primeira resposta
+  // do feed não chega, o próximo do menu é o "Ver todas".
+  await expect(listaDoSino(page)).toContainText(`Primeira ${MARCA}`);
   await page.keyboard.press('ArrowDown');
   await expect(listaDoSino(page).locator('.dropdown-item').first()).toBeFocused();
   await page.keyboard.press('Escape');

@@ -1610,13 +1610,46 @@ tarefas() {
     fi
 
     msg "4. Limpeza: sem o comprovante do backup do dia é recusada (3); com o de hoje, apaga"
-    local guardado=""
+    # Uma linha fictícia vencida em cada alvo de tabela (um dia além do prazo
+    # padrão; nenhum dado de pessoa): a recusada não pode apagar nenhuma, e a
+    # de verdade apaga as seis com o usuário de banco de produção — o DELETE
+    # de cada tabela, e não só o COUNT, passa pelos GRANT da lista.
+    local guardado="" uid restantes
+    uid=$(mariadb -N -B "$DB" -e "SELECT MIN(id) FROM users")
+    mariadb "$DB" <<SQL
+DELETE FROM audit_log WHERE action = 'ensaio.limpeza';
+DELETE FROM notifications WHERE type = 'ensaio.limpeza';
+DELETE FROM mail_queue WHERE to_email = 'ensaio-limpeza@example.com';
+DELETE FROM mail_tests WHERE to_email = 'ensaio-limpeza@example.com';
+DELETE FROM login_attempts WHERE identifier = 'ensaio-limpeza';
+DELETE FROM password_resets WHERE user_id = $uid AND token_hash = REPEAT('0', 64);
+INSERT INTO audit_log (module, action, created_at) VALUES ('core', 'ensaio.limpeza', NOW() - INTERVAL 366 DAY);
+INSERT INTO notifications (user_id, module, type, title, read_at, created_at)
+    VALUES ($uid, 'core', 'ensaio.limpeza', 'Ensaio da limpeza', NOW() - INTERVAL 91 DAY, NOW() - INTERVAL 91 DAY);
+INSERT INTO mail_queue (to_email, subject, body_html, module, status, attempts, created_at, sent_at)
+    VALUES ('ensaio-limpeza@example.com', 'Ensaio da limpeza', '<p>Fictícia.</p>', 'core', 'sent', 1,
+            NOW() - INTERVAL 61 DAY, NOW() - INTERVAL 61 DAY);
+INSERT INTO mail_tests (to_email, result, created_at) VALUES ('ensaio-limpeza@example.com', 'ok', NOW() - INTERVAL 31 DAY);
+INSERT INTO login_attempts (identifier, attempted_at) VALUES ('ensaio-limpeza', NOW() - INTERVAL 31 DAY);
+INSERT INTO password_resets (user_id, token_hash, expires_at, created_at)
+    VALUES ($uid, REPEAT('0', 64), NOW() - INTERVAL 8 DAY, NOW() - INTERVAL 8 DAY);
+SQL
+    vencidas_ficticias() {
+        mariadb -N -B "$DB" -e "SELECT
+              (SELECT COUNT(*) FROM audit_log WHERE action = 'ensaio.limpeza')
+            + (SELECT COUNT(*) FROM notifications WHERE type = 'ensaio.limpeza')
+            + (SELECT COUNT(*) FROM mail_queue WHERE to_email = 'ensaio-limpeza@example.com')
+            + (SELECT COUNT(*) FROM mail_tests WHERE to_email = 'ensaio-limpeza@example.com')
+            + (SELECT COUNT(*) FROM login_attempts WHERE identifier = 'ensaio-limpeza')
+            + (SELECT COUNT(*) FROM password_resets WHERE user_id = $uid AND token_hash = REPEAT('0', 64))"
+    }
     if [[ -f $comp ]]; then guardado=$RUN/comprovante.guardado; mv -f "$comp" "$guardado"; fi
     rodar limpeza
-    if [[ $codigo -eq 3 && $(registro limpeza) == *'"situacao":"recusada"'*'sem_backup_do_dia'* ]]; then
-        ok "sem comprovante: saiu com 3 (a unit ficaria em failed e o OnFailure= avisaria), registro 'recusada'"
+    restantes=$(vencidas_ficticias)
+    if [[ $codigo -eq 3 && $(registro limpeza) == *'"situacao":"recusada"'*'sem_backup_do_dia'* && $restantes -eq 6 ]]; then
+        ok "sem comprovante: saiu com 3 (a unit ficaria em failed e o OnFailure= avisaria), registro 'recusada', as 6 linhas vencidas continuam lá (só simulou)"
     else
-        aviso "limpeza sem comprovante: código $codigo, registro '$(registro limpeza | head -c 120)'"; rc=1
+        aviso "limpeza sem comprovante: código $codigo, $restantes de 6 linhas vencidas, registro '$(registro limpeza | head -c 120)'"; rc=1
     fi
     if [[ -n $guardado ]] && grep -q "\"fim\":\"$(TZ=America/Sao_Paulo date +%F) " "$guardado"; then
         mv -f "$guardado" "$comp"
@@ -1629,10 +1662,11 @@ tarefas() {
         ok "comprovante de hoje no formato do backup.sh: $(cat "$comp")"
     fi
     rodar limpeza
-    if [[ $codigo -eq 0 && $(registro limpeza) == *'"situacao":"ok"'* && $(registro limpeza) == *'"comErro":[]'* ]]; then
-        ok "com o comprovante: saiu com 0, registro 'ok', nenhum alvo com erro de privilégio"
+    restantes=$(vencidas_ficticias)
+    if [[ $codigo -eq 0 && $(registro limpeza) == *'"situacao":"ok"'* && $(registro limpeza) == *'"comErro":[]'* && $restantes -eq 0 ]]; then
+        ok "com o comprovante: saiu com 0, registro 'ok', as 6 linhas vencidas apagadas (uma por tabela), nenhum alvo com erro de privilégio"
     else
-        aviso "limpeza com comprovante: código $codigo, registro '$(registro limpeza | head -c 200)'"; rc=1
+        aviso "limpeza com comprovante: código $codigo, $restantes de 6 linhas vencidas ficaram, registro '$(registro limpeza | head -c 200)'"; rc=1
     fi
     msg "smoke-test.sh --tarefas com o executor node (registros e comprovante)"
     UNIFICAR_ENV=$envx UNIFICAR_LIB=$VPS/lib/comum.sh UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor UNIFICAR_SYSTEMD_DIR=$ETC/systemd \
