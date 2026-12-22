@@ -1,8 +1,10 @@
 /**
- * Contratos do módulo Documentos, parte 1 (documentos controlados e não
+ * Contratos do módulo Documentos. Parte 1 (documentos controlados e não
  * controlados, formulário e gravação, visualização, papel e PDF, CSV, fluxo
- * de aprovação, ciência, setor em foco, configuração e notificações).
- * Especificação: docs/porte-documentos.md.
+ * de aprovação, ciência, setor em foco, configuração e notificações):
+ * docs/porte-documentos.md. Parte 2 (indicadores, lançamentos, importação,
+ * modelos, planos de ação, Dashboard e rotina de vencimento):
+ * docs/porte-documentos-parte2.md.
  *
  * Exportados pelo @unificar/shared como o namespace `Documentos`
  * (Documentos.ListaDocumentosResposta...): vários nomes naturais aqui
@@ -19,3 +21,8 @@ export * from './detalhe';
 export * from './papel';
 export * from './setores';
 export * from './notificacoes';
+export * from './mensagensIndicadores';
+export * from './indicadores';
+export * from './lancamentos';
+export * from './planos';
+export * from './painel';

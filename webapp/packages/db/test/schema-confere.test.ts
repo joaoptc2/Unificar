@@ -19,6 +19,10 @@ import {
   docDocumentVersions,
   docDocuments,
   docHospitals,
+  docIndicatorActions,
+  docIndicatorData,
+  docIndicatorDataValues,
+  docIndicatorVariables,
   docIndicators,
   docSectors,
   docUserSectors,
@@ -62,7 +66,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1) e do núcleo', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (partes 1 e 2) e do núcleo', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -72,6 +76,10 @@ describe('schema Drizzle × information_schema', () => {
       'doc_document_versions',
       'doc_documents',
       'doc_hospitals',
+      'doc_indicator_actions',
+      'doc_indicator_data',
+      'doc_indicator_data_values',
+      'doc_indicator_variables',
       'doc_indicators',
       'doc_sectors',
       'doc_user_sectors',
@@ -167,6 +175,10 @@ describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e ch
     docDocumentHistory,
     docDocumentAcknowledgments,
     docIndicators,
+    docIndicatorVariables,
+    docIndicatorData,
+    docIndicatorDataValues,
+    docIndicatorActions,
     // Núcleo (etapas 0 e 1 da migração total).
     notifications,
     mailQueue,

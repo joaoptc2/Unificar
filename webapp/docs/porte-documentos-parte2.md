@@ -1,0 +1,1272 @@
+# Porte do módulo Documentos — parte 2 (especificação)
+
+Especificação da **etapa 2** da migração total
+([`migracao-total.md`](migracao-total.md), §5, itens DOC2–DOC9 da §3.7): o
+que a parte 1 ([`porte-documentos.md`](porte-documentos.md)) deixou no PHP.
+Com ela o módulo Documentos fica inteiro no app: **indicadores** (lista e
+painel, cadastro, visualização com análise estatística, exportação), o
+**motor de fórmulas**, os **lançamentos**, a **importação CSV**, os
+**modelos de indicador**, os **planos de ação**, o **Dashboard** com a seção
+**Conformidade** (que vira a entrada `/documentos`) e a **rotina de
+vencimento** com as notificações e os e-mails, que passa ao agendador do
+núcleo ([`porte-nucleo.md`](porte-nucleo.md)).
+
+Etapas, como nos portes anteriores: **especificar** (este documento, os
+contratos Zod, o schema Drizzle e as dependências), **API**, **telas**,
+**integrar**, revisar, verificar e fechar — sem interoperação com o PHP vivo
+e sem publicação por módulo (plano, §5 e §6).
+
+Convenções:
+
+- **DI**_n_ é um **requisito**: comportamento observável do PHP que o porte
+  reproduz, com a origem `arquivo:linha`. `M/` quer dizer
+  `modules/documentos/`. As linhas são as do PHP em `9ec2aea` (22/12/2026).
+- **XI**_n_ é uma **divergência deliberada** (§4): segurança, LGPD, defeito
+  do PHP corrigido no app (regra da migração total, plano §2, item 3) ou
+  impossibilidade técnica — cada uma com o teste que a prova.
+- **PDI**_n_ é um **defeito do PHP achado** nesta etapa (§6), com a
+  reprodução. Não é corrigido no PHP (fora de webapp/ é leitura).
+- **Padrão a confirmar pelo dono** (§5): decisão tomada por padrão, com o
+  ponto de troca isolado e testado.
+- Os requisitos D1–D124 da parte 1 continuam valendo (escopo de setor D11–D15,
+  setor em foco D15–D18, avisos D8, confirmações D9, auditoria D123, datas
+  D124). Textos entre aspas são exatos (vão para
+  `packages/shared/src/documentos/mensagensIndicadores.ts`).
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                                                          |     Linhas | Papel                                                                                            |
+| -------------------------------------------------------------------------------- | ---------: | ------------------------------------------------------------------------------------------------ |
+| `M/controllers/indicators.php`                                                   |      1 112 | lista e painel, cadastro, visualização, lançamentos, exportação, importação, planos de ação      |
+| `M/controllers/dashboard.php` (menos `dashboard_switch_sector`, já portado: D17) |        123 | Dashboard e Conformidade                                                                         |
+| `M/controllers/reports.php`                                                      |         11 | redireciona para `dashboard#conformidade`                                                        |
+| `M/controllers/api.php` (`api_indicator_data`)                                   |         19 | série de um indicador em JSON                                                                    |
+| `M/controllers/profile.php`                                                      |         24 | redirecionamentos (tradutor)                                                                     |
+| `M/models/indicator.php`                                                         |        484 | consultas, gravação, variáveis, lançamentos, séries                                              |
+| `M/models/document.php:362-429` (estatísticas e listas do Dashboard)             |         68 | contagens e listas de vencidos, vencendo e revisão pendente                                      |
+| `M/models/notification.php`, `M/models/user.php`, `M/models/setting.php`         |        205 | notificações do módulo (Dashboard), usuários ativos, gestores da rotina; `setting()` não é usado |
+| `M/includes/formula.php`                                                         |        365 | avaliador de fórmulas                                                                            |
+| `M/includes/analysis.php`                                                        |        172 | estatística descritiva, tendência, meta, comparação                                              |
+| `M/includes/indicator_templates.php`                                             |        480 | catálogo fixo de 34 modelos                                                                      |
+| `M/includes/{helpers,security,session,config,mailer}.php`                        |        885 | formatação, CSV, CSRF, auditoria, constantes, e-mail                                             |
+| `M/views/indicators/{index,form,view,data_form,import,templates,actions}.php`    |      1 853 | as sete telas                                                                                    |
+| `M/views/dashboard/index.php`                                                    |        423 | Dashboard e Conformidade                                                                         |
+| `M/cron/check_expiring.php`                                                      |        186 | rotina de vencimento                                                                             |
+| `M/module.php`, `M/index.php`                                                    |        281 | permissões, menu, roteador, rotina                                                               |
+| `assets/documentos/formula.js`                                                   |        288 | o mesmo avaliador no navegador                                                                   |
+| `sql/modules/documentos.sql:248-421` (tabelas `doc_indicator*`)                  |        174 | esquema                                                                                          |
+| `tests/caracterizacao/{alvos/formula.php,golden/formula.json,excecoes.json}`     |          — | golden das fórmulas: 197 casos e as saídas aprovadas de F1–F11                                   |
+| **Total (PHP/JS)**                                                               | **~6 100** |                                                                                                  |
+
+Lidos também, por serem chamados: `core/src/Perms.php:283-318`
+(`usersWith`, os gestores da rotina), `core/src/Mailer.php:48-80` (envio
+síncrono e casca), `core/helpers.php:16-27` (`core_url`,
+`core_module_url`), `core/bootstrap.php:360-375` (`BASE_URL` no CLI),
+`cron.php` (trava e isolamento por módulo), `docs/notas-da-versao.md` §7
+(DP-25, DP-30), `docs/roteiro-de-testes/documentos.md` (DOC-01, DOC-20 a
+DOC-27, DOC-33, DOC-35) e, do app, `nucleo/notificacoes.ts`,
+`nucleo/tarefas/*`, `nucleo/email/{fila,casca}.ts`, `nucleo/tradutor.ts`,
+`modulos/documentos/{escopo,modulo,enderecosAntigos}.ts`.
+
+### 1.2 Fora desta etapa
+
+- `doc_indicator_imports` (log de importação da migração 007) e
+  `doc_system_settings`: o PHP não lê nem grava nenhuma das duas (o
+  `_import_csv` não registra nada; `setting()` não tem chamador). O app
+  também não.
+- A tela de notificações do módulo e a troca do setor em foco já estão no app
+  (D17, D117–D122).
+
+---
+
+## 2. Requisitos
+
+### A. Módulo, menu, entrada e permissões
+
+- **DI1** Permissões desta parte (`M/module.php:30-66`):
+  `dashboard.view` ("Dashboard (inclui conformidade)"),
+  `indicators.{view,create,edit,delete,record,import,export}` (Visualizar,
+  Criar, Editar, Excluir, "Lançar dados", Importar, Exportar) e
+  `actions.{view,create,edit,delete}`. `actions.delete` existe e nenhuma tela
+  o usa (não há exclusão nem edição de ação). Já no catálogo gerado.
+- **DI2** Menu (`M/module.php:127-155`): na seção "Principal", "Dashboard"
+  (`dashboard.view`, `bi-speedometer2`, chave `dashboard`) antes dos
+  documentos; depois deles "Indicadores" (`indicators.view`, `bi-graph-up`,
+  `indicators`) e "Planos de Ação" (`actions.view`, `bi-list-check`,
+  `indicators-actions`). Voltam ao `menuDosDocumentos` nas posições do PHP
+  (a etapa 0 os tirou: plano §6, item 2).
+- **DI3** Item ativo do menu (`M/includes/helpers.php:56-67` e o
+  `menu_key` de cada ação): lista, cadastro, edição, visualização,
+  lançamento, importação e modelos → `indicators`; planos → `indicators-actions`;
+  Dashboard → `dashboard`.
+- **DI4** Entrada do módulo: `index.php?m=documentos` sem `url` abre o
+  Dashboard (`M/index.php:39`, `$page = 'dashboard'`), que exige
+  `dashboard.view` (`M/controllers/dashboard.php:9`); sem ela, 403 "Você não
+  tem permissão para esta ação. Solicite ao administrador." (D5).
+- **DI5** Toda ação que grava exige POST com CSRF (D7); GET numa ação de
+  gravação só redireciona para a lista (`if (!is_post()) redirect(...)` de
+  cada ação, `M/controllers/indicators.php:254,281,322,436,524,813,852,898`).
+- **DI6** O seletor de setor em foco (D16) aparece no topo de todas as telas
+  desta parte (`M/includes/helpers.php:171-174`) e o foco filtra lista,
+  Dashboard, Conformidade e planos (DI8, DI78, DI87–DI91).
+
+### B. Indicadores: lista e painel (`indicators_index`)
+
+- **DI7** Exige `indicators.view` (`M/controllers/indicators.php:18`).
+  Filtros pela URL (`:22-27`): `type` (texto cru: filtra se não vazio,
+  inclusive valores fora do seletor, como `weekly`), `search` (`clean`,
+  `LIKE` em nome **ou** descrição), `category` (`clean`, igualdade),
+  `accreditation` (`clean`, `LIKE %valor%`), `responsible_user_id`
+  (`sanitize_int`, filtra se > 0) e `goal` (`met`, `tolerance`, `missed`,
+  `no_data`; outro valor é ignorado) (`M/models/indicator.php:43-59`).
+- **DI8** Escopo e foco: `doc_sector_where('i.', foco)` — as regras D11–D13
+  sobre `doc_indicators.sector_id` (indicador sem setor é visível a todos)
+  (`M/models/indicator.php:48-51`); só a unidade da sessão e não excluídos.
+- **DI9** Ordem pelo nome, **até 500** (`M/controllers/indicators.php:35`,
+  `M/models/indicator.php:70-86`, `ORDER BY i.name ASC LIMIT 500`), com o
+  nome do setor e do responsável.
+- **DI10** Para cada indicador, a série inteira de lançamentos não removidos
+  em ordem de data (`indicator_data_series_many`, uma consulta,
+  `M/models/indicator.php:356-373`) dá (`M/controllers/indicators.php:41-65`):
+  os 12 últimos valores (sparkline), o último valor e a data dele, a
+  quantidade de lançamentos, a situação da meta pelo último valor
+  (`stats_goal_status`, DI46; nula sem lançamento ou sem `goal_numeric`) e,
+  com 2 ou mais lançamentos, a tendência (`stats_trend`, DI45: direção e %
+  de variação); com menos, sem tendência e 0%.
+- **DI11** Cartões contados **antes** do filtro de situação
+  (`M/controllers/indicators.php:72-78`): total, na meta, tolerância, fora da
+  meta e sem dados (situação nula). Depois, o filtro `goal` (`:80-83`;
+  `no_data` = situação nula).
+- **DI12** Agrupamento por categoria (`:85-95`): vazia vira "Sem categoria";
+  grupos e o gráfico por categoria em ordem `ksort` do PHP (chaves de texto;
+  textos numéricos comparados como número — DI108); dentro do grupo, a ordem
+  pelo nome de DI9.
+- **DI13** Cabeçalho "Indicadores" (`M/views/indicators/index.php:25-42`):
+  "Planos de ação" (`actions.view`), "Criar a partir de modelo" e "Novo
+  indicador" (`indicators.create`).
+- **DI14** Filtros (`:45-107`): "Setor" só leitura com o nome do setor em
+  foco ou "Todos os setores" (dica "Altere no seletor 'Setor em foco' no
+  topo da página"); "Periodicidade" (Todas, Diário, Mensal, Anual);
+  "Categoria" (Todas + categorias distintas da unidade, em ordem, DI16);
+  "Acreditação" (Todas + acreditações distintas, DI16); "Responsável" (Todos
+  - usuários ativos por nome, `M/models/user.php:31-35`); "Buscar"
+    (placeholder "Nome ou descrição..."); botões "Filtrar" e "Limpar" (só com
+    algum filtro, inclusive o de situação). O filtro de situação ativo vai junto
+    ao filtrar.
+- **DI15** Cartões (`:110-163`), cada um um link que mantém os filtros e troca
+  a situação: "Total" (com " (N sem dados/meta)" quando há), "Na meta", "Fora
+  da meta", "Dentro da tolerância"; o cartão da situação escolhida fica
+  marcado. Aviso (`:165-175`), só sem filtro de situação: com algum fora da
+  meta, "**N** indicador(es) fora da meta no último lançamento." e "Ver
+  quais"; senão, com algum indicador, "Nenhum indicador fora da meta" + " (N
+  dentro da tolerância)" quando houver + ".".
+- **DI16** Categorias e acreditações dos filtros (`M/models/indicator.php:89-106,126-138`):
+  distintas, não vazias, da unidade, **sem escopo de setor** (PDI8, XI9); as
+  acreditações são partidas por vírgula, aparadas e ordenadas (`ksort`).
+- **DI17** Vazio (`:177-191`): "Nenhum indicador encontrado" + " para os
+  filtros selecionados" (com filtro) ou " no setor em foco" (com foco) + ".";
+  sem filtro e com `indicators.create`, "Criar a partir de modelo" e
+  "Cadastrar indicador".
+- **DI18** Gráficos (`:194-219,328-413`): "Situação geral" (rosca: Na meta,
+  Dentro da tolerância, Fora da meta, Sem dados) e "Situação por categoria"
+  (barras empilhadas: Na meta, Tolerância, Fora da meta, Sem dados; eixo Y
+  inteiro a partir de zero). Cores por estado (sucesso, aviso, perigo,
+  neutro), do tema; redesenho ao trocar o tema claro/escuro.
+- **DI19** Tabela por categoria (`:221-326`): cabeçalho com o nome, a
+  quantidade e "N fora da meta" quando houver; colunas Indicador (link para a
+  visualização, selo da acreditação, nome do responsável), Setor ("—"),
+  Período (Diário, Semanal, Mensal, Trimestral, Semestral, Anual ou o valor
+  cru), Último (`format_number` com as casas do indicador + unidade + data
+  dd/mm/aaaa; "—" sem lançamento), Meta (`goal_numeric` formatado ou "—"),
+  Status ("✓" Na meta, "~" Dentro da tolerância, "✗" Fora da meta; "—" com a
+  dica "Sem dados ou sem meta numérica"), Tendência (seta para cima verde,
+  para baixo vermelha, traço cinza, com a dica "x,y%" — o módulo da variação
+  com 1 casa — e a cor não depende da direção da meta), Evolução (sparkline
+  dos 12 últimos, verde na meta, vermelha fora, azul nos demais), N
+  (lançamentos) e Ações: "Ver / análise"; "Lançar dados"
+  (`indicators.record`); "Planos de ação" (`actions.view`); "Editar"
+  (`indicators.edit`); "Remover" (`indicators.delete`, confirmação "Remover
+  este indicador e seus lançamentos?").
+- **DI20** `indicators/dashboard` (antigo painel) redireciona para a lista com
+  a mesma consulta (`M/controllers/indicators.php:207-213`).
+
+### C. Cadastro e edição do indicador
+
+- **DI21** Novo (`indicators_create`, `M/controllers/indicators.php:120-169`):
+  `indicators.create`; título "Novo Indicador". Com `?template=<slug>`
+  conhecido, o formulário vem preenchido pelo modelo (nome, periodicidade,
+  unidade, meta, direção — padrão `higher_better` —, tolerância — padrão 0
+  —, fórmula, categoria, casas — padrão 2 —, descrição, tipo de gráfico —
+  padrão `line` —, referência e fonte, acreditação, `template_slug` e as
+  variáveis) e aviso info "Template carregado: **<nome>**. Revise os campos e
+  salve."; slug desconhecido abre em branco, sem aviso.
+- **DI22** Edição (`:215-250`): `indicators.edit`; indicador inexistente,
+  removido, de outra unidade ou de setor fora do escopo → aviso de erro
+  "Indicador não encontrado." e volta à lista (`indicator_find`,
+  `M/models/indicator.php:108-124`). Título "Editar Indicador".
+- **DI23** Depois de uma recusa ao salvar, o formulário volta com o que a
+  pessoa tinha preenchido, uma vez só, no mesmo contexto (novo ou a edição
+  daquele id) (`:152-157,233-238,615-626`).
+- **DI24** Setor sugerido: no novo, o do modelo/recusa ou o setor em foco; na
+  edição, o do indicador (`:166,247`). Setores oferecidos: os do escopo,
+  ativos, da unidade, por nome (D14); opções "nome (código)" e "— Sem setor
+  —" (`M/views/indicators/form.php:75-87`, dica "Usado pelo seletor "Setor em
+  foco" e pelos planos de ação.").
+- **DI25** Campos e textos (`M/views/indicators/form.php`): "Nome"
+  (obrigatório, placeholder "Ex: Taxa de infecção hospitalar"),
+  "Periodicidade" (Diário, Mensal, Anual; no novo, Mensal), "Categoria" (com
+  as sugestões Qualidade, Segurança do Paciente, Controle de Infecção,
+  Satisfação, Produção, Outros), "Unidade", "Casas decimais" (0 a 6),
+  "Setor", "Responsável" ("— Não definido —" + usuários ativos), "Descrição";
+  "Variáveis (medidas coletadas)" com o texto de ajuda, linhas Código
+  (`[a-zA-Z][a-zA-Z0-9_]*`), Rótulo, Unidade e remover, "Adicionar" e uma
+  linha vazia quando não há variáveis; "Fórmula de cálculo": "Expressão"
+  (placeholder "Ex: (a/b)*100") e a ajuda de operadores, funções ("sempre com
+  parênteses") e exemplos; "Meta": "Valor" (mostra `goal_numeric` quando não
+  nulo, senão o texto `goal`), "Tolerância" ("Margem aceitável."), "Direção"
+  ("Quanto MAIOR, melhor (≥ meta)", "Quanto MENOR, melhor (≤ meta)", "Alvo
+  exato (|valor − meta| ≤ tol.)"); "Tipo de gráfico" (Linha, Barras, Área);
+  "Benchmark externo" ("Valor de referência", "Fonte"); "Acreditações /
+  referências" ("Separe por vírgula."); "Criar"/"Atualizar" e "Cancelar"
+  (volta à visualização na edição, à lista no novo). Os campos ocultos
+  `variables_legacy` (texto legado) e `template_slug` vão de volta como
+  vieram.
+- **DI26** "Testar fórmula" (`M/views/indicators/form.php:177-183,313-408`):
+  uma caixa numérica por código de variável preenchido; primeiro a validação
+  do servidor (DI57) — "Erro: <mensagem>" em vermelho —, depois "Preencha as
+  variáveis acima para testar." enquanto falta valor, e "Resultado: <valor
+  com 4 casas>" ou "Erro: <mensagem>" (DI56). Texto inicial "Preencha as
+  variáveis e a fórmula para ver o resultado."; fórmula vazia, texto vazio.
+  Código de variável vira texto, nunca HTML (U5).
+- **DI27** Coleta (`_indicators_collect_form`, `M/controllers/indicators.php:628-679`):
+  `clean()` (D47) em nome, unidade, meta, fórmula, categoria, descrição,
+  `variables_legacy`, fonte, acreditação e `template_slug` (vazio → nulo);
+  `type`, `goal_direction` (padrão `higher_better`) e `chart_type` (padrão
+  `line`) crus; casas = `sanitize_int` limitado a 0..6 (vazio vale 0, campo
+  ausente vale 2); responsável `sanitize_int` (0 → nulo); setor
+  `sanitize_int` (0 → nulo) e só vale se ativo, da unidade e do escopo, senão
+  nulo (PDI3, XI4).
+- **DI28** Números da meta (`:656-663`): referência, meta e tolerância com a
+  vírgula trocada por ponto e `is_numeric` — "1.000" vale 1 (DP-25, §5);
+  meta não numérica fica só como texto (`goal_numeric` nulo); tolerância não
+  numérica vale 0; referência não numérica, nula.
+- **DI29** Variáveis (`:665-676`): `var_code[]`, `var_label[]`,
+  `var_unit[]`; linha com código e rótulo vazios é ignorada.
+- **DI30** Validação, nesta ordem e com estes textos (`:681-723`): "Nome do
+  indicador é obrigatório."; "Periodicidade inválida." (só `daily`, `monthly`,
+  `yearly`); "Direção da meta inválida."; "Tipo de gráfico inválido."; por
+  variável, "Variável #N: código e rótulo são obrigatórios.", "Código '<c>'
+  inválido (use letras, começando com letra).", "Código de variável
+  duplicado: '<c>'." (comparação exata); fórmula não vazia sem variáveis,
+  "Defina ao menos uma variável para usar a fórmula."; senão, "Fórmula
+  inválida: <mensagem de DI57>". Os erros vêm juntos num aviso, um por linha.
+- **DI31** Criar (`:252-277`, `M/models/indicator.php:161-190`): transação;
+  `INSERT` com unidade, nome, periodicidade, unidade de medida, meta (texto),
+  `variables` (legado), descrição, `created_by` e as 13 colunas da migração
+  003, `created_at = updated_at = NOW()`; as variáveis com `display_order` =
+  posição (0, 1, ...); auditoria `indicator_created`; aviso "Indicador criado
+  com sucesso!" e vai à visualização.
+- **DI32** Atualizar (`:279-318`, `M/models/indicator.php:192-262`): o
+  indicador tem de existir no escopo (DI22); `UPDATE ... WHERE id AND
+hospital_id` das mesmas colunas e `updated_at = NOW()`; variáveis
+  sincronizadas pelo código: as que continuam têm rótulo, unidade e ordem
+  atualizados; as novas entram; as que saíram são apagadas **com os valores
+  delas em todos os lançamentos** (chave estrangeira em cascata, sem aviso —
+  PDI5, XI6); auditoria `indicator_updated`; "Indicador atualizado com
+  sucesso!".
+- **DI33** Falha ao gravar (`:271-275,312-316,760-777`): "Erro ao criar
+  indicador" / "Erro ao atualizar indicador" + ". Verifique os logs em
+  logs/app_errors.log." — ou, para administrador ou com depuração ligada, o
+  texto do banco ("Detalhe: ..."; "o schema do banco está desatualizado" para
+  coluna ou tabela ausente) (XI15); o formulário volta preenchido.
+- **DI34** Remover (`:320-334`, `M/models/indicator.php:264-269`):
+  `indicators.delete`; remoção lógica (`deleted_at = NOW()`) por id e
+  unidade, **sem conferir o escopo de setor** nem a existência (PDI1, XI1);
+  auditoria `indicator_deleted`; "Indicador removido."; falha "Erro ao
+  remover indicador.". Lançamentos, variáveis e planos ficam no banco.
+
+### D. Visualização e análise (`indicators_view`)
+
+- **DI35** Exige `indicators.view`; inexistente ou fora do escopo → "Indicador
+  não encontrado." e volta à lista (`M/controllers/indicators.php:340-389`).
+  Título da aba: o nome do indicador.
+- **DI36** Carrega (`:354-369`): as variáveis (ordem de exibição, id); os
+  **200** lançamentos mais recentes (data decrescente) com os valores das
+  variáveis e o nome de quem lançou (`indicator_data_list`,
+  `M/models/indicator.php:299-337`); a série **inteira** em ordem de data
+  para a análise (`indicator_data_series`); a série inteira de cada variável
+  (`indicator_variable_series`, `:379-399`).
+- **DI37** Cabeçalho (`M/views/indicators/view.php:32-64`): "Lançar Dados"
+  (`indicators.record`), "CSV" (`indicators.export`, só com lançamentos),
+  "Editar" (`indicators.edit`), "Voltar"; linha com a periodicidade (Diário,
+  Mensal, Anual ou o valor cru), a categoria e "Unidade: **x**". Não há
+  botão para a importação (PDI10) nem para os planos.
+- **DI38** Cartões, com algum lançamento (`:67-150`): "Último valor" (casas do
+  indicador) com o selo "✓ Meta atingida" / "~ Na tolerância" / "✗ Fora da
+  meta"; "Média (n=N)" e "σ <desvio>"; "Mín / Máx"; e "Dentro da meta" (%
+  com 1 casa: verde a partir de 80, amarelo a partir de 50, vermelho abaixo)
+  quando há meta numérica, senão "Tendência" (o módulo da variação % com 1
+  casa, seta e cor pela direção). N, média, desvio, mínimo e máximo são da
+  série inteira (DI36).
+- **DI39** Período anterior (`:151-161`), com 2 ou mais lançamentos: aviso
+  verde (variação ≥ 0) ou vermelho, "Período anterior: <anterior> →
+  <atual> (+<variação> · +<%>%)", o % só quando o anterior não é zero.
+- **DI40** Configuração (`:166-212`): Meta (formatada + unidade + " (±
+  <tolerância com 2 casas>)" quando > 0 + o rótulo da direção) ou "—";
+  Benchmark (quando há: valor + unidade + fonte); Acreditação (selos, partida
+  por vírgula); Fórmula; Variáveis (código, rótulo, unidade); "Cadastrado
+  por". Descrição com quebras de linha. "Remover Indicador"
+  (`indicators.delete`, confirmação "Remover este indicador e TODOS os seus
+  dados?").
+- **DI41** "Evolução" (`:239-258,338-509`): sem lançamento, "Nenhum dado
+  lançado ainda."; senão o gráfico dos **200 mais recentes** em ordem de
+  data (rótulos dd/mm/aaaa): barras se o tipo é `bar`, senão linha (`area`
+  preenchida); séries "Valor" (pontos fora de ±3σ em vermelho), "Meta"
+  (tracejada), "Meta+tol" e "Meta-tol" (com tolerância > 0), "Benchmark",
+  e, com 3 ou mais pontos, "Média", "LSC (3σ)" e "LIC (3σ)" (média e desvio
+  amostral **dos pontos do gráfico**); dica "<série>: <valor com as casas>
+  <unidade>"; eixo Y com a unidade, eixo X "Período". Com variáveis, a troca
+  "Resultado" / "Por variável" (uma linha por variável, rótulo "<rótulo>
+  (<código>)", cores da paleta na ordem) — que mistura os rótulos dos 200
+  mais recentes com as séries inteiras das variáveis (PDI6, XI7).
+- **DI42** "Distribuição" (`:260-265,469-485`), quando a série inteira tem 5
+  ou mais lançamentos: histograma dos pontos do gráfico com
+  `min(10, ceil(√n))` faixas de largura `(máx − mín) / faixas` (ou 1),
+  rótulos "a–b" com as casas do indicador, eixo Y inteiro.
+- **DI43** "Histórico" (`:267-333`): selo "N registros" (N ≤ 200); colunas
+  Data, Valor (casas do indicador), um código de variável por coluna (valor
+  com 2 casas ou "—"), Status ("✓", "~", "✗" pela situação do valor contra a
+  meta; "—" sem meta numérica), "Por" (quem lançou ou "—") e, com
+  `indicators.record`, "Editar" (lançamento com `data_id`) e "Remover"
+  (confirmação "Remover este lançamento?"). Vazio: "Nenhum dado lançado.".
+
+### E. Análise estatística (`M/includes/analysis.php`)
+
+- **DI44** `stats_describe` (`:12-45`): sobre os valores como `float`; vazio
+  → contagem 0, soma 0 e o resto nulo; senão contagem, média, mediana (média
+  dos dois do meio com n par, sobre a cópia ordenada), mínimo, máximo, soma,
+  desvio padrão **amostral** (0 com um valor), primeiro e último.
+- **DI45** `stats_trend` (`:51-77`): menos de 2 valores → estável, inclinação
+  0, variação 0; senão a regressão linear com x = posição (0..n−1):
+  inclinação = Σ(x−x̄)(y−ȳ) / Σ(x−x̄)² (0 se o denominador é 0); variação %
+  = (último − primeiro) / |primeiro| × 100 (0 se o primeiro é 0); estável se
+  |inclinação| < 1% de |média|, senão `up` ou `down` pelo sinal.
+- **DI46** `stats_goal_status` (`:83-104`): meta nula ou "" → nulo;
+  `higher_better`: ≥ meta "met", ≥ meta − tol (tol > 0) "tolerance", senão
+  "missed"; `lower_better`: o espelho; `target`: |v − meta| ≤ tol "met", ≤ 2
+  tol "tolerance", senão "missed" (com tol 0, só o valor exato fica na meta);
+  outra direção → nulo.
+- **DI47** `stats_goal_attainment` (`:109-117`): % dos valores "met" ou
+  "tolerance" (nulo sem valores ou sem meta).
+- **DI48** `stats_period_comparison` (`:126-143`): com 2 ou mais pontos,
+  atual = último, anterior = penúltimo, variação e % (nulo com anterior 0);
+  ignora a periodicidade.
+- **DI49** `analysis_full` (`:150-172`): os quatro acima, mais a situação do
+  último valor e o % na meta só quando a meta não é nula nem "".
+- **DI50** A situação de um valor usa sempre `goal_numeric`, a direção e
+  `(float) goal_tolerance` do indicador (lista, visualização, histórico,
+  prévia do lançamento, Dashboard).
+
+### F. Motor de fórmulas (`M/includes/formula.php`, `assets/documentos/formula.js`)
+
+- **DI51** Tokenização (`formula.php:105-189`): texto aparado pelo `trim` do
+  PHP; vírgula **entre dígitos** vira ponto (decimal); espaços ASCII
+  ignorados; número = dígitos e pontos (mais de um ponto → "Número inválido
+  na fórmula: '<como foi escrito>' (não use separador de milhar)."); nome =
+  letra ASCII ou `_` seguidos de letras, dígitos e `_`; letra acentuada
+  colada ao nome → "Caractere inválido na fórmula: '<letra>' (nomes de
+  variáveis só com letras sem acento, números e _)."; funções `abs`, `round`,
+  `sqrt` (1 argumento), `min`, `max` (2); nome que não é função nem variável
+  → "Variável '<nome>' não definida."; operadores `+ - * / ^ ( ) ,`; fora do
+  ASCII, o caractere inteiro na mensagem; espaço especial ou invisível →
+  "Caractere inválido na fórmula: '<c>' (U+XXXX, espaço especial ou
+  caractere invisível — apague e digite de novo)."; o resto → "Caractere
+  inválido na fórmula: '<c>'".
+- **DI52** Valor de variável convertido com o `(float)` do PHP (texto "1,5"
+  vale 1, "abc" e "" valem 0 — F4, mantido; os chamadores só passam
+  números).
+- **DI53** Ordem (`:191-288`): shunting-yard com `^` associativo à direita;
+  menos unário como (0 − x) com precedência entre `*`/`/` e `^` (F1: `2 ^ -2
+  - 3`= 0,75;`-2 ^ 2`= −4);`+` unário ignorado; "Use parênteses depois de
+    <f>: <f>(...)." (F3); "Falta um operador entre dois valores." e
+    "Argumentos demais para <f>()." (F11); "Vírgula fora de função.";
+    "Parênteses desbalanceados.".
+- **DI54** Avaliação (`:295-365`): "Expressão inválida." (pilha errada);
+  "Divisão por zero."; "Raiz quadrada de número negativo."; "Argumentos
+  insuficientes para <f>()."; `round` = `round(round(x, 9))` com meio para
+  longe do zero (o mesmo no PHP 8.3 e 8.4); `min`/`max` devolvem o primeiro
+  no empate; zero elevado a negativo dá ±INF sem chamar `pow`; "Resultado
+  inválido: a conta não dá um número finito." conferido em cada número de
+  entrada, a cada passo e no fim (F5).
+- **DI55** `formula_extract_variables` (`:59-70`): nomes distintos na ordem
+  de aparição, menos as funções.
+- **DI56** `formula_evaluate` = tokenizar + ordenar + avaliar com conferência
+  de valores (`:23-27`); devolve `float`.
+- **DI57** `formula_validate` (`:33-53,80-99`): vazio (depois do `trim`) →
+  nulo; antes de tudo, número com separador de milhar ("O número '1.000'
+  parece ter separador de milhar; escreva sem separador (ex.: 1000).") e
+  vírgula entre dígitos dentro de função ("Vírgula entre números dentro de
+  função é ambígua: use ponto para decimais (1.5) e vírgula seguida de
+  espaço para separar argumentos (max(a, 5)). round() aceita um argumento
+  só.") (F6); depois a estrutura com todas as variáveis valendo 1, **sem**
+  conferir divisão por zero, raiz negativa nem finitude (F8); devolve a
+  mensagem do primeiro erro.
+- **DI58** O golden `tests/caracterizacao/golden/formula.json` (197 casos) com
+  as saídas de `excecoes.json` para os 35 ids de F1–F11 é a especificação
+  executável; a classe `InvalidArgumentException` equivale a "recusou com
+  esta mensagem" (README da caracterização, item 4).
+- **DI59** O mesmo avaliador roda no navegador (prévia e testador): `round` do
+  PHP 8.4, `trim` do PHP, leitura de números de DI61 (`formula.js:1-288`).
+
+### G. Lançamentos
+
+- **DI60** Formulário (`indicators_data`, `M/controllers/indicators.php:395-432`;
+  `M/views/indicators/data_form.php`): `indicators.record`; indicador no
+  escopo (senão "Indicador não encontrado."); título "Lançar Dados — <nome>";
+  com `data_id` de um lançamento não removido do indicador, vem preenchido
+  (data, valores, observações); outro `data_id` abre em branco. Data padrão:
+  a do lançamento ou hoje (fuso de São Paulo); ajuda "Se já existir
+  lançamento nesta data, os valores serão substituídos."; uma caixa por
+  variável (rótulo, código, unidade; valor gravado com 4 casas e vírgula, sem
+  zeros à direita) ou, sem variáveis, "Valor do indicador" (o valor gravado,
+  cru) com a unidade; "Observações"; "Resultado calculado" (prévia com as
+  casas do indicador e a unidade ou "unidade"; "—" sem valor; o aviso de
+  milhar "Sem ponto de milhar: 1250 (ou 1,25 se for decimal; 1.250,5 também
+  vale)." ou "Erro na fórmula: <mensagem>"); com meta numérica, "Meta:
+  <meta> <unidade> (± <tol>)" e o selo "Aguardando valor" / "✓ Meta
+  atingida" / "~ Na tolerância" / "✗ Fora da meta"; a fórmula; "Salvar
+  lançamento". O formulário **não** envia o `data_id`: a gravação é pela
+  data (DI63).
+- **DI61** Leitura de número (`_indicators_parse_decimal`, `:735-749`, F7):
+  aparado; "1.250,5" (milhar e vírgula) → 1250,5; "1.250" ou "6.000" (ponto
+  de milhar ambíguo, sem vírgula) → recusado como ambíguo; vírgula vira
+  ponto; vazio ou não numérico (`is_numeric`) → nulo; não finito → nulo.
+- **DI62** Gravar (`indicators_store_data`, `:434-520`): `indicators.record`;
+  indicador no escopo; erros juntos, nesta ordem: "Data de referência
+  inválida." (vazia ou recusada pelo `strtotime` — XI8); por variável, "Valor
+  com ponto de milhar para: <rótulo> (<texto>). Escreva sem o ponto de
+  milhar (ex.: 1250) ou, se for decimal, com vírgula (ex.: 1,25); 1.250,5
+  também vale." ou "Valor numérico obrigatório para: <rótulo>."; o valor:
+  com fórmula **e** variáveis, `formula_evaluate` só se todas as variáveis
+  forem válidas ("Erro na fórmula: <mensagem>"); sem variáveis, o valor
+  direto ("Valor com ponto de milhar (<texto>). <dica>" ou "Valor numérico é
+  obrigatório."); com variáveis e sem fórmula, a soma. Com erro, volta ao
+  formulário (o PHP perde o que foi digitado — XI16).
+- **DI63** Upsert (`M/models/indicator.php:406-454`): transação; procura o
+  lançamento **não removido** do indicador naquela data: existe → `UPDATE`
+  de valor, observações e quem lançou e apaga os valores das variáveis;
+  senão `INSERT` (com `created_at = NOW()`); depois insere um valor por
+  variável do indicador (código desconhecido é ignorado). A chave única
+  (indicador, data) inclui os removidos: lançar de novo uma data removida
+  falha (PDI2, §5).
+- **DI64** Formato gravado: o valor e os valores das variáveis vão ao banco
+  como o texto do `float` do PHP (`precision` 14: 1/3 → "0.33333333333333",
+  1e15 → "1.0E+15") e o MariaDB arredonda para 4 casas (`value`
+  DECIMAL(15,4)) e 6 casas (`doc_indicator_data_values.value` DECIMAL(18,6));
+  valor fora da coluna (|v| ≥ 10¹¹) falha no modo estrito.
+- **DI65** Sucesso: auditoria `indicator_data_saved` e "Dados lançados com
+  sucesso!"; falha do banco: "Erro ao salvar dados."; nos dois casos, vai à
+  visualização (`:508-519`).
+- **DI66** Remover (`indicators_delete_data`, `:522-542`): `indicators.record`;
+  o indicador no escopo; `UPDATE ... SET deleted_at = NOW() WHERE id AND
+indicator_id` (sem conferir se existe ou se já foi removido); auditoria
+  `indicator_data_deleted`; "Lançamento removido."; indicador fora do escopo
+  ou falha: "Erro ao remover lançamento."; volta à visualização.
+
+### H. Exportação e série em JSON
+
+- **DI67** `indicators/export` (`:548-604`): `indicators.export`; indicador
+  inexistente ou fora do escopo → JSON 404 `{"error":"Indicador não
+encontrado"}` (também com `format=csv`); falha de leitura → 500
+  `{"error":"Erro interno"}`.
+- **DI68** CSV (`format=csv`): os **10 000** lançamentos mais recentes em
+  ordem de data **decrescente**; cabeçalho "Data", "Valor Calculado", um por
+  variável ("<rótulo> (<unidade>)" ou só o rótulo) e "Observações"; linhas
+  com a data dd/mm/aaaa, o valor com as casas do indicador (vírgula decimal,
+  ponto de milhar), cada variável com 4 casas ou vazio, as observações cruas;
+  `fputcsv` com `;`, BOM UTF-8, `Content-Disposition: attachment;
+filename="indicador_<id>_<AAAAMMDD_HHMMSS>.csv"`; auditoria
+  `indicator_exported_csv` (`M/includes/helpers.php:260-277`).
+- **DI69** JSON (qualquer outro `format`, padrão `json`): o indicador (todas as
+  colunas, mais os nomes de quem cadastrou, do setor e do responsável), as
+  variáveis, os mesmos 10 000 lançamentos (com os valores das variáveis por
+  código e o nome de quem lançou) e a análise da série inteira (DI49). Não
+  audita. Nenhuma tela leva a ele.
+- **DI70** `api/indicator-data` (`M/controllers/api.php:21-39`): sem login →
+  401 `{"error":"Não autenticado"}`; sem `indicators.view` → 403
+  `{"error":"Sem permissão"}`; senão `{indicator, data}` com a série inteira
+  (id, data, valor, observações); indicador inexistente → `indicator: null`
+  e `data: []`. Nenhuma tela o chama.
+
+### I. Importação CSV (`indicators_import`, `_import_csv`)
+
+- **DI71** Tela (`M/controllers/indicators.php:938-968`,
+  `M/views/indicators/import.php`): `indicators.import`; indicador no escopo
+  (senão "Indicador não encontrado."); título "Importar Dados — <nome>";
+  "Arquivo CSV" (`.csv,.txt`), "Separador: ponto-e-vírgula (;). Encoding:
+  UTF-8.", "Importar"; quadro "Formato esperado": `data` (obrigatória,
+  "dd/mm/aaaa ou aaaa-mm-dd"), cada variável (código e rótulo) ou `valor`,
+  `observacoes` (não obrigatória), a linha sobre números sem ponto de milhar
+  e um exemplo com o cabeçalho e uma linha. Nenhuma tela tem link para ela
+  (PDI10).
+- **DI72** Arquivo (`:1020-1050`): sem arquivo ou com erro de envio →
+  "Selecione um arquivo CSV."; não abre → "Erro ao abrir arquivo."; sem
+  cabeçalho → "Arquivo vazio ou formato inválido."; cabeçalho lido com `;`,
+  aspas `"` e escape `\`, cada nome aparado e em minúsculas (`mb_strtolower`);
+  coluna da data `data`, `date` ou `data_referencia` (senão "Coluna "data"
+  não encontrada no cabeçalho."); cada variável pela coluna com o código, ou
+  com o rótulo, em minúsculas; `valor`/`value`; `observacoes`/`observations`.
+  O BOM não é tirado (o CSV que o próprio sistema exporta não volta — PDI11,
+  XI13) e texto em Latin-1 não casa os rótulos acentuados (XI13).
+- **DI73** Por linha (`:1052-1101`), contando a linha do cabeçalho como 1:
+  data `dd/mm/aaaa` vira `aaaa-mm-dd`; data vazia ou recusada pelo
+  `strtotime` → "Linha N: data inválida."; variável não numérica → "Linha N:
+  valor inválido para '<código>'." ou "Linha N: valor com ponto de milhar
+  para '<código>' (<texto>). <dica>" (a linha toda é pulada); o valor: com
+  fórmula e **algum** valor de variável, a fórmula ("Linha N: erro na
+  fórmula (<mensagem>)"); senão, com a coluna `valor`, o número dela
+  (ambíguo → "Linha N: valor com ponto de milhar (<texto>). <dica>"); senão
+  a soma das variáveis — **zero** quando o CSV não tem coluna de variável nem
+  de valor (PDI12); sem valor → "Linha N: valor não calculado."; observações
+  aparadas; upsert de DI63 linha a linha, cada uma na sua transação; falha
+  do banco → "Linha N: " + os 100 primeiros caracteres da mensagem do banco
+  (XI15).
+- **DI74** Resultado (`:1104-1111`, `import.php:11-32`): auditoria
+  `indicator_imported`; aviso verde (sem erros) ou amarelo "**I**
+  lançamentos importados de **T** linhas." (T = linhas depois do cabeçalho,
+  inclusive as em branco) e "**E** erros:" com os 10 primeiros e "... e
+  mais N erros"; erro de arquivo em vermelho. Sem teto de linhas, de tamanho
+  ou de tempo além dos do PHP-FPM (XI13).
+
+### J. Modelos de indicador
+
+- **DI75** Catálogo fixo (`M/includes/indicator_templates.php:9-480`): 34
+  modelos em 10 categorias (Gestão, Mortalidade, Controle de Infecção,
+  Segurança do Paciente, Centro Cirúrgico, Obstetrícia, Pronto-Socorro,
+  Satisfação, Farmácia, Financeiro), cada um com slug, nome, categoria,
+  periodicidade, unidade, descrição, fórmula, variáveis (código, rótulo,
+  unidade), meta, direção, tolerância, referência, fonte, acreditação, tipo
+  de gráfico e casas; categorias na ordem da primeira aparição
+  (`indicator_template_categories`, `:472-476`).
+- **DI76** Galeria (`indicators_templates`, `M/controllers/indicators.php:174-201`,
+  `M/views/indicators/templates.php`): `indicators.create`; título
+  "Templates de Indicadores"; "Criar em branco", "Voltar"; o texto de
+  apresentação; filtros "Categoria" (igualdade) e "Buscar" (`clean`;
+  contém, sem diferenciar maiúsculas, no nome ou na descrição; placeholder
+  "Nome ou descrição..."), "Filtrar"; grupos por categoria em `ksort`, com
+  ícone e quantidade; cartão com nome, descrição cortada em **120 bytes**
+  (PDI9, XI10), "Meta: <meta ou —> <unidade>", "Bench: <referência>" (só não
+  vazia), a acreditação, "Fórmula:", "Variáveis:" (códigos) e "Usar este
+  template" (DI21). Vazio: "Nenhum template encontrado para os filtros
+  selecionados.".
+- **DI77** As fórmulas dos 34 modelos passam em `formula_validate` com as
+  variáveis do próprio modelo.
+
+### K. Planos de ação (PDCA)
+
+- **DI78** Lista (`indicators_actions`, `:783-809`): `actions.view`; com
+  `indicator_id` de um indicador do escopo, só os planos dele; indicador
+  inexistente ou fora do escopo → todos; planos não removidos de indicadores
+  não removidos da unidade, com o filtro de setor **e foco** sobre o
+  indicador (`_action_list`, `:972-984`); ordem pela situação (pendente, em
+  andamento, concluída, cancelada) e pelo prazo crescente (nulos primeiro).
+  A lista de indicadores do escopo e do foco (até 500, DI9) alimenta os
+  seletores.
+- **DI79** Tela (`M/views/indicators/actions.php`): título "Planos de Ação";
+  "Nova Ação" (`actions.create`, com o indicador ou algum indicador
+  disponível); "Voltar ao indicador" ou "Voltar"; "Indicador: <nome>" no
+  filtro; cartões Pendentes, Em andamento, Concluídas e Atrasadas (prazo
+  passado e não concluída nem cancelada); vazio "Nenhuma ação registrada.";
+  colunas Ação (título e os **80 primeiros bytes** da descrição — PDI9),
+  Indicador (só sem filtro; link), Tipo (Corretiva, Preventiva, Melhoria),
+  Responsável ("—"), Prazo (dd/mm/aaaa ou "—", e "ATRASADA"), Status
+  (Pendente, Em andamento, Concluída, Cancelada) e ações; linha atrasada em
+  destaque.
+- **DI80** Atrasada na lista = `strtotime(prazo) < time()`: a ação vence às
+  00:00 do próprio prazo (PDI7; o Dashboard usa `prazo < CURDATE()`, DI91).
+- **DI81** Ações da linha (`actions.php:112-142`), com `actions.edit`:
+  "Vincular a outro indicador" (havendo indicadores); "Iniciar" (pendente →
+  em andamento); "Concluir" (em andamento → concluída). Não há cancelar,
+  editar nem excluir.
+- **DI82** Nova ação (`actions.php:152-243`): com o indicador da tela, o campo
+  desabilitado e o texto "Para vincular a ação a outro indicador, abra todos
+  os planos de ação."; sem indicador e sem nenhum disponível, "Nenhum
+  indicador disponível nos seus setores. Cadastre um indicador antes de criar
+  o plano de ação." e "Registrar" desabilitado; senão o seletor
+  "Indicador" agrupado por setor ("Sem setor"), em `ksort`, com "—
+  Selecione o indicador —" e a ajuda "O plano de ação sempre pertence a um
+  indicador — é dele que sai a meta que a ação persegue."; "Título da ação"
+  (obrigatório, "O que será feito?"), "Tipo" (Corretiva, Preventiva,
+  Melhoria), "Prazo" (data), "Responsável" (texto livre, "Quem vai
+  executar?"), "Causa raiz" ("Por que o indicador saiu da meta?"),
+  "Descrição da ação"; "Cancelar", "Registrar".
+- **DI83** Gravar (`indicators_action_store`, `:811-848`, `_action_create`
+  `:986-1000`): `actions.create`; título vazio → "Título da ação é
+  obrigatório." (volta à lista do indicador); sem indicador → "Selecione o
+  indicador ao qual o plano de ação pertence."; indicador fora do escopo ou
+  inexistente → "Indicador não encontrado nos seus setores." (volta a todos);
+  `INSERT` de indicador, título, descrição, responsável, prazo (vazio →
+  nulo), `pending`, `created_by`, tipo e causa raiz (tipo fora da lista ou
+  prazo que o MariaDB recusa → falha); auditoria `action_created`; "Ação
+  registrada com sucesso."; falha "Erro ao registrar ação.".
+- **DI84** Situação (`indicators_action_update_status`, `:850-889`,
+  `_action_set_status` `:1002-1016`): `actions.edit`; a ação tem de ser de
+  indicador da unidade, no escopo **e no foco** (senão "Ação não
+  encontrada."); `new_status` em pendente, em andamento, concluída ou
+  cancelada (senão "Status inválido."), de qualquer situação para qualquer
+  outra; `updated_at = NOW()`; concluída grava `completed_at = NOW()` e, se
+  vier `verification` não vazio, a verificação e `verified_at` (nenhuma
+  tela envia); auditoria `action_status_changed`; "Status atualizado."; falha
+  "Erro ao atualizar status."; volta à lista do indicador da ação.
+- **DI85** Vínculo (`indicators_action_relink`, `:896-932`): `actions.edit`;
+  a ação no escopo e no foco (senão "Ação não encontrada."); o indicador de
+  destino no escopo (senão "Selecione um indicador válido dos seus
+  setores."); `UPDATE` do indicador e de `updated_at`; auditoria
+  `action_relinked`; aviso "Plano de ação vinculado a "<nome>"." **como
+  texto** (U5); falha "Erro ao vincular o indicador."; volta a todos os
+  planos. Modal "Vincular indicador" com "Ação: <título>" (texto) e o
+  seletor agrupado por setor já no indicador atual.
+
+### L. Dashboard e Conformidade (`dashboard_index`)
+
+- **DI86** Exige `dashboard.view`; setor em foco da sessão
+  (`M/controllers/dashboard.php:8-118`). Erro em alguma consulta zera o que
+  faltou e a tela abre assim mesmo.
+- **DI87** Contagens dos documentos **controlados** não removidos da unidade,
+  com o filtro de setor e foco (`document_stats`,
+  `M/models/document.php:369-396`): total; vencidos (validade < hoje);
+  vencendo (validade entre hoje e hoje + **30** dias — `NOTIFY_DAYS_BEFORE`,
+  não o campo do documento, §5); válidos (validade > hoje + 30); rascunhos;
+  aguardando revisão; revisão vencida (`next_review_date ≤ hoje`); e os não
+  controlados.
+- **DI88** Listas (`:398-429`): os 10 vencendo (validade crescente), os 10
+  vencidos (validade decrescente) e os 20 com revisão periódica pendente
+  (`next_review_date` crescente), com id, título, categoria e a data.
+- **DI89** Indicadores: total no escopo e foco (`indicator_count`, sem o teto
+  de 500); e, sobre os até 500 da lista (DI9), na meta, tolerância, fora da
+  meta e sem dados pelo último lançamento, e a lista dos fora da meta (nome,
+  categoria, último, meta, unidade, casas) (`dashboard.php:41,49-75`).
+- **DI90** Notificações: as não lidas e as 5 mais recentes do módulo da
+  pessoa (D117; `M/models/notification.php:38-51`).
+- **DI91** Planos abertos (pendente ou em andamento) e atrasados (abertos com
+  prazo < hoje) de indicadores da unidade, no escopo e foco
+  (`dashboard.php:77-88`).
+- **DI92** Percentuais (`:93-96`): docs em dia = válidos × 100 / total (1
+  casa; 0 sem documentos — os sem validade contam no total e não nos
+  válidos); indicadores na meta = (na meta + tolerância) × 100 / (na meta +
+  tolerância + fora) (1 casa; 0 sem nenhum com dados).
+- **DI93** Tela (`M/views/dashboard/index.php`): "Dashboard", "Conformidade"
+  (âncora), data e hora de agora; "Bem-vindo, <nome>." e o setor em foco ou
+  "Todos os setores"; cartões Controlados, Não controlados, Vencidos,
+  Vencendo (links às listas da parte 1 com o filtro), Indicadores e "Ações
+  abertas" (+ " (N atrasadas)"), estes dois **sem link** para quem não tem
+  `indicators.view` / `actions.view` (DP-30); "Documentos vencidos" (lista,
+  "Nenhum documento vencido") e "Documentos vencendo (próximos 30 dias)"
+  (lista com "Vence hoje" / "Vence em N dias", "Nenhum documento próximo do
+  vencimento"); "Notificações recentes" (+ "N não lidas"; título, data e
+  hora, mensagem; não lida em destaque; "Ver todas"; "Nenhuma notificação
+  recente").
+- **DI94** Conformidade (`:225-421`): "Conformidade — documentos controlados
+  e indicadores · <setor>", "Documentos não controlados não entram no
+  cálculo."; cartões "Docs em dia" e "Indicadores na meta" (cor por faixa:
+  80/50), "Docs vencidos", "Revisões pendentes"; quadro "Documentos
+  controlados" (Válidos, Vencendo, Vencidos e, havendo, Rascunhos e
+  Aguardando revisão); quadro "Indicadores" (Na meta, Tolerância, Fora da
+  meta, Sem dados e, havendo planos, "N plano(s) de ação em aberto · N
+  atrasado(s)", link com `actions.view`); "Indicadores fora da meta (último
+  lançamento)" (nome — link com `indicators.view` —, categoria ou "Sem
+  categoria", último em vermelho com a unidade, meta, e "Planos de ação" com
+  `actions.view`); "Documentos com revisão periódica pendente" (título,
+  categoria, revisão prevista, "N dias" de atraso).
+- **DI95** `reports` redireciona para `dashboard#conformidade`, com
+  `dashboard.view` (`M/controllers/reports.php:8-11`).
+
+### M. Rotina de vencimento (`cron/check_expiring.php`)
+
+- **DI96** Disparo: o `cron.php` da raiz, **de hora em hora**, com a trava por
+  módulo e o isolamento num subprocesso (`cron.php:37-57,166-220`,
+  `M/module.php:172-174`); sem `CRON_AUTORIZADO`, 404 (`check_expiring.php:25-28`).
+- **DI97** Vencendo (`:57-63`): documentos controlados não removidos de
+  **todas as unidades**, em qualquer situação e de qualquer setor, com
+  validade entre hoje e hoje + `notify_days_before` **do documento**
+  (`CURDATE()` no fuso -03:00 da conexão).
+- **DI98** Gestores (`:67`, `M/models/user.php:42-53`,
+  `core/src/Perms.php:283-318`): usuários ativos que são administradores
+  globais ou têm `documentos`/`documents.approve` concedida a eles ou a um
+  grupo deles (`allowed = 1`), menos quem a perde no `Perms::can` (negação
+  individual); com id, nome e e-mail, por nome. **De todas as unidades e
+  setores** — inclusive de setores que eles não veem (§10, item 24 do plano;
+  §5).
+- **DI99** Para cada documento vencendo e cada gestor (`:69-120`): dias = (validade
+  − hoje) / 86 400 (inteiro); pula se já existe notificação dele, do
+  módulo, tipo `document_expiring`, com `[doc_id=N]` na mensagem e criada
+  nas últimas 24 h (`created_at > NOW() - INTERVAL 1 DAY`; o padrão fecha o
+  colchete: o 1 não casa o 10); senão grava a notificação (DI100) e, com
+  e-mail válido, envia o e-mail (DI101).
+- **DI100** Notificação de vencendo: título "Documento vence HOJE: <título>"
+  (dias = 0) ou "Documento vence em <dias> dias: <título>"; mensagem `O
+documento "<título>" (categoria: <categoria>) vence em <dd/mm/aaaa>.
+[doc_id=<id>]` (categoria nula sai vazia); tipo `document_expiring`; link
+  **relativo no formato antigo** `index.php?m=documentos&url=documents%2Fview&id=<id>`
+  (`:52-54,85-95`).
+- **DI101** E-mail de vencendo (`:98-118`, `M/includes/mailer.php:74-123`):
+  assunto "[Gestão Documental] " + o título da notificação; corpo
+  `mail_template('Documento vencendo', ...)` — documento HTML completo com o
+  cabeçalho "Gestão Documental", "Olá <nome>,", "O documento **<título>**
+  vence **HOJE**." ou "vencerá em **N dia(s)**.", "Data de validade:",
+  "Categoria:", o botão "Ver documento" para
+  `BASE_URL/index.php?m=documentos&url=documents%2Fview&id=<id>` e o rodapé
+  "Este é um e-mail automático. Por favor, não responda." / "© <ano> Gestão
+  Documental"; textos escapados. Como o corpo já traz `<html`, a casca do
+  núcleo não é aplicada (`core/src/Mailer.php:76-80`). Envio **síncrono**
+  pelo `Core\Mailer::send` (um por destinatário).
+- **DI102** Vencidos, **só às segundas** (`date('N') === 1`, fuso de São Paulo)
+  (`:122-169`): controlados não removidos com validade < hoje, de todas as
+  unidades; para cada um e cada gestor, pula se há notificação
+  `document_expired` com `[doc_id=N]` nos últimos **7 dias**; título
+  "VENCIDO: <título>"; mensagem `O documento "<título>" está vencido há
+<dias> dias (venceu em <dd/mm/aaaa>). [doc_id=<id>]`; mesmo link; e-mail
+  `mail_template('Documento vencido', ...)` com "está vencido há **N
+  dia(s)**." e o botão.
+- **DI103** Saída (`:43,65,130,173-175`): "[AAAA-MM-DD HH:MM:SS] Iniciando
+  verificação...", "Documentos vencendo: N", "Documentos vencidos: N" (às
+  segundas), "Notificações criadas: N", "E-mails enviados: N" (os aceitos
+  pelo SMTP), "[...] Verificação concluída."; só contagens, nenhum título ou
+  nome. Erro: "ERRO: <mensagem>" na saída e em
+  `M/logs/cron_error.log`, e a exceção sobe ao `cron.php`, que segue com os
+  outros módulos e sai com 0 (`:177-186`; PDN10 do núcleo).
+- **DI104** Uma falha no meio (por exemplo, o título da notificação passar de
+  190 caracteres: documento com título acima de ~162) **interrompe a rotina
+  inteira**: os documentos seguintes ficam sem aviso nem e-mail, a cada hora,
+  até alguém encurtar o título (PDI4, reproduzido; XI11).
+
+### N. Auditoria (D123)
+
+- **DI105** Mesmo formato da parte 1 (`audit_log`, módulo `documentos`,
+  `entity` e `entity_id` nulos, `details` em texto `chave=valor`):
+
+  | Ação                     | `details`                                   | Origem (`M/controllers/indicators.php`) |
+  | ------------------------ | ------------------------------------------- | --------------------------------------- |
+  | `indicator_created`      | `id=N, name=<nome>`                         | `:268`                                  |
+  | `indicator_updated`      | `id=N`                                      | `:309`                                  |
+  | `indicator_deleted`      | `id=N`                                      | `:327`                                  |
+  | `indicator_data_saved`   | `indicator=N, data=D, value=<float do PHP>` | `:513`                                  |
+  | `indicator_data_deleted` | `indicator=N, data=D`                       | `:535`                                  |
+  | `indicator_exported_csv` | `id=N`                                      | `:581`                                  |
+  | `indicator_imported`     | `indicator=N, imported=I, errors=E`         | `:1104`                                 |
+  | `action_created`         | `indicator=N`                               | `:841`                                  |
+  | `action_status_changed`  | `action=A, status=<situação>`               | `:882`                                  |
+  | `action_relinked`        | `action=A, indicator=N`                     | `:925`                                  |
+
+  O valor de `indicator_data_saved` é o `float` interpolado pelo PHP (25.0 →
+  "25"; 1/3 → "0.33333333333333"). A exportação JSON, as leituras e a rotina
+  não auditam.
+
+### O. Formatos e detalhes do PHP
+
+- **DI106** `format_number` = `number_format(float, casas, ',', '.')` (com o
+  arredondamento do PHP 8.4); `format_date` dd/mm/aaaa, vazio "—"
+  (`M/includes/helpers.php:205-226`); `days_until`/`expiry_label` da parte
+  1 (D124).
+- **DI107** Os valores DECIMAL chegam como texto ("95.0000") e são
+  convertidos com `(float)` onde o PHP converte; `goal_numeric` é testado
+  contra `null` (DI50).
+- **DI108** `ksort` (DI12, DI16, DI76, DI82): o `SORT_REGULAR` do PHP 8 —
+  dois textos numéricos comparados como número, senão comparação de bytes.
+- **DI109** Hora de "agora" (Dashboard, data padrão do lançamento, nome do
+  CSV, dia da semana da rotina) no fuso de São Paulo; datas do banco em
+  -03:00 (D124).
+
+### P. Endereços antigos (para o tradutor)
+
+- **DI110** Padrões de `index.php?m=documentos&url=...` desta parte (lidos como
+  o roteador os lê, `M/index.php:36-45`: página/ação/parâmetro, hífen →
+  sublinhado; o id do parâmetro do caminho ou de `id`):
+
+  | Antigo (`url=`)                                                                                                                                                                           | Destino no app                                                                             |
+  | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+  | (vazio), `dashboard`, `dashboard/index`                                                                                                                                                   | `/documentos`                                                                              |
+  | `reports`, `reports/index`                                                                                                                                                                | `/documentos` (seção Conformidade, `#conformidade`)                                        |
+  | `indicators`, `indicators/index`, `indicators/dashboard`                                                                                                                                  | `/documentos/indicadores?periodicidade=&busca=&categoria=&acreditacao=&responsavel=&meta=` |
+  | `indicators/templates&category=&search=`                                                                                                                                                  | `/documentos/indicadores/modelos?categoria=&busca=`                                        |
+  | `indicators/create&template=`                                                                                                                                                             | `/documentos/indicadores/novo?modelo=`                                                     |
+  | `indicators/view[/id]&id=`                                                                                                                                                                | `/documentos/indicadores/:id`                                                              |
+  | `indicators/edit[/id]&id=`                                                                                                                                                                | `/documentos/indicadores/:id/editar`                                                       |
+  | `indicators/data[/id]&id=&data_id=`                                                                                                                                                       | `/documentos/indicadores/:id/lancamento?lancamento=`                                       |
+  | `indicators/import&id=`                                                                                                                                                                   | `/documentos/indicadores/:id/importar`                                                     |
+  | `indicators/export[/id]&id=&format=`                                                                                                                                                      | `/api/documentos/indicadores/:id/exportar?formato=`                                        |
+  | `indicators/actions&indicator_id=`                                                                                                                                                        | `/documentos/planos-de-acao?indicador=`                                                    |
+  | `api/indicator_data&id=`                                                                                                                                                                  | `/api/documentos/indicadores/:id/serie`                                                    |
+  | `profile`, `profile/index`, `profile/change_password`                                                                                                                                     | as telas do núcleo de perfil e segurança quando existirem (etapa 3); até lá, `/documentos` |
+  | ações de gravação (`store`, `update`, `delete`, `store_data`, `delete_data`, `action_store`, `action_update_status`, `action_relink`, `dashboard/switch_sector`, `profile/switch_sector`) | nenhum (`null`: "este endereço mudou")                                                     |
+
+  O link gravado pela rotina (`documents/view&id=N`, DI100) já é traduzido pelo
+  mapa da parte 1. As notificações gravadas pelo PHP e pelo app têm o mesmo
+  formato.
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API autenticada — `{BASE_PATH}/api/documentos/...`
+
+Mesmo contexto da parte 1 (sessão → troca de senha → módulo ativo → 401 →
+CSRF → permissão antes do corpo; `config.modulo = 'documentos'`; setor em
+foco revalidado a cada pedido, D15). Contratos em `@unificar/shared`, no
+namespace `Documentos` (§9). Corpos em JSON, menos a importação (multipart).
+
+| Método | Caminho                                      | `config.perm`       | Contrato                                                     | PHP                                  |
+| ------ | -------------------------------------------- | ------------------- | ------------------------------------------------------------ | ------------------------------------ |
+| GET    | `/painel`                                    | `dashboard.view`    | → `PainelResposta`                                           | `dashboard`                          |
+| GET    | `/indicadores`                               | `indicators.view`   | `FiltroIndicadores` → `ListaIndicadoresResposta`             | `indicators`, `indicators/dashboard` |
+| GET    | `/indicadores/modelos`                       | `indicators.create` | `FiltroModelos` → `ListaModelosResposta`                     | `indicators/templates`               |
+| GET    | `/indicadores/formulario`                    | `indicators.create` | `ConsultaFormularioIndicador` → `DadosFormularioIndicador`   | `indicators/create[&template]`       |
+| GET    | `/indicadores/:id/formulario`                | `indicators.edit`   | `ParamId` → `DadosFormularioIndicador`                       | `indicators/edit`                    |
+| POST   | `/indicadores`                               | `indicators.create` | `CamposIndicador` → `GravacaoIndicadorResposta`              | `indicators/store`                   |
+| PUT    | `/indicadores/:id`                           | `indicators.edit`   | `CamposIndicador` → `GravacaoIndicadorResposta`              | `indicators/update`                  |
+| DELETE | `/indicadores/:id`                           | `indicators.delete` | `ParamId` → `MensagemResposta`                               | `indicators/delete`                  |
+| GET    | `/indicadores/:id`                           | `indicators.view`   | `ParamId` → `DetalheIndicador`                               | `indicators/view`                    |
+| GET    | `/indicadores/:id/serie`                     | `indicators.view`   | `ParamId` → `SerieIndicadorResposta`                         | `api/indicator-data`                 |
+| GET    | `/indicadores/:id/lancamento`                | `indicators.record` | `ConsultaFormularioLancamento` → `DadosFormularioLancamento` | `indicators/data[&data_id]`          |
+| POST   | `/indicadores/:id/lancamentos`               | `indicators.record` | `CamposLancamento` → `GravacaoLancamentoResposta`            | `indicators/store_data`              |
+| DELETE | `/indicadores/:id/lancamentos/:lancamentoId` | `indicators.record` | `ParamLancamento` → `MensagemResposta`                       | `indicators/delete_data`             |
+| GET    | `/indicadores/:id/exportar?formato=csv`      | `indicators.export` | → `text/csv` (DI68)                                          | `indicators/export&format=csv`       |
+| GET    | `/indicadores/:id/exportar?formato=json`     | `indicators.export` | → `ExportacaoIndicadorJson`                                  | `indicators/export`                  |
+| GET    | `/indicadores/:id/importacao`                | `indicators.import` | `ParamId` → `DadosImportacao`                                | `indicators/import` (GET)            |
+| POST   | `/indicadores/:id/importacao`                | `indicators.import` | multipart `arquivo` → `ResultadoImportacao`                  | `indicators/import` (POST)           |
+| GET    | `/planos-de-acao`                            | `actions.view`      | `FiltroPlanos` → `ListaPlanosResposta`                       | `indicators/actions`                 |
+| POST   | `/planos-de-acao`                            | `actions.create`    | `NovaAcaoEntrada` → `MensagemResposta` (+ `indicadorId`)     | `indicators/action_store`            |
+| POST   | `/planos-de-acao/:id/situacao`               | `actions.edit`      | `TrocaSituacaoAcaoEntrada` → `MensagemResposta`              | `indicators/action_update_status`    |
+| POST   | `/planos-de-acao/:id/vinculo`                | `actions.edit`      | `TrocaVinculoAcaoEntrada` → `MensagemResposta`               | `indicators/action-relink`           |
+
+Respostas de erro: `ErroApi` (404 `nao_encontrado` com "Indicador não
+encontrado.", "Lançamento não encontrado." ou "Ação não encontrada."; 403
+`permissao`; 409 `variaveis_com_valores` para a remoção de variável sem
+confirmação, XI6; 413 `grande` e 429 `ocupado` na importação e na
+exportação, XI13 e XI2; 422 `validacao` com a lista `erros` nas mensagens de
+DI30, DI62, DI83 e XI19; 500 com os textos genéricos do PHP sem o texto do
+banco, XI15). Os avisos que o PHP mostra depois de redirecionar voltam em
+`mensagem` (com `tipo`), como na parte 1.
+
+A exportação CSV é aberta pelo navegador: responde como os CSV da parte 1
+(mesmos tetos `DOCUMENTOS_CSV_*`, 403 `subrecurso` para `Sec-Fetch-Dest` de
+subrecurso, X18; 303 para a tela com `?aviso=indicador-nao-encontrado`
+quando o indicador não existe, em vez do JSON 404 do PHP).
+
+### 3.2 Rotas da web — `{BASE_PATH}/...`
+
+| Rota                                                                                       | Tela                                 | Exige (pelo `/me`)                                        |
+| ------------------------------------------------------------------------------------------ | ------------------------------------ | --------------------------------------------------------- |
+| `/documentos`                                                                              | Dashboard e Conformidade (DI86–DI95) | `dashboard.view`; sem ela, o primeiro item do menu (XI29) |
+| `/documentos/indicadores?periodicidade=&busca=&categoria=&acreditacao=&responsavel=&meta=` | lista e painel (DI7–DI19)            | `indicators.view`                                         |
+| `/documentos/indicadores/modelos?categoria=&busca=`                                        | galeria de modelos (DI76)            | `indicators.create`                                       |
+| `/documentos/indicadores/novo?modelo=`                                                     | cadastro (DI21–DI31)                 | `indicators.create`                                       |
+| `/documentos/indicadores/:id`                                                              | visualização e análise (DI35–DI43)   | `indicators.view`                                         |
+| `/documentos/indicadores/:id/editar`                                                       | edição (DI22–DI32)                   | `indicators.edit`                                         |
+| `/documentos/indicadores/:id/lancamento?lancamento=`                                       | lançamento (DI60–DI65)               | `indicators.record`                                       |
+| `/documentos/indicadores/:id/importar`                                                     | importação (DI71–DI74)               | `indicators.import`                                       |
+| `/documentos/planos-de-acao?indicador=`                                                    | planos de ação (DI78–DI85)           | `actions.view`                                            |
+
+O seletor de setor em foco fica no topo de todas. Filtros na URL (voltar e
+recarregar repetem, como no PHP). Os formulários usam os componentes da
+parte 1 (avisos, estados, confirmação). O que a SPA precisa e o PHP tem de
+graça, previsto desde já (regra da parte 1, §20.7): o envio da importação
+pode ser cancelado (a gravação para na linha corrente e a resposta diz quantas
+entraram); duas abas com focos diferentes (cada pedido usa o foco da sessão
+naquele momento, e a tela recarrega a lista ao voltar ao foco); rede que cai
+(o lançamento só some do formulário depois da resposta de sucesso); outra
+pessoa no mesmo navegador (as chaves de consulta são limpas no logout).
+
+**Gráficos** (XI3): um componente `Grafico` sobre o Chart.js empacotado no
+build (importação só dos controladores usados: linha, barra, rosca), lido sob
+demanda nas telas que têm gráfico; cores pelos estados do tema (as mesmas
+variáveis CSS que o tema do app já expõe), redesenho na troca claro/escuro;
+cada gráfico tem ao lado uma **tabela equivalente** visualmente oculta (ou um
+"Ver como tabela") para leitor de tela, com os mesmos números; rótulos e
+valores entram como dado do Chart.js, nunca como atributo HTML montado com
+texto do usuário.
+
+### 3.3 Menu (`/me`)
+
+`menuDosDocumentos` volta a ter, nas posições do PHP (DI2): "Dashboard"
+(`/documentos`, `dashboard.view`) antes de "Documentos controlados";
+"Indicadores" (`/documentos/indicadores`, `indicators.view`) e "Planos de
+Ação" (`/documentos/planos-de-acao`, `actions.view`) depois de "Documentos
+não controlados". O diferencial do menu volta a comparar com o closure do
+PHP sem exclusões e o DOC-01 confere o menu inteiro.
+
+### 3.4 Tarefa agendada
+
+| Tarefa                   | Agenda (`OnCalendar`)             | O que faz                        |
+| ------------------------ | --------------------------------- | -------------------------------- |
+| `documentos-vencimentos` | `*-*-* *:05:00` (de hora em hora) | DI97–DI102 com XI11, XI12 e XI14 |
+
+Registrada pelo `jobs` do `defineModule` dos Documentos; passa pelo executor
+único (`cron.executor = node`), pela trava `GET_LOCK('unificar:tarefa:documentos-vencimentos')`
+e pelo registro de execução do núcleo (`porte-nucleo.md` §3.4 e §3.5).
+`--simular` só conta (nada gravado nem enfileirado). Contagens do registro e
+do journal: `vencendo`, `vencidos`, `notificacoes`, `emails`, `falhas` (só
+números; nenhum título, nome ou e-mail). O "agora" vem do relógio do processo
+no fuso de São Paulo (o teste o fixa); "hoje" é o `CURDATE()` da conexão
+(-03:00), como no PHP.
+
+Ordem dentro de uma execução, como no PHP: os vencendo, depois (às
+segundas) os vencidos. Cada par documento × gestor é uma unidade: a
+notificação e o e-mail entram juntos numa transação curta (o `notificar` e o
+`enfileirar` do núcleo na mesma conexão); falha num par conta em `falhas` e
+a rotina segue (XI11).
+
+### 3.5 Onde mora o código
+
+- `packages/shared/src/documentos/` — contratos (§9); `formula.ts` (**o**
+  motor de fórmulas, DI51–DI59, usado pela API, pela prévia e pelo testador
+  da tela — substitui o `formula.js`); `numeros.ts` (leitura F7 — DI61 —, o
+  texto do `float` do PHP — DI64, DI105 —, `number_format` — DI106 — e o
+  `(float)` do PHP — DI52); `analise.ts` (DI44–DI49, funções puras);
+  `modelos.ts` (o catálogo dos 34 modelos como dado, DI75);
+  `mensagensIndicadores.ts`.
+- `packages/db/src/schema/documentos.ts` — as tabelas `doc_indicator_*` (§10).
+- `apps/api/src/modulos/documentos/indicadores/` — `rotas.ts`, `consultas.ts`
+  (lista, painel, série em fluxo — só as colunas mostradas), `regras.ts`
+  (coleta e validação), `gravacao.ts` (indicador e variáveis), `lancamentos.ts`
+  (upsert), `importacao.ts`, `exportacao.ts`, `planos.ts`, `painel.ts`,
+  `vencimentos.ts` (a tarefa) e `destinatarios.ts` (os gestores do aviso, o
+  ponto de troca da §5, item 1); `enderecosAntigos.ts` ganha os padrões de
+  DI110.
+- `apps/web/src/paginas/documentos/` — `Painel.tsx`, `Indicadores.tsx`,
+  `IndicadorFormulario.tsx`, `Indicador.tsx`, `Lancamento.tsx`,
+  `Importacao.tsx`, `Modelos.tsx`, `PlanosDeAcao.tsx`;
+  `apps/web/src/componentes/Grafico.tsx` (Chart.js + tabela).
+- Configuração nova (`config.ts`, `.env.example`, sem segredo):
+  `DOCUMENTOS_IMPORTACAO_MAX_BYTES` (2 097 152), `DOCUMENTOS_IMPORTACAO_MAX_LINHAS`
+  (5 000), `DOCUMENTOS_IMPORTACAO_TEMPO_MS` (60 000),
+  `DOCUMENTOS_IMPORTACOES_POR_PESSOA` (1), `DOCUMENTOS_IMPORTACOES_MAX` (2) e
+  `DOCUMENTOS_SERIE_MAX_PONTOS` (50 000). A exportação usa os tetos
+  `DOCUMENTOS_CSV_*` da parte 1.
+
+---
+
+## 4. Divergências deliberadas
+
+Cada uma com o teste que a prova (o diferencial registra a divergência
+aprovada, plano §2, item 3). "Defeito" = defeito do PHP corrigido só no app.
+
+| #    | PHP                                                                                                                                  | App novo                                                                                                                                                                                                                                                                                                                                                                                                                                       | Por quê                                        | Teste                                                        |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------ |
+| XI1  | Remover indicador não confere escopo nem existência (PDI1); remover lançamento inexistente ou já removido diz "Lançamento removido." | Fora do escopo, removido ou inexistente → 404 "Indicador não encontrado." / "Lançamento não encontrado.", nada gravado nem auditado                                                                                                                                                                                                                                                                                                            | segurança (independência entre setores)        | integração: pessoa do setor A remove indicador do setor B    |
+| XI2  | Lista para em 500 sem aviso; lista, Conformidade, visualização e JSON carregam séries inteiras; planos sem limite (PDI17)            | Mesmos 500 pela ordem do nome, com o aviso "Mostrando os 500 primeiros de N indicadores (ordem pelo nome)."; séries lidas em fluxo, uma por vez (só a do indicador corrente em memória), teto `DOCUMENTOS_SERIE_MAX_PONTOS` por série (acima, os mais recentes, com aviso); Dashboard lê só o último lançamento; planos até 1 000 com aviso e cartões contados no banco; exportação em fluxo com os 10 000 do PHP e os tetos de CSV da parte 1 | carga num processo só (regra da parte 1)       | integração: 600 indicadores, série de 60 000 pontos, memória |
+| XI3  | Chart.js 4.4.1 de CDN (barrado pela CSP do app), só canvas                                                                           | Chart.js 4.4.1 empacotado no build, tabela equivalente para leitor de tela                                                                                                                                                                                                                                                                                                                                                                     | impossibilidade técnica (CSP) e acessibilidade | e2e: gráfico desenha sob a CSP; tabela com os mesmos números |
+| XI4  | Editar indicador de setor inativo apaga o setor (vira visível a todos) (PDI3)                                                        | O setor gravado é mantido mesmo inativo, marcado "(inativo)" no campo (como X4)                                                                                                                                                                                                                                                                                                                                                                | defeito (escopo)                               | diferencial de fluxo com setor desativado                    |
+| XI5  | Indicador `weekly`, `quarterly` ou `semester`: a edição não marca opção e salva como Diário sem avisar (PDI13)                       | A periodicidade gravada aparece marcada "(legado)" e pode ser mantida; escolher outra só entre Diário, Mensal e Anual                                                                                                                                                                                                                                                                                                                          | defeito (perda silenciosa)                     | diferencial de fluxo com `weekly`                            |
+| XI6  | Remover variável apaga os valores dela em todos os lançamentos, sem aviso (PDI5)                                                     | Sem `confirmarRemocaoDeVariaveis`, 409 `variaveis_com_valores` com código e quantidade de lançamentos afetados; a tela pede confirmação ("Remover a variável <c> apaga os valores dela em N lançamentos.")                                                                                                                                                                                                                                     | defeito (perda de dado)                        | integração                                                   |
+| XI7  | "Por variável" mistura os rótulos dos 200 mais recentes com as séries inteiras (PDI6)                                                | As séries das variáveis são as dos mesmos lançamentos do gráfico, alinhadas pela data (sem valor → lacuna)                                                                                                                                                                                                                                                                                                                                     | defeito                                        | unidade da montagem das séries                               |
+| XI8  | Data de referência pelo `strtotime` ("tomorrow", "+1 week" aceitos; "2027-02-30" cai no banco: "Erro ao salvar dados.") (PDI20)      | Só `AAAA-MM-DD` (e `dd/mm/aaaa` na importação) com dia de calendário real e ano ≥ 1; o resto, "Data de referência inválida." / "Linha N: data inválida."                                                                                                                                                                                                                                                                                       | defeito (como X5)                              | diferencial: no domínio aceito, a mesma data do PHP          |
+| XI9  | Categorias e acreditações dos filtros de todos os setores (PDI8)                                                                     | Só as dos indicadores do escopo da pessoa (sem o foco, como no PHP)                                                                                                                                                                                                                                                                                                                                                                            | defeito (escopo, como PD14)                    | integração com pessoa restrita                               |
+| XI10 | Descrição da ação (80) e do modelo (120) cortadas em bytes: texto cortado no meio de um acento some (PDI9)                           | Corte nos mesmos limites em caracteres                                                                                                                                                                                                                                                                                                                                                                                                         | defeito                                        | unidade                                                      |
+| XI11 | Um erro num documento (título acima de ~162 caracteres) interrompe a rotina inteira (PDI4)                                           | O título do documento é cortado para a notificação caber nos 190 caracteres (com "…"); erro num par documento × gestor conta em `falhas` e a rotina segue                                                                                                                                                                                                                                                                                      | defeito (avisos perdidos)                      | diferencial da rotina com título de 171 caracteres           |
+| XI12 | E-mail síncrono pelo `Core\Mailer`; link do e-mail com `BASE_URL`, relativo quando `app.base_url` está vazio no CLI (PDI14)          | E-mail pela fila do núcleo (módulo `documentos`, ref. `documento_vencendo`/`documento_vencido` e o id; 3 tentativas), corpo idêntico (DI101); link sempre absoluto: origem do `APP_URL` + `/index.php?m=documentos&url=documents%2Fview&id=N` (formato antigo: vale depois da virada pelo tradutor e num retorno ao PHP); "emails" conta os enfileirados                                                                                       | plano (§4.1, DOC9) e defeito                   | diferencial da rotina (assunto, destinatário, corpo)         |
+| XI13 | Importação sem teto, BOM não tirado, só UTF-8, sem link na tela (PDI10, PDI11)                                                       | Leitura em fluxo; tetos de bytes, linhas e tempo (413 "O arquivo passa do limite de 2 MB." / "O arquivo passa de 5000 linhas; divida em partes.", parada por tempo com o total gravado); BOM tirado; UTF-8 inválido lido como Windows-1252; "Importar CSV" na visualização com `indicators.import`; uma importação por pessoa                                                                                                                  | carga, defeito e plano (DOC5)                  | integração com corpus (BOM, Latin-1, 5 001 linhas)           |
+| XI14 | Dedupe por `message LIKE '%[doc_id=N]%'`: um título com "[doc_id=N]" engole o aviso de outro documento, e `_` é curinga (PDI15)      | Marcador no **fim** da mensagem (`LIKE '%[doc_id=N]'` com `_` escapado) — as mensagens do PHP terminam assim, então as notificações dele continuam contando no dia da virada                                                                                                                                                                                                                                                                   | defeito                                        | diferencial da rotina (PHP grava, Node roda: nada novo)      |
+| XI15 | Mensagem do banco na tela: ao administrador ou com depuração (DI33) e a qualquer um na importação (DI73) (PDI19)                     | Só os textos genéricos ("Erro ao criar indicador.", "Linha N: erro ao gravar."); o detalhe vai ao log só com a classe e o código                                                                                                                                                                                                                                                                                                               | segurança                                      | integração                                                   |
+| XI16 | Erro de validação no lançamento e no plano volta ao formulário vazio                                                                 | A tela continua com o que foi preenchido                                                                                                                                                                                                                                                                                                                                                                                                       | SPA (como X9)                                  | e2e                                                          |
+| XI17 | Na lista de planos, "ATRASADA" desde as 00:00 do próprio prazo; no Dashboard, só depois (PDI7)                                       | Atrasada = prazo < hoje (São Paulo) nas duas                                                                                                                                                                                                                                                                                                                                                                                                   | defeito                                        | unidade + e2e                                                |
+| XI18 | Códigos "a" e "A" passam na validação e o banco recusa (collation sem maiúsculas): "Erro ao criar indicador" (PDI16)                 | "Código de variável duplicado: '<c>'." também sem diferenciar maiúsculas                                                                                                                                                                                                                                                                                                                                                                       | defeito                                        | diferencial de regras                                        |
+| XI19 | Texto acima da coluna → erro genérico do banco                                                                                       | Mensagem por campo (`MENSAGENS_INDICADORES.campoLongo`), nada gravado: nome 200, unidade 50, meta 50, fórmula 500, fonte 200, acreditação 200, categoria 100, código 30, rótulo 150, unidade da variável 50, título da ação 200, responsável da ação 150                                                                                                                                                                                       | defeito (como X6)                              | integração                                                   |
+| XI20 | Gravações conferem escopo e remoção antes e gravam sem trava (corrida com a remoção e com a troca de setor) (PDI21)                  | Depois de `SELECT ... FOR UPDATE` no indicador (e na ação), relê com `deleted_at IS NULL` e reaplica o escopo; os `UPDATE` levam `deleted_at IS NULL`                                                                                                                                                                                                                                                                                          | segurança (como X19)                           | integração com duas conexões                                 |
+| XI21 | JSON da exportação e de `api/indicator-data` no formato do PHP (`i.*`)                                                               | Os mesmos dados nos contratos do app (`ExportacaoIndicadorJson`, `SerieIndicadorResposta`), 404 quando o indicador não existe                                                                                                                                                                                                                                                                                                                  | contrato (como X17)                            | contratos                                                    |
+| XI22 | CSV exportado com observações cruas (começando por `=`, `+`, `-`, `@`)                                                               | O mesmo tratamento do CSV da parte 1 (correção do PD16)                                                                                                                                                                                                                                                                                                                                                                                        | segurança (fórmula no CSV)                     | diferencial do CSV                                           |
+| XI23 | Meta, tolerância e referência leem "1.000" como 1 (DP-25)                                                                            | A leitura F7 (DI61): "1.000" recusado ("Meta com ponto de milhar (1.000). <dica>", idem tolerância e referência), "1.250,5" vale 1250,5 — **padrão a confirmar** (§5, item 3)                                                                                                                                                                                                                                                                  | defeito (leitura silenciosa errada)            | diferencial de regras com a lista das entradas que divergem  |
+| XI24 | Lançar de novo uma data removida: "Erro ao salvar dados." (PDI2)                                                                     | O lançamento removido daquela data é reaproveitado (`deleted_at = NULL`, novos valor, observações, quem lançou e valores das variáveis) — **padrão a confirmar** (§5, item 4)                                                                                                                                                                                                                                                                  | defeito                                        | diferencial de fluxo                                         |
+| XI25 | Cartões Controlados, Não controlados, Vencidos e Vencendo do Dashboard levam a um 403 para quem não tem `documents.view`             | Sem link, como os de indicadores e ações (DP-30)                                                                                                                                                                                                                                                                                                                                                                                               | defeito (extensão do DP-30)                    | e2e                                                          |
+| XI26 | Exportação do indicador inexistente pelo navegador: JSON 404 mesmo com `format=csv`                                                  | 303 para a tela com o aviso (como os downloads da parte 1)                                                                                                                                                                                                                                                                                                                                                                                     | SPA                                            | integração                                                   |
+| XI27 | Valor ou variável fora da coluna (\|v\| ≥ 10¹¹) só falha no banco: "Erro ao salvar dados."                                           | Conferido antes de gravar, com a mesma mensagem                                                                                                                                                                                                                                                                                                                                                                                                | carga (não depender do erro do banco)          | integração                                                   |
+| XI28 | Tipo da ação fora da lista ou prazo inválido só falham no banco: "Erro ao registrar ação."                                           | Conferidos antes de gravar (prazo como XI8), com a mesma mensagem                                                                                                                                                                                                                                                                                                                                                                              | idem                                           | integração                                                   |
+| XI29 | Sem `dashboard.view`, a entrada do módulo dá 403                                                                                     | `/documentos` leva ao primeiro item do menu que a pessoa alcança (substitui o X16 da parte 1)                                                                                                                                                                                                                                                                                                                                                  | SPA                                            | e2e DOC-33                                                   |
+
+Ficam **iguais** de propósito (o PHP é a especificação): a lista e a
+Conformidade sobre os 500 primeiros pela ordem do nome (DI9, DI89, com o
+aviso de XI2); a tendência verde para cima mesmo em "quanto menor, melhor"
+(DI19); a média, o desvio e o histograma da tela sobre os 200 do gráfico
+enquanto os cartões usam a série inteira (DI38, DI41, DI42); o lançamento
+pela data (editar e trocar a data cria outro, DI60); as transições livres dos
+planos (DI84); o filtro do foco na troca de situação e de vínculo (DI84,
+DI85); a janela fixa de 30 dias do Dashboard (DI87); os gestores de todas as
+unidades e setores (DI98); a cadência de hora em hora e os prazos de 24 h e
+7 dias (DI96, DI99, DI102); e as mensagens com o rótulo da variável como
+veio (texto, nunca HTML).
+
+---
+
+## 5. Padrões a confirmar pelo dono
+
+Decididos por padrão nesta etapa, cada um com o ponto de troca isolado e um
+teste que fixa o comportamento escolhido (trocar = mudar uma constante ou uma
+função e o teste correspondente).
+
+1. **Avisos de vencimento a gestores de setores que eles não veem** (plano
+   §10, item 24). **Padrão: como o PHP** — todos os usuários ativos com
+   `documents.approve` (e os administradores globais), de todas as unidades
+   e setores (DI98). Ponto de troca: `destinatariosDoAviso(documento,
+gestores)` em `indicadores/destinatarios.ts`, que hoje devolve todos; a
+   alternativa "restringir ao escopo" é filtrar por `setorPermitido` do
+   escopo de cada gestor (documento sem setor continua indo a todos). Teste:
+   unidade da função e o diferencial da rotina com gestor sem o setor do
+   documento.
+2. **PD2, PD15 e PD19** (plano §10, item 6). **Padrão: como o PHP**, sem
+   novidade nesta parte; o indicador de setor removido fica com o
+   `sector_id` do setor removido e some para quem tem escopo restrito, como
+   os documentos (PD2).
+3. **DP-25 — meta, tolerância e referência "1.000"**. A correção não muda
+   regra de negócio (a meta continua a mesma coisa; só a entrada ambígua
+   deixa de ser lida em silêncio como outra), então **o app corrige** (XI23)
+   com a mesma leitura dos lançamentos (F7). Ponto de troca: a constante
+   `LEITURA_DA_META` (`'f7'` | `'php'`) em `packages/shared/src/documentos/numeros.ts`;
+   `'php'` volta ao `str_replace + is_numeric`. Teste: diferencial de regras
+   com as duas listas.
+4. **Lançar de novo uma data removida** (DOC4). Também não muda regra (a data
+   volta a ter um lançamento, como uma correção), então **o app corrige**
+   (XI24) reaproveitando a linha removida — sem `DELETE` e sem mexer na chave
+   única. Ponto de troca: `REUSAR_LANCAMENTO_REMOVIDO` em
+   `indicadores/lancamentos.ts`; alternativas para o dono: recusar com uma
+   mensagem clara ("Já houve um lançamento nesta data, removido; ...") ou
+   apagar a linha removida (exigiria `DELETE` em `doc_indicator_data`).
+   Teste: diferencial de fluxo.
+5. **Cadência da rotina** (plano §10, item 11). **Padrão: de hora em hora**,
+   no minuto 5 (`*-*-* *:05:00`), mantendo as janelas de 24 h e 7 dias.
+6. **Janela de "vencendo" do Dashboard** (risco do DOC8): **padrão: 30 dias
+   fixos, como o PHP** (DI87); a rotina usa o `notify_days_before` de cada
+   documento. Unificar muda o número que o gestor vê: fica para o dono.
+   Ponto de troca: `JANELA_VENCENDO_DO_PAINEL` em `indicadores/painel.ts`.
+7. **DP-30**: sem a permissão, os cartões mostram o número sem link (como o
+   PHP); estendido aos cartões de documentos (XI25). Alternativa: esconder.
+8. **Planos de ação sem cancelar, editar nem excluir na tela** (DI81;
+   `actions.delete` sem uso) e **verificação de eficácia sem campo** (DI84):
+   **padrão: como o PHP**. Acrescentar é funcionalidade nova, para o dono.
+9. **CSV sem coluna de variável nem de valor** (PDI12): cada linha entra com
+   valor 0, como no PHP. Recusar o arquivo ("Nenhuma coluna de variável nem
+   de valor no cabeçalho.") muda o que a importação aceita: fica para o dono.
+   Ponto de troca: `RECUSAR_CSV_SEM_VALOR` em `indicadores/importacao.ts`.
+
+---
+
+## 6. Defeitos do PHP achados
+
+Nenhum foi corrigido no PHP. Os de segurança e de perda de aviso estão no
+topo do relatório da etapa para o orquestrador decidir.
+
+| #     | Defeito                                                                                                                                                                                 | Reprodução                                                                                                                                                                                                 | No app               |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| PDI1  | Remover indicador ignora o escopo de setor e a existência (`M/controllers/indicators.php:320-334` chama `indicator_soft_delete` sem `indicator_find`)                                   | Pessoa com `indicators.delete` e escopo só do setor A: POST `indicators/delete` com o id de um indicador do setor B → removido, "Indicador removido."; id inexistente → a mesma mensagem                   | XI1                  |
+| PDI2  | Relançar uma data removida falha: a chave única (indicador, data) conta as linhas removidas                                                                                             | Lançar 01/10, remover, lançar 01/10 de novo → "Erro ao salvar dados."                                                                                                                                      | XI24 (§5)            |
+| PDI3  | Editar indicador cujo setor foi desativado tira o setor (`:651-654`): o indicador passa a ser visível a todos                                                                           | Desativar o setor, abrir a edição e clicar "Atualizar" sem mexer → `sector_id` nulo                                                                                                                        | XI4                  |
+| PDI4  | Título de documento acima de ~162 caracteres faz o `INSERT` da notificação (título 190) falhar no modo estrito e a rotina **para**: nenhum documento depois dele é avisado, a cada hora | Reproduzido em 22/12/2026: documento de 171 caracteres vencendo em 5 dias e outro curto em 6 → "ERRO: SQLSTATE[22001] ... Data too long for column 'title'", nenhuma notificação, e o `cron.php` sai com 0 | XI11                 |
+| PDI5  | Remover variável apaga os valores dela em todos os lançamentos sem aviso (cascata)                                                                                                      | Indicador com `a`, `b` e lançamentos; editar, tirar `b`, "Atualizar" → valores de `b` apagados                                                                                                             | XI6                  |
+| PDI6  | "Por variável" desalinha rótulos e pontos com mais de 200 lançamentos ou com variável sem valor em algum lançamento                                                                     | 210 lançamentos → os rótulos são os 200 mais recentes e as séries das variáveis começam no mais antigo                                                                                                     | XI7                  |
+| PDI7  | Ação "ATRASADA" no próprio dia do prazo na lista dos planos e não atrasada no Dashboard                                                                                                 | Ação com prazo hoje: a lista mostra "ATRASADA"; o cartão do Dashboard não a conta                                                                                                                          | XI17                 |
+| PDI8  | Filtros de categoria e acreditação da lista mostram valores de indicadores de setores fora do escopo                                                                                    | Pessoa só do setor A vê no filtro a categoria e a acreditação que só existem num indicador do setor B                                                                                                      | XI9                  |
+| PDI9  | `e(substr(..., 0, N))` corta em bytes: corte no meio de um acento devolve texto vazio (o `e()` passa `ENT_QUOTES` sem `ENT_SUBSTITUTE`)                                                 | Descrição de ação com "ç" na 80ª posição de byte → a linha da lista sai sem descrição                                                                                                                      | XI10                 |
+| PDI10 | A tela de importação não tem link (só pela URL)                                                                                                                                         | DOC-26 do roteiro manda trocar `view` por `import` na barra de endereço                                                                                                                                    | XI13                 |
+| PDI11 | O CSV exportado pelo próprio sistema não importa de volta (BOM no primeiro cabeçalho; rótulos com " (unidade)")                                                                         | Exportar e importar o mesmo arquivo → "Coluna "data" não encontrada no cabeçalho."                                                                                                                         | XI13 (o BOM)         |
+| PDI12 | CSV sem coluna de variável nem de valor grava 0 em cada linha                                                                                                                           | Indicador sem fórmula; CSV só com `data;observacoes` → cada linha importada com valor 0                                                                                                                    | mantido (§5, item 9) |
+| PDI13 | Periodicidade legada (`weekly`, `quarterly`, `semester`) vira Diário ao editar sem aviso                                                                                                | Indicador `weekly` (aceito pelo ENUM, gravado por versão antiga): na edição nenhuma opção vem marcada, o navegador marca a primeira e "Atualizar" sem mexer grava Diário                                   | XI5                  |
+| PDI14 | O link do e-mail da rotina é relativo quando `app.base_url` está vazio (no CLI o `BASE_URL` fica vazio)                                                                                 | `core/bootstrap.php:361-366`; o e-mail sai com `href="/index.php?..."`                                                                                                                                     | XI12                 |
+| PDI15 | O dedupe da rotina casa o marcador em qualquer lugar da mensagem: título com "[doc_id=3]" num documento 7 suprime o aviso do 3                                                          | Documento 7 com título "Ver [doc_id=3]" avisado antes → o 3 fica sem aviso por 24 h                                                                                                                        | XI14                 |
+| PDI16 | Códigos de variável "a" e "A" passam na validação (exata) e o banco recusa (`uk_doc_indvar_code` sem maiúsculas)                                                                        | Duas variáveis `a` e `A` → "Erro ao criar indicador. Verifique os logs..."                                                                                                                                 | XI18                 |
+| PDI17 | Lista e Conformidade param em 500 indicadores sem aviso, e o cartão "Indicadores" do Dashboard conta todos                                                                              | 600 indicadores: o cartão diz 600 e a Conformidade soma 500                                                                                                                                                | XI2 (aviso)          |
+| PDI18 | (paridade registrada) Cartões da visualização sobre a série inteira; média, 3σ e histograma sobre os 200 do gráfico                                                                     | Indicador com 300 lançamentos: "Média (n=300)" difere da linha "Média" do gráfico                                                                                                                          | mantido              |
+| PDI19 | Mensagem do banco exposta na tela (admin/depuração no cadastro; qualquer pessoa na importação)                                                                                          | Importação com valor fora da coluna → "Linha 2: SQLSTATE[22003]: Numeric value out of range..."                                                                                                            | XI15                 |
+| PDI20 | Data de referência validada só pelo `strtotime`                                                                                                                                         | `reference_date=tomorrow` grava amanhã; `2027-02-30` → "Erro ao salvar dados."                                                                                                                             | XI8                  |
+| PDI21 | Edição, lançamento e planos sem trava: corrida com a remoção e com a troca de setor                                                                                                     | Duas abas: remover o indicador numa e atualizar na outra → o removido é atualizado                                                                                                                         | XI20                 |
+
+---
+
+## 7. Testes
+
+Regras da parte 1 (§20): começar pelo diferencial contra o PHP; comparar com
+o **mesmo gesto** da pessoa (o mesmo POST que a tela do PHP faz, no mesmo
+banco, contra a rota do app); ler só as colunas que a tela mostra; todo
+limite do PHP que "derruba só o pedido" vira teto explícito testado. Sem
+interoperação com o PHP vivo (plano §6, item 10). Bancos só
+`unificar_doc2_*`; SMTP só o `smtpFalso.ts`; uploads numa pasta temporária.
+
+### 7.1 Diferenciais de funções (contra o PHP de verdade, pelo `harness.php`)
+
+- **Fórmulas** (`diferencial/documentos-formulas.test.ts`): os 197 casos do
+  golden com as saídas de `excecoes.json` (comparador do README da
+  caracterização: número por valor, exceção por mensagem); um gerador com
+  semente fixa de expressões aleatórias (números com vírgula e ponto,
+  unários, funções com e sem parênteses, variáveis presentes e ausentes,
+  Unicode, invisíveis, milhar) contra o `formula.php` do PHP 8.4 —
+  `formula_evaluate`, `formula_validate` e `formula_extract_variables` —,
+  no mínimo 20 000 expressões, valor por igualdade exata (as potências
+  podem diferir no último bit: comparadas com tolerância de 1 ulp e
+  listadas). O mesmo módulo roda na tela: o teste da web importa o mesmo
+  arquivo.
+- **Números**: `_indicators_parse_decimal` × `lerNumero` (aleatórios e
+  bordas); o texto do `float` do PHP (precision 14) × `floatParaTextoPhp`;
+  `number_format` (8.4) × `numberFormatPhp`; `(float)` de texto × `floatPhp`;
+  `ksort` × `ordenarComoKsort`.
+- **Análise** (não há golden): `stats_describe`, `stats_trend`,
+  `stats_goal_status`, `stats_goal_attainment`, `stats_period_comparison` e
+  `analysis_full` × `analise.ts` sobre séries aleatórias (vazia, 1, 2,
+  constante, zeros, negativas, grandes, com DECIMAL vindo como texto) e
+  metas/tolerâncias/direções sorteadas, inclusive `target` com tolerância 0
+  e direção desconhecida; igualdade exata dos `float`. Antes do D, o
+  resultado vira gabarito congelado (plano §7.4).
+- **Coleta e validação** do cadastro (sorteadas, como na parte 1): mesmas
+  mensagens na mesma ordem e os mesmos valores coletados, com a lista das
+  divergências aprovadas (XI4, XI5, XI18, XI19, XI23).
+- **Modelos**: `json_encode(indicator_templates())` × `modelos.ts` (mesmos
+  34, mesma ordem, mesmos números); cada fórmula passa em `validarFormula`.
+- **E-mail**: `mail_template(...)` dos dois tipos × o corpo do app, byte a
+  byte (o ano do rodapé pelo mesmo relógio).
+
+### 7.2 Diferenciais de fluxo (efeitos no banco, mesmo gesto)
+
+Num banco `unificar_doc2_*` semeado, a mesma sequência pelo PHP
+(`ServidorPhp`) e pelo app, comparando as linhas gravadas (sem ids e
+horários): criar e editar indicador (com modelo, variáveis novas, renomeadas
+e removidas — XI6 —, setor inativo — XI4 —, periodicidade legada — XI5);
+remover (XI1); lançar com fórmula, soma e valor direto, substituir na mesma
+data, remover e relançar (XI24); importar o corpus de CSV (válido, milhar,
+data inválida, sem coluna de valor — PDI12 —, BOM e Latin-1 — XI13);
+criar ação, trocar situação, trocar vínculo; exportar CSV (byte a byte fora o
+nome do arquivo e o XI22) e JSON (mesmo conteúdo no contrato novo); e os
+números da lista, da visualização e do Dashboard lidos da página do PHP
+contra a resposta da API, com e sem setor em foco, para pessoas de escopo
+total e restrito.
+
+### 7.3 Rotina (contra o cron do PHP, numa cópia do mesmo banco)
+
+`diferencial/documentos-vencimentos.test.ts`: dois bancos copiados do mesmo
+semeado (documentos vencendo em 0, 1, 30 e 31 dias, `notify_days_before`
+diferentes, vencidos, removidos, não controlados, de outra unidade, sem
+categoria; gestores por concessão direta, por grupo, administrador, negação
+individual, inativo, sem e-mail); o `php cron.php --module=documentos` com o
+relógio fixado num dia comum e numa segunda-feira, e a tarefa do app com o
+mesmo relógio: mesmas notificações (destinatário, tipo, título, mensagem,
+link), mesmos e-mails (o PHP capturado pelo `smtpFalso.ts`; o app lido da
+`mail_queue`: destinatário, assunto, corpo); as janelas de 24 h e 7 dias nas
+bordas; **o dia da virada** (o PHP roda, depois o app no mesmo banco: nada
+novo); as divergências XI11, XI12 e XI14 listadas; e o journal e o registro
+de execução sem título, nome nem e-mail (busca pelos valores semeados).
+
+### 7.4 Integração (API)
+
+Cada rota nega sem a permissão e sem CSRF; escopo e foco em todas (pessoa
+restrita não alcança indicador, lançamento nem ação de outro setor por id);
+XI2 (600 indicadores, série de 60 000 pontos com a memória medida), XI6, XI13
+(tetos e cancelamento), XI15, XI19, XI20 (duas conexões), XI26, XI27, XI28;
+a exportação com os tetos e o 403 de subrecurso da parte 1; a tarefa pelo
+executor (executor PHP → nada; trava ocupada → nada; `--simular`).
+
+### 7.5 E2E (Playwright, build de produção)
+
+Os casos do roteiro reescritos para o app: DOC-01 (menu completo, entrada no
+Dashboard), DOC-20 a DOC-27, DOC-33 e DOC-35; gráficos desenhados sob a CSP
+e a tabela equivalente lida por papel (a11y); celular (tabelas viram
+cartões, como na parte 1); duas abas com focos diferentes; cancelar a
+importação; a rede que cai no lançamento.
+
+---
+
+## 8. Colunas lidas e gravadas (para o levantamento único da etapa 11)
+
+| Tabela                      | Lê                                                                                                                                                                                                                                                                                                            | Grava                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doc_indicators`            | id, hospital_id, sector_id, name, type, unit, goal, variables, formula, goal_numeric, goal_direction, goal_tolerance, benchmark_value, benchmark_source, responsible_user_id, accreditation, template_slug, chart_type, category, decimal_places, description, created_by, created_at, updated_at, deleted_at | INSERT(hospital_id, sector_id, name, type, unit, goal, variables, formula, goal_numeric, goal_direction, goal_tolerance, benchmark_value, benchmark_source, responsible_user_id, accreditation, template_slug, chart_type, category, decimal_places, description, created_by, created_at, updated_at); UPDATE(as mesmas menos hospital_id, created_by e created_at; deleted_at) |
+| `doc_indicator_variables`   | id, indicator_id, code, label, unit, display_order, created_at (JSON)                                                                                                                                                                                                                                         | INSERT(indicator_id, code, label, unit, display_order); UPDATE(label, unit, display_order); DELETE                                                                                                                                                                                                                                                                              |
+| `doc_indicator_data`        | id, indicator_id, reference_date, value, observations, recorded_by, created_at (JSON), deleted_at                                                                                                                                                                                                             | INSERT(indicator_id, reference_date, value, observations, recorded_by, created_at); UPDATE(value, observations, recorded_by, deleted_at)                                                                                                                                                                                                                                        |
+| `doc_indicator_data_values` | id (JSON), data_id, variable_id, value                                                                                                                                                                                                                                                                        | INSERT(data_id, variable_id, value); DELETE                                                                                                                                                                                                                                                                                                                                     |
+| `doc_indicator_actions`     | id, indicator_id, title, description, action_type, responsible, due_date, status, deleted_at                                                                                                                                                                                                                  | INSERT(indicator_id, title, description, responsible, due_date, status, created_by, action_type, root_cause); UPDATE(status, updated_at, completed_at, verification, verified_at, indicator_id)                                                                                                                                                                                 |
+| `doc_documents`             | id, hospital_id, sector_id, title, category, status, is_controlled, expiration_date, notify_days_before, next_review_date, deleted_at                                                                                                                                                                         | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `doc_sectors`               | id, hospital_id, name, code, is_active, deleted_at (como na parte 1)                                                                                                                                                                                                                                          | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `users`                     | id, name, active (listas e nomes); is_admin e email (só a rotina)                                                                                                                                                                                                                                             | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `permission_grants`         | subject_type, subject_id, module_slug, perm_key, allowed (a rotina, `usersWith`)                                                                                                                                                                                                                              | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `user_group_members`        | group_id, user_id (a rotina)                                                                                                                                                                                                                                                                                  | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `notifications`             | id, user_id, module, type, title, message, created_at, read_at (Dashboard e dedupe da rotina)                                                                                                                                                                                                                 | INSERT pelo `notificar` (user_id, module, type, title, message, link, created_at)                                                                                                                                                                                                                                                                                               |
+| `mail_queue`                | —                                                                                                                                                                                                                                                                                                             | INSERT pelo `enfileirar` do núcleo                                                                                                                                                                                                                                                                                                                                              |
+| `audit_log`                 | —                                                                                                                                                                                                                                                                                                             | INSERT pelo serviço de auditoria (DI105)                                                                                                                                                                                                                                                                                                                                        |
+| `settings`                  | `cron.executor` (executor), as chaves do registro de execução                                                                                                                                                                                                                                                 | `tarefas.documentos-vencimentos.ultima_execucao` (pela visão de configurações do núcleo)                                                                                                                                                                                                                                                                                        |
+
+Sem `DELETE` em `doc_indicators`, `doc_indicator_data` nem
+`doc_indicator_actions` (exclusões lógicas). `doc_indicator_imports` e
+`doc_system_settings` ficam sem privilégio.
+
+---
+
+## 9. Contratos Zod (`packages/shared/src/documentos/`)
+
+Arquivos novos, exportados pelo namespace `Documentos`:
+
+- `indicadores.ts` — `Periodicidade` (com as legadas), `DirecaoMeta`,
+  `TipoGrafico`, `SituacaoMeta`, `FiltroIndicadores`, `ItemListaIndicador`,
+  `CartoesIndicadores`, `ListaIndicadoresResposta`,
+  `ConsultaFormularioIndicador`, `VariavelIndicador`, `CamposIndicador`,
+  `DadosFormularioIndicador`, `GravacaoIndicadorResposta`,
+  `ErroVariaveisComValores`, `Analise`, `LancamentoNoHistorico`,
+  `DetalheIndicador`, `SerieIndicadorResposta`, `ExportacaoIndicadorJson`,
+  `FiltroModelos`, `ModeloIndicador`, `ListaModelosResposta`.
+- `lancamentos.ts` — `ParamLancamento`, `ConsultaFormularioLancamento`,
+  `DadosFormularioLancamento`, `CamposLancamento`,
+  `GravacaoLancamentoResposta`, `DadosImportacao`, `ResultadoImportacao`.
+- `planos.ts` — `TipoAcao`, `SituacaoAcao`, `FiltroPlanos`, `ItemPlano`,
+  `ListaPlanosResposta`, `NovaAcaoEntrada`, `TrocaSituacaoAcaoEntrada`,
+  `TrocaVinculoAcaoEntrada`.
+- `painel.ts` — `PainelResposta` (contagens, listas, notificações,
+  conformidade, planos) e `ContagensVencimentos` (registro da tarefa).
+- `mensagensIndicadores.ts` — `MENSAGENS_INDICADORES` (os textos exatos de
+  §2) e os limites de coluna (`LIMITES_INDICADOR`).
+
+O motor de fórmulas, a leitura de números, a análise e o catálogo de modelos
+(§3.5) são código desta etapa, não contrato: entram na etapa API, com os
+diferenciais de §7.1.
+
+## 10. Schema Drizzle
+
+`packages/db/src/schema/documentos.ts` ganha `docIndicatorVariables`,
+`docIndicatorData`, `docIndicatorDataValues` e `docIndicatorActions`
+(`docIndicators` já existia), escritos à mão a partir do information_schema
+de um banco recém-criado (`unificar_doc2_espec`, `sql/modules/documentos.sql`
+
+- migrações) e conferidos pelo `packages/db/test/schema-confere.test.ts`:
+  colunas, tipos, nulidade, padrões, índices (inclusive os criados para as
+  chaves estrangeiras) e chaves estrangeiras com as regras. DATE e DATETIME
+  como texto; DECIMAL como texto (`value` 15,4 e 18,6); o `ON UPDATE
+CURRENT_TIMESTAMP` de `doc_indicator_actions.updated_at` fica de fora (o app
+  grava `updated_at = NOW()` onde o PHP grava). `doc_indicator_imports` e
+  `doc_system_settings` não são declaradas (§1.2).
+
+## 11. Dependências
+
+- **`chart.js` 4.4.1** (MIT, publicada em 04/12/2023) em `apps/web`, com a
+  dependência `@kurkle/color` 0.3.4 (MIT): a mesma versão que o PHP carrega
+  do CDN, agora empacotada no build e importada sob demanda (XI3). Instalada
+  com `pnpm add --save-exact`.
+- Nada novo na API: o multipart da importação usa o serviço de arquivos do
+  núcleo (`nucleo/arquivos`, busboy); a leitura do CSV é um porte do
+  `fgetcsv` (separador `;`, aspas `"`, escape `\`) em fluxo; a codificação,
+  o `TextDecoder` do Node (`utf-8` com `fatal`, senão `windows-1252`); a
+  fila de e-mail, as notificações, a auditoria e o executor de tarefas são do
+  núcleo.
+
+## 12. Pendências e riscos
+
+- **Fórmulas gravadas que a validação recusa** (plano, DOC3): antes do D, a
+  revisão pela consulta somente leitura que já existe
+  (`sql/consultas/formulas-planejamento-producao.sql`); o app só valida ao
+  salvar (como o PHP, F6), então uma fórmula gravada continua calculando.
+- **Precisão gravada**: o valor vai ao banco como o texto do `float` do PHP
+  (DI64) para o MariaDB arredondar igual; o teste de fluxo confere o texto
+  gravado.
+- **Gestores de setores que não veem** (§5, item 1) e a **janela do
+  Dashboard** (§5, item 6): decisões do dono.
+- **PDI1 e PDI4** estão em produção (fora de webapp/ é leitura): relatados ao
+  orquestrador.
+- O núcleo pode mudar na revisão da etapa 1 em paralelo (serviços de
+  notificação, fila, executor): esta especificação usa só as funções
+  públicas listadas na §3.3 do `porte-nucleo.md`.

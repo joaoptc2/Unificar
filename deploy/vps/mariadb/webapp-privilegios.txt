@@ -138,3 +138,10 @@ doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,
 doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
+# Parte 2 (docs/porte-documentos-parte2.md, §8): declaradas no schema na
+# etapa Especificar, ainda sem rota. Os privilégios por coluna da §8 entram
+# com as rotas e a tarefa, e o levantamento definitivo é o único da etapa 11.
+doc_indicator_variables   -                              drizzle
+doc_indicator_data        -                              drizzle
+doc_indicator_data_values -                              drizzle
+doc_indicator_actions     -                              drizzle
