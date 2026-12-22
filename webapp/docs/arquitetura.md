@@ -592,6 +592,20 @@ itens da interface**; quem decide é o servidor, rota a rota (`config.perm`).
 
 `defineModule()` (`nucleo/modulos.ts`) é o espelho do `module.php`:
 
+> **Manutenção (etapa 7a, parte a — porte-manutencao.md §14).** Terceiro
+> módulo em `MODULOS` (`modulos/manutencao/`): rotas autenticadas, públicas
+> (QR do local, consulta anônima, rastreamento), a tarefa
+> `manutencao-rotina` e o mapa dos endereços antigos. O catálogo de
+> permissões e presets passa a ter fonte em TypeScript
+> (`packages/shared/src/manutencao/catalogo.ts`): o `gerar:permkeys` lê o
+> TS (`FONTE_TS`) e recusa gerar se divergir do export do module.php. Três
+> acréscimos ao núcleo, usáveis por qualquer módulo: `config.perm` aceita
+> `{ todas: [...] }` (todas as chaves, além da lista "basta uma");
+> `config.auditarRecusaDeCsrf` audita `csrf_rejected` na recusa do CSRF
+> (o PHP da Manutenção audita, o resto não); e o perfil de arquivos
+> `manutencao` grava na raiz PRIVADA (`<STORAGE_DIR>/uploads/manutencao`,
+> lida antes da pública, que guarda as fotos antigas).
+
 - **dados** (nome, ícone, descrição, catálogo, presets, `'todos'`) vêm do
   catálogo gerado — o module.php continua sendo a fonte enquanto o PHP existir;
 - **código** em TypeScript, com chaves tipadas por módulo:
@@ -960,8 +974,8 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   — uma promessa esquecida no servidor é uma auditoria que some em silêncio.
 - **Contratos da API em Zod** no `@unificar/shared`, usados pelo servidor
   (validação e serialização) e pelo web (tipos e parse das respostas).
-- Toda rota declara `config.perm` (PermKey, lista = basta uma, ou
-  `QUALQUER_USUARIO`) ou `config.public: true`. Rota de módulo só exige chave
+- Toda rota declara `config.perm` (PermKey, lista = basta uma,
+  `{ todas: [...] }` = todas, ou `QUALQUER_USUARIO`) ou `config.public: true`. Rota de módulo só exige chave
   do próprio módulo.
 - Acesso ao contexto autenticado sempre por `autenticado(req)`, que lança fora
   do contexto certo.

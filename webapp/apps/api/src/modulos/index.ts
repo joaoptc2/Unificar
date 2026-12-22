@@ -7,5 +7,6 @@
 import type { ModuloDefinido } from '../nucleo/modulos';
 import { documentos } from './documentos/modulo';
 import { intranet } from './intranet/modulo';
+import { manutencao } from './manutencao/modulo';
 
-export const MODULOS: readonly ModuloDefinido[] = [intranet, documentos];
+export const MODULOS: readonly ModuloDefinido[] = [intranet, documentos, manutencao];

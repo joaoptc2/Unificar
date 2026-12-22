@@ -1480,6 +1480,7 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
 | `unificar-tarefa@fila-email.timer` | a cada 5 min (+ até 30 s), `Persistent=true` |
 | `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
+| `unificar-tarefa@manutencao-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina da Manutenção (parte a: os códigos de identificação em lote) |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
 | `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
 | `unificar-tarefa-falhou@.service` | o `OnFailure=`: `unificar-tarefa-falhou <nome>` chama `MONITOR_TAREFAS_URL/fail` (sem o nome da tarefa, sem trecho de log) |

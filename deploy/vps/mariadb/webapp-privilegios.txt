@@ -139,21 +139,29 @@ doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
 
-# ---- Manutenção (parte a, webapp/docs/porte-manutencao.md) ----------------
-# Declaradas no schema Drizzle na etapa de especificação (§10 do porte),
-# ainda sem rota nenhuma no Node: nenhum privilégio até a etapa API, que
-# troca cada "-" pelas colunas de §8 (o que a parte a lê e grava), conferidas
-# pelo próprio MariaDB como em Documentos.
-man_hospitals             -                              drizzle
-man_sectors               -                              drizzle
-man_equipment_categories  -                              drizzle
-man_equipment             -                              drizzle
-man_service_orders        -                              drizzle
-man_os_history            -                              drizzle
-man_parts                 -                              drizzle
-man_os_parts              -                              drizzle
-man_stock_movements       -                              drizzle
-man_technicians           -                              drizzle
-man_qr_locations          -                              drizzle
-man_maintenance_plans     -                              drizzle
-man_equipment_calibrations -                             drizzle
+# ---- Manutenção (parte a, webapp/docs/porte-manutencao.md §8) ------------
+# Por COLUNA, conferido pelo próprio MariaDB (usuario-do-banco.test.ts roda
+# a parte a inteira com estes GRANT). O INSERT do Drizzle cita todas as
+# colunas (as não informadas vão como DEFAULT); o SELECT só o que a API lê
+# (o WHERE de um UPDATE/DELETE também pede SELECT nas colunas dele). Fora:
+# o qr_token e o updated_at do equipamento (só gravados), o user_id do
+# histórico (só gravado), as colunas da parte (b) das OS (horas estimadas e
+# reais, checklist), o cadastro das peças, dos técnicos, das unidades, dos
+# planos e das calibrações (só leitura do que o histórico e a busca
+# mostram), a exclusão de equipamento (é desativação), a exclusão do
+# histórico e das peças da OS excluída (a cascata é do banco) e o resto do
+# estoque (só a baixa e a devolução com a movimentação). O e-mail da rotina
+# é da parte (b).
+man_hospitals             SELECT(id,name) drizzle
+man_sectors               SELECT(id,hospital_id,name,description,status),INSERT(id,hospital_id,name,description,status,created_at),UPDATE(name,description,status),DELETE drizzle
+man_equipment_categories  SELECT(id,hospital_id,name,description),INSERT(id,hospital_id,name,description,created_at),UPDATE(name,description),DELETE drizzle
+man_equipment             SELECT(id,hospital_id,sector_id,category_id,code,asset_code,name,manufacturer,model,serial_number,acquisition_date,installation_date,useful_life_years,deactivation_date,deactivation_reason,criticality,status,description,created_at),INSERT(id,hospital_id,sector_id,category_id,code,asset_code,name,manufacturer,model,serial_number,acquisition_date,installation_date,useful_life_years,deactivation_date,deactivation_reason,criticality,status,description,qr_token,created_at,updated_at),UPDATE(sector_id,category_id,code,asset_code,name,manufacturer,model,serial_number,acquisition_date,installation_date,useful_life_years,deactivation_date,deactivation_reason,criticality,status,description) drizzle
+man_service_orders        SELECT(id,hospital_id,equipment_id,os_number,type,priority,status,title,description,solution,observation,photo_path,signature_data,assigned_to,created_by,scheduled_date,started_at,completed_at,downtime_start,downtime_end,labor_hours,labor_cost_per_hour,cost,anonymous_token,tracking_token,created_at,updated_at),INSERT(id,hospital_id,equipment_id,os_number,type,priority,status,title,description,solution,observation,photo_path,signature_data,assigned_to,created_by,scheduled_date,started_at,completed_at,downtime_start,downtime_end,estimated_hours,actual_hours,labor_hours,labor_cost_per_hour,cost,checklist_template_id,checklist_checked,anonymous_token,tracking_token,created_at,updated_at),UPDATE(equipment_id,type,priority,status,title,description,solution,observation,signature_data,assigned_to,scheduled_date,started_at,completed_at,downtime_start,downtime_end,labor_hours,labor_cost_per_hour,anonymous_token),DELETE drizzle
+man_os_history            SELECT(id,os_id,user_name,action,details,created_at),INSERT(id,os_id,user_id,user_name,action,details,created_at) drizzle
+man_parts                 SELECT(id,hospital_id,code,name,quantity,min_quantity,unit_cost,status),UPDATE(quantity) drizzle
+man_os_parts              SELECT(id,os_id,part_id,quantity,unit_cost,created_at),INSERT(id,os_id,part_id,quantity,unit_cost,created_at),UPDATE(quantity,unit_cost),DELETE drizzle
+man_stock_movements       INSERT(id,hospital_id,part_id,type,quantity,reason,created_by,created_at) drizzle
+man_technicians           SELECT(id,hospital_id,name,specialty,status) drizzle
+man_qr_locations          SELECT(id,hospital_id,sector_id,name,description,token,status),INSERT(id,hospital_id,sector_id,name,description,token,status,created_at),UPDATE(name,sector_id,description,status),DELETE drizzle
+man_maintenance_plans     SELECT(id,hospital_id,equipment_id,title,frequency,next_date,last_executed,status,created_at) drizzle
+man_equipment_calibrations SELECT(id,hospital_id,equipment_id,calibration_date,next_date,result,responsible_body,responsible_person,cost) drizzle

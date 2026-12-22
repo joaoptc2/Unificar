@@ -27,7 +27,31 @@ export const QUALQUER_USUARIO = '@logado' as const;
  */
 export const ADMIN_GLOBAL = '@admin-global' as const;
 
-export type PermRota = PermKey | readonly PermKey[] | typeof QUALQUER_USUARIO | typeof ADMIN_GLOBAL;
+/**
+ * Todas as chaves da lista são exigidas (a exportação das OS da Manutenção
+ * exige `export.view` E `service_orders.view`, docs/porte-manutencao.md
+ * §3.1). A lista simples (`readonly PermKey[]`) continua valendo "basta uma".
+ */
+export interface PermTodas {
+  readonly todas: readonly PermKey[];
+}
+
+export type PermRota =
+  PermKey | readonly PermKey[] | PermTodas | typeof QUALQUER_USUARIO | typeof ADMIN_GLOBAL;
+
+/**
+ * As chaves de um config.perm e como combiná-las: 'qualquer' (uma basta) ou
+ * 'todas'. QUALQUER_USUARIO e ADMIN_GLOBAL não têm chaves (null).
+ */
+export function chavesDaPerm(
+  perm: PermRota | undefined,
+): { modo: 'qualquer' | 'todas'; chaves: readonly PermKey[] } | null {
+  if (perm === undefined || perm === QUALQUER_USUARIO || perm === ADMIN_GLOBAL) return null;
+  if (typeof perm === 'object' && !Array.isArray(perm) && 'todas' in perm) {
+    return { modo: 'todas', chaves: perm.todas };
+  }
+  return { modo: 'qualquer', chaves: Array.isArray(perm) ? (perm as readonly PermKey[]) : [perm as PermKey] };
+}
 
 /** Corpo do 404 de toda URL desconhecida sob {BASE_PATH}/api. */
 export const NAO_ENCONTRADO_API = { erro: 'nao_encontrado', mensagem: 'Recurso não encontrado.' } as const;
@@ -57,8 +81,15 @@ export interface ContextoAutenticado {
 
 declare module 'fastify' {
   interface FastifyContextConfig {
-    /** Permissão exigida (contexto autenticado). Lista = basta UMA delas. */
+    /** Permissão exigida (contexto autenticado). Lista = basta UMA delas; `{ todas }` = todas. */
     perm?: PermRota;
+    /**
+     * A recusa do CSRF desta rota grava a auditoria `csrf_rejected`
+     * (entidade `request`, detalhes = o caminho e a query pedidos, módulo da
+     * rota), como o manRejectInvalidCsrf do PHP da Manutenção
+     * (docs/porte-manutencao.md MA11, XM2).
+     */
+    auditarRecusaDeCsrf?: boolean;
     /** Rota sem login (contextos público, estático e sem rastro). */
     public?: boolean;
     /** Liberada mesmo com troca de senha obrigatória pendente. */

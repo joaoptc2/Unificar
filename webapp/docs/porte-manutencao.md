@@ -1435,8 +1435,14 @@ do VPS, o `INSERT`/`UPDATE` falha e a tela mostra o erro genérico:
 | PDM18 | Listas sem desempate (`created_at DESC`): com várias linhas no mesmo segundo (OS da rotina, importação), a paginação repete ou pula linhas.                                                                                                                                                                                                                                                                                                                                                                                                                                 | leitura do código (o mesmo de PD20 em Documentos)                                                                                                                                                                                                                             | XM12                                                                      |
 | PDM19 | Foto substituída ou de OS excluída fica no disco, órfã (`M/pages/service_orders.php:91-94,160-172`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | leitura do código                                                                                                                                                                                                                                                             | paridade (fica para a limpeza de órfãos, decisão do núcleo §4.5 do plano) |
 | PDM20 | "Gerar Link Anônimo" repetido (POST forjado ou duas abas) troca o token e invalida o link já entregue, sem auditoria (`M/pages/service_orders.php:174-181`).                                                                                                                                                                                                                                                                                                                                                                                                                | leitura do código                                                                                                                                                                                                                                                             | XM19                                                                      |
+| PDM21 | O logo da etiqueta sai com a URL duplicada (`core_url(Branding::logoUrl())` em `M/pages/equipment_label.php`: `logoUrl()` já é absoluta, e o `core_url` antepõe a base de novo → `https://host/https://host/uploads/...`), e a etiqueta impressa sai sem logo. Reprodução: Aparência com logo, abrir `?page=equipment&action=label&id=<id>` e ver o `src` do `<img class="logo">`. O app monta a URL certa (raiz antiga + caminho de `brand.logo`).                                                                                                                         |
 
-Nenhum destes tem correção no PHP nesta frente (o PHP é só leitura). O
+Nenhum destes tem correção no PHP nesta frente (o PHP é só leitura); o
+PDM21 foi achado na etapa API. Observação sem efeito em tela: o
+`formatDate()` (`M/config.php:299-307`) com uma data sem hora e um formato
+com hora (`H:i`) escreve a hora do relógio (o `createFromFormat('Y-m-d')`
+preenche o que falta com o agora); nenhuma tela usa essa combinação, e o
+diferencial só compara as que existem. O
 **PDM1** é perda de dado em produção: vai no topo do relatório desta etapa
 para o orquestrador decidir (uma correção urgente no PHP seria acrescentar o
 valor atual às duas listas do formulário, como o app faz). Há uma consulta
@@ -1753,3 +1759,70 @@ A parte (b) acrescenta, sem reescrever o que está acima:
 9. **Risco**: o gerador do QR é o ponto de maior custo de fidelidade (40
    versões × 8 máscaras); o corpus de §7.1 cobre todas as versões e todas as
    máscaras vencedoras antes de qualquer tela usar o gerador.
+
+---
+
+## 14. Estado no servidor (etapa API, 7a)
+
+O lado servidor de **MA1–MA105** está feito, salvo o que é só tela
+(etapa web) e o que a própria especificação deixa de fora (MA88, MA96).
+Código em `apps/api/src/modulos/manutencao/` (rotas por recurso, `codigos`,
+`historico`, `etiquetas`, `csv`, `avisos`, `fotos`, `enderecosAntigos`,
+`tarefas`) e `packages/shared/src/manutencao/codigos.ts` (Code 128 e QR).
+
+| Requisitos        | Servidor                                                                                                                     | Onde                                                                     | Testes                                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MA1–MA5, MA7–MA11 | feito                                                                                                                        | `modulo.ts`, `rotas.ts`; núcleo: `perm { todas }`, `auditarRecusaDeCsrf` | `manutencao-rotas` (matriz das 41 rotas × 5 presets, admin e sem nada; CSRF; módulo desligado), `shared/manutencao.test.ts` (catálogo TS = export do PHP) |
+| MA6               | feito (o menu do `defineModule`)                                                                                             | `modulo.ts`                                                              | `manutencao-tradutor` (menu × closure do PHP, presets e conjuntos parciais)                                                                               |
+| MA12–MA13         | feito: o aviso do PHP vai em `mensagem` (textos em `MENSAGENS_MANUTENCAO`); confirmar é da tela                              | rotas                                                                    | `manutencao-fluxos` (aviso do PHP = `mensagem`)                                                                                                           |
+| MA14–MA16         | feito                                                                                                                        | `comum.ts`, shared                                                       | `manutencao-codigos` (data digitada, formatDate, número da OS e o dia de São Paulo)                                                                       |
+| MA17–MA18         | feito                                                                                                                        | `rotasOs.ts`, `rotasPublicas.ts`, `avisos.ts`                            | `manutencao-fluxos`, `manutencao-rotas`                                                                                                                   |
+| MA19, MA105       | nada sai nesta parte; `notificarComEmail` (fila do núcleo, um e-mail por pessoa por aviso, DM2) fica pronto para a parte (b) | `avisos.ts`                                                              | —                                                                                                                                                         |
+| MA20–MA21         | feito (paginação estável XM12; links no formato antigo, DM7)                                                                 | `comum.ts`                                                               | `manutencao-rotas`                                                                                                                                        |
+| MA22–MA28         | API feita; a tela da Administração é da web                                                                                  | `rotasConfiguracao.ts`                                                   | `manutencao-rotas`, `manutencao-fluxos` (setor e categoria PHP × app)                                                                                     |
+| MA29–MA38         | API feita (lista, filtros, opções, cadastro, edição, desativação)                                                            | `rotasEquipamentos.ts`                                                   | `manutencao-rotas`, `manutencao-fluxos` (criação e edição cruzadas, linha a linha)                                                                        |
+| MA39–MA46         | feito                                                                                                                        | `codigos.ts`, `tarefas.ts`                                               | `manutencao-codigos` (Luhn, 10 mil), `manutencao-rotina` (cópias do banco)                                                                                |
+| MA47–MA53         | feito, sem gravar no GET (XM1)                                                                                               | `rotasEquipamentos.ts`, `historico.ts`                                   | `manutencao-rotas`                                                                                                                                        |
+| MA54–MA58         | feito                                                                                                                        | `etiquetas.ts`, `shared/manutencao/codigos.ts`                           | `manutencao-codigos` (Code 128 e QR byte a byte: ASCII 32–126, 40 versões, 8 máscaras, UTF-8), `manutencao-rotas` (CSP, teto de 500, ordem)               |
+| MA59–MA75         | API feita; os cartões (MA69, MA72) e a tela da OS são da web, com os dados do detalhe                                        | `rotasOs.ts`, `fotos.ts`                                                 | `manutencao-rotas` (foto na raiz privada, corrida da última unidade, devolução ao excluir), `manutencao-fluxos` (OS, status, peças linha a linha)         |
+| MA76–MA77         | feito                                                                                                                        | `rotasDiversas.ts`                                                       | `manutencao-rotas`                                                                                                                                        |
+| MA78–MA84         | feito                                                                                                                        | `rotasPublicas.ts`                                                       | `manutencao-rotas` (mesma resposta, limites, sem nomes), `manutencao-fluxos` (limpeza pelo QR sem login)                                                  |
+| MA85–MA87         | feito; MA87 sem gravar: destaques (DM1)                                                                                      | `rotasDiversas.ts`, `avisos.ts`                                          | `manutencao-rotas`                                                                                                                                        |
+| MA88              | não portado (o sino do núcleo é o único poller, NC13)                                                                        | —                                                                        | —                                                                                                                                                         |
+| MA89              | tela (gancho do núcleo)                                                                                                      | —                                                                        | —                                                                                                                                                         |
+| MA90–MA91         | API feita; a tela é da web                                                                                                   | `rotasDiversas.ts`                                                       | `manutencao-rotas`                                                                                                                                        |
+| MA92–MA95, MA97   | feito (`perm { todas }`, teto `MAN_CSV_MAX_LINHAS` → 413); os botões são da web                                              | `rotasOs.ts`, `csv.ts`                                                   | `manutencao-rotas`                                                                                                                                        |
+| MA96              | parte (b)                                                                                                                    | —                                                                        | —                                                                                                                                                         |
+| MA98              | feito (as mesmas linhas de `audit_log`)                                                                                      | rotas                                                                    | `manutencao-fluxos`                                                                                                                                       |
+| MA99, MA104       | feito: passo 5 da rotina; timer `unificar-tarefa@manutencao-rotina.timer` (:05)                                              | `tarefas.ts`                                                             | `manutencao-rotina`, `implantacao.test.ts`                                                                                                                |
+| MA100–MA103       | feito                                                                                                                        | `enderecosAntigos.ts`                                                    | `manutencao-tradutor` (casos, links da rotina, 3 000 entradas sorteadas: nada fora do domínio)                                                            |
+
+**Decisões tomadas por padrão (a confirmar pelo dono; fáceis de trocar):**
+DM1 nenhum GET grava (planos atrasados e peças abaixo do mínimo só em
+destaque); DM2 um e-mail por pessoa por aviso — nesta parte nenhum sai, e a
+contagem esperada fica a de gestores com e-mail por aviso; DM3 o
+rastreamento funciona sem nomes, e **nenhum código gera o
+`tracking_token`** (como no PHP); DM4 foto da OS só com login, na raiz
+privada — sem `STORAGE_DIR` a foto é recusada (`fotoRecusada`) e a OS é
+gravada sem ela; DM5 excluir a OS devolve as peças ao estoque, com a
+movimentação de entrada.
+
+**Ajustes de XM feitos nesta etapa:** status, assinatura e remover peça em
+OS inexistente → 404 (XM21 estendido); a edição que gera código repete como
+a criação (XM15); status fora da lista → 422 "Dados inválidos.".
+
+**Banco:** as 13 tabelas `man_*` têm GRANT por coluna em
+`deploy/vps/mariadb/webapp-privilegios.txt`; o `usuario-do-banco.test.ts`
+roda a parte (a) inteira com esse usuário (configuração, equipamentos,
+códigos, OS, peças, públicas, busca, CSV, notificações e a rotina) e
+confere que apagar equipamento, ler `qr_token` e cadastrar peça são
+recusados.
+
+**Configuração nova:** `RATE_LIMIT_MAN_PUBLICO_IP` (10 por 10 min),
+`RATE_LIMIT_MAN_PUBLICO_LOCAL` (60 por hora), `MAN_CSV_MAX_LINHAS` (20 000),
+no `.env.example` e no `webapp.env.modelo`.
+
+**Pendências para a implantação (etapa 11):** `STORAGE_DIR` no
+`webapp.env.modelo` com a pasta `uploads/manutencao` gravável pelo Node
+(`ReadWritePaths` da unit) e o Nginx negando `/uploads/manutencao/os_photos/`
+(as fotos antigas continuam lá até a cópia para a raiz privada).

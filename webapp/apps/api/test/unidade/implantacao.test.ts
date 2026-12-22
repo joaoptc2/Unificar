@@ -331,6 +331,15 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
     expect(Number(env.DOCUMENTOS_CSV_ESPERA_MS)).toBeGreaterThan(0);
   });
 
+  it('Manutenção (parte a): o modelo e o .env.example levam os limites das páginas públicas e o teto do CSV', () => {
+    const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
+    const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
+    for (const k of ['RATE_LIMIT_MAN_PUBLICO_IP', 'RATE_LIMIT_MAN_PUBLICO_LOCAL', 'MAN_CSV_MAX_LINHAS']) {
+      expect(Number(env[k]), k).toBeGreaterThan(0);
+      expect(exemplo[k], k).toBe(env[k]);
+    }
+  });
+
   it('carga2-02/carga2-05: o modelo leva o teto do papel inteiro do PDF, a soma em montagem e a dos PDFs à espera de entrega', () => {
     const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
     const papel = Number(env.PDF_PAPEL_MAX_MB);

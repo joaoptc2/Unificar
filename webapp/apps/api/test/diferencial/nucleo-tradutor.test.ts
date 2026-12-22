@@ -111,10 +111,12 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
       true,
     ],
     ['m=intranet&page=public', null],
+    // Manutenção (parte a; os casos estão em manutencao-tradutor.test.ts)
+    ['m=manutencao&page=os&id=9', '/app/manutencao', false],
+    ['m=manutencao&page=service-orders&action=edit&id=9', '/app/manutencao/os/9', true],
     // módulos ainda não portados
     ['m=rh&page=complaints&action=show&id=5', null],
     ['m=chat&page=canal&id=1', null],
-    ['m=manutencao&page=os&id=9', null],
   ];
   for (const [q, caminho, exato] of casos) {
     it(q || '(vazio)', () => {

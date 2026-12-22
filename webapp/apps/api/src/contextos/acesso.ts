@@ -13,7 +13,7 @@
  */
 import type { RouteOptions } from 'fastify';
 import { PERM_KEYS } from '@unificar/shared';
-import { ADMIN_GLOBAL, QUALQUER_USUARIO } from '../tipos';
+import { chavesDaPerm } from '../tipos';
 
 const CHAVES_VALIDAS = new Set<string>(PERM_KEYS);
 
@@ -29,7 +29,7 @@ export function exigirDeclaracaoDeAcesso(rota: RouteOptions): void {
   const publica = c.public === true;
   if (!temPerm && !publica) {
     throw new Error(
-      `Rota ${descricao(rota)} sem declaração de acesso: informe config.perm (PermKey, lista ou ` +
+      `Rota ${descricao(rota)} sem declaração de acesso: informe config.perm (PermKey, lista, { todas } ou ` +
         `QUALQUER_USUARIO ou ADMIN_GLOBAL) ou config.public: true. O servidor nega por padrão e não sobe assim.`,
     );
   }
@@ -37,13 +37,13 @@ export function exigirDeclaracaoDeAcesso(rota: RouteOptions): void {
     throw new Error(`Rota ${descricao(rota)} declara config.perm E config.public: escolha um.`);
   }
   if (temPerm) {
-    const especial = c.perm === QUALQUER_USUARIO || c.perm === ADMIN_GLOBAL;
-    const lista = especial ? [] : Array.isArray(c.perm) ? c.perm : [c.perm];
-    if (!especial && lista.length === 0) {
+    const exigidas = chavesDaPerm(c.perm);
+    const lista = exigidas?.chaves ?? [];
+    if (exigidas && lista.length === 0) {
       throw new Error(`Rota ${descricao(rota)} com config.perm vazio.`);
     }
     for (const pk of lista) {
-      if (!CHAVES_VALIDAS.has(pk as string)) {
+      if (!CHAVES_VALIDAS.has(pk)) {
         throw new Error(`Rota ${descricao(rota)} exige permissão inexistente no catálogo: ${String(pk)}`);
       }
     }

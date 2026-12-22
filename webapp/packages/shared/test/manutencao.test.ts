@@ -5,11 +5,28 @@
  * que cada contrato aceita, recusa e completa. O diferencial em lote contra
  * o PHP (§7.1 de docs/porte-manutencao.md) fica na etapa API.
  */
+import { execFileSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CATALOGO, Manutencao } from '../src';
 
+const aqui = dirname(fileURLToPath(import.meta.url));
+
 describe('catálogo da Manutenção', () => {
-  it('é igual ao exportado do module.php (permissões e presets)', () => {
+  it('a fonte TS é igual ao module.php (permissões e presets, na mesma ordem) enquanto o PHP existir', () => {
+    // A fonte do catálogo da Manutenção é o TS (MA2): o gerado sai dele, e o
+    // module.php exportado é a conferência — não o gerado, que seria circular.
+    const json = execFileSync(
+      process.env.PHP_BIN ?? 'php',
+      [resolve(aqui, '../../../scripts/exportar-manifestos.php')],
+      { encoding: 'utf8' },
+    );
+    const php = (
+      JSON.parse(json) as { modulos: { slug: string; permissoes: unknown; presets: unknown }[] }
+    ).modulos.find((m) => m.slug === 'manutencao')!;
+    expect(JSON.stringify(Manutencao.PERMISSOES_MANUTENCAO)).toBe(JSON.stringify(php.permissoes));
+    expect(JSON.stringify(Manutencao.PRESETS_MANUTENCAO)).toBe(JSON.stringify(php.presets));
     expect(Manutencao.PERMISSOES_MANUTENCAO).toEqual(CATALOGO.manutencao.permissoes);
     expect(Manutencao.PRESETS_MANUTENCAO).toEqual(CATALOGO.manutencao.presets);
   });

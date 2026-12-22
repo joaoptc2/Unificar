@@ -258,6 +258,14 @@ const EsquemaAmbiente = z
     /** Teto próprio, menor, da página da cópia pública (por IP e por minuto). */
     RATE_LIMIT_PAPEL_PUBLICO_PER_MIN: z.coerce.number().int().positive().default(60),
 
+    // Manutenção, parte (a) — docs/porte-manutencao.md §3.6 (DM8, XM7).
+    /** POST públicos do QR do local (limpeza e chamado) por IP em 10 minutos. */
+    RATE_LIMIT_MAN_PUBLICO_IP: z.coerce.number().int().positive().default(10),
+    /** POST públicos do QR por local (token) por hora. */
+    RATE_LIMIT_MAN_PUBLICO_LOCAL: z.coerce.number().int().positive().default(60),
+    /** Teto do CSV e da impressão das OS: acima, 413 sem gerar (XM7). */
+    MAN_CSV_MAX_LINHAS: z.coerce.number().int().min(1).max(200_000).default(20_000),
+
     // Envio e download de arquivos dos Documentos — docs/porte-documentos.md, §6 e X14.
     /** Envios (gravação com arquivo) em andamento por pessoa: o resto recebe 429. */
     DOCUMENTOS_ENVIOS_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),

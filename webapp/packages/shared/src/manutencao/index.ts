@@ -19,3 +19,4 @@ export * from './publico';
 export * from './notificacoes';
 export * from './busca';
 export * from './configuracao';
+export * from './codigos';
