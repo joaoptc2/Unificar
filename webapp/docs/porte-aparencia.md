@@ -1,0 +1,1138 @@
+# Porte da Aparência, da marca e do portal inicial — etapa 4 da migração total (especificação)
+
+Este documento é a especificação da **etapa 4** do plano da migração total
+([`migracao-total.md`](migracao-total.md), §3.5 N8 e N15, §5): a tela inteira
+de Administração › Aparência com a gravação, a identidade em `settings`
+`brand.*` virando variáveis CSS (paletas clara e escura, contraste WCAG,
+tema claro, escuro ou automático), logos, favicon, fundo e mensagem da
+entrada, fonte, cantos, densidade, menu lateral, página inicial
+configurável, CSS livre do administrador, temas salvos com retorno aos 5
+últimos, exportar e importar tema, identidade por unidade e manifesto do PWA;
+os **Tokens** que a casca do e-mail, o papel, o cartaz do RH e a etiqueta da
+manutenção herdam (um módulo TypeScript único, usado no servidor e na tela);
+a galeria de superfícies; e o portal inicial com as opções da marca e o
+cartão do Moodle.
+
+Etapas desta frente, como nos portes anteriores: **especificar** (este
+documento, os contratos Zod em `packages/shared/src/aparencia/`, o schema
+Drizzle e as dependências), construir (API, telas), revisar, verificar e
+fechar. Nada é publicado em produção antes do dia da virada (o deploy
+prepara, não liga). O aviso de migração pendente do topo é da etapa 3 e não
+entra aqui.
+
+Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md)):
+
+- **AP**_n_ é um **requisito**: um comportamento observável do PHP atual que
+  o porte reproduz, com a origem em `arquivo:linha`. Caminhos a partir da
+  raiz do repositório; `N/` quer dizer `core/src/`, `CA/` quer dizer
+  `core/controllers/admin_appearance.php`, `V/` quer dizer `core/views/` e
+  `A/` quer dizer `assets/core/`. As linhas são as do PHP em `HEAD`
+  (commit `9ec2aea`, 22/12/2026).
+- **XA**_n_ é uma **divergência deliberada** (§5): só por segurança, LGPD,
+  defeito do PHP corrigido ou impossibilidade técnica, cada uma justificada e
+  com o teste que a prova.
+- **PDA**_n_ é um **defeito do PHP achado neste porte** (§6), com a
+  reprodução. Pela regra da migração total (plano, §2, itens 3 e 4), o
+  defeito é corrigido **só no app novo**; o PHP só recebe o que for urgente
+  de segurança, LGPD ou perda de dado — e quem decide é o dono.
+- **"Padrão a confirmar pelo dono"** (§4): decisão que a etapa toma por
+  padrão, isolada num ponto só do código para ser fácil de trocar.
+- Textos entre aspas são exatos (acentos, pontuação, travessões).
+- "Gesto": o que a pessoa faz na tela. Os diferenciais comparam o mesmo
+  gesto nos dois lados, não só o mesmo dado.
+
+---
+
+## Sumário
+
+1. [Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Decisões do dono que tocam esta etapa](#4-decisões-do-dono-que-tocam-esta-etapa)
+5. [Divergências deliberadas](#5-divergências-deliberadas)
+6. [Defeitos do PHP achados](#6-defeitos-do-php-achados)
+7. [Testes](#7-testes)
+8. [Contratos Zod](#8-contratos-zod)
+9. [Schema Drizzle](#9-schema-drizzle)
+10. [Colunas lidas e gravadas](#10-colunas-lidas-e-gravadas)
+11. [Dependências](#11-dependências)
+12. [Pendências e encaixes](#12-pendências-e-encaixes)
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                                        | Linhas | Papel                                                                                                  |
+| -------------------------------------------------------------- | -----: | ------------------------------------------------------------------------------------------------------ |
+| `core/controllers/admin_appearance.php`                        |  1 081 | tela, gravação, imagens, importar/exportar, prévia, temas, unidade                                     |
+| `N/Branding.php`                                               |  1 151 | chaves e padrões, catálogos, unidade, nome, logos, paleta clara e escura, CSS, manifesto, normalização |
+| `N/Tokens.php`                                                 |    349 | normalização, matemática de cor, contraste WCAG, herança, paleta de impressão                          |
+| `N/Themes.php`                                                 |    248 | temas nomeados: semear, salvar, aplicar com retorno, poda, excluir, renomear                           |
+| `N/Layout.php`                                                 |    144 | `render`, `renderBare`, `renderError` (o que a marca alcança)                                          |
+| `N/CssSanitizer.php`                                           |    482 | filtro do CSS livre (`clean`, `wouldChange`); já portado em `packages/documentos/src/sanitizarCss.ts`  |
+| `V/layout.php`                                                 |    255 | `<head>` com a marca, topo com logo, alternador de tema, menu lateral recolhível                       |
+| `V/bare.php`                                                   |     94 | entrada (login, 2FA, recuperação, erros sem sessão) com a marca                                        |
+| `V/appearance_preview.php`                                     |    197 | página de amostra da pré-visualização                                                                  |
+| `V/surfaces.php`                                               |    178 | galeria de superfícies                                                                                 |
+| `A/contrast.js`                                                |    120 | selo de contraste ao lado dos seletores de cor                                                         |
+| `A/preview.js`                                                 |    155 | pré-visualização ao vivo (Aparência, E-mail › Layout, RH › Aniversariantes)                            |
+| `A/app.js` (1–55, 248–321)                                     |   ~130 | `PortalTheme` (cores para gráficos), alternador de tema, menu recolhível                               |
+| `A/app.css`                                                    |    774 | variáveis padrão, Bootstrap seguindo a marca, modos do menu, entrada, página inicial, impressão        |
+| `core/controllers/auth.php` (29–61, 147–151, 414–451, 476–575) |   ~170 | `brand_css`, `manifest`, entrada e o portal inicial                                                    |
+| `core/controllers/admin.php` (29–110, 451–471, 1526–1530)      |    ~90 | acesso (admin global), menu da Administração, roteamento das ações                                     |
+| `index.php` (40–62)                                            |     23 | ações liberadas antes da troca obrigatória de senha (`brand_css`, `manifest`)                          |
+| `scripts/test_contraste.php`                                   |    117 | paridade da conta de contraste `Tokens` × `contrast.js`                                                |
+| `scripts/test_visual.mjs` e `scripts/visual-ref/` (3 PNG)      |    214 | teste visual da galeria (claro, escuro) e da tela de Aparência                                         |
+| `sql/schema.sql` (75–91) e `sql/migrations/014_temas.sql`      |    ~45 | `brand_themes`                                                                                         |
+
+Lidos também, por chamarem os Tokens ou a marca: `N/MailTemplate.php`
+(98–152, 183–203), `N/DocLayout.php` (174, 488),
+`modules/rh/app/helpers/BirthdayPoster.php` (146–195, 319–370),
+`modules/rh/app/models/Announcement.php` (165–172),
+`modules/rh/app/models/Survey.php` (337–341),
+`modules/manutencao/pages/equipment_label.php` (66–74),
+`modules/meu/pages/agenda.php` (42), `N/Https.php` (112),
+`core/controllers/admin_mail.php` (802), `N/Auth.php` (329–330, o
+`hospital_id` da sessão), `N/Audit.php` (10–35), `N/Settings.php` (12–56),
+`N/HtmlSanitizer.php` (192–199, `quickFilter`), `core/bootstrap.php`
+(123–130, o autoloader), `deploy/vps/nginx/unificar.conf` (309–413, como o
+Nginx serve `uploads/branding`), `scripts/anonimizar-copia.php` (283, 327) e,
+no app novo, `nucleo/marca.ts`, `nucleo/documentos/paleta.ts`,
+`nucleo/email/casca.ts`, `contextos/estatico.ts` (manifesto),
+`rotas/publicas.ts` (`GET /marca`), `servidor.ts` (CSP), `nucleo/tradutor.ts`,
+`web/src/marca.ts`, `Shell.tsx`, `Inicio.tsx`, `Entrar.tsx`,
+`web/src/estilos/portal.css`, `web/src/menus.ts` e o
+`packages/documentos/src/sanitizarCss.ts`.
+
+### 1.2 O que já está portado
+
+| O quê                                                                                              | Onde                                               | O que muda nesta etapa                                                                                       |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Leitura de parte das chaves `brand.*`, nome, nome curto, sobreposição por unidade (sem as imagens) | `nucleo/marca.ts` (`lerValoresMarca`)              | todas as 44 chaves; a unidade com as 7 chaves (logos e favicon incluídos)                                    |
+| Paleta clara, topo, cor sólida do topo, conta de cor                                               | `nucleo/marca.ts` (`paletaClara`, `corDeTexto`, …) | a conta vai para o módulo único (§3.3); entra a paleta escura e o CSS completo (AP13, AP14)                  |
+| Paleta de impressão                                                                                | `nucleo/documentos/paleta.ts` (cópia da conta)     | passa a usar o módulo único                                                                                  |
+| Casca do e-mail com a marca                                                                        | `nucleo/email/casca.ts`                            | passa a usar o módulo único (sem mudar a saída: o diferencial da casca continua igual)                       |
+| `GET /marca` (público) e `/me` com `marca`                                                         | `rotas/publicas.ts`, `rotas/conta.ts`              | ganham logo, entrada, página inicial e modo do tema (contratos em §8)                                        |
+| Manifesto `{BASE}/manifest.webmanifest`                                                            | `contextos/estatico.ts`                            | ícone do favicon/logo enviado, quando houver (XA17)                                                          |
+| Shell (topo, menu lateral, menu do usuário) e Início no formato "cartões"                          | `Shell.tsx`, `Inicio.tsx`                          | logo no topo, alternador de tema, menu recolhível/ícones, os três formatos, colunas, saudação, mural, Moodle |
+| Variáveis aplicadas por CSSOM (`style.setProperty` no `<html>`)                                    | `web/src/marca.ts`                                 | trocadas por folhas servidas pelo app (XA5): o valor inline venceria a regra do tema escuro                  |
+| Filtro do CSS livre (`sanitizarCss`, `cssMudaria`)                                                 | `packages/documentos/src/sanitizarCss.ts`          | usado como está, no servidor (gravar e servir) e na prévia                                                   |
+| Parte do `app.css` (topo, menu, conteúdo, cartões)                                                 | `web/src/estilos/portal.css`                       | entra o resto (§3.6)                                                                                         |
+
+### 1.3 O que fica para outras etapas (deixar o encaixe)
+
+- **Aviso de migração pendente** no topo (`V/layout.php:215-224`): etapa 3.
+- **E-mail › Layout** (a tela da casca, `admin_mail.php`) e o selo de
+  contraste dela (`admin_mail.php:802`): etapa 3. Ela usa o módulo único
+  (§3.3) e o componente de pré-visualização desta etapa (§3.2).
+- **Cartaz de aniversário** (RH13) e **comunicados/pesquisas** (RH10): etapa 6. **Etiqueta de equipamento** (MAN2): etapa 7. **Agenda do Meu espaço**
+  (MEU1): etapa 8. Todos importam o módulo único; esta etapa entrega a
+  herança `birthday`/`label` → `print` → marca (AP10) e a paleta de impressão
+  (AP11) com testes.
+- **Tradutor**: a rota pública `/index.php` é da etapa 11; esta etapa
+  acrescenta os padrões do núcleo da aparência (§3.9).
+- **Nginx e `deploy/vps`** (o cabeçalho de segurança dos SVG em
+  `uploads/branding`, a visão de `settings`, os GRANT de `brand_themes` e a
+  CSP depois da virada): ajustes descritos em §3.7 e §3.8, feitos na etapa
+  Publicar desta frente e aplicados de uma vez na etapa 11.
+
+---
+
+## 2. Requisitos
+
+### A. Chaves, leitura e catálogos
+
+- **AP1** Chaves `brand.<chave>` em `settings` (`N/Branding.php:26-80`), 44
+  ao todo, com os padrões: `name` "", `short_name` "", `logo` "",
+  `logo_light` "", `favicon` "", `login_bg` "", `login_message` "",
+  `primary` "#0d5c8f", `accent` "#0f9d8f", `topbar_style` "gradient",
+  `topbar_bg` "", `sidebar_bg` "#ffffff", `sidebar_text` "#495057",
+  `body_bg` "#f4f6f9", `font` "system", `radius` "8", `density` "normal",
+  `sidebar_width` "248", `topbar_height` "56", `font_size` "16", `shadow`
+  "suave", `sidebar_mode` "fixo", `success` "#198754", `warning` "#ffc107",
+  `danger` "#dc3545", `info` "#0dcaf0", `theme_mode` "claro",
+  `theme_toggle` "0", `dark_body_bg` "#0f172a", `dark_sidebar_bg`
+  "#111827", `dark_primary` "", `home_greeting` "1", `home_title` "",
+  `home_subtitle` "", `home_layout` "cartoes", `home_columns` "4",
+  `home_show_desc` "1", `home_show_icons` "1", `home_message` "",
+  `home_message_tone` "info", `login_layout` "centralizado",
+  `login_card_width` "420", `login_footer` "", `custom_css` "". A ordem é a
+  da lista (ela dá a ordem do arquivo exportado, AP58). Valor gravado nulo ou
+  vazio = o padrão (`N/Branding.php:252-258`). Gravar "vazio" grava `NULL`
+  na linha, que continua existindo (`N/Settings.php:25-35`; AP40).
+  Chaves soltas a mais: `brand.preset` (tema pronto aplicado, AP56),
+  `brand.theme_id` (tema salvo em uso, AP52), `brand.unit.<id>.<chave>`
+  (AP3) e `org_name` (AP2).
+- **AP2** Nome da organização (`N/Branding.php:287-299`): `brand.name` →
+  `settings.org_name` aparado → `app.name` aparado → "Portal Corporativo".
+  Nome curto (`:302-305`): `short_name` ou o nome. Ao gravar `name` não
+  vazio, `org_name` recebe o mesmo valor (`:869-875`). (Já portado em
+  `carregarMarca`, com `APP_NAME` no lugar de `app.name`.)
+- **AP3** Sobreposição por unidade (`N/Branding.php:188-269`): as chaves
+  `name`, `short_name`, `logo`, `logo_light`, `favicon`, `primary` e `accent`
+  de `brand.unit.<unidade>.<chave>` (não nulas e não vazias) vencem as do
+  portal, **só** quando há mais de uma unidade ativa em `doc_hospitals`
+  (`deleted_at IS NULL AND is_active = 1`; tabela ausente = uma unidade só).
+  A unidade é a da sessão, e a sessão sempre recebe
+  `settings.default_hospital_id` (padrão "1") no login (`N/Auth.php:329`):
+  na prática, a sobreposição da unidade padrão vale para todo mundo que
+  entrou, e a tela de entrada (sem sessão) mostra o portal. Ver PDA2 e PDA9.
+- **AP4** Catálogos com os rótulos exatos da tela (`N/Branding.php:83-160`):
+  fontes (`system` "Padrão do sistema", `inter` "Inter / Segoe", `roboto`
+  "Roboto", `opensans` "Open Sans", `lato` "Lato", `nunito` "Nunito"
+  — pilha `'Nunito Sans', Nunito, …` —, `georgia` "Georgia (serifada)", cada
+  uma com a pilha CSS); densidades (`compact` "Compacta" 0.85, `normal`
+  "Normal" 1, `comfortable` "Confortável" 1.15); sombras (`nenhuma` "Sem
+  sombra", `suave` "Suave", `destacada` "Destacada", com os três valores
+  `card`/`topbar`/`hover`); menu lateral (`fixo` "Sempre aberto (padrão)",
+  `recolhivel` "Aberto, com botão para recolher em ícones", `icones` "Só
+  ícones, abre ao passar o mouse"); modo (`claro` "Sempre claro", `escuro`
+  "Sempre escuro", `auto` "Seguir o aparelho de cada pessoa"); página
+  inicial (`cartoes` "Cartões com descrição", `lista` "Lista compacta (uma
+  linha por módulo)", `mosaico` "Mosaico de ícones grandes"); colunas (`2`,
+  `3`, `4`, `6` "N por linha"); tons do mural (`info` "Informação (azul
+  claro)", `primary` "Cor da marca", `success` "Positivo (verde)", `warning`
+  "Atenção (amarelo)", `neutro` "Neutro (cinza)"); entrada (`centralizado`
+  "Cartão centralizado", `lado_a_lado` "Imagem de um lado, formulário do
+  outro"); estados (`success` "Sucesso / conforme", `warning` "Alerta /
+  atenção", `danger` "Erro / vencido", `info` "Informação"); topo
+  (`gradient` "Degradê da cor primária", `solid` "Cor sólida", `dark`
+  "Escura (grafite)", `light` "Clara (branca)").
+- **AP5** Temas prontos (`N/Branding.php:163-174`): `padrao` "Azul
+  institucional", `saude` "Verde saúde", `teal` "Teal moderno", `indigo`
+  "Índigo", `bordo` "Bordô", `grafite` "Grafite (escuro)", `contrast` "Alto
+  contraste", cada um com `primary`, `accent`, `topbar_style`, `sidebar_bg`,
+  `sidebar_text` e `body_bg` (os valores do código). Servem só para semear
+  os temas salvos (AP49).
+
+### B. Tokens: a conta (módulo TS único)
+
+- **AP6** Normalização (`N/Tokens.php:61-121`): `isColor` = `#abc` ou
+  `#aabbcc` depois de aparar; `color(v, reserva)` = minúsculas com 6 dígitos,
+  inválida → a reserva (nunca o texto original); `int(v, min, max, padrão)`
+  = texto vazio → padrão, `(int)` igual a 0 sem ser numérico → padrão, senão
+  preso à faixa; `choice` = só valores da lista (aparado); `flag` = "1" para
+  `1/true/on/sim` (sem diferenciar maiúsculas), senão "0"; `text(v, max)` =
+  sem etiquetas, CR/LF/TAB viram espaço, aparado, até `max` caracteres.
+- **AP7** Matemática de cor (`N/Tokens.php:127-209`): `rgb` com reserva
+  `0d5c8f` para texto inválido; `rgbTriplet` "r, g, b"; `shade(hex, f)` =
+  cada canal anda `|f|` até 255 (f > 0) ou 0 (f ≤ 0), `round()` do PHP (meio
+  para longe do zero); `mix(a, b, p)` com `p` preso a [0, 1]; luminância e
+  razão de contraste da WCAG 2.1; `contrastColor` = "#1f2937" ou "#ffffff",
+  escolhida pela **razão** contra cada uma (o empate fica com o branco);
+  `isDark` = `contrastColor` é branco.
+- **AP8** Clarear até o contraste: a paleta usa o `Branding::lightenFor`
+  (`N/Branding.php:689-703`: passos **cumulativos** de 8% — para cima sobre
+  fundo escuro, para baixo sobre claro —, até 22 voltas, devolve a cor que
+  atingiu o alvo ou a última tentada). Existe um segundo `Tokens::lightenFor`
+  (`N/Tokens.php:216-230`: passos de `i·5%` a partir da original, 20 voltas,
+  cai em "#ffffff"/"#1f2937") que **nenhum código chama**; ele não é portado
+  (registrado aqui para ninguém "unificar" os dois e mudar as cores).
+- **AP9** Relatório de contraste (`N/Tokens.php:247-270`), o mesmo do selo
+  na tela (`A/contrast.js:50-62`): frente inválida → "#000000", fundo
+  inválido → "#ffffff"; `ratio` com 2 casas; `texto` com 1 casa e vírgula +
+  ":1" (ex.: "4,5:1"); `aa` ≥ 4,5, `aa_large` ≥ 3, `aaa` ≥ 7; `nivel` "ok"
+  (AA), "aviso" (só texto grande) ou "erro"; `resumo` "AAA", "AA", "AA só em
+  texto grande" ou "não legível". O selo (`A/contrast.js:64-116`): classe
+  `text-bg-success`/`warning`/`danger`, ícone `bi-check-lg`/
+  `bi-exclamation-triangle`/`bi-x-lg`, texto "<texto> · <resumo>", `title`
+  com as três frases do arquivo; os pares vêm de `data-contraste="a|b"` (nome
+  de campo ou cor com `#`); campo vazio apaga o selo; atualiza em `input` e
+  `change`. A paridade servidor × tela é o `scripts/test_contraste.php` (18
+  pares escolhidos e 200 sorteados com semente 20260915, tolerância 0,011 na
+  razão e igualdade de `nivel`, `resumo` e `texto`).
+- **AP10** Herança (`N/Tokens.php:39-44, 285-321`): `resolve(escopo, chave,
+próprio)` devolve o próprio aparado se não vazio; senão sobe: `mail` e
+  `print` vão **direto** à marca (as chaves `mail.*` e `print.*` de
+  `settings` não são lidas por essa subida); `birthday` e `label` leem
+  `print.<chave>` antes da marca; teto de 5 voltas. A marca (`brand`):
+  `primary`, `accent`, `body_bg` e `radius` como gravados (sem normalizar),
+  `text` "#212529", `surface` "#ffffff", `font` a pilha da fonte; outra
+  chave, `Branding::get`.
+- **AP11** Paleta de impressão (`N/Tokens.php:331-348`): `primary` e `text`
+  do `override` (normalizados) ou herdados de `print` (sem normalizar: a
+  reserva entra como está gravada), `surface` do `override` ou "#ffffff",
+  `on_primary` = `contrastColor(primary)`, `muted` = `mix(text, surface,
+.45)`, `border` = `mix(text, surface, .85)`, `font` do `override` ou
+  herdada. Já portada em `paleta.ts` (por cópia); passa a sair do módulo
+  único.
+- **AP12** Quem herda os Tokens: a casca do e-mail (`N/MailTemplate.php:98-152,
+183`: `int`, `color`, `resolve('mail', …)`, `contrastColor`; NC27/NC28 do
+  núcleo), o papel (`N/DocLayout.php:488`), o cartaz de aniversário
+  (`BirthdayPoster.php:146-195, 319-320`: `color`, `resolve('birthday',
+'primary', accent)`, `contrastColor`), os comunicados (`Announcement.php:170-172`:
+  `color(danger)`, `color(success)`, `resolve('mail', 'primary')`), as
+  pesquisas (`Survey.php:340-341`: `color(accent, '#6610f2')`,
+  `mix(resolve('mail', 'text'), '#ffffff', .45)`), a etiqueta
+  (`equipment_label.php:66-74`: `printPalette` e o logo), a agenda do Meu
+  espaço (`agenda.php:42`), o HSTS (`N/Https.php:112`) e o selo da casca
+  (`admin_mail.php:802`). Todos passam a importar o **módulo único** (§3.3):
+  esta etapa troca os usos já portados (`marca.ts`, `paleta.ts`, `casca.ts`)
+  e entrega a herança e a paleta de impressão prontas para as etapas 6, 7 e 8.
+
+### C. Paleta, variáveis CSS e tema
+
+- **AP13** Paleta (`N/Branding.php:519-672`). **Clara** (já portada,
+  `paletaClara`, conferida pelo diferencial `menu-e-marca`). **Escura**, com
+  as mesmas chaves: fundo `dark_body_bg`; menu `dark_sidebar_bg`; primária =
+  `dark_primary` se válida, senão `lightenFor(primary, fundo)`; destaque =
+  `lightenFor(accent, fundo)`; texto do menu "#cbd5e1"; superfície =
+  `shade(fundo, .10)`; texto pela escuridão do fundo ("#e5e7eb" ou
+  "#212529"); apoio "#9aa4b2"; borda "rgba(255,255,255,.14)";
+  `primary-dark` `shade(+.18)`, `primary-light` `shade(-.25)`,
+  `primary-soft` "rgba(r, g, b,.16)"; `surface-2` `shade(fundo, .18)`;
+  estados = `lightenFor(cor, fundo, 4.0)`, `-soft` "rgba(…,.18)", `-text` =
+  `lightenFor(cor, fundo, 4.5)`; `--bs-light` `shade(fundo, .22)`;
+  `--bs-dark` "#e5e7eb"; links `shade(+.10)`/`shade(+.30)`;
+  `--bs-secondary-bg` `shade(fundo, .14)`, `--bs-tertiary-bg`
+  `shade(fundo, .10)`; topo no escuro: estilo `light` vira `dark` e a base
+  escurece `shade(-.10)`; o ícone do botão de menu (`--bs-navbar-toggler-icon-bg`)
+  com o traço na cor do texto do topo. Números presos às faixas: cantos
+  0..24, menu 180..360, topo 44..88, letra 13..20, cartão da entrada
+  340..620 (`(int)` do PHP).
+- **AP14** Bloco de variáveis (`N/Branding.php:480-507`): `:root{…}` com a
+  paleta escura se o modo é `escuro`, senão a clara; modo `auto` acrescenta
+  `@media (prefers-color-scheme: dark){ :root:not([data-portal-theme="claro"]){ escura } }`;
+  com o alternador ligado **ou** modo `auto`, acrescenta
+  `:root[data-portal-theme="escuro"]{ escura }` e
+  `:root[data-portal-theme="claro"]{ clara }`, nessa ordem (a escolha da
+  pessoa vence o aparelho, que vence o padrão); fundo da entrada enviado →
+  `body.portal-bare{background-image:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),url('<fundo>');background-size:cover;background-position:center;}`.
+  Cada variável numa linha `    --nome: valor;`. O diferencial compara este
+  texto byte a byte (§7.1), com a URL do fundo à parte (XA2).
+- **AP15** Topo (`N/Branding.php:409-463, 799-811`): `topbarIsDark` (light
+  → falso, dark → verdadeiro, senão a escuridão de `topbar_bg` ou da
+  primária, como gravadas), fundo, texto e cor sólida (theme-color) — já
+  portados para o claro; o escuro conforme AP13.
+- **AP16** Fonte (`N/Branding.php:368-402`): a pilha de cada chave vai para
+  `--portal-font`; para `inter`, `roboto`, `opensans`, `lato` e `nunito` o
+  PHP põe no `<head>` o CSS do Google Fonts (pesos `Inter 400;500;600;700`,
+  `Roboto 400;500;700`, `Open Sans 400;600;700`, `Lato 400;700`, `Nunito
+Sans 400;600;700`, `display=swap`), com `preconnect` para
+  `fonts.googleapis.com` e `fonts.gstatic.com`; sem rede vale a reserva da
+  pilha. No app: **fontes empacotadas** (XA1).
+- **AP17** `<head>` (`N/Branding.php:347-362, 789-796`; `V/layout.php:22-41`):
+  título "<tela> — <nome>"; favicon enviado → `<link rel="icon">` com o tipo
+  pela extensão (`svg` → `image/svg+xml`, `ico` → `image/x-icon`, `jpg`/`jpeg`
+  → `image/jpeg`, outro → `image/png`) e `<link rel="apple-touch-icon">`;
+  `theme-color` = a cor sólida do topo; `mobile-web-app-capable`,
+  `apple-mobile-web-app-capable`, `apple-mobile-web-app-title` = nome curto;
+  `<link rel="manifest">`. (No app: o `index.html` e a troca pelo shell,
+  XA5.)
+- **AP18** Manifesto (`N/Branding.php:819-848`; `auth.php:56-61`): público,
+  `application/manifest+json`, `Cache-Control: public, max-age=3600`, JSON
+  com `name`, `short_name`, `start_url` e `scope` (o `index.php`), `display`
+  "standalone", `background_color` = `body_bg` gravado (ou o padrão),
+  `theme_color`, `lang` "pt-BR", `dir` "ltr" e, com favicon ou logo
+  enviado, `icons` = um ícone com o tipo pela extensão, `sizes` "any" (SVG)
+  ou "512x512", `purpose` "any". (Já portado com os ícones fixos do app,
+  XA17.)
+- **AP19** Antes da primeira pintura (`N/Branding.php:767-786`): com o
+  alternador ligado, modo `auto` ou menu `recolhivel`, um trecho lê
+  `localStorage` — `portalTema` ("escuro"/"claro") vira
+  `data-portal-theme` no `<html>`; `portalMenu` "recolhido" vira
+  `data-portal-sidebar="recolhido"` —, dentro de `try/catch`. As chaves do
+  `localStorage` ficam as mesmas no app (mesma origem: a escolha feita no PHP
+  continua valendo depois da virada).
+- **AP20** Alternador do tema (`V/layout.php:15, 144-151`; `A/app.js:262-292`):
+  com o alternador ligado ou modo `auto`, o menu do usuário ganha "Tema
+  claro/escuro" (ícone `bi-circle-half`); o rótulo vira "Mudar para tema
+  claro" (atributo `escuro`), "Mudar para tema escuro" (`claro`) ou fica
+  "Tema claro/escuro" (sem atributo); o clique escolhe o oposto do atual (sem
+  atributo, o oposto do `prefers-color-scheme`), grava em `localStorage` e
+  avisa os gráficos (evento `portal:tema`). Vale só neste navegador.
+- **AP21** Menu lateral (`V/layout.php:14, 18, 181-187`; `A/app.js:294-321`;
+  `A/app.css:250-308`): modo diferente de `fixo` vira
+  `data-portal-sidebar-mode` no `<html>`; `recolhivel` mostra o botão
+  "recolher" (`aria-label` "Recolher menu"/"Expandir menu", chevrons
+  esquerda/direita), grava `portalMenu` ("aberto"/"recolhido") e manda um
+  `resize` 200 ms depois (gráficos); `icones` mostra só os ícones e abre ao
+  passar o mouse ou ao receber o foco; a largura recolhida é
+  `--portal-sidebar-w-min` (64px); no celular o menu continua deslizando.
+- **AP22** Logo no topo (`V/layout.php:11, 57-65`; `N/Branding.php:307-327`):
+  topo escuro → `logo_light` (ou, sem ele, o `logo`); topo claro → `logo`;
+  com logo: `<img class="portal-brand-logo" alt="<nome>">` e o nome em
+  `visually-hidden`; sem logo: ícone `bi-grid-3x3-gap-fill` e o nome curto.
+  `data-bs-theme` do topo = `dark`/`light` por `topbarIsDark`.
+- **AP23** Cores para gráficos (`A/app.js:15-55`, `PortalTheme`): `primary`,
+  `accent`, os quatro estados, `text`, `muted`, `surface`, `border`/`grid`
+  lidos das variáveis computadas; paleta categórica `[primary, accent,
+success, warning, danger, info, primary-light, muted]`; padrões do Chart.js
+  (cor do texto, da grade e a fonte do corpo); releitura no evento
+  `portal:tema`.
+- **AP24** O CSS do portal segue a marca (`A/app.css`): variáveis de reserva
+  em `:root` (9-52), Bootstrap reapontado para a marca e os estados
+  (458-710: botões, selos, alertas, tabelas, progresso, superfícies no
+  escuro), modos do menu (250-308), entrada (317-391), formatos da página
+  inicial (426-456), impressão sempre clara (710-735). O que falta no
+  `portal.css` está em §3.6.
+
+### D. Entrada
+
+- **AP25** Entrada com a marca (`V/bare.php`, `N/Layout.php:118-121`; vale
+  para entrada, 2FA, "esqueci a senha", redefinição e erros sem sessão):
+  título "<tela> — <nome>"; logo (`logoUrl`) com `alt` = nome, ou o ícone
+  `bi-grid-3x3-gap-fill`; nome; mensagem (`login_message`); layout
+  `lado_a_lado` só com fundo enviado (senão centralizado), com a imagem na
+  coluna visual (nome e mensagem sobre ela) e o formulário na coluna do
+  painel; rodapé (`login_footer`) dentro do cartão (lado a lado) ou abaixo
+  dele com largura `min(var(--portal-login-card-w), 94vw)` (centralizado);
+  sem fundo, o degradê da marca (`A/app.css:318-321`). A tela de entrada
+  usa a marca do portal, sem unidade (AP3).
+
+### E. Página inicial
+
+- **AP26** Saudação (`auth.php:482-488, 538-543`): com `home_greeting` "1",
+  `<h1>` = `home_title` com `{nome}` → nome completo (como gravado) e
+  `{primeiro_nome}` → o primeiro pedaço do nome aparado partido por **um**
+  espaço; vazio → "Olá, <primeiro> 👋"; linha de apoio = `home_subtitle` ou
+  "Escolha um módulo para começar.".
+- **AP27** Mural (`auth.php:499-503, 545-550`): `home_message` não vazio
+  depois de aparar → `<div class="alert <tom> portal-home-mural">` com o HTML
+  gravado (já filtrado na gravação); tons `info` → `alert-info`, `primary` →
+  `alert-primary`, `success`, `warning`, `neutro` → `alert-secondary`,
+  desconhecido → `alert-info`. (No app, filtrado de novo ao ler, XA13.)
+- **AP28** Sem módulos (`auth.php:552-556`): "Você ainda não tem acesso a
+  nenhum módulo. Solicite a liberação ao administrador da plataforma." (Já
+  portado.)
+- **AP29** Formatos (`auth.php:490-535, 558-564`): linha `row g-3
+portal-home portal-home-<formato>`; coluna `col-12` na lista, senão
+  `col-12 col-sm-6 col-lg-<12/colunas>`; cartão `card portal-module-card`
+  com ícone (`module-icon`, se `home_show_icons`), nome e descrição (se
+  `home_show_desc` e não vazia); `lista`: uma linha com ícone, nome,
+  descrição truncada e `bi-chevron-right`; `mosaico`: ícone grande e nome
+  centralizados, sem descrição.
+- **AP30** Cartão do Moodle (`auth.php:565-571`): com o Moodle ligado, um
+  item a mais no mesmo formato, para `moodle.url`, ícone `bi-mortarboard`,
+  nome `moodle.link_label` (padrão "Moodle"), descrição "Plataforma de
+  ensino a distância.", com `target="_blank" rel="noopener"` e o ícone
+  `bi-box-arrow-up-right`.
+- **AP31** A página é "Início", sem menu lateral (`auth.php:574`); os
+  módulos são os de `Modules::forUser` (já no `/me`: só os do app, na ordem
+  da tabela `modules`).
+
+### F. A tela de Aparência
+
+- **AP32** Acesso (`admin.php:36-50`; `CA:78, 204, 944, 972, 1002, 1018,
+1031, 1047, 1068`): toda ação é só do **administrador global**; quem não é
+  recebe a recusa do `requireGlobalAdmin`. Menu da Administração:
+  "Aparência", ícone `bi-palette`, entre "Configurações" e "Atualizações de
+  banco" (`admin.php:69`). Título "Aparência" (`<h1>` com `bi-palette`).
+- **AP33** Topo da tela (`CA:238-253`): "Restaurar padrão" com a caixa
+  "manter imagens" (marcada) e a confirmação "Restaurar a identidade visual
+  padrão?"; o parágrafo "As escolhas abaixo valem para todo o sistema — …".
+- **AP34** Identidade (`CA:464-484`): "Nome da organização" (valor =
+  `brand.name` ou, vazio, o nome resolvido — AP2), ajuda "Aparece no título
+  das páginas, nos e-mails e nos documentos."; "Nome curto (topo)"
+  (placeholder "opcional"); "Mensagem da tela de login" (placeholder
+  "opcional — ex.: Acesso restrito aos colaboradores"); `maxlength` 120, 120
+  e 300.
+- **AP35** Imagens (`CA:25-73, 486-507`): "Cada imagem pode ter até <X,X MB>
+  (limite deste servidor)." (o menor entre 2 MB, `upload_max_filesize` e
+  `post_max_size`, com uma casa e vírgula); quatro campos com rótulo, ajuda e
+  `accept` exatos (logo e logo para fundo escuro: PNG, JPEG, GIF, WEBP, SVG;
+  favicon: PNG, SVG, ICO; fundo: PNG, JPEG, WEBP); imagem gravada → miniatura
+  (até 48×150 px) e a caixa "remover".
+- **AP36** Cores da marca (`CA:216-235, 511-532`): cada cor = seletor +
+  campo de texto (`pattern` de 3 ou 6 dígitos, `maxlength` 7; vazio aparece
+  como "#ffffff"; os dois andam juntos, `CA:839-846`); selos de contraste nos
+  pares `primary|body_bg`, `#212529|body_bg`, `sidebar_text|sidebar_bg` (nos
+  dois campos do menu), estados `<estado>|body_bg`, `#e9ecef|dark_body_bg`;
+  "Estilo do topo" (AP4); "Cor do topo (opcional)" (vazia aparece como a
+  primária, ajuda "Vazio = usa a primária."); os avisos de contraste do
+  servidor (`CA:903-935`): pares menu (texto × fundo) e primária × fundo da
+  área de trabalho, gravados e não vazios; razão < 3 → "<rótulo> quase some
+  no fundo escolhido (contraste X.X:1; o mínimo legível é 4,5:1)."; < 4,5 →
+  "<rótulo> está no limite da legibilidade (contraste X.X:1)." (a razão com
+  **ponto**, `%.1f`); sem aviso, a caixa "O sistema calcula sozinho os tons
+  de foco e a cor do texto sobre cada fundo, …".
+- **AP37** Os outros cartões, com rótulos, ajudas e faixas exatos: "Cores de
+  estado" (`CA:534-546`); "Tema claro e escuro" (`CA:548-579`: modo,
+  "Deixar cada pessoa alternar o tema pelo menu do usuário", fundo e menu do
+  escuro, "Cor primária no escuro" — vazia aparece como a primária, ajuda
+  "Vazio = o sistema clareia a primária só o quanto for preciso."); "Tipografia
+  e formas" (`CA:581-633`: fonte, densidade, sombras, letra 13..20 passo 1,
+  cantos 0..24 passo 1, largura do menu 180..360 passo 4, altura do topo
+  44..88 passo 2, o número ao lado de cada controle, `CA:849-854`); "Menu
+  lateral" (`CA:635-648`); "Página inicial" (`CA:650-727`: formato, colunas,
+  as três chaves com o campo oculto "0" antes, saudação com `{nome}` e
+  `{primeiro_nome}`, linha de apoio, mural "Até 4 KB.", tom); "Tela de
+  entrada" (`CA:729-754`: layout, largura do cartão 340..620 passo 10,
+  rodapé); "CSS do administrador" (`CA:756-779`: selo "avançado", o texto de
+  ajuda, o aviso de AP47, "Até 16 KB. …"); e a barra (`CA:781-795`): "Salvar
+  aparência", "Exportar tema", "Importar tema" (arquivo `.json` enviado ao
+  escolher), "Galeria de superfícies", "Ver o portal".
+- **AP38** Pré-visualização (`CA:798-891`; `A/preview.js`;
+  `V/appearance_preview.php`): a página de amostra em 1280×1000 reduzida a
+  56% num quadro de 560 px de altura; "claro"/"escuro" e "atualizar";
+  atualiza 350 ms depois de parar de digitar (150 ms em `change`); leva todos
+  os campos menos `op`, `theme_file`, botões, arquivos e caixas desmarcadas;
+  os valores passam por `normalizeAll` (AP42); esquema escuro → modo
+  `escuro`, modo `auto` → `claro`; a amostra tem topo, menu com selo,
+  quatro números, tabela, formulário, os quatro alertas, abas, barra de
+  progresso e um gráfico com a paleta (AP23); o CSS livre filtrado entra
+  depois dos ajustes da amostra; nada é gravado. A amostra usa o nome curto
+  **salvo** e não o do formulário (PDA11).
+
+### G. Gravação
+
+- **AP39** Salvar (`CA:76-160`): na ordem — remoções marcadas, envios (cada
+  falha vira "<rótulo>: <erro>"), `antes`, gravação, `depois`; auditoria
+  `branding.save` com `{"alterados":[…],"valores":{chave:{"de","para"}}}` ou
+  o texto "Identidade visual salva sem alterações"; avisos do CSS: enviado
+  com mais de 16 384 caracteres → "o CSS tem X,X KB e o limite é 16 KB — só
+  os primeiros 16 KB foram gravados." (caracteres/1024); senão, gravado vazio
+  → "o CSS foi recusado inteiro pelo filtro de segurança (texto construído
+  para escapar do filtro, como @import aninhado)."; senão, alterado pelo
+  filtro → "o filtro de segurança alterou o CSS (remove @import, endereço
+  externo e script, e desfaz escapes com barra invertida, como \: ou \" — um
+  seletor ou um texto escrito assim pode ter mudado de sentido). Confira o
+  texto gravado abaixo."; com avisos, "Aparência salva, mas: <avisos>"
+  (aviso amarelo); sem, "Aparência salva." (verde). Volta à tela.
+- **AP40** Validação campo a campo (`N/Branding.php:859-877, 895-942`), a
+  única fronteira: só chaves conhecidas presentes no pedido; cores vazias →
+  "" (= `NULL`, padrão), válidas → **minúsculas sem expandir** "#abc",
+  inválidas → o valor atual (ou o padrão); listas fora do catálogo → o atual;
+  `theme_toggle`, `home_greeting`, `home_show_desc`, `home_show_icons` → "1"
+  só para "1", senão "0" (a tela manda um campo oculto "0" antes da caixa);
+  `radius` 0..24, `sidebar_width` 180..360, `topbar_height` 44..88 (`(int)`,
+  texto inválido = 0 e vai ao mínimo); `font_size` 13..20 e
+  `login_card_width` 340..620 com 0 → 16 e 420; `name`, `short_name`,
+  `home_title` até 120; `login_message` 300; `login_footer` 400;
+  `home_subtitle` 200; `home_message` cortado em 4 000 e filtrado pelo
+  `HtmlSanitizer::clean` (o mesmo dos comunicados); `custom_css` cortado
+  (AP41) e filtrado pelo `CssSanitizer::clean`; caminhos de imagem nunca
+  vêm do formulário (ficam como estão); outra chave, até 500. Tudo aparado
+  antes. O "atual" vem de `Branding::all()`, **com** a sobreposição da
+  unidade da sessão (PDA2).
+- **AP41** Corte do CSS (`N/Branding.php:880-888`): até 16 384 caracteres; se
+  passar, corta e recua até o último `}` dentro do corte (sem `}`, fica o
+  corte).
+- **AP42** Prévia (`N/Branding.php:951-965`): conjunto inteiro a partir dos
+  padrões, cada chave presente normalizada contra o **padrão** (não contra o
+  gravado); resultado vazio → o padrão; as imagens vêm do gravado.
+
+### H. Imagens
+
+- **AP43** Envio (`N/Branding.php:1000-1067`): campo desconhecido → "Campo de
+  imagem desconhecido."; sem arquivo → nada; acima do limite do PHP ou do
+  formulário → "Imagem maior que o limite de envio (<limite>)."; envio
+  interrompido → "O envio foi interrompido; tente novamente."; outra falha →
+  "Falha no envio da imagem."; acima de 2 MB → "Imagem maior que 2 MB.";
+  tipo pelo **MIME real** (`mime_content_type`): PNG, JPEG, GIF, WEBP, SVG e,
+  só no favicon, ICO (`image/x-icon` e `image/vnd.microsoft.icon`); outro →
+  "Formato não aceito: envie PNG, JPG, GIF, WEBP ou SVG." (favicon:
+  "…SVG/ICO."); SVG passa pela limpeza (AP45), recusado → "SVG inválido ou
+  com conteúdo não permitido."; pasta `uploads/branding` (criada com 0755;
+  falha → "Não foi possível criar a pasta de imagens."); nome
+  `<campo>_<12 hex>.<ext>`; falha ao gravar → "Não foi possível gravar a
+  imagem."; depois de gravar, apaga a imagem anterior e grava
+  `brand.<campo>` = `uploads/branding/<nome>`. O fundo da entrada aceita
+  qualquer um dos tipos acima no servidor (o `accept` da tela é só dica).
+- **AP44** Remover (`N/Branding.php:1070-1078`): apaga o arquivo só se o
+  caminho gravado começa com `uploads/branding/`; grava `NULL`.
+- **AP45** Limpeza do SVG no PHP (`N/Branding.php:1081-1092`): exige `<svg`;
+  `HtmlSanitizer::quickFilter` e expressões regulares que tiram `script`,
+  `foreignObject`, `iframe`, `use`, `image`, `a` (com fechamento) e os
+  `on*` e `href`/`xlink:href` entre aspas. É contornável (PDA1); no app, lista
+  de permissões (XA3).
+
+### I. CSS livre do administrador
+
+- **AP46** Servido como arquivo (`N/Branding.php:720-760`; `auth.php:39-53`;
+  `index.php:47`): filtrado de novo **ao servir** (`clean` do gravado, com
+  cache por pedido); versão = os 10 primeiros hexadecimais do SHA-256 do
+  servido (vazio → sem `<link>`); `<link rel="stylesheet">` para
+  `index.php?m=auth&a=brand_css&v=<versão>` em todas as páginas, inclusive a
+  entrada; a rota é pública e liberada antes da troca obrigatória de senha,
+  responde `text/css; charset=utf-8`, `nosniff`, e `Cache-Control: public,
+max-age=604800` só quando a versão pedida é a atual (senão `no-store`); o
+  corpo começa por "/* Administração > Aparência — CSS do administrador */".
+- **AP47** Aviso ao abrir a tela (`N/Branding.php:734-737`; `CA:766-772`):
+  quando o gravado aparado difere do servido, "O CSS gravado abaixo não passa
+  inteiro pelo filtro de segurança atual: …".
+
+### J. Temas salvos
+
+- **AP48** Tabela ausente (`N/Themes.php:32-43`): sem `brand_themes`, a lista
+  some e salvar devolve 0 ("Não foi possível salvar o tema.").
+- **AP49** Semear ao abrir a tela (`N/Themes.php:223-247`; `CA:257`): com a
+  tabela vazia, insere (`INSERT IGNORE`) os 7 temas prontos (AP5) com o
+  nome = rótulo, a descrição "Tema pronto do sistema (<chave>)" e
+  `values_json` = padrões + valores do tema, `is_snapshot` 0, sem autor.
+- **AP50** Lista (`N/Themes.php:46-57`; `CA:255-381`): "Temas salvos" com a
+  frase "Aplicar troca a aparência inteira — …"; os próprios (`is_snapshot`
+  0, por `id` decrescente) em cartões com três bolinhas (`primary`,
+  `accent`, `body_bg` do tema por `Tokens::color`, reserva "#cccccc"), nome
+  (truncado, `title` com o nome), selo "em uso" (`brand.theme_id`, e o
+  cartão destacado), descrição, "Aplicar" (desabilitado se em uso; confirma
+  "Aplicar o tema '<nome>'? A aparência atual será guardada para desfazer."),
+  ver (prévia em outra aba, `title` "Ver antes de aplicar"), excluir
+  (confirma "Excluir o tema '<nome>'? A aparência em uso não muda."); sem
+  próprios, "Nenhum tema salvo ainda."; com retornos, "Desfazer — N
+  estado(s) guardado(s) automaticamente" abre a lista deles (bolinhas e
+  nome; confirma "Voltar para esta aparência?") com "Cada vez que um tema é
+  aplicado, a aparência anterior é guardada aqui. Ficam os N mais
+  recentes.".
+- **AP51** Salvar a aparência atual como tema (`N/Themes.php:84-118`;
+  `CA:286-308, 1000-1013`): nome (obrigatório na tela, `maxlength` 80; vazio
+  no servidor → "Tema dd/mm/aaaa hh:mm"), aparado e cortado em 80; nome
+  repetido → "<nome até 74> (n)" a partir de 2, até 50 tentativas;
+  descrição aparada até 255 ou `NULL`; `values_json` = `Branding::all()` em
+  JSON sem escapar barras nem acentos; `created_by` = quem salvou; flash
+  "Tema salvo. Ele guarda todos os valores de aparência que estão valendo
+  agora." ou "Não foi possível salvar o tema.".
+- **AP52** Aplicar (`N/Themes.php:143-184`; `CA:1016-1026`): tema inexistente
+  → "Tema não encontrado."; valores vazios (JSON inválido ou sem chave
+  conhecida) → "O tema está vazio ou corrompido."; antes de trocar, salva o
+  estado atual como **retorno** ("Antes de \"<nome até 40>\" — dd/mm hh:mm",
+  ou "Antes de o tema anterior — …" quando o nome aplicado já começa por
+  "Antes de "; descrição "Gerado automaticamente para permitir desfazer.";
+  `is_snapshot` 1) e **poda** os retornos além dos 5 mais recentes; grava o
+  conjunto **completo** pela validação de AP40 (chave ausente no tema = o
+  padrão; imagens não mudam, porque a validação mantém o atual);
+  `applied_at` = agora; `brand.theme_id` = o id; auditoria
+  `appearance.theme_apply` com `{"tema":"<nome>"}`, módulo `admin`; flash
+  "Tema aplicado. A aparência anterior ficou guardada em \"Desfazer\".".
+- **AP53** Excluir (`N/Themes.php:186-196`; `CA:1029-1038`): apaga a linha
+  (inclusive um retorno); auditoria `appearance.theme_delete`, módulo
+  `admin`, só se apagou; flash "Tema excluído. A aparência em uso não mudou."
+  ou "Tema não encontrado.". `brand.theme_id` pode continuar apontando para
+  o excluído (nenhum cartão fica "em uso").
+- **AP54** Prévia de um tema (`CA:1045-1063`): a amostra (AP38) com os
+  valores do tema normalizados (AP42), `auto` → `claro`, `X-Frame-Options:
+SAMEORIGIN`; tema inexistente devia dar 404 "Tema não encontrado." (dá
+  500, PDA3).
+- **AP55** Renomear (`N/Themes.php:198-210`) existe no código mas **nenhuma
+  tela ou rota** o chama: não é portado.
+
+### K. Tema pronto e restaurar
+
+- **AP56** `op=preset` (`N/Branding.php:968-978`; `CA:82-91`): aplica as cores
+  de um tema pronto e grava `brand.preset`; auditoria `branding.preset`;
+  flash "Tema aplicado. Ajuste o que quiser e salve." ou "Tema
+  desconhecido.". A tela atual **não oferece** esse gesto (os prontos viraram
+  temas salvos, AP49): não é portado (XA15).
+- **AP57** Restaurar (`N/Branding.php:981-994`; `CA:93-98`): grava `NULL` em
+  todas as 44 chaves e em `brand.preset`; sem "manter imagens", apaga os
+  arquivos (AP44) antes; auditoria `branding.reset` com o texto "Identidade
+  visual restaurada"; flash "Identidade visual restaurada para o padrão.".
+  `brand.theme_id` não muda.
+
+### L. Exportar e importar
+
+- **AP58** Exportar (`CA:942-960`): JSON com `_formato`
+  "tema-plataforma-unificada/1", `_gerado_em` (`date('c')`, -03:00) e as 40
+  chaves sem as imagens, na ordem de AP1, com os valores em uso
+  (`Branding::all()`); `Content-Disposition: attachment;
+filename="tema-<nome em minúsculas, não alfanumérico → '-'>-<aaaa-mm-dd>.json"`;
+  JSON identado com 4 espaços, sem escapar barras nem acentos.
+- **AP59** Importar (`CA:100-103, 170-199`): sem arquivo ou com erro →
+  "Nenhum arquivo de tema recebido."; acima de 256 KB → "Arquivo de tema
+  inválido."; não é objeto JSON → "O arquivo não é um tema válido (JSON
+  esperado)."; toda chave conhecida menos as imagens é gravada pela
+  validação de AP40 — ausente ou não escalar = o padrão (o resultado não
+  depende do que havia antes); auditoria `branding.import` "Tema importado
+  de arquivo"; flash "Tema importado. As imagens (logotipo, favicon)
+  continuam as desta instalação.". Não confere `_formato`.
+
+### M. Identidade por unidade
+
+- **AP60** Cartão "Identidade por unidade" (`CA:383-456`), só com mais de uma
+  unidade ativa: acordeão com as unidades ativas por nome; selo "N
+  personalização(ões)" ou "herda tudo do portal"; formulário com "Nome
+  exibido" (120), "Cor primária" e "Cor de destaque" (vazias permitidas,
+  `pattern`), com o valor do portal como placeholder; o texto "Em branco =
+  usa o valor do portal (mostrado como sugestão no campo)." e a frase "O
+  logotipo por unidade é enviado pela tela de cada unidade." — essa tela não
+  existe (PDA8).
+- **AP61** Gravar a unidade (`N/Branding.php:229-244`; `CA:1066-1081`):
+  unidade ≤ 0 → "Unidade inválida."; cada chave das 7 presente no pedido é
+  validada (AP40) contra a sobreposição atual e gravada (vazio → `NULL`,
+  "herda do portal"); a unidade não é conferida contra `doc_hospitals`
+  (PDA7); auditoria `appearance.unit_save` (entidade `doc_hospitals`, id da
+  unidade, módulo `admin`); flash "Identidade da unidade salva. O que ficou
+  em branco herda do portal.".
+
+### N. Galeria de superfícies
+
+- **AP62** Galeria (`V/surfaces.php`; `admin.php:1526-1530`): só o admin
+  global, menu ativo "Aparência", título "Galeria de superfícies", botão
+  "Voltar à Aparência"; "Cores em uso e legibilidade" (primária, destaque e
+  os quatro estados como gravados, reserva "#cccccc", com o relatório de
+  "texto sobre ela" e "ela sobre o fundo" contra `body_bg`); botões cheios e
+  contornados, selos (incluindo `light` e `dark`), quatro alertas;
+  formulário e tabela com linhas `table-warning`/`table-danger`; "Contrato
+  do CSS livre" com as 8 classes estáveis (`.portal-topbar`,
+  `.portal-sidebar`, `.portal-sidebar-nav`, `.portal-main`,
+  `.portal-content`, `.portal-module-card`, `.portal-avisos`,
+  `.portal-bare-card`) e as variáveis recomendadas.
+- **AP63** Teste visual (`scripts/test_visual.mjs`): fotografa a galeria no
+  claro e no escuro (atributo `data-portal-theme`) e a Aparência no claro,
+  em 1400×1000, animações paradas, e compara pixel a pixel com
+  `scripts/visual-ref/` (tolerância 8 por canal e 0,3% dos pixels). Muda de
+  casa para o e2e do app (§7.4); a cena escura do PHP só escurece com o
+  alternador ligado ou modo `auto` (PDA10).
+
+### O. Permissões, auditoria, LGPD e endereços
+
+- **AP64** Permissões por ação: todas as ações da Aparência, dos temas, da
+  unidade, a prévia, a exportação e a galeria exigem o admin global
+  (`admin.php:36-50` e cada função de `CA`); o CSS livre e o manifesto são
+  públicos e passam mesmo com a troca de senha pendente (`index.php:47`); a
+  página inicial exige sessão (`auth.php:148-151`).
+- **AP65** Auditoria (`N/Audit.php:10-35`; `details` em JSON com
+  `JSON_UNESCAPED_UNICODE`, barras escapadas): `branding.save`
+  (`settings`, sem id, AP39), `branding.reset`, `branding.import`,
+  `branding.preset` (todas **sem módulo**, PDA5), `appearance.theme_apply`
+  (`brand_themes`, id, `{"tema":…}`, `admin`), `appearance.theme_delete`
+  (`brand_themes`, id, `admin`), `appearance.unit_save` (`doc_hospitals`,
+  id, `admin`). Salvar tema e remover/enviar imagem não auditam (o `save`
+  que segue registra o caminho novo no de/para). Uma mudança grande de CSS
+  perde a auditoria (PDA4).
+- **AP66** Sem rotina, notificação nem e-mail nesta área. Nada pessoal no
+  log: a tela não mostra o autor dos temas (`Themes::all` lê `users.name`
+  sem usar, `N/Themes.php:51-52`; o app não lê, regra de ler só o que a
+  tela mostra).
+- **AP67** Endereços antigos do módulo (para o tradutor, §3.9):
+  `index.php` e `?m=auth&a=portal` (início); `?m=admin&a=appearance`;
+  `?m=admin&a=surfaces`; `?m=admin&a=theme_preview&id=<n>`;
+  `?m=admin&a=appearance_export`; `?m=auth&a=brand_css&v=<versão>` e
+  `?m=auth&a=manifest` (pedidos de recurso, não telas). As ações por POST
+  (`appearance_save`, `appearance_preview`, `theme_save`, `theme_apply`,
+  `theme_delete`, `appearance_unit_save`) não têm destino.
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API — `{BASE_PATH}/api/...`
+
+Todas no contexto **autenticado** com `perm: ADMIN_GLOBAL` e `modulo:
+'admin'` (auditoria com o módulo `admin`, XA7), salvo onde indicado. Corpos
+e respostas pelos contratos de §8 (`Aparencia.*`).
+
+| Método | Rota                           | Acesso       | Entrada → saída                                                                                                           | PHP                                          |
+| ------ | ------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| GET    | `/aparencia`                   | admin global | → `TelaAparencia` (valores do portal sem unidade, imagens, catálogos, avisos de contraste, aviso do CSS, limite de envio) | `appearance` (`CA:202-894`)                  |
+| PUT    | `/aparencia`                   | admin global | `GravarAparencia` (JSON) → `ResultadoGravacao` (avisos)                                                                   | `appearance_save` op=save (`CA:124-160`)     |
+| POST   | `/aparencia/imagens/:campo`    | admin global | multipart (1 arquivo, teto 2 MB) → `ResultadoImagem`                                                                      | `appearance_save` (envio, `CA:112-122`)      |
+| DELETE | `/aparencia/imagens/:campo`    | admin global | → `ResultadoImagem`                                                                                                       | `appearance_save` (`remove_*`, `CA:105-110`) |
+| POST   | `/aparencia/restaurar`         | admin global | `RestaurarAparencia` → `Ok`                                                                                               | op=reset (`CA:93-98`)                        |
+| GET    | `/aparencia/exportar`          | admin global | → arquivo JSON (AP58)                                                                                                     | `appearance_export`                          |
+| POST   | `/aparencia/importar`          | admin global | multipart (1 arquivo, teto 256 KB) → `Ok`                                                                                 | op=import (`CA:170-199`)                     |
+| GET    | `/aparencia/temas`             | admin global | → `ListaTemas` (semeia a tabela vazia, AP49)                                                                              | `CA:257-381`                                 |
+| POST   | `/aparencia/temas`             | admin global | `NovoTema` → `TemaCriado`                                                                                                 | `theme_save`                                 |
+| POST   | `/aparencia/temas/:id/aplicar` | admin global | → `TemaAplicado` (id do retorno)                                                                                          | `theme_apply`                                |
+| DELETE | `/aparencia/temas/:id`         | admin global | → `Ok`; inexistente → 404 "Tema não encontrado."                                                                          | `theme_delete`                               |
+| GET    | `/aparencia/temas/:id/valores` | admin global | → `ValoresTema` normalizados (a prévia do tema); 404                                                                      | `theme_preview` (XA11)                       |
+| GET    | `/aparencia/unidades`          | admin global | → `ListaUnidades` (vazia com uma unidade só)                                                                              | `CA:383-456`                                 |
+| PUT    | `/aparencia/unidades/:id`      | admin global | `GravarUnidade` → `Ok`; unidade inexistente → 404 (XA12)                                                                  | `appearance_unit_save`                       |
+| GET    | `/aparencia/galeria`           | admin global | → `Galeria` (cores e relatórios de contraste)                                                                             | `surfaces`                                   |
+
+Fora do `/api` (contexto **estático**, sem o `no-store` da API, como o
+manifesto; XA2, XA5):
+
+| Método | Rota                              | Acesso                 | Resposta                                                                                                | PHP                                  |
+| ------ | --------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| GET    | `{BASE}/marca.css`                | público                | `text/css`: o bloco de AP14 (portal, sem unidade) + o `@font-face` da fonte escolhida (XA1); `no-cache` | `Branding::cssVariables` no `<head>` |
+| GET    | `{BASE}/marca-sessao.css`         | público (lê a sessão)  | o mesmo com a sobreposição da unidade da sessão (AP3); sem sessão, igual ao `marca.css`; `no-store`     | idem, com a sessão                   |
+| GET    | `{BASE}/css-livre.css?v=<versão>` | público                | o CSS livre filtrado ao servir (AP46), com o cabeçalho de comentário; cache longo só com a versão atual | `brand_css`                          |
+| GET    | `{BASE}/tema-inicial.js`          | público (arquivo fixo) | o trecho de AP19 como arquivo do build                                                                  | `Branding::bootScript`               |
+| GET    | `{BASE}/manifest.webmanifest`     | público                | já existe; ícone enviado quando houver (XA17)                                                           | `manifest`                           |
+
+E o que muda nas rotas que já existem: `GET {BASE}/api/publico/marca` e o
+`/me` passam a trazer `MarcaDaTela` (§8): nome, nome curto, logos, favicon,
+`topoEscuro`, cor do tema, modo e alternador, menu lateral, entrada
+(mensagem, rodapé, layout, fundo) e, no `/me`, a página inicial (saudação,
+mural já filtrado, formato, colunas, ícones, descrição) e a **versão** das
+folhas (para o `<link>` trocar quando a marca muda). As variáveis deixam de
+viajar no JSON (XA5).
+
+Tetos explícitos (o PHP derruba só o pedido): corpo do `PUT /aparencia` até
+64 KB; CSS livre até 16 384 caracteres **e** 65 535 bytes depois do corte (o
+`TEXT` de `settings`); mural até 4 000 caracteres antes do filtro e 65 535
+bytes depois; imagem até 2 MB; arquivo de tema até 256 KB; nome do tema 80,
+descrição 255; no máximo 200 temas listados (a tabela não tem teto no PHP).
+
+### 3.2 Rotas da web — `{BASE_PATH}/...`
+
+| Rota                                 | Tela                                                                                        | Quem         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- | ------------ |
+| `/`                                  | Início com as opções da marca e o cartão do Moodle (AP26–AP31)                              | com sessão   |
+| `/entrar`                            | entrada com logo, mensagem, rodapé, layout e fundo (AP25)                                   | sem sessão   |
+| `/admin/aparencia`                   | a tela inteira (AP32–AP47, AP50–AP53, AP56–AP61) com a pré-visualização                     | admin global |
+| `/admin/aparencia/amostra`           | a página de amostra (AP38), aberta no `<iframe>` da tela e na prévia de tema; fora do shell | admin global |
+| `/admin/aparencia/temas/:id/amostra` | a amostra com os valores de um tema (AP54), em outra aba                                    | admin global |
+| `/admin/aparencia/galeria`           | a galeria (AP62)                                                                            | admin global |
+
+O menu da Administração (`web/src/menus.ts`) ganha "Aparência"
+(`bi-palette`, chave `appearance`) na seção "Administração", só para o admin
+global, na posição do PHP (a galeria marca o mesmo item). O componente de
+pré-visualização (iframe + espera + coleta dos campos, o `PortalPreview`)
+é genérico: a etapa 3 (E-mail › Layout) e a 6 (Aniversariantes) o usam.
+
+### 3.3 O módulo TS único (Tokens) e os serviços
+
+`packages/shared/src/aparencia/tokens.ts`, funções puras usadas pela API
+(marca, casca, papel, cartaz, etiqueta) e pela tela (selo de contraste,
+pré-visualização, galeria). Nomes:
+
+| Função                                                                                              | PHP                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `ehCor`, `cor`, `inteiro`, `escolha`, `marcador`, `textoSimples`                                    | `Tokens::isColor`, `color`, `int`, `choice`, `flag`, `text`                                                                         |
+| `rgb`, `trinca`, `sombrear`, `misturar`, `luminancia`, `razaoDeContraste`, `corDeTexto`, `ehEscura` | `Tokens::rgb` … `isDark`                                                                                                            |
+| `clarearAteContraste`                                                                               | `Branding::lightenFor` (AP8)                                                                                                        |
+| `relatorioDeContraste`                                                                              | `Tokens::contrastReport` e `contrast.js` (AP9)                                                                                      |
+| `resolverToken(escopo, chave, próprio, ler)`                                                        | `Tokens::resolve` (`ler` = leitor de `settings` injetado)                                                                           |
+| `tokenDaMarca(chave, valores)`                                                                      | `Tokens::brand`                                                                                                                     |
+| `paletaDeImpressao(valores, override, ler)`                                                         | `Tokens::printPalette`                                                                                                              |
+| `paleta(valores, escuro)` e `cssDaMarca(valores, fundoUrl)`                                         | `Branding::palette` e `cssVariables` (AP13, AP14)                                                                                   |
+| `fundoDoTopo`, `textoDoTopo`, `topoEscuro`, `corSolidaDoTopo`                                       | `Branding::topbar*` (AP15)                                                                                                          |
+| `normalizarCampo`, `normalizarTudo`                                                                 | `Branding::normalizeField`, `normalizeAll` (AP40, AP42), sem os dois campos de HTML/CSS, que a API filtra com `packages/documentos` |
+
+Serviços da API (`apps/api/src/nucleo/aparencia/`): `marca.ts` (leitura de
+`settings` com e sem unidade — substitui o `nucleo/marca.ts`), `gravacao.ts`
+(salvar, restaurar, importar, auditoria com de/para), `imagens.ts` (envio
+pelo serviço de arquivos do núcleo com o perfil `branding`, MIME real,
+limpeza do SVG, nome `<campo>_<12 hex>.<ext>`), `svg.ts` (XA3), `temas.ts`
+(semear, salvar, aplicar com retorno e poda numa transação, excluir),
+`unidades.ts`, `folhas.ts` (`marca.css`, `marca-sessao.css`,
+`css-livre.css`, com a versão), e as rotas em `apps/api/src/rotas/aparencia.ts`.
+
+### 3.4 Comandos das tarefas
+
+Nenhum: a área não tem rotina no cron do PHP.
+
+### 3.5 Configuração nova (`config.ts`, `.env.example`, sem segredo)
+
+| Variável      | Padrão      | Para quê                                                                                                                                                                                                           |
+| ------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `UPLOADS_URL` | `/uploads`  | onde o Nginx serve `uploads/` (logos, fundo, layouts, intranet), relativo à origem do app ou absoluto; substitui o `LEGACY_URL` nas imagens e na CSP (XA4). Enquanto o `LEGACY_URL` existir, ele vale como reserva |
+| `UPLOADS_DIR` | (já existe) | a pasta física; as imagens da marca vão para `<UPLOADS_DIR>/branding`                                                                                                                                              |
+
+### 3.6 Onde mora o código e o CSS que falta
+
+- Contratos: `packages/shared/src/aparencia/` (§8); o módulo único:
+  `packages/shared/src/aparencia/tokens.ts` (construção).
+- API: `apps/api/src/nucleo/aparencia/`, `apps/api/src/rotas/aparencia.ts`,
+  `contextos/estatico.ts` (as folhas).
+- Web: `apps/web/src/paginas/admin/aparencia/` (tela, cartões, temas,
+  unidade, galeria, amostra), `apps/web/src/componentes/PreVisualizacao.tsx`,
+  `componentes/SeloDeContraste.tsx`, `apps/web/src/tema.ts` (alternador,
+  menu recolhível, `PortalTheme`), `apps/web/public/tema-inicial.js`,
+  `apps/web/public/fontes/` (copiadas das dependências no build, XA1).
+- CSS que falta no `portal.css` (de `A/app.css`): as cores de estado e os
+  componentes do Bootstrap reapontados (458-710), os modos do menu
+  (250-308), a entrada em duas colunas e o rodapé (339-391), os formatos da
+  página inicial e o mural (426-456), a impressão sempre clara (710-735) e
+  as superfícies no escuro (705-709).
+
+### 3.7 CSP, fontes e imagens
+
+- `img-src`: troca `LEGACY_URL` por `UPLOADS_URL` (as pastas `layouts` e
+  `intranet` continuam) e acrescenta `uploads/branding/` (logo, logo claro,
+  favicon, fundo). Depois da virada a CSP **não lista o endereço do PHP**:
+  as imagens saem do Nginx do próprio domínio pelo `UPLOADS_URL`. Pronto e
+  testado nesta etapa (o `implantacao.test.ts` confere a CSP montada com
+  `UPLOADS_URL`), aplicado no `webapp.env` da virada (etapa 11).
+- `font-src 'self'` já basta: as fontes saem de `{BASE}/fontes/`.
+- `style-src 'self'`: as folhas da marca e do CSS livre são arquivos do
+  próprio app; a prévia aplica o CSS do formulário por folha construída
+  (XA6).
+- Nginx (etapa Publicar desta frente, aplicado na 11): em
+  `location ^~ /uploads/branding/`, os SVG saem com
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`
+  (repetindo os demais `add_header`, que o Nginx não herda), para que um SVG
+  gravado pelo PHP antes da virada (PDA1) não rode script se for aberto
+  direto.
+
+### 3.8 Privilégios do banco planejados (para a etapa 11)
+
+| Tabela / visão                  | Privilégio                                                                                                                                                      | Por quê                                                 |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `settings`                      | `SELECT` (já existe)                                                                                                                                            | leitura da marca                                        |
+| `unificar_webapp_configuracoes` | a visão passa a enxergar também `brand.%` e `org_name` (o `INSERT … ON DUPLICATE KEY UPDATE` de sempre)                                                         | gravar a marca, a unidade, `brand.theme_id`, `org_name` |
+| `brand_themes`                  | `SELECT(id,name,description,values_json,is_snapshot,applied_at)`, `INSERT(name,description,values_json,is_snapshot,created_by)`, `UPDATE(applied_at)`, `DELETE` | lista, salvar, retorno, aplicar, poda e excluir         |
+| `doc_hospitals`                 | `SELECT(id,name,is_active,deleted_at)` (hoje só `is_active,deleted_at`)                                                                                         | lista das unidades no cartão                            |
+| `audit_log`                     | `INSERT` (já existe)                                                                                                                                            | auditoria                                               |
+
+Até lá, `brand_themes` entra em `webapp-privilegios.txt` com `-` (o
+`usuario-do-banco.test.ts` exige toda tabela do schema listada).
+
+### 3.9 Endereços antigos (tradutor)
+
+Acrescentados ao mapa do núcleo (`nucleo/tradutor.ts`, `mapaDoNucleo`):
+
+| Endereço antigo                              | Destino no app                                                                                                                     | Exato |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `?m=auth&a=portal`                           | `{BASE}/`                                                                                                                          | sim   |
+| `?m=admin&a=appearance`                      | `{BASE}/admin/aparencia`                                                                                                           | sim   |
+| `?m=admin&a=surfaces`                        | `{BASE}/admin/aparencia/galeria`                                                                                                   | sim   |
+| `?m=admin&a=theme_preview&id=<n>`            | `{BASE}/admin/aparencia/temas/<n>/amostra` (id inválido → sem destino)                                                             | sim   |
+| `?m=admin&a=appearance_export`               | `{BASE}/admin/aparencia` (o download é um gesto)                                                                                   | não   |
+| `?m=auth&a=brand_css…`, `?m=auth&a=manifest` | sem destino de tela; a rota pública da etapa 11 responde pelo recurso novo (`{BASE}/css-livre.css`, `{BASE}/manifest.webmanifest`) | —     |
+
+---
+
+## 4. Decisões do dono que tocam esta etapa
+
+Padrões tomados por esta etapa, cada um num ponto só do código e marcado
+como **padrão a confirmar pelo dono** (fácil de trocar: o lugar da troca
+está em cada item):
+
+1. **Fontes empacotadas, nunca Google Fonts nem outro CDN** (XA1) —
+   _padrão a confirmar pelo dono_. O PHP
+   entregava o IP e o horário de cada pessoa ao Google em toda página com
+   uma das cinco fontes da web: divergência de LGPD. As fontes vêm das
+   dependências `@fontsource/*` (§11), copiadas para `{BASE}/fontes/` no
+   build; a folha da marca declara só a fonte escolhida. Trocar: a lista
+   `FONTES_EMPACOTADAS` em `aparencia/catalogos.ts`.
+2. **CSS livre do administrador servido como arquivo, sob a CSP, filtrado
+   pelo `sanitizarCss.ts`** (XA2), ao gravar e ao servir, como o PHP —
+   _padrão a confirmar pelo dono_. Trocar: a rota da folha da marca (§3.1).
+3. **Upload de SVG só depois de limpo por lista de permissões** (XA3) —
+   _padrão a confirmar pelo dono_:
+   elementos e atributos de desenho conhecidos, nenhum script, nenhum
+   evento, nenhuma referência externa, nenhum DOCTYPE, entidade, prefixo de
+   espaço de nomes ou instrução de processamento; o arquivo gravado é
+   **reescrito** a partir do que foi lido (nunca o original). O que não
+   passar é recusado com a mensagem do PHP. Se a revisão achar um furo que
+   não dê para fechar, o padrão vira **recusar SVG** (uma constante,
+   `SVG_ACEITO` em `aparencia/catalogos.ts`) e o dono decide.
+4. **A CSP do Node deixa de listar o endereço do PHP para imagens depois da
+   virada** (XA4, §3.7) — _padrão a confirmar pelo dono_: `UPLOADS_URL` no
+   lugar do `LEGACY_URL`, pronto e documentado; até a virada, vazio = o
+   endereço do PHP, como hoje. Trocar: a variável no `webapp.env`.
+
+Duas questões de regra de negócio ficam para o dono, com o comportamento do
+PHP mantido: a sobreposição por unidade só alcança a unidade padrão (PDA9) e
+o logo por unidade não tem tela (PDA8).
+
+---
+
+## 5. Divergências deliberadas
+
+| #    | PHP                                                                                                                 | App                                                                                                                                                                                                                                                               | Por quê                                                                               | Teste que prova                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| XA1  | Fonte da web pelo Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`)                                        | Fontes empacotadas em `{BASE}/fontes/`, `@font-face` só da escolhida, mesmos pesos (padrão a confirmar)                                                                                                                                                           | LGPD: o PHP entregava o IP dos usuários a terceiro                                    | e2e: nenhum pedido fora do domínio com cada fonte; a fonte carrega    |
+| XA2  | CSS livre em `index.php?m=auth&a=brand_css`, relativo à raiz                                                        | `{BASE}/css-livre.css`, mesmo filtro e mesma regra de cache; `url(uploads/…)` reescrito para `url(<UPLOADS_URL>/…)` ao servir; imagens só das pastas da CSP                                                                                                       | Técnica: o arquivo sai de outro caminho; a CSP não tem `'self'` em `img-src`          | integração: cabeçalhos, versão, reescrita; e2e: a regra aplica        |
+| XA3  | SVG limpo por expressões regulares (contornável, PDA1)                                                              | Lista de permissões sobre um leitor XML próprio, arquivo reescrito; recusa o resto (padrão a confirmar)                                                                                                                                                           | Segurança: XSS armazenado ao abrir o SVG                                              | unidade: corpus de ataques (prefixo, entidade, CDATA, `use`, `style`) |
+| XA4  | CSP do PHP inexistente; a do Node lista o `LEGACY_URL`                                                              | `img-src` com `UPLOADS_URL` (`layouts`, `intranet`, `branding`), sem o endereço do PHP depois da virada                                                                                                                                                           | Segurança e virada: sem PHP, nada aponta para ele                                     | `implantacao.test.ts`: a CSP montada                                  |
+| XA5  | Variáveis num `<style>` no `<head>` e o trecho de tema embutido                                                     | Folhas `{BASE}/marca.css` (portal) e `marca-sessao.css` (com a unidade) e `{BASE}/tema-inicial.js`; nada inline, nada por `style.setProperty` no `<html>`                                                                                                         | CSP sem `'unsafe-inline'`; o valor inline venceria a regra do tema escuro             | diferencial do texto (AP14); e2e: primeira pintura escura sem piscar  |
+| XA6  | Prévia renderizada pelo servidor (POST com CSRF)                                                                    | Calculada na tela com o mesmo módulo (`paleta`, `cssDaMarca`, `normalizarTudo`) e o CSS livre filtrado pelo `sanitizarCss`, aplicados por folha construída (`adoptedStyleSheets`); gráfico pelo componente de gráficos do app ou barras em SVG com a mesma paleta | Técnica: CSP sem estilo inline; sem ida ao servidor a cada tecla; sem Chart.js de CDN | diferencial do módulo × PHP; e2e: a amostra muda ao digitar           |
+| XA7  | `branding.save/reset/import/preset` auditados sem módulo (PDA5)                                                     | Módulo `admin`, como as outras ações da tela                                                                                                                                                                                                                      | Defeito puro: a auditoria filtrada por módulo não mostra                              | integração: `audit_log.module`                                        |
+| XA8  | Mudança grande de CSS ou mural perde a auditoria em silêncio (PDA4)                                                 | O de/para dos campos longos (`custom_css`, `home_message`) é cortado com a marca "…(cortado)" para o JSON caber no `TEXT`; a lista de alterados vai inteira                                                                                                       | Defeito puro: perda silenciosa                                                        | integração: CSS de 48 KB de/para                                      |
+| XA9  | A tela e as gravações leem a marca com a unidade da sessão; salvar copia a unidade sobre o portal (PDA2)            | A tela, salvar, exportar e os temas leem o **portal** (unidade 0); a unidade só aparece no shell e no seu cartão                                                                                                                                                  | Defeito puro: perda de dado da identidade do portal                                   | integração: duas unidades, sobreposição na padrão                     |
+| XA10 | Prévia de tema inexistente → 500 (PDA3)                                                                             | 404 "Tema não encontrado."                                                                                                                                                                                                                                        | Defeito puro                                                                          | integração                                                            |
+| XA11 | `theme_preview` é uma página do servidor                                                                            | `GET /aparencia/temas/:id/valores` + a amostra da web                                                                                                                                                                                                             | Técnica (XA6)                                                                         | e2e: prévia do tema em outra aba                                      |
+| XA12 | Unidade inexistente aceita (grava chaves órfãs, PDA7)                                                               | 404 "Unidade inválida." para unidade que não está ativa                                                                                                                                                                                                           | Defeito puro                                                                          | integração                                                            |
+| XA13 | Mural filtrado só ao gravar                                                                                         | Filtrado ao gravar e de novo ao ler (`sanitizarHtml`), como o CSS                                                                                                                                                                                                 | Segurança: defesa contra HTML gravado por outro caminho                               | integração: HTML com script gravado direto no banco                   |
+| XA14 | Sem teto no corpo; `TEXT` de `settings` como limite implícito                                                       | Tetos de §3.1                                                                                                                                                                                                                                                     | Regra dos portes: teto explícito                                                      | integração                                                            |
+| XA15 | `op=preset` (sem gesto na tela) e `Themes::rename` (sem rota)                                                       | Não portados                                                                                                                                                                                                                                                      | Sem gesto, sem superfície                                                             | —                                                                     |
+| XA16 | Teste visual em `scripts/test_visual.mjs`, cena escura sem efeito com o alternador desligado (PDA10)                | e2e do app com referências novas; a cena escura liga o modo `escuro` no banco do teste                                                                                                                                                                            | Técnica e defeito do teste                                                            | o próprio e2e                                                         |
+| XA17 | Manifesto sem ícone quando não há favicon nem logo                                                                  | Favicon ou logo enviado, senão os ícones do app (192, 512, maskable); `start_url`/`scope` = `{BASE}/`                                                                                                                                                             | Técnica: o PWA precisa de ícone para instalar                                         | integração                                                            |
+| XA18 | A amostra mostra o nome curto e as imagens salvos, e decide o `data-bs-theme` do topo por uma regra própria (PDA11) | A amostra usa o nome do formulário e a mesma `topoEscuro` do shell                                                                                                                                                                                                | Defeito puro                                                                          | unidade da amostra                                                    |
+| XA19 | O texto "O logotipo por unidade é enviado pela tela de cada unidade." (tela inexistente, PDA8)                      | A frase sai; as 7 chaves continuam lidas                                                                                                                                                                                                                          | Defeito puro (texto falso)                                                            | e2e do cartão                                                         |
+
+---
+
+## 6. Defeitos do PHP achados
+
+| #     | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Reprodução                                                                                                                                                                                                                                                                                                                                    | Destino                                                                                                                                                  |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PDA1  | **XSS armazenado por SVG** (`N/Branding.php:1081-1092`): a limpeza por expressões regulares não reconhece elemento com prefixo de espaço de nomes (`<s:script>` com `xmlns:s` = SVG) nem entidade de DTD que expande para `<script>`; o arquivo vai para `uploads/branding/*.svg`, que o Nginx serve como `image/svg+xml` sem CSP. Aberto direto (nova aba, link), o script roda na origem do portal, com a sessão de quem abriu. Exige o admin global para enviar | `sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"><s:script>document.title="XSS"</s:script></svg>')` devolve o texto intacto; servido e aberto no Chromium, o título vira "XSS". O mesmo com `<!DOCTYPE svg [<!ENTITY e "&#60;script …&#62;…">]><svg>&e;</svg>`. Em `<img>` (topo, favicon) não roda | **Segurança no PHP em produção: para o dono** (topo do relatório). No app: XA3 e o cabeçalho do Nginx (§3.7). Não corrigido no PHP                       |
+| PDA2  | **Salvar a Aparência copia a unidade padrão sobre o portal** (`CA:205, 127`; `N/Branding.php:246-269, 861-866`): com mais de uma unidade ativa e sobreposição na unidade padrão, a tela mostra o nome e as cores da unidade como se fossem do portal, e "Salvar" grava esses valores em `brand.*`; o de/para da auditoria compara `all()` com `all()` e registra "sem alterações". Exportar e salvar tema (inclusive o retorno automático) também levam a unidade  | duas unidades ativas, `brand.name` "Portal Fictício", `brand.unit.1.name` "Unidade Norte", `brand.unit.1.primary` "#9d174d", sessão com `hospital_id` 1: `Branding::all()` mostra "Unidade Norte"/#9d174d e `Branding::save(...)` com esses valores deixa `brand.name` = "Unidade Norte" e `brand.primary` = "#9d174d"                        | Perda de dado de configuração (não clínica), só em instalação com várias unidades e sobreposição: **para o dono decidir se corrige no PHP**. No app: XA9 |
+| PDA3  | **Prévia de tema inexistente dá erro interno** (`CA:1051`): `Layout::renderError` sem `use Core\Layout` no arquivo; o autoloader só carrega `Core\*`, e a classe global `Layout` não existe                                                                                                                                                                                                                                                                        | `GET index.php?m=admin&a=theme_preview&id=999` como admin global → 500 "Erro interno"                                                                                                                                                                                                                                                         | XA10                                                                                                                                                     |
+| PDA4  | **Auditoria perdida em mudança grande de CSS** (`CA:135-137`; `N/Audit.php:18-34`): o de/para do `branding.save` leva o CSS antigo e o novo inteiros; com acentos ou símbolos o JSON passa dos 65 535 bytes do `audit_log.details` (`TEXT`), o `INSERT` falha no modo estrito e o `catch` só manda para o `error_log`                                                                                                                                              | salvar um CSS de 16 000 "€" e depois outro de 16 000 "™" (48 KB cada): as duas gravações acontecem e nenhuma linha `branding.save` nova aparece                                                                                                                                                                                               | XA8                                                                                                                                                      |
+| PDA5  | **`branding.*` auditado sem módulo** (`CA:85, 95, 135, 197`): em `m=admin` não há `MODULE_SLUG`, e essas chamadas não passam o módulo (as de tema e unidade passam `admin`)                                                                                                                                                                                                                                                                                        | salvar a Aparência → `audit_log.module` `NULL`                                                                                                                                                                                                                                                                                                | XA7                                                                                                                                                      |
+| PDA6  | **Aviso errado para CSS só de espaços** (`CA:139-151`): enviado " " (não vazio) e gravado vazio → "o CSS foi recusado inteiro pelo filtro de segurança (…)"                                                                                                                                                                                                                                                                                                        | leitura do código                                                                                                                                                                                                                                                                                                                             | No app, o aviso considera o enviado aparado                                                                                                              |
+| PDA7  | **Unidade inexistente aceita** (`CA:1071-1077`): qualquer inteiro positivo grava `brand.unit.<n>.*`                                                                                                                                                                                                                                                                                                                                                                | `POST appearance_unit_save` com `unidade=999` → `brand.unit.999.name` gravado, auditoria `appearance.unit_save` 999                                                                                                                                                                                                                           | XA12                                                                                                                                                     |
+| PDA8  | **Texto promete uma tela que não existe** (`CA:443-446`): "O logotipo por unidade é enviado pela tela de cada unidade." — nenhuma tela grava `brand.unit.<n>.logo`, `logo_light`, `favicon` ou `short_name`, que o `Branding` lê                                                                                                                                                                                                                                   | busca por `saveUnit`/`brand.unit` no repositório: só o cartão da Aparência (nome, primária, destaque)                                                                                                                                                                                                                                         | XA19; oferecer o logo por unidade é regra de negócio: **para o dono**                                                                                    |
+| PDA9  | **A identidade por unidade só alcança a unidade padrão** (`N/Auth.php:329`): a sessão sempre recebe `default_hospital_id`; nada troca a unidade da sessão, então as outras unidades configuradas nunca aparecem para ninguém                                                                                                                                                                                                                                       | busca por `$_SESSION['hospital_id'] =`: só o login                                                                                                                                                                                                                                                                                            | Regra de negócio: **comportamento do PHP mantido, para o dono**                                                                                          |
+| PDA10 | **A cena escura do teste visual não escurece** (`scripts/test_visual.mjs:176`): o atributo `data-portal-theme="escuro"` só tem regra com o alternador ligado ou modo `auto` (AP14); num banco com os padrões, a "referência escura" é a clara                                                                                                                                                                                                                      | leitura do código e de AP14                                                                                                                                                                                                                                                                                                                   | XA16                                                                                                                                                     |
+| PDA11 | **A amostra não mostra o que vai ser salvo** (`V/appearance_preview.php:50-52`): o nome curto e as imagens são os salvos (não os do formulário), e o `data-bs-theme` do topo ignora `topbar_style` `light`/`dark` (decide pela primária ou pelo fundo escuro), diferente do topo real (AP15)                                                                                                                                                                       | leitura do código                                                                                                                                                                                                                                                                                                                             | XA18                                                                                                                                                     |
+
+Observações sem defeito observável: o `Tokens::lightenFor` não é chamado
+(AP8); o comentário de `A/app.css:339-341` fala em 768 px e a regra é
+991,98 px; o `schema.sql` cria `brand_themes` **sem** a chave estrangeira
+`fk_brand_theme_user` que a migração 014 cria (instalação nova × instalação
+migrada; §9).
+
+---
+
+## 7. Testes
+
+Regras dos portes anteriores: começar pelo diferencial contra o PHP;
+comparar o mesmo gesto; ler só as colunas que a tela mostra; todo teto com
+teste. Nenhum teste novo de interoperação "PHP vivo atendendo junto".
+
+### 7.1 Diferenciais contra o PHP (`apps/api/test/diferencial/aparencia-*.test.ts`)
+
+| Alvo                                                                         | Como                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Catálogos** (AP1, AP4, AP5, AP56) — já existe                              | `aparencia-catalogos.test.ts`: o caso `catalogosMarca` do harness (`DEFAULTS`, `FONTS`, `DENSITIES`, `SHADOWS`, listas, `POR_UNIDADE`, `presets()`, `UPLOAD_DIR`) × o gabarito congelado `packages/shared/test/gabaritos/aparencia-catalogos.php84.json`, que o `packages/shared/test/aparencia.test.ts` confere contra `Aparencia.*` sem PHP                                                         |
+| **Paleta clara e escura** (AP13)                                             | estende o `menu-e-marca`: os 11 casos de hoje mais `dark_primary` vazio e escolhido, fundos escuros e claros no escuro, estados claros (âmbar) sobre grafite, topo `light` no escuro, e 300 conjuntos sorteados (semente fixa) com cores válidas, inválidas, curtas e maiúsculas; `paleta(v, false)` e `paleta(v, true)` × `Branding::palette` por Reflection (o harness ganha o caso `paletaEscura`) |
+| **Bloco de variáveis** (AP14)                                                | `cssDaMarca` × `Branding::cssVariables($override)` para os três modos × alternador ligado/desligado, texto byte a byte (sem o fundo; o fundo à parte, XA2)                                                                                                                                                                                                                                            |
+| **Tokens** (AP6, AP7, AP9–AP11)                                              | `color`, `int`, `choice`, `flag`, `text`, `shade`, `mix`, `contrastColor`, `contrastReport` sobre corpus e 500 sorteios; `resolve` para os quatro escopos com `print.*` gravado ou não; `printPalette` com e sem `override`                                                                                                                                                                           |
+| **Normalização** (AP40, AP42)                                                | `normalizarCampo`/`normalizarTudo` × `normalizeField`/`normalizeAll` campo a campo (cores, listas, faixas, textos com acento no limite, `0`, `abc`, vazio), com o HTML e o CSS pelos portes já conferidos                                                                                                                                                                                             |
+| **Gravação pelo mesmo gesto** (AP39, AP43–AP44, AP52–AP53, AP57, AP59, AP61) | o mesmo formulário enviado ao PHP vivo (`ServidorPhp`, sessão de admin) e à rota do Node, cada um num banco copiado do mesmo estado: as mesmas linhas em `settings`, `brand_themes` (menos `id`, datas e o nome com data) e `audit_log` (`action`, `entity`, `entity_id`, `details`; o `module` com XA7); o mesmo flash                                                                               |
+| **Exportar** (AP58)                                                          | o arquivo dos dois lados, com `_gerado_em` à parte                                                                                                                                                                                                                                                                                                                                                    |
+| **Manifesto** (AP18)                                                         | os campos comuns (sem `start_url`, `scope` e ícones, XA17)                                                                                                                                                                                                                                                                                                                                            |
+| **Portal inicial** (AP26–AP30)                                               | o HTML do PHP (`index.php` com a sessão) × a tela do app, por extração dos mesmos elementos (saudação, mural, classes das colunas, cartões, Moodle) para cada formato e combinação das chaves                                                                                                                                                                                                         |
+
+### 7.2 O módulo único (`packages/shared/test/aparencia-tokens.test.ts`)
+
+A paridade de `scripts/test_contraste.php` muda de casa: os mesmos 18 pares
+e os mesmos 200 sorteios (gerados pelo mesmo `mt_rand` com a semente
+20260915, congelados num gabarito JSON tirado do PHP:
+`diferencial/gabaritos/contraste.php84.json`, com o gerador ao lado), agora
+contra o módulo único — que é, ele mesmo, o que a tela usa. O teste roda sem
+PHP (o gabarito) e o diferencial do §7.1 o regera enquanto o PHP existir.
+
+### 7.3 Integração (API)
+
+`apps/api/test/integracao/aparencia.test.ts`: permissões (admin global; o
+admin de módulo e o usuário comum recebem 403; sem sessão, 401); cada
+mensagem de AP39, AP43, AP51–AP53, AP59, AP61; tetos de §3.1; o SVG (XA3)
+com o corpus de ataques e um SVG legítimo de cada ferramenta comum
+(Inkscape, Illustrator exportado, Figma); MIME real (PNG renomeado para
+`.svg`, SVG com `image/png` no envio); a troca de imagem apaga a anterior e
+só dentro de `uploads/branding` (pasta temporária do teste); folhas
+`marca.css`, `marca-sessao.css` (com e sem unidade) e `css-livre.css`
+(cabeçalhos, versão, reescrita de `uploads/`); a poda dos retornos em
+aplicações concorrentes (duas aplicações ao mesmo tempo deixam no máximo 5
+retornos e um `theme_id` coerente); LGPD (nenhum nome de pessoa no log da
+API nesta área).
+
+### 7.4 E2E (Playwright, build de produção, `--workers=2`)
+
+- `aparencia.spec.ts`: o fluxo inteiro pela tela — mudar cores e ver a
+  amostra mudar, salvar e ver o shell mudar sem recarregar, tema escuro
+  (sempre, automático com `prefers-color-scheme` emulado, alternador no menu
+  do usuário com a escolha guardada), menu recolhível e só ícones, enviar e
+  remover logo/favicon/fundo, entrada lado a lado, mural e saudação no
+  Início, os três formatos, salvar/aplicar/desfazer/excluir tema, exportar e
+  importar, unidade (com duas unidades), celular e teclado, e nenhum pedido
+  fora do domínio (fontes incluídas, XA1) nem violação de CSP no console.
+- `aparencia-visual.spec.ts`: o teste visual muda de casa (XA16) — a galeria
+  no claro e no escuro (modo `escuro` no banco do teste) e a tela de
+  Aparência, 1400×1000, `deviceScaleFactor` 1, animações paradas, comparação
+  por `toHaveScreenshot` com a tolerância equivalente (0,3% dos pixels,
+  limiar por canal); **referências novas tiradas do app** em
+  `apps/web/e2e/aparencia-visual.spec.ts-snapshots/` (as de
+  `scripts/visual-ref/` ficam até a limpeza, como gabarito do PHP).
+
+---
+
+## 8. Contratos Zod
+
+`packages/shared/src/aparencia/`, exportados pelo `index.ts` do
+`@unificar/shared` como o namespace `Aparencia` (`import { Aparencia } from
+'@unificar/shared'`), pelo mesmo motivo de `Documentos` e `Nucleo` (nomes
+como `Marca` já existem).
+
+| Arquivo        | Conteúdo                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `catalogos.ts` | `CHAVES_MARCA` (as 44, na ordem de AP1), `PADROES_MARCA`, `CAMPOS_IMAGEM`, `CHAVES_POR_UNIDADE`, `FONTES`, `FONTES_EMPACOTADAS` (§4), `DENSIDADES`, `SOMBRAS`, `MODOS_MENU`, `MODOS_TEMA`, `FORMATOS_INICIO`, `COLUNAS_INICIO`, `TONS_MURAL`, `CLASSES_TOM`, `LAYOUTS_ENTRADA`, `ESTADOS`, `ESTILOS_TOPO`, `TEMAS_PRONTOS`, `LIMITES`, `SVG_ACEITO`, `CLASSES_ESTAVEIS`, `CHAVES_LOCAL`                                                                                 |
+| `contratos.ts` | `Cor`, `CorOuVazio`, `ValoresMarca`, `GravarAparencia`, `RestaurarAparencia`, `TelaAparencia`, `AvisoDeContraste`, `ResultadoGravacao`, `CampoImagem`, `ResultadoImagem`, `TemaNaLista`, `ListaTemas`, `NovoTema`, `TemaCriado`, `TemaAplicado`, `ValoresTema`, `UnidadeNaLista`, `ListaUnidades`, `GravarUnidade`, `CorNaGaleria`, `Galeria`, `RelatorioContraste`, `TemaExportado`, `ParamIdTema`, `ParamIdUnidade`, `MarcaDaTela`, `InicioDaMarca`, `EntradaDaMarca` |
+| `mensagens.ts` | `MENSAGENS_APARENCIA`: os textos exatos de §2 que chegam à tela, e os novos das divergências                                                                                                                                                                                                                                                                                                                                                                            |
+| `index.ts`     | reexporta                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+
+O módulo único (`tokens.ts`, §3.3) é da construção: esta etapa fixa a
+assinatura e os testes de §7.2. Testes desta etapa:
+`packages/shared/test/aparencia.test.ts` (padrões, catálogos, faixas,
+recusas dos contratos, as 44 chaves na ordem do PHP — a tabela do teste foi
+conferida contra `Branding::DEFAULTS` no PHP 8.4).
+
+---
+
+## 9. Schema Drizzle
+
+`packages/db/src/schema/aparencia.ts`, escrito à mão a partir do
+`information_schema` de um banco recém-criado (`scripts/banco-local.php
+unificar_apa4_espec --recriar`, que aplica `sql/schema.sql` e os módulos):
+
+| Tabela          | Situação     | Lida/gravada por                                               |
+| --------------- | ------------ | -------------------------------------------------------------- |
+| `brand_themes`  | **nova**     | lista, salvar, retorno, aplicar, poda, excluir, prévia de tema |
+| `settings`      | já declarada | toda a marca, a unidade, `brand.theme_id`, `org_name`          |
+| `doc_hospitals` | já declarada | contagem de unidades ativas e a lista do cartão                |
+| `audit_log`     | já declarada | auditoria                                                      |
+| `modules`       | já declarada | (o Início usa o `/me`, sem leitura nova)                       |
+
+`brand_themes`: `id` INT UNSIGNED auto, `name` VARCHAR(80) NOT NULL (único
+`uk_brand_theme_nome`), `description` VARCHAR(255) NULL, `values_json`
+MEDIUMTEXT NOT NULL, `is_snapshot` TINYINT(1) NOT NULL padrão 0 (índice
+`idx_brand_theme_snap (is_snapshot, id)`), `created_by` INT UNSIGNED NULL,
+`created_at` DATETIME NOT NULL padrão `CURRENT_TIMESTAMP`, `applied_at`
+DATETIME NULL. A chave estrangeira `fk_brand_theme_user` (`created_by` →
+`users.id`, `ON DELETE SET NULL`) existe só nos bancos que rodaram a
+migração 014, não nos criados pelo `schema.sql` (§6): o schema Drizzle não
+a declara, e o `schema-confere` confere colunas, padrões e índices.
+
+---
+
+## 10. Colunas lidas e gravadas
+
+Para o levantamento único de privilégios (plano, §5 e etapa 11):
+
+| Tabela          | Lê                                                                                   | Grava                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `settings`      | `setting_key`, `setting_value` (chaves `brand.%`, `org_name`, `default_hospital_id`) | `setting_key`, `setting_value` (`brand.%`, `org_name`), pela visão de configurações               |
+| `brand_themes`  | `id`, `name`, `description`, `values_json`, `is_snapshot`, `applied_at`              | `INSERT(name, description, values_json, is_snapshot, created_by)`, `UPDATE(applied_at)`, `DELETE` |
+| `doc_hospitals` | `id`, `name`, `is_active`, `deleted_at`                                              | —                                                                                                 |
+| `audit_log`     | —                                                                                    | `INSERT` (`user_id`, `module`, `action`, `entity`, `entity_id`, `details`, `ip_address`)          |
+
+`users` não é lido (o autor do tema não aparece na tela, AP66).
+
+---
+
+## 11. Dependências
+
+| Pacote                    | Versão        | Onde       | Licença          | Publicada  | Por quê                        |
+| ------------------------- | ------------- | ---------- | ---------------- | ---------- | ------------------------------ |
+| `@fontsource/inter`       | 5.3.1 (exata) | `apps/web` | OFL-1.1 (fontes) | 06/12/2026 | XA1: Inter 400, 500, 600, 700  |
+| `@fontsource/roboto`      | 5.3.1 (exata) | `apps/web` | OFL-1.1          | 06/12/2026 | XA1: Roboto 400, 500, 700      |
+| `@fontsource/open-sans`   | 5.3.1 (exata) | `apps/web` | OFL-1.1          | 06/12/2026 | XA1: Open Sans 400, 600, 700   |
+| `@fontsource/lato`        | 5.3.1 (exata) | `apps/web` | OFL-1.1          | 06/12/2026 | XA1: Lato 400, 700             |
+| `@fontsource/nunito-sans` | 5.3.1 (exata) | `apps/web` | OFL-1.1          | 06/12/2026 | XA1: Nunito Sans 400, 600, 700 |
+
+Nenhuma tem dependência. A OFL permite empacotar e redistribuir as fontes
+com o software. O `@fontsource/inter` 5.3.2 saiu em 12/12/2026 (menos de
+duas semanas): fica a 5.3.1. Só os subconjuntos `latin` e `latin-ext` em
+`woff2` são copiados para `{BASE}/fontes/`. **Instaladas na construção
+(etapa Telas)**, não nesta: só a tela usa, e o lockfile fica sem mudança
+nesta etapa para não disputar o merge com as outras frentes.
+
+Sem dependência nova para o resto, de propósito: o leitor de SVG é próprio
+(um tokenizador XML restrito que recusa tudo o que não conhece — DOCTYPE,
+entidade, CDATA, instrução de processamento, prefixo — e reescreve o
+arquivo a partir da árvore lida; uma biblioteca de XML genérica aceitaria
+exatamente o que a lista de permissões precisa recusar); o MIME real
+continua no `wasmagic`; a conta de cor é o módulo único; o gráfico da
+amostra usa o componente de gráficos que a etapa 2 empacotar (ou SVG).
+
+---
+
+## 12. Pendências e encaixes
+
+- **Decisões do dono** (§4 e §6): fontes empacotadas, CSS como arquivo, SVG
+  por lista de permissões, CSP sem o PHP; PDA1 (XSS por SVG no PHP em
+  produção: corrigir no PHP agora ou só tirar os SVG de `uploads/branding`),
+  PDA2 (perda de dado com várias unidades), PDA8 e PDA9 (identidade por
+  unidade).
+- **Etapa 3**: o aviso de migração pendente; a tela E-mail › Layout com o
+  módulo único e o componente de pré-visualização.
+- **Etapas 6, 7 e 8**: cartaz, comunicados, pesquisas, etiqueta e agenda
+  importam o módulo único (AP12).
+- **Etapa Publicar desta frente e etapa 11**: a visão de `settings` com
+  `brand.%`/`org_name`, os GRANT de `brand_themes` e `doc_hospitals` (§3.8),
+  o cabeçalho dos SVG no Nginx e o `UPLOADS_URL` no `webapp.env` (§3.7), a
+  pasta `uploads/branding` gravável pelo Node (`ReadWritePaths` e o passo
+  "sem PHP" do `permissoes.sh`).
+- **Fechamento desta frente**: os padrões de URL no tradutor (§3.9), os
+  casos do roteiro dos testadores da Aparência reescritos para o app, a
+  lista de colunas (§10) e nenhuma rotina (§3.4).

@@ -365,6 +365,22 @@ foreach ($entrada['consultas'] as $c) {
             $saida[] = array_map(static fn (array $l): int => (int) $l['id'], Core\DocLayout::active($c['kind'] ?? null));
             break;
 
+        // Catálogos da Aparência (docs/porte-aparencia.md AP1, AP3–AP5): o
+        // gabarito packages/shared/test/gabaritos/aparencia-catalogos.php84.json
+        // é esta saída; o diferencial aparencia-catalogos confere que não envelheceu.
+        case 'catalogosMarca':
+            $saida[] = [
+                'DEFAULTS' => Branding::DEFAULTS, 'FONTS' => Branding::FONTS,
+                'DENSITIES' => Branding::DENSITIES, 'SHADOWS' => Branding::SHADOWS,
+                'SIDEBAR_MODES' => Branding::SIDEBAR_MODES, 'THEME_MODES' => Branding::THEME_MODES,
+                'HOME_LAYOUTS' => Branding::HOME_LAYOUTS, 'HOME_COLUMNS' => Branding::HOME_COLUMNS,
+                'HOME_TONES' => Branding::HOME_TONES, 'LOGIN_LAYOUTS' => Branding::LOGIN_LAYOUTS,
+                'STATES' => Branding::STATES, 'TOPBAR_STYLES' => Branding::TOPBAR_STYLES,
+                'POR_UNIDADE' => Branding::POR_UNIDADE, 'presets' => Branding::presets(),
+                'UPLOAD_DIR' => Branding::UPLOAD_DIR,
+            ];
+            break;
+
         case 'printPalette':
             Branding::forget();
             $saida[] = Core\Tokens::printPalette();

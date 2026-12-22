@@ -138,3 +138,9 @@ doc_user_sectors          SELECT(user_id,sector_id),INSERT(id,user_id,sector_id,
 doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
+
+# ---- Aparência (etapa 4, webapp/docs/porte-aparencia.md) ------------------
+# Temas salvos do portal: declarada no schema já na especificação, mas a API
+# ainda não lê nem grava. Os privilégios planejados (porte-aparencia.md §3.8:
+# SELECT, INSERT e UPDATE(applied_at) por coluna, DELETE) entram com as rotas.
+brand_themes              -                              drizzle

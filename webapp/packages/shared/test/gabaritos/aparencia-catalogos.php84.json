@@ -1,0 +1,237 @@
+{
+  "DEFAULTS": {
+    "name": "",
+    "short_name": "",
+    "logo": "",
+    "logo_light": "",
+    "favicon": "",
+    "login_bg": "",
+    "login_message": "",
+    "primary": "#0d5c8f",
+    "accent": "#0f9d8f",
+    "topbar_style": "gradient",
+    "topbar_bg": "",
+    "sidebar_bg": "#ffffff",
+    "sidebar_text": "#495057",
+    "body_bg": "#f4f6f9",
+    "font": "system",
+    "radius": "8",
+    "density": "normal",
+    "sidebar_width": "248",
+    "topbar_height": "56",
+    "font_size": "16",
+    "shadow": "suave",
+    "sidebar_mode": "fixo",
+    "success": "#198754",
+    "warning": "#ffc107",
+    "danger": "#dc3545",
+    "info": "#0dcaf0",
+    "theme_mode": "claro",
+    "theme_toggle": "0",
+    "dark_body_bg": "#0f172a",
+    "dark_sidebar_bg": "#111827",
+    "dark_primary": "",
+    "home_greeting": "1",
+    "home_title": "",
+    "home_subtitle": "",
+    "home_layout": "cartoes",
+    "home_columns": "4",
+    "home_show_desc": "1",
+    "home_show_icons": "1",
+    "home_message": "",
+    "home_message_tone": "info",
+    "login_layout": "centralizado",
+    "login_card_width": "420",
+    "login_footer": "",
+    "custom_css": ""
+  },
+  "FONTS": {
+    "system": {
+      "label": "Padrão do sistema",
+      "stack": "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+    },
+    "inter": {
+      "label": "Inter / Segoe",
+      "stack": "Inter, 'Segoe UI', system-ui, Roboto, Arial, sans-serif"
+    },
+    "roboto": {
+      "label": "Roboto",
+      "stack": "Roboto, system-ui, 'Segoe UI', Arial, sans-serif"
+    },
+    "opensans": {
+      "label": "Open Sans",
+      "stack": "'Open Sans', system-ui, 'Segoe UI', Arial, sans-serif"
+    },
+    "lato": {
+      "label": "Lato",
+      "stack": "Lato, system-ui, 'Segoe UI', Arial, sans-serif"
+    },
+    "nunito": {
+      "label": "Nunito",
+      "stack": "'Nunito Sans', Nunito, system-ui, 'Segoe UI', Arial, sans-serif"
+    },
+    "georgia": {
+      "label": "Georgia (serifada)",
+      "stack": "Georgia, 'Times New Roman', serif"
+    }
+  },
+  "DENSITIES": {
+    "compact": {
+      "label": "Compacta",
+      "scale": "0.85"
+    },
+    "normal": {
+      "label": "Normal",
+      "scale": "1"
+    },
+    "comfortable": {
+      "label": "Confortável",
+      "scale": "1.15"
+    }
+  },
+  "SHADOWS": {
+    "nenhuma": {
+      "label": "Sem sombra",
+      "card": "none",
+      "topbar": "none",
+      "hover": "0 0 0 1px var(--portal-border)"
+    },
+    "suave": {
+      "label": "Suave",
+      "card": "0 1px 2px rgba(16,24,40,.04)",
+      "topbar": "0 1px 6px rgba(0,0,0,.18)",
+      "hover": "0 8px 22px rgba(16,24,40,.10)"
+    },
+    "destacada": {
+      "label": "Destacada",
+      "card": "0 2px 10px rgba(16,24,40,.10)",
+      "topbar": "0 2px 12px rgba(0,0,0,.26)",
+      "hover": "0 14px 34px rgba(16,24,40,.18)"
+    }
+  },
+  "SIDEBAR_MODES": {
+    "fixo": "Sempre aberto (padrão)",
+    "recolhivel": "Aberto, com botão para recolher em ícones",
+    "icones": "Só ícones, abre ao passar o mouse"
+  },
+  "THEME_MODES": {
+    "claro": "Sempre claro",
+    "escuro": "Sempre escuro",
+    "auto": "Seguir o aparelho de cada pessoa"
+  },
+  "HOME_LAYOUTS": {
+    "cartoes": "Cartões com descrição",
+    "lista": "Lista compacta (uma linha por módulo)",
+    "mosaico": "Mosaico de ícones grandes"
+  },
+  "HOME_COLUMNS": {
+    "2": "2 por linha",
+    "3": "3 por linha",
+    "4": "4 por linha",
+    "6": "6 por linha"
+  },
+  "HOME_TONES": {
+    "info": "Informação (azul claro)",
+    "primary": "Cor da marca",
+    "success": "Positivo (verde)",
+    "warning": "Atenção (amarelo)",
+    "neutro": "Neutro (cinza)"
+  },
+  "LOGIN_LAYOUTS": {
+    "centralizado": "Cartão centralizado",
+    "lado_a_lado": "Imagem de um lado, formulário do outro"
+  },
+  "STATES": {
+    "success": "Sucesso / conforme",
+    "warning": "Alerta / atenção",
+    "danger": "Erro / vencido",
+    "info": "Informação"
+  },
+  "TOPBAR_STYLES": {
+    "gradient": "Degradê da cor primária",
+    "solid": "Cor sólida",
+    "dark": "Escura (grafite)",
+    "light": "Clara (branca)"
+  },
+  "POR_UNIDADE": ["name", "short_name", "logo", "logo_light", "favicon", "primary", "accent"],
+  "presets": {
+    "padrao": {
+      "label": "Azul institucional",
+      "values": {
+        "primary": "#0d5c8f",
+        "accent": "#0f9d8f",
+        "topbar_style": "gradient",
+        "sidebar_bg": "#ffffff",
+        "sidebar_text": "#495057",
+        "body_bg": "#f4f6f9"
+      }
+    },
+    "saude": {
+      "label": "Verde saúde",
+      "values": {
+        "primary": "#1b7f5a",
+        "accent": "#0d6efd",
+        "topbar_style": "gradient",
+        "sidebar_bg": "#ffffff",
+        "sidebar_text": "#495057",
+        "body_bg": "#f3f8f5"
+      }
+    },
+    "teal": {
+      "label": "Teal moderno",
+      "values": {
+        "primary": "#0f766e",
+        "accent": "#f59e0b",
+        "topbar_style": "solid",
+        "sidebar_bg": "#ffffff",
+        "sidebar_text": "#475569",
+        "body_bg": "#f5f8f8"
+      }
+    },
+    "indigo": {
+      "label": "Índigo",
+      "values": {
+        "primary": "#4338ca",
+        "accent": "#06b6d4",
+        "topbar_style": "gradient",
+        "sidebar_bg": "#ffffff",
+        "sidebar_text": "#4b5563",
+        "body_bg": "#f5f5fb"
+      }
+    },
+    "bordo": {
+      "label": "Bordô",
+      "values": {
+        "primary": "#9d174d",
+        "accent": "#b45309",
+        "topbar_style": "solid",
+        "sidebar_bg": "#ffffff",
+        "sidebar_text": "#4b5563",
+        "body_bg": "#faf5f7"
+      }
+    },
+    "grafite": {
+      "label": "Grafite (escuro)",
+      "values": {
+        "primary": "#2563eb",
+        "accent": "#22d3ee",
+        "topbar_style": "dark",
+        "sidebar_bg": "#1f2937",
+        "sidebar_text": "#cbd5e1",
+        "body_bg": "#111827"
+      }
+    },
+    "contrast": {
+      "label": "Alto contraste",
+      "values": {
+        "primary": "#00407a",
+        "accent": "#b30021",
+        "topbar_style": "solid",
+        "sidebar_bg": "#ffffff",
+        "sidebar_text": "#1f2937",
+        "body_bg": "#ffffff"
+      }
+    }
+  },
+  "UPLOAD_DIR": "uploads/branding"
+}
