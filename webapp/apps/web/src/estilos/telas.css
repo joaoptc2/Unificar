@@ -367,3 +367,53 @@ body.papel-corpo {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* ── Busca Fonada da CCIH (paginas/enfermagem) ─────────────────────────── */
+/* O "min-w-0" das páginas do PHP: o nome comprido trunca dentro do flex em
+   vez de empurrar a tela para o lado no celular. */
+.enf-modulo .min-w-0 {
+  min-width: 0;
+}
+/* O ano do filtro "Mês da cirurgia" (style="max-width:5.5rem" no PHP). */
+.enf-campo-ano {
+  max-width: 5.5rem;
+}
+/* A linha inteira da lista abre a ficha (o onclick do PHP). */
+.enf-linha-clicavel {
+  cursor: pointer;
+}
+/* A coluna "Indicador" do relatório (style="min-width:16rem" no PHP). */
+.enf-coluna-indicador {
+  min-width: 16rem;
+}
+/* A lista da consulta anterior, enquanto a nova não chega. */
+.enf-atualizando .table-responsive {
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+/* O "x" do selo do filtro que veio do painel. */
+.enf-fechar-selo {
+  font-size: 0.6rem;
+}
+/* Folha impressa do relatório de indicadores: só o conteúdo (sem o topo, o
+   menu e o pular-para-o-conteúdo); o formulário, o botão e o aviso já saem
+   pelo d-print-none. */
+@media print {
+  body.enf-imprimindo-relatorio {
+    padding-top: 0;
+  }
+  body.enf-imprimindo-relatorio .portal-topbar,
+  body.enf-imprimindo-relatorio .portal-sidebar,
+  body.enf-imprimindo-relatorio .portal-skip,
+  body.enf-imprimindo-relatorio .offcanvas-backdrop,
+  body.enf-imprimindo-relatorio .portal-avisos {
+    display: none !important;
+  }
+  body.enf-imprimindo-relatorio .portal-shell.has-sidebar .portal-main {
+    margin-left: 0;
+  }
+  body.enf-imprimindo-relatorio .portal-content {
+    padding: 0;
+    max-width: none;
+  }
+}

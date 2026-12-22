@@ -61,6 +61,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 11. [Dependências](#11-dependências)
 12. [Pendências e encaixes para as próximas etapas](#12-pendências-e-encaixes-para-as-próximas-etapas)
 13. [Estado no servidor (etapa API)](#13-estado-no-servidor-etapa-api)
+14. [Estado na web (etapa Web)](#14-estado-na-web-etapa-web)
 
 ---
 
@@ -1185,8 +1186,7 @@ núcleo.
   registro no mesmo lugar dos outros módulos.
 - **Etapa API:** feita (22/12/2026); o estado de cada requisito está em
   §13.
-- **Etapa Web:** as telas de §3.2, com a folha de impressão do relatório e o
-  diálogo de PE3.
+- **Etapa Web:** feita (22/12/2026); o estado de cada tela está em §14.
 - **Etapa 11:** as colunas de §8 nos privilégios (trocar o `-` das quatro
   linhas `enf_*` de `webapp-privilegios.txt`, conferindo pelo MariaDB como
   nos Documentos); o `client_max_body_size`
@@ -1363,9 +1363,197 @@ no fim de cada arquivo.
 
 ### 13.4 O que fica
 
-- **Etapa Web:** as telas de §3.2 (o cartão do Início já aparece e leva a
-  uma rota que a web ainda não tem); PE4, PE5, XE5, XE19 e o diálogo de XE4.
+- **Etapa Web:** feita (§14): as telas de §3.2, PE4, PE5, XE5, XE19 e o
+  diálogo de XE4.
 - **Etapa 11 / publicação:** os privilégios das quatro tabelas `enf_*`
   (§8) e o `client_max_body_size` de 6 MiB só na rota da importação (§12).
 - **Orquestrador:** PDE14 no PHP em produção (não urgente: só a página de
   erro); levar as 17 divergências de G ao `excecoes.json` (§12).
+
+---
+
+## 14. Estado na web (etapa Web)
+
+A etapa Web (22/12/2026) fez todas as telas de §3.2 em
+`apps/web/src/paginas/enfermagem/`, com a mesma aparência e o mesmo fluxo das
+páginas de `E/pages/` (as mesmas classes do Bootstrap, os mesmos textos, a
+mesma ordem dos campos e dos cartões). As rotas ficam em `main.tsx` sob
+`/enfermagem`, carregadas sob demanda (um pedaço próprio do build); o menu é o
+do `/me` (EF3), com o item ativo por rota em `menus.ts`. Toda tela tem os
+estados de carregando, erro (a página de erro do app, com a mensagem do
+servidor) e vazio; funciona com
+teclado e leitor de tela (rótulos, `aria-label` dos cartões e dos ícones,
+diálogo com foco preso e Esc) e no celular de 390 px sem rolagem lateral.
+Nada do módulo é guardado no navegador (XE6). A comparação com o PHP rodando
+no mesmo banco está em §14.4; o e2e, em §14.5.
+
+### 14.1 Onde mora
+
+| Arquivo (`apps/web/src/`)                   | O quê                                                                                                                                                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paginas/enfermagem/Area.tsx`               | Portão do módulo (EF1: desativado → 404 "módulo desativado", sem nenhuma chave → 403 "sem acesso ao módulo", fora do `/me` → 404); ao sair do módulo, esquece os filtros e as consultas (XE6) |
+| `paginas/enfermagem/comum.tsx`              | Chave das consultas, `Exige` (403 da tela pela chave, EF5), o 404 do módulo (EF4), selos de status e alerta, `avisarERolar` (o Flash do PHP, com a rolagem ao topo), `useTravaDeEnvio`        |
+| `paginas/enfermagem/filtros.ts`             | PE4: busca, procedimento e médico só na memória da tela, por usuário                                                                                                                          |
+| `paginas/enfermagem/Painel.tsx`             | Painel (EF25–EF30)                                                                                                                                                                            |
+| `paginas/enfermagem/Pacientes.tsx`          | Lista (EF31–EF36)                                                                                                                                                                             |
+| `paginas/enfermagem/Ficha.tsx`              | Ficha (EF37–EF55): identificação, tentativas, questionário, retornos, avaliação, exclusão                                                                                                     |
+| `paginas/enfermagem/FormularioCirurgia.tsx` | Cadastro e edição (EF56–EF62)                                                                                                                                                                 |
+| `paginas/enfermagem/Relatorio.tsx`          | Relatório (EF75–EF77) e a folha de impressão                                                                                                                                                  |
+| `paginas/enfermagem/Roteiro.tsx`            | Roteiro da ligação (EF78)                                                                                                                                                                     |
+| `paginas/enfermagem/Importar.tsx`           | Importação (EF64–EF74)                                                                                                                                                                        |
+| `paginas/enfermagem/Listas.tsx`             | Listas de procedimentos e médicos (EF79–EF82)                                                                                                                                                 |
+| `main.tsx`, `menus.ts`                      | Rotas da área e item ativo do menu                                                                                                                                                            |
+| `api.ts`                                    | `api.excluir` aceita corpo (o `confirmacao` de XE4)                                                                                                                                           |
+| `estilos/telas.css`                         | Classes `.enf-*` e a folha de impressão do relatório (sem topo, menu, avisos e formulário)                                                                                                    |
+
+Fora da web, só `packages/shared/src/enfermagem/mensagens.ts` ganhou textos
+(marcados "novo"): a nota da janela na lista, os rótulos dos filtros que só
+os cartões põem na lista ("Ligar ou em andamento", "Retorno de 60/90 dias
+vencido") e a contagem do diálogo de exclusão ("Saem juntas N ligações
+registradas.").
+
+### 14.2 Requisitos
+
+Os requisitos que §13.1 deixou como "tela", e os de dados que a tela mostra.
+"Feito" = na tela e coberto pelo e2e indicado (arquivos
+`apps/web/e2e/enfermagem-*.spec.ts`: **Fl** = fluxos, **Rt** = roteiro,
+**Pm** = permissões; o código ENF-xx é o do roteiro dos testadores, no nome
+do teste). Os outros EF são do servidor e continuam como em §13.1.
+
+| EF        | Na web                                                                                                                                    | E2E                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| EF1       | feito (as duas páginas do `index.php` da raiz pelo `/me`)                                                                                 | Pm ENF-31                                   |
+| EF3       | feito: o menu do `/me`, com a seção vazia para quem só tem `ccih.export`                                                                  | Pm (menu de cada perfil)                    |
+| EF4       | feito: rotas de §3.2; página desconhecida → "Página não encontrada na Enfermagem."; ficha inexistente → "Cirurgia não encontrada." (EF37) | Pm (menu), Rt (EF37)                        |
+| EF5       | feito: telas recusadas pela chave (403 da tela), botões escondidos ou desabilitados; a API recusa a ação escondida                        | Pm (visualizador, só ver), Rt ENF-30        |
+| EF10      | feito: datas dd/mm/aaaa, mês por extenso com maiúscula                                                                                    | Fl, Rt                                      |
+| EF24      | feito: percentual pelo `percentualBr`                                                                                                     | Fl ENF-25                                   |
+| EF25      | feito, com a nota da janela (XE2)                                                                                                         | Fl ENF-01                                   |
+| EF26      | feito: os 6 cartões com ícone e cor do PHP; cada um leva à lista com o filtro que bate (XE13)                                             | Fl ENF-01, Rt ENF-08                        |
+| EF27      | feito: "Nova cirurgia" só com `ccih.manage`                                                                                               | Pm (visualizador)                           |
+| EF28      | feito: os 30 primeiros, o selo com o total, "Ver todas" → `status=fila`, o botão de ligar por `tel:`                                      | Fl ENF-01, Pm ENF-32                        |
+| EF29–EF30 | feito                                                                                                                                     | Fl ENF-01, Rt ENF-12, ENF-15                |
+| EF31–EF34 | feito: os filtros sem texto na URL, a busca no corpo do POST (XE3), 25 por página com "Anterior · p / N · Próxima", o total no título     | Fl ENF-02, Pm (teclado)                     |
+| EF35      | feito: procedimentos ativos e médicos sugeridos (`datalist`)                                                                              | Fl ENF-02                                   |
+| EF36      | feito: status, alerta e prótese (ícone com texto para o leitor de tela); a linha inteira abre a ficha, o nome é o link                    | Fl ENF-02                                   |
+| EF38      | feito: título da aba "Ficha da cirurgia" (XE5)                                                                                            | Fl ENF-01                                   |
+| EF39–EF43 | feito                                                                                                                                     | Fl ENF-03, ENF-07, ENF-10; Rt ENF-08–ENF-22 |
+| EF44      | feito: avaliação desabilitada sem `ccih.classify`, com a nota do PHP                                                                      | Pm ENF-24                                   |
+| EF45      | feito: diálogo "Excluir cirurgia" (XE4)                                                                                                   | Fl ENF-29                                   |
+| EF46      | feito: `min`/`max` em todas as datas da ficha e do cadastro                                                                               | Rt ENF-05, ENF-17, ENF-18                   |
+| EF56–EF62 | feito: prótese sugerida pelo procedimento (marca, nunca desmarca), sugestões de médico, o digitado fica no erro (XE19)                    | Fl ENF-04/ENF-06, Rt ENF-05                 |
+| EF64–EF74 | feito: modelo pela API, envio com progresso e "Cancelar envio", resultado com as linhas puladas                                           | Fl ENF-27                                   |
+| EF75–EF77 | feito: mês e ano na URL (fora da faixa → o mês atual), as 7 seções, "Imprimir" só com `ccih.export`, folha de impressão                   | Fl ENF-25, Pm (só ver)                      |
+| EF78      | feito                                                                                                                                     | Rt ENF-26                                   |
+| EF79–EF82 | feito, com a confirmação do PHP (`confirm`) para remover                                                                                  | Fl ENF-28                                   |
+
+### 14.3 Divergências e padrões na tela
+
+- **XE2 / PE1**: a nota da janela no painel e na lista padrão
+  (`data-teste="nota-janela"`) e o atalho "Todas as datas" (`todas=1`) na
+  lista. O número do cartão é o da lista, na mesma janela.
+- **XE3 / PE4**: busca, procedimento e médico vão no corpo do POST e ficam
+  na memória da tela (`filtros.ts`): voltar da ficha mantém; recarregar, sair
+  do módulo ou trocar de conta limpa. Nada no `localStorage`, no
+  `sessionStorage`, na URL ou no histórico.
+- **XE4 / PE3**: o diálogo diz quantas ligações saem junto e só habilita
+  "Excluir cirurgia" com EXCLUIR digitado (aparado); Esc fecha e devolve o
+  foco ao botão.
+- **XE5 / PE5**: "Ficha da cirurgia" na aba e no histórico; o nome só no
+  cabeçalho da tela.
+- **XE6**: as consultas do módulo saem do cache do TanStack ao sair da área e
+  no logout; o service worker não guarda `/api` nem o modelo CSV (baixado pela
+  API, sem cache).
+- **XE13**: os cartões "Retornos vencidos" e "Ver todas" usam `retorno=vencido`
+  e `status=fila`; a lista mostra o filtro como um selo que se fecha.
+- **XE19**: o cadastro, a edição e os formulários da ficha mantêm o digitado
+  quando o servidor recusa (o PHP redireciona e perde; conferido com o mesmo
+  gesto nos dois, §14.4).
+- **Envio único** (§7.4): toda gravação passa por uma trava síncrona
+  (`useTravaDeEnvio`): o duplo clique grava uma vez; com a rede cortada, o
+  erro aparece, nada é repetido sozinho e o digitado fica.
+- **PE8**: a ficha com a data da cirurgia ilegível mostra "Data da cirurgia
+  inválida — corrija em Editar.".
+- **Textos novos** (padrão a confirmar pelo dono, como os de §4): a nota da
+  janela, "Todas as datas", "Ligar ou em andamento", "Retorno de 60/90 dias
+  vencido", "Saem juntas N ligações registradas." e o "Sem alerta" só para o
+  leitor de tela (o PHP mostra "—").
+
+### 14.4 Comparação com o PHP
+
+O PHP (`php -S`, com o config de teste) e o app no mesmo banco, a mesma conta
+(todas as chaves `ccih.*`), o Chromium do e2e a 1280 × 800 e a 390 × 844
+(`deviceScaleFactor` 1), lado a lado: painel, lista, ficha sem e com prótese,
+edição, relatório, roteiro, importação e listas.
+
+- **Iguais**: estrutura, textos, ordem, cores dos selos e dos cartões, os
+  quadros da ficha, a tabela do relatório. Dois ajustes saíram da comparação:
+  os rótulos da identificação da ficha sem negrito e o espaço entre os
+  quadros de retorno, como no PHP.
+- **Diferenças deliberadas**: a nota da janela e "Todas as datas" (XE2), o
+  selo da fila com o total (XE13) e, a 390 px, os botões Filtrar/Limpar que
+  quebram a linha (no PHP a lista rola de lado).
+- **Diferença que fica** (§14.6): os ícones `.text-warning` e `.text-info`
+  do PHP usam as cores de estado do tema (`--portal-warning-text` e
+  `--portal-info-text`, em `assets/core/app.css`), que o `portal.css` do app
+  ainda não tem; o tom do ícone muda um pouco.
+- **Mesmo gesto** nos dois (sonda com o Playwright): registrar uma tentativa
+  ("Tentativa registrada." nos dois), salvar o questionário antes do 30º dia
+  (a mesma mensagem com a data do marco e os mesmos selos) e cadastrar com o
+  nome só de espaços (a mesma mensagem; o PHP perde o médico digitado, o app
+  mantém, XE19).
+- **Rolagem lateral**: nenhuma tela do app rola de lado a 1280 nem a 390 px
+  (`scrollWidth` = `clientWidth`).
+
+### 14.5 E2E
+
+Três arquivos em `apps/web/e2e/`, no build de produção, com as contas de
+`apoio/contas.ts` (CCIH com todas as chaves, operador, visualizador, só ver,
+só importar, só listas, só exportar; sem nenhuma chave, a conta comum) e as
+cirurgias fictícias de `apoio/enfermagem.ts` (prefixo "ENF5E2E ", celulares
+com DDD 00, datas relativas a hoje), recriadas pelo `preparar.ts` a cada
+execução. Cada teste mexe só nas suas cirurgias, então os arquivos rodam em
+paralelo (`--workers=2`).
+
+| Roteiro                 | Teste                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| ENF-01, ENF-02          | Fl: painel (cartões = lista, XE13, XE2, XE5); lista (XE3, voltar, recarregar, paginação) |
+| ENF-03, ENF-07          | Fl: tentativa com duplo clique e rede cortada                                            |
+| ENF-04, ENF-06          | Fl: cadastro e edição (XE19)                                                             |
+| ENF-05                  | Rt: datas impossíveis no cadastro                                                        |
+| ENF-08, ENF-09          | Rt: três tentativas; a tentativa sem "Atendeu"/"WhatsApp"                                |
+| ENF-10, ENF-23          | Fl: questionário, retorno de 60 dias e avaliação da CCIH                                 |
+| ENF-11 a ENF-22         | Rt: um teste por caso (ENF-20 e ENF-21 juntos)                                           |
+| ENF-24                  | Pm: operador sem a avaliação                                                             |
+| ENF-25, ENF-27 a ENF-29 | Fl: relatório e impressão; importação; listas; exclusão (XE4)                            |
+| ENF-26, ENF-30          | Rt: roteiro; operador sem Importar e Listas pela URL e pela API                          |
+| ENF-31, ENF-32          | Pm: sem acesso e módulo desativado; celular de 390 px                                    |
+| —                       | Pm: menu de cada perfil (EF3), visualizador, XE6 (outra conta, Cache Storage), teclado   |
+
+Como rodar (com MariaDB e Redis locais e um banco de teste do app):
+
+```sh
+cd webapp
+pnpm build
+cd apps/web
+export DB_NAME=<banco> UNIFICAR_DB_NAME=<banco>
+npx playwright test --trace off e2e/enfermagem-fluxos.spec.ts \
+  e2e/enfermagem-roteiro.spec.ts e2e/enfermagem-permissoes.spec.ts
+```
+
+Os três entram no `pnpm e2e`.
+
+### 14.6 O que fica
+
+- **Etapa 4 (Aparência)**: as cores de estado do tema (`--portal-warning-text`,
+  `--portal-info-text`) no `portal.css` do app, para os ícones
+  `.text-warning` e `.text-info` ficarem no tom do PHP (§14.4).
+- **Para o dono (padrão a confirmar)**: quem tem `ccih.manage` sem
+  `ccih.view` abre a edição no PHP (`E/pages/editar.php` só pede `manage`),
+  mas não no app (a edição lê a ficha, que pede `view`). Perfil raro; o app
+  fica com a regra mais estreita até o dono decidir.
+- **Igual ao PHP, registrado**: quem só tem `ccih.import` vê o cartão
+  "Enfermagem" no Início e cai no 403 do Painel (que pede `ccih.view`).
+- **Etapa Integrar**: o ENF-01..ENF-32 no banco do
+  `scripts/ambiente-testes.php`; as medições de §7.5.
+- **Etapa 11 / publicação** e **orquestrador**: como em §13.4.

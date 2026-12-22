@@ -121,7 +121,9 @@ respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nes
 do ambiente de testes — Qualidade, Enfermagem, RH, funcionário, primeiro
 acesso, operador e só `sectors.view` —, os do núcleo — a leitora que recebe
 as notificações, o gestor que entra na Administração sem ser admin global e
-uma conta sem notificação — e sem acesso), com a senha
+uma conta sem notificação —, os da Busca Fonada da CCIH — os presets CCIH,
+operador e visualizador e as contas de uma chave só (`ccih.view`,
+`ccih.import`, `ccih.config`, `ccih.export`) — e sem acesso), com a senha
 do admin do banco local, e apaga o que uma execução anterior deixou (títulos
 "E2E ..."). Para Documentos, o `e2e/apoio/documentos.ts` recria os setores
 (Qualidade, Enfermagem, Manutenção, CCIH e o Geral da instalação), quem
@@ -131,7 +133,14 @@ cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
-antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). Os
+`enfermagem-*.spec.ts` cobrem a Busca Fonada da CCIH (`docs/porte-enfermagem.md`,
+§7.4 e §14): o `e2e/apoio/enfermagem.ts` recria cirurgias fictícias (prefixo
+"ENF5E2E ", celulares com DDD 00) com datas relativas a hoje, uma por
+situação do painel, as de cada fluxo que grava, uma por caso do roteiro
+que grava e um lote para a paginação; cada teste leva no nome o código
+ENF-xx do roteiro dos testadores (`enfermagem-fluxos`, `-roteiro` e
+`-permissoes`). As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -326,7 +335,8 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
   auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  — e Documentos parte 1 — `docs/porte-documentos.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` — e a Busca Fonada da
+  CCIH da Enfermagem — `docs/porte-enfermagem.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -340,7 +350,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
-  atividade recente e o log de auditoria (`src/paginas/admin`). O topo, o
+  atividade recente e o log de auditoria (`src/paginas/admin`), e as da
+  Busca Fonada da CCIH (`src/paginas/enfermagem`, num pedaço próprio do
+  JavaScript: painel, lista de pacientes com a busca fora da URL, ficha com
+  tentativas, questionário, retornos de 60/90, avaliação da CCIH e exclusão
+  com segunda confirmação, cadastro e edição, relatório com folha de
+  impressão, roteiro, importação por CSV e listas; `docs/porte-enfermagem.md`,
+  §14). O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app: os itens da parte 2 do menu
   (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da

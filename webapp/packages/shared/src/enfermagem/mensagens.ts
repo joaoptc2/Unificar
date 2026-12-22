@@ -124,8 +124,21 @@ export const MENSAGENS_ENFERMAGEM = {
   /** novo (XE2, PE1) */
   notaJanela: (desdeBr: string) =>
     `Mostrando as cirurgias a partir de ${desdeBr} (janela de vigilância de ${JANELA_VIGILANCIA_DIAS} dias). As mais antigas estão em Pacientes, com "Todas as datas".`,
+  /** novo (XE2, PE1): a mesma janela na lista padrão, com o atalho "Todas as datas" ao lado. */
+  notaJanelaLista: (desdeBr: string) =>
+    `Mostrando as cirurgias a partir de ${desdeBr} (janela de vigilância de ${JANELA_VIGILANCIA_DIAS} dias).`,
+  /** novo (XE13): os filtros que só os cartões do painel põem na lista. */
+  filtroFila: 'Ligar ou em andamento',
+  filtroRetornoVencido: 'Retorno de 60/90 dias vencido',
   /** novo (XE7, PE7) */
   consultaGrande: `A consulta abrange mais de ${TETO_CIRURGIAS_POR_CONSULTA.toLocaleString('pt-BR')} cirurgias. Escolha o mês da cirurgia ou volte à janela de vigilância.`,
+  /** novo (XE4, PE3): o diálogo diz quantas ligações saem junto. */
+  ligacoesQueSaem: (n: number) =>
+    n === 0
+      ? 'A cirurgia não tem ligações registradas.'
+      : n === 1
+        ? 'Sai junto 1 ligação registrada.'
+        : `Saem juntas ${n} ligações registradas.`,
 
   // Relatório (relatorio.php:111-117)
   ignorados: (itens: readonly string[]) =>
