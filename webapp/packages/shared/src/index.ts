@@ -7,3 +7,5 @@ export * from './intranet';
 export * as Documentos from './documentos';
 // Serviços do núcleo (notificações, auditoria, e-mail, limpeza, tarefas) como namespace.
 export * as Nucleo from './nucleo';
+// Planejamento (etapa 9) como namespace: StatusPlano, DataBanco e outros coincidem com os de Documentos.
+export * as Planejamento from './planejamento';

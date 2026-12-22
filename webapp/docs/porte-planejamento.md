@@ -1,0 +1,1453 @@
+# Porte do Planejamento — etapa 9 da migração total (especificação)
+
+Este documento é a especificação da **etapa 9** do plano da migração total
+([`migracao-total.md`](migracao-total.md), §3.3, §3.7 e §5): portar o módulo
+**Planejamento** inteiro — Painel, planos de trabalho (árvore 5W2H, progresso,
+Gantt, impressão no papel timbrado), quadros Kanban/Scrum, diagramas com o
+editor visual, versões e exportações, e os modelos predefinidos. São os itens
+[PLA1](migracao-total.md#pla1-planejamento-base-e-painel) a
+[PLA5](migracao-total.md#pla5-modelos-predefinidos) do plano.
+
+Etapas desta frente, como nos portes anteriores: **especificar** (este
+documento, os contratos Zod em `packages/shared/src/planejamento/`, o schema
+Drizzle das tabelas `plan_*` e as dependências), construir (API, telas,
+editor), revisar, verificar e fechar. Nada de rota ou tela nesta etapa.
+
+Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
+[`porte-documentos.md`](porte-documentos.md)):
+
+- **PL**_n_ é um **requisito**: um comportamento observável do PHP atual que
+  o porte reproduz, com a origem em `arquivo:linha`. Caminhos a partir da raiz
+  do repositório; `M/` quer dizer `modules/planejamento/` e `A/` quer dizer
+  `assets/planejamento/` (ex.: `M/pages/api.php:217`). As linhas são as do
+  PHP em `HEAD` da branch desta etapa (commit `9ec2aea`).
+- **XPL**_n_ é uma **divergência deliberada** (§6): só por segurança, LGPD,
+  defeito do PHP corrigido ou impossibilidade técnica, cada uma justificada e
+  com o teste que a prova.
+- **PDP**_n_ é um **defeito do PHP achado neste porte** (§7), com a
+  reprodução. Pela regra da migração total (plano, §2), o defeito é corrigido
+  **só no app novo** (quando corrigido); o PHP não muda.
+- "**Padrão a confirmar pelo dono**" marca uma decisão tomada por padrão que
+  o dono ainda confirma (§4). Cada uma foi escrita para trocar fácil: o lugar
+  da troca está indicado.
+- Textos entre aspas são exatos (acentos, pontuação, travessões).
+- "Gesto": o que a pessoa faz na tela. Os diferenciais comparam o mesmo gesto
+  nos dois lados, não só o mesmo dado.
+
+---
+
+## Sumário
+
+1. [Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Decisões do dono e padrões a confirmar](#4-decisões-do-dono-e-padrões-a-confirmar)
+5. [Editor de diagramas: medição e decisão](#5-editor-de-diagramas-medição-e-decisão)
+6. [Divergências deliberadas](#6-divergências-deliberadas)
+7. [Defeitos do PHP achados](#7-defeitos-do-php-achados)
+8. [Testes](#8-testes)
+9. [Colunas lidas e gravadas](#9-colunas-lidas-e-gravadas)
+10. [Contratos Zod](#10-contratos-zod)
+11. [Schema Drizzle](#11-schema-drizzle)
+12. [Dependências](#12-dependências)
+13. [Pendências e riscos](#13-pendências-e-riscos)
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que foi lido (linha a linha)
+
+| Arquivo                                                | Linhas | O que tem                                                                  |
+| ------------------------------------------------------ | -----: | -------------------------------------------------------------------------- |
+| `M/module.php`                                         |    100 | permissões, perfis, menu                                                   |
+| `M/index.php`                                          |     29 | roteador (`page`)                                                          |
+| `M/lib.php`                                            |    811 | catálogos, normalizações, progresso, quadros visíveis, helpers             |
+| `M/lib/diagram.php`                                    |    890 | JSON v1 (validação), geometria, renderizador SVG                           |
+| `M/pages/dashboard.php`                                |    251 | Painel                                                                     |
+| `M/pages/plans.php`                                    |    720 | planos: lista, formulário, página (árvore/5W2H/Gantt), impressão, ações    |
+| `M/pages/api.php`                                      |    514 | API JSON: itens, cartões, colunas, comentários                             |
+| `M/pages/boards.php`                                   |    539 | quadros: lista, formulário, tela (burndown, modais), ações                 |
+| `M/pages/diagrams.php`                                 |   1012 | diagramas: lista, criar, editor, salvar, versões, ver, exportar, imprimir  |
+| `M/pages/templates.php`                                |    438 | modelos: lista, formulário com editores, validação, ações                  |
+| `A/plans.js`                                           |    517 | árvore do plano e editores estruturados dos modelos                        |
+| `A/boards.js`                                          |    512 | quadro: render, filtros, arrastar e soltar, modais                         |
+| `A/diagram-editor.js`                                  |   1560 | editor visual (geometria em JS, render, exportação, impressão)             |
+| `A/style.css`, `A/diagram-editor.css`                  |    260 | estilos do módulo e do editor                                              |
+| `sql/modules/planejamento.sql`                         |    284 | 10 tabelas `plan_*` e 11 modelos de sistema (= `sql/migrations/008_*.sql`) |
+| `tests/caracterizacao/alvos/planejamento.php` + golden |      — | 27 casos de `plan_recalc_progress`; 3 exceções em `excecoes.json`          |
+| `scripts/planejamento-recalcular.php`                  |     94 | recálculo em lote (prévia e `--aplicar`)                                   |
+
+Também lidos: [`docs/correcoes-legado.md`](../../docs/correcoes-legado.md#planejamento)
+(P2 a P5), [`docs/notas-da-versao.md`](../../docs/notas-da-versao.md) (DP-26,
+DP-27, DP-40, DP-46), [`docs/correcoes-php84.md`](../../docs/correcoes-php84.md#2-round-no-php-84),
+[`docs/roteiro-de-testes/planejamento.md`](../../docs/roteiro-de-testes/planejamento.md)
+(PLAN-01 a PLAN-18) e, do núcleo, [`porte-nucleo.md`](porte-nucleo.md) (NC16
+diz que os links das notificações do Planejamento são absolutos).
+
+### 1.2 O que o módulo usa do núcleo
+
+| Serviço do núcleo (já portado)                 | Onde o Planejamento usa                                        |
+| ---------------------------------------------- | -------------------------------------------------------------- |
+| `notificar()` (`nucleo/notificacoes.ts`)       | 3 notificações (PL49, PL96, PL102)                             |
+| `registrarAuditoria()` (`nucleo/auditoria.ts`) | as ações auditadas de PL152                                    |
+| tradutor (`nucleo/tradutor.ts`)                | `enderecosAntigos` do módulo (§3.5) e os links dos nós (XPL12) |
+| papel e PDF (`nucleo/documentos/`)             | impressão do plano (PL64–PL68)                                 |
+| datas (`hojeSaoPaulo`, `agoraSaoPaulo`)        | atrasos, Gantt, burndown, Painel                               |
+| contexto autenticado, `config.perm`, CSRF      | todas as rotas                                                 |
+
+O módulo **não** tem rotina no cron (`M/module.php` não declara `cron`), não
+recebe arquivos (nenhum upload), não manda e-mail (as notificações só vão ao
+sino) e não tem página pública.
+
+### 1.3 O que fica para as etapas seguintes
+
+- **Construção:** API, telas, o pacote de diagramas (§5) e o editor.
+- **Publicação:** privilégios do banco coluna a coluna (§9; nesta etapa as
+  tabelas entram em `webapp-privilegios.txt` com "-"), tetos de corpo no
+  Nginx para `/app/api/planejamento/diagramas/*/desenho` (2 MB, PL125).
+- **Fechamento** ([`migracao-total.md`](migracao-total.md), §5): os casos do
+  roteiro reescritos para o app, a lista final de colunas, o recálculo em
+  lote rodado com diferencial numa cópia do banco.
+
+---
+
+## 2. Requisitos
+
+### A. Módulo, acesso e roteamento
+
+- **PL1 — Permissões e perfis.** 20 chaves em 5 recursos (`dashboard.view`;
+  `plans.view/create/edit/delete/export`; `boards.view/create/edit/delete/cards`;
+  `diagrams.view/create/edit/delete/export`; `templates.view/create/edit/delete`)
+  com os rótulos de `M/module.php:24-68`; perfis administrador (`*`), gestor,
+  colaborador e leitor (`M/module.php:70-85`). Já estão no catálogo gerado
+  (`packages/shared/src/permissoes/catalogo.gerado.ts`).
+- **PL2 — Menu.** Seção "Planejamento" com Painel (`bi-speedometer2`), Planos
+  de trabalho (`bi-clipboard2-check`), Quadros (`bi-kanban`), Fluxogramas e
+  diagramas (`bi-diagram-3`) e Modelos (`bi-grid-1x2`), cada um só com a
+  permissão `view` do recurso, nessa ordem; sem nenhum, sem seção
+  (`M/module.php:87-99`).
+- **PL3 — Páginas.** `page` em minúsculas, só `[a-z0-9-]`, ausente =
+  `dashboard`; desconhecida → 404 "Página não encontrada no módulo
+  Planejamento." (`M/index.php:12-27`).
+- **PL4 — Ações.** `action` vem do GET ou do POST e só guarda `[a-z_]` (sem
+  passar para minúsculas: `action=VIEW` vira vazio), ausente = `list`. Ação
+  desconhecida num GET cai na lista; num POST de formulário redireciona para a
+  lista (`M/pages/plans.php:21,131`; `M/pages/boards.php:20,132`;
+  `M/pages/templates.php:20,218`); nos diagramas, com o aviso "Ação inválida."
+  (`M/pages/diagrams.php:30,408-409`).
+- **PL5 — Permissão de cada página.** `dashboard.view`
+  (`M/pages/dashboard.php:11`), `plans.view` (`M/pages/plans.php:19`),
+  `boards.view` (`M/pages/boards.php:18`), `diagrams.view`
+  (`M/pages/diagrams.php:28`), `templates.view` (`M/pages/templates.php:18`);
+  a API exige a permissão de cada ação (`M/pages/api.php:37-43`).
+- **PL6 — CSRF.** Todo POST: formulários com `Csrf::check` (419 do núcleo);
+  API com `Csrf::validate` pelo cabeçalho `X-CSRF-TOKEN` ou `_csrf_token` → 419
+  "Sessão expirada ou token inválido. Recarregue a página."
+  (`M/pages/api.php:32-34`); salvar diagrama com o token no corpo JSON → 419
+  "Sessão expirada. Recarregue a página e tente novamente."
+  (`M/pages/diagrams.php:202-204`).
+- **PL7 — API JSON.** Leituras (`plan_tree`, `board_state`, `card_get`) por
+  GET; escritas só por POST (405 "Método não permitido."); ação fora das
+  listas → 404 "Ação inválida." (`M/pages/api.php:19-31,512-513`); sem a
+  permissão → 403 "Você não tem permissão para esta ação."
+  (`M/pages/api.php:40-42`); resposta com `Cache-Control: no-store`
+  (`M/lib.php:96-109`).
+- **PL8 — Usuários das listas de escolha.** Id e nome dos usuários **ativos**,
+  por nome (`M/lib.php:53-63`): responsável do plano, do item e do cartão,
+  membros do quadro e o filtro de responsável da lista de planos.
+
+### B. Painel
+
+- **PL9 — Contagens** (`M/pages/dashboard.php:20-40`), cada uma só com a
+  permissão de ver o recurso (senão 0): planos `active`; planos `draft` ou
+  `active` (para o "+N rascunho"); ações atrasadas (tipo ação ou tarefa,
+  `pending`/`in_progress`, prazo < hoje, em planos `draft`/`active` não
+  excluídos); quadros visíveis não arquivados (PL69; a consulta é a da lista,
+  até 300); diagramas não excluídos (os privados só do autor, salvo
+  `diagrams.delete`).
+- **PL10 — Cartões de número** (`M/pages/dashboard.php:127-132`): "Planos
+  ativos" (+ " (+N rascunho)" quando há rascunhos), "Ações atrasadas"
+  (vermelho se > 0, verde se 0), "Quadros ativos", "Diagramas"; cada um é link
+  (planos com `status=active`, os outros sem filtro) só com a permissão.
+- **PL11 — Botões do topo** (`M/pages/dashboard.php:117-125`): "Novo plano"
+  (`plans.create`), "Novo quadro" (`boards.create`), "Novo diagrama"
+  (`diagrams.create`), "Modelos" (`templates.view`).
+- **PL12 — Minhas ações** (`M/pages/dashboard.php:43-49,144-153`): itens com
+  responsável = eu, `pending`/`in_progress`, plano não excluído e **não
+  arquivado** (concluído entra); ordem: sem prazo por último, prazo,
+  prioridade alta → baixa, id; até 15. Linha: tipo, título (link ao plano),
+  "Alta" se alta, plano (40 de largura com "…"), prazo dd/mm/aaaa ou "—"
+  (vermelho se < hoje), status e progresso.
+- **PL13 — Meus cartões** (`M/pages/dashboard.php:52-58,154-163`): cartões com
+  responsável = eu, quadro não arquivado, sem `completed_at`, coluna não
+  concluída; ordem: sem prazo por último, prazo, prioridade urgente → baixa,
+  id; até 15. Linha: "Cartão", título (link ao quadro com o cartão), prioridade
+  se alta/urgente, quadro (40), prazo, nome da coluna. O PHP não confere a
+  privacidade do quadro (PDP1 → XPL2).
+- **PL14 — Vazio:** "Nenhuma ação de plano ou cartão atribuído a você está
+  pendente." (`M/pages/dashboard.php:139`).
+- **PL15 — Próximos vencimentos** (`M/pages/dashboard.php:61-99,170-191`):
+  itens de qualquer tipo, `pending`/`in_progress`, de planos `draft`/`active`,
+  com prazo ≤ hoje + 30 dias (os atrasados entram), até 20 por prazo e id;
+  cartões de quadros visíveis não arquivados, sem `completed_at`, prazo ≤ hoje
+  \+ 30, até 20; as duas listas juntas por prazo (ordem estável: no empate, os
+  itens antes dos cartões) e cortadas em 15. Colunas: Prazo (vermelho com
+  ícone se < hoje, amarelo se = hoje), Item (ícone do tipo e link), Onde (36),
+  Quem (usuário ou nome livre; no cartão, o responsável) ou "—". Vazio:
+  "Nenhuma ação ou cartão com prazo nos próximos 30 dias."
+- **PL16 — Planos em andamento** (`M/pages/dashboard.php:102-108,193-220`):
+  só com `plans.view`; 6 planos `draft`/`active` por `updated_at` desc;
+  título, status, barra e %, "· feitas/total ações" (só tipo ação),
+  responsável, "· até dd/mm/aaaa"; vazio: "Nenhum plano em aberto." e, com
+  `plans.create`, "Criar o primeiro."; link "ver todos".
+- **PL17 — Quadros recentes** (`M/pages/dashboard.php:109,222-248`): só com
+  `boards.view`; os 6 primeiros da lista visível; nome, tipo, barra com
+  `round(feitos·100/total)`, "feitos/total cartões", "· N membro(s)", cadeado
+  se privado; vazio: "Nenhum quadro." e, com `boards.create`, "Criar o
+  primeiro."
+
+### C. Planos: lista
+
+- **PL18 — Filtros** (`M/pages/plans.php:621-646,663-686`): busca (`q`, com
+  trim, `LIKE` em título, setor e descrição — `%` e `_` digitados valem como
+  curinga); status (padrão `open` = rascunho e ativo; vazio = todos; um dos 4
+  status; outro valor = todos); tipo (um dos 6, senão todos); responsável
+  (`owner` > 0). Excluídos nunca aparecem.
+- **PL19 — Consulta** (`M/pages/plans.php:647-655`): `updated_at` desc, até
+  300, com ações (tipo ação) feitas/total e atrasados (qualquer tipo, prazo <
+  `CURDATE()`, `pending`/`in_progress`).
+- **PL20 — Tela** (`M/pages/plans.php:657-718`): "Planos de trabalho", "Novo
+  plano" (`plans.create`); colunas Plano (+ setor), Tipo, Responsável ("—"),
+  Período ("d a d", sem o " a" que sobra), Progresso, Ações (feitas/total +
+  selo vermelho com os atrasados), Status e botões: imprimir em nova aba
+  (`plans.export`), editar (`plans.edit`), excluir (`plans.delete`, com
+  "Excluir o plano e todos os seus itens?"). Vazio: "Nenhum plano encontrado."
+  Opções: "Em aberto (rascunho/ativo)", "Todos os status", "Todos os tipos",
+  "Todos os responsáveis"; dica "Buscar por título, setor ou descrição".
+
+### D. Planos: formulário e ações
+
+- **PL21 — Abrir o formulário** (`M/pages/plans.php:239-249`): `plans.create`
+  ou `plans.edit`; editar um plano que não existe → "Plano não encontrado." e
+  lista; plano arquivado → aviso (amarelo) "Plano arquivado: desarquive para
+  editar." e volta à página do plano.
+- **PL22 — Campos** (`M/pages/plans.php:276-324`): "Título \*" (200), "Tipo"
+  (6; padrão "Plano de trabalho" ou o tipo do modelo pedido em `?template`),
+  "Status" (Rascunho/Ativo/Concluído; arquivado aparece como "Arquivado"
+  desabilitado), "Setor / área" (150), "Responsável geral" (usuários ativos;
+  no novo, eu), "Início", "Término previsto", "Descrição / contexto".
+- **PL23 — Modelo no novo** (`M/pages/plans.php:250-262,329-348,353-369`):
+  "Começar a partir de um modelo" com "Em branco" e os modelos de plano ativos
+  (ordem, nome), com ícone (padrão `bi-file-earmark`) e descrição; `?template`
+  pré-seleciona; ao trocar o modelo, o título vazio recebe o nome do modelo e o
+  tipo recebe o do modelo; `tpl_applied` guarda qual modelo o formulário já
+  refletiu.
+- **PL24 — Validação** (`M/pages/plans.php:42-60`): "Informe o título do
+  plano."; datas inválidas viram vazias; término antes do início → "A data de
+  término deve ser posterior ao início."; título cortado em 200, setor em 150,
+  descrição com trim (vazia → nula); responsável só se ativo; tipo inválido →
+  plano de trabalho; status inválido → o atual (novo: rascunho). O erro volta
+  ao formulário com o aviso.
+- **PL25 — Editar** (`M/pages/plans.php:61-69`): grava os campos, o status e
+  `updated_by`; auditoria `planejamento.plan_update` `{title}`; "Plano
+  atualizado."; vai à página do plano. Não toca progresso nem modelo.
+- **PL26 — Criar** (`M/pages/plans.php:70-96`): modelo só se for de plano e
+  ativo; o tipo do modelo prevalece quando o formulário não o refletia
+  (`tpl_applied` ≠ id) e é válido; numa transação, o plano (`template_id`,
+  `created_by`, `updated_by`) e os itens do modelo; depois recalcula o
+  progresso; auditoria `planejamento.plan_create` `{title, template_id}`;
+  avisos 'Plano criado a partir do modelo "X".' ou "Plano criado. Adicione os
+  objetivos, metas e ações."
+- **PL27 — Itens do modelo** (`M/lib.php:605-642`): ordem por nível a partir
+  de 0; tipo inválido → ação (com pai) ou objetivo; prioridade padrão média;
+  título 300, onde 200, responsável livre 150, indicador 255, por quê e como
+  sem corte; custo com 2 casas se numérico.
+- **PL28 — Arquivar e desarquivar** (`M/pages/plans.php:104-111`):
+  `plans.delete`; status `archived`, e desarquivar volta **sempre** a Ativo;
+  auditoria `planejamento.plan_archive`/`plan_unarchive` `{title}`; "Plano
+  arquivado." / "Plano desarquivado (status: Ativo)."
+- **PL29 — Excluir** (`M/pages/plans.php:113-119,466,708`): `plans.delete`;
+  exclusão **lógica** (`deleted_at`); auditoria `planejamento.plan_delete`
+  `{title}`; "Plano excluído."; confirmação "Excluir o plano e todos os seus
+  itens?" (PDP10).
+- **PL30 — Mudar o status** (`M/pages/plans.php:121-129,481-490`):
+  `plans.edit`; só fora de arquivado e para rascunho/ativo/concluído;
+  'Status alterado para "Ativo".'; sem auditoria. Botão "Ativar plano" no
+  rascunho e "Marcar plano como concluído" no ativo; nenhum no concluído.
+- **PL31 — Plano inexistente.** POST para plano que não existe → "Plano não
+  encontrado." (`M/pages/plans.php:99-102`); plano excluído é inexistente em
+  todas as telas (`M/lib.php:381-392`).
+
+### E. Página do plano
+
+- **PL32 — Acesso** (`M/pages/plans.php:379-384`): `plans.view`; inexistente
+  → 404 "Plano não encontrado.". **Sem privacidade:** quem tem `plans.view` vê
+  todos os planos (padrão a confirmar pelo dono, §4).
+- **PL33 — Cabeçalho** (`M/pages/plans.php:436-473`): título, tipo, status,
+  setor, responsável, período; botões "Imprimir / PDF" (`plans.export`, nova
+  aba), "Quadro deste plano" (`boards.create`), "Diagrama deste plano"
+  (`diagrams.create`), "Editar dados" (`plans.edit`, aparece também no
+  arquivado), Arquivar/Desarquivar e excluir (`plans.delete`), "Voltar".
+- **PL34 — Resumo** (`M/pages/plans.php:477-502`): "Progresso geral" N% e
+  barra; "Média das ações ponderada pela prioridade. Ações concluídas:
+  feitas/total" (tipo ação) e " · N atrasado(s)" (qualquer item); descrição com
+  quebras ou "Sem descrição." + "Adicionar" (`plans.edit`); no arquivado,
+  "Plano arquivado: somente leitura."
+- **PL35 — Edição na página** (`M/pages/plans.php:388`): `plans.edit` e plano
+  não arquivado — controla o "concluído" de cada item, os botões dos itens e
+  "Novo objetivo".
+- **PL36 — Abas** (`M/pages/plans.php:506-510`; `A/plans.js:260-268`):
+  "Árvore de itens", "Tabela 5W2H", "Gantt", sem recarregar.
+- **PL37 — Árvore** (`A/plans.js:70-121`): por item, alternar (se tem
+  filhos), caixa de concluído (desabilitada se cancelado), tipo, título,
+  responsável, prazo (vermelho se atrasado), "Alta", "Cancelado" ou "Em
+  andamento", barra e %; com edição: adicionar (o próximo tipo; não em
+  tarefa), editar, subir, descer, excluir; sem edição: "Detalhes". "Expandir"
+  e "Recolher" tudo. Ordem por `sort_order` e id.
+- **PL38 — Formulário do item** (`A/plans.js:134-153`): "O quê (título) \*"
+  (300), Tipo, Prioridade, "Por quê (justificativa)", "Como (passos)", "Onde"
+  (200), "Quem (usuário)" ("— (nome livre abaixo)"), "Quem (nome livre)"
+  (150), Início, Prazo, "Quanto custa (R$)" (passo 0,01, mín. 0), Status,
+  Progresso (0–100, passo 5), "Indicador / evidência" (255).
+- **PL39 — Detalhes** (`A/plans.js:155-166`): Por quê, Onde, Como, Quem,
+  Quando (início – prazo), Quanto custa (R$ com 2 casas), Indicador, Status
+  (N%), Prioridade — só os preenchidos.
+- **PL40 — Adicionar** (`A/plans.js:168-178,240-253`): tipo sugerido = o
+  próximo do pai (objetivo → meta → ação → tarefa; na raiz, objetivo; sob um
+  pai, "Objetivo" não é oferecido); título 300.
+- **PL41 — Avisos da árvore** (`A/plans.js:207-234`): "Item adicionado.",
+  "Item salvo.", "Item concluído." / "Item reaberto.", "Item excluído.";
+  excluir pede 'Excluir "T" e seus N subitem(ns)?' (sem subitens, só
+  'Excluir "T"?').
+- **PL42 — Tabela 5W2H** (`M/pages/plans.php:526-558`): árvore em pré-ordem,
+  recuo de 8 + 18 px por nível, objetivo e meta em destaque; colunas O quê
+  (+ "Indicador: …"), Por quê, Onde, Quando (início – prazo; vermelho se
+  atrasado), Quem, Como, Quanto ("R$ 1.234,56"), Prior., Status, Progresso.
+  Vazio: "Nenhum item cadastrado."
+- **PL43 — Gantt: janela** (`M/pages/plans.php:400-424`): itens (pré-ordem)
+  com início ou prazo; janela do primeiro dia do mês da menor data (itens e
+  plano) ao último dia do mês da maior, no máximo 36 meses (a janela termina
+  no último mês listado); `span` = dias da janela; posição de uma data =
+  (data − início)/`span`·100, limitada a 0–100.
+- **PL44 — Gantt: barras** (`M/pages/plans.php:564-600`): s = início ou
+  prazo, e = prazo ou início (e < s → e = s); largura = max(0,6; pos(e) −
+  pos(s) + 100/`span`); cor: concluído (verde), atrasado (vermelho),
+  cancelado (cinza), demais (azul); preenchimento interno = progresso; 3
+  letras do tipo; dica "d – d · N%"; meses "jan/25"; linha de hoje se dentro da
+  janela; legenda; sem datas: "Informe datas de início/prazo nos itens (ou no
+  plano) para montar o cronograma."
+
+### F. Itens do plano (API)
+
+- **PL45 — Ler a árvore** (`M/pages/api.php:133-143`): `plans.view`; plano
+  existente; devolve o progresso **gravado** (sem recalcular) e os itens no
+  formato de `M/lib.php:406-434` (`overdue` = aberto e prazo < hoje;
+  `responsible_label` = nome do usuário ou o nome livre).
+- **PL46 — Plano editável** (`M/pages/api.php:46-66`): toda escrita de item
+  exige `plans.edit`, plano existente (404 "Plano não encontrado.") e não
+  arquivado (409 "Plano arquivado: desarquive para editar."); item que não
+  existe → 404 "Item não encontrado.".
+- **PL47 — Adicionar** (`M/pages/api.php:145-177`): "Informe o título do
+  item." (400); pai de outro plano → "Item pai inválido."; pai tarefa →
+  "Tarefas não podem ter subitens."; tipo inválido → o próximo do pai
+  (objetivo → meta → ação → tarefa → tarefa) ou objetivo na raiz; tipo válido
+  explícito é aceito sem conferir a hierarquia; `sort_order` = maior do nível
+  \+ 1; prioridade padrão média; título 300; marca `updated_by` no plano.
+- **PL48 — Editar** (`M/pages/api.php:179-216`): título vazio → erro;
+  ausentes, título, status, prioridade, tipo e progresso ficam como estão;
+  ausentes, os textos, datas, custo e responsável ficam **nulos**; progresso
+  inteiro 0–100, e concluído força 100; `completed_at`: concluído mantém a data
+  já gravada ou usa agora, outro status zera; responsável só se ativo (senão
+  nulo, e vale o nome livre, 150); com usuário, o nome livre fica nulo; custo
+  com vírgula ou ponto, 2 casas, vazio nulo; onde 200, indicador 255; datas
+  inválidas nulas. O tipo pode ser trocado sem conferir a hierarquia (PDP13).
+- **PL49 — Notificação ao responsável** (`M/pages/api.php:217-220`): quando
+  o responsável passa a ser um usuário diferente de mim e do anterior:
+  "Você é responsável por um item do plano", mensagem = título (200), link
+  para a página do plano, tipo `info`, módulo `planejamento`.
+- **PL50 — Concluir e reabrir** (`M/pages/api.php:224-234`): `done` = 1
+  (padrão) → concluído, 100, `completed_at` = agora (sobrescreve); outro valor
+  → em andamento, `completed_at` nulo, progresso = min(atual, 99).
+- **PL51 — Excluir** (`M/pages/api.php:236-241`): apaga o item e a subárvore
+  (CASCADE); auditoria `planejamento.plan_item_delete` `{plan_id, title}`; os
+  cartões ligados perdem o vínculo (SET NULL).
+- **PL52 — Mover** (`M/pages/api.php:243-262`): sobe ou desce trocando com o
+  vizinho do mesmo pai (ordem `sort_order`, id) e renumera todos os irmãos de
+  0 a n−1; no limite, só renumera.
+- **PL53 — Reordenar** (`M/pages/api.php:264-274`; `M/lib.php:149-153`):
+  até 500 ids positivos sem repetição; posição = índice; só os do plano e do
+  pai informado mudam; os irmãos fora da lista ficam como estão.
+- **PL54 — Resposta das escritas** (`M/pages/api.php:69-74`): recalcula
+  (PL56–PL61) e devolve `{progresso, itens}` (+ `id` no adicionar);
+  adicionar, editar e concluir gravam `updated_by` no plano
+  (`M/pages/api.php:176,221,233`); excluir, mover e reordenar não.
+- **PL55 — `updated_at` é do banco.** As tabelas têm `ON UPDATE
+CURRENT_TIMESTAMP` (`sql/modules/planejamento.sql:35,56,90,114,163,201`): o
+  valor muda quando alguma coluna muda (inclusive o progresso no recálculo);
+  gravar o mesmo `updated_by` de novo não muda nada. O Node emite os mesmos
+  `UPDATE` e nunca grava `updated_at`, **exceto** onde o PHP grava
+  `updated_at = NOW()` à mão (quadro, PL97).
+
+### G. Progresso
+
+- **PL56 — Valor de um item** (`M/lib.php:499-525`): cancelado = fora da
+  conta (nulo); concluído = 100; sem filhos = o progresso gravado; com filhos
+  = média ponderada (baixa 1, média 2, alta 3; outra 2) dos filhos não nulos;
+  todos nulos → o progresso gravado.
+- **PL57 — O que entra na conta do plano** (`M/lib.php:529-558`): as ações
+  não canceladas sem ancestral cancelado nem ancestral do tipo ação (P3, P4,
+  DP-26); se não houver nenhuma, os itens de primeiro nível (pai nulo ou 0);
+  ancestral de outro plano ou ciclo não travam (`M/lib.php:539-550`).
+- **PL58 — Concluído acima vale 100** (P5, `M/lib.php:561-563`).
+- **PL59 — Progresso do plano** (`M/lib.php:577-583`): `round(round(média
+ponderada, 9))` limitado a 0–100; sem nada para somar → 0 (DP-46).
+- **PL60 — Contêineres** (`M/lib.php:571-597`): todo item com filhos tem o
+  valor calculado; os que não estão concluídos nem cancelados recebem
+  `round(round(valor, 9))` se for diferente do gravado — no PHP, sem limite
+  (P2 → XPL8).
+- **PL61 — Gravação** (`M/lib.php:481-487,598-600`): o progresso do plano é
+  sempre gravado; a prévia (sem gravar) devolve os itens com filhos que
+  mudariam: `[id, tipo, antes, depois]`.
+- **PL62 — Gabarito.** Os 27 casos de
+  `tests/caracterizacao/golden/planejamento.json`, com as 3 exceções de
+  `tests/caracterizacao/excecoes.json` (P3, P4, P5) e a do P2 (XPL8).
+- **PL63 — Item que perdeu os filhos** fica com o progresso gravado (que era
+  a média deles), sem "lembrar" o antigo (DP-40).
+
+### H. Impressão do plano
+
+- **PL64 — Acesso** (`M/pages/plans.php:137-148`): `plans.export`; plano
+  inexistente → 404 "Plano não encontrado."; layout = `?layout` ou o padrão;
+  nenhum → 500 "Nenhum layout de documento cadastrado — crie um em
+  Administração > Layouts de documentos."
+- **PL65 — Conteúdo** (`M/pages/plans.php:155-194`): título; "tipo ·
+  status"; quadro Responsável geral, Setor / área, Período, Progresso (+
+  Descrição); "Plano de ação (5W2H)" com O quê (What), Por quê (Why), Onde
+  (Where), Quando (When), Quem (Who), Como (How), Quanto (How much), Status;
+  recuo de 6 + 14 px por nível, objetivo e meta em negrito; "Tipo: título" e
+  "Indicador: …"; "R$ 1.234,56"; "Rótulo (N%)" + prioridade; vazio "Nenhum
+  item cadastrado."
+- **PL66 — Metadados do papel** (`M/pages/plans.php:197-204,231`): título;
+  autor = responsável ou criador; data de hoje dd/mm/aaaa; versão 1; setor;
+  subtítulo = rótulo do tipo; CSS extra `.doc-content th, .doc-content td {
+vertical-align: top; }`.
+- **PL67 — Capa** (`M/pages/plans.php:153,205-217`): com `?cover` não vazio;
+  a capa do layout ou a padrão (subtítulo em caixa alta, título, setor,
+  "Responsável: X", período ou a data de hoje). Usa o motor do papel já
+  portado (DP-27 vale).
+- **PL68 — Barra** (`M/pages/plans.php:218-229`): título, "Salvar em PDF /
+  Imprimir", "Com capa"/"Sem capa", "Voltar"; `?pdf` não vazio imprime ao
+  abrir.
+
+### I. Quadros: lista e privacidade
+
+- **PL69 — Privacidade** (`M/lib.php:83-93,688-697,785-801`): quadro público
+  é visível a quem tem `boards.view`; privado, só ao criador, aos membros e a
+  quem tem `boards.delete`. Vale em **todas** as rotas de quadro, cartão,
+  coluna e comentário (`M/pages/api.php:77-88`;
+  `M/pages/boards.php:30,140,267`).
+- **PL70 — Lista** (`M/pages/boards.php:497-539`; `M/lib.php:785-811`): abas
+  Todos, Meus quadros (criador ou membro), Públicos, Arquivados (escopo
+  inválido → Todos); `updated_at` desc, até 300; colunas Quadro (cadeado,
+  descrição com 90, plano), Tipo, Cartões (feitos/total — feitos = em coluna
+  concluída), Membros, Criado por ("—"), Atualização (dd/mm/aaaa HH:ii);
+  botões Configurar (`boards.edit`, não arquivado), Arquivar/Desarquivar e
+  excluir (`boards.delete`; "Excluir o quadro e todos os cartões?"). Vazio:
+  "Nenhum quadro." / "Nenhum quadro arquivado."
+
+### J. Quadros: formulário
+
+- **PL71 — Abrir** (`M/pages/boards.php:138-148`): novo com `boards.create`;
+  configurar com `boards.edit` e quadro visível; inexistente ou sem acesso →
+  "Quadro não encontrado." (lista); arquivado → aviso "Quadro arquivado:
+  desarquive para alterar as configurações."
+- **PL72 — Campos** (`M/pages/boards.php:181-209`): "Nome \*" (150; no novo
+  com `?template`, o nome do modelo), Tipo (Kanban, Scrum, Personalizado),
+  Descrição, "Etiquetas disponíveis (separadas por vírgula)" (500), "Plano de
+  trabalho vinculado" (planos não excluídos e não arquivados por título, até
+  300; `?plan_id` pré-seleciona), "Usar pontos (story points)", "Duração da
+  sprint (dias)" (1–365), "Início da sprint atual", "Quadro privado (somente
+  membros, autor e gestores)", Membros (vários; no novo, eu) com "Segure Ctrl
+  (ou Cmd) para selecionar vários. O autor do quadro é sempre membro."
+- **PL73 — Modelo no novo** (`M/pages/boards.php:212-221,236-255`): "Em
+  branco (A fazer / Em andamento / Concluído)" e os modelos de quadro ativos;
+  trocar preenche nome vazio, tipo, etiquetas, pontos e sprint; "O modelo
+  define as colunas iniciais, etiquetas, pontos e sprint. Você pode ajustar as
+  colunas depois no próprio quadro."; ao configurar, as colunas aparecem só
+  para leitura (cor, "WIP N", "concluída") com "Adicione, renomeie, reordene
+  ou exclua colunas diretamente no quadro (menu de cada coluna)."
+- **PL74 — Validação** (`M/pages/boards.php:41-57`): "Informe o nome do
+  quadro."; tipo inválido → Kanban; privado e pontos por "não vazio"; sprint
+  inteira > 0 limitada a 1–365, senão nula; início válido ou nulo; etiquetas
+  normalizadas (`M/lib.php:156-167`: até 30, cada uma até 40, sem repetir)
+  unidas por ","; plano não excluído (arquivado vale), senão nulo; membros até
+  200 ids.
+- **PL75 — Modelo na criação** (`M/pages/boards.php:62-76`;
+  `M/lib.php:305-343,766-782`): só de quadro e ativo; se `tpl_applied` ≠ id,
+  prevalecem tipo, pontos, sprint (se o modelo tiver) e etiquetas (se o
+  formulário veio sem); as colunas do modelo, ou as 3 padrão ("A fazer"
+  `#0d6efd`, "Em andamento" `#fd7e14`, "Concluído" `#198754` concluída), na
+  ordem.
+- **PL76 — Membros** (`M/pages/boards.php:79-87`): apaga todos e insere os
+  usuários ativos da lista mais o dono (o criador; ao configurar um quadro sem
+  criador, quem configura), com papel `owner`/`member`.
+- **PL77 — Gravar** (`M/pages/boards.php:89-112`): auditoria
+  `planejamento.board_update` `{name}` / `planejamento.board_create`
+  `{name, template_id}`; "Quadro atualizado." / 'Quadro criado a partir do
+  modelo "X".' / "Quadro criado."
+- **PL78 — Arquivar e desarquivar** (`M/pages/boards.php:118-124`):
+  `boards.delete`; `archived_at` = agora / nulo; auditoria
+  `planejamento.board_archive`/`board_unarchive` `{name}`; "Quadro
+  arquivado." (vai aos arquivados) / "Quadro desarquivado." (vai ao quadro).
+- **PL79 — Excluir** (`M/pages/boards.php:125-131`): `boards.delete`;
+  exclusão **física** com colunas, cartões, comentários e membros (CASCADE);
+  auditoria `planejamento.board_delete` `{name}`; "Quadro excluído." —
+  mantida, com confirmação clara (padrão a confirmar, §4; XPL17).
+- **PL80 — POST para quadro inexistente ou sem acesso** → "Quadro não
+  encontrado." (`M/pages/boards.php:30-33`).
+
+### K. Tela do quadro
+
+- **PL81 — Acesso** (`M/pages/boards.php:266-279`): 404 "Quadro não
+  encontrado ou sem acesso."; cartões com `boards.cards` e quadro não
+  arquivado; configurar com `boards.edit` e não arquivado; vincular a ação de
+  plano só com `plans.view`.
+- **PL82 — Cabeçalho** (`M/pages/boards.php:357-388`): nome, tipo,
+  "privado", "arquivado", descrição, "N membro(s)", plano (link), "Sprint: d a
+  d (N dias)" (Scrum com início), "Pontos: feitos/total" (com pontos);
+  botões "Novo cartão", "Nova coluna", "Configurar", Arquivar/Desarquivar,
+  excluir e "Voltar", cada um com sua permissão.
+- **PL83 — Pontos** (`M/pages/boards.php:282-289`): total = soma dos pontos;
+  feitos = soma dos cartões com `completed_at`.
+- **PL84 — Burndown** (`M/pages/boards.php:290-337,399-409`): só Scrum com
+  início e duração; dias de 0 à duração, até hoje; restante = total − pontos
+  concluídos até as 23:59:59 do dia; linha ideal tracejada do total a 0; 5
+  marcas no eixo, datas dd/mm a cada `ceil(dias/14)`; 640 × 200; botão
+  "Burndown" mostra e esconde; sem início/duração: "Defina o início e a
+  duração da sprint em Configurar para ver o burndown."
+- **PL85 — Colunas** (`A/boards.js:87-119`): cor no topo (padrão `#adb5bd`),
+  nome, marca de concluída, "n" ou "n/WIP", pontos da coluna (com pontos),
+  menu (configurar), "Limite WIP excedido" se n > WIP > 0, "+ Cartão"; sem
+  colunas: "Este quadro não tem colunas." (+ ' Use "Nova coluna" para criar a
+  primeira.' para quem configura).
+- **PL86 — Cartão** (`A/boards.js:121-144`): borda na cor, etiquetas, título,
+  "Urgente"/"Alta", prazo (vermelho se atrasado), pontos, checklist
+  feitos/total (verde se completo), comentários, vínculo com plano (título na
+  dica), iniciais do responsável; esmaecido se concluído ou em coluna
+  concluída.
+- **PL87 — Filtros** (`M/pages/boards.php:390-398`; `A/boards.js:73-84,492-506`):
+  "Buscar cartão…" (título, descrição e etiquetas, sem diferenciar
+  maiúsculas), responsável ("Todos os responsáveis", "Meus cartões", "Sem
+  responsável", membros), etiqueta (se houver); "n de m cartão(ões)" ou "m
+  cartão(ões)"; sem recarregar.
+- **PL88 — Arrastar** (`A/boards.js:159-238`): só com cartões liberados;
+  marca de soltura; ao soltar, reordena na tela e manda a ordem da coluna de
+  destino; erro → volta ao estado do servidor e avisa; o aviso de WIP da API
+  aparece.
+- **PL89 — `?card=N`** abre o cartão ao carregar
+  (`M/pages/boards.php:353`; `A/boards.js:507-510`).
+- **PL90 — Janela do cartão** (`M/pages/boards.php:414-459`;
+  `A/boards.js:357-416`): "Título \*" (300), Coluna, Descrição, Responsável
+  (usuários ativos), Prioridade (padrão Média), Prazo, Cor (com "sem cor"),
+  Pontos (0–999, com pontos), Etiquetas (caixas das etiquetas do quadro; sem
+  etiquetas no quadro, texto "separadas por vírgula" até 255), "Ação do plano
+  vinculada" (com `plans.view`), Checklist ("Novo item da checklist"),
+  Comentários (cartão já gravado; "Escreva um comentário…", "Comentar"),
+  criador; excluir ('Excluir o cartão "T"?'), "Fechar", "Salvar".
+- **PL91 — Ações que podem ser vinculadas** (`M/lib.php:645-653`;
+  `M/pages/boards.php:346-348`): ações e tarefas de planos não excluídos — só
+  do plano do quadro, se houver; senão, dos planos rascunho/ativos — por título
+  do plano, ordem e id, até 400; sem `plans.view`, nenhuma.
+
+### L. Cartões (API)
+
+- **PL92 — Ler** (`M/pages/api.php:283-300`): `boards.view` e quadro visível;
+  cartão (`M/lib.php:717-748`), **todos** os comentários (por data e id; nome
+  do autor ou "—"; dd/mm/aaaa HH:ii) e o nome do criador.
+- **PL93 — Gravar** (`M/pages/api.php:302-355`): `boards.cards`, quadro
+  visível e não arquivado (409 "Quadro arquivado: desarquive para alterar.");
+  "Informe o título do cartão."; coluna do quadro (inválida → a atual na
+  edição → a primeira; sem colunas: "O quadro não tem colunas. Configure o
+  quadro primeiro."); responsável só se ativo; prioridade inválida → média;
+  pontos só se o quadro usa pontos (0–999), senão nulos; etiquetas
+  normalizadas; vínculo: com `plans.view`, item de plano não excluído (sem
+  conferir tipo nem estado), senão nulo; sem `plans.view`, mantém o vínculo
+  atual; checklist até 50 itens (texto 200, feito 0/1); cor `#rrggbb` ou nula;
+  prazo válido ou nulo; descrição com trim; título 300.
+- **PL94 — Editar** (`M/pages/api.php:356-366`): `completed_at` mantido (ou
+  agora) em coluna concluída, nulo nas outras; trocar de coluna sincroniza o
+  item ligado (PL98).
+- **PL95 — Criar** (`M/pages/api.php:367-377`): no fim da coluna
+  (`sort_order` = maior + 1); `created_by`; `completed_at` = agora se a coluna
+  for concluída; auditoria `planejamento.card_create` `{board_id, title}`.
+- **PL96 — Notificação** (`M/pages/api.php:378-381`): responsável diferente
+  de mim e do anterior → "Cartão atribuído a você", "título(200) — quadro",
+  link do quadro com o cartão (ver XPL3).
+- **PL97 — Resposta** (`M/pages/api.php:99-103,382,406`): gravar e mover
+  fazem `updated_at = NOW()` no quadro; toda escrita de cartão e coluna
+  devolve o estado do quadro (colunas e cartões) + `id` ou `aviso`.
+- **PL98 — Sincronizar com o plano** (`M/pages/api.php:110-127`): só se quem
+  mexe tem `plans.edit` e o cartão tem vínculo; entrou em coluna concluída →
+  item concluído, 100, `completed_at` agora; saiu → de concluído para em
+  andamento, `completed_at` nulo (progresso mantido); recalcula o plano. O PHP
+  não confere plano arquivado nem excluído (PDP7 → XPL9).
+- **PL99 — Mover** (`M/pages/api.php:385-415`): coluna do quadro, senão
+  "Coluna inválida."; até 500 ids (+ o próprio cartão); numa transação: coluna
+  e `completed_at` (mantém/agora ou nulo) e `sort_order` = índice só dos
+  listados que estão na coluna; sincroniza quando mudou de coluna e de estado
+  concluído; aviso 'Limite WIP da coluna "X" excedido (n/m).' quando passa do
+  WIP.
+- **PL100 — Excluir** (`M/pages/api.php:417-422`): comentários juntos;
+  auditoria `planejamento.card_delete` `{board_id, title}`.
+- **PL101 — Checklist** (`M/pages/api.php:424-433`): índice existente →
+  feito 0/1 e regrava a lista; senão, nada.
+- **PL102 — Comentar** (`M/pages/api.php:435-450`): "Escreva o
+  comentário."; texto cortado em 4000; notifica o responsável (≠ eu) "Novo
+  comentário no cartão" com o título (200) e o link; devolve os comentários.
+
+### M. Colunas (API)
+
+- **PL103 — Adicionar** (`M/pages/api.php:452-463`): `boards.edit`; "Informe
+  o nome da coluna."; nome 100; cor ou nula; WIP 0–999; concluída; no fim.
+- **PL104 — Editar** (`M/pages/api.php:465-484`): "Coluna não encontrada."
+  (404); ausentes, cor, WIP, concluída e nome ficam como estão (nome vazio é
+  erro); virar ou deixar de ser concluída ajusta o `completed_at` de todos os
+  cartões dela — sem sincronizar planos (PDP9).
+- **PL105 — Excluir** (`M/pages/api.php:486-502`): com cartões, exige destino
+  no mesmo quadro (409 "A coluna tem N cartão(ões). Escolha a coluna de destino
+  para movê-los."), move ajustando `completed_at`; apaga.
+- **PL106 — Reordenar** (`M/pages/api.php:504-510`): até 500 ids; só as do
+  quadro.
+- **PL107 — Janela da coluna** (`M/pages/boards.php:462-480`;
+  `A/boards.js:421-470`): "Nome \*" (100), Cor (padrão `#0d6efd`), "Limite WIP
+  (0 = sem limite)", "Coluna de concluídos"; excluir com destino ("Escolha a
+  coluna de destino para os cartões." se faltar; 'Excluir a coluna "X" e mover
+  N cartão(ões)?'); setas para a esquerda e a direita reordenam.
+
+### N. Diagramas: lista, privacidade e criação
+
+- **PL108 — Privacidade** (`M/pages/diagrams.php:91-116,897-900`): público é
+  visível a quem tem `diagrams.view`; privado, só ao autor e a quem tem
+  `diagrams.delete` (diagrama não tem membros). Vale em ver, editar, salvar,
+  versões, exportar, imprimir, propriedades, excluir, restaurar e salvar como
+  modelo (403 "Este diagrama é privado."); inexistente → 404 "Diagrama não
+  encontrado.".
+- **PL109 — Lista** (`M/pages/diagrams.php:890-1012`): tipo (7), busca (100
+  caracteres; título ou descrição), Todos/"Meus diagramas" (autor), plano
+  (`?plan_id`, "Diagramas do plano #N · ver todos"); `updated_at` desc, até
+  120; cartão com miniatura (abre o editor com `diagrams.edit`, senão a
+  visualização), título, cadeado, tipo, "vN", plano, descrição (90), "autor ·
+  data"; botões Visualizar, Editar, Versões, Excluir ('Excluir o diagrama
+  "T"?'); "N diagrama(s)"; vazio "Nenhum diagrama encontrado." e "Criar o
+  primeiro diagrama".
+- **PL110 — Miniaturas** (`M/pages/diagrams.php:161-172,926-935`): gravadas
+  ao salvar (SVG até 262 144 bytes; maior, nenhuma); faltando, até 40 por
+  página são feitas na hora, sem gravar.
+- **PL111 — Novo** (`M/pages/diagrams.php:415-511`): `diagrams.create`;
+  "Título" (200; exemplo "Ex.: Fluxo de admissão do paciente"), Tipo,
+  "Descrição (opcional)", "Plano de trabalho vinculado" (rascunho/ativos, até
+  300, só se houver), "Público (visível a todos com acesso aos diagramas)"
+  marcado, com "Desmarcado: só você e os gestores do módulo veem este
+  diagrama."; "Começar a partir de": "Em branco" e os modelos ativos com
+  miniatura, ícone e descrição (110); escolher um modelo troca o tipo pelo
+  mapa de nomes (`M/pages/diagrams.php:423`, PDP6).
+- **PL112 — Criar** (`M/pages/diagrams.php:256-292`): título (linha 200) ou o
+  nome do modelo ou "Novo diagrama"; tipo inválido → Fluxograma; descrição
+  (texto 5000); modelo inexistente ou inativo → "Modelo não encontrado ou
+  inativo."; plano não excluído, senão nenhum; dados = modelo validado ou o
+  diagrama em branco; numa transação: diagrama (versão 1), miniatura e versão
+  1 com a nota 'Criado a partir do modelo "X"' ou "Criado em branco";
+  auditoria `planejamento.diagram_create` `{title, kind, template_id}`;
+  "Diagrama criado. Edite-o e clique em Salvar para gravar as alterações.";
+  vai ao editor (com `diagrams.edit`) ou à visualização.
+
+### O. Diagramas: o JSON v1
+
+- **PL113 — Formato** (`M/lib/diagram.php:11-16,26-71`):
+  `{v:1, canvas:{w,h,grid,bg}, nodes:[…], edges:[…]}`; 7 tipos de diagrama;
+  13 tipos de nó com rótulo, tamanho e cores; em branco: 1600 × 1000, grade 20,
+  fundo `#ffffff`.
+- **PL114 — Tela** (`M/lib/diagram.php:176-182`): `w` e `h` 200–20000
+  (padrão 1600/1000), `grid` 0–200 (20), arredondados a 2 casas e **truncados**
+  para inteiro; `bg` cor válida (inclui `none`) ou `#ffffff`.
+- **PL115 — Nós** (`M/lib/diagram.php:185-244`): até 2000; tipo desconhecido
+  → `process`; id `^[A-Za-z0-9_-]{1,40}$` sem repetir; inválidos e repetidos
+  recebem `n1`, `n2`… pulando os ids válidos declarados; `x`/`y` ±100000
+  (0); `w`/`h` 10–20000 (padrão do tipo); números pelo `is_numeric` do PHP
+  (aceita espaços, expoente, "5." e ".5"; recusa "0x1A"), finitos, com 2
+  casas; texto plano sem caracteres de controle (menos `\n` e `\t`), CRLF →
+  LF, 2000 caracteres; `fill`/`stroke`/`color` `#rgb`, `#rrggbb` ou
+  `#rrggbbaa` em minúsculas, `none`/`transparent` → `none`; `fontSize` inteiro
+  6–120 (truncado); `bold` só `true` (pelo "não vazio" do PHP: `"false"` é
+  verdadeiro); `align` left/center/right; `strokeWidth` 0–20; `link` (PL117).
+- **PL116 — Arestas** (`M/lib/diagram.php:246-308`): até 4000; origem e
+  destino com id válido e existente, senão a aresta some; ids `e1`, `e2`… nos
+  inválidos e repetidos; `label` (200); `fromSide`/`toSide` top, right, bottom,
+  left; `style` só `dashed`; `arrow` end, both, none; `route` só `straight`;
+  `color` válida e diferente de `none`; `width` 0,5–12; até 50 pontos `{x,y}`
+  ou `[x,y]`.
+- **PL117 — Link do nó** (`M/lib/diagram.php:94-116`): até 500 bytes, sem
+  caracteres de controle; recusa `//`, `\\` e `/\` (protocolo relativo),
+  aspas, `<`, `>` e crase; aceita `http(s)://`, `mailto:`, `/`, `./`,
+  `index.php` e `?`.
+- **PL118 — Textos de uma linha** (`M/lib/diagram.php:122-142`): título,
+  nota, nome — texto plano com `\n`/`\t` → espaço, espaços repetidos → um,
+  trim e corte (título 200, nota 255, nome de modelo 150, descrição de modelo
+  500); texto com UTF-8 inválido vira vazio.
+- **PL119 — Ler o JSON gravado** (`M/lib/diagram.php:316-327`): inválido,
+  vazio ou com mais de 31 níveis de lista/objeto (`json_decode` com
+  profundidade 32) → diagrama em branco; sempre passa pela validação.
+- **PL120 — Texto canônico** (`M/lib/diagram.php:330-333`): `json_encode`
+  sem escapar unicode e barras, na ordem de chaves da validação (nó: id, type,
+  x, y, w, h, text, fill, stroke, color, fontSize, bold, align, strokeWidth,
+  link; aresta: id, from, to, label, fromSide, toSide, style, arrow, route,
+  color, width, points); números no formato mais curto (sem ".0"), `-0`
+  escrito "-0", U+2028/U+2029 como `\u2028`/`\u2029`. "Mudou" = texto
+  canônico diferente.
+
+### P. Diagramas: geometria e SVG
+
+- **PL121 — Medida e quebra de texto** (`M/lib/diagram.php:340-415`):
+  largura por caractere em "em" (espaço e `ijl|!.,:;'` 0,28; `ftrI()[]-`
+  0,36; `mwMW@` 0,88; maiúscula 0,68; demais 0,56; fora do ASCII, maiúscula
+  pelo `mb_strtoupper`/`mb_strtolower`); quebra nas palavras (espaços), palavra
+  maior que a largura por caractere (code point), linhas vazias mantidas,
+  `rtrim` do PHP em cada parágrafo.
+- **PL122 — Formas, portas e rotas** (`M/lib/diagram.php:418-585,603-756`):
+  estilo por tipo, portas nos 4 lados, lados automáticos pela posição relativa,
+  saída de 24 px, rota ortogonal ou reta, pontos manuais, simplificação,
+  ponto médio do rótulo, caixa de texto por tipo, contorno do desenho.
+- **PL123 — SVG** (`M/lib/diagram.php:591-600,758-890`): `viewBox` da tela
+  ou do contorno (ajustado ou miniatura) com folga 20 (mín. 40); números com
+  até 2 casas sem zeros à direita e "-0" → "0" (`number_format` do PHP);
+  fundo; marcadores de seta por cor (início e fim) com o prefixo do `id`;
+  raias atrás, depois arestas, depois nós; rótulo de aresta 12 px com fundo
+  branco (opacidade 0,92) e quebra em 220; link do nó como
+  `<a href xlink:href target="_blank" rel="noopener">` só com `links` (padrão:
+  sim, menos na miniatura); escapes XML (`ENT_XML1 | ENT_QUOTES`).
+- **PL124 — Miniatura** (`M/pages/diagrams.php:163-172`): 100% × 100%, sem
+  links, prefixo `pdt{id}`; acima de 262 144 bytes, sem miniatura.
+
+### Q. Diagramas: salvar, versões e propriedades
+
+- **PL125 — Salvar** (`M/pages/diagrams.php:190-246`): `diagrams.edit` (403
+  "Sem permissão para editar diagramas."); corpo acima de 2 097 152 bytes → 413
+  "Diagrama muito grande (limite de 2 MB)."; JSON inválido (inclui UTF-8
+  inválido e mais de 31 níveis) → 400 "JSON inválido."; CSRF no corpo (PL6);
+  id em `?id` ou no corpo; 404/403 (PL108); título (linha 200; vazio → o
+  atual); nota (255); dados validados (PL114–PL117); mudou = texto canônico
+  diferente do gravado (normalizado de novo); com mudança: versão + 1, linha
+  de versão (título, dados, nota, autor) e o diagrama (título, dados,
+  miniatura, versão, `updated_by`); sem mudança e com outro título: só o
+  título; auditoria `planejamento.diagram_save` `{title, version}` só com
+  mudança; resposta `{versão, mudou, título, gravado em dd/mm/aaaa HH:ii}`;
+  falha → 500 "Erro ao gravar: " + mensagem da exceção (PDP4 → XPL4).
+- **PL126 — Restaurar** (`M/pages/diagrams.php:314-336`): `diagrams.edit`;
+  "Versão não encontrada."; nova versão = atual + 1 com os dados da escolhida,
+  o título **atual** e a nota "Restaurado da versão V"; miniatura; auditoria
+  `planejamento.diagram_restore` `{from_version, version}`; "Versão V
+  restaurada como versão W."; volta às versões.
+- **PL127 — Propriedades** (`M/pages/diagrams.php:339-358,564-582`):
+  `diagrams.edit`; título (vazio → o atual), tipo (inválido → o atual),
+  descrição (5000; vazia → nula), plano (não excluído, senão nenhum; o plano já
+  ligado aparece mesmo fora da lista), público; auditoria
+  `planejamento.diagram_update` `{title, kind, is_public}`; "Propriedades
+  atualizadas."; volta ao editor (ou à visualização com `back=view`).
+- **PL128 — Excluir** (`M/pages/diagrams.php:305-311`): `diagrams.delete`;
+  lógica (`deleted_at`, `updated_by`); auditoria `planejamento.diagram_delete`
+  `{title}`; "Diagrama excluído."
+- **PL129 — Salvar como modelo** (`M/pages/diagrams.php:361-406,584-601`):
+  `templates.create` (e `templates.edit` para atualizar um existente); nome
+  (linha 150; vazio → título do diagrama); descrição (linha 500; vazia ao
+  atualizar → a do modelo); dados = o JSON do editor (até 2 MB, profundidade
+  32, validado) ou o gravado; ícone pelo tipo do diagrama; novo: ordem = maior
+  dos de diagrama + 1, não sistema, ativo; atualizar um modelo de diagrama que
+  não existe → "Modelo não encontrado."; auditoria
+  `planejamento.template_create`/`template_update` `{name, from_diagram}`;
+  'Modelo "N" criado a partir deste diagrama.' / 'Modelo "N" atualizado com o
+  diagrama atual.' (sem os limites dos modelos: PDP8 → XPL10).
+- **PL130 — Versões** (`M/pages/diagrams.php:741-802`): por versão desc, com
+  nota, título (se diferente do atual), data, autor ("—") e tamanho "N,N KB";
+  "atual"; ver uma versão (`?v`; inexistente → "Versão não encontrada."); SVG
+  da versão (`diagrams.export`); restaurar (`diagrams.edit`, menos na atual;
+  "Restaurar a versão V? Uma nova versão será criada."); vazio "Nenhuma versão
+  gravada."
+
+### R. Diagramas: ver, exportar, imprimir
+
+- **PL131 — Visualizar** (`M/pages/diagrams.php:679-736`): SVG ajustado (100%)
+  com links; título, tipo, "vN", "Privado"; "Criado por X em d · atualizado d
+  por Y"; plano (link; "Plano #N" sem título); "Voltar", "Editar"
+  (`diagrams.edit`), "Versões", SVG/PNG/JSON/Imprimir (`diagrams.export`),
+  "Excluir" (`diagrams.delete`; "Excluir este diagrama?"); descrição.
+- **PL132 — Exportar** (`M/pages/diagrams.php:174-179,862-885`):
+  `diagrams.export`; `?v` (inexistente → a atual); `format=json` ou SVG
+  (padrão); JSON com 4 espaços (`JSON_PRETTY_PRINT`) do diagrama normalizado;
+  SVG com o cabeçalho XML, ajustado e com links; nome do arquivo transliterado
+  para ASCII, o que não for letra/dígito/`_`/`-` vira "-", minúsculas, vazio
+  → "diagrama", sufixo `-vN`; `nosniff`, `no-store`, `Content-Length`;
+  auditoria `planejamento.diagram_export` `{format, version}`.
+- **PL133 — Imprimir** (`M/pages/diagrams.php:807-857`): `diagrams.export`;
+  `?v`, `?size` a4/a3 (padrão A4), `?auto` (padrão: imprime ao abrir);
+  paisagem, margem 10 mm; barra (A4, A3, "Imprimir / PDF", "Fechar") que some
+  na impressão; título (+ " (vN)"); "tipo · autor · atualizado em d · A4
+  paisagem"; SVG ajustado sem links.
+- **PL134 — PNG** (`A/diagram-editor.js:457-477`): no navegador; escala
+  min(3, max(1, 2400/largura)); fundo branco; erro → "Não foi possível gerar o
+  PNG neste navegador."
+
+### S. Editor visual
+
+- **PL135 — Abrir** (`M/pages/diagrams.php:516-562`): sem `diagrams.edit` vai
+  à visualização; título editável (200; Enter tira o foco), tipo, "vN",
+  cadeado se privado; Salvar, Versões, SVG/PNG/JSON/Imprimir
+  (`diagrams.export`), Propriedades, "Salvar como modelo"
+  (`templates.create`), Visualizar.
+- **PL136 — Ferramentas** (`A/diagram-editor.js:534-712`): barra (desfazer,
+  refazer, zoom, ajustar, grade, encaixe, frente/trás, alinhar ×6,
+  distribuir ×2, excluir, duplicar, exportar, imprimir, tela cheia); paleta dos
+  13 tipos (arrastar para inserir); painel de propriedades — nó (tipo, texto,
+  cores, fonte, negrito, alinhamento, borda, x/y com um só selecionado, w/h,
+  link), aresta (rótulo, estilo, seta, rota, espessura, cor, lados), tela
+  (largura, altura, grade, fundo) e a nota da versão.
+- **PL137 — Gestos** (`A/diagram-editor.js:1004-1236,1407-1440`): selecionar
+  (clique, Shift, faixa), mover com encaixe na grade, redimensionar, conectar
+  pelas portas, reconectar as pontas, editar texto com duplo clique
+  (Ctrl+Enter confirma, Esc cancela), raias se ajustam ao conteúdo, a tela
+  cresce, zoom de 10% a 400% (roda, botões, ajustar), arrastar a tela com
+  espaço.
+- **PL138 — Atalhos** (`A/diagram-editor.js:1237-1272`): Ctrl+Z,
+  Ctrl+Shift+Z/Ctrl+Y, Ctrl+C/V/D/A/S, Ctrl+Shift+]/[, Delete/Backspace, Esc,
+  "+"/"=", "−"/"\_", "0", "F", F2/Enter (editar texto), setas (Shift = 10;
+  sem seleção, rola a tela).
+- **PL139 — Desfazer** até 100 passos (`A/diagram-editor.js:713-733`).
+- **PL140 — Salvar no editor** (`A/diagram-editor.js:999-1001,1500-1530`;
+  `M/pages/diagrams.php:613-662`): título vazio → "Informe o título do
+  diagrama."; sucesso → "Diagrama salvo (versão N)." ou "Nenhuma alteração no
+  desenho — título atualizado."; erro → "Não foi possível salvar: …" ou "Falha
+  de rede ao salvar: …"; "● " no título da aba com alterações; aviso ao sair
+  com alterações; Propriedades e "Salvar como modelo" salvam antes, se houver
+  alterações.
+- **PL141 — Nome dos arquivos no navegador** (`A/diagram-editor.js:1531-1534`):
+  sem acentos, o resto que não for letra/dígito/`_`/`-` vira "-", minúsculas,
+  vazio → "diagrama".
+
+### T. Modelos
+
+- **PL142 — Lista** (`M/pages/templates.php:348-438`): `templates.view`; abas
+  Todos/Plano/Quadro/Diagrama; desativados só com `templates.edit` ("Ver
+  desativados"/"Ver ativos" e o alerta "Exibindo modelos desativados (não
+  aparecem para uso)."); agrupados por tipo ("Modelos de plano de trabalho",
+  "Modelos de quadro", "Modelos de diagrama / fluxograma"), por tipo, ordem e
+  nome; cartão com ícone, nome, "sistema" ou o criador ("personalizado"),
+  "desativado", descrição e resumo (PL143); "Usar modelo" (ativo e com a
+  permissão de criar o recurso), Editar, Duplicar, Ativar/Desativar, Excluir
+  (não sistema; "Excluir o modelo definitivamente?"). Vazio: "Nenhum
+  modelo[ desativado][ deste tipo]."
+- **PL143 — Resumo** (`M/pages/templates.php:91-125`): plano "N item(ns) ·
+  tipo" + os 3 primeiros títulos (60); quadro: colunas com cor e WIP e "tipo ·
+  pontos · sprint Nd · etiquetas"; diagrama: miniatura (1 a 120 nós) ou "N
+  elemento(s), M conexão(ões)".
+- **PL144 — Formulário** (`M/pages/templates.php:224-343`;
+  `A/plans.js:275-517`): `templates.create`/`templates.edit`; tipo fixo ao
+  editar; "Nome \*" (150), Descrição (500), "Ícone (Bootstrap Icons)" com
+  sugestões, Ordem; editor de plano (árvore com tipo de plano e "detalhes"
+  5W2H), de quadro (colunas com cor, WIP e concluída; tipo; etiquetas; pontos;
+  sprint 0–365; padrão 3 colunas com WIP 3 na do meio), de diagrama (JSON,
+  "Validar / formatar", "Abrir no editor de diagramas", pré-visualização).
+- **PL145 — Validação** (`M/pages/templates.php:25-88`): até 512 KB (bruto e
+  normalizado: "O conteúdo do modelo é grande demais (máximo de 512 KB)."); JSON
+  (profundidade 64) "O conteúdo do modelo não é um JSON válido."; plano sem
+  itens → "Informe ao menos um item (objetivo/meta/ação) no modelo de plano.";
+  quadro sem colunas → "Informe ao menos uma coluna no modelo de quadro.";
+  diagrama: lista `nodes` ('O JSON do diagrama deve conter a lista "nodes" (e
+  opcionalmente "edges" e "canvas").'), até 400 nós ("O diagrama tem N
+  elementos — o máximo por modelo é 400."), até 800 conexões ("O diagrama tem
+  conexões demais — o máximo por modelo é 800."), elemento/conexão inválidos
+  ("O elemento nº N do diagrama é inválido." / "A conexão nº N do diagrama é
+  inválida."), e a validação v1.
+- **PL146 — Gravar** (`M/pages/templates.php:139-178`): "Tipo de modelo
+  inválido."; "Informe o nome do modelo."; ícone `^bi-[a-z0-9-]{1,50}$` ou
+  nulo; descrição 500; ordem inteira; auditoria `planejamento.template_create`
+  /`template_update` `{name, kind}`; "Modelo criado." / "Modelo atualizado.";
+  volta à lista do tipo.
+- **PL147 — Normalização** (`M/lib.php:258-343`): plano: até 4 níveis,
+  título obrigatório (300), tipo padrão por nível, campos 5W2H (onde 200,
+  demais 2000), prioridade, custo com 2 casas, até 200 por lista; quadro: até
+  20 colunas (nome 100, cor, WIP ≤ 999, concluída), tipo (Kanban), etiquetas,
+  pontos, sprint ≤ 365.
+- **PL148 — Duplicar** (`M/pages/templates.php:184-195`): `templates.create`;
+  nome + " (cópia)" (150), mesmo conteúdo, ordem + 1, ativo, não sistema;
+  auditoria `planejamento.template_duplicate` `{from, name}`; "Modelo
+  duplicado. Ajuste o nome e o conteúdo da cópia."; abre a edição.
+- **PL149 — Ativar e desativar** (`M/pages/templates.php:197-204`):
+  `templates.edit`; auditoria `planejamento.template_activate`/`deactivate`
+  `{name}`; "Modelo ativado." / "Modelo desativado (não aparece mais para
+  uso)."
+- **PL150 — Excluir** (`M/pages/templates.php:206-216`): `templates.delete`;
+  de sistema → "Modelos fornecidos pelo sistema não podem ser excluídos —
+  apenas desativados."; exclusão física (planos, quadros e diagramas ficam com
+  modelo nulo); auditoria `planejamento.template_delete` `{name, kind}`;
+  "Modelo excluído."
+- **PL151 — Modelos de sistema** (`sql/modules/planejamento.sql:231-284`):
+  11 sementes (3 de plano, 3 de quadro, 5 de diagrama) com `is_builtin = 1`.
+
+### U. Auditoria, datas e endereços
+
+- **PL152 — Ações auditadas** (módulo `planejamento`, usuário da sessão,
+  detalhes como o PHP grava: JSON sem escapar unicode, com a barra escapada —
+  `jsonComoPhp` do núcleo):
+
+  | Ação                                                                               | Entidade           | Detalhes                         |
+  | ---------------------------------------------------------------------------------- | ------------------ | -------------------------------- |
+  | `planejamento.plan_create`                                                         | `plan_plans`       | `{title, template_id}`           |
+  | `planejamento.plan_update`                                                         | `plan_plans`       | `{title}`                        |
+  | `planejamento.plan_archive` / `plan_unarchive` / `plan_delete`                     | `plan_plans`       | `{title}`                        |
+  | `planejamento.plan_item_delete`                                                    | `plan_plan_items`  | `{plan_id, title}`               |
+  | `planejamento.board_create`                                                        | `plan_boards`      | `{name, template_id}`            |
+  | `planejamento.board_update` / `board_archive` / `board_unarchive` / `board_delete` | `plan_boards`      | `{name}`                         |
+  | `planejamento.card_create` / `card_delete`                                         | `plan_board_cards` | `{board_id, title}`              |
+  | `planejamento.diagram_create`                                                      | `plan_diagrams`    | `{title, kind, template_id}`     |
+  | `planejamento.diagram_save`                                                        | `plan_diagrams`    | `{title, version}`               |
+  | `planejamento.diagram_update`                                                      | `plan_diagrams`    | `{title, kind, is_public}`       |
+  | `planejamento.diagram_restore`                                                     | `plan_diagrams`    | `{from_version, version}`        |
+  | `planejamento.diagram_delete`                                                      | `plan_diagrams`    | `{title}`                        |
+  | `planejamento.diagram_export`                                                      | `plan_diagrams`    | `{format, version}`              |
+  | `planejamento.template_create` / `template_update` (formulário)                    | `plan_templates`   | `{name, kind}`                   |
+  | `planejamento.template_create` / `template_update` (do diagrama)                   | `plan_templates`   | `{name, from_diagram}`           |
+  | `planejamento.template_duplicate`                                                  | `plan_templates`   | `{from, name}`                   |
+  | `planejamento.template_activate` / `template_deactivate`                           | `plan_templates`   | `{name}`                         |
+  | `planejamento.template_delete`                                                     | `plan_templates`   | `{name, kind}`                   |
+  | `plan_progress_recalculated` (recálculo em lote, sem usuário)                      | `plan_plans`       | `{antes, depois, itens, origem}` |
+
+  Sem auditoria: adicionar, editar, concluir, mover e reordenar item; status
+  do plano; editar e mover cartão; colunas; checklist; comentário. O título
+  vai como digitado (com trim, sem o corte da coluna), como no PHP
+  (`M/pages/plans.php:66,94`; `M/pages/boards.php:95,110`).
+
+- **PL153 — Datas** (`M/lib.php:112-139`): hoje e agora no fuso de São Paulo;
+  "dd/mm/aaaa" e "dd/mm/aaaa HH:ii"; data de formulário só `AAAA-MM-DD` que
+  exista no calendário, senão vazia.
+- **PL154 — Endereços antigos.** Todo endereço `index.php?m=planejamento&…`
+  que o PHP gera (menus, links, notificações já gravadas com o endereço
+  absoluto, favoritos) leva à tela equivalente (§3.5), lido como o roteador do
+  PHP o lê (PL3, PL4).
+
+### V. Recálculo em lote
+
+- **PL155 — Script manual** (`scripts/planejamento-recalcular.php:1-94`): sem
+  rotina no cron; confere todos os planos não excluídos por id; sem opção, só
+  mostra (nada gravado; usuário de banco só leitura serve); `--aplicar` grava
+  numa transação e audita `plan_progress_recalculated` (sem usuário, módulo
+  `planejamento`) por plano que mudou; falha → "Falhou, nada foi gravado: …" e
+  saída 1; opção desconhecida → saída 2. Resumo: "N plano(s) conferido(s); N
+  mudam de progresso; N item(ns) com filhos (objetivo, meta, ação com tarefas)
+  mudam" e a lista — o PHP imprime o título do plano (XPL16).
+
+---
+
+## 3. Superfície nova
+
+### 3.1 Convenções da API
+
+- Base `{BASE_PATH}/api/planejamento`; tudo no contexto **autenticado**; toda
+  rota declara `config.perm` (a chave `planejamento:<recurso>.<ação>` do PHP;
+  lista = qualquer uma). Escritas com CSRF do app (cabeçalho), como as demais.
+- Erro no formato do app (`{erro, mensagem}`, `ErroApi`), com a mensagem exata
+  do PHP e o mesmo código onde a API do PHP tinha código (400, 403, 404, 405,
+  409, 413, 419); nas ações que no PHP eram formulário (redirecionavam com
+  aviso), validação → 422, inexistente → 404, arquivado → 409. Sucesso das
+  ações de formulário → `{mensagem, tipo}` com o aviso que o PHP mostraria.
+- Privacidade (PL69, PL108) antes de tudo: quadro ou diagrama que a pessoa
+  não vê responde como inexistente (404) nas rotas de quadro e com 403 "Este
+  diagrama é privado." nas de diagrama, como no PHP.
+- Corpo JSON padrão até 1 MiB; o desenho do diagrama tem teto próprio de
+  2 097 152 bytes (`bodyLimit` da rota), com a mensagem do PHP no 413
+  (PL125).
+- Datas `AAAA-MM-DD` e `AAAA-MM-DD HH:MM:SS` como o banco devolve; a tela
+  formata.
+
+### 3.2 Rotas da API
+
+| Método e caminho                              | Permissão                   | Requisito   |
+| --------------------------------------------- | --------------------------- | ----------- |
+| `GET /painel`                                 | `dashboard.view`            | PL9–PL17    |
+| `GET /usuarios`                               | `plans.view`, `boards.view` | PL8         |
+| `GET /planos`                                 | `plans.view`                | PL18–PL20   |
+| `GET /planos/modelos`                         | `plans.create`              | PL23        |
+| `POST /planos`                                | `plans.create`              | PL24, PL26  |
+| `GET /planos/:id`                             | `plans.view`                | PL32–PL44   |
+| `PUT /planos/:id`                             | `plans.edit`                | PL24, PL25  |
+| `POST /planos/:id/status`                     | `plans.edit`                | PL30        |
+| `POST /planos/:id/arquivar` · `/desarquivar`  | `plans.delete`              | PL28        |
+| `DELETE /planos/:id`                          | `plans.delete`              | PL29        |
+| `GET /planos/:id/papel` · `/pdf`              | `plans.export`              | PL64–PL68   |
+| `GET /planos/:id/itens`                       | `plans.view`                | PL45        |
+| `POST /planos/:id/itens`                      | `plans.edit`                | PL47        |
+| `POST /planos/:id/itens/reordenar`            | `plans.edit`                | PL53        |
+| `PUT /itens/:id`                              | `plans.edit`                | PL48, PL49  |
+| `POST /itens/:id/concluir`                    | `plans.edit`                | PL50        |
+| `POST /itens/:id/mover`                       | `plans.edit`                | PL52        |
+| `DELETE /itens/:id`                           | `plans.edit`                | PL51        |
+| `GET /quadros`                                | `boards.view`               | PL70        |
+| `GET /quadros/modelos`                        | `boards.create`             | PL73        |
+| `POST /quadros`                               | `boards.create`             | PL74–PL77   |
+| `GET /quadros/:id`                            | `boards.view`               | PL81–PL91   |
+| `GET /quadros/:id/estado`                     | `boards.view`               | PL97        |
+| `GET /quadros/:id/configuracao`               | `boards.edit`               | PL71–PL73   |
+| `PUT /quadros/:id`                            | `boards.edit`               | PL74–PL77   |
+| `POST /quadros/:id/arquivar` · `/desarquivar` | `boards.delete`             | PL78        |
+| `GET /quadros/:id/exclusao`                   | `boards.delete`             | XPL17       |
+| `DELETE /quadros/:id`                         | `boards.delete`             | PL79        |
+| `POST /quadros/:id/cartoes`                   | `boards.cards`              | PL93, PL95  |
+| `GET /cartoes/:id`                            | `boards.view`               | PL92        |
+| `PUT /cartoes/:id`                            | `boards.cards`              | PL93, PL94  |
+| `POST /cartoes/:id/mover`                     | `boards.cards`              | PL99        |
+| `DELETE /cartoes/:id`                         | `boards.cards`              | PL100       |
+| `POST /cartoes/:id/checklist/:indice`         | `boards.cards`              | PL101       |
+| `POST /cartoes/:id/comentarios`               | `boards.cards`              | PL102       |
+| `POST /quadros/:id/colunas`                   | `boards.edit`               | PL103       |
+| `POST /quadros/:id/colunas/reordenar`         | `boards.edit`               | PL106       |
+| `PUT /colunas/:id`                            | `boards.edit`               | PL104       |
+| `DELETE /colunas/:id`                         | `boards.edit`               | PL105       |
+| `GET /diagramas`                              | `diagrams.view`             | PL109       |
+| `GET /diagramas/modelos`                      | `diagrams.create`           | PL111       |
+| `POST /diagramas`                             | `diagrams.create`           | PL112       |
+| `GET /diagramas/:id`                          | `diagrams.view`             | PL131       |
+| `PUT /diagramas/:id/desenho`                  | `diagrams.edit`             | PL125       |
+| `PUT /diagramas/:id/propriedades`             | `diagrams.edit`             | PL127       |
+| `DELETE /diagramas/:id`                       | `diagrams.delete`           | PL128       |
+| `GET /diagramas/:id/versoes`                  | `diagrams.view`             | PL130       |
+| `GET /diagramas/:id/versoes/:versao`          | `diagrams.view`             | PL130       |
+| `POST /diagramas/:id/restaurar`               | `diagrams.edit`             | PL126       |
+| `GET /diagramas/:id/exportar`                 | `diagrams.export`           | PL132       |
+| `POST /diagramas/:id/modelo`                  | `templates.create`          | PL129       |
+| `GET /modelos`                                | `templates.view`            | PL142       |
+| `GET /modelos/:id`                            | `templates.edit`            | PL144       |
+| `POST /modelos`                               | `templates.create`          | PL145–PL147 |
+| `PUT /modelos/:id`                            | `templates.edit`            | PL145–PL147 |
+| `POST /modelos/:id/duplicar`                  | `templates.create`          | PL148       |
+| `POST /modelos/:id/alternar`                  | `templates.edit`            | PL149       |
+| `DELETE /modelos/:id`                         | `templates.delete`          | PL150       |
+
+O Gantt (PL43–PL44) e o burndown (PL84) são calculados na API com as datas de
+São Paulo e vão como números; a tela desenha. O papel do plano usa o motor do
+núcleo (`renderizarPapel`, CSP com nonce do papel) e o PDF, o motor do PDF.
+
+### 3.3 Rotas da web
+
+`/planejamento` (Painel); `/planejamento/planos`, `/planos/novo`,
+`/planos/:id`, `/planos/:id/editar`, `/planos/:id/papel` (abre o papel em
+nova aba); `/planejamento/quadros`, `/quadros/novo`, `/quadros/:id`,
+`/quadros/:id/configurar`; `/planejamento/diagramas`, `/diagramas/novo`,
+`/diagramas/:id`, `/diagramas/:id/editar`, `/diagramas/:id/versoes`,
+`/diagramas/:id/imprimir`; `/planejamento/modelos`, `/modelos/novo`,
+`/modelos/:id/editar`. Arrastar cartões tem o equivalente pelo teclado
+(cartão com foco: setas mudam de coluna e de posição; a mesma rota de mover).
+
+### 3.4 Comandos
+
+Nenhuma tarefa agendada. O recálculo em lote (PL155) vira o script do
+operador `apps/api/scripts/planejamento-recalcular.mjs` (como os de medição),
+com a mesma prévia, o mesmo `--aplicar` numa transação, as mesmas saídas 1 e 2
+e a mesma auditoria; a saída só traz ids e números (XPL16).
+
+### 3.5 Endereços antigos (tradutor)
+
+O mapa `enderecosAntigos` do módulo, lido como o roteador do PHP o lê (`page`
+em minúsculas só `[a-z0-9-]`, ausente = `dashboard`; `action` só `[a-z_]` sem
+passar para minúsculas, desconhecida = lista; ids pelo `(int)` do PHP; os
+filtros com `lerConsultaPhp`). `exato: true` em todos.
+
+| Endereço antigo (`index.php?m=planejamento&…`)                            | Tela nova                                                      |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| sem `page`, `page=dashboard`                                              | `/planejamento`                                                |
+| `page=plans[&q&status&kind&owner]`                                        | `/planejamento/planos[?busca&status&tipo&responsavel]`         |
+| `page=plans&action=create[&template]`                                     | `/planejamento/planos/novo[?modelo]`                           |
+| `page=plans&action=edit&id`                                               | `/planejamento/planos/:id/editar`                              |
+| `page=plans&action=view&id`                                               | `/planejamento/planos/:id`                                     |
+| `page=plans&action=print&id[&cover][&pdf][&layout]`                       | `/planejamento/planos/:id/papel[?capa=1&imprimir=1&layout]`    |
+| `page=boards[&scope]`                                                     | `/planejamento/quadros[?escopo]`                               |
+| `page=boards&action=create[&template&plan_id]`                            | `/planejamento/quadros/novo[?modelo&plano]`                    |
+| `page=boards&action=edit&id`                                              | `/planejamento/quadros/:id/configurar`                         |
+| `page=boards&action=view&id[&card]`                                       | `/planejamento/quadros/:id[?cartao]`                           |
+| `page=diagrams[&kind&q&scope&plan_id]`                                    | `/planejamento/diagramas[?tipo&busca&escopo&plano]`            |
+| `page=diagrams&action=create[&template&plan_id&kind]`                     | `/planejamento/diagramas/novo[?modelo&plano&tipo]`             |
+| `page=diagrams&action=edit&id`                                            | `/planejamento/diagramas/:id/editar`                           |
+| `page=diagrams&action=view&id`                                            | `/planejamento/diagramas/:id`                                  |
+| `page=diagrams&action=versions&id[&v]`                                    | `/planejamento/diagramas/:id/versoes[?v]`                      |
+| `page=diagrams&action=print&id[&size&v&auto]`                             | `/planejamento/diagramas/:id/imprimir[?tamanho&v&auto]`        |
+| `page=diagrams&action=export&id[&format&v]`                               | o download da API (`/api/planejamento/diagramas/:id/exportar`) |
+| `page=templates[&kind&inactive]`                                          | `/planejamento/modelos[?tipo&inativos=1]`                      |
+| `page=templates&action=create[&kind]`                                     | `/planejamento/modelos/novo[?tipo]`                            |
+| `page=templates&action=edit&id`                                           | `/planejamento/modelos/:id/editar`                             |
+| `page=api&…`, ação de POST (`save`, `delete`…), id ausente onde é exigido | nenhum (`null`: o tradutor leva à página inicial)              |
+| `m=admin&a=module&slug=planejamento…`                                     | nenhum (o módulo não tem tela na Administração)                |
+
+As notificações gravadas pelo PHP têm o endereço **absoluto**
+(`core_module_url`, `M/pages/api.php:219,380,445`); o `destinoDoLink` do
+núcleo já reconhece o mesmo domínio e traduz.
+
+### 3.6 Onde mora o código
+
+- `apps/api/src/modulos/planejamento/`: `modulo.ts` (`defineModule`: menu
+  PL2, rotas, `enderecosAntigos`), `rotas/*.ts`, `progresso.ts` (PL56–PL61),
+  `consultas.ts`, `papel.ts`.
+- `packages/diagramas/` (novo, puro, sem dependência): JSON v1, validação,
+  texto canônico, geometria e o SVG em texto, usado pela API e pela web (§5).
+- `apps/web/src/modulos/planejamento/`: telas, o quadro e o editor.
+- `packages/shared/src/planejamento/`: os contratos (§10).
+
+---
+
+## 4. Decisões do dono e padrões a confirmar
+
+| #   | Decisão                                                                                                     | Situação                                                   | Onde trocar                                    |
+| --- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |
+| D1  | **DP-26:** ação cancelada sai da conta; com alguma ação no plano, o progresso é a média só das ações (PL57) | mantida como no PHP; padrão a confirmar pelo dono          | o filtro das ações em `progresso.ts`           |
+| D2  | **Planos sem privacidade:** quem tem `plans.view` vê todos (PL32)                                           | mantida como no PHP; padrão a confirmar pelo dono          | o filtro de consulta de planos (um só lugar)   |
+| D3  | **Editor de diagramas:** reescrito em TypeScript/React, com o JSON v1 compatível nos dois sentidos (§5)     | decidido por medição e risco; padrão a confirmar pelo dono | plano B descrito em §5                         |
+| D4  | **Exclusão física do quadro** em cascata, com confirmação clara na tela (PL79, XPL17)                       | mantida como no PHP; padrão a confirmar pelo dono          | a rota `DELETE /quadros/:id`                   |
+| D5  | **DP-40:** item que perdeu os filhos não volta ao progresso antigo (PL63)                                   | mantida (decidida na versão de testes)                     | —                                              |
+| D6  | **DP-46:** `round(round(x, 9))` nas bordas do ponto flutuante (PL59–PL60)                                   | mantida                                                    | —                                              |
+| D7  | **P2:** progresso dos contêineres limitado a 0–100 (XPL8)                                                   | corrigido só no app (P2 manda corrigir no TS)              | —                                              |
+| D8  | Coluna excluída ou trocada de "concluída" **não** sincroniza o plano (PDP9)                                 | mantida como no PHP; padrão a confirmar pelo dono          | a rota de colunas                              |
+| D9  | Texto da confirmação de excluir plano ("e todos os seus itens", exclusão lógica — PDP10)                    | mantido como no PHP; padrão a confirmar pelo dono          | `MENSAGENS_PLANEJAMENTO.confirmarExcluirPlano` |
+
+---
+
+## 5. Editor de diagramas: medição e decisão
+
+O plano pede "decidir entre reescrever em React e embutir o atual sob CSP com
+base em medição e risco". Medido nesta etapa com o `A/diagram-editor.js` atual
+num servidor estático com a **CSP do app** (`script-src 'self'`,
+`style-src 'self'`), Chromium sem interface, 4 vCPU Xeon 2,1 GHz:
+
+**Desempenho do editor atual** (redesenho completo a cada mudança):
+
+| Nós  | Elementos SVG |     JSON | Redesenho (mediana / máx.) |
+| ---- | ------------: | -------: | -------------------------: |
+| 50   |           492 |   7,5 KB |               2,6 / 4,1 ms |
+| 200  |         1 803 |  30,8 KB |              6,8 / 10,3 ms |
+| 500  |         4 426 |  78,0 KB |             23,5 / 24,6 ms |
+| 1000 |         8 797 | 156,9 KB |             29,0 / 62,2 ms |
+| 2000 |        17 683 | 319,7 KB |             60,2 / 93,2 ms |
+
+Arrastar um nó num diagrama de 1000 nós: 30 movimentos em 2 409 ms (~80 ms
+por movimento: trava a 12 quadros por segundo).
+
+**Sob a CSP do app:** exportar SVG e PNG funcionou; nenhuma violação na
+página. A **impressão quebra**: o editor abre uma janela, escreve o HTML com
+`document.write` e depende de `<script>` e `onclick` inline — bloqueados
+("Executing inline script violates … script-src 'self'"; o `onclick` não é
+compilado). Também usam `oninput` inline o formulário do item
+(`A/plans.js:149`) e os botões da impressão do diagrama
+(`M/pages/diagrams.php:844-852`).
+
+**Paridade da geometria JS × PHP** (60 diagramas gerados com dados
+bagunçados, `normalize` do JS × `plan_diagram_validate` do PHP, e quebra de
+texto e rotas dos dois lados):
+
+- a normalização difere em **60 de 60**: o JS arredonda a tela onde o PHP
+  trunca (`fontSize` 13,7 → 14 no JS, 13 no PHP), não limita `x`/`y`/`w`,
+  mantém caracteres de controle no texto, aceita `transparent` sem trocar por
+  `none`, e **não reserva os ids declarados** — gera um id que colide com um
+  declarado mais adiante e reaponta arestas para o nó errado (PDP12);
+- a quebra de texto difere em 15 de 300 textos (todos com emoji: o JS conta
+  UTF-16 e corta um emoji ao meio, deixando "\ud83e" sozinho);
+- os pontos das arestas diferem em 33 de 60 diagramas.
+
+**Decisão: reescrever** (padrão a confirmar pelo dono, D3):
+
+1. Um pacote puro `packages/diagramas` com o JSON v1, a validação (cópia
+   exata de `plan_diagram_validate`, inclusive `is_numeric`, o truncamento, o
+   `round` do PHP e a reserva de ids), o texto canônico (PL120), a geometria
+   **por code point** e o SVG em texto byte a byte igual ao `plan_diagram_svg`.
+   A mesma geometria serve à API (miniatura, exportação, validação do salvar)
+   e ao navegador (editor, visualização, impressão, PNG): **um código só**,
+   conferido contra o PHP (§8).
+2. O editor em React desenha com as mesmas primitivas, mas por nó memorizado:
+   mover redesenha só o que mudou (meta: ≤ 16 ms por movimento com 1000 nós e
+   ≤ 33 ms com 2000, medido no fechamento). A camada de seleção é separada do
+   desenho.
+3. Acessível: barra e painel por teclado; conectar dois nós também pelo
+   painel (origem e destino em listas), não só arrastando.
+4. Impressão sem script inline: a rota `/planejamento/diagramas/:id/imprimir`
+   (CSS de impressão com página A4 ou A3 paisagem, a impressão automática
+   pelo JS do pacote, respeitando `?auto`); o botão Imprimir **do editor**
+   imprime o desenho atual (salvo ou não) numa camada de impressão da própria
+   página, como o PHP imprime o que está na tela.
+5. Compatibilidade nos dois sentidos: o app lê qualquer JSON que o PHP gravou
+   (validação idêntica) e grava só JSON v1 que o PHP leria igual (a validação
+   do PHP sobre o texto do app devolve o mesmo texto — conferido no
+   diferencial).
+
+**Por que não embutir o atual:** exigiria reescrever a impressão de qualquer
+jeito (CSP), manter duas geometrias (a do JS, que diverge, e a do servidor),
+corrigir o bug dos ids no JS e aceitar 80 ms por movimento em diagramas
+grandes. O custo de reescrever a geometria cai porque ela é pura e tem o PHP
+como gabarito.
+
+**Plano B** (se a reescrita do editor passar do prazo da etapa): servir o
+`diagram-editor.js` atual como arquivo estático do app, com três trocas — a
+`normalize` do JS substituída pela do pacote (que já existe para a API), a
+impressão trocada pela rota acima e o `oninput` inline removido — e o salvar
+apontando para a API nova. O servidor continua normalizando (o PHP já
+renormalizava), então o JSON gravado é o mesmo.
+
+---
+
+## 6. Divergências deliberadas
+
+| #     | Divergência                                                                                                                                                                                                                                                                                                                                                                               | Motivo                                            | Teste que prova                                                             |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------- |
+| XPL1  | Links das notificações gravados **relativos** (`index.php?m=planejamento&page=plans&action=view&id=N`), no formato `LinkFormatoAntigo` do núcleo; o PHP grava o endereço absoluto, que depende do cabeçalho `Host` do pedido (`M/pages/api.php:219,380,445`)                                                                                                                              | segurança (link fora do domínio)                  | integração: notificação gravada pelo Node e aberta no sino, traduzida       |
+| XPL2  | "Meus cartões pendentes" no Painel respeita a privacidade do quadro (PDP1)                                                                                                                                                                                                                                                                                                                | segurança                                         | integração: cartão atribuído em quadro privado de outro, sem ser membro     |
+| XPL3  | Notificação de cartão atribuído e de comentário só a quem vê o quadro (PDP2); sem acesso, nada é gravado                                                                                                                                                                                                                                                                                  | segurança/LGPD                                    | integração: atribuir a quem não é membro de quadro privado                  |
+| XPL4  | Falha ao gravar diagrama → 500 "Erro ao gravar o diagrama. Tente novamente." (novo), com o erro só no log do servidor (PDP4)                                                                                                                                                                                                                                                              | segurança                                         | integração com falha forçada: a mensagem não traz SQL                       |
+| XPL5  | Concorrência no salvar diagrama: o corpo leva `versaoBase`; se a versão gravada mudou e o conteúdo difere → 409 "O diagrama foi salvo em outra tela (versão N). Recarregue antes de salvar de novo." (novo); conteúdo igual → ok sem nova versão; chave única repetida → o mesmo 409, não 500 (PDP5)                                                                                      | perda de dado                                     | integração: duas gravações da mesma base; duas simultâneas                  |
+| XPL6  | Reordenar e mover (itens, cartões, colunas) numa transação com trava dos irmãos e numeração completa: os que não vieram na lista vão ao fim, na ordem atual (o PHP numera só os listados e deixa empates sob concorrência, `M/pages/api.php:268-273,403-405,507-509`)                                                                                                                     | integridade                                       | integração: lista incompleta e dois movimentos simultâneos                  |
+| XPL7  | Tetos explícitos onde o PHP derruba o pedido (modo estrito, erro 1406/1264 → 500): etiquetas unidas acima de 500 (quadro) ou 255 (cartão) → 422 "As etiquetas não cabem no limite de N caracteres (somadas, com as vírgulas)." (novo); texto acima de 65 535 bytes numa coluna TEXT → 422 'O campo "X" passa do tamanho máximo (64 KB).' (novo); ordem do modelo fora do INT → 422 (PDP3) | defeito do PHP corrigido                          | integração: 30 etiquetas de 40 caracteres; descrição de 70 KB               |
+| XPL8  | P2: progresso dos contêineres limitado a 0–100 (o PHP grava, por exemplo, 228 num item vindo de importação com progresso fora da faixa)                                                                                                                                                                                                                                                   | defeito do PHP corrigido (P2)                     | gabarito `progress_acima_de_100` com esta exceção                           |
+| XPL9  | Sincronização cartão → item não escreve em plano arquivado ou excluído (PDP7)                                                                                                                                                                                                                                                                                                             | defeito do PHP corrigido                          | integração: mover para "Concluído" cartão ligado a plano arquivado          |
+| XPL10 | "Salvar como modelo" aplica os limites dos modelos (512 KB, 400 nós, 800 conexões) com as mensagens de `M/pages/templates.php` (PDP8)                                                                                                                                                                                                                                                     | defeito do PHP corrigido                          | integração: diagrama de 500 nós salvo como modelo                           |
+| XPL11 | Miniaturas da lista e dos modelos mostradas como imagem (`<img src="data:image/svg+xml,…">`), nunca inseridas no HTML; o SVG continua sendo o do gerador do servidor                                                                                                                                                                                                                      | segurança (defesa em camadas)                     | e2e: a miniatura é `<img>`; texto com `<script>` aparece escapado           |
+| XPL12 | Links relativos dos nós (`index.php…`, `?…`, `./…`) resolvidos contra a base antiga (`/index.php`) e, quando apontam para `index.php`, traduzidos pelo tradutor; `http(s)://`, `mailto:` e `/…` ficam como estão                                                                                                                                                                          | impossibilidade técnica (a SPA mudou de endereço) | unidade da resolução; e2e clicando num nó                                   |
+| XPL13 | Impressão do diagrama sem script inline (rota da SPA com CSS de impressão; §5)                                                                                                                                                                                                                                                                                                            | impossibilidade técnica (CSP)                     | e2e sem violação de CSP, com A4/A3 e `?auto=0`                              |
+| XPL14 | Nome do arquivo exportado: transliteração equivalente à do `iconv` para os caracteres latinos (sem acento; ß → ss, æ → ae, œ → oe, ø → o, ł → l, đ → d); outros símbolos somem (o `iconv` da glibc troca alguns, como € → EUR)                                                                                                                                                            | impossibilidade técnica                           | unidade conferida contra o PHP para os latinos                              |
+| XPL15 | Corpo da API dos itens e cartões tipado por contrato: campos com tipo errado (lista onde se espera texto) → 400, em vez do `(string)` do PHP sobre uma lista                                                                                                                                                                                                                              | segurança                                         | integração com `title[]=x`                                                  |
+| XPL16 | Recálculo em lote imprime só ids e números (o PHP imprime o título do plano, texto livre que pode ter nome de pessoa)                                                                                                                                                                                                                                                                     | LGPD                                              | unidade da saída do script                                                  |
+| XPL17 | Excluir quadro exige `confirmar: true` no corpo, e a tela mostra antes o que será apagado (colunas, cartões, comentários, membros — `GET /quadros/:id/exclusao`) (D4)                                                                                                                                                                                                                     | segurança (exclusão física)                       | integração: sem a confirmação → 400 "Confirme a exclusão do quadro." (novo) |
+
+Corrigido sem divergência de resultado (é como o PHP faz): o JSON do desenho
+com UTF-8 inválido ou mais de 31 níveis é recusado com "JSON inválido." (o
+`JSON.parse` do Node trocaria o UTF-8 inválido por U+FFFD e não tem limite de
+profundidade — a API confere os dois antes).
+
+---
+
+## 7. Defeitos do PHP achados
+
+Nenhum é urgente de segurança, LGPD ou perda de dado na produção a ponto de
+pedir correção no PHP antes da virada: os dois de privacidade (PDP1, PDP2)
+mostram o **título** de um cartão de quadro privado a quem foi escolhido como
+responsável dele.
+
+- **PDP1 — Painel mostra cartões de quadro privado.** `M/pages/dashboard.php:52-58`
+  não aplica `plan_boards_visible`. Reprodução: A cria um quadro privado
+  (só A membro) e um cartão com responsável B (a lista de responsáveis traz
+  todos os usuários ativos, `M/pages/boards.php:425`); B abre o Painel e vê o
+  título do cartão, o nome do quadro e a coluna; ao clicar, "Quadro não
+  encontrado ou sem acesso.". Corrigido no app (XPL2).
+- **PDP2 — Notificações de cartão para quem não vê o quadro.**
+  `M/pages/api.php:378-381,443-446`: a notificação leva o título do cartão e o
+  nome do quadro privado. Mesma reprodução do PDP1 (e um comentário no
+  cartão). Corrigido no app (XPL3).
+- **PDP3 — Pedido derrubado por tamanho.** `plan_labels_list`
+  (`M/lib.php:156-167`) aceita 30 etiquetas de 40 caracteres: unidas, até
+  1 229 caracteres; a coluna é `VARCHAR(255)` no cartão e `VARCHAR(500)` no
+  quadro e o banco roda em modo estrito. Reproduzido no banco desta etapa:
+  `UPDATE plan_board_cards SET labels = <1229 caracteres>` → erro 1406 "Data
+  too long for column 'labels'" (no PHP, 500). O mesmo acontece com as colunas
+  TEXT sem corte (descrição do plano, do item, do quadro e do cartão; "Como"
+  do item) acima de 65 535 bytes, e com a ordem do modelo acima do INT (1264).
+  Corrigido no app (XPL7).
+- **PDP4 — Mensagem da exceção na resposta.** `M/pages/diagrams.php:239-241`
+  devolve "Erro ao gravar: " + `getMessage()` (o texto do erro do banco).
+  Corrigido no app (XPL4).
+- **PDP5 — Duas gravações do mesmo diagrama.** Duas abas abertas: a última a
+  salvar vence sem aviso (a outra perde o trabalho). Duas gravações ao mesmo
+  tempo calculam a mesma versão e a segunda bate na chave única
+  `uq_plan_diag_version` → 500 com a mensagem do PDP4. Corrigido no app
+  (XPL5).
+- **PDP6 — Tipo do diagrama ao escolher o modelo.** O mapa
+  `M/pages/diagrams.php:423` usa os nomes "Fluxograma", "Mapa de processo",
+  "SIPOC", "SWOT" e "Organograma", mas as sementes se chamam "Fluxograma
+  básico", "Mapa de processo (raias)", "SIPOC", "Matriz SWOT" e "Organograma"
+  (`sql/modules/planejamento.sql:262-282`): só SIPOC e Organograma trocam o
+  tipo. Mantido como no PHP (o tipo continua escolhido à mão); registrado para
+  o dono.
+- **PDP7 — Plano arquivado ou excluído alterado pelo quadro.**
+  `M/pages/api.php:110-127` marca o item concluído e recalcula o plano mesmo
+  arquivado (somente leitura) ou excluído. Reprodução: cartão ligado a uma ação
+  de plano arquivado, movido para "Concluído" por quem tem `plans.edit`.
+  Corrigido no app (XPL9).
+- **PDP8 — "Salvar como modelo" fura os limites dos modelos.**
+  `M/pages/diagrams.php:361-406` aceita até 2 MB e 2000 nós, enquanto o
+  formulário de modelos limita a 512 KB, 400 nós e 800 conexões
+  (`M/pages/templates.php:25-28`). Corrigido no app (XPL10).
+- **PDP9 — Coluna "concluída" e o plano.** Mover um cartão sincroniza a ação
+  ligada (PL98), mas trocar a coluna de "concluída" ou excluí-la movendo os
+  cartões (`M/pages/api.php:481-483,499`) só ajusta o `completed_at`. Mantido
+  (D8).
+- **PDP10 — Excluir plano.** A confirmação diz "e todos os seus itens", mas a
+  exclusão é lógica; quadros e diagramas continuam ligados ao plano excluído e
+  mostram o título com um link que dá 404 (`M/pages/boards.php:367`;
+  `M/pages/diagrams.php:695`). Mantido (D9).
+- **PDP11 — Contagem de quadros no Painel** limitada a 300 (usa a consulta
+  da lista, `M/pages/dashboard.php:29-30`; `M/lib.php:808`). Mantido.
+- **PDP12 — Editor JS** (só no JS; corrigido pela reescrita, §5): ids
+  gerados sem reservar os declarados (reaponta arestas), quebra de texto que
+  corta emoji (UTF-16) e normalização diferente da do servidor.
+- **PDP13 — Tipo do item trocado livremente.** `M/pages/api.php:188` aceita
+  trocar para "tarefa" um item que tem filhos (a regra "Tarefas não podem ter
+  subitens" vale só ao adicionar). Mantido.
+- **PDP14 — Versão pedida inexistente** no exportar e no imprimir usa a atual
+  sem aviso e audita o número pedido (`M/pages/diagrams.php:865-870`).
+  Mantido.
+
+---
+
+## 8. Testes
+
+Ambiente: banco `unificar_<etapa>_*` criado por `scripts/banco-local.php`,
+dados fictícios de `scripts/ambiente-testes.php` (usuário
+`teste.planejamento`), PHP vivo nas portas 8900–8949 e API nas 3900–3949.
+
+### 8.1 Diferenciais contra o PHP
+
+- **Contratos** (`apps/api/test/diferencial/planejamento-contratos.test.ts`,
+  nesta etapa): rótulos, tipos de nó, tipos de diagrama, o diagrama em branco,
+  os limites e as cores conferidos contra `M/lib.php` e `M/lib/diagram.php`
+  carregados sem banco; as mensagens procuradas literalmente no PHP.
+- **Progresso:** os 27 casos do gabarito (com as exceções) e um gerador
+  aleatório de árvores (semente fixa, 2 000 planos: tipos, status,
+  prioridades, profundidade até 6, pais em outro plano, ciclos) — `progresso.ts`
+  × `plan_recalc_progress` com `$gravar = false` (plano e itens que mudam),
+  rodado no 8.3 (`/usr/bin/php`) e no 8.4 (`/opt/php84/bin/php`).
+- **Diagramas:** os 60 documentos bagunçados da medição + gerador aleatório
+  (números como texto, `is_numeric` nas bordas, -0, emoji, U+2028, ids
+  repetidos e reservados) → validação e texto canônico iguais byte a byte;
+  `plan_diagram_svg` (miniatura, ajustado, com e sem links) igual byte a byte;
+  quebra de texto e rotas iguais; o `round`/`number_format` do PHP nas bordas
+  (1,005; 2,675; meios exatos) nos dois PHP. Ida e volta: o JSON do app
+  validado pelo PHP devolve o mesmo texto.
+- **Mesmo gesto, mesmas linhas:** com o mesmo banco, cada ação feita pelo PHP
+  (POST com sessão e CSRF) e pela API nova a partir do mesmo estado,
+  comparando as linhas de `plan_*`, `audit_log` (ação, entidade, detalhes) e
+  `notifications` (menos o link absoluto, XPL1): criar plano com e sem modelo,
+  itens (adicionar, editar com campos ausentes, concluir, mover, reordenar,
+  excluir), quadros (criar com modelo, membros, arquivar, excluir), cartões
+  (gravar, mover com WIP e sincronização, checklist, comentar), colunas,
+  diagramas (criar, salvar com e sem mudança, restaurar, propriedades, salvar
+  como modelo, exportar), modelos (validar, duplicar, alternar, excluir).
+- **Consultas:** Painel, listas e filtros com o mesmo banco semeado e o
+  relógio fixo (vencimentos, atrasos, ordem estável, cortes 15/20/6/300/120).
+- **Papel:** HTML do papel do plano (com e sem capa) igual ao do PHP depois da
+  normalização já usada nos Documentos.
+- **Recálculo em lote:** prévia e `--aplicar` do script novo × o do PHP numa
+  cópia do banco: os mesmos ids e números, a mesma auditoria.
+
+### 8.2 Integração (API)
+
+Permissões de cada rota com os 4 perfis e sem acesso; privacidade de quadro
+e diagrama em todas as rotas; CSRF; os erros e mensagens de PL7, PL46, PL93,
+PL105, PL125; as XPL de §6; o 413 do desenho exatamente acima de 2 097 152
+bytes; `updated_at` (PL55) depois de gravar o mesmo `updated_by`; LGPD: nenhum
+título, nome ou texto de comentário nos logs.
+
+### 8.3 E2E (Playwright, build de produção, `--workers=2`)
+
+Casos PLAN-01 a PLAN-18 do roteiro reescritos para o app; árvore e Gantt;
+quadro com arrastar pelo mouse e pelo teclado, filtros e `?cartao=`;
+editor: inserir, conectar (arrastando e pelo painel), desfazer, salvar,
+versões, restaurar, exportar SVG/PNG/JSON, imprimir sem violação de CSP;
+celular (PLAN-18); `deviceScaleFactor` 1 nas capturas.
+
+---
+
+## 9. Colunas lidas e gravadas
+
+Levantadas do código PHP (o que o app novo precisa para fazer o mesmo). Na
+publicação, os privilégios saem daqui e são conferidos pelo próprio MariaDB,
+como nos Documentos; nesta etapa as 10 tabelas entram em
+`deploy/vps/mariadb/webapp-privilegios.txt` com "-".
+
+| Tabela                  | Lê                                                                 | Grava                                                                                                                                                                                                                                                                                                                    | Apaga                       |
+| ----------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| `plan_templates`        | todas                                                              | INSERT kind, name, description, icon, data, is_builtin, active, sort_order, created_by; UPDATE name, description, icon, data, sort_order, active                                                                                                                                                                         | sim (não sistema)           |
+| `plan_plans`            | todas                                                              | INSERT title, description, kind, sector, owner_id, start_date, end_date, status, template_id, created_by, updated_by; UPDATE os mesmos menos template_id/created_by + progress, deleted_at                                                                                                                               | não (lógica)                |
+| `plan_plan_items`       | todas                                                              | INSERT plan_id, parent_id, kind, title, description, where_text, how_text, cost, responsible_name, indicator, priority, sort_order; UPDATE kind, title, description, where_text, how_text, cost, responsible_id, responsible_name, start_date, due_date, status, priority, progress, indicator, completed_at, sort_order | sim (subárvore por CASCADE) |
+| `plan_boards`           | todas                                                              | INSERT name, description, kind, is_private, use_points, sprint_days, sprint_start, labels, plan_id, template_id, created_by; UPDATE os mesmos menos template_id/created_by + updated_at, archived_at                                                                                                                     | sim (físico, CASCADE)       |
+| `plan_board_members`    | board_id, user_id, role                                            | INSERT board_id, user_id, role                                                                                                                                                                                                                                                                                           | sim                         |
+| `plan_board_columns`    | todas                                                              | INSERT board_id, name, color, wip_limit, is_done, sort_order; UPDATE name, color, wip_limit, is_done, sort_order                                                                                                                                                                                                         | sim                         |
+| `plan_board_cards`      | todas                                                              | INSERT board_id, column_id, title, description, assignee_id, priority, points, labels, color, due_date, checklist, plan_item_id, sort_order, created_by, completed_at; UPDATE os mesmos menos board_id/created_by                                                                                                        | sim                         |
+| `plan_card_comments`    | id, card_id, user_id, body, created_at                             | INSERT card_id, user_id, body                                                                                                                                                                                                                                                                                            | não (CASCADE com o cartão)  |
+| `plan_diagrams`         | todas                                                              | INSERT title, description, kind, data, thumbnail_svg, plan_id, template_id, is_public, current_version, created_by, updated_by; UPDATE title, description, kind, data, thumbnail_svg, plan_id, is_public, current_version, updated_by, deleted_at                                                                        | não (lógica)                |
+| `plan_diagram_versions` | id, diagram_id, version, title, data, note, created_by, created_at | INSERT diagram_id, version, title, data, note, created_by                                                                                                                                                                                                                                                                | não                         |
+| `users`                 | id, name, active                                                   | —                                                                                                                                                                                                                                                                                                                        | —                           |
+| `notifications`         | —                                                                  | pelo `notificar()` do núcleo                                                                                                                                                                                                                                                                                             | —                           |
+| `audit_log`             | —                                                                  | pelo `registrarAuditoria()` do núcleo                                                                                                                                                                                                                                                                                    | —                           |
+
+O papel do plano lê o que o motor do núcleo já lê (layouts e marca).
+
+---
+
+## 10. Contratos Zod
+
+Em `packages/shared/src/planejamento/`, exportados pelo `@unificar/shared`
+como o namespace `Planejamento` (vários nomes — `StatusPlano`,
+`ListaResposta` — colidiriam com os de Documentos e da Intranet):
+
+- `comum.ts` — os enums e rótulos do PHP (tipos e status de item e plano,
+  prioridades, tipos de quadro, modelo e diagrama), as cores dos selos, os
+  pesos da prioridade, o próximo tipo, as colunas padrão, `LIMITES_PLANEJAMENTO`
+  (todos os cortes e tetos citados nos PL), parâmetros de caminho e as respostas
+  curtas.
+- `mensagens.ts` — `MENSAGENS_PLANEJAMENTO`, cópia exata dos textos do PHP
+  (os novos marcados "novo").
+- `painel.ts` — resposta do Painel.
+- `planos.ts` — lista e filtros, formulário, item (formato de
+  `plan_item_to_array`), entradas dos itens, resposta das escritas, Gantt,
+  detalhe do plano, modelos para uso, consulta do papel.
+- `quadros.ts` — lista, formulário, colunas, cartões, checklist,
+  comentários, burndown, detalhe, estado, exclusão (XPL17), entradas.
+- `diagramas.ts` — o JSON v1 já normalizado (nó, aresta, tela), os tipos de
+  nó com padrões, lista, criação, desenho (entrada com `versaoBase`, XPL5, e
+  resposta), propriedades, versões, exportação, salvar como modelo.
+- `modelos.ts` — conteúdo normalizado dos modelos de plano e quadro, lista,
+  entrada, detalhe, os limites dos modelos e os ícones sugeridos.
+
+Os dados do desenho chegam como `unknown` (a validação é a do PHP, no pacote
+de diagramas, e nunca recusa: normaliza); o contrato tipa a saída.
+
+---
+
+## 11. Schema Drizzle
+
+`packages/db/src/schema/planejamento.ts`: as 10 tabelas `plan_*`, escritas à
+mão a partir do `information_schema` de um banco recém-criado
+(`scripts/banco-local.php --recriar`) e conferidas por
+`packages/db/test/schema-confere.test.ts` (colunas, tipos, nulidade, padrões,
+auto incremento, índices — inclusive os `fk_*` que o MariaDB cria para as
+chaves estrangeiras — e chaves estrangeiras com as regras de `ON DELETE`).
+`TINYINT(1)` com `flagPhp`; datas e datas-horas como texto; `updated_at` sem o
+`ON UPDATE` (é do banco, PL55). As regras que o porte usa: CASCADE de itens
+(subárvore e plano), de colunas/cartões/membros/comentários (quadro e
+cartão) e das versões (diagrama); SET NULL de responsável, criador, modelo,
+plano ligado e item ligado; a chave única `(diagram_id, version)` (XPL5).
+
+---
+
+## 12. Dependências
+
+Nenhuma nova nesta etapa. O pacote `packages/diagramas` (construção) é puro,
+sem dependência. React, TanStack Query, Bootstrap e o motor do papel/PDF já
+estão no app.
+
+---
+
+## 13. Pendências e riscos
+
+- **Ordem dos `round` no 8.3 e no 8.4:** a produção roda o 8.4
+  ([`notas-da-versao.md`](../../docs/notas-da-versao.md), DP-46); o porte copia
+  o `round` e o `number_format` do PHP e confere nos dois binários.
+- **Desempenho do editor reescrito:** a meta de §5 é conferida no
+  fechamento; se não for atingida com 2000 nós, o plano B continua valendo.
+- **Gesto de arrastar pelo teclado** é novo (o PHP só tem o mouse): entra
+  no e2e e no roteiro.
+- **Roteiro:** os casos PLAN-01 a PLAN-18 serão reescritos para o app no
+  fechamento ([`migracao-total.md`](migracao-total.md), §5).
+- **PDP6, PDP9, PDP10, PDP11, PDP13, PDP14** mantidos como no PHP; o dono
+  decide se algum vira correção (cada um é uma troca pequena).

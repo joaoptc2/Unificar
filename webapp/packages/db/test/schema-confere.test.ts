@@ -29,6 +29,16 @@ import {
   mailTests,
   notifications,
   passwordResets,
+  planBoardCards,
+  planBoardColumns,
+  planBoardMembers,
+  planBoards,
+  planCardComments,
+  planDiagramVersions,
+  planDiagrams,
+  planPlanItems,
+  planPlans,
+  planTemplates,
   schema,
 } from '../src';
 
@@ -62,7 +72,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1) e do núcleo', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo e do Planejamento', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -85,6 +95,16 @@ describe('schema Drizzle × information_schema', () => {
       'notifications',
       'password_resets',
       'permission_grants',
+      'plan_board_cards',
+      'plan_board_columns',
+      'plan_board_members',
+      'plan_boards',
+      'plan_card_comments',
+      'plan_diagram_versions',
+      'plan_diagrams',
+      'plan_plan_items',
+      'plan_plans',
+      'plan_templates',
       'settings',
       'user_group_members',
       'user_groups',
@@ -143,11 +163,19 @@ describe('schema Drizzle × information_schema', () => {
  * mail_tests não tem chave estrangeira (o histórico fica depois que o
  * usuário sai).
  *
+ * Do Planejamento (docs/porte-planejamento.md, §11): o CASCADE de
+ * plan_plan_items.parent_id é o que apaga a subárvore junto com o item, o de
+ * plan_boards o que leva colunas, cartões, comentários e membros na exclusão
+ * física do quadro, o SET NULL de plan_item_id o que deixa o cartão sem
+ * vínculo quando a ação some, e a chave única (diagram_id, version) é o que
+ * acusa duas gravações simultâneas do mesmo diagrama.
+ *
  * O ON UPDATE CURRENT_TIMESTAMP de updated_at é do banco e não aparece no
  * Drizzle de propósito: o código novo nunca grava updated_at, para o valor
- * só mudar quando a linha muda, como no PHP.
+ * só mudar quando a linha muda, como no PHP (no Planejamento, a exceção é a
+ * do PHP: o updated_at do quadro gravado à mão nas ações de cartão).
  */
-describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e chaves estrangeiras', () => {
+describe('tabelas do piloto, de Documentos, do núcleo e do Planejamento: padrões, índices e chaves estrangeiras', () => {
   const dialeto = new MySqlDialect();
   const piloto = [
     intraLayouts,
@@ -172,6 +200,17 @@ describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e ch
     mailQueue,
     mailTests,
     passwordResets,
+    // Planejamento (etapa 9 da migração total).
+    planTemplates,
+    planPlans,
+    planPlanItems,
+    planBoards,
+    planBoardMembers,
+    planBoardColumns,
+    planBoardCards,
+    planCardComments,
+    planDiagrams,
+    planDiagramVersions,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */
