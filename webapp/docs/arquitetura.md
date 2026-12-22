@@ -50,12 +50,22 @@ webapp/
 │   │   │                         login, TOTP, Moodle, Perms, Branding, módulos, auditoria;
 │   │   │                         documentos/ (layouts no banco, imagens, página do papel, PDF);
 │   │   │                         serviços da etapa 1: notificações, tradutor de endereços
-│   │   │                         antigos, email/ (SMTP, casca, cifra, fila), arquivos/
-│   │   │                         (envio, tokens, download), limpeza, tarefas/ (executor)
-│   │   ├── rotas/                conta (/me, /logout, /senha), entrada (/login, /2fa),
-│   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo),
-│   │   │                         notificações (sino) e auditoria (administrador global)
+│   │   │                         antigos, email/ (SMTP, casca, cifra, fila, rede segura),
+│   │   │                         arquivos/ (envio, tokens, download), limpeza, tarefas/
+│   │   │                         (executor); da etapa 3: recuperação de senha, 2FA da
+│   │   │                         conta, gravador de contas, acessos padrão do Moodle
+│   │   ├── admin/                regras da Administração (etapa 3): usuários, ficha de
+│   │   │                         permissões, grupos, módulos, painéis, configurações,
+│   │   │                         migrações, checkup, backup e email/ (configuração,
+│   │   │                         teste, fila, diagnóstico, caixa, layout)
+│   │   ├── rotas/                conta (/me, /logout, /senha e /conta/*: perfil, 2FA),
+│   │   │                         recuperação (/auth/recuperar-senha, /redefinir-senha),
+│   │   │                         entrada (/login, /2fa), públicas (/healthz, /marca),
+│   │   │                         layouts (cadastro do núcleo), notificações (sino),
+│   │   │                         auditoria e admin/ (/admin/*, administrador global)
 │   │   ├── tarefas.ts            o comando das tarefas agendadas (dist/tarefas.js)
+│   │   ├── migracoes.ts          atualizações de banco pela conta de DDL (dist/migracoes.js)
+│   │   ├── contas.ts             contas de administrador, só no servidor (dist/contas.js)
 │   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
@@ -88,11 +98,29 @@ o primeiro job real (os `cron` de documentos, RH e manutenção).
 > [`porte-nucleo.md`](porte-nucleo.md#34-comandos-das-tarefas), §3.4, §3.5
 > e §12.
 
+> **Etapa 3, servidor (22/12/2026).** Conta e Administração no Node
+> ([`porte-administracao.md`](porte-administracao.md), §3 e §13): a
+> recuperação de senha (resposta igual e imediata; o trabalho depois da
+> resposta, com o e-mail pela fila), o perfil e o 2FA da conta (segredo em
+> configuração no Redis, preso à sessão), toda a Administração sob
+> `/admin` (só o administrador global, `config.perm: ADMIN_GLOBAL`), o
+> e-mail do admin com a trava de rede (`nucleo/email/redeSegura.ts`: em
+> produção, SMTP e IMAP nunca em endereço interno ou reservado, conectando
+> no IP conferido) e dois comandos novos do build: `dist/migracoes.js`
+> (`--status | --aplicar | --marcar-todas`, com a conta de DDL de
+> `/etc/unificar/migracoes.env` e `GET_LOCK('unificar:migracoes', 0)`) e
+> `dist/contas.js` (as contas de administrador, que a visão de contas do
+> Node não alcança: decisão DA2). Toda gravação em `users` passa pelo
+> `GravadorDeContas` (`nucleo/contas.ts`): pela visão em produção, direto
+> nos testes, privilegiado só no comando. A higiene da restauração é um SQL
+> versionado (`deploy/vps/restaurar-higiene.sql`).
+
 Os pacotes do workspace são TypeScript puro, sem build próprio: quem os
 consome é um empacotador ou carregador (esbuild no build da API, Vite no web,
 Vitest nos testes, tsx no dev). O build de produção da API
-(`apps/api/scripts/build.mjs`) gera o `dist/index.js` (o servidor) e o
-`dist/tarefas.js` (o comando das tarefas), com os pacotes do workspace
+(`apps/api/scripts/build.mjs`) gera o `dist/index.js` (o servidor), o
+`dist/tarefas.js` (o comando das tarefas), o `dist/migracoes.js` e o
+`dist/contas.js` (etapa 3), com os pacotes do workspace
 embutidos e as dependências do npm de fora.
 
 ---
@@ -979,19 +1007,26 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
 
 - ~~Ponte de sessão com o PHP (§8)~~ — não será feita: migração total
   (12/12/2026), [`migracao-total.md`](migracao-total.md), §6.
-- Cifra do segredo TOTP (`docs/adr/0002`) e telas de ativar/desativar 2FA.
+- Cifra do segredo TOTP (`docs/adr/0002`; continua em claro pela decisão DA6
+  da etapa 3) e telas de ativar/desativar 2FA (o servidor está feito na
+  etapa 3: `/conta/2fa/*`; falta a tela).
 - ~~`apps/worker` com BullMQ, quando o primeiro `cron` migrar~~ — substituído
   pelo comando `dist/tarefas.js` (etapa 1, 12/12/2026; §1). Falta a unit e os
   timers no VPS (publicação da etapa 1 e etapa 11).
-- Acessos padrão de usuários vindos do Moodle no modelo de micropermissões.
-- Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`).
+- ~~Acessos padrão de usuários vindos do Moodle no modelo de micropermissões~~ —
+  servidor feito na etapa 3 (`MOODLE_DEFAULT_ACCESS`, decisão DA3).
+- ~~Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`)~~ —
+  servidor feito na etapa 3 (`/admin/usuarios/:id/permissoes`, `/admin/grupos`);
+  falta a tela.
 - Tema escuro, CSS livre do administrador, logo e fundo do login no shell
   (hoje: nome, cores do tema claro e o ícone padrão).
 - ~~Sino de notificações no topo~~ — feito na etapa Web da etapa 1
   (12/12/2026; [`porte-nucleo.md`](porte-nucleo.md#13-estado-na-web-etapa-web), §13).
-  Falta a tela de Configurações com os intervalos (etapa 3).
-- Recuperação de senha por e-mail (no PHP, `forgot`/`reset`): a fila de
-  e-mail já existe no Node (etapa 1); a tela é da etapa 3.
+  Falta a tela de Configurações com os intervalos (etapa 3; o servidor,
+  `/admin/configuracoes/geral`, está feito).
+- Recuperação de senha por e-mail (no PHP, `forgot`/`reset`): servidor feito
+  na etapa 3 (`/auth/recuperar-senha`, `/auth/redefinir-senha`, e-mail pela
+  fila); falta a tela.
 - Vacinação do RH, quando migrar: portar o motor **já corrigido** no PHP
   (`Vaccine::evaluate`/`computeDates`; V1, V2, V7–V10, V13, V14, D2 e D6,
   corrigidos em 07/12/2026 — `docs/correcoes-vacinacao-producao.md`) e

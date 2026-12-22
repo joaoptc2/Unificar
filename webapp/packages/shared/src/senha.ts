@@ -17,10 +17,13 @@ export const MENSAGENS_SENHA = {
   confirmacao: 'A confirmação não confere.',
   /**
    * Novo (pdf2-04, só em produção): a senha de uma conta de administrador não
-   * é gravada pelo app novo — o usuário do banco dele não alcança essas contas.
+   * é gravada pelo app novo — o usuário do banco dele não alcança essas
+   * contas. Desde a etapa 3 (decisão DA2 de docs/porte-administracao.md), o
+   * mesmo texto de MENSAGENS_ADMINISTRACAO.contaDeAdministrador: quem troca é
+   * o comando do servidor, não o PHP.
    */
   administrador:
-    'A senha de uma conta de administrador é trocada no sistema principal (Meu perfil > Segurança), não aqui.',
+    'Contas de administrador são alteradas pelo comando do servidor (unificar-contas), não por esta tela. Peça ao responsável pelo servidor.',
 } as const;
 
 /** Tamanho em bytes UTF-8, como o strlen() do PHP. */

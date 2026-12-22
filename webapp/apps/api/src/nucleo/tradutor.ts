@@ -38,6 +38,11 @@ export interface DestinoNoModulo {
   consulta?: ReadonlyArray<readonly [string, string]>;
   /** Falso quando caiu na página inicial do módulo por não haver tela equivalente. */
   exato: boolean;
+  /**
+   * Fragmento (#...) — só o token da redefinição de senha (etapa 3, XA2): no
+   * fragmento ele não vai ao servidor nem ao log de ninguém. Só [0-9a-z=].
+   */
+  fragmento?: string;
 }
 
 /**
@@ -141,6 +146,62 @@ export function naoVazioPhp(v: string | undefined): boolean {
 // Núcleo (NC63) e o cadastro de layouts (NC62, a parte m=admin)
 // ---------------------------------------------------------------------------
 
+/** As telas da Administração do núcleo (etapa 3, docs/porte-administracao.md AD120). */
+function mapaDaAdministracao(q: ConsultaAntiga, a: string): DestinoNoModulo | null {
+  const id = () => inteiroPositivoPhp(q.texto('id'));
+  switch (a) {
+    case 'index':
+      return { caminho: '/admin', exato: true };
+    case 'users':
+      return { caminho: '/admin/usuarios', consulta: [['busca', (q.texto('q') ?? '').trim()]], exato: true };
+    case 'user_form': {
+      const n = id();
+      return { caminho: n ? `/admin/usuarios/${n}` : '/admin/usuarios/novo', exato: true };
+    }
+    case 'user_perms': {
+      const n = id();
+      return n ? { caminho: `/admin/usuarios/${n}/permissoes`, exato: true } : null;
+    }
+    case 'groups':
+      return { caminho: '/admin/grupos', exato: true };
+    case 'group_form': {
+      const n = id();
+      return { caminho: n ? `/admin/grupos/${n}` : '/admin/grupos/novo', exato: true };
+    }
+    case 'modules':
+      return { caminho: '/admin/modulos', exato: true };
+    case 'settings':
+      return { caminho: '/admin/configuracoes', exato: true };
+    case 'migrations':
+      return { caminho: '/admin/atualizacoes', exato: true };
+    case 'health':
+      return { caminho: '/admin/checkup', exato: true };
+    case 'backup':
+      // As abas do backup do PHP não existem no app (DA1): a tela de status.
+      return { caminho: '/admin/backup', exato: !naoVazioPhp(q.texto('tab')) };
+    case 'mailqueue':
+      return { caminho: '/admin/email/fila', exato: true };
+    case 'mail': {
+      const abas: Record<string, string> = {
+        config: '',
+        layout: '/layout',
+        test: '/teste',
+        inbox: '/recebimento',
+        queue: '/fila',
+        diag: '/diagnostico',
+        log: '/historico',
+      };
+      const aba = (q.texto('tab') ?? 'config').toLowerCase();
+      const sufixo = abas[aba] ?? '';
+      const n = aba === 'log' ? id() : null;
+      return { caminho: `/admin/email${sufixo}${n ? `/${n}` : ''}`, exato: aba in abas };
+    }
+    default:
+      // Ações só de POST, Aparência e Assistente (etapas 4 e 8): sem destino.
+      return null;
+  }
+}
+
 function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'modulo' {
   if (m === '') return { caminho: '/', exato: true };
   if (m === 'auth') {
@@ -148,6 +209,21 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
     if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
     // Abrir é uma ação (marca como lida): sem equivalente exato (XN1).
     if (a === 'notification_open') return { caminho: '/notificacoes', exato: false };
+    // Conta (etapa 3, docs/porte-administracao.md AD120).
+    if (a === 'login' || a === 'two_factor') return { caminho: '/entrar', exato: true };
+    if (a === 'forgot') return { caminho: '/esqueci-senha', exato: true };
+    if (a === 'reset') {
+      // XA2: o token (só o formato do PHP) vai no fragmento, nunca na query do app.
+      const token = q.texto('token') ?? '';
+      return /^[0-9a-f]{64}$/.test(token)
+        ? { caminho: '/redefinir-senha', fragmento: `token=${token}`, exato: true }
+        : { caminho: '/esqueci-senha', exato: false };
+    }
+    if (a === 'profile') return { caminho: '/perfil', exato: true };
+    if (a === 'security') return { caminho: '/perfil/seguranca', exato: true };
+    if (a === 'portal' || a === '') return { caminho: '/', exato: true };
+    // Sair é POST no app: o link antigo não sai, vai ao Início.
+    if (a === 'logout') return { caminho: '/', exato: false };
     return null;
   }
   if (m === 'admin') {
@@ -166,7 +242,7 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
       return id ? { caminho: `/admin/layouts/${id}/previa`, exato: true } : null;
     }
     if (a === 'module') return 'modulo';
-    return null;
+    return mapaDaAdministracao(q, a);
   }
   return 'modulo';
 }
@@ -181,7 +257,9 @@ function montar(basePath: string, d: DestinoNoModulo): Nucleo.DestinoTraduzido |
     .filter(([, v]) => v !== '')
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
     .join('&');
-  const caminho = `${basePath}${d.caminho === '/' ? '/' : d.caminho}${consulta ? `?${consulta}` : ''}`;
+  if (d.fragmento !== undefined && !/^[0-9a-z=]+$/.test(d.fragmento)) return null;
+  const fragmento = d.fragmento !== undefined ? `#${d.fragmento}` : '';
+  const caminho = `${basePath}${d.caminho === '/' ? '/' : d.caminho}${consulta ? `?${consulta}` : ''}${fragmento}`;
   const conferido = Nucleo.DestinoTraduzido.safeParse({ caminho, exato: d.exato });
   if (!conferido.success || !conferido.data.caminho.startsWith(`${basePath}/`)) return null;
   return conferido.data;

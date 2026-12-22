@@ -1,6 +1,8 @@
 /**
- * Build de produção da API: dist/index.js (o servidor) e dist/tarefas.js (o
- * comando das tarefas agendadas, docs/porte-nucleo.md §3.4), ESM para o
+ * Build de produção da API: dist/index.js (o servidor), dist/tarefas.js (o
+ * comando das tarefas agendadas, docs/porte-nucleo.md §3.4) e os comandos da
+ * etapa 3 (docs/porte-administracao.md §3.4): dist/migracoes.js (as
+ * atualizações de banco) e dist/contas.js (as contas de administrador), ESM para o
  * Node 22, com os pacotes do workspace (@unificar/shared, @unificar/db)
  * embutidos — eles são TypeScript puro e não têm build próprio. As
  * dependências do npm ficam de fora (são instaladas no servidor com
@@ -16,6 +18,8 @@ const externas = Object.keys(pkg.dependencies).filter((d) => !d.startsWith('@uni
 for (const [entrada, saida] of [
   ['src/index.ts', 'dist/index.js'],
   ['src/tarefas.ts', 'dist/tarefas.js'],
+  ['src/migracoes.ts', 'dist/migracoes.js'],
+  ['src/contas.ts', 'dist/contas.js'],
 ]) {
   await build({
     entryPoints: [entrada],

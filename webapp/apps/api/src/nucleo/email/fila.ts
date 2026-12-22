@@ -24,6 +24,7 @@ import { contextoDaCasca } from './casca';
 import { configDoEmail } from './config';
 import { emailValidoPhp } from './enderecos';
 import { enviarEmail, type LogDoEnvio } from './envio';
+import type { ConferirDestino } from './redeSegura';
 
 const F = Nucleo.FILA_EMAIL;
 const q = mailQueue;
@@ -114,6 +115,13 @@ export interface OpcoesProcessamento {
   log?: LogDoEnvio;
   /** Só nos testes: a autoridade do certificado do SMTP de teste. */
   ca?: string | Buffer;
+  /** A trava de rede (XA17): o IP conferido em que conectar. */
+  conferirDestino?: ConferirDestino | null;
+  /**
+   * Teto de tempo da rodada em ms (o "Processar agora", XA20): passado, não
+   * pega mensagem nova; as que sobraram ficam para a próxima rodada.
+   */
+  tetoMs?: number;
 }
 
 /**
@@ -154,7 +162,15 @@ export async function processarFila(
   const efetiva = await configDoEmail(db, config);
   const contextoCasca = await contextoDaCasca(db, config);
 
+  const fimDoTeto = opcoes.tetoMs !== undefined ? performance.now() + opcoes.tetoMs : Infinity;
   for (const linha of linhas) {
+    if (performance.now() > fimDoTeto) {
+      // XA20: o teto passou; solta a reserva das que não foram enviadas.
+      await db.execute(sql`
+        UPDATE mail_queue SET reserved_by = NULL, reserved_at = NULL
+         WHERE reserved_by = ${bilhete} AND status = 'pending'`);
+      break;
+    }
     // Reivindica a linha na hora de enviar: renova reserved_at (a janela de
     // 10 min vale POR LINHA) e troca o bilhete pelo da linha; 0 linhas =
     // alguém a roubou.
@@ -171,6 +187,7 @@ export async function processarFila(
       contextoCasca,
       ...(opcoes.log ? { log: opcoes.log } : {}),
       ...(opcoes.ca ? { ca: opcoes.ca } : {}),
+      ...(opcoes.conferirDestino ? { conferirDestino: opcoes.conferirDestino } : {}),
     });
     const tentativas = Number(linha.tentativas);
     const daLinha = and(eq(q.id, linha.id), eq(q.reservedBy, bilheteLinha));

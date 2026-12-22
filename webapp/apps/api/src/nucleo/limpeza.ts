@@ -238,6 +238,12 @@ async function backupTmp(
 export interface OpcoesLimpeza {
   simular: boolean;
   log?: Pick<FastifyBaseLogger, 'warn'>;
+  /**
+   * Quem pediu (o "Limpar agora" da tela, etapa 3): vai para a auditoria
+   * cleanup.run como o Audit::log do PHP grava pela web. Sem ele, a linha de
+   * comando: usuário nulo e IP vazio (NC34).
+   */
+  quem?: { usuarioId: number; ip: string };
 }
 
 /** Cleanup::run (NC42). */
@@ -301,9 +307,9 @@ export async function executarLimpeza(
           entidade: 'settings',
           entidadeId: null,
           detalhes: { registros: total },
-          usuarioId: null,
+          usuarioId: opcoes.quem?.usuarioId ?? null,
           modulo: 'core',
-          ip: '',
+          ip: opcoes.quem?.ip ?? '',
         },
         {
           error: (obj: unknown, msg?: string) => opcoes.log?.warn(obj as object, msg ?? ''),

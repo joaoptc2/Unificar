@@ -19,6 +19,7 @@ import { randomBytes } from 'node:crypto';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import { users, type Db } from '@unificar/db';
 import { trimPhp } from '@unificar/shared';
+import { acessosPadraoDoMoodle, type AcessoPadrao } from './acessosPadrao';
 import { adminForaDoAlcance } from './contas';
 
 export interface ConfigMoodle {
@@ -195,6 +196,7 @@ export async function provisionarDoMoodle(
   m: UsuarioMoodle,
   existente: LinhaUsuario | null,
   tabelaContas = 'users',
+  acessosPadrao: readonly AcessoPadrao[] = [],
 ): Promise<ResultadoProvisionamento> {
   const [porMoodle] = await db.select().from(users).where(eq(users.moodleUserId, m.id)).limit(1);
   let local: LinhaUsuario | null = porMoodle ?? null;
@@ -271,11 +273,19 @@ export async function provisionarDoMoodle(
   // as colunas (com DEFAULT nas não informadas), e o usuário do banco do Node
   // só tem INSERT nestas — nunca em is_admin nem nas do 2FA (pdf-06,
   // deploy/vps/mariadb/webapp-privilegios.txt). is_admin fica no padrão (0).
-  const [res] = (await db.execute(sql`
-    INSERT INTO users (name, username, email, password_hash, active, auth_source, moodle_user_id)
-    VALUES (${m.fullname || m.username}, ${m.username}, ${email}, NULL, 1, 'moodle', ${m.id})`)) as unknown as [
-    { insertId: number },
-  ];
-  const [novo] = await db.select().from(users).where(eq(users.id, res.insertId)).limit(1);
+  // Os acessos padrão (DA3, nucleo/acessosPadrao.ts) entram na mesma
+  // transação: conta criada sem eles não fica para trás.
+  const criar = async (tx: Db): Promise<number> => {
+    const [res] = (await tx.execute(sql`
+      INSERT INTO users (name, username, email, password_hash, active, auth_source, moodle_user_id)
+      VALUES (${m.fullname || m.username}, ${m.username}, ${email}, NULL, 1, 'moodle', ${m.id})`)) as unknown as [
+      { insertId: number },
+    ];
+    await acessosPadraoDoMoodle(tx, res.insertId, acessosPadrao);
+    return res.insertId;
+  };
+  const novoId =
+    acessosPadrao.length > 0 ? await db.transaction((tx) => criar(tx as unknown as Db)) : await criar(db);
+  const [novo] = await db.select().from(users).where(eq(users.id, novoId)).limit(1);
   return { ok: true, usuario: novo!, criado: true, vinculadoAgora: null };
 }

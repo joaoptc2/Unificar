@@ -6,6 +6,7 @@
  */
 import { Nucleo } from '@unificar/shared';
 import { estatisticaDaFila, processarFila } from '../email/fila';
+import { conferidorDeDestino } from '../email/redeSegura';
 import { logDaTarefa } from './log';
 import type { DeclaracaoTarefa, ResultadoTarefa } from './tipos';
 
@@ -19,6 +20,8 @@ export const tarefaFilaEmail: DeclaracaoTarefa = {
     }
     const r = await processarFila(ctx.banco.db, ctx.config, ctx.config.TAREFAS_FILA_LIMITE, {
       log: logDaTarefa(ctx.linha),
+      // XA17 (etapa 3): a cada conexão, o IP conferido pela trava de rede.
+      conferirDestino: conferidorDeDestino(ctx.config),
     });
     ctx.linha(
       `fila-email: ${r.enviados} enviado(s), ${r.falhas} falha(s), ${r.reagendados} reagendado(s), ${r.retidos} retida(s)`,

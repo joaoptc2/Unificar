@@ -25,6 +25,7 @@ import { connect as conectarTls, type TLSSocket } from 'node:tls';
 import { Nucleo, inteiroPhp } from '@unificar/shared';
 import { trimPhp } from '@unificar/documentos';
 import { ocultarSegredos, SEGREDO_OCULTO } from './enderecos';
+import { DestinoRecusado, type ConferirDestino } from './redeSegura';
 import { montarMensagem } from './mensagem';
 
 const M = Nucleo.MENSAGENS_NUCLEO;
@@ -69,6 +70,12 @@ export interface OpcoesSmtp {
   ca?: string | Buffer;
   /** Credenciais da configuração GRAVADA para o redact (MailConfig::redact). */
   segredos: { senha: string; usuario: string };
+  /**
+   * A trava de rede (etapa 3, XA17; nucleo/email/redeSegura.ts): devolve o
+   * IP conferido em que conectar, ou lança DestinoRecusado. Sem ela, o nome
+   * é resolvido como no PHP.
+   */
+  conferirDestino?: ConferirDestino;
 }
 
 /** O errstr do stream_socket_client do PHP para os erros comuns de conexão. */
@@ -206,7 +213,15 @@ export async function conversarSmtp(
   const erro = (codigo: Codigo, mensagem: string) => new ErroSmtp(codigo, mensagem, etapas, transcricao);
 
   let t = performance.now();
-  if (isIP(host) === 0) {
+  let alvo = host;
+  if (o.conferirDestino) {
+    try {
+      alvo = await o.conferirDestino(host);
+    } catch (e) {
+      if (e instanceof DestinoRecusado && e.motivo === 'dns') throw erro('DNS', M.dnsFalhou(host));
+      throw erro('CONEXAO', (e as Error).message);
+    }
+  } else if (isIP(host) === 0) {
     try {
       await lookup(host, { family: 4 });
     } catch {
@@ -224,13 +239,13 @@ export async function conversarSmtp(
         const s: Socket =
           enc === 'ssl'
             ? conectarTls({
-                host,
+                host: alvo,
                 port: porta,
                 rejectUnauthorized: true,
                 ...(isIP(host) === 0 ? { servername: host } : {}),
                 ...(o.ca ? { ca: o.ca } : {}),
               })
-            : conectarTcp({ host, port: porta });
+            : conectarTcp({ host: alvo, port: porta });
         const evento = enc === 'ssl' ? 'secureConnect' : 'connect';
         const tempo = setTimeout(() => {
           s.destroy();

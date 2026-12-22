@@ -9,7 +9,7 @@
  * cada usuário fica no Redis, e um código de passo igual ou anterior é
  * recusado.
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Redis } from 'ioredis';
 
 const ALFABETO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -27,6 +27,22 @@ export function decodificarBase32(b32: string): Buffer {
     bytes.push(parseInt(bits.slice(i, i + 8), 2));
   }
   return Buffer.from(bytes);
+}
+
+/** Bytes → base32 sem preenchimento, como o Totp::base32Encode do PHP. */
+export function codificarBase32(bytes: Buffer): string {
+  let bits = '';
+  for (const b of bytes) bits += b.toString(2).padStart(8, '0');
+  let saida = '';
+  for (let i = 0; i < bits.length; i += 5) {
+    saida += ALFABETO[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)];
+  }
+  return saida;
+}
+
+/** Totp::generateSecret: 20 bytes aleatórios em base32 (32 caracteres). */
+export function gerarSegredoTotp(bytes = 20): string {
+  return codificarBase32(randomBytes(bytes));
 }
 
 export function codigoTotp(segredo: string, passo: number): string {

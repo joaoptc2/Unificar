@@ -1,0 +1,422 @@
+/**
+ * Administração > E-mail (docs/porte-administracao.md AD65–AD92; §7.2):
+ *
+ *  - configuração: normalização, senha cifrada, origem por campo,
+ *    "devolver ao arquivo", a trava MAIL_LOCK (DA5);
+ *  - a trava de rede (XA17): 127.0.0.1, 169.254.169.254 e 10.0.0.5 recusados;
+ *    com EMAIL_REDES_PERMITIDAS=10.0.0.0/8, o 10.0.0.5 aceito; loopback
+ *    nunca;
+ *  - teste de entrega com o SMTP de teste: a linha antes do envio, o corpo
+ *    sem o IP (XA19), a auditoria sem o endereço (XA18), o limite de 12 por
+ *    hora somando todos (PDA19), o histórico e o detalhe;
+ *  - fila: processar com a trava da tarefa (409 com ela ocupada, XA20),
+ *    reenfileirar, a contagem das canceladas pela restauração (AD112);
+ *  - layout: gravação, aviso de contraste e a prévia com a CSP de XA23;
+ *  - recebimento contra o scripts/imap_falso.py: sucesso, credencial errada,
+ *    caixa inexistente, tempo esgotado e a resposta sem De/Assunto (XA22).
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer, type Server } from 'node:net';
+import { resolve } from 'node:path';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Administracao } from '@unificar/shared';
+import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
+import { criarUsuario, limparFixtures } from '../apoio/fixtures';
+import { API, comSessao, entrar, type Sessao } from '../apoio/http';
+import { APP_KEY_TESTE, apagarSettings } from '../apoio/nucleo';
+import { RAIZ } from '../apoio/servidorPhp';
+import { SmtpFalso } from '../apoio/smtpFalso';
+import { pegarTrava, soltarTrava } from '../../src/nucleo/tarefas/executor';
+import { conferidorDeDestino, ipPermitido } from '../../src/nucleo/email/redeSegura';
+import { listaDeIpsIsentos } from '../../src/nucleo/ipsIsentos';
+import { configDeTeste } from '../apoio/ambiente';
+
+const A = Administracao;
+const M = Administracao.MENSAGENS_ADMINISTRACAO;
+const P = 'adm3mail_';
+const SENHA = 'Senha@Ficticia1';
+const PORTA_IMAP = 3511;
+const PORTA_MUDA = 3512;
+let amb: AmbienteTeste;
+let admin: Sessao;
+let smtp: SmtpFalso;
+let imap: ChildProcess;
+let mudo: Server;
+
+function linhas<T>(r: unknown): T[] {
+  return (r as [T[], unknown])[0];
+}
+
+beforeAll(async () => {
+  smtp = await SmtpFalso.iniciar({ auth: '' });
+  amb = await montarAmbiente({ extra: { APP_KEY: APP_KEY_TESTE } });
+  const { db } = amb.deps.banco;
+  await limparFixtures(db, P);
+  await apagarSettings(db, 'mail.');
+  await db.execute(sql`DELETE FROM mail_tests`);
+  await criarUsuario(db, {
+    username: `${P}admin`,
+    senha: SENHA,
+    admin: true,
+    email: `${P}admin@example.com`,
+    nome: 'Admin Ficticio',
+  });
+  admin = (await entrar(amb.app, `${P}admin`, SENHA)).sessao!;
+  // O IMAP de teste do repositório, com credenciais fictícias trocadas na carga.
+  imap = spawn(
+    'python3',
+    [
+      '-I',
+      '-c',
+      'import importlib.util,sys\n' +
+        's=importlib.util.spec_from_file_location("f", sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)\n' +
+        'm.USUARIO="caixa@example.com"; m.SENHA="senha-de-teste"\n' +
+        'srv=m.Servidor(("127.0.0.1", int(sys.argv[2])), m.Sessao); print("pronto", flush=True); srv.serve_forever()',
+      resolve(RAIZ, 'scripts/imap_falso.py'),
+      String(PORTA_IMAP),
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  await new Promise<void>((ok, falha) => {
+    imap.stdout!.on('data', (d: Buffer) => d.toString().includes('pronto') && ok());
+    imap.once('exit', (c) => falha(new Error(`imap_falso saiu com ${c}`)));
+  });
+  // Porta que aceita e cala (tempo esgotado).
+  mudo = createServer(() => undefined);
+  await new Promise<void>((ok) => mudo.listen(PORTA_MUDA, '127.0.0.1', ok));
+});
+
+afterAll(async () => {
+  const { db } = amb.deps.banco;
+  await apagarSettings(db, 'mail.');
+  await db.execute(sql`DELETE FROM mail_tests`);
+  await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`} OR to_email LIKE 'caixa@%'`);
+  await db.execute(
+    sql`DELETE FROM audit_log WHERE user_id IN (SELECT id FROM users WHERE username LIKE ${`${P}%`})`,
+  );
+  await limparFixtures(db, P);
+  await limparTentativas(amb.deps);
+  await amb.encerrar();
+  await smtp.parar();
+  imap.kill();
+  await new Promise((ok) => mudo.close(ok));
+});
+
+const put = (url: string, payload: object) =>
+  amb.app.inject({ method: 'PUT', url: `${API}${url}`, ...comSessao(admin), payload });
+const post = (url: string, payload?: object) =>
+  amb.app.inject({
+    method: 'POST',
+    url: `${API}${url}`,
+    ...comSessao(admin),
+    ...(payload ? { payload } : {}),
+  });
+const get = (url: string) => amb.app.inject({ method: 'GET', url: `${API}${url}`, ...comSessao(admin) });
+
+describe('configuração (AD66–AD68)', () => {
+  it('normaliza como o MailConfig::save, cifra a senha e diz a origem', async () => {
+    const r = await put('/admin/email/configuracao', {
+      valores: {
+        enabled: '1',
+        host: ' 127.0.0.1\r\n',
+        port: String(smtp.porta),
+        encryption: 'xpto',
+        timeout: '99',
+        from: 'nao-e-email',
+        from_name: 'x'.repeat(300),
+      },
+      senha: 'segredo-ficticio',
+    });
+    expect(r.json()).toEqual({ mensagem: M.emailSalvo + M.emailSenhaGuardada });
+    const s = new Map(
+      linhas<{ setting_key: string; setting_value: string }>(
+        await amb.deps.banco.db.execute(
+          sql`SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'mail.%'`,
+        ),
+      ).map((l) => [l.setting_key, l.setting_value]),
+    );
+    expect(s.get('mail.host')).toBe('127.0.0.1');
+    expect(s.get('mail.encryption')).toBe('tls');
+    expect(s.get('mail.timeout')).toBe('60');
+    // inválido mantém o valor efetivo de agora (vazio: o padrão de fábrica)
+    expect(s.get('mail.from')).toBe('');
+    expect(s.get('mail.from_name')).toHaveLength(190);
+    expect(s.get('mail.pass')!.startsWith('v1:')).toBe(true);
+    const tela = (await get('/admin/email/configuracao')).json();
+    expect(tela.origens.host).toBe('tela');
+    expect(tela.origens.ehlo).toBe('padrao');
+    expect(tela.senhaGuardada).toBe(true);
+    expect(JSON.stringify(tela)).not.toContain('segredo-ficticio');
+    await put('/admin/email/configuracao', {
+      valores: { encryption: '', from: `${P}remetente@example.com` },
+    });
+  });
+
+  it('devolver ao arquivo apaga as chaves de mail.* e a senha', async () => {
+    const { db } = amb.deps.banco;
+    const antes = linhas<{ setting_key: string }>(
+      await db.execute(sql`SELECT setting_key FROM settings WHERE setting_key LIKE 'mail.%'`),
+    ).map((l) => l.setting_key);
+    const r = await post('/admin/email/configuracao/devolver-ao-arquivo');
+    expect(r.json().mensagem).toBe(M.emailDevolvido);
+    const depois = linhas<{ n: number }>(
+      await db.execute(
+        sql`SELECT COUNT(*) AS n FROM settings WHERE setting_key LIKE 'mail.%' AND setting_key NOT LIKE 'mail.layout.%' AND setting_key NOT LIKE 'mail.inbox.%'`,
+      ),
+    );
+    expect(antes.length).toBeGreaterThan(0);
+    expect(Number(depois[0]!.n)).toBe(0);
+    await put('/admin/email/configuracao', {
+      valores: {
+        enabled: '1',
+        host: '127.0.0.1',
+        port: String(smtp.porta),
+        encryption: '',
+        from: `${P}remetente@example.com`,
+      },
+    });
+  });
+});
+
+describe('trava de rede (AD87; XA17)', () => {
+  it('a regra dos IPs', () => {
+    const exc = listaDeIpsIsentos('10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16');
+    expect(ipPermitido('8.8.8.8', null)).toBe(true);
+    expect(ipPermitido('10.0.0.5', null)).toBe(false);
+    expect(ipPermitido('10.0.0.5', exc)).toBe(true);
+    expect(ipPermitido('127.0.0.1', exc)).toBe(false);
+    expect(ipPermitido('169.254.169.254', exc)).toBe(false);
+    expect(ipPermitido('::1', exc)).toBe(false);
+    expect(ipPermitido('::ffff:10.1.1.1', exc)).toBe(true);
+    expect(ipPermitido('fd00::1', null)).toBe(false);
+    expect(ipPermitido('192.0.2.10', null)).toBe(false);
+  });
+
+  it('ligada: recusa gravar servidor interno; a exceção do servidor aceita 10.0.0.5', async () => {
+    const cfg = configDeTeste({ EMAIL_TRAVA_REDE: '1' });
+    const conferir = conferidorDeDestino(cfg)!;
+    for (const h of ['127.0.0.1', '169.254.169.254', '10.0.0.5', 'localhost']) {
+      await expect(conferir(h)).rejects.toThrow(M.enderecoInterno);
+    }
+    const comExcecao = conferidorDeDestino(
+      configDeTeste({ EMAIL_TRAVA_REDE: '1', EMAIL_REDES_PERMITIDAS: '10.0.0.0/8' }),
+    )!;
+    await expect(comExcecao('10.0.0.5')).resolves.toBe('10.0.0.5');
+    await expect(comExcecao('127.0.0.1')).rejects.toThrow();
+    const travado = await montarAmbiente({ extra: { EMAIL_TRAVA_REDE: '1' } });
+    try {
+      const s = (await entrar(travado.app, `${P}admin`, SENHA)).sessao!;
+      const r = await travado.app.inject({
+        method: 'PUT',
+        url: `${API}/admin/email/configuracao`,
+        ...comSessao(s),
+        payload: { valores: { host: '169.254.169.254' } },
+      });
+      expect(r.statusCode).toBe(400);
+      expect(r.json().mensagem).toBe(M.enderecoInterno);
+      const c = await travado.app.inject({
+        method: 'PUT',
+        url: `${API}/admin/email/recebimento`,
+        ...comSessao(s),
+        payload: { valores: { host: '10.0.0.5' } },
+      });
+      expect(c.statusCode).toBe(400);
+    } finally {
+      await travado.encerrar();
+    }
+  });
+});
+
+describe('teste de entrega e histórico (AD69–AD74; XA18, XA19, PDA19)', () => {
+  it('envia pelo SMTP de teste, grava a linha e o detalhe, audita sem o endereço', async () => {
+    smtp.limpar();
+    const r = await post('/admin/email/teste', { para: ` ${P}destino@example.com `, caminho: 'smtp' });
+    expect(r.json()).toMatchObject({ ok: true, codigo: null });
+    const id = r.json().id as number;
+    expect(smtp.mensagens).toHaveLength(1);
+    expect(smtp.mensagens[0]!.dados).toContain('Teste de entrega de e-mail');
+    expect(smtp.mensagens[0]!.dados).not.toContain('127.0.0.1');
+    const d = (await get(`/admin/email/testes/${id}`)).json();
+    expect(d).toMatchObject({
+      resultado: 'ok',
+      caminho: 'smtp',
+      para: `${P}destino@example.com`,
+      quem: 'Admin Ficticio',
+    });
+    expect(d.transcricao).toContain('C: EHLO');
+    expect(Object.keys(d.etapas).length).toBeGreaterThan(0);
+    const [aud] = linhas<{ details: string; module: string | null; entity_id: string }>(
+      await amb.deps.banco.db.execute(
+        sql`SELECT details, module, entity_id FROM audit_log WHERE action = 'mail.test' ORDER BY id DESC LIMIT 1`,
+      ),
+    );
+    expect(aud).toEqual({ details: '{"resultado":"aceito"}', module: null, entity_id: String(id) });
+    const h = (await get('/admin/email/testes')).json();
+    expect(h.testes[0].id).toBe(id);
+  });
+
+  it('pela fila: enfileira como teste e fecha a linha com o queue_id', async () => {
+    const r = (await post('/admin/email/teste', { para: `${P}fila@example.com`, caminho: 'queue' })).json();
+    const d = (await get(`/admin/email/testes/${r.id}`)).json();
+    expect(d.fila).toMatchObject({ status: 'pending' });
+    const [q] = linhas<{ is_test: number; module: string; ref_type: string }>(
+      await amb.deps.banco.db.execute(
+        sql`SELECT is_test, module, ref_type FROM mail_queue WHERE id = ${d.fila.id}`,
+      ),
+    );
+    expect(q).toEqual({ is_test: 1, module: 'core', ref_type: 'mail_test' });
+  });
+
+  it('endereço inválido não abre teste; o 13º na hora é LIMITE, somando todos', async () => {
+    const inv = (await post('/admin/email/teste', { para: 'nao-e-email' })).json();
+    expect(inv).toEqual({
+      id: null,
+      ok: false,
+      codigo: 'ENDERECO_INVALIDO',
+      mensagem: M.enderecoDestinoInvalido,
+    });
+    const { db } = amb.deps.banco;
+    const [{ n } = { n: -1 }] = linhas<{ n: number }>(
+      await db.execute(sql`SELECT COUNT(*) AS n FROM mail_tests`),
+    );
+    for (let i = Number(n); i < 12; i++) {
+      await db.execute(
+        sql`INSERT INTO mail_tests (user_id, to_email, path, result) VALUES (NULL, ${`${P}x@example.com`}, 'smtp', 'ok')`,
+      );
+    }
+    const lim = (await post('/admin/email/teste', { para: `${P}y@example.com` })).json();
+    expect(lim).toEqual({ id: null, ok: false, codigo: 'LIMITE', mensagem: M.limiteDeTestes });
+    expect((await get('/admin/email/teste')).json().restantes).toBe(0);
+    await db.execute(sql`DELETE FROM mail_tests`);
+  });
+});
+
+describe('fila (AD75–AD77, AD112; XA20)', () => {
+  it('processar com a trava da tarefa; 409 com ela ocupada', async () => {
+    const trava = await pegarTrava(amb.deps.banco, 'fila-email');
+    try {
+      const r = await post('/admin/email/fila/processar');
+      expect(r.statusCode).toBe(409);
+      expect(r.json().erro).toBe('ocupado');
+    } finally {
+      await soltarTrava(trava!, 'fila-email');
+    }
+    const ok = await post('/admin/email/fila/processar');
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().enviados).toBeGreaterThanOrEqual(1);
+  });
+
+  it('reenfileirar e as canceladas pela restauração', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`INSERT INTO mail_queue (to_email, subject, body_html, status, attempts, error_code)
+      VALUES (${`${P}r@example.com`}, 'x', '<p>x</p>', 'failed', 3, 'RESTAURACAO')`);
+    const tela = (await get('/admin/email/fila')).json();
+    expect(tela.canceladasPelaRestauracao).toBe(1);
+    expect(tela.linhas[0]).toMatchObject({ estado: 'falhou', codigo: 'RESTAURACAO' });
+    const r = (await post('/admin/email/fila/reenfileirar')).json();
+    expect(r.mensagem).toMatch(/^\d+ e-mail\(s\) reenfileirado\(s\)\.$/);
+  });
+});
+
+describe('diagnóstico (AD79–AD83)', () => {
+  it('itens do servidor e da fila; portas só do servidor configurado', async () => {
+    const d = (await get('/admin/email/diagnostico')).json();
+    expect(d.servidor.map((i: { titulo: string }) => i.titulo)).toContain('Servidor informado por IP');
+    expect(d.limites).toEqual([...A.LIMITES_DO_TESTE]);
+    const p = (await post('/admin/email/diagnostico/portas')).json();
+    expect(p.itens.at(-1).titulo).toBe('Como ler');
+    expect(p.itens).toHaveLength(5);
+  });
+});
+
+describe('layout e prévia (AD90–AD92; XA23)', () => {
+  it('grava, avisa baixo contraste e a prévia sai com a CSP sem allow-same-origin', async () => {
+    const ok = (
+      await put('/admin/email/layout', {
+        valores: { enabled: '1', header_bg: '#003366', header_text: '#ffffff' },
+      })
+    ).json();
+    expect(ok).toEqual({ mensagem: M.layoutSalvo, tipo: 'success' });
+    const ruim = (
+      await put('/admin/email/layout', { valores: { text_color: '#eeeeee', card_bg: '#ffffff' } })
+    ).json();
+    expect(ruim.tipo).toBe('warning');
+    expect(ruim.mensagem).toContain('Texto do corpo (1,2:1)');
+    const pr = await post('/admin/email/layout/previa', { valores: { header_bg: '#aa0000' } });
+    expect(pr.headers['content-type']).toContain('text/html');
+    expect(pr.headers['content-security-policy']).toBe(
+      "default-src 'none'; img-src data: http://localhost:5173; style-src 'unsafe-inline'; sandbox",
+    );
+    expect(pr.body).toContain('Exemplo de mensagem do portal');
+    expect(pr.body).toContain('#aa0000');
+    const r = (await post('/admin/email/layout/restaurar')).json();
+    expect(r.mensagem).toBe(M.layoutRestaurado);
+  });
+});
+
+describe('recebimento contra o imap_falso.py (AD84–AD89; XA22)', () => {
+  const configurar = (valores: Record<string, string>, senha = 'senha-de-teste') =>
+    put('/admin/email/recebimento', {
+      valores: {
+        protocol: 'imap',
+        host: '127.0.0.1',
+        security: 'none',
+        port: String(PORTA_IMAP),
+        user: 'caixa@example.com',
+        timeout: '3',
+        ...valores,
+      },
+      senha,
+    });
+
+  it('grava normalizado (porta, caixa "0" vira INBOX, enabled sempre 0)', async () => {
+    expect((await configurar({ mailbox: '0' })).json().mensagem).toBe(M.caixaSalva);
+    const t = (await get('/admin/email/recebimento')).json();
+    expect(t.valores).toMatchObject({
+      mailbox: 'INBOX',
+      enabled: '0',
+      verify_peer: '0',
+      port: String(PORTA_IMAP),
+    });
+    expect(t.senhaGuardada).toBe(true);
+  });
+
+  it('sucesso: o total, sem De nem Assunto de ninguém', async () => {
+    const r = (await post('/admin/email/recebimento/teste', { ciclo: false })).json();
+    expect(r).toMatchObject({ ok: true, codigo: null, encontrada: null, codigoProcurado: null });
+    expect(r.total).toBeGreaterThan(0);
+    const tudo = JSON.stringify(r);
+    expect(tudo).not.toMatch(/From:|Subject:|hospital\.br|senha-de-teste/);
+  });
+
+  it('ciclo: envia pelo SMTP (conta no limite) e procura o código', async () => {
+    const r = (
+      await post('/admin/email/recebimento/teste', { ciclo: true, para: `${P}ciclo@example.com` })
+    ).json();
+    expect(r.codigoProcurado).toMatch(/^PORTAL-[0-9A-F]{6}$/);
+    expect(r.encontrada).toBe(false);
+    const [{ n } = { n: -1 }] = linhas<{ n: number }>(
+      await amb.deps.banco.db.execute(sql`SELECT COUNT(*) AS n FROM mail_tests WHERE path = 'smtp'`),
+    );
+    expect(Number(n)).toBeGreaterThanOrEqual(1);
+  }, 15000);
+
+  it('credencial errada, caixa inexistente, tempo esgotado, sem servidor', async () => {
+    await configurar({}, 'errada');
+    expect((await post('/admin/email/recebimento/teste', { ciclo: false })).json().codigo).toBe(
+      'AUTENTICACAO',
+    );
+    await configurar({ protocol: 'pop3' });
+    expect((await post('/admin/email/recebimento/teste', { ciclo: false })).json().codigo).toBe('SAUDACAO');
+    await configurar({ port: String(PORTA_MUDA) });
+    expect((await post('/admin/email/recebimento/teste', { ciclo: false })).json().codigo).toBe(
+      'TEMPO_ESGOTADO',
+    );
+    await configurar({ host: '' });
+    const s = (await post('/admin/email/recebimento/teste', { ciclo: false })).json();
+    expect(s).toMatchObject({ codigo: 'SEM_SERVIDOR', mensagem: M.semServidorCaixa });
+    const esq = (await post('/admin/email/recebimento/esquecer-senha')).json();
+    expect(esq.mensagem).toBe(M.senhaDaCaixaRemovida);
+  }, 30000);
+});

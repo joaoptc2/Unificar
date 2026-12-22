@@ -4,6 +4,7 @@
  * campo aqui quebra a compilação de quem o usa.
  */
 import { z } from 'zod';
+import { PainelDaPessoa } from './administracao/visaoGeral';
 
 /** Corpo de toda resposta de erro da API. */
 export const ErroApi = z.object({
@@ -127,6 +128,17 @@ export const MeResposta = z.object({
   marca: Marca,
   /** Link do Moodle no topo (moodle.enabled + moodle.link_label do PHP). */
   moodle: z.object({ url: z.string(), rotulo: z.string() }).nullable(),
+  /**
+   * Painéis de configuração dos módulos que a pessoa alcança, só com as abas
+   * alcançáveis (AdminPanel::modulesFor; porte-administracao.md AD54, AD55):
+   * o menu da Administração e os cartões da Visão geral.
+   */
+  paineis: z.array(PainelDaPessoa).default([]),
+  /**
+   * Atualizações de banco pendentes (AD100): só para o admin global; null
+   * para os demais e quando não dá para saber (pasta ausente, erro).
+   */
+  migracoesPendentes: z.number().int().nonnegative().nullable().default(null),
 });
 export type MeResposta = z.infer<typeof MeResposta>;
 

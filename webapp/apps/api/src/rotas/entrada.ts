@@ -17,6 +17,7 @@ import {
   LoginEntrada,
   LoginResposta,
 } from '@unificar/shared';
+import { lerAcessosPadrao } from '../nucleo/acessosPadrao';
 import { ipDoCliente } from '../nucleo/auditoria';
 import { MENSAGENS_LOGIN, tentarLogin } from '../nucleo/autenticacao';
 import { tabelaDeContas } from '../nucleo/contas';
@@ -40,6 +41,8 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
       }
     : null;
   const tetoPorMinuto = { max: config.RATE_LIMIT_LOGIN_PER_MIN, timeWindow: '1 minute' };
+  // DA3: validado na partida (config.ts); aqui só expandido uma vez.
+  const acessosPadrao = lerAcessosPadrao(config.MOODLE_DEFAULT_ACCESS);
 
   app.post(
     '/login',
@@ -53,7 +56,7 @@ export const rotasDeEntrada: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const ip = ipDoCliente(req.ip);
       const r = await tentarLogin(
-        { db, limite, moodle, log: req.log, tabelaContas: tabelaDeContas(config) },
+        { db, limite, moodle, log: req.log, tabelaContas: tabelaDeContas(config), acessosPadrao },
         req.body.login,
         req.body.senha,
         ip,

@@ -10,5 +10,6 @@ export * from './enderecos';
 export * from './envio';
 export * from './fila';
 export * from './mensagem';
+export * from './redeSegura';
 export * from './segredo';
 export * from './smtp';

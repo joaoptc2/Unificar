@@ -9,6 +9,7 @@
  * os mesmos valores.
  */
 import { z } from 'zod';
+import { lerAcessosPadrao } from './nucleo/acessosPadrao';
 import { listaDeIpsIsentos } from './nucleo/ipsIsentos';
 
 const booleano = z
@@ -100,6 +101,44 @@ const EsquemaAmbiente = z
      */
     MOODLE_EXTENDED_USERNAME_CHARS: booleano.default(false),
     MOODLE_LINK_LABEL: z.string().default('Moodle'),
+
+    /**
+     * Acessos padrão das contas criadas pelo login do Moodle (o
+     * moodle.default_access do config.php; decisão DA3 de
+     * docs/porte-administracao.md): "slug:preset[,slug:preset]", cada preset
+     * do catálogo do módulo. Vazio = nenhum acesso. Preset ou módulo
+     * desconhecido recusa a partida.
+     */
+    MOODLE_DEFAULT_ACCESS: z.string().default(''),
+
+    // Conta e Administração — docs/porte-administracao.md §3.5.
+    /** Pedidos de recuperação de senha por IP em 15 minutos (XA1): passou → 429. */
+    RECUPERACAO_POR_IP: z.coerce.number().int().min(1).max(1000).default(10),
+    /** E-mails de recuperação por conta por hora (XA1): passou, a resposta não muda e nada sai. */
+    RECUPERACAO_POR_CONTA: z.coerce.number().int().min(1).max(100).default(3),
+    /** O mail.dkim_selector do config.php (diagnóstico do DNS, AD82). Vazio = DKIM não verificável. */
+    MAIL_DKIM_SELECTOR: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]{0,63}$/, 'MAIL_DKIM_SELECTOR: só letras, dígitos, ponto, hífen e sublinhado')
+      .default(''),
+    /**
+     * Redes internas aceitas como servidor SMTP ou IMAP (XA17), CIDR separadas
+     * por vírgula — o relay interno do hospital. Loopback, link-local e
+     * reservados nunca são aceitos, mesmo listados.
+     */
+    EMAIL_REDES_PERMITIDAS: z.string().default(''),
+    /**
+     * A trava de rede do SMTP e do IMAP (XA17) fora de produção: em produção
+     * ela vale sempre; nos testes e no desenvolvimento, só com 1 (o SMTP de
+     * teste roda em 127.0.0.1, que a trava recusa).
+     */
+    EMAIL_TRAVA_REDE: booleano.default(false),
+    /** A pasta sql/migrations da versão publicada (tela de Atualizações, aviso e checkup). */
+    MIGRACOES_DIR: z.string().default(''),
+    /** O estado.json do backup (tela de status, AD106; checkup). Vazio = nenhum backup registrado. */
+    BACKUP_ESTADO: z.string().default(''),
+    /** O resultado do último smoke-test --raiz (checkup, AD103). Vazio = sem resultado. */
+    SMOKE_ESTADO: z.string().default(''),
 
     /** Pasta do build do web (apps/web/dist). Sem ela, a API não serve o shell. */
     WEB_DIST: z.string().optional(),
@@ -325,6 +364,20 @@ const EsquemaAmbiente = z
       listaDeIpsIsentos(v.LOGIN_IP_EXEMPT);
     } catch (e) {
       ctx.addIssue({ code: 'custom', path: ['LOGIN_IP_EXEMPT'], message: (e as Error).message });
+    }
+    try {
+      lerAcessosPadrao(v.MOODLE_DEFAULT_ACCESS);
+    } catch (e) {
+      ctx.addIssue({ code: 'custom', path: ['MOODLE_DEFAULT_ACCESS'], message: (e as Error).message });
+    }
+    try {
+      listaDeIpsIsentos(v.EMAIL_REDES_PERMITIDAS);
+    } catch (e) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_REDES_PERMITIDAS'],
+        message: (e as Error).message.replace('LOGIN_IP_EXEMPT', 'EMAIL_REDES_PERMITIDAS'),
+      });
     }
     if (v.MOODLE_ENABLED && !/^https?:\/\//.test(v.MOODLE_URL)) {
       ctx.addIssue({ code: 'custom', path: ['MOODLE_URL'], message: 'MOODLE_ENABLED exige MOODLE_URL' });

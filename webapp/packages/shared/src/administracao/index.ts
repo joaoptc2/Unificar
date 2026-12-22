@@ -16,6 +16,7 @@ export * from './usuarios';
 export * from './permissoes';
 export * from './modulos';
 export * from './visaoGeral';
+export * from './paineis';
 export * from './configuracoes';
 export * from './email';
 export * from './migracoes';

@@ -66,6 +66,7 @@ execução (`tarefas.<nome>.ultima_execucao`), o tradutor de endereços antigos
 10. [Schema Drizzle](#10-schema-drizzle)
 11. [Dependências](#11-dependências)
 12. [Pendências e encaixes](#12-pendências-e-encaixes)
+13. [Estado no servidor (etapa API, 22/12/2026)](#13-estado-no-servidor-etapa-api-22122026)
 
 ---
 
@@ -1660,13 +1661,10 @@ IPs isentos do login.
 
 ## 12. Pendências e encaixes
 
-- **Texto que ainda manda ao PHP**: `MENSAGENS_SENHA.administrador`
-  (`packages/shared/src/senha.ts`, usado por `POST /auth/senha` em produção)
-  ainda diz que a senha de administrador é trocada "no sistema principal";
-  na etapa da API passa a ser `MENSAGENS_ADMINISTRACAO.contaDeAdministrador`
-  (DA2), junto com os testes que conferem o texto. Não foi trocado nesta
-  especificação para não mudar o comportamento de uma rota já publicada sem
-  o resto da decisão.
+- ~~**Texto que ainda manda ao PHP**: `MENSAGENS_SENHA.administrador`~~ —
+  trocado na etapa da API: o mesmo texto de
+  `MENSAGENS_ADMINISTRACAO.contaDeAdministrador` (DA2), que manda ao comando
+  `unificar-contas` (conferido em `packages/shared/test/administracao.test.ts`).
 - **Decisões do dono** (§4): DA1, DA2, DA3, DA4, DA5 e DA6 confirmadas ou
   trocadas; o destaque de PDA1 para o PHP em produção (§6).
 - **Ordem com as outras frentes**: a inversão do catálogo (AD119) é o último
@@ -1693,3 +1691,124 @@ IPs isentos do login.
 - **Roteiro dos testadores** (`docs/roteiro-de-testes/administracao.md` e
   `acesso.md`): reescritos para o app no fechamento desta etapa, mantendo os
   códigos.
+
+---
+
+## 13. Estado no servidor (etapa API, 22/12/2026)
+
+O servidor da etapa 3 está no Node (as telas são da etapa Web). Cada
+requisito, com o estado **no servidor** e onde está a prova:
+
+- **feito** — rota, serviço ou comando no Node, com teste;
+- **feito, tela** — o servidor entrega os dados; o resto é da etapa Web;
+- **só tela** — não há servidor a fazer (texto, navegação, componente);
+- **pendente** — o que falta, com a etapa que o faz.
+
+Os testes desta etapa (todos em `apps/api/test/`):
+
+| Arquivo                                     | O que confere                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `diferencial/admin-calculos.test.ts`        | `Migrations::split` × `dividirSql` em todo `.sql` do repositório, num corpus de bordas e em 400 scripts sorteados; painéis (`module.php` × `PAINEIS_DOS_MODULOS`); URI e código do 2FA; `Tokens::contrastReport`; a **rotina** `scripts/migrate.php` × `migracoes` em duas cópias do mesmo banco (saída, `schema_migrations`, colunas e conteúdo de cada tabela linha a linha por CRC32, `--status`, `--mark-all`); a **higiene da restauração** (`restaurar-higiene.sql` × `BackupRestore::higieneProducao`) nos três modos da fila, em duas cópias |
+| `diferencial/admin-gestos.test.ts`          | O mesmo gesto pela tela do PHP (`php -S`) e pela rota do Node, em registros gêmeos no mesmo banco, comparados linha a linha: criar e editar usuário (corpus de recusas), ficha (diff sobre o efetivo, detalhes e avisos), grupo, módulos, configurações gerais, prazos da limpeza, `mail_save`, perfil, recuperação; **nos dois sentidos**: o token criado pelo Node redefine no PHP e o do formato do PHP no Node, a senha gravada por um entra no outro, o 2FA ativado no Node vale no login do PHP                                                |
+| `diferencial/nucleo-tradutor.test.ts`       | Os padrões do AD120 (conta e Administração), nenhum destino fora do domínio, o token de redefinição só no fragmento                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `integracao/administracao.test.ts`          | Matriz de acesso das 45 rotas `/admin/*` (anônimo 401, comum 403 com a mensagem do núcleo, gestor de painel 403, CSRF 403), `/auth/me` (painéis, migrações pendentes), usuários, ficha, grupos (XA12), módulos (XA14), configurações, limpeza (409 sem backup), visão geral, checkup, backup, log sem dado pessoal                                                                                                                                                                                                                                   |
+| `integracao/conta-administracao.test.ts`    | Recuperação (mesma resposta, trabalho depois da resposta, limites por IP e por conta, token, redefinição, sessões derrubadas, auditoria), perfil, 2FA (preso à sessão, anti-replay, `conf2fa`), Moodle falso (`MOODLE_DEFAULT_ACCESS`, senha local de conta só do Moodle: XA7), log sem dado pessoal                                                                                                                                                                                                                                                 |
+| `integracao/administracao-email.test.ts`    | Configuração (normalização, origens, devolver ao arquivo), trava de rede (com e sem exceção; em produção sempre), teste de entrega pelo SMTP falso (corpo sem IP, auditoria, limite), fila (processar com a trava, reenfileirar, canceladas pela restauração), diagnóstico, layout e prévia (CSP), recebimento contra o `scripts/imap_falso.py` e uma porta que cala                                                                                                                                                                                 |
+| `integracao/administracao-comandos.test.ts` | `migracoes` num processo à parte numa cópia do banco (sem a conta de DDL, uso inválido, tolerados, para no erro sem marcar, trava ocupada, `--marcar-todas`, auditoria como o PHP) e `contas` (cada subcomando, último administrador, senha só do terminal, auditoria com a origem, sessões derrubadas, saída sem nome, e-mail nem telefone)                                                                                                                                                                                                         |
+
+| Requisito    | Estado no servidor | Onde (código) / observação                                                                                                                                                                                                                             |
+| ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AD1, AD2     | só tela            | o link e a tela "Recuperar senha" são da etapa Web; o endereço antigo leva a `/esqueci-senha` (AD120)                                                                                                                                                  |
+| AD3, AD4     | feito              | `rotas/recuperacao.ts`, `nucleo/recuperacao.ts` (XA1: resposta igual e imediata, e-mail pela fila para o e-mail **gravado** da conta — o PHP mandava para o digitado, igual na comparação do banco)                                                    |
+| AD5          | feito, tela        | o token vem do fragmento; formato errado responde como expirado                                                                                                                                                                                        |
+| AD6          | feito              | `redefinirSenha` (XA4), transação com `password_changed_at` e os outros pedidos invalidados; sessões derrubadas                                                                                                                                        |
+| AD7          | feito              | já era do núcleo (alvo `password_resets` da limpeza)                                                                                                                                                                                                   |
+| AD8–AD10     | feito              | `rotasDoPerfil` em `rotas/conta.ts`: `GET/PUT /conta/perfil` com "Meus acessos" (XA5, XA6)                                                                                                                                                             |
+| AD11, AD12   | feito              | `GET /conta/seguranca`; `POST /auth/senha` com o gravador e a conta só do Moodle conferida no Moodle (XA7)                                                                                                                                             |
+| AD13–AD15    | feito, tela        | os três estados saem de `GET /conta/seguranca` e do segredo em configuração                                                                                                                                                                            |
+| AD16–AD20    | feito              | `nucleo/doisFatores.ts`: segredo em configuração no Redis preso à sessão (10 min), URI igual à do PHP, `conf2fa`, anti-replay (XA8); segredo em claro (DA6)                                                                                            |
+| AD21         | feito              | já portado (entrada)                                                                                                                                                                                                                                   |
+| AD22–AD25    | só tela            | já existia no app (`web/src/sessao.ts`)                                                                                                                                                                                                                |
+| AD26         | feito              | `config.perm: ADMIN_GLOBAL` em toda rota `/admin/*` (matriz de acesso)                                                                                                                                                                                 |
+| AD27         | só tela            | menu da Administração                                                                                                                                                                                                                                  |
+| AD28–AD34    | feito              | `admin/usuarios.ts`, `rotas/admin/contas.ts` (XA9, XA10, XA11; PDA5, PDA6 corrigidos no Node); sessões derrubadas na hora                                                                                                                              |
+| AD35         | feito              | `GravadorDeContas` (`nucleo/contas.ts`): pela visão em produção, administrador recusado com a mensagem do comando (DA2)                                                                                                                                |
+| AD36–AD43    | feito              | `admin/fichaPermissoes.ts`: o diff sobre o efetivo de agora, `setUserGrants`, detalhes e avisos iguais aos do PHP (diferencial)                                                                                                                        |
+| AD44–AD47    | feito              | `admin/fichaPermissoes.ts` (grupos, XA12, XA13; tetos de 100/255 com as mensagens novas)                                                                                                                                                               |
+| AD48–AD50    | feito              | `admin/modulos.ts` (XA14: o GET não grava; a linha que falta é criada ao salvar)                                                                                                                                                                       |
+| AD51–AD53    | feito              | `admin/visaoGeral.ts` (`GET /admin/visao-geral`)                                                                                                                                                                                                       |
+| AD54–AD56    | feito              | `admin/paineis.ts`, `PAINEIS_DOS_MODULOS` (shared) conferido contra os `module.php`; `paineis` no `/auth/me`; aba sem permissão declarada só para o admin global, como o PHP                                                                           |
+| AD57–AD61    | feito              | `admin/configuracoes.ts`, `rotas/admin/sistema.ts` (XA15; XA16: limpeza com a trava e o backup do dia)                                                                                                                                                 |
+| AD62, AD63   | feito, tela        | os cartões de status saem de `GET /admin/configuracoes` (o token do Moodle nunca sai)                                                                                                                                                                  |
+| AD64         | feito              | §3.5; as variáveis novas no `config.ts` e no `deploy/vps/webapp/webapp.env.modelo` (`MOODLE_DEFAULT_ACCESS`, `MAIL_DKIM_SELECTOR`, `EMAIL_REDES_PERMITIDAS`, `RECUPERACAO_*`)                                                                          |
+| AD65–AD68    | feito              | `admin/email/configuracao.ts` (`MAIL_LOCK` 409, origens, cifra, devolver ao arquivo)                                                                                                                                                                   |
+| AD69–AD74    | feito              | `executarTeste`, histórico e expurgo (XA18, XA19; o limite de 12 com `GET_LOCK`, PDA19)                                                                                                                                                                |
+| AD75–AD78    | feito              | `telaDaFila`, processar com a trava da tarefa e teto de 60 s (XA20), reenfileirar; o endereço antigo pelo tradutor                                                                                                                                     |
+| AD79–AD83    | feito              | `admin/email/diagnostico.ts` (XA21; DNS e portas com a trava de rede)                                                                                                                                                                                  |
+| AD84–AD89    | feito              | `admin/email/caixa.ts` (cliente IMAP/POP3 de linha, XA22; `enabled` sempre "0", PDA17)                                                                                                                                                                 |
+| AD87         | feito              | `nucleo/email/redeSegura.ts` (núcleo): ligada sempre em produção; fora dela, só com `EMAIL_TRAVA_REDE=1` (os testes usam SMTP em 127.0.0.1)                                                                                                            |
+| AD90–AD92    | feito              | layout, contraste igual ao `Tokens::contrastReport`, prévia com a CSP do XA23                                                                                                                                                                          |
+| AD93         | feito              | `GET /admin/migracoes` só lê (XA24)                                                                                                                                                                                                                    |
+| AD94–AD99    | feito              | `admin/migracoes.ts` e o comando `migracoes.ts` (diferencial da rotina contra o `migrate.php`)                                                                                                                                                         |
+| AD100        | feito              | `migracoesPendentes` no `/auth/me`, só para o admin, guardado 5 min no Redis                                                                                                                                                                           |
+| AD101        | feito              | a mesma saída do `scripts/migrate.php` (diferencial)                                                                                                                                                                                                   |
+| AD102        | pendente           | `--marcar-todas` existe; o instalador como etapa do `provisionar.sh` e o atalho `unificar-migrar` são da publicação da etapa 3                                                                                                                         |
+| AD103, AD104 | feito              | `admin/checkup.ts` (seis grupos; nunca mostra erro cru; lê o resultado do smoke em `SMOKE_ESTADO`)                                                                                                                                                     |
+| AD105        | só tela            | não portado (DA1)                                                                                                                                                                                                                                      |
+| AD106        | feito              | `admin/backup.ts` lê o `estado.json` de `BACKUP_ESTADO`; **pendente** na publicação: o `backup.sh`, o `--conferir` e o `restaurar-ensaio.sh` gravarem esse arquivo                                                                                     |
+| AD107        | parcial            | a higiene é o SQL versionado `deploy/vps/restaurar-higiene.sql` (diferencial contra o PHP, três modos); **pendente** na publicação: o `restaurar.sh` (`unificar-restaurar`: restic, dump de segurança, carga, arquivos, limpeza do Redis, confirmação) |
+| AD108        | só tela            | o texto de como restaurar os pacotes antigos (a época do PHP já derruba as sessões do Node)                                                                                                                                                            |
+| AD109, AD110 | feito              | já portados (sessão e limpeza do núcleo)                                                                                                                                                                                                               |
+| AD111        | feito              | a nota de retenção sai da tela de Configurações (nada no servidor)                                                                                                                                                                                     |
+| AD112        | feito              | a fila conta as canceladas pela restauração (`canceladasPelaRestauracao`)                                                                                                                                                                              |
+| AD113        | feito              | o gravador pela visão recusa conta de administrador; o banco garante (visão intocada)                                                                                                                                                                  |
+| AD114        | feito              | o comando `contas.ts` (`dist/contas.js`); **pendente** na publicação: o atalho `unificar-contas`, o `/etc/unificar/contas.env` e a conta do MariaDB dele                                                                                               |
+| AD115, AD116 | feito              | `gravacaoDeAdminBloqueada` no formulário; a lista mostra os administradores                                                                                                                                                                            |
+| AD117        | feito              | o `GravadorDeContas` (três modos); a rota da opção (a), `PUT /admin/usuarios/:id/credenciais-de-admin`, **não** está registrada (desligada por padrão, como §3.1)                                                                                      |
+| AD118        | feito              | `nucleo/acessosPadrao.ts` e `provisionarDoMoodle` (DA3); conferido pelo Moodle falso; o diferencial com o `migrate_role_grants.php` do PHP ficou pendente                                                                                              |
+| AD119        | parcial            | as abas dos painéis já no TypeScript e conferidas contra os `module.php`; a inversão do catálogo (`catalogo.ts` + `pnpm conferir:catalogo`) fica para o fechamento (§12)                                                                               |
+| AD120        | feito              | `mapaDaAdministracao` e os padrões de `m=auth` no `nucleo/tradutor.ts`                                                                                                                                                                                 |
+| AD121        | feito              | nenhuma rotina nova; as telas leem o registro das tarefas do núcleo                                                                                                                                                                                    |
+
+**Decisões do dono aplicadas por padrão (§4), como ficaram no código** — cada
+uma fácil de trocar, no ponto indicado:
+
+- **DA1** (backup não portado): a tela só lê `BACKUP_ESTADO`; trocar é
+  escrever as rotas de backup sobre o restic, sem mexer no resto.
+- **DA2** (visão de contas sem administradores): o `GravadorDeContas` da API
+  é escolhido por `DB_CONTAS_PELA_VISAO`; a opção (a) é trocar o gravador e
+  registrar a rota de §3.1. O texto da recusa manda ao `unificar-contas`.
+- **DA3** (acessos padrão do Moodle em micropermissões):
+  `MOODLE_DEFAULT_ACCESS` vazio por padrão; o efeito antigo
+  (`user_module_access`) não é gravado.
+- **DA4** (teto de 12 h): intocado (`SESSION_MAX_SECONDS`).
+- **DA5** (bloco do arquivo e `MAIL_LOCK`): `MAIL_*` e `MAIL_LOCK` no
+  `webapp.env`; com a trava, a gravação pela tela responde 409.
+- **DA6** (segredo do 2FA em claro): `nucleo/doisFatores.ts` e o comando
+  `2fa-ligar` gravam em claro, como o PHP lê.
+
+**Decisões técnicas desta etapa** (além das de §4): a trava de rede (XA17)
+fica sempre ligada em produção e, fora dela, só com `EMAIL_TRAVA_REDE=1`; o
+teto do nome de grupo (100) e da descrição (255) responde 400 com as
+mensagens novas em vez do erro do `sql_mode` estrito; o comando
+`migracoes` audita `migrations.apply` como a tela do PHP fazia (o
+`scripts/migrate.php` não auditava); a recuperação manda ao e-mail gravado.
+
+**Defeitos do PHP achados nesta etapa:** nenhum novo além de §6. O teste da
+higiene da restauração achou um defeito **no SQL novo** (sem `SET NAMES`, o
+cliente `mariadb` com o padrão latin1 gravaria o texto da fila em
+mojibake), corrigido antes de entrar.
+
+**Pendências desta etapa** (para a publicação da etapa 3 e o fechamento):
+
+- publicação (`deploy/vps`): `restaurar.sh`, o `estado.json` nos scripts de
+  backup, os atalhos `unificar-migrar` e `unificar-contas` com as contas do
+  MariaDB e os `.env` de root, `MIGRACOES_DIR`/`BACKUP_ESTADO`/`SMOKE_ESTADO`
+  no modelo, a saída de rede da API para o SMTP e o IMAP (§3.7) e o
+  `usuario-do-banco.test.ts` ampliado com os GRANT e as visões desta etapa;
+- diferenciais que ficaram de fora: a lista de usuários do PHP (até 500,
+  com busca) × as páginas do Node; a ficha com o gerador sorteado (um
+  cenário completo está no `admin-gestos`); o teste de entrega e o de
+  recebimento rodados pelo PHP contra o mesmo SMTP falso e o mesmo
+  `imap_falso.py`; o `default_access` do PHP com o `migrate_role_grants.php`;
+- AD119 no fechamento; a rota da opção (a) do AD117 só se o dono escolher.

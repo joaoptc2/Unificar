@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Administracao as A } from '../src';
+import { Administracao as A, MENSAGENS_SENHA } from '../src';
 
 interface Gabarito {
   uri: [string, string, string, string][];
@@ -105,6 +105,11 @@ describe('setUserGrants e o que mudou', () => {
 });
 
 describe('conta', () => {
+  it('a troca de senha de administrador aponta o comando do servidor (DA2), com o mesmo texto nas duas telas', () => {
+    expect(MENSAGENS_SENHA.administrador).toBe(A.MENSAGENS_ADMINISTRACAO.contaDeAdministrador);
+    expect(MENSAGENS_SENHA.administrador).toContain('unificar-contas');
+  });
+
   it('token: só o formato do bin2hex(random_bytes(32))', () => {
     expect(A.tokenRedefinicaoValido('a'.repeat(64))).toBe(true);
     expect(A.tokenRedefinicaoValido('A'.repeat(64))).toBe(false);
@@ -228,16 +233,22 @@ describe('usuários', () => {
 
 describe('painéis, checkup, backup e migrações', () => {
   const abas = [
-    { chave: 'setores', rotulo: 'Setores', perm: 'sectors.view', escondida: false },
-    { chave: 'cat', rotulo: 'Categorias', perm: ['categories.view', 'categories.edit'], escondida: false },
-    { chave: 'livre', rotulo: 'Livre', perm: null, escondida: true },
+    { chave: 'setores', rotulo: 'Setores', icone: 'bi-x', perm: 'sectors.view', escondida: false },
+    {
+      chave: 'cat',
+      rotulo: 'Categorias',
+      icone: 'bi-x',
+      perm: ['categories.view', 'categories.edit'],
+      escondida: false,
+    },
+    { chave: 'livre', rotulo: 'Livre', icone: 'bi-x', perm: null, escondida: true },
   ];
 
   it('abas alcançáveis (AdminPanel::tabsFor)', () => {
     expect(A.abasAlcancaveis(abas, true, () => false)).toHaveLength(3);
+    // Sem `perm`, só o admin global: (array) null é lista vazia no PHP.
     expect(A.abasAlcancaveis(abas, false, (c) => c === 'categories.edit').map((a) => a.chave)).toEqual([
       'cat',
-      'livre',
     ]);
   });
 
