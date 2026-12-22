@@ -20,6 +20,7 @@
     "@fastify/static": "11.0.0",
     "@node-rs/bcrypt": "2.0.0",
     "@unificar/db": "workspace:*",
+    "@unificar/diagramas": "workspace:*",
     "@unificar/documentos": "workspace:*",
     "@unificar/shared": "workspace:*",
     "drizzle-orm": "0.45.4",

@@ -158,7 +158,12 @@ describe('textos dos avisos × código do PHP', () => {
   const M = P.MENSAGENS_PLANEJAMENTO;
 
   /** Os que só existem no app novo (divergências XPL). */
-  const NOVOS = new Set<string>(['confirmeExclusaoQuadro', 'erroGravarDiagrama']);
+  const NOVOS = new Set<string>([
+    'confirmeExclusaoQuadro',
+    'erroGravarDiagrama',
+    'custoGrande',
+    'ordemGrande',
+  ]);
   /** Os que o PHP monta com uma constante ou com marcação (o texto pronto não aparece literal). */
   const MONTADOS = new Set<string>(['modeloGrande', 'modeloDiagramaArestasDemais', 'semBurndown']);
 

@@ -52,15 +52,33 @@ export function conferirConfigPhp(
   }
 }
 
-async function portaLivre(): Promise<number> {
-  return new Promise((ok, falha) => {
+function ouvir(porta: number): Promise<number | null> {
+  return new Promise((ok) => {
     const s = createServer();
-    s.once('error', falha);
-    s.listen(0, '127.0.0.1', () => {
+    s.once('error', () => ok(null));
+    s.listen(porta, '127.0.0.1', () => {
       const { port } = s.address() as { port: number };
       s.close(() => ok(port));
     });
   });
+}
+
+/**
+ * Porta para o `php -S`: a que o sistema der ou, com FAIXA_PORTAS_PHP_TESTE
+ * ("8903-8949"), a primeira livre da faixa — para máquinas em que cada frente
+ * tem a sua faixa de portas.
+ */
+async function portaLivre(): Promise<number> {
+  const faixa = /^(\d+)-(\d+)$/.exec(process.env.FAIXA_PORTAS_PHP_TESTE ?? '');
+  if (faixa) {
+    for (let p = Number(faixa[1]); p <= Number(faixa[2]); p++) {
+      if ((await ouvir(p)) !== null) return p;
+    }
+    throw new Error(`Nenhuma porta livre em FAIXA_PORTAS_PHP_TESTE (${faixa[0]}).`);
+  }
+  const porta = await ouvir(0);
+  if (porta === null) throw new Error('Sem porta livre para o php -S.');
+  return porta;
 }
 
 export class ServidorPhp {
@@ -86,11 +104,12 @@ export class ServidorPhp {
   static async iniciar(
     banco: string,
     ambiente: Record<string, string> = {},
-    opcoes: { raizPublica?: string; sessoesProprias?: boolean } = {},
+    opcoes: { raizPublica?: string; sessoesProprias?: boolean; porta?: number } = {},
   ): Promise<ServidorPhp> {
     const config = ambiente.UNIFICAR_CONFIG ?? CONFIG_PHP;
     conferirConfigPhp(config, banco, ambiente);
-    const porta = await portaLivre();
+    // `porta`: uma porta fixa (a faixa reservada a uma etapa numa máquina compartilhada); sem ela, uma livre.
+    const porta = opcoes.porta ?? (await portaLivre());
     const saida: string[] = [];
     const servida = opcoes.raizPublica ?? RAIZ;
     const sessoes = opcoes.sessoesProprias ? mkdtempSync(join(tmpdir(), 'php-sessoes-')) : null;
@@ -286,6 +305,25 @@ export class ClientePhp {
     if (!r.destino) return { ...r, avisos: avisosDaPagina(r.corpo) };
     const seguinte = await this.get(this.relativo(r.destino));
     return { ...seguinte, status: r.status, destino: r.destino };
+  }
+
+  /**
+   * POST com corpo JSON e o _csrf_token da sessão dentro dele (o salvar do
+   * editor de diagramas do PHP). Sem seguir redirecionamento.
+   */
+  async postarJson(
+    caminho: string,
+    dados: Record<string, unknown>,
+  ): Promise<{ status: number; corpo: string }> {
+    if (!this.csrf) await this.get('index.php');
+    const r = await fetch(`${this.base}/${caminho.replace(/^\//, '')}`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { cookie: this.cabecalhoCookie(), 'content-type': 'application/json' },
+      body: JSON.stringify({ ...dados, _csrf_token: this.csrf }),
+    });
+    this.guardarCookies(r);
+    return { status: r.status, corpo: await r.text() };
   }
 
   async entrar(login: string, senha: string): Promise<void> {

@@ -39,8 +39,11 @@ webapp/
 │   │                       regras da nova senha
 │   ├── db/                 pool mysql2 + Drizzle; schema das tabelas que tocamos,
 │   │                       conferido contra o information_schema em teste
-│   └── documentos/         motor de documentos no papel timbrado (porte de DocLayout,
-│                           HtmlSanitizer e CssSanitizer): funções puras, sem banco
+│   ├── documentos/         motor de documentos no papel timbrado (porte de DocLayout,
+│   │                       HtmlSanitizer e CssSanitizer): funções puras, sem banco
+│   └── diagramas/          diagramas do Planejamento (porte de lib/diagram.php): JSON v1,
+│                           validação, texto canônico, geometria e SVG; funções puras,
+│                           sem dependência, para a API e o navegador
 ├── apps/
 │   ├── api/                Fastify 5 (ESM). src/
 │   │   ├── config.ts             variáveis de ambiente (Zod)
@@ -56,7 +59,10 @@ webapp/
 │   │   │                         públicas (/healthz, /marca), layouts (cadastro do núcleo),
 │   │   │                         notificações (sino) e auditoria (administrador global)
 │   │   ├── tarefas.ts            o comando das tarefas agendadas (dist/tarefas.js)
-│   │   └── modulos/              defineModule() de cada módulo migrado (hoje: intranet)
+│   │   ├── planejamentoRecalcular.ts  recálculo em lote do Planejamento
+│   │   │                         (dist/planejamento-recalcular.js; scripts/planejamento-recalcular.mjs)
+│   │   └── modulos/              defineModule() de cada módulo migrado (intranet,
+│   │                             documentos, planejamento)
 │   └── web/                React 19 + Vite 8 + React Router + TanStack Query,
 │                           Bootstrap 5.3 e bootstrap-icons do npm, vite-plugin-pwa
 └── docs/
@@ -94,6 +100,14 @@ Vitest nos testes, tsx no dev). O build de produção da API
 (`apps/api/scripts/build.mjs`) gera o `dist/index.js` (o servidor) e o
 `dist/tarefas.js` (o comando das tarefas), com os pacotes do workspace
 embutidos e as dependências do npm de fora.
+
+> **Etapa 9, servidor (22/12/2026).** O build ganhou a terceira entrada,
+> `dist/planejamento-recalcular.js`: o recálculo em lote do Planejamento, que
+> o PHP tinha como script do operador e não como rotina
+> ([`porte-planejamento.md`](porte-planejamento.md#34-comandos), §3.4). Quem
+> roda é `node apps/api/scripts/planejamento-recalcular.mjs [--aplicar]`, que
+> lê o mesmo `.env`, usa o código TypeScript quando o `tsx` está instalado e o
+> `dist/` na produção, e só imprime ids e números.
 
 ---
 
@@ -669,6 +683,21 @@ com o `LEGACY_URL` pelo registro de módulos (`comLegado`, em
 > mais os itens da parte 2: eles entram, nas mesmas posições, com o porte
 > dela (etapa 2). O `comLegado` saiu do registro de módulos.
 
+**Planejamento — servidor (etapa 9, 22/12/2026;
+[`porte-planejamento.md`](porte-planejamento.md#14-estado-no-servidor-etapa-api), §14).**
+As rotas de §3.2 daquele documento estão em
+`apps/api/src/modulos/planejamento/` (Painel, planos e itens com o progresso
+e o Gantt, papel e PDF do plano pelo motor de documentos, quadros com
+cartões, colunas, privacidade e burndown, diagramas com versões e
+exportação, modelos), o tradutor dos `index.php?m=planejamento&…` e o
+script do recálculo em lote. O JSON v1 dos diagramas, a validação, o texto
+canônico e o SVG ficam no pacote `@unificar/diagramas`, conferido byte a
+byte contra o `lib/diagram.php` nos dois PHP, para o editor da etapa
+seguinte usar o mesmo código. Nas subconsultas correlacionadas o módulo
+escreve a coluna com a tabela (`col()`, em `comum.ts`): o Drizzle a escreve
+sem a tabela num `select` de uma tabela só, o que apontava para a tabela de
+dentro.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`
@@ -944,6 +973,17 @@ Na etapa Integrar ([`porte-nucleo.md`](porte-nucleo.md#15-estado-final-etapa-int
 `MEDIR_NUCLEO=1`). O SMTP é sempre um servidor falso local e roteirizado
 (`test/apoio/smtpFalso.ts`), nunca um de verdade.
 
+O Planejamento (etapa 9) segue o mesmo desenho: `planejamento-rotas.test.ts`
+(integração: a matriz lida da tabela de rotas do próprio documento, as
+divergências, o tradutor e os logs sem dado pessoal),
+`planejamento-progresso.test.ts` e `planejamento-diagramas.test.ts` (o PHP
+como oráculo pelo harness `diferencial/php/planejamento.php`, no 8.3 e no
+8.4) e `planejamento-fluxos.test.ts` (PHP vivo × app no mesmo banco: linhas,
+auditoria, leitura cruzada, e o que a tela do PHP calcula — cronograma,
+burndown, Painel — lido do HTML dela). `PREFIXO_REDIS_TESTE` troca o prefixo
+das chaves do Redis nos testes (padrão `teste-webapp`), para frentes que
+rodam lado a lado na mesma máquina.
+
 Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)
 congelam o comportamento atual; o diferencial daqui é a ponte entre eles e o
 código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
@@ -1008,6 +1048,12 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   comparar com os goldens `formula` e `planejamento` mais `excecoes.json`
   (38 saídas novas). O `round()` imita o PHP 8.4 da produção (P1); P2
   (progresso dos contêineres limitado a 0..100) entra só no porte.
+  > **Etapa 9, servidor (22/12/2026).** Feito para o Planejamento: o
+  > `plan_recalc_progress` portado (`progresso.ts`) bate com os 27 casos do
+  > golden `planejamento` mais as 3 exceções (P3–P5) e com o PHP de agora em
+  > 2 000 planos sorteados no 8.3 e no 8.4; P2 é a XPL8 de
+  > [`porte-planejamento.md`](porte-planejamento.md#6-divergências-deliberadas).
+  > O avaliador de fórmulas segue para os Indicadores (Documentos, parte 2).
 - Enfermagem/CCIH, manutenção e as datas do RH, quando migrarem: portar as
   regras **já corrigidas** no PHP (C1, C4, C6–C13; D1, D9, D10 e D11 —
   `docs/correcoes-enfermagem-producao.md` e

@@ -386,7 +386,11 @@ describe('envio pelo perfil do RH (NC53, teto por rota)', () => {
     const r = await enviar(soDocumentos, m.corpo, m.tipo);
     expect(r.statusCode).toBe(400);
     expect(r.json().mensagem).toBe('Tipo de arquivo não permitido: text/plain');
-    expect(readdirSync(join(pasta, 'storage/uploads/rh/documents')).length).toBe(antes);
+    // O temporário sai no `finally` da rota, depois de a resposta partir: com a
+    // máquina carregada, o inject pode voltar antes do unlink terminar.
+    await expect
+      .poll(() => readdirSync(join(pasta, 'storage/uploads/rh/documents')).length, { timeout: 5000 })
+      .toBe(antes);
   });
 
   it('Content-Length acima do teto do perfil: 413 antes de ler o corpo', async () => {

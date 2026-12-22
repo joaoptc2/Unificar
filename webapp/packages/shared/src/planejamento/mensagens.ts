@@ -94,6 +94,10 @@ export const MENSAGENS_PLANEJAMENTO = {
   /** novo (XPL7): as etiquetas unidas não cabem na coluna. */
   etiquetasGrandes: (max: number) =>
     `As etiquetas não cabem no limite de ${max} caracteres (somadas, com as vírgulas).`,
+  /** novo (XPL7): o custo não cabe no DECIMAL(12,2) da coluna. */
+  custoGrande: 'O campo "Quanto custa (R$)" passa do valor máximo (9.999.999.999,99).',
+  /** novo (XPL7): a ordem do modelo não cabe no INT da coluna. */
+  ordemGrande: 'A ordem do modelo passa do valor máximo (2.147.483.647).',
   /** novo (XPL7): texto acima do tamanho de uma coluna TEXT. */
   textoGrande: (campo: string) => `O campo "${campo}" passa do tamanho máximo (64 KB).`,
 

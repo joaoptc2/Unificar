@@ -1,0 +1,19 @@
+{
+  "name": "@unificar/diagramas",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Diagramas do Planejamento (porte de modules/planejamento/lib/diagram.php): JSON v1, validação, texto canônico, geometria e SVG — funções puras, sem dependência, usadas pela API e pelo navegador.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "gerar:unicode": "node scripts/gerar-unicode.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "vitest": "5.1.2"
+  }
+}
