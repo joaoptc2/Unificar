@@ -108,13 +108,16 @@ final class Mailer
                 $res['steps']      = $e->steps;
                 $res['transcript'] = $e->transcript;
                 $res['path']       = 'smtp';
-                error_log('SMTP falhou [' . $e->errorCode . ']: ' . MailConfig::redact($e->getMessage()));
+                // Só o código: a mensagem traz a resposta do servidor, que costuma
+                // repetir o endereço recusado (LGPD). Ela continua no resultado
+                // (tela de teste e mail_queue.last_error).
+                error_log('SMTP falhou [' . $e->errorCode . '].');
                 if (!self::wantsFallback($opts)) {
                     return self::finish($res, $t0, $e->errorCode, $e->getMessage());
                 }
             } catch (\Throwable $e) {
                 $res['path'] = 'smtp';
-                error_log('SMTP falhou: ' . MailConfig::redact($e->getMessage()));
+                error_log('SMTP falhou: ' . get_class($e) . '.');
                 if (!self::wantsFallback($opts)) {
                     return self::finish($res, $t0, self::ERR_CONNECT, $e->getMessage());
                 }

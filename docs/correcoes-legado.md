@@ -408,6 +408,17 @@ dois casos estão no mesmo teste, que falha com as linhas antigas. **Na
 produção:** nenhuma consulta é necessária; um `php_errors.log` antigo pode
 ter essas linhas, e apagá-lo (ou rodar o rodízio do log) as remove.
 
+E a falha do SMTP (22/12/2026; PDN6 de `webapp/docs/porte-nucleo.md`): o
+`Core\Mailer` gravava "SMTP falhou [&lt;código&gt;]: &lt;mensagem&gt;", e a
+mensagem traz a resposta do servidor, que costuma repetir o endereço
+recusado ("550 5.1.1 &lt;endereço&gt;: Recipient address rejected"). Agora
+o log leva só o código ("SMTP falhou [DESTINATARIO_RECUSADO].") ou, numa
+falha inesperada, só o tipo do erro; a mensagem completa continua no
+resultado (tela de teste do e-mail e `mail_queue.last_error`). Arquivo:
+`core/src/Mailer.php`; o caso está no mesmo teste, com o servidor SMTP falso
+dos testes, e falha com a linha antiga. **Na produção:** o mesmo do
+parágrafo acima para o `php_errors.log` antigo.
+
 ### Correções urgentes da migração total (12/12/2026)
 
 Até a virada para o app novo, o PHP só recebe correção urgente de segurança,
