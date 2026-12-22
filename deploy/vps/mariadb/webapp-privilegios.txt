@@ -87,6 +87,10 @@ mail_queue                SELECT(id,to_email,subject,body_html,module,status,att
 # que pedirem.
 mail_tests                SELECT(created_at),DELETE      drizzle
 password_resets           SELECT(created_at),DELETE      drizzle
+# Migrações aplicadas: declarada no schema para a tela de Atualizações de
+# banco (etapa 3, porte-administracao.md), que ainda não existe. Quem grava
+# é só o comando de migrações, com a conta de DDL, nunca o usuário do Node.
+schema_migrations         -                              drizzle
 
 # ---- Intranet (piloto) ----------------------------------------------------
 intra_layouts             SELECT,INSERT,UPDATE,DELETE    drizzle

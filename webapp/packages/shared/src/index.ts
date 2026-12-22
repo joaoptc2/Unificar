@@ -7,3 +7,5 @@ export * from './intranet';
 export * as Documentos from './documentos';
 // Serviços do núcleo (notificações, auditoria, e-mail, limpeza, tarefas) como namespace.
 export * as Nucleo from './nucleo';
+// Conta e Administração (etapa 3) como namespace.
+export * as Administracao from './administracao';

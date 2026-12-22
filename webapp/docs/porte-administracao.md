@@ -1,0 +1,1695 @@
+# Porte de Conta e Administração — etapa 3 da migração total (especificação)
+
+Este documento é a especificação da **etapa 3** do plano da migração total
+([`migracao-total.md`](migracao-total.md), §3.5 itens N1, N2, N3, N4, N7, N11 e
+N13, §4.6 e §5): o que falta da conta (recuperação de senha, perfil, ativar e
+desativar o 2FA, volta ao endereço pretendido), a administração de usuários,
+grupos, permissões e módulos, a Visão geral e as Configurações, as telas de
+administração do e-mail, as atualizações de banco, o checkup e o backup
+conforme a decisão do dono. Aparência e marca (N8, etapa 4) e o Assistente (N9,
+etapa 8) **não** entram.
+
+Etapas desta frente, como nos portes anteriores: **especificar** (este
+documento, os contratos Zod em `packages/shared/src/administracao/`, o schema
+Drizzle e as dependências), construir (API, comandos, telas), integrar,
+revisar, verificar e fechar. Nada é publicado em produção antes do dia da
+virada (o deploy prepara, não liga).
+
+Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md)):
+
+- **AD**_n_ é um **requisito**: um comportamento observável do PHP atual que o
+  porte reproduz, com a origem em `arquivo:linha`. Caminhos a partir da raiz
+  do repositório; `N/` quer dizer `core/src/` e `C/` quer dizer
+  `core/controllers/`. As linhas são as do PHP em `9ec2aea` (22/12/2026).
+- **XA**_n_ é uma **divergência deliberada** (§5): só por segurança, LGPD,
+  defeito do PHP corrigido no app ou impossibilidade técnica, cada uma
+  justificada e com o teste que a prova.
+- **PDA**_n_ é um **defeito do PHP achado neste porte** (§6), com a
+  reprodução. Pela regra da migração total (plano §2, itens 3 e 4), o defeito
+  é corrigido **só no app novo**; o PHP só recebe o que for urgente de
+  segurança, LGPD ou perda de dado, e quem decide é o orquestrador.
+- **DA**_n_ é uma **decisão do dono aplicada por padrão** (§4): o padrão que
+  esta etapa segue, registrado como **padrão a confirmar pelo dono**, com o
+  ponto exato do código que muda se ele escolher outra opção.
+- Textos entre aspas são exatos (acentos, pontuação, travessões).
+- "Gesto": o que a pessoa faz na tela. Os diferenciais comparam o mesmo gesto
+  nos dois lados, não só o mesmo dado.
+
+Serviços do núcleo que esta etapa **usa e não reinventa** (etapa 1,
+[`porte-nucleo.md`](porte-nucleo.md)): `notificar()` (nenhuma ação desta
+etapa cria notificação: conferido em `C/auth.php`, `C/admin.php`,
+`C/admin_mail.php` e `N/Auth.php`, que só servem o sino já portado; o app
+também não cria, AD121), a fila `mail_queue` (`enfileirar`,
+`processarFila`, `estatisticaDaFila`, `recentesDaFila`, `reenfileirarFalhas`,
+`enfileirarTeste`), o cliente SMTP (`conversarSmtp`, `enviarEmail`), a cifra
+(`cifrarSegredo`/`revelarSegredo`), a configuração efetiva (`configDoEmail`), a
+casca (`aplicarCasca`, `normalizarCampoCasca`), a auditoria
+(`registrarAuditoria`, `ctx.auditar`), a limpeza (`executarLimpeza`), o
+executor e a trava das tarefas (`pegarTrava`/`soltarTrava`), o registro de
+execução (`tarefas.<nome>.ultima_execucao`), o tradutor de endereços antigos
+(`enderecosAntigos` do `defineModule` e o mapa do núcleo) e a gravação em
+`settings` pela visão (`tabelaDeConfiguracoes`).
+
+---
+
+## Sumário
+
+1. [Escopo e fontes lidas](#1-escopo-e-fontes-lidas)
+2. [Requisitos](#2-requisitos)
+3. [Superfície nova](#3-superfície-nova)
+4. [Decisões do dono aplicadas por padrão](#4-decisões-do-dono-aplicadas-por-padrão)
+5. [Divergências deliberadas](#5-divergências-deliberadas)
+6. [Defeitos do PHP achados](#6-defeitos-do-php-achados)
+7. [Testes](#7-testes)
+8. [Colunas lidas e gravadas](#8-colunas-lidas-e-gravadas)
+9. [Contratos Zod](#9-contratos-zod)
+10. [Schema Drizzle](#10-schema-drizzle)
+11. [Dependências](#11-dependências)
+12. [Pendências e encaixes](#12-pendências-e-encaixes)
+
+---
+
+## 1. Escopo e fontes lidas
+
+### 1.1 O que entra (lido linha a linha)
+
+| Arquivo                                                                    | Linhas | Papel                                                                                    |
+| -------------------------------------------------------------------------- | -----: | ---------------------------------------------------------------------------------------- |
+| `C/auth.php` (154–333, 414–475, 577–774, 814–826)                          |   ~560 | perfil, senha, 2FA, recuperação de senha, telas de entrada, volta ao endereço pretendido |
+| `C/admin.php`                                                              |  1 700 | acesso, menu, usuários, ficha, grupos, módulos, Visão geral, Configurações, migrações    |
+| `C/admin_mail.php`                                                         |  1 310 | as sete abas de E-mail (configuração, layout, teste, recebimento, fila, diagnóstico...)  |
+| `C/admin_backup.php`                                                       |    486 | só para a decisão N7 (a tela não é portada, DA1)                                         |
+| `N/Auth.php`                                                               |    562 | `establish`, `provisionFromMoodle` (acessos padrão), época de senha, `requireLogin`      |
+| `N/Perms.php`                                                              |    503 | `setGroupGrants`, `setUserGrants`, `inheritedFor`, `effectiveIgnoringAdmin`, `grantsOf`  |
+| `N/Access.php`                                                             |     89 | o RBAC antigo que `moodle.default_access` ainda grava                                    |
+| `N/Modules.php`, `N/AdminPanel.php`                                        |    245 | ordem/rótulo/ícone dos módulos, abas dos painéis por permissão                           |
+| `N/Settings.php`, `N/Config.php`                                           |     98 | leitura e gravação de `settings`, o `config.php`                                         |
+| `N/Totp.php`, `N/Session.php`, `N/Csrf.php`, `N/RateLimit.php`             |    485 | segredo, URI `otpauth`, época de restauração, CSRF, limite de tentativas                 |
+| `N/Migrations.php`                                                         |    280 | executor, `split`, códigos tolerados, `schema_migrations`, aviso de pendência            |
+| `N/HealthCheck.php`                                                        |    905 | o checkup (reescrito para o VPS, AD103)                                                  |
+| `N/Exposicao.php`                                                          |    665 | a sonda de exposição (vira `smoke-test --raiz`, plano §8.5)                              |
+| `N/Backup.php`, `N/BackupDump.php`, `N/BackupRestore.php`                  |  5 537 | só para a decisão N7: a higiene da restauração (1156–1236), a época (1351–1372)          |
+| `N/MailConfig.php`                                                         |    288 | campos, origem por campo, `save`, `reset`, trava `mail.lock`                             |
+| `N/MailTester.php`                                                         |    278 | teste de entrega: três caminhos, 12 por hora, histórico, dicas por código                |
+| `N/MailDiagnostics.php`                                                    |    314 | ambiente, saúde da fila, DNS (SPF, DMARC, DKIM, MX), portas                              |
+| `N/MailInbox.php`                                                          |    478 | teste de recebimento IMAP/POP3 por socket                                                |
+| `N/ImapCliente.php`                                                        |    402 | o cliente IMAP do Meu espaço (fica para a etapa 8; lido para o encaixe, §12)             |
+| `install.php`, `scripts/migrate.php`, `scripts/banco-local.php`            |   ~500 | instalador e linha de comando das migrações                                              |
+| `scripts/imap_falso.py`                                                    |    263 | servidor IMAP de teste (usado nos testes do recebimento)                                 |
+| `core/views/layout.php` (215–224), `N/Layout.php` (110)                    |     11 | aviso de migração pendente no topo                                                       |
+| `sql/schema.sql` e `sql/migrations/002…023`                                |      — | `users`, `user_groups`, `user_group_members`, `permission_grants`, `modules`...          |
+| `modules/*/module.php` (chave `admin`), `modules/meu/lib.php` (409–461)    |      — | abas dos painéis de cada módulo; a trava contra endereço interno do Meu espaço           |
+| `deploy/vps/backup.sh`, `restaurar-ensaio.sh`, `mariadb/webapp-visoes.sql` |      — | backup externo, ensaio de restauração, visões do usuário do banco do Node                |
+
+E o que o app novo já tem e esta etapa usa: `nucleo/autenticacao.ts`,
+`limiteLogin.ts`, `moodle.ts`, `totp.ts` (com o anti-replay), `senhas.ts`,
+`sessao.ts`, `contas.ts` (a visão de contas), `permissoes.ts`, `modulos.ts`,
+`estabelecer.ts`, `rotas/conta.ts` (`/me`, `/logout`, `/senha`),
+`rotas/entrada.ts`, os serviços de e-mail, fila, limpeza e tarefas da etapa 1,
+`contextos/acesso.ts` (`QUALQUER_USUARIO`, `ADMIN_GLOBAL`), o catálogo gerado
+(`catalogo.gerado.ts`) e, na tela, `Entrar.tsx`, `TrocarSenha.tsx`,
+`sessao.ts` (`voltaValida`, `comVolta`), `menus.ts` e `admin/VisaoGeral.tsx`.
+
+### 1.2 O que fica de fora (e o encaixe)
+
+- **Aparência, marca, temas, CSS do administrador, galeria de superfícies,
+  portal com as opções da marca** (`admin_appearance.php`, `surfaces.php`, as
+  ações `appearance*`, `theme_*`, `surfaces`): etapa 4 (N8). Esta etapa
+  reserva no menu da Administração a posição de "Aparência" (entre
+  "Configurações" e "Atualizações de banco") e o tradutor deixa esses
+  endereços sem destino até lá.
+- **Assistente (IA)** (`assistente*`): etapa 8 (N9). Mesma reserva de posição
+  ("Assistente (IA)", entre "E-mail" e "Auditoria").
+- **Cliente IMAP do Meu espaço** (`N/ImapCliente.php`): etapa 8 (MEU3). Esta
+  etapa entrega a trava contra endereço interno (AD87) que ele vai reusar.
+- **Backup e restauração pela tela** (`admin_backup.php`, `N/Backup*.php`): não
+  são portados (DA1). Entra a tela de status e o comando de restauração.
+- **Sonda de exposição pela tela** (`health_exposicao`, `N/Exposicao.php`):
+  vira o `smoke-test.sh --raiz` diário (plano §4.2, §8.5; etapa 11). O checkup
+  do Node mostra o resultado do último smoke, se houver (AD104).
+
+### 1.3 O que já existe no app e só é conferido aqui
+
+- Troca de senha pelo próprio usuário (`POST /auth/senha`, `TrocarSenha.tsx`),
+  com o limite `senha:<id>` (L7) e a derrubada das outras sessões.
+- Volta ao endereço pretendido depois de entrar (`voltaValida`, `comVolta`,
+  `?volta=` na entrada e na troca obrigatória): AD27 só acrescenta o que falta.
+- Teto absoluto de sessão de 12 h (`SESSION_MAX_SECONDS=43200`) e inatividade
+  de 8 h: DA4 mantém.
+- Auditoria (tela, filtro, IP mascarado, atividade recente): etapa 1.
+
+---
+
+## 2. Requisitos
+
+### A. Recuperação de senha
+
+- **AD1** Link "Esqueci minha senha" na tela de entrada (`C/auth.php:434-436`),
+  abaixo do botão "Entrar". No app, já há a tela de entrada; o link leva a
+  `/esqueci-senha`.
+- **AD2** Tela "Recuperar senha" (`C/auth.php:734-753`), fora do shell
+  (`renderBare`): avisos de uma tela para a outra no topo; texto "Informe seu
+  e-mail e enviaremos um link para redefinir a senha."; campo de e-mail
+  (`type="email"`, `required`, `autofocus`, marcador "seu@email.com"); botão
+  "Enviar link"; link "Voltar ao login". Título da aba "Recuperar senha".
+- **AD3** Pedido (`C/auth.php:283-301`): só POST com CSRF (GET volta para a
+  tela); o e-mail é aparado; procura `users` com `email = ?` (collation
+  `utf8mb4_unicode_ci`, sem diferenciar maiúsculas) e `active = 1`; **só** se
+  a conta existe, está ativa e tem senha local (`password_hash` não nulo):
+  token de 32 bytes aleatórios em hexadecimal (64 caracteres), grava
+  `password_resets (user_id, token_hash, expires_at)` com `token_hash =
+sha256(token)` em hexadecimal e `expires_at = NOW() + INTERVAL 30 MINUTE`
+  (relógio do banco), e manda o e-mail. Em **todos** os casos a resposta é a
+  mesma: aviso de sucesso "Se o e-mail existir, enviaremos as instruções de
+  redefinição." e volta à tela de entrada. Conta só do Moodle (sem senha
+  local) não recebe nada. Ver XA1, XA2, XA3 e PDA1.
+- **AD4** E-mail da recuperação (`C/auth.php:296-297`): assunto "Redefinição de
+  senha"; corpo `<p>Para redefinir sua senha, acesse: <a href="LINK">LINK</a></p><p>O link vale por 30 minutos.</p>`,
+  com `LINK` = `core_url('index.php?m=auth&a=reset&token=' . token)`; passa
+  pela casca no envio (NC20, NC27). No PHP o envio é síncrono
+  (`Mailer::send`); no app vai pela fila (XA1).
+- **AD5** Tela "Redefinir senha" (`C/auth.php:755-774`), fora do shell: texto
+  "Defina sua nova senha."; campos "Nova senha (mín. 8 caracteres)" e
+  "Confirmar nova senha" (`minlength="8"`, `required`); botão "Redefinir
+  senha"; o token num campo escondido. A tela **não** confere o token antes de
+  aparecer: a conferência é na gravação.
+- **AD6** Gravação (`C/auth.php:307-332`): só POST com CSRF; procura
+  `password_resets` com `token_hash = sha256(token)`, `used_at IS NULL` e
+  `expires_at > NOW()`; sem linha → aviso de erro "Link inválido ou expirado."
+  e vai para "Recuperar senha"; nova senha com menos de 8 bytes (`strlen`) ou
+  confirmação diferente → aviso "Senha muito curta ou confirmação divergente."
+  e volta à mesma tela com o token; senão grava `password_hash` (bcrypt
+  `$2y$12$`) e `force_password_change = 0` na conta, registra a época
+  (`password_changed_at = NOW()`, `N/Auth.php:461-466`) — o que derruba toda
+  sessão aberta da pessoa na próxima requisição —, marca `used_at = NOW()` no
+  pedido, aviso "Senha redefinida. Faça login." e vai para a entrada. Não
+  audita, não confere se a conta continua ativa e não invalida outros pedidos
+  ainda válidos da mesma pessoa (PDA9; XA4).
+- **AD7** Limpeza dos pedidos: alvo `password_resets` da limpeza (7 dias, piso
+  1; NC39), já portado. A restauração apaga todos (DA1, AD112).
+
+### B. Perfil e "Meus acessos"
+
+- **AD8** Tela "Meu perfil" (`C/auth.php:577-640`; ação `profile` exige login,
+  `:154-157`): título "Meu perfil" (ícone `bi-person`); cartão do formulário
+  com "Nome" (obrigatório), "E-mail" (desabilitado), "Usuário" (desabilitado,
+  com "Conta vinculada ao Moodle." e o ícone `bi-mortarboard` quando
+  `auth_source = 'moodle'`), "Telefone"; botões "Salvar" e "Senha e 2FA"
+  (ícone `bi-shield-lock`, leva à tela de segurança). Título da aba "Meu
+  perfil".
+- **AD9** Cartão "Meus acessos" (`C/auth.php:613-636`): para cada módulo de
+  `Modules::all()` — na ordem da Administração > Módulos, **inclusive os
+  desativados** — em que a pessoa tem ao menos uma permissão efetiva: ícone e
+  nome do módulo (rótulo do hospital, se houver) e o selo "N/T permissões"
+  (efetivas / total do catálogo do módulo). Embaixo, "Grupos:" com um selo por
+  grupo da pessoa (sem ordem definida: o `SELECT` não tem `ORDER BY`). No app,
+  a lista vem só dos módulos do catálogo (todos os oito, portados ou não, como
+  o PHP) e os grupos em ordem alfabética (XA6).
+- **AD10** Gravação do perfil (`C/auth.php:159-172`): POST com CSRF; nome e
+  telefone aparados; nome vazio → "Informe o nome."; senão `UPDATE users SET
+name, phone` da própria conta, atualiza o nome da sessão e "Perfil
+  atualizado."; volta ao perfil. Sem limite de tamanho (nome acima de 150 ou
+  telefone acima de 40 caracteres derrubam o pedido no `sql_mode` estrito,
+  PDA11) e sem auditoria (o plano pede auditar, §3.5 N1). Ver XA5.
+
+### C. Senha e verificação em duas etapas
+
+- **AD11** Tela "Senha e verificação em duas etapas" (`C/auth.php:642-732`;
+  título da aba "Senha e 2FA"): com troca obrigatória (ou `force=1` no
+  endereço), o alerta "Você precisa definir uma nova senha antes de
+  continuar."; dois cartões lado a lado. A tela usa o Bootstrap e os ícones
+  locais (`vendor_local`) e só carrega os scripts do QR na etapa que mostra o
+  QR: nada de outro host na página que mostra o segredo (U1). No app, a troca
+  obrigatória continua na tela já portada (`/trocar-senha`); a tela normal é
+  `/perfil/seguranca`.
+- **AD12** Cartão "Alterar senha" (`C/auth.php:654-681`): conta só do Moodle
+  sem senha local mostra "Sua conta autentica pelo Moodle. Definir uma senha
+  local é opcional (permite entrar mesmo se o Moodle estiver fora do ar)."; o
+  campo "Senha atual" aparece só fora da troca obrigatória e com senha local;
+  "Nova senha (mín. 8 caracteres)", "Confirmar nova senha"; botão "Alterar
+  senha". A gravação é o `POST /auth/senha` já portado (`C/auth.php:180-230`;
+  L7). Ver PDA3 e XA7 (conta só do Moodle).
+- **AD13** Cartão "Verificação em duas etapas (2FA)", estado **ativo**
+  (`C/auth.php:687-693`): selo "Ativo" e "Sua conta exige código do
+  autenticador ao entrar."; campo "Código" (`inputmode="numeric"`,
+  `maxlength="6"`) e botão "Desativar".
+- **AD14** Estado **em configuração** (`C/auth.php:694-710`): "1. Adicione a
+  chave abaixo no Google/Microsoft Authenticator (ou leia o QR):"; a chave
+  (base32) em fonte monoespaçada; o QR desenhado na própria página a partir da
+  URI `otpauth` (com `noscript` "Sem JavaScript o QR não aparece: digite a
+  chave acima no aplicativo."; rótulo "QR Code 2FA"); "2. Digite o código
+  gerado para confirmar:"; campo (marcador "000000", `maxlength="6"`) e botão
+  "Ativar 2FA".
+- **AD15** Estado **desligado** (`C/auth.php:711-716`): "Proteja sua conta
+  exigindo um código do aplicativo autenticador além da senha." e o botão
+  "Configurar 2FA" (ícone `bi-qr-code`).
+- **AD16** "Configurar 2FA" (`C/auth.php:238-245`): POST com CSRF; descarta a
+  chave antiga `2fa_setup_secret` da sessão (a da tela que mandava o segredo a
+  um serviço externo, U1); gera um segredo novo (`Totp::generateSecret`: 20
+  bytes aleatórios em base32, 32 caracteres; `N/Totp.php:15-19`) e o guarda na
+  sessão (`2fa_setup_local`); volta à tela. Um novo clique troca o segredo.
+- **AD17** URI de provisionamento (`N/Totp.php:47-53`):
+  `otpauth://totp/` + `rawurlencode(<emissor> + ':' + <e-mail da conta>)` +
+  `?secret=<segredo>&issuer=` + `rawurlencode(<emissor>)` +
+  `&algorithm=SHA1&digits=6&period=30`, com emissor = nome da organização
+  (`Branding::name()`: `brand.name` → `org_name` → `app.name` → "Portal
+  Corporativo"). No app, o nome vem de `nomeDaMarca` (unidade da sessão).
+- **AD18** "Ativar 2FA" (`C/auth.php:247-262`): POST com CSRF; descarta
+  `2fa_setup_secret`; com o segredo em configuração e o código válido
+  (`Totp::verify`, janela ±1, `N/Totp.php:21-34`; o código perde tudo que não
+  é dígito e precisa ter 6) → `UPDATE users SET two_factor_secret = <segredo>,
+two_factor_enabled = 1`, tira o segredo da sessão, audita `2fa.enable`
+  (entidade `users`, id da própria conta, detalhes `{"qr":"local"}`, sem
+  módulo) e "Verificação em duas etapas ativada."; senão "Código inválido — o
+  2FA não foi ativado.". O segredo é gravado **em claro** (ADR 0002; DA6). A
+  marca `{"qr":"local"}` é a que `sql/consultas/2fa-qr-externo-producao.sql`
+  usa para separar os segredos que foram ao serviço externo (U1): o app grava
+  a mesma.
+- **AD19** "Desativar" (`C/auth.php:264-276`): POST com CSRF; com 2FA ativo e o
+  código válido para o segredo gravado → `UPDATE users SET two_factor_secret =
+NULL, two_factor_enabled = 0`, audita `2fa.disable` (sem detalhes) e
+  "Verificação em duas etapas desativada."; senão "Código inválido — o 2FA
+  continua ativo.". Não pede a senha.
+- **AD20** Nenhuma das três ações do 2FA limita palpites de código nem
+  impede o reuso do mesmo código (PDA10; XA8).
+- **AD21** Segundo fator na entrada e troca de senha: já portados
+  (`rotas/entrada.ts`, `rotas/conta.ts`; L1–L10). Esta etapa não muda o login.
+
+### D. Volta ao endereço pretendido
+
+- **AD22** Sem sessão, o PHP guarda o endereço pedido (`REQUEST_URI`) em
+  `intended_url` antes de mandar à entrada (`N/Auth.php:544-551`).
+- **AD23** Depois de entrar (senha, ou senha e código; `C/auth.php:814-826`):
+  com troca obrigatória, vai para a tela de segurança com `force=1` (o
+  endereço pretendido fica guardado e se perde: depois da troca, a senha leva
+  ao Início, `:227`); senão, se o endereço guardado contém `index.php` e não
+  contém `m=auth`, vai para `BASE_URL` + a parte a partir de `/index.php`
+  (nunca para outro domínio); senão, Início.
+- **AD24** No app (já existe, `web/src/sessao.ts`): o destino de volta vai no
+  `?volta=` e só aceita caminho do próprio app (começando por `/`, sem `//`,
+  `/\`, `/api/`, `/entrar`, `/trocar-senha` nem caractere de controle). O
+  endereço antigo passa pelo tradutor antes (`/index.php?...` → caminho novo,
+  AD120), então favoritos e links de e-mail chegam ao destino depois da
+  entrada. Diferença: a troca obrigatória **mantém** o destino (o PHP perdia).
+- **AD25** O destino sobrevive ao 2FA (a etapa do código fica na mesma tela de
+  entrada) e à recuperação de senha **não** (depois de "Redefinir senha", a
+  entrada abre sem destino, como no PHP).
+
+### E. Usuários
+
+- **AD26** Acesso (`C/admin.php:29-56`): toda ação da Administração exige
+  login; as do núcleo (lista `$coreActions`) exigem administrador global
+  (`Auth::requireGlobalAdmin`, 403 "Acesso restrito aos administradores da
+  plataforma."); a Visão geral exige `AdminPanel::canAccess` (admin global,
+  quem gerencia layouts ou quem alcança alguma aba de painel de módulo). No
+  app: `config.perm = ADMIN_GLOBAL` nas rotas do núcleo (já existe), e as de
+  painel de módulo com as chaves do módulo.
+- **AD27** Menu da Administração (`C/admin.php:58-98`), seção
+  "Administração": "Visão geral" (`bi-speedometer2`, todos); só para o admin
+  global, nesta ordem: "Usuários" (`bi-people`), "Grupos de permissões"
+  (`bi-diagram-3`), "Módulos" (`bi-grid`), "Configurações" (`bi-sliders`),
+  "Aparência" (`bi-palette`, etapa 4), "Atualizações de banco"
+  (`bi-database-up`), "Backup" (`bi-hdd-stack`), "E-mail" (`bi-envelope-at`),
+  "Assistente (IA)" (`bi-stars`, etapa 8), "Auditoria" (`bi-journal-text`, já
+  portado); seção "Padronização" com "Layouts de documentos" (já portado);
+  seção "Configuração dos módulos" com um item por módulo que tenha painel
+  alcançável (AD71). No app, cada item entra quando a tela existe; o
+  "Checkup do sistema" fica no item de "Atualizações de banco" (chave ativa
+  `migrations`, como o PHP, `:1662`).
+- **AD28** Lista "Usuários" (`C/admin.php:477-563`): título "Usuários"
+  (`bi-people`); botão "Novo usuário" (`bi-plus-lg`); busca "Buscar por nome,
+  e-mail ou usuário" (`LIKE %q%` em `name`, `email` e `username`, sem escapar
+  `%` e `_`, PDA7); `ORDER BY name LIMIT 500` (sem paginação; XA9); colunas:
+  "Usuário" (nome em negrito; selo "Admin" se `is_admin`; selo com
+  `bi-mortarboard` e título "Autentica via Moodle" se `auth_source =
+'moodle'`; embaixo "e-mail · usuário"), "Grupos" (selos), uma coluna por
+  módulo de `Modules::all()` (ícone, título = nome) com a contagem de
+  permissões efetivas (admin global = total do catálogo) em selo verde ou "—",
+  "Status" ("ativo" verde, "inativo" vermelho) e as ações "Permissões"
+  (`bi-shield-check`) e "Editar" (`bi-pencil`).
+- **AD29** Formulário (`C/admin.php:565-663`): título "Novo usuário" ou
+  "Editar usuário" (`bi-person-gear`); cartão "Dados do usuário": "Nome *",
+  "Usuário *", "E-mail _" (`type="email"`), "Senha" com "(em branco = não
+  alterar)" na edição ou "_" na criação (`minlength="8"` só no HTML; PDA4),
+  para conta do Moodle "Conta vinculada ao Moodle — senha local é opcional.";
+  chaves "Exigir troca de senha no próximo login", "Ativo" (marcada na
+  criação) e "Administrador global (todas as permissões em todos os
+  módulos)"; cartão "Grupos" com "O usuário herda todas as permissões dos
+  grupos marcados. Ajustes finos são feitos em **Permissões** após salvar.",
+  sem grupos "Nenhum grupo criado ainda — criar grupo.", uma caixa por grupo
+  (nome e "— descrição"), na edição o botão "Editar permissões individuais";
+  botões "Salvar" e "Cancelar"; na edição de outra conta, o formulário
+  "Desativar usuário" (`bi-person-x`) com a confirmação "Desativar este
+  usuário?".
+- **AD30** Gravação (`C/admin.php:665-749`): POST com CSRF; nome, usuário e
+  e-mail aparados e obrigatórios ("Preencha nome, usuário e e-mail.", volta à
+  lista); usuário com `:` → "O nome de usuário não pode conter \":\"."; e-mail
+  com `:` → "O e-mail não pode conter \":\"." (os dois voltam ao formulário);
+  duplicidade **cruzada** (`username IN (usuario, email) OR email IN (email,
+usuario)`, outra conta) → "Já existe um usuário com esse e-mail ou nome de
+  usuário."; o e-mail não é validado no servidor (PDA4).
+- **AD31** Edição: `UPDATE users SET name, username, email, is_admin, active,
+force_password_change`; com senha preenchida, grava o hash (`$2y$12$`) e a
+  época (`password_changed_at = NOW()`), o que derruba as sessões da conta na
+  próxima requisição; se for a própria conta, mantém a sessão atual; audita
+  `user.update` (entidade `users`, id, módulo `admin`, **sem detalhes**,
+  PDA12). Ver XA10, XA11.
+- **AD32** Criação: senha obrigatória ("Defina uma senha inicial."); `INSERT
+INTO users (name, username, email, password_hash, is_admin, active,
+force_password_change)`; registra a época; audita `user.create` (módulo
+  `admin`, sem detalhes); depois de criar vai para a ficha de permissões da
+  conta nova ("Usuário salvo."); na edição, para a lista.
+- **AD33** Grupos da conta (`C/admin.php:737-745`): apaga todas as filiações e
+  insere as marcadas (só ids de grupos existentes, sem repetir), sem
+  auditoria do que mudou.
+- **AD34** Desativar (`C/admin.php:751-760`): POST com CSRF; nunca a própria
+  conta; `UPDATE users SET active = 0`; audita `user.deactivate` (módulo
+  `admin`); "Usuário desativado."; volta à lista. Não existe excluir. A conta
+  desativada perde a sessão na próxima requisição (`N/Auth.php:505-513`). A
+  própria conta pode ser desativada pelo formulário de edição (PDA5).
+- **AD35** Conta de administrador e a visão de contas: no PHP, o admin global
+  edita qualquer conta, inclusive de outros administradores. No app em
+  produção, o usuário do banco do Node não alcança contas de administrador
+  (visão `unificar_webapp_contas`, pdf2-04); toda gravação nelas (senha, 2FA,
+  dados, promoção, rebaixamento, ativação) vai para o comando do servidor
+  (DA2, AD114–AD117).
+
+### F. Ficha de permissões
+
+- **AD36** Tela (`C/admin.php:762-813`): título "Permissões — <nome>"
+  (`bi-shield-check`), botão "Voltar"; para administrador global, o alerta
+  "Este usuário é **administrador global** e possui todas as permissões
+  automaticamente — a matriz abaixo não se aplica enquanto essa opção estiver
+  ativa."; "Grupos do usuário:" com selos; a árvore (AD37) com as caixas
+  marcadas = efetivo **sem o papel de administrador**
+  (`Perms::effectiveIgnoringAdmin`, `N/Perms.php:470-490`) e as herdadas de
+  grupo (`inheritedFor`) marcadas com o ícone `bi-diagram-3` "Herdada de
+  grupo"; a legenda "= herdada de grupo. Desmarcar uma permissão herdada cria
+  uma exceção individual (negação) para este usuário; marcar uma não herdada
+  cria uma concessão individual."; botões "Salvar permissões" e "Cancelar".
+  Conta inexistente → volta à lista.
+- **AD37** Árvore (`C/admin.php:118-197`): um cartão por módulo de
+  `Modules::all()` que tenha catálogo, com o ícone e o nome; um botão por
+  preset (`bi-magic`, o rótulo do preset) que marca exatamente as chaves do
+  preset expandido e desmarca as outras do módulo; "Marcar tudo" e "Limpar";
+  um bloco por recurso (rótulo em caixa alta, link "todas" que marca as ações
+  do recurso) e uma caixa por ação ("rótulo da ação").
+- **AD38** O que a ficha mostrou (`C/admin.php:799-804`): um campo escondido
+  por módulo, `perms_mostradas[<slug>]`, com as chaves do catálogo que
+  apareceram marcadas, separadas por vírgula.
+- **AD39** Gravação (`C/admin.php:815-894`): POST com CSRF; conta inexistente
+  → lista; para cada módulo do formulário que existe no catálogo
+  (`admin_read_perms_post`, `:200-211`): `antes` = efetivo atual (sem o papel,
+  se a conta for admin); com `perms_mostradas`: `marcou` = marcadas − mostradas,
+  `desmarcou` = mostradas − marcadas; nada mudou → o módulo não é regravado;
+  senão o desejado = (`antes` ∪ `marcou`) − `desmarcou`; sem `perms_mostradas`
+  (formulário antigo), o desejado = as marcadas. Grava com
+  `Perms::setUserGrants` (AD40) e calcula concedidas (depois − antes) e
+  revogadas (antes − depois) por módulo.
+- **AD40** `setUserGrants` (`N/Perms.php:370-414`): só chaves do catálogo;
+  herdado = o que os grupos concedem (`inheritedFor`, chave normalizada) ∪
+  tudo, se o módulo é `'todos'`; apaga os registros individuais da conta no
+  módulo; para cada chave do catálogo: desejada e não herdada → `allowed = 1`;
+  não desejada e herdada → `allowed = 0`; igual ao herdado → nada;
+  `granted_by` = quem gravou. Sem transação (XA13).
+- **AD41** Auditoria (`C/admin.php:862-865`): `perms.user_update` (entidade
+  `users`, id, módulo `admin`) com detalhes
+  `{"concedidas":{"<slug>":["chave",...]},"revogadas":{...}}` quando algo
+  mudou, senão sem detalhes.
+- **AD42** Avisos (`C/admin.php:866-892`): conta admin com algum módulo
+  regravado → "Permissões individuais gravadas. Enquanto for administrador
+  global, este usuário continua com todas as permissões."; nada mudou →
+  "Nenhuma permissão foi alterada."; senão "Permissões do usuário
+  atualizadas: N concedida(s), N revogada(s)." e, havendo revogadas, um aviso
+  "Revogadas: <Módulo>: <Recurso> — <Ação>, ...; <Módulo>: ...." (rótulos do
+  catálogo; chave crua se não houver rótulo). Volta à ficha.
+- **AD43** As regras PM1, PM4–PM7, L5 e L9 valem também na gravação: a ficha
+  lê e grava pelas mesmas funções de efetivo, herança e normalização
+  (`norm()`) que o diferencial de permissões já confere; uma linha gravada à
+  mão fora do catálogo não aparece marcada nem é regravada; o módulo `'todos'`
+  mostra tudo marcado menos as negações e grava a negação ao desmarcar.
+
+### G. Grupos
+
+- **AD44** Lista (`C/admin.php:898-938`): título "Grupos de permissões"
+  (`bi-diagram-3`), botão "Novo grupo"; texto "Defina as permissões uma vez no
+  grupo e todos os membros as herdam. Exceções individuais podem ser feitas na
+  tela de permissões de cada usuário."; colunas "Grupo" (nome e descrição),
+  "Membros" (contagem), "Permissões" (contagem de `allowed = 1`) e editar;
+  vazia, "Nenhum grupo criado."; `ORDER BY name`.
+- **AD45** Formulário (`C/admin.php:940-1020`): título "Novo grupo" ou "Editar
+  grupo"; cartão "Dados do grupo" com "Nome *" (marcador "ex.: Gestores de
+  RH") e "Descrição"; cartão "Membros" com o filtro "filtrar..." e uma caixa
+  por usuário **ativo** (nome e e-mail, `ORDER BY name`, todos de uma vez);
+  "Permissões do grupo" com a árvore (AD37) marcada pelas concessões do grupo
+  lidas com `norm()` (PM5); botões "Salvar grupo" e "Cancelar"; na edição,
+  "Excluir grupo" (`bi-trash`) com a confirmação "Excluir este grupo? Os
+  membros perdem as permissões herdadas dele.".
+- **AD46** Gravação (`C/admin.php:1022-1059`): POST com CSRF; nome aparado e
+  obrigatório ("Informe o nome do grupo."); nome repetido (collation) → "Já
+  existe um grupo com esse nome." (as duas voltam à lista); cria ou atualiza
+  `user_groups (name, description)`; **apaga todos os membros e insere os
+  marcados** (só ids de usuários existentes); **regrava todas as concessões**
+  de cada módulo do formulário (`setGroupGrants`, `N/Perms.php:342-360`: apaga
+  as do grupo no módulo e insere as marcadas que estão no catálogo, `allowed =
+1`); audita `perms.group_save` (entidade `user_groups`, id, módulo `admin`,
+  detalhes `{"name":"<nome>"}`); "Grupo salvo."; volta ao formulário. Ver
+  XA12.
+- **AD47** Exclusão (`C/admin.php:1061-1072`): POST com CSRF; apaga as
+  concessões do grupo e o grupo (os membros vão junto pela chave estrangeira
+  `ON DELETE CASCADE`); audita `perms.group_delete` (módulo `admin`); "Grupo
+  excluído."; volta à lista.
+
+### H. Módulos
+
+- **AD48** Tela (`C/admin.php:1076-1158`): título "Módulos" (`bi-grid`);
+  tabela com "Módulo" (ícone do hospital ou do manifesto, nome; selo "arquivos
+  ausentes" se o slug está no banco sem manifesto; descrição do manifesto),
+  "Nome no sistema" (campo, até 100, marcador = nome do manifesto), "Ícone"
+  (campo, até 60, marcador = ícone do manifesto), "Ordem" (0..9999), "No topo"
+  e "Ativo" (caixas); botão "Salvar". As linhas vêm de `modules ORDER BY
+sort_order`.
+- **AD49** Abrir a tela **grava** (`C/admin.php:1100-1107`): para cada
+  manifesto em disco, `INSERT INTO modules (slug, name, icon, sort_order,
+active) VALUES (..., 1) ON DUPLICATE KEY UPDATE name, icon` (PDA8; XA14).
+- **AD50** Gravação (`C/admin.php:1077-1099`): POST com CSRF; para cada linha
+  enviada: `active` e `show_in_topbar` pelas caixas, `sort_order` preso em
+  0..9999, `label` aparado (vazio → nulo; senão até 100 caracteres),
+  `custom_icon` aparado e aceito só se casar com `^bi-[a-z0-9-]{1,50}$`
+  (senão nulo); `UPDATE modules ... WHERE slug = ?`; "Módulos atualizados.";
+  sem auditoria (XA14). Desativar um módulo vale na hora para as rotas dele
+  (404 "Módulo não encontrado ou desativado.", já portado).
+
+### I. Visão geral e moldura dos painéis
+
+- **AD51** Visão geral de quem **não** é admin global (`C/admin.php:241-250`):
+  título "Administração" (`bi-gear`), "Você tem acesso às configurações
+  abaixo. A gestão de usuários, grupos e permissões é feita pelos
+  administradores da plataforma." e os cartões dos painéis (AD54).
+- **AD52** Visão geral do admin global (`C/admin.php:251-309`): título
+  "Administração da plataforma"; quatro números — "Usuários" (todas as contas,
+  `bi-people`), "Ativos" (`active = 1`, `bi-person-check`), "Grupos"
+  (`bi-diagram-3`), "Contas Moodle" (`auth_source = 'moodle'`,
+  `bi-mortarboard`); o alerta da fila (AD53); "Atividade recente" (já
+  portada, NC37); os cartões dos painéis.
+- **AD53** Alerta da fila (`C/admin.php:281-287`): com pendentes ou falhas,
+  "Fila de e-mails: N pendente(s), N com falha — gerenciar." (link para a aba
+  Fila). Pendentes = `status = 'pending'` (inclui as retidas).
+- **AD54** Cartões "Configuração dos módulos" (`C/admin.php:214-237`): um por
+  módulo com painel alcançável (`AdminPanel::modulesFor`), com o ícone e o
+  rótulo do painel (ou os do módulo) e a lista das abas alcançáveis separadas
+  por " · " (as escondidas contam).
+- **AD55** Moldura do painel de um módulo (`C/admin.php:313-388`,
+  `N/AdminPanel.php:160-185`): `slug` só `[a-z0-9_-]`; sem manifesto, sem
+  painel ou módulo desativado → 404 "Este módulo não possui painel de
+  configuração."; sem nenhuma aba alcançável → 403 "Você não tem permissão
+  para configurar este módulo."; aba pedida e não alcançável → 403 "Você não
+  tem permissão para esta configuração."; sem aba → a primeira alcançável;
+  cabeçalho "<ícone> <rótulo> — configuração" e o botão "Abrir o módulo"
+  (`bi-box-arrow-up-right`); a barra de abas (a aba `hidden` só aparece quando
+  é a atual); o conteúdo é a tela do módulo. Aba alcançável: admin global
+  todas; os demais, as abas cujo `perm` (uma chave ou lista "qualquer uma")
+  eles têm no módulo.
+- **AD56** Abas declaradas hoje (`modules/*/module.php`, chave `admin`):
+  Documentos (Setores `sectors.view`, Categorias `categories.view`, Usuários
+  do setor `sectors.view` escondida — já portado), Comunicação (Categorias de
+  canais `categories.view`, Emojis personalizados `emojis.view`, Mensagens
+  `settings.view`), Enfermagem, Manutenção (Setores `sectors.view`,
+  Categorias de equipamentos `categories.view`), RH (Departamentos
+  `departments.view`, Cargos `positions.view`, Acessos dos funcionários
+  `employee_access.view`, Aniversariantes (A4) `birthdays.configure`, Vacinas
+  (catálogo) `vaccines.config`). Esta etapa entrega a moldura e o catálogo das
+  abas no TypeScript (AD119); cada porte de módulo entrega o conteúdo das
+  suas abas.
+
+### J. Configurações
+
+- **AD57** Tela (`C/admin.php:1160-1394`; título "Configurações",
+  `bi-sliders`), cartão "Geral": "Nome da organização (exibido no topo)"
+  (`org_name`, padrão = `app.name`); "ID da unidade padrão (módulos
+  multi-unidade legados)" (`default_hospital_id`, padrão "1") com "Usado pelos
+  módulos Documentos e Manutenção, que herdaram estrutura multi-unidade.";
+  bloco "Notificações" (`bi-bell`) com o texto "De quanto em quanto tempo o
+  sino procura novidades. Valores menores deixam a notificação mais imediata e
+  aumentam o número de consultas; a aba em segundo plano usa o intervalo
+  maior.", "Aba à frente (segundos)" (2..120) e "Aba em segundo plano
+  (segundos)" (10..600), "Padrão: 5 s e 20 s (a mesma ordem de grandeza do
+  chat)."; bloco "HTTPS" (sai da tela, XA15); botão "Salvar".
+- **AD58** Gravação do "Geral" (`C/admin.php:1161-1192`): POST com CSRF;
+  `org_name` aparado (vazio é gravado como vazio, e a marca cai para
+  `app.name`); `default_hospital_id` = `max(1, (int))`;
+  `notifications.poll_active` = 2..120 (padrão 5); `notifications.poll_idle`
+  = 10..600 (padrão 20); os campos de HTTPS e HSTS; "Configurações salvas.";
+  sem auditoria (XA15). O `default_hospital_id` vale para as sessões que
+  nascerem depois (é lido no login, `N/Auth.php:329`).
+- **AD59** Cartão "Limpeza automática" (`C/admin.php:1282-1357`): "última
+  execução em dd/mm/aaaa hh:mm (N registro(s) removidos)" ou "ainda não
+  executou" (`cleanup.last_run_at`, `cleanup.last_run_count`); o texto "Por
+  quantos dias cada tipo de registro é guardado. Passado o prazo, o cron apaga
+  — **0 significa nunca apagar**. O que ainda está em uso nunca é removido:
+  notificação não lida, e-mail pendente na fila e o backup mais recente
+  ficam."; a chave "Executar a limpeza junto com a rotina periódica (cron)"
+  (`cleanup.enabled`); um campo por alvo (rótulo, 0..3650 "dias", o texto de
+  ajuda de cada alvo e "Mínimo N dias (ou 0 para nunca apagar)." quando há
+  piso); botões "Salvar prazos", "Simular (só contar)" (GET) e "Limpar agora"
+  (POST, confirmação "Executar a limpeza agora? Os registros fora do prazo
+  serão apagados."); a nota sobre a retenção dos pacotes de backup em
+  "Administração › Backup" (sai com DA1). Rótulos, padrões, pisos e textos já
+  estão no app (`Nucleo.ALVOS_LIMPEZA`, NC39–NC41).
+- **AD60** "Salvar prazos" (`C/admin.php:1496-1503`): `cleanup.enabled` "1"/"0";
+  cada prazo por `Cleanup::save` (0, ou entre o piso e 3 650; NC40; a regra
+  `prazoParaGravar` já está portada); audita `cleanup.save` (entidade
+  `settings`, sem id, módulo `admin`); "Prazos de limpeza salvos.".
+- **AD61** "Simular" e "Limpar agora" (`C/admin.php:1505-1524`; NC47): GET
+  simula, POST com CSRF executa; aviso "Simulação — seriam removidos N
+  registro(s). <rótulo>: N · ..." ou "Limpeza concluída — removidos N
+  registro(s). ..." ("nada fora do prazo" sem itens), tipo `success` com
+  total > 0, senão `info`. Ver XA16.
+- **AD62** Cartão "E-mail (SMTP)" (`C/admin.php:1359-1373`): "Habilitado" com
+  "host:porta · de <remetente>" ou "Desabilitado" com o texto que manda
+  habilitar em `config/config.php`. Lê **só o arquivo** (PDA14): no app, a
+  configuração efetiva (XA15).
+- **AD63** Cartão "Integração Moodle" (`C/admin.php:1374-1389`): "Habilitada"
+  com URL, Serviço e "Token admin" ("configurado" ou "—"), ou "Desabilitada" e
+  o texto de como habilitar. No app, lido do `webapp.env` (`MOODLE_*`); o
+  token nunca aparece.
+- **AD64** Mapa das chaves do `config.php` para o `webapp.env` (N3): tabela em
+  §3.5. O `cron_secret` sai (o `cron.php` por URL já não existe no VPS; plano
+  §8.5). As chaves de HTTPS (`security.force_https`, `security.hsts_seconds`,
+  `security.hsts_subdomains`) ficam em `settings` para o PHP de retorno, mas o
+  app não as lê nem as grava: quem manda é o Nginx (`deploy/vps/nginx`).
+
+### K. E-mail: configuração
+
+- **AD65** Tela "E-mail" (`C/admin_mail.php:175-229`): título "E-mail"
+  (`bi-envelope-at`); à direita, "envio ligado"/"envio desligado" e "· SMTP
+  host:porta" ou "· sem servidor SMTP (função mail())"; com `mail.lock`, o
+  alerta de configuração travada; sete abas, nesta ordem: "Configuração"
+  (`bi-sliders`), "Layout" (`bi-palette`), "Teste de entrega"
+  (`bi-send-check`), "Recebimento" (`bi-inbox`), "Fila" (`bi-list-ol`),
+  "Diagnóstico" (`bi-activity`), "Histórico de testes" (`bi-clock-history`);
+  aba desconhecida → "Configuração". Todas as ações exigem admin global (a
+  checagem é repetida em cada função, `:12-15`).
+- **AD66** Aba "Configuração" (`C/admin_mail.php:232-399`): cada campo com o
+  selo da origem do valor ("tela", "arquivo" ou "padrão",
+  `N/MailConfig.php:86-92`); cartão "Servidor de saída (SMTP)" com "Enviar
+  e-mails" (+ "Desligado, nada sai do sistema — comunicados e avisos ficam
+  esperando na fila."), "Servidor", "Porta" (1..65535), "Segurança"
+  (`N/MailConfig.php:44-48`: "STARTTLS (porta 587 — recomendado)", "SSL/TLS
+  direto (porta 465)", "Sem criptografia (porta 25 — só em rede interna)"),
+  "Usuário", "Senha" (marcador "•••••••• (guardada)" ou "não definida", a
+  caixa "apagar a senha guardada" quando há senha, e o aviso sobre a chave do
+  aplicativo de exemplo); cartão "Identificação da mensagem" com "Endereço
+  \"De\"", "Nome do remetente" (marcador = nome da organização), "Responder
+  para", "Nome na apresentação (EHLO)"; cartão "Comportamento" com "Tempo
+  limite (s)" (3..60) e "Se o SMTP falhar" (três opções do `fallback_mail`);
+  botões "Salvar" e "Devolver ao arquivo" (confirmação); o quadro "Como isto
+  funciona". Com a trava, os campos ficam desabilitados e os botões somem.
+- **AD67** "Salvar" (`C/admin_mail.php:83-129`, `N/MailConfig.php:213-240`):
+  com a trava → "A configuração de e-mail está travada em config/config.php
+  (mail.lock)."; senão, para cada campo enviado: limpa CR, LF e NUL e apara;
+  `enabled` "1"/"0"; `port` = `max(1, min(65535, (int) ou 587))`; `timeout` =
+  `max(3, min(60, (int) ou 15))`; `encryption` em `tls|ssl|''` (senão `tls`);
+  `fallback_mail` em `auto|0|1` (senão `auto`); `from` e `reply_to` vazios ou
+  e-mail válido (senão **mantém o valor efetivo atual**); o resto até 190
+  caracteres; grava `mail.<campo>` (vazio é vazio deliberado, nunca nulo);
+  senha: em branco = não mexer, "apagar" = `''`, senão cifrada (`v1:`, NC29);
+  audita `mail.config.save` (entidade `settings`, sem id, **sem módulo**,
+  detalhes "Configuração de e-mail atualizada (servidor: <host ou "sem
+  SMTP">)"); "Configuração de e-mail salva." mais " A senha foi apagada." ou
+  " A senha foi guardada cifrada." quando a senha mudou. Ver XA17 (a trava
+  contra endereço interno).
+- **AD68** "Devolver ao arquivo" (`C/admin_mail.php:93-98`,
+  `N/MailConfig.php:243-250`): apaga `mail.<campo>` e `mail.pass` de
+  `settings`; audita `mail.config.reset` ("Configuração de e-mail devolvida ao
+  arquivo"); "Configuração devolvida ao que está em config/config.php.". No
+  app, o "arquivo" é o `webapp.env` (DA5), e os textos dizem isso.
+
+### L. E-mail: teste de entrega e histórico
+
+- **AD69** Aba "Teste de entrega" (`C/admin_mail.php:402-464`): "Enviar para"
+  (preenchido com o e-mail de quem está logado; "Use um endereço que você
+  consiga abrir agora."); "Caminho" com três opções (`N/MailTester.php:34-38`:
+  "Direto pelo servidor SMTP", "Função mail() do PHP", "Pela fila (prova que o
+  cron está agendado)"); botão "Enviar teste" (desabilitado sem testes
+  restantes) e "N de 12 testes restantes nesta hora"; o quadro "O que o teste
+  prova (e o que não prova)" com os limites (`N/MailDiagnostics.php:261-270`)
+  e "O assunto e o corpo são fixos, escritos pelo próprio sistema — o
+  formulário não envia texto livre para ninguém.".
+- **AD70** Disparo (`C/admin_mail.php:132-149`, `N/MailTester.php:46-105`):
+  destino limpo e válido, senão `ENDERECO_INVALIDO` "Endereço de destino
+  inválido."; caminho desconhecido vira `smtp`; já há 12 testes na última hora
+  (somando todos os admins, inclusive os em andamento) → `LIMITE` "Limite de
+  12 testes por hora atingido. Tente novamente mais tarde."; grava a linha de
+  `mail_tests` **antes** de enviar (`result = 'running'`, `user_id`,
+  `user_name` até 150, `to_email`, `path`, `ip`); assunto "Teste de entrega —
+  <organização>"; corpo fixo (AD71); caminho `queue` → enfileira como teste
+  (`module = 'core'`, `ref_type = 'mail_test'`, `is_test = 1`, NC30) e fecha a
+  linha com `ok` e o `queue_id`; caminho `smtp` → envio com transcrição, sem
+  cair para `mail()`, envio ligado à força e tempo limite seguro; caminho
+  `mail` → força `mail()` (no app, XN7: `SEM_SERVIDOR`); fecha a linha
+  (`finished_at`, `result` ok/fail, `error_code` até 40, `error_message` com
+  os segredos ocultos até 500, `duration_ms`, `steps` em JSON, `transcript`
+  oculta até 60 000, `path`); expurgo oportunista (AD73); audita `mail.test`
+  (entidade `mail_tests`, id) com o texto "Teste de e-mail para <endereço> —
+  aceito|falhou" (PDA15; XA18); com id, vai ao detalhe no histórico; sem id, o
+  erro e volta à aba.
+- **AD71** Corpo do teste (`N/MailTester.php:119-148`): HTML fixo com "Teste de
+  entrega de e-mail", "Se você está lendo esta mensagem, o envio de e-mail do
+  **<organização>** está funcionando.", a tabela "Enviado em", "Caminho",
+  "Destinatário", "Solicitado por <nome> (<IP>)" e "Mensagem automática de
+  teste, disparada em Administração > E-mail. Não é necessário responder.";
+  título na cor primária da marca. Ver XA19 (sem o IP).
+- **AD72** Aba "Histórico de testes" (`C/admin_mail.php:628-764`): lista dos
+  30 últimos (`ORDER BY id DESC`): "#", "Quando" (dd/mm hh:mm), "Para",
+  "Caminho", "Resultado" ("aceito", "em andamento" ou o código), "Tempo" (ms),
+  "Quem" e "ver"; vazia, "Nenhum teste ainda."; "Os registros são apagados
+  depois de 90 dias.". Detalhe de um teste: "Teste #N" com o selo ("aceito
+  pelo servidor", "em andamento" ou "falhou"), "Quando" (dd/mm/aaaa hh:mm:ss ·
+  N ms), "Para", "Caminho", "Solicitado por" (nome e IP); caminho fila com o
+  estado na fila (e o aviso de pendente); falha com o código, a mensagem e a
+  dica (AD74); sucesso com "O servidor de saída aceitou a mensagem. Confira
+  agora a caixa de <endereço> — inclusive a pasta de spam."; "Tempo de cada
+  etapa" (barras em ms) e "Conversa com o servidor" com a nota "C: o que o
+  sistema enviou · S: o que o servidor respondeu. Usuário e senha aparecem
+  mascarados.".
+- **AD73** Expurgo (`N/MailTester.php:224-237`): a cada teste, linhas
+  `running` com mais de 10 min viram `fail` com `INTERROMPIDO` "O teste não
+  terminou (tempo de execução esgotado?)."; com chance de 1 em 20, apaga as
+  linhas com mais de 90 dias. A limpeza do núcleo apaga com mais de 30 (NC39).
+- **AD74** Dicas por código (`N/MailTester.php:240-277`): os 18 textos de
+  `explain`, iguais (os de `DESABILITADO`, `SEM_SERVIDOR`, ..., `LIMITE`,
+  `INTERROMPIDO`); no app, os textos que mandam a `config/config.php` ou à
+  função `mail()` dizem `webapp.env` e "servidor SMTP".
+
+### M. E-mail: fila
+
+- **AD75** Aba "Fila" (`C/admin_mail.php:467-560`): quatro números
+  ("Pendentes", "Retidas por configuração", "Com falha", "Enviadas"); com
+  retidas, o alerta "**Mensagens retidas.** Elas falharam por um motivo que
+  vale para todas (envio desligado, servidor não informado, autenticação
+  recusada) e por isso _não_ gastaram tentativas: assim que a configuração for
+  corrigida, a próxima execução do cron as envia."; botões "Processar agora"
+  (`bi-play`) e "Reenfileirar falhas" (`bi-arrow-repeat`); as 60 últimas
+  (`ORDER BY id DESC`): "#", "Quando" (dd/mm hh:mm), "Para" (+ selo "teste"),
+  "Assunto" (60 caracteres), "Estado" ("enviada", "falhou", "retida" ou
+  "pendente", com "Nx" das tentativas), "Via" (`smtp`, ou "mail()" com o
+  título que explica), "Erro" (o código em selo e a mensagem em 160
+  caracteres); vazia, "A fila está vazia.". A estatística e as retidas seguem
+  o NC32 (com a correção PDN4).
+- **AD76** "Processar agora" (`C/admin.php:1684-1689`): POST com CSRF;
+  `MailQueue::process(200)` no próprio pedido; "Processado: N enviado(s), N
+  falha(s), N reagendado(s)."; volta à aba. Ver XA20.
+- **AD77** "Reenfileirar falhas" (`C/admin.php:1691-1696`): POST com CSRF;
+  `failed` → `pending`, `attempts = 0`, reserva limpa (NC32, já portado);
+  "N e-mail(s) reenfileirado(s).". Reenfileira também as canceladas pela
+  restauração (`RESTAURACAO`): o aviso da restauração alerta (AD112).
+- **AD78** Endereço antigo `m=admin&a=mailqueue` → aba Fila
+  (`C/admin.php:1677-1682`).
+
+### N. E-mail: diagnóstico
+
+- **AD79** Aba "Diagnóstico" (`C/admin_mail.php:563-625`): "Este servidor"
+  (AD80), "Fila e rotina automática" (AD81), "Verificações que saem para a
+  rede" com "Estas consultas podem demorar alguns segundos e por isso só rodam
+  quando você pede." e os botões "Verificar SPF, DKIM e DMARC" e "Testar
+  portas de saída" (resultado da última verificação com "Resultado de
+  dd/mm/aaaa hh:mm:ss", mostrado uma vez), e "Fora do alcance do sistema" com
+  os limites. Cada item com o selo "ok", "atenção", "problema" ou "info".
+- **AD80** "Este servidor" (`N/MailDiagnostics.php:24-97`): versão do PHP;
+  OpenSSL; `stream_socket_client`; função `mail()`; tempo máximo de execução;
+  alinhamento do remetente com o servidor ("Endereço do remetente" não
+  configurado → problema; domínios diferentes → "Remetente e servidor em
+  domínios diferentes" com o texto; servidor por IP → "Servidor informado por
+  IP"; senão "Remetente alinhado ao servidor"), com o domínio base que
+  reconhece `com|org|net|gov|edu.br` (`:289-302`); "Remetente de exemplo"
+  (`@localhost` ou `exemplo.com`); "Autenticação sem criptografia"; "Chave do
+  aplicativo padrão"; "Sem OpenSSL para cifrar a senha". No app, os itens que
+  só existem no PHP saem e entram os do Node (XA21).
+- **AD81** "Fila e rotina automática" (`N/MailDiagnostics.php:105-138`):
+  "Fila" (aviso com pendentes), "Rotina automática (cron)" pela
+  `cron.last_run_at` (nunca → aviso; mais de 2 h → aviso; senão ok, com "há
+  N min/h/dia(s)"), "Mensagens paradas há mais de um dia" (pendentes com mais
+  de 24 h → problema). No app, a rotina é o registro da tarefa `fila-email`
+  (XA21).
+- **AD82** DNS (`N/MailDiagnostics.php:147-209`): domínio do remetente (sem
+  ele → "Configure o endereço \"De\" antes de verificar o DNS."); "Domínio
+  verificado"; SPF (ausente → aviso com o texto; mais de um → problema "Mais
+  de um SPF"; senão o registro); DMARC em `_dmarc.<domínio>` (ausente →
+  aviso); DKIM só com `mail.dkim_selector` (sem → info "Não verificável daqui:
+  ..."; com → encontrado em 120 caracteres + "…" ou aviso); MX (até 3,
+  "alvo (prioridade)", ou "Sem MX"). Só sob clique (POST com CSRF), resultado
+  guardado na sessão até a próxima tela.
+- **AD83** Portas (`N/MailDiagnostics.php:217-258`): só do servidor
+  configurado; sem servidor → "Informe o servidor SMTP para testar as
+  portas."; nome que não resolve → "Nome do servidor não resolvido"; para 25,
+  465, 587 e 2525, conexão TCP com 4 s: "Porta N aberta" (ms) ou "Porta N
+  bloqueada" (erro, ms); no fim o item "Como ler".
+
+### O. E-mail: recebimento
+
+- **AD84** Aba "Recebimento" (`C/admin_mail.php:1113-1310`): o texto de
+  abertura; sem a extensão `imap` do PHP, a nota (sai no app); o resultado do
+  último teste (uma vez): "Não foi possível ler a caixa" (código — mensagem e
+  a dica), "Caixa acessada com sucesso", "Ciclo completo: a mensagem enviada
+  chegou" ou "A caixa abriu, mas a mensagem ainda não apareceu" (com o
+  código procurado e "Repita o teste em instantes."), com o tempo em ms e "N
+  mensagem(ns) na caixa."; "Últimas mensagens da caixa" (De, Assunto, Data;
+  a encontrada destacada); "Conversa com o servidor" recolhível. Ver XA22.
+- **AD85** Formulário "Servidor de recebimento" (`C/admin_mail.php:1199-1275`):
+  "Protocolo" (IMAP/POP3, "IMAP mantém as mensagens no servidor; prefira-o."),
+  "Servidor", "Segurança" ("SSL/TLS direto", "STARTTLS", "Sem criptografia"),
+  "Porta" ("993/143 IMAP · 995/110 POP3"), "Tempo limite (s)" (3..60),
+  "Usuário", "Senha" (marcador conforme haja senha; "Guardada cifrada, como a
+  do SMTP. ..."), "Caixa (IMAP)" (marcador INBOX), "Verificar o certificado do
+  servidor"; botões "Salvar" e, com senha, "Esquecer a senha" (confirmação).
+- **AD86** Gravação (`C/admin_mail.php:1033-1056`, `N/MailInbox.php:73-126`):
+  "Esquecer a senha" apaga `mail.inbox.password` ("Senha da caixa
+  removida."); senão normaliza e grava `mail.inbox.<campo>`: `enabled` e
+  `verify_peer` "1"/"0" (o formulário não tem `enabled`: grava sempre "0",
+  PDA17), `protocol` `imap|pop3`, `security` `ssl|starttls|none` (senão
+  `ssl`), `port` vazio ou 1..65535, `timeout` 3..60 (padrão 12), `host` só
+  `[A-Za-z0-9.\-:\[\]]`, `mailbox` sem CR/LF até 100 (vazio → INBOX), o resto
+  sem CR/LF até 200; senha preenchida → cifrada; audita `mail.inbox.save`
+  (módulo `admin`); "Configuração de recebimento salva.". Porta vazia = padrão
+  do protocolo e da segurança (`:65-71`).
+- **AD87** Trava contra endereço interno (a do Meu espaço,
+  `modules/meu/lib.php:409-461`): o host tem de resolver **só** para
+  endereços públicos (recusa privado, loopback, link-local e reservado; um
+  único IP interno reprova; nome que não resolve reprova). A tela do admin no
+  PHP **não** tem a trava (plano §3.5, N4). No app, vale no SMTP e no IMAP,
+  ao gravar e a cada conexão, com a exceção declarada no servidor (XA17).
+- **AD88** Teste (`C/admin_mail.php:1063-1111`, `N/MailInbox.php:140-188`):
+  POST com CSRF; usa os valores salvos (o formulário só manda "ciclo" e
+  "para"); "Ciclo completo (enviar e procurar)" (marcado por padrão): envia a
+  "para" (padrão o usuário da caixa) o assunto "Teste de recebimento
+  PORTAL-<6 hex maiúsculos>" e o corpo fixo, sem transcrição; falha no envio →
+  resultado `ENVIO` com a dica "O envio falhou antes da procura; resolva na
+  aba \"Teste de entrega\"."; senão espera 3 s; abre a caixa: sem servidor →
+  `SEM_SERVIDOR` "Informe o servidor de recebimento (IMAP ou POP3)."; sem
+  usuário → `AUTENTICACAO` "Informe o usuário da caixa."; orçamento total de
+  3× o tempo limite; DNS antes ("Servidor não encontrado: <host>"); conexão
+  (`CONEXAO`/`TEMPO_ESGOTADO`); IMAP: saudação `* OK`, STARTTLS se pedido,
+  `LOGIN` (recusa → `AUTENTICACAO`), `SELECT` (recusa → `CAIXA`), `EXISTS`,
+  `FETCH` dos cabeçalhos De/Assunto/Data das até 10 últimas, `LOGOUT`; POP3:
+  `+OK`, STLS, `USER`/`PASS`, `STAT`, `TOP n 0` das 10 últimas, `QUIT`;
+  procura o código no assunto; transcrição de até 120 linhas sem a senha;
+  audita `mail.inbox.test` com `{"ok":..,"code":..,"ciclo":..}` (módulo
+  `admin`). O envio do ciclo **não** conta no limite de 12 por hora (PDA16).
+- **AD89** Dicas do recebimento (`N/MailInbox.php:463-477`): os nove textos de
+  `explain`, iguais.
+
+### P. E-mail: layout (casca)
+
+- **AD90** Aba "Layout" (`C/admin_mail.php:852-1026`): o texto de abertura;
+  cartão "Cabeçalho" ("Aplicar este layout aos e-mails" + "Desligado, cada
+  mensagem sai como o módulo a escreveu (comportamento antigo).", "Cor do
+  cabeçalho" + "Padrão: a cor da marca.", "Texto do cabeçalho" com o selo de
+  contraste, "Mostrar o logotipo", "Mostrar o nome da organização"); cartão
+  "Corpo" ("Fundo da página", "Fundo do cartão", "Cor do texto" e "Cor dos
+  links" com selo de contraste, "Largura (px)" 320..900 passo 10, "Cantos
+  (px)" 0..24, "Fonte" com as oito pilhas e "Só fontes que existem nos
+  clientes de e-mail — fonte da web não carrega no Outlook."); cartão
+  "Rodapé" ("Assinatura" até 120 + "Vazio usa o nome da organização.",
+  "Aviso" até 500, "Texto adicional (HTML simples)" até 500); botões "Salvar
+  layout", "Restaurar padrão" (confirmação) e "Enviar um teste"; a
+  pré-visualização ao lado (AD92).
+- **AD91** Gravação (`C/admin_mail.php:771-816`): "Restaurar padrão" apaga
+  `mail.layout.*` (audita `mail.layout.reset`, "Layout dos e-mails
+  restaurado ao padrão."); senão normaliza (NC28, já portado) e grava; audita
+  `mail.layout.save` (módulo `admin`); confere o contraste de "Texto do
+  cabeçalho" × cabeçalho, "Texto do corpo" × cartão e "Links" × cartão
+  (`Tokens::contrastReport`); tudo ok → "Layout dos e-mails salvo. Vale para
+  os próximos envios, inclusive os que já estão na fila."; senão "Layout
+  salvo, mas com baixo contraste em: <rótulo> (<texto>), .... A WCAG pede
+  4,5:1 para texto normal — quem abrir o e-mail pode não conseguir ler.".
+- **AD92** Pré-visualização (`C/admin_mail.php:819-850`): GET (valores salvos)
+  ou POST com CSRF (valores do formulário, normalizados como na gravação);
+  `MailTemplate::wrap` do assunto "Exemplo de mensagem do portal", do corpo de
+  exemplo, da prévia "Assim aparece a prévia na caixa de entrada." e do botão
+  "Abrir o portal"; `Content-Security-Policy: sandbox allow-same-origin`.
+  Ver XA23.
+
+### Q. Atualizações de banco
+
+- **AD93** Tela "Atualizações de banco de dados" (`C/admin.php:1443-1494`):
+  título com `bi-database-up`; botão "Checkup do sistema"
+  (`bi-heart-pulse`); com pendentes, "Aplicar pendentes (N)" (confirmação
+  "Aplicar N atualização(ões) pendente(s) no banco de dados agora?"); o texto
+  sobre `sql/migrations/`, a idempotência, o backup antes e a alternativa
+  `php scripts/migrate.php`; os resultados da última aplicação (uma vez, da
+  sessão): "<arquivo>: aplicada|FALHOU (N comandos, N já existiam)" e cada
+  erro em fonte monoespaçada; a tabela "Arquivo", "Status" ("aplicada" verde
+  ou "pendente" amarelo), "Aplicada em" (dd/mm/aaaa hh:mm ou "—"); sem
+  arquivos, "Nenhum arquivo de migração.". Ver XA24.
+- **AD94** Arquivos (`N/Migrations.php:46-85`): `sql/migrations/*.sql` em
+  ordem natural (`natsort`); pasta ausente ≠ pasta vazia (`temSql`): o
+  checkup recusa afirmar qualquer coisa sem a pasta.
+- **AD95** `schema_migrations` (`N/Migrations.php:56-65,88-93`): `filename`
+  (chave), `applied_at` (padrão agora), `notes`; criada se não existe. No app,
+  só o comando cria (XA24).
+- **AD96** Aplicar um arquivo (`N/Migrations.php:134-175`): divide em
+  comandos (AD97); executa um a um; erro com código tolerado (1050, 1060,
+  1061, 1062, 1068, 1091, 1826, 1022, e 1005 com "121" na mensagem) → conta
+  como pulado ("<90 primeiros caracteres do comando, espaços juntados> …
+  (<código>)"); outro erro → para, registra "<trecho> … → <mensagem>" e
+  **não** marca o arquivo; tudo certo → `INSERT INTO schema_migrations
+(filename, notes) VALUES (?, '<N> statements; <N> pulados') ON DUPLICATE KEY
+UPDATE applied_at = NOW(), notes = VALUES(notes)`. Aplicar todas
+  (`:178-189`) para no primeiro arquivo com falha.
+- **AD97** `split` (`N/Migrations.php:210-279`): respeita aspas simples, duplas
+  e crases (com `\` escapando dentro de aspas, não de crases); tira
+  comentários `--` (sem exigir espaço depois), `#` e `/* */` (inclusive os
+  `/*! */` condicionais); separa em `;`; apara e descarta vazios. O split do
+  Node tem de ser igual, conferido por diferencial (AD-teste em §7.1).
+- **AD98** Gravação da aplicação pela tela (`C/admin.php:1665-1673`): POST com
+  CSRF; audita `migrations.apply` (entidade `schema_migrations`, sem id,
+  módulo `admin`, detalhes `{"files":[...],"failed":N}`); "Uma atualização
+  falhou — veja os detalhes abaixo." ou "N atualização(ões) aplicada(s).".
+- **AD99** Marcar todas como aplicadas (`N/Migrations.php:192-203`,
+  `scripts/migrate.php --mark-all`): `INSERT ... ON DUPLICATE KEY UPDATE
+applied_at = applied_at` com a nota "instalação"; usado pelo instalador e
+  pelo `banco-local.php` ("instalação local").
+- **AD100** Aviso no topo (`N/Layout.php:110`, `core/views/layout.php:215-224`):
+  só para o admin global, com pendentes (resultado guardado 5 min na sessão,
+  `N/Migrations.php:106-123`; erro conta como "sem pendentes"): "**Atualizações
+  de banco pendentes.** Há alterações de estrutura desta versão do sistema que
+  ainda não foram aplicadas — algumas funções podem falhar até que sejam
+  executadas." e o botão "Aplicar agora" (leva à tela).
+- **AD101** Linha de comando (`scripts/migrate.php`): lista "[x]/[ ] arquivo
+  (data)"; `--status` só lista; `--mark-all`; sem pendentes "Nada pendente.";
+  aplica e imprime "== arquivo: OK|FALHOU (N statements, N pulados por já
+  existirem)", os pulados ("~") e os erros ("!"); sai com 1 se algum falhou.
+- **AD102** Instalador (`install.php`): cria o banco, aplica `sql/schema.sql` e
+  `sql/modules/*.sql`, marca as migrações, cria ou atualiza o admin
+  (`is_admin = 1`, `active = 1`, bcrypt 12) e grava o `config.php`
+  preservando `app.key` e `cron_secret` de uma instalação anterior e gravando
+  `app.base_url` com o endereço real. No app, vira etapa do `provisionar.sh`
+  (XA24), nunca rota.
+
+### R. Checkup
+
+- **AD103** Checkup do PHP (`C/admin.php:1571-1663`, `N/HealthCheck.php`):
+  título "Checkup de saúde do sistema" (`bi-heart-pulse`); botões
+  "Atualizações de banco", "Testar exposição das pastas" e "Verificar de
+  novo"; o resumo ("N item(ns) precisam de atenção", "Nada impede o
+  funcionamento, mas há N recomendação(ões)" ou "Tudo certo", os selos "N ok",
+  "N atenção", "N problema", "N informação" e "verificado em dd/mm/aaaa
+  hh:mm"); "Todos os itens são apenas leitura: esta página não altera nada no
+  sistema. ..."; seis grupos (`:22-29`: "Banco de dados", "PHP e extensões",
+  "Pastas e arquivos", "Segurança", "Rotinas e e-mail", "Backup"), cada item
+  com nível, título, detalhe e "O que fazer:". No app, reescrito para o VPS
+  (XA25) com estes grupos e itens:
+
+  | Grupo             | Itens (nível conforme a regra)                                                                                                                                                                                                                                                             |
+  | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | Banco de dados    | servidor (versão, info); migrações pendentes (como `N/HealthCheck.php:91-109`, com a pasta `sql/migrations` da versão publicada); tabelas esperadas (o `schema-confere` das tabelas do Drizzle); motor InnoDB; utf8mb4; tamanho (info); `max_allowed_packet` ≥ 16M; fuso da conexão −03:00 |
+  | Node e serviços   | versão do Node e da publicação (`UNIFICAR_VERSAO`, info); Redis responde (erro se não); memória do processo (info); Chromium do PDF (o `/healthz/pdf`, sob clique)                                                                                                                         |
+  | Pastas e arquivos | cada pasta de `ReadWritePaths` existe e é gravável pelo Node (`uploads/layouts`, `uploads/documentos` e as que os módulos acrescentarem); espaço livre no disco da raiz de uploads (aviso < 10%, erro < 5%)                                                                                |
+  | Segurança         | `APP_URL` em https; `APP_KEY` igual à do PHP (só se houve senha cifrada: "senha ilegível" na configuração de e-mail = erro); `SESSION_SECRET` longo; administradores ativos (0 = erro, > 5 = aviso, como `:734-744`); resultado do último `smoke-test --raiz` (exposição), quando houver   |
+  | Rotinas e e-mail  | executor (`cron.executor`); cada tarefa registrada com a última execução, a situação e a idade (mais de 2× a agenda = aviso, recusada/falha = erro); envio de e-mail ligado; fila (pendentes, falhas, paradas há mais de um dia, como `:786-803`); notificações não lidas (info)           |
+  | Backup            | último backup (comprovante, DA1): idade (≤ 26 h ok, ≤ 50 h aviso, mais = erro), tamanho, última conferência (`restic check`) e último ensaio de restauração                                                                                                                                |
+
+- **AD104** O checkup nunca altera nada nem mostra mensagem de erro crua do
+  banco (só a classe e o código); cada item com "O que fazer" quando não está
+  ok.
+
+### S. Backup e restauração (decisão N7)
+
+- **AD105** No PHP: tela "Backup" com abas (lista dos pacotes, agendamento,
+  como restaurar), gerar pacote pela tela, baixar, apagar, conferir por
+  digest e agendar (`C/admin_backup.php`); retenção diária/semanal/mensal na
+  limpeza (NC46); restauração só pela linha de comando
+  (`scripts/restore.php`, `N/BackupRestore.php`). **Não é portado** (DA1).
+- **AD106** Tela de status no app (`/admin/backup`, admin global): "Último
+  backup" (término dd/mm/aaaa hh:mm, idade, id curto do snapshot, tamanho do
+  dump e da cópia), "Conferência" (último `restic check`: data e resultado),
+  "Ensaio de restauração" (último: data, resultado e duração), o estado dos
+  timers como o comprovante os registrou e o texto de como restaurar (AD107,
+  AD108). Lê só os arquivos de estado que os scripts do `deploy/vps` gravam
+  (§3.4); sem eles, "Nenhum backup registrado neste servidor." com o que
+  fazer.
+- **AD107** Restauração pela linha de comando (`unificar-restaurar`, root): o
+  snapshot escolhido do restic (ou o último), um dump de segurança do banco
+  atual antes de tocar em qualquer coisa (recusa seguir se falhar), carga do
+  dump, restauração de `uploads/` e `storage/` (opcional, `--sem-arquivos`),
+  a **mesma higiene do PHP** (`N/BackupRestore.php:1156-1236`): fila pendente
+  cancelada (`status = 'failed'`, `error_code = 'RESTAURACAO'`, `last_error`
+  "Cancelada pela restauração do backup <id> em <data>: a fila voltou do
+  pacote e reenviaria e-mails já entregues.", reserva limpa) ou apagada ou
+  mantida (`--fila-email=cancelar|apagar|manter`, padrão cancelar), `DELETE
+FROM password_resets`, `DELETE FROM login_attempts`, época de sessão
+  avançada (`security.session_epoch` = `max(agora, atual + 1)`), e mais a
+  limpeza do Redis (todas as chaves de sessão, `user:*:sessions`, `pre2fa:*`,
+  `totp:ultimo:*`, as configurações de 2FA em andamento e os bilhetes do
+  canal de denúncias, sob o `REDIS_PREFIX`); para e religa o Node e as
+  tarefas em volta; confirmação digitada; saída só com contagens e ids.
+- **AD108** Pacotes antigos do PHP (`.tar.gz` do `Core\Backup`): restaurados
+  só com o código PHP (`php scripts/restore.php --inspect` e
+  `--restore=ID`), numa máquina com o PHP CLI e o repositório; primeiro em
+  outro banco (modo de teste, que neutraliza senhas e 2FA); em produção, com
+  o Node e as tarefas parados, e depois a limpeza do Redis do AD107. O
+  `security.session_epoch` avançado pelo PHP derruba as sessões do Node (já
+  respeitado, `nucleo/sessao.ts`).
+- **AD109** A época de restauração (`N/Session.php:47-69`): sessão nascida
+  antes da época morre com "O sistema foi restaurado de um backup; entre de
+  novo." — já portado.
+- **AD110** A limpeza diária do núcleo continua exigindo o comprovante do
+  backup do dia (NC48, §4.2 do núcleo); o comprovante passa a ser o do backup
+  oficial (o mesmo `backup.sh`), sem mudar a regra.
+- **AD111** Retenção: a do restic (7 diários, 4 semanais, 12 mensais,
+  `deploy/vps/backup.sh`); a nota de retenção da tela de Configurações sai.
+- **AD112** Depois de uma restauração, "Reenfileirar falhas" devolveria à
+  fila as canceladas pela restauração (`RESTAURACAO`): a tela da fila mostra
+  o aviso quando houver canceladas por restauração (contagem por código).
+
+### T. Contas de administrador sem o PHP (decisão §10 item 7)
+
+- **AD113** No app em produção, a visão `unificar_webapp_contas` continua sem
+  administradores (filtro `is_admin = 0` e `WITH CASCADED CHECK OPTION`
+  intocados; DA2): toda gravação de credencial, 2FA, dados, ativação ou papel
+  numa conta de administrador é recusada pelo app com a mensagem que manda ao
+  comando do servidor (AD114), e o banco garante.
+- **AD114** Comando `unificar-contas` (root no servidor, com uma conta do
+  MariaDB fora do alcance do Node): `listar-admins`, `senha <usuario>` (lê a
+  senha do terminal duas vezes, nunca de argumento; regra de 8 bytes; grava
+  `password_changed_at` e derruba as sessões no Redis), `2fa-desligar
+<usuario>`, `2fa-ligar <usuario>` (mostra a chave e a URI `otpauth`, confere
+  um código), `promover <usuario>`, `rebaixar <usuario>` (recusa o último
+  administrador ativo), `ativar` e `desativar <usuario>` (recusa o último),
+  `dados <usuario> --nome --telefone --email --usuario` (mesmas validações da
+  tela). Cada ação audita com `user_id` nulo, IP vazio, módulo `admin` e
+  `"origem":"linha_de_comando"` nos detalhes (só nomes de campo); a saída só
+  traz ids e contagens.
+- **AD115** Promoção e rebaixamento pela tela: em produção, a chave
+  "Administrador global" aparece desabilitada com o aviso; nos testes e no
+  desenvolvimento (sem a visão), a tela grava como o PHP.
+- **AD116** A tela de usuários **lista** os administradores (leitura direta de
+  `users`) e a ficha de permissões deles é editável (concessões em
+  `permission_grants` não passam pela visão), como no PHP (AD36).
+- **AD117** Encaixe para a opção que o dono escolher: a gravação de conta passa
+  por um único `GravadorDeContas` com três implementações (pela visão, direto
+  e privilegiado); a opção (a) do plano (visão com administradores e a troca
+  na rota exigindo a senha atual e o 2FA de quem age) é trocar o gravador da
+  API e ligar a rota já especificada como `PUT
+/admin/usuarios/:id/credenciais-de-admin` (§3.1, desligada por padrão).
+
+### U. Acessos padrão das contas do Moodle (decisão §10 item 8)
+
+- **AD118** No PHP (`N/Auth.php:284-287`, `N/Access.php:42-55`): a conta criada
+  pelo login do Moodle recebe, para cada `módulo => nível` de
+  `moodle.default_access`, uma linha em `user_module_access` (RBAC antigo, que
+  nenhuma tela lê mais); o efeito em micropermissões só aparece quando o
+  `scripts/migrate_role_grants.php` converte o nível no preset do manifesto
+  (`Perms::setUserGrants` com o preset expandido, só para quem não tem
+  concessão no módulo). No app (DA3): na criação da conta pelo Moodle, para
+  cada `slug:preset` de `MOODLE_DEFAULT_ACCESS`, grava as concessões
+  individuais do preset expandido (`expandir`, só chaves do catálogo) como o
+  `setUserGrants` grava, numa transação com a criação da conta, com
+  `granted_by` nulo; preset ou módulo desconhecido é recusado na partida da
+  API (configuração inválida). Nenhuma notificação, nenhum e-mail.
+
+### V. Catálogo de permissões no TypeScript (§6 item 20)
+
+- **AD119** Hoje o catálogo (recursos, ações, rótulos, presets, `'todos'`) nasce
+  no `module.php` e é gerado para o TypeScript (`gerar-permkeys.mjs`,
+  `catalogo.gerado.ts`, `verificar:permkeys`); as abas dos painéis (`admin`)
+  não são exportadas. No fim desta etapa, a fonte passa a ser o TypeScript:
+  `catalogo.gerado.ts` vira `catalogo.ts` escrito à mão (mesmo conteúdo, sem o
+  aviso de gerado), mais as abas dos painéis de cada módulo; o gerador vira o
+  **conferidor** (`pnpm conferir:catalogo`: o TypeScript tem de ser igual ao
+  que os `module.php` exportam, enquanto o PHP existir) e, na etapa 11, o
+  conferidor é congelado num gabarito (plano §7.4). Ver XA28 e §12 (ordem
+  com as outras frentes).
+
+### W. Endereços antigos
+
+- **AD120** Padrões do núcleo que esta etapa acrescenta ao tradutor
+  (`nucleo/tradutor.ts`), todos relativos ao próprio domínio (NC64):
+
+  | `index.php?...`                                                                                                                                                                                                                                                                                                                                                                             | Destino                                                                                  |
+  | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+  | `m=auth&a=login`, `m=auth&a=two_factor`                                                                                                                                                                                                                                                                                                                                                     | `{BASE}/entrar`                                                                          |
+  | `m=auth&a=forgot`                                                                                                                                                                                                                                                                                                                                                                           | `{BASE}/esqueci-senha`                                                                   |
+  | `m=auth&a=reset&token=T` (T só hexadecimal, 64)                                                                                                                                                                                                                                                                                                                                             | `{BASE}/redefinir-senha#token=T` (o token só no fragmento, XA2)                          |
+  | `m=auth&a=profile`                                                                                                                                                                                                                                                                                                                                                                          | `{BASE}/perfil`                                                                          |
+  | `m=auth&a=security[&force=1]`                                                                                                                                                                                                                                                                                                                                                               | `{BASE}/perfil/seguranca`                                                                |
+  | `m=auth&a=portal`, `m=auth` sem ação, `m=auth&a=logout` (sair é POST no app: não sai)                                                                                                                                                                                                                                                                                                       | `{BASE}/` (`exato` falso no logout)                                                      |
+  | `m=admin` sem ação ou `a=index`                                                                                                                                                                                                                                                                                                                                                             | `{BASE}/admin`                                                                           |
+  | `m=admin&a=users[&q=Q]`                                                                                                                                                                                                                                                                                                                                                                     | `{BASE}/admin/usuarios[?busca=Q]`                                                        |
+  | `m=admin&a=user_form` / `&id=N`                                                                                                                                                                                                                                                                                                                                                             | `{BASE}/admin/usuarios/novo` / `{BASE}/admin/usuarios/N`                                 |
+  | `m=admin&a=user_perms&id=N`                                                                                                                                                                                                                                                                                                                                                                 | `{BASE}/admin/usuarios/N/permissoes`                                                     |
+  | `m=admin&a=groups` / `group_form` / `group_form&id=N`                                                                                                                                                                                                                                                                                                                                       | `{BASE}/admin/grupos`, `/novo`, `/N`                                                     |
+  | `m=admin&a=modules`                                                                                                                                                                                                                                                                                                                                                                         | `{BASE}/admin/modulos`                                                                   |
+  | `m=admin&a=settings`                                                                                                                                                                                                                                                                                                                                                                        | `{BASE}/admin/configuracoes`                                                             |
+  | `m=admin&a=migrations`                                                                                                                                                                                                                                                                                                                                                                      | `{BASE}/admin/atualizacoes`                                                              |
+  | `m=admin&a=health`                                                                                                                                                                                                                                                                                                                                                                          | `{BASE}/admin/checkup`                                                                   |
+  | `m=admin&a=backup[&tab=...]`                                                                                                                                                                                                                                                                                                                                                                | `{BASE}/admin/backup` (`exato` falso com aba)                                            |
+  | `m=admin&a=mail[&tab=config\|layout\|test\|inbox\|queue\|diag\|log][&id=N]`, `m=admin&a=mailqueue`                                                                                                                                                                                                                                                                                          | `{BASE}/admin/email[/layout\|/teste\|/recebimento\|/fila\|/diagnostico\|/historico[/N]]` |
+  | `m=admin&a=module&slug=S[&tab=T]`                                                                                                                                                                                                                                                                                                                                                           | o mapa do módulo S (`enderecosAntigos`), senão sem destino                               |
+  | as ações só de POST (`do_login`, `forgot_send`, `reset_save`, `profile_save`, `password_save`, `twofa_*`, `user_save`, `user_delete`, `user_perms_save`, `group_save`, `group_delete`, `cleanup_*`, `migrations_apply`, `mailqueue_process`, `mailqueue_retry`, `mail_*` de gravação, `backup_*` de gravação), `appearance*`, `theme_*`, `surfaces`, `assistente*`, `manifest`, `brand_css` | sem destino (etapa 4 e 8 acrescentam as suas)                                            |
+
+### X. Rotinas, notificações e cadência
+
+- **AD121** Esta etapa não tem rotina própria no PHP nem cria notificação
+  (nenhuma chamada a `Notifications::send` em `C/auth.php`, `C/admin.php`,
+  `C/admin_mail.php` e `N/Auth.php`; as de `C/auth.php:342-398` são o sino,
+  já portado). O que as telas mostram vem das rotinas do núcleo e do
+  servidor, com estas cadências: a fila de e-mail a cada 5 minutos
+  (`deploy/vps/systemd/unificar-tarefa@fila-email.timer`; no PHP, o
+  `cron.php` de hora em hora, `unificar-cron.timer` às :05, até 300 por
+  rodada); a limpeza todo dia às 04:20 (`unificar-tarefa@limpeza.timer`:
+  `password_resets` com 7 dias, `mail_tests` com 30, NC39); o backup todo dia
+  às 02:40 (`unificar-backup.timer`) e a conferência do restic aos domingos
+  às 04:20 (`unificar-restic-check.timer`); o ensaio de restauração é manual
+  (`restaurar-ensaio.sh`). Dentro das telas: o expurgo oportunista dos testes
+  de entrega (1 em 20, AD73) e o aviso de migração pendente guardado por 5
+  minutos (AD100). Nada disso muda nesta etapa; a tela de status do backup
+  (AD106) e o checkup (AD103) só leem o que elas deixam.
+
+---
+
+## 3. Superfície nova
+
+### 3.1 API — `{BASE_PATH}/api/...`
+
+**Contexto público** (sem sessão; checagem de origem; só JSON; limite por IP
+do contexto e os limites próprios de XA1):
+
+| Método | Caminho                 | Contrato                                       | PHP             |
+| ------ | ----------------------- | ---------------------------------------------- | --------------- |
+| POST   | `/auth/recuperar-senha` | `PedidoRecuperacao` → `RespostaRecuperacao`    | `a=forgot_send` |
+| POST   | `/auth/redefinir-senha` | `RedefinicaoSenha` → `OkResposta` \| `ErroApi` | `a=reset_save`  |
+
+**Contexto autenticado** (sessão → troca de senha → 401 → CSRF → permissão).
+As rotas da conta usam `QUALQUER_USUARIO`; as da Administração do núcleo,
+`ADMIN_GLOBAL` (403 com "Acesso restrito aos administradores da
+plataforma."). Nenhuma é de módulo. Contratos no namespace `Administracao`
+(§9).
+
+| Método | Caminho                                         | `config.perm`      | Contrato                                                    | PHP                                |
+| ------ | ----------------------------------------------- | ------------------ | ----------------------------------------------------------- | ---------------------------------- |
+| GET    | `/conta/perfil`                                 | `QUALQUER_USUARIO` | → `Perfil` (dados, meus acessos, grupos)                    | `a=profile`                        |
+| PUT    | `/conta/perfil`                                 | `QUALQUER_USUARIO` | `GravacaoPerfil` → `OkResposta`                             | `a=profile_save`                   |
+| GET    | `/conta/seguranca`                              | `QUALQUER_USUARIO` | → `EstadoSeguranca` (senha local, origem, estado do 2FA)    | `a=security`                       |
+| POST   | `/conta/2fa/configurar`                         | `QUALQUER_USUARIO` | → `ConfiguracaoDoisFatores` (chave e URI)                   | `a=twofa_setup`                    |
+| POST   | `/conta/2fa/ativar`                             | `QUALQUER_USUARIO` | `CodigoDoisFatores` → `OkResposta`                          | `a=twofa_activate`                 |
+| POST   | `/conta/2fa/desativar`                          | `QUALQUER_USUARIO` | `CodigoDoisFatores` → `OkResposta`                          | `a=twofa_disable`                  |
+| GET    | `/admin/visao-geral`                            | `ADMIN_GLOBAL`     | → `VisaoGeral` (os quatro números e a fila)                 | `a=index`                          |
+| GET    | `/admin/usuarios?busca=&ativos=&pagina=`        | `ADMIN_GLOBAL`     | `FiltroUsuarios` → `PaginaUsuarios`                         | `a=users`                          |
+| GET    | `/admin/usuarios/:id`                           | `ADMIN_GLOBAL`     | → `FormularioUsuario`                                       | `a=user_form&id`                   |
+| POST   | `/admin/usuarios`                               | `ADMIN_GLOBAL`     | `NovoUsuario` → `UsuarioGravado`                            | `a=user_save` (sem id)             |
+| PUT    | `/admin/usuarios/:id`                           | `ADMIN_GLOBAL`     | `EdicaoUsuario` → `UsuarioGravado`                          | `a=user_save` (com id)             |
+| POST   | `/admin/usuarios/:id/desativar`                 | `ADMIN_GLOBAL`     | → `OkResposta`                                              | `a=user_delete`                    |
+| GET    | `/admin/usuarios/:id/permissoes`                | `ADMIN_GLOBAL`     | → `FichaPermissoes`                                         | `a=user_perms`                     |
+| PUT    | `/admin/usuarios/:id/permissoes`                | `ADMIN_GLOBAL`     | `GravacaoFicha` → `ResultadoFicha`                          | `a=user_perms_save`                |
+| PUT    | `/admin/usuarios/:id/credenciais-de-admin`      | `ADMIN_GLOBAL`     | (encaixe da opção (a), AD117; **desligada** por padrão)     | —                                  |
+| GET    | `/admin/grupos`                                 | `ADMIN_GLOBAL`     | → `ListaGrupos`                                             | `a=groups`                         |
+| GET    | `/admin/grupos/:id`                             | `ADMIN_GLOBAL`     | → `FormularioGrupo`                                         | `a=group_form`                     |
+| POST   | `/admin/grupos`                                 | `ADMIN_GLOBAL`     | `GravacaoGrupo` → `ResultadoGrupo`                          | `a=group_save` (sem id)            |
+| PUT    | `/admin/grupos/:id`                             | `ADMIN_GLOBAL`     | `GravacaoGrupo` → `ResultadoGrupo`                          | `a=group_save` (com id)            |
+| DELETE | `/admin/grupos/:id`                             | `ADMIN_GLOBAL`     | → `OkResposta`                                              | `a=group_delete`                   |
+| GET    | `/admin/modulos`                                | `ADMIN_GLOBAL`     | → `ListaModulosAdmin`                                       | `a=modules` (GET)                  |
+| PUT    | `/admin/modulos`                                | `ADMIN_GLOBAL`     | `GravacaoModulos` → `OkResposta`                            | `a=modules` (POST)                 |
+| GET    | `/admin/configuracoes`                          | `ADMIN_GLOBAL`     | → `Configuracoes`                                           | `a=settings`                       |
+| PUT    | `/admin/configuracoes/geral`                    | `ADMIN_GLOBAL`     | `GravacaoGeral` → `OkResposta`                              | `a=settings` (POST)                |
+| PUT    | `/admin/configuracoes/limpeza`                  | `ADMIN_GLOBAL`     | `GravacaoLimpeza` → `OkResposta`                            | `a=cleanup_save`                   |
+| GET    | `/admin/limpeza/simulacao`                      | `ADMIN_GLOBAL`     | → `Nucleo.ResultadoLimpeza`                                 | `a=cleanup_run` (GET)              |
+| POST   | `/admin/limpeza/executar`                       | `ADMIN_GLOBAL`     | → `Nucleo.ResultadoLimpeza` (409 com a trava ou sem backup) | `a=cleanup_run` (POST)             |
+| GET    | `/admin/email/configuracao`                     | `ADMIN_GLOBAL`     | → `ConfiguracaoEmailTela`                                   | `a=mail&tab=config`                |
+| PUT    | `/admin/email/configuracao`                     | `ADMIN_GLOBAL`     | `GravacaoEmail` → `ResultadoGravacaoEmail`                  | `a=mail_save`                      |
+| POST   | `/admin/email/configuracao/devolver-ao-arquivo` | `ADMIN_GLOBAL`     | → `OkResposta`                                              | `a=mail_save&op=reset`             |
+| GET    | `/admin/email/teste`                            | `ADMIN_GLOBAL`     | → `EstadoTesteEntrega` (restantes, sugestão)                | `a=mail&tab=test`                  |
+| POST   | `/admin/email/teste`                            | `ADMIN_GLOBAL`     | `PedidoTesteEntrega` → `ResultadoTesteEntrega`              | `a=mail_test`                      |
+| GET    | `/admin/email/testes`                           | `ADMIN_GLOBAL`     | → `HistoricoTestes`                                         | `a=mail&tab=log`                   |
+| GET    | `/admin/email/testes/:id`                       | `ADMIN_GLOBAL`     | → `DetalheTeste`                                            | `a=mail&tab=log&id`                |
+| GET    | `/admin/email/fila`                             | `ADMIN_GLOBAL`     | → `TelaFila`                                                | `a=mail&tab=queue`                 |
+| POST   | `/admin/email/fila/processar`                   | `ADMIN_GLOBAL`     | → `Nucleo.ResultadoProcessamento` (409 com a trava)         | `a=mailqueue_process`              |
+| POST   | `/admin/email/fila/reenfileirar`                | `ADMIN_GLOBAL`     | → `{ reenfileiradas }`                                      | `a=mailqueue_retry`                |
+| GET    | `/admin/email/diagnostico`                      | `ADMIN_GLOBAL`     | → `Diagnostico` (servidor, fila e limites)                  | `a=mail&tab=diag`                  |
+| POST   | `/admin/email/diagnostico/:verificacao`         | `ADMIN_GLOBAL`     | `dns`\|`portas` → `ItensDiagnostico`                        | `a=mail_probe`                     |
+| GET    | `/admin/email/recebimento`                      | `ADMIN_GLOBAL`     | → `ConfiguracaoCaixaTela`                                   | `a=mail&tab=inbox`                 |
+| PUT    | `/admin/email/recebimento`                      | `ADMIN_GLOBAL`     | `GravacaoCaixa` → `OkResposta`                              | `a=mail_inbox_save`                |
+| POST   | `/admin/email/recebimento/esquecer-senha`       | `ADMIN_GLOBAL`     | → `OkResposta`                                              | `a=mail_inbox_save&esquecer_senha` |
+| POST   | `/admin/email/recebimento/teste`                | `ADMIN_GLOBAL`     | `PedidoTesteCaixa` → `ResultadoTesteCaixa`                  | `a=mail_inbox_test`                |
+| GET    | `/admin/email/layout`                           | `ADMIN_GLOBAL`     | → `LayoutEmailTela`                                         | `a=mail&tab=layout`                |
+| PUT    | `/admin/email/layout`                           | `ADMIN_GLOBAL`     | `GravacaoLayoutEmail` → `ResultadoLayoutEmail`              | `a=mail_layout_save`               |
+| POST   | `/admin/email/layout/restaurar`                 | `ADMIN_GLOBAL`     | → `OkResposta`                                              | `a=mail_layout_save&restaurar`     |
+| POST   | `/admin/email/layout/previa`                    | `ADMIN_GLOBAL`     | `GravacaoLayoutEmail` → `text/html` (XA23)                  | `a=mail_layout_preview`            |
+| GET    | `/admin/migracoes`                              | `ADMIN_GLOBAL`     | → `EstadoMigracoes`                                         | `a=migrations`                     |
+| GET    | `/admin/checkup`                                | `ADMIN_GLOBAL`     | → `Checkup`                                                 | `a=health`                         |
+| GET    | `/admin/backup`                                 | `ADMIN_GLOBAL`     | → `StatusBackup`                                            | `a=backup` (decisão N7)            |
+
+O `/auth/me` (já existe) ganha dois campos: `paineis` (os painéis de módulo
+que a pessoa alcança, com as abas, para o menu e os cartões; AD54, AD55) e
+`migracoesPendentes` (só para o admin global; AD100).
+
+Erros: `ErroApi` (400 `validacao` com a mensagem do PHP; 404 `nao_encontrado`
+para usuário, grupo ou teste inexistente; 403 `permissao`; 403 `administrador`
+para gravação em conta de administrador em produção, AD113; 409 `ocupado` com
+a trava ou `sem_backup` na limpeza; 429 `bloqueado` nos limites).
+
+### 3.2 Rotas da web — `{BASE_PATH}/...`
+
+| Rota                                        | Tela                                                                                         | Exige (pelo `/me`) |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------ |
+| `/esqueci-senha`                            | "Recuperar senha" (AD2), fora do shell                                                       | nada               |
+| `/redefinir-senha` (token no fragmento `#`) | "Redefinir senha" (AD5), fora do shell                                                       | nada               |
+| `/perfil`                                   | "Meu perfil" e "Meus acessos" (AD8–AD10)                                                     | sessão             |
+| `/perfil/seguranca`                         | "Senha e verificação em duas etapas" (AD11–AD20)                                             | sessão             |
+| `/admin` (já existe)                        | Visão geral, agora com os números e o alerta da fila (AD51–AD54)                             | Administração      |
+| `/admin/usuarios`, `/novo`, `/:id`          | lista paginada e formulário (AD28–AD35)                                                      | admin global       |
+| `/admin/usuarios/:id/permissoes`            | ficha (AD36–AD43)                                                                            | admin global       |
+| `/admin/grupos`, `/novo`, `/:id`            | grupos (AD44–AD47)                                                                           | admin global       |
+| `/admin/modulos`                            | módulos (AD48–AD50)                                                                          | admin global       |
+| `/admin/configuracoes`                      | configurações e limpeza (AD57–AD63)                                                          | admin global       |
+| `/admin/email` e as abas                    | `/layout`, `/teste`, `/recebimento`, `/fila`, `/diagnostico`, `/historico[/:id]` (AD65–AD92) | admin global       |
+| `/admin/atualizacoes`                       | atualizações de banco, só leitura (AD93; XA24)                                               | admin global       |
+| `/admin/checkup`                            | checkup (AD103, AD104)                                                                       | admin global       |
+| `/admin/backup`                             | status do backup (AD106)                                                                     | admin global       |
+| `/admin/<slug>/<aba>`                       | moldura dos painéis de módulo (AD55); Documentos já existe                                   | aba do painel      |
+
+O que a SPA precisa e o PHP tem de graça: o segredo do 2FA em configuração
+some se a pessoa recarregar a página ou abrir outra aba (fica no Redis
+amarrado à sessão, XA8, e a tela pede de novo); a ficha e o grupo gravam o
+diff do que **aquela** tela mostrou, então duas abas abertas não se apagam
+(XA12); cancelar a navegação no meio de uma gravação não deixa estado pela
+metade (transação, XA13); outra pessoa entrando no mesmo navegador limpa as
+consultas (já é feito no logout); o resultado de um teste de e-mail ou de
+recebimento é devolvido na resposta, não guardado na sessão (o PHP guardava
+para a tela seguinte).
+
+### 3.3 Serviços internos
+
+`apps/api/src/nucleo/` e `apps/api/src/admin/` (novo):
+
+- **`nucleo/recuperacao.ts`** — pedido (AD3, XA1–XA3) e redefinição (AD6, XA4);
+  limites no Redis (`recuperar:ip:<sha256 do IP>`, `recuperar:conta:<id>`);
+  e-mail pela fila (`enfileirar`, módulo nulo, `ref_type =
+'password_reset'`, `ref_id` = id do pedido).
+- **`nucleo/doisFatores.ts`** — segredo em configuração no Redis
+  (`2fa:configurando:<hash da sessão>`, 10 min), URI (AD17), ativar e
+  desativar com o limite `conf2fa:<id>` em `login_attempts` e o anti-replay
+  (`AntiReplayTotp`) — XA8.
+- **`nucleo/contas.ts`** (amplia o existente) — o `GravadorDeContas` (AD117):
+  `pelaVisao` (produção, sem administradores), `direto` (testes e
+  desenvolvimento) e `privilegiado` (só o comando, AD114).
+- **`admin/usuarios.ts`**, **`admin/fichaPermissoes.ts`** (o diff de AD39 e o
+  `setUserGrants` de AD40 numa transação; as regras puras em
+  `@unificar/shared`), **`admin/grupos.ts`**, **`admin/modulos.ts`**,
+  **`admin/configuracoes.ts`**, **`admin/visaoGeral.ts`**.
+- **`admin/email/`** — `configuracao.ts` (AD66–AD68), `testeEntrega.ts`
+  (AD69–AD74, limite atômico por `GET_LOCK('unificar:email-teste', 5)`),
+  `diagnostico.ts` (AD79–AD83, `node:dns` com tempo limite), `caixa.ts`
+  (AD84–AD89: o cliente IMAP/POP3 de diagnóstico, por `node:net`/`node:tls`),
+  `layout.ts` (AD90–AD92), `redeSegura.ts` (AD87, XA17: resolve, confere
+  cada IP e conecta no IP conferido).
+- **`admin/migracoes.ts`** — `dividirSql` (AD97), leitura dos arquivos e de
+  `schema_migrations`, aplicação (só usada pelo comando).
+- **`admin/checkup.ts`**, **`admin/backup.ts`** (lê os arquivos de estado,
+  §3.4).
+- **`nucleo/moodle.ts`** (amplia) — acessos padrão (AD118).
+
+### 3.4 Comandos
+
+O build da API passa a gerar, além de `dist/index.js` e `dist/tarefas.js`:
+
+```bash
+node dist/migracoes.js --status          # o que está aplicado e pendente (só leitura)
+node dist/migracoes.js --aplicar         # aplica as pendentes (precisa da conta de DDL)
+node dist/migracoes.js --marcar-todas    # instalação nova (provisionar.sh)
+node dist/contas.js <subcomando> ...     # contas de administrador (AD114)
+```
+
+- **`migracoes`**: lê `MIGRACOES_DIR` (a pasta `sql/migrations` da versão
+  publicada); conecta com a conta de DDL de `/etc/unificar/migracoes.env`
+  (root, 0600; nunca a do Node); pega `GET_LOCK('unificar:migracoes', 0)`
+  (ocupada → sai com 0 e o aviso); mesma saída do `scripts/migrate.php`
+  (AD101) e mesmas notas em `schema_migrations`; audita `migrations.apply`
+  como o PHP, com `user_id` nulo e IP vazio; códigos de saída 0, 1 (falhou),
+  2 (uso), 3 (recusada: sem a conta de DDL). Instalado como `unificar-migrar`
+  pelo `provisionar.sh`, que também o usa na instalação nova (o instalador
+  vira etapa do provisionamento, AD102).
+- **`contas`**: AD114; conecta com `/etc/unificar/contas.env` (root, 0600); a
+  conta do MariaDB só tem `SELECT` e `UPDATE` nas colunas de conta de
+  `users` e `INSERT` em `audit_log`; o Redis do `webapp.env` só para derrubar
+  as sessões. Instalado como `unificar-contas`.
+- **`deploy/vps/restaurar.sh`** (`unificar-restaurar`, root; AD107): não é
+  do Node; usa o `restic` e o `mariadb` do servidor, e a higiene é um SQL
+  fixo versionado (`deploy/vps/restaurar-higiene.sql`).
+- **Estado do backup** (DA1): o `backup.sh`, o `--conferir` e o
+  `restaurar-ensaio.sh` passam a gravar, ao lado do comprovante, o arquivo
+  `estado.json` (0644, só números, datas e ids):
+  `{"backup":{"fim","snapshot","bytesBanco","arquivos","bytesAdicionados"},"conferencia":{"fim","ok"},"ensaio":{"fim","ok","segundos"}}`.
+  O comprovante (`ultimo.json`, contrato da limpeza) não muda.
+
+### 3.5 Configuração nova e o mapa do `config.php`
+
+| Variável (`webapp.env`)  | Padrão  | Para quê                                                                              |
+| ------------------------ | ------- | ------------------------------------------------------------------------------------- |
+| `RECUPERACAO_POR_IP`     | `10`    | pedidos de recuperação por IP em 15 min (XA1)                                         |
+| `RECUPERACAO_POR_CONTA`  | `3`     | e-mails de recuperação por conta por hora (XA1)                                       |
+| `MOODLE_DEFAULT_ACCESS`  | vazio   | `slug:preset[,slug:preset]` (DA3); o `moodle.default_access` do `config.php`          |
+| `MAIL_DKIM_SELECTOR`     | vazio   | o `mail.dkim_selector` (AD82)                                                         |
+| `EMAIL_REDES_PERMITIDAS` | vazio   | redes internas aceitas para SMTP e IMAP (CIDR, separadas por vírgula; XA17)           |
+| `MIGRACOES_DIR`          | (build) | a pasta `sql/migrations` da versão publicada                                          |
+| `BACKUP_ESTADO`          | vazio   | o `estado.json` do backup (AD106); vazio = "Nenhum backup registrado neste servidor." |
+| `SMOKE_ESTADO`           | vazio   | o resultado do último `smoke-test --raiz` (AD103)                                     |
+
+Mapa das chaves do `config.php` (N3):
+
+| `config.php`                                                                               | `webapp.env` / onde fica                                                                     |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `app.name`                                                                                 | `APP_NAME`                                                                                   |
+| `app.base_url`                                                                             | `APP_URL` (+ `BASE_PATH`)                                                                    |
+| `app.timezone`, `db.timezone`                                                              | fixos: −03:00 na conexão (`conexao.ts`) e `TZ` da unit                                       |
+| `app.debug`                                                                                | não existe (o Node nunca mostra o erro cru; `LOG_LEVEL`)                                     |
+| `app.key`                                                                                  | `APP_KEY` (o valor exato; NC29)                                                              |
+| `db.host`, `db.port`, `db.name`, `db.user`, `db.pass`, `db.charset`                        | `DB_HOST`, `DB_PORT`/`DB_SOCKET`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (charset fixo utf8mb4) |
+| `moodle.enabled`, `url`, `service`, `admin_token`, `extended_username_chars`, `link_label` | `MOODLE_*` (já existem)                                                                      |
+| `moodle.default_access`                                                                    | `MOODLE_DEFAULT_ACCESS` (novo)                                                               |
+| `mail.*` e `mail.lock`                                                                     | `MAIL_*` e `MAIL_LOCK` (já existem; DA5)                                                     |
+| `mail.fallback_mail`                                                                       | lido e ignorado (XN7)                                                                        |
+| `mail.dkim_selector`                                                                       | `MAIL_DKIM_SELECTOR` (novo)                                                                  |
+| `security.session_name`                                                                    | fixo (`__Host-unificar_sessao`)                                                              |
+| `security.session_lifetime`                                                                | `SESSION_IDLE_SECONDS` (+ `SESSION_MAX_SECONDS`, DA4)                                        |
+| `security.login_max_attempts`, `login_lockout_min`                                         | `LOGIN_MAX_ATTEMPTS`, `LOGIN_LOCKOUT_MIN` (`login_window_min` não é lido pelo PHP)           |
+| `security.login_max_attempts_ip`, `login_ip_exempt`                                        | `LOGIN_MAX_ATTEMPTS_IP`, `LOGIN_IP_EXEMPT`                                                   |
+| `security.trust_proxy`                                                                     | fixo: só o loopback (`trustProxy`)                                                           |
+| `paths.storage`                                                                            | `STORAGE_DIR`                                                                                |
+| `cron_secret`                                                                              | **sai** (plano §8.5)                                                                         |
+
+### 3.6 Onde mora o código
+
+- `packages/shared/src/administracao/` — contratos, mensagens e regras puras
+  (§9).
+- `packages/db/src/schema/nucleo.ts` — `schema_migrations` (nova) (§10).
+- `apps/api/src/nucleo/` (recuperação, 2FA, contas, Moodle) e
+  `apps/api/src/admin/` (o resto); rotas em `apps/api/src/rotas/conta.ts`
+  (amplia), `rotas/recuperacao.ts` (público) e `rotas/admin/*.ts`;
+  `apps/api/src/migracoes.ts` e `contas.ts` (entradas dos comandos).
+- `apps/web/src/paginas/` (`EsqueciSenha.tsx`, `RedefinirSenha.tsx`,
+  `Perfil.tsx`, `Seguranca.tsx`) e `apps/web/src/paginas/admin/`.
+- `deploy/vps/`: `restaurar.sh`, `restaurar-higiene.sql`, `estado.json` no
+  `backup.sh` e no `restaurar-ensaio.sh`, a conta de DDL e a das contas no
+  `provisionar.sh`, as visões e os privilégios (§3.7).
+
+### 3.7 Visões e privilégios planejados (para a etapa 11)
+
+Nenhum privilégio entra nesta etapa de especificação. Quando as rotas
+existirem (o levantamento definitivo é o único da etapa 11, pelo e2e
+inteiro):
+
+- **`unificar_webapp_contas`**: o **filtro** (`is_admin = 0`) e o `CHECK
+OPTION` não mudam (DA2); entram na lista de colunas `username`, `phone`,
+  `two_factor_secret` e `two_factor_enabled` (as que as telas de contas
+  comuns gravam e a visão ainda não tem). Alternativa equivalente, se o dono
+  preferir não tocar na visão: uma visão irmã só dessas colunas, com o mesmo
+  filtro.
+- **`users`** direto: `INSERT` ganha `force_password_change`,
+  `password_changed_at` e `phone` (a criação de conta comum; `is_admin` fica
+  fora da lista, então o Node não cria administrador).
+- **`unificar_webapp_configuracoes`**: entram as chaves que esta etapa grava
+  — `org_name`, `default_hospital_id`, `notifications.poll_active`,
+  `notifications.poll_idle`, `cleanup.enabled`, `cleanup.%_days`,
+  `mail.layout.%`, `mail.inbox.%` e, **só com `MAIL_LOCK=0`**, `mail.enabled`,
+  `mail.host`, `mail.port`, `mail.encryption`, `mail.user`, `mail.pass`,
+  `mail.from`, `mail.from_name`, `mail.reply_to`, `mail.ehlo`,
+  `mail.timeout`, `mail.fallback_mail` (o `provisionar.sh` escreve a visão
+  conforme o `MAIL_LOCK`; com a trava, um Node invadido não redireciona o
+  SMTP, ver §12). Nunca `security.%`, `cron.executor` nem `brand.%` (etapa 4).
+- `user_groups` `SELECT, INSERT, UPDATE, DELETE`; `user_group_members`
+  `SELECT, INSERT, DELETE`; `permission_grants` `SELECT, INSERT, DELETE`;
+  `modules` `SELECT, INSERT(slug,name,icon,label,custom_icon,sort_order,active,show_in_topbar),
+UPDATE(label,custom_icon,sort_order,active,show_in_topbar)`; `mail_tests`
+  `SELECT, INSERT, UPDATE, DELETE`; `password_resets` `SELECT(id,user_id,token_hash,expires_at,used_at,created_at),
+INSERT(user_id,token_hash,expires_at), UPDATE(used_at), DELETE`;
+  `schema_migrations` `SELECT`; `audit_log` como está.
+- Contas novas do MariaDB, fora do alcance do Node: a de DDL (comando
+  `migracoes`) e a das contas de administrador (comando `contas`), cada uma
+  com a senha só num arquivo do root.
+- A unit da API ganha saída de rede para o servidor SMTP (o mesmo
+  `webapp_smtp_rede` da tarefa `fila-email`) e para o servidor IMAP da tela
+  de recebimento: o teste de entrega, o "Processar agora", o diagnóstico de
+  portas e o teste de recebimento rodam no processo da API.
+
+---
+
+## 4. Decisões do dono aplicadas por padrão
+
+Cada uma é **padrão a confirmar pelo dono**, com o ponto que muda se a escolha
+for outra.
+
+| #   | Decisão (plano §10)                         | Padrão desta etapa                                                                                                                                                                                                                                                                                          | Para trocar                                                                                                                                                                |
+| --- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DA1 | Item 5: backup e restauração pela tela      | **Não** portar. O backup oficial é o dump do MariaDB + cópia externa (`deploy/vps/backup.sh`); o app tem a tela de status (AD106); a restauração é pela linha de comando com a época de sessão, a limpeza do Redis e a higiene do PHP (AD107); os pacotes antigos do PHP restauram com o código PHP (AD108) | Portar 1:1: as rotas e a tela de backup entram como módulo próprio do núcleo; a tela de status e o comando continuam como estão (são a base do porte 1:1 também)           |
+| DA2 | Item 7: senha de administrador sem o PHP    | A visão de contas **não** muda de filtro: o Node não grava conta de administrador; contas comuns ficam completas no app; para administradores, o comando `unificar-contas` no servidor (AD114), com uma conta do MariaDB que o Node não tem                                                                 | Opção (a): visão com administradores e a rota `credenciais-de-admin` exigindo senha atual e 2FA (AD117: trocar o gravador e ligar a rota); opção (b): verificador separado |
+| DA3 | Item 8: acessos padrão das contas do Moodle | O efeito de hoje expresso em micropermissões: `MOODLE_DEFAULT_ACCESS` (`slug:preset`) vira as concessões individuais do preset na criação da conta (o que o `migrate_role_grants.php` faria com o nível gravado)                                                                                            | Grupo padrão em vez de concessões individuais (uma linha em `user_group_members`): trocar a função `acessosPadraoDoMoodle`                                                 |
+| DA4 | Item 9: teto absoluto de sessão de 12 h     | Mantido (`SESSION_MAX_SECONDS=43200`)                                                                                                                                                                                                                                                                       | Mudar o valor no `webapp.env` (0 não é aceito; um número grande desliga na prática)                                                                                        |
+| DA5 | Item 13: configuração de e-mail             | O bloco do arquivo continua (agora no `webapp.env`, `MAIL_*`) e o `MAIL_LOCK` também, como o PHP; a tela grava por cima, salvo com a trava                                                                                                                                                                  | "Só a tela": as variáveis `MAIL_*` ficam vazias e `MAIL_LOCK=0` (nenhum código muda)                                                                                       |
+| DA6 | Item 16: cifra do segredo do 2FA            | Não cifrar agora: o segredo novo é gravado em claro, como o PHP lê (ADR 0002)                                                                                                                                                                                                                               | Depois do prazo de retorno, os dois passos do ADR 0002 (`nucleo/doisFatores.ts` e `totp.ts`)                                                                               |
+
+Decisões técnicas desta etapa (não são do dono, mas ficam registradas): o
+diff da ficha também nos grupos (XA12); a limpeza manual exige o backup do dia
+(XA16); "Processar agora" com teto de tempo (XA20); exceção de rede interna
+pelo `webapp.env` (XA17); a API com saída para o SMTP e o IMAP (§3.7); o
+catálogo no TypeScript no fim da etapa (AD119, §12).
+
+---
+
+## 5. Divergências deliberadas
+
+| #    | PHP                                                                                                                                           | App novo                                                                                                                                                                                                                                                                                      | Por quê                                                                                                                                | Teste que prova                                                     |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| XA1  | Pedido de recuperação sem limite; e-mail enviado **no pedido** (segundos com SMTP) só quando a conta existe (PDA1)                            | Resposta igual e imediata em todos os casos; a procura da conta, o token e o e-mail (pela fila) acontecem **depois** da resposta; limite por IP (10 em 15 min → 429 "Muitas tentativas. Aguarde alguns minutos e tente novamente.") e por conta (3 por hora, silencioso: a resposta não muda) | Segurança: o tempo de resposta dizia se o e-mail tem conta; sem limite, o botão disparava e-mails em massa a funcionários              | `integracao/recuperacao.test.ts` (corpo e status iguais; 429; fila) |
+| XA2  | Link `BASE_URL + index.php?m=auth&a=reset&token=…`, com `BASE_URL` do `Host` do pedido sem `app.base_url` (PDA2)                              | Link sempre de `APP_URL`, no **formato antigo** durante o prazo de retorno (o PHP de retorno o atende; plano §8.6); o tradutor leva a `/redefinir-senha#token=…` e o token nunca vai em query de rota do app nem ao log                                                                       | Segurança (envenenamento do Host) e retorno ao PHP                                                                                     | `diferencial/admin-recuperacao.test.ts`; `nucleo-tradutor` ampliado |
+| XA3  | Recuperação manda e-mail também para administrador e para os e-mails substitutos (`@sem-email.local`, `@moodle.local`)                        | Em produção, conta de administrador não recebe (o Node não grava a senha dela, DA2; a mesma resposta); e-mail substituto não entra na fila                                                                                                                                                    | Coerência com DA2; os substitutos não existem (a fila só falharia três vezes)                                                          | `integracao/recuperacao.test.ts`                                    |
+| XA4  | Redefinir não confere conta ativa, não audita e não invalida os outros pedidos da pessoa (PDA9)                                               | Confere `active = 1` (inativa → "Link inválido ou expirado."); invalida os outros pedidos pendentes da conta (`used_at = NOW()`); audita `password.reset` (entidade `users`, sem detalhes); derruba as sessões no Redis na hora                                                               | Segurança: um link antigo interceptado continuava valendo depois da troca                                                              | `integracao/recuperacao.test.ts`                                    |
+| XA5  | Perfil sem limite de tamanho (500 no estrito, PDA11) e sem auditoria                                                                          | Nome 1..150 e telefone até 40 caracteres, com mensagens; audita `profile.update` com os nomes dos campos que mudaram (`{"campos":["name"]}`), nunca os valores                                                                                                                                | Teto explícito; o plano pede auditar a troca de nome (§3.5, N1)                                                                        | `integracao/conta.test.ts`                                          |
+| XA6  | "Meus acessos" lista módulos de `Modules::all()` e grupos sem ordem                                                                           | Os módulos do catálogo na ordem da tabela `modules` (os mesmos oito) e os grupos em ordem alfabética                                                                                                                                                                                          | Técnica: lista estável                                                                                                                 | `diferencial/admin-conta.test.ts`                                   |
+| XA7  | Conta só do Moodle não consegue definir senha local, apesar do texto da tela (PDA3)                                                           | A "senha atual" de uma conta só do Moodle é conferida **no Moodle** (`autenticarNoMoodle`), com o mesmo limite `senha:<id>`; certa → grava a senha local                                                                                                                                      | Defeito puro: a tela promete; conferir no Moodle mantém a exigência de provar quem é                                                   | `integracao/conta.test.ts` (Moodle falso)                           |
+| XA8  | Códigos do 2FA na ativação e na desativação sem limite e reutilizáveis (PDA10); segredo em configuração na sessão do PHP                      | Limite `conf2fa:<id>` (5 em 15 min, em `login_attempts`, reservado antes de conferir); anti-replay do mesmo passo; o segredo em configuração no Redis amarrado à sessão (10 min), descartado no logout e na troca de sessão                                                                   | Segurança: com uma sessão aberta, adivinhar o código de desativação desligava o 2FA                                                    | `integracao/conta.test.ts`                                          |
+| XA9  | Usuários: `LIMIT 500` sem paginação; `LIKE` sem escapar `%` e `_` (PDA7)                                                                      | 50 por página (`pagina`, com o total), busca com `%`/`_` escapados; a ordem continua por nome (`ORDER BY name, id`)                                                                                                                                                                           | Teto explícito por pedido; busca literal                                                                                               | `diferencial/admin-usuarios.test.ts`                                |
+| XA10 | `user_save` sem validar e-mail nem a regra da senha no servidor, deixando desativar a própria conta (PDA4, PDA5)                              | E-mail validado (como `MailConfig::isEmail`), nome até 150, usuário até 100, e-mail até 190; senha com a regra de 8 bytes; a própria conta não pode ser desativada nem rebaixada pelo formulário ("Você não pode desativar a sua própria conta.")                                             | Defeitos puros; o rebaixamento de si mesmo trancava a Administração                                                                    | `diferencial/admin-usuarios.test.ts`                                |
+| XA11 | `user.update` sem dizer o que mudou (PDA12); senha redefinida derruba as sessões só na próxima requisição                                     | Detalhes `{"campos":[...],"senha_redefinida":true,"admin":{"de":0,"para":1},"grupos":{"entrou":[ids],"saiu":[ids]}}` (só nomes e ids); sessões derrubadas na hora (Redis)                                                                                                                     | Plano §3.5 N2 (dizer a promoção); LGPD (sem valores)                                                                                   | `diferencial/admin-usuarios.test.ts`                                |
+| XA12 | Salvar grupo regrava todas as concessões e todos os membros (PDA10b)                                                                          | O mesmo diff da ficha: `mostradas` por módulo e os membros mostrados; só o que mudou na tela é aplicado; audita `perms.group_save` com `{"name","concedidas","revogadas","membros":{"entrou","saiu"}}`                                                                                        | Plano §3.5 N2; duas abas não se apagam                                                                                                 | `diferencial/admin-grupos.test.ts`                                  |
+| XA13 | `setUserGrants`, `setGroupGrants`, a filiação e a exclusão de grupo sem transação                                                             | Cada gravação numa transação                                                                                                                                                                                                                                                                  | Técnica: estado pela metade num erro ou numa gravação simultânea                                                                       | `integracao/admin-permissoes.test.ts`                               |
+| XA14 | Abrir "Módulos" grava no banco (PDA8); salvar não audita                                                                                      | GET só lê (módulo do catálogo sem linha aparece com os padrões); a linha é criada ao salvar (`INSERT ... ON DUPLICATE KEY UPDATE`, com `name`/`icon` do catálogo); audita `modules.update` com os slugs alterados                                                                             | Plano §3.5 N2 (não gravar em GET)                                                                                                      | `diferencial/admin-modulos.test.ts`                                 |
+| XA15 | Configurações com HTTPS e HSTS; status do e-mail só do arquivo (PDA14); sem auditoria                                                         | Sem HTTPS e HSTS na tela (as chaves ficam intocadas para o PHP de retorno); status do e-mail pela configuração efetiva; audita `settings.save` com as chaves alteradas                                                                                                                        | Plano §3.5 N3 (quem manda no HTTPS é o Nginx); defeito                                                                                 | `diferencial/admin-configuracoes.test.ts`                           |
+| XA16 | "Limpar agora" sem a trava da rotina e sem conferir o backup do dia                                                                           | A mesma trava da tarefa `limpeza` (409 "já há uma execução de limpeza em andamento; esta não faz nada.") e o mesmo comprovante do backup do dia (sem ele, 409 com "Sem o backup do dia, a limpeza só simula."); a simulação continua livre                                                    | Perda de dado (XN12): o botão não pode ser o atalho da regra                                                                           | `integracao/admin-limpeza.test.ts`                                  |
+| XA17 | Tela do admin sem trava contra apontar SMTP ou IMAP para endereço interno                                                                     | A trava do Meu espaço (AD87) ao gravar e a cada conexão, conectando no IP conferido (sem segunda resolução); exceção só para as redes de `EMAIL_REDES_PERMITIDAS` (o relay interno do hospital); loopback, link-local (inclusive 169.254.169.254) e reservados nunca                          | Segurança (SSRF); o relay interno por IP é comum em hospital (`N/MailDiagnostics.php:57-60`), por isso a exceção declarada no servidor | `integracao/admin-email.test.ts`                                    |
+| XA18 | Auditoria do teste de entrega com o endereço de destino nos detalhes (PDA15)                                                                  | Auditoria só com o id do teste e o resultado (`{"resultado":"aceito"}`); o endereço fica em `mail_tests`, como no PHP                                                                                                                                                                         | LGPD: auditoria só com ids                                                                                                             | `integracao/admin-email.test.ts`                                    |
+| XA19 | Corpo do teste com o IP de quem pediu                                                                                                         | Sem o IP (fica "Solicitado por <nome>"); o IP fica em `mail_tests` e aparece mascarado no histórico (como a auditoria, XN10)                                                                                                                                                                  | LGPD: o IP não vai para uma caixa de e-mail                                                                                            | `diferencial/admin-email.test.ts` (o corpo comparado sem a linha)   |
+| XA20 | "Processar agora" processa 200 no pedido, sem trava (`max_execution_time` derruba no meio)                                                    | A trava da tarefa `fila-email` (409 com o texto do núcleo) e teto de 60 s: depois disso não pega mensagem nova e responde com as contagens; o resto fica para a próxima rodada                                                                                                                | Teto explícito; dois processadores ao mesmo tempo (plano §8.5)                                                                         | `integracao/admin-email.test.ts`                                    |
+| XA21 | Diagnóstico com itens do PHP (`mail()`, `stream_socket_client`, `max_execution_time`) e a rotina pela `cron.last_run_at`                      | Itens do Node (versão do Node, `APP_KEY` legível, saída de rede para o SMTP) e a rotina pelo registro da tarefa `fila-email`; DNS com tempo limite de 4 s por consulta                                                                                                                        | Impossibilidade técnica (não há PHP); o DNS do PHP não tinha tempo limite                                                              | `integracao/admin-email.test.ts`                                    |
+| XA22 | Recebimento lista De/Assunto/Data das 10 últimas mensagens da caixa e guarda na sessão (PDA16b); o ciclo fura o limite de 12 por hora (PDA16) | Mostra só o total, se o código foi encontrado e a data da mensagem encontrada; a transcrição sem as linhas de cabeçalho; o envio do ciclo conta no mesmo limite de 12 por hora (uma linha em `mail_tests` com o caminho `smtp`)                                                               | LGPD (endereços de terceiros); segurança (disparo)                                                                                     | `integracao/admin-caixa.test.ts` (com `scripts/imap_falso.py`)      |
+| XA23 | Pré-visualização da casca com `sandbox allow-same-origin`                                                                                     | `Content-Security-Policy: default-src 'none'; img-src data: <APP_URL>; style-src 'unsafe-inline'; sandbox` (sem `allow-same-origin`)                                                                                                                                                          | Segurança: o HTML da prévia não lê a origem do app                                                                                     | `integracao/admin-email.test.ts`                                    |
+| XA24 | "Aplicar pendentes" pela tela (DDL na requisição web); instalador `install.php` pela web                                                      | A tela de atualizações é só leitura, com o comando a rodar (`sudo unificar-migrar --aplicar`); a aplicação é do comando, com a conta de DDL e a trava; o instalador é etapa do `provisionar.sh`                                                                                               | Segurança: o usuário do banco do Node não tem DDL (privilégio mínimo; plano §6 item 16)                                                | `integracao/admin-migracoes.test.ts`                                |
+| XA25 | Checkup do PHP (PHP, `.htaccess`, cron, pacotes de backup)                                                                                    | Checkup do Node para o VPS (AD103)                                                                                                                                                                                                                                                            | Impossibilidade técnica                                                                                                                | `integracao/admin-checkup.test.ts`                                  |
+| XA26 | Backup e restauração pela tela                                                                                                                | Tela de status e comando de restauração (DA1)                                                                                                                                                                                                                                                 | Decisão do dono (padrão a confirmar)                                                                                                   | `implantacao.test.ts`; ensaio local                                 |
+| XA27 | Conta de administrador editada pela tela                                                                                                      | Pelo comando do servidor (DA2)                                                                                                                                                                                                                                                                | Decisão do dono (padrão a confirmar)                                                                                                   | `integracao/usuario-do-banco.test.ts`                               |
+| XA28 | Catálogo de permissões no `module.php`                                                                                                        | No TypeScript, conferido contra o `module.php` enquanto o PHP existir (AD119)                                                                                                                                                                                                                 | Plano §6 item 20                                                                                                                       | `conferir:catalogo`                                                 |
+| XA29 | `moodle.default_access` grava `user_module_access` (que nenhuma tela lê)                                                                      | Concessões do preset em `permission_grants` (DA3)                                                                                                                                                                                                                                             | Decisão do dono (padrão a confirmar)                                                                                                   | `diferencial/admin-moodle.test.ts`                                  |
+
+Ficam **iguais** de propósito: a mensagem única da recuperação (AD3); a
+validade de 30 min e o sha256 do token; a regra de 8 bytes (`strlen`); a
+recuperação só para conta com senha local; o diff da ficha e o
+`setUserGrants` (AD39, AD40); a duplicidade cruzada de usuário e e-mail; os
+códigos tolerados e o `split` das migrações; o limite de 12 testes por hora
+somando todos os admins; o expurgo de 90 dias do histórico de testes; a
+gravação de `mail.inbox.enabled` como "0" (PDA17, sem efeito).
+
+---
+
+## 6. Defeitos do PHP achados
+
+Reproduzidos no PHP 8.3 (`/usr/bin/php`) sobre o banco `unificar_adm3_espec`
+(`scripts/banco-local.php`), com o config de teste do webapp, ou por leitura
+do código quando indicado. Nenhum foi corrigido no PHP.
+
+| #      | Defeito                                                                                                                                                                                                                                                                                                                                   | Reprodução                                                                                                                                                                                                                                                                                            | No porte                |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| PDA1   | **Recuperação de senha diz quem tem conta e não tem limite** (`C/auth.php:283-301`): o e-mail é enviado de forma síncrona (`Mailer::send`) só para conta existente, ativa e com senha local; com o SMTP ligado, a resposta demora segundos nesse caso e milissegundos no outro. Nenhum limite por IP nem por conta                        | leitura do código: o `Mailer::send` (conversa SMTP com orçamento de até 3× o tempo limite, NC22) só roda dentro do `if ($user && ...)`; nada conta pedidos. Com o envio ligado, o tempo de resposta separa e-mails com conta dos sem conta, e um laço de pedidos manda e-mails sem fim à mesma pessoa | XA1                     |
+| PDA2   | **Link de redefinição a partir do `Host` do pedido** sem `app.base_url` (`core/bootstrap.php` `BASE_URL`, `core_url`): o token vai para o domínio de quem pediu. O checkup do PHP já acusa (`N/HealthCheck.php:681-692`), o instalador novo grava `app.base_url` e, no VPS, o `server` padrão do Nginx responde 444 a `Host` desconhecido | `php -S 127.0.0.1:8501` com um `index.php` de rascunho que carrega o `core/bootstrap.php` (config de teste, `base_url` nulo) e imprime `core_url('index.php?m=auth&a=reset&token=…')`; `curl -H 'Host: atacante.example.com'` → `http://atacante.example.com/index.php?m=auth&a=reset&token=aaaaaaaa` | XA2                     |
+| PDA3   | **Conta só do Moodle não consegue definir senha local** (`C/auth.php:199-209` × `:658-669`): a tela esconde "Senha atual" quando não há senha local e diz que definir uma é opcional, mas a gravação trata `password_hash` nulo como senha atual errada                                                                                   | leitura do código: fora da troca obrigatória, `$senhaAtualErrada = ... && (!$me['password_hash']                                                                                                                                                                                                      |                         | ...)`é verdadeiro com hash nulo → sempre "Senha atual incorreta."; o mesmo vale hoje no`POST /auth/senha` do app | XA7 |
+| PDA4   | **Senha e e-mail sem validação no servidor no cadastro de usuários** (`C/admin.php:598,665-735`): o mínimo de 8 caracteres e o `type="email"` existem só no HTML                                                                                                                                                                          | leitura do código: um POST com `password=1` e `email=nao-e-email` grava a conta                                                                                                                                                                                                                       | XA10                    |
+| PDA5   | **O admin pode desativar ou rebaixar a própria conta pelo formulário** (`C/admin.php:708-712`): o `user_delete` protege a própria conta (`:754`), o `user_save` não; o último administrador fica sem acesso                                                                                                                               | leitura do código: editar a própria conta com "Ativo" desmarcado grava `active = 0`; a sessão cai na requisição seguinte                                                                                                                                                                              | XA10                    |
+| PDA6   | **Gravar usuário com id inexistente** audita `user.update` e derruba o pedido na filiação (`C/admin.php:708-744`): o `UPDATE` não acha linha, a auditoria é gravada e o `INSERT` em `user_group_members` falha na chave estrangeira (500)                                                                                                 | leitura do código                                                                                                                                                                                                                                                                                     | 404 antes de gravar     |
+| PDA7   | **Busca de usuários com `%` e `_` como curinga** (`C/admin.php:481-484`)                                                                                                                                                                                                                                                                  | leitura do código: buscar "_" lista todos                                                                                                                                                                                                                                                             | XA9                     |
+| PDA8   | **Abrir Administração > Módulos grava no banco** (`C/admin.php:1100-1107`) — o plano já registrava (§3.5, N2)                                                                                                                                                                                                                             | leitura do código                                                                                                                                                                                                                                                                                     | XA14                    |
+| PDA9   | **Redefinição deixa os outros links válidos e aceita conta desativada** (`C/auth.php:313-331`)                                                                                                                                                                                                                                            | leitura do código: dois pedidos seguidos geram dois tokens; usar um marca só ele; o outro continua valendo por 30 min, mesmo depois da troca                                                                                                                                                          | XA4                     |
+| PDA10  | **Ativar e desativar o 2FA sem limite de palpites** (`C/auth.php:247-276`): com uma sessão aberta, códigos em sequência desativam o 2FA; o código também pode ser reusado na janela                                                                                                                                                       | leitura do código: nenhum `RateLimit` nas duas ações                                                                                                                                                                                                                                                  | XA8                     |
+| PDA10b | **Salvar grupo regrava tudo** (`C/admin.php:1043-1054`) — o plano já registrava                                                                                                                                                                                                                                                           | leitura do código: uma concessão dada ao grupo por outra aba depois de abrir o formulário some ao salvar                                                                                                                                                                                              | XA12                    |
+| PDA11  | **Perfil sem limite de tamanho** (`C/auth.php:162-170`): nome acima de 150 ou telefone acima de 40 caracteres derrubam o pedido (`sql_mode` estrito)                                                                                                                                                                                      | leitura do código e do esquema (`users.name VARCHAR(150)`, `phone VARCHAR(40)`)                                                                                                                                                                                                                       | XA5                     |
+| PDA12  | **`user.update` não diz o que mudou** (`C/admin.php:722`) — o plano já registrava                                                                                                                                                                                                                                                         | leitura do código                                                                                                                                                                                                                                                                                     | XA11                    |
+| PDA14  | **Configurações mostra o e-mail "Desabilitado" com o envio ligado pela tela** (`C/admin.php:1363-1371`): lê `core_config('mail.enabled')` (só o arquivo) em vez do `MailConfig`                                                                                                                                                           | leitura do código: com `mail.enabled = '1'` em `settings` e o arquivo com `false`, o cartão diz "Desabilitado" e manda editar o `config.php`                                                                                                                                                          | XA15                    |
+| PDA15  | **Endereço de e-mail na auditoria do teste de entrega** (`C/admin_mail.php:141-142`): detalhes "Teste de e-mail para <endereço> — aceito\|falhou", guardados 365 dias                                                                                                                                                                     | leitura do código                                                                                                                                                                                                                                                                                     | XA18                    |
+| PDA16  | **O teste de recebimento fura o limite de 12 por hora** (`C/admin_mail.php:1079-1101`): o ciclo completo envia com `Mailer::sendDetailed` direto, para o endereço digitado, sem passar pelo `MailTester`                                                                                                                                  | leitura do código                                                                                                                                                                                                                                                                                     | XA22                    |
+| PDA16b | **O teste de recebimento mostra De e Assunto das mensagens da caixa** (`N/MailInbox.php:321-326`, `C/admin_mail.php:1169-1187`) e guarda na sessão do PHP                                                                                                                                                                                 | leitura do código                                                                                                                                                                                                                                                                                     | XA22                    |
+| PDA17  | **`mail.inbox.enabled` sem campo na tela** (`C/admin_mail.php:1044-1049`, `N/MailInbox.php:41-51`): a gravação sempre escreve "0"; ninguém lê a chave                                                                                                                                                                                     | leitura do código                                                                                                                                                                                                                                                                                     | igual (sem efeito)      |
+| PDA18  | **Duas aplicações de migração ao mesmo tempo** (`N/Migrations.php:178-189`): sem trava, dois cliques (ou tela e linha de comando) rodam o mesmo DDL                                                                                                                                                                                       | leitura do código                                                                                                                                                                                                                                                                                     | trava no comando (§3.4) |
+| PDA19  | **Limite de 12 testes por hora não é atômico** (`N/MailTester.php:56-64,190-198`): conta e grava em dois passos                                                                                                                                                                                                                           | leitura do código: dois testes simultâneos com 11 na hora passam os dois                                                                                                                                                                                                                              | `GET_LOCK` (§3.3)       |
+
+(PDA13 foi descartado durante a leitura: a falta de auditoria do `org_name`
+está coberta por XA15.)
+
+**Destaque para o orquestrador.** PDA1 é de segurança e vale para o PHP em
+produção hoje: com o envio de e-mail ligado, o tempo de resposta da
+recuperação de senha separa e-mails com conta dos sem conta, e o formulário
+não tem limite nenhum. Não é perda de dado nem LGPD direta (não revela nada
+além de "existe conta com este e-mail"), e a correção completa (resposta
+antes da procura e e-mail pela fila) mexe em mais de um lugar; o app novo
+nasce corrigido (XA1). PDA2 já está acusado pelo checkup do PHP e mitigado no
+VPS; PDA15 é LGPD de baixo alcance (o endereço é o que o próprio admin
+digitou). Nenhum foi corrigido no PHP nesta etapa.
+
+---
+
+## 7. Testes
+
+Princípios da migração total: o PHP é a especificação executável enquanto
+existir; **nenhum** teste novo de interoperação "PHP vivo atendendo junto";
+comparar com o mesmo gesto; começar pelo diferencial. PHP 8.4
+(`/opt/php84/bin/php`) quando houver, como a produção; o harness é o de
+`test/diferencial/php/harness.php` (um `administracao.php` ao lado), com
+`UNIFICAR_CONFIG` = `test/apoio/config-teste.php` e `UNIFICAR_DB_NAME`. As
+gravações que mudam o mesmo registro são comparadas em **duas cópias do mesmo
+banco** (como a fila e a limpeza do núcleo), com o gesto do PHP feito pela
+tela de verdade (`php -S` + login, como nos fluxos de Documentos).
+
+### 7.1 Diferenciais contra o PHP
+
+| O que                                    | Como                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Recuperação** (AD3–AD6)                | Contas gêmeas (ativa com senha, ativa só Moodle, inativa, inexistente); o pedido pela tela do PHP e pela rota do Node: a mesma mensagem, as mesmas linhas em `password_resets` (estrutura: `expires_at - created_at = 30 min`, `token_hash` de 64 hex, `used_at` nulo); a redefinição com o token de cada lado: as mesmas linhas em `users` (hash confere nos dois lados, `force_password_change = 0`, `password_changed_at` preenchido) e `used_at`; as mensagens de erro (expirado, usado, curta, divergente). Divergências comparadas: XA1, XA3, XA4 |
+| **Perfil e "Meus acessos"** (AD8–AD10)   | Contas gêmeas com grupos e concessões variadas: o HTML da tela do PHP extraído (módulos, "N/T", grupos) × `GET /conta/perfil`; a gravação nos dois lados → as mesmas linhas                                                                                                                                                                                                                                                                                                                                                                             |
+| **2FA** (AD16–AD19)                      | Configurar, ativar com o código calculado do segredo (de cada lado) e desativar: as mesmas linhas em `users` e a mesma auditoria (`2fa.enable` com `{"qr":"local"}`, `2fa.disable`); a URI `otpauth` igual à `Totp::provisioningUri` com o mesmo segredo                                                                                                                                                                                                                                                                                                |
+| **Usuários** (AD28–AD34)                 | Corpus de formulários (válidos, vazios, `:`, duplicidades cruzadas, senha em branco na edição, grupos) em duas cópias: as mesmas linhas em `users` e `user_group_members`, a mesma ação e entidade de auditoria e as mesmas mensagens; a lista do PHP (até 500, com busca) × as páginas do Node concatenadas (mesma ordem e contagens por módulo)                                                                                                                                                                                                       |
+| **Ficha** (AD36–AD43)                    | Gerador com semente fixa: contas comuns e admins, grupos, negações gravadas à mão (`'RH'`, `'Agenda.View'`), módulo `'todos'`; para cada cenário, o mesmo "mostradas" e "marcadas" no PHP (POST da ficha de verdade) e no Node, em duas cópias: as mesmas linhas em `permission_grants`, os mesmos detalhes de `perms.user_update` e os mesmos avisos                                                                                                                                                                                                   |
+| **Grupos** (AD44–AD47)                   | O mesmo gesto nos dois lados: as mesmas linhas no caminho normal; o caso de duas abas mostra a divergência XA12 (o PHP apaga a concessão nova, o Node a mantém)                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Módulos** (AD48–AD50)                  | O mesmo POST → as mesmas linhas de `modules` (o GET do Node não grava: XA14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Configurações** (AD57–AD61)            | Os mesmos valores (inclusive fora dos limites) → as mesmas chaves em `settings`; o Node não toca nas de HTTPS; os prazos da limpeza como `Cleanup::save`                                                                                                                                                                                                                                                                                                                                                                                                |
+| **E-mail: configuração** (AD66–AD68)     | Corpus de campos (porta 0, 70000, texto; tempo 0, 99; criptografia inválida; `from` inválido mantendo o atual; CR/LF; 300 caracteres) → as mesmas linhas `mail.*`; a senha cifrada de um lado decifra do outro (já coberto no núcleo); "devolver ao arquivo" apaga as mesmas chaves                                                                                                                                                                                                                                                                     |
+| **E-mail: teste de entrega** (AD69–AD74) | O SMTP falso do núcleo (`test/apoio/smtpFalso.ts`) atendendo os dois lados: a mesma linha de `mail_tests` (menos o IP mascarado), os mesmos comandos SMTP, a mesma transcrição; o corpo comparado sem a linha do IP (XA19); o limite de 12 contado igual                                                                                                                                                                                                                                                                                                |
+| **E-mail: recebimento** (AD86–AD88)      | `MailInbox::normalize` × a normalização do Node num corpus; o teste contra o `scripts/imap_falso.py` (numa porta da etapa) nos dois lados: o mesmo código, total e "encontrada"; credenciais erradas → `AUTENTICACAO` nos dois                                                                                                                                                                                                                                                                                                                          |
+| **E-mail: layout** (AD90–AD92)           | A gravação (a normalização já é diferencial no núcleo) → as mesmas linhas `mail.layout.*`; os avisos de contraste iguais ao `Tokens::contrastReport` (a regra pura conferida função a função)                                                                                                                                                                                                                                                                                                                                                           |
+| **Migrações** (AD94–AD99)                | `Migrations::split` × `dividirSql` em todos os `sql/migrations/*.sql`, `sql/schema.sql`, `sql/modules/*.sql` e num corpus sorteado (`;` dentro de aspas, crases, `\'`, `--` sem espaço, `#`, `/*! */`, linhas vazias); aplicar as pendentes em duas cópias de um banco com 020–023 desmarcadas → o mesmo `information_schema` e as mesmas linhas de `schema_migrations` (notas iguais)                                                                                                                                                                  |
+| **Moodle** (AD118)                       | Conta criada pelo Moodle falso com `default_access` no PHP + `migrate_role_grants.php` numa cópia × a criação pelo Node com `MOODLE_DEFAULT_ACCESS` noutra: as mesmas linhas em `permission_grants`                                                                                                                                                                                                                                                                                                                                                     |
+| **Tradutor** (AD120)                     | Cada padrão da tabela no `nucleo-tradutor` ampliado; nenhum destino sai do domínio; o token de redefinição só no fragmento                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Catálogo** (AD119)                     | `pnpm conferir:catalogo`: o `catalogo.ts` igual ao que os `module.php` exportam, inclusive as abas dos painéis                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+### 7.2 Integração (API e comandos)
+
+- `integracao/recuperacao.test.ts` — corpo e status iguais com e sem conta;
+  o trabalho depois da resposta; 429 por IP; silêncio por conta; fila com o
+  link do formato antigo e `APP_URL`; admin e e-mail substituto sem fila;
+  token usado, expirado, de conta inativa; os outros pedidos invalidados;
+  sessões derrubadas; nada de e-mail, token ou senha no log.
+- `integracao/conta.test.ts` — perfil (tetos, auditoria só com nomes de
+  campo), 2FA (segredo no Redis amarrado à sessão, anti-replay, limite
+  `conf2fa`, conta de admin recusada em produção), conta só do Moodle
+  definindo senha local pelo Moodle falso.
+- `integracao/admin-*.test.ts` — matriz de acesso de toda rota de §3.1
+  (anônimo 401, comum 403, gestor de painel 403 no núcleo, admin 200), CSRF
+  em todo método não-GET, 404 de id inexistente, tetos (página, busca,
+  tamanhos), transações (erro no meio não deixa estado pela metade), as
+  travas (limpeza e fila: 409 com a tarefa rodando ao mesmo tempo), a trava de
+  rede (127.0.0.1, 169.254.169.254, 10.0.0.5 recusados; com
+  `EMAIL_REDES_PERMITIDAS=10.0.0.0/8`, o 10.0.0.5 aceito; nome que resolve
+  para dentro recusado), o teto de 60 s do "Processar agora".
+- `integracao/admin-caixa.test.ts` — o `scripts/imap_falso.py` numa porta da
+  etapa: sucesso, credencial errada, caixa inexistente, tempo esgotado (porta
+  que aceita e cala), e a resposta sem De/Assunto.
+- `integracao/admin-migracoes.test.ts` — o comando `dist/migracoes.js` num
+  processo à parte: `--status`, `--aplicar` com a trava ocupada, arquivo com
+  erro (para e não marca), tolerados, `--marcar-todas`; a tela só lê.
+- `integracao/contas-cli.test.ts` — o comando `dist/contas.js`: cada
+  subcomando, recusa do último admin, senha lida do terminal (nunca de
+  argumento), auditoria com `origem`, sessões derrubadas, saída sem nome nem
+  e-mail.
+- `integracao/usuario-do-banco.test.ts` (amplia) — tudo desta etapa com os
+  GRANT de produção e as visões: a conta comum completa; a de admin recusada
+  pelo app **e** pelo banco; `settings` só pelas chaves da visão; com
+  `MAIL_LOCK=1`, a visão sem `mail.host`.
+- `unidade/implantacao.test.ts` (amplia) — `restaurar.sh` (passos, higiene,
+  Redis, confirmação), `estado.json` no `backup.sh` e no ensaio, as contas
+  de DDL e de admin no `provisionar.sh`, a saída de rede da API para o SMTP e
+  o IMAP.
+
+### 7.3 E2E (Playwright, build de produção)
+
+- Recuperação ponta a ponta: pedir, o e-mail na fila (o SMTP falso entrega),
+  abrir o link antigo (o tradutor leva a `/redefinir-senha#token=…`),
+  redefinir, entrar.
+- Perfil e "Meus acessos"; "Senha e 2FA": configurar (QR sem nenhum pedido a
+  outro host: o teste escuta a rede), ativar, sair, entrar com o código,
+  desativar.
+- Usuários: criar, editar, desativar, senha redefinida derrubando a sessão de
+  outra janela; ficha: preset, "Marcar tudo", "todas", herdada, salvar e o
+  aviso de revogadas; duas abas na ficha sem se apagarem.
+- Grupos, Módulos (desativar um módulo e o 404 dele), Configurações (os
+  intervalos do sino valendo no poller), limpeza (simular; "Limpar agora"
+  recusado sem backup).
+- E-mail: configurar, testar (SMTP falso), histórico, fila (processar,
+  reenfileirar), diagnóstico, recebimento (`imap_falso.py`), layout com a
+  prévia.
+- Atualizações de banco (pendente aparece no aviso do topo só para o admin),
+  checkup, backup (com um `estado.json` de teste).
+- Celular sem rolagem lateral, teclado, nenhum erro de console nem recusa de
+  CSP, service worker sem resposta de `/api` em cache.
+
+### 7.4 LGPD nos testes
+
+Só dados fictícios (`@example.com`; CPFs só no padrão `000.000.0XX-XX`). O log
+do Node, a saída dos comandos e os detalhes de auditoria são capturados e
+conferidos sem nome, e-mail, telefone, senha, token, segredo do 2FA nem
+conteúdo de e-mail; as credenciais do `imap_falso.py` são as do próprio
+servidor de teste e nunca vão para log.
+
+---
+
+## 8. Colunas lidas e gravadas
+
+Para o levantamento único de privilégios (etapa 11). "L" = lida, "G" = gravada.
+
+| Tabela               | Colunas                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`              | L: `id`, `name`, `username`, `email`, `phone`, `is_admin`, `active`, `auth_source`, `moodle_user_id`, `password_hash`, `two_factor_secret`, `two_factor_enabled`, `force_password_change`, `password_changed_at`. G (conta comum, pela visão ou na criação): `name`, `username`, `email`, `phone`, `password_hash`, `force_password_change`, `password_changed_at`, `active`, `two_factor_secret`, `two_factor_enabled`. G (só o comando): as mesmas e `is_admin` |
+| `user_groups`        | L/G: `id`, `name`, `description`                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `user_group_members` | L/G: `group_id`, `user_id`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `permission_grants`  | L: `subject_type`, `subject_id`, `module_slug`, `perm_key`, `allowed`. G: as mesmas e `granted_by` (INSERT, DELETE)                                                                                                                                                                                                                                                                                                                                               |
+| `modules`            | L: `slug`, `label`, `custom_icon`, `sort_order`, `active`, `show_in_topbar` (e `name`, `icon` para o selo "arquivos ausentes"). G: `slug`, `name`, `icon`, `label`, `custom_icon`, `sort_order`, `active`, `show_in_topbar`                                                                                                                                                                                                                                       |
+| `settings`           | L: `org_name`, `default_hospital_id`, `notifications.*`, `cleanup.*`, `mail.*`, `mail.layout.*`, `mail.inbox.*`, `cron.executor`, `tarefas.*`, `brand.name` (emissor do 2FA). G (pela visão): §3.7                                                                                                                                                                                                                                                                |
+| `password_resets`    | L: `id`, `user_id`, `expires_at`, `used_at` (pelo `token_hash`). G: `user_id`, `token_hash`, `expires_at` (INSERT), `used_at`                                                                                                                                                                                                                                                                                                                                     |
+| `mail_tests`         | L/G: todas (é a tabela do teste)                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `mail_queue`         | L: `id`, `to_email`, `subject`, `status`, `attempts`, `error_code`, `last_error`, `delivery`, `is_test`, `created_at` (a tela da fila); G: pelo núcleo (`enfileirar`, `processarFila`, `reenfileirarFalhas`)                                                                                                                                                                                                                                                      |
+| `audit_log`          | G: as ações desta etapa (INSERT); L: já portado (a tela de auditoria e a atividade recente)                                                                                                                                                                                                                                                                                                                                                                       |
+| `login_attempts`     | L/G: as chaves `senha:<id>` (já) e `conf2fa:<id>` (nova)                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `schema_migrations`  | L: `filename`, `applied_at` (a tela); G: só o comando (`filename`, `applied_at`, `notes`)                                                                                                                                                                                                                                                                                                                                                                         |
+| `notifications`      | L: contagem de não lidas (checkup)                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `user_module_access` | nenhuma (DA3)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `information_schema` | L: tabelas, motor, collation e tamanho (checkup)                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+---
+
+## 9. Contratos Zod
+
+`packages/shared/src/administracao/`, exportados pelo `index.ts` do
+`@unificar/shared` como o namespace `Administracao` (`import { Administracao }
+from '@unificar/shared'`), pelo mesmo motivo de `Nucleo` e `Documentos`. Os
+campos, padrões e códigos do e-mail, da casca, da fila e da limpeza não são
+repetidos: vêm de `Nucleo` (etapa 1).
+
+| Arquivo            | Conteúdo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `comum.ts`         | `ParamIdUsuario`, `ParamIdGrupo`, `Pagina` (genérico paginado), `LIMITES_CONTA` (150, 100, 190, 40), `CampoTexto` (barreira de abuso), `NivelVerificacao`, `ItemVerificacao`, `RespostaComAviso`, `OrigemConta`, `rawurlencodePhp`, `cortarCaracteres` (o `mb_substr`), `tamanhoEmCaracteres`                                                                                                                                                                                                                                                                                                                                        |
+| `conta.ts`         | `VALIDADE_REDEFINICAO_MIN`, `TOKEN_REDEFINICAO`, `tokenRedefinicaoValido`, `LIMITES_RECUPERACAO`, `ehEmailSubstituto`, `PedidoRecuperacao`, `RespostaRecuperacao`, `RedefinicaoSenha`, `corpoEmailRecuperacao` (AD4), `linkRedefinicao` (XA2), `Perfil`, `AcessoDoModulo`, `GravacaoPerfil`, `problemaNoPerfil`, `limparPerfil`, `EstadoSeguranca`, `ConfiguracaoDoisFatores`, `CodigoDoisFatores`, `codigoDoisFatores`, `uriOtpauth` (AD17), `LIMITE_CODIGO_2FA`, `DETALHES_2FA_ATIVADO`                                                                                                                                            |
+| `usuarios.ts`      | `USUARIOS_POR_PAGINA`, `FiltroUsuarios`, `LinhaUsuario`, `PaginaUsuarios`, `FormularioUsuario`, `NovoUsuario`, `EdicaoUsuario`, `UsuarioGravado`, `problemaAntesDaDuplicidade` (as recusas de AD30 na ordem do PHP), `problemaDepoisDaDuplicidade` (a senha inicial e as de XA10), `detalhesDaEdicao` (XA11)                                                                                                                                                                                                                                                                                                                         |
+| `permissoes.ts`    | `ChavesPorModulo`, `FichaPermissoes`, `GravacaoFicha`, `ResultadoFicha`, `desejadoDaFicha` (o diff de AD39), `registrosDoUsuario` (AD40), `mudancasDoModulo` (AD41), `ListaGrupos`, `FormularioGrupo`, `GravacaoGrupo`, `ResultadoGrupo`, `diferencaDeMembros` (XA12)                                                                                                                                                                                                                                                                                                                                                                |
+| `modulos.ts`       | `LinhaModuloAdmin`, `ListaModulosAdmin`, `EntradaModulo`, `GravacaoModulos`, `ICONE_PROPRIO`, `normalizarModulo` (AD50)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `visaoGeral.ts`    | `VisaoGeral`, `AbaPainel`, `PainelModulo`, `PainelDaPessoa`, `abasAlcancaveis` (AD55)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `configuracoes.ts` | `Configuracoes`, `GravacaoGeral`, `normalizarGeral` (AD58), `GravacaoLimpeza`, `normalizarLimpeza` (AD60), `CHAVES_HTTPS_INTOCADAS` (XA15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `email.ts`         | `ABAS_EMAIL`, `OrigemCampo`, `ConfiguracaoEmailTela`, `GravacaoEmail`, `limparCampoEmail`, `normalizarCampoEmail` (AD67), `CAMINHOS_TESTE`, `caminhoDoTeste`, `TESTE_ENTREGA`, `PedidoTesteEntrega`, `ResultadoTesteEntrega`, `LinhaTeste`, `HistoricoTestes`, `DetalheTeste`, `DICAS_TESTE_ENTREGA` (AD74), `TelaFila`, `PROCESSAR_AGORA_TETO_S`, `Diagnostico`, `ItensDiagnostico`, `PADROES_CAIXA`, `normalizarCampoCaixa` e `portaPadraoCaixa` (AD86), `ResultadoTesteCaixa`, `DICAS_CAIXA` (AD89), `mensagemDoCiclo`, `LayoutEmailTela`, `GravacaoLayoutEmail`, `PARES_CONTRASTE_CASCA`, `ResultadoLayoutEmail`, `PREVIA_CASCA` |
+| `migracoes.ts`     | `CODIGOS_TOLERADOS`, `erroToleradoNaMigracao`, `notaDaMigracao`, `NOTA_INSTALACAO`, `trechoDoComando`, `ordemNatural`, `ArquivoMigracao`, `EstadoMigracoes`, `COMANDO_APLICAR` (o `dividirSql` fica na API, com o diferencial contra `Migrations::split`)                                                                                                                                                                                                                                                                                                                                                                            |
+| `checkup.ts`       | `GRUPOS_CHECKUP`, `Checkup`, `LIMITES_CHECKUP`, `resumoDoCheckup` (os textos de `C/admin.php:1597-1614`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `backup.ts`        | `EstadoBackup` (o `estado.json` de §3.4), `StatusBackup`, `nivelDoBackup`, `FILA_NA_RESTAURACAO`, `erroDaRestauracao`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `mensagens.ts`     | `MENSAGENS_ADMINISTRACAO`: os textos exatos de §2 que chegam à tela, e os novos das divergências (marcados "novo")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+Testes desta etapa: `packages/shared/test/administracao.test.ts`. As regras
+puras são conferidas contra um gabarito gerado pelo PHP 8.4 de verdade
+(`packages/shared/test/gabaritos/administracao.php`, que chama
+`Totp::provisioningUri`, `MailInbox::normalize` e `defaultPort` e as mesmas
+expressões de `MailConfig::save`, de Módulos, de Configurações e do diff da
+ficha, gravando `administracao.php84.json`): 395 casos. O gabarito já pegou um
+detalhe que a leitura deixou passar: a caixa "0" vira "INBOX" (o `?:` do
+PHP trata "0" como falso). O resto (recusas, tetos, resumo do checkup,
+migrações, backup) com casos escritos a partir do código. O diferencial
+contra o PHP rodando, com o banco, vem na etapa da API (§7.1).
+
+---
+
+## 10. Schema Drizzle
+
+`packages/db/src/schema/nucleo.ts`, escrito à mão a partir do
+`information_schema` de um banco recém-criado (`scripts/banco-local.php
+unificar_adm3_espec --recriar`):
+
+| Tabela               | Situação     | Lida/gravada por                                        |
+| -------------------- | ------------ | ------------------------------------------------------- |
+| `users`              | já declarada | conta, usuários, recuperação, 2FA, Visão geral          |
+| `user_groups`        | já declarada | grupos, perfil, lista de usuários                       |
+| `user_group_members` | já declarada | grupos, usuários, ficha                                 |
+| `permission_grants`  | já declarada | ficha, grupos, Moodle                                   |
+| `modules`            | já declarada | módulos, menu                                           |
+| `settings`           | já declarada | configurações, e-mail, caixa, layout                    |
+| `password_resets`    | já declarada | recuperação (agora lida e gravada)                      |
+| `mail_tests`         | já declarada | teste de entrega e histórico (agora lida e gravada)     |
+| `mail_queue`         | já declarada | fila (tela)                                             |
+| `audit_log`          | já declarada | gravação                                                |
+| `login_attempts`     | já declarada | limite `conf2fa`                                        |
+| `schema_migrations`  | **nova**     | atualizações de banco (leitura na API; o comando grava) |
+
+`schema_migrations`: `filename VARCHAR(150)` chave primária, `applied_at
+DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`, `notes TEXT` (conferido contra o
+`information_schema` de `unificar_adm3_espec` no `schema-confere.test.ts`:
+colunas, tipos, nulidade, padrões e índices).
+`user_module_access` **não** entra (DA3). Toda tabela nova do schema tem
+linha em `deploy/vps/mariadb/webapp-privilegios.txt` (`schema_migrations`
+com `-` nesta etapa: a API ainda não a lê), como exige o
+`usuario-do-banco.test.ts`.
+
+---
+
+## 11. Dependências
+
+| Pacote | Versão | Onde | Por quê |
+| ------ | ------ | ---- | ------- |
+| —      | —      | —    | nenhuma |
+
+Sem dependência nova, de propósito: o QR do 2FA no app usa o mesmo gerador
+que o PHP já serve localmente (`assets/core/vendor/qrcode-generator-1.4.4`,
+licença MIT, copiado para `apps/web` como módulo próprio com o aviso de
+licença) ou um gerador de SVG escrito no app — a decisão fica para a etapa
+Telas, que precisa conferir a licença do arquivo copiado; o cliente IMAP/POP3
+de diagnóstico é próprio (`node:net`/`node:tls`), pelo mesmo motivo do SMTP
+(códigos e textos do PHP); o DNS é o `node:dns` (`Resolver` com `timeout` e
+`tries`); a conferência de rede interna usa `node:net` (`BlockList`), como os
+IPs isentos do login.
+
+---
+
+## 12. Pendências e encaixes
+
+- **Texto que ainda manda ao PHP**: `MENSAGENS_SENHA.administrador`
+  (`packages/shared/src/senha.ts`, usado por `POST /auth/senha` em produção)
+  ainda diz que a senha de administrador é trocada "no sistema principal";
+  na etapa da API passa a ser `MENSAGENS_ADMINISTRACAO.contaDeAdministrador`
+  (DA2), junto com os testes que conferem o texto. Não foi trocado nesta
+  especificação para não mudar o comportamento de uma rota já publicada sem
+  o resto da decisão.
+- **Decisões do dono** (§4): DA1, DA2, DA3, DA4, DA5 e DA6 confirmadas ou
+  trocadas; o destaque de PDA1 para o PHP em produção (§6).
+- **Ordem com as outras frentes**: a inversão do catálogo (AD119) é o último
+  passo da etapa (fechamento), porque as etapas 2, 4 e seguintes podem
+  regenerar o `catalogo.gerado.ts` em paralelo; depois dela, quem acrescenta
+  permissão edita o `catalogo.ts` e o `module.php` juntos (o conferidor falha
+  se divergirem).
+- **Visões e trava de e-mail**: com `MAIL_LOCK=0`, a visão de configurações
+  passa a deixar o Node gravar o servidor SMTP (§3.7); um Node invadido poderia
+  redirecionar os e-mails (inclusive os de recuperação). A recomendação para
+  a produção é `MAIL_LOCK=1` com os `MAIL_*` no `webapp.env`, o que mantém a
+  visão sem as chaves do SMTP (fica para o dono junto com DA5).
+- **Meu espaço (etapa 8)**: o cliente IMAP completo (`N/ImapCliente.php`)
+  reusa a trava de rede (AD87) e o cliente de diagnóstico desta etapa como
+  base.
+- **Aparência (etapa 4)**: as posições do menu (AD27) e os padrões do
+  tradutor (AD120) ficam reservados; a regra de contraste da casca
+  (`Tokens::contrastReport`) é a mesma do porte da Aparência — a etapa que
+  chegar primeiro a escreve no pacote compartilhado.
+- **Etapa 11**: o `smoke-test --raiz` diário (exposição) e o arquivo de
+  resultado que o checkup lê; a conta de DDL e a das contas no modo sem PHP;
+  os gabaritos congelados destes diferenciais; o conferidor do catálogo
+  congelado.
+- **Roteiro dos testadores** (`docs/roteiro-de-testes/administracao.md` e
+  `acesso.md`): reescritos para o app no fechamento desta etapa, mantendo os
+  códigos.

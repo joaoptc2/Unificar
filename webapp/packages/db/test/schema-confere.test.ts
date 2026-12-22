@@ -30,6 +30,7 @@ import {
   notifications,
   passwordResets,
   schema,
+  schemaMigrations,
 } from '../src';
 
 const banco = criarBanco({
@@ -62,7 +63,7 @@ const tabelas = Object.values(schema as Record<string, unknown>).filter(
 );
 
 describe('schema Drizzle × information_schema', () => {
-  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1) e do núcleo', () => {
+  it('declara as tabelas da fundação, do piloto, de Documentos (parte 1), do núcleo e da Administração', () => {
     const nomes = tabelas.map((t) => getTableConfig(t).name).sort();
     expect(nomes).toEqual([
       'audit_log',
@@ -85,6 +86,7 @@ describe('schema Drizzle × information_schema', () => {
       'notifications',
       'password_resets',
       'permission_grants',
+      'schema_migrations',
       'settings',
       'user_group_members',
       'user_groups',
@@ -172,6 +174,9 @@ describe('tabelas do piloto, de Documentos e do núcleo: padrões, índices e ch
     mailQueue,
     mailTests,
     passwordResets,
+    // Conta e Administração (etapa 3): o padrão de applied_at é o que marca
+    // a hora quando o comando de migrações insere só o nome e a nota.
+    schemaMigrations,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */
