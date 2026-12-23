@@ -34,8 +34,11 @@ final class Notifications
      * título acima de 190 caracteres dava "Data too long" e derrubava quem
      * gravava: a rotina de vencimento de Documentos parava no meio, e uma
      * tela que notifica respondia 500. O que cabe passa IGUAL. O que não cabe:
-     *  - título: cortado em 189 caracteres inteiros (mb_*, nunca no meio de
-     *    um acento ou de um emoji) mais "…", 190 no total;
+     *  - título: cortado em 189 caracteres (pontos de código inteiros, pelas
+     *    funções mb_*: nunca sobra um byte solto do UTF-8) mais "…", 190 no
+     *    total. Uma sequência que junta vários pontos de código (emoji com
+     *    ZWJ, bandeira, tom de pele, letra + acento combinante) pode ficar
+     *    partida no corte: sai outro emoji ou a letra sem o acento;
      *  - mensagem: cortada nos primeiros 65 532 bytes, sem partir caractere,
      *    mais "…" (3 bytes);
      *  - link: não é gravado (NULL). Cortado, um endereço leva a outra

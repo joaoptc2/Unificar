@@ -36,7 +36,10 @@
  * sql/consultas/aparencia-svg-producao.sql lista as mesmas chaves pelo banco.
  *
  * Código de saída: 0 tudo lido (e, com --aplicar, tudo tratado); 1 se a pasta
- * ou algum arquivo não pôde ser lido ou gravado; 2 para opção errada.
+ * ou algum arquivo não pôde ser lido ou gravado, ou se o banco não pôde ser
+ * lido ou gravado (banco errado ou fora do ar: a mensagem diz o motivo, sem
+ * conteúdo; no meio do --aplicar, o que já foi tratado está listado acima e
+ * os originais ficam na cópia em storage/); 2 para opção errada.
  */
 
 declare(strict_types=1);
@@ -59,6 +62,19 @@ foreach (array_slice($argv, 1) as $a) {
         exit(2);
     }
 }
+
+// Banco errado, fora do ar ou que falha no meio do --aplicar: diz o motivo e
+// sai com 1 (sem isto o PHP morria calado, com 255, e o motivo só aparecia no
+// log de erros). A mensagem do banco não traz conteúdo de SVG nem dado.
+$guarda = null;
+set_exception_handler(function (\Throwable $e) use (&$guarda): void {
+    fwrite(STDERR, 'Erro: não foi possível ler o banco ou gravar nele (' . $e->getMessage() . '). '
+        . ($guarda === null
+            ? "Nada foi alterado.\n"
+            : "O que já foi tratado está listado acima; os originais estão em {$guarda}. "
+              . "Rode de novo sem opção para ver o que falta (chave que aponta para arquivo que saiu da pasta aparece na lista).\n"));
+    exit(1);
+});
 
 $pastaRel = Branding::UPLOAD_DIR;
 $pasta = BASE_PATH . '/' . $pastaRel;

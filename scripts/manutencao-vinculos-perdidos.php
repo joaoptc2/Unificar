@@ -15,7 +15,11 @@
  * equipamento com que a OS NASCEU:
  *   - a OS da rotina diária (cron) traz na descrição "Gerado automaticamente
  *     pelo plano de manutenção #N" e nasce sem created_by; o plano não troca
- *     de equipamento (a edição do plano não mexe nele);
+ *     de equipamento (a edição do plano não mexe nele). A rotina escreve a
+ *     marca DEPOIS da descrição livre do plano, então vale a ÚLTIMA marca;
+ *     a descrição do plano pode trazer o texto da marca de outro plano
+ *     (copiado de uma OS antiga) e, com mais de uma marca, a OS só sai como
+ *     sugestão, para conferir;
  *   - a OS do botão "Executar" do plano nasce no mesmo instante da auditoria
  *     'execute' do plano, pela mesma pessoa (exige um só par OS/auditoria
  *     nessa janela de 5 segundos).
@@ -26,7 +30,8 @@
  *      do PHP mexe em man_service_orders.equipment_id);
  *   2. o equipamento de nascença existe na mesma unidade, hoje NÃO está ativo
  *      e não tem auditoria (edição ou desativação) desde aquela edição: ele já
- *      estava fora da lista quando a OS foi salva — a pessoa nem o via.
+ *      estava fora da lista quando a OS foi salva — a pessoa nem o via;
+ *   3. pela marca da rotina, a descrição tem UMA marca só.
  * Religar grava o equipamento, uma linha no histórico da OS ("Equipamento
  * religado (correção U7)", com os ids) e a auditoria (action
  * relink_equipment, só ids).
@@ -79,7 +84,7 @@ set_exception_handler(function (\Throwable $e): void {
     exit(1);
 });
 
-const MAN_U7_MARCA = '/Gerado automaticamente pelo plano de manutenção #(\d+)/u';
+const MAN_U7_MARCA = 'Gerado automaticamente pelo plano de manutenção #';
 const MAN_U7_QR = "'Criacao via QR Code', 'Solicitacao de limpeza via QR'";
 
 /** As OS sem equipamento já editadas, com o que o script precisa para decidir. */
@@ -103,7 +108,12 @@ function man_u7_candidatas(): array
  * (OS sem created_by) ou pela auditoria 'execute' do plano no mesmo instante,
  * pela mesma pessoa, com um só par OS/auditoria na janela.
  *
- * @return array{0:int,1:string}|null [id do plano, 'rotina'|'executar']
+ * Pela marca: vale a ÚLTIMA (a rotina a escreve no fim, depois da descrição
+ * livre do plano, que pode trazer a marca de outro plano). O terceiro valor é
+ * quantas marcas a descrição tem (mais de uma: só sugestão). A mesma regra da
+ * consulta de produção (SUBSTRING_INDEX(…, -1) e a contagem por REPLACE).
+ *
+ * @return array{0:int,1:string,2:int}|null [id do plano, 'rotina'|'executar', marcas]
  */
 function man_u7_plano(array $os): ?array
 {
@@ -111,10 +121,16 @@ function man_u7_plano(array $os): ?array
         return null;
     }
     if ($os['created_by'] === null) {
-        if (preg_match(MAN_U7_MARCA, (string) $os['description'], $m)) {
-            return [(int) $m[1], 'rotina'];
+        $descricao = (string) $os['description'];
+        $marcas = substr_count($descricao, MAN_U7_MARCA);
+        if ($marcas === 0) {
+            return null;
         }
-        return null;
+        $depois = substr($descricao, strrpos($descricao, MAN_U7_MARCA) + strlen(MAN_U7_MARCA));
+        if (preg_match('/^[0-9]+/', $depois, $m) !== 1 || (int) $m[0] === 0) {
+            return null;
+        }
+        return [(int) $m[0], 'rotina', $marcas];
     }
     $auds = DB::query(
         "SELECT a.entity_id, a.created_at FROM audit_log a
@@ -131,7 +147,7 @@ function man_u7_plano(array $os): ?array
             AND NOT EXISTS (SELECT 1 FROM man_os_history h WHERE h.os_id = so.id AND h.action IN ('OS criada', " . MAN_U7_QR . "))",
         [(int) $os['created_by'], $auds[0]['created_at'], $auds[0]['created_at']]
     )['n'] ?? 0);
-    return $mesmas === 1 ? [(int) $auds[0]['entity_id'], 'executar'] : null;
+    return $mesmas === 1 ? [(int) $auds[0]['entity_id'], 'executar', 0] : null;
 }
 
 // ----------------------------------------------------------------- OS: equipamento
@@ -164,6 +180,7 @@ foreach (man_u7_candidatas() as $os) {
         [(string) $eq['id'], $os['primeira_edicao']]
     )['n'] ?? 0);
     $motivo = match (true) {
+        $origem[2] > 1             => 'descrição com ' . $origem[2] . ' marcas de plano (vale a última)',
         (int) $os['edicoes'] !== 1 => 'editada ' . (int) $os['edicoes'] . ' vezes',
         $eq['status'] === 'active' => 'equipamento ativo hoje',
         $mexido > 0                => 'equipamento alterado depois da edição',

@@ -100,8 +100,15 @@ function tituloDoApp(prefixo: string, titulo: string): string {
 /** Caracteres de verdade (pontos de código), como o VARCHAR do MariaDB conta. */
 const caracteres = (s: string) => Array.from(s).length;
 
-/** `php cron.php --module=documentos` sem bloquear o SMTP de teste (que roda neste processo). */
-function rodarCron(agora?: Date): Promise<{ codigo: number | null; saida: string }> {
+/**
+ * `php cron.php --module=<módulo>` (Documentos, por padrão) sem bloquear o SMTP
+ * de teste (que roda neste processo). `opcoesPhp` vai antes do script (-d …).
+ */
+function rodarCron(
+  agora?: Date,
+  modulo = 'documentos',
+  opcoesPhp: string[] = [],
+): Promise<{ codigo: number | null; saida: string }> {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     UNIFICAR_CONFIG: configPhp,
@@ -116,11 +123,15 @@ function rodarCron(agora?: Date): Promise<{ codigo: number | null; saida: string
     });
   }
   return new Promise((ok, falha) => {
-    const filho = spawn(process.env.PHP_BIN ?? 'php', [join(RAIZ, 'cron.php'), '--module=documentos'], {
-      cwd: RAIZ,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const filho = spawn(
+      process.env.PHP_BIN ?? 'php',
+      [...opcoesPhp, join(RAIZ, 'cron.php'), `--module=${modulo}`],
+      {
+        cwd: RAIZ,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     let saida = '';
     filho.stdout.on('data', (d: Buffer) => (saida += d.toString('utf8')));
     filho.stderr.on('data', (d: Buffer) => (saida += d.toString('utf8')));
@@ -219,6 +230,17 @@ async function documento(chave: string, titulo: string, validade: ReturnType<typ
 }
 
 const dia = (n: number) => sql`DATE_ADD(CURDATE(), INTERVAL ${n} DAY)`;
+
+/** Os comandos da consulta de produção da U6, um a um (sem os comentários nem o SET NAMES). */
+function comandosSql(): string[] {
+  return readFileSync(join(RAIZ, 'sql/consultas/documentos-titulo-longo-producao.sql'), 'utf8')
+    .split('\n')
+    .filter((l) => !l.trimStart().startsWith('--'))
+    .join('\n')
+    .split(';')
+    .map((c) => c.trim())
+    .filter((c) => c !== '' && !/^SET NAMES/i.test(c));
+}
 
 beforeAll(async () => {
   logAntes = existsSync(LOG_DO_MODULO) ? statSync(LOG_DO_MODULO).size : null;
@@ -494,5 +516,256 @@ describe('Documentos, rotina de vencimento com título longo (U6)', () => {
     expect(String(normal!.link)).toBe(cabe.link);
     expect(cabe.link.length).toBe(255);
     expect(String(normal!.message)).toBe('curta');
+  }, 60_000);
+});
+
+/**
+ * Ajuste da verificação (V1U6-A1): a rotina diária da Manutenção
+ * (modules/manutencao/cron/run.php) gravava as notificações com INSERT
+ * próprio e títulos "Preventiva gerada: " / "Calibração VENCIDA: " /
+ * "Estoque baixo: " + o nome (até 200 caracteres). Com nome acima de ~170
+ * caracteres o INSERT dava "Data too long", o aviso não era gravado, o e-mail
+ * (que vem depois) não saía e a falha se repetia de hora em hora só no log.
+ * Agora o título passa pela régua do núcleo (Core\Notifications::caber) antes
+ * da conferência de repetição e do INSERT.
+ */
+describe('Manutenção, rotina diária com nome longo (U6, ajuste da verificação)', () => {
+  const ids: Record<string, number> = {};
+  const nomes: Record<string, string> = {};
+  /** 200 caracteres: o máximo de man_equipment.name, man_parts.name e man_maintenance_plans.title. */
+  const longo = (o: string) => `${P}${o} ${'E'.repeat(200)}`.slice(0, 200);
+  let sendmail = '';
+  let logPhp = '';
+
+  async function inserir(q: ReturnType<typeof sql>): Promise<number> {
+    const [r] = (await banco.db.execute(q)) as unknown as [{ insertId: number }];
+    return Number(r.insertId);
+  }
+
+  async function avisos(): Promise<
+    { type: string; title: string; caracteres: number; link: string | null }[]
+  > {
+    const r = await consulta(sql`
+      SELECT type, title, CHAR_LENGTH(title) AS caracteres, link
+        FROM notifications WHERE module = 'manutencao' AND user_id = ${pessoas.bruno} ORDER BY id`);
+    return r.map((n) => ({
+      type: String(n.type),
+      title: String(n.title),
+      caracteres: Number(n.caracteres),
+      link: n.link === null ? null : String(n.link as string),
+    }));
+  }
+
+  /** Mensagens que o mail() do módulo entregou ao sendmail de teste (uma linha "Subject:" por mensagem). */
+  const emails = () =>
+    existsSync(sendmail) ? (readFileSync(sendmail, 'utf8').match(/^Subject: /gm) ?? []).length : 0;
+
+  const rodar = () => rodarCron(undefined, 'manutencao', ['-d', `sendmail_path=cat >> '${sendmail}'`]);
+
+  beforeAll(async () => {
+    sendmail = join(pasta, 'sendmail.txt');
+    logPhp = join(pasta, 'storage', 'logs', 'php_errors.log');
+    // Só as fixtures entram na rotina (a cópia traz planos, peças e calibrações de exemplo).
+    await consulta(sql`UPDATE man_maintenance_plans SET status = 'inactive'`);
+    await consulta(sql`UPDATE man_parts SET status = 'inactive'`);
+    await consulta(sql`DELETE FROM man_equipment_calibrations`);
+    await consulta(sql`DELETE FROM notifications WHERE module = 'manutencao'`);
+    for (const [chave, nome] of [
+      ['eqLongo', longo('Equipamento fictício')],
+      ['eqCurto', `${P}Equipamento curto`],
+    ] as const) {
+      nomes[chave] = nome;
+      ids[chave] = await inserir(sql`
+        INSERT INTO man_equipment (hospital_id, name, status) VALUES (1, ${nome}, 'active')`);
+      await consulta(sql`
+        INSERT INTO man_equipment_calibrations (hospital_id, equipment_id, calibration_date, next_date)
+        VALUES (1, ${ids[chave]}, DATE_SUB(CURDATE(), INTERVAL 370 DAY), DATE_SUB(CURDATE(), INTERVAL 5 DAY))`);
+    }
+    for (const [chave, nome] of [
+      ['pecaLonga', longo('Peça fictícia')],
+      ['pecaCurta', `${P}Peça curta`],
+    ] as const) {
+      nomes[chave] = nome;
+      ids[chave] = await inserir(sql`
+        INSERT INTO man_parts (hospital_id, name, quantity, min_quantity, status) VALUES (1, ${nome}, 1, 5, 'active')`);
+    }
+    for (const [chave, nome] of [
+      ['planoLongo', longo('Plano fictício')],
+      ['planoCurto', `${P}Plano curto`],
+    ] as const) {
+      nomes[chave] = nome;
+      ids[chave] = await inserir(sql`
+        INSERT INTO man_maintenance_plans (hospital_id, equipment_id, title, frequency, next_date, status)
+        VALUES (1, ${ids.eqCurto!}, ${nome}, 'monthly', CURDATE(), 'active')`);
+    }
+  });
+
+  it('nome de 200 caracteres: os três avisos são gravados com o título cortado pela régua do núcleo, e o e-mail sai', async () => {
+    const r = await rodar();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).toContain('[manutencao] ok');
+    expect(r.saida).toContain('Preventivas: 2 OS criadas.');
+    expect(r.saida).toContain('Calibração: 2 notificações geradas.');
+    expect(r.saida).toContain('Estoque: 2 notificações geradas.');
+    semDadoPessoal(r.saida);
+
+    // A régua do núcleo: 189 caracteres inteiros + "…" (190); o que cabe sai igual.
+    const cortado = (s: string) => (caracteres(s) <= 190 ? s : `${Array.from(s).slice(0, 189).join('')}…`);
+    const esperados = [
+      { type: 'maintenance_due', title: cortado(`Preventiva gerada: ${nomes.planoLongo}`) },
+      { type: 'maintenance_due', title: `Preventiva gerada: ${nomes.planoCurto}` },
+      { type: 'calibration_overdue', title: cortado(`Calibração VENCIDA: ${nomes.eqLongo}`) },
+      { type: 'calibration_overdue', title: `Calibração VENCIDA: ${nomes.eqCurto}` },
+      { type: 'stock_low', title: cortado(`Estoque baixo: ${nomes.pecaLonga}`) },
+      { type: 'stock_low', title: `Estoque baixo: ${nomes.pecaCurta}` },
+    ];
+    const n = await avisos();
+    expect(
+      n.map(({ type, title }) => ({ type, title })).sort((a, b) => a.title.localeCompare(b.title)),
+    ).toEqual(esperados.sort((a, b) => a.title.localeCompare(b.title)));
+    for (const x of n) expect(x.caracteres).toBeLessThanOrEqual(190);
+    expect(n.filter((x) => x.caracteres === 190 && x.title.endsWith('…'))).toHaveLength(3);
+    expect(
+      n.find((x) => x.link === `index.php?m=manutencao&page=stock&action=edit&id=${ids.pecaLonga}`),
+    ).toBeDefined();
+    // Um e-mail por aviso novo (o do nome longo também) e nada de "Data too long" no log do PHP.
+    expect(emails()).toBe(6);
+    expect(existsSync(logPhp) ? readFileSync(logPhp, 'utf8') : '').not.toContain('Data too long');
+  }, 60_000);
+
+  it('consulta de produção, bloco 4: lista o que estourava o aviso, só com tipo, id e tamanhos', async () => {
+    const linhas = await consulta(sql.raw(comandosSql()[3]!));
+    expect(
+      linhas.map((l) => [
+        String(l.tipo),
+        Number(l.id),
+        Number(l.nome_caracteres),
+        Number(l.aviso_caracteres),
+      ]),
+    ).toEqual([
+      ['calibracao', ids.eqLongo, 200, 220],
+      ['estoque', ids.pecaLonga, 200, 215],
+      ['plano', ids.planoLongo, 200, 219],
+    ]);
+  });
+
+  it('a segunda rodada do dia não repete nada (a conferência de repetição compara o título já cortado)', async () => {
+    const r = await rodar();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).toContain('Calibração: 0 notificações geradas.');
+    expect(r.saida).toContain('Estoque: 0 notificações geradas.');
+    expect(await avisos()).toHaveLength(6);
+    expect(emails()).toBe(6);
+  }, 60_000);
+});
+
+/**
+ * Ajuste da verificação (V1U6-A2): o bloco 2 da consulta de produção
+ * (sql/consultas/documentos-titulo-longo-producao.sql) só cruzava "vencido"
+ * com títulos longos de "vencido". Mas a parada num título longo de
+ * "vencendo" bloqueava a rodada inteira: às segundas, a rotina nunca chegava
+ * aos vencidos, nem aos de título curto. Agora, havendo título longo em
+ * "vencendo", todos os vencidos contam como sem aviso.
+ */
+describe('Consulta de produção da U6, bloco 2 (ajuste da verificação)', () => {
+  async function bloco2(): Promise<Record<string, unknown>[]> {
+    const linhas = await consulta(sql.raw(comandosSql()[1]!));
+    return linhas.map((l) => ({
+      situacao: l.situacao,
+      na_janela: Number(l.na_janela),
+      primeiro_id_longo: l.primeiro_id_longo === null ? null : Number(l.primeiro_id_longo),
+      sem_aviso_estimado: Number(l.sem_aviso_estimado),
+      motivo: l.motivo ?? null,
+    }));
+  }
+
+  beforeAll(async () => {
+    // Só os documentos deste bloco ficam na janela.
+    await consulta(sql`UPDATE doc_documents SET deleted_at = NOW() WHERE deleted_at IS NULL`);
+    await documento('cLongo', `${P}${'Consulta fictícia de título longo '.repeat(7)}`.slice(0, 200), dia(5));
+    await documento('cCurto', `${P}Consulta curta`, dia(6));
+    await documento('cVencido1', `${P}Vencido curto um`, dia(-2));
+    await documento('cVencido2', `${P}Vencido curto dois`, dia(-9));
+  });
+
+  it('título longo em "vencendo": todos os vencidos contam como sem aviso (a rotina parava antes deles)', async () => {
+    expect(await bloco2()).toEqual([
+      {
+        situacao: 'vencendo',
+        na_janela: 2,
+        primeiro_id_longo: docs.cLongo,
+        sem_aviso_estimado: 2,
+        motivo: 'parada neste bloco',
+      },
+      {
+        situacao: 'vencido',
+        na_janela: 2,
+        primeiro_id_longo: null,
+        sem_aviso_estimado: 2,
+        motivo: 'parada antes, em vencendo',
+      },
+    ]);
+    // O bloco 1 lista só o título longo, e só com id, setor, tamanhos e datas (nunca o título).
+    const bloco1 = await consulta(sql.raw(comandosSql()[0]!));
+    expect(bloco1.map((l) => Number(l.id))).toEqual([docs.cLongo]);
+    expect(Object.keys(bloco1[0]!).sort()).toEqual(
+      ['excesso', 'id', 'sector_id', 'situacao', 'titulo_caracteres', 'validade'].sort(),
+    );
+  });
+
+  it('sem título longo em "vencendo": o vencido conta a partir do primeiro título longo dele', async () => {
+    await consulta(sql`UPDATE doc_documents SET deleted_at = NOW() WHERE id = ${docs.cLongo!}`);
+    await documento(
+      'cVencidoLongo',
+      `${P}${'Vencido fictício de título longo '.repeat(7)}`.slice(0, 200),
+      dia(-4),
+    );
+    await documento('cVencido3', `${P}Vencido curto três`, dia(-1));
+    expect(await bloco2()).toEqual([
+      { situacao: 'vencendo', na_janela: 1, primeiro_id_longo: null, sem_aviso_estimado: 0, motivo: null },
+      {
+        situacao: 'vencido',
+        na_janela: 4,
+        primeiro_id_longo: docs.cVencidoLongo,
+        sem_aviso_estimado: 2,
+        motivo: 'parada neste bloco',
+      },
+    ]);
+  });
+});
+
+/**
+ * Ajuste da verificação (V1U6-A3): a documentação dizia que o corte "nunca
+ * parte um acento nem um emoji". O corte é em pontos de código inteiros (nunca
+ * metade de um emoji de 4 bytes), mas uma sequência que junta vários pontos de
+ * código pode ficar partida. O comportamento não mudou (a paridade com o app,
+ * XI11, depende dele); este teste o fixa, para o texto corrigido continuar
+ * verdadeiro: a rotina e a régua do app cortam no mesmo ponto.
+ */
+describe('Corte do título: sequência combinada pode ficar partida, igual no app (U6, ajuste da verificação)', () => {
+  it('família com ZWJ e letra com acento combinante: o PHP grava exatamente o que o app gravaria', async () => {
+    await consulta(sql`UPDATE doc_documents SET deleted_at = NOW() WHERE deleted_at IS NULL`);
+    await consulta(sql`DELETE FROM notifications WHERE module = 'documentos'`);
+    const familia = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    // 7 + 153 = 160 unidades: o primeiro emoji da família fecha as 162 e a ZWJ fica de fora.
+    await documento('zwj', `${P}${'Á'.repeat(153)}${familia} fim`, dia(5));
+    // 7 + 152 = 159: cabem o primeiro emoji e a ZWJ (solta no fim).
+    await documento('zwjSolta', `${P}${'Á'.repeat(152)}${familia} fim`, dia(5));
+    // 7 + 154 = 161: o "e" fecha as 162 e o acento combinante fica de fora.
+    await documento('combinante', `${P}${'a'.repeat(154)}e\u0301xyz`, dia(5));
+    const r = await rodarCron();
+    expect(r.codigo, r.saida).toBe(0);
+    const n = await notificacoes();
+    const prefixo = 'Documento vence em 5 dias: ';
+    const titulo = (chave: string) => {
+      const [x] = doDoc(n, chave);
+      expect(x!.title, chave).toBe(tituloDoApp(prefixo, titulos[chave]!));
+      return x!.title;
+    };
+    // Só o homem da família (outro emoji); a ZWJ solta; o "e" sem o acento.
+    expect(titulo('zwj').endsWith('Á\u{1F468}…')).toBe(true);
+    expect(titulo('zwjSolta').endsWith('Á\u{1F468}\u200D…')).toBe(true);
+    expect(titulo('combinante').endsWith('ae…')).toBe(true);
+    caixa();
   }, 60_000);
 });

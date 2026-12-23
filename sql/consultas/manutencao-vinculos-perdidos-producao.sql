@@ -11,9 +11,11 @@
 --
 --  O PHP não guarda o valor anterior. A única pista segura é o equipamento
 --  com que a OS NASCEU quando ela veio de um plano de manutenção (a rotina
---  diária escreve "Gerado automaticamente pelo plano de manutenção #N" na
---  descrição; o botão "Executar" grava a auditoria 'execute' do plano no mesmo
---  instante). O script scripts/manutencao-vinculos-perdidos.php usa estes
+--  diária escreve "Gerado automaticamente pelo plano de manutenção #N" no FIM
+--  da descrição, depois da descrição livre do plano — vale a ÚLTIMA marca,
+--  porque a descrição do plano pode trazer a marca de outro plano copiada de
+--  uma OS antiga; o botão "Executar" grava a auditoria 'execute' do plano no
+--  mesmo instante). O script scripts/manutencao-vinculos-perdidos.php usa estes
 --  mesmos critérios: sem --aplicar só lista; com --aplicar religa SÓ as linhas
 --  com situacao = 'religavel' do bloco 2. O resto é para a manutenção
 --  conferir à mão (abrir a OS pelo número, o local ou o checklist pelo id).
@@ -72,33 +74,38 @@ SELECT
 -- ----------------------------------------------------------------------------
 -- 2) OS sem equipamento já editadas, uma por linha.
 --    edicoes:                     quantas vezes a OS foi salva na edição
---    pista:                       'rotina' (OS da rotina diária, pela marca na
---                                 descrição), 'executar' (botão Executar do
---                                 plano, pela auditoria) ou NULL (sem pista)
+--    pista:                       'rotina' (OS da rotina diária, pela última
+--                                 marca na descrição), 'executar' (botão
+--                                 Executar do plano, pela auditoria) ou NULL
+--                                 (sem pista)
+--    marcas:                      quantas marcas da rotina a descrição tem
 --    plano_id:                    o plano de onde a OS nasceu
 --    equipamento_sugerido:        o equipamento desse plano (o de nascença)
 --    status_do_equipamento_hoje:  active | maintenance | broken | inactive
 --    situacao:
 --      'religavel'                       editada uma vez só, equipamento de
 --                                        nascença fora de uso hoje e sem
---                                        auditoria dele desde a edição (o
---                                        script religa com --aplicar);
+--                                        auditoria dele desde a edição e, pela
+--                                        marca, uma marca só (o script religa
+--                                        com --aplicar);
 --      'conferir: equipamento sugerido'  pista existe, mas a OS foi editada
 --                                        mais de uma vez, ou o equipamento
 --                                        está ativo hoje, ou foi alterado
---                                        depois da edição;
+--                                        depois da edição, ou a descrição tem
+--                                        mais de uma marca;
 --      'conferir: sem pista'             nada no banco diz qual era.
 -- ----------------------------------------------------------------------------
 SELECT c.os_id,
        c.os_number,
        c.edicoes,
        c.pista,
+       c.marcas,
        c.plano_id,
        e.id AS equipamento_sugerido,
        e.status AS status_do_equipamento_hoje,
        CASE
            WHEN e.id IS NULL THEN 'conferir: sem pista'
-           WHEN c.edicoes = 1 AND e.status <> 'active'
+           WHEN c.edicoes = 1 AND e.status <> 'active' AND NOT (c.pista = 'rotina' AND c.marcas > 1)
                 AND NOT EXISTS (SELECT 1 FROM audit_log a
                                  WHERE a.module = 'manutencao' AND a.entity = 'equipment'
                                    AND a.entity_id = e.id AND a.created_at >= c.primeira_edicao)
@@ -126,12 +133,17 @@ SELECT c.os_id,
                        (SELECT MIN(h.created_at) FROM man_os_history h WHERE h.os_id = so.id AND h.action = 'OS editada') AS primeira_edicao,
                        EXISTS (SELECT 1 FROM man_os_history h WHERE h.os_id = so.id
                                 AND h.action IN ('OS criada', 'Criacao via QR Code', 'Solicitacao de limpeza via QR')) AS nasceu_na_tela_ou_qr,
-                       -- o número logo depois da marca da rotina (0 = sem marca)
-                       IF(LOCATE('Gerado automaticamente pelo plano de manutenção #' COLLATE utf8mb4_bin, so.description) > 0,
-                          CAST(SUBSTRING(so.description,
-                                         LOCATE('Gerado automaticamente pelo plano de manutenção #' COLLATE utf8mb4_bin, so.description)
-                                         + CHAR_LENGTH('Gerado automaticamente pelo plano de manutenção #')) AS UNSIGNED),
+                       -- o número logo depois da ÚLTIMA marca da rotina (0 = sem marca ou sem número)
+                       IF(LOCATE('Gerado automaticamente pelo plano de manutenção #' COLLATE utf8mb4_bin, so.description) > 0
+                          AND SUBSTRING_INDEX(so.description, 'Gerado automaticamente pelo plano de manutenção #' COLLATE utf8mb4_bin, -1)
+                              REGEXP '^[0-9]',
+                          CAST(SUBSTRING_INDEX(so.description, 'Gerado automaticamente pelo plano de manutenção #' COLLATE utf8mb4_bin, -1)
+                               AS UNSIGNED),
                           0) AS plano_da_marca,
+                       -- quantas marcas a descrição tem (mais de uma: só sugestão)
+                       (CHAR_LENGTH(so.description)
+                        - CHAR_LENGTH(REPLACE(so.description, 'Gerado automaticamente pelo plano de manutenção #' COLLATE utf8mb4_bin, '')))
+                         DIV CHAR_LENGTH('Gerado automaticamente pelo plano de manutenção #') AS marcas,
                        -- auditorias 'execute' de plano pela mesma pessoa até 5 s depois da OS
                        (SELECT COUNT(*) FROM audit_log a
                          WHERE a.module = 'manutencao' AND a.action = 'execute' AND a.entity = 'maintenance_plans'

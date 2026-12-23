@@ -774,16 +774,24 @@ nenhuma notificação.
   mensagem cortada nos primeiros 65 532 bytes mais "…" (o TEXT tem 65 535);
   link longo demais não é gravado (fica sem link: cortado, ele levaria a
   outra página ou a outro registro); módulo e tipo cortados. O corte conta
-  caracteres de verdade (funções `mb_*` em UTF-8) e nunca parte um acento nem
-  um emoji. Nada disso vai para log.
+  pontos de código inteiros (funções `mb_*` em UTF-8): nunca sobra um byte
+  solto nem metade de um emoji. Uma sequência que junta vários pontos de
+  código (emoji com ZWJ, bandeira, tom de pele, letra seguida de acento
+  combinante) pode ficar partida no corte: o aviso mostra outro emoji (o
+  homem no lugar da família, por exemplo) ou a letra sem o acento. Nada disso
+  vai para log.
 - **Documentos**: `notification_create()` deixou de ter um `INSERT` próprio e
   grava pela função do núcleo.
 - **Rotina de vencimento**: o título do documento é cortado com "…" para o
   aviso caber, pela mesma régua do app novo (`tituloDaNotificacao`, XI11 da
   etapa 2), para os dois gravarem exatamente igual: quebra de linha no título
   vira espaço, a conta é em unidades UTF-16 (um emoji conta 2) e o corte é em
-  caracteres inteiros. Só o título é cortado: a mensagem continua com o título
-  inteiro e com o marcador `[doc_id=N]` no fim, que é o que a rotina procura
+  pontos de código inteiros, com a mesma ressalva da gravação central: uma
+  sequência combinada (ZWJ, bandeira, tom de pele, acento combinante) pode
+  ficar partida. O app parte as mesmas sequências nos mesmos pontos
+  (comparado caso a caso na verificação), então os dois continuam gravando
+  igual; cortar por grafema, só se o app mudar junto. Só o título é
+  cortado: a mensagem continua com o título inteiro e com o marcador `[doc_id=N]` no fim, que é o que a rotina procura
   para não repetir o aviso no mesmo dia (24 h) ou na mesma semana (vencidos).
   O título do documento tem no máximo 250 caracteres, então a mensagem nunca
   chega perto do limite e o marcador nunca é cortado. O assunto do e-mail usa
@@ -800,10 +808,24 @@ nenhuma notificação.
   check_expiring: N aviso(s) não gravado(s) (documentos …; códigos …)` na saída
   e no log de erros do PHP. O aviso que falhou não foi gravado, então a rodada
   seguinte tenta de novo.
+- **Rotina diária da Manutenção** (ajuste da verificação, rodada 1): a
+  `man_cron_push_notification()` de `modules/manutencao/cron/run.php` gravava
+  com `INSERT` próprio e título "Preventiva gerada: ", "Calibração VENCIDA: ",
+  "Calibração urgente: ", "Calibração a vencer: " ou "Estoque baixo: " mais o
+  nome do plano, do equipamento ou da peça (até 200 caracteres). Com nome
+  acima de uns 170 caracteres, o aviso não era gravado, o e-mail (que vem
+  depois do `INSERT`) não saía e a falha voltava de hora em hora só no log do
+  PHP; a rotina seguia, porque cada pessoa tem o seu `try`. Agora os valores
+  passam por `Notifications::caber()` antes da conferência de repetição (que
+  compara o título) e do `INSERT`: o título longo sai cortado com "…", o
+  e-mail sai com o mesmo título, a segunda rodada do dia não repete, e o que
+  cabe sai igual. O app novo não tem o problema: os títulos da rotina dele
+  são fixos e o nome vai na mensagem.
 
 **Arquivos:** `core/src/Notifications.php`,
-`modules/documentos/models/notification.php` e
-`modules/documentos/cron/check_expiring.php`.
+`modules/documentos/models/notification.php`,
+`modules/documentos/cron/check_expiring.php` e (ajuste da verificação)
+`modules/manutencao/cron/run.php`.
 
 **Teste:**
 `webapp/apps/api/test/diferencial/php-documentos-vencimento-titulo-longo.test.ts`,
@@ -820,20 +842,39 @@ ao `cron.php`, e o aviso sai na rodada seguinte; e a gravação central não
 estoura título, mensagem, link, tipo nem módulo e grava igual o que já cabia
 (190 e 255 exatos). Os cinco casos falham no código anterior (a rotina para
 com "Data too long" e nenhuma notificação é gravada) e passam em PHP 8.3 e 8.4.
+Ajustes da verificação (rodada 1), no mesmo arquivo: a rotina da Manutenção
+(`php cron.php --module=manutencao`) com plano, equipamento e peça de 200
+caracteres grava os seis avisos com o título cortado e manda os seis
+e-mails, e a segunda rodada não repete (sem o ajuste: três avisos, três
+e-mails e "Data too long" no log); os blocos 2 e 4 da consulta de produção
+(abaixo) dão as contagens certas (sem o ajuste, o bloco 2 contava 0 vencidos
+sem aviso); e um caso que fixa o corte em pontos de código (família com ZWJ,
+ZWJ solta, letra com acento combinante), igual à régua do app. No código da
+U6 sem o ajuste (`ce85abb`), 5 dos 11 testes do arquivo falham (os três da
+Manutenção, um deles o do bloco 4, e os dois do bloco 2); o do corte passa nos dois, porque só o
+comentário mudou.
 
 **Na produção:** `sql/consultas/documentos-titulo-longo-producao.sql`, só
 leitura, mostra só ids, setor, tamanho do título e datas, nunca o título:
 (1) os documentos controlados na janela de aviso (vencendo, ou vencidos às
 segundas) cujo aviso estourava os 190 caracteres, com quantos sobravam;
-(2) quantos documentos estavam na mesma janela e quantos, pela ordem de id,
-vinham depois do primeiro título longo e ficaram sem aviso (estimativa: a
-rotina lia sem ordem definida, na prática por id); (3) os que ainda vão entrar
-na janela com título acima de 160 caracteres (só importa enquanto a correção
-não for publicada). **Nada a reparar no banco:** depois da publicação, a
-próxima rodada (de hora em hora) avisa todos os documentos da janela, porque
-os avisos que faltaram nunca foram gravados. Sem script que grave. Quem quiser
-pode encurtar os títulos da lista (1), mas não é preciso. Depois da primeira
-rodada, conferir na saída do cron (no VPS,
+(2) quantos documentos estavam na mesma janela e quantos ficaram sem aviso
+(estimativa: a rotina lia sem ordem definida, na prática por id): nos
+"vencendo", os de id a partir do primeiro título longo; nos "vencido", todos
+quando há título longo em "vencendo" (a parada valia para a rodada inteira, e
+os vencidos, o aviso das segundas, vêm depois; ajuste da verificação: antes o
+bloco só olhava os títulos longos dos próprios vencidos e dava 0), senão os
+de id a partir do primeiro título longo deles; a coluna `motivo` diz qual
+parada vale; (3) os que ainda vão entrar na janela com título acima de 160
+caracteres (só importa enquanto a correção não for publicada); (4) (ajuste da
+verificação) os equipamentos, peças e planos da Manutenção cujo aviso da
+rotina diária estoura hoje, só com tipo, id e tamanhos. **Nada a reparar no
+banco:** depois da publicação, a próxima rodada (de hora em hora) avisa todos
+os documentos da janela, porque os avisos que faltaram nunca foram gravados;
+na Manutenção, os avisos de calibração e de estoque saem na próxima rodada, e
+o aviso de uma preventiva já gerada não volta (a OS existe e está na lista).
+Sem script que grave. Quem quiser pode encurtar os títulos da lista (1), mas
+não é preciso. Depois da primeira rodada, conferir na saída do cron (no VPS,
 `journalctl -u unificar-cron.service`) que não aparece `[documentos] ERRO`.
 
 **O que resta:**
@@ -850,9 +891,13 @@ rodada, conferir na saída do cron (no VPS,
   caracteres; "Data too long", nenhuma notificação e `notified_at` vazio nas
   duas rodadas). A correção seria uma linha (gravar por
   `Core\Notifications::add`); fica para o dono decidir se entra como urgente.
-  As notificações da Manutenção (`modules/manutencao/cron/run.php`,
-  `modules/manutencao/pages/notifications.php`) e os aniversários do RH
-  também gravam direto, mas com títulos curtos ou fixos.
+  A tela de notificações da Manutenção
+  (`modules/manutencao/pages/notifications.php`: "Manutenção Atrasada",
+  "Estoque Baixo") e os aniversários do RH ("Aniversariante(s) do dia!")
+  também gravam direto, mas com títulos fixos. A rotina diária da Manutenção
+  (`modules/manutencao/cron/run.php`), que gravava direto com prefixo + nome
+  de até 200 caracteres, passou pela régua do núcleo no ajuste da
+  verificação (acima).
 - Divergência registrada para o app novo: o `notificar` do núcleo do app
   **recusa** título acima de 190 (XN17, erro de programação de quem chama); o
   PHP agora **corta** na gravação central. Na rotina de Documentos os dois
@@ -909,15 +954,23 @@ nulos (9 dos 16 testes falham, pelo motivo do item ou porque o script não
 existia); agora ficam, no 8.3 e no 8.4. Também: "Nenhum" de propósito limpa,
 trocar por outro troca, criação só com o ativo, o script (lista, religa,
 roda de novo sem efeito, banco errado) e a consulta (a mesma lista que o
-script).
+script). Ajuste da verificação (rodada 1): uma OS da rotina cujo plano traz
+na descrição a marca de outro plano (copiada de uma OS antiga) sai como
+"equipamento sugerido" do plano da ÚLTIMA marca, com o motivo "descrição com
+2 marcas de plano", no script e na consulta, e o `--aplicar` não a religa
+(sem o ajuste, a primeira marca a dava como religável ao equipamento do
+plano errado e o `--aplicar` a religava: 3 dos 16 testes falham).
 
 **Na produção:** o vínculo já apagado **não volta sozinho**: o PHP não guarda
 o valor anterior (o histórico da OS registra "OS editada" com o título; a
 auditoria, só o id). A única pista segura é o equipamento com que a OS
 **nasceu** de um plano preventivo: a rotina diária escreve "Gerado
-automaticamente pelo plano de manutenção #N" na descrição, e o botão
-Executar grava a auditoria do plano no mesmo instante (o plano nunca troca de
-equipamento). `sql/consultas/manutencao-vinculos-perdidos-producao.sql`, só
+automaticamente pelo plano de manutenção #N" no fim da descrição, depois da
+descrição livre do plano, e o botão Executar grava a auditoria do plano no
+mesmo instante (o plano nunca troca de equipamento). Como a descrição do
+plano pode trazer a marca de outro plano (copiada de uma OS antiga), vale a
+**última** marca, e uma descrição com mais de uma marca fica só como
+sugestão (ajuste da verificação, rodada 1). `sql/consultas/manutencao-vinculos-perdidos-producao.sql`, só
 leitura, só ids, números de OS, contagens e o status do equipamento:
 
 - bloco 1: o tamanho do problema numa linha (teto: "Nenhum" também pode ter
@@ -938,7 +991,8 @@ Depois de publicar e do backup, no servidor do portal,
 (ids, números de OS e contagens) e não grava nada; com `--aplicar`, numa
 transação, religa **só** as OS `religavel` — editadas uma vez só, com o
 equipamento de nascença fora de uso hoje e sem alteração dele na auditoria
-desde a edição (então a pessoa nem o via na lista) —, escreve no histórico
+desde a edição (então a pessoa nem o via na lista) e, quando a pista é a
+marca da rotina, com uma marca só na descrição —, escreve no histórico
 da OS "Equipamento religado (correção U7)" e grava a auditoria
 `relink_equipment` só com ids. Rodar de novo não religa nada. Com o banco
 errado, diz o motivo e sai com código 1, sem gravar. O resto (equipamento
@@ -1012,17 +1066,24 @@ A lista de permissões de elementos e atributos é a mesma do app novo
 (`svg.ts` do núcleo da Aparência, XA3, no branch da etapa 4), para os dois
 aceitarem e recusarem os mesmos arquivos. A árvore é percorrida pelo espaço
 de nomes e pelo nome local, nunca pelo prefixo. É **recusado**: qualquer
-DOCTYPE ou ENTITY (o único tolerado é o DOCTYPE público do SVG 1.1 sem
-subconjunto interno, que o Illustrator grava; ele sai do texto antes do
-parser), XML malformado, CDATA, instrução de processamento, UTF-8 inválido ou
-outra codificação, raiz que não seja `<svg>`, mais de 256 níveis ou de
-100 000 elementos, e, em qualquer espaço de nomes, `script`, `handler`,
-`listener`, `set`, `animate*`, atributo `on…`, `javascript:`, `vbscript:`,
-`expression(`, `data:`, `href` que não seja `#id` e `url(…)` que não seja
-`url(#id)`. **Sai com o conteúdo**: elemento fora da lista (`foreignObject`,
-`image`, `a`, metadados do Inkscape e do Illustrator…), atributo fora da
-lista e comentário. O estilo (`<style>` e atributo `style`) passa pelo mesmo
-filtro do CSS livre (`CssSanitizer`) e não pode ter `\` nem regra `@`. Para o
+DOCTYPE ou ENTITY (o tolerado é o DOCTYPE público do SVG 1.1 que o
+Illustrator grava, sem subconjunto interno ou só com as entidades `ns_*` da
+Adobe; ele sai do texto antes do parser), XML malformado, instrução de
+processamento, UTF-8 inválido, byte nulo (UTF-16 ou UTF-32) ou outra
+codificação, raiz que não seja `<svg>`, mais de 256 níveis, de 100 000
+elementos ou de 256 atributos num elemento, e, em qualquer espaço de nomes,
+`script`, `handler`, `listener`, `set`, `animate*`, atributo `on…`,
+`javascript:`, `vbscript:`, `expression(`, `data:`, `href` que não seja `#id`
+e `url(…)` que não seja `url(#id)`. Nos atributos que o navegador lê como CSS
+(`fill`, `stroke`, `mask`, `clip-path`, `filter`, `marker-*`…) e no estilo,
+também `\` (escape de CSS) e qualquer função fora de uma lista fechada de
+cor, conta, transformação e filtro (`image-set()`, `image()`, `src()`,
+`cross-fade()` e afins buscam endereço sem `url()`). **Sai com o conteúdo**:
+elemento fora da lista (`foreignObject`, `image`, `a`, metadados do Inkscape
+e do Illustrator…), atributo fora da lista e comentário; CDATA vale como
+texto. O estilo (`<style>` e atributo `style`) passa pelo mesmo filtro do CSS
+livre (`CssSanitizer`), com teto de 128 KiB somado no arquivo, e recusa antes
+do filtro o que ele teria de remover (`@`, `<!--`, `javascript:`…). Para o
 caso válido, a tela e as mensagens são as de sempre; o recusado continua com
 "Logotipo: SVG inválido ou com conteúdo não permitido.". Como segunda
 camada, o servidor passa a mandar, só para `.svg` de `uploads/branding/`,
@@ -1034,6 +1095,45 @@ sem erro, e a limpeza no PHP continua valendo), e no Nginx do VPS por um
 (`porte-aparencia.md`, §3.7, no branch da etapa 4). Com a CSP, nem um SVG
 antigo que ficou no disco roda script se for aberto direto.
 
+**Ajustes da verificação (rodada 1).**
+
+- **Endereço de fora pelo CSS de um atributo.** A conferência só via o texto
+  literal `url(`: `clip-path="u\rl(http://…)"`, `\000075rl(…)` (escapes de
+  CSS) e `mask="image-set('http://…' 1x)"` passavam, e o arquivo gravado,
+  aberto direto numa aba onde a CSP não chega (Apache sem `mod_headers`,
+  servidor sem o bloco novo), buscava o host de fora (entrega IP e horário de
+  quem abriu). Agora o PHP usa as mesmas regras de valor e de estilo que o
+  app adotou na revisão 1 da etapa 4 (`svg.ts`, seg1-02 e carga1-01): nenhum
+  `\` em valor, só funções da lista fechada (`FUNCOES_DE_DESENHO`), teto de
+  128 KiB de CSS e recusa prévia do que o filtro do CSS removeria. Os dois
+  recusam os mesmos casos da verificação (l03, l05, l18, l21, l23).
+- **UTF-16 sem BOM.** Os bytes nulos passavam por UTF-8 válido e o libxml
+  lia o UTF-16 sozinho, sem a conferência de DOCTYPE e ENTITY antes do
+  parser. Agora byte nulo recusa, como no app.
+- **Custo.** Dois caminhos eram quadráticos dentro do teto de 2 MiB do envio:
+  a conferência de `url(` copiava o resto do texto a cada ocorrência (2 MiB
+  de `url(#a)` num atributo: 21 s no 8.3, 34 s no 8.4) e o libxml confere
+  atributo repetido em tempo quadrático (40 000 atributos num elemento: 20 a
+  30 s; 150 000, mais de 300 s). Agora o `url(` é conferido numa passada, um
+  elemento com mais de 256 atributos (contados numa passada antes do parser)
+  é recusado, e o CSS tem o teto de 128 KiB (2 MiB de CSS levavam 44 s). No
+  pior caso medido, 0,3 s.
+- **Illustrator com "Preservar recursos de edição" e `<style>` com CDATA.**
+  A U8 recusava o que o código antigo aceitava: o DOCTYPE com as entidades
+  `ns_*` da Adobe (`xmlns:i="&ns_ai;"`, e os dados de edição num CDATA) e o
+  CSS num CDATA (exportações antigas com "Elementos de estilo"). Agora o
+  subconjunto fixo da Adobe (só `<!ENTITY ns_… "http://ns.adobe.com/…">`, sem
+  `%`, sem `SYSTEM`) sai antes do parser e cada `&ns_…;` vira o endereço; o
+  CDATA vale como texto (no `<style>`, passa pelo filtro do CSS). Os três
+  arquivos são aceitos e desenham igual ao original. O app ainda os recusa
+  (divergência abaixo).
+- **Script de conferência com o banco errado** saía calado com código 255
+  (o motivo só ia para o log do PHP). Agora diz "Erro: não foi possível ler
+  o banco ou gravar nele (…)" e sai com 1, como o script da U7; no meio do
+  `--aplicar`, diz que o já tratado está listado acima e onde estão as
+  cópias, e rodar de novo sem opção mostra a chave que ficou apontando para
+  arquivo que saiu da pasta.
+
 **Arquivos:** `core/src/SvgSanitizer.php` (novo), `core/src/Branding.php`
 (`sanitizeSvg` passa a chamar o novo), `uploads/branding/.htaccess`,
 `deploy/vps/nginx/unificar.conf`, `deploy/vps/smoke-test.sh` e
@@ -1041,7 +1141,8 @@ antigo que ficou no disco roda script se for aberto direto.
 `sql/consultas/aparencia-svg-producao.sql` (produção).
 
 **Teste:** `webapp/apps/api/test/diferencial/php-aparencia-svg.test.ts`
-(41 casos; no código anterior falham 39, no 8.3 e no 8.4): os dois vetores
+(41 casos na U8; no código anterior falham 39, no 8.3 e no 8.4; mais 27 no
+ajuste da verificação, descritos no fim deste parágrafo): os dois vetores
 do achado e 20 variações (maiúsculas e outro prefixo, `<h:script>`, CDATA,
 `xlink:href="javascript:"`, `javascript:` escrito com entidade, `data:` com
 script, `foreignObject`, `animate` com `onbegin`, `set` com `href`, `use`
@@ -1062,7 +1163,19 @@ não busca nada fora. Também o script de conferência (sem e com
 `uploads/branding/` sai 200, com uma CSP só, sem `script-src`, e com
 `nosniff`); com o mesmo bloco do Nginx, o Chromium abre direto um SVG com
 `<s:script>` gravado à moda antiga e nada roda (o mesmo arquivo servido sem
-a CSP roda).
+a CSP roda). Ajuste da verificação (68 casos ao todo; no código da U8 sem o
+ajuste, `ce85abb`, falham 26): os cinco vetores do CSS de atributo e outros
+cinco parecidos (`-webkit-image-set`, `url(#id)` seguido de `image-set`,
+escape em `fill` e `marker-end`), UTF-16 sem BOM e entidade fora do
+subconjunto da Adobe são recusados; pela tela, cada um dos cinco é recusado
+e, se fosse gravado (código de antes), aberto direto sem a CSP não buscaria
+nada fora; o Illustrator com recursos de edição, o `<style>` em CDATA (do
+Illustrator e escrito à mão) e a cor com `var()` são aceitos e desenham pixel
+a pixel igual ao original; o `@import` no estilo agora recusa (antes saía
+limpo); o tempo, no teto de 2 MiB, fica abaixo de 1 s nos casos que levavam
+de 20 a 300 s; e o script de conferência trata como "recusaria" um SVG
+gravado com escape de CSS e diz o motivo, com código 1, quando o banco está
+errado.
 
 **Na produção:** primeiro o servidor web, depois os arquivos já gravados.
 
@@ -1079,7 +1192,10 @@ a CSP roda).
   depois
   `sudo unificar-smoke-test --raiz /srv/unificar/portal https://<DOMINIO>`,
   que planta um SVG com script e confere a CSP.
-- **Arquivos já gravados.** `sql/consultas/aparencia-svg-producao.sql`, só
+- **Arquivos já gravados.** Rodar o script de conferência com esta versão
+  mesmo que ele já tenha rodado com a U8 sem o ajuste: um SVG gravado nesse
+  meio-tempo com escape de CSS ou `image-set()` num atributo agora sai como
+  "recusaria". `sql/consultas/aparencia-svg-producao.sql`, só
   leitura, lista as chaves `brand.*` que apontam para `.svg` (chave, nome
   gerado do arquivo e data) e os temas guardados que citam `.svg` (só o id;
   aplicar um tema não traz imagem de volta). O envio de imagem não é
@@ -1108,9 +1224,10 @@ Apache de verdade (não há Apache nesta máquina): o mesmo tipo de bloco
 auditoria (`core/controllers/admin_appearance.php`, linhas 118 a 135: o
 "antes" é lido depois do envio), como já era.
 
-**Diferenças em relação ao app novo** (a lista de permissões é a mesma; o
-critério difere nestes cantos, e em nenhum deles um dos dois deixa passar
-script ou referência externa):
+**Diferenças em relação ao app novo** (a lista de permissões é a mesma e,
+desde o ajuste da verificação, as regras de valor e de estilo também: as da
+revisão 1 da etapa 4; o critério difere nestes cantos, e em nenhum deles um
+dos dois deixa passar script ou referência externa):
 
 - o PHP percorre pelo espaço de nomes, como pede a correção; o app, pelo
   nome com prefixo. Por isso um `<s:use href="https://…">` (com `s` = SVG) é
@@ -1123,11 +1240,19 @@ script ou referência externa):
 - na saída: o PHP troca tab e quebra de linha dentro de atributo por espaço
   e CRLF por LF (normalização do XML), mantém `xlink:href` escrito com outro
   prefixo ligado ao XLink e tira `xlink:href` cujo prefixo aponta para outro
-  espaço de nomes. Nos corpora de teste, 72 de 83 arquivos saem idênticos
-  byte a byte nos dois.
+  espaço de nomes. Nos corpora de teste da U8, 72 de 83 arquivos saíam
+  idênticos byte a byte nos dois;
+- (ajuste da verificação) o Illustrator com "Preservar recursos de edição"
+  (DOCTYPE com as entidades `ns_*` da Adobe) e o CSS ou outro texto em CDATA:
+  o PHP aceita (o código antigo aceitava, e a U8 sem o ajuste recusava), o
+  app recusa;
+- (ajuste da verificação) elemento com mais de 256 atributos: o PHP recusa
+  antes do parser (a conferência de repetidos do libxml é quadrática), o app
+  aceita e descarta os atributos fora da lista (o leitor dele é linear).
 
-Sugestão para o app: percorrer pelo espaço de nomes também, para fechar o
-primeiro item.
+Sugestões para o app: percorrer pelo espaço de nomes também, para fechar o
+primeiro item; e aceitar o subconjunto fixo da Adobe e o CDATA como texto,
+como o PHP, para o administrador não ter de exportar o logo de novo.
 
 ---
 
@@ -1263,8 +1388,9 @@ mudança e são a lista da revisão de depois.
     tamanho (seção 2, ["Correções urgentes"](#correções-urgentes-da-migração-total-23122026)),
     todas só leitura:
     - **U6:** `sql/consultas/documentos-titulo-longo-producao.sql` (quais
-      documentos estouravam o aviso e quantos ficaram sem aviso; só ids,
-      setor, tamanhos e datas);
+      documentos estouravam o aviso e quantos ficaram sem aviso; no bloco 4,
+      os equipamentos, peças e planos da Manutenção cujo aviso da rotina
+      diária estoura; só ids, setor, tamanhos e datas);
     - **U7:** `sql/consultas/manutencao-vinculos-perdidos-producao.sql`
       (blocos 1 a 5: OS, locais QR e checklists que já perderam o vínculo;
       só ids, números de OS e contagens);
@@ -1368,16 +1494,21 @@ própria tela, com quem cuida dele):
     - **U8, arquivos já gravados:** `php scripts/aparencia-svg-conferir.php`
       sem opção, guardar a saída; com backup, `--aplicar` (guarda os
       originais em `storage/aparencia-svg-u8/`, reescreve ou retira); rodar de
-      novo sem opção: tudo sai "igual";
+      novo sem opção: tudo sai "igual". Rodar com esta versão mesmo que já
+      tenha rodado antes do ajuste da verificação (um SVG com escape de CSS
+      ou `image-set()` num atributo agora sai "recusaria"); com o banco
+      errado, o script diz o motivo e sai com 1;
     - **U7:** `php scripts/manutencao-vinculos-perdidos.php` sem `--aplicar`,
       conferir a lista; com backup, `--aplicar` (religa só as OS
       `religavel`); rodar de novo: "Nada a religar automaticamente."; passar
       à manutenção a lista "para conferir à mão" (blocos 2 a 5 da consulta),
       para corrigir pela tela, OS por OS;
     - **U6:** nada a rodar: a próxima rodada do cron (de hora em hora) avisa
-      os documentos que ficaram sem aviso. Conferir na saída do cron (no VPS,
+      os documentos que ficaram sem aviso (e, na Manutenção, as calibrações e
+      peças cujo aviso não era gravado). Conferir na saída do cron (no VPS,
       `journalctl -u unificar-cron.service`) que não aparece
-      `[documentos] ERRO`.
+      `[documentos] ERRO` e, no log de erros do PHP, que não aparece mais
+      `cron manutencao notification error`.
 
 ### Marcador de cursor do editor (consulta opcional)
 

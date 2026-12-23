@@ -364,8 +364,10 @@ Tabela única `notifications` (a coluna `module` diz a origem), contagem,
   gera carga (medir; se trocar por SSE, respeitar o item anterior). Título
   acima de 190 caracteres derrubava quem gravava (modo estrito): corrigido no
   PHP em 23/12/2026 (U6, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)), que agora **corta** na
-  gravação central (`Notifications::caber()`); o `notificar()` do app
-  **recusa** (XN17). Divergência registrada, sem efeito para quem usa.
+  gravação central (`Notifications::caber()`), também na rotina da
+  Manutenção, que grava direto na tabela (ajuste da verificação); o
+  `notificar()` do app **recusa** (XN17). Divergência registrada, sem efeito
+  para quem usa.
 
 #### N6. Auditoria
 
@@ -426,11 +428,15 @@ herdam.
   arquivo, sob a CSP, com o `sanitizarCss.ts`); upload de SVG: o PHP aceitava
   SVG com script (`<s:script>` com prefixo, entidade de DTD; PDA1), corrigido
   no PHP em 23/12/2026 (U8, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)) com parser e a mesma
-  lista de permissões do `svg.ts` (XA3), mais a CSP dos `.svg` de
+  lista de permissões do `svg.ts` (XA3), com as regras de valor e de estilo
+  da revisão 1 da etapa 4 (nenhum `\` em valor, só funções da lista fechada,
+  teto de 128 KiB de CSS), mais a CSP dos `.svg` de
   `uploads/branding/` no `.htaccess` e no Nginx do `deploy/vps` (o bloco de
   §3.7 do `porte-aparencia.md`, que a etapa 4 deve reaproveitar igual); o PHP
   percorre o SVG pelo espaço de nomes e o app pelo nome com prefixo (decidir
-  se o app passa a fazer como o PHP); Google Fonts entrega o IP dos usuários a terceiro
+  se o app passa a fazer como o PHP); o PHP aceita o que o Illustrator grava
+  (entidades `ns_*` da Adobe e `<style>` em CDATA) e recusa elemento com mais
+  de 256 atributos, e o app faz o contrário nos dois casos (decidir); Google Fonts entrega o IP dos usuários a terceiro
   (empacotar as fontes); a CSP do Node lista o endereço do PHP para as
   imagens (ajustar na virada); estender o diferencial de cores antes de
   desligar o PHP. Sem esta tela no D, o hospital perde o controle da marca.
@@ -1124,7 +1130,12 @@ lidas, códigos em lote) e um e-mail por notificação nova.
   a próxima data a partir de hoje e o botão a partir da data do plano
   (decidir e manter igual); paridade com o golden `manutencao.json` (1 040
   casos) e as 86 saídas do D1; D3–D5 só no porte; certificados públicos;
-  fuso pelo `hojeSaoPaulo()`.
+  fuso pelo `hojeSaoPaulo()`. Os avisos da rotina com nome longo de plano,
+  equipamento ou peça (prefixo + nome acima de 190 caracteres) estouravam o
+  título e não eram gravados nem mandados por e-mail: corrigido no PHP em 23/12/2026
+  (U6, ajuste da verificação, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)), que corta pelo
+  `Notifications::caber()`; a parte (b) do porte (passos 1 a 4) tem de cortar
+  igual (o `notificar()` recusa título longo, XN17).
 
 #### MAN5. Estoque e técnicos
 
@@ -1986,7 +1997,9 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      urgente (U6); decidir se os formulários de fora da Manutenção
      com o mesmo defeito da U7 (RH, Documentos, Planejamento, grupos da
      Administração) entram como urgentes ou ficam para o porte; e se o app
-     passa a percorrer o SVG pelo espaço de nomes, como o PHP (U8).
+     passa a percorrer o SVG pelo espaço de nomes, como o PHP, e a aceitar o
+     que o Illustrator grava (entidades `ns_*` da Adobe e `<style>` em
+     CDATA), que o PHP voltou a aceitar no ajuste da verificação (U8).
 6. **Defeitos do PHP que mudam regra de negócio** (o resto entra como correção
    no app, §2, item 3): **PD2** (documentos de setor removido viram
    institucionais, visíveis a todos, ou a mensagem muda); **PD15** (quais

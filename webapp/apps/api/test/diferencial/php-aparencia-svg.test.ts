@@ -31,7 +31,15 @@
  *    toca em nada; com --aplicar guarda o original em storage/, reescreve o
  *    que mudaria (com nome novo quando há chave), retira o que seria
  *    recusado e limpa as chaves dele, e audita só nomes e chaves; rodar de
- *    novo não muda nada.
+ *    novo não muda nada; com o banco errado, diz o motivo e sai com 1.
+ *
+ * Ajustes da verificação (rodada 1): atributo de apresentação com escape de
+ * CSS ou image-set() (buscava host de fora, aberto direto sem a CSP), UTF-16
+ * sem BOM, custo quadrático (milhares de atributos num elemento, url(#a)
+ * repetido, CSS de 2 MiB), Illustrator com "Preservar recursos de edição"
+ * (entidades ns_* da Adobe) e <style> com CDATA (aceitos de novo, desenho
+ * igual). As regras de valor e de estilo passam a ser as do app (revisão 1
+ * da etapa 4): nenhum "\\", lista fechada de funções, teto de 128 KiB de CSS.
  *
  * Dados fictícios (prefixo u8svg_, e-mail @example.com), apagados no fim; a
  * pasta pública do PHP (com uploads/branding) e as sessões são temporárias.
@@ -80,6 +88,21 @@ const FOREIGN =
   `<rect width="10" height="10" fill="#0055a4"/></svg>`;
 
 const utf16 = (s: string) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, 'utf16le')]);
+/** UTF-16 big-endian SEM BOM: os bytes nulos passam por UTF-8 válido. */
+const utf16beSemBom = (s: string) => Buffer.from(s, 'utf16le').swap16();
+
+/**
+ * Ajuste da verificação (U8-V1-01): atributos de apresentação que o navegador
+ * lê como CSS. Antes passavam (a conferência só via o texto literal "url(") e
+ * o arquivo gravado, aberto direto sem a CSP, buscava o host de fora.
+ */
+const FORA = {
+  l03: `<svg xmlns="${NS}" width="100" height="100"><rect width="50" height="50" mask="image-set('http://evil.test/l03.png' 1x)"/></svg>`,
+  l05: `<svg xmlns="${NS}" width="100" height="100"><rect width="50" height="50" clip-path="u\\rl(http://evil.test/l05.svg#c)"/></svg>`,
+  l18: `<svg xmlns="${NS}" width="100" height="100"><rect width="50" height="50" mask="image-set(u\\rl(http://evil.test/l18.png) 1x)"/></svg>`,
+  l21: `<svg xmlns="${NS}" width="100" height="100"><style>rect{--u:'http://evil.test/l21.png'}</style><rect width="50" height="50" mask="image-set(var(--u) 1x)"/></svg>`,
+  l23: `<svg xmlns="${NS}" width="100" height="100"><rect width="50" height="50" clip-path="\\000075rl(http://evil.test/l23c.svg#c)"/></svg>`,
+} as const;
 
 /** Ataques: o que a limpeza nova faz com cada um (o mesmo que o limparSvg do app). */
 const ATAQUES: Record<string, { svg: string | Buffer; nova: 'recusa' | 'limpa' }> = {
@@ -134,9 +157,17 @@ const ATAQUES: Record<string, { svg: string | Buffer; nova: 'recusa' | 'limpa' }
     svg: `<svg xmlns="${NS}" xmlns:xlink="${XL}"><use xlink:href="https://example.com/x.svg#a"/></svg>`,
     nova: 'recusa',
   },
+  // O "@" do @import recusa antes do filtro do CSS, como no app (revisão 1 da etapa 4); o app só
+  // aceita este arquivo porque descarta o <s:style> pelo prefixo (o PHP anda pelo espaço de nomes).
   'style com url externo e @import': {
     svg:
       `<svg xmlns="${NS}" xmlns:s="${NS}"><s:style>@import url(https://example.com/a.css); rect{fill:url(https://example.com/r.png)}</s:style>` +
+      `<rect width="10" height="10" style="fill:url(https://example.com/b)"/></svg>`,
+    nova: 'recusa',
+  },
+  'style com url externo': {
+    svg:
+      `<svg xmlns="${NS}"><style>rect{fill:url(https://example.com/r.png)}</style>` +
       `<rect width="10" height="10" style="fill:url(https://example.com/b)"/></svg>`,
     nova: 'limpa',
   },
@@ -152,6 +183,42 @@ const ATAQUES: Record<string, { svg: string | Buffer; nova: 'recusa' | 'limpa' }
     svg: utf16(
       `<?xml version="1.0" encoding="UTF-16"?><svg xmlns="${NS}" xmlns:s="${NS}"><s:script>document.title="X"</s:script></svg>`,
     ),
+    nova: 'recusa',
+  },
+  // V1-U8-02: sem BOM, os bytes nulos passavam por UTF-8 válido e o libxml lia o UTF-16 sozinho
+  'UTF-16 sem BOM': {
+    svg: utf16beSemBom(
+      `<?xml version="1.0" encoding="UTF-16"?><svg xmlns="${NS}"><foreignObject/><rect width="1"/></svg>`,
+    ),
+    nova: 'recusa',
+  },
+  'escape de CSS em clip-path (l05)': { svg: FORA.l05, nova: 'recusa' },
+  'escape hexadecimal em clip-path (l23)': { svg: FORA.l23, nova: 'recusa' },
+  'image-set em mask (l03)': { svg: FORA.l03, nova: 'recusa' },
+  '-webkit-image-set em mask': {
+    svg: `<svg xmlns="${NS}"><rect width="50" height="50" mask="-webkit-image-set('http://evil.test/l04.png' 1x)"/></svg>`,
+    nova: 'recusa',
+  },
+  'image-set com escape (l18)': { svg: FORA.l18, nova: 'recusa' },
+  'image-set com var() do <style> (l21)': { svg: FORA.l21, nova: 'recusa' },
+  'url(#id) seguido de image-set': {
+    svg: `<svg xmlns="${NS}"><defs><mask id="m"/></defs><rect mask="url(#m), image-set('http://evil.test/l10.png' 1x)"/></svg>`,
+    nova: 'recusa',
+  },
+  'escape de CSS em fill e marker-end': {
+    svg: `<svg xmlns="${NS}"><path d="M0 0L9 9" fill="u\\rl(http://evil.test/f.svg#p)" marker-end="u\\rl(http://evil.test/m.svg#m)"/></svg>`,
+    nova: 'recusa',
+  },
+  'entidade fora do subconjunto da Adobe': {
+    svg:
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [' +
+      `<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/"><!ENTITY x "&#60;script&#62;">]><svg xmlns="${NS}">&x;</svg>`,
+    nova: 'recusa',
+  },
+  'entidade ns_ com valor fora da Adobe': {
+    svg:
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [' +
+      `<!ENTITY ns_ai "&#60;script&#62;">]><svg xmlns="${NS}"><text>&ns_ai;</text></svg>`,
     nova: 'recusa',
   },
   'tag partida dentro de comentário aninhado': {
@@ -250,6 +317,62 @@ const SIMBOLO = `<svg xmlns="${NS}" xmlns:xlink="${XL}" viewBox="0 0 100 100" wi
 </svg>
 `;
 
+/**
+ * Illustrator com "Preservar recursos de edição do Illustrator" (U8-V1-03): o
+ * DOCTYPE traz um subconjunto interno com as entidades ns_* da Adobe, os
+ * xmlns as usam, e os dados de edição (PGF) vêm num CDATA. Antes da U8 era
+ * aceito; a U8 o recusava. Volta a ser aceito, sem nada disso no gravado.
+ */
+const ILLUSTRATOR_EDICAO = `<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 16.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+	<!ENTITY ns_extend "http://ns.adobe.com/Extensibility/1.0/">
+	<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/">
+	<!ENTITY ns_graphs "http://ns.adobe.com/Graphs/1.0/">
+	<!ENTITY ns_vars "http://ns.adobe.com/Variables/1.0/">
+	<!ENTITY ns_imrep "http://ns.adobe.com/ImageReplacement/1.0/">
+	<!ENTITY ns_sfw "http://ns.adobe.com/SaveForWeb/1.0/">
+	<!ENTITY ns_custom "http://ns.adobe.com/GenericCustomNamespace/1.0/">
+	<!ENTITY ns_adobe_xpath "http://ns.adobe.com/XPath/1.0/">
+]>
+<svg version="1.1" id="Camada_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
+	 xmlns="${NS}" xmlns:xlink="${XL}" x="0px" y="0px" width="200px" height="80px"
+	 viewBox="0 0 200 80" enable-background="new 0 0 200 80" xml:space="preserve">
+<switch>
+	<foreignObject requiredExtensions="&ns_ai;" x="0" y="0" width="1" height="1">
+		<i:pgfRef  xlink:href="#adobe_illustrator_pgf">
+		</i:pgfRef>
+	</foreignObject>
+	<g i:extraneous="self">
+		<rect x="4" y="4" fill="#0055A4" width="72" height="72"/>
+		<path fill="#E30613" d="M110,10h20v20h20v20h-20v20h-20V50H90V30h20V10z"/>
+	</g>
+</switch>
+<i:pgf  id="adobe_illustrator_pgf">
+	<![CDATA[
+	eJzLSM3JyVcozy/KSQEAGgQEXQ==
+	]]>
+</i:pgf>
+</svg>
+`;
+
+/** Exportação antiga do Illustrator com "Elementos de estilo": o CSS num CDATA (U8-V1-03). */
+const ILLUSTRATOR_CDATA = `<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 15.0.0, SVG Export Plug-In  -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" id="Camada_1" xmlns="${NS}" xmlns:xlink="${XL}" x="0px" y="0px"
+	 width="200px" height="80px" viewBox="0 0 200 80" enable-background="new 0 0 200 80" xml:space="preserve">
+<style type="text/css">
+<![CDATA[
+	.st0{fill:#0055A4;}
+	.st1{fill:#E30613;}
+]]>
+</style>
+<rect x="4" y="4" class="st0" width="72" height="72"/>
+<path class="st1" d="M110,10h20v20h20v20h-20v20h-20V50H90V30h20V10z"/>
+</svg>
+`;
+
 const LEGITIMOS: Record<string, { svg: string; largura: number; altura: number }> = {
   Inkscape: { svg: INKSCAPE, largura: 200, altura: 80 },
   'Illustrator (com o DOCTYPE do SVG 1.1)': { svg: ILLUSTRATOR, largura: 200, altura: 80 },
@@ -260,6 +383,23 @@ const LEGITIMOS: Record<string, { svg: string; largura: number; altura: number }
   },
   Figma: { svg: FIGMA, largura: 120, altura: 40 },
   'símbolo com use #ref': { svg: SIMBOLO, largura: 100, altura: 100 },
+  'Illustrator com recursos de edição (entidades ns_* e PGF em CDATA)': {
+    svg: ILLUSTRATOR_EDICAO,
+    largura: 200,
+    altura: 80,
+  },
+  'Illustrator com <style> em CDATA': { svg: ILLUSTRATOR_CDATA, largura: 200, altura: 80 },
+  '<style> em CDATA escrito à mão': {
+    svg: `<svg xmlns="${NS}" viewBox="0 0 100 100" width="100" height="100"><style><![CDATA[ circle { fill: #e30613; stroke: #333; stroke-width: 2 } ]]></style><circle cx="50" cy="50" r="40"/></svg>`,
+    largura: 100,
+    altura: 100,
+  },
+  // var() com reserva, como alguns exportadores gravam: continua aceito (não busca nada sozinho)
+  'cor com var() e reserva': {
+    svg: `<svg xmlns="${NS}" width="60" height="30" viewBox="0 0 60 30"><rect width="60" height="30" fill="var(--fill-0, #0055A4)"/></svg>`,
+    largura: 60,
+    altura: 30,
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -299,6 +439,37 @@ function limparNoPhp(casos: Record<string, string | Buffer>): Record<string, str
   return Object.fromEntries(
     Object.entries(lido).map(([k, v]) => [k, v === null ? null : Buffer.from(v, 'base64').toString('utf8')]),
   );
+}
+
+/** Segundos de Branding::sanitizeSvg em cada caso (o mesmo PHP do PHP_BIN) e se foi aceito. */
+function tempoNoPhp(casos: Record<string, string>): Record<string, { segundos: number; aceito: boolean }> {
+  const codigo = `
+    spl_autoload_register(static function (string $c): void {
+        if (str_starts_with($c, 'Core\\\\')) {
+            $f = getenv('U8_RAIZ') . '/core/src/' . substr($c, 5) . '.php';
+            if (is_file($f)) { require $f; }
+        }
+    });
+    $m = new ReflectionMethod('Core\\\\Branding', 'sanitizeSvg');
+    $m->setAccessible(true);
+    $saida = [];
+    foreach (json_decode(stream_get_contents(STDIN), true) as $k => $b64) {
+        $svg = base64_decode($b64);
+        $t = microtime(true);
+        $r = $m->invoke(null, $svg);
+        $saida[$k] = ['segundos' => microtime(true) - $t, 'aceito' => $r !== null];
+    }
+    echo json_encode($saida);`;
+  const entrada = Object.fromEntries(
+    Object.entries(casos).map(([k, v]) => [k, Buffer.from(v).toString('base64')]),
+  );
+  const bruto = execFileSync(process.env.PHP_BIN ?? 'php', ['-d', 'memory_limit=512M', '-r', codigo], {
+    input: JSON.stringify(entrada),
+    env: { ...process.env, U8_RAIZ: RAIZ },
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return JSON.parse(bruto) as Record<string, { segundos: number; aceito: boolean }>;
 }
 
 /** O que nunca pode sobrar num SVG gravado: o que roda, o que busca fora, o que expande. */
@@ -515,6 +686,21 @@ describe('Aparência do PHP: envio pela tela (U8)', () => {
     expect(existsSync(pasta) ? readdirSync(pasta).filter((f) => f.endsWith('.svg')) : []).toEqual([]);
   });
 
+  it.each(Object.entries(FORA))(
+    '%s (busca host de fora pelo CSS de um atributo): recusado; e, se gravado, aberto direto sem CSP não busca nada',
+    async (_nome, svg) => {
+      const pasta = join(raiz.publica, 'uploads', 'branding');
+      const antes = pedidosDeFora.length;
+      const r = await enviarLogo(svg);
+      // O código de antes gravava e o arquivo, aberto direto (php -S não manda a CSP), buscava o host de fora.
+      if (r.caminho) await abrirDireto(`${php.url}/${r.caminho}`);
+      expect(pedidosDeFora.slice(antes), `${r.caminho ?? ''} buscou host de fora`).toEqual([]);
+      expect(r.aviso).toContain(`Logotipo: ${MENSAGEM}`);
+      expect(r.caminho).toBeNull();
+      expect(existsSync(pasta) ? readdirSync(pasta).filter((f) => f.endsWith('.svg')) : []).toEqual([]);
+    },
+  );
+
   it('foreignObject com iframe: gravado limpo e, aberto direto, não roda nada', async () => {
     const r = await enviarLogo(FOREIGN);
     expect(r.aviso).toBe('Aparência salva.');
@@ -528,6 +714,9 @@ describe('Aparência do PHP: envio pela tela (U8)', () => {
   });
 
   it('Inkscape: aceito, gravado já reescrito; aberto direto não roda nada e aparece igual ao original', async () => {
+    // Só os pedidos deste caso: no código sem o ajuste, os casos de cima
+    // (FORA) buscam o host de fora e não devem derrubar este.
+    const antes = pedidosDeFora.length;
     const r = await enviarLogo(INKSCAPE);
     expect(r.aviso).toBe('Aparência salva.');
     expect(r.caminho).toMatch(/^uploads\/branding\/logo_[0-9a-f]{12}\.svg$/);
@@ -543,8 +732,54 @@ describe('Aparência do PHP: envio pela tela (U8)', () => {
     const servido = await desenho(`${php.url}/${r.caminho}`, 200, 80);
     const original = await desenho(dataUrl(INKSCAPE), 200, 80);
     expect(servido.equals(original), 'o logo servido não aparece igual ao original').toBe(true);
-    expect(pedidosDeFora).toEqual([]);
+    expect(pedidosDeFora.slice(antes)).toEqual([]);
   });
+});
+
+describe('Aparência do PHP: custo da limpeza (U8, ajuste da verificação)', () => {
+  it('no teto de 2 MiB do envio, nenhum SVG prende a requisição (antes: de 20 s a mais de 300 s)', () => {
+    const teto = 2 * 1024 * 1024;
+    const encher = (abre: string, peca: string, fecha: string) =>
+      abre + peca.repeat(Math.floor((teto - abre.length - fecha.length - 16) / peca.length)) + fecha;
+    const atributos = (n: number, prefixo = 'a', valor = (_i: number) => '1') =>
+      Array.from({ length: n }, (_, i) => `${prefixo}${i}="${valor(i)}"`).join(' ');
+    const t = tempoNoPhp({
+      urlNoAtributo: encher(
+        `<svg xmlns="${NS}"><defs><linearGradient id="a"/></defs><rect fill="`,
+        'url(#a)',
+        '"/></svg>',
+      ),
+      urlNoStyle: encher(
+        `<svg xmlns="${NS}"><defs><linearGradient id="a"/></defs><rect style="fill:`,
+        'url(#a)',
+        '"/></svg>',
+      ),
+      atributos40mil: `<svg xmlns="${NS}"><g ${atributos(40_000)}/></svg>`,
+      xmlns40mil: `<svg xmlns="${NS}" ${atributos(40_000, 'xmlns:p', (i) => `urn:x${i}`)}/>`,
+      atributos256PorElemento: encher(`<svg xmlns="${NS}">`, `<g ${atributos(256)}/>`, '</svg>'),
+      // 5 + 7 × 18 723 = 131 066 unidades de CSS: dentro do teto de 128 KiB (131 072)
+      estiloNoTeto: `<svg xmlns="${NS}"><defs><linearGradient id="a"/></defs><rect style="fill:${'url(#a)'.repeat(18_723)}"/></svg>`,
+      atributos257: `<svg xmlns="${NS}"><g ${atributos(257)}/></svg>`,
+    });
+    // url(#id) repetido: aceito, numa passada só (antes ~21 s no 8.3 e ~34 s no 8.4).
+    expect(t.urlNoAtributo).toMatchObject({ aceito: true });
+    expect(t.urlNoAtributo!.segundos).toBeLessThan(1);
+    // no style: acima do teto de 128 KiB de CSS por arquivo (o mesmo do app) recusa na hora; no teto,
+    // o filtro do CSS (linear, ~1 s por MiB) leva poucos décimos (antes: 2 MiB de CSS, ~44 s no 8.3).
+    expect(t.urlNoStyle).toMatchObject({ aceito: false });
+    expect(t.urlNoStyle!.segundos).toBeLessThan(1);
+    expect(t.estiloNoTeto).toMatchObject({ aceito: true });
+    expect(t.estiloNoTeto!.segundos).toBeLessThan(2);
+    // milhares de atributos num elemento: recusado antes do parser (antes, 20 a 30 s só no loadXML).
+    expect(t.atributos40mil).toMatchObject({ aceito: false });
+    expect(t.atributos40mil!.segundos).toBeLessThan(1);
+    expect(t.xmlns40mil).toMatchObject({ aceito: false });
+    expect(t.xmlns40mil!.segundos).toBeLessThan(1);
+    // no teto (256 por elemento) ainda passa, e rápido; 257 recusa.
+    expect(t.atributos256PorElemento).toMatchObject({ aceito: true });
+    expect(t.atributos256PorElemento!.segundos).toBeLessThan(3);
+    expect(t.atributos257).toMatchObject({ aceito: false });
+  }, 600_000);
 });
 
 describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)', () => {
@@ -555,6 +790,8 @@ describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)',
     mudaria: 'favicon_bbbbbbbbbbbb.svg',
     igual: 'logo_light_cccccccccccc.svg',
     orfao: 'login_bg_dddddddddddd.svg',
+    // gravado com escape de CSS num atributo (passava pela U8 sem o ajuste): agora recusaria
+    escape: 'favicon_eeeeeeeeeeee.svg',
   };
   let pasta: string;
 
@@ -582,6 +819,7 @@ describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)',
     writeFileSync(join(pasta, ARQ.mudaria), INKSCAPE);
     writeFileSync(join(pasta, ARQ.igual), saidas['legitimo:Figma']!);
     writeFileSync(join(pasta, ARQ.orfao), SIMBOLO);
+    writeFileSync(join(pasta, ARQ.escape), FORA.l05);
     writeFileSync(join(pasta, 'logo_eeeeeeeeeeee.png'), Buffer.from('nao-e-svg'));
     await amb.deps.banco.db.execute(sql`DELETE FROM settings WHERE setting_key LIKE 'brand.%'`);
     await amb.deps.banco.db.execute(sql`DELETE FROM audit_log WHERE action = 'appearance.svg_u8'`);
@@ -612,8 +850,9 @@ describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)',
     expect(saida).toMatch(new RegExp(`${ARQ.mudaria}\\s+\\d+\\s+mudaria\\s+brand\\.favicon`));
     expect(saida).toMatch(new RegExp(`${ARQ.igual}\\s+\\d+\\s+igual\\s+brand\\.logo_light`));
     expect(saida).toMatch(new RegExp(`${ARQ.orfao}\\s+\\d+\\s+mudaria\\s+\\(nenhuma\\)`));
+    expect(saida).toMatch(new RegExp(`${ARQ.escape}\\s+\\d+\\s+recusaria\\s+\\(nenhuma\\)`));
     expect(saida).toContain('não está na pasta (a tela mostra imagem quebrada): brand.login_bg.');
-    expect(saida).toContain('Total: 4 arquivo(s); igual 1, mudaria 2, recusaria 1.');
+    expect(saida).toContain('Total: 5 arquivo(s); igual 1, mudaria 2, recusaria 2.');
     expect(saida).toContain('Nada foi gravado.');
     expect(
       Object.fromEntries(readdirSync(pasta).map((f) => [f, readFileSync(join(pasta, f), 'utf8')])),
@@ -642,13 +881,16 @@ describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)',
     // Os originais ficaram guardados fora da pasta pública.
     const guarda = join(raizScript!.publica, 'storage', 'aparencia-svg-u8');
     const [rodada] = readdirSync(guarda);
-    expect(readdirSync(join(guarda, rodada!)).sort()).toEqual([ARQ.mudaria, ARQ.orfao, ARQ.recusado].sort());
+    expect(readdirSync(join(guarda, rodada!)).sort()).toEqual(
+      [ARQ.mudaria, ARQ.orfao, ARQ.recusado, ARQ.escape].sort(),
+    );
+    expect(existsSync(join(pasta, ARQ.escape))).toBe(false);
     expect(readFileSync(join(guarda, rodada!, ARQ.recusado), 'utf8')).toBe(GRAVADO_ANTES);
     // Auditoria: uma linha por arquivo tratado, só ação, nome gerado e chaves.
     const [linhas] = (await amb.deps.banco.db.execute(
       sql`SELECT details FROM audit_log WHERE action = 'appearance.svg_u8' ORDER BY id`,
     )) as unknown as [{ details: string }[]];
-    expect(linhas).toHaveLength(3);
+    expect(linhas).toHaveLength(4);
     for (const l of linhas) {
       const d = JSON.parse(l.details) as Record<string, unknown>;
       expect(Object.keys(d).every((k) => ['acao', 'arquivo', 'novo', 'chaves'].includes(k))).toBe(true);
@@ -661,5 +903,34 @@ describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)',
     expect(saida).toContain('Total: 3 arquivo(s); igual 3, mudaria 0, recusaria 0.');
     expect(saida).toContain('Não há o que consertar.');
     expect(rodar('--aplicar')).toContain('Nada a consertar.');
+  });
+
+  it('banco errado ou fora do ar: diz o motivo e sai com 1, sem conteúdo nem dado (V1-U8-01)', () => {
+    for (const args of [[], ['--aplicar']]) {
+      let codigo = 0;
+      let saida = '';
+      try {
+        execFileSync(
+          process.env.PHP_BIN ?? 'php',
+          [join(RAIZ, 'scripts/aparencia-svg-conferir.php'), ...args],
+          {
+            env: {
+              ...process.env,
+              ...raizScript!.ambientePhp,
+              UNIFICAR_DB_NAME: 'unificar_u8_banco_que_nao_existe',
+            },
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        );
+      } catch (e) {
+        const err = e as { status: number; stdout: string; stderr: string };
+        codigo = err.status;
+        saida = `${err.stdout}${err.stderr}`;
+      }
+      expect(codigo, saida).toBe(1);
+      expect(saida).toContain('Erro: não foi possível ler o banco ou gravar nele');
+      semConteudo(saida);
+    }
   });
 });

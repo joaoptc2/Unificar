@@ -57,8 +57,19 @@ HAVING excesso > 0
 -- 2) Quantos ficaram sem aviso por causa deles (estimativa). A rotina lia os
 --    documentos sem ORDER BY — na prática, em ordem de id — e parava no
 --    primeiro título longo: os documentos da janela com id a partir dele não
---    eram avisados. "na_janela" é o total da janela; "sem_aviso_estimado", os
---    de id maior ou igual ao primeiro título longo (0 quando nada parou).
+--    eram avisados. E a parada valia para a rodada INTEIRA: os "vencendo" vêm
+--    primeiro, e um título longo entre eles parava a rotina antes do bloco dos
+--    "vencido" (o aviso semanal, das segundas), que então não saía para
+--    NENHUM vencido, nem para os de título curto.
+--    "na_janela" é o total da janela; "sem_aviso_estimado":
+--      - vencendo: os de id maior ou igual ao primeiro título longo deles;
+--      - vencido: TODOS, quando há título longo em "vencendo" (motivo
+--        'parada antes, em vencendo'); senão, os de id maior ou igual ao
+--        primeiro título longo deles;
+--      - 0 quando nada parou.
+--    "motivo" diz qual das paradas vale para a linha (NULL quando nada parou).
+--    Os vencidos só entram na rotina às segundas: nos outros dias, a linha
+--    'vencido' diz o que aconteceria (ou aconteceu) na segunda.
 -- ----------------------------------------------------------------------------
 WITH janela AS (
     SELECT d.id,
@@ -78,7 +89,16 @@ WITH janela AS (
 SELECT j.situacao,
        COUNT(*)                                   AS na_janela,
        MAX(p.id)                                  AS primeiro_id_longo,
-       COALESCE(SUM(p.id IS NOT NULL AND j.id >= p.id), 0) AS sem_aviso_estimado
+       CASE
+           WHEN j.situacao = 'vencido' AND (SELECT COUNT(*) FROM primeiro WHERE situacao = 'vencendo') > 0
+               THEN COUNT(*)
+           ELSE COALESCE(SUM(p.id IS NOT NULL AND j.id >= p.id), 0)
+       END                                        AS sem_aviso_estimado,
+       CASE
+           WHEN j.situacao = 'vencido' AND (SELECT COUNT(*) FROM primeiro WHERE situacao = 'vencendo') > 0
+               THEN 'parada antes, em vencendo'
+           WHEN MAX(p.id) IS NOT NULL THEN 'parada neste bloco'
+       END                                        AS motivo
   FROM janela j
   LEFT JOIN primeiro p ON p.situacao = j.situacao
  GROUP BY j.situacao
@@ -97,3 +117,40 @@ SELECT d.id, d.sector_id, CHAR_LENGTH(d.title) AS titulo_caracteres, d.expiratio
    AND d.expiration_date > DATE_ADD(CURDATE(), INTERVAL d.notify_days_before DAY)
    AND CHAR_LENGTH(d.title) > 160
  ORDER BY entra_na_janela_em, d.id;
+
+-- ----------------------------------------------------------------------------
+-- 4) Manutenção (ajuste da verificação, rodada 1): a rotina diária do módulo
+--    (modules/manutencao/cron/run.php) também gravava o aviso com INSERT
+--    próprio, com o título "Calibração VENCIDA/urgente/a vencer: " + nome do
+--    equipamento, "Estoque baixo: " + nome da peça ou "Preventiva gerada: " +
+--    título do plano (até 200 caracteres). Acima de 190, o aviso não era
+--    gravado e o e-mail (que vem depois) não saía, de hora em hora; a rotina
+--    seguia. Esta lista mostra o que estoura HOJE, só com tipo, id e tamanhos:
+--      tipo 'calibracao': equipamento com a calibração mais recente vencida ou
+--                         a vencer em 30 dias;
+--      tipo 'estoque':    peça ativa com saldo no mínimo ou abaixo;
+--      tipo 'plano':      plano ativo (a cada vez que vence, a OS é criada
+--                         normalmente; só o aviso dela se perdia).
+--    Nada a reparar: com a correção, o título é cortado para caber; os avisos
+--    de calibração e de estoque saem na próxima rodada (nunca foram
+--    gravados). O aviso de uma preventiva já gerada não volta, mas a OS
+--    existe e está na lista de OS.
+-- ----------------------------------------------------------------------------
+SELECT 'calibracao'                                              AS tipo,
+       e.id,
+       CHAR_LENGTH(e.name)                                       AS nome_caracteres,
+       CHAR_LENGTH(e.name) + IF(DATEDIFF(c.next_date, CURDATE()) > 15, 21, 20) AS aviso_caracteres
+  FROM man_equipment e
+  JOIN (SELECT equipment_id, MAX(next_date) AS next_date
+          FROM man_equipment_calibrations GROUP BY equipment_id) c ON c.equipment_id = e.id
+ WHERE c.next_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+   AND CHAR_LENGTH(e.name) + IF(DATEDIFF(c.next_date, CURDATE()) > 15, 21, 20) > 190
+UNION ALL
+SELECT 'estoque', p.id, CHAR_LENGTH(p.name), CHAR_LENGTH(p.name) + 15
+  FROM man_parts p
+ WHERE p.status = 'active' AND p.quantity <= p.min_quantity AND CHAR_LENGTH(p.name) + 15 > 190
+UNION ALL
+SELECT 'plano', mp.id, CHAR_LENGTH(mp.title), CHAR_LENGTH(mp.title) + 19
+  FROM man_maintenance_plans mp
+ WHERE mp.status = 'active' AND CHAR_LENGTH(mp.title) + 19 > 190
+ ORDER BY tipo, id;

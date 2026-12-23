@@ -67,6 +67,19 @@ if (!function_exists('man_cron_push_notification')) {
      */
     function man_cron_push_notification(PDO $pdo, string $type, string $title, string $message, ?string $link = null, string $permKey = 'service_orders.edit'): bool
     {
+        // U6 (correções urgentes da migração total, docs/correcoes-legado.md):
+        // o título é "prefixo + nome" (plano, equipamento ou peça, até 200
+        // caracteres) e a coluna tem 190. Acima disso o INSERT dava "Data too
+        // long", o aviso não era gravado, o e-mail (que vem depois) não saía e
+        // a falha voltava de hora em hora só no log. Os valores passam pela
+        // régua da gravação central ANTES da conferência de repetição (que
+        // compara o título) e do INSERT; o que cabe sai igual.
+        $v = Core\Notifications::caber($title, $message, $link, $type, MAN_MODULE_SLUG);
+        $title   = $v['title'];
+        $message = (string) $v['message'];
+        $link    = $v['link'];
+        $type    = (string) $v['type'];
+
         $createdAny = false;
         $check = $pdo->prepare("
             SELECT 1 FROM notifications

@@ -21,23 +21,36 @@ namespace Core;
  * webapp/docs/porte-aparencia.md), para os dois aceitarem e recusarem os
  * mesmos arquivos:
  *
- *  - recusado ANTES do parser: UTF-8 inválido, declaração XML com outra
- *    codificação, qualquer DOCTYPE ou ENTITY (o único tolerado é o DOCTYPE
- *    público do SVG 1.1 sem subconjunto interno, que editores antigos
- *    gravam: ele sai do texto antes de o parser ver qualquer DOCTYPE);
+ *  - recusado ANTES do parser: UTF-8 inválido, byte nulo (é assim que um
+ *    texto em UTF-16 ou UTF-32 passa por UTF-8 válido: o libxml o leria na
+ *    codificação dele, sem a conferência abaixo), declaração XML com outra
+ *    codificação, elemento com mais de 256 atributos (a conferência de
+ *    repetidos do libxml é quadrática: dezenas de milhares de atributos
+ *    prendiam a requisição por minutos), qualquer DOCTYPE ou ENTITY (o
+ *    tolerado é o DOCTYPE público do SVG 1.1, que editores antigos gravam,
+ *    sem subconjunto interno ou só com as entidades ns_* da Adobe que o
+ *    Illustrator grava com "Preservar recursos de edição": ele sai do texto
+ *    antes de o parser ver qualquer DOCTYPE, e cada &ns_…; vira o endereço
+ *    fixo dela);
  *  - recusado depois: XML malformado (inclusive entidade que não seja das
- *    cinco do XML ou numérica), CDATA, instrução de processamento, raiz que
- *    não seja <svg> sem prefixo, aninhamento acima de 256 ou mais de 100 000
+ *    cinco do XML ou numérica), instrução de processamento, raiz que não
+ *    seja <svg> sem prefixo, aninhamento acima de 256 ou mais de 100 000
  *    elementos, e o que só serve a ataque, em QUALQUER espaço de nomes:
- *    script, handler, listener, animate*, set, atributo on* e javascript:;
+ *    script, handler, listener, animate*, set, atributo on* e javascript:.
+ *    CDATA vale como texto (no <style>, passa pelo filtro do CSS como
+ *    qualquer estilo);
  *  - a árvore é percorrida por namespaceURI + localName, nunca pelo prefixo:
  *    fica só elemento do espaço de nomes do SVG que esteja na lista; o resto
  *    (metadados do Inkscape, foreignObject, image, a, iframe…) sai com o
  *    conteúdo, e comentário sai;
  *  - atributo: só os da lista; href/xlink:href só "#id" (senão recusa);
  *    url(…) só url(#id) (senão recusa); data:, vbscript: e expression(
- *    recusam; o estilo (<style> e atributo style) passa pelo CssSanitizer
- *    (o mesmo filtro do CSS livre) e não pode ter "\" nem regra "@".
+ *    recusam; nos outros atributos (os de apresentação, como fill, mask e
+ *    clip-path, que o navegador lê como CSS), também "\" (escape de CSS:
+ *    "u\rl(" é url() para o navegador) e image-set(), image(), src(),
+ *    cross-fade(), element() e attr() (buscam endereço sem url());
+ *    o estilo (<style> e atributo style) passa pelo CssSanitizer (o mesmo
+ *    filtro do CSS livre) e não pode ter "\" nem regra "@".
  *
  * clean() devolve o SVG reescrito (UTF-8, com a declaração XML) ou null, e a
  * tela responde "SVG inválido ou com conteúdo não permitido.".
@@ -50,6 +63,8 @@ final class SvgSanitizer
 
     public const MAX_ELEMENTOS   = 100000;
     public const MAX_PROFUNDIDADE = 256;
+    /** Atributos (inclusive xmlns) num elemento: o maior dos editores comuns fica bem abaixo disso. */
+    public const MAX_ATRIBUTOS   = 256;
 
     /** Elementos de desenho aceitos (o resto sai com o conteúdo). Mesma lista do app. */
     private const ELEMENTOS = [
@@ -96,11 +111,48 @@ final class SvgSanitizer
      */
     private const DOCTYPE_PADRAO = '/^<!DOCTYPE[ \t\r\n]+svg(?:[ \t\r\n]+PUBLIC[ \t\r\n]+"[^"<>\[\]]*"[ \t\r\n]+"[^"<>\[\]]*")?[ \t\r\n]*>/';
 
+    /**
+     * O mesmo DOCTYPE com o subconjunto interno que o Illustrator grava com
+     * "Preservar recursos de edição": só entidades ns_* cujo valor é um
+     * endereço fixo da Adobe (http://ns.adobe.com/…), sem "%", sem SYSTEM,
+     * sem "&" nem "<" no valor. Nada mais entra no subconjunto.
+     */
+    private const DOCTYPE_ADOBE = '/^<!DOCTYPE[ \t\r\n]+svg[ \t\r\n]+PUBLIC[ \t\r\n]+"[^"<>\[\]]*"[ \t\r\n]+"[^"<>\[\]]*"[ \t\r\n]*\[((?:[ \t\r\n]*<!ENTITY[ \t\r\n]+ns_[A-Za-z0-9_]{1,40}[ \t\r\n]+"http:\/\/ns\.adobe\.com\/[A-Za-z0-9\/._-]{0,100}"[ \t\r\n]*>){1,20})[ \t\r\n]*\][ \t\r\n]*>/';
+
+    /**
+     * As funções de CSS que um valor de desenho (atributo ou estilo) pode
+     * chamar: cor, conta, transformação, filtro e curva. Nenhuma busca
+     * endereço; url() tem regra própria (só #id). Qualquer outra (image-set,
+     * -webkit-image-set, image, cross-fade, element, src, paint…) recusa. A
+     * mesma lista do app (FUNCOES_DE_DESENHO, revisão 1 da etapa 4, seg1-02).
+     */
+    private const FUNCOES_DE_DESENHO = 'url rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix icc-color '
+        . 'device-cmyk var calc min max clamp translate translatex translatey translatez translate3d scale '
+        . 'scalex scaley scalez scale3d rotate rotatex rotatey rotatez rotate3d skew skewx skewy matrix '
+        . 'matrix3d perspective blur brightness contrast drop-shadow grayscale hue-rotate invert opacity '
+        . 'saturate sepia cubic-bezier steps';
+
+    /** Teto do CSS (todos os <style> e atributos style somados, em unidades UTF-16 como o app). */
+    public const TETO_CSS = 131072;
+
+    /**
+     * O que o filtro do CSS teria de REMOVER (e por isso voltaria a percorrer
+     * o texto inteiro): no SVG isso recusa o arquivo antes do filtro, como no
+     * app (PROIBIDO_NO_ESTILO).
+     */
+    private const PROIBIDO_NO_ESTILO = '/@|<!--|-->|<\/style|<script|expression\(|javascript:|vbscript:|behavior:|-moz-binding|data:/i';
+
     /** Nome de elemento ou atributo (o mesmo do leitor do app). */
     private const NOME = '/^[A-Za-z_][A-Za-z0-9_.-]*(?::[A-Za-z_][A-Za-z0-9_.-]*)?$/D';
 
     /** @var array<string, true>|null */
     private static ?array $atributos = null;
+
+    /** @var array<string, true>|null */
+    private static ?array $funcoes = null;
+
+    /** Unidades de CSS já entregues ao filtro neste arquivo (teto: TETO_CSS). */
+    private static int $cssUsado = 0;
 
     /** O SVG reescrito, ou null quando não dá para confiar nele. */
     public static function clean(string $svg): ?string
@@ -127,6 +179,13 @@ final class SvgSanitizer
         if (!mb_check_encoding($fonte, 'UTF-8')) {
             self::recusar('UTF-8 inválido');
         }
+        // O byte nulo é UTF-8 válido, e é assim que UTF-16 e UTF-32 passam
+        // pela conferência acima: o libxml detecta a codificação sozinho e
+        // leria o texto, mas a busca por DOCTYPE e ENTITY abaixo não o
+        // enxerga. O app recusa o mesmo arquivo.
+        if (str_contains($fonte, "\0")) {
+            self::recusar('byte nulo');
+        }
         // BOM (até dois, como o leitor do app) e espaços antes da declaração
         // XML: o app os aceita, e o libxml recusaria a declaração fora do começo.
         for ($i = 0; $i < 2 && str_starts_with($fonte, "\xEF\xBB\xBF"); $i++) {
@@ -141,6 +200,7 @@ final class SvgSanitizer
         if (stripos($texto, '<!DOCTYPE') !== false || stripos($texto, '<!ENTITY') !== false) {
             self::recusar('DOCTYPE ou ENTITY');
         }
+        self::conferirAtributosPorElemento($texto);
 
         $doc = new \DOMDocument();
         // Sem LIBXML_NOENT (não expande entidade), sem DTDLOAD/DTDATTR (não lê
@@ -177,6 +237,7 @@ final class SvgSanitizer
         }
 
         $elementos = 0;
+        self::$cssUsado = 0;
         self::varrer($raiz, 1, $elementos);
 
         $usaXlink = false;
@@ -228,7 +289,47 @@ final class SvgSanitizer
             if (preg_match(self::DOCTYPE_PADRAO, substr($fonte, $i, 300), $m) === 1) {
                 return substr($fonte, 0, $i) . substr($fonte, $i + strlen($m[0]));
             }
+            if (preg_match(self::DOCTYPE_ADOBE, substr($fonte, $i, 4096), $m) === 1) {
+                // As referências &ns_…; (nos xmlns:x="&ns_extend;" e afins)
+                // viram o endereço fixo; uma que não esteja no subconjunto
+                // fica e o parser recusa.
+                preg_match_all('/<!ENTITY[ \t\r\n]+(ns_[A-Za-z0-9_]+)[ \t\r\n]+"([^"]*)"/', $m[1], $ents, PREG_SET_ORDER);
+                $trocas = [];
+                foreach ($ents as [, $nome, $valor]) {
+                    $trocas['&' . $nome . ';'] = $valor;
+                }
+                return substr($fonte, 0, $i) . strtr(substr($fonte, $i + strlen($m[0])), $trocas);
+            }
             return $fonte;
+        }
+    }
+
+    /**
+     * Teto de atributos por elemento ANTES do parser, numa passada linear: a
+     * conferência de atributo repetido do libxml (2.9) é quadrática, e um
+     * elemento com 40 000 atributos (430 KB) levava 20 a 30 s só no loadXML.
+     * Cada trecho de "<" até o próximo "<" é uma tag e o texto depois dela
+     * (valor de atributo não pode ter "<"). Contar "=" é barato e passa do
+     * número de atributos; só o trecho com mais de MAX_ATRIBUTOS "=" é contado
+     * de perto (nome="… ou nome='…, depois de espaço).
+     */
+    private static function conferirAtributosPorElemento(string $texto): void
+    {
+        $n = strlen($texto);
+        $pos = 0;
+        while (($lt = strpos($texto, '<', $pos)) !== false) {
+            $fim = strpos($texto, '<', $lt + 1);
+            $tam = ($fim === false ? $n : $fim) - $lt;
+            if (substr_count($texto, '=', $lt, $tam) > self::MAX_ATRIBUTOS) {
+                $c = preg_match_all('/[ \t\r\n][^ \t\r\n=<>\/"\']+[ \t\r\n]*=[ \t\r\n]*["\']/', substr($texto, $lt, $tam));
+                if ($c === false || $c > self::MAX_ATRIBUTOS) {
+                    self::recusar('atributos demais num elemento');
+                }
+            }
+            if ($fim === false) {
+                break;
+            }
+            $pos = $fim;
         }
     }
 
@@ -272,10 +373,11 @@ final class SvgSanitizer
                     self::varrer($filho, $profundidade + 1, $elementos);
                     break;
                 case XML_TEXT_NODE:
+                case XML_CDATA_SECTION_NODE:   // texto (o Illustrator grava CSS e dados assim)
                 case XML_COMMENT_NODE:
                     break;
                 default:
-                    // CDATA, instrução de processamento, referência a entidade.
+                    // Instrução de processamento, referência a entidade.
                     self::recusar('nó não permitido');
             }
         }
@@ -335,14 +437,14 @@ final class SvgSanitizer
                 if ($f->nodeType === XML_ELEMENT_NODE) {
                     self::recusar('elemento dentro de <style>');
                 }
-                if ($f->nodeType === XML_TEXT_NODE) {
+                if ($f->nodeType === XML_TEXT_NODE || $f->nodeType === XML_CDATA_SECTION_NODE) {
                     $css .= $f->nodeValue;
                 }
             }
             $conteudo = self::escaparTexto(self::limparEstilo($css));
         } else {
             foreach ($el->childNodes as $f) {
-                if ($f->nodeType === XML_TEXT_NODE) {
+                if ($f->nodeType === XML_TEXT_NODE || $f->nodeType === XML_CDATA_SECTION_NODE) {
                     $conteudo .= self::escaparTexto((string) $f->nodeValue);
                 } elseif ($f instanceof \DOMElement && self::ehDesenho($f, $nsDesenho)) {
                     $conteudo .= self::escrever($f, $nsDesenho, $usaXlink, false);
@@ -366,9 +468,22 @@ final class SvgSanitizer
         return preg_replace('/[\x00-\x20]+/', '', $v) ?? '';
     }
 
-    /** Valor que nunca entra: javascript:, vbscript:, expression(, data: e url() que não seja #id. */
+    /**
+     * Valor que nunca entra (atributo de apresentação e geometria, e o estilo
+     * depois do filtro): "\", javascript:, vbscript:, expression(, data:,
+     * url() que não seja #id e função fora da lista fechada.
+     *
+     * O "\" e a lista de funções vêm do ajuste da verificação (U8, rodada 1):
+     * fill, stroke, mask, clip-path, filter e marker-* o navegador lê como
+     * CSS, e "u\rl(…)", "\000075rl(…)" (escapes) e image-set("http://…" 1x)
+     * passavam pela conferência do url() e, abertos direto numa aba sem a
+     * CSP, buscavam um host de fora. As mesmas regras do app.
+     */
     private static function conferirValor(string $valor): void
     {
+        if (str_contains($valor, '\\')) {
+            self::recusar('escape de CSS em valor');
+        }
         $plano = strtolower(self::semControles($valor));
         if (str_contains($plano, 'javascript:') || str_contains($plano, 'vbscript:') || str_contains($plano, 'expression(')) {
             self::recusar('valor com script');
@@ -376,21 +491,63 @@ final class SvgSanitizer
         if (str_contains($plano, 'data:')) {
             self::recusar('data: em atributo');
         }
-        if (preg_match_all('/url\s*\(/i', $valor, $m, PREG_OFFSET_CAPTURE) > 0) {
-            foreach ($m[0] as [$achado, $pos]) {
-                $resto = substr($valor, $pos + strlen($achado));
-                if (preg_match('/^\s*([\'"]?)#[A-Za-z_][A-Za-z0-9_.:-]*\1\s*\)/', $resto) !== 1) {
-                    self::recusar('url() externo');
-                }
+        // Todo url( tem de ser url(#id). Contar os dois numa passada só: o
+        // laço antigo copiava o resto do texto a cada url( (2 MiB de
+        // "url(#a)" levavam de 20 a 40 s). Um url(#id) inteiro não contém
+        // outro "(", então cada casamento completo começa num url( e as
+        // duas contagens só batem quando todos são internos.
+        $todos = preg_match_all('/url\s*\(/i', $valor);
+        if ($todos === false) {
+            self::recusar('url() que não deu para conferir');
+        }
+        if ($todos > 0
+            && preg_match_all('/url\s*\(\s*([\'"]?)#[A-Za-z_][A-Za-z0-9_.:-]*\1\s*\)/i', $valor) !== $todos) {
+            self::recusar('url() externo');
+        }
+        self::conferirFuncoes($valor);
+    }
+
+    /**
+     * Toda função chamada no valor (nome colado ao "(", como o CSS lê um
+     * token de função) tem de estar na lista fechada.
+     */
+    private static function conferirFuncoes(string $valor): void
+    {
+        $funcoes = self::$funcoes ??= array_fill_keys(explode(' ', self::FUNCOES_DE_DESENHO), true);
+        // Um casamento por vez, do ponto onde o anterior acabou (como o exec
+        // do app): sem guardar a lista inteira de nomes na memória.
+        $pos = 0;
+        while (($r = preg_match('/([A-Za-z_-][A-Za-z0-9_-]*)\(/', $valor, $m, PREG_OFFSET_CAPTURE, $pos)) === 1) {
+            if (!isset($funcoes[strtolower($m[1][0])])) {
+                self::recusar('função fora da lista em valor');
             }
+            $pos = $m[0][1] + strlen($m[0][0]);
+        }
+        if ($r === false) {
+            self::recusar('função que não deu para conferir');
         }
     }
 
+    /**
+     * O estilo (<style> e atributo style), como no app: sem "\", com teto de
+     * TETO_CSS somado no arquivo, sem o que o filtro teria de remover e só
+     * com funções da lista; depois, o filtro do CSS livre (CssSanitizer) e as
+     * regras de valor. O teto e a recusa prévia (ajuste da verificação, U8)
+     * deixam o filtro, que é linear (~1 s por MiB), em poucos centésimos.
+     */
     private static function limparEstilo(string $css): string
     {
         if (str_contains($css, '\\')) {
             self::recusar('escape em estilo');
         }
+        self::$cssUsado += intdiv(strlen((string) mb_convert_encoding($css, 'UTF-16LE', 'UTF-8')), 2);
+        if (self::$cssUsado > self::TETO_CSS) {
+            self::recusar('CSS demais no SVG');
+        }
+        if (preg_match(self::PROIBIDO_NO_ESTILO, $css) !== 0) {
+            self::recusar('estilo com o que o filtro removeria');
+        }
+        self::conferirFuncoes($css);
         $limpo = CssSanitizer::clean($css);
         if (str_contains($limpo, '@')) {
             self::recusar('regra @ em estilo');

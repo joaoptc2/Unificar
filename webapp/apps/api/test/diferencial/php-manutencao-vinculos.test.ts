@@ -504,6 +504,7 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
     rotinaAtivo: 0,
     rotinaDuas: 0,
     rotinaMexido: 0,
+    rotinaCopiada: 0,
     executar: 0,
     ambigua1: 0,
     ambigua2: 0,
@@ -568,12 +569,17 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
          VALUES (1, ?, ?, 'monthly', '2027-01-10', 'active')`,
         [equipamento, `${P}Plano ${nome}`],
       );
-    const rotina = async (planoId: number, edicoes: string[]) => {
+    const rotina = async (
+      planoId: number,
+      edicoes: string[],
+      descricaoDoPlano = 'Descrição fictícia do plano',
+    ) => {
       const os = await criarOs({
         criador: null,
         tipo: 'preventive',
         criadaEm: '2026-12-01 06:00:00',
-        descricao: `Descrição fictícia do plano\n${MARCA_ROTINA}${planoId}`,
+        // como a rotina diária monta: a descrição livre do plano e, no fim, a marca
+        descricao: `${descricaoDoPlano}\n${MARCA_ROTINA}${planoId}`,
       });
       for (const quando of edicoes) await historico(os, 'OS editada', quando);
       return os;
@@ -598,6 +604,14 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
       id: eq.quebrado,
       quando: '2026-12-11 09:00:00',
     });
+    // Ajuste da verificação (U7-V1-01): a descrição do plano traz a marca de OUTRO plano (copiada
+    // de uma OS antiga). A marca verdadeira é a última; com duas marcas, só sugestão. Antes, a
+    // primeira marca religava a OS ao equipamento do plano errado (o "em manutenção").
+    r.rotinaCopiada = await rotina(
+      r.planoInativo,
+      ['2026-12-10 10:00:00'],
+      `Mesmo roteiro da OS antiga (${MARCA_ROTINA}${r.planoManut})`,
+    );
 
     // botão Executar: a auditoria do plano um segundo depois da OS, pela mesma pessoa: religável
     r.executar = await criarOs({ criador: u.gestor, tipo: 'preventive', criadaEm: '2026-12-05 14:30:00' });
@@ -699,6 +713,12 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
     expect(s.saida).toContain(
       `os ${r.rotinaMexido} (${await numero(r.rotinaMexido)}): equipamento sugerido ${eq.quebrado} (plano ${r.planoQuebrado}) — equipamento alterado depois da edição`,
     );
+    expect(s.saida).toContain(
+      `os ${r.rotinaCopiada} (${await numero(r.rotinaCopiada)}): equipamento sugerido ${eq.inativo} (plano ${r.planoInativo}) — descrição com 2 marcas de plano (vale a última)`,
+    );
+    expect(s.saida).not.toContain(
+      `os ${r.rotinaCopiada} (${await numero(r.rotinaCopiada)}): equipamento ${eq.manutencao}`,
+    );
     /** Os itens "id (número)" de uma linha "os: ..." da saída. */
     const lista = (re: RegExp) => (re.exec(s.saida)?.[1] ?? '').split(', ');
     const semPista = lista(/sem pista no banco, para conferir à mão: \d+\n {4}os: (.*)\n/);
@@ -734,6 +754,7 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
       [r.rotinaAtivo, eq.ativo],
       [r.rotinaDuas, eq.manutencao],
       [r.rotinaMexido, eq.quebrado],
+      [r.rotinaCopiada, eq.inativo],
     ] as const) {
       expect(m.get(os)).toEqual({
         situacao: 'conferir: equipamento sugerido',
@@ -771,6 +792,7 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
       r.rotinaAtivo,
       r.rotinaDuas,
       r.rotinaMexido,
+      r.rotinaCopiada,
       r.tela,
       r.qrDuas,
       r.qrUma,

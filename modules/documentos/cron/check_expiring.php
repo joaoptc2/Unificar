@@ -64,8 +64,11 @@ $doc_link = function ($doc_id) {
  * do app novo (tituloDaNotificacao em webapp/apps/api/src/modulos/documentos/
  * indicadores/vencimentos.ts, da etapa 2 da migração; XI11), para os dois
  * gravarem igual: quebra de linha vira espaço; conta em unidades UTF-16
- * (o .length do JavaScript: emoji conta 2); corta em caracteres inteiros,
- * nunca no meio de um acento ou de um emoji. O que cabe sai igual a antes.
+ * (o .length do JavaScript: emoji conta 2); corta em pontos de código
+ * inteiros (nunca sobra metade de um emoji nem um byte solto do UTF-8). Uma
+ * sequência que junta vários pontos de código (emoji com ZWJ, bandeira, tom
+ * de pele, letra + acento combinante) pode ficar partida no corte, igual no
+ * app (a paridade da XI11 depende disso). O que cabe sai igual a antes.
  *
  * Só o TÍTULO é cortado. A mensagem continua com o título inteiro e o
  * marcador [doc_id=N] no fim, que é o que a rotina procura para não repetir

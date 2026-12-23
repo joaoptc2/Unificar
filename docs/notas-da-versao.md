@@ -3,8 +3,9 @@
 **Atualizadas em 10/12/2026** (fechamento da versão).
 **Acréscimo de 23/12/2026:** três correções urgentes no PHP de produção
 (U6 a U8), autorizadas pelo dono durante a migração total: o aviso de
-vencimento de Documentos (seção 2.7), a edição na Manutenção (seção 2.11) e
-o SVG da Aparência (seção 2.2); o que a TI faz está nas seções 3.3 a 3.5 e o
+vencimento de Documentos (seção 2.7), os avisos da rotina e a edição na
+Manutenção (seção 2.11) e o SVG da Aparência (seção 2.2), com os ajustes da
+verificação do mesmo dia; o que a TI faz está nas seções 3.3 a 3.5 e o
 detalhe técnico em
 [`correcoes-legado.md`](correcoes-legado.md#correções-urgentes-da-migração-total-23122026).
 **Para quem:** os testadores do hospital (o que muda na tela, seção 2), a TI
@@ -116,9 +117,12 @@ com ★ os casos que conferem cada mudança.
   fundo do login passa a ser lido e regravado limpo; o que tiver script,
   evento, referência externa ou DTD é recusado com a mensagem de sempre
   ("SVG inválido ou com conteúdo não permitido."). Logos exportados do
-  Illustrator e do Inkscape deixam de perder as cores. Um SVG aberto direto
-  numa aba não roda mais nada (o servidor manda uma regra de segurança só
-  para os `.svg` da Aparência).
+  Illustrator e do Inkscape deixam de perder as cores, inclusive os salvos
+  com "Preservar recursos de edição" e os com o estilo em CDATA. Também é
+  recusado o SVG que disfarça um endereço externo (escape de CSS,
+  `image-set()`), o que tem mais de 256 atributos num elemento e o que tem
+  mais de 128 KB de CSS. Um SVG aberto direto numa aba não roda mais nada (o
+  servidor manda uma regra de segurança só para os `.svg` da Aparência).
 - **Layouts de documentos:** o CSS adicional e os nomes de fonte passam pelo
   filtro de segurança ao gravar e ao imprimir (D3, D4); cabeçalho, rodapé e
   capa são filtrados também na impressão (D5).
@@ -320,6 +324,12 @@ com ★ os casos que conferem cada mudança.
   aparece na lista, marcado ("não está ativo", "não pode mais receber OS",
   "inativo"), e continua gravado. Escolher "Nenhum" de propósito continua
   limpando. As OS que já perderam o equipamento: seção 3.3.
+- **Avisos da rotina com nome longo (23/12/2026, U6):** um plano preventivo,
+  equipamento ou peça com nome muito longo (mais de uns 170 caracteres) não
+  gerava o aviso no sino nem o e-mail ("Preventiva gerada", "Calibração…",
+  "Estoque baixo"). Agora o título do aviso é encurtado com "…" e o aviso e
+  o e-mail saem; a próxima rodada da rotina avisa a calibração e o estoque
+  que ficaram sem aviso.
 
 ### 2.12 Planejamento
 
@@ -451,8 +461,8 @@ correção muda 0 registros). Rode **um arquivo de correção por vez**.
 | `sql/consultas/datas-corrigir-revisao-documentos.sql`, `datas-corrigir-periodo-ferias.sql`, `vacinacao-corrigir-validade-d2.sql` | Correção opcional, em lote, do que foi gravado com o estouro de mês: próxima revisão de documentos, início do período aquisitivo das férias e validade das vacinas (só com `COMMIT` digitado, um arquivo por vez, backup antes; [vacinação, §2](correcoes-vacinacao-producao.md)) |
 | Consulta das peças usadas em OS que ficaram sem movimentações (no texto de [`correcoes-legado.md`](correcoes-legado.md#achados-da-navegação-com-usuários-de-teste-09122026)) | Somente leitura, depois de publicar: lista id, nome e quantidade das peças que podem ter perdido as entradas e saídas numa exclusão que falhou antes desta versão (pode trazer peça cadastrada sem nenhuma movimentação) |
 | Consulta do marcador de cursor do editor (no texto de [`correcoes-legado.md`](correcoes-legado.md#marcador-de-cursor-do-editor-consulta-opcional)) | Somente leitura e opcional: quantos documentos da Intranet, de Documentos e dos Comunicados guardam o marcador invisível do editor (só a contagem) |
-| `sql/consultas/documentos-titulo-longo-producao.sql` (23/12/2026, U6) | Somente leitura: os documentos cujo aviso de vencimento estourava o título e quantos ficaram sem aviso (só ids, setor, tamanhos e datas). Nada a consertar: a próxima rodada do cron avisa |
-| `scripts/manutencao-vinculos-perdidos.php` e `sql/consultas/manutencao-vinculos-perdidos-producao.sql` (23/12/2026, U7) | Depois de publicar: lista, só com ids e números de OS, as OS que perderam o equipamento ou o responsável e os locais e checklists que perderam o setor; com `--aplicar`, religa só a OS de plano preventivo com evidência inequívoca do equipamento; o resto é para conferir à mão |
+| `sql/consultas/documentos-titulo-longo-producao.sql` (23/12/2026, U6) | Somente leitura: os documentos cujo aviso de vencimento estourava o título e quantos ficaram sem aviso (só ids, setor, tamanhos e datas) e, no bloco 4, os equipamentos, peças e planos da Manutenção cujo aviso da rotina estoura (só tipo, id e tamanhos). Nada a consertar: a próxima rodada do cron avisa |
+| `scripts/manutencao-vinculos-perdidos.php` e `sql/consultas/manutencao-vinculos-perdidos-producao.sql` (23/12/2026, U7) | Depois de publicar: lista, só com ids e números de OS, as OS que perderam o equipamento ou o responsável e os locais e checklists que perderam o setor; com `--aplicar`, religa só a OS de plano preventivo com evidência inequívoca do equipamento (uma marca de plano só na descrição); o resto é para conferir à mão |
 | `scripts/aparencia-svg-conferir.php` e `sql/consultas/aparencia-svg-producao.sql` (23/12/2026, U8) | Os `.svg` já gravados na Aparência: sem opção, diz se cada um fica igual, mudaria ou seria recusado pela limpeza nova (só nome do arquivo, tamanho e chaves); com `--aplicar`, guarda os originais em `storage/aparencia-svg-u8/`, reescreve ou retira, e limpa as chaves do retirado |
 
 ### 3.4 Antes de publicar
@@ -523,12 +533,14 @@ rodar a consulta das peças sem movimentações e passar a lista à manutenção
    `mod_headers`); no VPS, `provisionar.sh --somente nginx` e o
    `unificar-smoke-test --raiz`;
 2. **U8, SVGs já gravados:** `php scripts/aparencia-svg-conferir.php`, depois
-   com `--aplicar`, depois de novo sem opção (tudo "igual");
+   com `--aplicar`, depois de novo sem opção (tudo "igual"); rodar com esta
+   versão mesmo que já tenha rodado com a U8 sem o ajuste da verificação;
 3. **U7:** `php scripts/manutencao-vinculos-perdidos.php`, depois com
    `--aplicar`, depois de novo ("Nada a religar automaticamente."); passar à
    manutenção a lista para conferir à mão;
 4. **U6:** nada a rodar; depois da próxima rodada do cron, conferir que a
-   saída não tem `[documentos] ERRO`.
+   saída não tem `[documentos] ERRO` e que o log do PHP não tem mais
+   "Data too long" da rotina da Manutenção.
 
 ### 3.6 VPS como código e ambiente de testes
 
