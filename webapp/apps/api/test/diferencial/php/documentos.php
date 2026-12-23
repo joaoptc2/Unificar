@@ -204,6 +204,24 @@ foreach ($entrada['consultas'] as $c) {
             fclose($f);
             break;
 
+        // seg2-01 (revisão 2 da parte 2): um CSV lido como as planilhas o leem
+        // (RFC 4180: fgetcsv sem escape), depois do BOM.
+        case 'lerCsvRfc4180':
+            $f = fopen('php://memory', 'w+');
+            $bytes = (string) base64_decode((string) $c['base64'], true);
+            if (strncmp($bytes, "\xEF\xBB\xBF", 3) === 0) {
+                $bytes = substr($bytes, 3);
+            }
+            fwrite($f, $bytes);
+            rewind($f);
+            $registros = [];
+            while (($r = fgetcsv($f, 0, ';', '"', '')) !== false) {
+                $registros[] = $r;
+            }
+            fclose($f);
+            $saida[] = $registros;
+            break;
+
         // validate_upload() sobre arquivos do disco, com o nome que o navegador mandaria.
         case 'upload':
             $saida[] = array_map(static function (array $a) {

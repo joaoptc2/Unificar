@@ -14,9 +14,9 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
 import { docIndicatorData, docIndicatorDataValues, docIndicatorVariables, type Db } from '@unificar/db';
 import { Documentos, ErroApi, ParamId, trimPhp } from '@unificar/shared';
-import { autenticado } from '../../../contextos/autenticado';
+import { autenticado, pedidoDeNavegacao } from '../../../contextos/autenticado';
 import { hojeSaoPaulo } from '../../../nucleo/datas';
-import { Lotado, PorChave, liberarNoFim, type Liberar } from '../../../nucleo/documentos/carga';
+import { Lotado, PorChave, Vagas, liberarNoFim, type Liberar } from '../../../nucleo/documentos/carga';
 import { carimboSaoPaulo } from '../csv';
 import { escopoDe, setorEmFoco, setorPermitido, setoresOferecidos, acharSetorAtivo } from '../escopo';
 import { inteiroValidado, limparPhp } from '../regras';
@@ -25,6 +25,7 @@ import {
   acreditacoesDosIndicadores,
   categoriasDosIndicadores,
   contarIndicadores,
+  indicadorSegueGravavel,
   lancamentosEmLotes,
   lancamentosRecentes,
   listarIndicadores,
@@ -38,7 +39,7 @@ import {
   type FiltroDaLista,
   type IndicadorEncontrado,
 } from './consultas';
-import { bytesEstimados, csvEmFluxo, jsonEmFluxo } from './exportacao';
+import { ExportacaoAcimaDoTeto, bytesEstimados, comTetoDeBytes, csvEmFluxo, jsonEmFluxo } from './exportacao';
 import { atualizarIndicador, criarIndicador, removerIndicador, variaveisComValores } from './gravacao';
 import { importarCsv, textoDoArquivo } from './importacao';
 import {
@@ -97,14 +98,17 @@ function falhou(req: FastifyRequest, onde: string, e: unknown): void {
  * Uma resposta em fluxo a partir de um gerador de texto (a exportação,
  * carga1-01). Respeita a contrapressão do socket (Readable.from) e, se a
  * pessoa desiste, para o gerador (e com ele a leitura do banco). Um erro no
- * meio vai ao log só com a classe e o código (XI15) e corta a resposta.
+ * meio vai ao log só com a classe e o código (XI15) e corta a resposta; o
+ * teto de bytes (carga2-03) vai ao log com o id do indicador.
  */
-function emFluxo(req: FastifyRequest, partes: AsyncGenerator<string>): Readable {
+function emFluxo(req: FastifyRequest, partes: AsyncGenerator<string>, indicadorId: number): Readable {
   async function* seguro() {
     try {
       yield* partes;
     } catch (e) {
-      falhou(req, 'exportar indicador (fluxo)', e);
+      if (e instanceof ExportacaoAcimaDoTeto)
+        req.log.warn({ indicador: indicadorId, teto: e.teto }, 'exportação cortada no teto de bytes');
+      else falhou(req, 'exportar indicador (fluxo)', e);
       throw new Error('exportação interrompida', { cause: e });
     }
   }
@@ -158,6 +162,24 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
   // XI13: importações em andamento por pessoa e no processo.
   const importacoesPorPessoa = new PorChave(config.DOCUMENTOS_IMPORTACOES_POR_PESSOA);
   const importacoesNoProcesso = new PorChave(config.DOCUMENTOS_IMPORTACOES_MAX);
+  // carga2-02: vagas próprias da exportação de indicadores (as mesmas
+  // quantidades das do CSV da parte 1, que ficam livres para ela). O teto por
+  // pessoa continua o da parte 1: uma exportação de cada vez, das duas partes.
+  const exportacoesNoProcesso = new Vagas(
+    config.DOCUMENTOS_CSV_SIMULTANEOS,
+    config.DOCUMENTOS_CSV_FILA,
+    config.DOCUMENTOS_CSV_ESPERA_MS,
+  );
+  // carga2-05: lista e série em andamento por pessoa (o resto recebe 429).
+  const consultasPorPessoa = new PorChave(config.DOCUMENTOS_LISTA_POR_PESSOA);
+
+  /** A vaga de lista/série da pessoa (carga2-05); null = recusado com 429. */
+  async function vagaDeConsulta(req: FastifyRequest, reply: FastifyReply): Promise<Liberar | null> {
+    const liberar = consultasPorPessoa.tentar(`pessoa:${autenticado(req).usuario.id}`);
+    if (liberar) return liberar;
+    await reply.code(429).header('retry-after', '2').send({ erro: 'ocupado', mensagem: M.consultasDemais });
+    return null;
+  }
 
   // ---------------------------------------------------------------------
   // Lista e painel (DI7–DI19)
@@ -167,9 +189,26 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
     '/indicadores',
     {
       config: { perm: 'documentos:indicators.view' },
-      schema: { querystring: D.FiltroIndicadores, response: { 200: D.ListaIndicadoresResposta } },
+      schema: {
+        querystring: D.FiltroIndicadores,
+        response: { 200: D.ListaIndicadoresResposta, 429: ErroApi },
+      },
     },
-    async (req) => {
+    async (req, reply) => {
+      const liberarConsulta = await vagaDeConsulta(req, reply);
+      if (!liberarConsulta) return reply;
+      try {
+        return await listaDosIndicadores(req);
+      } finally {
+        liberarConsulta();
+      }
+    },
+  );
+
+  async function listaDosIndicadores(
+    req: FastifyRequest<{ Querystring: z.output<typeof D.FiltroIndicadores> }>,
+  ) {
+    {
       const q = req.query;
       const filtro: FiltroDaLista = {
         tipo: trimPhp(q.periodicidade),
@@ -274,8 +313,8 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         setorEmFocoId: filtro.foco,
         limiteDasSeries: cortou ? tetoAplicado : null,
       };
-    },
-  );
+    }
+  }
 
   // ---------------------------------------------------------------------
   // Modelos (DI75–DI77)
@@ -607,13 +646,19 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
     '/indicadores/:id/serie',
     {
       config: { perm: 'documentos:indicators.view' },
-      schema: { params: ParamId, response: { 200: D.SerieIndicadorResposta, 404: ErroApi } },
+      schema: { params: ParamId, response: { 200: D.SerieIndicadorResposta, 404: ErroApi, 429: ErroApi } },
     },
     async (req, reply) => {
-      const ind = await acharIndicador(req, req.params.id);
-      if (!ind) return naoEncontrado(reply);
-      const s = await serieDoIndicador(db, ind.id, tetoSerie);
-      return { indicadorId: ind.id, pontos: s.pontos, limitada: s.limitada };
+      const liberarConsulta = await vagaDeConsulta(req, reply);
+      if (!liberarConsulta) return reply;
+      try {
+        const ind = await acharIndicador(req, req.params.id);
+        if (!ind) return naoEncontrado(reply);
+        const s = await serieDoIndicador(db, ind.id, tetoSerie);
+        return { indicadorId: ind.id, pontos: s.pontos, limitada: s.limitada };
+      } finally {
+        liberarConsulta();
+      }
     },
   );
 
@@ -796,40 +841,73 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
     return reply.code(403).send({ erro: 'subrecurso', mensagem: D.MENSAGENS_DOCUMENTOS.subrecursoRecusado });
   }
 
-  /** A vaga de uma exportação (os tetos DOCUMENTOS_CSV_* da parte 1). null = recusado. */
-  async function vagaDeExportacao(req: FastifyRequest, reply: FastifyReply): Promise<Liberar | null> {
-    const { csvPorPessoa, csv } = app.cargaDocumentos;
-    const daPessoa = csvPorPessoa.tentar(`pessoa:${autenticado(req).usuario.id}`);
-    if (!daPessoa) {
-      await reply
-        .code(429)
-        .header('retry-after', '5')
-        .send({ erro: 'ocupado', mensagem: D.MENSAGENS_DOCUMENTOS.exportacoesDemais });
+  /**
+   * A vaga de uma exportação: o teto por pessoa do CSV da parte 1 (uma de cada
+   * vez, das duas partes) e as vagas próprias do processo (carga2-02). null =
+   * recusado. web2-01: o "CSV" é um link que o navegador abre direto; a
+   * navegação volta à visualização com o aviso, em vez do JSON na aba.
+   */
+  async function vagaDeExportacao(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    id: number,
+  ): Promise<Liberar | null> {
+    const ocupado = async (codigo: 429 | 503) => {
+      if (pedidoDeNavegacao(req))
+        await reply.code(303).redirect(`${base}/documentos/indicadores/${id}?aviso=exportacoes-demais`);
+      else
+        await reply
+          .code(codigo)
+          .header('retry-after', '5')
+          .send({ erro: 'ocupado', mensagem: D.MENSAGENS_DOCUMENTOS.exportacoesDemais });
       return null;
-    }
+    };
+    const daPessoa = app.cargaDocumentos.csvPorPessoa.tentar(`pessoa:${autenticado(req).usuario.id}`);
+    if (!daPessoa) return ocupado(429);
     let vaga: Liberar;
     try {
-      vaga = await csv.entrar();
+      vaga = await exportacoesNoProcesso.entrar();
     } catch (e) {
       daPessoa();
       if (!(e instanceof Lotado)) throw e;
-      await reply
-        .code(503)
-        .header('retry-after', '5')
-        .send({ erro: 'ocupado', mensagem: D.MENSAGENS_DOCUMENTOS.exportacoesDemais });
-      return null;
+      return ocupado(503);
     }
+    // carga2-02: teto de tempo da vaga à entrega — quem lê devagar demais tem
+    // a conexão cortada, e a vaga volta (o 'close' solta liberarNoFim).
+    const prazo = setTimeout(() => {
+      if (reply.raw.writableFinished || reply.raw.destroyed) return;
+      req.log.warn({ indicador: id }, 'exportação cortada no teto de tempo');
+      reply.raw.destroy();
+    }, config.DOCUMENTOS_EXPORTACAO_TEMPO_MS);
+    prazo.unref();
     return liberarNoFim(reply.raw, () => {
+      clearTimeout(prazo);
       vaga();
       daPessoa();
     });
   }
 
+  /** A volta da entrada para quem abriu o CSV sem sessão (web2-01): a visualização do indicador. */
+  const voltaDaExportacao = (params: unknown) => {
+    const bruto = (params as { id?: unknown }).id;
+    const id = typeof bruto === 'string' || typeof bruto === 'number' ? String(bruto) : '';
+    return /^\d{1,10}$/.test(id) ? `/documentos/indicadores/${id}` : '/documentos/indicadores';
+  };
+
   app.get(
     '/indicadores/:id/exportar',
     {
-      config: { perm: 'documentos:indicators.export' },
+      config: { perm: 'documentos:indicators.export', voltaSemSessao: voltaDaExportacao },
       onRequest: semSubrecurso,
+      // web2-01: sem a permissão (tirada depois de a tela abrir), a navegação
+      // volta à visualização com o aviso, em vez do JSON 403 na aba.
+      onSend: async (req, reply, corpo) => {
+        if (reply.statusCode !== 403 || !pedidoDeNavegacao(req)) return corpo;
+        const id = voltaDaExportacao(req.params);
+        void reply.code(303).header('location', `${base}${id}?aviso=sem-permissao`);
+        reply.removeHeader('content-type');
+        return '';
+      },
       schema: { params: ParamId, querystring: D.ConsultaExportacaoIndicador },
     },
     async (req, reply) => {
@@ -841,21 +919,27 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
           return reply.code(303).redirect(`${base}/documentos/indicadores?aviso=indicador-nao-encontrado`);
         return naoEncontrado(reply);
       }
-      // carga1-01: o tamanho estimado antes de ocupar uma vaga (nada dos textos é lido).
-      let tamanho;
-      try {
-        tamanho = await tamanhoDaExportacao(db, ind.id, T.lancamentosNaExportacao);
-      } catch (e) {
-        falhou(req, 'exportar indicador', e);
-        return reply.code(500).send({ erro: 'interno', mensagem: 'Erro interno' });
-      }
-      if (bytesEstimados(tamanho) > config.DOCUMENTOS_EXPORTACAO_MAX_BYTES) {
-        if (csv) return reply.code(303).redirect(`${base}/documentos/indicadores/${ind.id}?aviso=exportacao-grande`);
-        return reply.code(413).send({ erro: 'grande', mensagem: M.exportacaoGrande });
-      }
-      const liberar = await vagaDeExportacao(req, reply);
+      // carga2-01: a vaga ANTES da estimativa (a soma dos tamanhos das
+      // observações lê os textos no banco: fora dos tetos, uma pessoa
+      // sozinha prendia o banco com exportações simultâneas).
+      const liberar = await vagaDeExportacao(req, reply, ind.id);
       if (!liberar) return reply;
       try {
+        let tamanho;
+        try {
+          tamanho = await tamanhoDaExportacao(db, ind.id, T.lancamentosNaExportacao);
+        } catch (e) {
+          falhou(req, 'exportar indicador', e);
+          return reply.code(500).send({ erro: 'interno', mensagem: 'Erro interno' });
+        }
+        const teto = config.DOCUMENTOS_EXPORTACAO_MAX_BYTES;
+        if (bytesEstimados(tamanho) > teto) {
+          if (csv)
+            return reply
+              .code(303)
+              .redirect(`${base}/documentos/indicadores/${ind.id}?aviso=exportacao-grande`);
+          return reply.code(413).send({ erro: 'grande', mensagem: M.exportacaoGrande });
+        }
         if (reply.raw.destroyed) return reply;
         let variaveis;
         try {
@@ -865,7 +949,8 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
           return reply.code(500).send({ erro: 'interno', mensagem: 'Erro interno' });
         }
         // Em fluxo (carga1-01, seg1-02): um lote de lançamentos por vez; a vaga
-        // só é liberada quando a resposta termina (liberarNoFim).
+        // só é liberada quando a resposta termina (liberarNoFim). carga2-03: os
+        // bytes escritos têm o mesmo teto da estimativa.
         const lotes = lancamentosEmLotes(db, ind.id, T.lancamentosNaExportacao);
         if (csv) {
           await auditar(req, 'indicator_exported_csv', `id=${ind.id}`);
@@ -877,7 +962,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
             )
             .header('x-content-type-options', 'nosniff')
             .header('cache-control', 'private, must-revalidate')
-            .send(emFluxo(req, csvEmFluxo(ind, variaveis, lotes)));
+            .send(emFluxo(req, comTetoDeBytes(csvEmFluxo(ind, variaveis, lotes), teto), ind.id));
         }
         // A análise: só os valores da série (seg1-02), lidos antes de começar a resposta.
         let serie;
@@ -905,7 +990,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         const analise = () => D.analiseCompleta(serie.valores, ind.metaNumerica, ind.direcao, ind.tolerancia);
         return reply
           .type('application/json; charset=utf-8')
-          .send(emFluxo(req, jsonEmFluxo(cabeca, lotes, analise)));
+          .send(emFluxo(req, comTetoDeBytes(jsonEmFluxo(cabeca, lotes, analise), teto), ind.id));
       } finally {
         liberar();
       }
@@ -1009,6 +1094,8 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
           // ser lido, e toda importação de verdade (por socket, não por inject)
           // parava antes da primeira linha, com "0 lançamentos importados".
           cancelada: () => reply.raw.destroyed || req.raw.socket?.destroyed === true,
+          // seg2-02: XI20 a cada linha (removido ou levado para fora do escopo no meio: para).
+          conferirIndicador: (tx) => indicadorSegueGravavel(req, ind.id, tx),
         });
         if (!r.ok) {
           if (r.status === 413) return reply.code(413).send({ erro: 'grande', mensagem: r.erro });

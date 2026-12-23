@@ -294,9 +294,11 @@ const EsquemaAmbiente = z
      */
     DOCUMENTOS_LISTA_MAX_PONTOS: z.coerce.number().int().min(1000).max(10000000).default(200000),
     /**
-     * Tamanho estimado (bytes) da exportação CSV/JSON de um indicador
-     * (carga1-01): acima, recusada antes de ler os lançamentos. A exportação
-     * sai em fluxo; o teto limita o tempo de processo e a resposta.
+     * Tamanho (bytes) da resposta da exportação CSV/JSON de um indicador
+     * (carga1-01, carga2-03): estimado no banco antes de ler os lançamentos,
+     * com o pior caso do escape das observações (aspas e barras viram 2
+     * bytes); acima, recusada. Durante a saída em fluxo, os bytes escritos
+     * também são contados, e a resposta é cortada se passar do teto.
      */
     DOCUMENTOS_EXPORTACAO_MAX_BYTES: z.coerce
       .number()
@@ -304,6 +306,18 @@ const EsquemaAmbiente = z
       .min(65536)
       .max(1073741824)
       .default(64 * 1024 * 1024),
+    /**
+     * Tempo máximo (ms) de uma exportação de indicador, da vaga à entrega
+     * (carga2-02): quem lê devagar demais tem a conexão cortada e a vaga volta.
+     * 10 minutos dão ~110 KB/s para uma exportação no teto de bytes.
+     */
+    DOCUMENTOS_EXPORTACAO_TEMPO_MS: z.coerce.number().int().min(1000).default(600000),
+    /**
+     * Lista de indicadores e série de um indicador em andamento por pessoa
+     * (carga2-05): acima, 429 — uma pessoa com muitas abas ou um script não
+     * ocupa sozinha o pool de conexões do banco.
+     */
+    DOCUMENTOS_LISTA_POR_PESSOA: z.coerce.number().int().min(1).max(20).default(2),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

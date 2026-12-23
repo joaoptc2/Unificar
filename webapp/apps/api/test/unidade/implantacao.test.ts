@@ -114,6 +114,31 @@ describe('webapp.env.modelo (o /etc/unificar/webapp.env do VPS)', () => {
     const desconhecidas = Object.keys(env).filter((k) => !(k in c) && k !== 'PLAYWRIGHT_BROWSERS_PATH');
     expect(desconhecidas).toEqual([]);
   });
+
+  it('carga2-06: toda chave DOCUMENTOS_* da API está no modelo e no .env.example, com o padrão da API', () => {
+    // O padrão de cada chave: a configuração montada sem nenhuma DOCUMENTOS_*.
+    const semDocumentos = Object.fromEntries(
+      Object.entries(env).filter(([k]) => !k.startsWith('DOCUMENTOS_')),
+    );
+    const padrao = carregarConfig(semDocumentos) as unknown as Record<string, unknown>;
+    const chaves = Object.keys(padrao).filter((k) => k.startsWith('DOCUMENTOS_'));
+    // as da parte 1 e as da parte 2 (as que a revisão 2 achou faltando inclusive)
+    expect(chaves).toEqual(
+      expect.arrayContaining([
+        'DOCUMENTOS_CSV_POR_PESSOA',
+        'DOCUMENTOS_IMPORTACAO_MAX_BYTES',
+        'DOCUMENTOS_LISTA_MAX_PONTOS',
+        'DOCUMENTOS_EXPORTACAO_MAX_BYTES',
+        'DOCUMENTOS_EXPORTACAO_TEMPO_MS',
+        'DOCUMENTOS_LISTA_POR_PESSOA',
+      ]),
+    );
+    const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
+    for (const k of chaves) {
+      expect(env[k], `${k} no webapp.env.modelo`).toBe(String(padrao[k]));
+      expect(exemplo[k], `${k} no .env.example`).toBe(String(padrao[k]));
+    }
+  });
 });
 
 describe('deploy/vps/webapp/versoes.conf', () => {

@@ -308,8 +308,23 @@ body.papel-corpo {
     text-align: left;
   }
 }
+/* Palavra longa sem espaço quebra em vez de alargar a página (web2-04 da
+   revisão 2 da parte 2: categoria, unidade, rótulo e unidade de variável).
+   min-width: 0 deixa o item de flex/grid encolher abaixo da palavra. */
 .doc-quebra {
   overflow-wrap: anywhere;
+  min-width: 0;
+}
+.badge.doc-quebra,
+.input-group-text.doc-quebra {
+  white-space: normal;
+  text-align: left;
+}
+/* A tabela de configuração da visualização: a unidade na Meta e no Benchmark
+   e os rótulos das variáveis não alargam a coluna além da tela. */
+.doc-tabela-configuracao td {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 /* Observações dos não controlados numa linha cortada (style="max-width:420px"). */
 .doc-observacoes {

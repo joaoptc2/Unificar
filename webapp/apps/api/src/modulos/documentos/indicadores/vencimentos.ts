@@ -286,15 +286,59 @@ export async function documentosVencidos(db: Db): Promise<DocumentoVencendo[]> {
   return linhas<LinhaDocumento>(r).map(paraDocumento);
 }
 
+/** Linhas por passo da busca do começo da janela (corteDaJanela). */
+export const PASSO_DA_JANELA = 1000;
+
+/**
+ * O menor id de notificação criada dentro da janela (carga2-04), achado pela
+ * chave primária, sem índice em created_at (e sem mexer na tabela, que é
+ * legada): de trás para a frente, de PASSO_DA_JANELA em PASSO_DA_JANELA
+ * linhas (só o id e se a linha está na janela), até um passo inteiro fora
+ * dela. Vale porque o created_at é a hora da gravação (o PHP e o Node gravam
+ * NOW()), e a ordem do id é a da gravação; um passo inteiro fora da janela
+ * cobre as transações que gravam fora de ordem. Sem notificação na janela,
+ * devolve o id seguinte ao último.
+ */
+export async function corteDaJanela(db: Db, dias: 1 | 7): Promise<number> {
+  let antes: number | null = null;
+  let menor: number | null = null;
+  let ultimo = 0;
+  for (;;) {
+    const passo: { id: number | string; dentro: number | string }[] = linhas<{
+      id: number | string;
+      dentro: number | string;
+    }>(
+      await db.execute(sql`
+        SELECT id, created_at > DATE_SUB(NOW(), INTERVAL ${dias} DAY) AS dentro FROM notifications
+         ${antes === null ? sql`` : sql`WHERE id < ${antes}`}
+         ORDER BY id DESC LIMIT ${PASSO_DA_JANELA}`),
+    );
+    if (passo.length === 0) break;
+    if (antes === null) ultimo = Number(passo[0]!.id);
+    let algum = false;
+    for (const l of passo) {
+      if (Number(l.dentro) === 1) {
+        algum = true;
+        menor = Number(l.id);
+      }
+    }
+    antes = Number(passo[passo.length - 1]!.id);
+    if (!algum || passo.length < PASSO_DA_JANELA) break;
+  }
+  return menor ?? ultimo + 1;
+}
+
 /**
  * Os pares (pessoa, documento) já avisados na janela, lidos UMA vez por
  * execução e por tipo (carga1-05): as notificações das pessoas que vão ser
  * avisadas, do módulo e do tipo, criadas dentro da janela, cuja mensagem
  * TERMINA no marcador `[doc_id=N]` (XI14; as do PHP terminam assim e
- * contam). Antes era um LIKE por par documento × gestor, que percorria todas
- * as notificações do gestor pelo índice (user_id, read_at): o custo da rotina
- * crescia com cada aviso não lido. Só o fim da mensagem é lido (RIGHT), não o
- * texto (o título do documento). A janela é a do começo da execução.
+ * contam). Antes era um LIKE por par documento × gestor (carga1-05). Revisão
+ * 2 (carga2-04): a consulta também começa no primeiro id da janela
+ * (corteDaJanela) — sem isso, o filtro de created_at, sem índice, ainda
+ * percorria todo o histórico (lido ou não) dos gestores a cada rodada. Só o
+ * fim da mensagem é lido (RIGHT), não o texto (o título do documento). A
+ * janela é a do começo da execução.
  *
  * Equivale a jaAvisado() para as mensagens que a rotina grava (o marcador no
  * fim, com o id em dígitos ASCII); a chave é `pessoa:documento`.
@@ -306,13 +350,15 @@ export async function avisadosNaJanela(
   dias: 1 | 7,
 ): Promise<Set<string>> {
   const r = new Set<string>();
+  if (usuarios.length === 0) return r;
+  const desde = await corteDaJanela(db, dias);
   for (let k = 0; k < usuarios.length; k += 500) {
     const parte = usuarios.slice(k, k + 500);
     if (parte.length === 0) continue;
     const linhasLidas = linhas<{ u: number | string; fim: string | null }>(
       await db.execute(sql`
         SELECT user_id AS u, RIGHT(message, 40) AS fim FROM notifications
-         WHERE user_id IN (${sql.join(
+         WHERE id >= ${desde} AND user_id IN (${sql.join(
            parte.map((u) => sql`${u}`),
            sql`, `,
          )}) AND module = 'documentos' AND type = ${tipo}

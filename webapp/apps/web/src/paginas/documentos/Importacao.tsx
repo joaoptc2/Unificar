@@ -155,6 +155,12 @@ function Tela({ dados }: { dados: Documentos.DadosImportacao }) {
                 num arquivo menor.
               </>
             )}
+            {resultado.r.interrompida === 'indicador' && (
+              <>
+                <br />A importação parou porque o indicador foi removido ou deixou de estar entre os seus: as
+                linhas até aqui foram gravadas.
+              </>
+            )}
             {resultado.r.erros.length > 0 && (
               <>
                 <br />

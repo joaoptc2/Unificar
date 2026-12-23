@@ -584,7 +584,11 @@ describe('rotina de vencimento', () => {
     const executar = () =>
       executarVencimentos(amb.deps.banco, amb.deps.config, { simular: false, linha: () => {} });
     const { r: primeira, consultas } = await consultasDe(amb, executar);
-    const naNotificacao = consultas.filter((q) => /from\s+`?notifications`?/i.test(q) && /select/i.test(q));
+    // Os "já avisados" (o LIKE do marcador); a busca do começo da janela pela
+    // chave primária (carga2-04, revisão 2) é contada à parte.
+    const naNotificacao = consultas.filter(
+      (q) => /from\s+`?notifications`?/i.test(q) && /select/i.test(q) && !/\bas dentro\b/i.test(q),
+    );
     // Antes: um SELECT por par documento × gestor (5 × 3 só destes, mais os do banco).
     expect(naNotificacao.length).toBeLessThanOrEqual(2);
     expect(primeira.contagens.notificacoes).toBeGreaterThanOrEqual(15);

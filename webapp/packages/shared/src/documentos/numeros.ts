@@ -370,13 +370,189 @@ function compararChaves(a: ChaveDeArray, b: ChaveDeArray): number {
   return compararBytes(inteiro.toString(), texto) * sinal;
 }
 
+// ---------------------------------------------------------------------------
+// zend_sort do PHP 8 (Zend/zend_sort.c), portado à letra (fid2-01 da revisão
+// 2). O ksort() ordena com ele, e o comparador de chaves não é transitivo
+// quando inteiros e textos não numéricos começados por dígito se misturam
+// (10 < "5S" < 9 < 10): o resultado depende do algoritmo, e o sort do V8
+// (TimSort) chegava a outra ordem. Insertion sort com as redes fixas de 2 a 5
+// até 16 itens; acima, o híbrido derivado do std::sort da libc++. A troca é
+// a de posições, e o desempate é a ordem de entrada (o RETURN_STABLE_SORT do
+// ext/standard/array.c, que compara o Z_EXTRA de cada bucket).
+// ---------------------------------------------------------------------------
+
+type Comparar = (a: number, b: number) => number;
+type Trocar = (a: number, b: number) => void;
+
+function zendSort2(a: number, b: number, cmp: Comparar, swp: Trocar): void {
+  if (cmp(a, b) > 0) swp(a, b);
+}
+
+function zendSort3(a: number, b: number, c: number, cmp: Comparar, swp: Trocar): void {
+  if (!(cmp(a, b) > 0)) {
+    if (!(cmp(b, c) > 0)) return;
+    swp(b, c);
+    if (cmp(a, b) > 0) swp(a, b);
+    return;
+  }
+  if (!(cmp(c, b) > 0)) {
+    swp(a, c);
+    return;
+  }
+  swp(a, b);
+  if (cmp(b, c) > 0) swp(b, c);
+}
+
+function zendSort4(a: number, b: number, c: number, d: number, cmp: Comparar, swp: Trocar): void {
+  zendSort3(a, b, c, cmp, swp);
+  if (cmp(c, d) > 0) {
+    swp(c, d);
+    if (cmp(b, c) > 0) {
+      swp(b, c);
+      if (cmp(a, b) > 0) swp(a, b);
+    }
+  }
+}
+
+function zendSort5(a: number, b: number, c: number, d: number, e: number, cmp: Comparar, swp: Trocar): void {
+  zendSort4(a, b, c, d, cmp, swp);
+  if (cmp(d, e) > 0) {
+    swp(d, e);
+    if (cmp(c, d) > 0) {
+      swp(c, d);
+      if (cmp(b, c) > 0) {
+        swp(b, c);
+        if (cmp(a, b) > 0) swp(a, b);
+      }
+    }
+  }
+}
+
+/** zend_insert_sort sobre as posições [inicio, inicio + n). */
+function zendInsertSort(inicio: number, n: number, cmp: Comparar, swp: Trocar): void {
+  switch (n) {
+    case 0:
+    case 1:
+      return;
+    case 2:
+      zendSort2(inicio, inicio + 1, cmp, swp);
+      return;
+    case 3:
+      zendSort3(inicio, inicio + 1, inicio + 2, cmp, swp);
+      return;
+    case 4:
+      zendSort4(inicio, inicio + 1, inicio + 2, inicio + 3, cmp, swp);
+      return;
+    case 5:
+      zendSort5(inicio, inicio + 1, inicio + 2, inicio + 3, inicio + 4, cmp, swp);
+      return;
+  }
+  const fim = inicio + n;
+  const sentinela = inicio + 6;
+  for (let i = inicio + 1; i < sentinela; i++) {
+    let j = i - 1;
+    if (!(cmp(j, i) > 0)) continue;
+    while (j !== inicio) {
+      j--;
+      if (!(cmp(j, i) > 0)) {
+        j++;
+        break;
+      }
+    }
+    for (let k = i; k > j; k--) swp(k, k - 1);
+  }
+  for (let i = sentinela; i < fim; i++) {
+    let j = i - 1;
+    if (!(cmp(j, i) > 0)) continue;
+    for (;;) {
+      j -= 2;
+      if (!(cmp(j, i) > 0)) {
+        j += 1;
+        if (!(cmp(j, i) > 0)) j += 1;
+        break;
+      }
+      if (j === inicio) break;
+      if (j === inicio + 1) {
+        j -= 1;
+        if (cmp(i, j) > 0) j += 1;
+        break;
+      }
+    }
+    for (let k = i; k > j; k--) swp(k, k - 1);
+  }
+}
+
+/** zend_sort sobre as posições [inicio, inicio + n). */
+function zendSort(inicio: number, n: number, cmp: Comparar, swp: Trocar): void {
+  let base = inicio;
+  let nmemb = n;
+  for (;;) {
+    if (nmemb <= 16) {
+      zendInsertSort(base, nmemb, cmp, swp);
+      return;
+    }
+    const start = base;
+    const end = start + nmemb;
+    const offset = nmemb >> 1;
+    let pivot = start + offset;
+    if (nmemb >> 10) {
+      const delta = offset >> 1;
+      zendSort5(start, start + delta, pivot, pivot + delta, end - 1, cmp, swp);
+    } else {
+      zendSort3(start, pivot, end - 1, cmp, swp);
+    }
+    swp(start + 1, pivot);
+    pivot = start + 1;
+    let i = pivot + 1;
+    let j = end - 1;
+    particao: for (;;) {
+      while (cmp(pivot, i) > 0) {
+        i++;
+        if (i === j) break particao;
+      }
+      j--;
+      if (j === i) break;
+      while (cmp(j, pivot) > 0) {
+        j--;
+        if (j === i) break particao;
+      }
+      swp(i, j);
+      i++;
+      if (i === j) break;
+    }
+    swp(pivot, i - 1);
+    if (i - 1 - start < end - i) {
+      zendSort(start, i - start - 1, cmp, swp);
+      base = i;
+      nmemb = end - i;
+    } else {
+      zendSort(i, end - i, cmp, swp);
+      nmemb = i - start - 1;
+    }
+  }
+}
+
 /**
  * As chaves na ordem do `ksort($arr)` do PHP 8 (SORT_REGULAR, estável):
  * textos de inteiro viram chave inteira; dois textos numéricos comparam
- * como número; o resto, pelos bytes (DI12, DI16, DI76, DI82).
+ * como número; o resto, pelos bytes (DI12, DI16, DI76, DI82). Ordenado pelo
+ * zend_sort portado (fid2-01): com chaves que se comparam em ciclo, a ordem
+ * é a mesma do PHP, não a de outro algoritmo.
  */
 export function ordenarComoKsort<T>(itens: readonly T[], chave: (item: T) => string): T[] {
-  const comChave = itens.map((item) => ({ item, k: chaveDeArray(chave(item)) }));
-  comChave.sort((x, y) => compararChaves(x.k, y.k));
-  return comChave.map((c) => c.item);
+  const v = itens.map((item, ordem) => ({ item, ordem, k: chaveDeArray(chave(item)) }));
+  const cmp: Comparar = (a, b) => {
+    const x = v[a]!;
+    const y = v[b]!;
+    const r = compararChaves(x.k, y.k);
+    if (r !== 0) return r;
+    return x.ordem > y.ordem ? 1 : x.ordem < y.ordem ? -1 : 0;
+  };
+  const swp: Trocar = (a, b) => {
+    const t = v[a]!;
+    v[a] = v[b]!;
+    v[b] = t;
+  };
+  zendSort(0, v.length, cmp, swp);
+  return v.map((c) => c.item);
 }

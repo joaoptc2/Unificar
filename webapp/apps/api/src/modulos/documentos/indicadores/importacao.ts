@@ -255,7 +255,7 @@ export type ResultadoDaImportacao =
       importados: number;
       total: number;
       erros: string[];
-      interrompida: 'tempo' | 'cancelada' | null;
+      interrompida: 'tempo' | 'cancelada' | 'indicador' | null;
     };
 
 export interface ContextoDaImportacao {
@@ -266,6 +266,14 @@ export interface ContextoDaImportacao {
   limites: LimitesDaImportacao;
   /** A pessoa desistiu (conexão fechada): para na linha corrente. */
   cancelada: () => boolean;
+  /**
+   * XI20 também na importação (seg2-02 da revisão 2): dentro da transação de
+   * cada linha, trava o indicador (FOR UPDATE) e relê a remoção e o escopo de
+   * quem importa. false = sumiu ou saiu do escopo: a importação para ali
+   * ('indicador'), com as linhas anteriores gravadas. Sem ela, não confere
+   * (os testes de unidade da leitura).
+   */
+  conferirIndicador?: (tx: Db) => Promise<boolean>;
   /** Relógio (os testes o fixam). */
   agora?: () => number;
 }
@@ -359,7 +367,7 @@ async function importarRegistros(
   const erros: string[] = [];
   let importados = 0;
   let linha = 1;
-  let interrompida: 'tempo' | 'cancelada' | null = null;
+  let interrompida: 'tempo' | 'cancelada' | 'indicador' | null = null;
   const celula = (r: (string | null)[], idx: number) => r[idx] ?? '';
 
   for (const r of registros) {
@@ -432,15 +440,23 @@ async function importarRegistros(
       erros.push(M.linhaObservacaoLonga(linha, D.LIMITES_INDICADOR.textoBytes));
       continue;
     }
+    let gravou: boolean;
     try {
-      await c.db.transaction((tx) =>
-        gravarLancamento(tx, c.indicador.id, dataOk, valor, obs, c.lancadoPor, valores, idDasVariaveis),
-      );
-      importados++;
+      gravou = await c.db.transaction(async (tx) => {
+        if (c.conferirIndicador && !(await c.conferirIndicador(tx))) return false;
+        await gravarLancamento(tx, c.indicador.id, dataOk, valor, obs, c.lancadoPor, valores, idDasVariaveis);
+        return true;
+      });
     } catch {
       // XI15: o texto do banco não vai à tela.
       erros.push(M.linhaErroGravar(linha));
+      continue;
     }
+    if (!gravou) {
+      interrompida = 'indicador';
+      break;
+    }
+    importados++;
   }
   return { ok: true, importados, total: registros.length, erros, interrompida };
 }

@@ -782,9 +782,57 @@ describe('CSV — fputcsv byte a byte', () => {
         linhas: linhas.map((x) => Object.values(x)),
       })),
     );
+    // seg2-01 (revisão 2 da parte 2): a aspa depois de '\' é dobrada no app (RFC
+    // 4180) e não no PHP. Os arquivos sem "\"" em nenhum campo continuam byte a
+    // byte iguais ao PHP; TODOS, lidos como as planilhas leem (fgetcsv sem
+    // escape, do próprio PHP), devolvem exatamente os campos gravados.
+    const comBarraAspa = (linhas: Record<string, string>[]) =>
+      linhas.some((l) => [...Object.keys(l), ...Object.values(l)].some((c) => c.includes('\\"')));
+    let iguais = 0;
+    let divergentes = 0;
     for (const [i, linhas] of arquivos.entries()) {
-      expect(Buffer.from(arquivoCsv(linhas), 'utf8').toString('base64'), `arquivo ${i}`).toBe(php[i]);
+      const app = Buffer.from(arquivoCsv(linhas), 'utf8').toString('base64');
+      if (comBarraAspa(linhas)) {
+        divergentes++;
+        continue;
+      }
+      expect(app, `arquivo ${i}`).toBe(php[i]);
+      iguais++;
     }
+    // (o sorteio é fixo: 34 arquivos sem \" e 167 com)
+    expect(iguais).toBeGreaterThanOrEqual(30);
+    expect(divergentes).toBeGreaterThanOrEqual(100);
+    const lidos = consultarDocumentosPhp<(string | null)[][]>(
+      arquivos.map((linhas) => ({
+        tipo: 'lerCsvRfc4180',
+        base64: Buffer.from(arquivoCsv(linhas), 'utf8').toString('base64'),
+      })),
+    );
+    for (const [i, linhas] of arquivos.entries()) {
+      const esperado = linhas[0]
+        ? [Object.keys(linhas[0]), ...linhas.map((l) => Object.values(l))]
+        : [[null]];
+      expect(lidos[i], `arquivo ${i} lido pelo RFC 4180`).toEqual(esperado);
+    }
+  });
+
+  it('seg2-01: \\" no campo não abre célula nova com fórmula (o PHP abre)', () => {
+    const campo = 'x\\";=1+1;y';
+    const linha = { Data: '01/01/2026', Obs: campo };
+    const [php, lidoApp] = consultarDocumentosPhp<unknown>([
+      { tipo: 'csv', cabecalho: ['Data', 'Obs'], linhas: [Object.values(linha)] },
+      { tipo: 'lerCsvRfc4180', base64: Buffer.from(arquivoCsv([linha]), 'utf8').toString('base64') },
+    ]);
+    // o PHP (fputcsv com escape '\') grava a aspa sem dobrar
+    expect(Buffer.from(php as string, 'base64').toString('utf8')).toBe(
+      '\ufeffData;Obs\n01/01/2026;"x\\";=1+1;y"\n',
+    );
+    // o app dobra; lido pelo RFC 4180, o campo volta inteiro, numa célula só
+    expect(arquivoCsv([linha])).toBe('\ufeffData;Obs\n01/01/2026;"x\\"";=1+1;y"\n');
+    expect(lidoApp).toEqual([
+      ['Data', 'Obs'],
+      ['01/01/2026', campo],
+    ]);
   });
 });
 

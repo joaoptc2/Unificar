@@ -3601,3 +3601,17 @@ Responsável e Arquivo (`semFormula` em `modulos/documentos/csv.ts`). O PD16
 deixa de ser paridade: é uma divergência de segurança, a mesma da XI22 da
 parte 2. Nos campos sem esses começos o CSV continua igual ao do PHP byte a
 byte (`documentos-fluxos.test.ts`).
+
+## Nota posterior: CSV com barra e aspas (23/12/2026)
+
+Na revisão 2 da parte 2 (seg2-01, `porte-documentos-parte2.md` §18), o CSV
+da lista de documentos e o do indicador passaram a dobrar as aspas sempre, como
+manda a RFC 4180 — também depois de uma barra invertida. O `fputcsv` do PHP
+(D33, escape `\`) escreve `\"` como está: um leitor RFC 4180 (Excel,
+LibreOffice) fecha o campo nessa aspa e o resto da célula vira outro campo,
+que pode começar com `=` e escapar da neutralização de fórmula (PDI25 da
+parte 2). O D33 continua igual ao PHP byte a byte em tudo o mais — BOM,
+separador, quando um campo vai entre aspas, cabeçalho, arquivo vazio —; os
+dois só diferem nos campos que têm `\"` (divergência de segurança, a mesma
+da XI22). O diferencial (`documentos-regras.test.ts`) compara byte a byte os
+arquivos sem `\"` e lê todos os do app com um leitor RFC 4180.

@@ -423,6 +423,21 @@ export async function acharIndicador(
   };
 }
 
+/**
+ * A trava e a releitura leves de XI20 para gravações em série (seg2-02: a
+ * importação, uma vez por linha): só a linha do indicador, com FOR UPDATE,
+ * da unidade, não removido e com o setor no escopo de quem grava.
+ */
+export async function indicadorSegueGravavel(req: FastifyRequest, id: number, tx: Db): Promise<boolean> {
+  const ctx = autenticado(req);
+  const [l] = await tx
+    .select({ setorId: i.sectorId })
+    .from(i)
+    .where(and(eq(i.id, id), eq(i.hospitalId, ctx.sessao.hospitalId), isNull(i.deletedAt)))
+    .for('update');
+  return l !== undefined && setorPermitido(await escopoDe(req), l.setorId);
+}
+
 export interface VariavelDoIndicador {
   id: number;
   codigo: string;
@@ -548,26 +563,42 @@ export async function* lancamentosEmLotes(
 }
 
 /**
- * O tamanho que a exportação teria (carga1-01), estimado no banco sem ler
- * os textos: os lançamentos, a soma dos bytes das observações e os valores
- * das variáveis dos `limite` mais recentes.
+ * O tamanho que a exportação teria (carga1-01): os lançamentos, a soma dos
+ * bytes das observações e os valores das variáveis dos `limite` mais
+ * recentes. Revisão 2 (carga2-01): sem tabela derivada — antes, a derivada
+ * `SELECT id, observations ... LIMIT n` levava o texto das observações para
+ * uma tabela temporária EM DISCO (o MariaDB não guarda TEXT na memória), nas
+ * duas contas, até na que só contava os valores. Agora o corte é a data do
+ * `limite`-ésimo lançamento (pelo índice único (indicador, data)) e as contas
+ * vão direto à tabela com `reference_date >= corte`. A soma de LENGTH ainda
+ * lê os textos no InnoDB (não há como saber o tamanho sem lê-los); por isso a
+ * rota só estima depois de ocupar a vaga da exportação.
  */
 export async function tamanhoDaExportacao(
   db: Db,
   indicadorId: number,
   limite: number,
 ): Promise<{ lancamentos: number; bytesObservacoes: number; valores: number }> {
-  const recentes = sql`SELECT id, observations FROM doc_indicator_data
-                        WHERE indicator_id = ${indicadorId} AND deleted_at IS NULL
-                        ORDER BY reference_date DESC LIMIT ${limite}`;
+  const [corte] = linhasDe<{ d: string }>(
+    await db.execute(
+      sql`SELECT DATE_FORMAT(reference_date, '%Y-%m-%d') AS d FROM doc_indicator_data
+           WHERE indicator_id = ${indicadorId} AND deleted_at IS NULL
+           ORDER BY reference_date DESC LIMIT 1 OFFSET ${Math.max(0, limite - 1)}`,
+    ),
+  );
+  const desde = corte ? sql` AND reference_date >= ${corte.d}` : sql``;
   const [l] = linhasDe<{ n: number | string; b: number | string | null }>(
     await db.execute(
-      sql`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(observations)), 0) AS b FROM (${recentes}) r`,
+      sql`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(observations)), 0) AS b FROM doc_indicator_data
+           WHERE indicator_id = ${indicadorId} AND deleted_at IS NULL${desde}`,
     ),
   );
   const [v] = linhasDe<{ n: number | string }>(
     await db.execute(
-      sql`SELECT COUNT(*) AS n FROM (${recentes}) r JOIN doc_indicator_data_values v ON v.data_id = r.id`,
+      sql`SELECT COUNT(*) AS n FROM doc_indicator_data d JOIN doc_indicator_data_values v ON v.data_id = d.id
+           WHERE d.indicator_id = ${indicadorId} AND d.deleted_at IS NULL${
+             corte ? sql` AND d.reference_date >= ${corte.d}` : sql``
+           }`,
     ),
   );
   return { lancamentos: Number(l?.n ?? 0), bytesObservacoes: Number(l?.b ?? 0), valores: Number(v?.n ?? 0) };

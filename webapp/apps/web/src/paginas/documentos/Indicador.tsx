@@ -164,12 +164,12 @@ function Detalhe({ dados }: { dados: Documentos.DetalheIndicador }) {
         {ind.categoria && (
           <>
             {' · '}
-            <span className="badge bg-secondary doc-selo-quebra">{ind.categoria}</span>
+            <span className="badge bg-secondary doc-selo-quebra doc-quebra">{ind.categoria}</span>
           </>
         )}
         {ind.unidade && (
           <>
-            {' · '}Unidade: <strong>{ind.unidade}</strong>
+            {' · '}Unidade: <strong className="doc-quebra">{ind.unidade}</strong>
           </>
         )}
       </p>

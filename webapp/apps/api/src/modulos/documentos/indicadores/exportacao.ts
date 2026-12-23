@@ -33,11 +33,42 @@ function dataBr(d: string): string {
 
 /**
  * Bytes estimados da exportação (o maior dos dois formatos, o JSON): as
- * observações como estão, ~32 bytes por valor de variável e ~160 por
- * lançamento. Serve só para recusar antes de começar (carga1-01).
+ * observações no pior caso do escape — cada aspa e cada barra invertida
+ * viram 2 bytes no JSON, e a aspa dobra no CSV (carga2-03: contadas como
+ * estão, observações cheias de aspas passavam pela estimativa e a resposta
+ * chegava a quase o dobro do teto) —, ~32 bytes por valor de variável e ~160
+ * por lançamento. Serve para recusar antes de começar (carga1-01); o que a
+ * conta não cobre (caracteres de controle, que o JSON escreve com 6 bytes,
+ * ou nomes longos) é contido por comTetoDeBytes durante a saída.
  */
-export function bytesEstimados(t: { lancamentos: number; bytesObservacoes: number; valores: number }): number {
-  return t.bytesObservacoes + t.valores * 32 + t.lancamentos * 160;
+export function bytesEstimados(t: {
+  lancamentos: number;
+  bytesObservacoes: number;
+  valores: number;
+}): number {
+  return t.bytesObservacoes * 2 + t.valores * 32 + t.lancamentos * 160;
+}
+
+/** A exportação passou do teto de bytes no meio da saída (carga2-03). */
+export class ExportacaoAcimaDoTeto extends Error {
+  constructor(readonly teto: number) {
+    super(`exportação acima de ${teto} bytes`);
+    this.name = 'ExportacaoAcimaDoTeto';
+  }
+}
+
+/**
+ * Conta os bytes UTF-8 dos pedaços da exportação e lança
+ * ExportacaoAcimaDoTeto antes do pedaço que passaria do teto: a resposta é
+ * cortada e nunca vai além de DOCUMENTOS_EXPORTACAO_MAX_BYTES (carga2-03).
+ */
+export async function* comTetoDeBytes(partes: AsyncIterable<string>, teto: number): AsyncGenerator<string> {
+  let escritos = 0;
+  for await (const p of partes) {
+    escritos += Buffer.byteLength(p, 'utf8');
+    if (escritos > teto) throw new ExportacaoAcimaDoTeto(teto);
+    yield p;
+  }
 }
 
 /** O cabeçalho do CSV (DI68): BOM, "Data", "Valor Calculado", uma coluna por variável e "Observações". */

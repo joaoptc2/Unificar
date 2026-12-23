@@ -43,6 +43,8 @@ export const MENSAGENS_INDICADORES = {
   csvLinhasDemais: 'O arquivo passa de 5000 linhas; divida em partes.',
   /** app (XI13). */
   importacoesDemais: 'Há uma importação sua em andamento. Espere terminar.',
+  /** carga2-05: lista ou série de indicadores em andamento demais para a mesma pessoa. */
+  consultasDemais: 'Há consultas de indicadores suas em andamento. Tente de novo em instantes.',
   tituloAcaoObrigatorio: 'Título da ação é obrigatório.',
   selecioneIndicador: 'Selecione o indicador ao qual o plano de ação pertence.',
   indicadorForaDosSetores: 'Indicador não encontrado nos seus setores.',

@@ -231,7 +231,7 @@ function Formulario({ dados }: { dados: Documentos.DadosFormularioLancamento }) 
                   <div className="row g-3">
                     {dados.variaveis.map((v, i) => (
                       <div className="col-md-6" key={v.id}>
-                        <label className="form-label required" htmlFor={id(`var-${i}`)}>
+                        <label className="form-label required doc-quebra" htmlFor={id(`var-${i}`)}>
                           {v.rotulo}{' '}
                           <span className="badge bg-light text-dark font-monospace ms-1">{v.codigo}</span>
                           {v.unidade && (
@@ -285,7 +285,7 @@ function Formulario({ dados }: { dados: Documentos.DadosFormularioLancamento }) 
                         setDireto(e.target.value);
                       }}
                     />
-                    {ind.unidade && <span className="input-group-text">{ind.unidade}</span>}
+                    {ind.unidade && <span className="input-group-text doc-quebra">{ind.unidade}</span>}
                   </div>
                 </div>
               </div>
@@ -330,12 +330,12 @@ function Formulario({ dados }: { dados: Documentos.DadosFormularioLancamento }) 
                 >
                   {previa.valor === null ? '—' : previa.valor.toFixed(ind.casas)}
                 </div>
-                <div className="small text-muted mt-1">{ind.unidade || 'unidade'}</div>
+                <div className="small text-muted mt-1 doc-quebra">{ind.unidade || 'unidade'}</div>
                 <div className="small text-danger mt-1">{previa.aviso}</div>
                 {ind.metaNumerica !== null && (
                   <>
                     <hr />
-                    <div className="small text-muted">
+                    <div className="small text-muted doc-quebra">
                       Meta: <strong>{num(ind.metaNumerica, ind.casas)}</strong> {ind.unidade}
                       {tol > 0 && <> (± {num(tol, 2)})</>}
                     </div>

@@ -76,7 +76,11 @@ export const ResultadoImportacao = z.object({
   /** Linhas depois do cabeçalho, inclusive as em branco. */
   total: z.number().int().nonnegative(),
   erros: z.array(z.string()),
-  /** app (XI13): parou no teto de tempo ou porque a pessoa cancelou. */
-  interrompida: z.enum(['tempo', 'cancelada']).nullable(),
+  /**
+   * app (XI13): parou no teto de tempo ou porque a pessoa cancelou; e
+   * (revisão 2, seg2-02) porque o indicador foi removido ou saiu do escopo
+   * de quem importa no meio da importação — as linhas até ali ficam gravadas.
+   */
+  interrompida: z.enum(['tempo', 'cancelada', 'indicador']).nullable(),
 });
 export type ResultadoImportacao = z.infer<typeof ResultadoImportacao>;

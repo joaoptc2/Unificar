@@ -301,6 +301,12 @@ describe('números: ksort (SORT_REGULAR) contra o PHP', () => {
       'A',
       'b',
       'B',
+      // fid2-01 (revisão 2): textos não numéricos começados por dígito, que
+      // fecham ciclo com os inteiros (10 < "5S" < 9 < 10).
+      '5S',
+      '1a',
+      '2º turno',
+      '10A',
     ];
     const listas = Array.from({ length: 500 }, () => {
       const n = 1 + Math.floor(r() * 25);
@@ -320,5 +326,39 @@ describe('números: ksort (SORT_REGULAR) contra o PHP', () => {
       }
     });
     expect(divergentes.slice(0, 10)).toEqual([]);
+  });
+
+  it('fid2-01: chaves em ciclo (inteiros e "5S") na ordem do zend_sort, de 3 a 60 itens', () => {
+    const r = sorteador(12345);
+    const nomes = ['10', '9', '11', '12', '5S', 'Qualidade', 'Farmácia', 'Gestão', '2024', '100', '8'];
+    const extras = Array.from({ length: 60 }, (_, k) => (k % 3 === 0 ? String(k * 7) : `${k % 10}${k}x`));
+    const listas: string[][] = [['11', '9', '5S', '10']];
+    for (let k = 0; k < 3000; k++) {
+      const n = 3 + Math.floor(r() * 7);
+      const set = new Set<string>();
+      while (set.size < n) set.add(escolher(r, nomes));
+      listas.push([...set]);
+    }
+    // acima de 16 itens o zend_sort deixa a inserção e particiona (o híbrido da libc++)
+    for (let k = 0; k < 300; k++) {
+      const n = 17 + Math.floor(r() * 44);
+      const set = new Set<string>();
+      while (set.size < n) set.add(escolher(r, [...nomes, ...extras]));
+      listas.push([...set]);
+    }
+    const [php] = consultarDocumentos2Php<number[][]>([{ tipo: 'ksort', listas }]);
+    const divergentes: string[] = [];
+    listas.forEach((lista, i) => {
+      const porte = D.ordenarComoKsort(
+        lista.map((k, j) => ({ k, j })),
+        (x) => x.k,
+      ).map((x) => x.j);
+      if (JSON.stringify(porte) !== JSON.stringify(php![i])) {
+        divergentes.push(`${JSON.stringify(lista)}: ${JSON.stringify(porte)} ≠ ${JSON.stringify(php![i])}`);
+      }
+    });
+    expect(divergentes.slice(0, 5)).toEqual([]);
+    // o caso do achado, explícito
+    expect(D.ordenarComoKsort(['11', '9', '5S', '10'], (x) => x)).toEqual(['5S', '9', '10', '11']);
   });
 });

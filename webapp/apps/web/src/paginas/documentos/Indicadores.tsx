@@ -562,7 +562,7 @@ function TabelaDaCategoria({
   return (
     <div className="card border-0 shadow-sm mb-3">
       <div className="card-header bg-white fw-semibold d-flex align-items-center flex-wrap gap-1">
-        <h2 className="h6 mb-0 fw-semibold">
+        <h2 className="h6 mb-0 fw-semibold doc-quebra">
           <i className="bi bi-tag me-1" aria-hidden="true" />
           {grupo.categoria}
         </h2>
@@ -643,7 +643,7 @@ function TabelaDaCategoria({
                     ) : (
                       <span className="text-muted">—</span>
                     )}{' '}
-                    <small className="text-muted">{ind.unidade ?? ''}</small>
+                    <small className="text-muted doc-quebra">{ind.unidade ?? ''}</small>
                     {ind.ultimaData && (
                       <div className="small text-muted fw-normal">{dataBr(ind.ultimaData)}</div>
                     )}

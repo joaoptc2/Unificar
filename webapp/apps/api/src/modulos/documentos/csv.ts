@@ -11,6 +11,14 @@
  * saem com um apóstrofo na frente (semFormula) — o PHP grava crus e o Excel
  * os lê como fórmula. Os campos que o sistema formata (datas, números,
  * situação, versão) ficam como estão.
+ *
+ * Revisão 2 da parte 2 (seg2-01): a aspa depois de uma barra invertida
+ * também é dobrada (RFC 4180). O fputcsv do PHP com escape '\' não a dobra
+ * ("x\";=1+1" sai como "x\";=1+1"), e as planilhas, que não conhecem o
+ * escape, fecham a célula ali: o resto do campo vira células novas, que
+ * podem começar com '=' — o semFormula do começo do campo não as alcança.
+ * Só os campos que contêm \" mudam de bytes; o resto continua igual ao PHP
+ * (inclusive o campo com barra invertida sai entre aspas, como lá).
  */
 
 const BOM = '﻿';
@@ -25,22 +33,16 @@ export function semFormula(texto: string): string {
   return /^[=+\-@\t\r]/.test(texto) ? `'${texto}` : texto;
 }
 
-/** Uma linha do fputcsv($f, $campos, ';', '"', '\\') do PHP 8 (php_fputcsv, ext/standard/file.c). */
+/**
+ * Uma linha do fputcsv($f, $campos, ';', '"', '\\') do PHP 8 (php_fputcsv,
+ * ext/standard/file.c): o mesmo critério para pôr o campo entre aspas, mas
+ * toda aspa dobrada, também a que vem depois de '\' (seg2-01: o resultado é
+ * CSV do RFC 4180, que as planilhas leem célula por célula).
+ */
 export function linhaCsv(campos: readonly string[]): string {
   return (
     campos
-      .map((campo) => {
-        if (!/[;"\\\n\r\t ]/.test(campo)) return campo;
-        let saida = '"';
-        let escapado = false;
-        for (const c of campo) {
-          if (c === '\\') escapado = true;
-          else if (!escapado && c === '"') saida += '"';
-          else escapado = false;
-          saida += c;
-        }
-        return `${saida}"`;
-      })
+      .map((campo) => (/[;"\\\n\r\t ]/.test(campo) ? `"${campo.replaceAll('"', '""')}"` : campo))
       .join(';') + '\n'
   );
 }

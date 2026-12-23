@@ -5,6 +5,9 @@
  *  - web1-02: Dashboard e Planos de ação seguem o foco trocado em outra aba
  *    (o seletor do topo acompanha o que o servidor aplicou);
  *  - web1-04: contraste de leitura (>= 4,5:1) nos pontos achados.
+ * Revisão 2: o apoio da "volta da aba" passou a chegar ao TanStack Query
+ * (web2-03) e o "Ver quais" do alerta, ao contraste (web2-02); os dois
+ * `test.fixme` da rodada 1 voltaram a rodar.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
@@ -21,14 +24,20 @@ async function idCcih(): Promise<number> {
   }
 }
 
-/** A aba "some" e "volta" (o que o TanStack Query entende como foco da janela). */
+/**
+ * A aba "some" e "volta" (o que o TanStack Query entende como foco da
+ * janela). Revisão 2 (web2-03): o focusManager do TanStack Query ouve
+ * 'visibilitychange' na WINDOW; o evento disparado no document sem
+ * `bubbles` não chegava lá, e a "volta da aba" deste apoio não acontecia —
+ * por isso o e2e de web1-01 passava até sem a correção e o de web1-02 não
+ * montava. Agora o evento sobe do document até a window, como o do navegador.
+ */
 async function voltarParaAba(page: Page): Promise<void> {
   await page.evaluate(() => {
     for (const estado of ['hidden', 'visible']) {
       Object.defineProperty(document, 'visibilityState', { value: estado, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
     }
-    window.dispatchEvent(new Event('focus'));
   });
 }
 
@@ -56,68 +65,77 @@ async function contraste(el: Locator): Promise<number> {
   });
 }
 
-test('web1-01: na importação, a busca de fundo que falha não desmonta a tela nem perde o resultado', async ({
-  page,
-}) => {
-  const vigia = vigiar(page);
-  await entrar(page, 'indGestor');
-  const id = await idCcih();
-  await page.goto(`/app/documentos/indicadores/${id}/importar`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Importar Dados' })).toBeVisible();
+// Revisão 2 (web2-03): sem o service worker. Com ele, a busca da página passa
+// pelo fetch do worker, que o page.route não intercepta: o 502 de teste não
+// acontecia e a contagem ficava em 0 mesmo quando a tela buscava de novo —
+// o teste não provava o defeito.
+test.describe('web1-01', () => {
+  test.use({ serviceWorkers: 'block' });
 
-  // Daqui em diante, a leitura dos dados da tela falha; o envio demora.
-  let buscas = 0;
-  await page.route(`**/api/documentos/indicadores/${id}/importacao`, async (rota) => {
-    if (rota.request().method() === 'GET') {
+  test('web1-01: na importação, a busca de fundo que falha não desmonta a tela nem perde o resultado', async ({
+    page,
+  }) => {
+    const vigia = vigiar(page);
+    await entrar(page, 'indGestor');
+    const id = await idCcih();
+    await page.goto(`/app/documentos/indicadores/${id}/importar`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Importar Dados' })).toBeVisible();
+
+    // Daqui em diante, a leitura dos dados da tela falha; o envio demora.
+    let buscas = 0;
+    await page.route(`**/api/documentos/indicadores/${id}/importacao`, async (rota) => {
+      if (rota.request().method() === 'GET') {
+        buscas++;
+        return rota.fulfill({ status: 502, contentType: 'text/plain', body: 'falha de teste' });
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+      return rota.continue();
+    });
+    // Só linhas recusadas: nada é gravado no indicador semeado.
+    await page.getByLabel('Arquivo CSV').setInputFiles({
+      name: 'falhas.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('data;valor\nxx;1\n', 'utf8'),
+    });
+    await page.getByRole('button', { name: 'Importar' }).click();
+    await voltarParaAba(page);
+    const resultado = page.locator('.alert-warning').filter({ hasText: 'lançamentos importados' });
+    await expect(resultado).toContainText('0 lançamentos importados de 1 linhas.');
+    await expect(resultado).toContainText('Linha 2: data inválida.');
+    await voltarParaAba(page);
+    await page.waitForTimeout(500);
+    await expect(resultado).toBeVisible();
+    await expect(page.getByLabel('Arquivo CSV')).toBeVisible();
+    expect(buscas).toBe(0);
+    vigia.permitir(/502|falha de teste/);
+    vigia.conferir();
+  });
+
+  test('web1-01: na visualização, a busca de fundo que falha mantém a tela', async ({ page }) => {
+    await entrar(page, 'indAnalista');
+    const id = await idCcih();
+    await page.goto(`/app/documentos/indicadores/${id}`);
+    await expect(page.getByRole('heading', { level: 1, name: SEM.ccih })).toBeVisible();
+    let buscas = 0;
+    await page.route(`**/api/documentos/indicadores/${id}`, (rota) => {
+      if (rota.request().method() !== 'GET') return rota.continue();
       buscas++;
       return rota.fulfill({ status: 502, contentType: 'text/plain', body: 'falha de teste' });
-    }
-    await new Promise((r) => setTimeout(r, 1500));
-    return rota.continue();
+    });
+    await voltarParaAba(page);
+    await page.waitForTimeout(800);
+    await expect(page.getByRole('heading', { level: 1, name: SEM.ccih })).toBeVisible();
+    await expect(page.getByRole('table', { name: /Histórico/ })).toBeVisible();
+    // Revisão 2 (web2-03): com o apoio corrigido, a volta da aba chega ao
+    // TanStack Query; sem `refetchOnWindowFocus: false` a visualização buscaria.
+    expect(buscas).toBe(0);
   });
-  // Só linhas recusadas: nada é gravado no indicador semeado.
-  await page.getByLabel('Arquivo CSV').setInputFiles({
-    name: 'falhas.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from('data;valor\nxx;1\n', 'utf8'),
-  });
-  await page.getByRole('button', { name: 'Importar' }).click();
-  await voltarParaAba(page);
-  const resultado = page.locator('.alert-warning').filter({ hasText: 'lançamentos importados' });
-  await expect(resultado).toContainText('0 lançamentos importados de 1 linhas.');
-  await expect(resultado).toContainText('Linha 2: data inválida.');
-  await voltarParaAba(page);
-  await page.waitForTimeout(500);
-  await expect(resultado).toBeVisible();
-  await expect(page.getByLabel('Arquivo CSV')).toBeVisible();
-  expect(buscas).toBe(0);
-  vigia.permitir(/502|falha de teste/);
-  vigia.conferir();
 });
 
-test('web1-01: na visualização, a busca de fundo que falha mantém a tela', async ({ page }) => {
-  await entrar(page, 'indAnalista');
-  const id = await idCcih();
-  await page.goto(`/app/documentos/indicadores/${id}`);
-  await expect(page.getByRole('heading', { level: 1, name: SEM.ccih })).toBeVisible();
-  await page.route(`**/api/documentos/indicadores/${id}`, (rota) =>
-    rota.request().method() === 'GET'
-      ? rota.fulfill({ status: 502, contentType: 'text/plain', body: 'falha de teste' })
-      : rota.continue(),
-  );
-  await voltarParaAba(page);
-  await page.waitForTimeout(800);
-  await expect(page.getByRole('heading', { level: 1, name: SEM.ccih })).toBeVisible();
-  await expect(page.getByRole('table', { name: /Histórico/ })).toBeVisible();
-});
-
-// Pendente (revisão 1): no build de produção a consulta do Dashboard não busca
-// de novo na volta do foco (a validade global segura), então o cenário de duas
-// abas não se monta só com o evento; a correção (setorEmFocoId + useConferirFoco)
-// está coberta pela integração do painel e dos planos.
-test.fixme('web1-02: Dashboard e Planos de ação acompanham o foco trocado em outra aba', async ({
-  context,
-}) => {
+// Revisão 2 (web2-03): ficou como `test.fixme` na rodada 1 porque o apoio
+// voltarParaAba não chegava ao TanStack Query (evento sem `bubbles`), não
+// por causa da validade das consultas.
+test('web1-02: Dashboard e Planos de ação acompanham o foco trocado em outra aba', async ({ context }) => {
   const a = await context.newPage();
   await entrar(a, 'indAnalista');
   await a.goto('/app/documentos');
@@ -145,9 +163,11 @@ test.fixme('web1-02: Dashboard e Planos de ação acompanham o foco trocado em o
   }
 });
 
-// Pendente (revisão 1): a medida ainda falha num dos pontos depois da correção
-// (a apurar qual; ver o relatório da rodada).
-test.fixme('web1-04: contraste de leitura nos selos, no "Ver quais", nos códigos e nas linhas atrasadas', async ({
+// Revisão 2 (web2-02): o ponto que falhava era o "Ver quais" (4,46:1): a cor
+// --portal-danger-text é calculada para o --portal-danger-soft, e o alerta
+// ainda usava o fundo do Bootstrap (#f8d7da); os alertas de estado passaram a
+// usar as cores da marca, como o assets/core/app.css do PHP.
+test('web1-04: contraste de leitura nos selos, no "Ver quais", nos códigos e nas linhas atrasadas', async ({
   page,
 }) => {
   await entrar(page, 'indGestor');
