@@ -260,8 +260,24 @@ async function gravarVersao(
   });
 }
 
-const ehChaveRepetida = (e: unknown): boolean =>
-  typeof e === 'object' && e !== null && (e as { code?: string; errno?: number }).errno === 1062;
+/**
+ * O erro do mysql2 por baixo do DrizzleQueryError (que o embrulha em `cause`): o código e o
+ * número do MariaDB, para decidir a resposta e para o log — nunca a mensagem, que pode trazer
+ * dados (XPL4).
+ */
+function erroDoBanco(e: unknown): { code?: string; errno?: number } {
+  let atual: unknown = e;
+  for (let i = 0; i < 4 && typeof atual === 'object' && atual !== null; i++) {
+    const x = atual as { code?: unknown; errno?: unknown; cause?: unknown };
+    if (typeof x.errno === 'number') {
+      return { errno: x.errno, ...(typeof x.code === 'string' ? { code: x.code } : {}) };
+    }
+    atual = x.cause;
+  }
+  return {};
+}
+
+const ehChaveRepetida = (e: unknown): boolean => erroDoBanco(e).errno === 1062;
 
 /** O desenho salvo (PL125): cru, como o PHP recebe. */
 interface CorpoCru {
@@ -680,10 +696,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
             );
           }
           // XPL4: a mensagem do banco fica no log do servidor (só o código), não na resposta
-          req.log.error(
-            { codigo: (e as { code?: string }).code, diagrama: d.id },
-            'falha ao gravar diagrama',
-          );
+          req.log.error({ codigo: erroDoBanco(e).code, diagrama: d.id }, 'falha ao gravar diagrama');
           throw new Recusa(500, 'interno', M.erroGravarDiagrama);
         }
         if (mudou) {
