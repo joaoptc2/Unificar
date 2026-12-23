@@ -8,6 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import { CONTAS } from './apoio/contas';
 import { NOTIFICACOES_SEMEADAS, SEMEADOS, idDoSetor } from './apoio/documentos';
 import { entrar, vigiar } from './apoio/telas';
@@ -240,59 +241,61 @@ test('paginação de 20 (D23): «, números, », os filtros preservados e a pág
   }
 });
 
-test('notificações do módulo: o sino unificado no topo, abas, marcar como lida, remover e marcar todas', async ({
-  page,
-}) => {
-  const vigia = vigiar(page);
-  await entrar(page, 'docQualidade');
-  await page.goto('/app/documentos/controlados');
-  // O contador do topo é o do sino unificado (docs/porte-nucleo.md NC12): as
-  // não lidas de todos os módulos — aqui só as três semeadas de Documentos.
-  const sino = page.getByRole('button', { name: /^Notificações/ });
-  await expect(sino).toHaveAccessibleName('Notificações: 2 não lidas');
-  await expect(page.locator('[data-teste="contador-do-sino"]')).toHaveText('2');
-  await page.goto('/app/documentos/notificacoes');
-  await expect(page.getByRole('heading', { level: 1, name: 'Notificações' })).toBeVisible();
-  const itens = page.locator('ul.list-group > li');
-  await expect(itens).toHaveCount(3);
-  await expect(itens.first()).toContainText(NOTIFICACOES_SEMEADAS.vencido);
+test(
+  'notificações do módulo: o sino unificado no topo, abas, marcar como lida, remover e marcar todas',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page }) => {
+    const vigia = vigiar(page);
+    await entrar(page, 'docQualidade');
+    await page.goto('/app/documentos/controlados');
+    // O contador do topo é o do sino unificado (docs/porte-nucleo.md NC12): as
+    // não lidas de todos os módulos — aqui só as três semeadas de Documentos.
+    const sino = page.getByRole('button', { name: /^Notificações/ });
+    await expect(sino).toHaveAccessibleName('Notificações: 2 não lidas');
+    await expect(page.locator('[data-teste="contador-do-sino"]')).toHaveText('2');
+    await page.goto('/app/documentos/notificacoes');
+    await expect(page.getByRole('heading', { level: 1, name: 'Notificações' })).toBeVisible();
+    const itens = page.locator('ul.list-group > li');
+    await expect(itens).toHaveCount(3);
+    await expect(itens.first()).toContainText(NOTIFICACOES_SEMEADAS.vencido);
 
-  await page.getByRole('link', { name: 'Não lidas', exact: true }).click();
-  await expect(itens).toHaveCount(2);
-  await page.getByRole('link', { name: 'Lidas', exact: true }).click();
-  await expect(itens).toHaveCount(1);
-  await expect(itens.first()).toContainText(NOTIFICACOES_SEMEADAS.lida);
-  await page.getByRole('link', { name: 'Todas', exact: true }).click();
+    await page.getByRole('link', { name: 'Não lidas', exact: true }).click();
+    await expect(itens).toHaveCount(2);
+    await page.getByRole('link', { name: 'Lidas', exact: true }).click();
+    await expect(itens).toHaveCount(1);
+    await expect(itens.first()).toContainText(NOTIFICACOES_SEMEADAS.lida);
+    await page.getByRole('link', { name: 'Todas', exact: true }).click();
 
-  await itens
-    .filter({ hasText: NOTIFICACOES_SEMEADAS.vencendo })
-    .getByRole('button', { name: 'Marcar como lida' })
-    .click();
-  await expect(page.locator('[data-teste="contador-do-sino"]')).toHaveText('1');
-  await expect(
-    itens
+    await itens
       .filter({ hasText: NOTIFICACOES_SEMEADAS.vencendo })
-      .getByRole('button', { name: 'Marcar como lida' }),
-  ).toHaveCount(0);
+      .getByRole('button', { name: 'Marcar como lida' })
+      .click();
+    await expect(page.locator('[data-teste="contador-do-sino"]')).toHaveText('1');
+    await expect(
+      itens
+        .filter({ hasText: NOTIFICACOES_SEMEADAS.vencendo })
+        .getByRole('button', { name: 'Marcar como lida' }),
+    ).toHaveCount(0);
 
-  page.once('dialog', (d) => {
-    expect(d.message()).toBe('Remover esta notificação?');
-    void d.accept();
-  });
-  await itens
-    .filter({ hasText: NOTIFICACOES_SEMEADAS.lida })
-    .getByRole('button', { name: 'Remover' })
-    .click();
-  await expect(itens).toHaveCount(2);
+    page.once('dialog', (d) => {
+      expect(d.message()).toBe('Remover esta notificação?');
+      void d.accept();
+    });
+    await itens
+      .filter({ hasText: NOTIFICACOES_SEMEADAS.lida })
+      .getByRole('button', { name: 'Remover' })
+      .click();
+    await expect(itens).toHaveCount(2);
 
-  await page.getByRole('button', { name: 'Marcar todas como lidas' }).click();
-  await expect(aviso(page, 'Todas as notificações foram marcadas como lidas.')).toBeVisible();
-  await expect(page.locator('[data-teste="contador-do-sino"]')).toHaveCount(0);
-  await expect(sino).toHaveAccessibleName('Notificações');
-  await page.getByRole('link', { name: 'Não lidas', exact: true }).click();
-  await expect(page.getByText('Nenhuma notificação encontrada.')).toBeVisible();
-  vigia.conferir();
-});
+    await page.getByRole('button', { name: 'Marcar todas como lidas' }).click();
+    await expect(aviso(page, 'Todas as notificações foram marcadas como lidas.')).toBeVisible();
+    await expect(page.locator('[data-teste="contador-do-sino"]')).toHaveCount(0);
+    await expect(sino).toHaveAccessibleName('Notificações');
+    await page.getByRole('link', { name: 'Não lidas', exact: true }).click();
+    await expect(page.getByText('Nenhuma notificação encontrada.')).toBeVisible();
+    vigia.conferir();
+  },
+);
 
 test('notificações são da pessoa: outra conta não vê as da Qualidade', async ({ page }) => {
   await entrar(page, 'docEnfermagem');

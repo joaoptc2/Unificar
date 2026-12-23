@@ -15,6 +15,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import { ACAO_E2E, idDaConta, limparNucleo, MODULO_AUDITORIA_E2E } from './apoio/nucleo';
 import { chamarApi, entrar, semRolagemHorizontal, vigiar } from './apoio/telas';
 
@@ -51,92 +52,96 @@ async function abrirMenuDoUsuario(page: Page) {
   await page.locator('.portal-topbar .dropdown-toggle').click();
 }
 
-test('admin global: Visão geral com a atividade recente; log com filtro, "Mais antigos", IP mascarado e "Mostrar IP" auditado', async ({
-  page,
-}) => {
-  const vigia = vigiar(page);
-  await entrar(page, 'admin');
-  await abrirMenuDoUsuario(page);
-  await page.getByRole('link', { name: 'Administração' }).click();
-  await expect(page).toHaveURL(/\/app\/admin$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Administração da plataforma' })).toBeVisible();
-  // Atividade recente (NC37): as 12 últimas, a mais nova primeiro (o login que acabou de acontecer).
-  const recentes = page.locator('[data-teste="atividade-recente"] tbody tr');
-  await expect(recentes).toHaveCount(12);
-  await expect(recentes.first().locator('td[data-rotulo="Ação"]')).toHaveText('login');
-  await expect(recentes.first().locator('td[data-rotulo="Quando"]')).toHaveText(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
-  await expect(page.locator('[data-teste="atividade-recente"]')).not.toContainText('192.0.2.');
+test(
+  'admin global: Visão geral com a atividade recente; log com filtro, "Mais antigos", IP mascarado e "Mostrar IP" auditado',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page }) => {
+    const vigia = vigiar(page);
+    await entrar(page, 'admin');
+    await abrirMenuDoUsuario(page);
+    await page.getByRole('link', { name: 'Administração' }).click();
+    await expect(page).toHaveURL(/\/app\/admin$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Administração da plataforma' })).toBeVisible();
+    // Atividade recente (NC37): as 12 últimas, a mais nova primeiro (o login que acabou de acontecer).
+    const recentes = page.locator('[data-teste="atividade-recente"] tbody tr');
+    await expect(recentes).toHaveCount(12);
+    await expect(recentes.first().locator('td[data-rotulo="Ação"]')).toHaveText('login');
+    await expect(recentes.first().locator('td[data-rotulo="Quando"]')).toHaveText(
+      /^\d{2}\/\d{2} \d{2}:\d{2}$/,
+    );
+    await expect(page.locator('[data-teste="atividade-recente"]')).not.toContainText('192.0.2.');
 
-  const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
-  await expect(lateral.getByRole('link', { name: 'Visão geral' })).toHaveClass(/active/);
-  await lateral.getByRole('link', { name: 'Auditoria' }).click();
-  await expect(page).toHaveURL(/\/app\/admin\/auditoria$/);
-  await expect(page).toHaveTitle(/^Auditoria — /);
-  await expect(page.getByRole('heading', { level: 1, name: 'Log de auditoria' })).toBeVisible();
-  await expect(lateral.getByRole('link', { name: 'Auditoria' })).toHaveClass(/active/);
-  const tabela = page.locator('[data-teste="tabela-auditoria"]');
-  await expect(tabela.locator('thead th')).toHaveText([
-    'Quando',
-    'Usuário',
-    'Módulo',
-    'Ação',
-    'Entidade',
-    'IP',
-  ]);
+    const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
+    await expect(lateral.getByRole('link', { name: 'Visão geral' })).toHaveClass(/active/);
+    await lateral.getByRole('link', { name: 'Auditoria' }).click();
+    await expect(page).toHaveURL(/\/app\/admin\/auditoria$/);
+    await expect(page).toHaveTitle(/^Auditoria — /);
+    await expect(page.getByRole('heading', { level: 1, name: 'Log de auditoria' })).toBeVisible();
+    await expect(lateral.getByRole('link', { name: 'Auditoria' })).toHaveClass(/active/);
+    const tabela = page.locator('[data-teste="tabela-auditoria"]');
+    await expect(tabela.locator('thead th')).toHaveText([
+      'Quando',
+      'Usuário',
+      'Módulo',
+      'Ação',
+      'Entidade',
+      'IP',
+    ]);
 
-  // Filtro por módulo (troca na hora, como o onchange do PHP): 50 por página, a mais nova primeiro.
-  const filtro = page.getByLabel('Módulo', { exact: true });
-  await expect(filtro.locator('option').first()).toHaveText('Todos os módulos');
-  await expect(filtro.locator('option').nth(1)).toHaveText('core');
-  await expect(filtro.locator('option').nth(2)).toHaveText('admin');
-  await filtro.selectOption(MODULO_AUDITORIA_E2E);
-  await expect(page).toHaveURL(new RegExp(`modulo=${MODULO_AUDITORIA_E2E}$`));
-  const linhas = tabela.locator('tbody tr');
-  await expect(linhas).toHaveCount(50);
-  const primeira = linhas.first();
-  await expect(primeira.locator('td[data-rotulo="Ação"]')).toHaveText(`${ACAO_E2E}${SEMEADAS}`);
-  await expect(primeira.locator('td[data-rotulo="Quando"]')).toHaveText(
-    /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/,
-  );
-  await expect(primeira.locator('td[data-rotulo="Usuário"]')).toHaveText('Administrador');
-  await expect(primeira.locator('td[data-rotulo="Módulo"] .badge')).toHaveText(MODULO_AUDITORIA_E2E);
-  await expect(primeira.locator('td[data-rotulo="Entidade"]')).toHaveText(`chat_channels #${SEMEADAS}`);
-  // IP mascarado (XN10): o completo não está em lugar nenhum da tabela; os detalhes nunca aparecem.
-  await expect(primeira.locator('[data-teste="ip-mascarado"]')).toHaveText('192.0.2.x');
-  await expect(tabela).not.toContainText(`192.0.2.${SEMEADAS}`);
-  await expect(tabela).not.toContainText('fictício');
+    // Filtro por módulo (troca na hora, como o onchange do PHP): 50 por página, a mais nova primeiro.
+    const filtro = page.getByLabel('Módulo', { exact: true });
+    await expect(filtro.locator('option').first()).toHaveText('Todos os módulos');
+    await expect(filtro.locator('option').nth(1)).toHaveText('core');
+    await expect(filtro.locator('option').nth(2)).toHaveText('admin');
+    await filtro.selectOption(MODULO_AUDITORIA_E2E);
+    await expect(page).toHaveURL(new RegExp(`modulo=${MODULO_AUDITORIA_E2E}$`));
+    const linhas = tabela.locator('tbody tr');
+    await expect(linhas).toHaveCount(50);
+    const primeira = linhas.first();
+    await expect(primeira.locator('td[data-rotulo="Ação"]')).toHaveText(`${ACAO_E2E}${SEMEADAS}`);
+    await expect(primeira.locator('td[data-rotulo="Quando"]')).toHaveText(
+      /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/,
+    );
+    await expect(primeira.locator('td[data-rotulo="Usuário"]')).toHaveText('Administrador');
+    await expect(primeira.locator('td[data-rotulo="Módulo"] .badge')).toHaveText(MODULO_AUDITORIA_E2E);
+    await expect(primeira.locator('td[data-rotulo="Entidade"]')).toHaveText(`chat_channels #${SEMEADAS}`);
+    // IP mascarado (XN10): o completo não está em lugar nenhum da tabela; os detalhes nunca aparecem.
+    await expect(primeira.locator('[data-teste="ip-mascarado"]')).toHaveText('192.0.2.x');
+    await expect(tabela).not.toContainText(`192.0.2.${SEMEADAS}`);
+    await expect(tabela).not.toContainText('fictício');
 
-  // "Mais antigos" (XN11): as 5 que sobram; "Mais recentes" volta ao começo.
-  await page.getByRole('link', { name: 'Mais antigos' }).click();
-  await expect(page).toHaveURL(/antes=\d+/);
-  await expect(linhas).toHaveCount(SEMEADAS - 50);
-  await expect(linhas.last().locator('td[data-rotulo="Ação"]')).toHaveText(`${ACAO_E2E}1`);
-  await expect(page.getByRole('link', { name: 'Mais antigos' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Mais recentes' }).click();
-  await expect(linhas).toHaveCount(50);
+    // "Mais antigos" (XN11): as 5 que sobram; "Mais recentes" volta ao começo.
+    await page.getByRole('link', { name: 'Mais antigos' }).click();
+    await expect(page).toHaveURL(/antes=\d+/);
+    await expect(linhas).toHaveCount(SEMEADAS - 50);
+    await expect(linhas.last().locator('td[data-rotulo="Ação"]')).toHaveText(`${ACAO_E2E}1`);
+    await expect(page.getByRole('link', { name: 'Mais antigos' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Mais recentes' }).click();
+    await expect(linhas).toHaveCount(50);
 
-  // "Mostrar IP": revela o daquela linha e grava na auditoria quem viu (audit.ip_revelado).
-  const admin = await idDaConta(banco.pool, 'admin');
-  await primeira.getByRole('button', { name: /^Mostrar IP/ }).click();
-  await expect(primeira.locator('[data-teste="ip-revelado"]')).toHaveText(`192.0.2.${SEMEADAS}`);
-  const alvo = idsSemeados[SEMEADAS - 1]!;
-  const [revelacoes] = (await banco.pool.query(
-    "SELECT user_id, module, entity, details FROM audit_log WHERE action = 'audit.ip_revelado' AND entity_id = ?",
-    [String(alvo)],
-  )) as unknown as [{ user_id: number; module: string; entity: string; details: string | null }[]];
-  expect(revelacoes).toEqual([{ user_id: admin, module: 'admin', entity: 'audit_log', details: null }]);
-  // As outras linhas continuam mascaradas.
-  await expect(linhas.nth(1).locator('[data-teste="ip-mascarado"]')).toHaveText('192.0.2.x');
+    // "Mostrar IP": revela o daquela linha e grava na auditoria quem viu (audit.ip_revelado).
+    const admin = await idDaConta(banco.pool, 'admin');
+    await primeira.getByRole('button', { name: /^Mostrar IP/ }).click();
+    await expect(primeira.locator('[data-teste="ip-revelado"]')).toHaveText(`192.0.2.${SEMEADAS}`);
+    const alvo = idsSemeados[SEMEADAS - 1]!;
+    const [revelacoes] = (await banco.pool.query(
+      "SELECT user_id, module, entity, details FROM audit_log WHERE action = 'audit.ip_revelado' AND entity_id = ?",
+      [String(alvo)],
+    )) as unknown as [{ user_id: number; module: string; entity: string; details: string | null }[]];
+    expect(revelacoes).toEqual([{ user_id: admin, module: 'admin', entity: 'audit_log', details: null }]);
+    // As outras linhas continuam mascaradas.
+    await expect(linhas.nth(1).locator('[data-teste="ip-mascarado"]')).toHaveText('192.0.2.x');
 
-  // Filtro "core": também as linhas sem módulo, com o selo "core" e o IP vazio como "—" (PDN3).
-  await filtro.selectOption('core');
-  const semModulo = linhas.filter({ hasText: `${ACAO_E2E}semmodulo` });
-  await expect(semModulo).toHaveCount(1);
-  await expect(semModulo.locator('td[data-rotulo="Módulo"] .badge')).toHaveText('core');
-  await expect(semModulo.locator('td[data-rotulo="Usuário"]')).toHaveText('—');
-  await expect(semModulo.locator('td[data-rotulo="IP"]')).toHaveText('—');
-  vigia.conferir();
-});
+    // Filtro "core": também as linhas sem módulo, com o selo "core" e o IP vazio como "—" (PDN3).
+    await filtro.selectOption('core');
+    const semModulo = linhas.filter({ hasText: `${ACAO_E2E}semmodulo` });
+    await expect(semModulo).toHaveCount(1);
+    await expect(semModulo.locator('td[data-rotulo="Módulo"] .badge')).toHaveText('core');
+    await expect(semModulo.locator('td[data-rotulo="Usuário"]')).toHaveText('—');
+    await expect(semModulo.locator('td[data-rotulo="IP"]')).toHaveText('—');
+    vigia.conferir();
+  },
+);
 
 test('sem a permissão da auditoria: nem o item nem a tela; a API recusa e o IP não sai', async ({ page }) => {
   const vigia = vigiar(page);

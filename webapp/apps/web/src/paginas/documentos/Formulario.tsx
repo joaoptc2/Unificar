@@ -22,6 +22,7 @@
 import 'quill/dist/quill.snow.css';
 import '../../estilos/doc-editor.css';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Documentos, type ConfigEditor } from '@unificar/shared';
@@ -321,12 +322,21 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
           }
         : {}),
     };
-    setSalvando(true);
     if (escolhido) {
-      setProgresso(0);
       // O botão desabilitado perderia o foco para o <body>: o foco vai para o
-      // estado do envio, que o leitor de tela anuncia (WCAG 4.1.3).
-      requestAnimationFrame(() => estadoDoEnvio.current?.focus());
+      // estado do envio, que o leitor de tela anuncia (WCAG 4.1.3). O arquivo
+      // já foi lido acima (await), então isto corre fora do evento do envio e
+      // o React desenharia o estado depois; com um requestAnimationFrame o
+      // foco podia ser pedido antes de o <div> existir e ficava no <body>
+      // (web-12 com a máquina carregada). O flushSync põe o estado na tela já
+      // aqui, e o foco vai em seguida.
+      flushSync(() => {
+        setSalvando(true);
+        setProgresso(0);
+      });
+      estadoDoEnvio.current?.focus();
+    } else {
+      setSalvando(true);
     }
     try {
       const r = doc

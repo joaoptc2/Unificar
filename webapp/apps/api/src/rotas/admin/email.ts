@@ -5,6 +5,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { Administracao, ErroApi, Nucleo } from '@unificar/shared';
 import {
   configuracaoDaCaixa,
@@ -314,6 +315,43 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
       await restaurarLayout(db);
       await ctx.auditar('mail.layout.reset', 'settings', null);
       return { ok: true as const, mensagem: M.layoutRestaurado };
+    },
+  );
+
+  // A tela do app abre a prévia num quadro (GET), com os valores do formulário
+  // ainda não salvos no endereço: um quadro não manda o POST com o cabeçalho do
+  // CSRF, e a resposta precisa da CSP própria (XA23) — num srcdoc ela herdaria
+  // a do app, que recusa o estilo embutido do e-mail. Sem `valores`, os salvos
+  // (o GET do PHP, C/admin_mail.php:819-850). Só lê: nada é gravado.
+  app.get(
+    '/layout/previa',
+    {
+      config: doAdmin,
+      schema: {
+        querystring: z.object({
+          valores: z.string().max(16_000).optional(),
+          n: z.string().max(20).optional(),
+        }),
+      },
+    },
+    async (req, reply) => {
+      let corpo: Administracao.GravacaoLayoutEmail | null = null;
+      if (req.query.valores !== undefined) {
+        let cru: unknown = null;
+        try {
+          cru = JSON.parse(req.query.valores);
+        } catch {
+          // JSON inválido: a prévia dos valores salvos
+        }
+        const lido = A.GravacaoLayoutEmail.safeParse({ valores: cru });
+        if (lido.success) corpo = lido.data;
+      }
+      const html = await previaDoLayout(db, config, corpo);
+      return reply
+        .header('content-security-policy', cspDaPrevia(config.origem))
+        .header('cache-control', 'no-store')
+        .type('text/html; charset=utf-8')
+        .send(html);
     },
   );
 

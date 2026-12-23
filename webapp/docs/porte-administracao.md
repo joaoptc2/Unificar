@@ -67,6 +67,7 @@ execução (`tarefas.<nome>.ultima_execucao`), o tradutor de endereços antigos
 11. [Dependências](#11-dependências)
 12. [Pendências e encaixes](#12-pendências-e-encaixes)
 13. [Estado no servidor (etapa API, 22/12/2026)](#13-estado-no-servidor-etapa-api-22122026)
+14. [Estado na web (etapa Web, 23/12/2026)](#14-estado-na-web-etapa-web-23122026)
 
 ---
 
@@ -1643,19 +1644,24 @@ com `-` nesta etapa: a API ainda não a lê), como exige o
 
 ## 11. Dependências
 
-| Pacote | Versão | Onde | Por quê |
-| ------ | ------ | ---- | ------- |
-| —      | —      | —    | nenhuma |
+| Pacote             | Versão  | Onde       | Por quê                                                                       |
+| ------------------ | ------- | ---------- | ----------------------------------------------------------------------------- |
+| `qrcode-generator` | `1.4.4` | `apps/web` | o QR do 2FA desenhado no navegador (AD15), o mesmo gerador que o PHP já serve |
 
-Sem dependência nova, de propósito: o QR do 2FA no app usa o mesmo gerador
-que o PHP já serve localmente (`assets/core/vendor/qrcode-generator-1.4.4`,
-licença MIT, copiado para `apps/web` como módulo próprio com o aviso de
-licença) ou um gerador de SVG escrito no app — a decisão fica para a etapa
-Telas, que precisa conferir a licença do arquivo copiado; o cliente IMAP/POP3
-de diagnóstico é próprio (`node:net`/`node:tls`), pelo mesmo motivo do SMTP
-(códigos e textos do PHP); o DNS é o `node:dns` (`Resolver` com `timeout` e
-`tries`); a conferência de rede interna usa `node:net` (`BlockList`), como os
-IPs isentos do login.
+Decisão da etapa Web (23/12/2026): o QR do 2FA usa o pacote
+`qrcode-generator@1.4.4` do npm, instalado com o pnpm na versão exata. É o
+**mesmo arquivo** que o PHP serve em
+`assets/core/vendor/qrcode-generator-1.4.4/qrcode.js` (o mesmo sha256), licença
+MIT, publicado em 2019 (muito mais de duas semanas), sem dependências; o
+desenho em SVG segue o `assets/core/twofa-qr.js` (margem 4, escala para
+~180 px, `crispEdges`). Nada sai para outro endereço: o e2e escuta a rede da
+página e confere. Copiar o arquivo para dentro de `apps/web` seria o mesmo
+código sem a conferência de integridade do lockfile.
+
+Nenhuma outra dependência: o cliente IMAP/POP3 de diagnóstico é próprio
+(`node:net`/`node:tls`), pelo mesmo motivo do SMTP (códigos e textos do PHP);
+o DNS é o `node:dns` (`Resolver` com `timeout` e `tries`); a conferência de
+rede interna usa `node:net` (`BlockList`), como os IPs isentos do login.
 
 ---
 
@@ -1812,3 +1818,178 @@ mojibake), corrigido antes de entrar.
   recebimento rodados pelo PHP contra o mesmo SMTP falso e o mesmo
   `imap_falso.py`; o `default_access` do PHP com o `migrate_role_grants.php`;
 - AD119 no fechamento; a rota da opção (a) do AD117 só se o dono escolher.
+
+---
+
+## 14. Estado na web (etapa Web, 23/12/2026)
+
+As telas da etapa 3 estão no app (`apps/web`), sobre o servidor de §13. Cada
+requisito com o estado **na web**:
+
+- **feito** — tela no app, com e2e;
+- **feito, servidor** — não há tela (o servidor faz tudo, §13);
+- **pendente** — o que falta, com a etapa que o faz.
+
+### 14.1 Telas e onde estão
+
+| Rota (`/app/...`)                              | Arquivo em `apps/web/src/`                                                       |
+| ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| `/esqueci-senha`, `/redefinir-senha#token=…`   | `paginas/conta/Recuperacao.tsx` (fora do shell, `componentes/TelaAvulsa.tsx`)    |
+| `/entrar` (link "Esqueci minha senha", avisos) | `paginas/Entrar.tsx`                                                             |
+| `/perfil`                                      | `paginas/conta/Perfil.tsx` (com "Meus acessos")                                  |
+| `/perfil/seguranca`                            | `paginas/conta/Seguranca.tsx`, QR em `componentes/QrCode.tsx`                    |
+| `/admin` (Visão geral)                         | `paginas/admin/VisaoGeral.tsx` (números, alerta da fila, cartões dos painéis)    |
+| `/admin/usuarios`, `/novo`, `/:id`             | `paginas/admin/Usuarios.tsx`                                                     |
+| `/admin/usuarios/:id/permissoes`               | `paginas/admin/FichaPermissoes.tsx`, árvore em `ArvoreDePermissoes.tsx`          |
+| `/admin/grupos`, `/novo`, `/:id`               | `paginas/admin/Grupos.tsx`                                                       |
+| `/admin/modulos`                               | `paginas/admin/Modulos.tsx`                                                      |
+| `/admin/configuracoes`                         | `paginas/admin/Configuracoes.tsx` (geral, limpeza, status do e-mail e do Moodle) |
+| `/admin/atualizacoes`, `/checkup`, `/backup`   | `paginas/admin/Sistema.tsx`                                                      |
+| `/admin/email` e as seis abas                  | `paginas/admin/email/` (`rotas.tsx` monta a moldura e as abas)                   |
+| `/admin/<slug>/<aba>` (painéis)                | `paginas/admin/paineis.tsx` (moldura genérica; Documentos a usa)                 |
+| menu da Administração e do usuário, aviso      | `menus.ts`, `componentes/Shell.tsx`                                              |
+
+O acesso à área do admin global é conferido numa rota-moldura
+(`paginas/admin/comum.tsx`, `AreaDoAdmin`): quem não é admin global vê
+"Acesso negado" com a mensagem do núcleo antes de qualquer pedido à API, e a
+API recusa do mesmo jeito (matriz de §13). Toda tela tem carregando, erro e
+vazio (`Carregando`, `FalhaAoCarregar`, as listas vazias com o texto do PHP).
+
+### 14.2 Requisitos
+
+| Requisito    | Na web          | Observação                                                                                                                      |
+| ------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| AD1, AD2     | feito           | link no login e tela "Recuperar senha"                                                                                          |
+| AD3, AD4     | feito           | a mesma resposta para quem existe e quem não existe, de volta ao login com o aviso                                              |
+| AD5, AD6     | feito           | token só no fragmento; divergência na tela; link usado ou vencido volta a "Recuperar senha" com o aviso                         |
+| AD7          | feito, servidor | limpeza do núcleo                                                                                                               |
+| AD8–AD10     | feito           | perfil com recusa na tela sem perder o digitado; "Meus acessos" por módulo e os grupos                                          |
+| AD11, AD12   | feito           | "Senha atual" sempre pedida fora da troca obrigatória; "(a do Moodle)" na conta só do Moodle (XA7)                              |
+| AD13–AD20    | feito           | três estados do 2FA; chave e QR desenhados no navegador; código errado; configuração vencida pede de novo                       |
+| AD21–AD25    | feito           | já existiam (entrada, volta ao endereço, sessão)                                                                                |
+| AD26, AD27   | feito           | área do admin global e menu na ordem do `admin_sidebar` (sem Aparência e Assistente, que são das etapas 4 e 8)                  |
+| AD28–AD35    | feito           | lista paginada com busca no endereço, formulário, desativar com confirmação, a própria conta sem "Desativar", DA2 no formulário |
+| AD36–AD43    | feito           | ficha: presets, "Marcar tudo", "Limpar", "todas", herdada de grupo, aviso de revogadas; grava só o que a tela mostrou (XA12)    |
+| AD44–AD47    | feito           | grupos com filtro de membros, árvore, excluir com confirmação                                                                   |
+| AD48–AD50    | feito           | módulos: nome no sistema, ícone, ordem, topo, ativo                                                                             |
+| AD51–AD56    | feito           | visão geral com os números e o alerta da fila; moldura genérica dos painéis (só os que já têm tela no app entram no menu)       |
+| AD57–AD63    | feito           | configurações gerais, prazos, simular, "Limpar agora" (sem o backup do dia, só simula: XA16), status do e-mail e do Moodle      |
+| AD64         | feito, servidor | variáveis do `webapp.env`                                                                                                       |
+| AD65–AD68    | feito           | configuração do e-mail com a origem de cada campo, trava `MAIL_LOCK` (DA5), "Devolver ao arquivo"                               |
+| AD69–AD74    | feito           | teste de entrega, detalhe com as etapas e a conversa mascarada, histórico                                                       |
+| AD75–AD78    | feito           | fila: números, "Processar agora", "Reenfileirar falhas", canceladas pela restauração                                            |
+| AD79–AD83    | feito           | diagnóstico: este servidor, DNS e portas só sob clique                                                                          |
+| AD84–AD89    | feito           | recebimento: caixa, testar (só o total, XA22), ciclo completo, esquecer a senha                                                 |
+| AD90–AD92    | feito           | layout com contraste e pré-visualização num quadro com a própria CSP (XA23)                                                     |
+| AD93–AD101   | feito           | atualizações (só leitura, o comando para o servidor) e o aviso do topo para o admin com o "Aplicar agora"                       |
+| AD102        | pendente        | publicação (§13)                                                                                                                |
+| AD103, AD104 | feito           | checkup com o resumo e "Verificar de novo"                                                                                      |
+| AD105        | feito           | não portado (DA1): a tela de Backup explica o caminho pela linha de comando                                                     |
+| AD106        | feito           | status do backup pelo `estado.json`; sem ele, "Nenhum backup registrado neste servidor."                                        |
+| AD107, AD108 | feito           | o texto de como restaurar (`unificar-restaurar`, pacotes antigos pelo PHP); o comando é da publicação                           |
+| AD109–AD112  | feito           | a nota de retenção aponta para a tela de Backup; a fila conta as canceladas                                                     |
+| AD113–AD117  | feito           | formulário com a conta de administrador bloqueada quando o gravador recusa (DA2)                                                |
+| AD118        | feito, servidor | DA3                                                                                                                             |
+| AD119        | pendente        | fechamento (§12)                                                                                                                |
+| AD120        | feito, servidor | tradutor; o link do e-mail antigo cai em `/redefinir-senha#token=…`                                                             |
+| AD121        | feito, servidor | nenhuma rotina nova                                                                                                             |
+
+### 14.3 Decisões e divergências da web
+
+Todas fáceis de mudar no ponto indicado; as do dono continuam **padrão a
+confirmar pelo dono** (§4):
+
+- **DA1–DA6 na tela:** Backup só mostra status e o caminho pela linha de
+  comando (DA1); o formulário de usuário bloqueia a conta de administrador e
+  a promoção quando o gravador recusa, com o texto que manda ao
+  `unificar-contas` (DA2); o status do Moodle mostra os acessos padrão em
+  micropermissões (DA3); o teto de 12 h não aparece em tela (DA4); a
+  configuração de e-mail fala do `webapp.env` e do `MAIL_LOCK`, não do
+  `config.php` (DA5, mensagens `emailTravado` e `emailDevolvido` em
+  `packages/shared/src/administracao/mensagens.ts`); o 2FA continua com o
+  segredo em claro (DA6, nada na tela).
+- **Recusa do servidor fica na tela** com o que foi digitado (o PHP
+  redirecionava e perdia o formulário); as senhas são limpas depois da
+  recusa, como o PHP.
+- **Lista de usuários paginada** com a busca no endereço (`?busca=`), XA9.
+- **Painéis:** o menu, os cartões e o `podeAdministrar` contam só os painéis
+  que já têm tela no app (`TELAS_DOS_PAINEIS` em `paginas/admin/paineis.tsx`);
+  cada porte de módulo acrescenta o seu ali.
+- **Menu do admin global:** "Aparência" e "Assistente (IA)" entram nas
+  mesmas posições com as etapas 4 e 8.
+- **Pré-visualização do layout por GET** (`/admin/email/layout/previa?valores=`,
+  servidor em `rotas/admin/email.ts`, teste em
+  `administracao-email.test.ts`): um quadro com `srcdoc` herdaria a CSP do
+  app e recusaria o estilo do e-mail; o GET devolve a CSP própria do XA23
+  sem estado no servidor.
+- **QR do 2FA** pelo pacote `qrcode-generator@1.4.4` (§11).
+- **Excluir grupo** sai do formulário antes de atualizar a lista (o grupo
+  excluído não é buscado de novo).
+- **Núcleo, sino pelo teclado** (`componentes/Sino.tsx`): a seta para baixo
+  no sino já aberto deixava ligada a marca do "abrir pela seta"; a próxima
+  resposta do feed (o pedido da abertura ou o poller) puxava o foco de volta
+  ao primeiro item depois que a pessoa já tinha andado pelas setas. Agora a
+  marca só vale para o menu que vai abrir. Regressão no
+  `nucleo-notificacoes.spec.ts` (teste do teclado, com a resposta do feed
+  atrasada de propósito): falha no build anterior e passa no atual.
+- **Documentos, foco no estado do envio** (`paginas/documentos/Formulario.tsx`,
+  fora do módulo desta etapa, achado pela rodada completa do e2e): o arquivo
+  é lido antes de o envio começar (`await`), então o estado do envio entrava
+  na tela fora do evento, e o `requestAnimationFrame` que pedia o foco podia
+  rodar antes de o React desenhar o `<div>` — o foco ficava no `<body>` e o
+  `web-12` caía de vez em quando com a máquina carregada. Agora o estado
+  entra com `flushSync` e o foco vai em seguida. Regressão em
+  `documentos-correcoes2.spec.ts` (o próximo quadro do navegador roda na hora,
+  de propósito): falha no build anterior e passa no atual.
+
+### 14.4 Testes (e2e com Playwright, build de produção)
+
+| Arquivo (`apps/web/e2e/`)        | O que confere                                                                                                                                                                                                                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `administracao-conta.spec.ts`    | "Esqueci minha senha" do login até a redefinição (link lido da fila, recusa de divergência, senha antiga recusada, link usado de novo); perfil e "Meus acessos"; troca de senha; 2FA com QR local, login com o código e desativação (TOTP calculado no teste, nenhum pedido a outro endereço); celular e teclado |
+| `administracao-usuarios.spec.ts` | perfis sem acesso (tela e API 403) e gestor de painel; criar conta e cair na ficha, preset, "todas", desmarcar, voltar e reabrir, busca, duplicado mantém o digitado; duas abas na ficha; trocar a senha derruba as sessões, desativar com confirmação; celular e teclado                                        |
+| `administracao-sistema.spec.ts`  | grupos (filtro, membro, herdada na ficha, editar, excluir); módulos (o `/me` vê o desativado); configurações e limpeza recusada sem backup; visão geral, aviso de migração pendente e checkup; backup com e sem `estado.json`; celular                                                                           |
+| `administracao-email.spec.ts`    | configuração pelo SMTP falso, teste de entrega e histórico, fila (processar e reenfileirar), portas, recebimento pelo `imap_falso.py` (senha colada), layout com a pré-visualização; leitor sem acesso; celular                                                                                                  |
+| `apoio/administracao.ts`         | TOTP, IMAP de teste, `estado.json` do backup, cache do aviso de migrações (só a chave do prefixo do e2e), limpeza das contas e grupos criados pela tela, espera do foco no título antes de digitar (`esperarTituloFocado`)                                                                                       |
+
+As contas novas do e2e (`apoio/contas.ts`): `admConta` (recuperação, perfil,
+2FA), `admAlvo` (editada pelo admin) e `admGrupo` (o membro do grupo criado
+pela tela, para não mexer na `semAcesso` que outros arquivos usam ao mesmo
+tempo). A API do e2e recebe `MIGRACOES_DIR`
+(as migrações do repositório) e `BACKUP_ESTADO` (um arquivo na pasta
+temporária do e2e); o prefixo do Redis da API vai para os testes pela
+variável `E2E_REDIS_PREFIX`. Em todos: console sem erro, nenhuma recusa de
+CSP, celular de 390 px sem rolagem de lado.
+
+**Testes exclusivos (núcleo do e2e).** A primeira rodada completa com
+`--workers=2` desta etapa caiu em quatro testes de outros módulos, por
+corrida entre arquivos, não por defeito das telas: o cron do PHP da
+interoperação de Documentos notifica todos os gestores enquanto
+`documentos-listas` conta as não lidas da Qualidade ("3 não lidas" no lugar
+de 2); `intranet-permissoes` desativa a Intranet no meio do
+`interoperacao-php` ("Módulo não encontrado ou desativado."); um envio de
+outro arquivo cai na pasta que o `web-01` de `documentos-correcoes` conta; e
+o sino acima. Os testes que mudam estado global ou contam o que é de todos
+levam a tag `@exclusivo` (`apoio/exclusivo.ts`) e rodam no projeto
+`exclusivos` do `playwright.config.ts`, depois de todos e um de cada vez:
+os três de `administracao-sistema` que mexem em módulos, unidade padrão e
+`schema_migrations`, o cron da interoperação, a contagem do sino de
+Documentos, o `web-01` e os dois "módulo desativado" (Documentos e
+Intranet); na segunda rodada, também os que contam a auditoria de todos (o
+`seg-01` de `documentos-correcoes`, os dois `web-07` de
+`documentos-correcoes2` e a atividade recente de `nucleo-auditoria`); na
+rodada final, também os dois que desligam todos os layouts (o R20 de
+`estados` e o `fid-08` de `documentos-correcoes2`), que desabilitavam o
+"Escrever no sistema" do operador de `documentos-permissoes` aberto ao lado. O
+mesmo par de falhas de Documentos aparece em rodadas de outras etapas sem as
+telas desta. Filtrar um arquivo com teste exclusivo roda antes o projeto
+`chromium` inteiro (dependência); `--no-deps` roda só o arquivo.
+
+**Comparação com o PHP:** cada tela foi aberta lado a lado com o PHP rodando
+no mesmo banco (capturas de 1280 px e 390 px); as diferenças que ficaram são
+as de §14.3.
+
+**Defeitos do PHP achados nesta etapa:** nenhum novo além de §6.
+
+**Pendências da web:** nenhuma das telas desta etapa; o que falta é da
+publicação (§13) e do fechamento (AD119).

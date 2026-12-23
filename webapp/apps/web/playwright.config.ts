@@ -29,9 +29,19 @@
  * servidor já no ar — o ensaio local do VPS, com o Nginx na frente do Node e
  * do PHP-FPM. Nada é subido; o banco (DB_NAME) continua sendo preparado
  * direto, pelo preparar.ts.
+ *
+ * Testes exclusivos (tag @exclusivo, apoio/exclusivo.ts): os que mudam o que
+ * os outros veem (desativar um módulo, o cron que notifica todos os gestores,
+ * a migração pendente que põe o aviso em toda tela do admin, a unidade padrão)
+ * e os que contam o que é de todos (as não lidas de uma conta, os arquivos da
+ * pasta de uploads). Com --workers=2 eles rodariam ao lado de outro arquivo e
+ * um derrubaria o outro conforme a ordem; por isso ficam num projeto à parte,
+ * que só começa depois de todos os outros e roda um de cada vez.
  */
 import { randomBytes } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
+import { BACKUP_ESTADO_E2E, MIGRACOES_E2E } from './e2e/apoio/administracao';
+import { EXCLUSIVO } from './e2e/apoio/exclusivo';
 import { ARGS_NAVEGADOR, EXTERNO, INSEGURO, ORIGEM_EXTERNA } from './e2e/apoio/externo';
 import { PHP, PHP_PORTA, RAIZ_PHP } from './e2e/apoio/php';
 import { ambienteDoPhp, montarRaizPublica, RAIZ_PUBLICA_E2E, UPLOADS_E2E } from './e2e/apoio/uploads';
@@ -41,6 +51,10 @@ const ORIGEM = EXTERNO ? ORIGEM_EXTERNA : `http://localhost:${PORTA}`;
 if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
+// O prefixo do Redis da API, o mesmo nos processos dos testes (eles herdam o
+// ambiente do processo principal): o e2e do aviso de migrações pendentes
+// apaga a chave de cache da API, e só a dela (apoio/administracao.ts).
+process.env.E2E_REDIS_PREFIX ??= `e2e-webapp:${randomBytes(4).toString('hex')}:`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -56,7 +70,16 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, grepInvert: EXCLUSIVO },
+    {
+      name: 'exclusivos',
+      use: { ...devices['Desktop Chrome'] },
+      grep: EXCLUSIVO,
+      dependencies: ['chromium'],
+      workers: 1,
+    },
+  ],
   webServer: EXTERNO
     ? []
     : [
@@ -87,9 +110,14 @@ export default defineConfig({
             DB_CONFIGURACOES_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
             DB_NAME: BANCO,
             REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-            REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
+            REDIS_PREFIX: process.env.E2E_REDIS_PREFIX,
             SESSION_SECRET: randomBytes(32).toString('hex'),
             UPLOADS_DIR: UPLOADS_E2E,
+            // Atualizações de banco e checkup (porte-administracao.md AD99-AD105):
+            // as migrações do repositório; o status do backup lê um estado.json
+            // que o e2e grava e apaga (apoio/administracao.ts).
+            MIGRACOES_DIR: MIGRACOES_E2E,
+            BACKUP_ESTADO: BACKUP_ESTADO_E2E,
             PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),
             // Os tetos por IP do contexto público (login, cópia pública) contam a
             // execução inteira do e2e, toda vinda de 127.0.0.1.

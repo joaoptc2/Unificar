@@ -7,6 +7,7 @@
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import { CONTAS, SENHA, type NomeConta } from './apoio/contas';
 import { SEMEADOS, idDoDocumento } from './apoio/documentos';
 import { chamarApi, entrar, semRolagemHorizontal, unico, vigiar } from './apoio/telas';
@@ -275,39 +276,43 @@ test('só sectors.view: a configuração em leitura — sem Novo setor, sem salv
   vigia.conferir();
 });
 
-test('módulo desativado: 404 nas telas, no painel e na API; volta ao ativar', async ({ browser }) => {
-  const banco = abrirBanco();
-  const qualidade = await abrir(browser, 'docQualidade');
-  const vigia = vigiar(qualidade.context());
-  vigia.permitir(/status of 404/);
-  try {
-    await banco.pool.query("UPDATE modules SET active = 0 WHERE slug = 'documentos'");
-    for (const caminho of ['/app/documentos/controlados', '/app/documentos/novo']) {
-      await qualidade.goto(caminho);
-      await expect(qualidade.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
-      await expect(qualidade.getByText('Módulo não encontrado ou desativado.')).toBeVisible();
+test(
+  'módulo desativado: 404 nas telas, no painel e na API; volta ao ativar',
+  { tag: EXCLUSIVO_TAG },
+  async ({ browser }) => {
+    const banco = abrirBanco();
+    const qualidade = await abrir(browser, 'docQualidade');
+    const vigia = vigiar(qualidade.context());
+    vigia.permitir(/status of 404/);
+    try {
+      await banco.pool.query("UPDATE modules SET active = 0 WHERE slug = 'documentos'");
+      for (const caminho of ['/app/documentos/controlados', '/app/documentos/novo']) {
+        await qualidade.goto(caminho);
+        await expect(qualidade.getByRole('heading', { name: 'Página não encontrada' })).toBeVisible();
+        await expect(qualidade.getByText('Módulo não encontrado ou desativado.')).toBeVisible();
+      }
+      await qualidade.goto('/app/admin/documentos');
+      await expect(qualidade.getByText('Este módulo não possui painel de configuração.')).toBeVisible();
+      expect((await chamarApi(qualidade, 'GET', '/documentos/documentos/controlados')).status).toBe(404);
+      // Desativado vem antes de "sem acesso" (index.php).
+      const sem = await abrir(browser, 'semAcesso');
+      const vigiaSem = vigiar(sem.context());
+      vigiaSem.permitir(/status of 404/);
+      await sem.goto('/app/documentos/controlados');
+      await expect(sem.getByText('Módulo não encontrado ou desativado.')).toBeVisible();
+      await expect(sem.getByText('Você não tem acesso a este módulo.')).toHaveCount(0);
+      vigiaSem.conferir();
+      await sem.context().close();
+    } finally {
+      await banco.pool.query("UPDATE modules SET active = 1 WHERE slug = 'documentos'");
+      await banco.encerrar();
     }
-    await qualidade.goto('/app/admin/documentos');
-    await expect(qualidade.getByText('Este módulo não possui painel de configuração.')).toBeVisible();
-    expect((await chamarApi(qualidade, 'GET', '/documentos/documentos/controlados')).status).toBe(404);
-    // Desativado vem antes de "sem acesso" (index.php).
-    const sem = await abrir(browser, 'semAcesso');
-    const vigiaSem = vigiar(sem.context());
-    vigiaSem.permitir(/status of 404/);
-    await sem.goto('/app/documentos/controlados');
-    await expect(sem.getByText('Módulo não encontrado ou desativado.')).toBeVisible();
-    await expect(sem.getByText('Você não tem acesso a este módulo.')).toHaveCount(0);
-    vigiaSem.conferir();
-    await sem.context().close();
-  } finally {
-    await banco.pool.query("UPDATE modules SET active = 1 WHERE slug = 'documentos'");
-    await banco.encerrar();
-  }
-  await qualidade.goto('/app/documentos/controlados');
-  await expect(qualidade.getByRole('heading', { level: 1, name: 'Documentos controlados' })).toBeVisible();
-  vigia.conferir();
-  await qualidade.context().close();
-});
+    await qualidade.goto('/app/documentos/controlados');
+    await expect(qualidade.getByRole('heading', { level: 1, name: 'Documentos controlados' })).toBeVisible();
+    vigia.conferir();
+    await qualidade.context().close();
+  },
+);
 
 test.describe('DOC-38: celular (390 px)', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

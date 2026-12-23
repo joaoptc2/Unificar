@@ -58,11 +58,10 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
     .getByRole('link', { name: 'Layouts de documentos' })
     .click();
   await expect(page).toHaveURL(/\/app\/admin\/layouts$/);
-  // O menu da Administração (admin_sidebar), com o item ativo: só as telas que
-  // já existem no app — a Visão geral e a Auditoria (do admin global;
-  // porte-nucleo.md NC36), os layouts e, de "Configuração dos módulos"
-  // (AdminPanel::modulesFor), o painel de Documentos. Os outros itens do admin
-  // global entram com o porte de cada tela (migracao-total.md, §6, item 2).
+  // O menu da Administração (admin_sidebar), com o item ativo: a Visão geral,
+  // os itens do admin global (porte-administracao.md AD27; Aparência e
+  // Assistente entram com as etapas 4 e 8), os layouts e, de "Configuração dos
+  // módulos" (AdminPanel::modulesFor), os painéis que já têm tela no app.
   const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
   await expect(lateral.locator('.portal-sidebar-heading')).toHaveText([
     'Administração',
@@ -71,6 +70,13 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
   ]);
   await expect(lateral.getByRole('link')).toHaveText([
     'Visão geral',
+    'Usuários',
+    'Grupos de permissões',
+    'Módulos',
+    'Configurações',
+    'Atualizações de banco',
+    'Backup',
+    'E-mail',
     'Auditoria',
     'Layouts de documentos',
     'Documentos',

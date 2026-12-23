@@ -168,6 +168,31 @@ export const CONTAS = {
     email: 'vania.vazia@example.com',
     concessoes: { intranet: ['documents.view'] },
   },
+  /**
+   * Conta e Administração (docs/porte-administracao.md): quem recupera a
+   * senha pelo e-mail, edita o perfil e liga o 2FA — e-mail fictício
+   * @example.com, sem a Administração.
+   */
+  admConta: {
+    usuario: 'e2e_adm_conta',
+    nome: 'Cora Conta (e2e)',
+    email: 'cora.conta@example.com',
+    concessoes: { intranet: ['documents.view'] },
+  },
+  /** A conta que o admin edita pela tela (senha, ativo, permissões individuais). */
+  admAlvo: {
+    usuario: 'e2e_adm_alvo',
+    nome: 'Alice Alvo (e2e)',
+    email: 'alice.alvo@example.com',
+    concessoes: { intranet: ['documents.view'] },
+  },
+  /** O membro do grupo que o e2e da Administração cria e exclui. */
+  admGrupo: {
+    usuario: 'e2e_adm_grupo',
+    nome: 'Gil Grupo (e2e)',
+    email: 'gil.grupo@example.com',
+    concessoes: { intranet: ['documents.view'] },
+  },
   /** Nenhuma permissão na Intranet. */
   semAcesso: {
     usuario: 'e2e_sem_acesso',

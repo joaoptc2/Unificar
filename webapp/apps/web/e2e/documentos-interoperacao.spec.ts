@@ -23,6 +23,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import {
   dataBr,
   hojeSP,
@@ -585,67 +586,71 @@ test('ciência: dada no PHP aparece no app, dada no app aparece no PHP; a versã
   vigia.conferir();
 });
 
-test('notificações do cron do PHP: lidas, marcadas e removidas dos dois lados', async () => {
-  test.skip(EXTERNO, 'o cron roda na máquina do teste, com o banco local');
-  // Um controlado aprovado que vence em 10 dias, cadastrado no app novo.
-  const titulo = unico('Interop vence em 10 dias');
-  const validade = somarDias(hoje, 10);
-  await app.goto('/app/documentos/novo');
-  await app.getByRole('textbox', { name: 'Título' }).fill(titulo);
-  await app.getByLabel('Categoria').selectOption('POPs');
-  await app.getByLabel('Setor', { exact: true }).selectOption({ label: 'Qualidade (QUA)' });
-  await app.getByLabel('Validade').fill(validade);
-  await app.getByLabel('Arquivo', { exact: true }).setInputFiles(pdfDeTeste('interop-cron'));
-  await app.getByRole('button', { name: 'Cadastrar' }).click();
-  await avisoDoApp('Documento cadastrado com sucesso!');
-  const id = Number(app.url().split('/').pop());
+test(
+  'notificações do cron do PHP: lidas, marcadas e removidas dos dois lados',
+  { tag: EXCLUSIVO_TAG },
+  async () => {
+    test.skip(EXTERNO, 'o cron roda na máquina do teste, com o banco local');
+    // Um controlado aprovado que vence em 10 dias, cadastrado no app novo.
+    const titulo = unico('Interop vence em 10 dias');
+    const validade = somarDias(hoje, 10);
+    await app.goto('/app/documentos/novo');
+    await app.getByRole('textbox', { name: 'Título' }).fill(titulo);
+    await app.getByLabel('Categoria').selectOption('POPs');
+    await app.getByLabel('Setor', { exact: true }).selectOption({ label: 'Qualidade (QUA)' });
+    await app.getByLabel('Validade').fill(validade);
+    await app.getByLabel('Arquivo', { exact: true }).setInputFiles(pdfDeTeste('interop-cron'));
+    await app.getByRole('button', { name: 'Cadastrar' }).click();
+    await avisoDoApp('Documento cadastrado com sucesso!');
+    const id = Number(app.url().split('/').pop());
 
-  const antes = await mesmasNaoLidas();
-  // O cron do PHP, como no servidor (php cron.php --module=documentos), na
-  // raiz pública do e2e: as notificações para os gestores.
-  const saida = execFileSync(
-    process.env.PHP_BIN ?? 'php',
-    [join(RAIZ_PUBLICA_E2E, 'cron.php'), '--module=documentos'],
-    {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        ...ambienteDoPhp(RAIZ_PHP),
-        UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
+    const antes = await mesmasNaoLidas();
+    // O cron do PHP, como no servidor (php cron.php --module=documentos), na
+    // raiz pública do e2e: as notificações para os gestores.
+    const saida = execFileSync(
+      process.env.PHP_BIN ?? 'php',
+      [join(RAIZ_PUBLICA_E2E, 'cron.php'), '--module=documentos'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...ambienteDoPhp(RAIZ_PHP),
+          UNIFICAR_DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
+        },
       },
-    },
-  );
-  expect(saida).toMatch(/Notificações criadas: [1-9]/);
+    );
+    expect(saida).toMatch(/Notificações criadas: [1-9]/);
 
-  const chave = `Documento vence em 10 dias: ${titulo} | O documento "${titulo}" (categoria: POPs) vence em ${dataBr(validade)}. [doc_id=${id}]`;
-  const noPhp = await notificacoesNoPhp();
-  const noApp = await notificacoesNoApp();
-  expect(noPhp.get(chave)).toBe(false);
-  expect(noApp).toEqual(noPhp);
-  expect(await mesmasNaoLidas()).toBeGreaterThan(antes);
+    const chave = `Documento vence em 10 dias: ${titulo} | O documento "${titulo}" (categoria: POPs) vence em ${dataBr(validade)}. [doc_id=${id}]`;
+    const noPhp = await notificacoesNoPhp();
+    const noApp = await notificacoesNoApp();
+    expect(noPhp.get(chave)).toBe(false);
+    expect(noApp).toEqual(noPhp);
+    expect(await mesmasNaoLidas()).toBeGreaterThan(antes);
 
-  // Marcar como lida no app → lida no PHP.
-  await app.goto('/app/documentos/notificacoes');
-  const item = app.locator('.list-group-item').filter({ hasText: titulo });
-  await item.getByRole('button', { name: 'Marcar como lida' }).click();
-  await expect(item.getByRole('button', { name: 'Marcar como lida' })).toHaveCount(0);
-  expect((await notificacoesNoPhp()).get(chave)).toBe(true);
-  expect(await notificacoesNoApp()).toEqual(await notificacoesNoPhp());
-  await mesmasNaoLidas();
+    // Marcar como lida no app → lida no PHP.
+    await app.goto('/app/documentos/notificacoes');
+    const item = app.locator('.list-group-item').filter({ hasText: titulo });
+    await item.getByRole('button', { name: 'Marcar como lida' }).click();
+    await expect(item.getByRole('button', { name: 'Marcar como lida' })).toHaveCount(0);
+    expect((await notificacoesNoPhp()).get(chave)).toBe(true);
+    expect(await notificacoesNoApp()).toEqual(await notificacoesNoPhp());
+    await mesmasNaoLidas();
 
-  // Remover no PHP → some do app.
-  await php.goto(phpDoc('notifications'));
-  await php
-    .locator('.list-group-item')
-    .filter({ hasText: titulo })
-    .getByRole('button', { name: 'Remover' })
-    .click();
-  // O PHP remove sem aviso (notifications_delete) e volta para a lista.
-  await expect(php.locator('.list-group-item').filter({ hasText: titulo })).toHaveCount(0);
-  expect((await notificacoesNoApp()).has(chave)).toBe(false);
-  expect(await notificacoesNoApp()).toEqual(await notificacoesNoPhp());
-  vigia.conferir();
-});
+    // Remover no PHP → some do app.
+    await php.goto(phpDoc('notifications'));
+    await php
+      .locator('.list-group-item')
+      .filter({ hasText: titulo })
+      .getByRole('button', { name: 'Remover' })
+      .click();
+    // O PHP remove sem aviso (notifications_delete) e volta para a lista.
+    await expect(php.locator('.list-group-item').filter({ hasText: titulo })).toHaveCount(0);
+    expect((await notificacoesNoApp()).has(chave)).toBe(false);
+    expect(await notificacoesNoApp()).toEqual(await notificacoesNoPhp());
+    vigia.conferir();
+  },
+);
 
 test('configuração: categoria criada no PHP aparece no formulário do app; setor criado no app aparece no PHP', async () => {
   criados.categoria = unico('Interop categoria');

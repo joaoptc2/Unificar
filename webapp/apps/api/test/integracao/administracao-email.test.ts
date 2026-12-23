@@ -353,6 +353,32 @@ describe('layout e prévia (AD90–AD92; XA23)', () => {
     const r = (await post('/admin/email/layout/restaurar')).json();
     expect(r.mensagem).toBe(M.layoutRestaurado);
   });
+
+  it('GET da prévia (o quadro da tela): valores do endereço, salvos sem eles, a mesma CSP, sem cache', async () => {
+    await put('/admin/email/layout', { valores: { header_bg: '#114477' } });
+    const csp = "default-src 'none'; img-src data: http://localhost:5173; style-src 'unsafe-inline'; sandbox";
+    const doEndereco = await get(
+      `/admin/email/layout/previa?valores=${encodeURIComponent(JSON.stringify({ header_bg: '#bb2200' }))}&n=1`,
+    );
+    expect(doEndereco.statusCode).toBe(200);
+    expect(doEndereco.headers['content-type']).toContain('text/html');
+    expect(doEndereco.headers['content-security-policy']).toBe(csp);
+    expect(doEndereco.headers['cache-control']).toBe('no-store');
+    expect(doEndereco.body).toContain('#bb2200');
+    expect(doEndereco.body).not.toContain('#114477');
+    // Sem valores, ou com JSON quebrado: a prévia do que está salvo.
+    for (const url of ['/admin/email/layout/previa', '/admin/email/layout/previa?valores=%7Bquebrado']) {
+      const salvo = await get(url);
+      expect(salvo.statusCode).toBe(200);
+      expect(salvo.headers['content-security-policy']).toBe(csp);
+      expect(salvo.body).toContain('#114477');
+    }
+    // Endereço longo demais é recusado; sem sessão, nada.
+    expect((await get(`/admin/email/layout/previa?valores=${'x'.repeat(16_001)}`)).statusCode).toBe(400);
+    const anonimo = await amb.app.inject({ method: 'GET', url: `${API}/admin/email/layout/previa` });
+    expect(anonimo.statusCode).toBe(401);
+    await post('/admin/email/layout/restaurar');
+  });
 });
 
 describe('recebimento contra o imap_falso.py (AD84–AD89; XA22)', () => {

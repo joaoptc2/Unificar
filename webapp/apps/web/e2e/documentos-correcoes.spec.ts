@@ -18,6 +18,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import { CONTAS } from './apoio/contas';
 import { EXTERNO } from './apoio/externo';
 import { hojeSP, idDoSetor, pdfDeTeste, somarDias } from './apoio/documentos';
@@ -64,69 +65,75 @@ async function ultimaAuditoria(): Promise<number> {
   return Number(l?.id ?? 0);
 }
 
-test('seg-01: abrir e editar o documento-isca não pede as rotas que auditam nem grava auditoria', async ({
-  page,
-}) => {
-  await entrar(page, 'docQualidade');
-  const alvo = await criarDocumento(
-    page,
-    { titulo: unico('Alvo da isca'), validade: VALIDADE, setorId: '' },
-    pdfDeTeste('alvo'),
-  );
-  const iscas = [
-    `/app/api/documentos/documentos/${alvo}/arquivo`,
-    '/app/api/documentos/controlados/csv?busca=exemplo',
-    `/app/api/documentos/documentos/${alvo}/papel/pagina?imprimir=1`,
-    `/app/api/documentos/documentos/${alvo}/pdf`,
-  ];
-  const isca = await criarDocumento(page, {
-    titulo: unico('Isca'),
-    controlado: '0',
-    conteudoHtml: `<p>Texto da isca.</p>${iscas.map((u) => `<img src="${u}">`).join('')}`,
-  });
-  // As <img> continuam no HTML gravado (o sanitizador aceita caminho relativo, como o do PHP).
-  const [gravado] = await consultar<{ c: string }>(
-    'SELECT content_html AS c FROM doc_documents WHERE id = ?',
-    [isca],
-  );
-  expect(gravado!.c).toContain(`/app/api/documentos/documentos/${alvo}/arquivo`);
-
-  const imagensDaApi: string[] = [];
-  page.on('response', (r) => {
-    if (r.request().resourceType() === 'image' && r.url().includes('/app/api/')) imagensDaApi.push(r.url());
-  });
-  // A recusa da CSP chega como evento "securitypolicyviolation" no documento (o console do
-  // navegador não passa pelo Playwright); guardado em cada página/quadro carregado.
-  await page.addInitScript(() => {
-    const w = window as unknown as { __recusas: string[] };
-    w.__recusas = [];
-    document.addEventListener('securitypolicyviolation', (e) =>
-      w.__recusas.push(`${e.effectiveDirective} ${e.blockedURI}`),
+test(
+  'seg-01: abrir e editar o documento-isca não pede as rotas que auditam nem grava auditoria',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page }) => {
+    await entrar(page, 'docQualidade');
+    const alvo = await criarDocumento(
+      page,
+      { titulo: unico('Alvo da isca'), validade: VALIDADE, setorId: '' },
+      pdfDeTeste('alvo'),
     );
-  });
-  const quem = await idDoUsuario(CONTAS.docQualidade.usuario);
-  const marco = await ultimaAuditoria();
+    const iscas = [
+      `/app/api/documentos/documentos/${alvo}/arquivo`,
+      '/app/api/documentos/controlados/csv?busca=exemplo',
+      `/app/api/documentos/documentos/${alvo}/papel/pagina?imprimir=1`,
+      `/app/api/documentos/documentos/${alvo}/pdf`,
+    ];
+    const isca = await criarDocumento(page, {
+      titulo: unico('Isca'),
+      controlado: '0',
+      conteudoHtml: `<p>Texto da isca.</p>${iscas.map((u) => `<img src="${u}">`).join('')}`,
+    });
+    // As <img> continuam no HTML gravado (o sanitizador aceita caminho relativo, como o do PHP).
+    const [gravado] = await consultar<{ c: string }>(
+      'SELECT content_html AS c FROM doc_documents WHERE id = ?',
+      [isca],
+    );
+    expect(gravado!.c).toContain(`/app/api/documentos/documentos/${alvo}/arquivo`);
 
-  // A visualização (o papel no iframe carrega sozinho) e o formulário de edição (o Quill na própria tela).
-  await page.goto(`/app/documentos/${isca}`);
-  await page.locator('iframe.doc-preview-frame').scrollIntoViewIfNeeded();
-  await expect(page.frameLocator('iframe.doc-preview-frame').locator('body')).toContainText('Texto da isca.');
-  await page.goto(`/app/documentos/${isca}/editar`);
-  await expect(page.locator('.ql-editor').getByText('Texto da isca.')).toBeVisible();
-  await page.waitForTimeout(1_000);
-  const recusasDeImagem = await page.evaluate(() => (window as unknown as { __recusas: string[] }).__recusas);
+    const imagensDaApi: string[] = [];
+    page.on('response', (r) => {
+      if (r.request().resourceType() === 'image' && r.url().includes('/app/api/')) imagensDaApi.push(r.url());
+    });
+    // A recusa da CSP chega como evento "securitypolicyviolation" no documento (o console do
+    // navegador não passa pelo Playwright); guardado em cada página/quadro carregado.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __recusas: string[] };
+      w.__recusas = [];
+      document.addEventListener('securitypolicyviolation', (e) =>
+        w.__recusas.push(`${e.effectiveDirective} ${e.blockedURI}`),
+      );
+    });
+    const quem = await idDoUsuario(CONTAS.docQualidade.usuario);
+    const marco = await ultimaAuditoria();
 
-  expect(imagensDaApi, 'nenhuma imagem da API chegou a ser pedida').toEqual([]);
-  // A CSP recusou as <img> do Quill antes de o navegador pedir (as do papel, a CSP do papel).
-  expect(recusasDeImagem.some((r) => r.startsWith('img-src') && r.includes('/app/api/documentos/'))).toBe(
-    true,
-  );
-  const auditadas = await consultar<{ action: string }>(
-    "SELECT action FROM audit_log WHERE id > ? AND user_id = ? AND module = 'documentos'",
-    [marco, quem],
-  );
-  expect(auditadas.map((a) => a.action)).toEqual([]);
-});
+    // A visualização (o papel no iframe carrega sozinho) e o formulário de edição (o Quill na própria tela).
+    await page.goto(`/app/documentos/${isca}`);
+    await page.locator('iframe.doc-preview-frame').scrollIntoViewIfNeeded();
+    await expect(page.frameLocator('iframe.doc-preview-frame').locator('body')).toContainText(
+      'Texto da isca.',
+    );
+    await page.goto(`/app/documentos/${isca}/editar`);
+    await expect(page.locator('.ql-editor').getByText('Texto da isca.')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    const recusasDeImagem = await page.evaluate(
+      () => (window as unknown as { __recusas: string[] }).__recusas,
+    );
+
+    expect(imagensDaApi, 'nenhuma imagem da API chegou a ser pedida').toEqual([]);
+    // A CSP recusou as <img> do Quill antes de o navegador pedir (as do papel, a CSP do papel).
+    expect(recusasDeImagem.some((r) => r.startsWith('img-src') && r.includes('/app/api/documentos/'))).toBe(
+      true,
+    );
+    const auditadas = await consultar<{ action: string }>(
+      "SELECT action FROM audit_log WHERE id > ? AND user_id = ? AND module = 'documentos'",
+      [marco, quem],
+    );
+    expect(auditadas.map((a) => a.action)).toEqual([]);
+  },
+);
 
 test('fid-02/web-06: setor inativo — o campo mostra o setor mantido; "— Sem setor —" tira o setor', async ({
   page,
@@ -220,53 +227,55 @@ test('fid-05: "Acesso negado" do módulo sem o seletor do setor em foco, como a 
   vigia.conferir();
 });
 
-test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não é levada ao documento', async ({
-  page,
-}) => {
-  const vigia = vigiar(page);
-  await entrar(page, 'docQualidade');
-  const titulo = unico('Envio cancelado');
-  // A pasta dos arquivos só é vista daqui com a API do próprio e2e; contra o
-  // ensaio (E2E_URL) ela é a do servidor, e valem o banco e a tela.
-  const pasta = EXTERNO ? null : join(UPLOADS_E2E, 'documentos', 'hospital_1');
-  const arquivos = async () => (pasta ? readdir(pasta).catch(() => [] as string[]) : []);
-  const temporarios = async () => (await arquivos()).filter((n) => n.startsWith('.envio-')).length;
-  const antes = (await arquivos()).filter((n) => !n.startsWith('.')).length;
-  await page.goto('/app/documentos/novo?tipo=nao-controlado');
-  await page.getByLabel('Título').fill(titulo);
-  await page.getByLabel('Categoria').selectOption({ index: 1 });
-  // 600 KB a 100 KB/s: o envio leva uns 6 s.
-  const grande = pdfDeTeste('cancelado');
-  await page.getByLabel('Arquivo', { exact: true }).setInputFiles({
-    ...grande,
-    buffer: Buffer.concat([grande.buffer, Buffer.alloc(600 * 1024, 0x20)]),
-  });
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Network.enable');
-  await cdp.send('Network.emulateNetworkConditions', {
-    offline: false,
-    latency: 0,
-    downloadThroughput: -1,
-    uploadThroughput: 100 * 1024,
-  });
-  await page.getByRole('button', { name: 'Cadastrar' }).click();
-  // O envio está andando: o temporário do arquivo existe na pasta.
-  if (pasta) await expect.poll(temporarios).toBe(1);
-  await page.waitForTimeout(pasta ? 1_000 : 2_000);
-  await page.getByRole('link', { name: 'Cancelar' }).click();
-  await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
-  // O servidor viu a conexão fechar: o temporário sai na hora.
-  if (pasta) await expect.poll(temporarios).toBe(0);
-  // Bem depois de o envio terminar (uns 6 s), se ainda estivesse andando. A
-  // limitação continua ligada: desligá-la aqui faz o Chromium reenviar o
-  // pedido já cancelado (um efeito da emulação de rede, não da tela).
-  await page.waitForTimeout(8_000);
-  await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
-  await expect(aviso(page, 'Documento cadastrado com sucesso!')).toHaveCount(0);
-  expect(await consultar('SELECT id FROM doc_documents WHERE title = ?', [titulo])).toEqual([]);
-  expect((await arquivos()).filter((n) => !n.startsWith('.')).length).toBe(antes);
-  vigia.conferir();
-});
+test(
+  'web-01: Cancelar durante o envio cancela — nada é gravado e a tela não é levada ao documento',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page }) => {
+    const vigia = vigiar(page);
+    await entrar(page, 'docQualidade');
+    const titulo = unico('Envio cancelado');
+    // A pasta dos arquivos só é vista daqui com a API do próprio e2e; contra o
+    // ensaio (E2E_URL) ela é a do servidor, e valem o banco e a tela.
+    const pasta = EXTERNO ? null : join(UPLOADS_E2E, 'documentos', 'hospital_1');
+    const arquivos = async () => (pasta ? readdir(pasta).catch(() => [] as string[]) : []);
+    const temporarios = async () => (await arquivos()).filter((n) => n.startsWith('.envio-')).length;
+    const antes = (await arquivos()).filter((n) => !n.startsWith('.')).length;
+    await page.goto('/app/documentos/novo?tipo=nao-controlado');
+    await page.getByLabel('Título').fill(titulo);
+    await page.getByLabel('Categoria').selectOption({ index: 1 });
+    // 600 KB a 100 KB/s: o envio leva uns 6 s.
+    const grande = pdfDeTeste('cancelado');
+    await page.getByLabel('Arquivo', { exact: true }).setInputFiles({
+      ...grande,
+      buffer: Buffer.concat([grande.buffer, Buffer.alloc(600 * 1024, 0x20)]),
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: 100 * 1024,
+    });
+    await page.getByRole('button', { name: 'Cadastrar' }).click();
+    // O envio está andando: o temporário do arquivo existe na pasta.
+    if (pasta) await expect.poll(temporarios).toBe(1);
+    await page.waitForTimeout(pasta ? 1_000 : 2_000);
+    await page.getByRole('link', { name: 'Cancelar' }).click();
+    await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
+    // O servidor viu a conexão fechar: o temporário sai na hora.
+    if (pasta) await expect.poll(temporarios).toBe(0);
+    // Bem depois de o envio terminar (uns 6 s), se ainda estivesse andando. A
+    // limitação continua ligada: desligá-la aqui faz o Chromium reenviar o
+    // pedido já cancelado (um efeito da emulação de rede, não da tela).
+    await page.waitForTimeout(8_000);
+    await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
+    await expect(aviso(page, 'Documento cadastrado com sucesso!')).toHaveCount(0);
+    expect(await consultar('SELECT id FROM doc_documents WHERE title = ?', [titulo])).toEqual([]);
+    expect((await arquivos()).filter((n) => !n.startsWith('.')).length).toBe(antes);
+    vigia.conferir();
+  },
+);
 
 test('web-02: "Baixar" com a sessão vencida leva à entrada, com a volta para o documento', async ({
   page,

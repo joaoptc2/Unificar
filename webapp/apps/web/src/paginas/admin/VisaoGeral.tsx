@@ -1,27 +1,28 @@
 /**
  * Visão geral da Administração — o `m=admin` (a=index) do PHP
- * (core/controllers/admin.php:241-306). Como no PHP, duas telas:
+ * (core/controllers/admin.php:241-309; docs/porte-administracao.md
+ * AD51–AD54). Como no PHP, duas telas:
  *
- *  - administrador global: "Administração da plataforma" com a atividade
- *    recente (as 12 últimas linhas da auditoria; docs/porte-nucleo.md NC37)
- *    e os cartões de "Configuração dos módulos";
+ *  - administrador global: "Administração da plataforma" com os quatro
+ *    números (Usuários, Ativos, Grupos, Contas Moodle), o alerta da fila de
+ *    e-mails (pendentes ou com falha), a atividade recente (as 12 últimas
+ *    linhas da auditoria; docs/porte-nucleo.md NC37) e os cartões de
+ *    "Configuração dos módulos";
  *  - quem só entra na Administração por um módulo ou pelos layouts
  *    (AdminPanel::canAccess): "Administração", o texto do PHP e os cartões.
  *
- * Os quatro números do topo (Usuários, Ativos, Grupos, Contas Moodle) e o
- * alerta da fila de e-mails entram com as telas de usuários e de e-mail, na
- * etapa 3 da migração total; a atividade recente e os cartões são desta.
  * Sem acesso: 403 "Acesso restrito aos administradores da plataforma.".
  */
 import { Link, useOutletContext } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Nucleo, type MeResposta } from '@unificar/shared';
+import { Administracao, Nucleo, type MeResposta } from '@unificar/shared';
 import { api } from '../../api';
 import { Carregando, PaginaDeErro } from '../../componentes/Estados';
 import type { ContextoShell } from '../../componentes/Shell';
-import { abasDoPainelDeDocumentos, podeAdministrar, podeConfigurarDocumentos } from '../../menus';
+import { podeAdministrar } from '../../menus';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE_AUDITORIA, SeloDoModulo } from './Auditoria';
+import { paineisNaTela } from './paineis';
 
 const M = Nucleo.MENSAGENS_NUCLEO;
 
@@ -30,25 +31,80 @@ function quandoCurto(em: string): string {
   return `${em.slice(8, 10)}/${em.slice(5, 7)} ${em.slice(11, 16)}`;
 }
 
-/** admin_module_cards: um cartão por módulo cujo painel a pessoa alcança (hoje, Documentos). */
+/** admin_module_cards: um cartão por painel alcançável, com as abas (as escondidas contam) separadas por " · ". */
 function CartoesDosModulos({ me }: { me: MeResposta }) {
-  if (!podeConfigurarDocumentos(me)) return null;
+  const paineis = paineisNaTela(me);
+  if (paineis.length === 0) return null;
   return (
     <>
       <h2 className="h6 text-uppercase text-muted mt-4 mb-2">Configuração dos módulos</h2>
       <div className="row g-3">
-        <div className="col-12 col-sm-6 col-lg-4 col-xl-3">
-          <Link className="card portal-module-card h-100" to="/admin/documentos">
-            <div className="card-body d-flex flex-column gap-2">
-              <div className="module-icon">
-                <i className="bi bi-file-earmark-text" aria-hidden="true" />
+        {paineis.map((p) => (
+          <div className="col-12 col-sm-6 col-lg-4 col-xl-3" key={p.slug}>
+            <Link className="card portal-module-card h-100" to={`/admin/${p.slug}`}>
+              <div className="card-body d-flex flex-column gap-2">
+                <div className="module-icon">
+                  <i className={`bi ${p.icone}`} aria-hidden="true" />
+                </div>
+                <div className="fw-semibold text-body">{p.rotulo}</div>
+                <div className="small text-muted">
+                  {p.abas.map((a) => a.rotulo).join(Administracao.SEPARADOR_ABAS)}
+                </div>
               </div>
-              <div className="fw-semibold text-body">Documentos</div>
-              <div className="small text-muted">{abasDoPainelDeDocumentos(me).join(' · ')}</div>
-            </div>
-          </Link>
-        </div>
+            </Link>
+          </div>
+        ))}
       </div>
+    </>
+  );
+}
+
+const NUMEROS = [
+  { chave: 'usuarios', rotulo: 'Usuários', icone: 'bi-people', cor: 'primary' },
+  { chave: 'ativos', rotulo: 'Ativos', icone: 'bi-person-check', cor: 'success' },
+  { chave: 'grupos', rotulo: 'Grupos', icone: 'bi-diagram-3', cor: 'info' },
+  { chave: 'contasMoodle', rotulo: 'Contas Moodle', icone: 'bi-mortarboard', cor: 'secondary' },
+] as const;
+
+/** Os quatro números e o alerta da fila (AD52, AD53). */
+function Numeros() {
+  const visao = useQuery({
+    queryKey: ['admin', 'visao-geral'],
+    queryFn: () => api.get('/admin/visao-geral', Administracao.VisaoGeral),
+  });
+  if (visao.isPending) return <Carregando />;
+  if (visao.isError) {
+    return (
+      <div className="alert alert-danger small">Não foi possível carregar os números da plataforma.</div>
+    );
+  }
+  const v = visao.data;
+  return (
+    <>
+      <div className="row g-3 mb-4" data-teste="numeros-da-plataforma">
+        {NUMEROS.map((n) => (
+          <div className="col-6 col-lg-3" key={n.chave}>
+            <div className="card h-100">
+              <div className="card-body d-flex align-items-center gap-3">
+                <span className={`fs-3 text-${n.cor}`}>
+                  <i className={`bi ${n.icone}`} aria-hidden="true" />
+                </span>
+                <div>
+                  <div className="fs-4 fw-semibold">{v[n.chave]}</div>
+                  <div className="small text-muted">{n.rotulo}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {(v.fila.pendentes > 0 || v.fila.falhas > 0) && (
+        <div className="alert alert-info py-2 small" data-teste="alerta-fila">
+          <i className="bi bi-envelope-paper me-1" aria-hidden="true" />
+          Fila de e-mails: <strong>{v.fila.pendentes}</strong> pendente(s), <strong>{v.fila.falhas}</strong>{' '}
+          com falha — <Link to="/admin/email/fila">gerenciar</Link>.
+        </div>
+      )}
     </>
   );
 }
@@ -133,6 +189,7 @@ export function VisaoGeral() {
         <i className="bi bi-gear me-2" aria-hidden="true" />
         Administração da plataforma
       </h1>
+      <Numeros />
       <AtividadeRecente />
       <CartoesDosModulos me={me} />
     </>

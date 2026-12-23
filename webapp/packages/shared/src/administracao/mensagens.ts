@@ -131,11 +131,13 @@ export const MENSAGENS_ADMINISTRACAO = {
   limpezaSemBackup: 'Sem o backup do dia, a limpeza só simula.',
 
   // E-mail (AD65–AD92; C/admin_mail.php, N/MailConfig.php, N/MailTester.php, N/MailInbox.php)
-  emailTravado: 'A configuração de e-mail está travada em config/config.php (mail.lock).',
+  /** O texto do PHP com o arquivo do app: o bloco do config.php virou o MAIL_* do webapp.env (DA5). */
+  emailTravado: 'A configuração de e-mail está travada no webapp.env (MAIL_LOCK).',
   emailSalvo: 'Configuração de e-mail salva.',
   emailSenhaApagada: ' A senha foi apagada.',
   emailSenhaGuardada: ' A senha foi guardada cifrada.',
-  emailDevolvido: 'Configuração devolvida ao que está em config/config.php.',
+  /** Idem (DA5): "o arquivo" é o webapp.env. */
+  emailDevolvido: 'Configuração devolvida ao que está no webapp.env.',
   enderecoDestinoInvalido: 'Endereço de destino inválido.',
   limiteDeTestes: 'Limite de 12 testes por hora atingido. Tente novamente mais tarde.',
   testeInterrompido: 'O teste não terminou (tempo de execução esgotado?).',

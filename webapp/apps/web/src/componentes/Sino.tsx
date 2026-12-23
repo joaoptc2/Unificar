@@ -277,9 +277,16 @@ export function Sino({ usuario }: { usuario: number }) {
         onKeyDown={(e) => {
           if (e.key !== 'ArrowDown') return;
           e.preventDefault();
+          // Já aberto, o foco vai direto. A marca é só para o menu que vai
+          // abrir: deixada ligada, a próxima resposta do feed (o poller, o
+          // pedido da abertura) puxava o foco de volta ao primeiro item depois
+          // que a pessoa já tinha andado pelas setas.
+          if (aberto) {
+            focaveisDoMenu()[0]?.focus();
+            return;
+          }
           focarPrimeiro.current = true;
-          if (!aberto) alternar();
-          else focaveisDoMenu()[0]?.focus();
+          alternar();
         }}
       >
         <i className="bi bi-bell fs-5" aria-hidden="true" />

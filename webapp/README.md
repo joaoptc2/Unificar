@@ -131,7 +131,32 @@ cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
-antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). Os
+`administracao-*.spec.ts` cobrem a Conta e a Administração
+(`docs/porte-administracao.md`, §14): recuperação de senha com o link lido da
+fila, perfil, 2FA com o código calculado no teste, usuários, ficha, grupos,
+módulos, configurações, atualizações, checkup, backup e as abas do E-mail,
+contra o SMTP falso dos testes (`apps/api/test/apoio/smtpFalso.ts`) e o
+`scripts/imap_falso.py` em 127.0.0.1 (porta `E2E_PORT + 21`). Para eles a API
+do e2e recebe `MIGRACOES_DIR` (as migrações do repositório) e `BACKUP_ESTADO`
+(um `estado.json` na pasta temporária do e2e), e o prefixo do Redis da API
+fica em `E2E_REDIS_PREFIX` (definido pelo `playwright.config.ts` quando
+vazio), para o teste do aviso de migrações apagar só a chave de cache dessa
+API; as contas e os grupos criados pela tela (`e2e_tela_*`, "E2E ...") e as
+configurações de e-mail são apagados pelo `e2e/apoio/administracao.ts`.
+
+**Testes exclusivos (`@exclusivo`).** Com `--workers=2` dois arquivos rodam
+lado a lado. Os testes que mudam o que os outros veem (desativar um módulo ou
+todos os layouts, o cron do PHP que notifica todos os gestores, a migração
+pendente que põe o aviso em toda tela do admin, a unidade padrão) e os que contam o que é de
+todos (as não lidas de uma conta, os arquivos da pasta de uploads) levam a tag
+`EXCLUSIVO_TAG` (`e2e/apoio/exclusivo.ts`) e ficam no projeto `exclusivos` do
+`playwright.config.ts`, que só começa depois de todos os outros e roda um de
+cada vez. Teste novo que mexe em estado global entra com a tag. Como o
+projeto depende do `chromium`, filtrar um arquivo que tem teste exclusivo roda
+o `chromium` inteiro antes; para só aquele arquivo, acrescente `--no-deps`.
+
+As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -340,7 +365,13 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
-  atividade recente e o log de auditoria (`src/paginas/admin`). O topo, o
+  atividade recente e o log de auditoria (`src/paginas/admin`), e as telas da
+  Conta e da Administração (`docs/porte-administracao.md`, §14):
+  "Esqueci minha senha" e a redefinição, "Meu perfil", "Senha e 2FA" com o QR
+  desenhado no navegador (`src/paginas/conta`), usuários com a ficha de
+  permissões, grupos, módulos, configurações e limpeza, atualizações de
+  banco com o aviso do topo, checkup, status do backup e as sete abas do
+  E-mail (`src/paginas/admin`, `src/paginas/admin/email`). O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app: os itens da parte 2 do menu
   (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da
