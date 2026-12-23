@@ -25,6 +25,8 @@ import { conceder, criarGrupo, adicionarAoGrupo, criarUsuario, limparFixtures } 
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { sha256Hex } from '../../src/nucleo/recuperacao';
+import { abrirCorpoDaRedefinicao, MARCADOR_LINK_REDEFINICAO } from '../../src/nucleo/linkDeRedefinicao';
+import { definirSettings } from '../apoio/nucleo';
 
 const A = Administracao;
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
@@ -126,6 +128,8 @@ describe('recuperação de senha (AD3–AD6; XA1–XA4)', () => {
 
   it('responde igual com e sem conta e só enfileira para conta ativa com senha local', async () => {
     const { db } = amb.deps.banco;
+    // O Node é quem manda a fila: o corpo vai guardado (seg1-02).
+    await definirSettings(db, { 'cron.executor': 'node' });
     const idOk = await criarUsuario(db, { username: `${P}rec`, senha: SENHA, email: `${P}rec@example.com` });
     await criarUsuario(db, { username: `${P}soMoodle`, hash: null, email: `${P}somoodle@example.com` });
     await criarUsuario(db, {
@@ -169,17 +173,59 @@ describe('recuperação de senha (AD3–AD6; XA1–XA4)', () => {
       module: null,
       ref_type: 'password_reset',
     });
-    expect(fila[0]!.body_html).toMatch(
-      /^<p>Para redefinir sua senha, acesse: <a href="http:\/\/localhost:5173\/index\.php\?m=auth&a=reset&token=[0-9a-f]{64}">/,
+    // seg1-02: na fila, o marcador no lugar do link e o token só cifrado;
+    // o link (formato antigo, do APP_URL) é montado na hora do envio.
+    expect(fila[0]!.body_html).not.toMatch(/[0-9a-f]{64}/);
+    expect(fila[0]!.body_html).toContain(`<a href="${MARCADOR_LINK_REDEFINICAO}">`);
+    const aberto = abrirCorpoDaRedefinicao(
+      fila[0]!.body_html,
+      amb.deps.config.APP_KEY,
+      amb.deps.config.APP_URL,
+    )!;
+    expect(aberto).toMatch(
+      /^<p>Para redefinir sua senha, acesse: <a href="http:\/\/localhost:5173\/index\.php\?m=auth&a=reset&token=[0-9a-f]{64}">[^<]+<\/a><\/p><p>O link vale por 30 minutos\.<\/p>$/,
     );
+    // com outra APP_KEY o token não abre: a mensagem não sairia
+    expect(abrirCorpoDaRedefinicao(fila[0]!.body_html, 'outra-chave', amb.deps.config.APP_URL)).toBeNull();
     const [pr] = linhas<{ user_id: number; token_hash: string; validade: number }>(
       await db.execute(
         sql`SELECT user_id, token_hash, TIMESTAMPDIFF(MINUTE, created_at, expires_at) AS validade FROM password_resets WHERE id = ${fila[0]!.ref_id}`,
       ),
     );
     expect(pr).toMatchObject({ user_id: idOk, validade: 30 });
-    const token = /token=([0-9a-f]{64})/.exec(fila[0]!.body_html)![1]!;
+    const token = /token=([0-9a-f]{64})/.exec(aberto)![1]!;
     expect(pr!.token_hash).toBe(sha256Hex(token));
+    await definirSettings(db, { 'cron.executor': null });
+  });
+
+  it('com o PHP como executor da fila, o corpo vai com o link pronto, que o cron do PHP sabe mandar (seg1-02)', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
+    for (const executor of [null, 'php']) {
+      await definirSettings(db, { 'cron.executor': executor });
+      expect((await pedir(`${P}rec@example.com`)).statusCode).toBe(200);
+      const fila = await esperar(async () => {
+        const l = linhas<{ body_html: string; ref_id: number }>(
+          await db.execute(
+            sql`SELECT body_html, ref_id FROM mail_queue WHERE to_email = ${`${P}rec@example.com`} ORDER BY id DESC LIMIT 1`,
+          ),
+        );
+        return l.length > 0 ? l : null;
+      });
+      // Nada guardado: nem marcador nem token cifrado; o link do APP_URL, como antes.
+      expect(fila[0]!.body_html).not.toContain(MARCADOR_LINK_REDEFINICAO);
+      expect(fila[0]!.body_html).not.toContain('<!--redefinicao:');
+      expect(fila[0]!.body_html).toMatch(
+        /^<p>Para redefinir sua senha, acesse: <a href="http:\/\/localhost:5173\/index\.php\?m=auth&a=reset&token=[0-9a-f]{64}">[^<]+<\/a><\/p><p>O link vale por 30 minutos\.<\/p>$/,
+      );
+      const token = /token=([0-9a-f]{64})/.exec(fila[0]!.body_html)![1]!;
+      const [pr] = linhas<{ token_hash: string }>(
+        await db.execute(sql`SELECT token_hash FROM password_resets WHERE id = ${fila[0]!.ref_id}`),
+      );
+      expect(pr!.token_hash).toBe(sha256Hex(token));
+      await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
+    }
+    await definirSettings(db, { 'cron.executor': null });
   });
 
   it('limite por conta é silencioso; por IP, 429 (XA1)', async () => {
@@ -241,6 +287,131 @@ describe('recuperação de senha (AD3–AD6; XA1–XA4)', () => {
     await db.execute(sql`UPDATE users SET active = 0 WHERE id = ${id}`);
     expect((await red(t4, 'Mais@Senha12')).json().mensagem).toBe(M.linkInvalido);
     await db.execute(sql`UPDATE users SET active = 1 WHERE id = ${id}`);
+  });
+
+  it('seg1-01: troca pela dona, senha, e-mail e ativação pelo admin derrubam o link pendente', async () => {
+    const { db } = amb.deps.banco;
+    const idAdm = await criarUsuario(db, {
+      username: `${P}adm1`,
+      senha: SENHA,
+      email: `${P}adm1@example.com`,
+      admin: true,
+    });
+    const id = await criarUsuario(db, {
+      username: `${P}alvo1`,
+      senha: SENHA,
+      email: `${P}alvo1@example.com`,
+    });
+    expect(idAdm).toBeGreaterThan(0);
+    let n = 0;
+    const novoLink = async () => {
+      const t = (++n).toString(16).padStart(2, '0').repeat(32);
+      await db.execute(sql`INSERT INTO password_resets (user_id, token_hash, expires_at)
+        VALUES (${id}, ${sha256Hex(t)}, DATE_ADD(NOW(), INTERVAL 30 MINUTE))`);
+      return t;
+    };
+    const red = (token: string) =>
+      amb.app.inject({
+        method: 'POST',
+        url: `${API}/auth/redefinir-senha`,
+        payload: { token, nova: 'Invasor@Senha12', confirmacao: 'Invasor@Senha12' },
+      });
+    const recusou = async (token: string) => {
+      const r = await red(token);
+      expect([r.statusCode, r.json().erro]).toEqual([400, 'link_invalido']);
+    };
+    const adm = (await entrar(amb.app, `${P}adm1`, SENHA)).sessao!;
+    const dados = {
+      nome: 'Alvo Ficticio',
+      usuario: `${P}alvo1`,
+      email: `${P}alvo1@example.com`,
+      ativo: true,
+    };
+    const gravar = (extra: Record<string, unknown>) =>
+      amb.app.inject({
+        method: 'PUT',
+        url: `${API}/admin/usuarios/${id}`,
+        ...comSessao(adm),
+        payload: { ...dados, ...extra },
+      });
+
+    // a) a própria pessoa troca a senha pela tela
+    let t = await novoLink();
+    const dona = (await entrar(amb.app, `${P}alvo1`, SENHA)).sessao!;
+    const troca = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/auth/senha`,
+      ...comSessao(dona),
+      payload: { senhaAtual: SENHA, novaSenha: 'Dona@Senha123', confirmacao: 'Dona@Senha123' },
+    });
+    expect(troca.statusCode).toBe(200);
+    await recusou(t);
+    // b) o admin redefine a senha (com troca obrigatória)
+    t = await novoLink();
+    expect((await gravar({ senha: 'Admin@Senha123', trocaObrigatoria: true })).statusCode).toBe(200);
+    await recusou(t);
+    const [{ f } = { f: -1 }] = linhas<{ f: number }>(
+      await db.execute(sql`SELECT force_password_change AS f FROM users WHERE id = ${id}`),
+    );
+    expect(Number(f)).toBe(1);
+    // c) o admin troca só o e-mail (o canal da recuperação)
+    t = await novoLink();
+    dados.email = `${P}alvo1.novo@example.com`;
+    expect((await gravar({})).statusCode).toBe(200);
+    await recusou(t);
+    // d) desativar e reativar
+    t = await novoLink();
+    const des = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/admin/usuarios/${id}/desativar`,
+      ...comSessao(adm),
+    });
+    expect(des.statusCode).toBe(200);
+    expect((await gravar({ ativo: true })).statusCode).toBe(200);
+    await recusou(t);
+    // e) reativar pelo formulário (a conta inativa com um link do tempo em que estava ativa)
+    await db.execute(sql`UPDATE users SET active = 0 WHERE id = ${id}`);
+    t = await novoLink();
+    expect((await gravar({ ativo: true })).statusCode).toBe(200);
+    await recusou(t);
+    // controle: mudar só o nome não derruba o link (nada de credencial nem de canal)
+    t = await novoLink();
+    expect((await gravar({ nome: 'Alvo Ficticio Renomeado' })).statusCode).toBe(200);
+    expect((await red(t)).json()).toEqual({ ok: true });
+  });
+
+  it('seg1-03: o mesmo token em pedidos simultâneos vale uma vez só (um 200, uma auditoria)', async () => {
+    const { db } = amb.deps.banco;
+    const id = await criarUsuario(db, {
+      username: `${P}corrida`,
+      senha: SENHA,
+      email: `${P}corrida@example.com`,
+    });
+    const t = 'e'.repeat(64);
+    await db.execute(sql`INSERT INTO password_resets (user_id, token_hash, expires_at)
+      VALUES (${id}, ${sha256Hex(t)}, DATE_ADD(NOW(), INTERVAL 30 MINUTE))`);
+    const senhas = ['Vitima@Senha12', 'Invasor@Senha12', 'Terceiro@Senha12'];
+    const rs = await Promise.all(
+      senhas.map((nova) =>
+        amb.app.inject({
+          method: 'POST',
+          url: `${API}/auth/redefinir-senha`,
+          payload: { token: t, nova, confirmacao: nova },
+        }),
+      ),
+    );
+    const status = rs.map((r) => r.statusCode).sort();
+    expect(status).toEqual([200, 400, 400]);
+    for (const r of rs.filter((x) => x.statusCode === 400)) expect(r.json().erro).toBe('link_invalido');
+    const [{ n } = { n: -1 }] = linhas<{ n: number }>(
+      await db.execute(
+        sql`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'password.reset' AND entity_id = ${String(id)}`,
+      ),
+    );
+    expect(Number(n)).toBe(1);
+    // a senha que ficou é a do pedido que venceu a corrida
+    const venceu = senhas[rs.findIndex((r) => r.statusCode === 200)]!;
+    expect((await entrar(amb.app, `${P}corrida`, venceu)).sessao).not.toBeNull();
   });
 
   it('nada de e-mail, token ou senha no log', () => {

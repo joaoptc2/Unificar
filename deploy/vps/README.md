@@ -798,11 +798,16 @@ segurança** do banco atual (sem ele, não continua); carrega o dump; devolve
 aplica a higiene (`restaurar-higiene.sql`: a fila de e-mail que voltou
 "pendente" é cancelada com o motivo — ela já foi entregue no mundo real —,
 pedidos de senha e tentativas de login zerados, `security.session_epoch`
-adiantada: toda sessão nascida antes cai, no PHP e no Node); apaga no Redis
-do app novo as sessões, o índice de sessões por conta, o login à espera do
-2FA, a anti-repetição do código e o 2FA em configuração (sob o
-`REDIS_PREFIX` do `webapp.env`; os bilhetes do canal de denúncias entram
-quando o canal for portado); religa o que estava no ar. A saída só traz ids
+adiantada: toda sessão nascida antes cai, no PHP e no Node); compara as
+migrações do banco restaurado com as da versão publicada (`MIGRACOES_DIR`,
+como o `comparaMigracoes` do restaurar do PHP) e **avisa** — "faltam N":
+rode `sudo unificar-migrar --aplicar` antes de liberar o uso; "traz N que não
+existem nesta versão": o snapshot é de uma versão mais nova, confira —; apaga
+no Redis do app novo as sessões, o índice de sessões por conta, o login à
+espera do 2FA, a anti-repetição do código, o 2FA em configuração e o número
+de migrações pendentes do aviso do topo (sob o `REDIS_PREFIX` do
+`webapp.env`; os bilhetes do canal de denúncias entram quando o canal for
+portado); religa o que estava no ar. A saída só traz ids
 e contagens. Códigos: 0 restaurado, 1 falhou, 2 uso, 3 recusado (nada
 mudou). Se falhar **depois** da carga, não religa nada: o dump de segurança
 está na pasta de trabalho (o caminho sai na tela). A pasta é cópia completa

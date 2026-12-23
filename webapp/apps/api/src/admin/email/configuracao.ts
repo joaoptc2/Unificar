@@ -530,7 +530,9 @@ export async function previaDoLayout(
     const novos = normalizarLayout(entrada);
     ctx.cfg = { ...ctx.cfg, ...novos };
   }
-  ctx.cfg = { ...ctx.cfg, enabled: '1' };
+  // fid1-03: o "Aplicar este layout" do formulário (ou o salvo) vale também
+  // aqui — desligado, o corpo sai cru, como o e-mail de verdade e como o
+  // MailTemplate::wrap do PHP ("o que se vê é o que sai").
   const portal = `${config.origem}${config.BASE_PATH}/`;
   const e = (t: string) =>
     t

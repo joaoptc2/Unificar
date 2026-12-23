@@ -14,7 +14,7 @@
  * - Conta de administrador em produção (DA2): o servidor recusa a gravação;
  *   a tela avisa e desabilita os botões.
  */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Administracao, OkResposta, problemaNaNovaSenha } from '@unificar/shared';
@@ -175,6 +175,12 @@ function CartaoDoisFatores({ estado }: { estado: Administracao.EstadoSeguranca }
   const [codigo, setCodigo] = useState('');
   const [enviando, setEnviando] = useState(false);
   const bloqueada = estado.gravacaoBloqueada;
+  // web1-06: "Configurar 2FA" sai da tela ao gerar a chave; o foco vai para
+  // o passo 1 (o leitor de tela o lê), em vez de cair no body em silêncio.
+  const passo1 = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (configuracao) passo1.current?.focus();
+  }, [configuracao]);
 
   async function recarregar() {
     await cliente.invalidateQueries({ queryKey: CHAVE_SEGURANCA });
@@ -244,7 +250,9 @@ function CartaoDoisFatores({ estado }: { estado: Administracao.EstadoSeguranca }
   } else if (configuracao) {
     corpo = (
       <>
-        <p className="small text-muted">{M.doisFatoresPasso1}</p>
+        <p className="small text-muted" tabIndex={-1} ref={passo1} data-teste="passo1-2fa">
+          {M.doisFatoresPasso1}
+        </p>
         <div
           className="p-2 bg-light border rounded font-monospace small mb-2 text-break"
           data-teste="chave-2fa"

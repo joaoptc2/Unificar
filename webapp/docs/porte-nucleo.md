@@ -330,7 +330,10 @@ diferenciais e os testes de interoperação existentes (itens 10, 21 e 22).
   `AUTENTICACAO_NAO_SUPORTADA`, `REMETENTE_RECUSADO`,
   `DESTINATARIO_RECUSADO`, `MENSAGEM_RECUSADA`, `FUNCAO_MAIL`; e
   `RESTAURACAO`, que só a restauração grava na fila
-  (`N/BackupRestore.php:1291-1294`).
+  (`N/BackupRestore.php:1291-1294`). O app novo acrescenta
+  `REDEFINICAO_VENCIDA`, que só a rodada da fila grava, quando o link de
+  redefinição de senha venceu ou foi usado antes do envio (revisão 1 da
+  Administração, seg1-02; ver `porte-administracao.md`, XA30).
 - **NC22** Conversa SMTP (`N/Mailer.php:152-399`), na ordem:
   1. nome do servidor resolvido antes de conectar (pulado para IP) → `DNS`
      "Não foi possível resolver o endereço do servidor (<host>).";
@@ -1933,10 +1936,18 @@ cabem nos 5 minutos da cadência; com um servidor lento (os 8 s por mensagem
 que o comentário do `MailQueue::process` cita), a rodada dura mais que o
 intervalo e a seguinte encontra a trava (`GET_LOCK`) e sai com 0 sem fazer
 nada, e a reserva de 10 min vale por linha (NC31) — nada sai em dobro. O
-pico de memória não cresce com a fila: é o custo de carregar o código (o
-`--listar` sozinho chega a 152 MiB, quase tudo das bibliotecas que o
+pico de memória medido aqui (corpos de ~2 KB) é o custo de carregar o código
+(o `--listar` sozinho chega a 152 MiB, quase tudo das bibliotecas que o
 registro dos módulos importa); cabe no `MemoryHigh=384M`/`MemoryMax=512M`
-da unit (§14).
+da unit (§14). **Correção (revisão da etapa 3, carga1-02):** com corpos
+grandes ele crescia, sim — a rodada lia o `body_html` do lote inteiro de uma
+vez, e 300 corpos de ~1 MB (um comunicado com foto) estouravam o heap da
+tarefa (`--max-old-space-size=256`) antes do primeiro envio; com a reserva
+vencida, a rodada seguinte pegava o mesmo lote e caía de novo. Desde então o
+corpo é lido uma linha por vez, na hora do envio, e a rodada para no teto de
+`FILA_EMAIL.bytesPorRodada` (48 MiB), soltando a reserva do resto: o pico
+passa a ser o código mais UMA mensagem (`docs/porte-administracao.md`,
+"Revisão, rodada 1"; teste `integracao/fila-envio-por-linha.test.ts`).
 
 **Limpeza — tabelas grandes** (600 000 linhas de auditoria, 550 000
 vencidas; 300 000 tentativas de login vencidas; 200 000 notificações

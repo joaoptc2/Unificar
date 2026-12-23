@@ -10,7 +10,17 @@
  *    nunca mandam a mesma mensagem duas vezes;
  *  - falha de configuração fica "retida" (pending com error_code, SEM gastar
  *    tentativa); outra falha gasta uma, e a 3ª vira failed;
- *  - toda gravação depois do envio confere o bilhete da linha.
+ *  - toda gravação depois do envio confere o bilhete da linha;
+ *  - o corpo é lido UMA LINHA POR VEZ, na hora do envio, e a rodada para num
+ *    teto de bytes (carga1-01/02 da revisão da etapa 3): ler os corpos do
+ *    lote inteiro de uma vez (MEDIUMTEXT, até 16 MB cada; um comunicado com
+ *    foto para 300 pessoas) estourava o heap da API ou da tarefa — e, com a
+ *    reserva vencida, a rodada seguinte pegava o mesmo lote e caía de novo.
+ *    O PHP lê o lote inteiro (php-cli sem memory_limit no cron);
+ *  - a mensagem de redefinição de senha enfileirada com o Node como
+ *    executor chega aqui com o token cifrado e o link é montado só agora,
+ *    se o pedido ainda vale; a enfileirada com o PHP como executor traz o
+ *    link pronto e sai como está (nucleo/linkDeRedefinicao.ts; seg1-02).
  *
  * LGPD: to_email, to_name, subject, body_html e last_error são dado pessoal
  * e nunca vão para log ou journal — só o id da linha e o código (XN6).
@@ -25,6 +35,7 @@ import { configDoEmail } from './config';
 import { emailValidoPhp } from './enderecos';
 import { enviarEmail, type LogDoEnvio } from './envio';
 import type { ConferirDestino } from './redeSegura';
+import { abrirCorpoDaRedefinicao, corpoEhGuardado, REF_REDEFINICAO } from '../linkDeRedefinicao';
 
 const F = Nucleo.FILA_EMAIL;
 const q = mailQueue;
@@ -122,6 +133,8 @@ export interface OpcoesProcessamento {
    * pega mensagem nova; as que sobraram ficam para a próxima rodada.
    */
   tetoMs?: number;
+  /** Teto de bytes de corpo da rodada (padrão FILA_EMAIL.bytesPorRodada; os testes passam menos). */
+  tetoBytes?: number;
 }
 
 /**
@@ -151,8 +164,17 @@ export async function processarFila(
   );
   if (reservadas < 1) return r;
 
+  // Só os metadados do lote: o corpo (até 16 MB) vem uma linha por vez.
   const linhas = await db
-    .select({ id: q.id, para: q.toEmail, assunto: q.subject, html: q.bodyHtml, tentativas: q.attempts })
+    .select({
+      id: q.id,
+      para: q.toEmail,
+      assunto: q.subject,
+      tentativas: q.attempts,
+      refTipo: q.refType,
+      refId: q.refId,
+      bytes: sql<number>`LENGTH(${q.bodyHtml})`.mapWith(Number),
+    })
     .from(q)
     .where(eq(q.reservedBy, bilhete))
     .orderBy(q.id);
@@ -163,12 +185,21 @@ export async function processarFila(
   const contextoCasca = await contextoDaCasca(db, config);
 
   const fimDoTeto = opcoes.tetoMs !== undefined ? performance.now() + opcoes.tetoMs : Infinity;
+  const tetoBytes = opcoes.tetoBytes ?? F.bytesPorRodada;
+  let bytesDaRodada = 0;
+  const soltarSobras = () =>
+    db.execute(sql`
+      UPDATE mail_queue SET reserved_by = NULL, reserved_at = NULL
+       WHERE reserved_by = ${bilhete} AND status = 'pending'`);
   for (const linha of linhas) {
     if (performance.now() > fimDoTeto) {
       // XA20: o teto passou; solta a reserva das que não foram enviadas.
-      await db.execute(sql`
-        UPDATE mail_queue SET reserved_by = NULL, reserved_at = NULL
-         WHERE reserved_by = ${bilhete} AND status = 'pending'`);
+      await soltarSobras();
+      break;
+    }
+    if (bytesDaRodada > 0 && bytesDaRodada + Number(linha.bytes ?? 0) > tetoBytes) {
+      // carga1-01/02: o teto de bytes da rodada; o resto fica para a próxima.
+      await soltarSobras();
       break;
     }
     // Reivindica a linha na hora de enviar: renova reserved_at (a janela de
@@ -181,16 +212,42 @@ export async function processarFila(
          WHERE id = ${linha.id} AND reserved_by = ${bilhete} AND status = 'pending'`),
     );
     if (minha < 1) continue;
+    const tentativas = Number(linha.tentativas);
+    const daLinha = and(eq(q.id, linha.id), eq(q.reservedBy, bilheteLinha));
+    bytesDaRodada += Math.max(1, Number(linha.bytes ?? 0));
 
-    const envio = await enviarEmail(db, config, linha.para, linha.assunto, linha.html, {
+    // O corpo desta linha, e só dela.
+    const [comCorpo] = await db.select({ html: q.bodyHtml }).from(q).where(daLinha);
+    if (!comCorpo) continue;
+    let html = comCorpo.html;
+    if (linha.refTipo === REF_REDEFINICAO) {
+      const aberto = await corpoDaRedefinicao(db, config, linha.refId, html);
+      if (aberto === null) {
+        // seg1-02: pedido vencido, usado ou token ilegível — não sai.
+        await db
+          .update(q)
+          .set({
+            status: 'failed',
+            attempts: tentativas + 1,
+            lastError: Nucleo.MENSAGENS_NUCLEO.redefinicaoVencida,
+            errorCode: 'REDEFINICAO_VENCIDA',
+            reservedBy: null,
+            reservedAt: null,
+          })
+          .where(daLinha);
+        r.falhas++;
+        continue;
+      }
+      html = aberto;
+    }
+
+    const envio = await enviarEmail(db, config, linha.para, linha.assunto, html, {
       efetiva,
       contextoCasca,
       ...(opcoes.log ? { log: opcoes.log } : {}),
       ...(opcoes.ca ? { ca: opcoes.ca } : {}),
       ...(opcoes.conferirDestino ? { conferirDestino: opcoes.conferirDestino } : {}),
     });
-    const tentativas = Number(linha.tentativas);
-    const daLinha = and(eq(q.id, linha.id), eq(q.reservedBy, bilheteLinha));
 
     if (envio.ok) {
       await db
@@ -238,6 +295,30 @@ export async function processarFila(
     else r.reagendados++;
   }
   return r;
+}
+
+/**
+ * O corpo de uma mensagem de redefinição pronto para enviar (seg1-02). Corpo
+ * guardado sem o token em claro (enfileirado com o Node como executor): o
+ * pedido (ref_id) ainda vale — nem usado, nem vencido, nem invalidado por uma
+ * troca de senha — e o token cifrado abre com a APP_KEY; senão, null. Corpo
+ * com o link pronto (enfileirado com o PHP como executor, ou antes desta
+ * correção): sai como está, como o cron do PHP o mandaria.
+ */
+async function corpoDaRedefinicao(
+  db: Db,
+  config: Config,
+  refId: number | null,
+  guardado: string,
+): Promise<string | null> {
+  if (!corpoEhGuardado(guardado)) return guardado;
+  if (refId === null) return null;
+  const vivo = (await db.execute(sql`
+    SELECT 1 AS ok FROM password_resets WHERE id = ${refId} AND used_at IS NULL AND expires_at > NOW()`)) as unknown as [
+    { ok: number }[],
+  ];
+  if (!vivo[0][0]) return null;
+  return abrirCorpoDaRedefinicao(guardado, config.APP_KEY, config.APP_URL);
 }
 
 /**

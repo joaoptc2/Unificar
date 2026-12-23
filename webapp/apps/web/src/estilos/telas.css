@@ -65,6 +65,10 @@ body.portal-body.sem-topo {
   .table-responsive:has(> .tabela-empilhada) {
     overflow-x: visible;
   }
+  /* Célula sem conteúdo (a conta sem grupo): nem o rótulo aparece. */
+  .tabela-empilhada td.vazia-no-celular {
+    display: none;
+  }
 }
 
 /* ---------- Cadastro de layouts ---------- */

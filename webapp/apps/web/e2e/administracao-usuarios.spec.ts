@@ -299,9 +299,11 @@ test('celular e teclado: lista, formulário e ficha sem rolagem de lado; a ficha
     await expect(page.locator('h1')).toBeVisible();
     await semRolagemHorizontal(page);
   }
-  // A lista empilhada traz o rótulo de cada célula (data-rotulo) no celular.
+  // A lista empilhada traz o rótulo de cada célula (data-rotulo) no celular;
+  // a célula de grupos vazia fica escondida (revisão 1, web1-05), e os acessos
+  // aparecem numa célula só.
   await page.goto('/app/admin/usuarios');
-  await expect(page.locator('[data-teste="lista-usuarios"] td[data-rotulo]').first()).toBeVisible();
+  await expect(page.locator('[data-teste="lista-usuarios"] td[data-rotulo="Acessos"]').first()).toBeVisible();
   // A ficha: o primeiro preset recebe o foco pelo teclado e o espaço o aciona.
   await page.goto(`/app/admin/usuarios/${id}/permissoes`);
   const leitor = page.getByRole('region', { name: 'Intranet' }).getByRole('button', { name: 'Leitor' });

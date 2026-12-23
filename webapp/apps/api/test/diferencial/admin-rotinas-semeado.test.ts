@@ -41,6 +41,7 @@ import { agoraSaoPaulo } from '../../src/nucleo/datas';
 import { montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { API, comSessao, entrar } from '../apoio/http';
 import {
+  APP_KEY_TESTE,
   BANCO_TESTE,
   apagarBanco,
   bancoDaCopia,
@@ -227,7 +228,11 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
       env: { ...process.env, UNIFICAR_DB_NAME: BANCO_TESTE },
     });
     const semeado = abrir(SEMEADO);
-    await configurarCopia(semeado, 'node');
+    // Os pedidos entram com o PHP como executor da fila (a convivência, plano
+    // §8.5): a mensagem de redefinição vai com o link pronto, que o cron do
+    // PHP sabe mandar (seg1-02 da revisão da etapa 3). As cópias vêm depois,
+    // com o executor Node.
+    await configurarCopia(semeado, 'php');
     const emails = await linhasDe<{ username: string; email: string; active: number }>(
       semeado,
       `SELECT username, email, active FROM users
@@ -298,6 +303,10 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
       'mail_test',
     ]);
 
+    // Nada guardado: o cron do PHP e as tarefas do Node mandam o mesmo corpo.
+    for (const l of filaAntes.filter((x) => x.ref_type === 'password_reset'))
+      expect(l.body_html).toMatch(/token=[0-9a-f]{64}/);
+    await definirSettings(semeado.db, { 'cron.executor': 'node' });
     copiarBanco(COPIA_PHP, SEMEADO);
     copiarBanco(COPIA_NODE, SEMEADO);
     copiarBanco(COPIA_TROCA, SEMEADO);
@@ -375,7 +384,9 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
     expect(capturar()).toEqual([]);
 
     // Um pedido novo depois da troca: o Node entrega uma vez; o cron do PHP esquecido não reenvia.
-    const ambTroca = await montarAmbiente({ extra: { DB_NAME: COPIA_TROCA } });
+    // Com o Node como executor, a fila guarda o corpo sem o token em claro
+    // (seg1-02); a API e as tarefas leem a mesma APP_KEY, como na produção.
+    const ambTroca = await montarAmbiente({ extra: { DB_NAME: COPIA_TROCA, APP_KEY: APP_KEY_TESTE } });
     ambientes.push(ambTroca);
     const novo = await ambTroca.app.inject({
       method: 'POST',
@@ -385,7 +396,9 @@ describe('rotinas do núcleo sobre o que a Conta e a Administração gravam (ban
     expect(novo.statusCode).toBe(200);
     await ambTroca.encerrar();
     ambientes.pop();
-    expect((await fila(bTroca)).filter((l) => l.status === 'pending')).toHaveLength(1);
+    const pendentes = (await fila(bTroca)).filter((l) => l.status === 'pending');
+    expect(pendentes).toHaveLength(1);
+    expect(pendentes[0]!.body_html).not.toMatch(/[0-9a-f]{64}/);
     const r3 = await rodarComandoDasTarefas(['fila-email'], COPIA_TROCA);
     await new Promise((ok) => setTimeout(ok, 100));
     expect(r3.saida).toContain('fila-email: 1 enviado(s)');

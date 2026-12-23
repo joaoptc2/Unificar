@@ -28,13 +28,18 @@ export function Perfil() {
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
   const [enviando, setEnviando] = useState(false);
+  // web1-03: os campos vêm do servidor na carga e depois de salvar — não a
+  // cada recarga ao voltar à aba ("Meus acessos" continua atualizando): com
+  // o perfil mudado em outra aba, a volta apagava o que tinha sido digitado.
+  const [sincronizar, setSincronizar] = useState(true);
   const dados = perfil.data;
   useEffect(() => {
-    if (dados) {
+    if (dados && sincronizar) {
       setNome(dados.nome);
       setTelefone(dados.telefone);
+      setSincronizar(false);
     }
-  }, [dados]);
+  }, [dados, sincronizar]);
 
   if (perfil.isPending) return <Carregando />;
   if (perfil.isError) return <FalhaAoCarregar erro={perfil.error} />;
@@ -56,6 +61,8 @@ export function Perfil() {
         cliente.invalidateQueries({ queryKey: CHAVE_PERFIL }),
         cliente.invalidateQueries({ queryKey: ['me'] }),
       ]);
+      // o que ficou gravado (aparado) volta aos campos
+      setSincronizar(true);
     } catch (falha) {
       avisar('erro', falha instanceof ErroDaApi ? falha.message : 'Não foi possível salvar o perfil.');
     } finally {

@@ -14,14 +14,22 @@
  * GET_LOCK('unificar:migracoes', 0): ocupada, sai com 0 e o aviso (PDA18).
  * Audita migrations.apply como o PHP, com usuário nulo e IP vazio.
  *
+ * Depois de --aplicar e --marcar-todas, com REDIS_URL e REDIS_PREFIX (o
+ * webapp_comando_operador os passa, do webapp.env), apaga o número de
+ * pendentes guardado para o aviso do topo (admin/migracoes.ts,
+ * esquecerPendencia; carga1-04): sem isso, o aviso continuava por até 5
+ * minutos com a tela de Atualizações já dizendo "nada pendente". Sem Redis ou
+ * com ele fora do ar, só um aviso — o aviso do topo some sozinho em 5 min.
+ *
  * Códigos de saída: 0 ok (ou nada a fazer), 1 alguma falhou, 2 uso inválido,
  * 3 recusada (sem a conta de DDL ou sem a pasta).
  */
+import { Redis } from 'ioredis';
 import { createConnection, type Connection } from 'mysql2/promise';
 import { z } from 'zod';
 import { Administracao } from '@unificar/shared';
 import { jsonComoPhp } from './nucleo/auditoria';
-import { arquivosDeMigracao, dividirSql, lerArquivoDeMigracao } from './admin/migracoes';
+import { arquivosDeMigracao, dividirSql, esquecerPendencia, lerArquivoDeMigracao } from './admin/migracoes';
 
 const A = Administracao;
 const USO = 'uso: node dist/migracoes.js --status | --aplicar | --marcar-todas';
@@ -35,7 +43,31 @@ const Ambiente = z.object({
   MIGRACOES_DIR: z.string().default(''),
   MIGRACOES_DB_USER: z.string().default(''),
   MIGRACOES_DB_PASSWORD: z.string().default(''),
+  REDIS_URL: z.string().default(''),
+  REDIS_PREFIX: z.string().default(''),
 });
+
+/** Apaga o número de pendentes do aviso do topo (carga1-04); nunca derruba o comando. */
+async function esquecerAvisoDoTopo(a: z.infer<typeof Ambiente>, saida: (l: string) => void): Promise<void> {
+  if (a.REDIS_URL === '' || a.REDIS_PREFIX === '') return;
+  const redis = new Redis(a.REDIS_URL, {
+    keyPrefix: a.REDIS_PREFIX,
+    lazyConnect: true,
+    connectTimeout: 2000,
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false,
+    retryStrategy: () => null,
+  });
+  redis.on('error', () => undefined);
+  try {
+    await redis.connect();
+    await esquecerPendencia(redis);
+  } catch {
+    saida('aviso: não consegui limpar o aviso de pendências no Redis (ele some sozinho em até 5 minutos).');
+  } finally {
+    redis.disconnect();
+  }
+}
 
 interface Resultado {
   arquivo: string;
@@ -158,6 +190,7 @@ export async function principal(
           );
         }
         saida('Todas as migrações foram marcadas como aplicadas.');
+        await esquecerAvisoDoTopo(a, saida);
         return SAIDA_MIGRACOES.ok;
       }
       const feitas = await aplicadas(c);
@@ -167,6 +200,7 @@ export async function principal(
       const pendentes = arquivos.filter((f) => !feitas.has(f));
       if (pendentes.length === 0) {
         saida('Nada pendente.');
+        await esquecerAvisoDoTopo(a, saida);
         return SAIDA_MIGRACOES.ok;
       }
       const resultados: Resultado[] = [];
@@ -188,6 +222,7 @@ export async function principal(
          VALUES (NULL, 'admin', 'migrations.apply', 'schema_migrations', NULL, ?, '')`,
         [jsonComoPhp({ files: resultados.map((r) => r.arquivo), failed: falhas })],
       );
+      await esquecerAvisoDoTopo(a, saida);
       return falhas > 0 ? SAIDA_MIGRACOES.falha : SAIDA_MIGRACOES.ok;
     } finally {
       await c.query("SELECT RELEASE_LOCK('unificar:migracoes')");

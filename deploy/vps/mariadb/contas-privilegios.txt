@@ -25,6 +25,10 @@
 # UPDATE. Gravação só das colunas de conta que os subcomandos trocam
 # (password_changed_at é a época que derruba as sessões, como na tela).
 users        SELECT(id,is_admin,active,two_factor_enabled,email,username,name),UPDATE(name,username,email,phone,password_hash,force_password_change,password_changed_at,active,two_factor_secret,two_factor_enabled,is_admin)
+# A troca da senha, do e-mail ou da ativação derruba os links de
+# redefinição pendentes da conta (seg1-01 da revisão da etapa 3): só marca
+# used_at; nunca lê o token_hash.
+password_resets SELECT(user_id,used_at),UPDATE(used_at)
 # Cada ação audita (user_id nulo, IP vazio, "origem":"linha_de_comando").
 audit_log    INSERT(user_id,module,action,entity,entity_id,details,ip_address)
 # O nome do emissor na URI do 2FA (2fa-ligar): a marca (brand.%, org_name) e

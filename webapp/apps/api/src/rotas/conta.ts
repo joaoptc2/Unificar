@@ -25,7 +25,7 @@ import { paineisDaPessoa } from '../admin/paineis';
 import { pendentesComCache } from '../admin/migracoes';
 import { autenticado } from '../contextos/autenticado';
 import { epocaDaSenha, MENSAGENS_LOGIN } from '../nucleo/autenticacao';
-import { atualizarConta, gravadorDaApi } from '../nucleo/contas';
+import { atualizarConta, gravadorDaApi, invalidarPedidosDeRedefinicao } from '../nucleo/contas';
 import {
   ativarDoisFatores,
   configurarDoisFatores,
@@ -185,6 +185,8 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
         campos: { password_hash: novoHash, force_password_change: 0 },
         marcarEpoca: true,
       });
+      // seg1-01: um link de redefinição pedido antes não vale mais.
+      await invalidarPedidosDeRedefinicao(db, u.id);
 
       // Esta sessão continua válida (Auth::refreshOwnPwdEpoch); as OUTRAS
       // sessões da pessoa caem já, sem esperar a próxima requisição delas.

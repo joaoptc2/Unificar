@@ -49,18 +49,28 @@ export const GravacaoGeral = z.object({
 });
 export type GravacaoGeral = z.input<typeof GravacaoGeral>;
 
+/**
+ * Teto da unidade padrão (fid1-02 da revisão da etapa 3): o maior id da
+ * coluna doc_hospitals.id (INT UNSIGNED). O PHP grava (string) max(1, (int)),
+ * que satura em PHP_INT_MAX; o Node, acima de 2^53, perdia a precisão e, a
+ * partir de 1e21, gravava "1e+30" (lido de volta como 1). Um número maior que
+ * qualquer id possível vira o teto, exato nos dois lados.
+ */
+export const UNIDADE_PADRAO_MAX = 4_294_967_295;
+
 function inteiro(v: string | number): number {
   return typeof v === 'number' ? Math.trunc(v) : inteiroPhp(v);
 }
 
 /**
  * As chaves de settings que o "Salvar" grava (C/admin.php:1163-1167), sem as
- * de HTTPS e HSTS (XA15): nome aparado; unidade ≥ 1; sino 2..120 e 10..600.
+ * de HTTPS e HSTS (XA15): nome aparado; unidade 1..UNIDADE_PADRAO_MAX; sino
+ * 2..120 e 10..600.
  */
 export function normalizarGeral(e: z.output<typeof GravacaoGeral>): Record<string, string> {
   return {
     org_name: trimPhp(e.nomeOrganizacao),
-    default_hospital_id: String(Math.max(1, inteiro(e.unidadePadrao))),
+    default_hospital_id: String(Math.min(UNIDADE_PADRAO_MAX, Math.max(1, inteiro(e.unidadePadrao)))),
     'notifications.poll_active': String(Math.max(2, Math.min(120, inteiro(e.sinoAtivo)))),
     'notifications.poll_idle': String(Math.max(10, Math.min(600, inteiro(e.sinoOculto)))),
   };

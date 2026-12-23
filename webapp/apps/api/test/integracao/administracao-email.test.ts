@@ -373,10 +373,59 @@ describe('layout e prévia (AD90–AD92; XA23)', () => {
       expect(salvo.headers['content-security-policy']).toBe(csp);
       expect(salvo.body).toContain('#114477');
     }
+    // seg1-04: valores no endereço só do próprio app (o quadro manda same-origin);
+    // um link de outro site recebe 403; sem valores, a prévia do que está salvo.
+    const valores = encodeURIComponent(
+      JSON.stringify({ footer_extra: '<a href="https://atacante.example/entrar">Sua sessao expirou</a>' }),
+    );
+    const deFora = (url: string, site: string) =>
+      amb.app.inject({
+        method: 'GET',
+        url: `${API}${url}`,
+        ...comSessao(admin, {
+          'sec-fetch-site': site,
+          'sec-fetch-mode': 'navigate',
+          'sec-fetch-dest': 'document',
+          referer: 'https://atacante.example/',
+        }),
+      });
+    for (const site of ['cross-site', 'same-site', 'none']) {
+      const r = await deFora(`/admin/email/layout/previa?valores=${valores}`, site);
+      expect([r.statusCode, r.json().erro]).toEqual([403, 'origem']);
+      expect(r.body).not.toContain('atacante.example');
+    }
+    const semValores = await deFora('/admin/email/layout/previa', 'cross-site');
+    expect(semValores.statusCode).toBe(200);
+    expect(semValores.body).toContain('#114477');
+    const doQuadro = await deFora(`/admin/email/layout/previa?valores=${valores}`, 'same-origin');
+    expect(doQuadro.statusCode).toBe(200);
+    expect(doQuadro.body).toContain('atacante.example/entrar');
     // Endereço longo demais é recusado; sem sessão, nada.
     expect((await get(`/admin/email/layout/previa?valores=${'x'.repeat(16_001)}`)).statusCode).toBe(400);
     const anonimo = await amb.app.inject({ method: 'GET', url: `${API}/admin/email/layout/previa` });
     expect(anonimo.statusCode).toBe(401);
+    await post('/admin/email/layout/restaurar');
+  });
+
+  it('fid1-03: com "Aplicar este layout" desligado, a prévia mostra o corpo cru, como o envio e o PHP', async () => {
+    const ligado = await get('/admin/email/layout/previa');
+    expect(ligado.body).toContain('<table');
+    expect(ligado.body).toContain('Abrir o portal');
+    // o switch desligado no formulário (ainda não salvo)
+    const desligado = await get(
+      `/admin/email/layout/previa?valores=${encodeURIComponent(JSON.stringify({ enabled: '0' }))}`,
+    );
+    expect(desligado.statusCode).toBe(200);
+    expect(desligado.body).not.toContain('<table');
+    expect(desligado.body).not.toContain('Abrir o portal');
+    expect(desligado.body).toMatch(/^<p>Este é um exemplo de mensagem do portal/);
+    // salvo desligado: o GET sem valores e o POST também
+    expect((await put('/admin/email/layout', { valores: { enabled: '0' } })).statusCode).toBe(200);
+    expect((await get('/admin/email/layout/previa')).body).not.toContain('<table');
+    expect((await post('/admin/email/layout/previa', {})).body).not.toContain('<table');
+    // e ligado no formulário, sobre o salvo desligado, a casca volta
+    const doForm = await post('/admin/email/layout/previa', { valores: { enabled: '1' } });
+    expect(doForm.body).toContain('<table');
     await post('/admin/email/layout/restaurar');
   });
 });

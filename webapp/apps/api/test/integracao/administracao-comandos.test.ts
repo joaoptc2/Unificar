@@ -10,8 +10,8 @@
  *    lida do terminal (nunca de argumento), a auditoria com a origem, as
  *    sessões derrubadas e a saída sem nome nem e-mail.
  */
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createConnection } from 'mysql2/promise';
@@ -152,6 +152,43 @@ describe('migracoes (AD94–AD101; XA24)', () => {
     }
   }, 30000);
 
+  it('carga1-04: --aplicar e --marcar-todas apagam o número de pendentes do aviso do topo (Redis)', async () => {
+    const prefixo = `adm3:migrcmd:${process.pid}:`;
+    const chave = `${prefixo}migracoes:pendentes`;
+    const redis = amb.deps.redis;
+    // a chave crua (sem o prefixo do ambiente): o comando usa o REDIS_PREFIX do webapp.env
+    const cru = redis.duplicate({ keyPrefix: '' });
+    try {
+      await cru.set(chave, '1', 'EX', 300);
+      const r = await rodar(['--aplicar'], {
+        ...env(),
+        REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+        REDIS_PREFIX: prefixo,
+      });
+      expect([0, 1]).toContain(r.codigo);
+      expect(await cru.exists(chave)).toBe(0);
+      await cru.set(chave, '2', 'EX', 300);
+      const m = await rodar(['--marcar-todas'], {
+        ...env(),
+        REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+        REDIS_PREFIX: prefixo,
+      });
+      expect(m.codigo).toBe(0);
+      expect(await cru.exists(chave)).toBe(0);
+      // Redis fora do ar: o comando termina igual, só com o aviso
+      const fora = await rodar(['--marcar-todas'], {
+        ...env(),
+        REDIS_URL: 'redis://127.0.0.1:1',
+        REDIS_PREFIX: prefixo,
+      });
+      expect(fora.codigo).toBe(0);
+      expect(fora.saida).toContain('aviso: não consegui limpar o aviso de pendências no Redis');
+    } finally {
+      await cru.del(chave);
+      cru.disconnect();
+    }
+  }, 60000);
+
   it('--marcar-todas marca com a nota "instalação" sem mexer nas já marcadas', async () => {
     const r = await rodar(['--marcar-todas'], env());
     expect(r.codigo).toBe(0);
@@ -171,6 +208,67 @@ describe('migracoes (AD94–AD101; XA24)', () => {
       await banco.encerrar();
     }
   }, 30000);
+});
+
+describe('restauração: as migrações do banco × as da versão publicada (carga1-03)', () => {
+  const VPS = resolve(API_DIR, '../../../deploy/vps');
+  const comparar = (pasta: string) =>
+    spawnSync(
+      'bash',
+      ['-c', 'source "$1"; comparar_migracoes "$2" "$3"', 'bash', join(VPS, 'lib/comum.sh'), COPIA, pasta],
+      {
+        encoding: 'utf8',
+      },
+    );
+
+  it('avisa as que faltam e as que sobram, só com contagens; pasta ausente avisa; nunca falha', async () => {
+    const banco = bancoDaCopia(COPIA);
+    let aplicadas: string[];
+    try {
+      aplicadas = linhas<{ filename: string }>(
+        await banco.db.execute(sql`SELECT filename FROM schema_migrations ORDER BY filename`),
+      ).map((l) => l.filename);
+    } finally {
+      await banco.encerrar();
+    }
+    expect(aplicadas.length).toBeGreaterThan(2);
+    const dir = mkdtempSync(join(tmpdir(), 'adm3-restmigr-'));
+    try {
+      // a versão publicada tem tudo o que o banco tem: ok, com o total
+      for (const f of aplicadas) writeFileSync(join(dir, f), '-- x\n');
+      writeFileSync(join(dir, '.oculta.sql'), '-- x\n');
+      const igual = comparar(dir);
+      expect(igual.status).toBe(0);
+      expect(igual.stdout).toContain(`o banco restaurado tem as ${aplicadas.length} da versão publicada`);
+      // uma migração nova publicada (falta no snapshot) e uma do snapshot que esta versão não tem
+      writeFileSync(join(dir, '999_nova_da_versao.sql'), '-- x\n');
+      rmSync(join(dir, aplicadas[0]!));
+      const dif = comparar(dir);
+      expect(dif.status).toBe(0);
+      expect(dif.stderr).toContain(
+        "faltam 1 migração(ões) da versão publicada neste banco: rode 'sudo unificar-migrar --aplicar'",
+      );
+      expect(dif.stderr).toContain('o banco restaurado traz 1 migração(ões) que não existem nesta versão');
+      // só contagens: nenhum nome de arquivo na saída
+      expect(dif.stdout + dif.stderr).not.toContain('999_nova_da_versao');
+      const sem = comparar(join(dir, 'nao-existe'));
+      expect(sem.status).toBe(0);
+      expect(sem.stderr).toContain('a pasta das migrações da versão publicada não foi achada');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('o unificar-restaurar compara depois da higiene e apaga o aviso de pendências do Redis (carga1-04)', () => {
+    const script = readFileSync(join(VPS, 'restaurar.sh'), 'utf8');
+    const higiene = script.indexOf('SOURCE $HIGIENE;');
+    const chamada = script.indexOf('comparar_migracoes "$DB_NOME"');
+    const religar = script.indexOf('# ---- 9. fim');
+    expect(higiene).toBeGreaterThan(0);
+    expect(chamada).toBeGreaterThan(higiene);
+    expect(chamada).toBeLessThan(religar);
+    expect(script).toMatch(/^REDIS_RESTAURACAO=\(.*'migracoes:pendentes'\)$/m);
+  });
 });
 
 describe('contas (AD114; DA2)', () => {
@@ -307,11 +405,57 @@ describe('contas (AD114; DA2)', () => {
         'Vice Ficticio',
         'Nova@Admin123',
         '(00) 0000-0000',
+        // seg1-05: nem codificado na URI otpauth (rawurlencode/encodeURIComponent)
+        encodeURIComponent(`${P}chefe@example.com`),
+        `${P}chefe`,
       ]) {
         expect(tudo).not.toContain(proibido);
       }
+      expect(tudo).toMatch(/uri: otpauth:\/\/totp\/Portal%20Corporativo%3Aconta-\d+\?secret=/);
     } finally {
       await religar();
     }
+  }, 60000);
+
+  it('seg1-01: senha, dados --email, ativar e desativar derrubam os links de redefinição pendentes', async () => {
+    const { db } = amb.deps.banco;
+    const id = await criarUsuario(db, {
+      username: `${P}linkcmd`,
+      senha: SENHA,
+      email: `${P}linkcmd@example.com`,
+    });
+    // um segundo administrador ativo, para o desativar não esbarrar no "último"
+    await criarUsuario(db, {
+      username: `${P}linkcmd2`,
+      senha: SENHA,
+      admin: true,
+      email: `${P}linkcmd2@example.com`,
+    });
+    const pendentes = async () => {
+      const [{ n } = { n: -1 }] = linhas<{ n: number }>(
+        await db.execute(
+          sql`SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ${id} AND used_at IS NULL`,
+        ),
+      );
+      return Number(n);
+    };
+    const novoLink = () =>
+      db.execute(sql`INSERT INTO password_resets (user_id, token_hash, expires_at)
+        VALUES (${id}, REPEAT('a', 64), DATE_ADD(NOW(), INTERVAL 30 MINUTE))`);
+    await novoLink();
+    expect(await rodarSub(['dados', `${P}linkcmd`, '--nome=Link Ficticio'])).toBe(0);
+    expect(await pendentes()).toBe(1); // só o nome: o link continua
+    expect(await rodarSub(['dados', `${P}linkcmd`, `--email=${P}linkcmd.novo@example.com`])).toBe(0);
+    expect(await pendentes()).toBe(0);
+    await novoLink();
+    expect(await rodarSub(['senha', `${P}linkcmd`], ['Outra@Senha123', 'Outra@Senha123'])).toBe(0);
+    expect(await pendentes()).toBe(0);
+    await novoLink();
+    expect(await rodarSub(['desativar', `${P}linkcmd`])).toBe(0);
+    expect(await pendentes()).toBe(0);
+    await novoLink();
+    expect(await rodarSub(['ativar', `${P}linkcmd`])).toBe(0);
+    expect(await pendentes()).toBe(0);
+    await db.execute(sql`DELETE FROM password_resets WHERE user_id = ${id}`);
   }, 60000);
 });

@@ -17,7 +17,7 @@ import { api, ErroDaApi } from '../../api';
 import { avisar, VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { CHAVES_ADMIN } from './comum';
+import { CHAVES_ADMIN, OPCOES_DE_FORMULARIO } from './comum';
 
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
 
@@ -34,11 +34,26 @@ function Paginacao({
 }) {
   const paginas = Math.max(1, Math.ceil(total / porPagina));
   if (paginas <= 1) return null;
+  // web1-05: aria-disabled (e o clique ignorado) em vez de disabled — com
+  // disabled, o botão que tinha o foco (Enter em "Próxima" até a última
+  // página) o perdia e ele caía no body. A troca é anunciada na região viva.
+  const primeira = pagina <= 1;
+  const ultima = pagina >= paginas;
   return (
     <nav aria-label="Páginas da lista de usuários" className="mt-3">
+      <p className="visually-hidden" aria-live="polite" aria-atomic="true" data-teste="anuncio-pagina">
+        Página {pagina} de {paginas}
+      </p>
       <ul className="pagination pagination-sm flex-wrap mb-0">
-        <li className={`page-item${pagina <= 1 ? ' disabled' : ''}`}>
-          <button type="button" className="page-link" disabled={pagina <= 1} onClick={() => ir(pagina - 1)}>
+        <li className={`page-item${primeira ? ' disabled' : ''}`}>
+          <button
+            type="button"
+            className="page-link"
+            aria-disabled={primeira}
+            onClick={() => {
+              if (!primeira) ir(pagina - 1);
+            }}
+          >
             Anterior
           </button>
         </li>
@@ -51,8 +66,10 @@ function Paginacao({
           <button
             type="button"
             className="page-link"
-            disabled={pagina >= paginas}
-            onClick={() => ir(pagina + 1)}
+            aria-disabled={ultima}
+            onClick={() => {
+              if (!ultima) ir(pagina + 1);
+            }}
           >
             Próxima
           </button>
@@ -78,6 +95,18 @@ export function ListaUsuarios() {
       ),
     placeholderData: (anterior) => anterior,
   });
+  // web1-05: ?pagina= além do total (uma lista que encolheu, um endereço
+  // velho) cai na última página, em vez de "Nenhum usuário encontrado" com o
+  // total ao lado.
+  const ultimaPagina = lista.data ? Math.max(1, Math.ceil(lista.data.total / lista.data.porPagina)) : 1;
+  useEffect(() => {
+    if (lista.data && !lista.isPlaceholderData && pagina > ultimaPagina) {
+      const novo: Record<string, string> = {};
+      if (busca) novo.busca = busca;
+      if (ultimaPagina > 1) novo.pagina = String(ultimaPagina);
+      setParams(novo, { replace: true });
+    }
+  }, [lista.data, lista.isPlaceholderData, pagina, ultimaPagina, busca, setParams]);
 
   function buscar(e: FormEvent) {
     e.preventDefault();
@@ -142,7 +171,7 @@ function TabelaUsuarios({
   dados: Administracao.PaginaUsuarios;
   irPara: (p: number) => void;
 }) {
-  const colunas = 2 + dados.modulos.length + 2;
+  const colunas = 3 + dados.modulos.length + 2;
   return (
     <>
       <div className="card">
@@ -152,8 +181,16 @@ function TabelaUsuarios({
               <tr>
                 <th scope="col">Usuário</th>
                 <th scope="col">Grupos</th>
+                <th scope="col" className="d-md-none">
+                  Acessos
+                </th>
                 {dados.modulos.map((m) => (
-                  <th scope="col" className="text-center small" title={m.nome} key={m.slug}>
+                  <th
+                    scope="col"
+                    className="text-center small d-none d-md-table-cell"
+                    title={m.nome}
+                    key={m.slug}
+                  >
                     <i className={`bi ${m.icone}`} aria-hidden="true" />
                     <span className="visually-hidden">{m.nome}</span>
                   </th>
@@ -190,17 +227,32 @@ function TabelaUsuarios({
                       {u.email} · {u.usuario}
                     </div>
                   </td>
-                  <td data-rotulo="Grupos">
+                  <td data-rotulo="Grupos" className={u.grupos.length === 0 ? 'vazia-no-celular' : undefined}>
                     {u.grupos.map((g) => (
                       <span className="badge text-bg-light border me-1" key={g}>
                         {g}
                       </span>
                     ))}
                   </td>
+                  {/* web1-04: no celular, uma linha de selos só com os módulos em
+                      que a conta tem permissão (no lugar de uma linha por módulo) */}
+                  <td className="d-md-none" data-rotulo="Acessos" data-teste="acessos-celular">
+                    {dados.modulos.some((m) => (u.permissoesPorModulo[m.slug] ?? 0) > 0) ? (
+                      dados.modulos
+                        .filter((m) => (u.permissoesPorModulo[m.slug] ?? 0) > 0)
+                        .map((m) => (
+                          <span className="badge text-bg-light border me-1 mb-1" key={m.slug}>
+                            {m.nome} {u.permissoesPorModulo[m.slug]}
+                          </span>
+                        ))
+                    ) : (
+                      <span className="text-muted small">nenhum</span>
+                    )}
+                  </td>
                   {dados.modulos.map((m) => {
                     const n = u.permissoesPorModulo[m.slug] ?? 0;
                     return (
-                      <td className="text-center" data-rotulo={m.nome} key={m.slug}>
+                      <td className="text-center d-none d-md-table-cell" data-rotulo={m.nome} key={m.slug}>
                         {n > 0 ? (
                           <span className="badge text-bg-success" title={`${n} permissões`}>
                             {n}
@@ -259,8 +311,11 @@ export function FormularioUsuario() {
   const formulario = useQuery({
     queryKey: [...CHAVES_ADMIN.usuarios, 'formulario', id ?? 'novo'],
     queryFn: () => api.get(`/admin/usuarios/${id ?? 'novo'}`, Administracao.FormularioUsuario),
-    // O que a pessoa digita não pode ser trocado por uma nova busca ao voltar à aba.
-    refetchOnWindowFocus: false,
+    // O que a pessoa digita não é trocado por uma busca ao voltar à aba, e a
+    // conta reaberta vem sempre do banco (web1-01/02): com a cópia do cache, um
+    // grupo incluído pela tela de Grupos (ou a conta desativada em outra aba)
+    // voltava ao estado antigo ao salvar só o nome.
+    ...OPCOES_DE_FORMULARIO,
   });
   if (formulario.isPending) return <Carregando />;
   if (formulario.isError) {
@@ -269,7 +324,7 @@ export function FormularioUsuario() {
     }
     return <FalhaAoCarregar erro={formulario.error} />;
   }
-  return <CamposDoUsuario key={id ?? 'novo'} dados={formulario.data} />;
+  return <CamposDoUsuario key={`${id ?? 'novo'}:${formulario.dataUpdatedAt}`} dados={formulario.data} />;
 }
 
 function CamposDoUsuario({ dados }: { dados: Administracao.FormularioUsuario }) {

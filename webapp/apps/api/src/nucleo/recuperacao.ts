@@ -9,7 +9,11 @@
  * password_resets, validade de 30 minutos no relógio do banco. O e-mail vai
  * pela fila do núcleo (enfileirar), com o link no formato antigo montado do
  * APP_URL (XA2: o PHP de retorno o atende e o tradutor leva ao
- * /redefinir-senha#token=…; nunca o Host do pedido).
+ * /redefinir-senha#token=…; nunca o Host do pedido). Com o Node como executor
+ * da fila (settings cron.executor = node), na fila fica só o token cifrado
+ * com a APP_KEY e o link é montado na hora do envio (seg1-02); enquanto o
+ * executor é o PHP, o corpo vai com o link pronto, que o cron do PHP sabe
+ * mandar (nucleo/linkDeRedefinicao.ts).
  *
  * Limites (XA1): por IP, 10 pedidos em 15 minutos → 429 (visível); por
  * conta, 3 e-mails por hora (silencioso: a resposta não muda). Conta de
@@ -18,7 +22,10 @@
  *
  * Redefinição (`POST /auth/redefinir-senha`): mesmas mensagens do PHP; a
  * conta precisa estar ativa e todos os pedidos pendentes da pessoa são
- * invalidados; audita `password.reset`; as sessões caem na hora (XA4).
+ * invalidados; audita `password.reset`; as sessões caem na hora (XA4). O
+ * pedido é reservado de forma atômica (UPDATE ... WHERE used_at IS NULL, uma
+ * linha só): pedidos simultâneos com o mesmo token dão um sucesso e os outros
+ * "Link inválido" (seg1-03; o PHP aceitava todos).
  *
  * LGPD: nada de e-mail, token ou senha em log — só o id da conta e números.
  */
@@ -27,11 +34,13 @@ import { sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@unificar/db';
-import { Administracao, problemaNaNovaSenha, trimPhp } from '@unificar/shared';
+import { Administracao, Nucleo, problemaNaNovaSenha, trimPhp } from '@unificar/shared';
 import type { Config } from '../config';
 import { registrarAuditoria } from './auditoria';
-import { atualizarConta, type GravadorDeContas } from './contas';
+import { atualizarConta, invalidarPedidosDeRedefinicao, type GravadorDeContas } from './contas';
 import { enfileirar } from './email/fila';
+import { corpoDaRedefinicaoParaAFila, REF_REDEFINICAO } from './linkDeRedefinicao';
+import { lerConfiguracao } from './settings';
 import { gerarHashSenha } from './senhas';
 import type { ArmazemSessoes } from './sessao';
 
@@ -106,13 +115,16 @@ export async function processarPedido(d: DependenciasRecuperacao, emailCru: stri
     VALUES (${u.id}, ${sha256Hex(token)}, DATE_ADD(NOW(), INTERVAL ${A.VALIDADE_REDEFINICAO_MIN} MINUTE))`)) as unknown as [
     { insertId: number },
   ];
-  const link = A.linkRedefinicao(d.config.APP_URL, token);
+  // seg1-02: com o Node como executor da fila, só o token cifrado; o link é
+  // montado no envio. Com o PHP como executor, o link pronto (o cron do PHP
+  // manda o corpo como está).
+  const executor = await lerConfiguracao(d.db, Nucleo.CHAVE_EXECUTOR);
   const fila = await enfileirar(d.db, {
     para: u.email,
     assunto: M.assuntoRecuperacao,
-    html: A.corpoEmailRecuperacao(link),
+    html: corpoDaRedefinicaoParaAFila(token, d.config, executor),
     modulo: null,
-    refTipo: 'password_reset',
+    refTipo: REF_REDEFINICAO,
     refId: res.insertId,
   });
   if (fila === 0) {
@@ -157,18 +169,26 @@ export async function redefinirSenha(
     return { ok: false, status: 403, erro: 'administrador', mensagem: M.contaDeAdministrador };
   }
   const userId = Number(pedido.user_id);
+  // O bcrypt (~250 ms) antes da reserva: a janela entre conferir e gravar
+  // fica na transação, com a reserva atômica do pedido (seg1-03).
   const hash = await gerarHashSenha(entrada.nova);
-  await d.db.transaction(async (tx) => {
+  const reservado = await d.db.transaction(async (tx) => {
     const t = tx as unknown as Db;
+    const r = await t.execute(sql`
+      UPDATE password_resets SET used_at = NOW()
+       WHERE id = ${pedido.id} AND used_at IS NULL AND expires_at > NOW()`);
+    const cabecalho = (Array.isArray(r) ? r[0] : r) as { affectedRows?: number };
+    // Outro pedido com o mesmo token chegou antes: nada muda.
+    if ((cabecalho?.affectedRows ?? 0) !== 1) return false;
     await atualizarConta(t, d.gravador, userId, {
       campos: { password_hash: hash, force_password_change: 0 },
       marcarEpoca: true,
     });
-    // XA4: este pedido e todos os outros pendentes da pessoa deixam de valer.
-    await t.execute(
-      sql`UPDATE password_resets SET used_at = NOW() WHERE user_id = ${userId} AND used_at IS NULL`,
-    );
+    // XA4: os outros pedidos pendentes da pessoa também deixam de valer.
+    await invalidarPedidosDeRedefinicao(t, userId);
+    return true;
   });
+  if (!reservado) return invalido;
   await d.sessoes.destruirTodasDoUsuario(userId);
   // Quem agiu é o dono do link (provou com o token); sem detalhes (LGPD).
   await registrarAuditoria(

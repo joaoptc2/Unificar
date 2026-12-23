@@ -103,9 +103,10 @@ notifications             SELECT(id,user_id,module,type,title,message,link,read_
 # enfileira (INSERT do Drizzle, todas as colunas), reserva por bilhete e por
 # linha, envia e marca o resultado, e a limpeza apaga as enviadas e falhadas
 # antigas. O UPDATE só alcança as colunas de estado: destinatário, assunto e
-# corpo de uma mensagem já na fila não são reescritos. to_name, ref_type e
-# ref_id nunca são lidos.
-mail_queue                SELECT(id,to_email,subject,body_html,module,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(id,to_email,to_name,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at),DELETE drizzle
+# corpo de uma mensagem já na fila não são reescritos. to_name nunca é lido;
+# ref_type e ref_id, só para a redefinição de senha: a rodada confere o pedido
+# em password_resets antes de montar o link (seg1-02 da revisão da etapa 3).
+mail_queue                SELECT(id,to_email,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),INSERT(id,to_email,to_name,subject,body_html,module,ref_type,ref_id,status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,is_test,created_at,sent_at),UPDATE(status,attempts,reserved_by,reserved_at,last_error,error_code,delivery,sent_at),DELETE drizzle
 # Testes de envio (etapa 3, aba "Teste de entrega" da tela de E-mail, só
 # do administrador): grava o pedido, acompanha os passos e mostra o
 # histórico com a conversa com o servidor; a limpeza apaga pelo created_at.

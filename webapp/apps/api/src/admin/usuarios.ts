@@ -10,7 +10,7 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import { Administracao, chavesDoModulo, trimPhp } from '@unificar/shared';
-import { atualizarConta, type GravadorDeContas } from '../nucleo/contas';
+import { atualizarConta, invalidarPedidosDeRedefinicao, type GravadorDeContas } from '../nucleo/contas';
 import { ehEmail } from '../nucleo/email/enderecos';
 import { metadadosDosModulos } from '../nucleo/modulos';
 import { Permissoes } from '../nucleo/permissoes';
@@ -266,6 +266,11 @@ export async function gravarUsuario(
         },
         marcarEpoca: hash !== null,
       });
+      // seg1-01: senha nova, e-mail novo (o canal da recuperação) ou mudança
+      // de ativação derrubam os links de redefinição pendentes da conta.
+      if (hash !== null || campos.email !== antes.email || Boolean(Number(antes.active)) !== ativo) {
+        await invalidarPedidosDeRedefinicao(t, id);
+      }
     } else {
       // Colunas nomeadas: em produção o INSERT do Node não tem is_admin (não cria administrador).
       const [res] = (await t.execute(
@@ -351,6 +356,11 @@ export async function desativarUsuario(
   if (!gravador.alcanca({ isAdmin: Boolean(conta.is_admin) })) {
     return { ok: false, status: 403, erro: 'administrador', mensagem: M.contaDeAdministrador };
   }
-  await atualizarConta(db, gravador, id, { campos: { active: 0 } });
+  await db.transaction(async (tx) => {
+    const t = tx as unknown as Db;
+    await atualizarConta(t, gravador, id, { campos: { active: 0 } });
+    // seg1-01: a conta desativada (e depois reativada) não guarda link vivo.
+    await invalidarPedidosDeRedefinicao(t, id);
+  });
   return { ok: true };
 }

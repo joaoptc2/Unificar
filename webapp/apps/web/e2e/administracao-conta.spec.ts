@@ -20,6 +20,7 @@ import { abrirBanco } from './apoio/banco';
 import { CONTAS, SENHA } from './apoio/contas';
 import { EXTERNO } from './apoio/externo';
 import { entrar, semRolagemHorizontal, vigiar } from './apoio/telas';
+import { abrirCorpoDaRedefinicao } from '../../api/src/nucleo/linkDeRedefinicao';
 
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
 const banco = abrirBanco();
@@ -48,7 +49,12 @@ async function abrirMenuDoUsuario(page: Page) {
   await page.locator('.portal-topbar .dropdown-toggle').click();
 }
 
-/** O link da última mensagem de redefinição na fila (o token de 64 hexadecimais). */
+/**
+ * O link da última mensagem de redefinição na fila (o token de 64
+ * hexadecimais). O teste abre o corpo como a rodada da fila o abriria no
+ * envio: guardado com o token cifrado (executor Node; a API do e2e roda sem
+ * APP_KEY, a chave vazia do config) ou com o link pronto (executor PHP).
+ */
 async function tokenDaFila(desde: number): Promise<string> {
   let token = '';
   await expect
@@ -59,7 +65,14 @@ async function tokenDaFila(desde: number): Promise<string> {
             WHERE ref_type = 'password_reset' AND to_email = ? AND id > ? ORDER BY id DESC LIMIT 1`,
           [CONTA.email, desde],
         )) as unknown as [{ body_html: string }[]];
-        token = /token=([0-9a-f]{64})/.exec(linhas[0]?.body_html ?? '')?.[1] ?? '';
+        // Com o Node como executor, o corpo vem guardado (token cifrado); com o
+        // PHP como executor (o banco do e2e não define cron.executor), com o
+        // link pronto. abrirCorpoDaRedefinicao serve aos dois (seg1-02).
+        const guardado = linhas[0]?.body_html ?? '';
+        const aberto = guardado
+          ? abrirCorpoDaRedefinicao(guardado, process.env.APP_KEY ?? '', 'http://e2e.invalid')
+          : null;
+        token = /token=([0-9a-f]{64})/.exec(aberto ?? '')?.[1] ?? '';
         return token;
       },
       { timeout: 10_000 },

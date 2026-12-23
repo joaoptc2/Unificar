@@ -33,10 +33,15 @@
 #       higieneProducao + sessionEpochBump), no SQL versionado
 #       restaurar-higiene.sql: fila de e-mail pendente cancelada (ou apagada,
 #       ou mantida), password_resets e login_attempts zerados e a época de
-#       sessão avançada (toda sessão nascida antes cai, no PHP e no Node);
+#       sessão avançada (toda sessão nascida antes cai, no PHP e no Node); e,
+#       como o comparaMigracoes do PHP, compara as migrações do banco
+#       restaurado com as da versão publicada (MIGRACOES_DIR): avisa as que
+#       faltam (rode o unificar-migrar --aplicar antes de liberar o uso) e as
+#       que sobram — só avisa;
 #    8. limpa no Redis do app novo, sob o REDIS_PREFIX do webapp.env, as
 #       sessões, os logins pela metade (2FA), a anti-repetição do TOTP e as
-#       configurações de 2FA em andamento (REDIS_RESTAURACAO, abaixo; os
+#       configurações de 2FA em andamento e o número de migrações pendentes
+#       do aviso do topo (REDIS_RESTAURACAO, abaixo; os
 #       bilhetes do canal de denúncias entram nesta lista quando o canal for
 #       portado, etapa 6);
 #    9. religa o que estava no ar.
@@ -106,8 +111,10 @@ HIGIENE=${UNIFICAR_HIGIENE:-/usr/local/lib/unificar/restaurar-higiene.sql}
 # As chaves do Redis do app novo que uma restauração derruba (sob o
 # REDIS_PREFIX): sessões e o índice de sessões por conta (nucleo/sessao.ts),
 # o login pela metade à espera do 2FA, a anti-repetição do código TOTP
-# (nucleo/totp.ts) e o segredo de 2FA em configuração (nucleo/doisFatores.ts).
-REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*')
+# (nucleo/totp.ts), o segredo de 2FA em configuração (nucleo/doisFatores.ts)
+# e o número de migrações pendentes guardado para o aviso do topo
+# (admin/migracoes.ts; no PHP ele morava na sessão e caía com ela).
+REDIS_RESTAURACAO=('sess:*' 'user:*:sessions' 'pre2fa:*' 'totp:ultimo:*' '2fa:configurando:*' 'migracoes:pendentes')
 
 inicio=$(date +%s)
 carimbo=$(date +%Y%m%d-%H%M%S)
@@ -293,6 +300,9 @@ valor_env_simples() {
     v=${v#\"}; v=${v%\"}
     printf '%s' "$v"
 }
+# As migrações do banco restaurado × as da versão publicada (passo 7; o
+# comparaMigracoes do PHP). Só avisa.
+comparar_migracoes "$DB_NOME" "$([[ -f $WEBAPP_ENV ]] && valor_env_simples "$WEBAPP_ENV" MIGRACOES_DIR)"
 limpar_redis
 
 # ---- 9. fim ---------------------------------------------------------------------------

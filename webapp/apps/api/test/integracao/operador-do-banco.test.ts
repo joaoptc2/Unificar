@@ -78,8 +78,13 @@ describe('a lista da conta do unificar-contas', () => {
     expect(porTabela.get('audit_log')).toEqual({
       INSERT: ['user_id', 'module', 'action', 'entity', 'entity_id', 'details', 'ip_address'],
     });
+    // seg1-01 (revisão da etapa 3): a troca da senha, do e-mail ou da
+    // ativação derruba os links de redefinição pendentes — só used_at, e o
+    // token_hash nunca é lido.
+    expect(porTabela.get('password_resets')).toEqual({ SELECT: ['user_id', 'used_at'], UPDATE: ['used_at'] });
     for (const [t, ops] of porTabela)
-      if (t !== 'users' && t !== 'audit_log') expect(Object.keys(ops), t).toEqual(['SELECT']);
+      if (t !== 'users' && t !== 'audit_log' && t !== 'password_resets')
+        expect(Object.keys(ops), t).toEqual(['SELECT']);
   });
 });
 

@@ -92,9 +92,10 @@ export function arquivosDeMigracao(pasta: string): ArquivosDeMigracao {
   if (pasta === '' || !existsSync(pasta) || !statSync(pasta).isDirectory()) {
     return { pastaEncontrada: false, arquivos: [] };
   }
-  const arquivos = readdirSync(pasta)
-    .filter((f) => f.endsWith('.sql') && statSync(join(pasta, f)).isFile())
-    .sort(A.ordemNatural);
+  // O glob('*.sql') + natsort do PHP: sem os ocultos, na ordem do strnatcmp (fid1-01).
+  const arquivos = A.ordenarComoNatsort(
+    readdirSync(pasta).filter((f) => f.endsWith('.sql') && statSync(join(pasta, f)).isFile()),
+  );
   return { pastaEncontrada: true, arquivos };
 }
 

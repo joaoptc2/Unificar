@@ -25,8 +25,9 @@ import { codigoTotp, passoAtual } from '../../src/nucleo/totp';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
-import { BANCO_TESTE } from '../apoio/nucleo';
+import { BANCO_TESTE, definirSettings } from '../apoio/nucleo';
 import { CONFIG_PHP, ClientePhp, ServidorPhp } from '../apoio/servidorPhp';
+import { abrirCorpoDaRedefinicao } from '../../src/nucleo/linkDeRedefinicao';
 
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
 const P = 'adm3g_';
@@ -549,6 +550,8 @@ describe('conta: perfil, recuperação e 2FA (AD1–AD25), nos dois sentidos', (
   it('recuperação: a mesma linha em password_resets; o token do app redefine no PHP e o do PHP no app', async () => {
     const [ip, it] = [await idDe(`${P}php`), await idDe(`${P}ts`)];
     await db().execute(sql`DELETE FROM password_resets WHERE user_id IN (${ip}, ${it})`);
+    // O Node é quem manda a fila: o corpo vai guardado, sem o token em claro (seg1-02).
+    await definirSettings(db(), { 'cron.executor': 'node' });
     const anon = new ClientePhp(php.url);
     const rp = await anon.postar('index.php?m=auth&a=forgot_send', { email: `${P}php@example.com` });
     const rn = await amb.app.inject({
@@ -572,14 +575,22 @@ describe('conta: perfil, recuperação e 2FA (AD1–AD25), nos dois sentidos', (
       lp.map((l) => ({ ...l, token_hash: l.token_hash.length })),
     );
     expect(lt[0]).toMatchObject({ minutos: 30, used_at: null });
-    // XA1: o app manda pela fila (o PHP mandava direto pelo Mailer); o link leva o token.
+    // XA1: o app manda pela fila (o PHP mandava direto pelo Mailer); na fila,
+    // só o token cifrado (seg1-02): o link é montado no envio.
     const [fila] = linhas<{ body_html: string }>(
       await db().execute(
         sql`SELECT body_html FROM mail_queue WHERE ref_type = 'password_reset' AND to_email = ${`${P}ts@example.com`} ORDER BY id DESC LIMIT 1`,
       ),
     );
-    const token = /token=([0-9a-f]{64})/.exec(fila!.body_html)![1]!;
+    expect(fila!.body_html).not.toMatch(/token=[0-9a-f]{64}/);
+    const aberto = abrirCorpoDaRedefinicao(
+      fila!.body_html,
+      amb.deps.config.APP_KEY,
+      amb.deps.config.APP_URL,
+    )!;
+    const token = /token=([0-9a-f]{64})/.exec(aberto)![1]!;
     expect(createHash('sha256').update(token).digest('hex')).toBe(lt[0]!.token_hash);
+    await definirSettings(db(), { 'cron.executor': null });
     // o token criado pelo app redefine a senha no PHP
     const r1 = await anon.postar('index.php?m=auth&a=reset_save', {
       token,

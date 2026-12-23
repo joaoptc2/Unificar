@@ -323,6 +323,13 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
   // CSRF, e a resposta precisa da CSP própria (XA23) — num srcdoc ela herdaria
   // a do app, que recusa o estilo embutido do e-mail. Sem `valores`, os salvos
   // (o GET do PHP, C/admin_mail.php:819-850). Só lê: nada é gravado.
+  //
+  // seg1-04: os valores do endereço só valem quando o pedido parte do próprio
+  // app (o quadro da tela manda Sec-Fetch-Site: same-origin). Um link vindo
+  // de outro site, aberto por um admin logado (o cookie Lax vai na navegação
+  // de nível superior), mostraria rodapé e link do atacante sob a origem do
+  // hospital — o PHP só aceitava valores não salvos por POST com CSRF (AD92).
+  // Sem valores, a prévia do que está salvo, como o PHP.
   app.get(
     '/layout/previa',
     {
@@ -336,6 +343,12 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
     },
     async (req, reply) => {
       let corpo: Administracao.GravacaoLayoutEmail | null = null;
+      const site = req.headers['sec-fetch-site'];
+      if (req.query.valores !== undefined && site !== undefined && site !== 'same-origin') {
+        return reply
+          .code(403)
+          .send({ erro: 'origem', mensagem: 'Pedido recusado: ele não partiu desta aplicação.' });
+      }
       if (req.query.valores !== undefined) {
         let cru: unknown = null;
         try {

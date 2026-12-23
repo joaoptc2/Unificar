@@ -82,6 +82,8 @@ export const MENSAGENS_NUCLEO = {
   executorEhPhp: 'executor é o PHP (cron.executor); nada a fazer',
   /** novo (XN14), mesmo sentido do "já há um cron em andamento" (cron.php:51) */
   tarefaEmAndamento: (nome: string) => `já há uma execução de ${nome} em andamento; esta não faz nada.`,
+  redefinicaoVencida:
+    'O link de redefinição venceu, já foi usado ou não pôde ser montado: a mensagem não foi enviada (a pessoa pode pedir outro).',
   /** novo (XN12) */
   limpezaSemBackup: 'limpeza recusada: sem o comprovante do backup do dia; só a simulação foi feita',
   limpezaDesativada: '[core] limpeza: desativada nas configurações',

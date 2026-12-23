@@ -34,7 +34,12 @@ import { z } from 'zod';
 import { criarBanco, type Banco, type Db } from '@unificar/db';
 import { Administracao, problemaNaNovaSenha, trimPhp } from '@unificar/shared';
 import { jsonComoPhp } from './nucleo/auditoria';
-import { atualizarConta, gravadorPrivilegiado, type ColunaConta } from './nucleo/contas';
+import {
+  atualizarConta,
+  gravadorPrivilegiado,
+  invalidarPedidosDeRedefinicao,
+  type ColunaConta,
+} from './nucleo/contas';
 import { ehEmail } from './nucleo/email/enderecos';
 import { nomeDaMarca } from './nucleo/marca';
 import { gerarHashSenha } from './nucleo/senhas';
@@ -208,6 +213,7 @@ export async function executarSubcomando(d: DependenciasContas, argumentos: stri
         campos: { password_hash: await gerarHashSenha(s1), force_password_change: 0 },
         marcarEpoca: true,
       });
+      await invalidarPedidosDeRedefinicao(db, id);
       await auditar(db, 'password.reset', id, {});
       saida(`ok: senha da conta id=${id} trocada; sessões derrubadas=${await derrubarSessoes(d.redis, id)}`);
       return SAIDA_CONTAS.ok;
@@ -222,7 +228,9 @@ export async function executarSubcomando(d: DependenciasContas, argumentos: stri
       const segredo = gerarSegredoTotp(A.BYTES_SEGREDO_2FA);
       const emissor = await nomeDaMarca(db, d.appName, null);
       saida(`chave: ${segredo}`);
-      saida(`uri: ${A.uriOtpauth(segredo, conta.email, emissor)}`);
+      // seg1-05: o rótulo da conta no aplicativo é o id — nada de e-mail ou
+      // usuário na saída do comando (só ids e contagens).
+      saida(`uri: ${A.uriOtpauth(segredo, `conta-${id}`, emissor)}`);
       const codigo = await d.entrada.linha('Código gerado pelo aplicativo: ', false);
       if (passoDoCodigo(segredo, codigo, Date.now()) === null) {
         saida(`recusada: ${M.doisFatoresNaoAtivado}`);
@@ -258,6 +266,7 @@ export async function executarSubcomando(d: DependenciasContas, argumentos: stri
         return SAIDA_CONTAS.recusada;
       }
       await atualizarConta(db, g, id, { campos: { active: ativo } });
+      await invalidarPedidosDeRedefinicao(db, id);
       await auditar(db, ativo ? 'user.update' : 'user.deactivate', id, { campos: ['active'] });
       const sessoes = ativo === 0 ? await derrubarSessoes(d.redis, id) : 0;
       saida(`ok: conta id=${id} ${ativo ? 'ativada' : 'desativada'}; sessões derrubadas=${sessoes}`);
@@ -311,6 +320,8 @@ export async function executarSubcomando(d: DependenciasContas, argumentos: stri
         return SAIDA_CONTAS.uso;
       }
       await atualizarConta(db, g, id, { campos: mudar });
+      if (mudar.email !== undefined && mudar.email !== conta.email)
+        await invalidarPedidosDeRedefinicao(db, id);
       await auditar(db, 'user.update', id, { campos: Object.keys(mudar) });
       saida(`ok: conta id=${id} atualizada (${Object.keys(mudar).length} campo(s))`);
       return SAIDA_CONTAS.ok;

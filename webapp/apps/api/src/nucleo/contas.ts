@@ -140,3 +140,23 @@ export async function atualizarConta(
   const cabecalho = (Array.isArray(r) ? r[0] : r) as { affectedRows?: number };
   return cabecalho?.affectedRows ?? 0;
 }
+
+/**
+ * Os pedidos de redefinição de senha ainda pendentes da conta deixam de valer
+ * (seg1-01, complemento da XA4). Chamada em todo ponto que muda a credencial,
+ * o canal de recuperação ou a ativação da conta: a troca pela própria pessoa,
+ * a redefinição pelo link, a gravação do administrador com senha nova, e-mail
+ * novo ou mudança de ativação, a desativação e os subcomandos senha, dados
+ * --email, ativar e desativar do unificar-contas. Sem isso, um link
+ * interceptado (ou enviado ao e-mail antigo) continuava valendo por até 30
+ * minutos depois da troca — o PHP faz o mesmo (password_save e o user_save
+ * do admin.php não tocam em password_resets; PDA20). Devolve quantos pedidos
+ * caíram. `db` pode ser o de uma transação.
+ */
+export async function invalidarPedidosDeRedefinicao(db: Db, userId: number): Promise<number> {
+  const r = await db.execute(
+    sql`UPDATE password_resets SET used_at = NOW() WHERE user_id = ${userId} AND used_at IS NULL`,
+  );
+  const cabecalho = (Array.isArray(r) ? r[0] : r) as { affectedRows?: number };
+  return cabecalho?.affectedRows ?? 0;
+}
