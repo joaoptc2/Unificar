@@ -47,7 +47,13 @@ export function EditarEquipamento() {
     queryKey: [...CHAVE.equipamentos, 'formulario', id],
     queryFn: () => api.get(`/manutencao/equipamentos/${id}/formulario`, R.EquipamentoEmEdicao),
     enabled: pode('equipment.edit'),
-    // O formulário em edição não é trocado por baixo da pessoa ao voltar o foco.
+    // web1-01: o formulário começa SEMPRE do que está gravado agora (gcTime 0:
+    // nada de cache de uma visita anterior, que preencheria os campos com o
+    // valor velho e o "Salvar" apagaria o que outra tela gravou no meio) e,
+    // aberto, não é trocado por baixo da pessoa (staleTime Infinity, sem
+    // refazer no foco).
+    staleTime: Infinity,
+    gcTime: 0,
     refetchOnWindowFocus: false,
   });
   const [campos, setCampos] = useState<CamposEquipamento>(CAMPOS_VAZIOS);

@@ -101,6 +101,11 @@ export function TelaOs() {
     queryKey: [...CHAVE.os, 'detalhe', id],
     queryFn: () => api.get(`/manutencao/os/${id}`, R.DetalheOs),
     enabled: pode('service_orders.view'),
+    // web1-02: reaberta, a OS vem do banco, não do cache de uma visita anterior
+    // (o formulário começaria com o que outra aba já trocou). Aberta, o
+    // detalhe recarrega depois de cada ação e os campos que a pessoa não
+    // mexeu acompanham (web2-01).
+    gcTime: 0,
   });
 
   if (!pode('service_orders.view')) return <SemPermissao />;

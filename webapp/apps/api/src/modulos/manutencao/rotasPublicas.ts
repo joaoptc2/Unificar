@@ -10,11 +10,16 @@
  * de saída do hospital fica isento (LOGIN_IP_EXEMPT e MAN_PUBLICO_IP_EXEMPT:
  * o hospital inteiro sai por um IP só), e um limite por local (60 por hora)
  * contado por IP fora da rede isenta e, atrás do IP isento (o NAT do
- * hospital, onde todo aparelho tem o mesmo IP), por APARELHO: o cookie
- * aleatório que o GET do local entrega (seg2-01). Assim quem tem o token de
- * um local (está no QR impresso) não bloqueia esse local para os outros
- * aparelhos da mesma rede; o pedido sem o cookie, atrás do NAT, vai para um
- * balde comum pequeno, que não bloqueia quem tem o cookie. Tudo no Redis
+ * hospital, onde todo aparelho tem o mesmo IP), por APARELHO: o cookie que o
+ * GET do local entrega, ASSINADO pelo servidor (seg2-01, seg3-01). Assim quem
+ * tem o token de um local (está no QR impresso) não bloqueia esse local para
+ * os outros aparelhos da mesma rede. Um cookie que o servidor não emitiu
+ * (inventado a cada pedido), vencido ou ausente vale como "sem aparelho": um
+ * balde comum pequeno por local, que não alcança quem tem o cookie. E todos
+ * os aparelhos da rede isenta somam no teto do local para a rede inteira
+ * (RATE_LIMIT_MAN_PUBLICO_LOCAL_REDE, 300 por hora): sem ele, pegar um cookie
+ * novo a cada pedido abria o quarto a milhares de OS por hora. O pedido
+ * recusado pelo balde do aparelho não conta no teto da rede. Tudo no Redis
  * (chaves rl:man:, só resumos); o 429 diz qual limite foi e quanto esperar
  * (seg1-01). O teto global do contexto público (por IP e por minuto) vale
  * para todos, inclusive o IP isento. O chamado tem teto de 6 MB no pedido e 5 MB na foto,
@@ -24,7 +29,7 @@
  *
  * Nada é auditado (sem sessão, MA98) e o log leva só ids.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -82,13 +87,46 @@ const tokenPublico = (bruto: string) => trimPhp(bruto).toLowerCase();
 const JANELA_IP = 600;
 const JANELA_LOCAL = 3600;
 /**
- * O cookie do aparelho (seg2-01): 128 bits aleatórios, só para o balde do
- * limite por local atrás do IP isento. Não identifica pessoa nenhuma, só vai
- * às rotas públicas da Manutenção e só entra no Redis resumido.
+ * O cookie do aparelho (seg2-01, seg3-01): 128 bits aleatórios, a data de
+ * emissão (segundos) e a assinatura do servidor — `<aleatório>.<emitido>.<hmac>`
+ * —, só para o balde do limite por local atrás do IP isento. A assinatura é um
+ * HMAC-SHA256 com uma chave derivada do SESSION_SECRET (nunca o segredo
+ * cru): quem inventa um valor a cada pedido não ganha um balde novo. Não
+ * identifica pessoa nenhuma, só vai às rotas públicas da Manutenção e só
+ * entra no Redis resumido.
  */
 const COOKIE_APARELHO = 'unificar_man_aparelho';
-const APARELHO = /^[a-f0-9]{32}$/;
+const APARELHO = /^([a-f0-9]{32})\.(\d{1,12})\.([a-f0-9]{32})$/;
 const VIDA_DO_APARELHO_SEG = 30 * 86400;
+/** Folga para o relógio (um cookie "emitido no futuro" além disto é recusado). */
+const FOLGA_DO_RELOGIO_SEG = 300;
+
+/** A chave das assinaturas do cookie do aparelho, derivada do SESSION_SECRET. */
+export function chaveDoAparelho(segredoDaSessao: string): Buffer {
+  return createHmac('sha256', segredoDaSessao).update('manutencao:aparelho:v1').digest();
+}
+
+/** O valor assinado do cookie do aparelho (exportado para os testes). */
+export function assinarAparelho(chave: Buffer, aleatorio: string, emitidoSeg: number): string {
+  const emitido = String(Math.floor(emitidoSeg));
+  const hmac = createHmac('sha256', chave).update(`${aleatorio}.${emitido}`).digest('hex').slice(0, 32);
+  return `${aleatorio}.${emitido}.${hmac}`;
+}
+
+/**
+ * O aparelho do cookie, se foi o servidor que o emitiu e ainda vale (30
+ * dias); senão null — o pedido conta como "sem aparelho" (seg3-01).
+ */
+export function aparelhoDoCookie(chave: Buffer, valor: string, agoraSeg: number): string | null {
+  const m = APARELHO.exec(valor);
+  if (!m) return null;
+  const emitido = Number(m[2]);
+  if (emitido > agoraSeg + FOLGA_DO_RELOGIO_SEG || agoraSeg - emitido > VIDA_DO_APARELHO_SEG) return null;
+  const esperado = Buffer.from(assinarAparelho(chave, m[1]!, emitido).slice(-32), 'hex');
+  const recebido = Buffer.from(m[3]!, 'hex');
+  return esperado.length === recebido.length && timingSafeEqual(esperado, recebido) ? m[1]! : null;
+}
+const agoraEmSegundos = () => Math.floor(Date.now() / 1000);
 /** Resumo curto para as chaves do Redis (nem o IP nem o id do local aparecem crus). */
 const resumo = (texto: string) => createHash('sha256').update(texto).digest('hex').slice(0, 16);
 const SISTEMA = { userId: null, userName: T.usuarioSistema } as const;
@@ -139,6 +177,10 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
     return valido && l ? l : null;
   }
 
+  const chaveAparelho = chaveDoAparelho(config.SESSION_SECRET);
+  const aparelhoDoPedido = (req: FastifyRequest) =>
+    aparelhoDoCookie(chaveAparelho, req.cookies[COOKIE_APARELHO] ?? '', agoraEmSegundos());
+
   // O IP de saída do hospital (o do login) e os próprios do QR (seg1-01).
   const isentosDoLogin = listaDeIpsIsentos(config.LOGIN_IP_EXEMPT);
   const isentosDoQr = listaDeIpsIsentos(config.MAN_PUBLICO_IP_EXEMPT);
@@ -179,12 +221,14 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
   }
 
   /**
-   * O limite por local (seg1-01, seg2-01): um balde só por local deixava quem
-   * tem o token (está no QR impresso) bloquear o quarto para todo mundo por
-   * até uma hora. Fora da rede isenta, o balde é por local e IP. Atrás do IP
-   * isento todo aparelho tem o mesmo IP: o balde é por local e aparelho (o
-   * cookie do GET do local); sem o cookie, um balde comum pequeno por local,
-   * que não alcança quem tem o cookie. Devolve 0 ou os segundos de espera.
+   * O limite por local (seg1-01, seg2-01, seg3-01): um balde só por local
+   * deixava quem tem o token (está no QR impresso) bloquear o quarto para
+   * todo mundo por até uma hora. Fora da rede isenta, o balde é por local e
+   * IP. Atrás do IP isento todo aparelho tem o mesmo IP: o balde é por local
+   * e aparelho (o cookie assinado do GET do local); sem cookie válido, um
+   * balde comum pequeno por local, que não alcança quem tem o cookie. E o que
+   * passa no balde do aparelho ainda conta no teto do local para a rede
+   * isenta inteira. Devolve 0 ou os segundos de espera.
    */
   async function limitePorLocal(req: FastifyRequest, localId: number): Promise<number> {
     const ip = ipDoCliente(req.ip);
@@ -195,25 +239,30 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
         JANELA_LOCAL,
       );
     }
-    const aparelho = req.cookies[COOKIE_APARELHO] ?? '';
-    if (APARELHO.test(aparelho)) {
-      return esperaSePassou(
-        `rl:man:local:${resumo(`${localId}|aparelho|${aparelho}`)}`,
-        config.RATE_LIMIT_MAN_PUBLICO_LOCAL,
-        JANELA_LOCAL,
-      );
-    }
+    const aparelho = aparelhoDoPedido(req);
+    const doAparelho = aparelho
+      ? await esperaSePassou(
+          `rl:man:local:${resumo(`${localId}|aparelho|${aparelho}`)}`,
+          config.RATE_LIMIT_MAN_PUBLICO_LOCAL,
+          JANELA_LOCAL,
+        )
+      : await esperaSePassou(
+          `rl:man:local:${resumo(`${localId}|sem-aparelho|${ip}`)}`,
+          config.RATE_LIMIT_MAN_PUBLICO_SEM_APARELHO,
+          JANELA_LOCAL,
+        );
+    if (doAparelho > 0) return doAparelho;
     return esperaSePassou(
-      `rl:man:local:${resumo(`${localId}|sem-aparelho|${ip}`)}`,
-      config.RATE_LIMIT_MAN_PUBLICO_SEM_APARELHO,
+      `rl:man:local:${resumo(`${localId}|rede-isenta`)}`,
+      config.RATE_LIMIT_MAN_PUBLICO_LOCAL_REDE,
       JANELA_LOCAL,
     );
   }
 
-  /** Entrega o cookie do aparelho a quem ainda não tem um válido (seg2-01). */
+  /** Entrega o cookie assinado do aparelho a quem ainda não tem um válido (seg2-01, seg3-01). */
   function garantirAparelho(req: FastifyRequest, reply: FastifyReply): void {
-    if (APARELHO.test(req.cookies[COOKIE_APARELHO] ?? '')) return;
-    reply.setCookie(COOKIE_APARELHO, tokenHex(16), {
+    if (aparelhoDoPedido(req)) return;
+    reply.setCookie(COOKIE_APARELHO, assinarAparelho(chaveAparelho, tokenHex(16), agoraEmSegundos()), {
       path: `${config.BASE_PATH}/api/publico/manutencao`,
       httpOnly: true,
       secure: config.cookieSeguro,

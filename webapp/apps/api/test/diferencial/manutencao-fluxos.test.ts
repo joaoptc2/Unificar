@@ -357,11 +357,19 @@ describe('ordens de serviço', () => {
       typeof manServiceOrders.$inferSelect,
       typeof manServiceOrders.$inferSelect,
     ];
-    expect(semVolateis(aTs, volateis)).toEqual(semVolateis(aPhp, volateis));
+    // O fim da parada é o NOW() da conclusão, como os *At: os dois lados
+    // concluem com milissegundos de diferença e podem cair em segundos
+    // vizinhos. Fica fora da igualdade e é conferido à parte (gravado nos
+    // dois, a poucos segundos um do outro).
+    const semParada = [...volateis, 'downtimeEnd'];
+    expect(semVolateis(aTs, semParada)).toEqual(semVolateis(aPhp, semParada));
     for (const o of [aPhp, aTs]) {
       expect(o.startedAt).not.toBeNull();
       expect(o.completedAt).not.toBeNull();
+      expect(o.downtimeEnd).not.toBeNull();
     }
+    const instante = (v: string | null) => Date.parse(String(v).replace(' ', 'T'));
+    expect(Math.abs(instante(aTs.downtimeEnd) - instante(aPhp.downtimeEnd))).toBeLessThan(5000);
     expect(await historico(osTs.id)).toEqual(await historico(osPhp.id));
 
     // Peças: 3 em cada OS, depois remove.

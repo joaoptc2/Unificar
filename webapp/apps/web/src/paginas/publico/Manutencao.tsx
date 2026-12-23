@@ -66,6 +66,14 @@ export function LocalPublico() {
     return () => window.removeEventListener('online', voltou);
   }, [falhou, refetch]);
   const [feito, setFeito] = useState<string | null>(null);
+  // web1-07: o botão tocado some quando o "Registrado!" aparece; o foco vai
+  // para o título do resultado (senão cairia no corpo da página e o leitor de
+  // tela não diria nada), e uma região viva que já está na página desde o
+  // começo anuncia o texto (a que nasce junto com o conteúdo não é lida).
+  const tituloFeito = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (feito) tituloFeito.current?.focus();
+  }, [feito]);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const pedindo = useRef(false);
@@ -161,9 +169,11 @@ export function LocalPublico() {
   } else if (feito) {
     conteudo = (
       <div className="card shadow-sm border-0">
-        <div className="card-body text-center py-5" role="status">
+        <div className="card-body text-center py-5">
           <i className="bi bi-check-circle text-success man-icone-grande" aria-hidden="true" />
-          <h1 className="h5 mt-3 mb-2">Registrado!</h1>
+          <h1 className="h5 mt-3 mb-2" ref={tituloFeito} tabIndex={-1}>
+            Registrado!
+          </h1>
           <p className="text-muted">{feito}</p>
           <Link
             to={urlDoLocal()}
@@ -298,6 +308,9 @@ export function LocalPublico() {
 
   return (
     <main className="container py-4">
+      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" id="man-anuncio">
+        {feito ? `Registrado! ${feito}` : ''}
+      </div>
       <div className="row justify-content-center">
         <div className="col-md-7 col-lg-6">{conteudo}</div>
       </div>

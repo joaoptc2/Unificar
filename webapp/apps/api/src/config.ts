@@ -274,6 +274,13 @@ const EsquemaAmbiente = z
      */
     RATE_LIMIT_MAN_PUBLICO_SEM_APARELHO: z.coerce.number().int().positive().default(10),
     /**
+     * POST públicos do QR por local, por hora, somando TODOS os aparelhos da
+     * rede isenta (seg3-01): o teto do quarto para o NAT inteiro. Cada aparelho
+     * continua com o seu RATE_LIMIT_MAN_PUBLICO_LOCAL; o pedido recusado pelo
+     * balde do aparelho não conta aqui (um aparelho sozinho não esgota o quarto).
+     */
+    RATE_LIMIT_MAN_PUBLICO_LOCAL_REDE: z.coerce.number().int().positive().default(300),
+    /**
      * IPs/redes CIDR sem o limite por IP dos POST públicos do QR, além dos de
      * LOGIN_IP_EXEMPT (o IP de saída do hospital, posto lá para o login, já
      * vale aqui: o hospital inteiro sai por um IP só). Para eles o limite por

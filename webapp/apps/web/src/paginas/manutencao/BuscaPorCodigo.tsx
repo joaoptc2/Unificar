@@ -16,8 +16,15 @@ import { api, ErroDaApi } from '../../api';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, SemPermissao, useManutencao } from './comum';
 
-/** O formato visual enquanto se digita (até 12 dígitos em blocos de 4, como o script do PHP). */
-function emBlocos(valor: string): string {
+/**
+ * O formato visual enquanto se digita (até 12 dígitos em blocos de 4, como o
+ * script do PHP) — só quando o texto é feito de dígitos e espaços (web1-05):
+ * o script do PHP tirava as letras de qualquer texto com até 12 dígitos, e o
+ * código patrimonial ou o número de série com letras ("PAT-0042") virava
+ * "0042" e não era achado. O endereço do QR colado também fica como veio.
+ */
+export function emBlocos(valor: string): string {
+  if (!/^[\d\s]*$/.test(valor)) return valor;
   const d = valor.replace(/\D+/g, '');
   if (d.length === 0 || d.length > 12) return valor;
   return d.replace(/(\d{4})(?=\d)/g, '$1 ');

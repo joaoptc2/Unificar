@@ -38,6 +38,13 @@ import {
 
 const R = Manutencao;
 const FILTROS = ['busca', 'setor', 'categoria', 'status', 'criticidade'] as const;
+type Seletores = Record<'setor' | 'categoria' | 'status' | 'criticidade', string>;
+const seletoresDa = (p: URLSearchParams): Seletores => ({
+  setor: p.get('setor') ?? '',
+  categoria: p.get('categoria') ?? '',
+  status: p.get('status') ?? '',
+  criticidade: p.get('criticidade') ?? '',
+});
 
 export function Equipamentos() {
   const { pode } = useManutencao();
@@ -50,6 +57,11 @@ export function Equipamentos() {
   const [novo, setNovo] = useState(false);
   const [desativar, setDesativar] = useState<Manutencao.LinhaEquipamento | null>(null);
   const [gerando, setGerando] = useState(false);
+  // web1-03: os seletores do filtro são controlados pelo que está na URL. Com
+  // `defaultValue`, o setor e a categoria (cujas opções chegam depois) ficavam
+  // em "Todos" na tela, e a próxima busca apagava o filtro em silêncio.
+  const [seletores, setSeletores] = useState<Seletores>(() => seletoresDa(params));
+  useEffect(() => setSeletores(seletoresDa(params)), [params]);
 
   const consulta = useMemo(() => {
     const q = new URLSearchParams();
@@ -91,7 +103,8 @@ export function Equipamentos() {
     const dados = new FormData(e.currentTarget);
     const q = new URLSearchParams();
     for (const f of FILTROS) {
-      const v = texto(dados.get(f));
+      // Os seletores pelo estado (a opção pode ainda não ter chegado ao DOM).
+      const v = f === 'busca' ? texto(dados.get(f)) : seletores[f].trim();
       if (v !== '' && v !== '0') q.set(f, v);
     }
     const qs = q.toString();
@@ -208,7 +221,8 @@ export function Equipamentos() {
               id="eq-setor"
               className="form-select"
               name="setor"
-              defaultValue={params.get('setor') ?? ''}
+              value={seletores.setor}
+              onChange={(e) => setSeletores((s) => ({ ...s, setor: e.target.value }))}
             >
               <option value="">Todos</option>
               {opcoes.data?.setores.map((s) => (
@@ -226,7 +240,8 @@ export function Equipamentos() {
               id="eq-categoria"
               className="form-select"
               name="categoria"
-              defaultValue={params.get('categoria') ?? ''}
+              value={seletores.categoria}
+              onChange={(e) => setSeletores((s) => ({ ...s, categoria: e.target.value }))}
             >
               <option value="">Todas</option>
               {opcoes.data?.categorias.map((c) => (
@@ -244,7 +259,8 @@ export function Equipamentos() {
               id="eq-status"
               className="form-select"
               name="status"
-              defaultValue={params.get('status') ?? ''}
+              value={seletores.status}
+              onChange={(e) => setSeletores((s) => ({ ...s, status: e.target.value }))}
             >
               <option value="">Todos</option>
               {Object.entries(R.ROTULOS_STATUS_EQUIPAMENTO).map(([k, v]) => (
@@ -262,7 +278,8 @@ export function Equipamentos() {
               id="eq-criticidade"
               className="form-select"
               name="criticidade"
-              defaultValue={params.get('criticidade') ?? ''}
+              value={seletores.criticidade}
+              onChange={(e) => setSeletores((s) => ({ ...s, criticidade: e.target.value }))}
             >
               <option value="">Todas</option>
               {Object.entries(R.ROTULOS_CRITICIDADE).map(([k, v]) => (

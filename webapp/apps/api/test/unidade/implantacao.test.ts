@@ -44,12 +44,14 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { Documentos, Nucleo } from '@unificar/shared';
+import { Documentos, Manutencao, Nucleo } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
 import { MODULOS } from '../../src/modulos';
 import { listarTarefas } from '../../src/nucleo/tarefas/executor';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { documentos } from '../../src/modulos/documentos/modulo';
+import { MENSAGENS_ENVIO } from '../../src/modulos/manutencao/fotos';
+import { manutencao } from '../../src/modulos/manutencao/modulo';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
 import { construirApp } from '../../src/servidor';
 import { configDeTeste } from '../apoio/ambiente';
@@ -255,6 +257,102 @@ describe('Nginx × API dos Documentos (porte da parte 1)', () => {
   });
 });
 
+describe('Nginx × API da Manutenção (parte a, carga1-04)', () => {
+  const conf = ler('nginx/unificar-app.conf');
+  /** O bloco de prefixo (com o aninhado) que começa em `inicio`. */
+  const blocoDe = (inicio: string) => {
+    const i = conf.indexOf(inicio);
+    expect(i, inicio).toBeGreaterThan(-1);
+    return conf.slice(i, conf.indexOf('\n    }', i) + 6);
+  };
+  const autenticada = blocoDe('location /app/api/manutencao/ {');
+  const publica = blocoDe('location /app/api/publico/manutencao/ {');
+  const aninhado = (bloco: string) => /\n {8}location ([^{]+)\{([\s\S]*?)\n {8}\}/.exec(bloco)!;
+  const mb = (trecho: string) => Number(/client_max_body_size (\d+)m;/.exec(trecho)?.[1]) * 1024 * 1024;
+  const foraDoAninhado = (bloco: string) => bloco.replace(aninhado(bloco)[0], '');
+
+  async function rotasDoModulo(): Promise<RouteOptions[]> {
+    const rotas: RouteOptions[] = [];
+    const deps = criarDependencias(configDeTeste());
+    const modulo = {
+      ...manutencao,
+      rotas: (async (app, opcoes) => {
+        app.addHook('onRoute', (r) => {
+          rotas.push(r);
+        });
+        await manutencao.rotas!(app, opcoes);
+      }) as typeof manutencao.rotas,
+      rotasPublicas: (async (app, opcoes) => {
+        app.addHook('onRoute', (r) => {
+          rotas.push(r);
+        });
+        await manutencao.rotasPublicas!(app, opcoes);
+      }) as typeof manutencao.rotasPublicas,
+    };
+    const app = await construirApp(deps, { modulos: [modulo], logger: false });
+    try {
+      await app.ready();
+    } finally {
+      await app.close();
+      await encerrarDependencias(deps);
+    }
+    return rotas;
+  }
+
+  it('o resto da API (autenticada e pública): 1 MB, o bodyLimit padrão do Fastify', () => {
+    expect(mb(foraDoAninhado(autenticada))).toBe(1024 * 1024);
+    expect(mb(foraDoAninhado(publica))).toBe(1024 * 1024);
+  });
+
+  it('OS com foto e chamado público: 6 MB, o mesmo teto do pedido na API (pedidoChamadoBytesMax)', () => {
+    const teto = Manutencao.LIMITES_MANUTENCAO.pedidoChamadoBytesMax;
+    expect(mb(aninhado(autenticada)[2]!)).toBe(teto);
+    expect(mb(aninhado(publica)[2]!)).toBe(teto);
+    // e o teto de fora (/app/, 72 MB) não vale para nenhum dos dois
+    expect(teto).toBeLessThan(LIMITE_CORPO_GRAVACAO);
+  });
+
+  it('as regras de 6 MB cobrem exatamente as rotas com foto (POST e PUT da OS, chamado público)', async () => {
+    const reOs = new RegExp(aninhado(autenticada)[1]!.replace(/^~\s*/, '').trim());
+    const chamado = aninhado(publica)[1]!.replace(/^=\s*/, '').trim();
+    expect(chamado).toBe('/app/api/publico/manutencao/locais/chamado');
+    const rotas = await rotasDoModulo();
+    expect(rotas.length).toBeGreaterThan(40);
+    const comCorpo = rotas.filter((r) => ['POST', 'PUT'].includes(String(r.method)));
+    const nos6 = comCorpo
+      // a rota da criação é '/os/' no Fastify (prefixo + '/'); o endereço da tela é sem a barra
+      .map((r) => ({ metodo: String(r.method), url: r.url.replace(/\/$/, '') }))
+      .filter((r) => reOs.test(r.url.replace(/:[a-zA-Z]+/g, '123')) || r.url === chamado)
+      .map((r) => `${r.metodo} ${r.url}`)
+      .sort();
+    expect(nos6).toEqual([
+      'POST /app/api/manutencao/os',
+      'POST /app/api/publico/manutencao/locais/chamado',
+      'PUT /app/api/manutencao/os/:id',
+    ]);
+    // nenhuma rota do módulo aumenta o bodyLimit do Fastify (o multipart lê o próprio teto)
+    for (const r of rotas)
+      expect(r.bodyLimit ?? 1024 * 1024, `${String(r.method)} ${r.url}`).toBeLessThanOrEqual(1024 * 1024);
+  });
+
+  it('acima de 6 MB, o 413 em JSON do Nginx é o mesmo da API; o fora do ar é repetido', () => {
+    for (const bloco of [aninhado(autenticada)[2]!, aninhado(publica)[2]!]) {
+      expect(bloco).toMatch(/error_page 413 = @unificar_manutencao_grande;/);
+      expect(bloco).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    }
+    const nomeado = conf.slice(conf.indexOf('location @unificar_manutencao_grande {'));
+    const corpo = /return 413 '([^']+)';/.exec(nomeado)?.[1];
+    expect(JSON.parse(corpo!)).toEqual({ erro: 'grande', mensagem: MENSAGENS_ENVIO.pedidoGrande });
+    expect(nomeado.slice(0, nomeado.indexOf('}'))).toMatch(/Strict-Transport-Security[\s\S]*no-store/);
+  });
+
+  it('os blocos da Manutenção são prefixo comum (sem "^~"): as negações de oculto e de .map continuam valendo', () => {
+    expect(conf).toMatch(/\n {4}location \/app\/api\/manutencao\/ \{/);
+    expect(conf).toMatch(/\n {4}location \/app\/api\/publico\/manutencao\/ \{/);
+    expect(conf).not.toMatch(/location \^~ \/app\/api\/(publico\/)?manutencao/);
+  });
+});
+
 describe('conferência da pasta dos Documentos no publicar (7b) e no smoke', () => {
   it('o publicar confere /healthz/documentos, e o Nginx não a expõe', () => {
     expect(ler('publicar.sh')).toContain(
@@ -338,6 +436,7 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
       'RATE_LIMIT_MAN_PUBLICO_IP',
       'RATE_LIMIT_MAN_PUBLICO_LOCAL',
       'RATE_LIMIT_MAN_PUBLICO_SEM_APARELHO',
+      'RATE_LIMIT_MAN_PUBLICO_LOCAL_REDE',
       'MAN_CSV_MAX_LINHAS',
     ]) {
       expect(Number(env[k]), k).toBeGreaterThan(0);

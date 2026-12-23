@@ -8,7 +8,7 @@
  *
  * As classes e os textos são os das páginas do PHP (modules/manutencao/pages).
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { Manutencao } from '@unificar/shared';
 import { avisar, type TipoAviso } from '../../avisos';
@@ -256,42 +256,32 @@ export function SeloAtivo({ valor }: { valor: string }) {
 export function PaginacaoManutencao({ paginacao }: { paginacao: Manutencao.Paginacao }) {
   const [params] = useSearchParams();
   const { pathname } = useLocation();
-  const ultima = paginacao.paginas;
-  if (ultima <= 1) return null;
-  const atual = Math.max(1, Math.min(ultima, paginacao.pagina));
-  const numeros = new Set<number>([1, ultima]);
-  for (let i = atual - 2; i <= atual + 2; i++) if (i >= 1 && i <= ultima) numeros.add(i);
-  const ordenados = [...numeros].sort((a, b) => a - b);
+  const itens = Manutencao.itensDaPaginacao(paginacao.pagina, paginacao.paginas);
+  if (itens.length === 0) return null;
   const href = (p: number) => {
     const q = new URLSearchParams(params);
     q.set('pagina', String(p));
     return `${pathname}?${q.toString()}`;
   };
-  const itens: ReactNode[] = [];
-  let anterior = 0;
-  for (const p of ordenados) {
-    if (anterior > 0 && p > anterior + 1)
-      itens.push(
-        <span key={`r${p}`} className="px-1 text-muted" aria-hidden="true">
-          …
-        </span>,
-      );
-    itens.push(
-      <Link
-        key={p}
-        to={href(p)}
-        className={p === atual ? 'active' : undefined}
-        aria-current={p === atual ? 'page' : undefined}
-        aria-label={`Página ${p}`}
-      >
-        {p}
-      </Link>,
-    );
-    anterior = p;
-  }
   return (
     <nav className="pagination man-paginacao" aria-label="Paginação">
-      {itens}
+      {itens.map((item, i) =>
+        item === '…' ? (
+          <span key={`r${i}`} className="px-1 text-muted" aria-hidden="true">
+            …
+          </span>
+        ) : (
+          <Link
+            key={item.pagina}
+            to={href(item.pagina)}
+            className={item.atual ? 'active' : undefined}
+            aria-current={item.atual ? 'page' : undefined}
+            aria-label={`Página ${item.pagina}`}
+          >
+            {item.pagina}
+          </Link>
+        ),
+      )}
     </nav>
   );
 }

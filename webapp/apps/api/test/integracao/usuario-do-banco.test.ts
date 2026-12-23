@@ -34,7 +34,7 @@
  * roda o fluxo inteiro da Intranet com esse usuário.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
@@ -67,7 +67,7 @@ import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/docume
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { definirModuloAtivo, multipart } from '../apoio/intranet';
-import { limparManutencao } from '../apoio/manutencao';
+import { PNG_1PX, limparManutencao, pastasDeTeste } from '../apoio/manutencao';
 import { definirSettings } from '../apoio/nucleo';
 import { SmtpFalso } from '../apoio/smtpFalso';
 
@@ -242,6 +242,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   let restrito: AmbienteTeste;
   let conexao: mysql.Connection;
   let pastas: RaizDeTeste;
+  let pastasMan: ReturnType<typeof pastasDeTeste>;
 
   /** Os GRANT da lista, como o provisionar.sh monta (opcional ausente = pulado). */
   async function aplicarLista(sem: string[] = []): Promise<void> {
@@ -271,6 +272,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await db.execute(sql.raw(`CREATE USER '${usuarioBanco}'@'localhost' IDENTIFIED BY '${senhaBanco}'`));
     await aplicarLista();
     pastas = raizDeTeste();
+    // A raiz privada das fotos da OS (STORAGE_DIR), como no VPS: a foto
+    // gravada pela API passa pelo UPDATE de photo_path com esse usuário.
+    pastasMan = pastasDeTeste();
     restrito = await montarAmbiente({
       extra: {
         DB_USER: usuarioBanco,
@@ -279,6 +283,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         DB_CONFIGURACOES_PELA_VISAO: '1',
         LIMPEZA_EXIGE_BACKUP: '0',
         UPLOADS_DIR: pastas.uploads,
+        STORAGE_DIR: pastasMan.storage,
       },
     });
     conexao = await mysql.createConnection({
@@ -293,6 +298,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await conexao?.end();
     await restrito?.encerrar();
     pastas?.apagar();
+    pastasMan?.apagar();
     if (raiz) {
       await limparDocumentos(raiz.deps.banco.db, P);
       await raiz.deps.banco.db.execute(sql`DELETE FROM intra_layouts WHERE name LIKE ${`${P}%`}`);
@@ -987,6 +993,46 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         horasTrabalho: '1',
         custoHora: '2',
       });
+      // Com foto (multipart), como a tela: a criação e a edição gravam a
+      // foto na raiz privada e o photo_path com esse usuário (carga1-01).
+      const comFoto = async (method: 'POST' | 'PUT', url: string, titulo: string) => {
+        const mp = multipart(
+          { titulo, tipo: 'corrective', prioridade: 'medium', equipamentoId: String(eqp.id) },
+          { foto: { nome: 'foto.png', tipo: 'image/png', bytes: PNG_1PX } },
+        );
+        const r = await restrito.app.inject({
+          method,
+          url,
+          payload: mp.payload,
+          ...comSessao(sessao, mp.headers),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(200);
+        expect(r.json<{ fotoRecusada?: boolean }>().fotoRecusada ?? false).toBe(false);
+        return r;
+      };
+      const fotoDa = async (id: number) => {
+        const [l] = (await db.execute(
+          sql`SELECT photo_path AS f FROM man_service_orders WHERE id = ${id}`,
+        )) as unknown as [{ f: string | null }[]];
+        return l[0]!.f;
+      };
+      const osFoto = (await comFoto('POST', `${MAN}/os`, `${nome} os foto`)).json<{ id: number }>();
+      const primeira = await fotoDa(osFoto.id);
+      expect(primeira).toMatch(/^os_photos\/\d{8}_\d{6}_[0-9a-f]{12}\.png$/);
+      expect(existsSync(join(pastasMan.storage, 'uploads/manutencao', primeira!))).toBe(true);
+      await comFoto('PUT', `${MAN}/os/${osFoto.id}`, `${nome} os foto 2`);
+      const segunda = await fotoDa(osFoto.id);
+      expect(segunda).toMatch(/^os_photos\//);
+      expect(segunda).not.toBe(primeira);
+      expect(existsSync(join(pastasMan.storage, 'uploads/manutencao', segunda!))).toBe(true);
+      const foto = await restrito.app.inject({
+        method: 'GET',
+        url: `${MAN}/os/${osFoto.id}/foto`,
+        ...comSessao(sessao),
+      });
+      expect(foto.statusCode).toBe(200);
+      expect(foto.rawPayload.equals(PNG_1PX)).toBe(true);
+      await pedir('DELETE', `${MAN}/os/${osFoto.id}`);
       await pedir('POST', `${MAN}/os/${os.id}/status`, { status: 'in_progress' });
       await pedir('POST', `${MAN}/os/${os.id}/status`, {
         status: 'completed',

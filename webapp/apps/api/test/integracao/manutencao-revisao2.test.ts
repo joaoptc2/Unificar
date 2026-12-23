@@ -123,7 +123,8 @@ describe('seg2-01: limite por local atrás do IP isento', () => {
     };
     const a = await aparelho();
     const b = await aparelho();
-    expect(a).toMatch(/^[0-9a-f]{32}$/);
+    // O cookie é assinado pelo servidor (seg3-01): <aleatório>.<emitido>.<hmac>.
+    expect(a).toMatch(/^[0-9a-f]{32}\.\d+\.[0-9a-f]{32}$/);
     expect(b).not.toBe(a);
     const limpeza = (cookie?: string) =>
       amb.app.inject({

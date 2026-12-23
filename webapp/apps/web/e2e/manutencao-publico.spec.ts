@@ -31,7 +31,12 @@ test('QR do local: o toque duplo em "Limpeza" abre uma só OS; "Nova solicitaç�
   await semRolagemHorizontal(page);
   await page.getByRole('button', { name: /Limpeza/ }).dblclick();
   await expect(page.getByRole('heading', { name: 'Registrado!' })).toBeVisible();
-  await expect(page.getByText(/Solicitacao de limpeza registrada \(OS \S+\) para o local/)).toBeVisible();
+  // O parágrafo do cartão (a região oculta #man-anuncio repete o texto para o leitor de tela, web1-07).
+  await expect(
+    page
+      .getByRole('paragraph')
+      .filter({ hasText: /Solicitacao de limpeza registrada \(OS \S+\) para o local/ }),
+  ).toBeVisible();
   expect(await contar(tituloLimpeza)).toBe(antes + 1);
   // A equipe com service_orders.edit é avisada (MA80): uma notificação por pessoa.
   const avisada = await linha<{ n: number }>(
@@ -67,7 +72,9 @@ test('QR do local: chamado de manutenção com foto, sem login', async ({ page }
   await page.getByLabel('Foto (opcional)').setInputFiles(FOTO_PNG);
   await page.getByRole('button', { name: 'Enviar chamado' }).click();
   await expect(page.getByRole('heading', { name: 'Registrado!' })).toBeVisible();
-  await expect(page.getByText(/Chamado \S+ aberto com sucesso para o local/)).toBeVisible();
+  await expect(
+    page.getByRole('paragraph').filter({ hasText: /Chamado \S+ aberto com sucesso para o local/ }),
+  ).toBeVisible();
   const gravada = await linha<{ n: number; foto: string | null; criador: number | null }>(
     'SELECT COUNT(*) AS n, MAX(photo_path) AS foto, MAX(created_by) AS criador FROM man_service_orders WHERE title = ?',
     [titulo],

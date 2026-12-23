@@ -380,6 +380,16 @@ function NovaOs({
   useEffect(() => {
     if (aberta) setEquipamento(equipamentoInicial ? String(equipamentoInicial) : '');
   }, [aberta, equipamentoInicial]);
+  // web1-06: pedido de um equipamento que não está na lista (não está ativo):
+  // o seletor mostrava "Nenhum", o estado guardava o id e a OS saía sem
+  // equipamento sem aviso. Agora a tela avisa e o seletor fica em "Nenhum" de fato.
+  const pedidoForaDaLista =
+    equipamentoInicial !== null &&
+    opcoes.data !== undefined &&
+    !opcoes.data.equipamentos.some((o) => o.id === equipamentoInicial);
+  useEffect(() => {
+    if (aberta && pedidoForaDaLista) setEquipamento('');
+  }, [aberta, pedidoForaDaLista]);
 
   function sair() {
     // Fechar no meio do envio cancela o envio: nada é gravado.
@@ -480,12 +490,19 @@ function NovaOs({
                 <label className="form-label" htmlFor="nova-equipamento">
                   Equipamento (opcional)
                 </label>
+                {pedidoForaDaLista && (
+                  <div className="alert alert-warning py-2 small mb-2" id="nova-equipamento-aviso">
+                    <i className="bi bi-exclamation-triangle me-1" aria-hidden="true" />
+                    {M.equipamentoNaoAtivoNaNovaOs}
+                  </div>
+                )}
                 <select
                   id="nova-equipamento"
                   className="form-select"
                   name="equipamentoId"
                   value={equipamento}
                   onChange={(e) => setEquipamento(e.target.value)}
+                  aria-describedby={pedidoForaDaLista ? 'nova-equipamento-aviso' : undefined}
                 >
                   <option value="">Nenhum</option>
                   {opcoes.data?.equipamentos.map((o) => (

@@ -3,8 +3,16 @@
  * role="dialog" com aria-modal e o título como nome, o foco no primeiro
  * campo ao abrir, Tab preso dentro, Esc ou clique no fundo fecham e o foco
  * volta para quem abriu.
+ *
+ * web1-04: depois que a pessoa digitou ou escolheu algo dentro da janela, o
+ * Esc e o clique no fundo (gestos fáceis de fazer sem querer: um clique fora
+ * ao arrastar, o Esc do leitor de código) perguntam antes de fechar e, se a
+ * pessoa disser que não, a janela fica aberta com o que foi digitado. Os
+ * botões "Fechar" e "Cancelar" continuam fechando direto.
  */
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+
+export const DESCARTAR_RASCUNHO = 'Descartar o que foi digitado nesta janela?';
 
 export function Janela({
   titulo,
@@ -33,9 +41,17 @@ export function Janela({
   useEffect(() => {
     aoFechar.current = fechar;
   }, [fechar]);
+  /** A pessoa já digitou ou escolheu algo nesta abertura. */
+  const alterada = useRef(false);
+  /** Esc e clique no fundo: com rascunho, só fecha se a pessoa confirmar. */
+  const fecharPorFora = useRef(() => {
+    if (alterada.current && !window.confirm(DESCARTAR_RASCUNHO)) return;
+    aoFechar.current();
+  });
 
   useEffect(() => {
     if (!aberta) return;
+    alterada.current = false;
     anterior.current = document.activeElement;
     const el = caixa.current;
     // O primeiro campo do formulário (o "Fechar" do cabeçalho vem antes no DOM).
@@ -46,7 +62,7 @@ export function Janela({
     function tecla(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault();
-        aoFechar.current();
+        fecharPorFora.current();
         return;
       }
       if (e.key !== 'Tab' || !el) return;
@@ -83,7 +99,13 @@ export function Janela({
         aria-modal="true"
         aria-labelledby={id}
         onMouseDown={(e) => {
-          if (e.target === e.currentTarget) fechar();
+          if (e.target === e.currentTarget) fecharPorFora.current();
+        }}
+        onInput={() => {
+          alterada.current = true;
+        }}
+        onChange={() => {
+          alterada.current = true;
         }}
       >
         <div className={`modal-dialog${tamanho ? ` modal-${tamanho}` : ''}`} ref={caixa}>

@@ -45,6 +45,13 @@ export const MENSAGENS_MANUTENCAO = {
   falhaSalvarEquipamento:
     'Não foi possível salvar o equipamento. Tente novamente; se persistir, avise o suporte.',
   equipamentoNaoEncontrado: 'Equipamento não encontrado.',
+  /**
+   * app (web1-06): a Nova OS aberta com um equipamento que não está ativo (o
+   * botão "Nova OS" do histórico de um equipamento em manutenção). A lista só
+   * tem os ativos, como no PHP, e a OS sairia sem equipamento sem ninguém ver.
+   */
+  equipamentoNaoAtivoNaNovaOs:
+    'O equipamento pedido não está ativo e não aparece na lista (só os ativos recebem uma nova OS, como no sistema antigo). A OS será criada sem equipamento, a menos que você escolha outro.',
   equipamentoAtualizado: 'Equipamento atualizado!',
   equipamentoDesativado: 'Equipamento desativado.',
   falhaDesativarEquipamento: 'Não foi possível desativar o equipamento. Tente novamente.',
