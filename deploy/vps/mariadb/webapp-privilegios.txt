@@ -64,10 +64,11 @@ unificar_webapp_configuracoes INSERT(setting_key,setting_value),UPDATE(setting_k
 # tela do administrador global (rotas/auditoria.ts) lê as colunas da lista e
 # o IP de uma linha só pelo "Mostrar IP", que também audita — NUNCA
 # `details` (o JSON da ação, que o Node não mostra). Nenhum UPDATE nem
-# DELETE direto: a limpeza apaga o que passou do prazo (365 dias) pela visão
-# unificar_webapp_auditoria_vencida, que só enxerga o que tem mais de 90
-# dias (o piso do alvo; webapp-visoes.sql). Antes, com DELETE direto, a
-# trilha recente podia ser apagada (achado seg1-06).
+# DELETE direto: a limpeza apaga o que passou do prazo pela visão
+# unificar_webapp_auditoria_vencida, que só enxerga o que venceu pelo prazo
+# GRAVADO em settings (cleanup.audit_days; ausente = 365, 0 = nunca, piso de
+# 90; webapp-visoes.sql, vc-seg-03). Antes, com DELETE direto, a trilha
+# recente podia ser apagada (achado seg1-06).
 audit_log                 SELECT(id,user_id,module,action,entity,entity_id,ip_address,created_at),INSERT(user_id,module,action,entity,entity_id,details,ip_address) drizzle
 unificar_webapp_auditoria_vencida SELECT,DELETE          visao
 # Limite de tentativas: conta, registra e limpa (nucleo/limiteLogin.ts).
@@ -91,8 +92,9 @@ notifications             SELECT(id,user_id,module,type,title,message,link,read_
 # numera e põe a hora (achado seg2-02) —, reserva por bilhete e por linha,
 # envia e marca o resultado. O UPDATE só alcança as colunas de estado, e não
 # há DELETE direto: a limpeza apaga as enviadas e falhadas antigas pela visão
-# unificar_webapp_fila_vencida (só status sent/failed com mais de 7 dias, o
-# piso do alvo). Assim, destinatário, assunto e corpo de uma mensagem
+# unificar_webapp_fila_vencida (só status sent/failed vencidas pelo prazo
+# gravado, cleanup.mail_queue_days: ausente = 60, piso de 7; vc-seg-03).
+# Assim, destinatário, assunto e corpo de uma mensagem
 # pendente não são reescritos: nem por UPDATE, nem por DELETE e INSERT com o
 # mesmo id — também numa pendente antiga, que o UPDATE(status) leva a
 # 'failed' e a visão apaga: o INSERT de volta recebe outro id e a hora de
@@ -147,8 +149,9 @@ doc_document_versions     SELECT(id,document_id,version,file_name,file_path,file
 # alterou), mas a tela de Limpeza grava um prazo (cleanup.doc_history_days,
 # no mínimo 365 dias), como no PHP. Sem DELETE direto aqui: a limpeza apaga
 # pela visão unificar_webapp_historico_doc_vencido, que só enxerga o que
-# passou do piso (achado fid2-02; antes, o alvo ia para comErro e nada era
-# apagado).
+# venceu pelo prazo GRAVADO (sem a chave ou com 0, nada; achados fid2-02 e
+# vc-seg-03 — com o piso fixo de 365, quem tivesse SQL no Node apagava o
+# histórico de mais de um ano mesmo com a limpeza dele desligada).
 doc_document_history      SELECT(id,document_id,event,version,cycle,summary,details,user_id,created_at),INSERT(id,document_id,event,from_status,to_status,version,cycle,summary,details,user_id,created_at) drizzle
 unificar_webapp_historico_doc_vencido SELECT,DELETE      visao
 # Ciência: só acrescenta; o IP de quem deu ciência (gravado como no PHP) não

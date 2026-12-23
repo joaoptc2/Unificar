@@ -105,13 +105,32 @@ export const NotificacoesDoCanalDaHora = z.strictObject({
 });
 export type NotificacoesDoCanalDaHora = z.input<typeof NotificacoesDoCanalDaHora>;
 
+/** O início do link das notificações do canal de denúncias (NC15). */
+export const LINK_DO_CANAL = 'index.php?m=rh&page=complaints';
+
+/** strtolower() do PHP 8 (só A–Z): o roteador do PHP lê `m` e `page` assim. */
+const minusculasAscii = (v: string): string => v.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
 /**
  * "É do canal de denúncias" (§4.7): módulo `rh` e link da tela da comissão,
  * no formato que o PHP grava (NC15). Sobra de cuidado é melhor que falta:
- * qualquer link que comece pela tela das denúncias conta.
+ * qualquer link que comece pela tela das denúncias conta, e sem diferenciar
+ * maiúsculas (o roteador do PHP passa `m` e `page` para minúsculas, e as
+ * colunas são `utf8mb4_unicode_ci`); o módulo vale aparado à direita, como o
+ * PAD SPACE do banco (vc-seg-02).
+ *
+ * Esta é a régua da ENTRADA (os contratos de gravação). Quem decide sobre uma
+ * linha JÁ GRAVADA é o SQL (`DO_CANAL`, apps/api/src/nucleo/notificacoes.ts),
+ * com a collation da coluna — que também iguala acentos e formas largas — e
+ * a tela recebe a decisão dele; o `notificar` do Node confere no banco também
+ * (a mesma expressão), para nunca gravar com o segundo exato uma linha que a
+ * leitura trataria como do canal.
  */
 export function ehNotificacaoDoCanal(n: { modulo: string | null; link: string | null }): boolean {
-  return n.modulo === 'rh' && (n.link ?? '').startsWith('index.php?m=rh&page=complaints');
+  return (
+    minusculasAscii((n.modulo ?? '').replace(/ +$/, '')) === 'rh' &&
+    minusculasAscii((n.link ?? '').slice(0, LINK_DO_CANAL.length)) === LINK_DO_CANAL
+  );
 }
 
 /**

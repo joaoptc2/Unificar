@@ -90,6 +90,7 @@ describe.skipIf(Boolean(process.env.DB_HOST) || !raiz)(
       sqlRoot(`DROP DATABASE IF EXISTS \`${BANCO}\``);
       sqlRoot(`CREATE DATABASE \`${BANCO}\``);
       sqlRoot(`CREATE TABLE \`${BANCO}\`.settings LIKE \`${BANCO_TESTE}\`.settings`);
+      sqlRoot(`CREATE TABLE \`${BANCO}\`.mail_queue LIKE \`${BANCO_TESTE}\`.mail_queue`);
       dir = mkdtempSync(join(tmpdir(), 'executor-unico-'));
       stub = join(dir, 'bin');
       log = join(dir, 'systemctl.log');
@@ -224,6 +225,81 @@ exit 0
       const ligados = estado('0');
       expect(ligados.stdout).toContain('executor único: o Node');
       expect(ligados.status).toBe(0);
+    });
+
+    it('vc-carga-03: "unificar-executor php" fecha como INTERROMPIDO a mensagem que caiu na 3ª tentativa no Node (o PHP só pega attempts < 3)', () => {
+      const units = join(dir, 'units-php');
+      mkdirSync(units, { recursive: true });
+      writeFileSync(join(units, 'unificar-tarefa@fila-email.timer'), '');
+      const env = join(dir, 'unificar-php.env');
+      writeFileSync(env, `DB_NOME=${BANCO}\nDB_USUARIO=ninguem_exe\nCONFIG_DIR=${dir}/sem-config\n`);
+      chmodSync(env, 0o600);
+      const fila = (para: string, attempts: number, reserva: string | null, status = 'pending') =>
+        sqlRoot(
+          `INSERT INTO \`${BANCO}\`.mail_queue (to_email, subject, body_html, module, status, attempts, reserved_by, reserved_at)
+           VALUES ('${para}@example.com', 'Fictício', '<p>Fictício</p>', 'core', '${status}', ${attempts},
+                   ${reserva === null ? 'NULL' : "'bilhete-ficticio'"}, ${reserva ?? 'NULL'})`,
+        );
+      const estadoDaFila = (): Record<string, string> =>
+        Object.fromEntries(
+          sqlRoot(
+            `SELECT SUBSTRING_INDEX(to_email, '@', 1), status, attempts, COALESCE(error_code, '-'),
+                    reserved_at IS NOT NULL, last_error <=> FROM_BASE64('${Buffer.from(Nucleo.FILA_EMAIL.erroInterrompido, 'utf8').toString('base64')}')
+               FROM \`${BANCO}\`.mail_queue ORDER BY id`,
+          )
+            .trim()
+            .split('\n')
+            .map((l) => l.split('\t'))
+            .map(([quem, ...resto]): [string, string] => [quem ?? '', resto.join(' ')]),
+        );
+      const voltar = (comSystemd: boolean) =>
+        spawnSync('bash', [fileURLToPath(new URL('executor.sh', VPS)), 'php', '--confirmar'], {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${stub}:${process.env.PATH}`,
+            STUB_LOG: log,
+            STUB_TAREFAS: '1',
+            UNIFICAR_ENV: env,
+            UNIFICAR_LIB: COMUM,
+            UNIFICAR_RUN_SYSTEMD: comSystemd ? join(dir, 'run-systemd') : join(dir, 'sem-systemd'),
+            UNIFICAR_SYSTEMD_DIR: units,
+          },
+        });
+      mkdirSync(join(dir, 'run-systemd'), { recursive: true });
+      const preparar = () => {
+        sqlRoot(`DELETE FROM \`${BANCO}\`.mail_queue`);
+        gravar('node');
+        fila('caiu3', 3, 'NOW() - INTERVAL 1 DAY'); // a 3ª queda, reserva vencida
+        fila('caiu3agora', 3, 'NOW() - INTERVAL 2 MINUTE'); // a 3ª queda há pouco (reserva viva)
+        fila('caiu2', 2, 'NOW() - INTERVAL 1 DAY'); // o PHP a pega quando a reserva vence
+        fila('nova', 0, null);
+        fila('enviada', 3, null, 'sent');
+      };
+      // Com o systemd: as tarefas do Node já pararam, toda reserva que sobrou é de uma rodada morta.
+      preparar();
+      const r = voltar(true);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain('fila: 2 mensagem(ns) interrompida(s) pelo Node na 3ª tentativa');
+      expect(estadoDaFila()).toEqual({
+        caiu3: 'failed 3 INTERROMPIDO 0 1',
+        caiu3agora: 'failed 3 INTERROMPIDO 0 1',
+        caiu2: 'pending 2 - 1 0',
+        nova: 'pending 0 - 0 0',
+        enviada: 'sent 3 - 0 0',
+      });
+      expect(
+        sqlRoot(`SELECT setting_value FROM \`${BANCO}\`.settings WHERE setting_key = 'cron.executor'`).trim(),
+      ).toBe('php');
+      // Sem o systemd (o ensaio): só a reserva vencida, a regra do próprio Node.
+      preparar();
+      const s2 = voltar(false);
+      expect(s2.status, s2.stderr).toBe(0);
+      expect(estadoDaFila()).toMatchObject({
+        caiu3: 'failed 3 INTERROMPIDO 0 1',
+        caiu3agora: 'pending 3 - 1 0',
+      });
+      sqlRoot(`DELETE FROM \`${BANCO}\`.mail_queue`);
     });
 
     it('carga1-05: smoke-test --tarefas (só as rotinas) reprova o registro "ok" velho e aprova o recente', () => {

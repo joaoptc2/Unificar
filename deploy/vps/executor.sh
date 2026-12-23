@@ -32,7 +32,10 @@
 #                   inteiro cairia): no runbook, vem junto com o
 #                   "systemctl disable --now php8.4-fpm" (§8.11, passo 7).
 #    php            desliga os timers das tarefas do Node, espera as que
-#                   estiverem rodando e grava cron.executor = php.
+#                   estiverem rodando, fecha como falha (INTERROMPIDO) a
+#                   mensagem da fila que derrubou a tarefa na 3ª tentativa
+#                   (o PHP não a pegaria mais: vc-carga-03) e grava
+#                   cron.executor = php.
 #    destravar-php  ACCOUNT UNLOCK do usuário do PHP (antes de religar o
 #                   PHP-FPM e o unificar-cron.timer).
 #
@@ -250,6 +253,36 @@ virar_para_node() {
     printf '      depois: TAREFAS_NODE=1 no unificar.env e provisionar.sh --somente webapp (liga os timers)\n'
 }
 
+# O last_error da linha que derrubou a tarefa da fila três vezes: o MESMO
+# texto de Nucleo.FILA_EMAIL.erroInterrompido (packages/shared; conferido pelo
+# executor-unico.test.ts).
+readonly ERRO_INTERROMPIDO='A tarefa da fila parou no meio do envio desta mensagem três vezes (falta de memória, prazo ou parada); a mensagem não foi aceita pelo servidor.'
+
+# fila_fechar_interrompidas — antes de devolver a fila ao PHP (vc-carga-03):
+# no Node, a tentativa conta ao pegar a linha (carga2-01, XN28), então a que
+# caiu na 3ª vez fica pending, attempts = 3 e reservada, e só a rodada
+# seguinte do Node a leva a failed (INTERROMPIDO). O MailQueue::process do PHP
+# reserva só attempts < 3: sem isto, ela ficaria pendente para sempre, sem
+# aparecer como falha nem como retida. Faz o que a próxima rodada do Node
+# faria. Com o systemd, as tarefas do Node já pararam (esperar_inativa): toda
+# reserva que sobrou é de uma rodada morta. Sem ele (o ensaio), só as
+# reservas vencidas (10 min), a regra do próprio Node. Na saída, só a contagem.
+fila_fechar_interrompidas() {
+    local cond n
+    cond='reserved_at IS NOT NULL'
+    [[ $TEM_SYSTEMD -eq 1 ]] || cond='reserved_at < NOW() - INTERVAL 10 MINUTE'
+    n=$(mariadb -N -B --default-character-set=utf8mb4 "$DB_NOME" -e "UPDATE mail_queue
+           SET status = 'failed', last_error = '$ERRO_INTERROMPIDO', error_code = 'INTERROMPIDO',
+               reserved_by = NULL, reserved_at = NULL
+         WHERE status = 'pending' AND attempts >= 3 AND $cond;
+        SELECT ROW_COUNT();") || erro "não consegui fechar as mensagens interrompidas da fila em $DB_NOME"
+    if [[ $n == 0 ]]; then
+        ok "fila: nenhuma mensagem interrompida pelo Node na 3ª tentativa"
+    else
+        ok "fila: $n mensagem(ns) interrompida(s) pelo Node na 3ª tentativa fechada(s) como falha (INTERROMPIDO), como a próxima rodada do Node faria"
+    fi
+}
+
 voltar_para_php() {
     msg "Executor → PHP (retorno R1, §8.12)"
     local timers=() t servicos=()
@@ -262,6 +295,7 @@ voltar_para_php() {
     elif [[ $TEM_SYSTEMD -ne 1 ]]; then
         aviso "sem systemd nesta máquina: os timers do Node não foram tocados (ensaio)."
     fi
+    fila_fechar_interrompidas
     gravar_executor php
     printf '    próximos passos: TAREFAS_NODE=0 no unificar.env; unificar-executor destravar-php --confirmar;\n'
     printf '    systemctl enable --now php%s-fpm unificar-cron.timer\n' "$PHP_VERSAO"

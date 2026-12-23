@@ -59,7 +59,10 @@ export async function enviarEmail(
   const t0 = performance.now();
   const efetiva = opcoes.efetiva ?? (await configDoEmail(db, config));
   const cfg = configDoEnvio(efetiva, opcoes.trocas);
-  const segredos = { senha: efetiva.senha, usuario: efetiva.campos.user };
+  // vc-seg-01: as credenciais que a conversa USA (a senha e o usuário digitados na tela de teste
+  // valem no lugar dos gravados), senão o token do AUTH repetido pelo servidor sairia intacto.
+  const senhaDaConversa = opcoes.senha ?? efetiva.senha;
+  const segredos = { senha: senhaDaConversa, usuario: cfg.user };
   const r: Nucleo.ResultadoEnvio = {
     ok: false,
     caminho: 'nenhum',
@@ -99,7 +102,7 @@ export async function enviarEmail(
   r.caminho = 'smtp';
   try {
     const conversa = await conversarSmtp(cfg, destino, assunto, corpo, {
-      senha: opcoes.senha ?? efetiva.senha,
+      senha: senhaDaConversa,
       ehlo: ehloDoEmail(cfg),
       tempoLimite: tempoLimiteDoEmail(opcoes.tempoLimite ?? cfg.timeout),
       transcricao: opcoes.transcricao === true,

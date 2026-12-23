@@ -1316,15 +1316,15 @@ das tarefas — e, no ensaio, pela unit modelo com o usuário de produção:
 | Tabela | O Node pode | Fica de fora |
 |---|---|---|
 | `audit_log` | INSERT só nas colunas do `Core\Audit::log` (sem `id` e sem `created_at`: o banco numera e põe a hora); ler as colunas da tela | `details` (o JSON da ação, que a tela não mostra); UPDATE; DELETE direto (seg1-06) |
-| visão `unificar_webapp_auditoria_vencida` | SELECT e DELETE (a limpeza) | qualquer linha com menos de 90 dias, o piso do alvo |
+| visão `unificar_webapp_auditoria_vencida` | SELECT e DELETE (a limpeza) | qualquer linha dentro do prazo gravado em `cleanup.audit_days` (sem a chave, 365 dias; nunca menos de 90; 0 = nada) |
 | `notifications` | ler, criar (`notificar`), marcar `read_at`, DELETE (a remoção por pessoa da tela de Documentos e a limpeza) | UPDATE de título, mensagem, link, dono. Não é imutabilidade: com DELETE e INSERT, uma notificação dá lugar a outra com o mesmo id; quem tem esse SQL já notifica qualquer pessoa, então a troca não dá alcance novo (seg1-06) |
 | `mail_queue` | enfileirar; ler o que a fila e a tela usam; UPDATE só das colunas de estado (reserva, tentativas, resultado) | reescrever destinatário, assunto ou corpo de uma mensagem já na fila, nem por UPDATE nem por DELETE e INSERT com o mesmo id (sem DELETE direto, seg1-06); ler `to_name`, `ref_type`, `ref_id` |
-| visão `unificar_webapp_fila_vencida` | SELECT e DELETE (a limpeza) | mensagem pendente; enviada ou falhada com menos de 7 dias, o piso do alvo |
+| visão `unificar_webapp_fila_vencida` | SELECT e DELETE (a limpeza) | mensagem pendente; enviada ou falhada dentro do prazo gravado em `cleanup.mail_queue_days` (sem a chave, 60 dias; nunca menos de 7) |
 | `mail_tests`, `password_resets` | ler `created_at` e DELETE (só a limpeza mexe nelas nesta etapa) | toda outra coluna (IP e conversa com o servidor; o resumo do token) |
 | `settings` | SELECT (marca, e-mail, prazos, `cron.executor`) | qualquer gravação direta |
 | visão `unificar_webapp_configuracoes` | INSERT/UPDATE das chaves `tarefas.%` (o registro de cada execução) e `cleanup.last_run_*` (as marcas da limpeza) | toda outra chave, inclusive trocar uma chave da visão por outra de fora (`CHECK OPTION`) |
 | `doc_document_history` | ler e acrescentar (como nos Documentos) | DELETE direto (a linha do tempo dos Documentos é a prova de quem alterou) |
-| visão `unificar_webapp_historico_doc_vencido` | SELECT e DELETE (a limpeza, quando a tela de Limpeza grava um prazo para o histórico; achado fid2-02) | qualquer linha com menos de 365 dias, o piso do alvo |
+| visão `unificar_webapp_historico_doc_vencido` | SELECT e DELETE (a limpeza, quando a tela de Limpeza grava um prazo para o histórico; achado fid2-02) | tudo, sem a chave `cleanup.doc_history_days` ou com 0 (o padrão é nunca apagar); com prazo, qualquer linha dentro dele (nunca menos de 365 dias; vc-seg-03) |
 
 A visão segue o padrão da de contas (abaixo): criada pelo
 `webapp-visoes.sql` antes dos GRANT, `SQL SECURITY DEFINER`, `WITH CASCADED
@@ -1336,8 +1336,13 @@ apagava a trilha recente (o "Mostrar IP", as ações do PHP); com DELETE direto
 em `mail_queue`, trocava uma mensagem pendente por outra com o mesmo id; e,
 sem DELETE nenhum em `doc_document_history`, o prazo que a tela de Limpeza
 grava para o histórico (no mínimo 365 dias, como no PHP) não apagava nada e
-o alvo ia para o erro do registro. As visões só põem o piso; o prazo da tela
-(365 dias para a auditoria, por exemplo) continua no `WHERE` da limpeza.
+o alvo ia para o erro do registro. As visões leem o prazo GRAVADO em
+`settings`, como o `Cleanup::dias` do PHP (chave ausente = o padrão do alvo,
+0 = nunca, e no mínimo o piso), e o mesmo prazo vai no `WHERE` da limpeza:
+com o piso fixo de antes, quem tivesse SQL no Node apagava o histórico dos
+Documentos de mais de um ano mesmo com a limpeza dele desligada (achado
+vc-seg-03). Um valor fora do formato que a tela grava (só dígitos) deixa a
+visão vazia; o Node não grava essas chaves.
 O INSERT em `mail_queue` também ficou sem `id` e sem `created_at` (achado
 seg2-02): a pendente antiga levada a `failed` e apagada pela visão volta, no
 máximo, como mensagem nova, com outro id e a hora de agora.
@@ -1535,7 +1540,8 @@ SIGKILL (o fim desse prazo, o OOM do `MemoryMax`) no meio da conversa pode
 deixar "pendente" uma mensagem que o servidor já aceitou: ela gastou a
 tentativa ao ser pega e sai de novo na rodada seguinte — a entrega é "pelo
 menos uma vez", não "exatamente uma"; na 3ª queda com ela em voo, vira falha
-com o código `INTERROMPIDO` (nunca um laço de reenvio).
+com o código `INTERROMPIDO` (nunca um laço de reenvio) na rodada seguinte do
+Node ou, no retorno ao PHP, pelo `unificar-executor php`.
 
 **Três trancas contra a dupla execução** (plano §8.5): o systemd não
 sobrepõe a mesma unit `oneshot`; cada comando pega
@@ -1602,8 +1608,12 @@ Node rodava com `node<tab>` e o deploy via `node\t`). Os outros só agem com
   com o PHP-FPM ou o `unificar-cron` no ar (o site inteiro cairia): no
   runbook, vem junto com o `systemctl disable --now php8.4-fpm` (§8.11,
   passo 7). As conexões abertas não caem; o `estado` mostra se sobrou alguma.
-- `php`: desliga os timers das tarefas, espera as que estiverem rodando e
-  grava `cron.executor = php`.
+- `php`: desliga os timers das tarefas, espera as que estiverem rodando,
+  fecha como falha `INTERROMPIDO` as mensagens da fila pendentes com 3
+  tentativas que uma queda do Node deixou reservadas (o PHP só pega as com
+  menos de 3 e as deixaria pendentes para sempre; sem o systemd, só as
+  reservadas há mais de 10 min; na saída, só a contagem; achado vc-carga-03)
+  e grava `cron.executor = php`.
 - `destravar-php`: `ACCOUNT UNLOCK`, antes de religar o PHP-FPM e o timer.
 
 **No dia da virada** (plano §8.11, nesta ordem):

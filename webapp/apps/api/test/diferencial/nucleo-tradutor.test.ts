@@ -108,6 +108,10 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=admin&a=module&slug=DOCUMENTOS&tab=CATEGORIES', '/app/admin/documentos/categorias', true],
     ['m=admin&a=module&slug=documentos&tab=sectors%20', '/app/admin/documentos/setores', true],
     ['m=admin&a=module&slug=documentos&tab=...', '/app/admin/documentos', true],
+    // vc-fid-01: o K (U+212A) no meio do nome some (o toLowerCase do JS o faria "k").
+    ['m=admin&a=module&slug=documentos&tab=se%E2%84%AActors', '/app/admin/documentos/setores', true],
+    ['m=admin&a=module&slug=docu%E2%84%AAmentos&tab=categories', '/app/admin/documentos/categorias', true],
+    ['m=admin&a=module&slug=documentos&tab=sekctors', null],
     ['m=documentos', '/app/documentos', false],
     ['m=documentos&url=dashboard', '/app/documentos', false],
     ['m=documentos&url=indicators/view&id=2', '/app/documentos', false],
@@ -125,6 +129,8 @@ describe('mapas de cada padrão (NC61–NC63)', () => {
     ['m=intranet&page=history&id=7', '/app/intranet/documentos/7/historico', true],
     ['m=intranet&page=view&id=7&v=3', '/app/intranet/documentos/7/ver?v=3', true],
     ['m=intranet&page=PRINT&id=7abc', '/app/intranet/documentos/7/imprimir', true],
+    ['m=intranet&page=DOC%E2%84%AAuments', '/app/intranet/documentos', true],
+    ['m=intranet&page=dockuments', null],
     ['m=intranet&page=preview&id=2', '/app/intranet/layouts/2/previa', true],
     ['m=intranet&page=layouts&action=edit&id=2', '/app/admin/layouts', true],
     [
@@ -456,6 +462,38 @@ describe('a tela que o PHP abre para cada endereço do núcleo é a do destino (
       const q = `${base}&tab=${aba}`;
       const r = await php.get(`index.php?${q}`);
       if (marca === null) expect(r.status, q).toBe(403);
+      else {
+        expect(r.status, q).toBe(200);
+        expect(r.corpo, q).toContain(marca);
+      }
+      expect(t(q), q).toEqual(caminho === null ? null : { caminho, exato: true });
+    }
+  });
+
+  it('vc-fid-01: o K (Kelvin) no meio de um nome válido some, como no PHP (o toLowerCase do JS o faria "k")', async () => {
+    // O strtolower do PHP 8 só mexe em A–Z: os bytes do U+212A ficam e o filtro os tira, então
+    // "se<K>ctors" vira "sectors" no PHP; com o toLowerCase do JS viraria "sekctors" (nenhuma tela).
+    const php = new ClientePhp(servidor.url);
+    await php.entrar(`${PREFIXO}admin`, SENHA);
+    const K = '%E2%84%AA';
+    // [query, marca da tela que o PHP abre (null = 403/404), destino no app]
+    const casos: [string, string | null, string | null][] = [
+      [`m=admin&a=module&slug=documentos&tab=se${K}ctors`, 'Novo Setor', '/app/admin/documentos/setores'],
+      [
+        `m=admin&a=module&slug=documentos&tab=cate${K}gories`,
+        'Nova Categoria',
+        '/app/admin/documentos/categorias',
+      ],
+      [`m=admin&a=module&slug=docu${K}mentos&tab=sectors`, 'Novo Setor', '/app/admin/documentos/setores'],
+      // o que o toLowerCase do JS daria: nenhuma tela no PHP
+      ['m=admin&a=module&slug=documentos&tab=sekctors', null, null],
+      [`m=intranet&page=DOC${K}uments`, 'Documentos da Intranet', '/app/intranet/documentos'],
+      [`m=intranet&page=documen${K}ts`, 'Documentos da Intranet', '/app/intranet/documentos'],
+      ['m=intranet&page=dockuments', null, null],
+    ];
+    for (const [q, marca, caminho] of casos) {
+      const r = await php.get(`index.php?${q}`);
+      if (marca === null) expect([403, 404], q).toContain(r.status);
       else {
         expect(r.status, q).toBe(200);
         expect(r.corpo, q).toContain(marca);

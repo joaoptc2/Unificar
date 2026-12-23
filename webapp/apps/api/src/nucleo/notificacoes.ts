@@ -36,11 +36,24 @@ const N = Nucleo;
 /** Linhas por INSERT de várias linhas (destinatários demais viram vários INSERT na mesma transação). */
 const LINHAS_POR_INSERT = 500;
 
-/** Início do link que o PHP grava nas notificações do canal (NC15); o porte do RH grava igual. */
-const LINK_DO_CANAL = 'index.php?m=rh&page=complaints';
+/**
+ * "É do canal de denúncias" em SQL, sobre o módulo e o link (§4.7, NC15). É a
+ * régua ÚNICA de toda linha gravada (vc-seg-02): a leitura recebe a decisão do
+ * banco (a coluna `doCanal` de `ultimas`), em vez de refazê-la em JS — com a
+ * collation `utf8mb4_unicode_ci` das colunas, `LIKE` e `<=>` igualam
+ * maiúsculas, acentos, formas largas e o espaço no fim, e um critério em JS
+ * que discordasse deixaria uma linha "meio do canal" (escondida e com a hora
+ * truncada pelo SQL, com o id do banco e no aviso de canto pelo JS).
+ */
+function criterioDoCanal(modulo: SQL | typeof n.module, link: SQL | typeof n.link): SQL {
+  return sql`(${modulo} <=> 'rh' AND COALESCE(${link}, '') LIKE ${`${N.LINK_DO_CANAL}%`})`;
+}
 
-/** "É do canal de denúncias" em SQL: o mesmo critério de Nucleo.ehNotificacaoDoCanal. */
-const DO_CANAL: SQL = sql`(${n.module} <=> 'rh' AND COALESCE(${n.link}, '') LIKE ${`${LINK_DO_CANAL}%`})`;
+const DO_CANAL: SQL = criterioDoCanal(n.module, n.link);
+
+/** Um valor com a collation das colunas de notifications (a régua do DO_CANAL sobre o que vai ser gravado). */
+const comoColuna = (v: string | null): SQL =>
+  sql`CAST(${v} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci`;
 
 /** A hora gravada, truncada na hora cheia nas do canal (XN21); as outras como estão. */
 const HORA_PARA_A_TELA: SQL = sql`CASE WHEN ${DO_CANAL}
@@ -118,6 +131,11 @@ export interface OpcoesLeitura {
  */
 export async function notificar(db: Db, entrada: Nucleo.NotificacaoNova): Promise<number> {
   const e = N.NotificacaoNova.parse(entrada);
+  // vc-seg-02: a régua da gravação é a mesma da leitura (o DO_CANAL, com a collation da coluna), e
+  // é conferida ANTES do INSERT — que, mesmo desfeito, consumiria ids do AUTO_INCREMENT na hora.
+  if (await valoresDoCanal(db, e.modulo, e.link)) {
+    throw new Error('notificação do canal de denúncias só pela gravação da hora cheia (seg2-01)');
+  }
   const linhas = e.destinatarios.map((userId) => ({
     userId,
     module: e.modulo,
@@ -128,6 +146,12 @@ export async function notificar(db: Db, entrada: Nucleo.NotificacaoNova): Promis
   }));
   await gravarEmLotes(db, linhas);
   return linhas.length;
+}
+
+/** O módulo e o link, gravados, seriam do canal para o SQL da leitura (DO_CANAL)? */
+async function valoresDoCanal(db: Db, modulo: string, link: string | null): Promise<boolean> {
+  const r = await db.execute(sql`SELECT ${criterioDoCanal(comoColuna(modulo), comoColuna(link))} AS canal`);
+  return Number((r as unknown as [{ canal: number | null }[]])[0][0]?.canal) === 1;
 }
 
 type LinhaNova = typeof n.$inferInsert;
@@ -181,8 +205,45 @@ export async function notificarCanalDaHora(
   return linhas.length;
 }
 
-/** Linhas por leitura na procura das do canal ainda invisíveis (carga2-03). */
-const LOTE_DO_CANAL_INVISIVEL = 50;
+/**
+ * vc-carga-02: marcas do maior id da tabela por hora do banco, por conexão
+ * (`Db`): "às 14:xx, o maior id era M". Todo id até M foi gerado (o INSERT
+ * rodou) até aquela hora; uma notificação do canal com id até M gravada pelo
+ * PHP leva o `created_at` do DEFAULT (a hora do INSERT, depois truncada) e
+ * uma gravada pelo Node (`notificarCanalDaHora`) leva uma hora já encerrada:
+ * as duas estão visíveis a partir da hora seguinte. Com uma marca de pelo
+ * menos DUAS horas antes da referência (folga para o instante entre o NOW()
+ * e a leitura do MAX(id) na virada da hora), as do canal ainda invisíveis só
+ * podem ter id maior que M — e a procura delas anda pelo índice
+ * (user_id, read_at, id) só nas não lidas mais novas que M. Sem marca usável
+ * (o processo acabou de subir), a procura passa por todas as não lidas da
+ * pessoa: mais lenta, mas exata. Só o id e a hora: nada da notificação.
+ */
+const marcasDeId = new WeakMap<object, Map<string, number>>();
+/** Horas de folga entre a marca e a referência (ver acima). */
+const FOLGA_DA_MARCA_HORAS = 2;
+/** Marcas guardadas por conexão (as mais recentes). */
+const MARCAS_GUARDADAS = 4;
+
+/** "AAAA-MM-DD HH:00:00" + n horas (texto do banco, sem fuso). */
+function somarHoras(hora: string, n: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):/.exec(hora);
+  if (!m) return hora;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]) + n));
+  const p = (v: number) => String(v).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:00:00`;
+}
+
+/** A marca mais recente que já vale para a hora `limite` (com a folga), ou null. */
+function marcaUsavel(marcas: Map<string, number>, limite: string): { hora: string; id: number } | null {
+  let melhor: { hora: string; id: number } | null = null;
+  for (const [hora, id] of marcas) {
+    if (somarHoras(hora, FOLGA_DA_MARCA_HORAS) <= limite && (melhor === null || hora > melhor.hora)) {
+      melhor = { hora, id };
+    }
+  }
+  return melhor;
+}
 
 /**
  * Notifications::unreadCount (NC3): as não lidas da pessoa, opcionalmente de
@@ -191,16 +252,14 @@ const LOTE_DO_CANAL_INVISIVEL = 50;
  * carga2-03: a contagem é a do PHP, só pelo índice (user_id, read_at), sem
  * ler as linhas; o filtro do canal no mesmo COUNT lia cada não lida (dez
  * vezes mais lento para quem acumula dezenas de milhares, porque a limpeza
- * só apaga as lidas). As invisíveis são descontadas à parte: são do canal e
- * gravadas há menos de uma hora (a hora cheia seguinte ainda não chegou), e
- * só o PHP as grava assim — `notificarCanalDaHora` grava a linha já visível.
- * Elas ficam entre as não lidas mais recentes: a procura anda pelo mesmo
- * índice, do maior id para o menor, e para na primeira linha COMUM gravada
- * há mais de 2 h. Uma notificação comum leva a hora em que foi gravada (o
- * DEFAULT do banco, no PHP e no Node), então tudo o que veio antes dela é
- * mais velho ainda, e nenhuma do canal invisível fica para trás. As do canal
- * (que podem levar uma hora passada, gravadas pela tarefa da hora cheia)
- * nunca param a procura.
+ * só apaga as lidas). As invisíveis são descontadas à parte, por uma
+ * consulta própria (`contarInvisiveisDoCanal`).
+ *
+ * vc-carga-02: a procura das invisíveis não para mais pela data de uma
+ * notificação COMUM (uma comum gravada com data antiga e id maior — uma
+ * importação, uma restauração — parava a procura antes delas, e o sino
+ * contava o que a lista esconde). Ela conta exatamente as do canal ainda
+ * invisíveis; o que a deixa barata é o limite de id das marcas acima.
  */
 export async function contarNaoLidas(
   db: Db,
@@ -218,7 +277,7 @@ export async function contarNaoLidas(
   return total - (await contarInvisiveisDoCanal(db, usuarioId, doModulo, opcoes.agora));
 }
 
-/** As não lidas do canal da pessoa que ainda não podem aparecer (XN4), procuradas do fim (carga2-03). */
+/** As não lidas do canal da pessoa que ainda não podem aparecer (XN4): exatas, pelo índice (vc-carga-02). */
 async function contarInvisiveisDoCanal(
   db: Db,
   usuarioId: number,
@@ -226,15 +285,21 @@ async function contarInvisiveisDoCanal(
   agora?: string,
 ): Promise<number> {
   const referencia = agora === undefined ? sql`NOW()` : sql`${agora}`;
-  let invisiveis = 0;
-  let antesDe: number | null = null;
-  for (;;) {
-    const lote: { id: number; canal: number; invisivel: number; velha: number }[] = await db
+  let marcas = marcasDeId.get(db);
+  if (!marcas) marcasDeId.set(db, (marcas = new Map<string, number>()));
+  // A hora da referência ainda não é conhecida sem o relógio do banco: a escolha usa a última hora
+  // vista (ou a do `agora`) e é conferida depois, com a hora que a própria consulta devolve.
+  const ultimaVista = [...marcas.keys()].sort().at(-1);
+  const limite = agora !== undefined ? `${agora.slice(0, 13)}:00:00` : ultimaVista;
+  const marca = limite === undefined ? null : marcaUsavel(marcas, limite);
+
+  const consultar = async (acimaDe: number | null) => {
+    const [r] = await db
       .select({
-        id: n.id,
-        canal: sql<number>`${DO_CANAL}`.mapWith(Number),
-        invisivel: sql<number>`NOT ${visivelAgora(agora)}`.mapWith(Number),
-        velha: sql<number>`(${n.createdAt} <= ${referencia} - INTERVAL 2 HOUR)`.mapWith(Number),
+        invisiveis: sql<number>`COUNT(*)`.mapWith(Number),
+        maior: sql<number>`(SELECT MAX(${n.id}) FROM ${n})`.mapWith(Number),
+        hora: sql<string>`DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')`,
+        horaRef: sql<string>`DATE_FORMAT(${referencia}, '%Y-%m-%d %H:00:00')`,
       })
       .from(n)
       .where(
@@ -242,18 +307,23 @@ async function contarInvisiveisDoCanal(
           eq(n.userId, usuarioId),
           isNull(n.readAt),
           doModulo,
-          antesDe === null ? undefined : sql`${n.id} < ${antesDe}`,
+          acimaDe === null ? undefined : sql`${n.id} > ${acimaDe}`,
+          DO_CANAL,
+          sql`NOT ${visivelAgora(agora)}`,
         ),
-      )
-      .orderBy(desc(n.id))
-      .limit(LOTE_DO_CANAL_INVISIVEL);
-    for (const l of lote) {
-      if (l.invisivel === 1) invisiveis++;
-      else if (l.canal !== 1 && l.velha === 1) return invisiveis;
-    }
-    if (lote.length < LOTE_DO_CANAL_INVISIVEL) return invisiveis;
-    antesDe = lote[lote.length - 1]!.id;
+      );
+    return r!;
+  };
+
+  let r = await consultar(marca?.id ?? null);
+  if (marca && (somarHoras(marca.hora, FOLGA_DA_MARCA_HORAS) > r.horaRef || r.maior < marca.id)) {
+    // A marca não valia (o relógio voltou, ou o banco foi restaurado para antes dela): sem limite.
+    if (r.maior < marca.id) marcas.clear();
+    r = await consultar(null);
   }
+  marcas.set(r.hora, Math.max(marcas.get(r.hora) ?? 0, r.maior || 0));
+  for (const hora of [...marcas.keys()].sort().slice(0, -MARCAS_GUARDADAS)) marcas.delete(hora);
+  return r.invisiveis;
 }
 
 export interface LinhaNotificacao {
@@ -265,6 +335,8 @@ export interface LinhaNotificacao {
   tipo: string | null;
   lidaEm: string | null;
   em: string;
+  /** Do canal de denúncias, pela régua do banco (DO_CANAL; vc-seg-02). */
+  doCanal: boolean;
 }
 
 /**
@@ -288,6 +360,7 @@ export async function ultimas(
       tipo: n.type,
       lidaEm: n.readAt,
       em: sql<string>`${HORA_PARA_A_TELA}`,
+      doCanal: sql<boolean>`${DO_CANAL}`.mapWith((v) => Number(v) === 1),
     })
     .from(n)
     .where(and(eq(n.userId, usuarioId), visivelAgora(opcoes.agora)))
@@ -295,15 +368,14 @@ export async function ultimas(
     .limit(Math.max(1, Math.trunc(limite)));
 }
 
-const doCanal = (l: LinhaNotificacao): boolean => N.ehNotificacaoDoCanal({ modulo: l.modulo, link: l.link });
-
 /**
  * O que a tela recebe de uma linha (o publicRow do PHP, com o destino
  * traduzido no lugar do link). Na do canal (XN21): o id opaco e a hora cheia
  * — mesmo que a linha venha com o segundo exato, a hora é truncada de novo.
+ * "Do canal" é a decisão do banco que veio com a linha (vc-seg-02).
  */
 export function itemParaTela(l: LinhaNotificacao, usuarioId: number, tela: ParaTela): Nucleo.ItemNotificacao {
-  const canal = doCanal(l);
+  const canal = l.doCanal;
   return {
     id: canal ? idOpacoDoCanal(tela.segredo, usuarioId, l.id) : l.id,
     titulo: l.titulo,
@@ -341,12 +413,12 @@ export async function feed(
     intervalosDoSino(db),
   ]);
   const itens = linhas.map((l) => itemParaTela(l, usuarioId, tela));
-  const comuns = linhas.filter((l) => !doCanal(l));
+  const comuns = linhas.filter((l) => !l.doCanal);
   const ultimoId = comuns.reduce((maior, l) => Math.max(maior, l.id), 0);
   const novas =
     desde > 0 ? comuns.filter((l) => l.id > desde).map((l) => itemParaTela(l, usuarioId, tela)) : [];
   // XN4 também nas novidades que a tela calcula (o sino, NC13): as do canal nunca viram aviso.
-  const semAviso = itens.filter((_, i) => doCanal(linhas[i]!)).map((i) => i.id);
+  const semAviso = itens.filter((_, i) => linhas[i]!.doCanal).map((i) => i.id);
   return { naoLidas, ultimoId, itens, novas, semAviso, intervalos };
 }
 

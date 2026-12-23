@@ -1776,7 +1776,10 @@ query, sem passar pelo tradutor comum se ele registrar algo.
 
 **R1, "volta com os dados" (o padrão).** Só é possível porque não há migração
 de dados. Passos: página de manutenção; parar os timers e o Node;
-`cron.executor = 'php'`; `permissoes.sh` no modo PHP; Nginx de volta à
+`cron.executor = 'php'` (pelo `unificar-executor php`, que antes fecha como
+`INTERROMPIDO` a mensagem da fila pendente com 3 tentativas que uma queda do
+Node deixou reservada: o PHP só pega as com menos de 3 e a deixaria
+pendente para sempre; `porte-nucleo.md`, XN28); `permissoes.sh` no modo PHP; Nginx de volta à
 configuração salva no D; destravar o usuário do banco do PHP;
 `systemctl enable --now php8.4-fpm unificar-cron.timer`; apagar as chaves do
 `REDIS_PREFIX` (sessões do Node e bilhetes do canal). A configuração salva

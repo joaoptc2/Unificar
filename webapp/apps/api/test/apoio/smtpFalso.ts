@@ -219,7 +219,9 @@ export class SmtpFalso {
       if (etapa === 'senha') {
         comandos.push(linha);
         etapa = 'cmd';
-        enviar(this.resposta('senha'));
+        // "{token}" repete a senha recebida em base64 (o servidor do vc-seg-01, com AUTH LOGIN).
+        const r = this.resposta('senha');
+        enviar(typeof r === 'string' ? r.replace('{token}', linha) : r);
         return;
       }
       comandos.push(linha);

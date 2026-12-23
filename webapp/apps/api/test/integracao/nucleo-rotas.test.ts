@@ -470,24 +470,57 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
       mode: 'default',
       logger: { logQuery: (q, params) => consultas.push({ sql: q, params }) },
     });
+    const planosDe = async (lista: typeof consultas) => {
+      const planos: {
+        doCanal: boolean;
+        indiceSo: boolean;
+        ordena: boolean;
+        acesso: string;
+        linhas: number;
+      }[] = [];
+      for (const c of lista) {
+        const [r] = (await amb.deps.banco.pool.query(
+          `EXPLAIN FORMAT=JSON ${c.sql}`,
+          c.params,
+        )) as unknown as [{ EXPLAIN: string }[]];
+        const plano = r[0]!.EXPLAIN;
+        planos.push({
+          // a consulta das do canal ainda invisíveis (vc-carga-02) é a que leva o link do canal
+          doCanal: c.params.some((p) => String(p).startsWith('index.php?m=rh&page=complaints')),
+          indiceSo: /"using_index":\s*true/.test(plano),
+          ordena: /filesort/.test(plano),
+          acesso: /"access_type":\s*"(\w+)"/.exec(plano)?.[1] ?? '',
+          linhas: Number(/"rows":\s*(\d+)/.exec(plano)?.[1] ?? -1),
+        });
+      }
+      return planos;
+    };
     expect(await contarNaoLidas(comLog, idOutro)).toBe(3002);
-    const planos: { contagem: boolean; indiceSo: boolean; ordena: boolean }[] = [];
-    for (const c of consultas) {
-      const [r] = (await amb.deps.banco.pool.query(`EXPLAIN FORMAT=JSON ${c.sql}`, c.params)) as unknown as [
-        { EXPLAIN: string }[],
-      ];
-      const plano = r[0]!.EXPLAIN;
-      planos.push({
-        contagem: /count\(/i.test(c.sql),
-        indiceSo: /"using_index":\s*true/.test(plano),
-        ordena: /filesort/.test(plano),
-      });
-    }
+    const planos = await planosDe(consultas);
     // O COUNT só pelo índice (user_id, read_at); a procura das invisíveis anda pelo mesmo índice,
-    // sem ordenar, e para logo (as não lidas antigas não são lidas uma a uma).
-    expect(planos.filter((p) => p.contagem)).toEqual([{ contagem: true, indiceSo: true, ordena: false }]);
-    expect(planos.filter((p) => !p.contagem).every((p) => !p.ordena)).toBe(true);
+    // sem ordenar.
+    expect(planos.filter((p) => !p.doCanal).map((p) => [p.indiceSo, p.ordena])).toEqual([[true, false]]);
+    expect(planos.filter((p) => p.doCanal).every((p) => !p.ordena)).toBe(true);
     expect(consultas.length).toBeLessThanOrEqual(2);
+    // vc-carga-02: com a marca de id de duas horas antes (a desta hora, vista agora), a procura das
+    // invisíveis só passa pelas não lidas mais novas que a marca (range no índice, sem as 3 000
+    // antigas); as gravadas depois da marca continuam contadas.
+    const [h2] = (await db.execute(
+      sql`SELECT DATE_FORMAT(NOW() + INTERVAL 2 HOUR, '%Y-%m-%d %H:30:00') AS t,
+                 DATE_FORMAT(NOW() + INTERVAL 2 HOUR, '%Y-%m-%d %H:05:00') AS futura`,
+    )) as unknown as [{ t: string; futura: string }[]];
+    await inserir(idOutro, { modulo: 'rh', link, em: `'${h2[0]!.futura}'` });
+    consultas.length = 0;
+    // 3 000 + 2 do canal já visíveis + a comum recente; a do canal "futura" ainda não aparece.
+    expect(await contarNaoLidas(comLog, idOutro, { agora: h2[0]!.t })).toBe(3003);
+    const comMarca = await planosDe(consultas);
+    expect(comMarca.filter((p) => p.doCanal)).toEqual([
+      expect.objectContaining({ acesso: 'range', ordena: false }),
+    ]);
+    expect(comMarca.find((p) => p.doCanal)!.linhas).toBeLessThan(50);
+    await db.execute(
+      sql`DELETE FROM notifications WHERE user_id = ${idOutro} AND created_at = ${h2[0]!.futura}`,
+    );
     // Com o relógio uma hora à frente, a desta hora também aparece.
     const [h] = (await db.execute(
       sql`SELECT DATE_FORMAT(NOW() + INTERVAL 1 HOUR, '%Y-%m-%d %H:00:00') AS t`,
@@ -497,6 +530,116 @@ describe('notificações (NC5–NC11, XN1–XN5)', () => {
     expect(await contarNaoLidas(db, idOutro, { modulo: 'rh' })).toBe(1);
     expect(await contarNaoLidas(db, idOutro, { modulo: 'documentos' })).toBe(3001);
     await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idOutro}`);
+  });
+
+  it('vc-carga-02: uma comum com data antiga e id maior não faz o sino contar as do canal ainda invisíveis', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idOutro}`);
+    await db.execute(sql`INSERT INTO notifications (user_id, module, title, created_at)
+      SELECT ${idOutro}, 'documentos', 'Antiga (fictícia)', NOW() - INTERVAL 10 DAY FROM seq_1_to_3000`);
+    const link = 'index.php?m=rh&page=complaints&action=show&id=8';
+    // Do canal, gravadas pelo PHP: com o segundo exato de agora (antes do UPDATE que trunca), a
+    // truncada desta hora (as duas invisíveis) e uma de dois dias atrás (visível).
+    await inserir(idOutro, { modulo: 'rh', link, em: 'NOW()' });
+    await inserir(idOutro, { modulo: 'rh', link, em: `DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')` });
+    await inserir(idOutro, { modulo: 'rh', link, em: 'NOW() - INTERVAL 2 DAY' });
+    // Um Db novo a cada contagem: sem marca de id, a procura passa por todas as não lidas.
+    const novoDb = () => drizzle(amb.deps.banco.pool, { schema, mode: 'default' });
+    const outro = (await entrar(amb.app, `${PREFIXO}outro`, SENHA)).sessao!;
+    const contagemPelaRota = async () =>
+      (
+        await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/contagem`, ...comSessao(outro) })
+      ).json<{ naoLidas: number }>().naoLidas;
+    expect(await contarNaoLidas(novoDb(), idOutro)).toBe(3001);
+    // Uma comum gravada com data explícita antiga (importação, restauração), com id MAIOR.
+    await inserir(idOutro, { titulo: 'Importada (fictícia)', em: 'NOW() - INTERVAL 5 DAY' });
+    expect(await contarNaoLidas(novoDb(), idOutro)).toBe(3002);
+    expect(await contagemPelaRota()).toBe(3002);
+    // E a lista também não as mostra: o sino e a lista dizem o mesmo.
+    const lista = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes`, ...comSessao(outro) })
+    ).json<Nucleo.ListaNotificacoesGeral>();
+    expect(lista.itens.filter((i) => i.id < 0)).toHaveLength(1);
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idOutro}`);
+  });
+
+  it('vc-seg-02: maiúsculas, acentos e formas largas no módulo ou no link — o canal é decidido pelo banco, uma régua só', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
+    const variantes: [string, string, string][] = [
+      ['rh', 'index.php?m=RH&page=Complaints&action=show&id=1', 'Caso fictício A'],
+      ['RH', 'index.php?m=rh&page=complaints&action=show&id=2', 'Caso fictício B'],
+      ['rh ', 'index.php?m=rh&page=complaints&action=show&id=3', 'Caso fictício C'],
+      ['rh', 'index.php?m=rh&page=c\u00f3mplaints&action=show&id=4', 'Caso fictício D'],
+      ['rh', 'index.php?m=rh&page=co\uff4dplaints&action=show&id=5', 'Caso fictício E'],
+      ['rh', 'index.php?m=rh&page=complaints&action=show&id=6', 'Caso fictício F'],
+    ];
+    const ids: number[] = [];
+    for (const [modulo, link, titulo] of variantes) {
+      ids.push(
+        await inserir(idComum, { modulo, link, titulo, em: 'NOW() - INTERVAL 2 DAY - INTERVAL 37 SECOND' }),
+      );
+    }
+    // Uma comum mais nova que todas, para o ultimoId.
+    const idNova = await inserir(idComum, { titulo: 'Comum fictícia', em: 'NOW() - INTERVAL 1 DAY' });
+    const feedR = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes/feed?desde=1`, ...comSessao(comum) })
+    ).json<Nucleo.FeedNotificacoes>();
+    const geral = (
+      await amb.app.inject({ method: 'GET', url: `${API}/notificacoes`, ...comSessao(comum) })
+    ).json<Nucleo.ListaNotificacoesGeral>();
+    for (const itens of [feedR.itens, geral.itens]) {
+      for (const [, , titulo] of variantes) {
+        const i = itens.find((x) => x.titulo === titulo)!;
+        expect(i, titulo).toBeDefined();
+        // id opaco e hora cheia, como toda do canal
+        expect(i.id, titulo).toBeLessThan(0);
+        expect(i.em, titulo).toMatch(/T\d{2}:00:00-0[23]:00$/);
+      }
+    }
+    expect(feedR.ultimoId).toBe(idNova);
+    expect(feedR.novas.map((i) => i.titulo)).toEqual(['Comum fictícia']);
+    expect(feedR.semAviso).toHaveLength(variantes.length);
+    // Abrir pelo id opaco funciona (antes: 404 pelo id do banco E pelo opaco); pelo do banco, não.
+    for (const [k, [, , titulo]] of variantes.entries()) {
+      const pelaBase = await amb.app.inject({
+        method: 'POST',
+        url: `${API}/notificacoes/${ids[k]}/abrir`,
+        ...comSessao(comum),
+      });
+      expect(pelaBase.statusCode, titulo).toBe(404);
+      const opaco = feedR.itens.find((x) => x.titulo === titulo)!.id;
+      const aberta = await amb.app.inject({
+        method: 'POST',
+        url: `${API}/notificacoes/${opaco}/abrir`,
+        ...comSessao(comum),
+      });
+      expect(aberta.statusCode, titulo).toBe(200);
+    }
+    // E o notificar() recusa gravar qualquer uma delas com o segundo exato — sem consumir id.
+    const [antes] = (await db.execute(
+      sql`SELECT AUTO_INCREMENT AS a FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'notifications'`,
+    )) as unknown as [{ a: number }[]];
+    for (const link of variantes.map((v) => v[1])) {
+      await expect(
+        notificar(db, { destinatarios: [idComum], modulo: 'rh', titulo: 'Fictícia', link }),
+        link,
+      ).rejects.toThrow(/canal de denúncias/);
+    }
+    const [depois] = (await db.execute(
+      sql`SELECT AUTO_INCREMENT AS a FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'notifications'`,
+    )) as unknown as [{ a: number }[]];
+    expect(Number(depois[0]!.a)).toBe(Number(antes[0]!.a));
+    // Fora do canal continua gravando (o RH tem outras telas).
+    expect(
+      await notificar(db, {
+        destinatarios: [idComum],
+        modulo: 'rh',
+        titulo: 'Fictícia',
+        link: 'index.php?m=rh&page=vaccines',
+      }),
+    ).toBe(1);
+    await db.execute(sql`DELETE FROM notifications WHERE user_id = ${idComum}`);
   });
 
   it('nenhuma ação das notificações audita (NC38)', async () => {

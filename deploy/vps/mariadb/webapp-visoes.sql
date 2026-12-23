@@ -45,40 +45,65 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
   WITH CASCADED CHECK OPTION;
 
 -- ============================================================================
---  unificar_webapp_auditoria_vencida e unificar_webapp_fila_vencida (achado
---  seg1-06 da revisão do núcleo): o DELETE da limpeza (nucleo/limpeza.ts)
---  passa por estas visões, que só enxergam o que já passou do PISO do alvo
---  (Nucleo.ALVOS_LIMPEZA: auditoria 90 dias; fila, enviadas e falhadas com
---  mais de 7 dias). Antes, com DELETE direto em audit_log, quem tivesse SQL
---  no Node apagava a trilha de auditoria recente (inclusive o "Mostrar IP" e
---  as ações do PHP); com DELETE direto em mail_queue, apagava uma mensagem
---  pendente e a regravava com o mesmo id e outro destinatário (o UPDATE por
---  coluna não impedia). O prazo configurado na tela (365 dias, por exemplo)
---  continua no WHERE da limpeza; a visão só põe o piso. Sem INSERT nem
---  UPDATE nelas (só SELECT e DELETE, webapp-privilegios.txt).
+--  unificar_webapp_auditoria_vencida, unificar_webapp_fila_vencida e
+--  unificar_webapp_historico_doc_vencido (achados seg1-06 e fid2-02 da
+--  revisão do núcleo; vc-seg-03 da correção das correções): o DELETE da
+--  limpeza (nucleo/limpeza.ts) passa por estas visões, que só enxergam o que
+--  já venceu pelo PRAZO GRAVADO em settings — o mesmo que o Cleanup::dias do
+--  PHP lê: a chave ausente (ou nula) vale o padrão do alvo; 0 = não limpar
+--  (a visão fica vazia); acima de 0, no mínimo o piso. Antes, com DELETE
+--  direto em audit_log, quem tivesse SQL no Node apagava a trilha de
+--  auditoria recente; com DELETE direto em mail_queue, trocava uma pendente
+--  por outra com o mesmo id; e com o piso fixo das visões (365 dias no
+--  histórico de Documentos, 90 na auditoria), apagava o que o prazo da tela
+--  ainda guarda — o histórico de Documentos, cujo padrão é NUNCA apagar (a
+--  prova de quem alterou o documento), inteiro depois de um ano.
+--
+--  Alvo                  chave em settings             padrão   piso
+--  audit_log             cleanup.audit_days             365      90
+--  mail_queue            cleanup.mail_queue_days         60       7   (só sent/failed)
+--  doc_document_history  cleanup.doc_history_days         0     365   (0 = nunca)
+--
+--  O valor é lido como a tela grava (Cleanup::save: só dígitos); um valor
+--  fora desse formato posto à mão (" 400", "1e3") deixa a visão VAZIA — o
+--  PHP o leria com (int), mas aqui a dúvida não apaga nada. O usuário do
+--  Node não grava essas chaves (unificar_webapp_configuracoes não as
+--  enxerga), então não alarga a própria visão. Sem INSERT nem UPDATE nelas
+--  (só SELECT e DELETE, webapp-privilegios.txt).
 -- ============================================================================
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_auditoria_vencida` AS
   SELECT id, created_at
     FROM audit_log
-   WHERE created_at < NOW() - INTERVAL 90 DAY;
+   WHERE COALESCE((SELECT CASE WHEN setting_value IS NULL THEN 365
+                              WHEN setting_value REGEXP '^[0-9]{1,5}$' THEN CAST(setting_value AS UNSIGNED)
+                              ELSE 0 END
+                    FROM settings WHERE setting_key = 'cleanup.audit_days'), 365) > 0
+     AND created_at < NOW() - INTERVAL GREATEST(90, COALESCE((SELECT CASE WHEN setting_value IS NULL THEN 365
+                              WHEN setting_value REGEXP '^[0-9]{1,5}$' THEN CAST(setting_value AS UNSIGNED)
+                              ELSE 0 END
+                    FROM settings WHERE setting_key = 'cleanup.audit_days'), 365)) DAY;
 
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_fila_vencida` AS
   SELECT id, status, created_at
     FROM mail_queue
    WHERE status IN ('sent', 'failed')
-     AND created_at < NOW() - INTERVAL 7 DAY;
+     AND COALESCE((SELECT CASE WHEN setting_value IS NULL THEN 60
+                              WHEN setting_value REGEXP '^[0-9]{1,5}$' THEN CAST(setting_value AS UNSIGNED)
+                              ELSE 0 END
+                    FROM settings WHERE setting_key = 'cleanup.mail_queue_days'), 60) > 0
+     AND created_at < NOW() - INTERVAL GREATEST(7, COALESCE((SELECT CASE WHEN setting_value IS NULL THEN 60
+                              WHEN setting_value REGEXP '^[0-9]{1,5}$' THEN CAST(setting_value AS UNSIGNED)
+                              ELSE 0 END
+                    FROM settings WHERE setting_key = 'cleanup.mail_queue_days'), 60)) DAY;
 
--- ============================================================================
---  unificar_webapp_historico_doc_vencido (achado fid2-02 da revisão do
---  núcleo, rodada 2): o alvo doc_history da limpeza (prazo padrão "nunca",
---  piso de 365 dias) é configurável na tela de Limpeza, que grava
---  cleanup.doc_history_days em settings, igual ao PHP. Sem DELETE nenhum em
---  doc_document_history, a limpeza do Node registrava o alvo em comErro e
---  não apagava o que o PHP apagaria. Pela visão, só some o que passou do
---  piso: a história recente (a prova de quem alterou o documento) continua
---  fora do alcance de quem tem SQL no Node. Só SELECT e DELETE.
--- ============================================================================
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_historico_doc_vencido` AS
   SELECT id, created_at
     FROM doc_document_history
-   WHERE created_at < NOW() - INTERVAL 365 DAY;
+   WHERE COALESCE((SELECT CASE WHEN setting_value IS NULL THEN 0
+                              WHEN setting_value REGEXP '^[0-9]{1,5}$' THEN CAST(setting_value AS UNSIGNED)
+                              ELSE 0 END
+                    FROM settings WHERE setting_key = 'cleanup.doc_history_days'), 0) > 0
+     AND created_at < NOW() - INTERVAL GREATEST(365, COALESCE((SELECT CASE WHEN setting_value IS NULL THEN 0
+                              WHEN setting_value REGEXP '^[0-9]{1,5}$' THEN CAST(setting_value AS UNSIGNED)
+                              ELSE 0 END
+                    FROM settings WHERE setting_key = 'cleanup.doc_history_days'), 0)) DAY;

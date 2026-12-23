@@ -48,11 +48,14 @@ const TABELAS: Partial<Record<Alvo, { tabela: string; coluna: string; extra?: st
 };
 
 /**
- * Os alvos que, em produção, são apagados por uma visão com o piso do alvo
- * (auditoria: mais de 90 dias; fila: enviadas e falhadas com mais de 7;
- * histórico de documentos: mais de 365, achado fid2-02). O prazo da tela
- * nunca fica abaixo do piso (Nucleo.prazoDoAlvo), então o DELETE pela visão
- * apaga exatamente o que o DELETE na tabela apagaria.
+ * Os alvos que, em produção, são apagados por uma visão que só enxerga o que
+ * venceu pelo prazo GRAVADO em settings (achados seg1-06, fid2-02 e
+ * vc-seg-03; deploy/vps/mariadb/webapp-visoes.sql): a mesma conta de
+ * Nucleo.prazoDoAlvo — chave ausente = o padrão do alvo, 0 = nunca, no
+ * mínimo o piso —, então, para os valores que a tela grava (só dígitos), o
+ * DELETE pela visão apaga exatamente o que o DELETE na tabela apagaria. Um
+ * valor posto à mão fora desse formato deixa a visão vazia (a contagem, na
+ * tabela, sai maior que o apagado).
  */
 export const VISAO_DE_LIMPEZA: Partial<Record<Alvo, string>> = {
   audit: 'unificar_webapp_auditoria_vencida',
@@ -83,8 +86,8 @@ async function temTabela(db: Db, tabela: string): Promise<boolean> {
  * Cleanup::porData (NC43): conta; na execução, apaga em lotes de 2 000 até
  * 500 000 por alvo. Com `pelaVisao`, o DELETE dos alvos de VISAO_DE_LIMPEZA
  * vai pela visão (seg1-06); a contagem continua na tabela (SELECT nas
- * colunas do WHERE), que dá o mesmo número porque o prazo nunca fica abaixo
- * do piso.
+ * colunas do WHERE), que dá o mesmo número porque a visão usa o mesmo prazo
+ * gravado (vc-seg-03).
  */
 async function porData(
   db: Db,

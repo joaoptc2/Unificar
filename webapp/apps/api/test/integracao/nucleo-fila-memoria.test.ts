@@ -5,8 +5,11 @@
  * 256 MB da unit (unificar-tarefa@.service) e a tarefa morria por falta de
  * memória, sem enviar nada nem gastar tentativa — e de novo a cada expiração
  * da reserva. Aqui o comando de verdade (`tarefas.ts fila-email`, num
- * processo à parte, com --max-old-space-size=256 como a unit) envia 200 de
- * ~1 MB (o lote antigo morria depois de 3).
+ * processo à parte, com --max-old-space-size=256 como a unit) envia o lote
+ * real (TAREFAS_FILA_LIMITE, 300) de ~1 MB (o lote antigo morria depois de 3).
+ * vc-carga-01: com 200, ler os corpos de uma vez (~210 MB, depois da montagem
+ * em Buffer da carga2-01) cabia no heap e o teste não pegava a volta do
+ * defeito; com 300 (~315 MB) a leitura do lote inteiro passa do heap.
  *
  * Revisão 2 (docs/porte-nucleo.md §17):
  *  - carga2-01: UM comunicado de 16 MB (imagem colada; o PHP o entrega com
@@ -52,7 +55,7 @@ afterAll(async () => {
 });
 
 describe('fila de comunicados com imagem colada (carga1-01)', () => {
-  it('200 mensagens de ~1 MB saem inteiras com o heap de 256 MB da unit (antes: sem memória depois de 3)', async () => {
+  it('o lote real de 300 mensagens de ~1 MB sai inteiro com o heap de 256 MB da unit (antes: sem memória depois de 3)', async () => {
     await banco.db.execute(sql`DELETE FROM mail_queue`);
     await definirSettings(banco.db, {
       'cron.executor': 'node',
@@ -68,26 +71,37 @@ describe('fila de comunicados com imagem colada (carga1-01)', () => {
       'mail.timeout': '10',
       'mail.layout.enabled': '0',
     });
-    // O corpo do comunicado: um parágrafo e a imagem em base64 (~1 MB), igual para os 200.
+    // O corpo do comunicado: um parágrafo e a imagem em base64 (~1 MB), igual para os 300.
+    const LINHAS = 300;
     await banco.db.execute(
       sql.raw(`INSERT INTO mail_queue (to_email, subject, body_html, module, ref_type, ref_id)
                SELECT CONCAT('pessoa', seq, '@example.com'), '[Comunicado] Aviso fictício',
                       CONCAT('<p>Comunicado fictício</p><img src="data:image/jpeg;base64,', REPEAT('QUJDRA', 175000), '" alt="">'),
                       'rh', 'announcement', 1
-                 FROM seq_1_to_200`),
+                 FROM seq_1_to_${LINHAS}`),
     );
-    const r = await rodarComandoDasTarefas(['fila-email'], COPIA, {
-      NODE_OPTIONS: '--max-old-space-size=256',
-      TAREFAS_FILA_LIMITE: '300',
-    });
+    const [[{ total }]] = (await banco.db.execute(
+      sql`SELECT SUM(LENGTH(body_html)) AS total FROM mail_queue`,
+    )) as unknown as [[{ total: number }]];
+    // Sem TAREFAS_FILA_LIMITE: o lote é o padrão da configuração (o da unit), e um processo só
+    // (o --max-old-space-size vale para o próprio comando, e o pico medido é o dele).
+    const r = await rodarComandoDasTarefas(
+      ['fila-email'],
+      COPIA,
+      { NODE_OPTIONS: '--max-old-space-size=256' },
+      { umProcesso: true },
+    );
     expect(r.codigo, r.saida.slice(-2000)).toBe(0);
-    expect(r.saida).toContain('fila-email: 200 enviado(s)');
+    expect(r.saida).toContain(`fila-email: ${LINHAS} enviado(s)`);
     const [linhas] = (await banco.db.execute(
       sql`SELECT status, COUNT(*) AS n FROM mail_queue GROUP BY status`,
     )) as unknown as [{ status: string; n: number }[]];
-    expect(linhas.map((l) => [l.status, Number(l.n)])).toEqual([['sent', 200]]);
-    expect(smtp.mensagens).toHaveLength(200);
-  }, 300_000);
+    expect(linhas.map((l) => [l.status, Number(l.n)])).toEqual([['sent', LINHAS]]);
+    expect(smtp.mensagens).toHaveLength(LINHAS);
+    // Os corpos somados passam do heap da unit; o pico do processo fica abaixo deles.
+    expect(Number(total)).toBeGreaterThan(256 * 1024 * 1024);
+    if (r.picoKiB > 0) expect(r.picoKiB * 1024).toBeLessThan(Number(total));
+  }, 400_000);
 });
 
 /** As settings de um SMTP de teste local, sem casca. */

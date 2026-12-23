@@ -325,6 +325,34 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     }
   });
 
+  /**
+   * Põe prazos da limpeza em settings só durante `corpo` (null = sem a chave) e devolve os que
+   * havia: as visões da limpeza leem o prazo gravado (vc-seg-03).
+   */
+  async function comPrazos<T>(prazos: Record<string, string | null>, corpo: () => Promise<T>): Promise<T> {
+    const db = raiz.deps.banco.db;
+    const chaves = Object.keys(prazos);
+    const [antes] = (await db.execute(
+      sql`SELECT setting_key AS k, setting_value AS v FROM settings WHERE setting_key IN (${sql.join(
+        chaves.map((c) => sql`${c}`),
+        sql`, `,
+      )})`,
+    )) as unknown as [{ k: string; v: string | null }[]];
+    const gravar = async (valores: Record<string, string | null>) => {
+      for (const [k, v] of Object.entries(valores)) {
+        await db.execute(sql`DELETE FROM settings WHERE setting_key = ${k}`);
+        if (v !== null)
+          await db.execute(sql`INSERT INTO settings (setting_key, setting_value) VALUES (${k}, ${v})`);
+      }
+    };
+    try {
+      await gravar(prazos);
+      return await corpo();
+    } finally {
+      await gravar(Object.fromEntries(chaves.map((k) => [k, antes.find((a) => a.k === k)?.v ?? null])));
+    }
+  }
+
   it('fora da lista, o banco recusa: outro módulo, detalhes da auditoria, conteúdo dos documentos, DDL', async () => {
     const listadas = new Set(lerLista().map((l) => l.tabela));
     const [outras] = (await raiz.deps.banco.db.execute(
@@ -436,51 +464,56 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   });
 
   it('seg1-06: pelas visões da limpeza só se apaga o que passou do piso (auditoria 90 dias; fila enviada/falhada 7 dias)', async () => {
-    const db = raiz.deps.banco.db;
-    const idDe = (r: unknown) => Number((r as [{ insertId: number }])[0].insertId);
-    const recente = idDe(
-      await db.execute(sql`INSERT INTO audit_log (module, action) VALUES ('core', ${`${P}seg106-recente`})`),
-    );
-    const velha = idDe(
-      await db.execute(
-        sql`INSERT INTO audit_log (module, action, created_at) VALUES ('core', ${`${P}seg106-velha`}, NOW() - INTERVAL 100 DAY)`,
-      ),
-    );
-    const fila = async (status: string, dias: number) =>
-      idDe(
+    // Os prazos no piso (o mínimo que a tela aceita): o pior caso para a trilha recente.
+    await comPrazos({ 'cleanup.audit_days': '90', 'cleanup.mail_queue_days': '7' }, async () => {
+      const db = raiz.deps.banco.db;
+      const idDe = (r: unknown) => Number((r as [{ insertId: number }])[0].insertId);
+      const recente = idDe(
         await db.execute(
-          sql`INSERT INTO mail_queue (to_email, subject, body_html, module, status, created_at)
-              VALUES (${`${P}seg106@example.com`}, 'Fictício', '<p>Fictício</p>', 'core', ${status}, NOW() - INTERVAL ${dias} DAY)`,
+          sql`INSERT INTO audit_log (module, action) VALUES ('core', ${`${P}seg106-recente`})`,
         ),
       );
-    const pendenteVelha = await fila('pending', 30);
-    const enviadaRecente = await fila('sent', 3);
-    const enviadaVelha = await fila('sent', 30);
-    const falhadaVelha = await fila('failed', 30);
-    try {
-      // o "DELETE recente" do revisor: pela tabela é recusado (teste acima); pela visão, não alcança
-      const [a] = (await conexao.query(
-        `DELETE FROM unificar_webapp_auditoria_vencida WHERE id IN (${recente}, ${velha})`,
-      )) as unknown as [{ affectedRows: number }];
-      expect(a.affectedRows).toBe(1);
-      const [q] = (await conexao.query(
-        `DELETE FROM unificar_webapp_fila_vencida WHERE id IN (${pendenteVelha}, ${enviadaRecente}, ${enviadaVelha}, ${falhadaVelha}) LIMIT 2000`,
-      )) as unknown as [{ affectedRows: number }];
-      expect(q.affectedRows).toBe(2);
-      const [sobra] = (await db.execute(sql`SELECT
+      const velha = idDe(
+        await db.execute(
+          sql`INSERT INTO audit_log (module, action, created_at) VALUES ('core', ${`${P}seg106-velha`}, NOW() - INTERVAL 100 DAY)`,
+        ),
+      );
+      const fila = async (status: string, dias: number) =>
+        idDe(
+          await db.execute(
+            sql`INSERT INTO mail_queue (to_email, subject, body_html, module, status, created_at)
+              VALUES (${`${P}seg106@example.com`}, 'Fictício', '<p>Fictício</p>', 'core', ${status}, NOW() - INTERVAL ${dias} DAY)`,
+          ),
+        );
+      const pendenteVelha = await fila('pending', 30);
+      const enviadaRecente = await fila('sent', 3);
+      const enviadaVelha = await fila('sent', 30);
+      const falhadaVelha = await fila('failed', 30);
+      try {
+        // o "DELETE recente" do revisor: pela tabela é recusado (teste acima); pela visão, não alcança
+        const [a] = (await conexao.query(
+          `DELETE FROM unificar_webapp_auditoria_vencida WHERE id IN (${recente}, ${velha})`,
+        )) as unknown as [{ affectedRows: number }];
+        expect(a.affectedRows).toBe(1);
+        const [q] = (await conexao.query(
+          `DELETE FROM unificar_webapp_fila_vencida WHERE id IN (${pendenteVelha}, ${enviadaRecente}, ${enviadaVelha}, ${falhadaVelha}) LIMIT 2000`,
+        )) as unknown as [{ affectedRows: number }];
+        expect(q.affectedRows).toBe(2);
+        const [sobra] = (await db.execute(sql`SELECT
           (SELECT GROUP_CONCAT(id ORDER BY id) FROM audit_log WHERE id IN (${recente}, ${velha})) AS a,
           (SELECT GROUP_CONCAT(id ORDER BY id) FROM mail_queue WHERE to_email = ${`${P}seg106@example.com`}) AS q`)) as unknown as [
-        { a: string; q: string }[],
-      ];
-      expect(sobra[0]).toEqual({ a: String(recente), q: `${pendenteVelha},${enviadaRecente}` });
-      // e a mensagem pendente não é trocada por outra com o mesmo id
-      await expect(conexao.query(`DELETE FROM mail_queue WHERE id = ${pendenteVelha}`)).rejects.toMatchObject(
-        { code: 'ER_TABLEACCESS_DENIED_ERROR' },
-      );
-    } finally {
-      await db.execute(sql`DELETE FROM audit_log WHERE action LIKE ${`${P}seg106-%`}`);
-      await db.execute(sql`DELETE FROM mail_queue WHERE to_email = ${`${P}seg106@example.com`}`);
-    }
+          { a: string; q: string }[],
+        ];
+        expect(sobra[0]).toEqual({ a: String(recente), q: `${pendenteVelha},${enviadaRecente}` });
+        // e a mensagem pendente não é trocada por outra com o mesmo id
+        await expect(
+          conexao.query(`DELETE FROM mail_queue WHERE id = ${pendenteVelha}`),
+        ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+      } finally {
+        await db.execute(sql`DELETE FROM audit_log WHERE action LIKE ${`${P}seg106-%`}`);
+        await db.execute(sql`DELETE FROM mail_queue WHERE to_email = ${`${P}seg106@example.com`}`);
+      }
+    });
   });
 
   it('fid2-02: com prazo posto na tela, a limpeza apaga o histórico de documentos vencido pela visão (o recente fica)', async () => {
@@ -562,51 +595,138 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   });
 
   it('seg2-02: nem a pendente antiga é trocada por outra com o mesmo id e a mesma data (UPDATE status → DELETE pela visão → INSERT)', async () => {
-    const db = raiz.deps.banco.db;
-    const destino = `${P}seg202@example.com`;
-    const r = await db.execute(
-      sql`INSERT INTO mail_queue (to_email, subject, body_html, module, status, created_at)
+    // O prazo da fila no piso (7 dias): o pior caso.
+    await comPrazos({ 'cleanup.mail_queue_days': '7' }, async () => {
+      const db = raiz.deps.banco.db;
+      const destino = `${P}seg202@example.com`;
+      const r = await db.execute(
+        sql`INSERT INTO mail_queue (to_email, subject, body_html, module, status, created_at)
           VALUES (${destino}, 'Fictício', '<p>Corpo original fictício</p>', 'core', 'pending', NOW() - INTERVAL 8 DAY)`,
-    );
-    const id = Number((r as unknown as [{ insertId: number }])[0].insertId);
+      );
+      const id = Number((r as unknown as [{ insertId: number }])[0].insertId);
+      try {
+        const [criada] = (await db.execute(
+          sql`SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS em FROM mail_queue WHERE id = ${id}`,
+        )) as unknown as [{ em: string }[]];
+        // O que o UPDATE por coluna deixa: levar a pendente a 'failed', e a visão a apaga (passou de 7 dias).
+        const [u] = (await conexao.query(
+          `UPDATE mail_queue SET status = 'failed' WHERE id = ${id}`,
+        )) as unknown as [{ affectedRows: number }];
+        expect(u.affectedRows).toBe(1);
+        const [d] = (await conexao.query(
+          `DELETE FROM unificar_webapp_fila_vencida WHERE id = ${id}`,
+        )) as unknown as [{ affectedRows: number }];
+        expect(d.affectedRows).toBe(1);
+        // A volta com o mesmo id ou com a data antiga é recusada pelo banco: sem INSERT em id nem em created_at.
+        for (const comando of [
+          `INSERT INTO mail_queue (id, to_email, subject, body_html, module, status) VALUES (${id}, '${P}outro@example.com', 'x', '<p>trocado</p>', 'core', 'pending')`,
+          `INSERT INTO mail_queue (to_email, subject, body_html, module, created_at) VALUES ('${P}outro@example.com', 'x', '<p>trocado</p>', 'core', '${criada[0]!.em}')`,
+        ]) {
+          await expect(conexao.query(comando), comando).rejects.toMatchObject({
+            code: 'ER_COLUMNACCESS_DENIED_ERROR',
+          });
+        }
+        // O enfileirar do Node (colunas do MailQueue::enqueue) continua gravando: outro id, a hora de agora.
+        const novo = await enfileirar(restrito.deps.banco.db, {
+          para: `${P}outro@example.com`,
+          assunto: 'Fictício',
+          html: '<p>Fictício</p>',
+          modulo: 'core',
+        });
+        expect(novo).toBeGreaterThan(id);
+        const [linha] = (await db.execute(
+          sql`SELECT status, attempts, is_test, created_at > NOW() - INTERVAL 1 MINUTE AS agora FROM mail_queue WHERE id = ${novo}`,
+        )) as unknown as [{ status: string; attempts: number; is_test: number; agora: number }[]];
+        expect(linha[0]).toEqual({ status: 'pending', attempts: 0, is_test: 0, agora: 1 });
+      } finally {
+        await db.execute(
+          sql`DELETE FROM mail_queue WHERE to_email IN (${destino}, ${`${P}outro@example.com`})`,
+        );
+      }
+    });
+  });
+
+  it('vc-seg-03: as visões da limpeza seguem o prazo GRAVADO (padrão do alvo, 0 = nunca, o piso), não um piso fixo', async () => {
+    const db = raiz.deps.banco.db;
+    const idDe = (r: unknown) => Number((r as [{ insertId: number }])[0].insertId);
+    const [d] = await db.insert(schema.docDocuments).values({
+      hospitalId: 1,
+      title: `${P}vcseg03 histórico`,
+      category: 'POPs',
+      status: 'approved',
+      source: 'upload',
+    });
+    const doc = d.insertId;
+    // Linhas com 10, 200, 366, 380, 420 e 500 dias (+1 h, longe da borda do dia).
+    const idades = [10, 200, 366, 380, 420, 500];
+    const historico = new Map<number, number>();
+    const auditoria = new Map<number, number>();
+    for (const dias of idades) {
+      historico.set(
+        dias,
+        idDe(
+          await db.execute(
+            sql`INSERT INTO doc_document_history (document_id, event, summary, created_at)
+                VALUES (${doc}, 'updated', 'Fictício', NOW() - INTERVAL ${dias} DAY - INTERVAL 1 HOUR)`,
+          ),
+        ),
+      );
+      auditoria.set(
+        dias,
+        idDe(
+          await db.execute(
+            sql`INSERT INTO audit_log (module, action, created_at)
+                VALUES ('core', ${`${P}vcseg03-${dias}`}, NOW() - INTERVAL ${dias} DAY - INTERVAL 1 HOUR)`,
+          ),
+        ),
+      );
+    }
+    /** As idades que a visão enxerga (pelo usuário do Node). */
+    const enxerga = async (visao: string, ids: Map<number, number>) => {
+      const [linhas] = (await conexao.query(
+        `SELECT id FROM \`${visao}\` WHERE id IN (${[...ids.values()].join(',')})`,
+      )) as unknown as [{ id: number }[]];
+      const vistos = new Set(linhas.map((l) => Number(l.id)));
+      return idades.filter((dias) => vistos.has(ids.get(dias)!));
+    };
+    /** O que o prazo do Node (Nucleo.prazoDoAlvo, o Cleanup::dias do PHP) apagaria. */
+    const doPrazo = (alvo: Nucleo.NomeAlvoLimpeza, cru: string | null) => {
+      const dias = Nucleo.prazoDoAlvo(alvo, cru ?? undefined);
+      return dias <= 0 ? [] : idades.filter((i) => i >= dias); // cada linha tem dias + 1 h
+    };
     try {
-      const [criada] = (await db.execute(
-        sql`SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS em FROM mail_queue WHERE id = ${id}`,
-      )) as unknown as [{ em: string }[]];
-      // O que o UPDATE por coluna deixa: levar a pendente a 'failed', e a visão a apaga (passou de 7 dias).
-      const [u] = (await conexao.query(
-        `UPDATE mail_queue SET status = 'failed' WHERE id = ${id}`,
-      )) as unknown as [{ affectedRows: number }];
-      expect(u.affectedRows).toBe(1);
-      const [d] = (await conexao.query(
-        `DELETE FROM unificar_webapp_fila_vencida WHERE id = ${id}`,
-      )) as unknown as [{ affectedRows: number }];
-      expect(d.affectedRows).toBe(1);
-      // A volta com o mesmo id ou com a data antiga é recusada pelo banco: sem INSERT em id nem em created_at.
-      for (const comando of [
-        `INSERT INTO mail_queue (id, to_email, subject, body_html, module, status) VALUES (${id}, '${P}outro@example.com', 'x', '<p>trocado</p>', 'core', 'pending')`,
-        `INSERT INTO mail_queue (to_email, subject, body_html, module, created_at) VALUES ('${P}outro@example.com', 'x', '<p>trocado</p>', 'core', '${criada[0]!.em}')`,
-      ]) {
-        await expect(conexao.query(comando), comando).rejects.toMatchObject({
-          code: 'ER_COLUMNACCESS_DENIED_ERROR',
+      // O achado: sem a chave (padrão "nunca"), o histórico de Documentos não se apaga pela visão.
+      await comPrazos({ 'cleanup.doc_history_days': null, 'cleanup.audit_days': null }, async () => {
+        expect(await enxerga('unificar_webapp_historico_doc_vencido', historico)).toEqual([]);
+        const [r] = (await conexao.query(
+          `DELETE FROM unificar_webapp_historico_doc_vencido WHERE created_at < NOW() - INTERVAL 400 DAY`,
+        )) as unknown as [{ affectedRows: number }];
+        expect(r.affectedRows).toBe(0);
+        // a auditoria sem a chave: o padrão de 365 dias (não o piso de 90)
+        expect(await enxerga('unificar_webapp_auditoria_vencida', auditoria)).toEqual([366, 380, 420, 500]);
+      });
+      // Cada valor canônico (o que a tela grava): a visão enxerga o mesmo que o prazo apagaria.
+      for (const v of ['0', '1', '200', '365', '400', '450', '3650']) {
+        await comPrazos({ 'cleanup.doc_history_days': v, 'cleanup.audit_days': v }, async () => {
+          expect(await enxerga('unificar_webapp_historico_doc_vencido', historico), `doc ${v}`).toEqual(
+            doPrazo('doc_history', v),
+          );
+          expect(await enxerga('unificar_webapp_auditoria_vencida', auditoria), `audit ${v}`).toEqual(
+            doPrazo('audit', v),
+          );
         });
       }
-      // O enfileirar do Node (colunas do MailQueue::enqueue) continua gravando: outro id, a hora de agora.
-      const novo = await enfileirar(restrito.deps.banco.db, {
-        para: `${P}outro@example.com`,
-        assunto: 'Fictício',
-        html: '<p>Fictício</p>',
-        modulo: 'core',
-      });
-      expect(novo).toBeGreaterThan(id);
-      const [linha] = (await db.execute(
-        sql`SELECT status, attempts, is_test, created_at > NOW() - INTERVAL 1 MINUTE AS agora FROM mail_queue WHERE id = ${novo}`,
-      )) as unknown as [{ status: string; attempts: number; is_test: number; agora: number }[]];
-      expect(linha[0]).toEqual({ status: 'pending', attempts: 0, is_test: 0, agora: 1 });
+      // Fora do formato da tela: a visão nunca enxerga mais do que o prazo apagaria (fica vazia).
+      for (const v of [' 400', '400abc', '1e3', '-5', 'abc', '']) {
+        await comPrazos({ 'cleanup.doc_history_days': v }, async () => {
+          const vistas = await enxerga('unificar_webapp_historico_doc_vencido', historico);
+          expect(vistas, JSON.stringify(v)).toEqual([]);
+          expect(doPrazo('doc_history', v).length, JSON.stringify(v)).toBeGreaterThanOrEqual(vistas.length);
+        });
+      }
     } finally {
-      await db.execute(
-        sql`DELETE FROM mail_queue WHERE to_email IN (${destino}, ${`${P}outro@example.com`})`,
-      );
+      await db.execute(sql`DELETE FROM doc_documents WHERE id = ${doc}`);
+      await db.execute(sql`DELETE FROM audit_log WHERE action LIKE ${`${P}vcseg03-%`}`);
     }
   });
 

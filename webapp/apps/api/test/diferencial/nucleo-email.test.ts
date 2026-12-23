@@ -725,23 +725,45 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
   }, 40_000);
 
   /** O mesmo envio pelo PHP e pelo Node, sem comparar: para os defeitos do PHP que o Node corrige. */
-  async function osDois(roteiro: Roteiro, settings: Record<string, string>) {
+  /**
+   * O mesmo envio pelo PHP e pelo Node. `daTela`: os valores ainda não gravados da tela de teste
+   * (o "Testar envio"): a senha digitada e os campos trocados — `password` e `config` no PHP,
+   * `senha` e `trocas` no Node (vc-seg-01).
+   */
+  async function osDois(
+    roteiro: Roteiro,
+    settings: Record<string, string>,
+    daTela: { senha?: string; trocas?: Record<string, string>; senhaGravada?: string } = {},
+  ) {
     const servidor = await SmtpFalso.iniciar(roteiro, cert);
     try {
       await apagarSettings(banco.db, 'mail.');
       await definirSettings(banco.db, {
         ...settings,
         'mail.port': String(servidor.porta),
-        'mail.pass': cifrarSegredo(SENHA_SMTP, APP_KEY_TESTE),
+        'mail.pass': cifrarSegredo(daTela.senhaGravada ?? SENHA_SMTP, APP_KEY_TESTE),
       });
       const [php] = await consultarNucleoPhpAssincrono<{
         ok: boolean;
         code: string;
         error: string;
         transcript: string[];
-      }>([{ tipo: 'enviar', para: DESTINO, assunto: ASSUNTO, html: HTML, opcoes: { raw: true } }], {
-        argumentos: ['-d', `openssl.cafile=${cert!.caminhoCa}`],
-      });
+      }>(
+        [
+          {
+            tipo: 'enviar',
+            para: DESTINO,
+            assunto: ASSUNTO,
+            html: HTML,
+            opcoes: {
+              raw: true,
+              ...(daTela.senha !== undefined ? { password: daTela.senha } : {}),
+              ...(daTela.trocas ? { config: { ...daTela.trocas, port: String(servidor.porta) } } : {}),
+            },
+          },
+        ],
+        { argumentos: ['-d', `openssl.cafile=${cert!.caminhoCa}`] },
+      );
       const comandosPhp = servidor.conexoes.map((c) => [...c]);
       const aceitasPhp = servidor.mensagens.length;
       servidor.limpar();
@@ -749,6 +771,8 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
         cru: true,
         transcricao: true,
         ca: cert!.ca,
+        ...(daTela.senha !== undefined ? { senha: daTela.senha } : {}),
+        ...(daTela.trocas ? { trocas: { ...daTela.trocas, port: String(servidor.porta) } } : {}),
       });
       await new Promise((ok) => setTimeout(ok, 150));
       return {
@@ -833,6 +857,47 @@ describe('envio SMTP: o mesmo roteiro para o PHP e para o Node (NC20–NC23)', (
       /^535 eco (••••••)+ fim$/,
     );
   }, 40_000);
+
+  it('vc-seg-01: a senha e o usuário digitados na tela de teste (não gravados) também saem ocultos', async () => {
+    // A tela de teste conversa com o que foi digitado, não com o gravado: outra senha e outro
+    // usuário. O servidor repete o token do AUTH PLAIN na recusa (LOGIN: a senha em base64).
+    const senhaDaTela = 'senha-da-tela-ficticia-XYZ';
+    const usuarioDaTela = 'portal@example.com';
+    for (const auth of ['PLAIN', 'LOGIN'] as const) {
+      const r = await osDois(
+        {
+          starttls: true,
+          auth,
+          respostas:
+            auth === 'PLAIN'
+              ? { 'AUTH PLAIN': '535 5.7.8 failed {token}' }
+              : { senha: '535 5.7.8 failed {token}' },
+        },
+        comTls,
+        { senha: senhaDaTela, trocas: { user: usuarioDaTela }, senhaGravada: 'outra-senha-gravada' },
+      );
+      const tokens = [
+        Buffer.from(`\0${usuarioDaTela}\0${senhaDaTela}`, 'utf8').toString('base64'),
+        Buffer.from(senhaDaTela, 'utf8').toString('base64'),
+        Buffer.from(usuarioDaTela, 'utf8').toString('base64'),
+        senhaDaTela,
+      ];
+      // O PHP oculta só com a senha e o usuário gravados (MailConfig::redact): o digitado sai (PDN13).
+      expect(r.php.code, auth).toBe('AUTENTICACAO');
+      expect(JSON.stringify([r.php.error, r.php.transcript]), auth).toContain(
+        auth === 'PLAIN' ? tokens[0]! : tokens[1]!,
+      );
+      expect(r.node.codigo, auth).toBe('AUTENTICACAO');
+      expect(r.node.erro, auth).toBe(
+        Nucleo.MENSAGENS_NUCLEO.etapaRecusada(
+          auth === 'PLAIN' ? 'autenticação' : 'senha',
+          '535 5.7.8 failed ••••••',
+        ),
+      );
+      const tudoDoNode = JSON.stringify([r.node.erro, r.node.transcricao]);
+      for (const t of tokens) expect(tudoDoNode, `${auth}: ${t}`).not.toContain(t);
+    }
+  }, 60_000);
 
   it('configuração efetiva igual à do PHP (settings, arquivo e padrões; senha decifrada)', async () => {
     await apagarSettings(banco.db, 'mail.');

@@ -83,6 +83,26 @@ describe('canal de denúncias (§4.7)', () => {
     expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'rh', link: null })).toBe(false);
   });
 
+  it('vc-seg-02: sem diferenciar maiúsculas (o roteador do PHP e a collation _ci), módulo aparado à direita', () => {
+    const link = 'index.php?m=rh&page=complaints&action=show&id=7';
+    expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'RH', link })).toBe(true);
+    expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'rh  ', link })).toBe(true);
+    expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'rh', link: 'index.php?m=RH&page=Complaints&id=1' })).toBe(
+      true,
+    );
+    expect(Nucleo.ehNotificacaoDoCanal({ modulo: 'rh', link: 'INDEX.PHP?M=RH&PAGE=COMPLAINTS' })).toBe(true);
+    expect(Nucleo.ehNotificacaoDoCanal({ modulo: ' rh', link })).toBe(false);
+    // a entrada recusa a variante (o banco, com a mesma régua do DO_CANAL, recusa as outras)
+    expect(() =>
+      Nucleo.NotificacaoNova.parse({
+        destinatarios: [1],
+        modulo: 'rh',
+        titulo: 'Fictícia',
+        link: 'index.php?m=rh&page=Complaints&id=1',
+      }),
+    ).toThrow(/canal de denúncias/);
+  });
+
   it('aparece só a partir da hora cheia seguinte à gravada', () => {
     expect(Nucleo.entregaDoCanal('2026-12-12 14:00:00')).toBe('2026-12-12 15:00:00');
     expect(Nucleo.entregaDoCanal('2026-12-12 14:37:12')).toBe('2026-12-12 15:00:00');
