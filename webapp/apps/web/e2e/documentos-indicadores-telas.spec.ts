@@ -114,12 +114,16 @@ test('DOC-01: o Dashboard é a entrada do módulo — cartões, vencidos, Confor
 
 test('gráficos sob a CSP: a lista e a visualização desenham com o Chart.js empacotado; a tabela equivalente é lida', async ({
   page,
+  baseURL,
 }) => {
   const vigia = vigiar(page);
+  // A origem do app é a do baseURL (o localhost do pnpm e2e ou o domínio do
+  // ensaio do VPS, E2E_URL): a da página no primeiro pedido ainda é
+  // about:blank, e o login caía como "de fora" fora do localhost.
+  const origemDoApp = new URL(baseURL ?? 'http://localhost').origin;
   const pedidosDeFora: string[] = [];
   page.on('request', (r) => {
-    if (!r.url().startsWith(new URL(page.url() || 'http://localhost').origin) && /^https?:/.test(r.url()))
-      pedidosDeFora.push(r.url());
+    if (!r.url().startsWith(origemDoApp) && /^https?:/.test(r.url())) pedidosDeFora.push(r.url());
   });
   const { qualidade } = await ids();
   await entrar(page, 'indAnalista');

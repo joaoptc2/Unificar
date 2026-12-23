@@ -51,6 +51,15 @@ const D = Documentos;
 const M = D.MENSAGENS_INDICADORES;
 const T = D.TETOS_INDICADORES;
 
+/**
+ * Folga para o envelope do multipart da importação (cabeçalhos das partes e
+ * o boundary) além do arquivo: Content-Length acima de
+ * DOCUMENTOS_IMPORTACAO_MAX_BYTES + esta folga é recusado antes de ler o
+ * corpo. O Nginx usa a mesma soma (deploy/vps/nginx/unificar-app.conf; o
+ * implantacao.test.ts confere).
+ */
+export const FOLGA_DO_ENVELOPE_DA_IMPORTACAO = 64 * 1024;
+
 const erros = {
   403: ErroApi,
   404: ErroApi,
@@ -917,7 +926,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         if (!ind) return naoEncontrado(reply);
         const maxBytes = config.DOCUMENTOS_IMPORTACAO_MAX_BYTES;
         const tamanho = Number(req.headers['content-length'] ?? 0);
-        if (tamanho > maxBytes + 64 * 1024)
+        if (tamanho > maxBytes + FOLGA_DO_ENVELOPE_DA_IMPORTACAO)
           return reply.code(413).send({ erro: 'grande', mensagem: M.csvGrande });
         if (!req.isMultipart()) return invalido(reply, [M.selecioneCsv]);
         const arquivo = await req.file({

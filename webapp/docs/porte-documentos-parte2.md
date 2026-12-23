@@ -1522,3 +1522,130 @@ uma data removida (o formulário avisa "Se já existir lançamento nesta data,
 os valores serão substituídos." e o lançamento reaproveita a linha) e §10
 item 11 (de hora em hora). Trocar qualquer um continua sendo trocar a
 constante da §13.
+
+---
+
+## 15. Estado na etapa deploy (VPS, 23/12/2026)
+
+Preparado, **não ligado** em produção: o executor continua `php`
+(`cron.executor`), os timers das tarefas só ligam com `TAREFAS_NODE=1` no
+`unificar.env` e nada é publicado antes da virada (plano §2 e §8.5). O
+runbook é o `deploy/vps/README.md` (seção 20: Nginx, banco e "Tarefas
+agendadas do app novo").
+
+**A rotina de vencimento como tarefa do agendador.** O timer
+`deploy/vps/systemd/unificar-tarefa@documentos-vencimentos.timer`
+(`OnCalendar=*-*-* *:05:00`, `RandomizedDelaySec=60`, `Persistent=true`;
+§10 item 11, padrão a confirmar pelo dono) chama a MESMA unit modelo
+`unificar-tarefa@.service` das tarefas do núcleo, **sem complemento**: o
+`dist/tarefas.js` só abre o banco pelo socket (nem Redis, nem SMTP, nem
+HTTP; quem fala com o SMTP é a `fila-email`), então a rede da unit modelo
+(`IPAddressDeny=any`, `IPAddressAllow=localhost`) basta e nenhuma
+`ReadWritePaths` é preciso. O `provisionar.sh` (etapa `webapp`) instala o
+timer junto com os outros por `webapp_renderizar_tarefas` (todos os
+`unificar-tarefa@*.timer` da pasta), confere que toda tarefa do
+`dist/tarefas.js --listar` da versão publicada tem timer e só os liga com
+`TAREFAS_NODE=1`; o `implantacao.test.ts` confere que a agenda do timer é
+a `AGENDA_DOS_VENCIMENTOS` do código. No dia da virada a primeira rodada é
+à mão (`systemctl start unificar-tarefa@documentos-vencimentos.service`,
+runbook, passo 15), como as do núcleo.
+
+**Privilégios do usuário do banco do Node.** A lista
+`deploy/vps/mariadb/webapp-privilegios.txt` já tinha, desde a etapa API, as
+cinco tabelas da parte 2 por coluna (§8) e o que a rotina lê (as colunas de
+`doc_documents` da parte 1, `users`, `permission_grants`,
+`user_group_members`, `doc_user_sectors`) e grava (`notifications` pelo
+`notificar`, `mail_queue` pelo `enfileirar`). Conferido de novo contra o
+schema Drizzle e contra as mudanças da etapa web (o `setorEmFocoId` da lista
+vem da sessão, sem coluna nova): nada mudou. Os testes que conferem
+continuam os mesmos — `usuario-do-banco.test.ts` (o bloco da parte 2 com as
+21 rotas e a rotina simulada num usuário só com a lista),
+`implantacao.test.ts` e, no ensaio, o `conferir_webapp_isolamento` (o banco
+recusa `DELETE` em `doc_indicators`).
+
+**Achado desta etapa, corrigido: a importação CSV morria no Nginx entre 1 e
+2 MB.** O bloco `location /app/api/documentos/` do
+`deploy/vps/nginx/unificar-app.conf` limita o corpo a 1 MB (o `bodyLimit`
+padrão do Fastify), mas a importação (XI13) é multipart lido em fluxo, fora
+do `bodyLimit`, com teto de 2 MB (`DOCUMENTOS_IMPORTACAO_MAX_BYTES`) mais
+64 KB de envelope. Um CSV de 1,5 MB, que a API aceita, recebia do Nginx a
+página de erro 413 dele, e a tela mostrava "Erro 413." em vez da mensagem.
+O teste que conferia os limites olhava só o `bodyLimit` das rotas e não
+pegou. Agora a rota tem `location` própria: `client_max_body_size 2112k`
+(o teto + a folga, `FOLGA_DO_ENVELOPE_DA_IMPORTACAO` exportada de
+`indicadores/rotas.ts`), acima disso o mesmo 413 em JSON do Node
+(`csvGrande`, "O arquivo passa do limite de 2 MB.") e `proxy_read_timeout
+90s`, além dos 60 s de `DOCUMENTOS_IMPORTACAO_TEMPO_MS` — ao bater no teto
+de tempo o Node para e responde quantas linhas gravou, e um 504 do Nginx
+antes disso esconderia da pessoa o que entrou. Três casos novos no
+`implantacao.test.ts` amarram o teto ao modelo do `webapp.env` e ao padrão
+da API, a mensagem e o tempo, e conferem que a regra pega só a rota da
+importação (falham contra o `unificar-app.conf` anterior). O
+`smoke-test.sh --app` manda um CSV de 2 MB (chega ao Node, 401 sem sessão)
+e um `Content-Length` acima do teto (413 em JSON com a mensagem). Mudar o
+teto no `webapp.env` pede mudar o Nginx e a mensagem juntos (comentário no
+modelo).
+
+**smoke-test e README.** O `smoke-test.sh --app` ganhou a parte 2: as telas
+(`/app/documentos`, que é o Dashboard, `/app/documentos/indicadores`,
+`/app/documentos/planos-de-acao`), 401 em JSON com `no-store` sem sessão no
+painel, nos indicadores, nos modelos, num indicador, na série, no CSV da
+exportação, na tela de importação e nos planos, a importação de 2 MB e o 413
+acima do teto, e 1 MB no resto da API dos indicadores. O `--tarefas` já
+percorria todos os timers instalados: a `documentos-vencimentos` entra
+sozinha (unit válida e, com o executor `node`, a última execução sem falha).
+O README ganhou o Nginx da importação, a rotina na tabela das tarefas (sem
+complemento de rede), o parágrafo dos privilégios da parte 2 e as linhas da
+parte 2 nas tabelas do ensaio.
+
+**Ensaio local** (`deploy/vps/ensaio/ensaio-local.sh tarefas`). A tarefa
+roda pela unit modelo preenchida, na imitação da caixa, com o usuário de
+banco de produção, contra um documento controlado fictício que vence em 10
+dias e um gestor fictício com `documents.approve` (os destinatários do PHP,
+§10 item 24):
+
+| Passo                             | O que prova                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| executor `php`                    | sai com 0, "executor é o PHP", nenhum aviso nem e-mail do documento, nenhum registro                                                                                                                                                                                                                                                                 |
+| executor `node`                   | um aviso por gestor ativo com a permissão; o do gestor fictício com o marcador `[doc_id=N]`, o título "Documento vence em 10 dias: …" e o link no formato antigo (`index.php?m=documentos&url=documents%2Fview&id=N`); o e-mail na fila (`pending`) com o link absoluto pela origem do `APP_URL`; registro `ok` pela visão; journal só com contagens |
+| a hora seguinte                   | a segunda rodada não cria aviso nem e-mail (o "já avisado" pelo marcador)                                                                                                                                                                                                                                                                            |
+| `fila-email`                      | entrega os e-mails da rotina ao SMTP de teste local (`sent`)                                                                                                                                                                                                                                                                                         |
+| trava                             | com `GET_LOCK('unificar:tarefa:documentos-vencimentos')` ocupado, sai com 0 sem fazer nada                                                                                                                                                                                                                                                           |
+| retorno (`unificar-executor php`) | um aviso apagado não volta (quem avisaria é o `cron.php`); o registro não muda                                                                                                                                                                                                                                                                       |
+
+**Resultado do ensaio (23/12/2026, pelo `ensaio.sh` da máquina).** O
+`tarefas` passou inteiro nas três rodadas do ensaio: com o executor
+`node`, 2 avisos e 2 e-mails do documento fictício (o administrador do
+banco do ensaio e o gestor fictício), registro `ok`, a segunda rodada sem
+nada novo e a `fila-email` entregando os 2; o `smoke-test.sh --tarefas`
+deu "TUDO CERTO" com as três tarefas (`documentos-vencimentos`,
+`fila-email`, `limpeza`). No `webapp-testar`, o `smoke-test.sh --app`
+passou inteiro pelo Nginx do ensaio (201 conferências, com as novas da
+parte 2: as telas, os 401 sem sessão, a importação de 2 MB chegando ao Node
+e o 413 em JSON acima do teto), assim como o sandbox do Chromium, o
+isolamento (com as recusas novas da parte 2 no banco: excluir indicador,
+lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação,
+ler a causa e a verificação), a pasta criada pelo PHP, o `X-Forwarded-For`
+forjado e o canal sem rastro.
+
+**Achado do e2e pelo Nginx do ensaio, corrigido (só no teste).** O caso
+"gráficos sob a CSP" (`documentos-indicadores-telas.spec.ts`) contava os
+pedidos "de fora" comparando com a origem da página no momento do pedido;
+no primeiro pedido (o login) a página ainda é `about:blank`, e o filtro
+final só perdoava `localhost` e `127.0.0.1`. No `pnpm e2e` passava; contra
+`https://portal.ensaio.test:18443` (o `E2E_URL` do ensaio), o login caía
+como pedido de fora. Agora a origem do app vem do `baseURL` do Playwright.
+O app não mudou.
+
+O e2e inteiro pelo Nginx do ensaio, com o usuário de banco de produção e o
+Node na caixa da unit: na terceira rodada, 151 casos passaram, 12 ficaram
+de fora por só valerem contra o servidor local, e 1 falhou — o web-12
+abaixo, antes do ajuste. O caso dos gráficos, já corrigido, passou.
+
+**web-12 (parte 1), endurecido (só no teste).** Com a máquina carregada, o
+caso do envio com progresso (`documentos-correcoes2.spec.ts`) falhou em 2
+de 4 execuções completas, no `pnpm e2e` e no e2e pelo Nginx do ensaio: com
+500 KB a 100 KB/s, o envio às vezes acabava antes de o foco ser olhado, e a
+tela já tinha ido para o documento. Agora o foco é olhado logo que o estado
+do envio aparece, e o arquivo tem cerca de 1,5 MB (uns 15 s de envio). Com
+o ajuste, passou sozinho duas vezes seguidas e no arquivo inteiro.

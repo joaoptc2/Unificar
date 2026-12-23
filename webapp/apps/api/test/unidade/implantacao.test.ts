@@ -50,6 +50,7 @@ import { MODULOS } from '../../src/modulos';
 import { listarTarefas } from '../../src/nucleo/tarefas/executor';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { documentos } from '../../src/modulos/documentos/modulo';
+import { FOLGA_DO_ENVELOPE_DA_IMPORTACAO } from '../../src/modulos/documentos/indicadores/rotas';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
 import { construirApp } from '../../src/servidor';
 import { configDeTeste } from '../apoio/ambiente';
@@ -252,6 +253,55 @@ describe('Nginx × API dos Documentos (porte da parte 1)', () => {
   it('o bloco dos Documentos é prefixo comum (sem "^~"): as negações de oculto e de .map continuam valendo', () => {
     expect(conf).toMatch(/\n {4}location \/app\/api\/documentos\/ \{/);
     expect(conf).not.toMatch(/location \^~ \/app\/api\/documentos/);
+  });
+
+  // ---- Parte 2: a importação CSV dos indicadores (XI13) ----------------------
+  // Multipart lido em fluxo (o bodyLimit do Fastify não vale para ele): o teto
+  // é DOCUMENTOS_IMPORTACAO_MAX_BYTES + a folga do envelope. Com o 1 MB do
+  // resto dos Documentos, um CSV de 1,5 MB que a API aceita morreria no Nginx
+  // com a página de erro dele.
+  const importacao = /location ~ (\^\/app\/api\/documentos\/indicadores\/\S+) \{([\s\S]*?)\n {8}\}/.exec(
+    conf,
+  );
+  const modelo = lerAmbiente(ler('webapp/webapp.env.modelo'));
+
+  it('importação CSV: o Nginx aceita o mesmo teto da API (2 MB + a folga do envelope), nem mais nem menos', () => {
+    expect(importacao, 'location da importação no unificar-app.conf').not.toBeNull();
+    const kb = Number(/client_max_body_size (\d+)k;/.exec(importacao![2]!)?.[1]);
+    const maxBytes = Number(modelo.DOCUMENTOS_IMPORTACAO_MAX_BYTES);
+    // o modelo do webapp.env leva o padrão da API, e a mensagem do 413 diz "2 MB"
+    expect(maxBytes).toBe(configDeTeste().DOCUMENTOS_IMPORTACAO_MAX_BYTES);
+    expect(maxBytes).toBe(2 * 1024 * 1024);
+    expect(Documentos.MENSAGENS_INDICADORES.csvGrande).toContain('2 MB');
+    expect(kb * 1024).toBe(maxBytes + FOLGA_DO_ENVELOPE_DA_IMPORTACAO);
+  });
+
+  it('importação CSV: a regra cobre exatamente a rota de importação (nenhuma outra rota de corpo cai nela)', async () => {
+    const rotas = await rotasDoModulo();
+    const re = new RegExp(importacao![1]!);
+    const comCorpo = rotas.filter((r) => ['POST', 'PUT', 'PATCH'].includes(String(r.method)));
+    const cobertas = comCorpo.filter((r) => re.test(r.url.replace(/:[a-zA-Z]+/g, '123')));
+    expect(cobertas.map((r) => `${String(r.method)} ${r.url}`)).toEqual([
+      'POST /app/api/documentos/indicadores/:id/importacao',
+    ]);
+    // e ela não cai na regra dos 55 MB
+    expect(reEnvio.test('/app/api/documentos/indicadores/123/importacao')).toBe(false);
+  });
+
+  it('importação CSV: acima do teto, o mesmo 413 em JSON da API; o Nginx espera além do teto de tempo do Node', () => {
+    expect(importacao![2]).toMatch(/error_page 413 = @unificar_importacao_grande;/);
+    expect(importacao![2]).toMatch(/error_page 502 504 = @unificar_app_fora;/);
+    const nomeado = conf.slice(conf.indexOf('location @unificar_importacao_grande {'));
+    const corpo = /return 413 '([^']+)';/.exec(nomeado)?.[1];
+    expect(JSON.parse(corpo!)).toEqual({
+      erro: 'grande',
+      mensagem: Documentos.MENSAGENS_INDICADORES.csvGrande,
+    });
+    expect(nomeado.slice(0, nomeado.indexOf('}'))).toMatch(/Strict-Transport-Security[\s\S]*no-store/);
+    // ao bater no teto de tempo, o Node responde quantas linhas gravou: o
+    // Nginx não pode cortar antes com 504
+    const leitura = Number(/proxy_read_timeout (\d+)s;/.exec(importacao![2]!)?.[1]);
+    expect(leitura * 1000).toBeGreaterThan(Number(modelo.DOCUMENTOS_IMPORTACAO_TEMPO_MS) + 10_000);
   });
 });
 

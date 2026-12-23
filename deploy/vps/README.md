@@ -1253,8 +1253,8 @@ juntos, conferidos do mesmo jeito, e o ensaio local antes.
 só de `last_login_at`), a visão `unificar_webapp_contas` (abaixo),
 `login_attempts` (SELECT, INSERT, DELETE), os serviços do núcleo
 (auditoria, notificações, fila de e-mail, limpeza; abaixo), as da
-Intranet, as dos Documentos parte 1 **por coluna** (abaixo), e o resto só
-leitura. Fora da lista, o Node não enxerga nada: RH, enfermagem e o
+Intranet, as dos Documentos (partes 1 e 2) **por coluna** (abaixo), e o
+resto só leitura. Fora da lista, o Node não enxerga nada: RH, enfermagem e o
 `details` da auditoria são recusados pelo banco. Só SELECT/INSERT/UPDATE/DELETE são aceitos (sem DDL, sem GRANT).
 
 **Documentos (parte 1): por coluna, levantado pelo próprio MariaDB.** As
@@ -1285,6 +1285,21 @@ propósito:
 | `doc_indicator_actions` | DELETE; UPDATE de título, descrição, tipo, causa, responsável e prazo (a ação não é reescrita); a leitura de `root_cause` e `verification` |
 | `doc_indicator_imports`, `doc_system_settings` | tudo (o PHP também não usa) |
 | `notifications` | UPDATE de qualquer coluna além de `read_at` (desde os serviços do núcleo o Node também cria notificações e lê o `link`, para traduzi-lo; abaixo) |
+
+**Documentos (parte 2): indicadores, lançamentos, planos e a rotina de
+vencimento** (`webapp/docs/porte-documentos-parte2.md`, §8 e §15). As linhas
+de `doc_indicators`, `doc_indicator_variables`, `doc_indicator_data`,
+`doc_indicator_data_values` e `doc_indicator_actions` saem das colunas que
+as rotas dos indicadores e a tarefa `documentos-vencimentos` leem e gravam
+(schema Drizzle); a rotina não ganhou nada além do que a parte 1 e o núcleo
+já tinham: lê `doc_documents` (as colunas da parte 1), `users`,
+`permission_grants`, `user_group_members` e `doc_user_sectors`, e grava só
+pelo `notificar()` (`notifications`) e pelo `enfileirar()` (`mail_queue`).
+Conferido pelo bloco da parte 2 do `usuario-do-banco.test.ts` (as 21 rotas
+com esses GRANT num usuário descartável, e a rotina simulada) e, no ensaio,
+pela unit modelo com o usuário de produção rodando a rotina DE VERDADE (avisos
+gravados, e-mails na fila e entregues ao SMTP de teste) e pelo e2e inteiro
+das telas da parte 2 atrás do Nginx.
 
 Colunas por nome têm outro efeito: uma coluna nova que uma migração do PHP
 acrescente a essas tabelas fica fora do alcance do Node até entrar na lista.
@@ -1452,6 +1467,21 @@ ligado, com os acertos que o ensaio pediu:
   1 MB ou se o texto do 413 mudar de um lado só. O pedido continua passando
   pelo buffer do Nginx (como o do PHP pelo FastCGI): um envio lento não
   segura vaga de envio no Node.
+- **Importação CSV dos indicadores** (Documentos, parte 2:
+  `location ~ ^/app/api/documentos/indicadores/<id>/importacao$`, dentro
+  do bloco dos Documentos): o multipart com o CSV vai até **2112 KB** — os
+  2 MB do arquivo (`DOCUMENTOS_IMPORTACAO_MAX_BYTES`) mais os 64 KB de
+  envelope que o Node também tolera. Só com o 1 MB do resto dos Documentos,
+  um CSV entre 1 e 2 MB, que a API aceita, morria no Nginx com a página de
+  erro dele (achado da etapa de deploy da parte 2). Acima do teto, o 413 em
+  JSON que o Node daria (`{"erro":"grande","mensagem":"O arquivo passa do
+  limite de 2 MB."}`). O Nginx espera a resposta **90 s** (o resto, 60 s):
+  ao bater no teto de tempo da importação (`DOCUMENTOS_IMPORTACAO_TEMPO_MS`,
+  60 s) o Node para e responde quantas linhas gravou — um 504 antes disso
+  esconderia da pessoa o que entrou. O `implantacao.test.ts` amarra o teto,
+  a mensagem e o tempo ao código e ao modelo do `webapp.env`, e confere que
+  a regra pega só a rota da importação. Mudou o teto no `webapp.env`? Mude
+  aqui (e a mensagem) junto.
 - `/app/api/healthz/documentos` (a conferência da pasta, abaixo) dá 404 pelo
   domínio, como a do PDF.
 
@@ -1485,7 +1515,7 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
 | `unificar-tarefa@fila-email.timer` | a cada 5 min (+ até 30 s), `Persistent=true` |
 | `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
-| `unificar-tarefa@documentos-vencimentos.timer` | de hora em hora aos 5 min (+ até 60 s), `Persistent=true` — só grava notificações e põe e-mails na fila (sem rede além do banco) |
+| `unificar-tarefa@documentos-vencimentos.timer` | de hora em hora aos 5 min (+ até 60 s), `Persistent=true` — só grava notificações e põe e-mails na fila: a mesma unit modelo, **sem complemento** (o `dist/tarefas.js` só abre o banco, pelo socket; nada de Redis, SMTP ou HTTP — quem fala com o SMTP é a `fila-email`) |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
 | `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
 | `unificar-tarefa-falhou@.service` | o `OnFailure=`: `unificar-tarefa-falhou <nome>` chama `MONITOR_TAREFAS_URL/fail` (sem o nome da tarefa, sem trecho de log) |
@@ -1699,10 +1729,10 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 
 | Conferência | O que prova |
 |---|---|
-| e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
+| e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações; da parte 2, o Dashboard, os indicadores, o lançamento, a importação CSV, os modelos e os planos de ação), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista) |
-| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila) |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na parte 2, as telas (Dashboard, indicadores, planos), 401 sem sessão no painel, nos indicadores, na série, no CSV da exportação e nos planos, a importação CSV de 2 MB chegando ao Node e o 413 em JSON acima de 2 MB + o envelope |
+| isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila; da parte 2, excluir indicador, lançamento ou ação, trocar a unidade de um indicador, reescrever uma ação, ler a causa e a verificação das ações) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
 | canal sem rastro × error_log | 413 (corpo > 1 MB) e 502 (Node derrubado de propósito) no canal: nada no error_log nem no access log; os controles na rota comum aparecem |
@@ -1716,13 +1746,14 @@ banco de produção:
 
 | Passo | O que prova |
 |---|---|
-| executor `php` (e sem `cron.executor`) | a tarefa sai com 0, "executor é o PHP", sem registro e sem enviar nada |
+| executor `php` (e sem `cron.executor`) | a tarefa sai com 0, "executor é o PHP", sem registro e sem enviar nada; a `documentos-vencimentos` não avisa um documento fictício que vence em 10 dias |
 | `unificar-executor node` | a `fila-email` entrega uma mensagem fictícia a um SMTP de teste local (que só conta); o registro passa pela visão; o journal sem destinatário, assunto ou corpo |
-| trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada |
+| `documentos-vencimentos` (executor `node`) | um aviso por gestor ativo com `documents.approve` (o de um gestor fictício com o marcador `[doc_id=N]`, o título "Documento vence em 10 dias: …" e o link no formato antigo) e o e-mail na fila com o link **absoluto** pela origem do `APP_URL`; registro `ok` pela visão; journal só com contagens; a rodada seguinte (a hora seguinte do timer) não repete nada; a `fila-email` entrega esses e-mails ao SMTP de teste |
+| trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada (a `fila-email` e a `documentos-vencimentos`) |
 | limpeza | com uma linha fictícia vencida em cada tabela (auditoria, notificação lida, fila, teste de e-mail, tentativa de login, pedido de senha): sem o comprovante do dia sai com 3, registra `recusada` e não apaga nenhuma; com o comprovante do `backup` do ensaio, apaga as seis pelo usuário de banco de produção, sem erro de privilégio |
 | `smoke-test.sh --tarefas` | o executor único, as units e os registros |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
-| `unificar-executor php` | a tarefa volta a não fazer nada; o `estado` fecha com "executor único: o PHP" |
+| `unificar-executor php` | a tarefa volta a não fazer nada (um aviso apagado da `documentos-vencimentos` não volta: quem avisaria é o `cron.php`); o `estado` fecha com "executor único: o PHP" |
 
 O que o ensaio **não** imita (não há systemd no contêiner): `MemoryMax`,
 `TasksMax`, `IPAddressDeny`, `RestrictNamespaces` e `RestrictAddressFamilies`

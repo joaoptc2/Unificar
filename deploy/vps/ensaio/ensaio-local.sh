@@ -1279,12 +1279,18 @@ conferir_webapp_isolamento() {
     # O link das notificações o Node lê desde os serviços do núcleo (para
     # traduzi-lo); o que continua de fora: reescrevê-lo, o details da
     # auditoria, gravar em settings direto (o cron.executor!), reescrever uma
-    # mensagem da fila e apagar a linha do tempo dos Documentos.
+    # mensagem da fila e apagar a linha do tempo dos Documentos. Da parte 2:
+    # excluir indicador, lançamento ou ação (as exclusões são lógicas),
+    # trocar a unidade de um indicador, reescrever uma ação e ler a causa
+    # (root_cause) e a verificação das ações, que o Node só grava.
     for cmd in 'SELECT ip_address FROM doc_document_acknowledgments LIMIT 1' "UPDATE notifications SET link = 'x' WHERE id = 0" \
                'DELETE FROM doc_documents WHERE id = 0' "UPDATE doc_document_history SET summary = 'x' WHERE id = 0" \
                'UPDATE doc_documents SET hospital_id = 2 WHERE id = 0' 'DELETE FROM doc_indicators WHERE id = 0' \
                'SELECT details FROM audit_log LIMIT 1' "UPDATE settings SET setting_value = 'node' WHERE setting_key = 'cron.executor'" \
-               "UPDATE mail_queue SET to_email = 'x' WHERE id = 0" 'DELETE FROM doc_document_history WHERE id = 0'; do
+               "UPDATE mail_queue SET to_email = 'x' WHERE id = 0" 'DELETE FROM doc_document_history WHERE id = 0' \
+               'UPDATE doc_indicators SET hospital_id = 2 WHERE id = 0' 'DELETE FROM doc_indicator_data WHERE id = 0' \
+               'DELETE FROM doc_indicator_actions WHERE id = 0' "UPDATE doc_indicator_actions SET title = 'x' WHERE id = 0" \
+               'SELECT root_cause FROM doc_indicator_actions LIMIT 1' 'SELECT verification FROM doc_indicator_actions LIMIT 1'; do
         resp=$(MYSQL_PWD=$senha mariadb -u"$DB_USUARIO_WEBAPP" "$DB" -N -e "$cmd" 2>&1 || true)
         if [[ $resp == *"command denied"* ]]; then ok "usuário do banco do Node: recusado — $cmd"; else aviso "$cmd: $resp"; rc=1; fi
     done
@@ -1560,6 +1566,45 @@ tarefas() {
     local id_fila
     id_fila=$(mariadb -N -B "$DB" -e "INSERT INTO mail_queue (to_email, subject, body_html, module) VALUES ('ensaio-fila@example.com', 'Ensaio da fila', '<p>Mensagem fictícia do ensaio.</p>', 'core'); SELECT LAST_INSERT_ID()")
 
+    # A rotina de vencimento dos Documentos (parte 2, o check_expiring do
+    # cron do módulo): um gestor fictício com documents.approve (os
+    # destinatários são os do PHP: todos os ativos com a permissão) e um
+    # documento controlado fictício vencendo em 10 dias. Nenhum dado de pessoa.
+    limpar_vencimento() {
+        mariadb "$DB" <<'SQL'
+DELETE n FROM notifications n JOIN doc_documents d ON n.message LIKE CONCAT('%[doc!_id=', d.id, ']') ESCAPE '!'
+ WHERE d.title = 'Ensaio do vencimento (fictício)' AND n.module = 'documentos';
+DELETE q FROM mail_queue q JOIN doc_documents d ON q.ref_id = d.id
+ WHERE d.title = 'Ensaio do vencimento (fictício)' AND q.ref_type IN ('documento_vencendo', 'documento_vencido');
+DELETE FROM doc_documents WHERE title = 'Ensaio do vencimento (fictício)';
+DELETE g FROM permission_grants g JOIN users u ON g.subject_type = 'user' AND g.subject_id = u.id WHERE u.username = 'ensaio-gestor';
+DELETE FROM users WHERE username = 'ensaio-gestor';
+SQL
+    }
+    limpar_vencimento
+    # A validade em São Paulo (o "hoje" da rotina é o CURDATE() da conexão em
+    # -03:00, como no PHP; o cliente daqui pode estar em UTC).
+    mariadb "$DB" <<SQL
+INSERT INTO users (name, username, email, active) VALUES ('Gestor fictício do ensaio', 'ensaio-gestor', 'ensaio-gestor@example.com', 1);
+INSERT INTO permission_grants (subject_type, subject_id, module_slug, perm_key, allowed)
+    SELECT 'user', id, 'documentos', 'documents.approve', 1 FROM users WHERE username = 'ensaio-gestor';
+INSERT INTO doc_documents (hospital_id, title, category, is_controlled, status, expiration_date, notify_days_before, source)
+    VALUES (1, 'Ensaio do vencimento (fictício)', 'POPs', 1, 'approved', '$(TZ=America/Sao_Paulo date -d '+10 days' +%F)', 30, 'upload');
+SQL
+    local id_doc id_gestor
+    id_doc=$(mariadb -N -B "$DB" -e "SELECT id FROM doc_documents WHERE title = 'Ensaio do vencimento (fictício)'")
+    id_gestor=$(mariadb -N -B "$DB" -e "SELECT id FROM users WHERE username = 'ensaio-gestor'")
+    # Avisos (notificações) e e-mails (fila) do documento fictício: o
+    # marcador [doc_id=N] no fim da mensagem, como no PHP.
+    avisos_doc() { mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM notifications WHERE module = 'documentos' AND type = 'document_expiring' AND message LIKE '%[doc!_id=$id_doc]' ESCAPE '!'"; }
+    emails_doc() {
+        local filtro=""
+        [[ -n ${1:-} ]] && filtro=" AND status = '$1'"
+        mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM mail_queue WHERE ref_type = 'documento_vencendo' AND ref_id = $id_doc$filtro"
+    }
+    # O journal da rotina: só contagens (nada do título, do nome ou do e-mail).
+    journal_limpo() { ! grep -qiE 'Ensaio do vencimento|Gestor fictício|example\.com' <<<"$saida"; }
+
     msg "1. Executor PHP (o valor até a virada): a tarefa roda na caixa e não faz nada"
     ex php --confirmar || rc=1
     rodar fila-email
@@ -1567,6 +1612,12 @@ tarefas() {
         ok "saiu com 0, 'executor é o PHP', nenhum registro gravado, nada enviado"
     else
         aviso "com executor php: código $codigo, registro '$(registro fila-email)'"; rc=1
+    fi
+    rodar documentos-vencimentos
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && -z $(registro documentos-vencimentos) && $(avisos_doc) -eq 0 && $(emails_doc) -eq 0 ]]; then
+        ok "documentos-vencimentos: saiu com 0, 'executor é o PHP', nenhum aviso nem e-mail do documento $id_doc (vence em 10 dias), nenhum registro"
+    else
+        aviso "documentos-vencimentos com executor php: código $codigo, $(avisos_doc) aviso(s), $(emails_doc) e-mail(s), registro '$(registro documentos-vencimentos)'"; rc=1
     fi
     mariadb "$DB" -e "DELETE FROM settings WHERE setting_key = 'cron.executor'"
     rodar fila-email
@@ -1597,6 +1648,53 @@ tarefas() {
         ok "o journal da tarefa sem destinatário, assunto ou corpo (só ids e contagens)"
     fi
 
+    msg "2b. documentos-vencimentos pela unit (executor node): avisa pelo notificar() e enfileira; não repete na hora seguinte"
+    rodar documentos-vencimentos
+    local avisos emails do_gestor
+    avisos=$(avisos_doc); emails=$(emails_doc)
+    do_gestor=$(mariadb -N -B "$DB" -e "SELECT CONCAT(COUNT(*), '|', COALESCE(MAX(link), ''), '|', COALESCE(MAX(title LIKE 'Documento vence em 10 dias: %'), 0))
+        FROM notifications WHERE user_id = $id_gestor AND module = 'documentos' AND type = 'document_expiring' AND message LIKE '%[doc!_id=$id_doc]' ESCAPE '!'")
+    if [[ $codigo -eq 0 && $saida == *'situacao=ok'* && $avisos -ge 1 && $emails -eq $avisos \
+          && $do_gestor == "1|index.php?m=documentos&url=documents%2Fview&id=$id_doc|1" ]]; then
+        ok "saiu com 0; $avisos aviso(s) e $emails e-mail(s) do documento $id_doc (um por gestor ativo com documents.approve); o do gestor fictício com o marcador [doc_id=$id_doc], o título 'Documento vence em 10 dias: …' e o link no formato antigo"
+    else
+        aviso "documentos-vencimentos com executor node: código $codigo, $avisos aviso(s), $emails e-mail(s), gestor fictício '$do_gestor'"; rc=1
+    fi
+    if [[ $(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM mail_queue WHERE ref_type = 'documento_vencendo' AND ref_id = $id_doc
+            AND to_email = 'ensaio-gestor@example.com' AND module = 'documentos' AND status = 'pending'
+            AND INSTR(body_html, 'href=\"$URL/index.php?m=documentos&amp;url=documents%2Fview&amp;id=$id_doc\"') > 0") -eq 1 ]]; then
+        ok "o e-mail do gestor fictício na fila (pending), com o link ABSOLUTO pela origem do APP_URL ($URL/index.php?m=documentos&url=…&id=$id_doc)"
+    else
+        aviso "o e-mail do gestor fictício não está na fila com o link absoluto do APP_URL"; rc=1
+    fi
+    if [[ $(registro documentos-vencimentos) == *'"situacao":"ok"'* ]]; then
+        ok "registro tarefas.documentos-vencimentos.ultima_execucao pela visão: $(registro documentos-vencimentos | head -c 200)"
+    else
+        aviso "registro da documentos-vencimentos ausente: '$(registro documentos-vencimentos)'"; rc=1
+    fi
+    if journal_limpo; then
+        ok "o journal da rotina só com contagens (nem título do documento, nem nome, nem e-mail)"
+    else
+        aviso "o journal da documentos-vencimentos tem título, nome ou e-mail"; rc=1
+    fi
+    # A rodada da hora seguinte (o timer é de hora em hora): o "já avisado"
+    # (um dia para os vencendo, pelo marcador) impede o aviso repetido.
+    rodar documentos-vencimentos
+    if [[ $codigo -eq 0 && $saida == *'Notificações criadas: 0'* && $(avisos_doc) -eq $avisos && $(emails_doc) -eq $emails ]]; then
+        ok "segunda rodada: saiu com 0, nenhum aviso nem e-mail novo (continua $avisos/$emails)"
+    else
+        aviso "segunda rodada da documentos-vencimentos: código $codigo, $(avisos_doc) aviso(s), $(emails_doc) e-mail(s)"; rc=1
+    fi
+    # Quem fala com o SMTP é a fila-email (a rotina não tem rede além do banco).
+    local antes_smtp
+    antes_smtp=$(wc -l <"$RUN/smtp-recebidas")
+    rodar fila-email
+    if [[ $codigo -eq 0 && $(emails_doc sent) -eq $emails && $(( $(wc -l <"$RUN/smtp-recebidas") - antes_smtp )) -eq $emails ]]; then
+        ok "a fila-email entregou os $emails e-mail(s) da rotina ao SMTP de teste (sent)"
+    else
+        aviso "fila-email depois da rotina: código $codigo, $(emails_doc sent) de $emails enviados, recebidas $(( $(wc -l <"$RUN/smtp-recebidas") - antes_smtp ))"; rc=1
+    fi
+
     msg "3. Trava: com GET_LOCK('unificar:tarefa:fila-email') ocupado, a segunda execução não faz nada"
     mariadb -N -B -e "SELECT GET_LOCK('unificar:tarefa:fila-email', 0), SLEEP(8)" >/dev/null &
     local trava=$!
@@ -1607,6 +1705,16 @@ tarefas() {
         ok "saiu com 0 sem fazer nada (trava ocupada)"
     else
         aviso "com a trava ocupada: código $codigo"; rc=1
+    fi
+    mariadb -N -B -e "SELECT GET_LOCK('unificar:tarefa:documentos-vencimentos', 0), SLEEP(8)" >/dev/null &
+    trava=$!
+    sleep 1.5
+    rodar documentos-vencimentos
+    wait "$trava" || true
+    if [[ $codigo -eq 0 && $saida == *'já há uma execução de documentos-vencimentos em andamento'* ]]; then
+        ok "documentos-vencimentos com a trava dela ocupada: saiu com 0 sem fazer nada"
+    else
+        aviso "documentos-vencimentos com a trava ocupada: código $codigo"; rc=1
     fi
 
     msg "4. Limpeza: sem o comprovante do backup do dia é recusada (3); com o de hoje, apaga"
@@ -1701,9 +1809,21 @@ SQL
     else
         aviso "depois do retorno: código $codigo"; rc=1
     fi
+    # Um aviso a menos (como se fosse o dia seguinte): com o executor php, a
+    # rotina do Node não o refaz — quem avisaria é o cron.php.
+    mariadb "$DB" -e "DELETE FROM notifications WHERE user_id = $id_gestor AND module = 'documentos' AND message LIKE '%[doc!_id=$id_doc]' ESCAPE '!'"
+    reg_antes=$(registro documentos-vencimentos)
+    avisos=$(avisos_doc)
+    rodar documentos-vencimentos
+    if [[ $codigo -eq 0 && $saida == *'executor é o PHP'* && $(avisos_doc) -eq $avisos && $(registro documentos-vencimentos) == "$reg_antes" ]]; then
+        ok "documentos-vencimentos: 'executor é o PHP', o aviso apagado não volta, o registro não mudou"
+    else
+        aviso "documentos-vencimentos depois do retorno: código $codigo, $(avisos_doc) aviso(s) (antes $avisos)"; rc=1
+    fi
     ex estado || true
 
     mariadb "$DB" -e "DELETE FROM mail_queue WHERE to_email = 'ensaio-fila@example.com'"
+    limpar_vencimento
     if [[ -f $RUN/smtp.pid ]]; then kill "$(cat "$RUN/smtp.pid")" 2>/dev/null || true; rm -f "$RUN/smtp.pid"; fi
     return $rc
 }
