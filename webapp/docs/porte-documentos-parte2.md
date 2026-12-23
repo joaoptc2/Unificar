@@ -2344,3 +2344,150 @@ mudou o que segue, e a junção tem de acertar:
   colidir; no e2e, uma falha no projeto `chromium` impede o
   `chromium-sozinho` de começar (os arquivos de `SOZINHOS` aparecem como
   "não rodaram").
+
+### 20.3 Rodada limpa final
+
+Numa cópia limpa do branch (`git clone` do worktree, `checkout` de
+`9df02ff`, o `config.php` copiado, sem `node_modules` nem `dist`, bancos
+recriados, `pnpm install --frozen-lockfile --offline`), com os comandos
+pesados pela trava da máquina e a saída real:
+
+| Verificação                                                                          | Resultado                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`                                                                     | ok (42 s)                                                                                                                                                                                                                                                                                                                                                                   |
+| `pnpm lint` (eslint e prettier)                                                      | ok (104 s)                                                                                                                                                                                                                                                                                                                                                                  |
+| `pnpm verificar:permkeys`                                                            | ok                                                                                                                                                                                                                                                                                                                                                                          |
+| `pnpm test` (banco `unificar_doc2_final_teste`)                                      | ok: api 1 357 passaram e 11 pulados (as medições, fora do `pnpm test`); shared 84, db 90, documentos 82                                                                                                                                                                                                                                                                     |
+| `pnpm e2e --workers=2` (API na 3440, PHP na 8440)                                    | ok: 173 passaram (8,3 min), sem repetir nenhum                                                                                                                                                                                                                                                                                                                              |
+| Diferenciais do módulo no PHP 8.4 (os 9 da parte 2, os 2 da parte 1 e o do tradutor) | ok: 12 arquivos, 232 casos                                                                                                                                                                                                                                                                                                                                                  |
+| `php tests/caracterizacao/verificar.php` (8.3)                                       | ok: 7 alvos idênticos ao golden (346 divergências aprovadas)                                                                                                                                                                                                                                                                                                                |
+| `php tests/ambiente/testar.php`                                                      | ok: 199, nenhuma falha                                                                                                                                                                                                                                                                                                                                                      |
+| `bash -n` e `shellcheck -x` (os 12 scripts de `deploy/vps`)                          | ok                                                                                                                                                                                                                                                                                                                                                                          |
+| Ensaio do VPS (`ensaio.sh`: subir, validar, webapp, tarefas, parar e limpar)         | ok: subir, validar (nginx -t, php-fpm -t, systemd-analyze, `shellcheck` sem avisos), webapp (o Node na caixa da unit, 200 pelo Nginx), tarefas (`documentos-vencimentos` pela unit com o usuário de produção: com o executor `php` não faz nada; com o `node` avisa 2 e enfileira 2, não repete na hora seguinte e respeita a trava; timer `*-*-* *:05:00`), parar e limpar |
+
+Tudo passou de primeira. O PHP não mudou de comportamento: o
+`verificar.php` e o `testar.php` dão o mesmo resultado das etapas
+anteriores.
+
+## 21. Velocidade do porte
+
+Medida no fechamento, para refazer a conta da §11 do plano
+([`migracao-total.md`](migracao-total.md), §11.7: "o primeiro ponto de
+conferência é a etapa 2").
+
+### 21.1 Linhas
+
+**PHP portado: 5 728 linhas** nos 17 arquivos só da parte 2 —
+`controllers/indicators.php` (1 112), `controllers/dashboard.php` (154),
+`controllers/reports.php` (11), `models/indicator.php` (484),
+`includes/formula.php` (365), `includes/analysis.php` (172),
+`includes/indicator_templates.php` (480), as sete telas de
+`views/indicators/` (2 053), `views/dashboard/index.php` (423),
+`cron/check_expiring.php` (186) e `assets/documentos/formula.js` (288) —,
+mais **174 linhas de SQL** das quatro tabelas (`sql/modules/documentos.sql`).
+Com os trechos dos arquivos divididos com a parte 1 (o `api_indicator_data`,
+as contagens do `models/document.php`, os modelos de notificação e usuário,
+o menu do `module.php`), dá os ~6 100 da §1.1 e da §5 do plano.
+
+**TypeScript e CSS novos** (linhas acrescentadas em `git diff --numstat
+9ec2aea..HEAD`, sem contar documentos):
+
+| Parte                                                                       |     Código |     Testes |
+| --------------------------------------------------------------------------- | ---------: | ---------: |
+| `apps/api/src` (rotas, consultas, gravação, importação, exportação, rotina) |      4 661 |          — |
+| `apps/web/src` (sete telas, gráfico, CSS)                                   |      5 310 |          — |
+| `packages/shared/src` (fórmulas, números, análise, contratos, modelos¹)     |      2 991 |          — |
+| `packages/db/src` (schema das quatro tabelas)                               |        126 |          — |
+| Diferenciais contra o PHP (com o harness `documentos2.php`)                 |          — |      4 191 |
+| Integração                                                                  |          — |      3 858 |
+| Unidade e pacotes                                                           |          — |        459 |
+| E2E e configuração do Playwright                                            |          — |      1 922 |
+| Roteiro dos testadores (`e2e-ambiente`)                                     |          — |        495 |
+| Outros (apoio dos testes)                                                   |          — |         92 |
+| **Total**                                                                   | **13 088** | **11 017** |
+
+¹ `modelos.ts` (1 026 linhas) é o catálogo dos 34 modelos como dado.
+
+Fora da tabela: 275 linhas em `deploy/vps` (timer, Nginx, smoke, ensaio,
+privilégios, modelo do env), 42 de configuração (dependência, `.env`) e
+~2 600 de documentos. Razão: **2,3 linhas de código TS por linha de PHP**
+(a parte 1 e a Manutenção ficaram perto disso) e **1,9 de teste**.
+
+### 21.2 Testes da parte 2 por tipo
+
+Casos declarados (`vitest list` e `playwright test --list`):
+
+| Tipo                                           | Arquivos | Casos | O que roda dentro                                                                                                                                                                       |
+| ---------------------------------------------- | -------: | ----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Diferencial contra o PHP (8.3 e 8.4)           |        9 |    49 | 197 goldens + 35 exceções e 20 000 expressões sorteadas; 160 formulários sorteados; corpus de importação; 3 300 listas do `ksort`; 40 000 `number_format`; a rotina contra o `cron.php` |
+| Integração (API, banco real)                   |        7 |    68 | matriz das 20 rotas, escopo, tetos, cargas, corridas da importação, privilégios (mais o bloco da parte 2 em `usuario-do-banco`)                                                         |
+| Unidade (API e `packages/shared`)              |        2 |    18 | datas da importação, leitor do CSV, contratos                                                                                                                                           |
+| E2E (Playwright, build de produção)            |        5 |    26 | telas, gestos, duas abas, celular, CSP, contraste, gráficos                                                                                                                             |
+| Roteiro dos testadores no ambiente de testes   |        1 |    16 | DOC-01, DOC-02, DOC-20 a DOC-27, DOC-33, DOC-35, DOC-37 a DOC-40                                                                                                                        |
+| Medições (fora do `pnpm test`, `MEDIR_DOC2=1`) |        1 |     — | §16.5                                                                                                                                                                                   |
+
+Os testes já existentes que a etapa mudou (DOC-01, `documentos-regras`,
+`nucleo-tradutor`, `implantacao`, `docs-ancoras`) não entram na contagem.
+
+### 21.3 Tempo de relógio por etapa
+
+Pelas datas dos commits do branch (criado de `9ec2aea` em 22/12/2026 às
+19h27, horário UTC):
+
+| Etapa                                                      | Fim (commit)              |     Relógio |
+| ---------------------------------------------------------- | ------------------------- | ----------: |
+| Especificar                                                | 22/12 20h08 `d0e3166`     |      0 h 41 |
+| API                                                        | 22/12 23h50 `4bd3b76`     |      3 h 42 |
+| Telas                                                      | 23/12 02h55 `3b430f0`     |      3 h 05 |
+| Deploy                                                     | 23/12 05h13 `567fae7`     |      2 h 18 |
+| Integrar                                                   | 23/12 12h05 `a52d275`     |      6 h 52 |
+| Revisão 1 e correções                                      | 23/12 15h16 `bef70f5`     |      3 h 11 |
+| Revisão 2 e correções                                      | 23/12 18h48 `b611e42`     |      3 h 32 |
+| Verificação independente e correção das correções          | 23/12 22h05 `0721dd5`     |      3 h 17 |
+| Conferência final (crítica, rodada limpa, este fechamento) | 23/12 22h52 (este commit) |      0 h 46 |
+| **Total**                                                  |                           | **27 h 25** |
+
+A construção (especificar a integrar) levou 16 h 38, com duas retomadas
+depois de a máquina reiniciar (telas e integrar); revisar, verificar e
+corrigir, 10 h 00, mais o fechamento.
+
+### 21.4 Ritmo, o mais caro e o que os portes anteriores barataram
+
+**Ritmo.** Com as ~6 100 linhas da etapa em 27 h 25 de relógio, foram **~225 linhas de PHP por hora** com todo o rigor (construção, duas rodadas de revisão com as sondas de carga, a verificação independente, a correção das correções e esta conferência). Sem a verificação independente e a correção das correções (o nível 1 da §11.3 do plano: construção, duas rodadas e o fechamento, 24 h 08), **~255 linhas por hora**. Só a construção (16 h 38): ~365 linhas por hora. Revisar, verificar e corrigir levou 39% do tempo e confirmou 42 achados (17 na rodada 1, 18 na rodada 2 e 7 na verificação das correções), quase todos de memória e carga, de gesto da SPA ou de fidelidade fina; nenhum de segurança no app.
+
+**O mais caro:**
+
+- **Integrar (6 h 52)**: a rotina contra o `cron.php` no banco semeado do
+  ambiente de testes (com o SMTP de teste e a libfaketime), o roteiro
+  reescrito e executado no navegador (16 casos), as medições com o volume de
+  um hospital grande — e a retomada depois do reinício.
+- **Memória e carga, nas três revisões**: as observações (`TEXT`) lidas em
+  tela, série e exportação; a exportação montada inteira; a lista dos planos
+  com a descrição inteira; a importação (cabeçalho largo, N+1, corridas com a
+  edição e com a troca de setor). Cada achado pediu teste com banco grande
+  e mutante.
+- **Fidelidade fina**: as formas de data que o `strtotime` aceita e o
+  MariaDB grava diferente (três idas e voltas), o `ksort` do PHP 8 portado
+  à letra, o leitor de CSV contra o `fgetcsv`.
+- **A máquina dividida**: 4 núcleos com carga de 6 a 8 o dia inteiro; os
+  e2e com dois workers falharam por tempo em telas fora da etapa e pediram
+  rodadas repetidas.
+
+**O que os portes anteriores barataram:**
+
+- **O núcleo pronto** (etapa 1): a rotina de vencimento coube no
+  `defineModule` com o executor, a trava e o registro, o `notificar`, a fila
+  de e-mail, a casca e o tradutor — sem reinventar nada; o timer do VPS é
+  uma linha nova sobre a unit genérica.
+- **A parte 1**: escopo e foco de setor, o CSV, as permissões, as telas e os
+  componentes, o apoio do e2e e o roteiro já reescrito pela metade.
+- **As fórmulas já corrigidas no PHP** (F1–F11, 07/12/2026) com golden e
+  exceções aprovadas: o motor TS nasceu conferido.
+- **O harness diferencial e o banco do ambiente de testes**, que deixaram o
+  diferencial da rotina e o roteiro rodar sem preparo novo.
+
+### 21.5 Comparação com a estimativa do plano
+
+O plano (§5) previa **~6 100 linhas** para a etapa 2, e (§11.7) "se ela
+sair perto de 6 100 linhas em 13 a 15 h no nível 1, a faixa vale". Saíram
+as 6 100 linhas, em 27 h 25 de relógio, 2,0 vezes os 14 h do meio da faixa do nível 1. Mesmo sem a verificação independente e a correção das correções (24 h 08), a etapa custou 1,6 a 1,9 vez a faixa. Parte é do ambiente (duas retomadas depois de reinícios e a máquina dividida com outras frentes, que as datas dos commits não separam), mas a revisão de carga e de fidelidade é trabalho real que a faixa não previa para um módulo "como a parte 1". O que muda na conta: o ritmo do bloco A (§11.3: 400 a 464 linhas por hora no nível 1) fica em ~255 medido, e o resto do bloco A (35 800 − 6 100 = 29 700 linhas) passa de 64 a 74 h para ~117 h no nível 1 (~133 h com o rigor desta etapa). A nota "Etapa 2 medida" da §11.7 do plano registra a conta.

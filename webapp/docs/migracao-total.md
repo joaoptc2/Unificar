@@ -2098,6 +2098,18 @@ e com volta.
   conferência é a etapa 2 (Documentos parte 2): se ela sair perto de 6 100
   linhas em 13 a 15 h no nível 1, a faixa vale.
 
+> **Etapa 2 medida (23/12/2026).** A etapa 2 (Documentos parte 2) portou as ~6 100
+> linhas previstas (5 728 dos arquivos só dela, 174 de SQL e os trechos divididos
+> com a parte 1; [`porte-documentos-parte2.md`](porte-documentos-parte2.md), §21)
+> em 27 h 25 de relógio com todo o rigor (~225 linhas por hora) e 24 h 08 no
+> nível 1 (~255 por hora), contra as 13 a 15 h desta seção. Construir saiu a
+> ~365 linhas por hora; revisar, verificar e corrigir levou 39% do tempo (42
+> achados, quase todos de memória e carga, de gesto da SPA e de fidelidade fina).
+> Parte da diferença é do ambiente (duas retomadas depois de reinícios e a máquina
+> dividida entre frentes). Pela regra acima, a faixa do bloco A não vale como está:
+> no ritmo medido, o resto do bloco A (29 700 linhas) fica em ~117 h no nível 1,
+> em vez de 64 a 74 h — a refazer quando outra etapa do bloco A fechar.
+
 ---
 
 ## 12. Documentos ajustados
