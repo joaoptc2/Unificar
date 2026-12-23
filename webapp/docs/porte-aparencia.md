@@ -968,22 +968,24 @@ o logo por unidade não tem tela (PDA8).
 
 ## 6. Defeitos do PHP achados
 
-| #     | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Reprodução                                                                                                                                                                                                                                                                                                                                    | Destino                                                                                                                                                  |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PDA1  | **XSS armazenado por SVG** (`N/Branding.php:1081-1092`): a limpeza por expressões regulares não reconhece elemento com prefixo de espaço de nomes (`<s:script>` com `xmlns:s` = SVG) nem entidade de DTD que expande para `<script>`; o arquivo vai para `uploads/branding/*.svg`, que o Nginx serve como `image/svg+xml` sem CSP. Aberto direto (nova aba, link), o script roda na origem do portal, com a sessão de quem abriu. Exige o admin global para enviar | `sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"><s:script>document.title="XSS"</s:script></svg>')` devolve o texto intacto; servido e aberto no Chromium, o título vira "XSS". O mesmo com `<!DOCTYPE svg [<!ENTITY e "&#60;script …&#62;…">]><svg>&e;</svg>`. Em `<img>` (topo, favicon) não roda | **Segurança no PHP em produção: para o dono** (topo do relatório). No app: XA3 e o cabeçalho do Nginx (§3.7). Não corrigido no PHP                       |
-| PDA2  | **Salvar a Aparência copia a unidade padrão sobre o portal** (`CA:205, 127`; `N/Branding.php:246-269, 861-866`): com mais de uma unidade ativa e sobreposição na unidade padrão, a tela mostra o nome e as cores da unidade como se fossem do portal, e "Salvar" grava esses valores em `brand.*`; o de/para da auditoria compara `all()` com `all()` e registra "sem alterações". Exportar e salvar tema (inclusive o retorno automático) também levam a unidade  | duas unidades ativas, `brand.name` "Portal Fictício", `brand.unit.1.name` "Unidade Norte", `brand.unit.1.primary` "#9d174d", sessão com `hospital_id` 1: `Branding::all()` mostra "Unidade Norte"/#9d174d e `Branding::save(...)` com esses valores deixa `brand.name` = "Unidade Norte" e `brand.primary` = "#9d174d"                        | Perda de dado de configuração (não clínica), só em instalação com várias unidades e sobreposição: **para o dono decidir se corrige no PHP**. No app: XA9 |
-| PDA3  | **Prévia de tema inexistente dá erro interno** (`CA:1051`): `Layout::renderError` sem `use Core\Layout` no arquivo; o autoloader só carrega `Core\*`, e a classe global `Layout` não existe                                                                                                                                                                                                                                                                        | `GET index.php?m=admin&a=theme_preview&id=999` como admin global → 500 "Erro interno"                                                                                                                                                                                                                                                         | XA10                                                                                                                                                     |
-| PDA4  | **Auditoria perdida em mudança grande de CSS** (`CA:135-137`; `N/Audit.php:18-34`): o de/para do `branding.save` leva o CSS antigo e o novo inteiros; com acentos ou símbolos o JSON passa dos 65 535 bytes do `audit_log.details` (`TEXT`), o `INSERT` falha no modo estrito e o `catch` só manda para o `error_log`                                                                                                                                              | salvar um CSS de 16 000 "€" e depois outro de 16 000 "™" (48 KB cada): as duas gravações acontecem e nenhuma linha `branding.save` nova aparece                                                                                                                                                                                               | XA8                                                                                                                                                      |
-| PDA5  | **`branding.*` auditado sem módulo** (`CA:85, 95, 135, 197`): em `m=admin` não há `MODULE_SLUG`, e essas chamadas não passam o módulo (as de tema e unidade passam `admin`)                                                                                                                                                                                                                                                                                        | salvar a Aparência → `audit_log.module` `NULL`                                                                                                                                                                                                                                                                                                | XA7                                                                                                                                                      |
-| PDA6  | **Aviso errado para CSS só de espaços** (`CA:139-151`): enviado " " (não vazio) e gravado vazio → "o CSS foi recusado inteiro pelo filtro de segurança (…)"                                                                                                                                                                                                                                                                                                        | leitura do código                                                                                                                                                                                                                                                                                                                             | No app, o aviso considera o enviado aparado                                                                                                              |
-| PDA7  | **Unidade inexistente aceita** (`CA:1071-1077`): qualquer inteiro positivo grava `brand.unit.<n>.*`                                                                                                                                                                                                                                                                                                                                                                | `POST appearance_unit_save` com `unidade=999` → `brand.unit.999.name` gravado, auditoria `appearance.unit_save` 999                                                                                                                                                                                                                           | XA12                                                                                                                                                     |
-| PDA8  | **Texto promete uma tela que não existe** (`CA:443-446`): "O logotipo por unidade é enviado pela tela de cada unidade." — nenhuma tela grava `brand.unit.<n>.logo`, `logo_light`, `favicon` ou `short_name`, que o `Branding` lê                                                                                                                                                                                                                                   | busca por `saveUnit`/`brand.unit` no repositório: só o cartão da Aparência (nome, primária, destaque)                                                                                                                                                                                                                                         | XA19; oferecer o logo por unidade é regra de negócio: **para o dono**                                                                                    |
-| PDA9  | **A identidade por unidade só alcança a unidade padrão** (`N/Auth.php:329`): a sessão sempre recebe `default_hospital_id`; nada troca a unidade da sessão, então as outras unidades configuradas nunca aparecem para ninguém                                                                                                                                                                                                                                       | busca por `$_SESSION['hospital_id'] =`: só o login                                                                                                                                                                                                                                                                                            | Regra de negócio: **comportamento do PHP mantido, para o dono**                                                                                          |
-| PDA10 | **A cena escura do teste visual não escurece** (`scripts/test_visual.mjs:176`): o atributo `data-portal-theme="escuro"` só tem regra com o alternador ligado ou modo `auto` (AP14); num banco com os padrões, a "referência escura" é a clara                                                                                                                                                                                                                      | leitura do código e de AP14                                                                                                                                                                                                                                                                                                                   | XA16                                                                                                                                                     |
-| PDA11 | **A amostra não mostra o que vai ser salvo** (`V/appearance_preview.php:50-52`): o nome curto e as imagens são os salvos (não os do formulário), e o `data-bs-theme` do topo ignora `topbar_style` `light`/`dark` (decide pela primária ou pelo fundo escuro), diferente do topo real (AP15)                                                                                                                                                                       | leitura do código                                                                                                                                                                                                                                                                                                                             | XA18                                                                                                                                                     |
-| PDA12 | **`org_name` fica um passo atrás do nome** (`N/Branding.php:869-875`): `Branding::save()` copia `self::get('name')` para `org_name` antes do `self::forget()`, então lê o nome do cache de **antes** da gravação                                                                                                                                                                                                                                                   | banco sem `org_name`; salvar a Aparência com o nome "Hospital Fictício Central" → `org_name` continua ausente; salvar de novo → `org_name` = "Hospital Fictício Central"; trocar o nome para outro → `org_name` fica com o anterior (reproduzido pelo `aparencia-gravacao.test.ts`, primeiro e segundo gestos)                                | Dado de configuração (não clínico, não pessoal), corrige-se sozinho no salvar seguinte: não é urgente. No app: XA21                                      |
-| PDA13 | **Menu recolhido sem nome para o leitor de tela** (`A/app.css:269-275`; `V/layout.php:199`): no modo "só ícones" e no recolhido, o rótulo do item leva `display: none` e o ícone é decorativo, então o link fica sem nome acessível (o leitor anuncia só "link"). Reprodução: `brand.sidebar_mode` = `icones`, abrir a Administração e pedir a árvore de acessibilidade do menu lateral (ou navegar com o NVDA/Orca)                                               |
-| PDA14 | **Nome do portal repetido no link do topo** (`V/layout.php:57-60`): com logotipo enviado, o `<img>` tem `alt` com o nome e, ao lado, um `<span class="visually-hidden">` com o mesmo nome, então o leitor de tela anuncia o nome duas vezes no link do topo (o que leva ao Início). Reprodução: enviar um logotipo na Aparência e pedir o nome acessível de `.navbar-brand` (sai "Nome Nome")                                                                      | Acessibilidade, sem perda de dado nem risco: não é urgente. No app: XA25                                                                                                                                                                                                                                                                      |
+| #     | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Reprodução                                                                                                                                                                                                                                                                                                                                    | Destino                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PDA1  | **XSS armazenado por SVG** (`N/Branding.php:1081-1092`): a limpeza por expressões regulares não reconhece elemento com prefixo de espaço de nomes (`<s:script>` com `xmlns:s` = SVG) nem entidade de DTD que expande para `<script>`; o arquivo vai para `uploads/branding/*.svg`, que o Nginx serve como `image/svg+xml` sem CSP. Aberto direto (nova aba, link), o script roda na origem do portal, com a sessão de quem abriu. Exige o admin global para enviar                                  | `sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"><s:script>document.title="XSS"</s:script></svg>')` devolve o texto intacto; servido e aberto no Chromium, o título vira "XSS". O mesmo com `<!DOCTYPE svg [<!ENTITY e "&#60;script …&#62;…">]><svg>&e;</svg>`. Em `<img>` (topo, favicon) não roda | **Segurança no PHP em produção: para o dono** (topo do relatório). No app: XA3 e o cabeçalho do Nginx (§3.7). Não corrigido no PHP                                                                                                                                                                                                                                                                  |
+| PDA2  | **Salvar a Aparência copia a unidade padrão sobre o portal** (`CA:205, 127`; `N/Branding.php:246-269, 861-866`): com mais de uma unidade ativa e sobreposição na unidade padrão, a tela mostra o nome e as cores da unidade como se fossem do portal, e "Salvar" grava esses valores em `brand.*`; o de/para da auditoria compara `all()` com `all()` e registra "sem alterações". Exportar e salvar tema (inclusive o retorno automático) também levam a unidade                                   | duas unidades ativas, `brand.name` "Portal Fictício", `brand.unit.1.name` "Unidade Norte", `brand.unit.1.primary` "#9d174d", sessão com `hospital_id` 1: `Branding::all()` mostra "Unidade Norte"/#9d174d e `Branding::save(...)` com esses valores deixa `brand.name` = "Unidade Norte" e `brand.primary` = "#9d174d"                        | Perda de dado de configuração (não clínica), só em instalação com várias unidades e sobreposição: **para o dono decidir se corrige no PHP**. No app: XA9                                                                                                                                                                                                                                            |
+| PDA3  | **Prévia de tema inexistente dá erro interno** (`CA:1051`): `Layout::renderError` sem `use Core\Layout` no arquivo; o autoloader só carrega `Core\*`, e a classe global `Layout` não existe                                                                                                                                                                                                                                                                                                         | `GET index.php?m=admin&a=theme_preview&id=999` como admin global → 500 "Erro interno"                                                                                                                                                                                                                                                         | XA10                                                                                                                                                                                                                                                                                                                                                                                                |
+| PDA4  | **Auditoria perdida em mudança grande de CSS** (`CA:135-137`; `N/Audit.php:18-34`): o de/para do `branding.save` leva o CSS antigo e o novo inteiros; com acentos ou símbolos o JSON passa dos 65 535 bytes do `audit_log.details` (`TEXT`), o `INSERT` falha no modo estrito e o `catch` só manda para o `error_log`                                                                                                                                                                               | salvar um CSS de 16 000 "€" e depois outro de 16 000 "™" (48 KB cada): as duas gravações acontecem e nenhuma linha `branding.save` nova aparece                                                                                                                                                                                               | XA8                                                                                                                                                                                                                                                                                                                                                                                                 |
+| PDA5  | **`branding.*` auditado sem módulo** (`CA:85, 95, 135, 197`): em `m=admin` não há `MODULE_SLUG`, e essas chamadas não passam o módulo (as de tema e unidade passam `admin`)                                                                                                                                                                                                                                                                                                                         | salvar a Aparência → `audit_log.module` `NULL`                                                                                                                                                                                                                                                                                                | XA7                                                                                                                                                                                                                                                                                                                                                                                                 |
+| PDA6  | **Aviso errado para CSS só de espaços** (`CA:139-151`): enviado " " (não vazio) e gravado vazio → "o CSS foi recusado inteiro pelo filtro de segurança (…)"                                                                                                                                                                                                                                                                                                                                         | leitura do código                                                                                                                                                                                                                                                                                                                             | No app, o aviso considera o enviado aparado                                                                                                                                                                                                                                                                                                                                                         |
+| PDA7  | **Unidade inexistente aceita** (`CA:1071-1077`): qualquer inteiro positivo grava `brand.unit.<n>.*`                                                                                                                                                                                                                                                                                                                                                                                                 | `POST appearance_unit_save` com `unidade=999` → `brand.unit.999.name` gravado, auditoria `appearance.unit_save` 999                                                                                                                                                                                                                           | XA12                                                                                                                                                                                                                                                                                                                                                                                                |
+| PDA8  | **Texto promete uma tela que não existe** (`CA:443-446`): "O logotipo por unidade é enviado pela tela de cada unidade." — nenhuma tela grava `brand.unit.<n>.logo`, `logo_light`, `favicon` ou `short_name`, que o `Branding` lê                                                                                                                                                                                                                                                                    | busca por `saveUnit`/`brand.unit` no repositório: só o cartão da Aparência (nome, primária, destaque)                                                                                                                                                                                                                                         | XA19; oferecer o logo por unidade é regra de negócio: **para o dono**                                                                                                                                                                                                                                                                                                                               |
+| PDA9  | **A identidade por unidade só alcança a unidade padrão** (`N/Auth.php:329`): a sessão sempre recebe `default_hospital_id`; nada troca a unidade da sessão, então as outras unidades configuradas nunca aparecem para ninguém                                                                                                                                                                                                                                                                        | busca por `$_SESSION['hospital_id'] =`: só o login                                                                                                                                                                                                                                                                                            | Regra de negócio: **comportamento do PHP mantido, para o dono**                                                                                                                                                                                                                                                                                                                                     |
+| PDA10 | **A cena escura do teste visual não escurece** (`scripts/test_visual.mjs:176`): o atributo `data-portal-theme="escuro"` só tem regra com o alternador ligado ou modo `auto` (AP14); num banco com os padrões, a "referência escura" é a clara                                                                                                                                                                                                                                                       | leitura do código e de AP14                                                                                                                                                                                                                                                                                                                   | XA16                                                                                                                                                                                                                                                                                                                                                                                                |
+| PDA11 | **A amostra não mostra o que vai ser salvo** (`V/appearance_preview.php:50-52`): o nome curto e as imagens são os salvos (não os do formulário), e o `data-bs-theme` do topo ignora `topbar_style` `light`/`dark` (decide pela primária ou pelo fundo escuro), diferente do topo real (AP15)                                                                                                                                                                                                        | leitura do código                                                                                                                                                                                                                                                                                                                             | XA18                                                                                                                                                                                                                                                                                                                                                                                                |
+| PDA12 | **`org_name` fica um passo atrás do nome** (`N/Branding.php:869-875`): `Branding::save()` copia `self::get('name')` para `org_name` antes do `self::forget()`, então lê o nome do cache de **antes** da gravação                                                                                                                                                                                                                                                                                    | banco sem `org_name`; salvar a Aparência com o nome "Hospital Fictício Central" → `org_name` continua ausente; salvar de novo → `org_name` = "Hospital Fictício Central"; trocar o nome para outro → `org_name` fica com o anterior (reproduzido pelo `aparencia-gravacao.test.ts`, primeiro e segundo gestos)                                | Dado de configuração (não clínico, não pessoal), corrige-se sozinho no salvar seguinte: não é urgente. No app: XA21                                                                                                                                                                                                                                                                                 |
+| PDA13 | **Menu recolhido sem nome para o leitor de tela** (`A/app.css:269-275`; `V/layout.php:199`): no modo "só ícones" e no recolhido, o rótulo do item leva `display: none` e o ícone é decorativo, então o link fica sem nome acessível (o leitor anuncia só "link"). Reprodução: `brand.sidebar_mode` = `icones`, abrir a Administração e pedir a árvore de acessibilidade do menu lateral (ou navegar com o NVDA/Orca)                                                                                |
+| PDA14 | **Nome do portal repetido no link do topo** (`V/layout.php:57-60`): com logotipo enviado, o `<img>` tem `alt` com o nome e, ao lado, um `<span class="visually-hidden">` com o mesmo nome, então o leitor de tela anuncia o nome duas vezes no link do topo (o que leva ao Início). Reprodução: enviar um logotipo na Aparência e pedir o nome acessível de `.navbar-brand` (sai "Nome Nome")                                                                                                       | Acessibilidade, sem perda de dado nem risco: não é urgente. No app: XA25                                                                                                                                                                                                                                                                      |
+| PDA15 | **Um combinador `>` esvazia o CSS do administrador inteiro** (`N/CssSanitizer.php:71-81`, comentado no próprio PHP como comportamento herdado): o `clean` escapa `<` e `>` e, se escapou algo, devolve vazio; uma regra comum como `.portal-module-card > .card-body { … }` apaga todo o CSS livre, e a tela avisa "o CSS foi recusado inteiro pelo filtro de segurança (texto construído para escapar do filtro, como @import aninhado)" — mensagem enganosa para quem só usou um seletor de filho | `php -r 'require "core/src/CssSanitizer.php"; var_dump(Core\CssSanitizer::clean(".a > h3 { color: red; }"));'` devolve `string(0) ""` (com `.a h3` devolve o texto); na tela, salvar esse CSS mostra o aviso e grava vazio. Visto na medição desta etapa: o CSS de 16 KB com `>` era descartado inteiro                                       | **Para o dono** (não urgente: perde-se o estilo, nada perigoso). O app faz igual (o `sanitizarCss` é o porte fiel, e a decisão 2 de §4 fixa esse filtro). Sugestão: com o CSS servido como arquivo (XA2), usar a regra do `cleanLayout` (escapa `<`, mantém `>`) em `folhas.ts`, `gravacao.ts` e na amostra; a troca muda o que é gravado, e no retorno ao PHP o filtro dele roda de novo ao servir |
+| PDA16 | **A tela da Aparência lista todos os temas, sem teto** (`N/Themes.php:46-57`, `CA:258`): com 5 000 temas salvos, cada abertura da tela gera 13,7 MB de HTML, leva 275 ms e usa 48,8 MB de memória, e todo gesto da tela (salvar, aplicar, excluir, importar) volta para ela                                                                                                                                                                                                                         | §15.6: `aparencia-medicoes.test.ts` com 5 000 temas, `GET index.php?m=admin&a=appearance` no `php -S` com o `memory_limit` da produção                                                                                                                                                                                                        | Não urgente (a produção tem poucos temas; com dezenas de milhares chegaria ao `memory_limit`). No app: teto de 200 próprios e 200 retornos na lista (§3.1), 30 KB e 13 ms com os mesmos 5 000                                                                                                                                                                                                       |
 
 Observações sem defeito observável: o `Tokens::lightenFor` não é chamado
 (AP8); o comentário de `A/app.css:339-341` fala em 768 px e a regra é
@@ -1172,7 +1174,8 @@ amostra usa o componente de gráficos que a etapa 2 empacotar (ou SVG).
   "sem PHP" do `permissoes.sh`).
 - **Fechamento desta frente**: os padrões de URL no tradutor (§3.9), os
   casos do roteiro dos testadores da Aparência reescritos para o app, a
-  lista de colunas (§10) e nenhuma rotina (§3.4).
+  lista de colunas (§10) e nenhuma rotina (§3.4). Feito na etapa Integrar
+  (23/12/2026): §15.2 a §15.5.
 - **Depois da etapa API** (22/12/2026): o estado de cada requisito no
   servidor e o que falta às próximas etapas estão em §13; PDA12 (`org_name`
   um passo atrás) entra na lista do dono, sem urgência.
@@ -1435,6 +1438,277 @@ que troca por preto ou branco.
   cache do Nginx precisa de `max-age` curto ou o build precisa versionar a
   pasta).
 - **Fechamento desta frente**: os casos do roteiro dos testadores da
-  Aparência reescritos para o app; o `scripts/test_visual.mjs` e as
-  referências de `scripts/visual-ref/` ficam até a limpeza (o PHP não é
-  alterado nesta frente).
+  Aparência reescritos para o app (feito na etapa Integrar:
+  [`roteiro-aparencia.md`](roteiro-aparencia.md), §15.3); o
+  `scripts/test_visual.mjs` e as referências de `scripts/visual-ref/` ficam
+  até a limpeza (o PHP não é alterado nesta frente).
+
+---
+
+## 15. Integração (etapa Integrar)
+
+Etapa Integrar da frente 4 (23/12/2026, branch `migracao/etapa4-aparencia`):
+rodada limpa, rotinas, o que cada etapa escreve no fechamento (plano, §5:
+endereços antigos, roteiro dos testadores, colunas, rotinas), medição com
+volume realista e as correções. Nenhuma mudança no núcleo.
+
+### 15.1 Rodada limpa
+
+Uma vez, no fim, depois das medições e com o roteiro escrito, na vaga de
+comando pesado da máquina compartilhada (23/12/2026):
+
+| Passo                                            | Resultado                                                                                                                                                  |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| apagar `node_modules`, `dist` e `*.tsbuildinfo`  | feito                                                                                                                                                      |
+| recriar os bancos do `pnpm test` e do `pnpm e2e` | feito (`scripts/banco-local.php --recriar`)                                                                                                                |
+| `pnpm install --frozen-lockfile --offline`       | ok                                                                                                                                                         |
+| `pnpm typecheck`                                 | ok                                                                                                                                                         |
+| `pnpm lint`                                      | falhou só no Prettier deste documento (o alinhamento das tabelas de §15.6, escritas nesta etapa); formatado e repetido: ok                                 |
+| `pnpm test`                                      | shared 103, db 78, documentos 82, api 1 182 testes em 96 arquivos; 2 arquivos de medição pulados por padrão (só rodam com variável própria); nenhuma falha |
+| `pnpm e2e --workers=2` (build de produção)       | 162 passaram, nenhum instável                                                                                                                              |
+| `pnpm verificar:permkeys`                        | catálogo em dia (8 módulos, 248 permissões)                                                                                                                |
+
+Depois da rodada só mudaram o teste do roteiro (fora do `pnpm test` e do
+`pnpm e2e`), o `README.md` e este documento; `pnpm typecheck` e `pnpm lint`
+repetidos antes do commit.
+
+### 15.2 Rotinas do módulo
+
+Não se aplica: a Aparência não tem rotina no cron do PHP (§3.4, AP66), nem
+notificação, nem e-mail próprio. O que ela entrega às rotinas dos outros —
+os Tokens que a casca do e-mail herda (AP12) — já está no diferencial da
+casca e no da fila do núcleo (`porte-nucleo.md`), que usam o módulo único.
+Não há tarefa no agendador nem `cron.executor` a conferir.
+
+### 15.3 Roteiro dos testadores no ambiente de testes
+
+Os casos da Aparência de `docs/roteiro-de-testes/administracao.md` (ADM-16
+e ADM-17) foram reescritos para o app em
+[`roteiro-aparencia.md`](roteiro-aparencia.md), com os mesmos códigos, mais
+a parte da marca e do Início de ACESSO-01, ACESSO-02 e ACESSO-24 (a etapa 3
+reescreve esses três casos por inteiro) e nove casos novos (APA-01 a
+APA-09) para o que o roteiro do portal não cobria: tema escuro e
+alternador, menu recolhível e galeria, temas salvos, exportar e importar,
+logotipo e o SVG com script recusado (◆ XA3), entrada lado a lado, formatos
+do Início e mural, recusa a quem não é administrador global e celular. As
+contas e os dados são os do `scripts/ambiente-testes.php`; os casos que
+mudam a marca desfazem o que mudaram (a Aparência vale para todos). Ele
+substitui os casos da Aparência do roteiro do PHP no fechamento (etapa 11;
+fora de `webapp/` é leitura nesta etapa).
+
+Cada caso virou um teste no navegador, passo a passo e na ordem do roteiro:
+`apps/web/e2e-ambiente/aparencia.roteiro.ts`, com a configuração própria
+`apps/web/playwright.ambiente.config.ts` (fora do `pnpm e2e`; a mesma
+configuração da frente 5, que roda os `*.roteiro.ts` da pasta). Só HTTP,
+nenhuma leitura direta do banco, para servir também no VPS de testes; cada
+caso confere ainda que nenhum pedido sai do domínio (as fontes, XA1) e que o
+console não tem erro (fora o 4xx que o caso provoca de propósito). Como
+rodar: `README.md`, "Roteiro dos testadores contra o ambiente de testes".
+
+Execução: banco recém-semeado pelo `scripts/ambiente-testes.php`, a API do
+build de produção servindo o app (porta da frente), um `php -S` servindo a
+pasta de uploads como o Nginx serve `uploads/` (o `LEGACY_URL` da época
+antes da virada, XA4), Chromium do e2e. O log da API (nível `warn` para
+cima) também é conferido.
+
+Resultado (23/12/2026; banco semeado de novo antes de cada execução): os 14
+casos passam — ACESSO-01, ACESSO-02, ACESSO-24, ADM-16, ADM-17 e APA-01 a
+APA-09 — em 1,1 min, sem pedido fora do domínio, sem erro no console e com
+o log da API vazio do nível `warn` para cima. As execuções anteriores
+pararam no próprio teste, nunca no app:
+
+1. o 401 da sondagem da sessão na tela de entrada (`GET /api/auth/me` sem
+   sessão) aparece no console do Chromium: é o caminho normal, e o teste
+   desconta só esse 401, como os e2e (`vigia.permitir`);
+2. `getByLabel('Saudação')` achava também o interruptor "Mostrar saudação":
+   rótulo exato;
+3. o menu do nome e o do sino usam a mesma classe `dropdown-menu`: o teste
+   mira a lista do menu do nome;
+4. numa rodada local, o logotipo enviado sai do `php -S` que faz o papel do
+   Nginx em `uploads/` (outra porta, o `LEGACY_URL`), e o teste contava isso
+   como "fora do domínio"; no VPS de testes os arquivos saem do mesmo
+   domínio. A origem dos uploads pode ser declarada (`AMBIENTE_UPLOADS_URL`,
+   `README.md`).
+
+Nenhum defeito do app apareceu no roteiro. No fim da execução a marca do
+ambiente está nos valores padrão (agora gravados um a um pelo "Restaurar
+padrão" e pelos "Salvar" que desfazem cada caso), a lista "Desfazer" guarda
+dois retornos (o de "Verde saúde" e o do próprio desfazer, como no PHP,
+AP52) e o topo, o Início e a entrada voltam a ser os do banco recém-semeado.
+
+### 15.4 Endereços antigos no tradutor
+
+Feito na etapa API (AP67, §3.9): `?m=auth&a=portal`, `?m=admin&a=appearance`,
+`?m=admin&a=surfaces`, `?m=admin&a=theme_preview&id=<n>` (id inválido →
+sem destino) e `?m=admin&a=appearance_export` (não exato) no
+`mapaDoNucleo` de `nucleo/tradutor.ts`; `index.php` sem `m` é o portal do
+núcleo (NC63). `brand_css` e `manifest` são recursos, sem destino de tela
+(a rota pública da etapa 11 responde pelo recurso novo). Testes:
+`integracao/aparencia.test.ts`, "os endereços antigos da Aparência vão para
+rotas internas; nada sai do domínio" (cada padrão, o id inválido e quatro
+links que tentam sair do domínio). Conferido nesta etapa; nada mudou.
+
+### 15.5 Colunas lidas e gravadas
+
+A lista de §10 foi conferida contra as consultas do código desta etapa
+(`nucleo/aparencia/marca.ts`, `temas.ts`, `unidades.ts`, `gravacao.ts`,
+`rotas/aparencia.ts`, `contextos/estatico.ts`): nada a acrescentar. Em
+resumo, para o levantamento único de privilégios da etapa 11:
+
+| Tabela          | Lê                                                                      | Grava                                                                                             |
+| --------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `settings`      | `setting_key`, `setting_value` (`brand.%`, `org_name`)                  | `setting_key`, `setting_value` (`brand.%`, `org_name`), pela visão de configurações               |
+| `brand_themes`  | `id`, `name`, `description`, `values_json`, `is_snapshot`, `applied_at` | `INSERT(name, description, values_json, is_snapshot, created_by)`, `UPDATE(applied_at)`, `DELETE` |
+| `doc_hospitals` | `id`, `name`, `is_active`, `deleted_at`                                 | —                                                                                                 |
+| `audit_log`     | —                                                                       | `INSERT` (`user_id`, `module`, `action`, `entity`, `entity_id`, `details`, `ip_address`)          |
+
+`users` não é lido (o autor do tema não aparece na tela, AP66); a sessão
+vem do Redis do núcleo.
+
+### 15.6 Medições
+
+`apps/api/test/integracao/aparencia-medicoes.test.ts`, só com
+`MEDIR_APARENCIA=1` (fora do `pnpm test`; como rodar: `README.md`,
+"Medição da Aparência"). Numa cópia do banco de testes (apagada no fim),
+com a marca inteira preenchida — CSS do administrador de 16 357 bytes (o
+teto de 16 384 caracteres de AP41), mural de 3 788 caracteres, tema
+automático com alternador, menu recolhível, Início em lista —, 50 unidades
+ativas a mais com as 7 chaves da identidade própria (397 linhas `brand.%`),
+2 000 outras linhas em `settings` e 5 000 temas salvos (um em cada dez com
+o CSS de 16 KB). App: `fastify.inject` no mesmo processo, consultas contadas
+nas conexões do mysql2 deste processo, pico de memória de UM pedido acima do
+que estava vivo depois de uma coleta. PHP: `php -S` com o `memory_limit`
+(256 MB) e o `max_execution_time` da produção, tempo visto pelo cliente e o
+pico de memória do próprio pedido (`auto_prepend_file` só da medição).
+Máquina compartilhada (4 CPUs, outras frentes rodando): os tempos valem
+como ordem de grandeza.
+
+**Toda página** (200 pedidos cada; no app, o que o navegador pede a cada
+página aberta; no PHP, a marca vem desenhada dentro de cada página):
+
+| Pedido                                   | p50 |  p95 | máx. | Consultas | Pico do heap | Resposta |
+| ---------------------------------------- | --: | ---: | ---: | --------: | -----------: | -------: |
+| `GET /api/auth/me` (marca, tela, Início) | 7,1 | 14,1 | 21,0 |         7 |       1,9 MB |   4,9 KB |
+| `GET /marca-sessao.css` (com unidade)    | 2,7 |  5,0 |  7,2 |         2 |       1,0 MB |  14,6 KB |
+| `GET /marca.css`                         | 2,0 |  4,9 |  8,0 |         1 |       1,0 MB |  14,6 KB |
+| `GET /css-livre.css?v=` (filtra ao ler)  | 2,2 |  7,2 | 11,3 |         1 |       1,0 MB |  16,1 KB |
+| `GET /api/marca` (entrada)               | 3,3 |  8,7 | 12,8 |         1 |       1,1 MB |   0,5 KB |
+| `GET /manifest.webmanifest`              | 1,9 |  7,1 | 18,4 |         1 |       0,7 MB |   0,5 KB |
+| PHP `index.php` (Início, 30 pedidos)     | 8,7 | 16,8 | 17,4 |         — |       1,9 MB |  32,8 KB |
+| PHP `?m=auth&a=brand_css` (30)           | 4,8 |  8,5 |  9,7 |         — |       1,9 MB |  16,0 KB |
+
+(tempos em ms)
+
+**A tela de Aparência** (50 pedidos cada; o PHP desenha tudo numa página):
+
+| Pedido                                             |  p50 |  p95 | máx. | Consultas | Pico do heap |                     Resposta |
+| -------------------------------------------------- | ---: | ---: | ---: | --------: | -----------: | ---------------------------: |
+| `GET /api/aparencia` (valores do portal)           |  5,1 |  9,5 | 11,5 |         3 |       1,1 MB |                      21,1 KB |
+| `GET /api/aparencia/temas` (5 000, 200 na lista)   | 12,7 | 22,8 | 38,9 |         6 |       3,9 MB |                      30,1 KB |
+| `GET /api/aparencia/unidades` (51)                 |  7,1 | 16,1 | 19,5 |         4 |       1,0 MB |                       6,2 KB |
+| `GET /api/aparencia/galeria`                       |  5,1 | 14,8 | 17,8 |         2 |       0,9 MB |                       1,8 KB |
+| `GET /api/aparencia/exportar`                      |  4,0 |  8,6 | 11,6 |         2 |       0,9 MB |                      21,1 KB |
+| `GET /api/aparencia/temas/:id/valores` (CSS 16 KB) |  6,9 | 13,9 | 16,2 |         3 |       1,6 MB |                      20,9 KB |
+| PHP `?m=admin&a=appearance` (10 pedidos)           |  275 |  299 |  299 |         — |      48,8 MB | **13,7 MB** (os 5 000 temas) |
+| PHP `?m=admin&a=surfaces` (10)                     | 11,2 | 20,6 | 20,6 |         — |       1,9 MB |                      49,9 KB |
+
+**Gravações** (no app, cada pedido com uma mudança de verdade, para o
+de/para da auditoria não ficar vazio):
+
+| Gesto                                                       |  p50 |  p95 | máx. | Consultas | Pico do heap |
+| ----------------------------------------------------------- | ---: | ---: | ---: | --------: | -----------: |
+| `PUT /api/aparencia` (CSS e mural cheios; 30)               | 17,2 | 29,6 | 29,9 |        48 |       2,5 MB |
+| `POST /temas/:id/aplicar` (retorno e poda; 30)              | 19,3 | 46,5 | 49,2 |        61 |       2,6 MB |
+| `POST /importar`, arquivo exportado de 1,3 KB (20)          | 13,6 | 26,9 | 26,9 |        48 |       1,6 MB |
+| `POST /importar`, arquivo de 256 KB, o teto (20)            | 15,9 | 28,3 | 28,3 |        48 |       1,8 MB |
+| `POST /imagens/login_bg`, PNG de 2 MB (10)                  | 16,1 | 34,0 | 34,0 |         8 |       1,1 MB |
+| `POST /imagens/logo`, SVG de 2 MB com 25 285 elementos (10) |  328 |  421 |  421 |         8 |      45,2 MB |
+| PHP "Salvar aparência" com a marca cheia (10)               |  292 |  327 |    — |         — |      48,8 MB |
+
+O "Salvar" do PHP inclui a volta para a página da Aparência (o
+redirecionamento), que lista os 5 000 temas; o PUT do app só grava. As 48
+consultas do PUT são, como no PHP, uma por chave gravada (o
+`INSERT … ON DUPLICATE KEY UPDATE` de cada uma), mais a leitura, a trava e
+a auditoria; com a trava da marca, a gravação é uma transação.
+
+**Ao mesmo tempo:**
+
+| Carga                                                                    | Resultado                                                                    |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| 100 páginas abertas juntas (troca de plantão): `/me` + folha + CSS livre | 300 pedidos em 0,8 s; 1 007 consultas; pico do heap +63,9 MB; todos 200      |
+| 10 aplicações de tema juntas (a trava em fila)                           | 0,18 s para as 10; no fim, 5 retornos (o teto) e o `theme_id` de um aplicado |
+
+Leitura dos números:
+
+- O que toda página pede custa ~12 ms e 11 consultas somados (o `/me` já
+  existia; a Aparência acrescenta ao `/me` a leitura de `brand.%`, uma
+  consulta, e duas folhas de uma ou duas consultas cada). O PHP desenha a
+  mesma marca dentro de cada página no mesmo tempo. Nada a otimizar.
+- A lista de temas tem teto (200 próprios e 200 retornos, §3.1): com 5 000
+  temas, 30 KB e 13 ms. O PHP lista todos sem teto (PDA16): 13,7 MB de HTML
+  e 48,8 MB de memória por abertura da tela, e cada gesto da tela volta para
+  ela.
+- O SVG de 2 MB é o único pedido caro: ~0,3 s de CPU dentro do pedido (o
+  leitor restrito lê e reescreve a árvore inteira; o perfil mostra o tempo
+  espalhado entre ler, escrever e o coletor de lixo, sem um ponto quente) e
+  45 MB de heap passageiro. Só o administrador global envia, e o teto de 2 MB
+  limita o pior caso; fica como está.
+- O CSS de 16 KB é filtrado a cada leitura (o `css-livre.css`, a versão no
+  `/me`): 2 ms. Não precisa de cache.
+
+### 15.7 Achados e correções
+
+| #   | Achado                                                                                                                                                      | Onde    | Destino                                                                                                                                                         |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | PDA15: um `>` (combinador de filho) no CSS do administrador esvazia o CSS inteiro — o `CssSanitizer::clean` do PHP faz isso, e o app, fiel, também          | medição | §6, para o dono: o app só muda junto com a decisão de §4 sobre o CSS livre (servido como arquivo, o risco do `</style>` não existe); o aviso da tela já aparece |
+| 2   | PDA16: a tela da Aparência do PHP lista todos os temas, sem teto (5 000 temas: 13,7 MB de HTML, 48,8 MB e 275 ms por abertura, e cada gesto volta para ela) | medição | §6; o app já tem teto (200 próprios e 200 retornos); nada a mudar no app                                                                                        |
+| 3   | O SVG de 2 MB custa ~0,3 s de CPU e 45 MB de heap passageiro                                                                                                | medição | perfil sem ponto quente; só o administrador global envia e o teto de 2 MB limita o pior caso; fica (§15.6)                                                      |
+| 4   | Quatro ajustes no próprio teste do roteiro (o 401 da sondagem, um rótulo exato, o menu do nome, a origem dos uploads)                                       | roteiro | corrigidos no teste (§15.3); o app não mudou                                                                                                                    |
+| 5   | Prettier das tabelas novas de §15.6                                                                                                                         | rodada  | formatado                                                                                                                                                       |
+
+Código do app: nenhuma mudança nesta etapa — nada do que se achou era
+defeito do app, então não há teste de regressão novo além do próprio
+roteiro e da medição. Fora do app, só o apoio de teste
+`apps/api/test/apoio/servidorPhp.ts` ganhou a opção `porta` (para a medição
+usar a faixa de portas da frente na máquina compartilhada; o mesmo texto da
+frente 5, para a junção não conflitar) e a configuração
+`apps/web/playwright.ambiente.config.ts`, também igual à da frente 5.
+
+### 15.8 Estado final de cada requisito
+
+| Req.      | Estado final                                                                                  | Onde está a prova                                                                                  |
+| --------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| AP1–AP5   | feito                                                                                         | `aparencia-catalogos`, diferencial "marca", `presetsJson`                                          |
+| AP6–AP11  | feito (módulo único `tokens.ts`, usado pela API e pela tela)                                  | diferencial de tokens, gabarito de contraste (`test_contraste.php` migrado), herança com `print.*` |
+| AP12      | feito no e-mail e no papel; o cartaz (etapa 6) e a etiqueta (etapa 7) importam o mesmo módulo | `email/casca.ts`, `documentos/paleta.ts`                                                           |
+| AP13–AP16 | feito (folhas da marca, fontes empacotadas, XA1, XA5)                                         | diferencial byte a byte, e2e, roteiro APA-01                                                       |
+| AP17–AP24 | feito                                                                                         | e2e, roteiro ADM-16, APA-01, APA-02, APA-05                                                        |
+| AP25      | feito (a moldura da entrada; o login em si é da etapa 3)                                      | e2e, roteiro ACESSO-01, APA-06                                                                     |
+| AP26–AP31 | feito                                                                                         | diferencial contra a página do PHP, e2e, roteiro ACESSO-02, ACESSO-24, ADM-16, APA-07              |
+| AP32–AP42 | feito                                                                                         | diferencial de gravação, integração, e2e, roteiro ADM-16, ADM-17, APA-08                           |
+| AP43–AP44 | feito (XA20)                                                                                  | diferencial, integração, e2e, roteiro APA-05, APA-06                                               |
+| AP45      | substituído por XA3 (leitor restrito de SVG)                                                  | integração (corpus de ataques e de editores), roteiro APA-05, medição do SVG de 2 MB               |
+| AP46–AP47 | feito (XA2; PDA15 fica para o dono)                                                           | diferencial `customCss*`, integração, roteiro ADM-17                                               |
+| AP48–AP54 | feito (XA10, XA11)                                                                            | diferencial, integração (concorrência), e2e, roteiro APA-03, medição com 5 000 temas               |
+| AP55–AP56 | não portado (XA15)                                                                            | —                                                                                                  |
+| AP57–AP59 | feito                                                                                         | diferencial, e2e, roteiro ADM-16, APA-04, medição do importar                                      |
+| AP60–AP61 | feito (XA12); o ambiente de testes tem uma unidade só, então o roteiro não passa pelo cartão  | integração, e2e, medição com 51 unidades                                                           |
+| AP62–AP63 | feito (XA16: o teste visual no e2e do app, referências novas)                                 | `aparencia-visual.spec.ts`, roteiro APA-02                                                         |
+| AP64–AP66 | feito                                                                                         | matriz da integração, auditoria no diferencial, LGPD na integração, roteiro APA-08                 |
+| AP67      | feito                                                                                         | §15.4                                                                                              |
+
+As divergências XA1–XA25 ficam como em §13.3 e §14.3; as quatro decisões de
+§4 continuam como padrão a confirmar pelo dono.
+
+### 15.9 O que fica
+
+- **Dono:** as quatro decisões de §4; PDA1 e PDA2 no PHP em produção; PDA8,
+  PDA9, PDA12; XA22; PDA15 (o CSS com `>`) e PDA16 (a lista de temas sem
+  teto no PHP), novos desta etapa.
+- **Etapa Publicar desta frente / etapa 11:** o que §13.4 e §14.4 listam
+  (visão de configurações com `brand.%`, GRANT de `brand_themes` e
+  `doc_hospitals`, `uploads/branding` gravável pelo Node, cabeçalho dos SVG no
+  Nginx, `UPLOADS_URL=/uploads`, cache de `{BASE}/fontes/`).
+- **Etapa 11:** o roteiro da Aparência (`roteiro-aparencia.md`) substitui
+  ADM-16 e ADM-17 em `docs/roteiro-de-testes/`; o `scripts/test_visual.mjs` e
+  as referências de `scripts/visual-ref/` saem na limpeza.

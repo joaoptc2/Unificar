@@ -307,6 +307,44 @@ sudo systemd-run --unit=unificar-medicao --uid=unificar-webapp \
 sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
 ```
 
+### Medição da Aparência
+
+Só com `MEDIR_APARENCIA=1` (fora do `pnpm test`), numa cópia do banco de
+testes apagada no fim, com a marca inteira preenchida (CSS de 16 KB, mural
+de 4 000 caracteres), 50 unidades com identidade própria e 5 000 temas
+salvos: o que toda página pede (`/me`, as folhas da marca, o CSS livre, o
+manifesto), a tela de Aparência, as gravações (salvar, aplicar tema,
+importar, PNG e SVG de 2 MB) e as cargas simultâneas, comparando com o PHP
+vivo no mesmo banco. Resultados em `docs/porte-aparencia.md`, §15.6.
+
+```bash
+cd apps/api && MEDIR_APARENCIA=1 MEDIR_APARENCIA_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> [APA_PHP_PORTA=<porta>] \
+  npx vitest run test/integracao/aparencia-medicoes.test.ts
+```
+
+### Roteiro da Aparência contra o ambiente de testes
+
+Os casos de `docs/roteiro-aparencia.md` (ADM-16, ADM-17, a parte da marca
+de ACESSO-01, 02 e 24, e APA-01 a APA-09) rodam no navegador contra um app
+já no ar com o banco semeado pelo `scripts/ambiente-testes.php`, só por
+HTTP, com as contas de teste do ambiente (`docs/porte-aparencia.md`,
+§15.3). Os casos mudam a marca de todos e desfazem o que mudaram; semeie de
+novo antes de repetir se uma execução for cortada no meio.
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+# suba a API (build de produção) com DB_NAME=<banco>; os logotipos e o fundo
+# enviados saem de <LEGACY_URL ou UPLOADS_URL>/uploads, como no VPS
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  npx playwright test -c playwright.ambiente.config.ts aparencia
+```
+
+Cada caso confere que nenhum pedido sai do domínio do app. No VPS de testes
+os arquivos enviados saem do mesmo domínio (`/uploads`, pelo Nginx); numa
+rodada local em que um `php -S` serve `uploads/` em outra porta, diga qual é
+com `AMBIENTE_UPLOADS_URL=<LEGACY_URL>`.
+
 ### E2E contra um servidor já no ar (ensaio do VPS)
 
 O mesmo e2e roda contra o ensaio local do VPS — o Nginx do ensaio na frente

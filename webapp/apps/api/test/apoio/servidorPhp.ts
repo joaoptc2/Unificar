@@ -81,16 +81,17 @@ export class ServidorPhp {
    * `sessoesProprias`: as sessões do PHP numa pasta temporária só deste
    * servidor, apagada no parar() — sem isso elas ficam na pasta padrão do PHP
    * (/var/lib/php/sessions), com o que o teste pôs nelas (ex.: o segredo do
-   * 2FA em configuração).
+   * 2FA em configuração). `porta`: uma porta fixa (a faixa de portas de uma
+   * frente de trabalho na máquina compartilhada); sem ela, uma porta livre.
    */
   static async iniciar(
     banco: string,
     ambiente: Record<string, string> = {},
-    opcoes: { raizPublica?: string; sessoesProprias?: boolean } = {},
+    opcoes: { raizPublica?: string; sessoesProprias?: boolean; porta?: number } = {},
   ): Promise<ServidorPhp> {
     const config = ambiente.UNIFICAR_CONFIG ?? CONFIG_PHP;
     conferirConfigPhp(config, banco, ambiente);
-    const porta = await portaLivre();
+    const porta = opcoes.porta ?? (await portaLivre());
     const saida: string[] = [];
     const servida = opcoes.raizPublica ?? RAIZ;
     const sessoes = opcoes.sessoesProprias ? mkdtempSync(join(tmpdir(), 'php-sessoes-')) : null;
