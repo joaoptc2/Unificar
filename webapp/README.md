@@ -136,7 +136,9 @@ dois planos de ação (um atrasado). Os e2e `documentos-*.spec.ts` cobrem os
 casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14) e os da
 parte 2 (`documentos-indicadores.spec.ts`, que grava só nos indicadores que
 cria, e `documentos-indicadores-telas.spec.ts`, que só lê os de exemplo;
-`docs/porte-documentos-parte2.md`, §14). Cada arquivo da parte 2 usa contas
+`docs/porte-documentos-parte2.md`, §14) e os das revisões da parte 2
+(`documentos-revisao1-parte2.spec.ts` a `documentos-revisao3-parte2.spec.ts`,
+§17 a §19). Cada arquivo da parte 2 usa contas
 que nenhum outro usa, para rodar ao lado de outro worker; os arquivos que
 mexem em estado global do banco (desativam um módulo) ou o olham (auditoria
 de todos, contador do sino de contas divididas), ou medem tempo contra o PHP
@@ -291,6 +293,39 @@ sudo systemd-run --unit=unificar-medicao --uid=unificar-webapp \
 # medir com --url http://127.0.0.1:3199/app --pid "$(systemctl show -p MainPID --value unificar-medicao)"
 #   e --origem com a APP_URL da cópia, se a API recusar o pedido sem Origin
 sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
+```
+
+### Medição de Documentos (parte 2)
+
+Só em banco de teste e fora do `pnpm test`: o arquivo cria uma cópia do
+banco com o volume de um hospital grande e fictício (2 000 indicadores, uma
+série de 60 000 lançamentos, 3 000 ações e 3 000 documentos), mede pela API
+de verdade a lista, o Dashboard, a visualização, a série, as exportações, a
+importação de 5 000 linhas e a rotina de vencimento (no Node e no
+`cron.php`, numa segunda cópia) e apaga as cópias no fim. Só números na
+saída; resultados em `docs/porte-documentos-parte2.md`, §16.5.
+
+```bash
+cd apps/api && MEDIR_DOC2=1 MEDIR_DOC2_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> \
+  npx vitest run test/integracao/documentos2-medicoes.test.ts
+```
+
+### Roteiro dos testadores no ambiente de testes
+
+Os casos de `docs/roteiro-<módulo>.md` (o roteiro de `docs/roteiro-de-testes/`
+reescrito para o app, com os mesmos códigos) rodam passo a passo contra um app
+**já no ar** no banco do ambiente de testes recém-zerado
+(`php scripts/ambiente-testes.php <banco> --recriar`), só por HTTP, com a
+configuração própria `playwright.ambiente.config.ts` (fora do `pnpm e2e`).
+Para Documentos (`e2e-ambiente/documentos.roteiro.ts`,
+`docs/roteiro-documentos.md`), o DOC-39 e o DOC-40 pedem a rotina de
+vencimento disparada antes, com o executor no Node
+(`node apps/api/dist/tarefas.js documentos-vencimentos`):
+
+```bash
+cd apps/web && AMBIENTE_URL=http://localhost:3100 AMBIENTE_VENCIMENTOS_RODOU=1 \
+  npx playwright test -c playwright.ambiente.config.ts e2e-ambiente/documentos.roteiro.ts
 ```
 
 ### E2E contra um servidor já no ar (ensaio do VPS)

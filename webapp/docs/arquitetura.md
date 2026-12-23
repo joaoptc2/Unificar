@@ -683,7 +683,11 @@ tela, conferidas contra o PHP de verdade. A rotina de vencimento do PHP
 executor, pela trava e pelo registro do núcleo e usa o `notificar` e o
 `enfileirar`. O menu voltou a ter Dashboard, Indicadores e Planos de Ação
 nas posições do PHP, e o tradutor de endereços antigos ganhou os padrões
-desta parte (DI110).
+desta parte (DI110). As telas (23/12/2026, §14) ficam em
+`apps/web/src/paginas/documentos/` (Dashboard como entrada do módulo,
+indicadores, lançamento, importação, modelos e planos), com os gráficos do
+Chart.js empacotado no build (`componentes/Grafico.tsx`, carregado sob
+demanda, com a tabela equivalente para leitor de tela).
 
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
@@ -1027,9 +1031,10 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   conferir com o golden de `vacina`, regenerado em 08/12/2026, mais as 11
   saídas de `excecoes.json` do V10; V3 e V6 entram
   só no porte, registrados em `tests/caracterizacao/excecoes.json` nessa hora.
-- Indicadores (Documentos): o servidor está feito (22/12/2026,
-  `docs/porte-documentos-parte2.md` §13) com o avaliador corrigido abaixo em
-  `packages/shared/src/documentos/formula.ts`; faltam as telas.
+- Indicadores (Documentos): portados (servidor em 22/12/2026 e telas em
+  23/12/2026, `docs/porte-documentos-parte2.md` §13 e §14) com o avaliador
+  corrigido abaixo em `packages/shared/src/documentos/formula.ts`, o mesmo
+  módulo no servidor e na tela, conferido contra o golden e o `formula.php`.
 - Indicadores (Documentos) e Planejamento, quando migrarem: portar o
   avaliador de fórmulas **já corrigido** no PHP (F1–F3, F5, F6, F8, F9 e F11,
   07/12/2026 — `docs/correcoes-formulas-planejamento-producao.md`) como **um

@@ -22,6 +22,14 @@ quebrá-la (§5.4). A rotina `cron/check_expiring.php` também continua no PHP
 > (§5, X1, §6.5, §7.4, §15.2, §16) ficam como registro do que foi feito, e o
 > que delas sai ou continua está na §6 do plano.
 
+> **Etapa 2 (23/12/2026).** A parte 2 foi portada
+> ([`porte-documentos-parte2.md`](porte-documentos-parte2.md)): o Dashboard,
+> os indicadores, os planos de ação e a rotina de vencimento também estão no
+> app, e o menu leva a eles por rotas internas. A entrada `/documentos`
+> passou a abrir o Dashboard (XI29 da parte 2, que substitui o X16 desta
+> parte), e o CSV da lista de documentos ganhou a neutralização de fórmula e
+> as aspas da RFC 4180 (notas no fim deste documento).
+
 Etapas desta parte, como no piloto (`piloto-intranet.md`): **especificar**
 (este documento, os contratos Zod, o schema Drizzle e as dependências),
 implementar a **API**, as **telas**, **integrar** com o PHP vivo,

@@ -26,8 +26,11 @@ const dd = docIndicatorData;
  *    das variáveis) — sem DELETE e sem mexer na chave única;
  *  - false: como o PHP — o INSERT bate na chave única (indicador, data) e o
  *    lançamento falha com "Erro ao salvar dados." (PDI2).
- * Trocar = mudar esta constante e o teste "REUSAR_LANCAMENTO_REMOVIDO" do
- * diferencial de fluxo.
+ * Trocar = mudar esta constante e as expectativas dos testes que a provam:
+ * `integracao/documentos2-fechamento.test.ts` (os dois caminhos, pelo
+ * parâmetro `reusarRemovido` de gravarLancamento), o XI24 de
+ * `diferencial/documentos2-fluxos.test.ts` e o reaproveitamento de
+ * `integracao/documentos-indicadores.test.ts` e `usuario-do-banco.test.ts`.
  */
 export const REUSAR_LANCAMENTO_REMOVIDO = true;
 
@@ -160,6 +163,9 @@ export async function assinaturaDasVariaveis(tx: Db, indicadorId: number): Promi
  * fazia 200 por linha). `idDasVariaveis` (código → id) poupa reler as
  * variáveis a cada linha da importação (que o confere com
  * assinaturaDasVariaveis antes de cada linha); sem ele, são lidas aqui.
+ * `reusarRemovido` é o padrão a confirmar (REUSAR_LANCAMENTO_REMOVIDO);
+ * as rotas não o passam — o parâmetro existe para o teste provar os dois
+ * caminhos sem mudar a constante.
  */
 export async function gravarLancamento(
   tx: Db,
@@ -170,6 +176,7 @@ export async function gravarLancamento(
   lancadoPor: number,
   valoresVariaveis: Readonly<Record<string, number>>,
   idDasVariaveis?: ReadonlyMap<string, number>,
+  reusarRemovido: boolean = REUSAR_LANCAMENTO_REMOVIDO,
 ): Promise<ResultadoDoUpsert> {
   const [existente] = await tx
     .select({ id: dd.id, removidoEm: dd.deletedAt })
@@ -188,7 +195,7 @@ export async function gravarLancamento(
       .where(eq(dd.id, id));
     await tx.delete(docIndicatorDataValues).where(eq(docIndicatorDataValues.dataId, id));
   } else if (existente) {
-    if (!REUSAR_LANCAMENTO_REMOVIDO) throw new DataJaUsada();
+    if (!reusarRemovido) throw new DataJaUsada();
     id = existente.id;
     reaproveitado = true;
     await tx

@@ -1035,13 +1035,18 @@ gestores)` em `indicadores/destinatarios.ts`, que hoje devolve todos; a
    `indicadores/lancamentos.ts`; alternativas para o dono: recusar com uma
    mensagem clara ("Já houve um lançamento nesta data, removido; ...") ou
    apagar a linha removida (exigiria `DELETE` em `doc_indicator_data`).
-   Teste: diferencial de fluxo.
+   Teste: diferencial de fluxo (XI24) e
+   `integracao/documentos2-fechamento.test.ts`, que prova os dois caminhos
+   pelo parâmetro `reusarRemovido` de `gravarLancamento` sem mudar a
+   constante (conferência final, §20.1).
 5. **Cadência da rotina** (plano §10, item 11). **Padrão: de hora em hora**,
    no minuto 5 (`*-*-* *:05:00`), mantendo as janelas de 24 h e 7 dias.
 6. **Janela de "vencendo" do Dashboard** (risco do DOC8): **padrão: 30 dias
    fixos, como o PHP** (DI87); a rotina usa o `notify_days_before` de cada
    documento. Unificar muda o número que o gestor vê: fica para o dono.
    Ponto de troca: `JANELA_VENCENDO_DO_PAINEL` em `indicadores/painel.ts`.
+   Teste: o valor em `documentos2-fechamento.test.ts` e os números do
+   Dashboard contra a página do PHP (`documentos-indicadores-telas`).
 7. **DP-30**: sem a permissão, os cartões mostram o número sem link (como o
    PHP); estendido aos cartões de documentos (XI25). Alternativa: esconder.
 8. **Planos de ação sem cancelar, editar nem excluir na tela** (DI81;
@@ -1051,6 +1056,8 @@ gestores)` em `indicadores/destinatarios.ts`, que hoje devolve todos; a
    valor 0, como no PHP. Recusar o arquivo ("Nenhuma coluna de variável nem
    de valor no cabeçalho.") muda o que a importação aceita: fica para o dono.
    Ponto de troca: `RECUSAR_CSV_SEM_VALOR` em `indicadores/importacao.ts`.
+   Teste: o valor em `documentos2-fechamento.test.ts` e o caso "sem variável
+   nem valor (PDI12)" do corpus contra o PHP (`documentos-importacao`).
 
 ---
 
@@ -1227,22 +1234,30 @@ lê), cada um com as suas contas, e o DOC-01 da parte 1 em
 | Tabela                      | Lê                                                                                                                                                                                                                                                                                                            | Grava                                                                                                                                                                                                                                                                                                                                                                           |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `doc_indicators`            | id, hospital_id, sector_id, name, type, unit, goal, variables, formula, goal_numeric, goal_direction, goal_tolerance, benchmark_value, benchmark_source, responsible_user_id, accreditation, template_slug, chart_type, category, decimal_places, description, created_by, created_at, updated_at, deleted_at | INSERT(hospital_id, sector_id, name, type, unit, goal, variables, formula, goal_numeric, goal_direction, goal_tolerance, benchmark_value, benchmark_source, responsible_user_id, accreditation, template_slug, chart_type, category, decimal_places, description, created_by, created_at, updated_at); UPDATE(as mesmas menos hospital_id, created_by e created_at; deleted_at) |
-| `doc_indicator_variables`   | id, indicator_id, code, label, unit, display_order, created_at (JSON)                                                                                                                                                                                                                                         | INSERT(indicator_id, code, label, unit, display_order); UPDATE(label, unit, display_order); DELETE                                                                                                                                                                                                                                                                              |
+| `doc_indicator_variables`   | id, indicator_id, code, label, unit, display_order, created_at (JSON)                                                                                                                                                                                                                                         | INSERT(indicator_id, code, label, unit, display_order); UPDATE(code, label, unit, display_order); DELETE                                                                                                                                                                                                                                                                        |
 | `doc_indicator_data`        | id, indicator_id, reference_date, value, observations, recorded_by, created_at (JSON), deleted_at                                                                                                                                                                                                             | INSERT(indicator_id, reference_date, value, observations, recorded_by, created_at); UPDATE(value, observations, recorded_by, deleted_at)                                                                                                                                                                                                                                        |
 | `doc_indicator_data_values` | id (JSON), data_id, variable_id, value                                                                                                                                                                                                                                                                        | INSERT(data_id, variable_id, value); DELETE                                                                                                                                                                                                                                                                                                                                     |
 | `doc_indicator_actions`     | id, indicator_id, title, description, action_type, responsible, due_date, status, deleted_at                                                                                                                                                                                                                  | INSERT(indicator_id, title, description, responsible, due_date, status, created_by, action_type, root_cause); UPDATE(status, updated_at, completed_at, verification, verified_at, indicator_id)                                                                                                                                                                                 |
 | `doc_documents`             | id, hospital_id, sector_id, title, category, status, is_controlled, expiration_date, notify_days_before, next_review_date, deleted_at                                                                                                                                                                         | —                                                                                                                                                                                                                                                                                                                                                                               |
 | `doc_sectors`               | id, hospital_id, name, code, is_active, deleted_at (como na parte 1)                                                                                                                                                                                                                                          | —                                                                                                                                                                                                                                                                                                                                                                               |
-| `users`                     | id, name, active (listas e nomes); is_admin e email (só a rotina)                                                                                                                                                                                                                                             | —                                                                                                                                                                                                                                                                                                                                                                               |
-| `permission_grants`         | subject_type, subject_id, module_slug, perm_key, allowed (a rotina, `usersWith`)                                                                                                                                                                                                                              | —                                                                                                                                                                                                                                                                                                                                                                               |
-| `user_group_members`        | group_id, user_id (a rotina)                                                                                                                                                                                                                                                                                  | —                                                                                                                                                                                                                                                                                                                                                                               |
-| `notifications`             | id, user_id, module, type, title, message, created_at, read_at (Dashboard e dedupe da rotina)                                                                                                                                                                                                                 | INSERT pelo `notificar` (user_id, module, type, title, message, link, created_at)                                                                                                                                                                                                                                                                                               |
+| `doc_user_sectors`          | user_id, sector_id (o escopo, como na parte 1; a importação relê o vínculo a cada linha, seg2-02)                                                                                                                                                                                                             | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `users`                     | id, name, active (listas e nomes; a importação relê `active` a cada segundo, seg2-02); is_admin e email (só a rotina)                                                                                                                                                                                         | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `permission_grants`         | subject_type, subject_id, module_slug, perm_key, allowed (a rotina, `usersWith`; e a importação, que relê `indicators.import` e `sectors.view_all` a cada segundo, seg2-02)                                                                                                                                   | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `user_group_members`        | group_id, user_id (a rotina e a releitura das permissões na importação)                                                                                                                                                                                                                                       | —                                                                                                                                                                                                                                                                                                                                                                               |
+| `notifications`             | id, user_id, module, type, title, message, created_at, read_at (Dashboard e dedupe da rotina; o `id` também como corte da janela dos já avisados, carga2-04)                                                                                                                                                  | INSERT pelo `notificar` (user_id, module, type, title, message, link, created_at)                                                                                                                                                                                                                                                                                               |
 | `mail_queue`                | —                                                                                                                                                                                                                                                                                                             | INSERT pelo `enfileirar` do núcleo                                                                                                                                                                                                                                                                                                                                              |
 | `audit_log`                 | —                                                                                                                                                                                                                                                                                                             | INSERT pelo serviço de auditoria (DI105)                                                                                                                                                                                                                                                                                                                                        |
 | `settings`                  | `cron.executor` (executor), as chaves do registro de execução e as `mail.*` do `configDoEmail` (a rotina usa só o `mail.enabled` efetivo, §16.2)                                                                                                                                                              | `tarefas.documentos-vencimentos.ultima_execucao` (pela visão de configurações do núcleo)                                                                                                                                                                                                                                                                                        |
 
 Sem `DELETE` em `doc_indicators`, `doc_indicator_data` nem
-`doc_indicator_actions` (exclusões lógicas). `doc_indicator_imports` e
+`doc_indicator_actions` (exclusões lógicas). Conferida de novo na
+conferência final (§20.1) contra o código depois das revisões e contra
+`deploy/vps/mariadb/webapp-privilegios.txt`: as leituras que as revisões
+acrescentaram (vínculo e permissões relidos pela importação, `id` das
+notificações na rotina, `LEFT(description, 80)` dos planos) já tinham
+privilégio; o `SELECT ... FOR UPDATE` das travas só pede `SELECT` no
+MariaDB, e o `usuario-do-banco.test.ts` passa a importação inteira com o
+usuário de produção. `doc_indicator_imports` e
 `doc_system_settings` ficam sem privilégio.
 
 ---
@@ -1318,6 +1333,8 @@ CURRENT_TIMESTAMP` de `doc_indicator_actions.updated_at` fica de fora (o app
 - O núcleo pode mudar na revisão da etapa 1 em paralelo (serviços de
   notificação, fila, executor): esta especificação usa só as funções
   públicas listadas na §3.3 do `porte-nucleo.md`.
+- O que a junção com o branch principal precisa saber (o PDI4 corrigido no
+  PHP pela U6, a decisão sem prazo de retorno, os arquivos divididos): §20.2.
 
 ---
 
@@ -2216,3 +2233,114 @@ passou.
   "Formato esperado" atual ao voltar à tela.
 - DI78–DI85 (planos) e DI86–DI95 (Dashboard): o foco trocado num setor
   testado na integração e na tela.
+
+## 20. Conferência final (23/12/2026)
+
+Fechamento da etapa 2: a crítica de completude contra o PHP do módulo, a
+especificação (DI1–DI110), o código, os testes e os documentos; as
+correções do que faltava, cada uma com teste; e a rodada limpa numa cópia
+limpa do branch (§20.3).
+
+### 20.1 Crítica de completude
+
+Conferido item a item, sem achado novo de comportamento:
+
+- **Telas e rotas.** As 21 ações do `indicators.php` (lista, painel,
+  cadastro, modelos, edição, gravação, remoção, visualização, lançamento,
+  exportação, importação e as quatro dos planos), o `dashboard_index`, o
+  `reports`, o `api_indicator_data` e os redirecionamentos do `profile`
+  têm rota na API (§3.1, 20 rotas, a exportação com dois formatos), tela na
+  web (§3.2) ou padrão no tradutor (DI110), com a mesma permissão do
+  `core_require` de cada ação (matriz na integração; revisões 1 e 2).
+- **Menu, permissões e entrada**: DI1–DI6 (DOC-01, `documentos-regras`
+  contra o closure do PHP, XI29).
+- **Rotina, e-mails e notificações**: DI96–DI104 contra o `cron.php` em duas
+  cópias do mesmo banco (`documentos-vencimentos`, 9 casos, e
+  `documentos-vencimentos-semeado`, 4 casos, no banco do ambiente de
+  testes); marcador `[doc_id=N]`, link antigo nas notificações, link
+  absoluto com a origem do `APP_URL` no e-mail, fuso de São Paulo, envio
+  desligado sem enfileirar, segunda-feira sob a libfaketime.
+- **Exportações e importação**: CSV e JSON (DI67–DI70) e o corpus da
+  importação contra o PHP (DI71–DI74, XI8, XI15, PDI12, PDI23).
+- **Divergências**: cada XI da §4 (e as alteradas nas §17.4, §18.4 e §19.3)
+  tem o teste que a prova; os mutantes das revisões estão nas §17 a §19.
+- **Itens de fechamento da §5 do plano**: padrões antigos no tradutor
+  (§16.4, `nucleo-tradutor.test.ts`); roteiro dos testadores reescrito
+  ([`roteiro-documentos.md`](roteiro-documentos.md), DOC-01 a DOC-40, e
+  `e2e-ambiente/documentos.roteiro.ts`, §16.3); colunas lidas e gravadas
+  (§8, conferida de novo abaixo); a rotina no agendador com diferencial
+  contra o cron do PHP (§16.2).
+- **Dependência nova**: só o `chart.js` 4.4.1 (com `@kurkle/color` 0.3.4)
+  da especificação (§11). Nenhuma outra em todas as etapas.
+
+O que faltava, corrigido nesta conferência:
+
+| O que                                                                                                                                                                                                                                                                                                | Correção                                                                                                                                                  | Teste (e o mutante)                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O ponto de troca "relançar uma data removida" (§5, item 4) só tinha teste do caminho adotado; o caminho "como o PHP" (`DataJaUsada`, "Erro ao salvar dados.") nunca rodava, e o comentário da constante citava um teste que não existia                                                              | `gravarLancamento` recebe `reusarRemovido` (padrão: `REUSAR_LANCAMENTO_REMOVIDO`); as rotas não o passam. O comentário cita os testes que provam o padrão | `integracao/documentos2-fechamento.test.ts`: com `false`, recusa e a transação volta inteira (linha removida, valor e variáveis de antes); sem o parâmetro, a mesma linha reaproveitada. Mutante "ignora o parâmetro" falha |
+| Os pontos de troca dos itens 6 (janela do Dashboard) e 9 (CSV sem coluna de valor) da §5 não citavam teste                                                                                                                                                                                           | Os valores ficam fixados no mesmo arquivo; o comportamento já estava provado contra o PHP                                                                 | `documentos2-fechamento.test.ts`, `documentos-indicadores-telas` (números do Dashboard) e `documentos-importacao` (caso PDI12)                                                                                              |
+| §8 desatualizada depois das revisões: as variáveis também gravam `code` (a troca de maiúsculas, XI18) e a importação relê o vínculo com o setor e as permissões (seg2-02); a rotina usa o `id` das notificações como corte (carga2-04)                                                               | §8 atualizada; o `webapp-privilegios.txt` já cobria tudo (o `usuario-do-banco.test.ts` faz a importação inteira com o usuário de produção)                | —                                                                                                                                                                                                                           |
+| Documentos fora deste: `arquitetura.md` dizia "faltam as telas"; o `README.md` não citava os e2e das revisões, a medição nem o roteiro da parte 2; o `porte-documentos.md` ainda dizia que a parte 2 era a próxima etapa (e o X16 da entrada); o `migracao-total.md` não tinha o estado do DOC1–DOC9 | Notas datadas e trechos atualizados nos quatro                                                                                                            | `docs-ancoras.test.ts`                                                                                                                                                                                                      |
+
+### 20.2 O que a junção com o branch principal precisa saber
+
+Este branch saiu de `9ec2aea` (22/12/2026). Desde então o branch principal
+mudou o que segue, e a junção tem de acertar:
+
+- **PDI4 corrigido no PHP pela U6** (correções urgentes de 23/12/2026,
+  `ce85abb` no principal): o `check_expiring` passou a cortar o título da
+  notificação pela mesma régua do app (`tituloDaNotificacao`, XI11) e a
+  seguir adiante quando um aviso falha. Depois da junção, o caso "XI11" de
+  `diferencial/documentos-vencimentos.test.ts` — que espera o PHP parar com
+  "ERRO:" e gravar zero notificações — tem de virar paridade (os dois
+  cortam igual e avisam todos); o PDI4 sai da lista dos defeitos em
+  produção; e os dois diferenciais da rotina (o de banco de teste e o
+  semeado) precisam rodar de novo, porque a U6 também mudou a gravação das
+  notificações do módulo no PHP (`models/notification.php` e
+  `core/src/Notifications.php`).
+- **Decisão sem prazo de retorno** (23/12/2026): pela nota "Frentes em
+  andamento" do plano no principal, esta etapa segue o princípio antigo até
+  a junção e os ajustes do documento de porte são feitos nela. O que aqui
+  depende do princípio antigo: o link das notificações no formato antigo
+  (o tradutor o leva à tela nova; continua útil até D+1, no R2) e gravar
+  tudo no formato que o PHP lê (nenhuma tabela nova, nenhum `ALTER`).
+- **Arquivos divididos alterados por este branch**:
+  - menu e rotas: `apps/api/src/modulos/documentos/modulo.ts` (itens da
+    parte 2 nas posições do PHP e `jobs: [tarefaVencimentos]`),
+    `apps/api/src/modulos/documentos/rotas.ts`, `apps/web/src/menus.ts`,
+    `apps/web/src/main.tsx`, `apps/web/src/paginas/documentos/comum.tsx`;
+  - parte 1 dos Documentos: `csv.ts` (neutralização de fórmula e aspas da
+    RFC 4180), `escopo.ts` (`vinculadaAoSetorAgora`), `enderecosAntigos.ts`
+    (DI110);
+  - configuração: `apps/api/src/config.ts`, `webapp/.env.example`,
+    `deploy/vps/webapp/webapp.env.modelo` (chaves `DOCUMENTOS_*`);
+  - banco: `packages/db/src/schema/documentos.ts` e
+    `deploy/vps/mariadb/webapp-privilegios.txt` (as quatro tabelas da parte
+    2 por coluna);
+  - deploy: `deploy/vps/nginx/unificar-app.conf` (importação CSV),
+    `deploy/vps/smoke-test.sh`, `deploy/vps/ensaio/ensaio-local.sh`,
+    `deploy/vps/README.md` e o timer novo
+    `deploy/vps/systemd/unificar-tarefa@documentos-vencimentos.timer`;
+  - testes de outros: `integracao/nucleo-arquivos.test.ts` (só o teste:
+    a rota de teste devolve o corpo), `integracao/usuario-do-banco.test.ts`,
+    `unidade/implantacao.test.ts`, `unidade/docs-ancoras.test.ts`,
+    `diferencial/nucleo-tradutor.test.ts`, `diferencial/documentos-regras.test.ts`;
+  - web e e2e: `apps/web/package.json` e `pnpm-lock.yaml` (`chart.js`),
+    `estilos/portal.css` (cores dos alertas, como o `app.css` do PHP) e
+    `estilos/telas.css`, `playwright.config.ts` (projeto `chromium-sozinho`
+    e a lista `SOZINHOS`), `e2e/apoio/contas.ts` (seis contas novas),
+    `e2e/preparar.ts`, `documentos-listas`, `documentos-correcoes`,
+    `documentos-correcoes2` e `interoperacao-php`; o
+    `playwright.ambiente.config.ts` e o `e2e-ambiente` no
+    `apps/web/tsconfig.json` são iguais byte a byte aos das outras frentes;
+  - documentos: `arquitetura.md`, `migracao-total.md`, `porte-documentos.md`,
+    `README.md`.
+- **Catálogo de permissões e núcleo**: o catálogo gerado não mudou (as
+  chaves da parte 2 já existiam; `verificar:permkeys` em dia). O código de
+  produção do núcleo não mudou nesta etapa.
+- **Para rodar depois da junção**: a trava das tarefas (`GET_LOCK` com o
+  nome `unificar:tarefa:<nome>`) vale para o servidor MariaDB inteiro, então
+  os testes de trava de frentes diferentes rodando ao mesmo tempo podem
+  colidir; no e2e, uma falha no projeto `chromium` impede o
+  `chromium-sozinho` de começar (os arquivos de `SOZINHOS` aparecem como
+  "não rodaram").

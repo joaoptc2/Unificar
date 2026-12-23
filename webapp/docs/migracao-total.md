@@ -975,6 +975,23 @@ Para documentos controlados com validade entre hoje e hoje +
 - **Riscos:** sem o porte, os avisos param no D; os gestores recebem títulos
   de documentos de setores que não veem (vazamento entre setores: decidir).
 
+> **Etapa 2 (23/12/2026).** DOC2 a DOC9 portados no branch
+> `migracao/etapa2-documentos-parte2` (a juntar ao principal): o módulo
+> Documentos está inteiro no app, com o Dashboard e a Conformidade como
+> entrada `/documentos`, os itens do menu como rotas internas (o que faltava
+> do DOC1, fora o mapa 301 da virada), o motor de fórmulas único em
+> `packages/shared`, a importação com tetos e BOM/Latin-1, os planos de ação
+> e a rotina de vencimento como a tarefa `documentos-vencimentos` do
+> agendador (de hora em hora, executor único). Os riscos acima: categorias e
+> acreditações no escopo (XI9); periodicidades legadas preservadas (XI5);
+> DP-25 corrigido no app com a leitura F7 (XI23); lista com teto de 500 e
+> aviso, séries com teto; remover variável pede confirmação (XI6); diferencial
+> da análise contra o `analysis.php`; relançar uma data removida reaproveita
+> a linha (XI24); os avisos a gestores de todos os setores continuam como no
+> PHP até o dono decidir (§10, item 24). Detalhe, padrões a confirmar e
+> defeitos do PHP achados: [`porte-documentos-parte2.md`](porte-documentos-parte2.md)
+> (§5, §6 e §20).
+
 #### INT. Intranet (portada no piloto)
 
 Fechada em 09/12/2026 ([`piloto-intranet.md`](piloto-intranet.md)). Falta o
