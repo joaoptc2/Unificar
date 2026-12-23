@@ -1,6 +1,13 @@
 # Notas da versão para testes (09 e 10/12/2026)
 
 **Atualizadas em 10/12/2026** (fechamento da versão).
+**Acréscimo de 23/12/2026:** três correções urgentes no PHP de produção
+(U6 a U8), autorizadas pelo dono durante a migração total: o aviso de
+vencimento de Documentos (seção 2.7) e do RH (seção 2.3), os avisos da
+rotina e a edição na Manutenção (seção 2.11) e o SVG da Aparência (seção
+2.2), com os ajustes da verificação do mesmo dia; o que a TI faz está nas seções 3.3 a 3.5 e o
+detalhe técnico em
+[`correcoes-legado.md`](correcoes-legado.md#correções-urgentes-da-migração-total-23122026).
 **Para quem:** os testadores do hospital (o que muda na tela, seção 2), a TI
 (o que fazer antes, durante e depois de publicar, seções 3 a 8) e o dono (as
 decisões a confirmar, seção 7).
@@ -106,6 +113,20 @@ com ★ os casos que conferem cada mudança.
   recusado (L5, L9).
 - **Aparência:** o filtro de segurança do CSS fecha disfarces de endereço
   externo e avisa quando o CSS gravado é alterado.
+- **Aparência, SVG (23/12/2026, U8):** SVG enviado como logo, favicon ou
+  fundo do login passa a ser lido e regravado limpo; o que tiver script,
+  evento, referência externa, DTD ou estilo com regra `@` (`@media`,
+  `@font-face`, `@import`) é recusado com a mensagem de sempre ("SVG
+  inválido ou com conteúdo não permitido."), agora seguida desses motivos.
+  Logos exportados do Illustrator e do Inkscape deixam de perder as cores,
+  inclusive os salvos com "Preservar recursos de edição" e os com o estilo
+  em CDATA, e um `<switch>` por idioma continua mostrando o texto do idioma
+  certo. Também é recusado o SVG que disfarça um endereço externo (escape de
+  CSS, `image-set()`), o que tem mais de 256 atributos num elemento, mais de
+  64 declarações `xmlns`, mais de 128 KB de CSS, outra codificação que não
+  UTF-8 (mesmo escondida atrás de BOM) ou que passaria de 2 MB depois de
+  limpo. Um SVG aberto direto numa aba não roda mais nada (o servidor manda
+  uma regra de segurança só para os `.svg` da Aparência).
 - **Layouts de documentos:** o CSS adicional e os nomes de fonte passam pelo
   filtro de segurança ao gravar e ao imprimir (D3, D4); cabeçalho, rodapé e
   capa são filtrados também na impressão (D5).
@@ -157,6 +178,12 @@ com ★ os casos que conferem cada mudança.
   (some em 15 minutos), não mais na sessão de quem está logado. Nada muda no
   anonimato por estrutura: a mensagem do denunciante continua sem usuário,
   sem endereço de internet e sem registro na auditoria (RH-44).
+- **Aviso de vencimento (23/12/2026, U6):** um vencimento (exame, ASO,
+  certificação) com título muito longo (mais de uns 170 caracteres) fazia a
+  rotina do RH parar: os vencimentos seguintes ficavam sem aviso e quem
+  cuida dos vencimentos recebia o mesmo e-mail de alerta de hora em hora.
+  Agora o título é encurtado com "…" no aviso do sino, todos são avisados e
+  o e-mail sai uma vez só.
 
 ### 2.4 Vacinação (RH, CCIH e SESMT)
 
@@ -215,6 +242,15 @@ com ★ os casos que conferem cada mudança.
   **Ações abertas** e os nomes dos indicadores fora da meta continuam
   mostrando os números, mas sem link (antes levavam a "Acesso negado").
 - O editor e a impressão ganharam as correções das seções 2.8 e 2.9.
+- **Aviso de vencimento (23/12/2026, U6):** um documento controlado com
+  título muito longo (mais de uns 160 caracteres) fazia a rotina de
+  vencimento parar, e os documentos seguintes ficavam sem aviso e sem
+  e-mail. Agora o título é encurtado com "…" no aviso e todos são avisados;
+  a mensagem do aviso continua com o título inteiro. Uma falha num documento
+  não impede mais os outros e fica registrada (só com números de
+  identificação). Nenhuma tela que avisa pelo sino dá mais erro por título
+  longo (por exemplo, nome de canal grande no chat): o título é encurtado
+  com "…".
 
 ### 2.8 Editor de documentos (Intranet, Documentos e Comunicados do RH)
 
@@ -291,6 +327,23 @@ com ★ os casos que conferem cada mudança.
   produção, uma peça que alguém tentou excluir antes desta versão pode ter
   ficado sem as entradas e saídas, sem como recuperar sem backup: a TI acha
   essas peças com uma consulta somente leitura (seção 3.3).
+- **Editar sem perder vínculo (23/12/2026, U7):** salvar uma OS apagava o
+  equipamento que não estava ativo (em manutenção, quebrado, inativo) e o
+  responsável que perdeu a permissão ou foi desligado; salvar um local QR ou
+  um checklist de limpeza apagava o setor inativo. Agora o valor atual
+  aparece na lista, marcado ("não está ativo", "não pode mais receber OS",
+  "inativo"), e continua gravado. Escolher "Nenhum" de propósito continua
+  limpando. As OS que já perderam o equipamento: seção 3.3.
+- **Avisos da rotina com nome longo (23/12/2026, U6):** um plano preventivo,
+  equipamento ou peça com nome muito longo (mais de uns 170 caracteres) não
+  gerava o aviso no sino nem o e-mail ("Preventiva gerada", "Calibração…",
+  "Estoque baixo"). Agora o título do aviso é encurtado com "…" e o aviso e
+  o e-mail saem; a próxima rodada da rotina avisa a calibração e o estoque
+  que ficaram sem aviso. Dois equipamentos de nome longo que só diferem no
+  fim (o "leito 01" e o "leito 02") recebem cada um o seu aviso de
+  calibração: o link desse aviso abre a lista de calibração já filtrada no
+  equipamento. Não mudou: equipamentos com o mesmo nome curto e na mesma
+  situação de calibração continuam com um aviso só por dia, como antes.
 
 ### 2.12 Planejamento
 
@@ -422,6 +475,9 @@ correção muda 0 registros). Rode **um arquivo de correção por vez**.
 | `sql/consultas/datas-corrigir-revisao-documentos.sql`, `datas-corrigir-periodo-ferias.sql`, `vacinacao-corrigir-validade-d2.sql` | Correção opcional, em lote, do que foi gravado com o estouro de mês: próxima revisão de documentos, início do período aquisitivo das férias e validade das vacinas (só com `COMMIT` digitado, um arquivo por vez, backup antes; [vacinação, §2](correcoes-vacinacao-producao.md)) |
 | Consulta das peças usadas em OS que ficaram sem movimentações (no texto de [`correcoes-legado.md`](correcoes-legado.md#achados-da-navegação-com-usuários-de-teste-09122026)) | Somente leitura, depois de publicar: lista id, nome e quantidade das peças que podem ter perdido as entradas e saídas numa exclusão que falhou antes desta versão (pode trazer peça cadastrada sem nenhuma movimentação) |
 | Consulta do marcador de cursor do editor (no texto de [`correcoes-legado.md`](correcoes-legado.md#marcador-de-cursor-do-editor-consulta-opcional)) | Somente leitura e opcional: quantos documentos da Intranet, de Documentos e dos Comunicados guardam o marcador invisível do editor (só a contagem) |
+| `sql/consultas/documentos-titulo-longo-producao.sql` (23/12/2026, U6) | Somente leitura: os documentos cujo aviso de vencimento estourava o título e quantos ficaram sem aviso (só ids, setor, tamanhos e datas), no bloco 4 os equipamentos, peças e planos da Manutenção cujo aviso da rotina estoura (só tipo, id e tamanhos) e, no bloco 5, os vencimentos do RH ainda sem aviso (só id, tamanho do título e validade). Nada a consertar: a próxima rodada do cron avisa |
+| `scripts/manutencao-vinculos-perdidos.php` e `sql/consultas/manutencao-vinculos-perdidos-producao.sql` (23/12/2026, U7) | Depois de publicar: lista, só com ids e números de OS, as OS que perderam o equipamento ou o responsável e os locais e checklists que perderam o setor; com `--publicado-em` (a hora em que a versão corrigida entrou no ar) e `--aplicar`, religa só a OS de plano preventivo com evidência inequívoca do equipamento (uma marca de plano só na descrição, editada antes da publicação); o resto é para conferir à mão |
+| `scripts/aparencia-svg-conferir.php` e `sql/consultas/aparencia-svg-producao.sql` (23/12/2026, U8) | Os `.svg` já gravados na Aparência: sem opção, diz se cada um fica igual, mudaria ou seria recusado pela limpeza nova (só nome do arquivo, tamanho e chaves); com `--aplicar`, guarda os originais em `storage/aparencia-svg-u8/`, reescreve ou retira, e limpa as chaves do retirado |
 
 ### 3.4 Antes de publicar
 
@@ -445,7 +501,14 @@ Tudo é leitura. O passo a passo, com os blocos de cada consulta, está em
    `sql/consultas/papel-producao.sql`, para saber quem avisar
    ([`correcoes-legado.md`, §5](correcoes-legado.md#5-na-produção-antes-de-publicar));
 10. configuração: as chaves da seção 3.2, com os mesmos valores nos dois
-    arquivos.
+    arquivos;
+11. correções urgentes de 23/12/2026, para saber o tamanho (todas só
+    leitura): `documentos-titulo-longo-producao.sql` (U6),
+    `manutencao-vinculos-perdidos-producao.sql` (U7),
+    `aparencia-svg-producao.sql` (U8; o
+    `php scripts/aparencia-svg-conferir.php` precisa do código novo e roda
+    depois de publicar, seção 3.5)
+    ([`correcoes-legado.md`, §5, item 12](correcoes-legado.md#5-na-produção-antes-de-publicar)).
 
 ### 3.5 Publicar e depois de publicar
 
@@ -473,6 +536,31 @@ datas fora da faixa; revisar os registros antigos da CCIH e da vacinação;
 corrigir e recalcular as fórmulas; abrir e salvar os layouts listados;
 rodar a consulta das peças sem movimentações e passar a lista à manutenção
 (seção 3.3).
+
+**Correções urgentes de 23/12/2026**, cada passo que grava depois do backup
+([`correcoes-legado.md`, §6, item 11](correcoes-legado.md#6-publicar-e-depois-de-publicar)):
+
+1. **U8, servidor web:** na hospedagem, enviar também o
+   `uploads/branding/.htaccess` novo e conferir com
+   `curl -sI https://<portal>/uploads/branding/<um .svg>` que saem os
+   cabeçalhos `Content-Security-Policy` (com `sandbox`) e
+   `X-Content-Type-Options: nosniff` (sem eles, pedir à hospedagem o
+   `mod_headers`); no VPS, `provisionar.sh --somente nginx` e o
+   `unificar-smoke-test --raiz`;
+2. **U8, SVGs já gravados:** `php scripts/aparencia-svg-conferir.php`, depois
+   com `--aplicar`, depois de novo sem opção (tudo "igual"); rodar com esta
+   versão mesmo que já tenha rodado com uma versão anterior da U8 (rodado
+   sobre o código de antes, ele não altera nada e diz o arquivo que falta);
+3. **U7:** anotar a data e a hora em que a versão corrigida entrou no ar;
+   `php scripts/manutencao-vinculos-perdidos.php --publicado-em='AAAA-MM-DD HH:MM:SS'`,
+   depois a mesma linha com `--aplicar` (sem a data, recusa: uma OS editada
+   depois da publicação, com "Nenhum" escolhido de propósito na tela
+   corrigida, não é religada), depois de novo ("Nada a religar
+   automaticamente."); passar à manutenção a lista para conferir à mão;
+4. **U6:** nada a rodar; depois da próxima rodada do cron, conferir que a
+   saída não tem `[documentos] ERRO` nem, na parte do RH, "Data too long",
+   que o log do PHP não tem mais "Data too long" da rotina da Manutenção e
+   que o bloco 5 da consulta da U6 (vencimentos do RH sem aviso) vem vazio.
 
 ### 3.6 VPS como código e ambiente de testes
 
@@ -861,7 +949,7 @@ com isso, sem erro):
 | Migração 022 (colunas novas no catálogo de vacinas e o tipo `esquema_previo`) | Não precisa ser desfeita: o código antigo não lê as colunas novas. Os registros "Esquema anterior completo" gravados depois da publicação são ignorados (a vacina volta a "incompleta") e o histórico antigo os mostraria como "Dispensa": se for voltar, confira e exclua esses registros antes ([vacinação, §6](correcoes-vacinacao-producao.md#6-como-desfazer)) |
 | Senhas regravadas no formato atual (L10) e **senhas do reenvio** | Continuam valendo: o código antigo lê o formato atual. O reenvio **não tem volta** pelo código: quem não trocou ainda entra com a data de nascimento. Só a restauração do backup desfaz, e ela desfaz também tudo o que foi gravado depois |
 | Datas, documentos e versões gravados depois da publicação | Continuam válidos para o código antigo |
-| Correções em lote aplicadas com `COMMIT` (estouros de mês) e com `--aplicar` (fórmulas, planejamento) | Não têm volta automática: a volta é o backup tirado antes |
+| Correções em lote aplicadas com `COMMIT` (estouros de mês) e com `--aplicar` (fórmulas, planejamento e, de 23/12/2026, os vínculos da Manutenção e os SVG da Aparência) | Não têm volta automática: a volta é o backup tirado antes (os SVG originais ficam também em `storage/aparencia-svg-u8/`) |
 | Chaves novas do `config.php` e do `webapp.env` | Ignoradas pelo código antigo |
 | Permissões salvas pela ficha nova | São salvamentos normais; com o código antigo, a ficha volta a revogar o Meu espaço em silêncio (PM1) |
 | Documentos e comunicados salvos pelo editor novo | Abrem normalmente no editor antigo (é o mesmo HTML do Quill); com o código antigo, abrir e salvar sem mexer volta a criar versão (R31) |
@@ -887,3 +975,4 @@ tem a sua seção "Como desfazer" nos `correcoes-*-producao.md`.
 | `28efef8`, `8ead304` e seguintes | Ensaio do roteiro: barra do portal, chat que não enviava mensagens e os demais achados da seção 2.15; roteiro corrigido | Sim |
 | `c120b18`..`06dfb12` | Anonimizador redesenhado, revisão de segurança, de produção e dos testadores e as correções delas (semeador, canal de denúncias, reenvio, restrição de rede do VPS de testes, roteiro revisado) | Sim (canal de denúncias, seção 2.3) |
 | fechamento (depois de `06dfb12`) | A pessoa sai do trabalho na cópia anonimizada (4ª verificação), documentos do canal de denúncias, decisões DP-45 a DP-49, teste dos links de todos os documentos | Não (só o ambiente de testes e os documentos) |
+| correções urgentes de 23/12/2026 (branch `urgente/u6-u8`) | U6 (avisos de vencimento de Documentos, da Manutenção e do RH), U7 (edição na Manutenção), U8 (SVG da Aparência) | Sim (seções 2.2, 2.3, 2.7 e 2.11) |

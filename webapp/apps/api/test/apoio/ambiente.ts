@@ -31,7 +31,8 @@ export function configDeTeste(extra: Record<string, string> = {}): Config {
     DB_PASSWORD: process.env.DB_PASSWORD ?? '',
     DB_NAME: process.env.DB_NAME ?? 'unificar_webapp_test',
     REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-    REDIS_PREFIX: `teste-webapp:${randomBytes(4).toString('hex')}:`,
+    // PREFIXO_REDIS_TESTE: o prefixo das chaves numa máquina compartilhada (o padrão é teste-webapp)
+    REDIS_PREFIX: `${process.env.PREFIXO_REDIS_TESTE ?? 'teste-webapp'}:${randomBytes(4).toString('hex')}:`,
     SESSION_SECRET: 'segredo-de-teste-com-mais-de-32-caracteres-0123456789',
     RATE_LIMIT_LOGIN_PER_MIN: '1000',
     RATE_LIMIT_PUBLIC_PER_MIN: '1000',

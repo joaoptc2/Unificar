@@ -67,6 +67,19 @@ if (!function_exists('man_cron_push_notification')) {
      */
     function man_cron_push_notification(PDO $pdo, string $type, string $title, string $message, ?string $link = null, string $permKey = 'service_orders.edit'): bool
     {
+        // U6 (correções urgentes da migração total, docs/correcoes-legado.md):
+        // o título é "prefixo + nome" (plano, equipamento ou peça, até 200
+        // caracteres) e a coluna tem 190. Acima disso o INSERT dava "Data too
+        // long", o aviso não era gravado, o e-mail (que vem depois) não saía e
+        // a falha voltava de hora em hora só no log. Os valores passam pela
+        // régua da gravação central ANTES da conferência de repetição (que
+        // compara o título) e do INSERT; o que cabe sai igual.
+        $v = Core\Notifications::caber($title, $message, $link, $type, MAN_MODULE_SLUG);
+        $title   = $v['title'];
+        $message = (string) $v['message'];
+        $link    = $v['link'];
+        $type    = (string) $v['type'];
+
         $createdAny = false;
         $check = $pdo->prepare("
             SELECT 1 FROM notifications
@@ -194,36 +207,53 @@ try {
         WHERE c.next_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
     ")->fetchAll();
 
+    // U6, ajuste da verificação (rodada 2; docs/correcoes-legado.md): o link
+    // é o mesmo para todos os equipamentos e a conferência de repetição
+    // compara tipo, link e título. Com o título cortado em 190 caracteres,
+    // dois equipamentos cujos nomes só diferem depois do corte davam o mesmo
+    // título, e o segundo era tomado como repetido e nunca avisado. Quando o
+    // título não cabe, o link leva o id do equipamento (a lista de calibração
+    // já filtra por ele); o aviso de nome que cabe sai com o link de sempre.
+    $linkCalibracao = static function (string $titulo, string $link, int $equipamento): string {
+        return mb_strlen($titulo, 'UTF-8') > Core\Notifications::TAMANHOS['title']
+            ? $link . '&equipment_id=' . $equipamento
+            : $link;
+    };
+
     foreach ($rows as $r) {
         $dt   = new DateTime($r['next_date']);
         $days = (int) (new DateTime('today'))->diff($dt)->format('%r%a');
         $link = 'index.php?m=manutencao&page=calibration&status=overdue';
+        $eqId = (int) $r['equipment_id'];
 
         if ($days < 0) {
+            $titulo  = 'Calibração VENCIDA: ' . $r['equipment_name'];
             $created = man_cron_push_notification(
                 $pdo,
                 'calibration_overdue',
-                'Calibração VENCIDA: ' . $r['equipment_name'],
+                $titulo,
                 'O equipamento "' . $r['equipment_name'] . '" está com calibração vencida há ' . abs($days) . ' dia(s).',
-                $link,
+                $linkCalibracao($titulo, $link, $eqId),
                 'calibration.edit'
             );
         } elseif ($days <= 15) {
+            $titulo  = 'Calibração urgente: ' . $r['equipment_name'];
             $created = man_cron_push_notification(
                 $pdo,
                 'calibration_urgent',
-                'Calibração urgente: ' . $r['equipment_name'],
+                $titulo,
                 'Vence em ' . $days . ' dia(s). Programe a calibração imediatamente.',
-                'index.php?m=manutencao&page=calibration&status=due_soon',
+                $linkCalibracao($titulo, 'index.php?m=manutencao&page=calibration&status=due_soon', $eqId),
                 'calibration.edit'
             );
         } else {
+            $titulo  = 'Calibração a vencer: ' . $r['equipment_name'];
             $created = man_cron_push_notification(
                 $pdo,
                 'calibration_due_soon',
-                'Calibração a vencer: ' . $r['equipment_name'],
+                $titulo,
                 'Vence em ' . $days . ' dia(s).',
-                'index.php?m=manutencao&page=calibration&status=due_soon',
+                $linkCalibracao($titulo, 'index.php?m=manutencao&page=calibration&status=due_soon', $eqId),
                 'calibration.edit'
             );
         }

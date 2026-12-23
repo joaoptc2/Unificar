@@ -10,12 +10,63 @@ namespace Core;
  */
 final class Notifications
 {
+    /**
+     * Tamanho das colunas de notifications (sql/schema.sql), em CARACTERES:
+     * com utf8mb4, o VARCHAR do MariaDB conta caracteres, não bytes.
+     */
+    public const TAMANHOS = ['module' => 40, 'type' => 60, 'title' => 190, 'link' => 255];
+
+    /** message é TEXT: 65 535 BYTES. */
+    public const MENSAGEM_BYTES = 65535;
+
     public static function add(int $userId, string $title, ?string $message = null, ?string $link = null, ?string $type = null, ?string $module = null): void
     {
+        $v = self::caber($title, $message, $link, $type, $module ?? (defined('MODULE_SLUG') ? MODULE_SLUG : null));
         DB::execute(
             'INSERT INTO notifications (user_id, module, type, title, message, link) VALUES (?, ?, ?, ?, ?, ?)',
-            [$userId, $module ?? (defined('MODULE_SLUG') ? MODULE_SLUG : null), $type, $title, $message, $link]
+            [$userId, $v['module'], $v['type'], $v['title'], $v['message'], $v['link']]
         );
+    }
+
+    /**
+     * Os valores no tamanho das colunas (U6, correções urgentes da migração
+     * total, docs/correcoes-legado.md). Com o modo estrito do MariaDB, um
+     * título acima de 190 caracteres dava "Data too long" e derrubava quem
+     * gravava: a rotina de vencimento de Documentos parava no meio, e uma
+     * tela que notifica respondia 500. O que cabe passa IGUAL. O que não cabe:
+     *  - título: cortado em 189 caracteres (pontos de código inteiros, pelas
+     *    funções mb_*: nunca sobra um byte solto do UTF-8) mais "…", 190 no
+     *    total. Uma sequência que junta vários pontos de código (emoji com
+     *    ZWJ, bandeira, tom de pele, letra + acento combinante) pode ficar
+     *    partida no corte: sai outro emoji ou a letra sem o acento;
+     *  - mensagem: cortada nos primeiros 65 532 bytes, sem partir caractere,
+     *    mais "…" (3 bytes);
+     *  - link: não é gravado (NULL). Cortado, um endereço leva a outra
+     *    página, ou a outro registro (id=1234 cortado vira id=12);
+     *  - module e type: cortados (são nomes fixos do código).
+     * Nada aqui loga: o título pode ter dado pessoal.
+     *
+     * @return array{title:string, message:?string, link:?string, type:?string, module:?string}
+     */
+    public static function caber(string $title, ?string $message, ?string $link, ?string $type, ?string $module): array
+    {
+        $t = self::TAMANHOS;
+        if (mb_strlen($title, 'UTF-8') > $t['title']) {
+            $title = mb_substr($title, 0, $t['title'] - 1, 'UTF-8') . '…';
+        }
+        if ($message !== null && strlen($message) > self::MENSAGEM_BYTES) {
+            $message = mb_strcut($message, 0, self::MENSAGEM_BYTES - strlen('…'), 'UTF-8') . '…';
+        }
+        if ($link !== null && mb_strlen($link, 'UTF-8') > $t['link']) {
+            $link = null;
+        }
+        if ($type !== null && mb_strlen($type, 'UTF-8') > $t['type']) {
+            $type = mb_substr($type, 0, $t['type'], 'UTF-8');
+        }
+        if ($module !== null && mb_strlen($module, 'UTF-8') > $t['module']) {
+            $module = mb_substr($module, 0, $t['module'], 'UTF-8');
+        }
+        return ['title' => $title, 'message' => $message, 'link' => $link, 'type' => $type, 'module' => $module];
     }
 
     public static function unreadCount(int $userId, ?string $module = null): int

@@ -557,6 +557,20 @@ if [[ -n $RAIZ ]]; then
         buscar "$BASE/$rel/smoke-$s8.png"
         if [[ $COD == 200 ]]; then ok "/$rel/<imagem> → 200 (público continua público)"; else falha "/$rel/<imagem> → HTTP $COD (deveria sair)"; fi
     done
+    # SVG da identidade visual: sai (é o logotipo), mas com a CSP sem script
+    # (U8): um SVG com script gravado antes da limpeza nova não roda aberto
+    # direto. Uma CSP só: duas se somam e a mais fraca não afrouxa nada, mas
+    # duplicado aqui quer dizer bloco errado no Nginx.
+    plantar "$RAIZ/uploads/branding/smoke-$s8.svg" \
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>document.title='smoke-$s8'</script></svg>"
+    buscar "$BASE/uploads/branding/smoke-$s8.svg"
+    csp=$(cabecalho Content-Security-Policy)
+    if [[ $COD == 200 && $(quantos Content-Security-Policy) -eq 1 && $csp == *"default-src 'none'"* && $csp == *sandbox* \
+          && $csp != *script-src* && $(cabecalho X-Content-Type-Options) == nosniff ]]; then
+        ok "/uploads/branding/<svg> → 200 com CSP sem script e nosniff"
+    else
+        falha "/uploads/branding/<svg> → HTTP $COD, CSP '${csp:0:100}' ($(quantos Content-Security-Policy)), nosniff '$(cabecalho X-Content-Type-Options)'"
+    fi
     for rel in uploads/chat/attachments uploads/rh/documents uploads/rh/announcement_files uploads/documentos; do
         plantar_png "$RAIZ/$rel/smoke-$s8.png"
         negado "/$rel/smoke-$s8.png"

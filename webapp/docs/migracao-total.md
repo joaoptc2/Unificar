@@ -453,7 +453,15 @@ Tabela única `notifications` (a coluna `module` diz a origem), contagem,
   (no app, só rota interna); "marcar todas" por GET (no app, POST com CSRF);
   **denúncias**: manter a hora truncada, não anunciar em tempo real (ou
   atrasar a entrega) e nunca gravar quem denunciou; polling de 5 s por aba
-  gera carga (medir; se trocar por SSE, respeitar o item anterior).
+  gera carga (medir; se trocar por SSE, respeitar o item anterior). Título
+  acima de 190 caracteres derrubava quem gravava (modo estrito): corrigido no
+  PHP em 23/12/2026 (U6, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)), que agora **corta** na
+  gravação central (`Notifications::caber()`), também na rotina da
+  Manutenção, que grava direto na tabela (ajuste da verificação), e no
+  aviso de vencimento do RH, que passou a gravar pela central (conferência
+  final); o
+  `notificar()` do app **recusa** (XN17). Divergência registrada, sem efeito
+  para quem usa.
 
 #### N6. Auditoria
 
@@ -511,8 +519,23 @@ herdam.
   galeria (`scripts/test_visual.mjs`, referências em `scripts/visual-ref/`)
   vira e2e do app, com referências novas tiradas do app.
 - **Riscos:** o CSS do admin é vetor de XSS e exfiltração (servir como
-  arquivo, sob a CSP, com o `sanitizarCss.ts`); upload de SVG (limpar com o
-  mesmo rigor ou recusar); Google Fonts entrega o IP dos usuários a terceiro
+  arquivo, sob a CSP, com o `sanitizarCss.ts`); upload de SVG: o PHP aceitava
+  SVG com script (`<s:script>` com prefixo, entidade de DTD; PDA1), corrigido
+  no PHP em 23/12/2026 (U8, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)) com parser e a mesma
+  lista de permissões do `svg.ts` (XA3), com as regras de valor e de estilo
+  da revisão 1 da etapa 4 (nenhum `\` em valor, só funções da lista fechada,
+  teto de 128 KiB de CSS), mais a CSP dos `.svg` de
+  `uploads/branding/` no `.htaccess` e no Nginx do `deploy/vps` (o mesmo
+  bloco que a etapa 4 pôs no Nginx na revisão 1, copiado igual: a junção não
+  conflita); o PHP
+  percorre o SVG pelo espaço de nomes e o app pelo nome com prefixo (decidir
+  se o app passa a fazer como o PHP); o PHP aceita o que o Illustrator grava
+  (entidades `ns_*` da Adobe e `<style>` em CDATA) e recusa elemento com mais
+  de 256 atributos, e o app faz o contrário nos dois casos (decidir); desde
+  a rodada 2 da verificação, o PHP também mantém `systemLanguage` e
+  `requiredFeatures` (o `<switch>` por idioma), recusa mais de 64
+  declarações `xmlns` e diz na recusa os motivos mais comuns, e o app não
+  (decidir); Google Fonts entrega o IP dos usuários a terceiro
   (empacotar as fontes); a CSP do Node lista o endereço do PHP para as
   imagens (ajustar na virada); estender o diferencial de cores antes de
   desligar o PHP. Sem esta tela no D, o hospital perde o controle da marca.
@@ -756,6 +779,12 @@ vencido (`notified_at`, `notified_expired_at`); aviso do conselho que vence em
   aviso de conselho usa o mesmo título para todos e só o primeiro do dia
   chega; a rotina imprime nomes no journal (no Node, só ids); no porte, usar a
   fila; **na virada, respeitar as marcas já gravadas** para não avisar de novo.
+  Um título de vencimento acima de uns 170 caracteres estourava o título do
+  aviso e a rotina do PHP parava, sem marcar nada e repetindo o e-mail de
+  hora em hora: corrigido no PHP em 23/12/2026 (U6, conferência final,
+  [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)),
+  que corta pelo `Notifications::caber()`; o porte tem de cortar igual (o
+  `notificar()` recusa título longo, XN17).
 
 #### RH5. Férias
 
@@ -1086,6 +1115,15 @@ Para documentos controlados com validade entre hoje e hoje +
   `APP_URL` no e-mail; fuso de São Paulo.
 - **Riscos:** sem o porte, os avisos param no D; os gestores recebem títulos
   de documentos de setores que não veem (vazamento entre setores: decidir).
+  Um título de documento longo fazia o aviso estourar a coluna e a rotina do
+  PHP **parava**, deixando os documentos seguintes sem aviso (PDI4):
+  corrigido no PHP em 23/12/2026 (U6, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)). O PHP corta
+  o título pela mesma régua do app (`tituloDaNotificacao`, XI11) e segue
+  depois de uma falha, avisando o `cron.php`; o app segue e termina a tarefa
+  como `ok` com "Falhas: N" (decidir se o registro da tarefa marca falha).
+  **Fica para a etapa 2:** o caso XI11 de `documentos-vencimentos.test.ts`
+  (branch da etapa 2), que espera o PHP parar, tem de passar a comparar PHP e
+  Node, que agora gravam o mesmo título.
 
 #### INT. Intranet (portada no piloto)
 
@@ -1186,7 +1224,14 @@ do local (limpeza ou manutenção), consulta anônima e rastreamento.
   (decidir se sai); peças sem transação; excluir OS não devolve as peças;
   fotos de áreas assistenciais podem mostrar pacientes e ficam em pasta
   pública (no app, servir com login). Não é o canal de denúncias: não usar o
-  contexto sem rastro.
+  contexto sem rastro. Editar a OS apagava o equipamento que não estava
+  ativo e o responsável sem permissão, e editar o local QR apagava o setor
+  inativo (PDM1): corrigido no PHP em 23/12/2026 (U7,
+  [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)); o porte já nasce com a correção (XM10). As OS
+  que perderam o vínculo antes da correção ficam na consulta
+  `manutencao-vinculos-perdidos-producao.sql` (bloco 2): só a OS de plano
+  preventivo editada uma vez tem o equipamento religado pelo script; o resto,
+  a manutenção confere à mão antes da virada.
 
 #### MAN4. Preventivas, calibração, calendário e rotina
 
@@ -1200,7 +1245,17 @@ lidas, códigos em lote) e um e-mail por notificação nova.
   a próxima data a partir de hoje e o botão a partir da data do plano
   (decidir e manter igual); paridade com o golden `manutencao.json` (1 040
   casos) e as 86 saídas do D1; D3–D5 só no porte; certificados públicos;
-  fuso pelo `hojeSaoPaulo()`.
+  fuso pelo `hojeSaoPaulo()`. Os avisos da rotina com nome longo de plano,
+  equipamento ou peça (prefixo + nome acima de 190 caracteres) estouravam o
+  título e não eram gravados nem mandados por e-mail: corrigido no PHP em 23/12/2026
+  (U6, ajuste da verificação, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)), que corta pelo
+  `Notifications::caber()`; a parte (b) do porte (passos 1 a 4) tem de cortar
+  igual (o `notificar()` recusa título longo, XN17). A conferência de
+  repetição (tipo, título, link e dia) não pode juntar equipamentos
+  diferentes: no PHP, o aviso de calibração com título cortado leva o id do
+  equipamento no link (ajuste da verificação, rodada 2), e equipamentos com o
+  mesmo nome curto ainda viram um aviso só (como sempre foi); com o título
+  fixo do app, todos virariam um só se o link não levar o id.
 
 #### MAN5. Estoque e técnicos
 
@@ -1213,7 +1268,10 @@ listas de "técnicos" (as OS usam `users`): decidir se unifica.
 Checklists com execuções (itens marcados como índices em JSON, foto,
 assinatura), rotas de inspeção. Riscos: fotos públicas; editar o checklist
 muda o sentido das execuções antigas (guardar cópia dos itens na execução);
-a frequência é só rótulo (nenhum alerta).
+a frequência é só rótulo (nenhum alerta). Editar o checklist apagava o setor
+inativo: corrigido no PHP em 23/12/2026 (U7,
+[correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)); os checklists que já perderam o setor estão no
+bloco 5 da consulta da U7, com os setores das execuções como pista.
 
 #### MAN7. Painel, indicadores, mapa de calor e relatório ANVISA
 
@@ -2341,6 +2399,41 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      a troca "anônima" ↔ "identificada" com respostas registradas (U4); e
      decidir se as outras telas do PHP passam a servir o Bootstrap localmente
      (ou com SRI) até o D (U1).
+   - **Correções urgentes no PHP: mais três em 23/12/2026**, autorizadas
+     pelo dono, no mesmo formato
+     ([correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)): a rotina de vencimento de Documentos que
+     parava com título longo (U6, DOC9, PDI4); editar na Manutenção sem
+     apagar o equipamento, o responsável e o setor que saíram da lista (U7,
+     MAN3 e MAN6, PDM1); e o SVG com script na Aparência (U8, N8, PDA1). O
+     app novo já trata os três. **Na produção, nesta ordem** (passos
+     documentados em `docs/correcoes-legado.md`, §5 item 12 e §6 item 11):
+     antes de publicar, as consultas somente leitura
+     `documentos-titulo-longo-producao.sql`,
+     `manutencao-vinculos-perdidos-producao.sql` e
+     `aparencia-svg-producao.sql`; junto com a publicação, o cabeçalho dos
+     `.svg` de `uploads/branding/` no servidor web (o `.htaccess` novo na
+     hospedagem, conferido com `curl -sI`; no VPS,
+     `provisionar.sh --somente nginx` e o teste de fumaça com `--raiz`);
+     depois do backup,
+     `scripts/aparencia-svg-conferir.php` sem e com `--aplicar`, e
+     `scripts/manutencao-vinculos-perdidos.php --publicado-em='<hora da publicação>'`
+     sem e com `--aplicar` (sem a data, o `--aplicar` recusa), cada um
+     rodado de novo no fim para conferir que não sobra nada; a U6 não tem
+     script (a próxima rodada do cron avisa quem ficou sem aviso). Esses
+     passos continuam valendo com a decisão de 23/12/2026 (sem prazo de
+     retorno, item 1): a correção é no PHP de produção e vem antes da
+     virada. **Fica para o dono:** passar à manutenção a lista das OS,
+     locais e checklists para conferir à mão (U7); decidir se a rotina do
+     RH deixa de escrever o
+     nome do funcionário na saída do cron (já era assim; U6); decidir se os
+     formulários de fora da Manutenção
+     com o mesmo defeito da U7 (RH, Documentos, Planejamento, grupos da
+     Administração) entram como urgentes ou ficam para o porte; e se o app
+     passa a percorrer o SVG pelo espaço de nomes, como o PHP, e a aceitar o
+     que o Illustrator grava (entidades `ns_*` da Adobe e `<style>` em
+     CDATA), que o PHP voltou a aceitar no ajuste da verificação, e o
+     `<switch>` por idioma (`systemLanguage`), que o PHP aceita desde a
+     rodada 2 (U8).
 6. **Defeitos do PHP que mudam regra de negócio** (o resto entra como correção
    no app, §2, item 3): **PD2** (documentos de setor removido viram
    institucionais, visíveis a todos, ou a mensagem muda); **PD15** (quais

@@ -15,3 +15,14 @@ AddType text/plain .php .phtml .php3 .php4 .php5 .phps
         Deny from all
     </IfModule>
 </FilesMatch>
+# SVG: sai (é o logotipo), mas sem script (correção urgente U8,
+# docs/correcoes-legado.md). Um SVG gravado antes da limpeza nova, aberto
+# direto numa aba, não roda nada; dentro de <img> a CSP não muda o desenho.
+# Header pede AllowOverride FileInfo, o mesmo do AddType acima; sem
+# mod_headers o bloco é ignorado (a limpeza no PHP continua valendo).
+<IfModule mod_headers.c>
+    <FilesMatch "\.svg$">
+        Header always set Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        Header always set X-Content-Type-Options "nosniff"
+    </FilesMatch>
+</IfModule>

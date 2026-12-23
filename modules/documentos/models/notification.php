@@ -50,12 +50,13 @@ function notification_recent($user_id, $limit = 5) {
     );
 }
 
+/**
+ * Grava pela gravação central do núcleo (U6): Core\Notifications::add
+ * ajusta título, mensagem e link ao tamanho das colunas. O INSERT direto
+ * daqui estourava o título (190) e parava a rotina de vencimento inteira.
+ */
 function notification_create($user_id, $title, $message, $type = 'info', $link = null) {
-    db_execute(
-        "INSERT INTO notifications (user_id, module, type, title, message, link)
-         VALUES (?, ?, ?, ?, ?, ?)",
-        [(int) $user_id, DOC_NOTIF_MODULE, $type, $title, $message, $link]
-    );
+    Core\Notifications::add((int) $user_id, (string) $title, $message, $link, $type, DOC_NOTIF_MODULE);
     return (int) db_last_id();
 }
 

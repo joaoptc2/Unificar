@@ -285,6 +285,15 @@ if ($action === 'plans') {
     <?php endif; ?>
 
     <?php if (core_can('cleaning.edit')): ?>
+    <?php
+    // U7 (perda de dado): o setor atual de um checklist, se inativo, entra
+    // marcado na lista da edição. Antes ele não aparecia, o navegador mandava
+    // "Qualquer" e salvar o checklist sem mexer no setor apagava o setor.
+    $setoresInativos = [];
+    $stInat = db()->prepare("SELECT id, name FROM man_sectors WHERE hospital_id = ? AND status <> 'active'");
+    $stInat->execute([$hid]);
+    foreach ($stInat->fetchAll() as $s) { $setoresInativos[(int) $s['id']] = $s['name']; }
+    ?>
     <?php foreach ($plans as $p):
         $items = json_decode($p['checklist_items'] ?? '[]', true) ?: [];
     ?>
@@ -302,7 +311,7 @@ if ($action === 'plans') {
                     <div class="modal-body">
                         <div class="row g-3">
                             <div class="col-12"><label class="form-label required">Título</label><input type="text" class="form-control" name="title" value="<?php echo e($p['title']); ?>" required></div>
-                            <div class="col-md-4"><label class="form-label">Setor</label><select class="form-select" name="sector_id"><option value="0">Qualquer</option><?php foreach ($sectors as $s): ?><option value="<?php echo $s['id']; ?>" <?php echo (int)$s['id']===(int)$p['sector_id']?'selected':''; ?>><?php echo e($s['name']); ?></option><?php endforeach; ?></select></div>
+                            <div class="col-md-4"><label class="form-label">Setor</label><select class="form-select" name="sector_id"><option value="0">Qualquer</option><?php if (isset($setoresInativos[(int) $p['sector_id']])): ?><option value="<?php echo (int) $p['sector_id']; ?>" selected><?php echo e($setoresInativos[(int) $p['sector_id']]); ?> (inativo)</option><?php endif; ?><?php foreach ($sectors as $s): ?><option value="<?php echo $s['id']; ?>" <?php echo (int)$s['id']===(int)$p['sector_id']?'selected':''; ?>><?php echo e($s['name']); ?></option><?php endforeach; ?></select></div>
                             <div class="col-md-4"><label class="form-label">Tipo</label><select class="form-select" name="type"><?php foreach ($typeLabels as $k => $v): ?><option value="<?php echo $k; ?>" <?php echo $p['type']===$k?'selected':''; ?>><?php echo $v; ?></option><?php endforeach; ?></select></div>
                             <div class="col-md-4"><label class="form-label">Frequência</label><select class="form-select" name="frequency"><?php foreach ($freqLabels as $k => $v): ?><option value="<?php echo $k; ?>" <?php echo $p['frequency']===$k?'selected':''; ?>><?php echo $v; ?></option><?php endforeach; ?></select></div>
                             <div class="col-12"><label class="form-label required">Itens do checklist</label><textarea class="form-control" name="checklist_items" rows="6" required><?php echo e(implode("\n", $items)); ?></textarea></div>

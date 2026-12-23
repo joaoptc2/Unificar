@@ -157,6 +157,15 @@ ob_start();
 
 <!-- MODAIS EDIÇÃO -->
 <?php if (core_can('qr_locations.edit')): ?>
+<?php
+// U7 (perda de dado): o setor atual de um local, se inativo, entra marcado
+// na lista da edição. Antes ele não aparecia, o navegador mandava "Nenhum"
+// e salvar o local sem mexer no setor apagava o setor.
+$setoresInativos = [];
+$stInat = db()->prepare("SELECT id, name FROM man_sectors WHERE hospital_id = ? AND status <> 'active'");
+$stInat->execute([$hid]);
+foreach ($stInat->fetchAll() as $s) { $setoresInativos[(int) $s['id']] = $s['name']; }
+?>
 <?php foreach ($locs as $l): ?>
 <div class="modal fade" id="editLoc<?php echo $l['id']; ?>" tabindex="-1">
     <div class="modal-dialog">
@@ -169,7 +178,7 @@ ob_start();
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-12"><label class="form-label required">Nome</label><input type="text" class="form-control" name="name" value="<?php echo e($l['name']); ?>" required></div>
-                        <div class="col-md-6"><label class="form-label">Setor</label><select class="form-select" name="sector_id"><option value="0">Nenhum</option><?php foreach ($sectors as $s): ?><option value="<?php echo $s['id']; ?>" <?php echo (int)$s['id']===(int)$l['sector_id']?'selected':''; ?>><?php echo e($s['name']); ?></option><?php endforeach; ?></select></div>
+                        <div class="col-md-6"><label class="form-label">Setor</label><select class="form-select" name="sector_id"><option value="0">Nenhum</option><?php if (isset($setoresInativos[(int) $l['sector_id']])): ?><option value="<?php echo (int) $l['sector_id']; ?>" selected><?php echo e($setoresInativos[(int) $l['sector_id']]); ?> (inativo)</option><?php endif; ?><?php foreach ($sectors as $s): ?><option value="<?php echo $s['id']; ?>" <?php echo (int)$s['id']===(int)$l['sector_id']?'selected':''; ?>><?php echo e($s['name']); ?></option><?php endforeach; ?></select></div>
                         <div class="col-md-6"><label class="form-label">Status</label><select class="form-select" name="status"><option value="active" <?php echo $l['status']==='active'?'selected':''; ?>>Ativo</option><option value="inactive" <?php echo $l['status']==='inactive'?'selected':''; ?>>Inativo</option></select></div>
                         <div class="col-12"><label class="form-label">Descrição</label><input type="text" class="form-control" name="description" value="<?php echo e($l['description'] ?? ''); ?>"></div>
                     </div>
