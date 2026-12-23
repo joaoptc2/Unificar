@@ -14,13 +14,19 @@
  *   retorno=vencido) aparecem no formulário e podem ser tirados.
  */
 import { useState, type FormEvent, type MouseEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Enfermagem } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, Exige, M, SeloAlerta, SeloStatus, dataBr, hojeSP, nomeDoMes, useEnfermagem } from './comum';
-import { guardarFiltrosDeTexto, lerFiltrosDeTexto, type FiltrosDeTexto } from './filtros';
+import {
+  FILTROS_DE_TEXTO_VAZIOS,
+  guardarFiltrosDeTexto,
+  lerFiltrosDeTexto,
+  pedeSemBusca,
+  type FiltrosDeTexto,
+} from './filtros';
 
 /** Os filtros que vão na URL (sem texto livre, XE3). */
 interface FiltrosDaUrl {
@@ -74,10 +80,16 @@ function ListaDePacientes() {
   const { pode, me } = useEnfermagem();
   useTituloDaTela('Pacientes');
   const [params] = useSearchParams();
+  const estadoDaNavegacao: unknown = useLocation().state;
   const navegar = useNavigate();
   const daUrl = lerDaUrl(params);
-  // PE4: o texto vem da memória da tela (nunca da URL).
-  const [texto, setTexto] = useState<FiltrosDeTexto>(() => lerFiltrosDeTexto(me.usuario.id));
+  // PE4: o texto vem da memória da tela (nunca da URL). Os cartões do painel
+  // abrem a lista sem a busca guardada (SEM_BUSCA, XE13): ela é esquecida.
+  const [texto, setTexto] = useState<FiltrosDeTexto>(() => {
+    if (!pedeSemBusca(estadoDaNavegacao)) return lerFiltrosDeTexto(me.usuario.id);
+    guardarFiltrosDeTexto(me.usuario.id, FILTROS_DE_TEXTO_VAZIOS);
+    return FILTROS_DE_TEXTO_VAZIOS;
+  });
   // Cada "Filtrar"/"Limpar" recria o formulário com o que foi aplicado.
   const [versaoDoFormulario, setVersaoDoFormulario] = useState(0);
 

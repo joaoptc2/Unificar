@@ -233,6 +233,17 @@ export const TITULO_FICHA = 'Ficha da cirurgia';
 export const TETO_LINHAS_IMPORTACAO = 10_000;
 /** PE7: cirurgias derivadas por consulta da lista com filtro de status, alerta ou retorno. */
 export const TETO_CIRURGIAS_POR_CONSULTA = 20_000;
+/**
+ * XE20: cálculos da vigilância (painel, lista com filtro calculado,
+ * relatório) ao mesmo tempo num processo do Node. Cada um carrega milhares de
+ * cirurgias e tentativas na memória; sem teto, 10 painéis e 10 relatórios
+ * juntos passaram dos 512 MB de heap do processo (docs/porte-enfermagem.md,
+ * §15.6). Os outros esperam na fila, até
+ * CALCULOS_NA_FILA pedidos e CALCULOS_ESPERA_MS cada; além disso, 503.
+ */
+export const CALCULOS_SIMULTANEOS = 2;
+export const CALCULOS_NA_FILA = 30;
+export const CALCULOS_ESPERA_MS = 30_000;
 
 // ── Importação (EF64-EF73) ──────────────────────────────────────────────────
 

@@ -130,6 +130,8 @@ export const MENSAGENS_ENFERMAGEM = {
   /** novo (XE13): os filtros que só os cartões do painel põem na lista. */
   filtroFila: 'Ligar ou em andamento',
   filtroRetornoVencido: 'Retorno de 60/90 dias vencido',
+  /** novo (XE20): a fila dos cálculos (painel, lista com filtro calculado, relatório) está cheia ou demorou demais. */
+  calculosOcupados: 'Há muitas consultas da Busca Fonada em andamento. Tente de novo em alguns segundos.',
   /** novo (XE7, PE7) */
   consultaGrande: `A consulta abrange mais de ${TETO_CIRURGIAS_POR_CONSULTA.toLocaleString('pt-BR')} cirurgias. Escolha o mês da cirurgia ou volte à janela de vigilância.`,
   /** novo (XE4, PE3): o diálogo diz quantas ligações saem junto. */

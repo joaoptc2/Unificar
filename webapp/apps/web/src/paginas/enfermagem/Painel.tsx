@@ -14,6 +14,7 @@ import { api } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, Exige, M, SeloStatus, dataBr, useEnfermagem } from './comum';
+import { SEM_BUSCA } from './filtros';
 
 type Cartoes = Enfermagem.PainelResposta['cartoes'];
 
@@ -92,6 +93,7 @@ function ConteudoDoPainel({ dados }: { dados: Enfermagem.PainelResposta }) {
             <Link
               className={`card text-decoration-none h-100 border-${cor}-subtle`}
               to={`/enfermagem/pacientes?${filtro}`}
+              state={SEM_BUSCA}
               aria-label={`${titulo}: ${cartoes[chave]}`}
             >
               <div className="card-body text-center py-3">
@@ -157,7 +159,9 @@ function ConteudoDoPainel({ dados }: { dados: Enfermagem.PainelResposta }) {
                 </ul>
                 {fila.total > fila.itens.length && (
                   <div className="card-footer text-center small">
-                    <Link to="/enfermagem/pacientes?status=fila">Ver todas</Link>
+                    <Link to="/enfermagem/pacientes?status=fila" state={SEM_BUSCA}>
+                      Ver todas
+                    </Link>
                   </div>
                 )}
               </>

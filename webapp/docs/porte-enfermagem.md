@@ -62,6 +62,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 12. [Pendências e encaixes para as próximas etapas](#12-pendências-e-encaixes-para-as-próximas-etapas)
 13. [Estado no servidor (etapa API)](#13-estado-no-servidor-etapa-api)
 14. [Estado na web (etapa Web)](#14-estado-na-web-etapa-web)
+15. [Integração (etapa Integrar)](#15-integração-etapa-integrar)
 
 ---
 
@@ -797,15 +798,16 @@ Nenhum (EF86). O módulo não declara `jobs` nem chama o `notificar()`.
 
 ### 3.5 Tetos (o que no PHP "derruba só o pedido")
 
-| Teto                                      | Valor (constante em `catalogo.ts`)                                         | No PHP                                          |
-| ----------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
-| Janela do painel e da lista padrão        | 180 dias (`JANELA_VIGILANCIA_DIAS`, PE1)                                   | carrega tudo, a cada abertura                   |
-| Cirurgias derivadas por consulta da lista | 20 000 (`TETO_CIRURGIAS_POR_CONSULTA`, PE7)                                | sem teto (memória e tempo do pedido)            |
-| Arquivo da importação                     | 5 MiB (`TETO_BYTES_IMPORTACAO`), Nginx 6 MiB na rota                       | 5 MiB (`filesize`), `post_max_size` do servidor |
-| Linhas de dados por importação            | 10 000 (`TETO_LINHAS_IMPORTACAO`, PE6)                                     | sem teto (o `max_execution_time` corta no meio) |
-| Importações ao mesmo tempo                | 1 (`GET_LOCK('unificar:enfermagem:importacao', 0)`)                        | sem trava                                       |
-| Relatório (acumulado)                     | lotes de 1 000 cirurgias, colunas mínimas                                  | `SELECT *` de todas                             |
-| Textos recebidos                          | barreira no contrato; o servidor corta como o PHP (EF57, EF49, EF50, EF52) | `mb_substr` no tamanho da coluna                |
+| Teto                                                                    | Valor (constante em `catalogo.ts`)                                                                                                  | No PHP                                                              |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Janela do painel e da lista padrão                                      | 180 dias (`JANELA_VIGILANCIA_DIAS`, PE1)                                                                                            | carrega tudo, a cada abertura                                       |
+| Cirurgias derivadas por consulta da lista                               | 20 000 (`TETO_CIRURGIAS_POR_CONSULTA`, PE7)                                                                                         | sem teto (memória e tempo do pedido)                                |
+| Arquivo da importação                                                   | 5 MiB (`TETO_BYTES_IMPORTACAO`), Nginx 6 MiB na rota                                                                                | 5 MiB (`filesize`), `post_max_size` do servidor                     |
+| Linhas de dados por importação                                          | 10 000 (`TETO_LINHAS_IMPORTACAO`, PE6)                                                                                              | sem teto (o `max_execution_time` corta no meio)                     |
+| Importações ao mesmo tempo                                              | 1 (`GET_LOCK('unificar:enfermagem:importacao', 0)`)                                                                                 | sem trava                                                           |
+| Relatório (acumulado)                                                   | lotes de 1 000 cirurgias, colunas mínimas                                                                                           | `SELECT *` de todas                                                 |
+| Cálculos ao mesmo tempo (painel, lista com filtro calculado, relatório) | 2 por processo, 30 na fila, 30 s de espera (`CALCULOS_SIMULTANEOS`, `CALCULOS_NA_FILA`, `CALCULOS_ESPERA_MS`, XE20, etapa Integrar) | um processo do PHP-FPM por pedido, cada um com o seu `memory_limit` |
+| Textos recebidos                                                        | barreira no contrato; o servidor corta como o PHP (EF57, EF49, EF50, EF52)                                                          | `mb_substr` no tamanho da coluna                                    |
 
 ### 3.6 Onde mora o código
 
@@ -843,27 +845,28 @@ são escolhas do porte, cada uma num lugar só para trocar.
 Cada uma tem teste que a prova (§7); no diferencial, a divergência é
 asserida dos dois lados (o PHP faz X, o app faz Y).
 
-| #    | O quê                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Por quê                                                                                  | Teste                                                                                                                                   |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| XE1  | **Auditoria só com ids.** Ações (módulo `enfermagem`, entidade = tabela): `enf.cirurgia_criar`, `enf.cirurgia_editar` (detalhes: os nomes dos campos que mudaram, sem valores), `enf.cirurgia_excluir` (detalhes: quantas tentativas saíram), `enf.tentativa_registrar` (entidade `enf_tentativas`; detalhes: `cirurgia_id` e `fase`), `enf.questionario_salvar`, `enf.retorno_registrar` (detalhes: `fase`), `enf.avaliacao_salvar`, `enf.importacao` (detalhes: contagens), `enf.procedimento_salvar`/`_alternar`/`_remover`, `enf.medico_salvar`/`_alternar`/`_remover` (só o id). Nunca nome, celular, e-mail, procedimento, médico, resultado da ligação, resposta, classificação ou data clínica. | PHP sem auditoria (plano, risco); LGPD (dado de saúde)                                   | integração: cada ação grava uma linha; nenhum `details` contém os textos semeados (nome, celular, procedimento, resultado)              |
-| XE2  | **Janela de vigilância** (PE1) no painel e na lista padrão; os cartões e a lista usam a mesma janela, então o número do cartão é o da lista.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | o PHP carrega todas as cirurgias e tentativas a cada abertura (plano, risco)             | integração e diferencial: cirurgia fora da janela some do painel e volta com "Todas as datas"; contagens iguais ao PHP dentro da janela |
-| XE3  | **Busca por nome fora da URL**: a lista é um POST com o filtro no corpo; a URL da tela leva só filtros sem texto livre; o tradutor descarta `q`, `proc` e `medico` dos endereços antigos.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | o Nginx e o Node não podem gravar a query string; histórico do navegador (plano, risco)  | e2e: depois de buscar, `page.url()` não tem o termo e o pedido é POST; unidade do tradutor                                              |
-| XE4  | **Exclusão com segunda confirmação** (PE3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | o `confirm()` do PHP apaga cirurgia e histórico num clique (plano, risco)                | integração: DELETE sem `confirmacao` → 422 e nada apagado; e2e do diálogo                                                               |
-| XE5  | **Título "Ficha da cirurgia"** (PE5), sem o nome do paciente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | o `<title>` do PHP põe o nome no histórico e na aba de computador compartilhado (PDE9)   | e2e: `document.title` sem o nome                                                                                                        |
-| XE6  | **Nada guardado no navegador**: `Cache-Control: no-store` em toda resposta do módulo; o service worker não guarda `/api/enfermagem`; filtros de texto só em memória; consultas limpas no logout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | dado de saúde em computador compartilhado                                                | integração (cabeçalho); e2e (Cache Storage sem o módulo; logout e outra conta não veem a busca anterior)                                |
-| XE7  | **Só as colunas de cada tela** (§3.4); lista sem filtro calculado paginada no banco; com filtro calculado, teto de PE7; relatório em lotes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | regra dos portes (§20 de Documentos): o `SELECT *` de todas as linhas derruba o processo | integração: consulta acima do teto → 422 com a mensagem; medição na etapa Integrar                                                      |
-| XE8  | **Importação tudo ou nada, com teto de linhas e uma por vez** (PE6).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | PDE4: o PHP grava metade e para sem relatório quando o tempo ou o banco falha            | integração: falha forçada no meio → nada gravado; 10 001 linhas → 422; duas ao mesmo tempo → 409                                        |
-| XE9  | **Leitura do CSV corrigida**: cabeçalho normalizado com Unicode ("MÉDICO" vale `medico`, "COLOCOU PRÓTESE" vale `colocouprotese`); o apelido "COLOCOU PROTESE (SIM OU NAO)" vale; campo entre aspas com quebra de linha não parte a linha (RFC 4180, e N continua sendo a linha onde o registro começa).                                                                                                                                                                                                                                                                                                                                                                                                | PDE1, PDE2, PDE3                                                                         | diferencial: os mesmos arquivos nos dois lados; esses três casos asseridos como divergência                                             |
-| XE10 | **Datas só AAAA-MM-DD de calendário** (D3–D5, D7 no porte): `somarDias` recusa data inválida (`null`); data da cirurgia ilegível segue PE8. D8 (sinal) já está no PHP e no `excecoes.json`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | D7: devolver a entrada deixaria a cirurgia "aguardando" para sempre                      | golden: as 17 divergências só do app (§7.1)                                                                                             |
-| XE11 | **C5**: a função de indicadores recusa mês fora de 1–12; a rota corrige como a tela (EF75), sem 422.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | "corrigir só no TS" (análise, C5)                                                        | golden: `enf_indicadores/2027-13` (os dois recusam) e os 6 `2027-00@*` (divergência só do app)                                          |
-| XE12 | **Texto "0" grava "0"** (observação, observações, responsável, celular), em vez de NULL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | PDE5 (perda silenciosa)                                                                  | diferencial: o mesmo gesto com "0" asserido como divergência                                                                            |
-| XE13 | **Cartão "Retornos vencidos" e "Ver todas" com filtros que batem**: a lista ganha `retorno=vencido` e `status=fila` (ligar + em andamento).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | PDE6 (o número do cartão não é o da lista)                                               | integração: contagem do cartão = total da lista filtrada                                                                                |
-| XE14 | **Ano do filtro de mês fora de 2000–9999 ignora o filtro** (o PHP ignora só abaixo de 2000).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | PDE7                                                                                     | integração e diferencial (ano 99999)                                                                                                    |
-| XE15 | **Modelo CSV com e-mail no domínio reservado `example.com`**; o resto do arquivo é igual byte a byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | o modelo do PHP usa um domínio comum, registrável (`exemplo.com`)                        | diferencial: bytes iguais fora do e-mail                                                                                                |
-| XE16 | **Mensagens só na resposta**: as mensagens de validação (que repetem a data digitada ou a data da cirurgia) vão no 422 para quem pediu e nunca no log; o log do Node leva só rota, método e código (o `logSeguro` já tira a query e o corpo).                                                                                                                                                                                                                                                                                                                                                                                                                                                           | LGPD                                                                                     | integração: log capturado sem os textos semeados                                                                                        |
-| XE17 | **Tentativa `d60`/`d90` em cirurgia sem prótese** é recusada com a mensagem do retorno (EF51).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | PDE13 (o PHP aceita pela tentativa o que recusa pelo retorno)                            | diferencial: POST forjado nos dois lados                                                                                                |
-| XE18 | **Ordem 403/404 na ficha**: a permissão da ação é conferida antes de procurar a cirurgia (o contexto confere antes do corpo); no PHP, cirurgia inexistente dá 404 mesmo sem a permissão da ação.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | padrão do app (negar antes de ler)                                                       | integração                                                                                                                              |
-| XE19 | **Formulário com erro mantém o digitado** (o PHP redireciona e perde, EF58).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | SPA; nenhum dado muda                                                                    | e2e                                                                                                                                     |
+| #    | O quê                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Por quê                                                                                                                                                                                                                                                                                 | Teste                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| XE1  | **Auditoria só com ids.** Ações (módulo `enfermagem`, entidade = tabela): `enf.cirurgia_criar`, `enf.cirurgia_editar` (detalhes: os nomes dos campos que mudaram, sem valores), `enf.cirurgia_excluir` (detalhes: quantas tentativas saíram), `enf.tentativa_registrar` (entidade `enf_tentativas`; detalhes: `cirurgia_id` e `fase`), `enf.questionario_salvar`, `enf.retorno_registrar` (detalhes: `fase`), `enf.avaliacao_salvar`, `enf.importacao` (detalhes: contagens), `enf.procedimento_salvar`/`_alternar`/`_remover`, `enf.medico_salvar`/`_alternar`/`_remover` (só o id). Nunca nome, celular, e-mail, procedimento, médico, resultado da ligação, resposta, classificação ou data clínica. | PHP sem auditoria (plano, risco); LGPD (dado de saúde)                                                                                                                                                                                                                                  | integração: cada ação grava uma linha; nenhum `details` contém os textos semeados (nome, celular, procedimento, resultado)              |
+| XE2  | **Janela de vigilância** (PE1) no painel e na lista padrão; os cartões e a lista usam a mesma janela, então o número do cartão é o da lista.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | o PHP carrega todas as cirurgias e tentativas a cada abertura (plano, risco)                                                                                                                                                                                                            | integração e diferencial: cirurgia fora da janela some do painel e volta com "Todas as datas"; contagens iguais ao PHP dentro da janela |
+| XE3  | **Busca por nome fora da URL**: a lista é um POST com o filtro no corpo; a URL da tela leva só filtros sem texto livre; o tradutor descarta `q`, `proc` e `medico` dos endereços antigos.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | o Nginx e o Node não podem gravar a query string; histórico do navegador (plano, risco)                                                                                                                                                                                                 | e2e: depois de buscar, `page.url()` não tem o termo e o pedido é POST; unidade do tradutor                                              |
+| XE4  | **Exclusão com segunda confirmação** (PE3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | o `confirm()` do PHP apaga cirurgia e histórico num clique (plano, risco)                                                                                                                                                                                                               | integração: DELETE sem `confirmacao` → 422 e nada apagado; e2e do diálogo                                                               |
+| XE5  | **Título "Ficha da cirurgia"** (PE5), sem o nome do paciente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | o `<title>` do PHP põe o nome no histórico e na aba de computador compartilhado (PDE9)                                                                                                                                                                                                  | e2e: `document.title` sem o nome                                                                                                        |
+| XE6  | **Nada guardado no navegador**: `Cache-Control: no-store` em toda resposta do módulo; o service worker não guarda `/api/enfermagem`; filtros de texto só em memória; consultas limpas no logout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | dado de saúde em computador compartilhado                                                                                                                                                                                                                                               | integração (cabeçalho); e2e (Cache Storage sem o módulo; logout e outra conta não veem a busca anterior)                                |
+| XE7  | **Só as colunas de cada tela** (§3.4); lista sem filtro calculado paginada no banco; com filtro calculado, teto de PE7; relatório em lotes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | regra dos portes (§20 de Documentos): o `SELECT *` de todas as linhas derruba o processo                                                                                                                                                                                                | integração: consulta acima do teto → 422 com a mensagem; medição na etapa Integrar                                                      |
+| XE8  | **Importação tudo ou nada, com teto de linhas e uma por vez** (PE6).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | PDE4: o PHP grava metade e para sem relatório quando o tempo ou o banco falha                                                                                                                                                                                                           | integração: falha forçada no meio → nada gravado; 10 001 linhas → 422; duas ao mesmo tempo → 409                                        |
+| XE9  | **Leitura do CSV corrigida**: cabeçalho normalizado com Unicode ("MÉDICO" vale `medico`, "COLOCOU PRÓTESE" vale `colocouprotese`); o apelido "COLOCOU PROTESE (SIM OU NAO)" vale; campo entre aspas com quebra de linha não parte a linha (RFC 4180, e N continua sendo a linha onde o registro começa).                                                                                                                                                                                                                                                                                                                                                                                                | PDE1, PDE2, PDE3                                                                                                                                                                                                                                                                        | diferencial: os mesmos arquivos nos dois lados; esses três casos asseridos como divergência                                             |
+| XE10 | **Datas só AAAA-MM-DD de calendário** (D3–D5, D7 no porte): `somarDias` recusa data inválida (`null`); data da cirurgia ilegível segue PE8. D8 (sinal) já está no PHP e no `excecoes.json`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | D7: devolver a entrada deixaria a cirurgia "aguardando" para sempre                                                                                                                                                                                                                     | golden: as 17 divergências só do app (§7.1)                                                                                             |
+| XE11 | **C5**: a função de indicadores recusa mês fora de 1–12; a rota corrige como a tela (EF75), sem 422.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | "corrigir só no TS" (análise, C5)                                                                                                                                                                                                                                                       | golden: `enf_indicadores/2027-13` (os dois recusam) e os 6 `2027-00@*` (divergência só do app)                                          |
+| XE12 | **Texto "0" grava "0"** (observação, observações, responsável, celular), em vez de NULL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | PDE5 (perda silenciosa)                                                                                                                                                                                                                                                                 | diferencial: o mesmo gesto com "0" asserido como divergência                                                                            |
+| XE13 | **Cartão "Retornos vencidos" e "Ver todas" com filtros que batem**: a lista ganha `retorno=vencido` e `status=fila` (ligar + em andamento).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | PDE6 (o número do cartão não é o da lista)                                                                                                                                                                                                                                              | integração: contagem do cartão = total da lista filtrada                                                                                |
+| XE14 | **Ano do filtro de mês fora de 2000–9999 ignora o filtro** (o PHP ignora só abaixo de 2000).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | PDE7                                                                                                                                                                                                                                                                                    | integração e diferencial (ano 99999)                                                                                                    |
+| XE15 | **Modelo CSV com e-mail no domínio reservado `example.com`**; o resto do arquivo é igual byte a byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | o modelo do PHP usa um domínio comum, registrável (`exemplo.com`)                                                                                                                                                                                                                       | diferencial: bytes iguais fora do e-mail                                                                                                |
+| XE16 | **Mensagens só na resposta**: as mensagens de validação (que repetem a data digitada ou a data da cirurgia) vão no 422 para quem pediu e nunca no log; o log do Node leva só rota, método e código (o `logSeguro` já tira a query e o corpo).                                                                                                                                                                                                                                                                                                                                                                                                                                                           | LGPD                                                                                                                                                                                                                                                                                    | integração: log capturado sem os textos semeados                                                                                        |
+| XE17 | **Tentativa `d60`/`d90` em cirurgia sem prótese** é recusada com a mensagem do retorno (EF51).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | PDE13 (o PHP aceita pela tentativa o que recusa pelo retorno)                                                                                                                                                                                                                           | diferencial: POST forjado nos dois lados                                                                                                |
+| XE18 | **Ordem 403/404 na ficha**: a permissão da ação é conferida antes de procurar a cirurgia (o contexto confere antes do corpo); no PHP, cirurgia inexistente dá 404 mesmo sem a permissão da ação.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | padrão do app (negar antes de ler)                                                                                                                                                                                                                                                      | integração                                                                                                                              |
+| XE19 | **Formulário com erro mantém o digitado** (o PHP redireciona e perde, EF58).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | SPA; nenhum dado muda                                                                                                                                                                                                                                                                   | e2e                                                                                                                                     |
+| XE20 | **Vagas dos cálculos** (etapa Integrar, §15.6): o painel, a lista com filtro calculado e o relatório rodam no máximo 2 por processo do Node; os outros esperam na fila (até 30 pedidos, 30 s cada) e, sem vaga, recebem 503 "Há muitas consultas da Busca Fonada em andamento. Tente de novo em alguns segundos." com `Retry-After: 5`. O resto do módulo não espera.                                                                                                                                                                                                                                                                                                                                   | o Node é um processo só, com 512 MB de heap para todos os módulos; sem teto, 10 painéis e 10 relatórios juntos passaram dos 512 MB de heap (602 MB na medição) e o RSS subiu 433 MB; com 2 vagas, 204 MB, no mesmo tempo total (no PHP, cada pedido é um processo com o próprio limite) | integração (`enfermagem-rotas.test.ts`, "XE20"); medição (§15.6)                                                                        |
 
 ---
 
@@ -946,6 +949,25 @@ para o orquestrador decidir.
   o cabeçalho vazio como sem colunas: "Importação concluída: 0
   cadastrada(s), …", aviso de erro, nada gravado); asserido dos dois lados no
   diferencial (`enfermagem-fluxos.test.ts`, "PDE14").
+- **PDE15 — A lista de pacientes para de abrir com uns 30 mil cirurgias.**
+  Achado na medição da etapa Integrar (§15.6). `pacientes.php` (e o painel)
+  lê todas as cirurgias e todas as tentativas a cada abertura e deriva o
+  status de cada uma na memória do pedido, mesmo para mostrar 25 linhas.
+  Com os limites da produção (`memory_limit = 256M`,
+  `deploy/vps/php-fpm/unificar.conf`), o pico do pedido foi 223 MB com
+  25 000 cirurgias e 100 000 tentativas; com 30 000 e 120 000, "Pacientes"
+  (primeira e última página, sem filtro) responde **HTTP 500** ("Allowed
+  memory size … exhausted", pico de 252 MB). O painel chega a 208 MB e o
+  relatório a 172 MB com 30 000. Reprodução: `enfermagem-medicoes.test.ts`
+  com `MEDIR_ENF_CIRURGIAS=30000 MEDIR_ENF_TENTATIVAS=120000` (§15.6). Sem
+  perda de dado nem LGPD: a página não abre, nada é gravado. Quanto falta
+  na produção: `SELECT COUNT(*) FROM enf_cirurgias` (somente leitura).
+  **Corrigido no app** desde a etapa API: a lista sem filtro calculado
+  pagina no banco (XE7), a janela de vigilância limita painel e lista
+  padrão (XE2), o teto de PE7 recusa antes de ler e as vagas de XE20 limitam
+  os cálculos ao mesmo tempo. O PHP fica como está (fora de `webapp/` é
+  leitura nesta etapa); se a base da produção estiver perto disso, a saída
+  rápida no PHP é o `memory_limit` do pool, para o dono decidir.
 - **Já conhecido do plano (§3.6, riscos), lembrado aqui:** a busca por nome
   vai na URL (`pacientes.php:83-89`, formulário GET): no VPS o Nginx grava o
   access log sem a query string (`deploy/vps/nginx/unificar.conf:89`), mas o
@@ -1073,9 +1095,9 @@ ENF-32, discador por `tel:` sem completar a ligação).
 
 ### 7.5 O que fica para as etapas seguintes
 
-- Na etapa Integrar: rodar o ENF-01..ENF-32 do app no banco do
-  `scripts/ambiente-testes.php`; medir painel, lista e relatório com 25 mil
-  cirurgias e 100 mil tentativas (fictícias) contra o PHP.
+- Na etapa Integrar (feito, §15): rodar o ENF-01..ENF-32 do app no banco do
+  `scripts/ambiente-testes.php` (§15.3); medir painel, lista e relatório com
+  25 mil cirurgias e 100 mil tentativas (fictícias) contra o PHP (§15.6).
 - No fechamento: os casos do roteiro reescritos em
   `docs/roteiro-de-testes/enfermagem.md` (plano, §7.3); os padrões de EF85 no
   tradutor (já nesta etapa) e na lista do §7.5 do plano; as colunas de §8 no
@@ -1187,6 +1209,8 @@ núcleo.
 - **Etapa API:** feita (22/12/2026); o estado de cada requisito está em
   §13.
 - **Etapa Web:** feita (22/12/2026); o estado de cada tela está em §14.
+- **Etapa Integrar:** feita (23/12/2026); rodada limpa, roteiro no ambiente
+  de testes, medições, XE20, PDE15 e o estado final de cada requisito em §15.
 - **Etapa 11:** as colunas de §8 nos privilégios (trocar o `-` das quatro
   linhas `enf_*` de `webapp-privilegios.txt`, conferindo pelo MariaDB como
   nos Documentos); o `client_max_body_size`
@@ -1554,6 +1578,295 @@ Os três entram no `pnpm e2e`.
   fica com a regra mais estreita até o dono decidir.
 - **Igual ao PHP, registrado**: quem só tem `ccih.import` vê o cartão
   "Enfermagem" no Início e cai no 403 do Painel (que pede `ccih.view`).
-- **Etapa Integrar**: o ENF-01..ENF-32 no banco do
-  `scripts/ambiente-testes.php`; as medições de §7.5.
+- **Etapa Integrar**: feita (§15): o ENF-01..ENF-32 no banco do
+  `scripts/ambiente-testes.php` (§15.3) e as medições (§15.6).
 - **Etapa 11 / publicação** e **orquestrador**: como em §13.4.
+
+---
+
+## 15. Integração (etapa Integrar)
+
+A etapa Integrar (23/12/2026) juntou servidor e telas e conferiu o módulo
+inteiro de ponta a ponta: a rodada limpa (§15.1), as rotinas (§15.2, não se
+aplica), o roteiro dos testadores reescrito e executado no banco do ambiente
+de testes (§15.3), os endereços antigos e as colunas (§15.4 e §15.5) e a
+medição com volume realista contra o PHP (§15.6). Quatro achados, todos
+corrigidos ou registrados com teste (§15.7): um defeito da tela (o cartão do
+painel abria a lista ainda filtrada pela busca guardada), uma divergência
+nova por medição (XE20, vagas dos cálculos), um defeito do servidor visto no
+log da API durante o roteiro (cada recusa das gravações da ficha deixava um
+erro no log) e um defeito do PHP (PDE15, a lista para de abrir com uns 30 mil
+cirurgias). Nada mudou no núcleo. Para a rodada passar com `--workers=2`,
+testes e2e de outros módulos (Documentos, Intranet e interoperação) que
+dependiam de ordem ou de tempo foram endurecidos (§15.7, item 5), e o foco no
+estado do envio do formulário dos Documentos, que se perdia com a máquina
+carregada, foi corrigido (§15.7, item 6).
+
+### 15.1 Rodada limpa
+
+Do zero, como nos outros portes: apagar `node_modules` e `dist`, recriar os
+bancos de teste e de e2e, `pnpm install --frozen-lockfile --offline`,
+`typecheck`, `lint`, `verificar:permkeys`, `test` e `e2e --workers=2` (build
+de produção).
+
+| Rodada                                           | Resultado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Primeira (antes das correções)                   | install, typecheck, lint e permkeys ("8 módulos, 248 permissões") verdes; test verde (API: 95 arquivos, 1 151 testes, 7 pulados); e2e: 164 passaram, 4 falharam e 12 não rodaram — nenhum da Enfermagem: `documentos-correcoes` (seg-01 e web-01), `documentos-listas` ("notificações do módulo") e `interoperacao-php` ("colar"; os 12 seguintes são do mesmo `describe.serial`). Todos dependiam da ordem ou do tempo com dois workers (§15.7, item 5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Segunda (correções dos testes e2e de Documentos) | install, typecheck, lint e permkeys verdes; test verde (API: 95 arquivos e 2 pulados, 1 155 testes e 16 pulados — a medição de §15.6 entra pulada); e2e: 168 passaram, 1 falhou e 12 não rodaram — o "colar" de `interoperacao-php` (e os 12 do mesmo `describe.serial`): no outro worker, o teste "módulo desativado" da Intranet desligava o módulo no banco (§15.7, item 5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Final (com as correções desta etapa)             | install, typecheck, lint e permkeys verdes; test verde (API: 95 arquivos e 2 pulados, 1 157 testes e 15 pulados); e2e: 178 passaram, 1 falhou e 2 não rodaram — o web-12 de `documentos-correcoes2` (o foco no estado do envio do arquivo, um teste de tempo dos Documentos que passou nas rodadas anteriores; os 2 que não rodaram são os do projeto `modulo-desligado`, que só roda se todos os outros passam). A repetição do e2e completo, no mesmo código: a 1ª repetição falhou de novo só no web-12 (178 passaram), que foi diagnosticado e corrigido (§15.7, item 6); a 2ª repetição, já com a correção, teve 173 passaram, 2 falharam e 6 não rodaram — o web-12 passou; falharam o "formato escolhido com o cursor parado" de `interoperacao-php` (o aviso "Documento criado (v1)." não veio em 5 s, com a máquina carregada; 4 dos que não rodaram são do mesmo `describe.serial`) e o "admin global" de `nucleo-auditoria` (a primeira linha da atividade recente era uma auditoria da Intranet gravada pelo outro worker, e não o login do teste). Os dois passaram nas duas execuções anteriores e de novo sozinhos (2 e 3 testes), e os 2 do projeto `modulo-desligado`, rodados sozinhos (`--project=modulo-desligado --no-deps`), passaram. Nenhuma execução completa com `--workers=2` saiu inteira verde (as falhas são de tempo ou de ordem entre workers em testes de outros módulos, §15.9); os 34 da Enfermagem passaram em todas |
+
+### 15.2 Rotinas do módulo
+
+**Não se aplica.** O módulo do PHP não tem cron, tarefa agendada,
+notificação nem e-mail (EF86; nada em `cron/`, nenhum `notificar()` em
+`modules/enfermagem/`), e o porte não declara `jobs` (§13). Não há
+diferencial de rotina a fazer.
+
+### 15.3 Roteiro dos testadores no ambiente de testes
+
+Os 32 casos de `docs/roteiro-de-testes/enfermagem.md` foram reescritos para o
+app em [`roteiro-enfermagem.md`](roteiro-enfermagem.md), com os mesmos
+códigos (ENF-01 a ENF-32), as mesmas contas e os mesmos pacientes fictícios
+do `scripts/ambiente-testes.php`, os caminhos e rótulos do app e uma nota
+"Diferente do portal atual" onde o app diverge de propósito (busca fora da
+URL, janela de 180 dias, título "Ficha da cirurgia", digitado que fica,
+"EXCLUIR" digitado, importação tudo ou nada). Ele substitui o roteiro do PHP
+no fechamento (etapa 11; fora de `webapp/` é leitura nesta etapa).
+
+Cada caso virou um teste no navegador, passo a passo e na ordem do roteiro
+(o ENF-08 depende do ENF-07, o ENF-25 conta os encerrados do ENF-15 e do
+ENF-16): `apps/web/e2e-ambiente/enfermagem.roteiro.ts`, com a configuração
+própria `apps/web/playwright.ambiente.config.ts` (fora do `pnpm e2e`). Só
+HTTP, nenhuma leitura direta do banco, para servir também no VPS de testes;
+onde o roteiro diz "se de algum jeito a data chegar ao sistema", o caso
+confere a barreira do navegador e depois envia pela API com a sessão da
+página. Como rodar: `README.md`, "Roteiro dos testadores contra o ambiente de
+testes".
+
+Execução: banco recém-semeado pelo `scripts/ambiente-testes.php`, a API do
+build de produção servindo o app, Chromium do e2e. O log da API (nível
+`warn` para cima) também é conferido: o da primeira execução mostrou o item 3
+de §15.7.
+
+| Execução                                           | Resultado                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Primeira                                           | 31 de 32. **ENF-02, passo 5**: depois de buscar um nome na lista e voltar ao painel, o cartão "Avisar CCIH" abria a lista com o filtro do cartão **e** a busca guardada (PE4 guarda a busca na memória da tela), e a lista vinha vazia, com um número diferente do cartão (XE13). Defeito da tela, corrigido (§15.7, item 1) |
+| Depois da correção                                 | 32 de 32 (1,3 min)                                                                                                                                                                                                                                                                                                           |
+| Final (código final, com XE20 e o item 3 de §15.7) | 32 de 32 (1,6 min), no build da rodada final; o log da API sem nenhuma linha de nível `warn` ou acima (o da primeira execução tinha 8 erros, os do item 3 de §15.7)                                                                                                                                                          |
+
+### 15.4 Endereços antigos no tradutor
+
+Feito na etapa API (EF85): `apps/api/src/modulos/enfermagem/enderecosAntigos.ts`
+leva cada padrão de `index.php?m=enfermagem&page=…` (painel, pacientes com
+os filtros sem texto, paciente, editar, roteiro, relatório com mês e ano,
+importar, config) à tela do app; `q`, `proc` e `medico` nunca chegam ao
+destino (XE3) e nada sai do domínio. Testes:
+`enfermagem-rotas.test.ts`, "tradutor dos endereços antigos da Enfermagem"
+(cada padrão e os descartes). Nada mudou nesta etapa.
+
+### 15.5 Colunas lidas e gravadas
+
+A tabela de §8 foi conferida contra as consultas finais
+(`consultas.ts`: `colunasDerivacao`, `colunasPainel`, `colunasLista`,
+`colunasRelatorio`, `colunasFicha`; as gravações de `rotas.ts` e
+`importacao.ts`) e continua exata; XE20 não lê nem grava coluna nova. Ela é a
+entrada da Enfermagem no levantamento único de privilégios da etapa 11.
+
+### 15.6 Medições
+
+`apps/api/test/integracao/enfermagem-medicoes.test.ts` (só com
+`MEDIR_ENFERMAGEM=1`; como rodar: `README.md`, "Medição da Enfermagem"). Numa
+cópia do banco de testes, 25 000 cirurgias (6 334 delas na janela de
+vigilância) e 100 000 tentativas, espalhadas por dois anos: um paciente
+fictício por cirurgia, 40 médicos, 20 procedimentos, uma em cada quatro com
+prótese, o questionário em 70% das que já passaram do marco, retornos e
+avaliação da CCIH em parte delas e quatro ligações sem sucesso por cirurgia,
+em média. O mesmo gesto no app (inject, no mesmo processo) e no PHP vivo (`php
+-S` com `memory_limit = 256M` e `max_execution_time = 120`, os da produção em
+`deploy/vps/php-fpm/unificar.conf`). Do app: tempo, consultas ao banco por
+pedido (contadas nas conexões do mysql2 do processo; o `/auth/me` sozinho faz
+7 consultas, que estão dentro de cada número), o pico de heap de UM pedido
+acima do que estava vivo (depois de uma coleta) e o tamanho da resposta. Do
+PHP: o tempo e o pico de memória do pedido (`memory_get_peak_usage`, por um
+`auto_prepend_file` só da medição). A máquina de teste é compartilhada com
+outras frentes; os tempos variam de uma rodada para outra (as três rodadas
+desta etapa ficaram dentro de ±30%), as consultas e a memória não.
+
+| Gesto                                        | App: p50 / p95 (ms) | Consultas por pedido | Pico de heap de 1 pedido (MB) | Resposta (KB) | PHP: p50 / p95 (ms) | PHP: pico de memória do pedido (MB) | Nota                                                              |
+| -------------------------------------------- | ------------------- | -------------------- | ----------------------------- | ------------- | ------------------- | ----------------------------------- | ----------------------------------------------------------------- |
+| Painel                                       | 306 / 398           | 13                   | 30                            | 5,9           | 1.475 / 1.595       | 173                                 | app: janela de 180 dias (XE2); PHP: todas                         |
+| Lista padrão                                 | 13 / 31             | 8                    | 1,4                           | 4,6           | —                   | —                                   | app: janela; o padrão do PHP é "todas" (linha seguinte)           |
+| Lista, todas as datas, página 1              | 29 / 52             | 8                    | 1,4                           | 4,6           | 1.451 / 2.157       | 223                                 | PHP: padrão da tela                                               |
+| Lista, todas as datas, última página (1.000) | 72 / 123            | 8                    | 1,4                           | 4,5           | 1.224 / 1.296       | 223                                 |                                                                   |
+| Lista, alerta vermelho (janela)              | 310 / 451           | 14                   | 30                            | 4,8           | —                   | —                                   | filtro calculado                                                  |
+| Lista, "Ligar ou em andamento" (janela)      | 316 / 534           | 14                   | 30                            | 4,5           | —                   | —                                   | filtro calculado (XE13)                                           |
+| Lista, alerta vermelho, todas as datas       | 7 / 8               | 6                    | 0,5                           | 0,3           | 1.201 / 1.432       | 143                                 | app: 422 do teto de PE7 sem ler as linhas; PHP: lê e deriva todas |
+| Lista, status "ligar", todas as datas        | —                   | —                    | —                             | —             | 1.066 / 1.148       | 142                                 | só PHP (o app recusa pelo teto)                                   |
+| Lista, alerta vermelho, um mês               | 54 / 82             | 9                    | 12                            | 4,8           | 104 / 135           | 6,6                                 |                                                                   |
+| Lista, busca por nome, todas as datas        | 80 / 114            | 8                    | 1                             | 2,1           | 66 / 78             | 0,6                                 |                                                                   |
+| Ficha (a cirurgia com mais tentativas)       | 7 / 20              | 7                    | 0,7                           | 1,5           | 9 / 15              | 0,5                                 |                                                                   |
+| Relatório (mês e acumulado)                  | 1.133 / 1.380       | 56                   | 52                            | 1,5           | 1.179 / 1.249       | 144                                 | percorre as 25 000 em lotes de 1 000                              |
+
+**Leitura.** O app responde a lista e a ficha em dezenas de milissegundos
+porque pagina no banco (XE7) e lê só as colunas da tela; o PHP lê todas as
+cirurgias e tentativas a cada abertura de painel ou lista e passa de 1 s,
+com 140 a 223 MB de memória por pedido (do `memory_limit` de 256 MB). Os
+cálculos (painel, lista com filtro calculado, relatório) custam no app de 30
+a 52 MB de heap por pedido e de 13 a 56 consultas; o relatório faz 2
+consultas por lote de 1 000 cirurgias (as cirurgias e as tentativas do lote)
+e fica no tempo do PHP, com um terço da memória. A busca por nome em todas
+as datas fica parecida nos dois (o `LIKE` com curinga no começo varre a
+tabela).
+
+**Ao mesmo tempo (10 painéis e 10 relatórios, só no app).** O `php -S` de
+teste tem 4 processos e trava a sessão por pedido, então não compara com o
+PHP-FPM da produção. No app, todos dividem os 512 MB de heap de um processo
+só; a medição lê o pico do heap, o pico do que está vivo (coleta completa a
+cada 100 ms, numa segunda rajada igual) e quanto o RSS do processo subiu:
+
+| Vagas dos cálculos             | Tempo total (ms) | Consultas | Pico do heap (MB) | Pico do vivo (MB) | RSS a mais (MB) |
+| ------------------------------ | ---------------- | --------- | ----------------- | ----------------- | --------------- |
+| Sem vagas (como antes de XE20) | 9.973            | 697       | 602               | 136               | 433             |
+| 4 vagas                        | 10.004           | 690       | 339               | 45                | 1               |
+| 2 vagas (o padrão)             | 9.980            | 690       | 204               | 23                | 2               |
+
+Sem teto, cada pedido segura as suas cirurgias enquanto espera o banco: o
+heap passou dos 512 MB do processo da produção (602 MB, num processo sem
+limite) e o RSS subiu 433 MB. Com 2 vagas, o heap ficou em 204 MB, o vivo em
+23 MB, o RSS quase não mexeu, e o tempo total foi o mesmo (o cálculo usa a
+CPU do mesmo processo: rodar mais junto não termina antes). Daí XE20, com 2
+vagas, 30 na fila e 30 s de espera (§3.5, §5).
+
+**Importação de 10 000 linhas** (o teto de PE6, 880 KB): o app gravou as 10
+000 em 10,4 s, numa transação, com 20 041 consultas (a conferência de repetida
+e o `INSERT` de cada linha, como o PHP) e 25 MB de heap; o PHP, em 13,6 s e 3
+MB. Os dois gravaram as 10 000; o app segura a trava da importação (XE8) e
+mais ninguém importa nesse tempo.
+
+**PHP com 30 000 cirurgias e 120 000 tentativas** (a mesma medição com
+`MEDIR_ENF_CIRURGIAS=30000 MEDIR_ENF_TENTATIVAS=120000`): "Pacientes"
+(primeira e última página) responde **HTTP 500** nos dois casos: o pedido
+chega a 252 MB e estoura o `memory_limit` de 256 MB (PDE15, §6); o painel
+chega a 208 MB (1,7 s) e o relatório a 172 MB (1,6 s). No app, com o mesmo
+volume, a lista continua em 27 ms (página 1) e 62 ms (última), o painel em 254
+ms com 34 MB de heap por pedido e o relatório em 1,2 s com 60 MB.
+
+### 15.7 Achados e correções
+
+1. **Cartão do painel com a busca guardada (tela, ENF-02 passo 5).** O
+   cartão e o "Ver todas" do painel agora levam um estado de navegação
+   (`SEM_BUSCA`, `paginas/enfermagem/filtros.ts`) que faz a lista começar
+   sem a busca, o procedimento e o médico guardados (e os esquece); voltar
+   da ficha para a lista continua mantendo a busca (PE4). Regressão:
+   `e2e/enfermagem-fluxos.spec.ts`, "ENF-02 passo 5 (achado da etapa
+   Integrar)": buscar um nome, voltar ao painel, abrir "Avisar CCIH" — a
+   URL tem só `alerta=vermelho`, o campo Buscar vem vazio e o total da lista
+   é o número do cartão (XE13); depois, filtrar, abrir a ficha e voltar
+   mantém a busca.
+2. **XE20, vagas dos cálculos (servidor, medição).**
+   `modulos/enfermagem/vagas.ts` (as `Vagas` dos Documentos, carga-01), usado
+   pelo painel, pela lista com filtro calculado e pelo relatório; o resto do
+   módulo não espera. Sem vaga: 503 com "Há muitas consultas da Busca Fonada
+   em andamento. Tente de novo em alguns segundos." e `Retry-After: 5`, log só
+   com as contagens das vagas. Regressão: `enfermagem-rotas.test.ts`, "XE20"
+   (os três cálculos esperam na fila e saem quando a vaga solta, a lista sem
+   filtro calculado não espera; fila cheia e espera demais dão 503 com a
+   mensagem e o `no-store`; a vaga volta quando o cálculo termina, quando
+   falha e no 422 do teto de PE7) e a medição acima (sem vagas × com vagas).
+3. **Recusas das gravações da ficha com erro no log (servidor, log da API
+   no roteiro).** O log da API do roteiro (§15.3) tinha um
+   `TypeError: Cannot use 'in' operator…` com "Promise errored, but
+   reply.sent = true was set" a cada recusa de tentativa, questionário,
+   retorno, avaliação ou exclusão (404 e 422). A resposta ia certa (os testes
+   passavam), mas a rota seguia: `naFicha` devolvia o `reply` de dentro de uma
+   função `async`, e o Reply do Fastify é "thenable" — o `await` espera a
+   resposta terminar e dá `undefined`, e o `'tentativa' in r` estourava. Agora
+   `naFicha` responde a recusa e devolve um marcador (`RESPONDIDA`), e a rota
+   só devolve o `reply`. O log não levava dado de paciente (só a mensagem e a
+   pilha), mas cada recusa virava um erro falso no log da produção.
+   Regressão: `enfermagem-rotas.test.ts`, "recusas das gravações da ficha (404
+   e 422) não deixam erro no log" (as cinco gravações, com id inválido,
+   inexistente e recusa de validação; falha com o código anterior, com uma
+   linha de erro por recusa). Nenhum outro módulo usa o mesmo padrão
+   (conferido por busca em `apps/api/src`).
+4. **PDE15 (PHP).** Registrado em §6, com a reprodução; o app já não tem o
+   problema.
+5. **Testes e2e de outros módulos que dependiam de ordem ou de tempo**
+   (só testes, nenhum código de módulo): `documentos-correcoes.spec.ts`
+   seg-01 (a auditoria procurada agora é só a do documento do teste, não a
+   última do banco, que outro worker podia ter gravado) e web-01 (em vez de
+   contar arquivos na pasta compartilhada de uploads, confere que todo
+   arquivo novo está ligado a um documento ou versão: nenhum órfão);
+   `documentos-listas.spec.ts` e `documentos-interoperacao.spec.ts`, as
+   notificações do módulo e da rotina, que contavam as não lidas uns dos
+   outros, agora se alternam por uma trava do banco (`comTrava`, em
+   `e2e/apoio/banco.ts`, `GET_LOCK` com o nome do banco do e2e) e a rotina
+   apaga as notificações que gerou. O "colar" de `interoperacao-php.spec.ts`
+   falhava porque, no outro worker, o teste "módulo desativado" de
+   `intranet-permissoes.spec.ts` desligava a Intranet no banco
+   (`modules.active = 0`) e o editor do PHP abria "Módulo não encontrado ou
+   desativado."; os dois testes que desligam um módulo inteiro (Intranet e
+   Documentos) agora levam a marca `@modulo-desligado` e rodam num projeto
+   próprio do Playwright, que só começa depois de todos os outros
+   (`playwright.config.ts`, `dependencies`). O ENF-31 da Enfermagem já
+   simulava o módulo desligado só na aba, sem mexer no banco.
+6. **Foco no estado do envio dos Documentos (web-12, rodada final).** O
+   web-12 de `documentos-correcoes2.spec.ts` falhou na rodada final e na
+   repetição do e2e (passava nas rodadas anteriores, com a máquina menos
+   carregada): `paginas/documentos/Formulario.tsx` pedia o foco no estado do
+   envio num `requestAnimationFrame` depois de um `await` (a leitura de um
+   byte do arquivo, web-11); fora do evento do envio, o React desenhava o
+   estado depois do quadro, o foco era pedido antes de o `<div>` existir e
+   ficava no `<body>` (o botão fica desabilitado) — o leitor de tela não
+   anunciava o envio. Agora `flushSync` põe o estado na tela e o foco vai
+   em seguida. É código dos Documentos: a correção é a mesma, com o mesmo
+   texto, que a frente da etapa 3 já tinha no worktree dela (§15.9).
+   Regressão: o próprio web-12 (falhou nas duas execuções antes da
+   correção).
+
+### 15.8 Estado final de cada requisito
+
+"Feito" = no servidor e na tela, coberto pelos testes indicados (siglas de
+§13.1 e §14.2: **G**, **F**, **R** do servidor; **Fl**, **Rt**, **Pm** do
+e2e; **Amb** = o roteiro no ambiente de testes, §15.3; **Med** = a medição,
+§15.6). O detalhe de cada EF está em §13.1 (servidor) e §14.2 (tela).
+
+| Requisitos                             | Estado final                                                                                                                                                    | Testes                                      |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| A. Acesso, menu e roteamento (EF1–EF6) | feito                                                                                                                                                           | R, F (menu), Pm, Amb (ENF-30, ENF-31)       |
+| B. Vocabulários e regras (EF7–EF24)    | feito; a janela de vigilância (XE2) e os filtros que batem (XE13) também                                                                                        | G, F, R, Fl, Amb (ENF-08 a ENF-23)          |
+| C. Painel (EF25–EF30)                  | feito; o cartão abre a lista sem a busca guardada (§15.7, item 1); numa vaga (XE20)                                                                             | R, Fl (ENF-01, ENF-02 passo 5), Amb, Med    |
+| D. Lista de pacientes (EF31–EF36)      | feito; busca fora da URL (XE3); filtro calculado numa vaga (XE20) e com o teto de PE7                                                                           | R, Fl, Pm, Amb (ENF-02), Med                |
+| E. Ficha, leitura (EF37–EF46)          | feito; título sem o nome (XE5)                                                                                                                                  | G, R, Fl, Rt, Amb, Med                      |
+| F. Ações da ficha (EF47–EF55)          | feito; "0" grava "0" (XE12); 60/90 sem prótese recusado (XE17); exclusão com "EXCLUIR" (XE4); recusas sem erro no log (§15.7, item 3)                           | F, R, Fl, Rt, Amb (ENF-07 a ENF-24, ENF-29) |
+| G. Cadastro e edição (EF56–EF63)       | feito; o digitado fica no erro (XE19)                                                                                                                           | F, R, Fl, Rt, Amb (ENF-04 a ENF-06)         |
+| H. Importação por CSV (EF64–EF74)      | feito; tudo ou nada, uma por vez, com teto (XE8); leitura corrigida (XE9); arquivo vazio sem 500 (PDE14)                                                        | F, R, Fl, Amb (ENF-27), Med                 |
+| I. Relatório (EF75–EF77)               | feito; em lotes, numa vaga (XE20)                                                                                                                               | G, R, Fl, Amb (ENF-25), Med                 |
+| J. Roteiro (EF78)                      | feito                                                                                                                                                           | Rt, Amb (ENF-26)                            |
+| K. Listas (EF79–EF82)                  | feito                                                                                                                                                           | F, R, Fl, Amb (ENF-28)                      |
+| L. Banco e formatos (EF83–EF84)        | feito                                                                                                                                                           | F, R                                        |
+| M. Endereços antigos (EF85)            | feito (§15.4)                                                                                                                                                   | R                                           |
+| N. O que não existe (EF86)             | conferido: sem rotina, notificação, e-mail nem arquivo guardado (§15.2)                                                                                         | R                                           |
+| Divergências XE1–XE20                  | todas no app, cada uma com o teste de §5                                                                                                                        | §5                                          |
+| Padrões PE1–PE9                        | no app como especificados; continuam para o dono confirmar (§4)                                                                                                 | §4                                          |
+| Defeitos do PHP PDE1–PDE15             | os corrigidos só no app (PDE1–PDE7, PDE9, PDE13–PDE15) estão corrigidos e testados; os que o app mantém (PDE8, PDE10–PDE12) ficam como no PHP, para o dono (§6) | §6                                          |
+
+### 15.9 O que fica
+
+- **Para o dono**: os padrões de §4 (PE1–PE9); PDE8, PDE11 e PDE12 (regras);
+  C14; os números de XE20 (2 vagas, 30 na fila, 30 s); se o PHP da produção
+  precisa de mais `memory_limit` antes do D por causa de PDE15 (depende de
+  quantas cirurgias a base tem).
+- **Etapa 11**: o roteiro de [`roteiro-enfermagem.md`](roteiro-enfermagem.md)
+  no lugar de `docs/roteiro-de-testes/enfermagem.md`; as colunas de §8 nos
+  privilégios; o `client_max_body_size` da importação (§12).
+- **Orquestrador**: como em §12. Os testes e2e de outros módulos que ainda
+  dependem de tempo ou de ordem com `--workers=2` (§15.1, rodada final):
+  `nucleo-auditoria` "admin global" (espera o próprio login na primeira
+  linha da atividade recente, que o outro worker pode ter passado) e o
+  "formato escolhido com o cursor parado" de `interoperacao-php` (5 s para
+  o aviso com a máquina carregada); não mexi, por serem do núcleo e da
+  interoperação. E o `Formulario.tsx` dos Documentos (§15.7,
+  item 6): a correção do foco é a mesma, com o mesmo texto, que a frente da
+  etapa 3 tem no worktree dela (ainda sem commit quando esta etapa fechou),
+  para o merge não conflitar; se ela mudar até o merge, fica valendo a dela.

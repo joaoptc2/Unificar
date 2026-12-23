@@ -7,7 +7,9 @@
  *
  * Abrir a ficha e voltar mantém a busca; recarregar a página, sair do módulo
  * (AreaDaEnfermagem desmonta), sair da conta ou outra pessoa entrar no mesmo
- * navegador a apagam.
+ * navegador a apagam. Os cartões do painel e o "Ver todas" abrem a lista SEM
+ * a busca guardada (o estado SEM_BUSCA na navegação): o número do cartão é o
+ * da lista que ele abre (XE13), como o link do PHP, que não leva `q`.
  *
  * Para trocar o padrão (ex.: sessionStorage da aba), mude só este arquivo.
  */
@@ -18,6 +20,16 @@ export interface FiltrosDeTexto {
 }
 
 export const FILTROS_DE_TEXTO_VAZIOS: FiltrosDeTexto = { busca: '', procedimento: '', medico: '' };
+
+/** Estado da navegação de quem abre a lista com um filtro próprio (os cartões do painel). */
+export const SEM_BUSCA = { semBusca: true } as const;
+
+/** A navegação pede a lista sem a busca guardada? */
+export function pedeSemBusca(estado: unknown): boolean {
+  return (
+    typeof estado === 'object' && estado !== null && (estado as { semBusca?: unknown }).semBusca === true
+  );
+}
 
 let atuais: FiltrosDeTexto = FILTROS_DE_TEXTO_VAZIOS;
 /** De quem é a busca guardada: outra pessoa na mesma aba não a herda. */

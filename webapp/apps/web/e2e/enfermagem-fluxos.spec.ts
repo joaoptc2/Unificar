@@ -200,6 +200,38 @@ test('ENF-02 lista: a busca nunca vai para a URL (XE3), voltar mantém e recarre
   vigia.conferir();
 });
 
+test('ENF-02 passo 5 (achado da etapa Integrar): o cartão do painel abre a lista SEM a busca guardada (XE13, PE4)', async ({
+  page,
+}) => {
+  const vigia = vigiar(page);
+  await entrar(page, 'enfCcih');
+  // A busca do passo 4 do roteiro fica na memória da tela...
+  await page.goto('/app/enfermagem/pacientes');
+  await page.getByLabel('Buscar').fill(PACIENTES.ligar);
+  await page.getByRole('button', { name: 'Filtrar' }).click();
+  expect(await totalDaLista(page)).toBe(1);
+  // ...e o cartão do painel (passo 5) abre a lista do cartão, sem ela: o mesmo
+  // número do cartão, como o link do PHP (page=pacientes&alerta=vermelho, sem q).
+  await expect(async () => {
+    await page.goto('/app/enfermagem');
+    const cartao = page.getByRole('link', { name: /^Avisar CCIH: \d+$/ });
+    const numero = Number(((await cartao.getAttribute('aria-label')) ?? '').split(': ')[1]);
+    await cartao.click();
+    await expect(page).toHaveURL(/\/app\/enfermagem\/pacientes\?alerta=vermelho$/);
+    await expect(page.getByLabel('Buscar')).toHaveValue('');
+    expect(await totalDaLista(page)).toBe(numero);
+  }).toPass({ timeout: 20_000 });
+  await expect(page.getByRole('link', { name: PACIENTES.vermelho })).toBeVisible();
+  // Abrir a ficha e voltar continua mantendo o que se filtrou depois (PE4).
+  await page.getByLabel('Buscar').fill(PACIENTES.vermelho);
+  await page.getByRole('button', { name: 'Filtrar' }).click();
+  await page.getByRole('link', { name: PACIENTES.vermelho }).click();
+  await expect(page.getByRole('heading', { level: 1, name: PACIENTES.vermelho })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel('Buscar')).toHaveValue(PACIENTES.vermelho);
+  vigia.conferir();
+});
+
 test('ENF-04 e ENF-06 cadastro e edição: prótese sugerida pelo procedimento, erro mantém o digitado (XE19), aviso e ficha', async ({
   page,
 }) => {

@@ -166,6 +166,13 @@ Documentos foi levantada e conferida (`docs/porte-documentos.md`, §16.1):
 E2E_API_DB_USER=unificar_webapp_e2e E2E_API_DB_PASSWORD=... pnpm e2e
 ```
 
+**Testes que desligam um módulo no banco.** O teste que desliga um módulo
+inteiro (`modules.active = 0`) derruba, enquanto roda, qualquer teste do mesmo
+módulo no outro worker. Ele leva a marca `@modulo-desligado` no título e roda
+no projeto `modulo-desligado` do `playwright.config.ts`, que só começa depois
+de todos os outros (se algum outro falhar, ele fica sem rodar). Quando der,
+prefira simular o módulo desligado só na aba, como o ENF-31 da Enfermagem.
+
 ### Medição do PDF do servidor
 
 Com a API de pé (de preferência o build de produção), o script cria
@@ -191,6 +198,42 @@ pnpm --filter @unificar/api build
 cd apps/api && MEDIR_NUCLEO=1 MEDIR_NUCLEO_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
   npx vitest run test/integracao/nucleo-medicoes.test.ts
 ```
+
+### Medição da Enfermagem
+
+Painel, lista (padrão, todas as datas, com filtro calculado, busca), ficha,
+relatório, 10 painéis e 10 relatórios ao mesmo tempo (sem as vagas de XE20,
+com 4 e com 2) e a importação de 10 000 linhas, com 25 000 cirurgias e
+100 000 tentativas fictícias, contra o PHP vivo com os limites da produção
+(resultados em `docs/porte-enfermagem.md`, §15.6). Tudo numa cópia do banco
+de testes, apagada no fim; fica pulado no `pnpm test`.
+`MEDIR_ENF_CIRURGIAS` e `MEDIR_ENF_TENTATIVAS` mudam o volume (com 30 000 a
+lista do PHP estoura o `memory_limit`, PDE15):
+
+```bash
+cd apps/api && MEDIR_ENFERMAGEM=1 MEDIR_ENFERMAGEM_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> [ENF_PHP_PORTA=<porta>] \
+  npx vitest run test/integracao/enfermagem-medicoes.test.ts
+```
+
+### Roteiro dos testadores contra o ambiente de testes
+
+Os casos de `docs/roteiro-enfermagem.md` (ENF-01 a ENF-32, reescritos para o
+app) rodam no navegador contra um app já no ar com o banco semeado pelo
+`scripts/ambiente-testes.php`, só por HTTP, com as contas de teste do
+ambiente (`docs/porte-enfermagem.md`, §15.3). Semeie o banco no mesmo dia da
+execução (as datas dos pacientes fictícios são relativas a hoje):
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+# suba a API (build de produção) com DB_NAME=<banco>, na porta que quiser
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  npx playwright test -c playwright.ambiente.config.ts
+```
+
+`AMBIENTE_SENHA` troca a senha das contas de teste, se a do ambiente não for a
+do guia. Os casos gravam no banco (tentativas, questionários, uma importação):
+semeie de novo antes de repetir.
 
 ### Medição de Documentos
 

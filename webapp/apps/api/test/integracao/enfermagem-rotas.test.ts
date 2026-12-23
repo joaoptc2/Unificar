@@ -9,7 +9,9 @@
  *    linhas gravadas; auditoria só com ids (XE1); log sem dado de paciente
  *    (XE16);
  *  - tetos: lista acima de PE7, arquivo acima de 5 MiB, 10 001 linhas, duas
- *    importações ao mesmo tempo, falha de banco no meio (XE8);
+ *    importações ao mesmo tempo, falha de banco no meio (XE8); vagas dos
+ *    cálculos (XE20: painel, lista calculada e relatório esperam na fila ou
+ *    recebem 503; o resto não espera);
  *  - exclusão sem confirmação (XE4); janela de vigilância (XE2); filtros
  *    "fila" e "retorno vencido" (XE13); ano do filtro de mês (XE14);
  *  - tradutor dos endereços antigos (EF85, XE3).
@@ -21,6 +23,8 @@ import { auditLog, enfCirurgias, enfMedicos, enfProcedimentos } from '@unificar/
 import { Enfermagem } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
 import { TRAVA_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
+import { calculos, comVaga } from '../../src/modulos/enfermagem/vagas';
+import { Vagas } from '../../src/nucleo/documentos/carga';
 import { traduzirEnderecoAntigo } from '../../src/nucleo/tradutor';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
@@ -605,6 +609,31 @@ describe('ficha e gravações', () => {
       ['enf.cirurgia_excluir', String(id), JSON.stringify({ tentativas: 2 })],
     ]);
   });
+
+  it('recusas das gravações da ficha (404 e 422) não deixam erro no log (achado da etapa Integrar)', async () => {
+    // Antes: a rota recebia `undefined` de naFicha (o Reply é thenable) e cada
+    // recusa terminava num TypeError "Promise errored, but reply.sent = true".
+    const db = amb.deps.banco.db;
+    const sem = await criarCirurgia(db, { paciente: `${PAC}RECUSA`, dataCirurgia: diasAtras(40) });
+    linhasDoLog.length = 0;
+    const recusas: [Metodo, string, unknown, number][] = [
+      ['POST', `/cirurgias/${sem}/tentativas`, { resultado: 'atendeu' }, 422],
+      ['POST', '/cirurgias/999999999/tentativas', { resultado: 'caixa' }, 404],
+      ['POST', '/cirurgias/abc/tentativas', { resultado: 'caixa' }, 404],
+      ['PUT', `/cirurgias/${sem}/questionario`, { contatoData: '1999-01-01' }, 422],
+      ['PUT', `/cirurgias/${sem}/retornos/60`, { resultado: 'atendeu' }, 422],
+      ['PUT', '/cirurgias/999999999/avaliacao', { classificacao: '' }, 404],
+      ['DELETE', `/cirurgias/${sem}`, { confirmacao: '' }, 422],
+    ];
+    for (const [metodo, caminho, corpo, codigo] of recusas) {
+      expect((await pedir('ccih', metodo, caminho, corpo)).statusCode, `${metodo} ${caminho}`).toBe(codigo);
+    }
+    // O erro aparecia depois da resposta terminar: dá tempo à rota de seguir.
+    await new Promise((pronto) => setTimeout(pronto, 200));
+    const erros = linhasDoLog.filter((l) => /"level":(50|60)/.test(l));
+    expect(erros).toEqual([]);
+    expect(await tentativasDe(db, [sem])).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -699,6 +728,8 @@ describe('painel e lista', () => {
       const r = await pedir('ver', 'POST', '/cirurgias/consulta', { status: 'aguardando' });
       expect(r.statusCode).toBe(422);
       expect(r.json()).toMatchObject({ mensagem: M.consultaGrande });
+      // XE20: a recusa pelo teto devolve a vaga do cálculo.
+      expect(calculos.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 });
       // Sem filtro calculado, a página sai do banco.
       const p = await lista('ver', {});
       expect(p.itens).toHaveLength(E.POR_PAGINA);
@@ -742,6 +773,88 @@ describe('relatório', () => {
         undefined,
       );
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Vagas dos cálculos (XE20, achado da medição da etapa Integrar, §15.6)
+// ---------------------------------------------------------------------------
+
+describe('XE20: vagas dos cálculos da vigilância', () => {
+  const original = calculos.vagas;
+  afterAll(() => {
+    calculos.vagas = original;
+  });
+
+  /** Espera a fila das vagas chegar a `n` pedidos (o pedido passou pela sessão e pela permissão). */
+  async function filaCom(v: Vagas, n: number): Promise<void> {
+    for (let i = 0; i < 200 && v.estado().naFila < n; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(v.estado().naFila).toBe(n);
+  }
+
+  it('o padrão do processo: 2 ao mesmo tempo, 30 na fila, 30 s de espera', () => {
+    expect([E.CALCULOS_SIMULTANEOS, E.CALCULOS_NA_FILA, E.CALCULOS_ESPERA_MS]).toEqual([2, 30, 30_000]);
+    expect(original.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+  });
+
+  it('vagas ocupadas: painel, lista calculada e relatório esperam na fila e saem quando uma vaga solta', async () => {
+    const v = new Vagas(1, 5, 10_000);
+    calculos.vagas = v;
+    const soltar = await v.entrar();
+    const pedidos = [
+      pedir('ver', 'GET', '/painel'),
+      pedir('ver', 'POST', '/cirurgias/consulta', { status: 'fila' }),
+      pedir('ver', 'GET', '/relatorio'),
+    ];
+    await filaCom(v, 3);
+    // O que não calcula não entra na fila: a lista sem filtro calculado e a ficha.
+    expect((await pedir('ver', 'POST', '/cirurgias/consulta', {})).statusCode).toBe(200);
+    expect(v.estado()).toEqual({ ocupadas: 1, naFila: 3 });
+    soltar();
+    const r = await Promise.all(pedidos);
+    expect(r.map((x) => x.statusCode)).toEqual([200, 200, 200]);
+    expect(v.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+  });
+
+  it('fila cheia ou espera demais → 503 com a mensagem, Retry-After e o log só com as contagens', async () => {
+    const v = new Vagas(1, 1, 150);
+    calculos.vagas = v;
+    const soltar = await v.entrar();
+    try {
+      const primeiro = pedir('ver', 'GET', '/painel');
+      await filaCom(v, 1);
+      const cheia = await pedir('ver', 'GET', '/relatorio');
+      expect(cheia.statusCode).toBe(503);
+      expect(cheia.headers['retry-after']).toBe('5');
+      expect(cheia.headers['cache-control']).toContain('no-store');
+      expect(cheia.json()).toEqual({ erro: 'ocupado', mensagem: M.calculosOcupados });
+      // O que estava na fila desiste depois da espera máxima.
+      const demorou = await primeiro;
+      expect(demorou.statusCode).toBe(503);
+      expect(demorou.json()).toMatchObject({ mensagem: M.calculosOcupados });
+      const recusas = linhasDoLog.filter((l) => l.includes('cálculo da enfermagem recusado'));
+      expect(recusas.length).toBeGreaterThanOrEqual(2);
+      for (const l of recusas) {
+        expect(JSON.parse(l)).toMatchObject({ ocupadas: expect.any(Number), naFila: expect.any(Number) });
+        expect(l).not.toContain(PAC);
+      }
+    } finally {
+      soltar();
+    }
+    // Com a vaga livre, o mesmo pedido sai normal.
+    expect((await pedir('ver', 'GET', '/painel')).statusCode).toBe(200);
+  });
+
+  it('a vaga volta quando o cálculo termina e quando ele falha (o 422 do teto, no teste de PE7)', async () => {
+    const v = new Vagas(1, 0, 0);
+    calculos.vagas = v;
+    expect((await pedir('ver', 'POST', '/cirurgias/consulta', { alerta: 'vermelho' })).statusCode).toBe(200);
+    expect(v.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+    await expect(comVaga(() => Promise.reject(new Error('falha no cálculo')))).rejects.toThrow(
+      'falha no cálculo',
+    );
+    expect(v.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+    expect(await comVaga(() => Promise.resolve(7))).toEqual({ valor: 7 });
   });
 });
 
