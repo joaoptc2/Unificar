@@ -68,6 +68,7 @@ Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md) e
 15. [Estado na web (etapa web, 7a)](#15-estado-na-web-etapa-web-7a)
 16. [Integração (etapa Integrar, 7a)](#16-integração-etapa-integrar-7a)
 17. [Velocidade do porte](#17-velocidade-do-porte)
+18. [Parte (b): especificação (MAN4 a MAN7)](#18-parte-b-especificação-man4-a-man7)
 
 ---
 
@@ -2641,3 +2642,1103 @@ máquina, a fila das rodadas pesadas na máquina compartilhada (duas vagas para
 todas as frentes) e a correção da rodada 1 refeita. Para a parte (b) (~4 500
 linhas restantes do módulo, mais CRUD e rotina), o mesmo ritmo dá ~16 h; com
 o molde da parte (a) pronto, a faixa do nível 2 (13 a 15 h) é a referência.
+
+---
+
+## 18. Parte (b): especificação (MAN4 a MAN7)
+
+Acréscimo da etapa 7b (especificar), de 23/12/2026, sobre o PHP em `HEAD`
+do branch (`9ec2aea` mais a junção da 7a e as decisões do dono de
+23/12/2026). Nada acima deste título foi reescrito: os números continuam
+(MA201, XM101, PDM101, DM101) e as convenções do início do documento valem
+aqui. Onde a parte (a) já decidiu (núcleo, contexto autenticado, CSV,
+impressão, arquivos, tradutor, auditoria), a parte (b) reusa e só registra o
+que muda.
+
+### 18.1 Escopo e fontes lidas (linha a linha)
+
+| Arquivo                                                                                |                                              Linhas | O que é                                                                         |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------: | ------------------------------------------------------------------------------- |
+| `M/pages/dashboard.php`                                                                |                                                 395 | Painel (MAN7)                                                                   |
+| `M/pages/maintenance.php`                                                              |                                                 390 | Preventivas e o botão "Gerar OS" (MAN4)                                         |
+| `M/pages/calibration.php`                                                              |                                                 606 | Calibração, RDC ANVISA 02/2010, certificados (MAN4)                             |
+| `M/pages/calendar.php`                                                                 |                                                ~200 | Calendário do mês (MAN4)                                                        |
+| `M/cron/run.php`                                                                       |                                                 344 | Rotina: passos 1–4 e a auditoria `cron_run` (o passo 5 já é da parte a)         |
+| `M/pages/stock.php`                                                                    |                                                 485 | Estoque e movimentações (MAN5)                                                  |
+| `M/pages/technicians.php`                                                              |                                                 242 | Equipe técnica (MAN5)                                                           |
+| `M/pages/cleaning.php`                                                                 |                                                 637 | Checklists e execuções de limpeza, foto e assinatura (MAN6)                     |
+| `M/pages/inspections.php`                                                              |                                                 502 | Rotas e execuções de inspeção (MAN6)                                            |
+| `M/pages/indicators.php`                                                               |                                                 253 | Indicadores e KPIs (MAN7)                                                       |
+| `M/pages/heatmap.php`                                                                  |                                                ~250 | Mapa de calor por setor (MAN7)                                                  |
+| `M/pages/anvisa_report.php`                                                            |                                                ~260 | Relatório ANVISA (MAN7)                                                         |
+| `M/export.php`                                                                         |                                     81–139, 187–227 | CSV e impressão de calibrações e de limpeza (MA96)                              |
+| `M/config.php`                                                                         | 76–101, 271–289, 309–379, 381–423, 452–470, 529–552 | mapa de permissões, número da OS, upload, e-mail, gestores, `calcNextDate`      |
+| `M/pages/notifications.php`                                                            |                                              55–101 | os avisos "Manutenção Atrasada" e "Estoque Baixo" gravados pelo GET (MA87, DM1) |
+| `M/module.php`                                                                         |                                             180–239 | o menu (MA6)                                                                    |
+| `sql/modules/manutencao.sql`                                                           |                                    146–296, 372–402 | as tabelas lidas e gravadas pela parte (b)                                      |
+| `tests/caracterizacao/alvos/manutencao.php`, `golden/manutencao.json`, `excecoes.json` |                                                   — | 1 040 casos do `calcNextDate`, 86 exceções do D1                                |
+| `docs/analise-comportamentos-legado.md`                                                |                                       D1, D3–D5, D9 | regras de data das preventivas                                                  |
+| `docs/correcoes-legado.md`                                                             |                                              U6, U7 | corte do título da notificação; setor inativo nos formulários                   |
+| `docs/roteiro-de-testes/manutencao.md`                                                 |                              MAN-01..03, MAN-11..21 | os casos dos testadores que a parte (b) cobre                                   |
+| `webapp/apps/api/test/diferencial/php-meses.test.ts`                                   |                                             205–252 | rótulos dos meses do painel e dos indicadores                                   |
+
+Fora da parte (b), com o motivo: `man_os_checklists` e `man_os_attachments`
+(nenhuma tela do PHP lê ou grava; ficam fora do schema Drizzle e da lista de
+privilégios); o canal de denúncias (não é deste módulo: nada aqui usa o
+contexto sem rastro).
+
+### 18.2 Requisitos
+
+#### T. Painel (`dashboard.php`)
+
+- **MA201** Tela "Dashboard" (`M/pages/dashboard.php:124-130`), exige
+  `dashboard.view` (`M/config.php:81`); o botão "Indicadores" aparece só com
+  `indicators.view` (`:126`). No app é a rota `/manutencao/painel` e a
+  entrada do módulo (MA266).
+- **MA202** Cartões (`:14-21`, `:150-210`): "Equipamentos" (ativos da
+  unidade), "OS Abertas" (`open`, `in_progress`, `waiting_part`), "OS
+  Atrasadas" (`open` ou `in_progress` com `scheduled_date < CURDATE()`),
+  "Estoque Baixo" (peças **ativas** com `quantity <= min_quantity`), "MTTR
+  90d" e "Conformidade Calib."; o "Resumo" mostra também técnicos com status
+  diferente de `inactive`, peças ativas e OS concluídas. Tudo da unidade da
+  sessão.
+- **MA203** MTTR do painel (`:30-38`, `:196`):
+  `AVG(TIMESTAMPDIFF(MINUTE, created_at, completed_at)) / 60` das OS
+  `completed` com `completed_at` nos últimos 90 dias (`NOW() - 90 dias`);
+  mostrado com `number_format(…, 1, ',', '.')` + "h" (ex.: "12,5h"); zero ou
+  sem dado → "—". **É a definição adotada também nos indicadores (DM104).**
+- **MA204** Conformidade de calibração (`:41-53`, `:207`): da **maior**
+  `next_date` de cada equipamento com calibração na unidade, a fração com
+  `next_date >= hoje`, `(int) round(ok * 100 / total)` com o `round` do PHP
+  (meio para longe do zero: `arredondarComoPhp`); cor de aviso abaixo de 80;
+  sem calibração → "—".
+- **MA205** Alerta de calibrações vencidas (`:106-118`, `:136-142`): as
+  calibrações cuja `next_date` é a maior do equipamento e já passou, até 5,
+  por `next_date ASC`; "N equipamento(s) com calibração vencida: a, b, …" e o
+  link "ver detalhes" para a calibração filtrada em vencidas. No PHP o N é o
+  tamanho da lista (no máximo 5) e um equipamento com duas linhas na mesma
+  maior data aparece duas vezes (PDM103); no app, XM113.
+- **MA206** Gráfico "OS por mês (últimos 6 meses)" (`:55-80`, `:220`): os 5
+  meses anteriores e o atual, do dia 1 (`Core\Datas::meses(-5, 0)`, a
+  correção dos meses de 22/12/2026), contagem por `created_at` dentro da
+  faixa; meses sem OS com zero. O PHP rotula com `date('M/y')` em **inglês**
+  ("Oct/26"; `php-meses.test.ts:205-252` prende isso); no app, rótulos em
+  português (XM101).
+- **MA207** Gráfico "OS por status" (`:84-91`, `:357-380`): rosca com as
+  contagens por status, rótulos "Abertas", "Em andamento", "Aguardando
+  peça", "Concluídas", "Canceladas" (o valor cru para status fora da lista) e
+  a cor do **estado** do status (`open` informativo, `in_progress` marca,
+  `waiting_part` atenção, `completed` sucesso, `cancelled` neutro; `:309-318`).
+- **MA208** Últimas OS (`:94-101`, `:240-290`): as 5 mais recentes por
+  `created_at DESC` (desempate pelo id no app, XM12), com equipamento; vazio
+  → "Nenhuma OS registrada."; "Ver todas" só com `service_orders.view`
+  (`:245`).
+- **MA209** Gráficos: o PHP carrega o Chart.js 4.4.1 de CDN (`:295`), barrado
+  pela CSP do app. No app, o componente `Grafico` de Documentos parte 2
+  (Chart.js 4.4.1 empacotado, carregado sob demanda, com a tabela
+  equivalente "Ver como tabela" para leitor de tela; XI3 de
+  `porte-documentos-parte2.md`). Sem o Chart.js os números continuam na
+  tabela.
+
+#### U. Preventivas (`maintenance.php`)
+
+- **MA210** Lista "Manutenção Preventiva" (`M/pages/maintenance.php:142-235`),
+  exige `maintenance.view`: os planos da unidade por `next_date ASC` (sem
+  paginação; nulos primeiro, como o MariaDB; desempate pelo id no app);
+  colunas Equipamento ("código - nome" ou "N/A"), Título, Frequência (rótulo
+  de `FrequenciaPlano`), Próxima Data (`d/m/Y`), Última Execução
+  (`d/m/Y H:i`), Status ("Ativo"/"Inativo"), Ações. Plano com
+  `next_date < hoje` → linha em destaque de perigo e "(Atrasada)" junto da
+  data. Vazio → "Nenhum plano cadastrado.". Botões: "Novo Plano"
+  (`maintenance.create`, `:167`), Histórico (todos), "Gerar OS"
+  (`maintenance.edit`, `:210-216`, com a confirmação "Gerar OS preventiva para
+  '<título>'?"), Editar (`maintenance.edit`), Excluir (`maintenance.delete`,
+  "Excluir este plano?").
+- **MA211** Novo plano (`:17-40`, modal `:280-330`, `maintenance.create`):
+  Título (aparado), Equipamento ("Selecione" + equipamentos **ativos** da
+  unidade, "código - nome", `:142`), Frequência (padrão mensal), Próxima Data
+  (com `min`/`max` 1900–2100), Descrição (vazio → nulo). "Título,
+  equipamento e próxima data são obrigatórios." / "Próxima data inválida.
+  Confira o dia e o ano (4 dígitos, de 1900 a 2100)." (D9/D11, MA14). Grava
+  `status = 'active'`, audita `create maintenance_plans`, "Plano de
+  manutenção criado!"; falha → "Não foi possível concluir a operação. Tente
+  novamente.". O PHP não confere o equipamento na unidade nem a frequência
+  (PDM101, PDM102; no app XM104, XM105). Título até 200 caracteres (coluna;
+  teto explícito no app).
+- **MA212** Editar plano (`:44-66`, modal `:332-390`, `maintenance.edit`):
+  Título, Frequência, Próxima Data, Status, Descrição; o equipamento **não**
+  muda. "Título e próxima data são obrigatórios."; a mesma mensagem de data;
+  audita `update maintenance_plans`; "Plano atualizado!". O PHP responde
+  sucesso com id inexistente (PDM104; no app 404, XM106).
+- **MA213** "Gerar OS" (`:69-127`, `maintenance.edit`), com a **reivindicação
+  atômica**: lê o plano da unidade (não achou → volta à lista em silêncio; no
+  app 404 "Plano não encontrado."); `next_date` inválida → "Este plano está
+  sem uma próxima data válida. Edite o plano, informe a data e execute de
+  novo." (D9); a próxima data é `calcNextDate(next_date do plano,
+frequência)` (**a partir da data do plano**, DM102); acima de 31/12/2100 →
+  "A próxima manutenção cairia em dd/mm/aaaa, depois de 31/12/2100, o limite
+  das datas do sistema. Edite o plano antes de executar."; numa transação,
+  `UPDATE … SET last_executed = NOW(), next_date = ? WHERE id = ? AND
+hospital_id = ? AND next_date = <a lida>` — 0 linhas → desfaz e "Este
+  plano acabou de ser executado ou alterado por outra pessoa. Confira as OS
+  e a próxima data antes de executar de novo."; senão cria a OS (MA214) e
+  confirma; audita `execute maintenance_plans`; "OS <número> criada! Próxima
+  manutenção: <AAAA-MM-DD>" (a data **crua**, como o PHP). Plano inativo
+  também executa (paridade). No app, o pedido leva a data que a tela mostrou
+  (XM103).
+- **MA214** OS do botão (`:112-117`): `type = 'preventive'`,
+  `priority = 'medium'`, `status = 'open'`, título "Manutenção: " + título
+  do plano, descrição = a do plano, `created_by` = a pessoa, número de
+  `generateOsNumber` (MA28 da parte a), **sem** `scheduled_date`, sem
+  histórico da OS e sem notificação (paridade).
+- **MA215** Excluir plano (`:129-136`, `maintenance.delete`): `DELETE` na
+  unidade, audita `delete maintenance_plans`, "Plano removido." (sempre; no
+  app 404 com id inexistente, XM106).
+- **MA216** Histórico do plano (`:240-275`): as 20 OS preventivas mais
+  recentes **do equipamento** do plano (não do plano: o PHP não liga a OS ao
+  plano), colunas OS, Título, Status (rótulo de `ROTULOS_STATUS_OS`), Criada
+  e Concluída (`d/m/Y`); vazio → "Nenhuma OS preventiva registrada para este
+  equipamento.". O PHP monta um modal por plano na carga (N consultas); o
+  app busca ao abrir (`GET /preventivas/:id/historico`).
+- **MA217** `calcNextDate` (`M/config.php:529-552`): `monthly`, `quarterly`,
+  `semiannual`, `annual` e qualquer valor fora do ENUM (vale como mensal)
+  somam 1, 3, 6 e 12 meses pelo `Core\Datas::somarMeses` (D1: o último dia do
+  mês de destino, como o `DATE_ADD` do MariaDB); `daily`, `weekly`,
+  `biweekly` somam 1, 7 e 14 dias. No app, uma função pura em
+  `packages/shared` sobre o `somarMeses` do núcleo, provada pelo golden
+  (1 040 casos, com as 86 saídas do D1 de `excecoes.json`); os casos de D3
+  (data vazia, "now", "today", relativos), D4 (fora de `AAAA-MM-DD`, com
+  hora ou fuso) e D5 (dia inexistente, `0000-00-00`) **são recusados** no
+  app (erro), como a análise aprovou, e o comparador os separa pela entrada
+  (não há entrada para eles no `excecoes.json`, que é do PHP).
+
+#### V. Rotina `manutencao-rotina`: passos 0 a 4 e a auditoria
+
+A ordem final do comando, numa rodada: **0** (aviso de atraso, DM101), **1**
+(preventivas), **2** (calibrações), **3** (estoque), **4** (limpeza das
+notificações lidas), **5** (códigos, já da parte a), auditoria `cron_run`.
+Cada passo isolado: o erro de um não impede os seguintes
+(`M/cron/run.php:186-190`, `:263-265`, `:290-292`, `:315-317`), e a linha de
+erro do journal leva só o nome do passo (nunca a mensagem com valores; §3.5
+do núcleo).
+
+- **MA218** Passo 1, preventivas automáticas (`M/cron/run.php:122-190`): os
+  planos `active` com `next_date` não nula e `<= CURDATE()`, de **todas as
+  unidades**, com o nome do equipamento (`LEFT JOIN`); para cada um, a
+  próxima data é `calcNextDate(hoje, frequência)` (**a partir de hoje**,
+  DM102); reivindica com `UPDATE … SET next_date = <próxima>,
+last_executed = NOW() WHERE id = ? AND next_date = <a lida> AND
+status = 'active'` e pula se 0 linhas (outra rodada levou); cria a OS
+  (`hospital_id` do plano, equipamento, número novo, `preventive`, `medium`,
+  `open`, título "[Preventiva] " + título, descrição
+  `trim(descrição + "\nGerado automaticamente pelo plano de manutenção #<id>")`,
+  `scheduled_date` = a `next_date` **antiga**, `created_at = NOW()`; sem
+  `created_by`, sem histórico da OS); notifica (MA223) tipo
+  `maintenance_due`, título "Preventiva gerada: " + título do plano,
+  mensagem `OS <número> criada automaticamente para o equipamento
+"<nome ou —>".`, link
+  `index.php?m=manutencao&page=service-orders&action=edit&id=<os>`, para
+  `service_orders.edit`. Conta `osCriadas`. A OS que falha depois da
+  reivindicação deixa o plano avançado (o PHP aceita: "uma OS a menos com
+  rastro"); no app reivindicação e OS vão na mesma transação (XM121).
+- **MA219** Passo 2, calibrações (`:192-265`): a calibração de **maior**
+  `next_date` de cada equipamento (de todas as unidades, equipamento em
+  qualquer status), com `next_date <= hoje + 30 dias`; `dias` =
+  diferença em dias corridos de hoje até `next_date` (`%r%a`; no app
+  `diasAte` do núcleo em São Paulo). `dias < 0` → tipo
+  `calibration_overdue`, título "Calibração VENCIDA: <nome>", mensagem `O
+equipamento "<nome>" está com calibração vencida há <|dias|> dia(s).`, link
+  `…page=calibration&status=overdue`; `dias <= 15` → `calibration_urgent`,
+  "Calibração urgente: <nome>", "Vence em <dias> dia(s). Programe a
+  calibração imediatamente.", link `…&status=due_soon`; senão
+  `calibration_due_soon`, "Calibração a vencer: <nome>", "Vence em <dias>
+  dia(s).", `…&status=due_soon`; para `calibration.edit`. Quando o título
+  passa de 190 caracteres (antes do corte), o link ganha
+  `&equipment_id=<id>` (`:211-221`, U6 rodada 2), para que dois equipamentos
+  com nomes iguais até o corte não se deduplicarem. Conta os equipamentos
+  com ao menos uma notificação nova (`calibracoes`). Duas linhas do mesmo
+  equipamento na mesma maior data dão duas chamadas; a deduplicação cobre a
+  segunda (paridade).
+- **MA220** Passo 3, estoque (`:267-292`): peças `active` com
+  `quantity <= min_quantity`, de todas as unidades → tipo `stock_low`,
+  título "Estoque baixo: <nome>", mensagem "Quantidade atual: <q> / mínimo:
+  <m>.", link `index.php?m=manutencao&page=stock&action=edit&id=<peça>`,
+  para `stock.edit`. Conta as peças com notificação nova (`estoque`).
+- **MA221** Passo 4, notificações lidas antigas (`:294-317`): com a limpeza
+  ligada (`cleanup.enabled`, `Nucleo.limpezaLigada`) e o prazo de
+  `notifications` maior que zero (`Nucleo.prazoDoAlvo('notifications', …)`,
+  o `Cleanup::dias`), `DELETE FROM notifications WHERE module = 'manutencao'
+AND read_at IS NOT NULL AND created_at < NOW() - INTERVAL <dias> DAY`;
+  senão não apaga nada. Conta `notificacoesApagadas` (ou registra
+  `limpezaDesligada`). No app, em lotes como a limpeza do núcleo (teto por
+  rodada), porque o PHP apaga tudo num comando.
+- **MA222** Envio de cada aviso (`:62-120`, `man_cron_push_notification`):
+  (1) o título, a mensagem, o link e o tipo passam primeiro pelo corte da U6
+  (`Notifications::caber`: título com 189 caracteres + "…", link longo vira
+  nulo; no app `caberNoAviso`, já portado); (2) gestores =
+  `manModuleManagers(chave)` (`M/config.php:452-470`: `Perms::usersWith`,
+  ativos, por nome; no app `gestoresDoAviso`); (3) para cada gestor, pula se
+  já existe notificação do **mesmo usuário, módulo, tipo, link (`<=>`, nulo
+  igual a nulo), título e dia** (`DATE(created_at) = CURDATE()`); senão
+  grava e, se o gestor tem e-mail, envia **um e-mail para essa
+  notificação** (assunto `[Manutenção] <título>`, corpo da MA19); (4) a
+  função diz se criou alguma. No app: a deduplicação fica na rotina
+  (consulta pelo índice do usuário, no dia de São Paulo) e a gravação mais o
+  e-mail pelo `notificarComEmail` (MA105: fila do núcleo, `ref_type` = o
+  tipo, `ref_id` = o id da notificação; respeita `mail.enabled` — desligado,
+  nada entra na fila, PDM22). A contagem esperada de e-mails está na DM106.
+- **MA223** Auditoria e registro (`:340-344`): `audit_log` ação `cron_run`,
+  entidade `system`, sem id, detalhes
+  `os=<n> calib=<n> stock=<n> codes=<n>` (usuário nulo, módulo
+  `manutencao`), uma por rodada, mesmo com passos em erro. O app grava igual
+  (o detalhe só tem números) e o registro da tarefa passa a ter as
+  contagens `{ atrasos, os, calibracoes, estoque, notificacoesApagadas,
+codigos, restam }` (nomes fixos, só números; `Nucleo.ContagensTarefa`).
+  `--simular` conta sem gravar nada (nem a auditoria), como a parte (a).
+- **MA224** Agenda, trava e executor: os mesmos do MA104 (de hora em hora
+  aos :05; `GET_LOCK('unificar:tarefa:manutencao-rotina')`; só com
+  `cron.executor = node`). Duas rodadas em sequência no mesmo dia não
+  duplicam OS (a reivindicação) nem notificações (a deduplicação) nem
+  e-mails (só a notificação nova gera e-mail).
+- **MA225** Passo 0, aviso de manutenção atrasada (DM101): o GET de
+  `notifications.php` gravava, **para quem abria a tela** e só da unidade
+  dela, um aviso por plano ativo com `next_date < hoje`
+  (`M/pages/notifications.php:61-84`: tipo `warning`, título "Manutenção
+  Atrasada", mensagem `Manutenção "<título>" do equipamento "<nome>" está
+atrasada.` — sem equipamento, `""` —, link absoluto `url('maintenance')`,
+  repetição conferida por usuário, título, **mensagem** e dia, sem e-mail).
+  No app esse aviso passa para a rotina: para quem tem `maintenance.edit`
+  (todas as unidades, como os outros passos), o mesmo tipo, título e
+  mensagem, link `index.php?m=manutencao&page=maintenance&id=<plano>` (o id
+  no link mantém um aviso por plano na deduplicação de MA222, como a
+  mensagem fazia no PHP) e e-mail pela mesma regra. Roda **antes** do passo
+  1, porque o passo 1 avança todo plano ativo com `next_date <= hoje`:
+  depois dele não sobra plano atrasado. Na operação normal (rotina de hora
+  em hora) o passo 0 não acha nada — o plano que vence hoje é levado pelo
+  passo 1 na primeira rodada do dia —; ele avisa o atraso acumulado quando a
+  rotina ficou parada (no PHP, o aviso também só aparecia com o cron
+  parado). Conta `atrasos`. O destaque da tela de notificações (MA87)
+  continua, sem gravar.
+
+#### W. Calibração (`calibration.php`)
+
+- **MA226** Lista "Calibração de Equipamentos" (`M/pages/calibration.php:126-160`,
+  `:259-360`), exige `calibration.view`: **todas** as calibrações da
+  unidade (não só a última de cada equipamento), por `next_date ASC`
+  (desempate pelo id no app); filtros `status` = `all` (padrão), `overdue`
+  (`next_date < hoje`), `due_soon` (`entre hoje e hoje + 30`), `ok`
+  (`> hoje + 30`) e `equipment_id` (inteiro > 0; o select lista todos os
+  equipamentos da unidade, "nome (código)", `:162`); colunas Equipamento
+  (nome e código), Calibrado em, Próxima (`d/m/Y`), Situação, Resultado
+  (rótulo de `ResultadoCalibracao`: "Conforme", "Não conforme", "Com
+  ressalvas"), Órgão (ou "-"), Certificado ("Ver" quando há) e Ações
+  (Histórico; Executar com `calibration.create`; Editar com
+  `calibration.edit`; Excluir com `calibration.delete`, "Excluir este
+  registro?"). Vazio → "Nenhuma calibração cadastrada.". Valor de `status`
+  fora dos quatro vale como `all` (paridade).
+- **MA227** Situação (`calibStatus`, `:189-200`): dias até `next_date` < 0
+  "Vencida", ≤ 15 "Urgente", ≤ 30 "A vencer", senão "Em dia"; data ilegível
+  → "Indefinido" (no app não ocorre: a coluna é `DATE NOT NULL`; a data zero
+  conta como vencida? Não: `0000-00-00` é lida como ausente, XM29, e vira
+  "Indefinido").
+- **MA228** Cartões (`:166-182`): da **maior** `next_date` por equipamento
+  da unidade, "Vencidas" (`< hoje`), "Vencem em 30 dias" (entre hoje e
+  hoje + 30) e "Equipamentos com histórico" (quantos equipamentos têm
+  calibração).
+- **MA229** Registrar calibração (`:22-82`, modal "Nova Calibração"
+  `:448-520`, `calibration.create`): Equipamento, Data da calibração (padrão
+  hoje), Próxima calibração, Órgão responsável, Responsável, Resultado
+  (padrão "conforme"; valor fora do ENUM vira "conforme", paridade), Custo
+  (`(float) str_replace(',', '.', …)`: aceita vírgula), Observações,
+  Certificado. Ordem das checagens: "Equipamento, data da calibração e
+  próxima data são obrigatórios." → "Data da calibração ou próxima
+  calibração inválida. Confira o dia e o ano (4 dígitos, de 1900 a 2100)." →
+  equipamento da unidade, senão "Equipamento inválido." → certificado
+  (MA230). Grava com `created_by`; audita `create equipment_calibrations`;
+  "Calibração registrada!"; erro do banco → "Erro ao salvar calibração.".
+  Tetos das colunas no app: órgão e responsável 200, custo até
+  9 999 999 999,99 (`DECIMAL(12,2)`), observações 65 535 bytes.
+- **MA230** Certificado (`:58-66`, `M/config.php:309-379`): opcional; até
+  5 MB; MIME real `application/pdf`, `image/jpeg`, `image/png`, `image/gif`
+  ou `image/webp` e extensão declarada coerente; nome
+  `AAAAMMDD_HHMMSS_<12 hex>.<ext>` na subpasta `calibrations` (o token
+  gravado é `calibrations/<nome>`); falha → "Falha no upload do certificado
+  (aceitos: PDF, JPG, PNG; máx 5MB)." e nada é gravado. Na edição, sem
+  arquivo novo, o certificado atual fica (`:84-105`). No PHP o link "Ver" é
+  público (`uploadUrl`); no app, só com login e `calibration.view`, na raiz
+  privada (DM105).
+- **MA231** Editar (`:84-112`, modal "Editar calibração — <nome>"
+  `:522-600`, `calibration.edit`, "Substituir certificado (opcional)",
+  "Atual: ver certificado") e excluir (`:117-124`, `calibration.delete`,
+  "Registro de calibração removido."): na unidade; auditam `update` e
+  `delete equipment_calibrations`; "Calibração atualizada!". Sucesso com id
+  inexistente no PHP (PDM104; no app 404, XM106). O arquivo do certificado
+  trocado ou da calibração excluída **fica** no disco (paridade: é prova da
+  RDC; PDM108 registra o órfão).
+- **MA232** "Executar calibração" (`:211-256`, `action=execute&equipment_id`,
+  `calibration.create`): equipamento da unidade (senão "Equipamento
+  inválido." e volta à lista); título "Executar calibração: <nome>";
+  formulário da MA229 com o equipamento fixo e a data de hoje;
+  "Registrar calibração".
+- **MA233** Histórico do equipamento (`:415-445`): as 20 calibrações por
+  `calibration_date DESC` (desempate pelo id no app), colunas Data, Próxima,
+  Resultado, Órgão ("—"), Responsável ("—"), Custo ("R$ x" com
+  `number_format(…, 2, ',', '.')`). Um modal por **linha** da lista no PHP
+  (N consultas); no app, sob demanda.
+- **MA234** Botões "CSV" e "Imprimir/PDF" (`:261-262`): levam o filtro de
+  `status` (não o de equipamento) para o MA263; no PHP aparecem a todos; no
+  app só com `export.view` e `calibration.view` (XM114).
+
+#### X. Calendário (`calendar.php`)
+
+- **MA235** Mês (`M/pages/calendar.php:14-60`), exige `calendar.view`:
+  `month=AAAA-MM`; fora do padrão, mês fora de 1–12 ou ano fora de
+  2000–2100 → o mês atual (São Paulo no app); título "Calendário — <Mês
+  Ano>" com os nomes em português; botões mês anterior, próximo e "Hoje";
+  grade começando na segunda-feira, o dia de hoje marcado, legenda
+  (Manutenção azul, Calibração laranja).
+- **MA236** Eventos (`:62-100`, `:140-200`): planos `active` da unidade com
+  `next_date` no mês (título + " - " + equipamento, quando há) e **todas**
+  as calibrações da unidade com `next_date` no mês ("Calibração: <nome>");
+  na célula, até 3 eventos cortados com `mb_strimwidth(…, 0, 25, '...')` e
+  "+N mais"; abaixo, "Eventos de <Mês Ano> (N)" com Data, Tipo
+  ("Manutenção"/"Calibração") e Descrição, por data (no mesmo dia, os
+  planos antes das calibrações; desempate pelo id no app). Vazio → a lista
+  sem linhas. O corte com `mb_strimwidth` conta largura (caractere largo
+  conta 2) — no app, a mesma regra numa função de `packages/shared`
+  (`cortarComoMbStrimwidth`), provada contra o PHP.
+
+#### Y. Estoque (`stock.php`)
+
+- **MA237** Lista "Estoque de Peças" (`M/pages/stock.php:300-400`), exige
+  `stock.view`: busca `filter` (`LIKE` em nome ou código; `%`/`_` escapados
+  no app, XM13), `filter_stock` = `low` (`quantity <= min_quantity`, ativas
+  e inativas) ou `ok`; por nome; paginada de 20 (`pg`, MA20); colunas Código
+  ("—"), Nome, Qtd. (em vermelho quando ≤ mínimo), Mín., Unidade, Custo
+  Unit. ("R$ x"), Status, Ações (Editar sempre; Excluir com `stock.delete`,
+  "Tem certeza que deseja excluir esta peça?"). Vazio → "Nenhuma peça
+  cadastrada.". "Nova Peça" com `stock.create`.
+- **MA238** Nova peça (`:17-51`, modal `:420-480`, `stock.create`): Nome
+  (obrigatório: "Nome da peça é obrigatório."), Código (vazio → nulo),
+  Unidade (padrão "un"; o campo vazio grava texto vazio, paridade), Quantidade
+  Inicial (`max(0, int)`), Qtd. Mínima (`max(0, int)`, padrão 5), Custo
+  Unitário (`max(0, float)`), Fornecedor, Localização, Descrição; com
+  quantidade > 0 grava também a movimentação `entry` "Estoque inicial" com
+  `created_by`; audita `create parts`; "Peça adicionada ao estoque!". No PHP
+  as duas gravações não estão numa transação (PDM105; no app, XM107).
+- **MA239** Tela de edição "Editar Peça: <nome>" (`:163-290`): peça da
+  unidade (senão "Peça não encontrada." e volta); campos Nome, Código,
+  Unidade, Qtd. Mínima, Custo Unitário (R$), Status, Fornecedor,
+  Localização, Descrição, "Salvar Alterações" (`stock.edit`, `:55-81`:
+  "Nome é obrigatório.", audita `update parts`, "Peça atualizada!"); a
+  quantidade não se edita aqui (só por movimentação). O PHP abre a tela com
+  o formulário a quem só tem `stock.view` (o envio dá 403); no app, os
+  mesmos dados só para leitura (XM115).
+- **MA240** Movimentação (`:85-118`, cartão "Lançar Movimentação (Qtd.
+  atual: N)", `stock.create`): Tipo "Entrada", "Saída" ou "Ajuste (definir
+  qtd.)" (fora disso: "Tipo de movimentação inválido."), Quantidade
+  (`max(1, int)`), Motivo (opcional, "Motivo..."); numa transação grava a
+  movimentação (com `created_by`) e muda o saldo: entrada soma, saída
+  `GREATEST(0, quantidade - q)` (não fica negativo, mas a movimentação grava
+  a quantidade pedida, PDM107), ajuste define o saldo (mínimo 1: ajustar
+  para zero é impossível, PDM106); audita `stock_movement parts <id>` com
+  detalhes `<tipo>: <q>`; "Movimentação registrada!". O PHP não confere a
+  peça na unidade (PDM102; no app XM105). Motivo até 255 caracteres.
+- **MA241** Histórico de movimentações (`:170-290`): as 20 mais recentes por
+  `created_at DESC` com Data (`d/m/Y H:i`), Tipo (rótulo), Quantidade,
+  Motivo e Usuário (`users.name`); vazio → "Nenhuma movimentação.".
+- **MA242** Excluir peça (`:122-150`, `stock.delete`): usada em alguma OS
+  (`man_os_parts`) → "Esta peça já foi usada em ordens de serviço e não pode
+  ser excluída. Para tirá-la de uso, edite a peça e mude a situação para
+  Inativo."; senão, numa transação, apaga as movimentações e a peça; audita
+  `delete parts`; "Peça removida do estoque.".
+
+#### Z. Técnicos (`technicians.php`)
+
+- **MA243** Lista "Equipe Técnica" (`M/pages/technicians.php:65-130`), exige
+  `technicians.view`: por nome; "N técnico(s) cadastrado(s)"; colunas Nome,
+  Especialidade, Telefone, Email, CREA ("—"), Status ("Disponível",
+  "Ocupado", "Folga", "Inativo"); ações Editar (`technicians.edit`) e
+  Excluir (`technicians.delete`, "Excluir o técnico '<nome>'?"); vazio →
+  "Nenhum técnico cadastrado.".
+- **MA244** Novo técnico (`:15-31`, modal `:136-180`, `technicians.create`;
+  "Ex: Eletromecânica" na especialidade) e edição (`:33-50`, modal "Editar:
+  <nome>" com Status, `technicians.edit`): "Nome é obrigatório.";
+  especialidade, telefone, e-mail e CREA vazios → nulo; o novo nasce
+  `available`; auditam `create`/`update technicians`; "Técnico
+  adicionado!"/"Técnico atualizado!". Excluir (`:52-58`): "Técnico
+  removido.". O PHP aceita qualquer status (PDM101; no app XM104) e não
+  confere o formato do e-mail nem do telefone (paridade: o app só põe os
+  tetos das colunas, 200/150/20/150/50). `user_id` não é usado pelas telas.
+- **MA245** Dado pessoal: nome, telefone, e-mail e CREA são dados de pessoa
+  (o anonimizador os troca). Nunca vão para log, journal, auditoria (só o
+  id, como o PHP) nem para a busca global além do que a parte (a) já mostra
+  (MA90). As OS continuam atribuídas a `users`, não a técnicos (DM103).
+
+#### AA. Limpeza (`cleaning.php`)
+
+- **MA246** "Checklists de Limpeza" (`M/pages/cleaning.php:171-334`,
+  `action=plans`, `cleaning.view`): por título; colunas Título, Setor
+  ("Qualquer"), Tipo ("Concorrente", "Terminal", "Preparatória"),
+  Frequência ("Diária", "Semanal", "Quinzenal", "Mensal", "Sob demanda"),
+  Itens (contagem), Status (o valor cru, paridade); ações Executar
+  (`cleaning.create`), Editar (`cleaning.edit`), Excluir (`cleaning.delete`,
+  "Excluir este checklist?"); vazio → "Nenhum checklist cadastrado.".
+- **MA247** Novo checklist (modal "Novo checklist", placeholders "Ex: Limpeza
+  concorrente — UTI" e "Um item por linha"; `:29-70`, `cleaning.create`) e
+  edição (`cleaning.edit`): Título, Setor (ativos da unidade; "Qualquer" = 0
+  → nulo), Tipo, Frequência, Itens (uma linha cada, aparadas, vazias fora),
+  Instruções; sem título ou sem item → "Título e ao menos um item de
+  checklist são obrigatórios."; os itens vão para `checklist_items` como
+  JSON (`json_encode` com `JSON_UNESCAPED_UNICODE`: acentos crus, barras
+  escapadas `\/`; o app grava o mesmo texto, para o PHP e o app lerem
+  igual); auditam `create`/`update cleaning_schedules`; "Checklist criado!"
+  / "Checklist atualizado.". O status não muda pela tela. Tipo e frequência
+  aceitos como vieram (PDM101; no app XM104).
+- **MA248** Excluir checklist (`:73-80`): "Checklist removido."; as execuções
+  ficam com `schedule_id` nulo (chave `SET NULL`) e passam a mostrar "—" no
+  checklist.
+- **MA249** "Registrar execução de limpeza" (`:336-490`, `action=record`,
+  `cleaning.create`): sem checklist escolhido, "Selecione um checklist:"
+  com os ativos da unidade (vazio → "Nenhum checklist cadastrado. Criar um
+  agora."); com ele, o formulário: Setor ("— (usar setor do checklist)" +
+  ativos), "Responsável pela execução" (padrão o nome da sessão), uma caixa
+  por item, "Foto (opcional)" (`.jpg,.jpeg,.png,.webp`), a assinatura num
+  quadro de 500×140 (vazia não vai), Observação, "Registrar execução".
+- **MA250** Gravação da execução (`:84-152`): assinatura só se começar com
+  `data:image/png;base64,` e tiver até 150 000 caracteres (senão nula, em
+  silêncio); com o checklist da unidade, o tipo é o do checklist e o setor
+  vazio herda o do checklist; sem responsável → "Informe o nome do
+  responsável pela execução."; conformidade = `round(marcados * 100 /
+itens do checklist)` (nula sem itens); foto opcional na subpasta
+  `cleaning` (falha some em silêncio); `checked_items` =
+  `json_encode(array_values(array_map('intval', checked)))` — um 0/1 **por
+  posição** do item, na ordem do formulário; grava `executed_by_user` = a
+  pessoa; audita `create cleaning_executions` com detalhes
+  `compliance=<n>` ou `compliance=n/a`; "Execução de limpeza registrada.".
+  O PHP grava o `schedule_id` mesmo de outra unidade ou inexistente (erro
+  de chave estrangeira na tela) e o setor sem conferir (PDM102, PDM110);
+  conformidade passa de 100 com um envio forjado (PDM109); no app XM105,
+  XM109. O app guarda também a cópia dos itens (DM107).
+- **MA251** Lista "Execuções de limpeza" (`:492-630`, `cleaning.view`):
+  filtros Setor, Tipo (só os três; outro valor não filtra), De (padrão
+  hoje − 30) e Até (padrão hoje), datas inválidas valem como em branco
+  (D10/D11); por `executed_at DESC`, **até 200** (PDM111; no app XM116);
+  cartões dos últimos 30 dias (`NOW() - 30 dias`): "Execuções (30d)",
+  "Conformidade média" (`round(média)%` ou "—") e "100% conformes"; colunas
+  Data/Hora (`d/m/Y H:i`), Setor ("—"), Tipo, Checklist ("—"), Responsável,
+  Conformidade (selo ≥ 90 verde, ≥ 70 amarelo, senão vermelho; "—" sem
+  valor), Anexos (foto; assinatura num modal "Assinatura — <responsável>" /
+  "Registrada em …"); vazio → "Nenhuma execução no período.". Botões "CSV" e
+  "Imprimir" (MA264; no app só com `export.view`, XM114), "Checklists" e
+  "Registrar" (`cleaning.create`). O PHP lê `ce.*` (com a assinatura, até
+  150 KB por linha) para as 200 linhas; o app não lê a assinatura na lista
+  (XM118).
+- **MA252** Setor inativo (U7, `:289-314`): o formulário de edição do
+  checklist mostra o setor atual inativo marcado, com "(inativo)", e salvar
+  sem mexer o mantém. O app reproduz (XM10 da parte a).
+
+#### AB. Inspeções (`inspections.php`)
+
+- **MA253** "Rotas de Inspeção" (`M/pages/inspections.php:151-288`,
+  `action=routes`, `inspections.view`): por título; colunas Título,
+  Descrição (`mb_strimwidth(…, 0, 60, '...')` ou "—"), Locais (contagem),
+  Status (cru); ações Executar (`inspections.create`), Editar
+  (`inspections.edit`), Excluir (`inspections.delete`, "Excluir esta
+  rota?"); vazio → "Nenhuma rota cadastrada.".
+- **MA254** Nova rota (modal "Nova rota de inspeção", "Ex: Ronda noturna -
+  Bloco A", "Locais (um por linha)"; `:21-64`, `inspections.create`) e edição
+  (com Status "Ativa"/"Inativa", `inspections.edit`): Título, Descrição,
+  Locais (uma linha cada, JSON como o MA247); sem título ou sem local →
+  "Título e ao menos um local são obrigatórios."; auditam
+  `create`/`update inspection_routes`; "Rota de inspeção criada!" / "Rota
+  atualizada."; erro → "Erro ao salvar rota. Verifique os dados e tente
+  novamente.". Excluir (`:68-79`): "Rota removida." / "Erro ao remover
+  rota."; **as execuções da rota saem junto** (chave `CASCADE`; DM108).
+- **MA255** "Executar Inspeção" (`:290-412`, `action=execute`,
+  `inspections.create`): sem rota, "Selecione uma rota de inspeção:" com as
+  ativas (vazio → "Nenhuma rota ativa. Criar uma agora."); com ela, Executor
+  (padrão o nome da sessão), "Pontos de inspeção" com OK (marcado),
+  Falha e N/A por local e "Observação (opcional)", "Foto (opcional)",
+  "Observação geral", "Registrar inspeção".
+- **MA256** Gravação (`:83-141`): sem rota ou executor → "Rota e nome do
+  executor são obrigatórios."; rota fora da unidade → "Rota não encontrada."
+  (erro na consulta: "Erro ao validar rota."); cada ponto vira
+  `{location, status, observation}` com status `pass`/`fail`/`na` (outro →
+  `na`); o **local vem do campo oculto do formulário** (PDM112; no app, da
+  rota, XM110); foto opcional na subpasta `inspections`; grava
+  `executed_by` = a pessoa e `executed_by_name`; audita `create
+inspection_executions`; "Inspeção registrada com sucesso!"; erro → "Erro
+  ao registrar inspeção. Verifique os dados e tente novamente.".
+- **MA257** Lista "Inspeções" (`:414-500`, `inspections.view`): por
+  `created_at DESC`, até 200 (XM116); cartão "Inspeções (30d)"; colunas Data
+  (`d/m/Y H:i`), Rota ("—"), Executor, "% OK" (`round(ok * 100 / pontos)%
+(ok/pontos)`, N/A conta nos pontos; selo ≥ 90/≥ 70), Obs
+  (`mb_strimwidth(…, 0, 40, '...')`), Anexos (foto); vazio → "Nenhuma
+  inspeção registrada.". Botões "Rotas" e "Nova inspeção"
+  (`inspections.create`). Os resultados por ponto não aparecem em tela
+  nenhuma do PHP (PDM113; DM109).
+
+#### AC. Indicadores (`indicators.php`)
+
+- **MA258** "Indicadores e KPIs" (`M/pages/indicators.php:93-140`),
+  `indicators.view`, com o botão "Dashboard": cartões MTTR, MTBF,
+  Disponibilidade, Total OS, "Manut. Atrasadas" (planos ativos com
+  `next_date < hoje`) e "Estoque Baixo" (peças ativas no mínimo ou abaixo).
+  **MTTR**: a definição do painel (MA203, DM104) com o mesmo formato
+  ("12,5h"); o PHP usa aqui `AVG(TIMESTAMPDIFF(HOUR, started_at,
+completed_at))` de todas as OS concluídas, `round(…, 1)` (XM102).
+  **MTBF** (`:30-48`): por equipamento, as OS corretivas por `created_at`,
+  a média dos intervalos positivos em dias, `round(…, 1)` + "d" (ou "—");
+  no app as datas são lidas como São Paulo (`isoSaoPaulo`), em páginas por
+  chave, com o mesmo resultado na hora repetida do horário de verão antigo
+  (a lição dos totais do histórico, §7.1). **Disponibilidade**:
+  `round(mtbf * 24 * 100 / (mtbf * 24 + mttr), 1)`, ou 100 sem MTBF ou sem
+  MTTR (`:50-52`), com o MTTR adotado.
+- **MA259** Tabelas (`:141-250`): "OS por Status" (ordem fixa dos 5, contagem,
+  `round(…, 1)%` e barra colorida), "OS por Tipo" e "Equipamentos por
+  Criticidade" (na ordem do `GROUP BY`; o app ordena pelo ENUM, que é a
+  ordem que o MariaDB devolve), "OS por Mês (Últimos 6 Meses)" (só os meses
+  com OS, rótulo `AAAA-MM` cru, barra pela razão ao maior, `round`); vazio
+  → "Sem dados.". A faixa dos 6 meses é a do painel (MA206).
+
+#### AD. Mapa de calor (`heatmap.php`)
+
+- **MA260** "Mapa de Calor por Setor" (`M/pages/heatmap.php:16-240`),
+  `heatmap.view`: `period` 30, 90 ou 365 (outro → 30), botões "30d", "90d",
+  "365d"; desde `hoje − N dias 00:00`; por setor **ativo** da unidade, as OS
+  dos equipamentos do setor (OS sem equipamento não contam; o setor é o
+  **atual** do equipamento) e "QR" = quantos **locais** QR o setor tem (não
+  chamados; PDM114); total = OS + QR; por OS decrescente (desempate pelo
+  nome no app); cartões "OS no período", "Locais QR", "Setores ativos";
+  gráfico de barras horizontais ("Ordens de Serviço", "Locais QR") no
+  cartão "Chamados por Setor — Últimos 30 dias/Últimos 90 dias/Último ano";
+  tabela Setor, OS, QR, Total, "Volume relativo" (`round(total * 100 /
+maior)`, cor ≥ 75 e ≥ 40); vazio → "Nenhum setor cadastrado.".
+
+#### AE. Relatório ANVISA (`anvisa_report.php`)
+
+- **MA261** "Relatório ANVISA" (`M/pages/anvisa_report.php:18-260`),
+  `anvisa.view`, três seções com contagem no título e nos cartões
+  ("Calibrações Vencidas", "Manutenções Atrasadas", "Sem Plano
+  Preventivo"): (1) para cada equipamento da unidade (qualquer status), a
+  calibração de **maior `calibration_date`** (desempate pelo id no app), se
+  a `next_date` dela já passou: Identificação (código formatado),
+  Equipamento (link para o histórico), N/S, Setor, Última Calibração,
+  Vencimento, Dias Atraso (`(int)((agora − next_date 00:00) / 86400)` + "d";
+  no app a diferença de dias de calendário em São Paulo, que dá o mesmo
+  número fora da troca de horário), Órgão, Resultado; vazio → "Nenhuma
+  calibração vencida."; (2) planos ativos com `next_date < hoje` (Plano,
+  Equipamento, Setor, Frequência, Data Prevista, Dias Atraso, Última
+  Execução); vazio → "Nenhuma manutenção atrasada."; (3) equipamentos
+  **ativos** sem plano ativo (Identificação, Equipamento, N/S, Setor,
+  Criticidade, "Criar plano"); vazio → "Todos os equipamentos possuem plano
+  preventivo.".
+- **MA262** Botões (`:100-101`): "CSV Calibrações" (todas, sem filtro) e
+  "Imprimir" (calibrações vencidas) — o MA263; no app só com `export.view`
+  e `calibration.view` (XM114). "Criar plano" leva a
+  `maintenance&action=add&equipment_id=<id>`, que o PHP ignora (abre a lista
+  sem o modal; PDM115); no app abre "Novo Plano" com o equipamento escolhido
+  (DM111), só para quem tem `maintenance.create`.
+
+#### AF. Exportações de calibração e limpeza (MA96)
+
+- **MA263** Calibrações (`M/export.php:81-139`): `export.view` (e
+  `calibration.view` no app, XM8); filtro `status`
+  (`overdue`/`due_soon`/`ok`, mesmas faixas da MA226; sem filtro de
+  equipamento); todas as linhas da unidade por `next_date ASC`; colunas
+  Equipamento, Identificação (código formatado), Cód. patrimonial (o
+  `code`), Data, Próxima (`d/m/Y`), Resultado (rótulo), Órgão, Responsável,
+  Custo ("R$ x"), Observações; auditoria `export equipment_calibrations`
+  sem id, `count=<n> format=<csv|print>`; arquivo
+  `calibracoes_AAAAMMDD_HHMMSS.csv`; título da impressão "Histórico de
+  Calibrações". Formato e neutralização de fórmula da MA93–MA94 e XM7; teto
+  de 20 000 linhas como o das OS.
+- **MA264** Limpeza (`M/export.php:187-227`): `export.view` (e
+  `cleaning.view`); todas as execuções da unidade por `executed_at DESC`
+  (sem os filtros da tela, paridade); colunas Data/Hora (`d/m/Y H:i`),
+  Setor, Tipo (rótulo), Checklist, Responsável, Conformidade ("N%" ou
+  vazio), Observação; auditoria `export cleaning_executions`; arquivo
+  `limpeza_AAAAMMDD_HHMMSS.csv`; título "Execuções de Limpeza". Mesmo teto.
+
+#### AG. Menu, entrada, tradutor e destinos
+
+- **MA265** Menu (MA6, `M/module.php:180-239`): entram, nas posições do PHP
+  e com o `.view` de cada um, Dashboard e Calendário (Principal); Estoque,
+  Manutenção, Calibração, Limpeza, Inspeções e Técnicos (Gestão);
+  Indicadores, Mapa de Calor e ANVISA (Relatórios). Com a parte (b) o menu
+  do app fica igual ao closure do PHP, e o filtro do diferencial do menu
+  (`manutencao-tradutor`) deixa de tirar chaves.
+- **MA266** Entrada `/manutencao` (MA7): vai ao Painel para quem tem
+  `dashboard.view`; sem ele, ao primeiro item do menu que a pessoa alcança
+  (a regra da parte a). O PHP manda ao Painel sempre e mostra 403 a quem não
+  tem `dashboard.view` (paridade da porta; a entrada melhor é a da parte a).
+- **MA267** Tradutor (`enderecosAntigos.ts`): os destinos da parte (b)
+  substituem o `exato: false` de MA101 (tabela em §18.3.4). `page` e
+  `action` lidos como o PHP; ids por `inteiroPositivoPhp`; `month` só no
+  padrão `AAAA-MM`; `period` só 30/90/365; `status` só os quatro valores;
+  nenhum destino sai do domínio (NC64).
+- **MA268** Destinos dos destaques e das notificações: os destaques de MA87
+  (`destaquesDoModulo`) ganham destino (plano atrasado → Preventivas;
+  estoque baixo → a peça), e os links gravados pela rotina (MA218–MA225)
+  abrem pela tradução de MA267 (nunca o link cru, XM15).
+
+#### AH. Auditoria — exatamente como o PHP grava (parte b)
+
+Mesmas regras de §2.Q (`audit_log`, módulo `manutencao`, `details` texto,
+`entity_id` texto).
+
+| Ação             | Entidade                 | Id  | Detalhes                             | Origem                        |
+| ---------------- | ------------------------ | --- | ------------------------------------ | ----------------------------- |
+| `create`         | `maintenance_plans`      | id  | —                                    | `M/pages/maintenance.php:35`  |
+| `update`         | `maintenance_plans`      | id  | —                                    | `M/pages/maintenance.php:62`  |
+| `execute`        | `maintenance_plans`      | id  | —                                    | `M/pages/maintenance.php:119` |
+| `delete`         | `maintenance_plans`      | id  | —                                    | `M/pages/maintenance.php:133` |
+| `create`         | `equipment_calibrations` | id  | —                                    | `M/pages/calibration.php:80`  |
+| `update`         | `equipment_calibrations` | id  | —                                    | `M/pages/calibration.php:107` |
+| `delete`         | `equipment_calibrations` | id  | —                                    | `M/pages/calibration.php:122` |
+| `create`         | `parts`                  | id  | —                                    | `M/pages/stock.php:46`        |
+| `update`         | `parts`                  | id  | —                                    | `M/pages/stock.php:76`        |
+| `stock_movement` | `parts`                  | id  | `<entry\|exit\|adjustment>: <q>`     | `M/pages/stock.php:112`       |
+| `delete`         | `parts`                  | id  | —                                    | `M/pages/stock.php:142`       |
+| `create`         | `technicians`            | id  | —                                    | `M/pages/technicians.php:28`  |
+| `update`         | `technicians`            | id  | —                                    | `M/pages/technicians.php:47`  |
+| `delete`         | `technicians`            | id  | —                                    | `M/pages/technicians.php:56`  |
+| `create`         | `cleaning_schedules`     | id  | —                                    | `M/pages/cleaning.php:59`     |
+| `update`         | `cleaning_schedules`     | id  | —                                    | `M/pages/cleaning.php:67`     |
+| `delete`         | `cleaning_schedules`     | id  | —                                    | `M/pages/cleaning.php:78`     |
+| `create`         | `cleaning_executions`    | id  | `compliance=<n>` ou `compliance=n/a` | `M/pages/cleaning.php:149`    |
+| `create`         | `inspection_routes`      | id  | —                                    | `M/pages/inspections.php:51`  |
+| `update`         | `inspection_routes`      | id  | —                                    | `M/pages/inspections.php:59`  |
+| `delete`         | `inspection_routes`      | id  | —                                    | `M/pages/inspections.php:74`  |
+| `create`         | `inspection_executions`  | id  | —                                    | `M/pages/inspections.php:136` |
+| `export`         | `equipment_calibrations` | —   | `count=N format=<csv\|print>`        | `M/export.php:126`            |
+| `export`         | `cleaning_executions`    | —   | `count=N format=<csv\|print>`        | `M/export.php:214`            |
+| `cron_run`       | `system`                 | —   | `os=N calib=N stock=N codes=N`       | `M/cron/run.php:341`          |
+
+- **MA269** O que **não** audita (paridade): as telas de leitura (painel,
+  indicadores, mapa de calor, ANVISA, calendário, listas, históricos), as
+  notificações e e-mails da rotina, a limpeza das notificações. Nenhuma
+  auditoria leva nome, telefone, e-mail, CREA, motivo de movimentação,
+  observação ou texto de checklist: só ids, tipos e números.
+- **MA270** O registro da rotina e o journal levam só as contagens de MA223
+  (nunca título de plano, nome de equipamento, de peça ou de gestor).
+
+#### AI. Arquivos, gestos e sessão (o que o SPA precisa)
+
+- **MA271** Arquivos: certificados (`calibrations/`), fotos de limpeza
+  (`cleaning/`) e de inspeção (`inspections/`) seguem a regra da foto da OS
+  (DM4, DM105): os novos vão para a raiz privada do perfil `manutencao`
+  (`STORAGE_DIR/uploads/manutencao/<subpasta>`), o token gravado continua
+  `<subpasta>/<nome>` (o PHP e o app leem igual), os antigos são lidos da
+  pasta pública até o dia D, e tudo é servido só com login e o `.view` do
+  recurso, com `Content-Disposition` e `nosniff` do serviço de arquivos. A
+  assinatura da limpeza é dado do banco (PNG em base64), mostrada só a quem
+  tem `cleaning.view`, carregada sob demanda.
+- **MA272** Gestos do SPA: cada gravação desliga o botão até a resposta
+  (clique duplo não cria duas execuções, duas OS nem duas movimentações); o
+  envio cancelado (fechar o modal, sair da tela, queda de rede) não deixa
+  gravação pela metade (uma transação por ação; o arquivo recém-enviado é
+  apagado se o banco falhar, XM112); duas abas na mesma tela: a segunda vê
+  o 409 do "Gerar OS" (XM103) e as listas se atualizam ao voltar ao foco;
+  outra pessoa no mesmo navegador: o rascunho do formulário de limpeza e de
+  inspeção não fica guardado no navegador (dados de execução não vão para
+  `localStorage`).
+
+### 18.3 Superfície nova (parte b)
+
+#### 18.3.1 API autenticada — `{BASE_PATH}/api/manutencao/...`
+
+As regras do §3.1 (contexto autenticado, `moduloAtivoExigido`, `config.perm`
+em toda rota, `auditarRecusaDeCsrf` nas que gravam, `ErroApi`). Arquivos em
+multipart pelo serviço de arquivos do núcleo (perfil `manutencao`, 5 MB).
+
+| Método | Caminho                                      | `config.perm`                            | Contrato                                                       | PHP                                             |
+| ------ | -------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------- |
+| GET    | `/painel`                                    | `dashboard.view`                         | → `PainelResposta`                                             | `page=dashboard`                                |
+| GET    | `/preventivas`                               | `maintenance.view`                       | → `ListaPlanosResposta`                                        | `page=maintenance`                              |
+| GET    | `/preventivas/opcoes`                        | `maintenance.view`                       | → `OpcoesPlano` (equipamentos ativos)                          | (select do modal)                               |
+| POST   | `/preventivas`                               | `maintenance.create`                     | `PlanoEntrada` → `GravacaoPlanoResposta`                       | POST `action=add`                               |
+| PUT    | `/preventivas/:id`                           | `maintenance.edit`                       | `PlanoEdicaoEntrada` → `MensagemResposta`                      | POST `action=edit`                              |
+| POST   | `/preventivas/:id/executar`                  | `maintenance.edit`                       | `ExecucaoPlanoEntrada` → `ExecucaoPlanoResposta` (409 corrida) | POST `action=execute`                           |
+| DELETE | `/preventivas/:id`                           | `maintenance.delete`                     | → `MensagemResposta`                                           | POST `action=delete`                            |
+| GET    | `/preventivas/:id/historico`                 | `maintenance.view`                       | → `HistoricoPlanoResposta`                                     | (modal "Histórico")                             |
+| GET    | `/calibracoes`                               | `calibration.view`                       | `FiltroCalibracoes` → `ListaCalibracoesResposta`               | `page=calibration`                              |
+| GET    | `/calibracoes/opcoes`                        | `calibration.view`                       | → `OpcoesCalibracao`                                           | (selects)                                       |
+| POST   | `/calibracoes`                               | `calibration.create`                     | multipart `CalibracaoEntrada` + `certificado`                  | POST `action=add`                               |
+| POST   | `/calibracoes/:id`                           | `calibration.edit`                       | multipart `CalibracaoEntrada` + `certificado`                  | POST `action=edit`                              |
+| DELETE | `/calibracoes/:id`                           | `calibration.delete`                     | → `MensagemResposta`                                           | POST `action=delete`                            |
+| GET    | `/calibracoes/equipamento/:id`               | `calibration.view`                       | → `HistoricoCalibracaoResposta`                                | (modal "Histórico"; `action=execute`)           |
+| GET    | `/calibracoes/:id/certificado`               | `calibration.view`                       | o arquivo (`Content-Disposition`, `nosniff`)                   | link público `uploads/manutencao/calibrations/` |
+| GET    | `/calibracoes/csv`, `/calibracoes/impressao` | `todas: [export.view, calibration.view]` | `ConsultaExportacaoCalibracoes`                                | `page=export&type=calibrations`                 |
+| GET    | `/calendario`                                | `calendar.view`                          | `ConsultaCalendario` → `CalendarioResposta`                    | `page=calendar`                                 |
+| GET    | `/estoque`                                   | `stock.view`                             | `FiltroEstoque` → `ListaEstoqueResposta`                       | `page=stock`                                    |
+| GET    | `/estoque/:id`                               | `stock.view`                             | → `PecaDetalhe` (peça e 20 movimentações)                      | `action=edit&id`                                |
+| POST   | `/estoque`                                   | `stock.create`                           | `PecaEntrada` → `GravacaoPecaResposta`                         | POST `action=add`                               |
+| PUT    | `/estoque/:id`                               | `stock.edit`                             | `PecaEdicaoEntrada` → `MensagemResposta`                       | POST `action=edit`                              |
+| POST   | `/estoque/:id/movimentacoes`                 | `stock.create`                           | `MovimentacaoEntrada` → `MensagemResposta`                     | POST `action=movement`                          |
+| DELETE | `/estoque/:id`                               | `stock.delete`                           | → `MensagemResposta` (422 peça usada)                          | POST `action=delete`                            |
+| GET    | `/tecnicos`                                  | `technicians.view`                       | → `ListaTecnicosResposta`                                      | `page=technicians`                              |
+| POST   | `/tecnicos`                                  | `technicians.create`                     | `TecnicoEntrada`                                               | POST `action=add`                               |
+| PUT    | `/tecnicos/:id`                              | `technicians.edit`                       | `TecnicoEdicaoEntrada`                                         | POST `action=edit`                              |
+| DELETE | `/tecnicos/:id`                              | `technicians.delete`                     | → `MensagemResposta`                                           | POST `action=delete`                            |
+| GET    | `/limpeza/checklists`                        | `cleaning.view`                          | → `ListaChecklistsResposta` (com as opções de setor)           | `action=plans`                                  |
+| POST   | `/limpeza/checklists`                        | `cleaning.create`                        | `ChecklistEntrada`                                             | POST `action=plan_add`                          |
+| PUT    | `/limpeza/checklists/:id`                    | `cleaning.edit`                          | `ChecklistEntrada`                                             | POST `action=plan_edit`                         |
+| DELETE | `/limpeza/checklists/:id`                    | `cleaning.delete`                        | → `MensagemResposta`                                           | POST `action=plan_delete`                       |
+| GET    | `/limpeza/execucoes`                         | `cleaning.view`                          | `FiltroExecucoesLimpeza` → `ListaExecucoesLimpezaResposta`     | `page=cleaning`                                 |
+| GET    | `/limpeza/execucoes/:id`                     | `cleaning.view`                          | → `DetalheExecucaoLimpeza` (DM109)                             | (não existe no PHP)                             |
+| POST   | `/limpeza/execucoes`                         | `cleaning.create`                        | multipart `ExecucaoLimpezaEntrada` + `foto`                    | POST `action=record`                            |
+| GET    | `/limpeza/execucoes/:id/foto`                | `cleaning.view`                          | o arquivo                                                      | link público `uploads/manutencao/cleaning/`     |
+| GET    | `/limpeza/csv`, `/limpeza/impressao`         | `todas: [export.view, cleaning.view]`    | —                                                              | `page=export&type=cleaning`                     |
+| GET    | `/inspecoes/rotas`                           | `inspections.view`                       | → `ListaRotasResposta`                                         | `action=routes`                                 |
+| POST   | `/inspecoes/rotas`                           | `inspections.create`                     | `RotaEntrada`                                                  | POST `action=add_route`                         |
+| PUT    | `/inspecoes/rotas/:id`                       | `inspections.edit`                       | `RotaEdicaoEntrada`                                            | POST `action=edit_route`                        |
+| DELETE | `/inspecoes/rotas/:id`                       | `inspections.delete`                     | `ExclusaoRotaEntrada` → `MensagemResposta` (DM108)             | POST `action=delete_route`                      |
+| GET    | `/inspecoes`                                 | `inspections.view`                       | → `ListaInspecoesResposta`                                     | `page=inspections`                              |
+| GET    | `/inspecoes/:id`                             | `inspections.view`                       | → `DetalheInspecao` (DM109)                                    | (não existe no PHP)                             |
+| POST   | `/inspecoes`                                 | `inspections.create`                     | multipart `ExecucaoInspecaoEntrada` + `foto`                   | POST `action=execute`                           |
+| GET    | `/inspecoes/:id/foto`                        | `inspections.view`                       | o arquivo                                                      | link público `uploads/manutencao/inspections/`  |
+| GET    | `/indicadores`                               | `indicators.view`                        | → `IndicadoresResposta`                                        | `page=indicators`                               |
+| GET    | `/mapa-de-calor`                             | `heatmap.view`                           | `ConsultaMapaDeCalor` → `MapaDeCalorResposta`                  | `page=heatmap`                                  |
+| GET    | `/anvisa`                                    | `anvisa.view`                            | → `AnvisaResposta`                                             | `page=anvisa-report`                            |
+
+A edição de calibração usa `POST /calibracoes/:id` (multipart), como a
+foto da OS na parte (a): o `PUT` multipart não passa pelo mesmo leitor de
+arquivos do núcleo.
+
+#### 18.3.2 Rotas da web — `{BASE_PATH}/...`
+
+| Rota                                                       | Tela                                                       | Exige (pelo `/me`)   |
+| ---------------------------------------------------------- | ---------------------------------------------------------- | -------------------- |
+| `/manutencao`                                              | entrada: o Painel, ou o primeiro item do menu (MA266)      | acesso ao módulo     |
+| `/manutencao/painel`                                       | Painel (MA201–MA209)                                       | `dashboard.view`     |
+| `/manutencao/preventivas[?plano=N][&novo=1&equipamento=N]` | planos, novo, editar, gerar OS, histórico (MA210–MA216)    | `maintenance.view`   |
+| `/manutencao/calibracao[?status&equipamento]`              | lista, cartões, modais, histórico (MA226–MA234)            | `calibration.view`   |
+| `/manutencao/calibracao/executar?equipamento=N`            | executar calibração (MA232)                                | `calibration.create` |
+| `/manutencao/calendario[?mes=AAAA-MM]`                     | calendário (MA235–MA236)                                   | `calendar.view`      |
+| `/manutencao/estoque[?busca&saldo&pagina]`                 | lista e nova peça (MA237–MA238)                            | `stock.view`         |
+| `/manutencao/estoque/:id`                                  | edição (ou leitura), movimentação, histórico (MA239–MA241) | `stock.view`         |
+| `/manutencao/tecnicos`                                     | equipe técnica (MA243–MA244)                               | `technicians.view`   |
+| `/manutencao/limpeza[?setor&tipo&de&ate]`                  | execuções, cartões, anexos (MA251)                         | `cleaning.view`      |
+| `/manutencao/limpeza/checklists`                           | checklists (MA246–MA248)                                   | `cleaning.view`      |
+| `/manutencao/limpeza/registrar[?checklist=N]`              | registrar execução (MA249–MA250)                           | `cleaning.create`    |
+| `/manutencao/inspecoes`                                    | inspeções (MA257)                                          | `inspections.view`   |
+| `/manutencao/inspecoes/rotas`                              | rotas (MA253–MA254)                                        | `inspections.view`   |
+| `/manutencao/inspecoes/executar[?rota=N]`                  | executar inspeção (MA255–MA256)                            | `inspections.create` |
+| `/manutencao/indicadores`                                  | indicadores (MA258–MA259)                                  | `indicators.view`    |
+| `/manutencao/mapa-de-calor[?periodo=30\|90\|365]`          | mapa de calor (MA260)                                      | `heatmap.view`       |
+| `/manutencao/anvisa`                                       | relatório ANVISA (MA261–MA262)                             | `anvisa.view`        |
+
+#### 18.3.3 Comando da tarefa
+
+| Tarefa              | O que faz (partes a + b)                                                                                        | Agenda                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `manutencao-rotina` | passo 0 (DM101), 1 preventivas, 2 calibrações, 3 estoque, 4 notificações lidas, 5 códigos, auditoria `cron_run` | `*-*-* *:05:00` (sem mudança) |
+
+Registro em `settings tarefas.manutencao-rotina.ultima_execucao` com
+`contagens: { atrasos, os, calibracoes, estoque, notificacoesApagadas,
+codigos, restam }` (`Manutencao.ContagensRotinaManutencao`). `--simular`
+conta sem gravar. O journal tem uma linha por passo, com o nome fixo do
+passo e os números (o PHP imprime frases com os números e a mensagem do
+erro; o app nunca imprime a mensagem com valores).
+
+#### 18.3.4 Endereços antigos (destinos que substituem o `exato: false`)
+
+| `index.php?m=manutencao&...`                                       | Destino                                                                  |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| sem `page`, `page=dashboard`                                       | `{BASE}/manutencao` (a entrada; MA266)                                   |
+| `page=maintenance[&id=N]`                                          | `{BASE}/manutencao/preventivas[?plano=N]`                                |
+| `page=maintenance&action=add[&equipment_id=N]`                     | `{BASE}/manutencao/preventivas?novo=1[&equipamento=N]` (DM111)           |
+| `page=calibration[&status=overdue\|due_soon\|ok][&equipment_id=N]` | `{BASE}/manutencao/calibracao[?status=…][&equipamento=N]`                |
+| `page=calibration&action=execute&equipment_id=N`                   | `{BASE}/manutencao/calibracao/executar?equipamento=N`                    |
+| `page=calendar[&month=AAAA-MM]`                                    | `{BASE}/manutencao/calendario[?mes=AAAA-MM]` (fora do padrão: sem `mes`) |
+| `page=stock[&filter&filter_stock=low\|ok&pg]`                      | `{BASE}/manutencao/estoque[?busca&saldo&pagina]`                         |
+| `page=stock&action=edit&id=N`                                      | `{BASE}/manutencao/estoque/N`                                            |
+| `page=technicians`                                                 | `{BASE}/manutencao/tecnicos`                                             |
+| `page=cleaning[&sector_id&type&from&to]`                           | `{BASE}/manutencao/limpeza[?setor&tipo&de&ate]`                          |
+| `page=cleaning&action=plans`                                       | `{BASE}/manutencao/limpeza/checklists`                                   |
+| `page=cleaning&action=record[&schedule_id=N]`                      | `{BASE}/manutencao/limpeza/registrar[?checklist=N]`                      |
+| `page=inspections`                                                 | `{BASE}/manutencao/inspecoes`                                            |
+| `page=inspections&action=routes`                                   | `{BASE}/manutencao/inspecoes/rotas`                                      |
+| `page=inspections&action=execute[&route_id=N]`                     | `{BASE}/manutencao/inspecoes/executar[?rota=N]`                          |
+| `page=indicators`                                                  | `{BASE}/manutencao/indicadores`                                          |
+| `page=heatmap[&period=30\|90\|365]`                                | `{BASE}/manutencao/mapa-de-calor[?periodo=N]` (outro: sem `periodo`)     |
+| `page=anvisa-report`                                               | `{BASE}/manutencao/anvisa`                                               |
+| `page=export&type=calibrations[&status][&format=csv]`              | `{BASE}/api/manutencao/calibracoes/csv[?status]`                         |
+| `page=export&type=calibrations[&status]&format=print`              | `{BASE}/api/manutencao/calibracoes/impressao[?status]`                   |
+| `page=export&type=cleaning[&format=csv\|print]`                    | `{BASE}/api/manutencao/limpeza/csv` ou `/impressao`                      |
+
+Os links gravados pela rotina (MA218–MA225) e pelo GET antigo de
+`notifications.php` (absolutos, MA100) caem nessas linhas; o `exato: false`
+fica só para a página desconhecida. O teste é o `manutencao-tradutor`,
+ampliado (cada linha acima, com valores fora do esperado e sem destino fora
+do domínio).
+
+#### 18.3.5 Configuração
+
+Nenhuma variável nova: os tetos (`csvMaxLinhas`, listas de 200, tamanho dos
+arquivos) ficam em `LIMITES_MANUTENCAO`/`LIMITES_GESTAO_MANUTENCAO`; o
+e-mail segue `mail.enabled`; a limpeza do passo 4 segue `cleanup.enabled` e
+`cleanup.notifications_days` (Administração).
+
+### 18.4 Decisões tomadas por padrão (a confirmar pelo dono)
+
+Cada uma isolada num ponto do código para trocar sem refazer o resto.
+
+| #     | Decisão (padrão adotado)                                                                                                                                                                                                                                                                                                                                                                                                                                              | Alternativas                                                                               | Onde trocar                                        |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| DM101 | **Resolve a DM1: o aviso "Manutenção Atrasada" vai para a rotina** (passo 0, MA225): um por plano atrasado por dia, para quem tem `maintenance.edit`, com a deduplicação da rotina (usuário × tipo × título × link × dia, o id do plano no link) e um e-mail por aviso novo (DM106). O destaque da tela (MA87) continua. Na operação normal não dispara (o passo 1 avança os planos vencidos); dispara para o atraso acumulado.                                       | sem aviso gravado (só o destaque); aviso só para quem abriu a tela, como o PHP, sem e-mail | `rotina.ts` (`passoAtrasos`, ligado por constante) |
+| DM102 | **Próxima data: as duas regras do PHP.** A rotina conta a partir de **hoje** (`calcNextDate(hoje)`, `M/cron/run.php:153`); o botão "Gerar OS" a partir da **data do plano** (`calcNextDate(next_date)`, `M/pages/maintenance.php:89`). Um plano vencido há 3 meses que a pessoa executa pelo botão anda 1 mês (e continua vencido); pela rotina, vai para hoje + 1 mês.                                                                                               | as duas a partir de hoje; as duas a partir da data do plano                                | `preventivas.ts` (`baseDaProximaData`)             |
+| DM103 | **Técnicos e usuários não se unificam.** `man_technicians` continua um cadastro à parte (nome, especialidade, contato, CREA), sem vínculo com as OS (que usam `users.assigned_to`). A opção registrada: ligar `man_technicians.user_id` (já existe, sem uso) e mostrar o técnico na OS — mudança de regra, para o dono.                                                                                                                                               | unificar (OS atribuídas a técnicos; técnicos com conta)                                    | nenhuma (paridade)                                 |
+| DM104 | **MTTR: a definição do painel nas duas telas** (`created_at` → `completed_at`, OS concluídas nos últimos 90 dias, em horas com uma casa e vírgula, MA203). A disponibilidade dos indicadores usa esse MTTR. A definição dos indicadores (`started_at` → `completed_at`, todas as OS, horas inteiras na média) fica registrada como divergência explicada (XM102).                                                                                                     | a dos indicadores nas duas; as duas, com nomes diferentes ("MTTR 90d" e "MTTR execução")   | `paineis.ts` (`mttrHoras`)                         |
+| DM105 | **Certificados de calibração e fotos de limpeza e inspeção só com login**, raiz privada, como a DM4: os novos em `STORAGE_DIR/uploads/manutencao/<subpasta>`, o mesmo token; os antigos lidos da pasta pública até o D; o Nginx da virada nega `/uploads/manutencao/{calibrations,cleaning,inspections}/`. O certificado é documento regulatório (RDC 02/2010): continua a quem tem `calibration.view`, com download.                                                 | mover os antigos no D (script); certificado público como no PHP                            | perfil do serviço de arquivos; Nginx               |
+| DM106 | **E-mail: um por usuário por aviso novo** (DM2, MA222). Contagem esperada abaixo.                                                                                                                                                                                                                                                                                                                                                                                     | resumo diário; só calibração vencida; nenhum                                               | `avisos.ts` (`notificarComEmail`)                  |
+| DM107 | **A execução de limpeza guarda uma cópia dos itens** dentro do `checked_items`, em JSON versionado: `{"versao":2,"itens":["…"],"marcados":[1,0,…]}`. O PHP grava só `[1,0,…]` (marcações por posição) e nunca relê a coluna (só o anonimizador a classifica como código); o app lê os dois formatos. Sem a cópia, editar os itens do checklist muda o sentido das execuções antigas. Nenhuma coluna nova: `sql/` é do PHP e não há executor de migração neste branch. | coluna nova `checklist_snapshot` por migração no D (lista da etapa 11); não copiar         | `limpeza.ts` (`gravarMarcacoesLimpeza`)            |
+| DM108 | **Excluir rota com execuções**: mantém a cascata do PHP (as execuções saem junto), mas a confirmação mostra quantas execuções vão sair ("Excluir esta rota e as N inspeções registradas nela?") e o pedido leva essa contagem; se mudou no meio, 409 e a tela pergunta de novo.                                                                                                                                                                                       | recusar excluir rota com execuções (só inativar); manter sem aviso                         | `rotas` de inspeção; `ExclusaoRotaEntrada`         |
+| DM109 | **Detalhe da execução de limpeza e da inspeção** (somente leitura): itens marcados (pela cópia, DM107; nas antigas, pelas posições do checklist atual, com o aviso "itens conforme o checklist de hoje") e, na inspeção, cada ponto com OK/Falha/N/A e a observação. O PHP grava e não mostra (PDM113).                                                                                                                                                               | não mostrar (paridade)                                                                     | telas de limpeza e inspeção                        |
+| DM110 | **Listas de 200** (limpeza e inspeções): o mesmo teto, com o aviso "Mostrando as 200 mais recentes; use os filtros para ver as outras." quando há mais (o PHP corta em silêncio).                                                                                                                                                                                                                                                                                     | paginação de 20 como as outras listas                                                      | `LIMITES_GESTAO_MANUTENCAO.listaRecentes`          |
+| DM111 | **"Criar plano" do relatório ANVISA** abre "Novo Plano" com o equipamento escolhido (o PHP abre a lista e ignora o equipamento, PDM115).                                                                                                                                                                                                                                                                                                                              | levar à lista, como o PHP                                                                  | tela ANVISA; tradutor                              |
+
+**Contagem esperada de e-mails (DM106, plano §10 item 23), atualizada.**
+Por dia, com U(k) = usuários ativos com a chave k e e-mail preenchido:
+
+    e-mails ≈ U(maintenance.edit)    × planos atrasados que a rotina não avançou (passo 0; 0 na operação normal)
+            + U(service_orders.edit) × OS de preventiva geradas no dia (passo 1)
+            + U(calibration.edit)    × equipamentos com calibração vencida ou a vencer em 30 dias (passo 2)
+            + U(stock.edit)          × peças ativas com saldo ≤ mínimo (passo 3)
+
+Os termos 2 e 3 se repetem todo dia enquanto durar a situação. No banco de
+testes (`scripts/ambiente-testes.php`, 23/12/2026): U = 2 em todas as
+chaves, 0 planos atrasados depois do passo 1, 0 OS, 0 calibrações e 1 peça
+baixa → **2 e-mails por dia**, como na DM2. Com `mail.enabled` desligado,
+nenhum (as notificações continuam).
+
+### 18.5 Divergências deliberadas (parte b)
+
+| #     | PHP                                                                                                                                                                              | App novo                                                                                                                                                                          | Motivo                                         | Teste que prova                                                                                                      |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| XM101 | Rótulos do gráfico do painel com `date('M/y')` em inglês ("Oct/26")                                                                                                              | Abreviação em português ("out/26"), os mesmos meses                                                                                                                               | defeito do PHP (PDM116)                        | `manutencao-paineis` (diferencial: mesmos meses e contagens, rótulo traduzido); `php-meses` continua prendendo o PHP |
+| XM102 | Indicadores: MTTR `started_at` → `completed_at`, todas as OS, em horas inteiras                                                                                                  | A definição do painel (DM104)                                                                                                                                                     | decisão do dono (duas definições para um nome) | `manutencao-paineis` (os dois números do PHP e o adotado no app)                                                     |
+| XM103 | "Gerar OS" lê a data do plano no momento do POST: duas abas abertas antes geram duas OS seguidas                                                                                 | O pedido leva a data que a tela mostrou; se a do banco mudou, 409 com a mensagem do MA213                                                                                         | gesto do SPA (duas abas)                       | integração `preventivas` (duas abas, clique duplo, corrida de 10 pedidos: 1 OS)                                      |
+| XM104 | Frequência e status do plano, status do técnico e da peça, tipo e frequência do checklist, status da rota: aceitos como vieram (o banco estrito recusa com erro genérico ou 500) | ENUM conferido: 422 "Dados inválidos."                                                                                                                                            | defeito do PHP (PDM101)                        | `manutencao-contratos` e integração de cada rota                                                                     |
+| XM105 | Equipamento do plano, peça da movimentação, checklist e setor da execução sem conferência de unidade                                                                             | Conferidos na unidade: 422 "Equipamento inválido." / "Peça não encontrada." / "Checklist não encontrado." / "Setor inválido."                                                     | segurança (IDOR) e PDM102/PDM110               | integração (ids de outra unidade)                                                                                    |
+| XM106 | Editar ou excluir plano, calibração, técnico, checklist ou rota inexistente: mensagem de sucesso                                                                                 | 404 com "<Coisa> não encontrado(a)."                                                                                                                                              | defeito do PHP (PDM104)                        | integração                                                                                                           |
+| XM107 | Peça nova e movimentação "Estoque inicial" em dois comandos soltos                                                                                                               | Uma transação                                                                                                                                                                     | perda de dado (PDM105)                         | fluxo `estoque` (falha simulada na segunda gravação)                                                                 |
+| XM108 | —                                                                                                                                                                                | (sem uso)                                                                                                                                                                         | —                                              | —                                                                                                                    |
+| XM109 | Conformidade conta as marcações enviadas: com posições a mais passa de 100 (coluna `TINYINT UNSIGNED`: até 255, depois erro)                                                     | Só as posições 0..itens−1 contam (no máximo 100%)                                                                                                                                 | defeito do PHP (PDM109)                        | fluxo `limpeza` (mesmo gesto legítimo dá o mesmo número; o forjado não passa de 100)                                 |
+| XM110 | Local de cada ponto da inspeção vem do campo oculto do formulário                                                                                                                | Vem da rota (o pedido manda só a posição, o status e a observação)                                                                                                                | integridade (PDM112)                           | integração `inspecoes`                                                                                               |
+| XM111 | Certificado e fotos em pasta pública, servidos a quem souber o nome                                                                                                              | Raiz privada, só com login e o `.view` (DM105)                                                                                                                                    | LGPD e segurança (PDM117)                      | integração (sem sessão: 401; sem `.view`: 403) e e2e                                                                 |
+| XM112 | Upload feito e banco falha: o arquivo fica órfão                                                                                                                                 | O arquivo recém-enviado é apagado quando a gravação falha                                                                                                                         | higiene (PDM108)                               | integração (falha simulada)                                                                                          |
+| XM113 | Alerta de calibrações vencidas do painel conta até 5 e repete equipamento                                                                                                        | Conta todos os equipamentos com a maior `next_date` vencida, sem repetir; mostra até 5 nomes                                                                                      | defeito do PHP (PDM103)                        | `manutencao-paineis`                                                                                                 |
+| XM114 | Botões CSV e Imprimir de calibração, limpeza e ANVISA a todos                                                                                                                    | Só a quem tem `export.view` e o `.view` do tipo (o clique daria 403)                                                                                                              | coerência (XM23)                               | e2e por perfil                                                                                                       |
+| XM115 | Tela de edição da peça abre o formulário a quem só tem `stock.view` (o envio dá 403)                                                                                             | Os mesmos dados só para leitura                                                                                                                                                   | coerência (XM22)                               | e2e (perfil Visualizador)                                                                                            |
+| XM116 | Listas de limpeza e de inspeções cortam em 200 em silêncio                                                                                                                       | O mesmo teto, com aviso (DM110)                                                                                                                                                   | informação (PDM111)                            | integração (201 linhas)                                                                                              |
+| XM117 | Modais de histórico (planos e calibrações) montados na carga da lista: uma consulta por linha                                                                                    | Buscados ao abrir                                                                                                                                                                 | carga (lição da parte a)                       | medição (§18.7.5)                                                                                                    |
+| XM118 | Lista de limpeza lê a assinatura (até 150 KB) das 200 linhas                                                                                                                     | A assinatura vem sob demanda (só a marca de que existe)                                                                                                                           | carga e LGPD (a assinatura é dado pessoal)     | integração (resposta da lista sem `signature_data`)                                                                  |
+| XM119 | Assinatura inválida (não PNG ou acima de 150 000) e foto recusada somem em silêncio                                                                                              | Gravado sem ela (paridade) e a resposta traz o aviso "A assinatura não foi gravada (formato ou tamanho inválido)." / "A foto não foi gravada (aceitos: JPG, PNG, WEBP; máx 5MB)." | informação (como XM14)                         | integração                                                                                                           |
+| XM120 | Excluir rota apaga as execuções sem dizer                                                                                                                                        | Confirmação com a contagem (DM108)                                                                                                                                                | perda de dado sem aviso                        | e2e e integração (409 quando a contagem mudou)                                                                       |
+| XM121 | Preventiva automática: plano avança e a OS é criada em comandos separados (OS que falha some, o plano já andou)                                                                  | Reivindicação e OS na mesma transação: se a OS falhar, o plano volta e a próxima rodada tenta de novo                                                                             | perda de dado                                  | diferencial da rotina (caso com falha forçada) e integração                                                          |
+| XM122 | `calcNextDate` com data vazia, relativa, fora de `AAAA-MM-DD` ou dia inexistente devolve uma data (D3–D5)                                                                        | Erro (a entrada nunca chega da tela nem do banco estrito)                                                                                                                         | análise aprovada (D3–D5)                       | `manutencao-proxima-data` (golden: 1 040 casos; os D3–D5 separados pela entrada)                                     |
+
+### 18.6 Defeitos do PHP achados (parte b)
+
+Nenhum é urgente de segurança, LGPD ou perda de dado a ponto de mexer no
+PHP antes da virada (o PDM117, certificado e fotos públicos, já tem o mesmo
+tratamento da foto da OS na parte a: a correção é do app e do Nginx da
+virada, DM4/DM105).
+
+| #      | Defeito                                                                                                                                                                | Reprodução                                                                                                                                                              | No app                                                       |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| PDM101 | ENUM sem conferência: frequência e status do plano, status do técnico e da peça, tipo e frequência do checklist, status da rota                                        | POST `maintenance` `action=edit` com `frequency=xyz`: com o `sql_mode` estrito, exceção não tratada (500); sem ele, grava `''`. Idem `technicians` `status=ferias`      | XM104                                                        |
+| PDM102 | Ids de outra unidade aceitos: equipamento do plano (`maintenance.php:21`), peça da movimentação (`stock.php:87`), checklist e setor da execução (`cleaning.php:86-87`) | Na unidade 1, POST `action=add` de plano com `equipment_id` de um equipamento da unidade 2: grava                                                                       | XM105                                                        |
+| PDM103 | Alerta do painel conta no máximo 5 e repete o equipamento com duas calibrações na mesma maior data                                                                     | 7 equipamentos vencidos → "5 equipamento(s)…"; duas calibrações do mesmo equipamento com a mesma `next_date` vencida → o nome duas vezes                                | XM113                                                        |
+| PDM104 | Sucesso com id inexistente                                                                                                                                             | POST `action=edit&id=999999` em planos, calibrações, técnicos, checklists, rotas: "… atualizado(a)!"                                                                    | XM106                                                        |
+| PDM105 | Peça nova e movimentação inicial fora de transação                                                                                                                     | Derrubar a conexão entre os dois `INSERT` (ou trava na tabela de movimentações): a peça fica com saldo e sem movimentação                                               | XM107                                                        |
+| PDM106 | Ajuste não define saldo zero                                                                                                                                           | Movimentação `adjustment` com quantidade 0 → `max(1, …)` grava 1                                                                                                        | paridade (o teto mínimo 1 fica; o ajuste a zero é uma saída) |
+| PDM107 | Saída maior que o saldo grava a quantidade pedida e zera o saldo                                                                                                       | Saldo 3, saída 10: movimentação "exit 10", saldo 0                                                                                                                      | paridade (o histórico mostra o pedido)                       |
+| PDM108 | Arquivo órfão: upload feito e banco falha; certificado substituído ou calibração excluída deixam o arquivo                                                             | POST de calibração com certificado e custo acima de `DECIMAL(12,2)`: "Erro ao salvar calibração." e o arquivo fica em `uploads/manutencao/calibrations/`                | XM112 (o falho); o trocado fica (prova regulatória)          |
+| PDM109 | Conformidade acima de 100                                                                                                                                              | Checklist com 2 itens, POST `checked[0]=1&checked[1]=1&checked[2]=1&checked[3]=1` → `compliance_pct = 200`                                                              | XM109                                                        |
+| PDM110 | `schedule_id` de outra unidade ou inexistente gravado na execução                                                                                                      | POST `record` com `schedule_id=999999`: erro de chave estrangeira (500); com o id de um checklist de outra unidade: grava ligado a ele (com tipo e itens não aplicados) | XM105                                                        |
+| PDM111 | Listas de limpeza e inspeções cortam em 200 sem avisar                                                                                                                 | 201 execuções no período: a tela mostra 200 e nada diz                                                                                                                  | XM116                                                        |
+| PDM112 | Local do ponto de inspeção vem do formulário                                                                                                                           | POST `execute` com `results[0][location]=Outro lugar`: gravado                                                                                                          | XM110                                                        |
+| PDM113 | Resultados por ponto da inspeção e itens marcados da limpeza não aparecem em tela nenhuma                                                                              | Registrar uma inspeção com uma falha e observação: a lista mostra só "% OK"                                                                                             | DM109                                                        |
+| PDM114 | Mapa de calor: "QR" conta locais cadastrados, não chamados; OS sem equipamento não contam                                                                              | Setor com 3 locais e nenhum chamado: QR = 3                                                                                                                             | paridade (o rótulo da tabela fica "QR"; documentado)         |
+| PDM115 | "Criar plano" do ANVISA ignorado                                                                                                                                       | Clicar: abre a lista de preventivas sem o modal                                                                                                                         | DM111                                                        |
+| PDM116 | Rótulos dos meses do painel em inglês                                                                                                                                  | `php-meses.test.ts:205-252`                                                                                                                                             | XM101                                                        |
+| PDM117 | Certificados de calibração e fotos de limpeza e inspeção públicos                                                                                                      | `GET /uploads/manutencao/calibrations/<nome>` sem sessão: 200                                                                                                           | XM111 (DM105)                                                |
+| PDM118 | Três definições de "última calibração": maior `next_date` (painel, cron, calibração), maior `calibration_date` (ANVISA), todas as linhas (calendário e lista)          | Equipamento com calibração antiga de próxima data longa e uma nova de próxima data curta: o painel o dá em dia, o ANVISA vencido                                        | paridade (cada tela mantém a sua; documentado)               |
+| PDM119 | Custo unitário da peça com vírgula vira inteiro (`(float)"12,50"` = 12)                                                                                                | Só com envio forjado: o campo é `type=number` e o navegador manda ponto                                                                                                 | paridade com o mesmo gesto (o contrato aceita o ponto)       |
+
+### 18.7 Testes (parte b)
+
+As regras do §7 valem. Começar pelos diferenciais.
+
+#### 18.7.1 Diferenciais de funções (PHP de verdade pelo `harness.php`)
+
+| Alvo                                                          | Corpus                                                                                                                                                                                                                                                       | Compara         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `calcNextDate`                                                | o golden `tests/caracterizacao/golden/manutencao.json` inteiro (1 040 casos, 6 datas de referência) com as 86 saídas do D1 de `excecoes.json`; os casos D3–D5 (468 relativos e os de formato/dia inexistente) separados pela entrada, conferindo erro no app | o retorno       |
+| `calibStatus`, faixas de calibração                           | datas de hoje − 400 a hoje + 400, nas 6 datas de referência                                                                                                                                                                                                  | rótulo e faixa  |
+| `mb_strimwidth` (25, 40 e 60)                                 | textos ASCII, acentuados, CJK e emoji de 0 a 100 caracteres                                                                                                                                                                                                  | o texto cortado |
+| `round` do PHP nos percentuais                                | conformidade, % OK, volume relativo, % por status com metades exatas                                                                                                                                                                                         | o número        |
+| `json_encode(..., JSON_UNESCAPED_UNICODE)` dos itens e locais | linhas com barras, aspas, acentos, tabulação, U+2028, emoji                                                                                                                                                                                                  | o texto gravado |
+
+#### 18.7.2 Fluxos (mesmo gesto, efeitos no banco)
+
+Em duas cópias do mesmo banco semeado, o mesmo gesto pelo PHP (`ClientePhp`)
+e pela API, comparando as linhas: criar/editar/excluir plano; "Gerar OS"
+(OS criada, plano avançado, auditoria `execute`); calibração com e sem
+certificado (o arquivo comparado por bytes e o token pelo formato); peça
+nova com quantidade; as três movimentações; excluir peça usada (recusa) e
+livre; técnico; checklist (o JSON dos itens byte a byte); execução de
+limpeza (conformidade, marcações por posição — o app grava o formato da
+DM107 e o comparador lê os dois); rota e inspeção; exportações (bytes do CSV
+com `Buffer.compare`, como o das OS).
+
+#### 18.7.3 Rotina inteira numa cópia do mesmo banco
+
+`manutencao-rotina-semeado.test.ts` (§16.2) ganha os passos 0–4: banco do
+`scripts/ambiente-testes.php` mais casos preparados (planos vencidos em
+várias frequências e unidades, plano sem equipamento, calibrações nas três
+faixas e duas na mesma maior data, nome de equipamento com 200 caracteres e
+dois nomes iguais até o corte, peças no mínimo, notificações lidas antigas,
+gestores com e sem e-mail, `mail.enabled` ligado e desligado,
+`cleanup.enabled` ligado e desligado), cópia A rodada pelo `cron.php` do PHP
+e cópia B pelo `node dist/tarefas.js manutencao-rotina`, com o relógio do
+PHP e do app na mesma data. Compara: OS criadas (todas as colunas menos o
+sufixo aleatório do número), planos (`next_date`, `last_executed` ao
+segundo), notificações (usuário, tipo, título, mensagem, link, dia),
+notificações apagadas, auditoria `cron_run` (detalhes), e-mails (PHP: os
+`sendMail` capturados pelo `config-teste.php`; app: a fila `mail_queue`
+com destinatário, assunto e corpo). O passo 0 entra com uma terceira cópia
+(planos atrasados que a rotina não avança) e é comparado ao GET de
+`notifications.php` (mesmo título e mensagem) e à regra da DM101. Rodar duas
+vezes seguidas: a segunda não cria nada.
+
+#### 18.7.4 Integração (API) e e2e
+
+Integração (vitest, banco `unificar_*` próprio): permissões de cada rota
+(nega por padrão, 403 sem a chave, 401 sem sessão, CSRF), unidade em todas
+as consultas, tetos, mensagens na ordem do PHP, 404/409/422 de §18.5,
+arquivos (raiz privada, tipos, tamanho, órfão apagado), XM103 (corrida de 10
+"Gerar OS": uma OS), XM118 (lista sem assinatura), auditoria de cada ação
+(só ids e números). E2e (Playwright, build de produção, `--workers=2`): o
+menu de 5 perfis (Administrador, Gestor, Manutenção, Limpeza, Visualizador)
+com as telas da parte (b); gerar OS com confirmação; calibração com
+certificado e download com login; movimentação; registrar limpeza com
+assinatura desenhada e foto; executar inspeção; gráficos sob a CSP com a
+tabela equivalente; celular (360 px) e teclado; os casos do roteiro MAN-01
+a MAN-03 e MAN-11 a MAN-21 reescritos para o app.
+
+#### 18.7.5 Medições
+
+Painel e indicadores com 100 mil OS e 5 mil equipamentos (MTBF em páginas);
+calendário com 2 mil eventos no mês; lista de estoque com 20 mil peças;
+limpeza com 50 mil execuções (lista de 200 sem assinatura); CSV de 20 mil
+calibrações; rotina com 5 mil planos vencidos e 2 mil calibrações na janela
+(tempo, memória, consultas por plano).
+
+### 18.8 Colunas que o módulo lê e grava (parte b)
+
+Acrescenta à tabela do §8 (o que a parte a já lia continua):
+
+| Tabela                                             | Lê                                                                                                          | Grava                                                                                                                                                                                                                  | Não usa                    |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `man_maintenance_plans`                            | todas                                                                                                       | INSERT (`hospital_id`, `equipment_id`, `title`, `description`, `frequency`, `next_date`, `status`); UPDATE (`title`, `description`, `frequency`, `next_date`, `status`); UPDATE (`next_date`, `last_executed`); DELETE | —                          |
+| `man_equipment_calibrations`                       | todas menos `created_by` e `created_at`                                                                     | INSERT (as do formulário, `certificate_path`, `created_by`); UPDATE (as do formulário e `certificate_path`); DELETE                                                                                                    | `created_at`               |
+| `man_parts`                                        | todas menos `created_at`                                                                                    | INSERT (`hospital_id`, `code`, `name`, `description`, `unit`, `quantity`, `min_quantity`, `unit_cost`, `supplier`, `location`); UPDATE (o formulário, `status`); UPDATE (`quantity`); DELETE                           | `created_at`               |
+| `man_stock_movements`                              | `id`, `part_id`, `type`, `quantity`, `reason`, `created_by`, `created_at`                                   | INSERT (já da parte a); DELETE (as da peça excluída)                                                                                                                                                                   | —                          |
+| `man_technicians`                                  | `id`, `hospital_id`, `name`, `specialty`, `phone`, `email`, `crea`, `status`                                | INSERT (`hospital_id`, `name`, `specialty`, `phone`, `email`, `crea`, `status`); UPDATE (os mesmos menos `hospital_id`); DELETE                                                                                        | `user_id`, `created_at`    |
+| `man_cleaning_schedules`                           | todas menos `created_at`                                                                                    | INSERT (`hospital_id`, `sector_id`, `title`, `type`, `frequency`, `checklist_items`, `instructions`); UPDATE (os mesmos menos `hospital_id`); DELETE                                                                   | `created_at`               |
+| `man_cleaning_executions`                          | todas menos `created_at` (`signature_data` só no pedido da assinatura)                                      | INSERT (`hospital_id`, `schedule_id`, `sector_id`, `type`, `executed_by_name`, `executed_by_user`, `checked_items`, `compliance_pct`, `photo_path`, `signature_data`, `observation`)                                   | `created_at`               |
+| `man_inspection_routes`                            | todas menos `created_at`                                                                                    | INSERT (`hospital_id`, `title`, `description`, `locations`, `status`); UPDATE (`title`, `description`, `locations`, `status`); DELETE (com a cascata)                                                                  | `created_at`               |
+| `man_inspection_executions`                        | `id`, `hospital_id`, `route_id`, `executed_by_name`, `results`, `photo_path`, `observation`, `created_at`   | INSERT (`hospital_id`, `route_id`, `executed_by`, `executed_by_name`, `results`, `photo_path`, `observation`); DELETE pela cascata da rota                                                                             | `executed_by` (só gravado) |
+| `man_service_orders`                               | (parte a) mais `created_at`, `completed_at`, `started_at`, `scheduled_date`, `type`, `status` nas contagens | INSERT pela rotina e pelo "Gerar OS" (`hospital_id`, `equipment_id`, `os_number`, `type`, `priority`, `status`, `title`, `description`, `scheduled_date` ou `created_by`, `created_at`)                                | —                          |
+| `man_sectors`, `man_qr_locations`, `man_equipment` | (parte a) — o mapa de calor lê `man_qr_locations.sector_id` e `man_equipment.sector_id`                     | —                                                                                                                                                                                                                      | —                          |
+| `notifications` (núcleo)                           | `user_id`, `module`, `type`, `link`, `title`, `created_at` (deduplicação), `read_at`                        | INSERT pelo `notificar`; DELETE das lidas antigas do módulo (passo 4)                                                                                                                                                  | —                          |
+| `users` (núcleo)                                   | `id`, `name`, `email`, `active` (gestores da rotina; nome nas movimentações)                                | —                                                                                                                                                                                                                      | —                          |
+| `mail_queue`, `audit_log`, `settings` (núcleo)     | pelo núcleo                                                                                                 | pelo núcleo (e-mail da rotina; auditoria; registro da tarefa)                                                                                                                                                          | —                          |
+
+O usuário do banco do Node passa a precisar de: `INSERT, UPDATE, DELETE` em
+`man_maintenance_plans`, `man_equipment_calibrations`, `man_parts`,
+`man_technicians`, `man_cleaning_schedules`, `man_inspection_routes`;
+`INSERT` em `man_cleaning_executions` e `man_inspection_executions` (o
+`DELETE` destas é a cascata do banco); `DELETE` em `man_stock_movements` e
+em `notifications` (já do núcleo). Lista para a etapa 11 (privilégios por
+coluna).
+
+### 18.9 Contratos Zod (parte b)
+
+Novos arquivos em `packages/shared/src/manutencao/`, exportados pelo mesmo
+namespace `Manutencao`:
+
+| Arquivo                    | Conteúdo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `catalogo.ts` (acréscimos) | `StatusTecnico` (`available`, `busy`, `off`, `inactive`, com "Disponível", "Ocupado", "Folga", "Inativo"), `TipoLimpeza` ("Concorrente", "Terminal", "Preparatória"), `FrequenciaLimpeza` ("Diária", "Semanal", "Quinzenal", "Mensal", "Sob demanda"), `ResultadoPonto` (`pass`, `fail`, `na`: "OK", "Falha", "N/A"), `ROTULOS_TIPO_MOVIMENTACAO` ("Entrada", "Saída", "Ajuste"), `LIMITES_GESTAO_MANUTENCAO` (listas de 200, histórico de 20, tetos das colunas, assinatura, arquivos) |
+| `gestao.ts`                | a coleta comum da parte (b): `ParamEquipamento`, `jsonComoPhp` (o `json_encode` com `JSON_UNESCAPED_UNICODE`), `linhasDoTexto` (uma por linha, aparadas, vazias fora), `TextoDeLinhas` (o campo de texto de várias linhas) e `lerListaDeTextos` (a lista JSON gravada)                                                                                                                                                                                                                  |
+| `preventivas.ts`           | `LinhaPlano`, `ListaPlanosResposta`, `OpcoesPlano`, `PlanoEntrada`, `PlanoEdicaoEntrada`, `GravacaoPlanoResposta`, `ExecucaoPlanoEntrada` (com a data mostrada, XM103), `ExecucaoPlanoResposta`, `LinhaHistoricoPlano`, `HistoricoPlanoResposta`                                                                                                                                                                                                                                        |
+| `calibracao.ts`            | `FiltroStatusCalibracao`, `FiltroCalibracoes`, `SituacaoCalibracao`, `LinhaCalibracao`, `CartoesCalibracao`, `ListaCalibracoesResposta`, `OpcoesCalibracao`, `CalibracaoEntrada`, `LinhaHistoricoCalibracao`, `HistoricoCalibracaoResposta`, `ConsultaExportacaoCalibracoes`                                                                                                                                                                                                            |
+| `calendario.ts`            | `ConsultaCalendario`, `EventoCalendario`, `CalendarioResposta`                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `estoque.ts`               | `FiltroEstoque`, `LinhaPeca`, `ListaEstoqueResposta`, `PecaEntrada`, `PecaEdicaoEntrada`, `GravacaoPecaResposta`, `MovimentacaoEntrada`, `LinhaMovimentacao`, `PecaDetalhe`                                                                                                                                                                                                                                                                                                             |
+| `tecnicos.ts`              | `LinhaTecnico`, `ListaTecnicosResposta`, `TecnicoEntrada`, `TecnicoEdicaoEntrada`                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `limpeza.ts`               | `ChecklistLimpeza`, `ListaChecklistsResposta`, `ChecklistEntrada`, `FiltroExecucoesLimpeza`, `LinhaExecucaoLimpeza`, `CartoesLimpeza`, `ListaExecucoesLimpezaResposta`, `ExecucaoLimpezaEntrada`, `DetalheExecucaoLimpeza`, `AssinaturaPng`; `lerMarcacoesLimpeza` e `gravarMarcacoesLimpeza` (os dois formatos do `checked_items`, DM107), `conformidadeLimpeza` (XM109)                                                                                                               |
+| `inspecoes.ts`             | `RotaInspecao`, `ListaRotasResposta`, `RotaEntrada`, `RotaEdicaoEntrada`, `ExclusaoRotaEntrada`, `LinhaInspecao`, `ListaInspecoesResposta`, `PontoInspecaoEntrada`, `ExecucaoInspecaoEntrada`, `PontoInspecao`, `DetalheInspecao`; `lerResultadosInspecao`                                                                                                                                                                                                                              |
+| `paineis.ts`               | `PainelResposta`, `IndicadoresResposta`, `PeriodoMapa`, `ConsultaMapaDeCalor`, `MapaDeCalorResposta`, `AnvisaResposta`                                                                                                                                                                                                                                                                                                                                                                  |
+| `rotina.ts`                | `ContagensRotinaManutencao` (os nomes fixos de MA223) e `TEXTOS_ROTINA_MANUTENCAO` (títulos, mensagens e links gravados pelos passos 0–3, exatos)                                                                                                                                                                                                                                                                                                                                       |
+
+As regras do §9 valem: entradas com a coleta do PHP e só barreira de abuso
+no tamanho; as mensagens na ordem do PHP ficam no servidor; respostas só com
+o que a tela mostra (a lista de limpeza sem a assinatura). Testes em
+`packages/shared/test/manutencao-gestao.test.ts`.
+
+### 18.10 Schema Drizzle (parte b)
+
+`packages/db/src/schema/manutencao.ts` ganha `man_cleaning_schedules`,
+`man_cleaning_executions`, `man_inspection_routes` e
+`man_inspection_executions`, escritas à mão do information_schema de um
+banco recém-criado por `scripts/banco-local.php --recriar` e conferidas por
+`test/schema-confere.test.ts` (nomes na lista, e as quatro no conjunto
+conferido em padrões, índices e chaves estrangeiras). As regras que contam:
+`schedule_id`, `sector_id` e `executed_by_user` da execução de limpeza
+`SET NULL`; `route_id` da inspeção `CASCADE` (DM108) e `executed_by` `SET
+NULL`; o `TINYINT UNSIGNED` da conformidade; `signature_data` `MEDIUMTEXT`.
+Ficam de fora, com o motivo de §18.1: `man_os_checklists` e
+`man_os_attachments`.
+
+As quatro entram em `deploy/vps/mariadb/webapp-privilegios.txt` com `-`
+(nenhum privilégio): o `usuario-do-banco.test.ts` exige que toda tabela do
+schema esteja na lista, e o usuário do Node só ganha as colunas de §18.8 na
+etapa da API da parte (b), quando houver rota que as use.
+
+### 18.11 Dependências
+
+Nenhuma dependência nova nesta etapa. Os gráficos (MA209) usam o
+**`chart.js` 4.4.1** (MIT, publicado em 04/12/2023) e o componente `Grafico`
+de Documentos parte 2 (`apps/web/src/componentes/Grafico.tsx` e
+`graficoChart.ts`, branch `migracao/etapa2-documentos-parte2`), a mesma
+versão que o PHP usa de CDN. Este branch saiu de `9ec2aea`, que ainda não tem
+a parte 2 de Documentos: a etapa web da 7b traz o componente e a dependência
+com a mesma versão exata (a junção dos branches fica com uma só entrada no
+`package.json` e no `pnpm-lock.yaml`), ou os herda se a junção vier antes.
+
+### 18.12 Pendências e riscos (parte b)
+
+1. **Executor de migração**: a cópia dos itens (DM107) foi para dentro do
+   `checked_items` porque não há executor de migração neste branch e `sql/`
+   é do PHP. Se o dono preferir a coluna própria, a migração entra na lista
+   da etapa 11 e o `gravarMarcacoesLimpeza` passa a gravar só as marcações.
+2. **Anonimizador** (`scripts/anonimizar-copia.php`, só leitura aqui): o
+   comentário de `man_cleaning_executions.checked_items` diz "índices dos
+   itens"; com a DM107 a coluna leva também o texto dos itens (institucional,
+   copiado de `checklist_items`, que o anonimizador já mantém). Atualizar o
+   comentário na etapa 11.
+3. **Nginx da virada**: negar `/uploads/manutencao/{calibrations,cleaning,inspections}/`
+   como já nega `os_photos` (DM105), e o `permissoes.sh` criar as subpastas
+   na raiz privada.
+4. **Volume de e-mail na produção**: a consulta somente leitura de §13 item
+   3 ganha os termos do passo 0 e do passo 1 (DM106) para o dono contar.
+5. **Chart.js e a junção com Documentos parte 2** (§18.11).
+6. **`mb_strimwidth`**: a largura dos caracteres largos segue a tabela do
+   mbstring do PHP 8.3/8.4; o diferencial de §18.7.1 prende os casos CJK e
+   emoji.

@@ -14,8 +14,9 @@
  * O ON UPDATE CURRENT_TIMESTAMP de updated_at fica de fora de propósito: o
  * banco grava a coluna e o código novo nunca a grava, como o PHP.
  *
- * As tabelas da parte (b) (man_cleaning_*, man_inspection_*,
- * man_os_checklists, man_os_attachments...) entram com ela.
+ * A parte (b) (docs/porte-manutencao.md §18.10) acrescenta os checklists e as
+ * execuções de limpeza e as rotas e execuções de inspeção. Ficam de fora
+ * man_os_checklists e man_os_attachments: nenhuma tela do PHP as lê ou grava.
  */
 import { sql } from 'drizzle-orm';
 import {
@@ -30,6 +31,7 @@ import {
   mysqlTable,
   smallint,
   text,
+  tinyint,
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/mysql-core';
@@ -383,5 +385,108 @@ export const manEquipmentCalibrations = mysqlTable(
     index('idx_man_calib_equipment').on(t.equipmentId),
     index('idx_man_calib_next_date').on(t.nextDate),
     index('fk_man_calib_user').on(t.createdBy),
+  ],
+);
+
+// ── Parte (b): limpeza e inspeções (docs/porte-manutencao.md §18.10) ──────────
+
+/** Checklists de limpeza (MA246-MA248): itens em JSON (`checklist_items`, como o PHP grava). */
+export const manCleaningSchedules = mysqlTable(
+  'man_cleaning_schedules',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    hospitalId: int('hospital_id', { unsigned: true })
+      .notNull()
+      .references(() => manHospitals.id, { onDelete: 'cascade' }),
+    sectorId: int('sector_id', { unsigned: true }).references(() => manSectors.id, { onDelete: 'set null' }),
+    title: varchar('title', { length: 200 }).notNull(),
+    type: mysqlEnum('type', ['concurrent', 'terminal', 'preparatory']).notNull().default('concurrent'),
+    frequency: mysqlEnum('frequency', ['daily', 'weekly', 'biweekly', 'monthly', 'on_demand'])
+      .notNull()
+      .default('daily'),
+    checklistItems: text('checklist_items'),
+    instructions: text('instructions'),
+    status: mysqlEnum('status', ativoInativo).notNull().default('active'),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+  },
+  (t) => [index('idx_man_cs_hospital').on(t.hospitalId), index('idx_man_cs_sector').on(t.sectorId)],
+);
+
+/**
+ * Execuções de limpeza (MA249-MA251): `checked_items` nos dois formatos
+ * (DM107); `signature_data` é dado pessoal, lido só sob demanda (XM118).
+ */
+export const manCleaningExecutions = mysqlTable(
+  'man_cleaning_executions',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    hospitalId: int('hospital_id', { unsigned: true })
+      .notNull()
+      .references(() => manHospitals.id, { onDelete: 'cascade' }),
+    scheduleId: int('schedule_id', { unsigned: true }).references(() => manCleaningSchedules.id, {
+      onDelete: 'set null',
+    }),
+    sectorId: int('sector_id', { unsigned: true }).references(() => manSectors.id, { onDelete: 'set null' }),
+    type: mysqlEnum('type', ['concurrent', 'terminal', 'preparatory']).notNull().default('concurrent'),
+    executedByName: varchar('executed_by_name', { length: 200 }).notNull(),
+    executedByUser: int('executed_by_user', { unsigned: true }).references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    executedAt: datetime('executed_at', { mode: 'string' }).notNull().default(agora),
+    checkedItems: text('checked_items'),
+    compliancePct: tinyint('compliance_pct', { unsigned: true }),
+    photoPath: varchar('photo_path', { length: 255 }),
+    signatureData: mediumtext('signature_data'),
+    observation: text('observation'),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+  },
+  (t) => [
+    index('idx_man_ce_hospital').on(t.hospitalId),
+    index('idx_man_ce_schedule').on(t.scheduleId),
+    index('idx_man_ce_sector').on(t.sectorId),
+    index('idx_man_ce_executed_at').on(t.executedAt),
+    index('fk_man_ce_user').on(t.executedByUser),
+  ],
+);
+
+/** Rotas de inspeção (MA253-MA254): locais em JSON (`locations`). */
+export const manInspectionRoutes = mysqlTable(
+  'man_inspection_routes',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    hospitalId: int('hospital_id', { unsigned: true })
+      .notNull()
+      .references(() => manHospitals.id, { onDelete: 'cascade' }),
+    title: varchar('title', { length: 200 }).notNull(),
+    description: text('description'),
+    locations: text('locations').notNull(),
+    status: mysqlEnum('status', ativoInativo).notNull().default('active'),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+  },
+  (t) => [index('idx_man_ir_hospital').on(t.hospitalId)],
+);
+
+/** Execuções de inspeção (MA255-MA257): saem com a rota (CASCADE, DM108). */
+export const manInspectionExecutions = mysqlTable(
+  'man_inspection_executions',
+  {
+    id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+    hospitalId: int('hospital_id', { unsigned: true })
+      .notNull()
+      .references(() => manHospitals.id, { onDelete: 'cascade' }),
+    routeId: int('route_id', { unsigned: true })
+      .notNull()
+      .references(() => manInspectionRoutes.id, { onDelete: 'cascade' }),
+    executedBy: int('executed_by', { unsigned: true }).references(() => users.id, { onDelete: 'set null' }),
+    executedByName: varchar('executed_by_name', { length: 200 }),
+    results: text('results').notNull(),
+    photoPath: varchar('photo_path', { length: 255 }),
+    observation: text('observation'),
+    createdAt: datetime('created_at', { mode: 'string' }).notNull().default(agora),
+  },
+  (t) => [
+    index('idx_man_ie_route').on(t.routeId),
+    index('fk_man_ie_hospital').on(t.hospitalId),
+    index('fk_man_ie_user').on(t.executedBy),
   ],
 );

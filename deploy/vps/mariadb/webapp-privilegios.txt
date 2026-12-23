@@ -194,3 +194,15 @@ man_technicians           SELECT(id,hospital_id,name,specialty,status) drizzle
 man_qr_locations          SELECT(id,hospital_id,sector_id,name,description,token,status),INSERT(id,hospital_id,sector_id,name,description,token,status,created_at),UPDATE(name,sector_id,description,status),DELETE drizzle
 man_maintenance_plans     SELECT(id,hospital_id,equipment_id,title,frequency,next_date,last_executed,status,created_at) drizzle
 man_equipment_calibrations SELECT(id,hospital_id,equipment_id,calibration_date,next_date,result,responsible_body,responsible_person,cost) drizzle
+
+# ---- Manutenção (parte b, webapp/docs/porte-manutencao.md §18) -----------
+# Tabelas da limpeza e das inspeções, declaradas no schema Drizzle na
+# especificação da parte (b) (§18.10). Ainda sem rota no Node: nenhum
+# privilégio até a etapa da API da parte (b), que troca o "-" pelas colunas
+# de §18.8 (e o usuario-do-banco.test.ts confere com estes GRANT). As
+# colunas da parte (b) das tabelas acima (planos, calibrações, peças,
+# técnicos, horas e checklist das OS) também entram nessa etapa.
+man_cleaning_schedules    -                              drizzle
+man_cleaning_executions   -                              drizzle
+man_inspection_routes     -                              drizzle
+man_inspection_executions -                              drizzle

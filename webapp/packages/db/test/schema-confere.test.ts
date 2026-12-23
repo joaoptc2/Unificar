@@ -27,10 +27,14 @@ import {
   intraLayouts,
   mailQueue,
   mailTests,
+  manCleaningExecutions,
+  manCleaningSchedules,
   manEquipment,
   manEquipmentCalibrations,
   manEquipmentCategories,
   manHospitals,
+  manInspectionExecutions,
+  manInspectionRoutes,
   manMaintenancePlans,
   manOsHistory,
   manOsParts,
@@ -94,10 +98,14 @@ describe('schema Drizzle × information_schema', () => {
       'login_attempts',
       'mail_queue',
       'mail_tests',
+      'man_cleaning_executions',
+      'man_cleaning_schedules',
       'man_equipment',
       'man_equipment_calibrations',
       'man_equipment_categories',
       'man_hospitals',
+      'man_inspection_executions',
+      'man_inspection_routes',
       'man_maintenance_plans',
       'man_os_history',
       'man_os_parts',
@@ -216,6 +224,12 @@ describe('tabelas do piloto, de Documentos, do núcleo e da Manutenção: padrõ
     manQrLocations,
     manMaintenancePlans,
     manEquipmentCalibrations,
+    // Parte (b) (§18.10): o SET NULL solta checklist, setor e pessoa da
+    // execução de limpeza; o CASCADE leva as inspeções com a rota (DM108).
+    manCleaningSchedules,
+    manCleaningExecutions,
+    manInspectionRoutes,
+    manInspectionExecutions,
   ];
 
   /** COLUMN_DEFAULT do MariaDB → forma comparável (sem aspas; NULL = sem padrão). */

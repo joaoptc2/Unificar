@@ -407,3 +407,118 @@ export const LIMITES_COLUNAS_MANUTENCAO = {
 
 /** Formato do número da OS (`OS-AAAAMMDD-XXXX`, MA16). */
 export const FORMATO_NUMERO_OS = /^OS-\d{8}-[0-9A-F]{4}$/;
+
+// ── Parte (b): estoque, técnicos, limpeza e inspeções (docs/porte-manutencao.md §18) ──
+
+/** Rótulos das movimentações de estoque (M/pages/stock.php:250-280, MA240-MA241). */
+export const ROTULOS_TIPO_MOVIMENTACAO: Record<TipoMovimentacao, string> = {
+  entry: 'Entrada',
+  exit: 'Saída',
+  adjustment: 'Ajuste',
+};
+
+/** man_technicians.status (MA243-MA244). */
+export const StatusTecnico = z.enum(['available', 'busy', 'off', 'inactive']);
+export type StatusTecnico = z.infer<typeof StatusTecnico>;
+
+export const ROTULOS_STATUS_TECNICO: Record<StatusTecnico, string> = {
+  available: 'Disponível',
+  busy: 'Ocupado',
+  off: 'Folga',
+  inactive: 'Inativo',
+};
+
+/** man_cleaning_schedules.type e man_cleaning_executions.type (MA246). */
+export const TipoLimpeza = z.enum(['concurrent', 'terminal', 'preparatory']);
+export type TipoLimpeza = z.infer<typeof TipoLimpeza>;
+
+export const ROTULOS_TIPO_LIMPEZA: Record<TipoLimpeza, string> = {
+  concurrent: 'Concorrente',
+  terminal: 'Terminal',
+  preparatory: 'Preparatória',
+};
+
+/** man_cleaning_schedules.frequency (MA246). */
+export const FrequenciaLimpeza = z.enum(['daily', 'weekly', 'biweekly', 'monthly', 'on_demand']);
+export type FrequenciaLimpeza = z.infer<typeof FrequenciaLimpeza>;
+
+export const ROTULOS_FREQUENCIA_LIMPEZA: Record<FrequenciaLimpeza, string> = {
+  daily: 'Diária',
+  weekly: 'Semanal',
+  biweekly: 'Quinzenal',
+  monthly: 'Mensal',
+  on_demand: 'Sob demanda',
+};
+
+/** Resultado de um ponto da inspeção (M/pages/inspections.php:114, MA255-MA256). */
+export const ResultadoPonto = z.enum(['pass', 'fail', 'na']);
+export type ResultadoPonto = z.infer<typeof ResultadoPonto>;
+
+export const ROTULOS_RESULTADO_PONTO: Record<ResultadoPonto, string> = {
+  pass: 'OK',
+  fail: 'Falha',
+  na: 'N/A',
+};
+
+/**
+ * Limites da parte (b) (§18): listas de 200 (DM110), históricos de 20,
+ * tetos das colunas (XM9) e o que o PHP aceita na assinatura e nos arquivos.
+ */
+export const LIMITES_GESTAO_MANUTENCAO = {
+  /** Listas de execuções de limpeza e de inspeções (M/pages/cleaning.php:520, inspections.php:421). */
+  listaRecentes: 200,
+  /** Históricos de planos, calibrações e movimentações (MA216, MA233, MA241). */
+  historico: 20,
+  /** Últimas OS e alerta de calibrações do painel (MA205, MA208). */
+  painelUltimas: 5,
+  /** Janela das calibrações "a vencer" (dias, MA219, MA226). */
+  janelaCalibracaoDias: 30,
+  /** Limite de "Urgente" (dias, MA219, MA227). */
+  urgenteCalibracaoDias: 15,
+  /** Janela do MTTR do painel (dias, MA203, DM104). */
+  janelaMttrDias: 90,
+  /** Janela dos cartões de limpeza e inspeção (dias, MA251, MA257). */
+  janelaCartoesDias: 30,
+  /** Períodos do mapa de calor (MA260). */
+  periodosMapa: [30, 90, 365] as const,
+  /** Faixa do mês do calendário (MA235). */
+  anoMinimoCalendario: 2000,
+  anoMaximoCalendario: 2100,
+  /** Eventos por célula do calendário e o corte do título (MA236). */
+  eventosPorDia: 3,
+  larguraEventoCalendario: 25,
+  /** Itens e locais de um checklist ou rota (barreira de abuso; o PHP não tem teto). */
+  itensMax: 500,
+  /** Assinatura da limpeza (M/pages/cleaning.php:94-99). */
+  prefixoAssinatura: 'data:image/png;base64,',
+  assinaturaMaxCaracteres: 150_000,
+  /** Arquivos (certificado, fotos): 5 MB (M/config.php:29). */
+  arquivoBytesMax: 5 * 1024 * 1024,
+  /** Tetos das colunas (sql/modules/manutencao.sql:146-296, 372-402). */
+  colunas: {
+    tituloPlano: 200,
+    orgaoCalibracao: 200,
+    responsavelCalibracao: 200,
+    custoMax: 9_999_999_999.99,
+    codigoPeca: 50,
+    nomePeca: 200,
+    unidadePeca: 20,
+    fornecedor: 150,
+    localizacao: 100,
+    motivoMovimentacao: 255,
+    quantidadeMax: 2_147_483_647,
+    nomeTecnico: 200,
+    especialidade: 150,
+    telefone: 20,
+    emailTecnico: 150,
+    crea: 50,
+    tituloChecklist: 200,
+    responsavelLimpeza: 200,
+    tituloRota: 200,
+    executorInspecao: 200,
+    textoBytes: 65_535,
+  },
+} as const;
+
+/** MIME aceito no certificado e nas fotos (M/config.php:309-375): o mesmo da foto da OS. */
+export const TIPOS_ARQUIVO_GESTAO = TIPOS_FOTO_OS;
