@@ -17,6 +17,8 @@ export function aplicarMarca(marca: Marca, titulo?: string): void {
  * portal-bare (entrada, erros sem sessão); papel-corpo é a tela do papel
  * timbrado (barra + documento, sem o shell).
  */
-export function classeDoCorpo(classe: 'portal-body' | 'portal-bare' | 'papel-corpo'): void {
+export function classeDoCorpo(
+  classe: 'portal-body' | 'portal-bare' | 'papel-corpo' | 'pdg-print-corpo',
+): void {
   document.body.className = classe;
 }

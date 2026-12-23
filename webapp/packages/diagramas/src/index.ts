@@ -10,6 +10,7 @@ export * from './valor';
 export * from './json';
 export * from './validar';
 export * from './geometria';
+export * from './elementos';
 export * from './svg';
 export * from './nomes';
 export * from './modelos';

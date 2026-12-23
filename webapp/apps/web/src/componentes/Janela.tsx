@@ -11,11 +11,14 @@ export function Janela({
   aberta,
   fechar,
   children,
+  tamanho,
 }: {
   titulo: string;
   aberta: boolean;
   fechar: () => void;
   children: (idTitulo: string) => ReactNode;
+  /** O modal-lg do Bootstrap (a janela do cartão do quadro). */
+  tamanho?: 'lg';
 }) {
   const id = useId();
   const caixa = useRef<HTMLDivElement>(null);
@@ -80,7 +83,7 @@ export function Janela({
           if (e.target === e.currentTarget) fechar();
         }}
       >
-        <div className="modal-dialog" ref={caixa}>
+        <div className={`modal-dialog${tamanho ? ` modal-${tamanho}` : ''}`} ref={caixa}>
           <div className="modal-content">
             <div className="modal-header py-2">
               <h2 className="modal-title fs-5 fw-semibold" id={id}>

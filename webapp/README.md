@@ -131,7 +131,15 @@ cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
-antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). O
+`planejamento.spec.ts` cobre o Planejamento (`docs/porte-planejamento.md`,
+§15) com os presets Gestor, Colaborador e Leitor do módulo (contas
+`e2e_pla_*`) e uma conta sem o módulo: plano e árvore 5W2H, papel com e
+sem capa, impressão e PDF, quadro com arrastar pelo mouse e pelo teclado,
+colunas com WIP, checklist e os cartões pendentes do painel (com a
+privacidade do quadro), editor de diagramas (inserir, conectar, desfazer,
+salvar, versões, exportar, imprimir), modelos, permissões e celular; o `e2e/apoio/planejamento.ts` apaga os planos, quadros, diagramas e
+modelos "E2E ..." de uma execução anterior. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o

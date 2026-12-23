@@ -49,6 +49,7 @@ import {
 } from '@unificar/diagramas';
 import { ErroApi, ParamId, Planejamento as P } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
+import { traduzirEnderecoAntigo } from '../../nucleo/tradutor';
 import { agora, col, idOuNulo, L, M, pode, Recusa, responderRecusa, usuarioId } from './comum';
 
 const TIPOS = Object.keys(P.ROTULOS_TIPO_DIAGRAMA);
@@ -167,8 +168,48 @@ interface CorpoCru {
   bruto: Buffer;
 }
 
+/**
+ * XPL12: os links relativos dos nós (`index.php…`, `?…`, `./…`) resolvidos
+ * contra a base antiga (`/index.php`); os que apontam para o index.php
+ * passam pelo tradutor (null = sem tela equivalente: a tela leva ao
+ * Início). `http(s)://`, `mailto:` e `/…` ficam como estão (fora do mapa).
+ */
+export function linksDosNos(
+  d: { nodes: readonly { link?: string }[] },
+  traduzir: (query: string) => string | null,
+): Record<string, string | null> {
+  const mapa: Record<string, string | null> = {};
+  for (const n of d.nodes) {
+    const link = n.link;
+    if (!link || link in mapa) continue;
+    if (!/^(index\.php|\?|\.\/)/i.test(link)) continue;
+    let alvo: URL;
+    try {
+      alvo = new URL(link, 'http://portal.invalido/index.php');
+    } catch {
+      mapa[link] = null;
+      continue;
+    }
+    mapa[link] =
+      alvo.pathname.toLowerCase() === '/index.php'
+        ? traduzir(alvo.search.replace(/^\?/, ''))
+        : `${alvo.pathname}${alvo.search}${alvo.hash}`;
+  }
+  return mapa;
+}
+
 export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
+  // O tradutor precisa da lista de módulos; importada na hora do pedido (a
+  // lista importa este arquivo: na carga, ela ainda não existe).
+  const traduzirLinks = async (dados: { nodes: readonly { link?: string }[] }) => {
+    const { MODULOS } = await import('../index');
+    return linksDosNos(
+      dados,
+      (q) =>
+        traduzirEnderecoAntigo(q, { basePath: app.deps.config.BASE_PATH, modulos: MODULOS })?.caminho ?? null,
+    );
+  };
 
   // ---- lista (PL109, PL110)
   app.get(
@@ -360,6 +401,23 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
           pode(req, 'templates.create'),
           pode(req, 'templates.edit'),
         ]);
+        const dados = decodificarDiagrama(d.data);
+        const t = planTemplates;
+        const modelosDiagrama = atualizarModelo
+          ? await db
+              .select({ id: t.id, nome: t.name })
+              .from(t)
+              .where(eq(t.kind, 'diagram'))
+              .orderBy(asc(t.sortOrder), asc(t.name))
+          : [];
+        const planos = editar
+          ? await db
+              .select({ id: planPlans.id, titulo: planPlans.title })
+              .from(planPlans)
+              .where(and(isNull(planPlans.deletedAt), inArray(planPlans.status, ['draft', 'active'])))
+              .orderBy(asc(planPlans.title))
+              .limit(L.planosNoSelect)
+          : [];
         return {
           diagrama: {
             id: d.id,
@@ -375,8 +433,11 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
             criadoEm: d.createdAt,
             atualizadoEm: d.updatedAt,
           },
-          dados: decodificarDiagrama(d.data),
+          dados,
           pode: { editar, exportar, excluir, criarModelo, atualizarModelo },
+          modelosDiagrama,
+          planos,
+          links: await traduzirLinks(dados),
         };
       } catch (e) {
         return responderRecusa(reply, e);

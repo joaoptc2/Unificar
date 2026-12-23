@@ -216,6 +216,18 @@ export const DetalheDiagramaResposta = z.object({
     criarModelo: z.boolean(),
     atualizarModelo: z.boolean(),
   }),
+  /**
+   * Os modelos de diagrama que "Salvar como modelo" pode atualizar (todos,
+   * ativos ou não, por ordem e nome — diagrams.php:524); vazio sem templates.edit.
+   */
+  modelosDiagrama: z.array(z.object({ id: IdRegistro, nome: z.string() })),
+  /** Planos rascunho/ativos das Propriedades (pdg_plans_for_select), só com diagrams.edit. */
+  planos: z.array(z.object({ id: IdRegistro, titulo: z.string() })),
+  /**
+   * XPL12: link relativo de nó → o endereço no app (ou null: sem tela
+   * equivalente, a tela leva ao Início). Links absolutos não entram.
+   */
+  links: z.record(z.string(), z.string().nullable()),
 });
 export type DetalheDiagramaResposta = z.infer<typeof DetalheDiagramaResposta>;
 

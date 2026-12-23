@@ -161,4 +161,16 @@ export const MENSAGENS_PLANEJAMENTO = {
   modeloSistemaNaoExclui: 'Modelos fornecidos pelo sistema não podem ser excluídos — apenas desativados.',
   modeloExcluido: 'Modelo excluído.',
   sufixoCopia: ' (cópia)',
+  // Telas dos modelos (templates.php:427; plans.js:375,500-515,465-489)
+  confirmarExcluirModelo: 'Excluir o modelo definitivamente?',
+  confirmarExcluirItemModelo: (titulo: string) => `Excluir "${titulo}" e seus subitens?`,
+  modeloPlanoSemTitulo: 'Informe ao menos um item com título no modelo de plano.',
+  modeloJsonSemNos: 'O JSON precisa de um objeto com a lista "nodes".',
+  modeloJsonArestasNaoLista: '"edges" deve ser uma lista.',
+  modeloJsonNoInvalido: (n: number) => `Nó #${n} inválido.`,
+  modeloJsonConexaoInvalida: (n: number) => `Conexão #${n} inválida.`,
+  modeloJsonSemOrigem: (n: number, id: string) => `Conexão #${n}: nó de origem "${id}" não existe.`,
+  modeloJsonSemDestino: (n: number, id: string) => `Conexão #${n}: nó de destino "${id}" não existe.`,
+  modeloJsonValido: (nos: number, arestas: number) =>
+    `JSON válido: ${nos} elemento(s), ${arestas} conexão(ões).`,
 } as const;

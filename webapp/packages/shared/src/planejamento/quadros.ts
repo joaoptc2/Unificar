@@ -89,7 +89,11 @@ export const ModeloQuadroParaUso = z.object({
 });
 export type ModeloQuadroParaUso = z.infer<typeof ModeloQuadroParaUso>;
 
-export const ModelosQuadroResposta = z.object({ modelos: z.array(ModeloQuadroParaUso) });
+export const ModelosQuadroResposta = z.object({
+  modelos: z.array(ModeloQuadroParaUso),
+  /** Planos não excluídos e não arquivados, por título (até 300), do select do formulário novo. */
+  planos: z.array(z.object({ id: IdRegistro, titulo: z.string() })),
+});
 export type ModelosQuadroResposta = z.infer<typeof ModelosQuadroResposta>;
 
 /** Dados do formulário de configurar (boards.php:149-169). */

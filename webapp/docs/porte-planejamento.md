@@ -1359,6 +1359,19 @@ id = <id do pai>` (só por edição direta no banco ou importação) e editar
   manda o campo numérico, sem milhar); o diferencial de fluxos confere o
   mesmo valor nos dois lados.
 
+- **PDP19 — Página do plano não rola (etapa Web).** A página do plano usa
+  o layout `fluid` do portal (`M/pages/plans.php:612`), e o
+  `.portal-content-fluid` (`assets/core/app.css:313`) tem altura da janela
+  e `overflow: hidden`, sem rolagem própria na árvore: num plano com mais
+  itens do que cabem na tela, os de baixo ficam inalcançáveis (nem a roda do
+  mouse nem End mostram). **Reprodução:** no banco do ambiente de testes,
+  acrescente 40 objetivos ao plano de exemplo e abra
+  `?m=planejamento&page=plans&action=view&id=1` em 1280 × 800: o conteúdo
+  mede 1 977 px numa caixa de 744 px, a página não rola (altura 800) e o
+  último objetivo fica em y = 1 987. O quadro não sofre disso (cada coluna
+  rola). Nada se perde (os itens continuam na Tabela 5W2H e no papel). No
+  app, a página do plano rola normalmente (XPL28).
+
 ---
 
 ## 8. Testes
@@ -1763,3 +1776,130 @@ o resultado depende da versão (progresso, números do SVG).
   gravação); o código só registra o código do erro.
 - **Publicar**: os privilégios das 10 tabelas `plan_*` (§9) no
   `webapp-privilegios.txt` e o script de recálculo no VPS.
+
+---
+
+## 15. Estado na web (etapa Web)
+
+A etapa Web (23/12/2026) fez todas as telas do Planejamento em
+`apps/web/src/paginas/planejamento/` (rotas de §3.3, no menu do módulo pelas
+permissões de PL2), sobre a API da §14, com a aparência do PHP (o
+`assets/planejamento/style.css` e o `diagram-editor.css` copiados para
+`apps/web/src/estilos/planejamento.css`, com os acréscimos marcados) e o
+fluxo do PHP. Comparação lado a lado com o PHP vivo no mesmo banco semeado
+pelo `scripts/ambiente-testes.php` (1280 × 800 e 390 × 844,
+`deviceScaleFactor` 1): Painel, listas, página do plano, formulários, quadro,
+diagrama (ver, editor, versões, novo) e modelos ficam iguais; as diferenças
+que sobram estão em §15.3. Em todas as telas: carregando, erro e vazio;
+celular de 390 px sem rolagem de lado; teclado e leitor de tela; nenhum erro
+de console nem recusa de CSP; o service worker não guarda `/api` nem
+downloads (regra do app, inalterada).
+
+### 15.1 Requisitos na web
+
+"Feito na web" = a tela faz o que o requisito pede e o e2e indicado passa
+pelo gesto da pessoa. E2E: `apps/web/e2e/planejamento.spec.ts` — **P**
+(plano), **I** (5W2H, papel e PDF, o leitor imprimindo), **Q** (quadro),
+**K** (colunas com WIP, checklist, vínculo com a ação e o painel), **D**
+(diagrama), **M** (modelos), **A** (permissões), **C** (celular). Os
+requisitos só de servidor (F, G, L, M, O, P, U e V de §2) já estavam feitos
+na §14 e as telas apenas os usam.
+
+| PL          | Na web       | Onde (em `paginas/planejamento/`)                                                                                           | E2E     |
+| ----------- | ------------ | --------------------------------------------------------------------------------------------------------------------------- | ------- |
+| PL1–PL8     | feito na web | `comum.tsx` (`AreaDoPlanejamento`: 404 do módulo desativado, 403 com a mensagem do PHP, `pode`), `menus.ts`, `main.tsx`     | A, C    |
+| PL9–PL17    | feito na web | `Painel.tsx` (números, minhas ações e cartões, vencimentos, planos em andamento, quadros recentes)                          | P, K, C |
+| PL18–PL20   | feito na web | `ListaPlanos.tsx` (filtros na URL, tabela, imprimir em nova aba, excluir)                                                   | P, A, C |
+| PL21–PL31   | feito na web | `FormularioPlano.tsx` (modelo, `modeloAplicado`), `PaginaPlano.tsx` (status, arquivar, excluir)                             | P, I    |
+| PL32–PL44   | feito na web | `PaginaPlano.tsx` (resumo, abas Árvore/Tabela 5W2H/Gantt com setas), `ArvoreDoPlano.tsx`                                    | P, I    |
+| PL45–PL63   | feito na web | `ArvoreDoPlano.tsx` (adicionar, editar 5W2H, concluir, mover, excluir; o progresso vem da API)                              | P, I    |
+| PL64–PL68   | feito na web | `PapelPlano.tsx` (papel com e sem capa, imprimir, baixar PDF; `?imprimir=1`)                                                | I       |
+| PL69–PL70   | feito na web | `ListaQuadros.tsx` (abas, privacidade da API), `ExclusaoQuadro.tsx`                                                         | Q, C    |
+| PL71–PL80   | feito na web | `FormularioQuadro.tsx` (modelo, planos para vincular, membros, sprint, privado)                                             | Q, K    |
+| PL81–PL102  | feito na web | `TelaQuadro.tsx` (filtros, burndown, arrastar, teclado, `?cartao=`), `JanelasDoQuadro.tsx` (cartão, checklist, comentários) | Q, K    |
+| PL103–PL107 | feito na web | `JanelasDoQuadro.tsx` (`JanelaColuna`: nome, cor, WIP, concluída, reordenar, excluir movendo os cartões)                    | K       |
+| PL108–PL112 | feito na web | `ListaDiagramas.tsx`, `NovoDiagrama.tsx` (modelos, tipo sugerido, plano, público)                                           | D, A, C |
+| PL113–PL124 | feito na web | `desenho.tsx` (o SVG do pacote `@unificar/diagramas`, a mesma árvore do servidor)                                           | D       |
+| PL125–PL130 | feito na web | `EditorDiagrama.tsx` (salvar com `versaoBase`, propriedades), `VersoesDiagrama.tsx` (restaurar)                             | D       |
+| PL131–PL134 | feito na web | `VerDiagrama.tsx` (SVG/JSON do servidor, PNG no navegador), `ImprimirDiagrama.tsx` (A4/A3, sem script inline)               | D       |
+| PL135–PL141 | feito na web | `EditorDiagrama.tsx`, `editor/Tela.tsx`, `editor/operacoes.ts` (§15.2)                                                      | D, C    |
+| PL142–PL151 | feito na web | `ListaModelos.tsx`, `FormularioModelo.tsx` (árvore do plano, colunas do quadro, JSON do diagrama)                           | M       |
+| PL152–PL155 | feito (§14)  | auditoria, datas, tradutor e recálculo no servidor; a web só mostra                                                         | —       |
+
+O papel e o PDF também têm testes de integração (§14.3), e as colunas
+também (`planejamento-rotas.test.ts`).
+
+### 15.2 Editor de diagramas (D3)
+
+Reescrito em React, como decidido em §5, com o JSON v1 compatível nos dois
+sentidos: o editor só lê e grava o que a validação do pacote aceita, e o
+desenho (formas, textos, arestas, marcadores) sai de **uma árvore só**
+(`packages/diagramas/src/elementos.ts`), que o servidor serializa em SVG e o
+navegador desenha como elementos React — o SVG do servidor continuou igual
+byte a byte (corpus de 600 SVGs com o mesmo hash antes e depois, e o
+diferencial de §14.3 contra o PHP). Barra, paleta (clique insere no centro;
+arrastar solta no ponto), área de desenho (mover, redimensionar, conectar
+pelas portas, reconectar pontas, seleção por faixa, Espaço + arrastar e
+botão do meio para mover a tela, roda para o zoom, duplo clique para o
+texto), painel de propriedades (forma, conector, diagrama), atalhos de
+PL138, desfazer até 100 passos, "● " no título com alterações e aviso ao
+sair (navegação do app, fechar a aba e o Sair do menu). Acessibilidade além
+do PHP: os itens da paleta são botões (Enter insere), e o painel tem "Sem o
+mouse" — escolher qualquer elemento e conectar dois nós por listas.
+Impressão do editor: imprime o desenho atual (salvo ou não) numa camada da
+própria página com página nomeada A4 paisagem, sem a janela com
+`document.write` e script inline do PHP (bloqueada pela CSP do app).
+
+### 15.3 Decisões e diferenças desta etapa
+
+- **D1 a D4** seguem como **padrão a confirmar pelo dono** (§4), e a tela
+  não muda nada: D2 — a lista de planos mostra todos a quem tem
+  `plans.view`; D4 — "Excluir quadro" abre a confirmação com o que será
+  apagado (colunas, cartões, comentários, membros) antes de "Excluir
+  definitivamente".
+- **XPL24 (novo).** `GET /quadros/modelos` também devolve os planos para o
+  vínculo do formulário de quadro (o PHP lia na própria página).
+- **XPL25 (novo).** `GET /diagramas/:id` também devolve os modelos de
+  diagrama (para "Salvar como modelo", com `templates.edit`), os planos (para
+  as Propriedades, com `diagrams.edit`) e o mapa `links` da XPL12: link
+  relativo de nó (`index.php?…`, `?…`, `./…`) traduzido para o endereço do
+  app pelo tradutor do núcleo; sem tela equivalente, o link leva ao Início
+  (testes em `planejamento-rotas.test.ts`).
+- **XPL26 (novo).** "Salvar como modelo" e "Propriedades" não recarregam o
+  editor: o modelo leva o desenho atual (salvo ou não, como no PHP); as
+  Propriedades gravam antes o desenho com alterações (o PHP só gravava antes
+  das Propriedades e recarregava).
+- **XPL27 (novo).** Erro do servidor ao gravar um modelo aparece no próprio
+  formulário, sem perder o que foi digitado (o PHP voltava ao formulário
+  recarregado).
+- **XPL28 (novo).** As páginas do plano e do quadro usam o conteúdo com
+  margem e rolagem da página do app; só o editor de diagramas ocupa a
+  janela inteira (o `portal-content-fluid` do PHP, sem margem e sem
+  rolagem — PDP19).
+- **XPL29 (novo).** Alternativas de teclado onde o PHP só tinha o mouse:
+  cartão do quadro com foco (setas mudam de coluna e de posição, anunciadas
+  para o leitor de tela), abas do plano com setas, itens da paleta e o painel
+  "Sem o mouse" do editor.
+- **Celular.** Abaixo de 576 px a paleta e o painel do editor somem (o
+  desenho, a barra e os atalhos continuam); as colunas do quadro ficam com
+  260 px e o rótulo do Gantt com 140 px; as tabelas rolam dentro do cartão
+  (o rótulo escondido "Operações" deixou de alargar a página).
+
+### 15.4 Testes desta etapa
+
+| Arquivo                                      | Casos | O que cobre                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------- | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web/e2e/planejamento.spec.ts`          |     8 | plano (P), 5W2H, papel com e sem capa, imprimir e PDF, o leitor com `?imprimir=1` (I), quadro (Q), colunas com WIP, checklist, vínculo com a ação e "Minhas ações e cartões pendentes" com a privacidade do quadro (K), diagrama (D, com copiar/colar nó), modelos (M, com o JSON colado pela área de transferência), permissões com Gestor, Colaborador, Leitor e sem o módulo (A), celular (C) |
+| `test/integracao/planejamento-rotas.test.ts` |    +2 | XPL12/XPL25 (links traduzidos, modelos e planos por permissão) e XPL24 (planos não arquivados no formulário do quadro)                                                                                                                                                                                                                                                                           |
+
+As contas do e2e (`e2e_pla_gestor`, `e2e_pla_colab`, `e2e_pla_colab2`,
+`e2e_pla_leitor`) seguem os presets do `module.php` e são criadas pelo
+`e2e/preparar.ts`, que também apaga o que uma execução anterior deixou
+(prefixo "E2E ").
+
+### 15.5 O que fica para as próximas etapas
+
+- **Integrar:** casos PLAN-01 a PLAN-18 do roteiro no banco do ambiente de
+  testes contra o app; diferencial das listas e filtros contra a tela do PHP
+  (§14.4); medições do editor com diagramas grandes (2 000 nós).
+- **Publicar:** inalterado (§14.4).

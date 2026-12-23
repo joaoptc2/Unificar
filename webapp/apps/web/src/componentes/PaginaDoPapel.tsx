@@ -23,6 +23,7 @@ export function PaginaDoPapel({
   autoImprimir = false,
   rotuloImprimir,
   barra,
+  aoCarregar,
 }: {
   src: string;
   /** Nome acessível do quadro do documento. */
@@ -36,6 +37,8 @@ export function PaginaDoPapel({
    */
   rotuloImprimir: string | null;
   barra: (imprimir: () => void) => ReactNode;
+  /** A cada carga do quadro (o Planejamento confere se a API recusou o papel). */
+  aoCarregar?: (quadro: HTMLIFrameElement) => void;
 }) {
   const quadro = useRef<HTMLIFrameElement>(null);
   const jaImprimiu = useRef(false);
@@ -71,6 +74,7 @@ export function PaginaDoPapel({
   function carregou() {
     // A cada carga do papel (o iframe é da mesma origem).
     quadro.current?.contentWindow?.addEventListener('keydown', teclado);
+    if (quadro.current && aoCarregar) aoCarregar(quadro.current);
     if (!autoImprimir || jaImprimiu.current) return;
     jaImprimiu.current = true;
     setTimeout(imprimir, 400);

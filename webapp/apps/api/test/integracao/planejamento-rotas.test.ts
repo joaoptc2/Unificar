@@ -821,6 +821,65 @@ describe('diagramas', () => {
 
 // ------------------------------------------------------------------ modelos
 
+describe('o que as telas da web leem (etapa web)', () => {
+  it('XPL12: o detalhe do diagrama traduz os links relativos dos nós; absolutos ficam de fora', async () => {
+    const id = corpo<{ id: number }>(
+      await pedir('gestor', 'POST', `${PL}/diagramas`, {
+        payload: { titulo: `Links ${MARCA}`, publico: true },
+      }),
+    ).id;
+    const v0 = corpo<{ diagrama: { versao: number } }>(await pedir('gestor', 'GET', `${PL}/diagramas/${id}`))
+      .diagrama.versao;
+    const nos = [
+      { id: 'a', link: 'index.php?m=planejamento&page=plans&action=view&id=12' },
+      { id: 'b', link: '?m=modulo-que-nao-existe&page=x' },
+      { id: 'c', link: 'https://example.com/a' },
+      { id: 'd', link: './outra/pagina?x=1#y' },
+      { id: 'e', link: 'index.php?m=planejamento&page=plans&action=view&id=12' },
+    ];
+    const s = await amb.app.inject({
+      method: 'PUT',
+      url: `${PL}/diagramas/${id}/desenho`,
+      cookies: comSessao(sessoes.gestor!).cookies,
+      headers: { ...comSessao(sessoes.gestor!).headers, 'content-type': 'application/json' },
+      payload: JSON.stringify({ versaoBase: v0, dados: { nodes: nos } }),
+    });
+    expect(s.statusCode).toBe(200);
+    const det = corpo<Planejamento.DetalheDiagramaResposta>(
+      await pedir('gestor', 'GET', `${PL}/diagramas/${id}`),
+    );
+    expect(det.links).toEqual({
+      'index.php?m=planejamento&page=plans&action=view&id=12': '/app/planejamento/planos/12',
+      '?m=modulo-que-nao-existe&page=x': null,
+      './outra/pagina?x=1#y': '/outra/pagina?x=1#y',
+    });
+    // as janelas do editor: modelos de diagrama (templates.edit) e planos (diagrams.edit)
+    expect(Array.isArray(det.modelosDiagrama)).toBe(true);
+    expect(det.modelosDiagrama.length).toBeGreaterThan(0);
+    const leitor = corpo<Planejamento.DetalheDiagramaResposta>(
+      await pedir('leitor', 'GET', `${PL}/diagramas/${id}`),
+    );
+    expect(leitor.modelosDiagrama).toEqual([]);
+    expect(leitor.planos).toEqual([]);
+    expect(leitor.links['index.php?m=planejamento&page=plans&action=view&id=12']).toBe(
+      '/app/planejamento/planos/12',
+    );
+  });
+
+  it('o formulário de quadro recebe os planos não arquivados para vincular', async () => {
+    const plano = corpo<{ id: number }>(
+      await pedir('gestor', 'POST', `${PL}/planos`, { payload: { titulo: `Plano do quadro ${MARCA}` } }),
+    ).id;
+    const r = corpo<Planejamento.ModelosQuadroResposta>(await pedir('colab', 'GET', `${PL}/quadros/modelos`));
+    expect(r.planos.map((p) => p.id)).toContain(plano);
+    await pedir('gestor', 'POST', `${PL}/planos/${plano}/arquivar`);
+    const r2 = corpo<Planejamento.ModelosQuadroResposta>(
+      await pedir('colab', 'GET', `${PL}/quadros/modelos`),
+    );
+    expect(r2.planos.map((p) => p.id)).not.toContain(plano);
+  });
+});
+
 describe('modelos', () => {
   it('valida, duplica, alterna, não exclui os do sistema e audita', async () => {
     const invalido = await pedir('gestor', 'POST', `${PL}/modelos`, {

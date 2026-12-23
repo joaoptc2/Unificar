@@ -249,7 +249,9 @@ export const api = {
   post: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>
     pedir('POST', caminho, esquema, corpo ?? {}),
   put: <T>(caminho: string, esquema: z.ZodType<T>, corpo: unknown) => pedir('PUT', caminho, esquema, corpo),
-  excluir: <T>(caminho: string, esquema: z.ZodType<T>) => pedir('DELETE', caminho, esquema),
+  /** DELETE; o corpo é opcional (a exclusão física do quadro pede `{confirmar: true}`, XPL17). */
+  excluir: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>
+    pedir('DELETE', caminho, esquema, corpo),
   /**
    * Formulário multipart (layouts com imagens, documentos com arquivo): POST
    * para criar, PUT para gravar. Com `sinal`, o envio para quando a tela o

@@ -581,7 +581,15 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
         .from(t)
         .where(and(eq(t.kind, 'board'), eq(t.active, true)))
         .orderBy(asc(t.sortOrder), asc(t.name));
+      // O select "Plano de trabalho vinculado" do formulário novo (boards.php:157).
+      const planos = await db
+        .select({ id: planPlans.id, titulo: planPlans.title })
+        .from(planPlans)
+        .where(and(isNull(planPlans.deletedAt), ne(planPlans.status, 'archived')))
+        .orderBy(asc(planPlans.title))
+        .limit(L.planosNoSelect);
       return {
+        planos,
         modelos: linhas.map((l) => {
           const d = normalizarModeloQuadro(decodificarJsonModelo(l.data));
           return {
