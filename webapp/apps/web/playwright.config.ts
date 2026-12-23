@@ -42,6 +42,27 @@ if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 
+/**
+ * Arquivos que não rodam ao lado de outro worker: mexem em estado global do
+ * banco (desativam um módulo por um instante) ou olham estado global (a
+ * atividade recente e o log de auditoria de todos; o contador do sino, que
+ * soma os módulos de contas que outros arquivos também usam), ou medem tempo
+ * contra o PHP vivo e o envio com a rede estrangulada. Com `--workers=2`, os
+ * demais rodam em paralelo e estes depois, um de cada vez (projeto
+ * `chromium-sozinho`); com um worker só, muda só a ordem. Arquivo novo usa
+ * contas próprias e fica fora desta lista.
+ */
+const SOZINHOS = [
+  'documentos-correcoes2.spec.ts',
+  'documentos-interoperacao.spec.ts',
+  'documentos-listas.spec.ts',
+  'documentos-permissoes.spec.ts',
+  'interoperacao-php.spec.ts',
+  'intranet-permissoes.spec.ts',
+  'nucleo-auditoria.spec.ts',
+  'nucleo-notificacoes.spec.ts',
+].map((arquivo) => `**/${arquivo}`);
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/preparar.ts',
@@ -56,7 +77,16 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: SOZINHOS },
+    {
+      name: 'chromium-sozinho',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: SOZINHOS,
+      dependencies: ['chromium'],
+      workers: 1,
+    },
+  ],
   webServer: EXTERNO
     ? []
     : [

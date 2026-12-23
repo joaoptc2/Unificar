@@ -1082,6 +1082,7 @@ topo do relatório da etapa para o orquestrador decidir.
 | PDI19 | Mensagem do banco exposta na tela (admin/depuração no cadastro; qualquer pessoa na importação)                                                                                          | Importação com valor fora da coluna → "Linha 2: SQLSTATE[22003]: Numeric value out of range..."                                                                                                            | XI15                 |
 | PDI20 | Data de referência validada só pelo `strtotime`                                                                                                                                         | `reference_date=tomorrow` grava amanhã; `2027-02-30` → "Erro ao salvar dados."                                                                                                                             | XI8                  |
 | PDI21 | Edição, lançamento e planos sem trava: corrida com a remoção e com a troca de setor                                                                                                     | Duas abas: remover o indicador numa e atualizar na outra → o removido é atualizado                                                                                                                         | XI20                 |
+| PDI22 | A linha de evolução da lista (`.dash-spark`, um Chart.js com `responsive` e sem caixa de altura) cresce até a altura da linha da tabela                                                 | Lista com um indicador de 14 lançamentos e nome curto: o traço ocupa ~140 px de altura e estica a linha (captura da etapa web, §14)                                                                        | SVG de 25 px (§14)   |
 
 ---
 
@@ -1172,6 +1173,11 @@ Dashboard), DOC-20 a DOC-27, DOC-33 e DOC-35; gráficos desenhados sob a CSP
 e a tabela equivalente lida por papel (a11y); celular (tabelas viram
 cartões, como na parte 1); duas abas com focos diferentes; cancelar a
 importação; a rede que cai no lançamento.
+
+Feito na etapa web (§14): `apps/web/e2e/documentos-indicadores.spec.ts` (o
+que grava) e `apps/web/e2e/documentos-indicadores-telas.spec.ts` (o que só
+lê), cada um com as suas contas, e o DOC-01 da parte 1 em
+`documentos-listas.spec.ts`.
 
 ---
 
@@ -1369,9 +1375,150 @@ interoperação com o PHP, sensíveis à máquina carregada, seguem precisando d
 um worker, e a etapa das telas, que escreve o e2e desta parte, deve partir
 desse limite.
 
-**Fica para as próximas etapas.** As telas (§3.2) e o e2e (§7.5): o menu já
+**Fica para as próximas etapas.** (Feito na etapa web: §14.) As telas (§3.2) e o e2e (§7.5): o menu já
 leva a `/documentos`, `/documentos/indicadores` e
 `/documentos/planos-de-acao`, que a etapa das telas cria (até lá, esses
 dois caminhos mostram a página desconhecida do módulo, e não a
 visualização de um documento). A virada da rotina (desligar o `cron` do módulo no PHP) segue o
 executor único do núcleo (`cron.executor`).
+
+## 14. Estado na etapa web (telas, 23/12/2026)
+
+Todas as telas da §3.2 existem no app, dentro do menu do módulo e conforme
+as permissões do `/me`, com o mesmo visual e o mesmo fluxo do PHP (as classes
+e os textos das views; o CSS do `assets/documentos/style.css` portado em
+`apps/web/src/estilos/telas.css`, sob `.doc-modulo`). O que a §13 deixou
+"para a etapa das telas" está feito; o que era só servidor continua só no
+servidor.
+
+| Bloco                       | Requisitos  | Na web | Onde (`apps/web/src/`)                                                                                   | E2E                                                   |
+| --------------------------- | ----------- | ------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| A. Módulo, menu, entrada    | DI1–DI6     | feito  | `paginas/documentos/Painel.tsx` (`EntradaDosDocumentos`, XI29), `menus.ts` (item ativo), `main.tsx`      | DOC-01 (as duas versões), XI29, DOC-33                |
+| B. Lista e painel           | DI7–DI20    | feito  | `Indicadores.tsx` (cartões com a situação na URL, filtros, aviso dos 500, rosca e barras, tabelas)       | filtros na URL, gráficos, escopo, só leitura, celular |
+| C. Cadastro e edição        | DI21–DI34   | feito  | `IndicadorFormulario.tsx` (modelo, variáveis, "Testar fórmula", XI4, XI5, XI6), `Modelos.tsx`            | DOC-20/21/22, XI6                                     |
+| D. Visualização             | DI35–DI43   | feito  | `Indicador.tsx` (cartões, comparação, Evolução, "Por variável" — XI7, Distribuição, histórico)           | gráficos, DOC-23/24/25, teclado                       |
+| E. Análise                  | DI44–DI50   | feito  | os números vêm da API (`analise.ts`); a tela só os mostra                                                | gráficos (média, LSC, LIC na legenda da tabela)       |
+| F. Fórmulas                 | DI51–DI59   | feito  | o testador e a prévia usam `avaliarFormula`/`validarFormula` do `@unificar/shared` — a conta do servidor | DOC-20/21/22 ("Resultado: 25.0000", "-25.0000")       |
+| G. Lançamentos              | DI60–DI66   | feito  | `Lancamento.tsx` (prévia e selo da meta, aviso do milhar, o digitado fica no erro — XI16)                | DOC-23/24/25, rede que cai                            |
+| H. Exportação e série       | DI67–DI70   | feito  | botão "CSV" da visualização (navegação comum: o service worker não guarda `/api`)                        | DOC-26 (baixar e conferir o cache)                    |
+| I. Importação               | DI71–DI74   | feito  | `Importacao.tsx` (progresso, "Cancelar envio", 10 primeiros erros, foco no resultado; botão — XI13)      | DOC-26 (formato, erro de milhar, cancelar)            |
+| J. Modelos                  | DI75–DI77   | feito  | `Modelos.tsx` (categoria e busca na URL, "Usar este template")                                           | DOC-20                                                |
+| K. Planos de ação           | DI78–DI85   | feito  | `PlanosDeAcao.tsx` (cartões, "ATRASADA", Iniciar, Concluir, Vincular, Nova Ação na janela — XI16)        | DOC-27, escopo, só leitura                            |
+| L. Dashboard e Conformidade | DI86–DI95   | feito  | `Painel.tsx` (cartões com link só com a permissão — DP-30/XI25, vencidos, vencendo, `#conformidade`)     | DOC-01, DOC-33                                        |
+| M. Rotina de vencimento     | DI96–DI104  | —      | só servidor (§13)                                                                                        | —                                                     |
+| N. Auditoria                | DI105       | —      | só servidor                                                                                              | —                                                     |
+| O. Formatos                 | DI106–DI109 | feito  | `indicadoresComum.tsx` (`num`, `pct1`, selos, `ordenarComoKsort` na escolha do indicador do plano)       | os números conferidos nas tabelas                     |
+| P. Endereços antigos        | DI110       | —      | só servidor (o tradutor leva às rotas da §3.2)                                                           | —                                                     |
+
+**Gráficos (XI3).** `componentes/Grafico.tsx` lê o Chart.js 4.4.1 (já
+dependência do app) sob demanda, de `componentes/graficoChart.ts`, que
+registra só os controladores usados (linha, barra, rosca): o build gera um
+pedaço próprio (`graficoChart-*.js`, ~184 KB) que só desce nas telas com
+gráfico; nenhum pedido sai para CDN. As cores vêm das variáveis do tema
+(`--portal-*`) e o gráfico é redesenhado na troca claro/escuro; com
+"reduzir movimento", sem animação. O `<canvas>` tem `role="img"` e nome; ao
+lado, a tabela com os mesmos números, oculta visualmente (lida pelo leitor
+de tela) e aberta pelo botão "Ver como tabela" — ou já aberta, se o Chart.js
+não carregar. O Chart.js só põe `width`/`height` no canvas: nada de estilo em
+linha, compatível com a CSP do app (`style-src 'self'`).
+
+**Comparação com o PHP rodando.** O PHP (`php -S 127.0.0.1:8403`, o config
+dos testes) e o app (API na 3402) no mesmo banco, a mesma conta, capturas
+lado a lado com `deviceScaleFactor` 1 em 1280 px e 390 px de: Dashboard,
+lista, modelos, novo, visualização, lançamento, importação e planos. Ficaram
+iguais na estrutura, nos textos, nos números e nas cores dos selos. Ajustado
+depois da comparação: o cartão de número encolhe o ícone antes do rótulo,
+como no PHP (o rótulo só quebra entre palavras; abaixo de 360 px a palavra
+longa também quebra, para não rolar de lado); os textos de estado
+(`.text-warning`, `.text-info` e companhia) e o `.bg-light` com as cores
+legíveis do tema, como o `assets/core/app.css` do PHP faz (o amarelo e o
+ciano do Bootstrap ficavam abaixo do contraste AA; a fórmula em `<code>`
+ficava rosa). Diferenças que ficam, de propósito:
+
+- a linha de evolução da lista é um traço em SVG de 25 px de altura (no PHP,
+  um Chart.js por linha, cujo canvas cresce até a altura da linha — PDI22);
+- na visualização, o botão "Importar CSV" (XI13) faz os botões do topo
+  descerem para uma segunda linha em 1280 px;
+- cada gráfico tem o "Ver como tabela" embaixo;
+- os botões de ação dos planos ficam lado a lado (no PHP, a coluna estreita
+  os empilha).
+
+**Correções no servidor feitas nesta etapa** (achadas pelo e2e com o socket
+de verdade; o `inject` dos testes de integração não as mostrava):
+
+- **Importação sempre "0 lançamentos importados".** A rota marcava o envio
+  como cancelado quando `req.raw.destroyed` — e o Node destrói o pedido
+  assim que o corpo acaba de ser lido. Toda importação de verdade parava
+  antes da primeira linha, sem erro nenhum na tela. Agora vale só a conexão
+  caída (`reply.raw.destroyed` ou o socket destruído). Teste:
+  `integracao/documentos-indicadores.test.ts`, "importação por um socket de
+  verdade" (falha no código do commit anterior com `importados: 0`, passa
+  depois).
+- **Seletor do topo desatualizado depois da troca do foco em outra aba**
+  (o web-03 da parte 1, na lista de indicadores): a resposta da lista passou
+  a trazer `setorEmFocoId` (`ListaIndicadoresResposta`), que a tela confere
+  com o seletor (`useConferirFoco`); e "Filtrar" sem mudar nada lê a lista de
+  novo, como o formulário GET do PHP. Testes: integração ("a lista diz o
+  setor em foco que aplicou") e e2e ("setor em foco em duas abas").
+- **Teste do fluxo PHP × app que dependia dos ids do banco.** O
+  `diferencial/documentos2-fluxos.test.ts` trocava todo `=<id>` da auditoria
+  pela marca do id; num banco em que o lançamento removido do PHP ganhou o
+  id 90, o `value=90` do PHP virava marca e o do app não. A troca passou a
+  valer só nas chaves que levam id (`id`, `indicator`, `data`, `action`).
+
+**Estados, celular, teclado, leitor de tela.** Toda tela tem carregando
+(`role="status"`), erro com "Tentar de novo" (falha da lista) ou a página de
+erro do módulo (403 "Você não tem permissão para esta ação. Solicite ao
+administrador.", 404 com volta à lista e o aviso do PHP) e o vazio com o
+texto do PHP. Em 390 px nenhuma tela rola de lado e as tabelas viram
+cartões (`tabela-empilhada`, com o rótulo de cada célula). Os cartões que são
+link têm foco visível; os botões de ícone têm nome; a janela da Nova Ação
+fecha com Esc e devolve o foco ao botão; o resultado da importação recebe o
+foco. O e2e confere console e CSP em todos os casos (`vigiar`).
+
+**E2E.** `apps/web/e2e/documentos-indicadores.spec.ts` (grava: DOC-20 a
+DOC-27, XI6, remover; conta `e2e_ind_gestor`, indicadores próprios "E2E
+...") e `documentos-indicadores-telas.spec.ts` (só lê: DOC-01, gráficos,
+escopo, DOC-35, DOC-33, XI29, filtros na URL, duas abas, celular, teclado;
+contas `e2e_ind_analista`, `e2e_ind_restrito`, `e2e_ind_leitor`,
+`e2e_ind_funcionario`, `e2e_ind_so_indicadores`); os indicadores e planos de
+exemplo vêm do `e2e/apoio/indicadores.ts`, recriados pelo `preparar.ts`. O
+DOC-01 da parte 1 (`documentos-listas.spec.ts`) passou a entrar no
+Dashboard. Os gestos são os da pessoa: digitar, colar o endereço numa aba
+nova, enviar o arquivo pelo campo, cancelar o envio, voltar e avançar,
+reabrir o lançamento.
+
+**O e2e com dois workers.** A suíte inteira roda com `--workers=2`. Os dois
+arquivos desta parte não dividem conta com nenhum outro (nem entre si), o que
+grava só mexe nos indicadores que o próprio teste cria, e a lista é lida
+depois do `aria-busy` sair (a anterior fica na tela enquanto a nova chega):
+rodam em paralelo com o resto. Nas execuções completas com dois workers, os
+casos que falharam foram os que a §13 já apontava, de arquivos anteriores:
+o contador do sino da Qualidade (outro arquivo criou uma notificação para a
+mesma conta), a atividade recente da Visão geral (um layout criado pelo outro
+worker passou à frente do login), a prévia de um layout pela Intranet
+(o `intranet-permissoes` desativa o módulo por um instante, como o
+`documentos-permissoes` faz com Documentos), o foco no envio estrangulado
+(web-12) e os casos longos da interoperação do editor com o PHP vivo
+(prazo). Esses oito arquivos (`SOZINHOS` no `playwright.config.ts`:
+`documentos-listas`, `nucleo-auditoria`, `nucleo-notificacoes`,
+`documentos-permissoes`, `intranet-permissoes`, `documentos-correcoes2`,
+`interoperacao-php` e `documentos-interoperacao`) formam o projeto
+`chromium-sozinho`, que roda depois dos demais e com um worker só
+(`dependencies` e `workers: 1` do projeto): nenhuma conferência mudou, só
+quem roda ao lado de quem. Os prazos dos casos longos da interoperação do
+editor ganharam folga (`FOLGA`), porque a máquina pode estar ocupada por
+outro trabalho. Na execução final da etapa (`pnpm e2e --workers=2`, com a
+máquina de 4 CPUs sob carga de outras frentes), os 164 casos passaram.
+Como um caso que falha no projeto `chromium` impede o `chromium-sozinho`
+de começar (é a `dependencies` do Playwright), uma falha ali aparece como
+"N não rodaram" nos arquivos de `SOZINHOS`.
+
+**Padrões a confirmar pelo dono, na tela.** Nada novo: os da §13 continuam
+como ficaram, e a tela só os mostra — §10 item 24 (todos os gestores com
+`documents.approve`, como o PHP), PD2/PD15/PD19 (como o PHP), DP-25 (a meta
+"1.000" recusada com a mensagem do milhar ao salvar o indicador), relançar
+uma data removida (o formulário avisa "Se já existir lançamento nesta data,
+os valores serão substituídos." e o lançamento reaproveita a linha) e §10
+item 11 (de hora em hora). Trocar qualquer um continua sendo trocar a
+constante da §13.

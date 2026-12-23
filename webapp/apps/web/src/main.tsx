@@ -42,11 +42,15 @@ import { Historico } from './paginas/intranet/Historico';
 import { VerDocumento } from './paginas/intranet/VerDocumento';
 import { CopiaPublica } from './paginas/publico/CopiaPublica';
 import { PaginaDeErro, SEM_PERMISSAO } from './componentes/Estados';
-import {
-  AreaDosDocumentos,
-  EntradaDosDocumentos,
-  PaginaDesconhecidaDoModulo,
-} from './paginas/documentos/comum';
+import { AreaDosDocumentos, PaginaDesconhecidaDoModulo } from './paginas/documentos/comum';
+import { Importacao } from './paginas/documentos/Importacao';
+import { Indicador } from './paginas/documentos/Indicador';
+import { IndicadorFormulario } from './paginas/documentos/IndicadorFormulario';
+import { Indicadores } from './paginas/documentos/Indicadores';
+import { Lancamento } from './paginas/documentos/Lancamento';
+import { Modelos } from './paginas/documentos/Modelos';
+import { EntradaDosDocumentos } from './paginas/documentos/Painel';
+import { PlanosDeAcao } from './paginas/documentos/PlanosDeAcao';
 import { ListaControlados, ListaNaoControlados } from './paginas/documentos/Listas';
 import { Notificacoes } from './paginas/documentos/Notificacoes';
 import { PapelDocumento } from './paginas/documentos/Papel';
@@ -73,6 +77,13 @@ function FormularioComChave() {
       <FormularioDocumento key={`${id ?? 'novo'}:${id ? '' : (params.get('tipo') ?? '')}`} />
     </Suspense>
   );
+}
+
+function IndicadorFormularioComChave() {
+  // Outro indicador ou outro modelo = outro formulário (o que foi digitado não passa de um a outro).
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  return <IndicadorFormulario key={`${id ?? 'novo'}:${id ? '' : (params.get('modelo') ?? '')}`} />;
 }
 
 function EditorComChave() {
@@ -137,8 +148,8 @@ const roteador = createBrowserRouter(
                   ],
                 },
                 {
-                  // Documentos, parte 1 (docs/porte-documentos.md, §3.5); as telas da
-                  // parte 2 entram aqui com o porte dela (etapa 2 da migração total).
+                  // Documentos: parte 1 (docs/porte-documentos.md, §3.5) e parte 2
+                  // (docs/porte-documentos-parte2.md, §3.2) — a entrada é o Dashboard.
                   path: 'documentos',
                   element: <AreaDosDocumentos />,
                   children: [
@@ -147,9 +158,15 @@ const roteador = createBrowserRouter(
                     { path: 'nao-controlados', element: <ListaNaoControlados /> },
                     { path: 'novo', element: <FormularioComChave /> },
                     { path: 'notificacoes', element: <Notificacoes /> },
-                    // Itens do menu da parte 2 cujas telas ainda não existem: a página
-                    // desconhecida do módulo, não a visualização de um documento.
+                    { path: 'indicadores', element: <Indicadores /> },
+                    { path: 'indicadores/modelos', element: <Modelos /> },
+                    { path: 'indicadores/novo', element: <IndicadorFormularioComChave /> },
+                    { path: 'indicadores/:id', element: <Indicador /> },
+                    { path: 'indicadores/:id/editar', element: <IndicadorFormularioComChave /> },
+                    { path: 'indicadores/:id/lancamento', element: <Lancamento /> },
+                    { path: 'indicadores/:id/importar', element: <Importacao /> },
                     { path: 'indicadores/*', element: <PaginaDesconhecidaDoModulo /> },
+                    { path: 'planos-de-acao', element: <PlanosDeAcao /> },
                     { path: 'planos-de-acao/*', element: <PaginaDesconhecidaDoModulo /> },
                     { path: ':id', element: <Visualizacao /> },
                     { path: ':id/editar', element: <FormularioComChave /> },

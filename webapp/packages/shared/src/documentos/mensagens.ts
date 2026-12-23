@@ -137,5 +137,7 @@ export const AVISOS_POR_CODIGO = {
   'arquivo-enviado': MENSAGENS_DOCUMENTOS.arquivoEnviadoUseDownload,
   /** web-02: o "Baixar" (link) no teto de downloads da pessoa (X14). */
   'downloads-demais': MENSAGENS_DOCUMENTOS.downloadsDemais,
+  /** Parte 2 (XI26): o CSV de um indicador que não existe (ou saiu do escopo) volta à lista com o aviso. */
+  'indicador-nao-encontrado': 'Indicador não encontrado.',
 } as const;
 export type CodigoAviso = keyof typeof AVISOS_POR_CODIGO;

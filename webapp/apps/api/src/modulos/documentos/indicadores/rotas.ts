@@ -233,6 +233,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         responsaveis,
         totalAntesDoTeto: total,
         limitada: total > lista.length,
+        setorEmFocoId: filtro.foco,
       };
     },
   );
@@ -947,7 +948,11 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
             linhas: config.DOCUMENTOS_IMPORTACAO_MAX_LINHAS,
             tempoMs: config.DOCUMENTOS_IMPORTACAO_TEMPO_MS,
           },
-          cancelada: () => req.raw.destroyed || reply.raw.destroyed,
+          // A conexão caiu (a pessoa cancelou o envio ou fechou a aba). Não o
+          // req.raw.destroyed: o Node destrói o pedido assim que o corpo acaba de
+          // ser lido, e toda importação de verdade (por socket, não por inject)
+          // parava antes da primeira linha, com "0 lançamentos importados".
+          cancelada: () => reply.raw.destroyed || req.raw.socket?.destroyed === true,
         });
         if (!r.ok) {
           if (r.status === 413) return reply.code(413).send({ erro: 'grande', mensagem: r.erro });

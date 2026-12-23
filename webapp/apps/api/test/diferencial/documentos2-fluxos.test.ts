@@ -148,8 +148,10 @@ async function auditoria(desde: number, trocas: Record<string, number>) {
     .filter((a) => a.modulo === 'documentos')
     .map((a) => {
       let d = a.detalhes ?? '';
+      // Só as chaves que levam id: um "value=90" não vira marca quando o
+      // lançamento removido tem o id 90 (o banco do e2e adianta os ids).
       for (const [marca, id] of Object.entries(trocas))
-        d = d.replace(new RegExp(`=${id}(?=\\D|$)`, 'g'), `=${marca}`);
+        d = d.replace(new RegExp(`(^|, )(id|indicator|data|action)=${id}(?=\\D|$)`, 'g'), `$1$2=${marca}`);
       return { ...a, detalhes: d };
     });
 }

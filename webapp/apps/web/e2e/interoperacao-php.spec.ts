@@ -28,6 +28,15 @@ import { chamarApi, entrar, unico, vigiar, type Vigia } from './apoio/telas';
 
 test.describe.configure({ mode: 'serial' });
 
+/**
+ * Folga dos prazos dos casos longos (muitas aberturas nos dois editores): os
+ * prazos abaixo foram medidos com a máquina livre; numa execução completa com
+ * a máquina dividida, o caso dos doze estilos passou dos 90 s. Este arquivo
+ * roda sozinho (`SOZINHOS` no playwright.config.ts), mas a máquina pode estar
+ * ocupada por outro trabalho.
+ */
+const FOLGA = 2;
+
 const banco = abrirBanco();
 let php: Page;
 let app: Page;
@@ -732,7 +741,7 @@ async function abrirESalvarSemMexer(id: number, vezes: number, rotulo: string): 
 
 test('reabrir conteúdo com formatação escrita como estilo: o mesmo HTML nos dois editores, sem versão nova', async () => {
   // Doze casos, cada um aberto e salvo várias vezes nos dois lados.
-  test.setTimeout(90_000);
+  test.setTimeout(90_000 * FOLGA);
   // Conteúdo que o sanitizador aceita com estilo e classes. `editor`: já é o
   // HTML na forma que a abertura monta e que os editores gravam (cor, fundo,
   // fonte, tamanho, alinhamento e recuo na ordem em que foram escolhidos; o
@@ -971,7 +980,7 @@ async function reabrirESalvarNoApp(id: number, gravado: string, rotulo: string):
 
 test('R31: formatado pela barra em ordens comuns, abrir e salvar sem mexer não cria versão já na 1ª vez (nos dois lados e no cruzado)', async () => {
   // Cinco casos, cada um criado nos dois lados e reaberto seis vezes.
-  test.setTimeout(180_000);
+  test.setTimeout(180_000 * FOLGA);
   for (const [caso, formatar] of Object.entries(FORMATADOS_PELA_BARRA)) {
     // No PHP: digitado e formatado pela barra, salvo (v1).
     await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
@@ -1022,7 +1031,7 @@ test('R31: formatado pela barra em ordens comuns, abrir e salvar sem mexer não 
 });
 
 test('R31: a capa formatada pela barra também reabre sem versão (nos dois lados)', async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(60_000 * FOLGA);
   const formatar = FORMATADOS_PELA_BARRA['fonte na 2ª palavra, depois tamanho na linha toda']!;
   await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
   await php.locator('input[name="title"]').fill(unico('Interop capa pela barra no PHP'));
@@ -1058,7 +1067,7 @@ test('R31: a capa formatada pela barra também reabre sem versão (nos dois lado
 });
 
 test('R31 no PHP fora da Intranet: Documentos e Comunicados do RH formatados pela barra reabrem sem mudar', async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(90_000 * FOLGA);
   const casos = [
     FORMATADOS_PELA_BARRA['cor no texto todo, depois tamanho na 1ª palavra']!,
     FORMATADOS_PELA_BARRA['fonte na 2ª palavra, depois tamanho na linha toda']!,
@@ -1154,7 +1163,7 @@ test('D22 na edição: fonte de nome composto no parágrafo e cor na 1ª palavra
   // o Quill montava o resto a partir do elemento e esquecia a fonte de nome
   // composto (Times New Roman, Courier New...): " importante" voltava para a
   // fonte do layout na hora, no editor, e ia assim para o banco.
-  test.setTimeout(60_000);
+  test.setTimeout(60_000 * FOLGA);
   const esperado =
     '<p><span class="ql-font-times-new-roman" style="color: rgb(230, 0, 0);">Aviso</span>' +
     '<span class="ql-font-times-new-roman"> importante</span></p>';
@@ -1253,7 +1262,7 @@ const FORMATO_NO_CURSOR: Record<
 };
 
 test('formato escolhido com o cursor parado: o marcador do Quill não vai para o banco e reabrir não cria versão (nos dois editores e no cruzado)', async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(120_000 * FOLGA);
   for (const [caso, { formatar, gravado }] of Object.entries(FORMATO_NO_CURSOR)) {
     await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
     await php.locator('input[name="title"]').fill(unico(`Interop cursor no PHP ${caso}`));
@@ -1288,7 +1297,7 @@ test('formato escolhido com o cursor parado: o marcador do Quill não vai para o
 });
 
 test('formato escolhido com o cursor parado na capa, em Documentos e nos Comunicados do RH: sem o marcador, sem versão', async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(90_000 * FOLGA);
   const { formatar, gravado } = FORMATO_NO_CURSOR['negrito no fim da linha']!;
   // A capa, nos dois lados.
   await php.goto(`${PHP}/index.php?m=intranet&page=editor`);
@@ -1395,7 +1404,7 @@ test('formato escolhido com o cursor parado na capa, em Documentos e nos Comunic
 });
 
 test('documento gravado com o marcador de cursor antes desta versão: abre sem ele e sem espaço a mais, nos dois editores', async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(60_000 * FOLGA);
   const casos = {
     'negrito no fim': {
       html: `<p>Alfa Beta Gama Delta<strong>${MARCADOR_DE_CURSOR}</strong></p>`,

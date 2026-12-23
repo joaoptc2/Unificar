@@ -121,13 +121,28 @@ respondidos do `node_modules`, sem internet. O `e2e/preparar.ts` cria direto nes
 do ambiente de testes — Qualidade, Enfermagem, RH, funcionário, primeiro
 acesso, operador e só `sectors.view` —, os do núcleo — a leitora que recebe
 as notificações, o gestor que entra na Administração sem ser admin global e
-uma conta sem notificação — e sem acesso), com a senha
+uma conta sem notificação —, os da parte 2 de Documentos — o gestor dos
+indicadores, a analista só de leitura em todos os setores, o restrito e a
+leitora da CCIH, o funcionário e a conta só com `indicators.view` — e sem
+acesso), com a senha
 do admin do banco local, e apaga o que uma execução anterior deixou (títulos
 "E2E ..."). Para Documentos, o `e2e/apoio/documentos.ts` recria os setores
 (Qualidade, Enfermagem, Manutenção, CCIH e o Geral da instalação), quem
 participa de cada um, os cinco documentos de exemplo do roteiro (todos
-fictícios) e três notificações do módulo; os e2e `documentos-*.spec.ts`
-cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
+fictícios) e três notificações do módulo; o `e2e/apoio/indicadores.ts`
+recria três indicadores de exemplo ("E2E ...": um da Qualidade com 14
+lançamentos e fórmula, um da CCIH fora da meta e um sem setor e sem dados) e
+dois planos de ação (um atrasado). Os e2e `documentos-*.spec.ts` cobrem os
+casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14) e os da
+parte 2 (`documentos-indicadores.spec.ts`, que grava só nos indicadores que
+cria, e `documentos-indicadores-telas.spec.ts`, que só lê os de exemplo;
+`docs/porte-documentos-parte2.md`, §14). Cada arquivo da parte 2 usa contas
+que nenhum outro usa, para rodar ao lado de outro worker; os arquivos que
+mexem em estado global do banco (desativam um módulo) ou o olham (auditoria
+de todos, contador do sino de contas divididas), ou medem tempo contra o PHP
+vivo estão em `SOZINHOS` no
+`playwright.config.ts` e, com `--workers=2`, rodam depois dos demais, um de
+cada vez. Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
@@ -335,16 +350,22 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   filtros, CSV e paginação, setor em foco, formulário com arquivo ou editor,
   visualização com fluxo, ciência e versões, papel com impressão e PDF,
   notificações do módulo; `src/paginas/admin/documentos`: setores,
-  usuários do setor e categorias), e as telas dos serviços do núcleo
+  usuários do setor e categorias), de Documentos parte 2
+  (`docs/porte-documentos-parte2.md`, §14: Dashboard e Conformidade como
+  entrada do módulo, lista e painel dos indicadores, galeria de modelos,
+  cadastro e edição com o "Testar fórmula", visualização com os gráficos,
+  lançamento, importação de CSV e planos de ação; gráficos pelo Chart.js
+  empacotado no build, em `src/componentes/Grafico.tsx`, cada um com a tabela
+  equivalente para leitor de tela), e as telas dos serviços do núcleo
   (`docs/porte-nucleo.md`, §13): o sino unificado no topo de todas as telas
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
   atividade recente e o log de auditoria (`src/paginas/admin`). O topo, o
   menu e o Início mostram só os
-  módulos e as telas que existem no app: os itens da parte 2 do menu
-  (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da
-  migração total, 12/12/2026). E2e em `apps/web/e2e`.
+  módulos e as telas que existem no app (os itens da parte 2 do menu —
+  Dashboard, Indicadores, Planos de Ação — voltaram com as telas dela). E2e em
+  `apps/web/e2e`.
 - `packages/shared` — contratos Zod, catálogo de permissões gerado (PermKey),
   normalização de login/CPF, regras da senha.
 - `packages/db` — pool mysql2 e schema Drizzle das tabelas que o app toca.

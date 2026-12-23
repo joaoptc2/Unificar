@@ -17,6 +17,8 @@
  *    execução só com números.
  * Dados fictícios; e-mails @example.com.
  */
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import { desc, gt, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -585,6 +587,54 @@ describe('fluxo: cadastro, lançamentos, exportação, importação, planos e pa
     expect(semArquivo.statusCode).toBe(422);
   });
 
+  it('importação por um socket de verdade: o corpo já lido não conta como envio cancelado', async () => {
+    // O inject não reproduz: lá o pedido nunca é destruído. Pelo socket, o Node
+    // destrói o pedido assim que o corpo acaba, e a importação parava antes da
+    // primeira linha ("0 lançamentos importados", sem erro nenhum).
+    await amb.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = amb.app.server.address() as AddressInfo;
+    const s = sessoes.tudo!;
+    const m = multipart(
+      {},
+      {
+        arquivo: {
+          nome: 'socket.csv',
+          tipo: 'text/csv',
+          bytes: Buffer.from(
+            'data;num;den;observacoes\n2026-05-01;3;100;Socket\n2026-05-02;4;100;\n',
+            'utf8',
+          ),
+        },
+      },
+    );
+    const resposta = await new Promise<{ status: number; corpo: string }>((ok, falha) => {
+      const pedido = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: `${DOC}/indicadores/${indicador}/importacao`,
+          headers: {
+            ...m.headers,
+            'content-length': String(m.payload.length),
+            cookie: `unificar_sessao=${s.cookie}`,
+            'x-csrf-token': s.csrf,
+          },
+        },
+        (res) => {
+          let corpo = '';
+          res.setEncoding('utf8');
+          res.on('data', (p: string) => (corpo += p));
+          res.on('end', () => ok({ status: res.statusCode ?? 0, corpo }));
+        },
+      );
+      pedido.on('error', falha);
+      pedido.end(m.payload);
+    });
+    expect(resposta.status, resposta.corpo).toBe(200);
+    expect(JSON.parse(resposta.corpo)).toEqual({ importados: 2, total: 2, erros: [], interrompida: null });
+  });
+
   it('planos de ação: criar, trocar situação e vínculo; lista com cartões e atrasadas', async () => {
     const criar = await pedir('tudo', 'POST', `${DOC}/planos-de-acao`, {
       json: {
@@ -669,6 +719,22 @@ describe('fluxo: cadastro, lançamentos, exportação, importação, planos e pa
       await pedir('outro', 'GET', `${DOC}/indicadores`)
     ).json<Documentos.ListaIndicadoresResposta>();
     expect(lista.grupos.flatMap((g) => g.itens).map((i) => i.id)).not.toContain(indicador);
+  });
+
+  it('a lista diz o setor em foco que aplicou (a tela confere com o seletor do topo, web-03)', async () => {
+    const ler = async () =>
+      (await pedir('tudo', 'GET', `${DOC}/indicadores`)).json<Documentos.ListaIndicadoresResposta>();
+    expect((await ler()).setorEmFocoId).toBe(0);
+    expect(
+      (await pedir('tudo', 'PUT', `${DOC}/setor-em-foco`, { json: { setorId: setor1 } })).statusCode,
+    ).toBe(200);
+    const comFoco = await ler();
+    expect(comFoco.setorEmFocoId).toBe(setor1);
+    expect(comFoco.grupos.flatMap((g) => g.itens).map((i) => i.id)).toContain(indicador);
+    expect((await pedir('tudo', 'PUT', `${DOC}/setor-em-foco`, { json: { setorId: 0 } })).statusCode).toBe(
+      200,
+    );
+    expect((await ler()).setorEmFocoId).toBe(0);
   });
 
   it('remoção lógica (XI1): some da lista, a linha fica; auditoria indicator_deleted', async () => {

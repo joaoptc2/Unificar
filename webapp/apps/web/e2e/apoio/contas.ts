@@ -29,6 +29,9 @@ const DOC = {
 };
 /** Leitura e ciência (o grupo "Colaboradores" do ambiente de testes). */
 const LEITURA_DOC = ['dashboard.view', 'documents.view', 'documents.acknowledge'];
+/** Indicadores e planos de ação (parte 2, docs/porte-documentos-parte2.md, DI1). */
+const IND = ['view', 'create', 'edit', 'delete', 'record', 'import', 'export'].map((a) => `indicators.${a}`);
+const ACOES = ['view', 'create', 'edit', 'delete'].map((a) => `actions.${a}`);
 
 export const CONTAS = {
   /** Admin global do banco local: todas as chaves. */
@@ -167,6 +170,80 @@ export const CONTAS = {
     nome: 'Vânia Vazia (e2e)',
     email: 'vania.vazia@example.com',
     concessoes: { intranet: ['documents.view'] },
+  },
+  /**
+   * Documentos, parte 2 (docs/porte-documentos-parte2.md, §7.5): contas
+   * próprias dos e2e de indicadores, para não dividirem estado (sino,
+   * auditoria, setor em foco) com as contas da parte 1 quando o e2e roda com
+   * dois workers. Gestor: tudo de indicadores e planos, todos os setores.
+   */
+  indGestor: {
+    usuario: 'e2e_ind_gestor',
+    nome: 'Inês Indicadores (e2e)',
+    email: 'ines.indicadores@example.com',
+    concessoes: { documentos: ['dashboard.view', 'documents.view', 'sectors.view_all', ...IND, ...ACOES] },
+  },
+  /**
+   * Só consulta, todos os setores e exportação: a conta dos e2e que só leem
+   * (gráficos, setor em foco, celular, teclado) — separada da indGestor, que
+   * grava em outro arquivo ao mesmo tempo.
+   */
+  indAnalista: {
+    usuario: 'e2e_ind_analista',
+    nome: 'Ana Analista (e2e)',
+    email: 'ana.analista@example.com',
+    concessoes: {
+      documentos: [
+        'dashboard.view',
+        'documents.view',
+        'sectors.view_all',
+        'indicators.view',
+        'indicators.export',
+        'actions.view',
+      ],
+    },
+  },
+  /** Escopo só do setor CCIH: lança e cuida dos planos, não remove nem importa. */
+  indRestrito: {
+    usuario: 'e2e_ind_restrito',
+    nome: 'Renan Restrito (e2e)',
+    email: 'renan.restrito@example.com',
+    concessoes: {
+      documentos: [
+        'dashboard.view',
+        'indicators.view',
+        'indicators.create',
+        'indicators.edit',
+        'indicators.record',
+        'actions.view',
+        'actions.create',
+        'actions.edit',
+      ],
+    },
+    setoresDoc: ['CCIH'],
+  },
+  /** Só consulta: Dashboard, indicadores e planos (setor CCIH). */
+  indLeitor: {
+    usuario: 'e2e_ind_leitor',
+    nome: 'Lia Leitora (e2e)',
+    email: 'lia.leitora@example.com',
+    concessoes: { documentos: ['dashboard.view', 'indicators.view', 'actions.view'] },
+    setoresDoc: ['CCIH'],
+  },
+  /** Funcionário com o acesso padrão (DOC-33): o Dashboard sem as telas de indicadores e planos. */
+  indFuncionario: {
+    usuario: 'e2e_ind_funcionario',
+    nome: 'Fábio Funcionário (e2e)',
+    email: 'fabio.funcionario@example.com',
+    concessoes: { documentos: LEITURA_DOC },
+    setoresDoc: ['Manutenção'],
+  },
+  /** Só indicators.view: sem o Dashboard, a entrada do módulo leva aos indicadores (XI29). */
+  indSoIndicadores: {
+    usuario: 'e2e_ind_so_indicadores',
+    nome: 'Iago Indicadores (e2e)',
+    email: 'iago.indicadores@example.com',
+    concessoes: { documentos: ['indicators.view'] },
   },
   /** Nenhuma permissão na Intranet. */
   semAcesso: {

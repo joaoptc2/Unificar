@@ -115,6 +115,11 @@ export const ListaIndicadoresResposta = z.object({
   /** Quantos indicadores o escopo e o foco têm antes do teto de 500 (XI2). */
   totalAntesDoTeto: z.number().int().nonnegative(),
   limitada: z.boolean(),
+  /**
+   * O setor em foco que o servidor aplicou (0 = todos): a tela o confere com o
+   * seletor do topo, que pode ter mudado em outra aba (web-03 da parte 1).
+   */
+  setorEmFocoId: z.number().int().nonnegative(),
 });
 export type ListaIndicadoresResposta = z.infer<typeof ListaIndicadoresResposta>;
 

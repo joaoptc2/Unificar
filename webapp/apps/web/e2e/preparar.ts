@@ -10,7 +10,8 @@
  * - apaga os documentos e layouts que um e2e anterior deixou (prefixo "E2E ")
  *   e garante a Intranet ativa;
  * - recria os setores, os vínculos e os documentos de exemplo do módulo
- *   Documentos (apoio/documentos.ts);
+ *   Documentos (apoio/documentos.ts) e os indicadores e planos de ação de
+ *   exemplo da parte 2 (apoio/indicadores.ts);
  * - apaga as notificações e as linhas de auditoria que os e2e do sino e da
  *   auditoria deixaram (apoio/nucleo.ts).
  *
@@ -21,6 +22,7 @@ import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
 import { EXTERNO } from './apoio/externo';
+import { prepararIndicadores } from './apoio/indicadores';
 import { limparNucleo } from './apoio/nucleo';
 import { conferirConfigPhp } from './apoio/uploads';
 
@@ -92,6 +94,8 @@ export default async function preparar(): Promise<void> {
       await pool.query("UPDATE intra_layouts SET is_default = 1 WHERE name = 'Padrão A4 (retrato)'");
     }
     await prepararDocumentos(pool);
+    // Indicadores e planos de ação da parte 2 (depois dos setores e das contas).
+    await prepararIndicadores(pool);
     // Restos dos e2e do sino e da auditoria (apoio/nucleo.ts) de uma execução cortada.
     await limparNucleo(pool);
   } finally {
