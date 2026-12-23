@@ -67,6 +67,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 17. [Revisão, rodada 2](#17-revisão-rodada-2)
 18. [Revisão: correção das correções](#18-revisão-correção-das-correções)
 19. [Conferência final](#19-conferência-final)
+20. [Velocidade do porte](#20-velocidade-do-porte)
 
 ---
 
@@ -2513,3 +2514,245 @@ com um banco recém-semeado pelo `scripts/ambiente-testes.php` e a API do
 build na porta da etapa: **32 de 32 em 1,5 min**, e o log da API sem
 nenhuma linha de nível `warn` ou acima. Nenhum caso do roteiro precisou
 mudar com as telas das revisões. A execução na cópia limpa está em 19.4.
+
+### 19.4 Rodada limpa numa cópia limpa
+
+Num clone novo do branch (`git clone` do worktree, `config/config.php`
+copiado, sem `node_modules` nem `dist`, bancos recriados pelo
+`scripts/banco-local.php`), cada comando pesado por `pesado.sh`. Primeiro em
+`d485422` (as correções de 19.2, itens 1 e 2); a rodada achou a corrida do
+item 3, a correção foi commitada (`14c4f15`, itens 3 e 4) e o clone foi
+atualizado para ela e rodou de novo o que essa correção toca (só arquivos de
+e2e). Saída real:
+
+| Comando (na cópia limpa)                                                                                            | Resultado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile --offline`                                                                          | código 0                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `pnpm typecheck`                                                                                                    | código 0 (em `d485422` e de novo em `14c4f15`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `pnpm lint`                                                                                                         | código 0, "All matched files use Prettier code style!" (em `d485422` e de novo em `14c4f15`)                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `pnpm verificar:permkeys`                                                                                           | código 0 ("catalogo.gerado.ts em dia (8 módulos, 248 permissões).")                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `pnpm test`                                                                                                         | shared 88, db 90 e documentos 82 passaram; api: 97 arquivos e 1 200 testes passaram, 2 arquivos e 15 testes pulados (as medições, que só rodam quando pedidas, e os condicionados ao ambiente); código 0                                                                                                                                                                                                                                                                                                                                  |
+| `pnpm e2e --workers=2` em `d485422`                                                                                 | build de produção; 196 passaram, 1 falhou (o `web-04` do Documentos, 19.2 item 3) e 2 não rodaram (os seguintes do mesmo arquivo); os 52 da Enfermagem passaram                                                                                                                                                                                                                                                                                                                                                                           |
+| `pnpm e2e --workers=2` em `14c4f15`                                                                                 | build de produção; 199 passaram, nenhum falhou nem foi pulado (os 52 da Enfermagem: roteiro 17, fluxos 10, `enfermagem-revisao2.spec.ts` 9, `enfermagem-revisao1.spec.ts` 8, permissões 7 e `enfermagem-fechamento.spec.ts` 1); código 0, em 6,7 min                                                                                                                                                                                                                                                                                      |
+| diferenciais do módulo no PHP 8.4 (`PHP_BIN=/opt/php84/bin/php`)                                                    | `enfermagem-golden` 6/6 (os 17 514 casos de `enf_alerta` e os 387 de `enfermagem` dentro deles) e `enfermagem-fluxos` 32/32                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `php tests/caracterizacao/verificar.php` (PHP 8.3)                                                                  | "OK: 7 alvo(s) idênticos ao golden (346 divergência(s) aprovada(s) em excecoes.json)."                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `php tests/ambiente/testar.php`                                                                                     | "PASSOU", 199 ok e 0 falhas, código 0 (a primeira execução, ao mesmo tempo que a reinstalação do `node_modules` da cópia, falhou só no passo do navegador por não achar o `@playwright/test`; repetida depois da instalação, passou inteira)                                                                                                                                                                                                                                                                                              |
+| `bash -n` e `shellcheck -x` nos 12 scripts de `deploy/vps`                                                          | código 0, nenhum aviso                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| roteiro dos testadores (`e2e-ambiente/enfermagem.roteiro.ts`) contra o build da cópia                               | banco recém-semeado pelo `scripts/ambiente-testes.php`, a API do build da cópia na porta da etapa: 32 de 32 em 1,2 min, e o log da API sem nenhuma linha de nível `warn` ou acima                                                                                                                                                                                                                                                                                                                                                         |
+| ensaio local do VPS (`ensaio.sh`: `subir --recriar-banco`, `validar`, `webapp`, `webapp-testar`, `parar`, `limpar`) | código 0 em todos os passos; no `webapp-testar`, o e2e contra o Nginx do ensaio (na frente do Node e do PHP-FPM) teve 179 passando e 20 pulados de propósito no modo externo (os que saem e entram com outras contas ou gravam direto no banco; 44 dos 52 da Enfermagem rodaram), em 13,6 min; os GRANTs `enf_*` de `webapp-privilegios.txt` aplicados; o smoke-test `--app`, o sandbox do Chromium do PDF e as conferências do Nginx (uploads com 403, `X-Forwarded-For` forjado, canal sem rastro) passaram, sem nenhuma linha de falha |
+
+Antes da cópia limpa, no worktree, uma rodada inteira do e2e com a correção
+do item 3 (o filtro de arquivos do Playwright não vale para o projeto do
+qual o `modulo-desligado` depende, e o e2e inteiro rodou) teve 196 passando
+e 1 falhando: o `nucleo-auditoria` do item 4, corrigido em seguida.
+
+### 19.5 O que fica
+
+- **Para o dono** (sem mudança desde §15.9): os padrões PE1–PE9; PDE8, PDE11
+  e PDE12; C14; os números de XE20, XE22 e XE23; e o `memory_limit` do PHP
+  da produção (PDE15), se a base passar de umas 25 mil cirurgias.
+- **No PHP em produção, fora do app**: PDE9 e PDE16 (§6), para o
+  orquestrador decidir; nenhum é de segurança, LGPD ou perda de dado.
+- **Etapa 11**: o `client_max_body_size` de 6 MiB só na rota da importação
+  e o [`roteiro-enfermagem.md`](roteiro-enfermagem.md) no lugar de
+  `docs/roteiro-de-testes/enfermagem.md`.
+- **Merge com o branch principal** (arquivos fora do módulo que esta etapa
+  mudou): o registro de módulos (`apps/api/src/modulos/index.ts`); na web, as
+  rotas (`main.tsx`), o menu (`menus.ts`), `api.ts`, `sessao.ts`,
+  `Shell.tsx`, `AvisoDeSessao.tsx`, `telas.css`, `tsconfig.json` e o
+  `Formulario.tsx` dos Documentos (§15.7, a mesma correção da etapa 3); o
+  índice de `packages/shared` e de `packages/db` e o `flag.ts`; os GRANT das
+  `enf_*` em `deploy/vps/mariadb/webapp-privilegios.txt`; nos testes, o
+  apoio do PHP (`php.ts`, `servidorPhp.ts`), `nucleo-arquivos.test.ts`,
+  `usuario-do-banco.test.ts`, `implantacao.test.ts` e `schema-confere`; no
+  e2e, `apoio/banco.ts` (o `comTrava`, igual ao da etapa 9), `apoio/contas.ts`,
+  `apoio/documentos.ts`, `preparar.ts`, `playwright.config.ts` (o projeto
+  `modulo-desligado`), `playwright.ambiente.config.ts` (o mesmo arquivo nas
+  outras etapas), os specs `documentos-*`, `intranet-permissoes`, `shell` e
+  `nucleo-auditoria`; e os documentos `README.md`, `arquitetura.md` e
+  `migracao-total.md`. O catálogo de permissões não mudou (as chaves
+  `enfermagem:ccih.*` já existiam) e o código do núcleo também não.
+- **Testes de outros módulos que ainda dependem de tempo com
+  `--workers=2`**: o "formato escolhido com o cursor parado" de
+  `interoperacao-php` (§15.9). O `nucleo-auditoria` de §15.9 foi corrigido
+  em 19.2, item 4.
+
+---
+
+## 20. Velocidade do porte
+
+Números da etapa 5 inteira, para comparar com os portes anteriores
+([`porte-documentos.md`](porte-documentos.md#20-velocidade-do-porte), §20;
+[`piloto-intranet.md`](piloto-intranet.md#13-velocidade-do-porte), §13; o
+núcleo, `porte-nucleo.md` §20, e o Planejamento, `porte-planejamento.md`
+§21, nos branches deles) e para conferir a estimativa do plano
+([`migracao-total.md`](migracao-total.md#11-estimativa), §5 e §11). Mesmo
+critério: linhas totais e "de código" (sem linha em branco nem linha só de
+comentário). Contados na conferência final (23/12/2026) por um script de
+rascunho sobre o diff de `webapp/` e `deploy/` desde `9ec2aea` (o commit de
+onde o branch saiu): arquivos novos inteiros e, nos alterados, as linhas
+acrescentadas; sem o `pnpm-lock.yaml` (que não mudou).
+
+### 20.1 O que foi portado (PHP)
+
+| Parte                                                                                                           | Arquivos |    Linhas | De código |
+| --------------------------------------------------------------------------------------------------------------- | -------: | --------: | --------: |
+| Páginas (`E/pages/`: `painel`, `pacientes`, `paciente`, `editar`, `relatorio`, `roteiro`, `importar`, `config`) |        8 |     1 654 |     1 448 |
+| Biblioteca e entrada (`E/lib.php`, `E/module.php`, `E/index.php`)                                               |        3 |       789 |       491 |
+| SQL das tabelas (`sql/modules/enfermagem.sql`)                                                                  |        1 |       161 |        93 |
+| **Total portado**                                                                                               |   **12** | **2 604** | **2 032** |
+
+Fora da conta: o núcleo usado sem mudança (sessão, permissões, auditoria,
+tradutor, `settings`, notificações) e os goldens `enf_alerta.json` e
+`enfermagem.json` (da caracterização).
+
+### 20.2 O que foi escrito (TypeScript, testes e publicação)
+
+| Código                                                                                                                                                                                           |    Arquivos |    Linhas | De código |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------: | --------: | --------: |
+| API (`apps/api/src/modulos/enfermagem/`: `regras`, `consultas`, `rotas`, `importacao`, `vagas`, `relatorio`, `auditoria`, `enderecosAntigos`, `modulo`; alterado: o registro de módulos)         |       9 + 1 |     3 738 |     2 747 |
+| Telas (`apps/web/src/paginas/enfermagem/`, 12 arquivos; alterados: rotas, menu, `api.ts`, `sessao.ts`, `Shell`, `AvisoDeSessao`, `telas.css`, o `Formulario` dos Documentos e o `tsconfig.json`) |      12 + 9 |     3 569 |     3 094 |
+| Contratos Zod, catálogo e mensagens (`packages/shared/src/enfermagem/`; alterado: o índice)                                                                                                      |      11 + 1 |     1 257 |       840 |
+| Schema Drizzle das tabelas `enf_*` (alterados: o índice e o `flag.ts`)                                                                                                                           |       1 + 2 |       165 |       117 |
+| **Total do código**                                                                                                                                                                              | **33 + 13** | **8 729** | **6 798** |
+
+| Testes                                                                                                                                                                                                                                                                                                        |    Linhas | De código |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Diferenciais contra o PHP (`enfermagem-golden`, `enfermagem-fluxos`, as divergências só do app e o harness `diferencial/php/enfermagem.php`)                                                                                                                                                                  |     1 956 |     1 700 |
+| Integração (`enfermagem-rotas`, `enfermagem-carga`, `enfermagem-medicoes` e os casos novos em `usuario-do-banco`; o ajuste em `nucleo-arquivos`)                                                                                                                                                              |     3 189 |     2 760 |
+| Unidade da API (`enfermagem-leitura` e os casos novos em `implantacao`)                                                                                                                                                                                                                                       |       360 |       273 |
+| Apoio da API (`apoio/enfermagem.ts`; `php.ts` e `servidorPhp.ts` alterados)                                                                                                                                                                                                                                   |        84 |        63 |
+| Unidade dos pacotes (`shared/test/enfermagem.test.ts` e as `enf_*` no `schema-confere`)                                                                                                                                                                                                                       |       156 |       129 |
+| E2E (6 specs `enfermagem-*`, o apoio e as contas, a trava `comTrava`, o projeto `modulo-desligado`) e os ajustes de outras specs para `--workers=2` (`documentos-*`, `intranet-permissoes`, `shell`, `nucleo-auditoria`; ~245 linhas são só a reindentação dos testes que passaram a segurar a trava em 19.2) |     3 142 |     2 655 |
+| Roteiro dos testadores no ambiente (`e2e-ambiente/enfermagem.roteiro.ts` e `playwright.ambiente.config.ts`)                                                                                                                                                                                                   |       899 |       777 |
+| **Total dos testes**                                                                                                                                                                                                                                                                                          | **9 786** | **8 357** |
+
+Publicação: `deploy/vps/mariadb/webapp-privilegios.txt`, +18 linhas (os
+GRANT por coluna das tabelas `enf_*`). Documentos: esta especificação
+(2757 linhas no fechamento), o roteiro dos testadores (719) e as notas em
+`README.md` (+65), `arquitetura.md` (+38) e `migracao-total.md` (+16).
+
+**Proporções** (linhas de código): **3,3 linhas de TypeScript por linha de
+PHP portada** (Planejamento: 2,6; Documentos parte 1: 1,7; núcleo: 1,8;
+piloto: 2,9); **4,1 de testes** (Planejamento: 1,1; Documentos: 1,8;
+núcleo: 3,0; piloto: 3,7); **7,5 no total** (Planejamento: 3,7;
+Documentos: 3,5; núcleo: 4,8; piloto: 6,6). O código pesa mais que nos
+outros portes porque o módulo é pequeno e quase tudo nele é regra ou tela:
+o PHP de 2 032 linhas vira um servidor que também protege o processo único
+do Node (as vagas de XE20, a leitura linear do CSV, os tetos de XE22/XE23)
+e telas com estado (o algo por salvar, a sessão que cai no meio da ficha,
+o diálogo do EXCLUIR). Os testes pesam como no piloto: dado de saúde, regras
+com muitos ramos e três rodadas de correção da importação.
+
+### 20.3 Testes, por tipo
+
+Os casos do módulo, contados na rodada limpa (um laço que gera um caso por
+linha do gabarito conta como um caso só, como o Vitest e o Playwright
+contam):
+
+| Tipo                                |  Testes | Onde                                                                                                                                                                                    |
+| ----------------------------------- | ------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unidade                             |      31 | `packages/shared/test/enfermagem.test.ts` 13; `unidade/enfermagem-leitura` 15; `implantacao` 2 (os da etapa); as `enf_*` no `schema-confere` 1                                          |
+| Integração da API                   |      57 | `enfermagem-rotas` 47, `enfermagem-carga` 8 e os 2 da etapa em `usuario-do-banco`; mais 8 medições que só rodam com `MEDIR_ENFERMAGEM=1`                                                |
+| Diferenciais contra o PHP (8.3/8.4) |      38 | `enfermagem-fluxos` 32 e `enfermagem-golden` 6 (dentro destes, os 17 514 casos de `enf_alerta` e os 387 de `enfermagem`, um a um, mais a fixture `enf_base` gravada num banco de teste) |
+| E2E (Playwright, build de produção) |      52 | `enfermagem-roteiro` 17, `enfermagem-fluxos` 10, `enfermagem-revisao2` 9, `enfermagem-revisao1` 8, `enfermagem-permissoes` 7, `enfermagem-fechamento` 1                                 |
+| **Total**                           | **178** |                                                                                                                                                                                         |
+| Roteiro (fora da suíte)             |      32 | `e2e-ambiente/enfermagem.roteiro.ts`, ENF-01 a ENF-32 no ambiente de testes (§15.3, 19.3 e 19.4)                                                                                        |
+
+Na rodada limpa, o workspace inteiro teve 1 460 casos de Vitest verdes (15
+pulados) e 199 de e2e. O piloto teve 353 testes para 3 457 linhas de PHP;
+Documentos parte 1, 273 para 6 065; o núcleo, 362 para 4 366; o
+Planejamento, 334 para 8 531; a Enfermagem, 178 para 2 604 — menos casos
+por linha que o piloto, mas cada caso do golden e dos diferenciais compara
+muitos dados (o `enfermagem-golden` sozinho confere 17 901 entradas do
+PHP).
+
+### 20.4 Tempo
+
+Relógio pelas datas dos commits do branch (`git log --format='%ci %s'
+9ec2aea..HEAD`) e pela criação do branch (22/12, 19:27, no reflog). As
+etapas rodaram na mesma máquina (4 CPUs, duas vagas para comando pesado)
+que as das outras frentes (Planejamento, Manutenção, Aparência, Chat,
+Administração e Documentos parte 2, ao mesmo tempo); as janelas abaixo
+incluem a espera pelas vagas, que não deu para separar, e um reinício da
+máquina durante o Integrar.
+
+| Etapa                                                            | Quando (UTC)              |      Relógio |
+| ---------------------------------------------------------------- | ------------------------- | -----------: |
+| Especificar                                                      | 22/12, 19:27–20:26        |       0 h 59 |
+| API                                                              | 22/12, 20:26–22:15        |       1 h 49 |
+| Telas                                                            | 22/12, 22:15–23:48        |       1 h 33 |
+| Integrar (com um reinício da máquina)                            | 22/12 23:48 – 23/12 03:39 |       3 h 51 |
+| **Construção**                                                   |                           |   **8 h 12** |
+| Revisão, rodada 1 (4 lentes), verificação dos achados e correção | 23/12, 03:39–13:24        |       9 h 45 |
+| Revisão, rodada 2, verificação e correção                        | 23/12, 13:24–17:16        |       3 h 52 |
+| Verificação independente das correções e correção das correções  | 23/12, 17:16–20:33        |       3 h 17 |
+| Conferência final (esta; retomada depois de uma interrupção)     | 23/12, 20:33–22:36        |       2 h 03 |
+| **Total**                                                        | 22–23/12                  | **~27 h 09** |
+
+Construir levou ~30% do tempo; revisar, verificar e corrigir,
+~62%; a conferência final, ~8% (Planejamento: ~41%, ~54% e ~5%;
+Documentos parte 1: ~26%, ~65% e ~6%). As revisões confirmaram 31 achados
+(18 na rodada 1, dois deles o mesmo defeito; 12 na rodada 2; 1 na
+verificação independente), todos corrigidos com teste; a conferência final
+achou 1 teste que faltava (o e2e dos endereços antigos), 2 corridas entre
+workers em e2e de outros módulos e 5 pontos de documentação (19.2).
+
+**Ritmo:** ~2 600 linhas de PHP em 8 h 12 de construção ≈ **320 linhas por
+hora** só construindo (Planejamento: ~860; núcleo: ~720; Documentos parte 1:
+~1 000). No **nível 1** do plano (construção, as duas rodadas com as
+correções e a conferência final: ~23 h 52) ≈ **109 linhas por hora**; no
+**nível 2** (tudo, com a verificação independente e a correção das
+correções: ~27 h 09) ≈ **96** (Planejamento: ~350; Documentos parte 1:
+~352; núcleo: ~250).
+
+**Contra a estimativa** (`migracao-total.md` §5: a etapa 5 é "pequena, sem
+arquivo nem rotina"; §11.1: 2 743 linhas com o SQL; §11.3, bloco B a 190–310
+linhas por hora): 8,8 a 14,4 h no nível 1 e 11,7 a 19,1 h no nível 2
+(× 1,32). Saiu ~23 h 52 no nível 1 e ~27 h 09 no nível 2 — **acima das
+duas faixas**, 1,7 vezes a ponta de cima do nível 1 e 1,4 vezes a do
+nível 2. O ritmo do nível 2 (~96) ficou abaixo até da ponta de baixo do
+bloco B (190): para um módulo pequeno, o custo fixo de
+cada etapa (subir ambientes, bancos e o PHP vivo, as quatro lentes de
+revisão, a rodada completa de cada correção) pesa mais que as linhas; e a
+estimativa não previa um módulo pequeno com três rodadas de correção de
+carga.
+
+### 20.5 O que foi mais caro
+
+1. **A importação do CSV num processo só** (seg1-01/carga1-01, carga2-02 e a
+   correção das correções): no PHP, uma leitura quadrática derruba só o
+   pedido; no Node, parava todo mundo. Foram três rodadas até a leitura
+   linear com o relógio contando o trabalho real (§18), mais as vagas de
+   XE20 para o painel, a lista, o relatório e a importação. Sozinha, é a
+   maior parte da rodada 1 e toda a correção das correções.
+2. **A rodada 1** (9 h 45, 18 achados nas quatro lentes): a janela que mais
+   pesa e a que mais inclui espera da máquina; trouxe os privilégios por
+   coluna das `enf_*`, o teto da ficha (XE22), a ficha que não perde o
+   digitado e o percentual do PHP 8.4 (PDE16).
+3. **Fidelidade nos detalhes** (fid1-01, fid1-02, fid2-01, fid2-02): o
+   percentual que o PHP 8.4 arredonda diferente do 8.3 (PDE16), o BOM do CSV
+   antes de decidir a codificação, o padrão dos campos de data do formulário
+   e o `strtolower` do endereço antigo, cada um conferido nos dois PHP pelo
+   diferencial.
+4. **Telas com estado** (web1-01 a web1-06, web2-01 a web2-05, seg2-01): a
+   ficha que não se relê sozinha e não perde o digitado, o "Cancelar envio"
+   depois dos 100% da importação, o "algo por salvar", o campo do EXCLUIR, o
+   filtro de médico com milhares de nomes (XE23).
+
+### 20.6 O que os portes anteriores baratearam
+
+- **Os serviços do núcleo prontos** (etapa 1): auditoria só com ids, o
+  tradutor de endereços antigos (aqui só o mapa do módulo,
+  `enderecosAntigos.ts`, 78 linhas), `settings`, o log sem dado sensível e
+  as datas; nada disso foi escrito de novo.
+- **A infraestrutura de teste**: o harness diferencial e o `ServidorPhp`
+  (o PHP vivo nos dois lados, 8.3 e 8.4), o `defineModule` com o
+  `verificar:permkeys`, os goldens da caracterização (a regra de alerta e de
+  status já tinha 17 901 casos prontos) e o e2e contra o build de produção.
+- **O roteiro e o ambiente de testes**: o `ambiente-testes.php` já semeava a
+  Enfermagem; o roteiro ENF-01 a ENF-32 virou um spec do
+  `e2e-ambiente` sem montar dados à mão.
+- **As lições de carga do Documentos e do núcleo** (o processo único do
+  Node): as vagas e o "ceder a vez" já tinham forma; o que custou foi achar
+  onde a Enfermagem precisava deles.
