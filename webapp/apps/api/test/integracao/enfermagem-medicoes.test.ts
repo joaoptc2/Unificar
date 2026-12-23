@@ -45,7 +45,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
 import { Enfermagem } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
-import { calculos } from '../../src/modulos/enfermagem/vagas';
+import { calculos, VagasPorPessoa } from '../../src/modulos/enfermagem/vagas';
 import { Vagas } from '../../src/nucleo/documentos/carga';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
@@ -497,6 +497,9 @@ describe.skipIf(!MEDIR)('medições da Busca Fonada com 25 mil cirurgias e 100 m
 
   it('10 painéis e 10 relatórios ao mesmo tempo: sem vagas, com 4 e com as 2 do padrão (XE20)', async () => {
     const original = calculos.vagas;
+    const originalPorPessoa = calculos.porPessoa;
+    // Os 20 pedidos são de uma sessão só: a fila da pessoa (carga1-03) fica larga para medir só as vagas do processo.
+    calculos.porPessoa = new VagasPorPessoa(1000, 0, 600_000);
     const rajada = () =>
       Promise.all([
         ...Array.from({ length: 10 }, () => node('GET', '/painel')),
@@ -528,6 +531,7 @@ describe.skipIf(!MEDIR)('medições da Busca Fonada com 25 mil cirurgias e 100 m
       }
     } finally {
       calculos.vagas = original;
+      calculos.porPessoa = originalPorPessoa;
     }
   }, 900_000);
 

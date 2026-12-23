@@ -141,6 +141,13 @@ export const MENSAGENS_ENFERMAGEM = {
       : n === 1
         ? 'Sai junto 1 ligação registrada.'
         : `Saem juntas ${n} ligações registradas.`,
+  /** novo (carga1-02): a ficha mostra só as ligações mais recentes. */
+  tentativasMostradas: (mostradas: number, total: number) =>
+    `Mostrando as ${mostradas.toLocaleString('pt-BR')} ligações mais recentes de ${total.toLocaleString('pt-BR')}.`,
+  /** novo (web1-02): o arquivo já chegou ao servidor; daqui em diante a importação não se cancela. */
+  importacaoGravando: 'Gravando a importação… não feche a página.',
+  /** novo (web1-05): o texto bate sem considerar maiúsculas, mas a confirmação pede EXCLUIR em maiúsculas. */
+  confirmacaoEmMaiusculas: 'Digite EXCLUIR em letras maiúsculas.',
 
   // Relatório (relatorio.php:111-117)
   ignorados: (itens: readonly string[]) =>

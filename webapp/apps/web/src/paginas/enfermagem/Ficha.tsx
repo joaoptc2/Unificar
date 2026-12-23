@@ -16,7 +16,7 @@
  * - XE4/PE3: excluir pede para digitar EXCLUIR, num diálogo que diz quantas
  *   ligações saem junto.
  */
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Enfermagem } from '@unificar/shared';
@@ -24,6 +24,7 @@ import { api, ErroDaApi } from '../../api';
 import { avisar } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { Janela } from '../../componentes/Janela';
+import { registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
 import {
   avisarERolar,
@@ -69,15 +70,26 @@ export function Ficha() {
 function FichaDaCirurgia() {
   const { id = '' } = useParams();
   useTituloDaTela(Enfermagem.TITULO_FICHA);
+  // web1-01: a ficha é lida quando abre e depois de cada gravação, nunca
+  // sozinha (voltar para a aba, inclusive do discador do tel:, ou a rede que
+  // volta). Antes, uma releitura que falhava (sessão encerrada, 502 com o
+  // Node reiniciando) trocava a ficha pela página de erro e o questionário
+  // digitado sumia; o PHP não relê nada sozinho. Como os Documentos e a Intranet.
   const ficha = useQuery({
     queryKey: [...CHAVE, 'ficha', id],
     queryFn: () => api.get(`/enfermagem/cirurgias/${encodeURIComponent(id)}`, Enfermagem.FichaResposta),
+    refetchOnMount: 'always',
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   // Depois de cada gravação certa, os formulários recomeçam com o que ficou gravado.
   const [versao, setVersao] = useState(0);
 
-  if (ficha.isPending) return <Carregando />;
-  if (ficha.isError) return <FalhaAoCarregar erro={ficha.error} />;
+  // Com a ficha na tela, uma releitura que falha (a da gravação) não a tira:
+  // a página de erro só quando não há o que mostrar.
+  if (ficha.data === undefined)
+    return ficha.isError ? <FalhaAoCarregar erro={ficha.error} /> : <Carregando />;
   return <ConteudoDaFicha key={versao} dados={ficha.data} recomecar={() => setVersao((v) => v + 1)} />;
 }
 
@@ -109,9 +121,18 @@ function ConteudoDaFicha({ dados, recomecar }: { dados: Ficha; recomecar: () => 
   const { cirurgia: c, derivado: d } = dados;
   const podeMexer = pode('ccih.manage');
   const podeCcih = pode('ccih.classify');
+  // web1-01: algo digitado e não gravado nos formulários da ficha conta como
+  // "algo por salvar" para a sessão (a faixa de sessão encerrada ou de outra
+  // pessoa mantém a tela). Recomeçar (gravou) remonta e zera.
+  const mexeu = useRef(false);
+  useEffect(() => registrarAlteracoes(() => mexeu.current), []);
 
   return (
-    <>
+    <div
+      onChangeCapture={() => {
+        mexeu.current = true;
+      }}
+    >
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div className="d-flex align-items-center gap-2 min-w-0">
           <Link
@@ -191,7 +212,7 @@ function ConteudoDaFicha({ dados, recomecar }: { dados: Ficha; recomecar: () => 
           {podeMexer && <Excluir dados={dados} />}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -258,8 +279,14 @@ function Tentativas({
           <i className="bi bi-clock-history me-1" aria-hidden="true" />
           Tentativas
         </h2>
-        <span className="badge text-bg-light border">{tentativas.length}</span>
+        <span className="badge text-bg-light border">{dados.totalTentativas}</span>
       </div>
+      {/* carga1-02: com muitas ligações, a ficha mostra as mais recentes e diz quantas são. */}
+      {dados.totalTentativas > tentativas.length && (
+        <div className="card-body py-2 small text-muted border-bottom" data-teste="tentativas-mostradas">
+          {M.tentativasMostradas(tentativas.length, dados.totalTentativas)}
+        </div>
+      )}
       {tentativas.length === 0 ? (
         <div className="card-body text-muted small text-center py-3">{M.semTentativas}</div>
       ) : (
@@ -823,12 +850,17 @@ function Avaliacao({
 // ---------------------------------------------------------------------------
 
 function Excluir({ dados }: { dados: Ficha }) {
-  const { cirurgia: c, tentativas } = dados;
+  const { cirurgia: c, totalTentativas } = dados;
   const [aberta, setAberta] = useState(false);
   const [digitado, setDigitado] = useState('');
   const cliente = useQueryClient();
   const navegar = useNavigate();
   const confirmado = digitado.trim() === Enfermagem.CONFIRMACAO_EXCLUSAO;
+  // web1-05: "Excluir" (o teclado do celular põe a maiúscula só na primeira
+  // letra) bate sem considerar a caixa, mas a confirmação pede EXCLUIR (PE3):
+  // a dica diz o que falta, em vez de só deixar o botão desabilitado.
+  const soFaltaCaixa =
+    !confirmado && digitado.trim().toUpperCase() === Enfermagem.CONFIRMACAO_EXCLUSAO.toUpperCase();
   const trava = useTravaDeEnvio();
   const excluir = useMutation({
     mutationFn: () =>
@@ -867,17 +899,26 @@ function Excluir({ dados }: { dados: Ficha }) {
           <form onSubmit={enviar} className="text-start">
             <div className="modal-body">
               <p className="mb-2">{M.confirmacaoExcluir}</p>
-              <p className="small text-muted mb-3">{M.ligacoesQueSaem(tentativas.length)}</p>
+              <p className="small text-muted mb-3">{M.ligacoesQueSaem(totalTentativas)}</p>
               <label className="form-label small fw-semibold" htmlFor="enf-excluir-confirmacao">
                 {M.digiteParaExcluir}
               </label>
               <input
                 id="enf-excluir-confirmacao"
-                className="form-control"
+                className={`form-control${soFaltaCaixa ? ' is-invalid' : ''}`}
                 autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby={soFaltaCaixa ? 'enf-excluir-caixa' : undefined}
                 value={digitado}
                 onChange={(e) => setDigitado(e.target.value)}
               />
+              {soFaltaCaixa && (
+                <div id="enf-excluir-caixa" className="invalid-feedback" role="status">
+                  {M.confirmacaoEmMaiusculas}
+                </div>
+              )}
               {excluir.isError && (
                 <div className="alert alert-danger small mt-3 mb-0" role="alert">
                   {mensagemDoErro(excluir.error)}

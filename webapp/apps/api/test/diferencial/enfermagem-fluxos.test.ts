@@ -16,13 +16,17 @@
  *    números e as mesmas linhas da tabela (lidos do HTML do PHP).
  *
  * As divergências deliberadas são asseridas dos dois lados (o PHP faz X, o
- * app faz Y): XE2, XE9, XE12, XE13, XE14, XE15, XE17. Sem interoperação (nenhum
+ * app faz Y): XE2, XE9, XE12, XE13, XE14, XE15, XE17 e XE21 (o percentual
+ * nas metades exatas, conforme a versão do PHP). Revisão, rodada 1: as ações
+ * da ficha sem ccih.view (seg1-02, 403 dos dois lados) e o BOM com o resto
+ * em Windows-1252 (fid1-02, igual nos dois). Sem interoperação (nenhum
  * caso "um lado grava, o outro abre"; plano, §6 item 10). As datas são
  * relativas a hoje, nos dois lados no mesmo dia.
  *
  * O PHP sobe na porta de ENF_PHP_PORTA (a faixa desta frente de trabalho na
  * máquina compartilhada; sem ela, uma porta livre).
  */
+import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq, gt, like, sql } from 'drizzle-orm';
@@ -53,6 +57,10 @@ const SENHA = 'Senha@Forte1';
 const BASE = `${API}/enfermagem`;
 const TODAS = ['ccih.view', 'ccih.manage', 'ccih.classify', 'ccih.import', 'ccih.export', 'ccih.config'];
 const aqui = dirname(fileURLToPath(import.meta.url));
+/** O PHP dos diferenciais é o 8.4 da produção (PHP_BIN)? O number_format dele não pré-arredonda (XE21). */
+const PHP_84 =
+  Number(execFileSync(process.env.PHP_BIN ?? 'php', ['-r', 'echo PHP_VERSION_ID;'], { encoding: 'utf8' })) >=
+  80400;
 
 let amb: AmbienteTeste;
 let php: ServidorPhp;
@@ -559,6 +567,90 @@ describe('gravações da ficha × paciente.php', () => {
   });
 });
 
+describe('seg1-02: ações da ficha sem ccih.view × paciente.php (o mesmo gesto, 403 dos dois lados)', () => {
+  const contas: Record<string, { cliente: ClientePhp; sessao: Sessao }> = {};
+  beforeAll(async () => {
+    const db = amb.deps.banco.db;
+    for (const [nome, chave] of [
+      ['somanage', 'ccih.manage'],
+      ['soclassify', 'ccih.classify'],
+    ] as const) {
+      const id = await criarUsuario(db, { username: `${P}${nome}`, hash: await gerarHashSenha(SENHA) });
+      await conceder(db, 'user', id, 'enfermagem', [chave]);
+      await limparTentativas(amb.deps);
+      const s = (await entrar(amb.app, `${P}${nome}`, SENHA)).sessao!;
+      const c = new ClientePhp(php.url);
+      await limparTentativas(amb.deps);
+      await c.entrar(`${P}${nome}`, SENHA);
+      contas[nome] = { cliente: c, sessao: s };
+    }
+  }, 60_000);
+
+  it('só ccih.manage (tentativa, questionário, retorno, exclusão) e só ccih.classify (avaliação): 403, nada gravado; id inexistente também 403', async () => {
+    const [a, b] = await gemeas({
+      paciente: `${PAC}SEG102`,
+      dataCirurgia: diasAtras(95),
+      protese: 1,
+      prazoDias: 90,
+    });
+    const antesA = await linhaCirurgia(a);
+    const antesB = await linhaCirurgia(b);
+    const gestos: [string, Record<string, string>, Metodo, string, unknown][] = [
+      [
+        'somanage',
+        { op: 'tentativa', resultado: 'nao_atendeu' },
+        'POST',
+        'tentativas',
+        { resultado: 'nao_atendeu' },
+      ],
+      [
+        'somanage',
+        { op: 'questionario', febre: '1', secrecao: 'pus' },
+        'PUT',
+        'questionario',
+        { febre: '1', secrecao: 'pus' },
+      ],
+      [
+        'somanage',
+        { op: 'c60', resultado: 'atendeu', sinais: '1' },
+        'PUT',
+        'retornos/60',
+        { resultado: 'atendeu', sinais: '1' },
+      ],
+      ['somanage', { op: 'excluir' }, 'DELETE', '', { confirmacao: 'EXCLUIR' }],
+      [
+        'soclassify',
+        { op: 'ccih', classificacao: 'isc_orgao', notificado: 'nao' },
+        'PUT',
+        'avaliacao',
+        { classificacao: 'isc_orgao', notificado: 'nao' },
+      ],
+    ];
+    for (const [conta, campos, metodo, sufixo, corpo] of gestos) {
+      const { cliente: cp, sessao: sn } = contas[conta]!;
+      for (const [idPhp, idNode] of [
+        [a, b],
+        [999999999, 999999999],
+      ] as const) {
+        const rp = await cp.postar(`index.php?m=enfermagem&page=paciente&id=${idPhp}`, campos);
+        const rn = await amb.app.inject({
+          method: metodo,
+          url: `${BASE}/cirurgias/${idNode}${sufixo ? `/${sufixo}` : ''}`,
+          ...comSessao(sn),
+          payload: corpo as object,
+        });
+        expect([rp.status, rn.statusCode], `${conta} ${campos.op ?? ''} ${idPhp}`).toEqual([403, 403]);
+        expect(rn.json()).toEqual({ erro: 'permissao', mensagem: M.semPermissao });
+        expect(rp.corpo).toContain(M.semPermissao);
+      }
+    }
+    expect(await linhaCirurgia(a)).toEqual(antesA);
+    expect(await linhaCirurgia(b)).toEqual(antesB);
+    expect(await linhasTentativas(a)).toEqual([]);
+    expect(await linhasTentativas(b)).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 3 e 4. Lista e painel
 // ---------------------------------------------------------------------------
@@ -808,6 +900,45 @@ describe('relatório × relatorio.php', () => {
     const [p] = consultarPhp<string[]>([{ tipo: 'pct', valores }], HARNESS);
     expect(valores.map(E.percentualBr)).toEqual(p);
   });
+
+  it('XE21 (fid1-01): metades exatas (23/80 = 28,75%) — o app mostra o decimal certo; o PHP 8.4 perde 0,1 ponto, o 8.3 não', () => {
+    const valores = [23 / 80, 41 / 80, 29 / 400, 0.45];
+    const app = valores.map(E.percentualBr);
+    expect(app).toEqual(['28,8%', '51,3%', '7,3%', '45,0%']);
+    const [p] = consultarPhp<string[]>([{ tipo: 'pct', valores }], HARNESS);
+    expect(p).toEqual(PHP_84 ? ['28,7%', '51,2%', '7,2%', '45,0%'] : app);
+  });
+
+  it('XE21 (fid1-01): o mesmo gesto no relatório — 23 de 80 com vigilância e ISC no mês', async () => {
+    const db = amb.deps.banco.db;
+    // Um mês antigo, sem nenhuma outra cirurgia: só as 80 deste caso entram no "mês".
+    const valores: string[] = [];
+    for (let i = 0; i < 80; i++) {
+      const dia = String(1 + (i % 28)).padStart(2, '0');
+      const comContato = i < 23;
+      valores.push(
+        `('2001-03-${dia}', 'DR. FICTICIO', '${PAC}PCT ${i}', 'ABDOMINOPLASTIA', 0, 30, ${comContato ? `DATE_ADD('2001-03-${dia}', INTERVAL 31 DAY)` : 'NULL'}, ${comContato ? "'isc_superficial'" : 'NULL'})`,
+      );
+    }
+    await db.execute(
+      sql.raw(
+        `INSERT INTO enf_cirurgias (data_cirurgia, medico, paciente, procedimento, protese, prazo_dias, contato_data, classificacao) VALUES ${valores.join(',')}`,
+      ),
+    );
+    try {
+      const q = '&mes=3&ano=2001';
+      const doMes = (r: { linhas: string[][] }) => r.linhas.map(([rotulo, mes]) => [rotulo, mes]);
+      const n = doMes(await relatorioNode(q));
+      const p = doMes(await relatorioPhp(q));
+      const vigilancia = n.find(([r]) => r!.startsWith('% de vigilância'))!;
+      const taxa = n.find(([r]) => r!.startsWith('Taxa de ISC (%)'))!;
+      expect([vigilancia[1], taxa[1]]).toEqual(['28,8%', '28,8%']);
+      // Fora os dois percentuais da metade exata, a coluna do mês é igual nos dois lados.
+      expect(p).toEqual(PHP_84 ? n.map(([r, v]) => [r, v === '28,8%' ? '28,7%' : v]) : n);
+    } finally {
+      await db.delete(enfCirurgias).where(like(enfCirurgias.paciente, `${PAC}PCT %`));
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -963,6 +1094,22 @@ describe('importação × importar.php', () => {
       `${PAC}IMP LINHA\nDOIS`,
       `${PAC}IMP DEPOIS`,
     ]);
+  });
+
+  it('fid1-02: BOM UTF-8 com o resto em Windows-1252 — os dois reconhecem o cabeçalho e gravam a linha', async () => {
+    const d = diasAtras(6);
+    const br = `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+    const r = await importar(
+      Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf]),
+        Buffer.from(
+          `DATA DA CIRURGIA,MEDICO,PACIENTE,CELULAR,E-MAIL,PROCEDIMENTO,COLOCOU PROTESE\r\n${br},${PAC}MED BOM,${PAC}IMP JOS\xc9 BOM,,,ABDOMINOPLASTIA,NAO`,
+          'latin1',
+        ),
+      ]),
+    );
+    igualNosDois(r);
+    expect(r.doNode.linhas.map((l) => l.paciente)).toEqual([`${PAC}IMP JOSÉ BOM`]);
   });
 
   it('PDE14: arquivo vazio ou com a primeira linha em branco — o PHP responde 500; o app conclui sem gravar', async () => {

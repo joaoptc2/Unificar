@@ -107,7 +107,7 @@ const colunasFicha = {
 };
 
 export type LinhaDerivacao = NonNullable<Awaited<ReturnType<typeof travarCirurgia>>>;
-export type LinhaPainel = Awaited<ReturnType<typeof cirurgiasDoPainel>>[number];
+export type LinhaPainel = Awaited<ReturnType<typeof loteDoPainel>>[number];
 export type LinhaLista = Awaited<ReturnType<typeof listarDoFiltro>>[number];
 export type LinhaRelatorio = Awaited<ReturnType<typeof loteDoRelatorio>>[number];
 export type LinhaFicha = NonNullable<Awaited<ReturnType<typeof fichaDaCirurgia>>>;
@@ -127,71 +127,130 @@ export async function travarCirurgia(tx: Db, id: number) {
   return c ?? null;
 }
 
-/** As tentativas de uma cirurgia (para as regras), por data e id. */
-export function tentativasParaRegras(db: Db, id: number) {
-  return db
-    .select({
-      fase: enfTentativas.fase,
-      data: enfTentativas.data,
-      resultado: enfTentativas.resultado,
-      sucesso: enfTentativas.sucesso,
-    })
-    .from(enfTentativas)
-    .where(eq(enfTentativas.cirurgiaId, id))
-    .orderBy(asc(enfTentativas.data), asc(enfTentativas.id));
-}
+/** Quantas vezes, no máximo, cada grupo de tentativas iguais entra na lista das regras. */
+const REPETICOES_PARA_REGRAS = 3;
 
-// ---------------------------------------------------------------------------
-// Tentativas em bloco (enf_tentativas_mapa, lib.php:626-642)
-// ---------------------------------------------------------------------------
-
+/** Uma tentativa com as colunas que as regras leem. */
 export interface TentativaLeve {
-  cirurgiaId: number;
   fase: 'd30' | 'd60' | 'd90';
   data: string;
   resultado: string;
   sucesso: number;
 }
 
-/** As tentativas das cirurgias pedidas, por data e id, agrupadas por cirurgia (lotes de 1 000 ids). */
+/** As tentativas de uma cirurgia para as regras e o total de linhas que elas representam. */
+export interface TentativasDaCirurgia {
+  /** Agrupadas (cada grupo no máximo REPETICOES_PARA_REGRAS vezes), em ordem de data. */
+  regras: TentativaLeve[];
+  /** Quantas tentativas a cirurgia tem de fato (tent_total do relatório, a ficha). */
+  total: number;
+}
+
+const SEM_TENTATIVAS: TentativasDaCirurgia = { regras: [], total: 0 };
+
+/**
+ * As tentativas das cirurgias pedidas para as regras (enf_tentativas_mapa,
+ * lib.php:626-642), em lotes de 1 000 ids — carga1-02. Vêm agrupadas no
+ * banco pelas colunas que as regras leem (fase, data, resultado com caixa,
+ * sucesso), cada grupo repetido no máximo REPETICOES_PARA_REGRAS vezes, com o
+ * total de linhas à parte: as regras só perguntam se há algum resultado X, se
+ * há sucesso e se são 3 ou mais na fase d30 depois do marco (enf_status,
+ * enf_encerrada, enf_obito_relatado), então o derivado é o mesmo da lista
+ * inteira (o golden confere as duas) e a memória fica presa ao número de
+ * grupos, não ao de linhas: 200 000 tentativas de uma cirurgia derrubavam o
+ * processo na ficha e pesavam no painel, na lista e no relatório.
+ */
 export async function tentativasEmBloco(
   db: Db,
   ids: readonly number[],
-): Promise<Map<number, TentativaLeve[]>> {
-  const mapa = new Map<number, TentativaLeve[]>();
+): Promise<Map<number, TentativasDaCirurgia>> {
+  const mapa = new Map<number, TentativasDaCirurgia>();
   for (let i = 0; i < ids.length; i += LOTE_IDS) {
     const lote = ids.slice(i, i + LOTE_IDS);
-    const linhas = await db
+    const grupos = await db
       .select({
         cirurgiaId: enfTentativas.cirurgiaId,
         fase: enfTentativas.fase,
         data: enfTentativas.data,
-        resultado: enfTentativas.resultado,
+        // O grupo é por igualdade de bytes (CAST AS BINARY: nem caixa nem
+        // espaço no fim se confundem, como na comparação estrita do PHP):
+        // MIN devolve o próprio texto.
+        resultado: sql<string>`MIN(${enfTentativas.resultado})`,
         sucesso: enfTentativas.sucesso,
+        n: sql<number>`COUNT(*)`,
       })
       .from(enfTentativas)
       .where(inArray(enfTentativas.cirurgiaId, lote))
-      .orderBy(asc(enfTentativas.data), asc(enfTentativas.id));
-    for (const t of linhas) {
-      const grupo = mapa.get(t.cirurgiaId);
-      if (grupo) grupo.push(t);
-      else mapa.set(t.cirurgiaId, [t]);
+      .groupBy(
+        enfTentativas.cirurgiaId,
+        enfTentativas.fase,
+        enfTentativas.data,
+        sql`CAST(${enfTentativas.resultado} AS BINARY)`,
+        enfTentativas.sucesso,
+      )
+      .orderBy(asc(enfTentativas.cirurgiaId), asc(enfTentativas.data));
+    for (const g of grupos) {
+      let da = mapa.get(g.cirurgiaId);
+      if (!da) {
+        da = { regras: [], total: 0 };
+        mapa.set(g.cirurgiaId, da);
+      }
+      const n = Number(g.n);
+      da.total += n;
+      const t: TentativaLeve = { fase: g.fase, data: g.data, resultado: g.resultado, sucesso: g.sucesso };
+      for (let k = 0; k < Math.min(n, REPETICOES_PARA_REGRAS); k++) da.regras.push(t);
     }
   }
   return mapa;
+}
+
+/** As tentativas de uma cirurgia para as regras, em ordem de data (o C10 procura a primeira data de sucesso). */
+export async function tentativasParaRegras(db: Db, id: number): Promise<TentativasDaCirurgia> {
+  return (await tentativasEmBloco(db, [id])).get(id) ?? SEM_TENTATIVAS;
+}
+
+/** As tentativas de uma cirurgia no mapa (sem nenhuma: lista vazia, total 0). */
+export function daCirurgia(mapa: Map<number, TentativasDaCirurgia>, id: number): TentativasDaCirurgia {
+  return mapa.get(id) ?? SEM_TENTATIVAS;
 }
 
 // ---------------------------------------------------------------------------
 // Painel (EF25-EF30, XE2)
 // ---------------------------------------------------------------------------
 
-/** As cirurgias da janela de vigilância (data ≥ desde), na ordem do banco (id). */
-export function cirurgiasDoPainel(db: Db, desde: string) {
+/** Um lote das cirurgias da janela de vigilância (data ≥ desde), por id. */
+function loteDoPainel(db: Db, desde: string, depoisDe: number) {
   return db
     .select(colunasPainel)
     .from(enfCirurgias)
-    .where(gte(enfCirurgias.dataCirurgia, desde))
-    .orderBy(asc(enfCirurgias.id));
+    .where(and(gte(enfCirurgias.dataCirurgia, desde), gt(enfCirurgias.id, depoisDe)))
+    .orderBy(asc(enfCirurgias.id))
+    .limit(LOTE_IDS);
+}
+
+/**
+ * Percorre as cirurgias da janela de vigilância (data ≥ desde) em lotes de
+ * 1 000 por id, com as tentativas de cada lote — a ordem do banco (id) que o
+ * painel do PHP usa. O painel guarda só contadores e os primeiros itens de
+ * cada lista (carga1-07): antes, a janela inteira ficava na memória.
+ */
+export async function percorrerJanelaDoPainel(
+  db: Db,
+  desde: string,
+  visitar: (c: LinhaPainel, tentativas: readonly TentativaLeve[]) => void,
+): Promise<void> {
+  let ultimo = 0;
+  for (;;) {
+    const lote = await loteDoPainel(db, desde, ultimo);
+    if (lote.length === 0) return;
+    const mapa = await tentativasEmBloco(
+      db,
+      lote.map((c) => c.id),
+    );
+    for (const c of lote) visitar(c, daCirurgia(mapa, c.id).regras);
+    if (lote.length < LOTE_IDS) return;
+    ultimo = lote[lote.length - 1]!.id;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -258,20 +317,35 @@ export async function fichaDaCirurgia(db: Db, id: number) {
   return c ?? null;
 }
 
-/** O histórico da ficha (paciente.php:323-336), por data e id. */
-export function tentativasDaFicha(db: Db, id: number) {
-  return db
-    .select({
-      id: enfTentativas.id,
-      fase: enfTentativas.fase,
-      data: enfTentativas.data,
-      resultado: enfTentativas.resultado,
-      sucesso: enfTentativas.sucesso,
-      observacao: enfTentativas.observacao,
-    })
+/**
+ * O histórico da ficha (paciente.php:323-336), por data e id. Com `limite`,
+ * só as `limite` mais recentes (ainda em ordem de data e id): a ficha mostra
+ * as TENTATIVAS_NA_FICHA últimas e o total (carga1-02).
+ */
+export async function tentativasDaFicha(db: Db, id: number, limite?: number) {
+  const colunas = {
+    id: enfTentativas.id,
+    fase: enfTentativas.fase,
+    data: enfTentativas.data,
+    resultado: enfTentativas.resultado,
+    sucesso: enfTentativas.sucesso,
+    observacao: enfTentativas.observacao,
+  };
+  const daCirurgia = eq(enfTentativas.cirurgiaId, id);
+  if (limite === undefined) {
+    return db
+      .select(colunas)
+      .from(enfTentativas)
+      .where(daCirurgia)
+      .orderBy(asc(enfTentativas.data), asc(enfTentativas.id));
+  }
+  const ultimas = await db
+    .select(colunas)
     .from(enfTentativas)
-    .where(eq(enfTentativas.cirurgiaId, id))
-    .orderBy(asc(enfTentativas.data), asc(enfTentativas.id));
+    .where(daCirurgia)
+    .orderBy(desc(enfTentativas.data), desc(enfTentativas.id))
+    .limit(limite);
+  return ultimas.reverse();
 }
 
 /** A cirurgia existe? (para a ordem 403 → 404, XE18) */
@@ -344,7 +418,7 @@ function loteDoRelatorio(db: Db, depoisDe: number) {
  */
 export async function percorrerParaRelatorio(
   db: Db,
-  visitar: (c: LinhaRelatorio, tentativas: readonly TentativaLeve[]) => void,
+  visitar: (c: LinhaRelatorio, tentativas: TentativasDaCirurgia) => void,
 ): Promise<void> {
   let ultimo = 0;
   for (;;) {
@@ -354,7 +428,7 @@ export async function percorrerParaRelatorio(
       db,
       lote.map((c) => c.id),
     );
-    for (const c of lote) visitar(c, mapa.get(c.id) ?? []);
+    for (const c of lote) visitar(c, daCirurgia(mapa, c.id));
     if (lote.length < LOTE_IDS) return;
     ultimo = lote[lote.length - 1]!.id;
   }

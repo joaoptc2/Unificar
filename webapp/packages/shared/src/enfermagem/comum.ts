@@ -112,9 +112,13 @@ export function dataBr(data: string | null | undefined): string {
 
 /**
  * enf_pct (lib.php:645-648): percentual (0 a 1) com 1 casa, vírgula decimal,
- * ponto de milhar e "%" — o number_format($v * 100, 1, ',', '.') do PHP, que
- * arredonda o meio para longe do zero depois de um pré-arredondamento em 15
- * algarismos significativos.
+ * ponto de milhar e "%" — o number_format($v * 100, 1, ',', '.') do PHP 8.3,
+ * que arredonda o meio para longe do zero depois de um pré-arredondamento em
+ * 15 algarismos significativos: dá o decimal certo nas metades exatas (23 de
+ * 80 = 28,75% → "28,8%"). O PHP 8.4 da produção não pré-arredonda e perde a
+ * metade (28,749999… → "28,7%"): o app fica com o valor certo, como os
+ * painéis (docs/correcoes-php84.md §3); divergência XE21, defeito PDE16
+ * (docs/porte-enfermagem.md).
  */
 export function percentualBr(v: number): string {
   const x = Number((v * 1000).toPrecision(15));

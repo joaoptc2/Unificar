@@ -34,19 +34,23 @@ const M = E.MENSAGENS_ENFERMAGEM;
 // Texto do arquivo (EF66)
 // ---------------------------------------------------------------------------
 
+/** O BOM do UTF-8 em bytes (EF BB BF). */
+const BOM_UTF8 = [0xef, 0xbb, 0xbf] as const;
+
 /**
  * O texto do arquivo como o PHP o lê: UTF-8 válido fica como está; senão,
- * Windows-1252 (mb_convert_encoding). O BOM do começo sai depois da
- * conversão (o preg_replace do PHP), e só ele.
+ * Windows-1252 (mb_convert_encoding). O BOM do começo sai ANTES de decidir a
+ * codificação (fid1-02): no PHP ele vira "ï»¿" grudado no primeiro cabeçalho
+ * quando o resto não é UTF-8, e o $norm descarta esses bytes; tirá-lo antes
+ * dá o mesmo cabeçalho e não muda nenhuma linha de dados.
  */
 export function textoDoArquivo(bytes: Uint8Array): string {
-  let texto: string;
+  const semBom = BOM_UTF8.every((b, i) => bytes[i] === b) ? bytes.subarray(3) : bytes;
   try {
-    texto = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(semBom);
   } catch {
-    texto = new TextDecoder('windows-1252', { ignoreBOM: true }).decode(bytes);
+    return new TextDecoder('windows-1252', { ignoreBOM: true }).decode(semBom);
   }
-  return texto.startsWith('\uFEFF') ? texto.slice(1) : texto;
 }
 
 /** isspace() do C: espaço, \t, \n, \v, \f, \r. */
@@ -55,10 +59,80 @@ function espacoC(c: string | undefined): boolean {
 }
 
 /**
+ * Onde começa o conteúdo do próximo campo a partir de `i`, como o
+ * str_getcsv: espaços antes de uma aspa são pulados; sem aspa, o campo
+ * começa em `i` (os espaços ficam no campo). `aspas` diz se ele é entre aspas.
+ */
+function inicioDoCampo(s: string, i: number, delimitador: string): { i: number; aspas: boolean } {
+  let j = i;
+  while (j < s.length && s[j] !== delimitador && espacoC(s[j])) j++;
+  return j < s.length && s[j] === '"' ? { i: j + 1, aspas: true } : { i, aspas: false };
+}
+
+/**
+ * Fim de um campo entre aspas na linha `s`, a partir de `i` (já depois da
+ * aspa de abertura, ou no começo da linha quando o campo veio da linha de
+ * cima): o texto lido (aspas dobradas viram uma) e onde a leitura parou —
+ * `fechou` falso = a linha acabou com a aspa aberta. Depois da aspa de
+ * fechamento, o texto até o delimitador fica grudado no campo (o
+ * str_getcsv(…, '"', '') do PHP). Uma passada só, por fatias (seg1-01).
+ */
+function campoEntreAspas(
+  s: string,
+  i: number,
+  delimitador: string,
+): { texto: string; fim: number; fechou: boolean } {
+  let texto = '';
+  for (;;) {
+    const q = s.indexOf('"', i);
+    if (q < 0) return { texto: texto + s.slice(i), fim: s.length, fechou: false };
+    texto += s.slice(i, q);
+    if (s[q + 1] === '"') {
+      texto += '"';
+      i = q + 2;
+      continue;
+    }
+    let k = s.indexOf(delimitador, q + 1);
+    if (k < 0) k = s.length;
+    return { texto: texto + s.slice(q + 1, k), fim: k, fechou: true };
+  }
+}
+
+/**
+ * A linha `s` termina com um campo entre aspas aberto? `continuando` = a
+ * linha começa dentro de um campo que veio da linha de cima. É a mesma
+ * leitura de lerRegistro, sem guardar os campos: decide, em tempo linear, se
+ * um registro atravessa a quebra de linha.
+ */
+export function terminaComAspaAberta(s: string, delimitador: string, continuando: boolean): boolean {
+  let i = 0;
+  let aspas = continuando;
+  for (;;) {
+    if (!aspas) {
+      const c = inicioDoCampo(s, i, delimitador);
+      if (!c.aspas) {
+        const k = s.indexOf(delimitador, i);
+        if (k < 0) return false;
+        i = k + 1;
+        continue;
+      }
+      i = c.i;
+    }
+    const f = campoEntreAspas(s, i, delimitador);
+    if (!f.fechou) return true;
+    aspas = false;
+    if (f.fim >= s.length) return false;
+    i = f.fim + 1;
+  }
+}
+
+/**
  * Os campos de um registro a partir da linha `inicio`, como o str_getcsv do
  * PHP (aspas '"', sem escape). Com `multilinha`, um campo entre aspas aberto
  * no fim da linha continua na próxima (com a quebra dentro do campo); se não
  * fechar até o fim do arquivo, devolve null (quem chama lê a linha sozinha).
+ * Quem chama com `multilinha` sabe, por terminaComAspaAberta, que o
+ * registro fecha (lerPlanilha): cada linha é percorrida uma vez.
  */
 export function lerRegistro(
   linhas: readonly string[],
@@ -71,40 +145,19 @@ export function lerRegistro(
   let i = 0;
   const campos: string[] = [];
   for (;;) {
-    let j = i;
-    while (j < s.length && s[j] !== delimitador && espacoC(s[j])) j++;
-    if (j < s.length && s[j] === '"') i = j;
-    if (i < s.length && s[i] === '"') {
-      i++;
+    const c = inicioDoCampo(s, i, delimitador);
+    if (c.aspas) {
       let campo = '';
-      for (;;) {
-        if (i >= s.length) {
-          if (!multilinha) break;
-          if (li + 1 >= linhas.length) return null;
-          campo += '\n';
-          li++;
-          s = linhas[li]!;
-          i = 0;
-          continue;
-        }
-        const c = s[i]!;
-        if (c === '"') {
-          if (s[i + 1] === '"') {
-            campo += '"';
-            i += 2;
-            continue;
-          }
-          i++;
-          let k = s.indexOf(delimitador, i);
-          if (k < 0) k = s.length;
-          campo += s.slice(i, k);
-          i = k;
-          break;
-        }
-        campo += c;
-        i++;
+      let f = campoEntreAspas(s, c.i, delimitador);
+      while (!f.fechou && multilinha) {
+        if (li + 1 >= linhas.length) return null;
+        campo += `${f.texto}\n`;
+        li++;
+        s = linhas[li]!;
+        f = campoEntreAspas(s, 0, delimitador);
       }
-      campos.push(campo);
+      campos.push(campo + f.texto);
+      i = f.fim;
     } else {
       let k = s.indexOf(delimitador, i);
       if (k < 0) k = s.length;
@@ -120,12 +173,21 @@ export function lerRegistro(
 }
 
 /**
+ * O BOM lido como Windows-1252 ("ï»¿") no começo do primeiro cabeçalho: vem
+ * de um arquivo salvo em UTF-8 depois de aberto como Latin-1. O $norm do PHP
+ * descarta esses bytes (o "ï" não está no mapa de acentos); o NFD daqui faria
+ * do "ï" um "i" e o cabeçalho não casaria (fid1-02).
+ */
+const BOM_COMO_1252 = /^\u00EF\u00BB\u00BF/;
+
+/**
  * Cabeçalho normalizado: minúsculas, sem acento, só letras (importar.php:28-33
  * com a correção de XE9 — o strtolower do PHP não baixava letra acentuada e
  * o mapa só tinha minúsculas).
  */
 export function normalizarCabecalho(s: string): string {
   return trimPhp(s)
+    .replace(BOM_COMO_1252, '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[^a-z]/g, '');
@@ -171,7 +233,11 @@ export interface LinhaDaPlanilha {
 }
 
 export interface PlanilhaLida {
-  /** Registros de dados (sem as linhas em branco): o que conta para o teto. */
+  /**
+   * Registros de dados (sem as linhas em branco): o que conta para o teto.
+   * Com `teto`, a leitura para no primeiro registro acima dele (registros =
+   * teto + 1) e quem chama recusa o arquivo.
+   */
   registros: number;
   validas: LinhaDaPlanilha[];
   /** Puladas na validação (data inválida ou dado obrigatório faltando). */
@@ -182,8 +248,21 @@ export interface PlanilhaLida {
 
 type Coluna = keyof typeof E.APELIDOS_COLUNAS_IMPORTACAO;
 
-/** Lê a planilha inteira (sem gravar nada). `hoje` decide o ano máximo das datas (EF13). */
-export function lerPlanilha(texto: string, hoje: string): PlanilhaLida {
+/**
+ * Lê a planilha inteira (sem gravar nada). `hoje` decide o ano máximo das
+ * datas (EF13); `teto` para a leitura no primeiro registro acima dele (PE6).
+ *
+ * Tempo linear no tamanho do arquivo (seg1-01): o PHP lê linha a linha
+ * (preg_split + str_getcsv) e o max_execution_time derruba só aquele pedido;
+ * aqui a leitura roda no laço de eventos do único processo do Node. O campo
+ * entre aspas que atravessa linhas (XE9) é decidido sem reler o resto do
+ * arquivo a cada registro: um campo aberto que entra na linha j continua do
+ * mesmo jeito venha de onde vier, então "em que linha ele fecha" é calculado
+ * uma vez por linha e guardado. Antes, cada linha com aspa aberta relia o
+ * arquivo até o fim (O(n²): 14 000 linhas de 6 bytes travavam o processo
+ * ~13 s).
+ */
+export function lerPlanilha(texto: string, hoje: string, teto = Number.POSITIVE_INFINITY): PlanilhaLida {
   const linhas = texto.split(/\r\n|\r|\n/);
   const cabecalho = linhas[0] ?? '';
   const contar = (c: string) => cabecalho.split(c).length - 1;
@@ -207,16 +286,49 @@ export function lerPlanilha(texto: string, hoje: string): PlanilhaLida {
   };
   const anoMax = E.anoMaximo(hoje);
 
+  // Linha em que fecha o campo aberto que entra na linha j (-1: não fecha até
+  // o fim do arquivo; NAO_CALCULADO: ainda não visto). Cada linha é
+  // percorrida uma vez aqui, e as linhas visitadas guardam a resposta.
+  const NAO_CALCULADO = -2;
+  const fechaEm = new Int32Array(linhas.length).fill(NAO_CALCULADO);
+  const continuacaoFechaEm = (j: number): number => {
+    const visitadas: number[] = [];
+    let k = j;
+    let fim: number;
+    for (;;) {
+      if (k >= linhas.length) {
+        fim = -1;
+        break;
+      }
+      if (fechaEm[k] !== NAO_CALCULADO) {
+        fim = fechaEm[k]!;
+        break;
+      }
+      visitadas.push(k);
+      if (!terminaComAspaAberta(linhas[k]!, delimitador, true)) {
+        fim = k;
+        break;
+      }
+      k++;
+    }
+    for (const v of visitadas) fechaEm[v] = fim;
+    return fim;
+  };
+
   let n = 1;
   while (n < linhas.length) {
     if (trimPhp(linhas[n]!) === '') {
       n++;
       continue;
     }
-    const registro = lerRegistro(linhas, n, delimitador, true) ?? lerRegistro(linhas, n, delimitador, false)!;
+    // Atravessa a quebra só se o campo aberto fecha antes do fim do arquivo;
+    // senão vale até o fim da linha, como no PHP.
+    const atravessa = terminaComAspaAberta(linhas[n]!, delimitador, false) && continuacaoFechaEm(n + 1) >= 0;
+    const registro = lerRegistro(linhas, n, delimitador, atravessa)!;
     const numero = n + 1;
     n = registro.proxima;
     r.registros++;
+    if (r.registros > teto) break;
     const campos = registro.campos;
 
     const dataBruta = coluna(campos, 'data');

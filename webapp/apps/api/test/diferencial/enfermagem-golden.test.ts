@@ -26,7 +26,7 @@ import {
   fichaDaCirurgia,
   percorrerParaRelatorio,
   tentativasDaFicha,
-  tentativasEmBloco,
+  tentativasParaRegras,
 } from '../../src/modulos/enfermagem/consultas';
 import {
   alertaDe,
@@ -347,8 +347,12 @@ describe('golden enfermagem × consultas no banco (fixture enf_base gravada e de
           const id = Number(e.cirurgia_id);
           const c = (await fichaDaCirurgia(tx, id))!;
           const ts = await tentativasDaFicha(tx, id);
+          // carga1-02: a ficha deriva das tentativas agrupadas no banco; o derivado tem de ser o mesmo.
+          const agrupadas = (await tentativasParaRegras(tx, id)).regras;
           for (const hoje of datas) {
             const d = derivar(c, ts, hoje, ENCERRAM_PADRAO);
+            if (!igual(derivar(c, agrupadas, hoje, ENCERRAM_PADRAO), d))
+              falhas.push(`${caso.id} ${hoje}: derivado das tentativas agrupadas difere`);
             const r = alvo.retorno;
             const app = [
               d.status,
@@ -373,10 +377,10 @@ describe('golden enfermagem × consultas no banco (fixture enf_base gravada e de
         }
         if (e.funcao === 'enf_contar' && e.fixture) {
           const ids = e.cirurgia_ids as number[];
-          const mapa = await tentativasEmBloco(tx, ids);
-          const linhas: { cirurgia: CirurgiaRegras; tentativas: TentativaRegras[] }[] = [];
-          await percorrerParaRelatorio(tx, (c) => {
-            if (ids.includes(c.id)) linhas.push({ cirurgia: c, tentativas: mapa.get(c.id) ?? [] });
+          // As tentativas vêm agrupadas (carga1-02), com o total à parte para o tent_total.
+          const linhas: { cirurgia: CirurgiaRegras; tentativas: TentativaRegras[]; total: number }[] = [];
+          await percorrerParaRelatorio(tx, (c, t) => {
+            if (ids.includes(c.id)) linhas.push({ cirurgia: c, tentativas: t.regras, total: t.total });
           });
           for (const hoje of datas) {
             const app = contar(linhas, hoje, ENCERRAM_PADRAO);

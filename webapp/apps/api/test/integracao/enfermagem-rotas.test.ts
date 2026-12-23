@@ -14,16 +14,26 @@
  *    recebem 503; o resto não espera);
  *  - exclusão sem confirmação (XE4); janela de vigilância (XE2); filtros
  *    "fila" e "retorno vencido" (XE13); ano do filtro de mês (XE14);
- *  - tradutor dos endereços antigos (EF85, XE3).
+ *  - tradutor dos endereços antigos (EF85, XE3);
+ *  - revisão, rodada 1: ações da ficha pedem ccih.view além da chave da
+ *    ação (seg1-02); ficha com as últimas TENTATIVAS_NA_FICHA e o total
+ *    (carga1-02); vagas por pessoa e desistência na fila (carga1-03); painel
+ *    em lotes (carga1-07); importação com aspa solta sem travar o processo
+ *    (seg1-01).
  */
 import { Writable } from 'node:stream';
-import { and, desc, eq, gt, like, sql } from 'drizzle-orm';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { EventEmitter } from 'node:events';
+import { and, desc, eq, gt, gte, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { auditLog, enfCirurgias, enfMedicos, enfProcedimentos } from '@unificar/db';
+import { auditLog, enfCirurgias, enfMedicos, enfProcedimentos, enfTentativas } from '@unificar/db';
 import { Enfermagem } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
 import { TRAVA_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
-import { calculos, comVaga } from '../../src/modulos/enfermagem/vagas';
+import { lerConfigRegras, tentativasEmBloco } from '../../src/modulos/enfermagem/consultas';
+import { derivar, somarDias } from '../../src/modulos/enfermagem/regras';
+import { calculos, comVaga, VagasPorPessoa } from '../../src/modulos/enfermagem/vagas';
+import { hojeSaoPaulo } from '../../src/nucleo/datas';
 import { Vagas } from '../../src/nucleo/documentos/carga';
 import { traduzirEnderecoAntigo } from '../../src/nucleo/tradutor';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
@@ -68,6 +78,9 @@ const PERFIS: Record<string, readonly string[] | 'admin'> = {
   importar: ['ccih.import'],
   listas: ['ccih.config'],
   exportar: ['ccih.export'],
+  // seg1-02: uma chave só, sem ccih.view (o PHP responde 403 às ações da ficha).
+  soManage: ['ccih.manage'],
+  soClassify: ['ccih.classify'],
   admin: 'admin',
 };
 
@@ -128,14 +141,17 @@ describe('matriz de permissões', () => {
   // [método, caminho, corpo, quem passa]
   const rotas = (): [Metodo, string, unknown, string[]][] => {
     const ver = ['ver', 'operador', 'ccih', 'admin'];
+    // As ações da ficha pedem ccih.view e a chave da ação (seg1-02); o
+    // cadastro e a edição só ccih.manage (editar.php), como as opções do cadastro.
     const mexer = ['operador', 'ccih', 'admin'];
+    const cadastro = [...mexer, 'soManage'];
     return [
       ['GET', '/painel', undefined, ver],
       ['POST', '/cirurgias/consulta', {}, ver],
-      ['GET', '/opcoes', undefined, ver],
+      ['GET', '/opcoes', undefined, [...ver, 'soManage']],
       ['GET', `/cirurgias/${cid}`, undefined, ver],
-      ['POST', '/cirurgias', {}, mexer],
-      ['PUT', `/cirurgias/${cid}`, {}, mexer],
+      ['POST', '/cirurgias', {}, cadastro],
+      ['PUT', `/cirurgias/${cid}`, {}, cadastro],
       ['DELETE', `/cirurgias/${cid}`, {}, mexer],
       ['POST', `/cirurgias/${cid}/tentativas`, {}, mexer],
       ['PUT', `/cirurgias/${cid}/questionario`, {}, mexer],
@@ -226,6 +242,52 @@ describe('matriz de permissões', () => {
       const g = await pedir('ccih', 'POST', `/cirurgias/${id}/tentativas`, { resultado: 'caixa' });
       expect(g.statusCode, id).toBe(404);
     }
+  });
+
+  it('seg1-02: só ccih.manage ou só ccih.classify → 403 nas ações da ficha (também com id inexistente), nada gravado', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarCirurgia(db, {
+      paciente: `${PAC}SEG102`,
+      dataCirurgia: diasAtras(95),
+      protese: 1,
+      prazoDias: 90,
+    });
+    const antes = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+    const gestos: [string, Metodo, string, unknown][] = [
+      ['soManage', 'POST', `/cirurgias/${id}/tentativas`, { resultado: 'nao_atendeu' }],
+      [
+        'soManage',
+        'PUT',
+        `/cirurgias/${id}/questionario`,
+        { febre: '1', vermelhidao: '1', dor: '1', secrecao: 'pus' },
+      ],
+      ['soManage', 'PUT', `/cirurgias/${id}/retornos/60`, { resultado: 'atendeu', sinais: '1' }],
+      ['soManage', 'DELETE', `/cirurgias/${id}`, { confirmacao: 'EXCLUIR' }],
+      ['soManage', 'DELETE', '/cirurgias/999999999', { confirmacao: 'EXCLUIR' }],
+      ['soManage', 'POST', '/cirurgias/999999999/tentativas', { resultado: 'caixa' }],
+      ['soClassify', 'PUT', `/cirurgias/${id}/avaliacao`, { classificacao: 'isc_orgao', notificado: 'nao' }],
+      ['soClassify', 'PUT', '/cirurgias/999999999/avaliacao', { classificacao: 'isc_orgao' }],
+    ];
+    for (const [perfil, metodo, caminho, corpo] of gestos) {
+      const r = await pedir(perfil, metodo, caminho, corpo);
+      expect(r.statusCode, `${perfil} ${metodo} ${caminho}`).toBe(403);
+      expect(r.json()).toEqual({ erro: 'permissao', mensagem: M.semPermissao });
+    }
+    expect(await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id))).toEqual(antes);
+    expect(await tentativasDe(db, [id])).toEqual([]);
+    // Com ccih.view junto, as mesmas chaves gravam (o operador e a CCIH da matriz).
+    expect(
+      (await pedir('operador', 'POST', `/cirurgias/${id}/tentativas`, { resultado: 'caixa' })).statusCode,
+    ).toBe(200);
+    // Cadastro e edição continuam só com ccih.manage (editar.php não pede ccih.view).
+    const edicao = await pedir('soManage', 'PUT', `/cirurgias/${id}`, {
+      dataCirurgia: diasAtras(95),
+      paciente: `${PAC}SEG102`,
+      medico: 'DR. FICTICIO',
+      procedimento: 'ABDOMINOPLASTIA',
+      protese: true,
+    });
+    expect(edicao.statusCode).toBe(200);
   });
 
   it('menu: a seção sai mesmo vazia (só ccih.export), com os itens de cada chave', () => {
@@ -406,6 +468,76 @@ describe('ficha e gravações', () => {
         '90': { data: diasAtras(0), resultado: 'atendeu', sinais: null },
       },
     });
+  });
+
+  it('carga1-02: com 5 000 tentativas, a ficha traz as 200 mais recentes, o total e o derivado de todas', async () => {
+    const db = amb.deps.banco.db;
+    const id = await criarCirurgia(db, { paciente: `${PAC}MUITAS`, dataCirurgia: diasAtras(120) });
+    // Tentativas sem sucesso, a mais nova com "recusou" (que encerra só se a configuração mandar).
+    const valores: string[] = [];
+    const resultados = ['nao_atendeu', 'caixa', 'incorreto', 'desligou'];
+    for (let i = 0; i < 5000; i++) {
+      const data = diasAtras(119 - Math.floor(i / 50));
+      valores.push(`(${id}, 'd30', '${data}', '${resultados[i % 4]}', 0, '${'o'.repeat(400)}')`);
+    }
+    await db.execute(
+      sql.raw(
+        `INSERT INTO enf_tentativas (cirurgia_id, fase, data, resultado, sucesso, observacao) VALUES ${valores.join(',')}`,
+      ),
+    );
+    const r = await pedir('ver', 'GET', `/cirurgias/${id}`);
+    expect(r.statusCode).toBe(200);
+    expect(r.rawPayload.length).toBeLessThan(200_000);
+    const f = r.json<Enfermagem.FichaResposta>();
+    expect(f.totalTentativas).toBe(5000);
+    expect(f.tentativas).toHaveLength(E.TENTATIVAS_NA_FICHA);
+    // As mais recentes, em ordem de data e id (a última é a última gravada).
+    const todas = await db
+      .select({
+        id: enfTentativas.id,
+        fase: enfTentativas.fase,
+        data: enfTentativas.data,
+        resultado: enfTentativas.resultado,
+        sucesso: enfTentativas.sucesso,
+      })
+      .from(enfTentativas)
+      .where(eq(enfTentativas.cirurgiaId, id))
+      .orderBy(enfTentativas.data, enfTentativas.id);
+    expect(f.tentativas.map((t) => t.id)).toEqual(todas.slice(-E.TENTATIVAS_NA_FICHA).map((t) => t.id));
+    // O derivado é o da lista inteira (status "não localizado": 3 ou mais d30 sem sucesso).
+    const [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+    expect(f.derivado).toEqual(derivar(c!, todas, hojeSaoPaulo(), (await lerConfigRegras(db)).encerram));
+    expect(f.derivado.status).toBe('nao_localizado');
+  });
+
+  it('carga1-02: o agrupamento das tentativas não junta textos que o PHP distingue (caixa, espaço no fim)', async () => {
+    // Gravados por fora (a tela só grava as chaves do vocabulário): "faleceu "
+    // antes de "faleceu" e "Faleceu" — no PHP, só "faleceu" é óbito. Com o
+    // grupo pela comparação do banco (PAD SPACE), "faleceu " e "faleceu"
+    // virariam um grupo só, representado pelo primeiro, e o óbito sumiria.
+    const db = amb.deps.banco.db;
+    const id = await criarCirurgia(db, { paciente: `${PAC}GRUPO`, dataCirurgia: diasAtras(40) });
+    for (const resultado of ['faleceu ', 'Faleceu', 'faleceu']) {
+      await criarTentativa(db, { cirurgiaId: id, data: diasAtras(5), resultado });
+    }
+    const todas = await db
+      .select({
+        fase: enfTentativas.fase,
+        data: enfTentativas.data,
+        resultado: enfTentativas.resultado,
+        sucesso: enfTentativas.sucesso,
+      })
+      .from(enfTentativas)
+      .where(eq(enfTentativas.cirurgiaId, id))
+      .orderBy(enfTentativas.data, enfTentativas.id);
+    const agrupadas = (await tentativasEmBloco(db, [id])).get(id)!;
+    expect(agrupadas.total).toBe(3);
+    expect(agrupadas.regras.map((t) => t.resultado).sort()).toEqual(['Faleceu', 'faleceu', 'faleceu ']);
+    const [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
+    const encerram = (await lerConfigRegras(db)).encerram;
+    const d = derivar(c!, agrupadas.regras, hojeSaoPaulo(), encerram);
+    expect(d).toEqual(derivar(c!, todas, hojeSaoPaulo(), encerram));
+    expect(d.alerta).toBe('vermelho');
   });
 
   it('tentativa: resultado, sucesso recusado nas três fases, XE17, data, observação, encerramento e óbito', async () => {
@@ -693,6 +825,96 @@ describe('painel e lista', () => {
     expect(await total({ status: 'fila' })).toBe(painel.fila.total);
   });
 
+  it('carga1-07: o painel percorre a janela em lotes de 1 000 (nenhuma consulta traz mais) e dá os mesmos números e listas', async () => {
+    const db = amb.deps.banco.db;
+    // 2 500 cirurgias na janela, com datas que embaralham a fila entre os lotes.
+    const valores: string[] = [];
+    for (let i = 0; i < 2500; i++) {
+      const data = diasAtras(31 + ((i * 37) % 120));
+      const contato = i % 11 === 0 ? `'${diasAtras(1)}'` : 'NULL';
+      const sec = i % 13 === 0 ? `'pus'` : 'NULL';
+      valores.push(
+        `('${data}', 'DR. FICTICIO', '${PAC}LOTE ${i}', 'ABDOMINOPLASTIA', ${i % 5 === 0 ? 1 : 0}, ${i % 5 === 0 ? 90 : 30}, ${contato}, ${sec})`,
+      );
+    }
+    await db.execute(
+      sql.raw(
+        `INSERT INTO enf_cirurgias (data_cirurgia, medico, paciente, procedimento, protese, prazo_dias, contato_data, secrecao) VALUES ${valores.join(',')}`,
+      ),
+    );
+    const [primeira] = await db
+      .select({ id: enfCirurgias.id })
+      .from(enfCirurgias)
+      .where(like(enfCirurgias.paciente, `${PAC}LOTE %`))
+      .orderBy(enfCirurgias.id)
+      .limit(1);
+    for (let i = 0; i < 2500; i += 7) {
+      await criarTentativa(db, { cirurgiaId: primeira!.id + i, data: diasAtras(1) });
+    }
+    // Quantas linhas cada consulta do pool devolve durante o pedido.
+    const pool = amb.deps.banco.pool as unknown as Record<
+      'query' | 'execute',
+      (...a: unknown[]) => Promise<unknown[]>
+    >;
+    const originais = { query: pool.query, execute: pool.execute };
+    let maior = 0;
+    for (const nome of ['query', 'execute'] as const) {
+      pool[nome] = async function (this: unknown, ...a: unknown[]) {
+        const r = await originais[nome].apply(this, a);
+        if (Array.isArray(r[0])) maior = Math.max(maior, r[0].length);
+        return r;
+      };
+    }
+    let p: Enfermagem.PainelResposta;
+    try {
+      const r = await pedir('ver', 'GET', '/painel');
+      expect(r.statusCode).toBe(200);
+      p = r.json<Enfermagem.PainelResposta>();
+    } finally {
+      pool.query = originais.query;
+      pool.execute = originais.execute;
+    }
+    expect(maior).toBeGreaterThan(0);
+    expect(maior).toBeLessThanOrEqual(1000);
+
+    // A conta de antes, com a janela inteira na memória, como referência.
+    const hoje = hojeSaoPaulo();
+    const desde = somarDias(hoje, -E.JANELA_VIGILANCIA_DIAS)!;
+    const linhas = await db
+      .select()
+      .from(enfCirurgias)
+      .where(gte(enfCirurgias.dataCirurgia, desde))
+      .orderBy(enfCirurgias.id);
+    const mapa = await tentativasEmBloco(
+      db,
+      linhas.map((l) => l.id),
+    );
+    const { encerram } = await lerConfigRegras(db);
+    const ds = linhas.map((l) => ({ l, d: derivar(l, mapa.get(l.id)?.regras ?? [], hoje, encerram) }));
+    const ligar = ds.filter((x) => x.d.status === 'ligar');
+    const andamento = ds.filter((x) => x.d.status === 'em_andamento');
+    const fila = [...ligar, ...andamento].sort((a, b) => {
+      const x = a.d.ligarAPartir ?? '';
+      const y = b.d.ligarAPartir ?? '';
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+    const vermelhos = ds.filter((x) => x.d.alerta === 'vermelho');
+    const retornos = ds.filter((x) => x.d.protese && (x.d.r60 === 'vencido' || x.d.r90 === 'vencido'));
+    expect(p!.cartoes.ligar).toBe(ligar.length);
+    expect(p!.cartoes.emAndamento).toBe(andamento.length);
+    expect(p!.fila.total).toBe(fila.length);
+    expect(p!.fila.itens.map((i) => i.id)).toEqual(fila.slice(0, E.ITENS_FILA_PAINEL).map((x) => x.l.id));
+    expect(p!.vermelhos.total).toBe(vermelhos.length);
+    expect(p!.vermelhos.itens.map((i) => i.id)).toEqual(
+      vermelhos.slice(0, E.ITENS_ALERTAS_PAINEL).map((x) => x.l.id),
+    );
+    expect(p!.retornos.total).toBe(retornos.length);
+    expect(p!.retornos.itens.map((i) => i.id)).toEqual(
+      retornos.slice(0, E.ITENS_ALERTAS_PAINEL).map((x) => x.l.id),
+    );
+    await db.delete(enfCirurgias).where(like(enfCirurgias.paciente, `${PAC}LOTE %`));
+  });
+
   it('busca com acento, %, _ e sem caixa; status/alerta desconhecido → vazia; mês e ano (XE14)', async () => {
     expect(nossos(await lista('ver', { busca: `${PAC.toLowerCase()}l1 acao` }))).toEqual([`${PAC}L1`]);
     expect(nossos(await lista('ver', { busca: '100%_' }))).toEqual([`${PAC}L2`]);
@@ -782,8 +1004,34 @@ describe('relatório', () => {
 
 describe('XE20: vagas dos cálculos da vigilância', () => {
   const original = calculos.vagas;
+  const originalPorPessoa = calculos.porPessoa;
   afterAll(() => {
     calculos.vagas = original;
+    calculos.porPessoa = originalPorPessoa;
+  });
+
+  /** Uma resposta do Node de mentira: fecha quando o teste manda (a pessoa desistiu). */
+  function respostaFalsa() {
+    const r = Object.assign(new EventEmitter(), { destroyed: false, writableFinished: false });
+    return {
+      resposta: r,
+      fechar: () => {
+        r.destroyed = true;
+        r.emit('close');
+      },
+    };
+  }
+  /** Uma promessa que o teste resolve na hora que quiser (um cálculo demorado). */
+  function adiado() {
+    let resolver!: () => void;
+    const promessa = new Promise<void>((r) => (resolver = r));
+    return { promessa, resolver };
+  }
+  const tique = () => new Promise((r) => setTimeout(r, 20));
+  // Os testes das vagas do processo isolam a fila geral: a fila da pessoa
+  // fica larga (os da carga1-03 trocam por uma do padrão).
+  beforeEach(() => {
+    calculos.porPessoa = new VagasPorPessoa(100, 0, 10_000);
   });
 
   /** Espera a fila das vagas chegar a `n` pedidos (o pedido passou pela sessão e pela permissão). */
@@ -792,9 +1040,85 @@ describe('XE20: vagas dos cálculos da vigilância', () => {
     expect(v.estado().naFila).toBe(n);
   }
 
-  it('o padrão do processo: 2 ao mesmo tempo, 30 na fila, 30 s de espera', () => {
+  it('o padrão do processo: 2 ao mesmo tempo, 30 na fila, 30 s de espera; por pessoa, 1 por vez e 2 esperando', () => {
     expect([E.CALCULOS_SIMULTANEOS, E.CALCULOS_NA_FILA, E.CALCULOS_ESPERA_MS]).toEqual([2, 30, 30_000]);
+    expect(E.CALCULOS_POR_PESSOA_NA_FILA).toBe(2);
     expect(original.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+    expect(originalPorPessoa.pessoas()).toBe(0);
+  });
+
+  it('carga1-03: uma pessoa com 40 cálculos ao mesmo tempo não tira a vaga de outra', async () => {
+    calculos.vagas = new Vagas(2, 30, 10_000);
+    calculos.porPessoa = new VagasPorPessoa(1, 2, 10_000);
+    const lento = adiado();
+    let rodaram = 0;
+    const deA = Array.from({ length: 40 }, () =>
+      comVaga({ pessoa: 1 }, async () => {
+        rodaram++;
+        await lento.promessa;
+        return 'a';
+      }),
+    );
+    await tique();
+    // A pessoa A: 1 calculando, 2 esperando a vez dela, 37 recusados na hora.
+    expect(rodaram).toBe(1);
+    expect(calculos.vagas.estado()).toEqual({ ocupadas: 1, naFila: 0 });
+    // A pessoa B pega a outra vaga do processo na hora, com o cálculo de A ainda rodando.
+    const deB = await Promise.race([
+      comVaga({ pessoa: 2 }, async () => 'b'),
+      new Promise((r) => setTimeout(() => r('esperou'), 2000)),
+    ]);
+    expect(deB).toEqual({ valor: 'b' });
+    lento.resolver();
+    const fim = await Promise.all(deA);
+    expect(fim.filter((x) => 'valor' in x)).toHaveLength(3);
+    expect(fim.filter((x) => 'recusa' in x && x.recusa === 'lotado')).toHaveLength(37);
+    expect(calculos.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+    expect(calculos.porPessoa.pessoas()).toBe(0);
+  });
+
+  it('carga1-03: quem fecha a conexão enquanto espera sai sem calcular, e a vaga volta', async () => {
+    calculos.vagas = new Vagas(1, 5, 10_000);
+    calculos.porPessoa = new VagasPorPessoa(1, 2, 10_000);
+    const soltar = await calculos.vagas.entrar();
+    const { resposta, fechar } = respostaFalsa();
+    let calculou = false;
+    const pedido = comVaga({ pessoa: 3, resposta }, async () => {
+      calculou = true;
+      return 1;
+    });
+    await tique();
+    expect(calculos.vagas.estado()).toEqual({ ocupadas: 1, naFila: 1 });
+    fechar();
+    expect(await pedido).toEqual({ recusa: 'desistiu' });
+    // A posição na fila do processo só sai quando a vez chega; até lá, a vez da pessoa também fica presa.
+    expect(calculos.porPessoa.pessoas()).toBe(1);
+    soltar();
+    await tique();
+    expect(calculou).toBe(false);
+    expect(calculos.vagas.estado()).toEqual({ ocupadas: 0, naFila: 0 });
+    expect(calculos.porPessoa.pessoas()).toBe(0);
+    // Já fechada antes de pedir: nem entra.
+    const { resposta: fechada, fechar: fecharJa } = respostaFalsa();
+    fecharJa();
+    expect(await comVaga({ pessoa: 4, resposta: fechada }, async () => 1)).toEqual({ recusa: 'desistiu' });
+    expect(calculos.porPessoa.pessoas()).toBe(0);
+  });
+
+  it('carga1-03: a fila da pessoa pelo HTTP — o quarto cálculo da mesma sessão recebe 503; outra sessão sai normal', async () => {
+    calculos.vagas = new Vagas(2, 30, 10_000);
+    calculos.porPessoa = new VagasPorPessoa(1, 2, 10_000);
+    // A vez da pessoa "ver" presa por fora: os pedidos dela esperam na fila dela.
+    const presa = await calculos.porPessoa.entrar(ids.ver!);
+    const pedidos = [pedir('ver', 'GET', '/painel'), pedir('ver', 'GET', '/relatorio')];
+    await tique();
+    await tique();
+    const terceiro = await pedir('ver', 'GET', '/painel');
+    expect(terceiro.statusCode).toBe(503);
+    expect(terceiro.json()).toEqual({ erro: 'ocupado', mensagem: M.calculosOcupados });
+    expect((await pedir('operador', 'GET', '/painel')).statusCode).toBe(200);
+    presa();
+    expect((await Promise.all(pedidos)).map((r) => r.statusCode)).toEqual([200, 200]);
   });
 
   it('vagas ocupadas: painel, lista calculada e relatório esperam na fila e saem quando uma vaga solta', async () => {
@@ -850,11 +1174,12 @@ describe('XE20: vagas dos cálculos da vigilância', () => {
     calculos.vagas = v;
     expect((await pedir('ver', 'POST', '/cirurgias/consulta', { alerta: 'vermelho' })).statusCode).toBe(200);
     expect(v.estado()).toEqual({ ocupadas: 0, naFila: 0 });
-    await expect(comVaga(() => Promise.reject(new Error('falha no cálculo')))).rejects.toThrow(
+    await expect(comVaga({ pessoa: 5 }, () => Promise.reject(new Error('falha no cálculo')))).rejects.toThrow(
       'falha no cálculo',
     );
     expect(v.estado()).toEqual({ ocupadas: 0, naFila: 0 });
-    expect(await comVaga(() => Promise.resolve(7))).toEqual({ valor: 7 });
+    expect(calculos.porPessoa.pessoas()).toBe(0);
+    expect(await comVaga({ pessoa: 5 }, () => Promise.resolve(7))).toEqual({ valor: 7 });
   });
 });
 
@@ -987,6 +1312,42 @@ describe('importação', () => {
       await outra.query('SELECT RELEASE_LOCK(?)', [TRAVA_IMPORTACAO]);
       outra.release();
     }
+  });
+
+  it('seg1-01: 10 000 linhas com aspa solta (x",,") não travam o processo — o /me de outra sessão responde durante a importação', async () => {
+    const texto = `DATA DA CIRURGIA,MEDICO,PACIENTE\n${'x",,"\n'.repeat(10_000)}`;
+    // O laço de eventos do processo, medido por fora: quanto tempo ele ficou
+    // sem atender ninguém (o /me abaixo pode cair antes ou depois do trecho travado).
+    const atraso = monitorEventLoopDelay({ resolution: 10 });
+    atraso.enable();
+    let terminou = false;
+    const inicio = performance.now();
+    const importacao = enviar(Buffer.from(texto, 'utf8')).finally(() => {
+      terminou = true;
+    });
+    const latencias: number[] = [];
+    while (!terminou) {
+      const a = performance.now();
+      const me = await amb.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(sessoes.ver!) });
+      expect(me.statusCode).toBe(200);
+      latencias.push(performance.now() - a);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const r = await importacao;
+    const total = performance.now() - inicio;
+    atraso.disable();
+    expect(r.statusCode).toBe(200);
+    expect(r.json<Enfermagem.ResultadoImportacao>()).toMatchObject({ inseridos: 0, pulados: 10_000 });
+    // Antes: ~6 s de CPU síncrona (O(n²)), com o laço de eventos (e o /me) preso o tempo todo.
+    expect(atraso.max / 1e6).toBeLessThan(1000);
+    expect(total).toBeLessThan(5000);
+    expect(Math.max(...latencias)).toBeLessThan(1000);
+    // Acima do teto, a recusa sai sem ler o arquivo inteiro.
+    const a = performance.now();
+    const grande = await enviar(Buffer.from(`DATA,MEDICO\n${'x",,"\n'.repeat(40_000)}`, 'utf8'));
+    expect(grande.statusCode).toBe(422);
+    expect(grande.json()).toMatchObject({ mensagem: M.linhasDemais });
+    expect(performance.now() - a).toBeLessThan(5000);
   });
 
   it('XE8: falha de banco no meio desfaz tudo (nenhuma linha gravada) e o log não leva a planilha', async () => {

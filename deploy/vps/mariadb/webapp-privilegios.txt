@@ -139,13 +139,20 @@ doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 # Indicadores são da parte 2: só a contagem da aba Setores (D104).
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
 
-# ---- Enfermagem / CCIH (etapa 5, webapp/docs/porte-enfermagem.md) --------
-# Declaradas no schema Drizzle na especificação; nenhuma rota do Node as
-# lê ou grava ainda. Ficam sem privilégio ("-") até o levantamento único
-# da etapa 11, que parte das colunas de porte-enfermagem.md §8 (dado de
-# saúde: só as colunas que as rotas usarem, conferidas pelo MariaDB como
-# nos Documentos).
-enf_cirurgias             -                              drizzle
-enf_tentativas            -                              drizzle
-enf_procedimentos         -                              drizzle
-enf_medicos               -                              drizzle
+# ---- Enfermagem / CCIH (etapa 5, webapp/docs/porte-enfermagem.md §8) -----
+# Dado de saúde: só as colunas que as rotas usam, levantadas pelo próprio
+# MariaDB (usuario-do-banco.test.ts roda todos os gestos da Enfermagem com
+# esses GRANT). A ficha não lê quem gravou nem quando (created_by,
+# created_at, updated_at). O INSERT do Drizzle cita todas as colunas da
+# tabela (DEFAULT nas que não recebem valor), por isso o INSERT vai em todas;
+# o UPDATE não alcança id nem quem/quando gravou (updated_at muda sozinho
+# pelo ON UPDATE da coluna, sem privilégio). As tentativas só se acrescentam:
+# a exclusão é pela cascata da cirurgia, que o MariaDB não confere na tabela
+# filha. Procedimento: o INSERT … ON DUPLICATE KEY UPDATE exige UPDATE em
+# todas as colunas do INSERT, inclusive nome, e SELECT nas que o UPDATE lê
+# por VALUES() (prazo_padrao, que a tela não mostra). Médico: INSERT IGNORE
+# só do nome e liga/desliga.
+enf_cirurgias             SELECT(id,data_cirurgia,medico,paciente,celular,email,procedimento,protese,prazo_dias,contato_data,contato_resultado,febre,vermelhidao,dor,secrecao,ferida_abriu,antibiotico,retorno_medico,observacoes,contato60_data,contato60_resultado,contato60_sinais,contato90_data,contato90_resultado,contato90_sinais,classificacao,data_diagnostico,notificado,responsavel_ccih),INSERT(id,data_cirurgia,medico,paciente,celular,email,procedimento,protese,prazo_dias,contato_data,contato_resultado,febre,vermelhidao,dor,secrecao,ferida_abriu,antibiotico,retorno_medico,observacoes,contato60_data,contato60_resultado,contato60_sinais,contato90_data,contato90_resultado,contato90_sinais,classificacao,data_diagnostico,notificado,responsavel_ccih,created_by,created_at,updated_at),UPDATE(data_cirurgia,medico,paciente,celular,email,procedimento,protese,prazo_dias,contato_data,contato_resultado,febre,vermelhidao,dor,secrecao,ferida_abriu,antibiotico,retorno_medico,observacoes,contato60_data,contato60_resultado,contato60_sinais,contato90_data,contato90_resultado,contato90_sinais,classificacao,data_diagnostico,notificado,responsavel_ccih),DELETE drizzle
+enf_tentativas            SELECT(id,cirurgia_id,fase,data,resultado,sucesso,observacao),INSERT(id,cirurgia_id,fase,data,resultado,sucesso,observacao,created_by,created_at) drizzle
+enf_procedimentos         SELECT(id,nome,protese_padrao,prazo_padrao,ativo,ordem),INSERT(nome,protese_padrao,prazo_padrao,ordem),UPDATE(nome,protese_padrao,prazo_padrao,ordem,ativo),DELETE drizzle
+enf_medicos               SELECT(id,nome,ativo,ordem),INSERT(nome),UPDATE(ativo),DELETE drizzle

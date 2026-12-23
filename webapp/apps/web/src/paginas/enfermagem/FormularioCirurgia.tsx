@@ -30,22 +30,34 @@ function CarregarFormulario() {
   const { id } = useParams();
   const edicao = id !== undefined;
   useTituloDaTela(edicao ? 'Editar cirurgia' : 'Nova cirurgia');
+  // web1-03: nenhuma releitura sozinha com o formulário aberto (voltar para a
+  // aba, a rede que cai e volta): a releitura trocava o formulário por
+  // "Carregando" e o remontava com o que estava gravado, ou pela página de
+  // erro se falhasse — e o digitado sumia. Como os formulários dos Documentos.
   const opcoes = useQuery({
     queryKey: [...CHAVE, 'opcoes'],
     queryFn: () => api.get('/enfermagem/opcoes', Enfermagem.OpcoesResposta),
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const ficha = useQuery({
     queryKey: [...CHAVE, 'ficha', id ?? ''],
     queryFn: () => api.get(`/enfermagem/cirurgias/${encodeURIComponent(id ?? '')}`, Enfermagem.FichaResposta),
     enabled: edicao,
-    // A edição começa do que está gravado agora (outra aba pode ter mudado).
+    // A edição começa do que está gravado agora (outra aba pode ter mudado):
+    // a leitura de quando a tela abre, e só ela.
     refetchOnMount: 'always',
+    staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
-  if (opcoes.isPending || (edicao && (ficha.isPending || ficha.isFetching))) return <Carregando />;
-  if (opcoes.isError) return <FalhaAoCarregar erro={opcoes.error} />;
-  if (edicao && ficha.isError) return <FalhaAoCarregar erro={ficha.error} />;
+  if (opcoes.data === undefined) {
+    return opcoes.isError ? <FalhaAoCarregar erro={opcoes.error} /> : <Carregando />;
+  }
+  if (edicao && !ficha.isFetchedAfterMount) return <Carregando />;
+  if (edicao && ficha.data === undefined) return <FalhaAoCarregar erro={ficha.error} />;
   return <Formulario opcoes={opcoes.data} cirurgia={edicao ? (ficha.data?.cirurgia ?? null) : null} />;
 }
 

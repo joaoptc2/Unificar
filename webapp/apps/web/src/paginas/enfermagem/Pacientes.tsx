@@ -222,7 +222,8 @@ function FormularioDeFiltros({
   const [mes, setMes] = useState(daUrl.mes);
   const [ano, setAno] = useState(daUrl.ano);
   const [todas, setTodas] = useState(daUrl.todas);
-  const [retorno, setRetorno] = useState(daUrl.retorno);
+  // O filtro do cartão "Retornos vencidos" (XE13) só sai pelo X do selo, que o tira na hora (web1-04).
+  const retorno = daUrl.retorno;
   const anoAtual = Number(hojeSP().slice(0, 4));
   const procedimentos = opcoes?.procedimentos.map((p) => p.nome) ?? [];
   const medicos = opcoes?.medicos ?? [];
@@ -411,7 +412,9 @@ function FormularioDeFiltros({
                 type="button"
                 className="btn-close btn-close-white enf-fechar-selo"
                 aria-label={`Tirar o filtro: ${M.filtroRetornoVencido}`}
-                onClick={() => setRetorno('')}
+                // web1-04: o X tira o filtro na hora (URL, consulta e contagem), como promete o
+                // nome; antes só escondia o selo e o filtro continuava valendo até "Filtrar".
+                onClick={() => aplicar(texto, { ...daUrl, retorno: '', pagina: '1' })}
               />
             </span>
           )}

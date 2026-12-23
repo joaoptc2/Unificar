@@ -409,20 +409,26 @@ const CLASSIFICACAO_PARA_CHAVE: Readonly<Record<string, Enfermagem.ChaveContagem
   outra: 'cl_outra',
 };
 
-/** Soma uma cirurgia (com as tentativas dela) aos contadores — o corpo do laço de enf_contar. */
+/**
+ * Soma uma cirurgia (com as tentativas dela) aos contadores — o corpo do laço
+ * de enf_contar. `totalTentativas` é quantas tentativas a cirurgia tem quando
+ * a lista vem agrupada (consultas.ts, tentativasEmBloco); sem ele, o tamanho
+ * da lista.
+ */
 export function somarNaContagem(
   z: Contadores,
   c: CirurgiaRegras,
   tentativas: readonly TentativaRegras[],
   hoje: string,
   encerram: readonly string[],
+  totalTentativas: number = tentativas.length,
 ): void {
   const d = derivar(c, tentativas, hoje, encerram);
   z.cirurgias++;
   if (d.protese) z.com_protese++;
   else z.sem_protese++;
   z[d.status]++;
-  z.tent_total += tentativas.length;
+  z.tent_total += totalTentativas;
   if (questionarioPreenchido(c)) {
     if (intPhp(c.febre) === 1) z.febre++;
     if (intPhp(c.vermelhidao) === 1) z.vermelhidao++;
@@ -469,12 +475,12 @@ export function fecharContagem(z: Contadores): Contagem {
 
 /** enf_contar (lib.php:529-617) sobre linhas já carregadas. */
 export function contar(
-  linhas: readonly { cirurgia: CirurgiaRegras; tentativas: readonly TentativaRegras[] }[],
+  linhas: readonly { cirurgia: CirurgiaRegras; tentativas: readonly TentativaRegras[]; total?: number }[],
   hoje: string,
   encerram: readonly string[],
 ): Contagem {
   const z = novaContagem();
-  for (const l of linhas) somarNaContagem(z, l.cirurgia, l.tentativas, hoje, encerram);
+  for (const l of linhas) somarNaContagem(z, l.cirurgia, l.tentativas, hoje, encerram, l.total);
   return fecharContagem(z);
 }
 
@@ -539,8 +545,11 @@ function ehEspacoC(b: number | undefined): boolean {
  * pelo valor (alinhadas à direita) ou como fração (com zero à esquerda).
  */
 export function comparacaoNaturalSemCaixa(a: string, b: string): number {
-  const x = codificador.encode(a);
-  const y = codificador.encode(b);
+  return comparacaoNaturalDeBytes(codificador.encode(a), codificador.encode(b));
+}
+
+/** A mesma comparação sobre os bytes UTF-8 já codificados (carga1-06: codifica uma vez por nome). */
+function comparacaoNaturalDeBytes(x: Uint8Array, y: Uint8Array): number {
   if (x.length === 0 || y.length === 0) return x.length === y.length ? 0 : x.length > y.length ? 1 : -1;
   let ia = 0;
   let ib = 0;
@@ -607,9 +616,23 @@ export function comparacaoNaturalSemCaixa(a: string, b: string): number {
  * enf_medicos (lib.php:478-490): os ativos da lista (já na ordem ordem, nome)
  * mais os nomes já usados nas cirurgias que não estão nela (comparação exata,
  * com caixa — PDE10), sem vazios, em ordem natural sem caixa (sort estável).
+ *
+ * Linear na junção e com cada nome codificado uma vez antes da ordenação
+ * (carga1-06): o in_array do PHP (e o includes de antes) é O(ativos ×
+ * usados); com 10 000 nomes, cada abertura da lista e do cadastro travava o
+ * laço do processo ~1 s. A saída é a mesma.
  */
 export function sugestoesDeMedicos(ativos: readonly string[], usados: readonly string[]): string[] {
   const nomes = [...ativos];
-  for (const u of usados) if (u !== '' && !nomes.includes(u)) nomes.push(u);
-  return nomes.sort(comparacaoNaturalSemCaixa);
+  const vistos = new Set(nomes);
+  for (const u of usados) {
+    if (u !== '' && !vistos.has(u)) {
+      vistos.add(u);
+      nomes.push(u);
+    }
+  }
+  return nomes
+    .map((nome) => ({ nome, bytes: codificador.encode(nome) }))
+    .sort((a, b) => comparacaoNaturalDeBytes(a.bytes, b.bytes))
+    .map((n) => n.nome);
 }

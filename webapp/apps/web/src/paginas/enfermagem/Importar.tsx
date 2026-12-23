@@ -4,8 +4,11 @@
  * "Como preparar".
  *
  * Diferenças (docs/porte-enfermagem.md §3.1, XE8): o envio pode ser
- * cancelado antes de terminar (a gravação é tudo ou nada, então um envio
- * cortado não deixa metade gravada); o botão fica desabilitado durante o
+ * cancelado enquanto o arquivo sobe (a gravação é tudo ou nada, então um
+ * envio cortado não deixa metade gravada); quando a subida chega a 100%, o
+ * servidor já está gravando e cortar a conexão não desfaz nada — o
+ * "Cancelar envio" sai da tela e fica "Gravando a importação… não feche a
+ * página." até o resultado (web1-02); o botão fica desabilitado durante o
  * envio; a resposta de "importação em andamento" (409), de arquivo grande
  * demais (413) ou de linhas demais (422) aparece como aviso de erro. O
  * modelo baixa pela API (o service worker nunca guarda /api).
@@ -166,7 +169,7 @@ function ImportarCirurgias() {
                     <i className="bi bi-download me-1" aria-hidden="true" />
                     Baixar modelo
                   </button>
-                  {enviando && (
+                  {enviando && progresso < 100 && (
                     <>
                       <span className="small text-muted" role="status">
                         <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />
@@ -176,6 +179,14 @@ function ImportarCirurgias() {
                         Cancelar envio
                       </button>
                     </>
+                  )}
+                  {enviando && progresso >= 100 && (
+                    // web1-02: o arquivo inteiro já saiu; o servidor grava tudo ou nada e não
+                    // observa a conexão — cancelar aqui só esconderia um resultado já gravado.
+                    <span className="small text-muted" role="status" data-teste="importacao-gravando">
+                      <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                      {Enfermagem.MENSAGENS_ENFERMAGEM.importacaoGravando}
+                    </span>
                   )}
                 </div>
               </form>

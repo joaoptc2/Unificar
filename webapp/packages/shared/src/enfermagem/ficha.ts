@@ -108,7 +108,10 @@ export type PadroesFormularios = z.infer<typeof PadroesFormularios>;
 export const FichaResposta = z.object({
   cirurgia: CirurgiaNaFicha,
   derivado: DerivadoCirurgia,
+  /** As TENTATIVAS_NA_FICHA mais recentes, em ordem de data e id (carga1-02). */
   tentativas: z.array(TentativaNaFicha),
+  /** Quantas tentativas a cirurgia tem (as que saem junto na exclusão). */
+  totalTentativas: z.number().int().nonnegative(),
   formularios: PadroesFormularios,
 });
 export type FichaResposta = z.infer<typeof FichaResposta>;

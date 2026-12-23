@@ -98,8 +98,9 @@ function BotoesDoItem({
         type="button"
         className="btn btn-sm btn-outline-secondary py-0 px-1 me-1"
         title="Ativar/inativar"
+        // web1-06: rótulo de ação, sem aria-pressed (os dois juntos anunciavam
+        // "Inativar …, pressionado", como se já estivesse inativo).
         aria-label={`${ativo ? 'Inativar' : 'Ativar'} "${nome}"`}
-        aria-pressed={ativo}
         disabled={ocupado}
         onClick={alternar}
       >

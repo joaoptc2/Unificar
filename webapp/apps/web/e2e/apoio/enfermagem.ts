@@ -54,6 +54,15 @@ export const ROTEIRO = {
   sessenta: 'ENF5E2E Vera Sessenta',
 } as const;
 
+/** Um paciente por caso da revisão, rodada 1 (e2e/enfermagem-revisao1.spec.ts). */
+export const REVISAO = {
+  sessao: 'ENF5E2E Wagner Sessão',
+  rede: 'ENF5E2E Xênia Rede Ficha',
+  edicao: 'ENF5E2E Yara Edição',
+  caixa: 'ENF5E2E Zeca Caixa',
+  muitas: 'ENF5E2E Alice Muitas Ligações',
+} as const;
+
 export const MEDICO_E2E = 'ENF5E2E Dr. Fictício';
 
 /** Procedimentos da semente da instalação (sql/modules/enfermagem.sql). */
@@ -267,6 +276,26 @@ export async function prepararEnfermagem(pool: Pool): Promise<void> {
     protese: true,
     extra: { ...SEM_QUEIXAS, contato_data: dia(-38) },
     tentativas: [{ data: dia(-38), resultado: 'atendeu', sucesso: 1 }],
+  });
+
+  // Revisão, rodada 1 (web1-01, web1-03, web1-05, carga1-02).
+  await inserir(pool, { paciente: REVISAO.sessao, data: dia(-36) });
+  await inserir(pool, { paciente: REVISAO.rede, data: dia(-36) });
+  await inserir(pool, { paciente: REVISAO.edicao, data: dia(-37), celular: '00999990077' });
+  await inserir(pool, {
+    paciente: REVISAO.caixa,
+    data: dia(-33),
+    tentativas: [{ data: dia(-1), resultado: 'caixa', sucesso: 0 }],
+  });
+  // 250 ligações sem sucesso: a ficha mostra as 200 mais recentes e o total.
+  await inserir(pool, {
+    paciente: REVISAO.muitas,
+    data: dia(-50),
+    tentativas: Array.from({ length: 250 }, (_, i) => ({
+      data: dia(-49 + Math.floor(i / 6)),
+      resultado: 'nao_atendeu',
+      sucesso: 0 as const,
+    })),
   });
 
   // Lote da paginação: 26 cirurgias nos dias 1 a 26 do mês do lote.

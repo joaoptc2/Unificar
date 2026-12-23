@@ -30,6 +30,12 @@
  *  - permissão negada NÃO vira "tabela ausente": sem o SELECT em
  *    doc_documents, a exclusão de um layout falha em vez de apagá-lo
  *    (nucleo/errosBanco.ts).
+ * Enfermagem / CCIH (etapa 5, porte-enfermagem.md §8; revisão 1,
+ * carga1-04/05): dado de saúde só por coluna. Com esses GRANT, todos os
+ * gestos do módulo (painel, lista, relatório, opções, ficha, cadastro,
+ * edição, tentativa, questionário, retornos, avaliação, exclusão,
+ * importação e as listas) respondem; reescrever quem gravou ou apagar
+ * tentativa por fora da cascata é recusado.
  * O e2e no ensaio local (deploy/vps/ensaio/ensaio-local.sh webapp-testar)
  * roda o fluxo inteiro da Intranet com esse usuário.
  */
@@ -53,7 +59,7 @@ import {
   schema,
   users,
 } from '@unificar/db';
-import { Documentos, MENSAGENS_SENHA, Nucleo } from '@unificar/shared';
+import { Documentos, Enfermagem, MENSAGENS_SENHA, Nucleo } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
 import { enfileirar } from '../../src/nucleo/email/fila';
 import { provisionarDoMoodle } from '../../src/nucleo/moodle';
@@ -62,6 +68,7 @@ import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { executarTarefa } from '../../src/nucleo/tarefas/executor';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/documentos';
+import { diasAtras, limparEnfermagem } from '../apoio/enfermagem';
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { definirModuloAtivo, multipart } from '../apoio/intranet';
@@ -229,6 +236,39 @@ describe('a lista de privilégios do Node', () => {
       DELETE: 'tabela',
     });
     expect(daLista.get('doc_indicators')).toEqual({ SELECT: ['sector_id', 'deleted_at'] });
+  });
+
+  it('Enfermagem (carga1-04/05): só por coluna, sem ler quem gravou, tentativas só acrescentadas', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const todas = (t: string) => [...colunasDoSchema.get(t)!].sort();
+    for (const t of ['enf_cirurgias', 'enf_tentativas', 'enf_procedimentos', 'enf_medicos']) {
+      const ops = daLista.get(t)!;
+      expect(ops.SELECT, `${t}: a rota lê`).toBeDefined();
+      for (const [op, cols] of Object.entries(ops))
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+    }
+    const cir = daLista.get('enf_cirurgias')!;
+    // o INSERT do Drizzle cita todas as colunas (DEFAULT nas que não recebem valor)
+    expect([...(cir.INSERT as string[])].sort()).toEqual(todas('enf_cirurgias'));
+    for (const c of ['created_by', 'created_at', 'updated_at']) expect(cir.SELECT).not.toContain(c);
+    for (const c of ['id', 'created_by', 'created_at', 'updated_at']) expect(cir.UPDATE).not.toContain(c);
+    expect(cir.DELETE).toBe('tabela');
+    const ten = daLista.get('enf_tentativas')!;
+    expect([...(ten.INSERT as string[])].sort()).toEqual(todas('enf_tentativas'));
+    expect(ten.UPDATE).toBeUndefined();
+    expect(ten.DELETE).toBeUndefined();
+    expect(ten.SELECT).not.toContain('created_by');
+    // INSERT … ON DUPLICATE KEY UPDATE exige UPDATE em todas as colunas do INSERT
+    const proc = daLista.get('enf_procedimentos')!;
+    for (const c of proc.INSERT as string[]) expect(proc.UPDATE, `UPDATE(${c})`).toContain(c);
+    // …e SELECT nas colunas que o UPDATE lê por VALUES()
+    for (const c of ['protese_padrao', 'prazo_padrao']) expect(proc.SELECT, `SELECT(${c})`).toContain(c);
+    expect(daLista.get('enf_medicos')).toEqual({
+      SELECT: ['id', 'nome', 'ativo', 'ordem'],
+      INSERT: ['nome'],
+      UPDATE: ['ativo'],
+      DELETE: 'tabela',
+    });
   });
 });
 
@@ -900,6 +940,161 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       await db.execute(sql`DELETE FROM notifications WHERE user_id = ${admId}`);
       await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
       await db.execute(sql`DELETE FROM audit_log WHERE user_id = ${admId} OR action = 'cleanup.run'`);
+    }
+  });
+  it('Enfermagem (etapa 5, carga1-04/05) com esse usuário: todos os gestos do módulo respondem', async () => {
+    const db = raiz.deps.banco.db;
+    const E = Enfermagem;
+    const ENF = `${API}/enfermagem`;
+    const PAC = `${P}ENF `;
+    const [m] = (await db.execute(
+      sql`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ${BANCO} AND table_name = 'enf_cirurgias'`,
+    )) as unknown as [{ n: number }[]];
+    if (Number(m[0]!.n) === 0) return; // instalação sem o módulo Enfermagem
+    const [ativo] = (await db.execute(
+      sql`SELECT active FROM modules WHERE slug = 'enfermagem'`,
+    )) as unknown as [{ active: number }[]];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'enfermagem', true);
+    try {
+      await limparEnfermagem(db, PAC);
+      const hash = await gerarHashSenha('Senha@Forte1');
+      await criarUsuario(db, { username: `${P}enfadm`, hash, admin: true });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}enfadm`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+        url: string,
+        corpo?: unknown,
+        esperado = 200,
+      ) => {
+        const r = await restrito.app.inject({
+          method,
+          url: `${ENF}${url}`,
+          ...comSessao(sessao, corpo === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(corpo === undefined ? {} : { payload: JSON.stringify(corpo) }),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(esperado);
+        return r;
+      };
+
+      // as listas: procedimento novo e o mesmo de novo (o ON DUPLICATE KEY UPDATE), médico
+      await pedir('POST', '/listas/procedimentos', { nome: `${PAC}PROC`, protese: true });
+      await pedir('POST', '/listas/procedimentos', { nome: `${PAC}PROC`, protese: false });
+      await pedir('POST', '/listas/medicos', { nome: `${PAC}DR LISTA` });
+      const listas = (await pedir('GET', '/listas')).json<Enfermagem.ListasResposta>();
+      const proc = listas.procedimentos.find((p) => p.nome === `${PAC}PROC`)!;
+      const med = listas.medicos.find((x) => x.nome === `${PAC}DR LISTA`)!;
+      expect(proc.protesePadrao).toBe(false);
+      await pedir('POST', `/listas/procedimentos/${proc.id}/alternar`);
+      await pedir('POST', `/listas/medicos/${med.id}/alternar`);
+
+      // cadastro, ficha, edição e cada ação da ficha
+      const cad = await pedir(
+        'POST',
+        '/cirurgias',
+        {
+          dataCirurgia: diasAtras(40),
+          paciente: `${PAC}PACIENTE`,
+          medico: `${PAC}DR CADASTRO`,
+          celular: '(00) 9 0000-0001',
+          email: 'paciente@example.com',
+          procedimento: `${PAC}PROC`,
+          protese: false,
+        },
+        201,
+      );
+      const { id } = cad.json<{ id: number }>();
+      await pedir('GET', '/opcoes');
+      await pedir('GET', `/cirurgias/${id}`);
+      await pedir('PUT', `/cirurgias/${id}`, {
+        dataCirurgia: diasAtras(41),
+        paciente: `${PAC}PACIENTE`,
+        medico: `${PAC}DR CADASTRO`,
+        celular: '',
+        email: '',
+        procedimento: `${PAC}PROC`,
+        protese: true,
+      });
+      await pedir('POST', `/cirurgias/${id}/tentativas`, {
+        resultado: 'nao_atendeu',
+        observacao: 'Fictícia',
+      });
+      await pedir('PUT', `/cirurgias/${id}/questionario`, {
+        contatoResultado: 'atendeu',
+        febre: '0',
+        vermelhidao: '0',
+        dor: '0',
+        secrecao: 'nao',
+        feridaAbriu: '0',
+        antibiotico: '0',
+        retornoMedico: 'rotina',
+        observacoes: 'Fictícia',
+      });
+      await pedir('PUT', `/cirurgias/${id}/retornos/60`, { resultado: 'atendeu', sinais: '0' });
+      await pedir('PUT', `/cirurgias/${id}/retornos/90`, { resultado: 'atendeu', sinais: '0' });
+      await pedir('PUT', `/cirurgias/${id}/avaliacao`, {
+        classificacao: 'sem_infeccao',
+        notificado: 'na',
+        responsavelCcih: 'Fictícia',
+      });
+      const ficha = (await pedir('GET', `/cirurgias/${id}`)).json<Enfermagem.FichaResposta>();
+      expect(ficha.totalTentativas).toBe(4);
+
+      // as telas de leitura
+      await pedir('GET', '/painel');
+      await pedir('POST', '/cirurgias/consulta', {});
+      await pedir('GET', '/relatorio');
+      await pedir('GET', '/importacao/modelo');
+
+      // importação (cirurgia nova, médico sugerido)
+      const csv = Buffer.from(
+        [
+          'DATA DA CIRURGIA;MÉDICO;PACIENTE;CELULAR;E-MAIL;PROCEDIMENTO;COLOCOU PRÓTESE',
+          `${diasAtras(20)};${PAC}DR IMPORTADO;${PAC}IMPORTADA;;;${PAC}PROC;NÃO`,
+        ].join('\r\n'),
+        'utf8',
+      );
+      const mp = multipart({}, { arquivo: { nome: 'planilha.csv', tipo: 'text/csv', bytes: csv } });
+      const imp = await restrito.app.inject({
+        method: 'POST',
+        url: `${ENF}/importacao`,
+        ...comSessao(sessao, mp.headers),
+        payload: mp.payload,
+      });
+      expect(imp.statusCode, imp.body.slice(0, 300)).toBe(200);
+      expect(imp.json<Enfermagem.ResultadoImportacao>()).toMatchObject({ inseridos: 1 });
+
+      // exclusão (as tentativas saem pela cascata) e as listas
+      await pedir('DELETE', `/cirurgias/${id}`, { confirmacao: E.CONFIRMACAO_EXCLUSAO });
+      await pedir('DELETE', `/listas/procedimentos/${proc.id}`);
+      await pedir('DELETE', `/listas/medicos/${med.id}`);
+      const [sobra] = (await db.execute(
+        sql`SELECT (SELECT COUNT(*) FROM enf_cirurgias WHERE id = ${id}) AS c,
+                   (SELECT COUNT(*) FROM enf_tentativas WHERE cirurgia_id = ${id}) AS t`,
+      )) as unknown as [{ c: number; t: number }[]];
+      expect([Number(sobra[0]!.c), Number(sobra[0]!.t)]).toEqual([0, 0]);
+
+      // fora da lista: quem gravou não se reescreve, tentativa não se apaga por fora
+      const [outra] = (await db.execute(
+        sql`SELECT id FROM enf_cirurgias WHERE paciente = ${`${PAC}IMPORTADA`}`,
+      )) as unknown as [{ id: number }[]];
+      const idImportada = outra[0]!.id;
+      await expect(
+        conexao.query('UPDATE enf_cirurgias SET created_by = NULL WHERE id = ?', [idImportada]),
+      ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
+      await expect(
+        conexao.query('SELECT created_by FROM enf_cirurgias WHERE id = ?', [idImportada]),
+      ).rejects.toMatchObject({ code: 'ER_COLUMNACCESS_DENIED_ERROR' });
+      await expect(
+        conexao.query('DELETE FROM enf_tentativas WHERE cirurgia_id = ?', [idImportada]),
+      ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+    } finally {
+      await limparEnfermagem(db, PAC);
+      await db.execute(sql`DELETE FROM audit_log WHERE module = 'enfermagem' AND user_id IN
+        (SELECT id FROM users WHERE username = ${`${P}enfadm`})`);
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'enfermagem', false);
+      if (estavaAtivo === null) await db.execute(sql`DELETE FROM modules WHERE slug = 'enfermagem'`);
     }
   });
 });

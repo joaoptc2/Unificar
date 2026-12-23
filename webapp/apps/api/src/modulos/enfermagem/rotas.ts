@@ -28,13 +28,14 @@ import { emailValidoPhp } from '../../nucleo/email/enderecos';
 import { ACOES_ENFERMAGEM as A, auditar } from './auditoria';
 import {
   cirurgiaExiste,
-  cirurgiasDoPainel,
   contarDoFiltro,
+  daCirurgia,
   fichaDaCirurgia,
   lerConfigRegras,
   listarDoFiltro,
   medicos as todosOsMedicos,
   nomesDeMedicos,
+  percorrerJanelaDoPainel,
   procedimentos,
   tentativasDaFicha,
   tentativasEmBloco,
@@ -42,6 +43,7 @@ import {
   travarCirurgia,
   type FiltroBanco,
   type LinhaFicha,
+  type LinhaPainel,
 } from './consultas';
 import { gravarLinhas, lerPlanilha, textoDoArquivo } from './importacao';
 import {
@@ -50,6 +52,7 @@ import {
   dataValida,
   derivar,
   intPhp,
+  type Derivado,
   periodoDoMes,
   prazoDias,
   resultadoDeSucesso,
@@ -62,7 +65,7 @@ import {
   vazioPhp,
 } from './regras';
 import { indicadores } from './relatorio';
-import { calculos, comVaga } from './vagas';
+import { calculos, comVaga, type RecusaDaVaga } from './vagas';
 
 const E = Enfermagem;
 const M = E.MENSAGENS_ENFERMAGEM;
@@ -78,7 +81,13 @@ const AUDITAR_FICHA: boolean = E.AUDITAR_LEITURA_DA_FICHA;
 /** A trava das importações (uma por vez, XE8): GET_LOCK numa conexão própria. */
 export const TRAVA_IMPORTACAO = 'unificar:enfermagem:importacao';
 
-/** Teto do pedido da importação antes de ler o corpo: o arquivo de 5 MiB e a folga do multipart (o Nginx usa 6 MiB). */
+/**
+ * Teto do pedido da importação antes de ler o corpo: o arquivo de 5 MiB e a
+ * folga do multipart. Quem recusa é o Node (conferirTamanho): o Nginx
+ * preparado ainda não tem limite próprio para /app/api/enfermagem (herda os
+ * 72 MB do bloco /app/); o client_max_body_size de 6 MiB na rota fica para a
+ * etapa 11 (docs/porte-enfermagem.md §12, carga1-08).
+ */
 export const TETO_PEDIDO_IMPORTACAO = 6 * 1024 * 1024;
 
 const erros = {
@@ -104,10 +113,44 @@ function idDe(texto: string): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
-/** XE20: sem vaga para o cálculo (fila cheia ou espera demais); o log leva só as contagens das vagas. */
-function ocupado(req: FastifyRequest, reply: FastifyReply) {
-  req.log.warn({ ...calculos.vagas.estado() }, 'cálculo da enfermagem recusado: lotado');
+/**
+ * XE20: sem vaga para o cálculo (fila cheia ou espera demais, no processo ou
+ * na fila da pessoa, carga1-03) ou a pessoa desistiu enquanto esperava (a
+ * conexão já fechou: a resposta não chega a ninguém). O log leva só as
+ * contagens das vagas.
+ */
+function ocupado(req: FastifyRequest, reply: FastifyReply, recusa: RecusaDaVaga) {
+  if (recusa === 'desistiu') {
+    req.log.info({ ...calculos.vagas.estado() }, 'cálculo da enfermagem abandonado na fila');
+  } else {
+    req.log.warn(
+      { ...calculos.vagas.estado(), pessoas: calculos.porPessoa.pessoas() },
+      `cálculo da enfermagem recusado: ${recusa}`,
+    );
+  }
   return reply.code(503).header('retry-after', '5').send({ erro: 'ocupado', mensagem: M.calculosOcupados });
+}
+
+/** Quem pede o cálculo e a resposta que diz se a conexão fechou (XE20, carga1-03). */
+const pedidoDe = (req: FastifyRequest, reply: FastifyReply) => ({
+  pessoa: autenticado(req).usuario.id,
+  resposta: reply.raw,
+});
+
+/**
+ * As ações da ficha pedem ccih.view ALÉM da chave da ação (seg1-02): o PHP
+ * faz core_require('ccih.view') antes de qualquer operação
+ * (paciente.php:11) e só depois exige ccih.manage ou ccih.classify. O
+ * contexto confere a chave da ação (config.perm, "qualquer uma" da lista);
+ * esta conferência vem antes de procurar a cirurgia, com o 403 de EF5 —
+ * quem só tem a chave da ação recebe 403 também para id inexistente, como no
+ * PHP.
+ */
+async function semVer(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {
+  const ctx = autenticado(req);
+  if (await ctx.permissoes.pode(ctx.usuario.id, 'enfermagem', 'ccih.view')) return false;
+  reply.code(403).send({ erro: 'permissao', mensagem: M.semPermissao });
+  return true;
 }
 
 const naoEncontrada = (reply: FastifyReply) =>
@@ -260,53 +303,71 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
     '/painel',
     { config: { perm: VER }, schema: { response: { 200: E.PainelResposta, ...erros } } },
     async (req, reply) => {
-      const r = await comVaga(painel);
-      return r ? r.valor : ocupado(req, reply);
+      const r = await comVaga(pedidoDe(req, reply), painel);
+      return 'valor' in r ? r.valor : ocupado(req, reply, r.recusa);
     },
   );
 
-  /** O cálculo do painel (EF25-EF30), dentro de uma vaga (XE20). */
+  /**
+   * O cálculo do painel (EF25-EF30), dentro de uma vaga (XE20). A janela é
+   * percorrida em lotes de 1 000 por id (carga1-07): ficam na memória só os
+   * contadores e os primeiros itens de cada lista, como o relatório.
+   */
   async function painel() {
     const hoje = hojeSaoPaulo();
     const desde = somarDias(hoje, -E.JANELA_VIGILANCIA_DIAS)!;
     const cfg = await lerConfigRegras(db);
-    const linhas = await cirurgiasDoPainel(db, desde);
-    const mapa = await tentativasEmBloco(
-      db,
-      linhas.map((l) => l.id),
-    );
+    type Item = { l: LinhaPainel; d: Derivado; grupo: 0 | 1 };
     const porStatus = new Map<string, number>();
-    const ligar: { l: (typeof linhas)[number]; d: ReturnType<typeof derivar> }[] = [];
-    const emAndamento: typeof ligar = [];
-    const vermelhos: typeof ligar = [];
-    const retornos: typeof ligar = [];
-    for (const l of linhas) {
-      const d = derivar(l, mapa.get(l.id) ?? [], hoje, cfg.encerram);
-      porStatus.set(d.status, (porStatus.get(d.status) ?? 0) + 1);
-      if (d.status === 'ligar') ligar.push({ l, d });
-      if (d.status === 'em_andamento') emAndamento.push({ l, d });
-      if (d.alerta === 'vermelho') vermelhos.push({ l, d });
-      if (d.protese && (d.r60 === 'vencido' || d.r90 === 'vencido')) retornos.push({ l, d });
-    }
-    // array_merge + usort estável por "Ligar a partir de" (painel.php:75-76).
-    const fila = [...ligar, ...emAndamento].sort((a, b) => {
+    let fila: Item[] = [];
+    const vermelhos: Item[] = [];
+    const retornos: Item[] = [];
+    const totais = { ligar: 0, fila: 0, vermelhos: 0, retornos: 0 };
+    // array_merge(ligar, em andamento) + usort estável por "Ligar a partir de"
+    // (painel.php:75-76): no empate, os "ligar" antes dos "em andamento", cada
+    // grupo na ordem do banco (id).
+    const ordemDaFila = (a: Item, b: Item) => {
       const x = a.d.ligarAPartir ?? '';
       const y = b.d.ligarAPartir ?? '';
-      return x < y ? -1 : x > y ? 1 : 0;
+      if (x !== y) return x < y ? -1 : 1;
+      return a.grupo !== b.grupo ? a.grupo - b.grupo : a.l.id - b.l.id;
+    };
+    const aparar = () => {
+      fila.sort(ordemDaFila);
+      fila = fila.slice(0, E.ITENS_FILA_PAINEL);
+    };
+    await percorrerJanelaDoPainel(db, desde, (l, tentativas) => {
+      const d = derivar(l, tentativas, hoje, cfg.encerram);
+      porStatus.set(d.status, (porStatus.get(d.status) ?? 0) + 1);
+      if (d.status === 'ligar' || d.status === 'em_andamento') {
+        totais.fila++;
+        if (d.status === 'ligar') totais.ligar++;
+        fila.push({ l, d, grupo: d.status === 'ligar' ? 0 : 1 });
+        if (fila.length >= 4 * E.ITENS_FILA_PAINEL) aparar();
+      }
+      if (d.alerta === 'vermelho') {
+        totais.vermelhos++;
+        if (vermelhos.length < E.ITENS_ALERTAS_PAINEL) vermelhos.push({ l, d, grupo: 0 });
+      }
+      if (d.protese && (d.r60 === 'vencido' || d.r90 === 'vencido')) {
+        totais.retornos++;
+        if (retornos.length < E.ITENS_ALERTAS_PAINEL) retornos.push({ l, d, grupo: 0 });
+      }
     });
+    aparar();
     return {
       janela: { dias: E.JANELA_VIGILANCIA_DIAS, desde },
       cartoes: {
-        ligar: ligar.length,
+        ligar: totais.ligar,
         emAndamento: porStatus.get('em_andamento') ?? 0,
         aguardando: porStatus.get('aguardando') ?? 0,
-        avisarCcih: vermelhos.length,
-        retornosVencidos: retornos.length,
+        avisarCcih: totais.vermelhos,
+        retornosVencidos: totais.retornos,
         naoLocalizados: porStatus.get('nao_localizado') ?? 0,
       },
       fila: {
-        total: fila.length,
-        itens: fila.slice(0, E.ITENS_FILA_PAINEL).map(({ l, d }) => ({
+        total: totais.fila,
+        itens: fila.map(({ l, d }) => ({
           id: l.id,
           paciente: l.paciente,
           dataCirurgia: l.dataCirurgia,
@@ -316,14 +377,12 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
         })),
       },
       vermelhos: {
-        total: vermelhos.length,
-        itens: vermelhos
-          .slice(0, E.ITENS_ALERTAS_PAINEL)
-          .map(({ l }) => ({ id: l.id, paciente: l.paciente, contatoData: l.contatoData })),
+        total: totais.vermelhos,
+        itens: vermelhos.map(({ l }) => ({ id: l.id, paciente: l.paciente, contatoData: l.contatoData })),
       },
       retornos: {
-        total: retornos.length,
-        itens: retornos.slice(0, E.ITENS_ALERTAS_PAINEL).map(({ l, d }) => ({
+        total: totais.retornos,
+        itens: retornos.map(({ l, d }) => ({
           id: l.id,
           paciente: l.paciente,
           r60Vencido: d.r60 === 'vencido',
@@ -394,7 +453,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
           linhas.map((l) => l.id),
         );
         return {
-          itens: linhas.map((l) => item(l, derivar(l, mapa.get(l.id) ?? [], hoje, cfg.encerram))),
+          itens: linhas.map((l) => item(l, derivar(l, daCirurgia(mapa, l.id).regras, hoje, cfg.encerram))),
           paginacao: p,
           janela,
         };
@@ -418,7 +477,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
         );
         const filtradas: ReturnType<typeof item>[] = [];
         for (const l of linhas) {
-          const d = derivar(l, mapa.get(l.id) ?? [], hoje, cfg.encerram);
+          const d = derivar(l, daCirurgia(mapa, l.id).regras, hoje, cfg.encerram);
           if (
             f.status === 'fila'
               ? d.status !== 'ligar' && d.status !== 'em_andamento'
@@ -438,8 +497,8 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
           janela,
         };
       };
-      const r = await comVaga(listaCalculada);
-      if (!r) return ocupado(req, reply);
+      const r = await comVaga(pedidoDe(req, reply), listaCalculada);
+      if (!('valor' in r)) return ocupado(req, reply, r.recusa);
       return r.valor === 'grande' ? recusar(reply, [M.consultaGrande]) : r.valor;
     },
   );
@@ -476,13 +535,20 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       if (!c) return naoEncontrada(reply);
       if (AUDITAR_FICHA) await auditar(req, A.cirurgiaVer, 'enf_cirurgias', c.id);
       const hoje = hojeSaoPaulo();
-      const [cfg, tentativas] = await Promise.all([lerConfigRegras(db), tentativasDaFicha(db, c.id)]);
-      const d = derivar(c, tentativas, hoje, cfg.encerram);
+      // carga1-02: status e alerta com todas as tentativas, agrupadas; o
+      // histórico só com as TENTATIVAS_NA_FICHA mais recentes, e o total.
+      const [cfg, paraRegras, tentativas] = await Promise.all([
+        lerConfigRegras(db),
+        tentativasParaRegras(db, c.id),
+        tentativasDaFicha(db, c.id, E.TENTATIVAS_NA_FICHA),
+      ]);
+      const d = derivar(c, paraRegras.regras, hoje, cfg.encerram);
       const cirurgia = cirurgiaNaFicha(c);
       return {
         cirurgia,
         derivado: d,
         tentativas,
+        totalTentativas: paraRegras.total,
         formularios: {
           dataMinima: dataValida(c.dataCirurgia, hoje) ?? `${E.ANO_MINIMO}-01-01`,
           dataMaxima: hoje,
@@ -634,6 +700,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
     reply: FastifyReply,
     fazer: (tx: Db, c: NonNullable<Awaited<ReturnType<typeof travarCirurgia>>>, id: number) => Promise<T>,
   ): Promise<T | typeof RESPONDIDA> {
+    if (await semVer(req, reply)) return RESPONDIDA;
     const id = idDe(req.params.id);
     if (!id) {
       naoEncontrada(reply);
@@ -734,7 +801,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
         const marco = somarDias(c.dataCirurgia, E.MARCO_CONTATO_DIAS);
         const antecipado = antesDe(cd, marco);
         if (antecipado) {
-          const tentativas = await tentativasParaRegras(tx, id);
+          const tentativas = (await tentativasParaRegras(tx, id)).regras;
           if (statusDe(c, tentativas, hoje, cfg.encerram) === 'realizado') {
             let feitoEm =
               !vazioPhp(c.contatoData) && !antesDe(c.contatoData ?? '', marco) ? (c.contatoData ?? '') : '';
@@ -931,8 +998,10 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       if (ano < E.ANO_MINIMO || ano > anoAtual + 1) ano = anoAtual;
       const cfg = await lerConfigRegras(db);
       // XE20: o acumulado percorre todas as cirurgias; numa vaga.
-      const calculado = await comVaga(() => indicadores(db, mes, ano, hoje, cfg.encerram));
-      if (!calculado) return ocupado(req, reply);
+      const calculado = await comVaga(pedidoDe(req, reply), () =>
+        indicadores(db, mes, ano, hoje, cfg.encerram),
+      );
+      if (!('valor' in calculado)) return ocupado(req, reply, calculado.recusa);
       const r = calculado.valor;
       return {
         mes: r.mes,
@@ -957,7 +1026,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       .send(Buffer.from(`\uFEFF${E.MODELO_CSV.linhas.map(linhaCsv).join('')}`, 'utf8'));
   });
 
-  /** Pedido acima do teto: 413 antes de ler o corpo (o Nginx faz o mesmo com 6 MiB). */
+  /** Pedido acima do teto: 413 antes de ler o corpo, pelo Content-Length (o Nginx só na etapa 11, carga1-08). */
   async function conferirTamanho(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
     const tamanho = Number(req.headers['content-length'] ?? 0);
     if (tamanho > TETO_PEDIDO_IMPORTACAO) {
@@ -1000,12 +1069,10 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       }
       if (arquivo === null) return recusar(reply, [M.selecioneCsv]);
 
-      const hoje = hojeSaoPaulo();
-      const planilha = lerPlanilha(textoDoArquivo(arquivo), hoje);
-      // PE6: acima do teto, recusa antes de gravar.
-      if (planilha.registros > E.TETO_LINHAS_IMPORTACAO) return recusar(reply, [M.linhasDemais]);
-
-      // Uma importação por vez (XE8): a trava numa conexão própria do pool.
+      // Uma importação por vez (XE8): a trava numa conexão própria do pool,
+      // pega ANTES de ler a planilha (seg1-01) — a leitura usa a CPU do único
+      // processo do Node; quem chega com outra em andamento recebe o 409 na
+      // hora, sem ler nada.
       const conexao = await app.deps.banco.pool.getConnection();
       try {
         const [linhas] = await conexao.query('SELECT GET_LOCK(?, 0) AS ok', [TRAVA_IMPORTACAO]);
@@ -1013,6 +1080,11 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
           return reply.code(409).send({ erro: 'ocupado', mensagem: M.importacaoEmAndamento });
         }
         try {
+          const hoje = hojeSaoPaulo();
+          // Leitura linear, que para no primeiro registro acima do teto (seg1-01, PE6).
+          const planilha = lerPlanilha(textoDoArquivo(arquivo), hoje, E.TETO_LINHAS_IMPORTACAO);
+          // PE6: acima do teto, recusa antes de gravar.
+          if (planilha.registros > E.TETO_LINHAS_IMPORTACAO) return recusar(reply, [M.linhasDemais]);
           let gravadas: { inseridos: number; repetidas: number };
           try {
             const lista = await procedimentos(db, false);

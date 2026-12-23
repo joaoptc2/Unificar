@@ -244,6 +244,18 @@ export const TETO_CIRURGIAS_POR_CONSULTA = 20_000;
 export const CALCULOS_SIMULTANEOS = 2;
 export const CALCULOS_NA_FILA = 30;
 export const CALCULOS_ESPERA_MS = 30_000;
+/**
+ * XE20 (revisão, rodada 1, carga1-03): cada pessoa tem um cálculo por vez e
+ * até N esperando a vez dela, antes da fila do processo — uma sessão só não
+ * ocupa as vagas e a fila de todos.
+ */
+export const CALCULOS_POR_PESSOA_NA_FILA = 2;
+/**
+ * carga1-02: a ficha mostra as N ligações mais recentes e o total; status e
+ * alerta continuam calculados com todas (agrupadas no banco). O PHP mostrava
+ * todas e, com centenas de milhares, o pedido estourava o memory_limit.
+ */
+export const TENTATIVAS_NA_FICHA = 200;
 
 // ── Importação (EF64-EF73) ──────────────────────────────────────────────────
 

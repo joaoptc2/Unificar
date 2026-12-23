@@ -14,6 +14,9 @@
  *  - o corpo máximo do Nginx em /app/ é o maior corpo que a API aceita, e os
  *    limites de /app/api/documentos/ são os da API dos Documentos (as rotas
  *    de envio, enumeradas da própria API, e o resto);
+ *  - a importação da Enfermagem não tem bloco próprio no Nginx até a etapa
+ *    11 (herda o corpo de /app/; quem recusa acima de 6 MiB é o Node), e o
+ *    porte-enfermagem.md e os comentários dizem isso (carga1-08);
  *  - a unit do Node grava só nas duas pastas de uploads (layouts e
  *    documentos);
  *  - as tarefas agendadas (etapa 1 da migração total): a unit modelo tem a
@@ -51,6 +54,7 @@ import { listarTarefas } from '../../src/nucleo/tarefas/executor';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { documentos } from '../../src/modulos/documentos/modulo';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
+import { TETO_PEDIDO_IMPORTACAO } from '../../src/modulos/enfermagem/rotas';
 import { construirApp } from '../../src/servidor';
 import { configDeTeste } from '../apoio/ambiente';
 
@@ -171,6 +175,34 @@ describe('Nginx do app novo (deploy/vps/nginx/unificar-app.conf)', () => {
 
   it('nenhuma CSP no Nginx: a de /app/ é a do Node', () => {
     expect(conf).not.toMatch(/Content-Security-Policy/i);
+  });
+});
+
+describe('Nginx × importação da Enfermagem (carga1-08)', () => {
+  const conf = ler('nginx/unificar-app.conf');
+  const doc = readFileSync(new URL('../../../../docs/porte-enfermagem.md', import.meta.url), 'utf8');
+  const rotas = readFileSync(new URL('../../src/modulos/enfermagem/rotas.ts', import.meta.url), 'utf8');
+  const temBlocoProprio = /location[^{\n]*\/app\/api\/enfermagem/.test(conf);
+
+  it('sem bloco próprio até a etapa 11, a rota herda o corpo de /app/; quem recusa acima de 6 MiB é o Node', () => {
+    const blocoApp = conf.slice(
+      conf.indexOf('location ^~ /app/ {'),
+      conf.indexOf('location @unificar_app_fora'),
+    );
+    const herdado = Number(/client_max_body_size (\d+)m;/.exec(blocoApp)?.[1]) * 1024 * 1024;
+    expect(temBlocoProprio).toBe(false);
+    expect(TETO_PEDIDO_IMPORTACAO).toBe(6 * 1024 * 1024);
+    expect(TETO_PEDIDO_IMPORTACAO).toBeLessThan(herdado);
+  });
+
+  it('o documento e os comentários dizem o limite que o Nginx preparado tem (não um "6 MiB na rota" que não existe)', () => {
+    const linha = doc.split('\n').find((l) => l.startsWith('| Arquivo da importação'))!;
+    expect(linha).toBeDefined();
+    if (!temBlocoProprio) {
+      expect(linha).not.toMatch(/Nginx 6 MiB na rota/);
+      expect(linha).toMatch(/etapa 11/);
+      expect(rotas).not.toMatch(/o Nginx usa 6 MiB|o Nginx faz o mesmo com 6 MiB/);
+    }
   });
 });
 
