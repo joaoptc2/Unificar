@@ -210,6 +210,23 @@ cd apps/api && MEDIR_CHAT=1 MEDIR_CHAT_PESSOAS=300 DB_NAME=<banco de testes> \
   npx vitest run test/integracao/chat-medicoes.test.ts
 ```
 
+Com volume de hospital (100 000 mensagens fictícias, 300 canais com não
+lidas; lista, abrir o canal, polling, anteriores, thread, busca, pulso, envio
+e a rotina de retenção sobre 120 000 mensagens vencidas), também pulado no
+`pnpm test` e apagado no fim (resultados em `docs/porte-chat.md`, §15.6;
+`MEDIR_CHAT_VOLUME_DETALHE=1` mostra as consultas mais demoradas):
+
+```bash
+pnpm --filter @unificar/api build
+cd apps/api && MEDIR_CHAT_VOLUME=1 [MEDIR_CHAT_VOLUME_SAIDA=/caminho/medicoes.jsonl] \
+  DB_NAME=<banco de testes> npx vitest run test/integracao/chat-medicoes-volume.test.ts
+```
+
+O roteiro dos testadores do chat (`docs/roteiro-chat.md`) roda contra um
+ambiente de testes com `AMBIENTE_URL=<endereço> npx playwright test -c
+playwright.ambiente.config.ts e2e-ambiente/chat.roteiro.ts` em `apps/web`
+(como está em `docs/porte-chat.md`, §15.3).
+
 ### Medição de Documentos
 
 Só em banco de teste (o do ambiente de testes, por exemplo): o script mede o

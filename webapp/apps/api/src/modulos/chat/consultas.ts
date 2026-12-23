@@ -448,12 +448,16 @@ export async function alteradasDesde(
   canal: number,
   depois: number,
   desde: string,
+  aPartirDe?: number,
 ): Promise<Chat.PollingResposta['alteradas']> {
+  // Sem índice em updated_at, o canal inteiro era lido a cada polling (o
+  // Message::changedSince do PHP também); com a menor exibida, só a janela.
+  const janela = aPartirDe ? sql` AND m.id >= ${aPartirDe}` : sql``;
   const ls = await linhas<Record<string, unknown>>(
     db,
     sql`SELECT m.id, m.content, m.is_edited, m.reply_count, m.is_pinned, (m.deleted_at IS NOT NULL) AS is_deleted
           FROM chat_messages m
-         WHERE m.channel_id = ${canal} AND m.parent_id IS NULL AND m.id <= ${depois}
+         WHERE m.channel_id = ${canal} AND m.parent_id IS NULL AND m.id <= ${depois}${janela}
            AND m.updated_at >= ${desde}
          ORDER BY m.id ASC LIMIT 201`,
   );

@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import type { Db } from '@unificar/db';
+import type { Banco, Db } from '@unificar/db';
 import { conceder, criarUsuario } from './fixtures';
 
 /** As chaves do preset "member" do module.php. */
@@ -128,4 +128,26 @@ export async function limparChat(db: Db, prefixo: string): Promise<void> {
   );
   await db.execute(sql`DELETE FROM notifications WHERE user_id IN ${pessoas}`);
   await db.execute(sql`DELETE FROM chat_presence WHERE user_id IN ${pessoas}`);
+}
+
+/**
+ * Os arquivos de teste que rodam a tarefa chat-retencao (a de integração e o
+ * diferencial no banco semeado) não podem rodar ao mesmo tempo: a trava da
+ * tarefa, GET_LOCK('unificar:tarefa:chat-retencao'), vale para o servidor
+ * MariaDB inteiro, não por banco, e a execução de um arquivo faria a do
+ * outro sair com "já há uma execução em andamento". Cada um segura esta
+ * trava só de teste do começo ao fim (porte-chat.md §15.2); devolve quem a
+ * solta.
+ */
+export async function segurarRetencaoDoTeste(banco: Banco): Promise<() => Promise<void>> {
+  const conexao = await banco.pool.getConnection();
+  const [r] = await conexao.query("SELECT GET_LOCK('unificar:teste:chat-retencao', 600) AS ok");
+  if (Number((r as { ok: number | null }[])[0]?.ok) !== 1) {
+    conexao.release();
+    throw new Error('a trava de teste da retenção do chat não veio em 10 minutos');
+  }
+  return async () => {
+    await conexao.query("SELECT RELEASE_LOCK('unificar:teste:chat-retencao')");
+    conexao.release();
+  };
 }

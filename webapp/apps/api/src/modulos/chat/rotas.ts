@@ -654,7 +654,7 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
         const p = pessoaDe(req);
         const canalId = req.params.id;
         await membroOu403(req, canalId);
-        const { depois, desde } = req.query;
+        const { depois, desde, aPartirDe } = req.query;
         const agora = await relogioDoBanco(db);
         const novas = await mensagensNovas(db, presenca, canalId, depois);
         const ultima = novas[novas.length - 1];
@@ -669,7 +669,7 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
           if (!desde || Number(velho?.v) === 1) {
             recarregar = true;
           } else {
-            alteradas = await alteradasDesde(db, canalId, depois, desde);
+            alteradas = await alteradasDesde(db, canalId, depois, desde, aPartirDe);
             if (alteradas.length > 200) {
               recarregar = true;
               alteradas = [];

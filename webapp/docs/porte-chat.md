@@ -32,6 +32,8 @@ autenticado e o tradutor de endereços antigos. O chat não envia e-mail.
 - [11. Pendências e encaixes](#11-pendências-e-encaixes)
 - [12. Estado no servidor (etapa API)](#12-estado-no-servidor-etapa-api)
 - [13. Estado nas telas (etapa web)](#13-estado-nas-telas-etapa-web)
+- [14. Estado no deploy (etapa deploy)](#14-estado-no-deploy-etapa-deploy)
+- [15. Integração e estado final](#15-integração-e-estado-final)
 
 ---
 
@@ -443,23 +445,25 @@ Mapa do tradutor (`index.php?m=chat&...` e
 `index.php?m=admin&a=module&slug=chat&tab=...`), com `page` e `action` lidos
 como o roteador do PHP (aparados, só `[a-zA-Z0-9_-]`, sem trocar caixa):
 
-| Endereço antigo                                             | Destino                        |
-| ----------------------------------------------------------- | ------------------------------ |
-| sem `page`, `page=chat` (`channel_id=N`)                    | `/chat` (`/chat/canal/N`)      |
-| `page=chat&action=channel&id=N`                             | `/chat/canal/N`                |
-| `page=channels` (`browse`, `index`)                         | `/chat/canais`                 |
-| `page=channels&action=create`                               | `/chat/canais/novo`            |
-| `page=channels&action=edit&id=N`                            | `/chat/canal/N/editar`         |
-| `page=channels&action=settings&id=N`                        | `/chat/canal/N/configuracoes`  |
-| `page=channels&action=direct&user_id=N`                     | `/chat/direta/N`               |
-| `page=search` (`query=X`)                                   | `/chat/busca` (`?q=X`)         |
-| `page=admin` (`action=categories                            | emojis                         | settings`) | `/admin/chat` (`/admin/chat/<aba>`) |
-| `page=login`, `page=auth`, páginas descontinuadas           | `/chat` (não exato)            |
-| `m=admin&a=module&slug=chat&tab=<aba>`                      | `/admin/chat/<aba>`            |
-| `page=api`, `page=search&action=api`, membros (JSON), resto | nenhum (a tela fica onde está) |
+| Endereço antigo                                             | Destino                             |
+| ----------------------------------------------------------- | ----------------------------------- |
+| sem `page`, `page=chat` (`channel_id=N`)                    | `/chat` (`/chat/canal/N`)           |
+| `page=chat&action=channel&id=N`                             | `/chat/canal/N`                     |
+| `page=channels` (`browse`, `index`)                         | `/chat/canais`                      |
+| `page=channels&action=create`                               | `/chat/canais/novo`                 |
+| `page=channels&action=edit&id=N`                            | `/chat/canal/N/editar`              |
+| `page=channels&action=settings&id=N`                        | `/chat/canal/N/configuracoes`       |
+| `page=channels&action=direct&user_id=N`                     | `/chat/direta/N`                    |
+| `page=search` (`query=X`)                                   | `/chat/busca` (`?q=X`)              |
+| `page=admin` (`action=categories\|emojis\|settings`)        | `/admin/chat` (`/admin/chat/<aba>`) |
+| `page=login`, `page=auth`, páginas descontinuadas           | `/chat` (não exato)                 |
+| `m=admin&a=module&slug=chat&tab=<aba>`                      | `/admin/chat/<aba>`                 |
+| `page=api`, `page=search&action=api`, membros (JSON), resto | nenhum (a tela fica onde está)      |
 
-O fragmento `#msg-N` dos links gravados é descartado pelo `destinoDoLink`
-do núcleo (§11, pendência P1).
+O fragmento `#msg-N` dos links gravados segue até a tela (o canal abre na
+mensagem e a destaca): `page=chat&channel_id=N` e `action=channel&id=N`
+devolvem o fragmento quando ele é `msg-` e um número; qualquer outro cai
+(§15.4, a pendência P1 resolvida no núcleo).
 
 **JS antigo no dia da virada (CH46).** O `chat.js` chama
 `index.php?m=chat&page=api&action=...` (e `page=channels` para membros e
@@ -817,10 +821,11 @@ que o banco recusa.
 
 ## 11. Pendências e encaixes
 
-- **P1 — Fragmento dos links (núcleo, não bloqueia).** O `destinoDoLink`
-  (`apps/api/src/nucleo/tradutor.ts`) descarta o `#msg-N`: um link de
-  menção abre o canal sem destacar a mensagem. Proposta para o núcleo:
-  devolver o fragmento quando ele é `^msg-[0-9]{1,10}$`.
+- **P1 — Fragmento dos links (núcleo). Resolvida na integração (§15.4).**
+  O `destinoDoLink` (`apps/api/src/nucleo/tradutor.ts`) descartava o
+  `#msg-N`: um link de menção abria o canal sem ir à mensagem (o caso CHAT-08
+  do roteiro). Agora o mapa de cada módulo pode devolver um fragmento, que o
+  núcleo só acrescenta se for seguro.
 - **P2 — Etapa 11 (virada):** a rota pública de `/index.php` usa o
   `pedidoDoChatJsAntigo` (§3.5) e precisa levar `index.php?m=auth&a=login`
   à entrada do app (o tradutor do núcleo não mapeia `m=auth&a=login`);
@@ -922,8 +927,8 @@ tela precisa e a regra é da etapa das telas.
   achou as duas diferenças (NBSP aceito no emoji; menção depois de letra
   acentuada) e o porte usa as classes do PHP.
 - **Fragmento dos links.** O link gravado continua
-  `...channel_id=N#msg-M` (formato antigo); o tradutor do núcleo descarta o
-  fragmento (P1).
+  `...channel_id=N#msg-M` (formato antigo); o tradutor do núcleo descartava
+  o fragmento (P1, resolvida na integração, §15.4).
 - **Timer da retenção.** `deploy/vps/systemd/unificar-tarefa@chat-retencao.timer`
   (instalado desligado, como os do núcleo; o `implantacao.test.ts` exige um
   timer por tarefa). O complemento com o `ReadWritePaths` de
@@ -983,7 +988,7 @@ medição no VPS de testes antes de pensar em SSE.
 
 ### 12.5 Pendências desta etapa
 
-- P1 (núcleo, não bloqueia) e P2, P3 da §11.
+- P1 (núcleo, não bloqueia; resolvida na integração, §15.4) e P2, P3 da §11.
 - Os casos do roteiro dos testadores (`docs/roteiro-de-testes/chat.md`)
   reescritos para o app ficam para a etapa das telas; o PDC16 já está
   registrado.
@@ -1152,9 +1157,9 @@ Documentos).
 - **Sem e2e dedicado:** "Carregar mensagens anteriores" (CH19, precisa de
   mais de 50 raízes), o pulso de 30 s (CH32) e o módulo desativado (CH48);
   cobertos pela integração da API.
-- **P1 (núcleo) continua:** o link de menção do sino abre o canal sem
-  destacar a mensagem (o tradutor descarta o `#msg-N`); a busca do app leva
-  ao `#msg-N` e destaca.
+- **P1 (núcleo) continuava:** o link de menção do sino abria o canal sem
+  destacar a mensagem (o tradutor descartava o `#msg-N`); a busca do app
+  leva ao `#msg-N` e destaca. Resolvida na integração (§15.4).
 - **e2e da auditoria:** quando todos os módulos tiverem telas que auditem,
   trocar o `MODULO_AUDITORIA_E2E` por um módulo só de teste.
 - **web-12 de Documentos intermitente (fora desta etapa):** o
@@ -1365,4 +1370,268 @@ com texto e anexo, e um arquivo de controle em `uploads/chat/emojis`):
   disco sem linha; nenhum comando lista arquivos sem linha (o do plano §8.3
   confere o contrário: linha sem arquivo). Proposta: incluir
   `uploads/chat/attachments` numa conferência de órfãos na etapa 11.
-- P1 (núcleo) continua.
+- P1 (núcleo): resolvida na integração (§15.4).
+
+---
+
+## 15. Integração e estado final
+
+Etapa Integrar concluída em 23/12/2026, no banco `unificar_chat10_int` (e
+cópias com esse prefixo), com a API do ambiente em 4103. Tudo o que esta
+etapa mudou tem teste de regressão; o que ela só achou e não mudou está em
+§15.8.
+
+### 15.1 Rodada limpa
+
+Pelo `pesado.sh` da máquina, do zero: `node_modules` e `dist` apagados em
+todo o `webapp/`, banco recriado, `pnpm install --frozen-lockfile
+--offline`, `pnpm typecheck`, `pnpm test`, `pnpm e2e --workers=2`,
+`pnpm verificar:permkeys` e `pnpm lint`.
+
+| Passo                                                         | Resultado                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| limpeza                                                       | nenhum `node_modules` e nenhum `dist` sobraram em `webapp/`                                                                                                                                                                                                                 |
+| `banco-local.php unificar_chat10_int --recriar`               | código 0                                                                                                                                                                                                                                                                    |
+| `pnpm install --frozen-lockfile --offline`                    | código 0                                                                                                                                                                                                                                                                    |
+| `pnpm typecheck`                                              | código 0 (35 s)                                                                                                                                                                                                                                                             |
+| `pnpm test` (banco `unificar_chat10_int`)                     | shared 75, db 114 e documentos 82 passaram; api 1 239 passaram, 10 pulados e 7 falharam, todos em `medir-documentos.test.ts`, que recusa banco sem um segmento de teste no nome ("não parece de teste"), sem relação com o chat — como na etapa 5                           |
+| `pnpm test` (banco `unificar_chat10_test`)                    | os 7 do `medir-documentos.test.ts` passaram; api 1 245 passaram, 10 pulados e 1 falhou: `intranet-pdf.test.ts` "rede bloqueada" (uma isca de rede contada na rodada seguinte; tinha passado na primeira rodada e passou 3 vezes seguidas sozinho)                           |
+| `pnpm test` (banco `unificar_chat10_test`, de novo)           | **tudo verde**: shared 75, db 114, documentos 82 e api 1 246 passaram (10 pulados, as medições que só rodam quando pedidas), código 0                                                                                                                                       |
+| `pnpm e2e --workers=2` (`E2E_PORT=4103`, `E2E_PHP_PORT=9104`) | 159 passaram e 1 falhou: o web-12 de Documentos (o foco no estado do envio), instável e de outra frente; repetido sozinho 3 vezes (`--repeat-each=3`), passou nas 3. Os 13 testes do chat (`chat.spec.ts`) passaram, inclusive o do sino que chega à mensagem pelo `#msg-N` |
+| `pnpm verificar:permkeys`                                     | código 0                                                                                                                                                                                                                                                                    |
+| `pnpm lint`                                                   | código 0                                                                                                                                                                                                                                                                    |
+
+### 15.2 Rotina de retenção contra o cron do PHP (banco semeado)
+
+`test/diferencial/chat-retencao-semeado.test.ts`: o banco semeado pelo
+`scripts/ambiente-testes.php` (os canais e mensagens fictícios dos
+testadores) em duas cópias, com bordas acrescentadas sobre o semeado: canal
+com prazo de 30 dias (raízes vencidas com e sem resposta recente, respostas
+antigas, excluída com anexo, reação, menção, favorito, vencida e não vencida
+a cinco minutos do prazo, uma raiz com 1 200 respostas e outra com 600
+respostas antigas, para passar dos lotes de 500), canal arquivado com prazo
+de 7 dias, canal sem prazo com excluídas e conversa direta com prazo 0. O
+esperado é calculado à parte, em SQL.
+
+- **Lado PHP:** o `php cron.php` inteiro (núcleo, documentos, RH,
+  manutenção), com uma configuração temporária e um `sendmail` que só
+  captura. Nada do chat muda (o PHP não tem rotina do chat, PDC8), nenhuma
+  linha nova em `notifications`, `mail_queue` ou `audit_log` do módulo chat,
+  e os arquivos ficam.
+- **Lado Node:** `node dist/tarefas.js chat-retencao` com `cron.executor =
+node`. Saem exatamente as linhas esperadas (ids apagados e alterados,
+  `reply_count` descontado das raízes que ficam), o `CHECKSUM TABLE` de
+  todas as outras tabelas é o mesmo, `settings` só ganha o registro da
+  rotina, os arquivos dos anexos saem, o registro tem só contagens e a saída
+  não tem texto de mensagem nem nome de arquivo.
+- **Troca de executor no meio:** com `cron.executor = php` o comando do Node
+  não faz nada; o cron do PHP roda; o Node passa a cumprir; uma segunda
+  rodada não acha mais nada; com a trava ocupada por outra execução, sai sem
+  tocar em nada; voltando ao PHP, nada muda. Nenhuma notificação e nenhum
+  e-mail em dobro (o chat não manda nenhum dos dois).
+- **Mutação conferida:** trocar a condição das excluídas na rotina faz o
+  teste falhar.
+
+4 testes, 31 s. A rotina está no agendador da etapa deploy
+(`unificar-tarefa@chat-retencao.timer`, 03:40, §14.4), desligado até a
+etapa 11.
+
+### 15.3 Roteiro dos testadores no ambiente de testes
+
+[`roteiro-chat.md`](roteiro-chat.md): os casos CHAT-01 a CHAT-20 de
+`docs/roteiro-de-testes/chat.md` reescritos para as telas do app, com os
+mesmos códigos, e dois casos novos (CHAT-21, a exclusão leva o anexo; CHAT-22,
+imagem de fora vira link). `apps/web/e2e-ambiente/chat.roteiro.ts` executa o
+roteiro passo a passo, só por HTTP (o mesmo arquivo serve para o VPS de
+testes), com as contas do ambiente (`teste.enfermagem`, `teste.ccih`,
+`teste.rh`, `teste.qualidade`, `admin`, `teste.semacesso`, a Ana no primeiro
+acesso e o Bruno), pela `playwright.ambiente.config.ts`:
+
+```sh
+pnpm --filter @unificar/web build && pnpm --filter @unificar/api build
+php scripts/ambiente-testes.php --banco=<banco> --recriar
+# a API com o banco do ambiente, por exemplo na porta 4103
+cd apps/web && AMBIENTE_URL=http://127.0.0.1:4103 npx playwright test -c playwright.ambiente.config.ts e2e-ambiente/chat.roteiro.ts
+```
+
+Resultado, contra o build na porta 4103 e o banco do ambiente recém-zerado:
+**20 testes (os 22 casos; CHAT-04 com CHAT-21 e CHAT-20 com CHAT-22) em
+3,2 min, todos passaram**, com o log da API (`LOG_LEVEL=warn`) vazio. O
+CHAT-08 falhava antes da correção do núcleo (§15.4): o sino abria o canal sem
+ir à mensagem.
+
+### 15.4 Endereços antigos: o fragmento `#msg-N` (núcleo)
+
+Era a pendência P1 (§11) e bloqueava o CHAT-08 do roteiro ("clicar na
+notificação leva à mensagem"): o link gravado pelo PHP é
+`index.php?m=chat&page=chat&channel_id=N#msg-ID`, e o `destinoDoLink` do
+núcleo descartava o fragmento. Correção no **núcleo**
+(`apps/api/src/nucleo/tradutor.ts`), porque bloqueava a etapa:
+
+- o mapa de endereços de cada módulo recebe o fragmento e pode devolvê-lo em
+  `fragmento`; o núcleo só o acrescenta ao caminho se ele for
+  `^[A-Za-z0-9_-]{1,64}$` (nada de `/`, `?`, `#`, `%` ou espaço);
+- o mapa do chat (`enderecosAntigos.ts`) devolve o fragmento só em
+  `page=chat&channel_id=N` e em `action=channel&id=N`, e só se for `msg-` e
+  um número de 1 a 10 dígitos sem zero à esquerda;
+- a tela já destacava a mensagem do `#msg-N` (`TelaDoChat.tsx`); o sino
+  (`rotaDoDestino`) passa o caminho inteiro ao roteador.
+
+Testes: `test/unidade/chat-enderecos.test.ts` (tabela de casos: `#msg-120`
+fica; vazio, `#msg-0`, longo demais, `#topo`, codificado, duplo e
+`//atacante` caem; espaço ou barra invertida invalidam o endereço; nos
+outros módulos o fragmento cai) e um teste do núcleo (um mapa que devolva
+fragmento inseguro ou com 65 caracteres não o leva ao caminho); no e2e
+(`chat.spec.ts`), o clique no aviso de menção do sino chega a
+`/app/chat/canal/<id>#msg-<n>` com a mensagem destacada; e o CHAT-08 do
+roteiro.
+
+### 15.5 Colunas lidas e gravadas
+
+A tabela da §10 foi conferida contra o código desta etapa (as consultas de
+`consultas.ts`, `mensagens.ts`, `canais.ts`, `retencao.ts` e
+`rotasConfiguracao.ts`): continua exata. A correção do polling (§15.7) só
+acrescenta um limite por `id` numa consulta que já lia `chat_messages`; a do
+tradutor não toca no banco. O recorte por coluna dos GRANT é o da §14.2.
+
+### 15.6 Medições
+
+`test/integracao/chat-medicoes-volume.test.ts` (pulado no `pnpm test`; liga
+com `MEDIR_CHAT_VOLUME=1`; `MEDIR_CHAT_VOLUME_DETALHE=1` acrescenta as três
+consultas mais demoradas de cada medida). Volume de hospital, fictício:
+**100 000 mensagens** — 60 000 raízes num canal só, com uma thread de 2 000
+respostas, reações (1 em 7), menções (1 em 50), anexos (1 em 60) e fixadas —
+e a pessoa medida em **300 canais com 40 000 não lidas**; as mensagens dos
+outros canais vêm antes das do canal grande, como na vida real (os ids
+crescem com o tempo). Pedidos pelo `inject` da API montada no processo
+(sessão, CSRF e permissões de verdade), consultas contadas nas conexões do
+mysql2, pico de memória de um pedido sozinho. Máquina compartilhada com
+outras frentes (4 núcleos, carga média 7 a 9 durante a medida): os tempos
+são um teto.
+
+| Operação (volume)                                              | p50      | p95      | Consultas por pedido | Pico de heap | Resposta |
+| -------------------------------------------------------------- | -------- | -------- | -------------------: | -----------: | -------: |
+| Lista de conversas (300 canais com não lidas)                  | 158,7 ms | 261,6 ms |                    6 |       0,9 MB |  90,5 KB |
+| Abrir o canal grande (60 mil mensagens)                        | 32,6 ms  | 44,2 ms  |                   15 |       1,1 MB |  16,8 KB |
+| Polling sem novidade, como a tela faz (com `aPartirDe`, §15.7) | 6,1 ms   | 11,8 ms  |                    9 |       0,5 MB |   0,1 KB |
+| Polling sem novidade, sem `aPartirDe` (cliente antigo; o PHP)  | 115,6 ms | 163,9 ms |                    9 |       0,6 MB |   0,1 KB |
+| Mensagens anteriores (página do meio do canal)                 | 71,5 ms  | 93,8 ms  |                    8 |       0,9 MB |  16,1 KB |
+| Thread com 2 000 respostas                                     | 106 ms   | 128,1 ms |                   11 |       4,8 MB | 604,7 KB |
+| Mensagens fixadas do canal grande                              | 6,3 ms   | 15,8 ms  |                    6 |       0,5 MB |   6,6 KB |
+| Busca de mensagens (100 mil, termo raro)                       | 205,6 ms | 334,3 ms |                    7 |       0,6 MB |   9,7 KB |
+| Busca rápida (100 mil, termo comum)                            | 285,9 ms | 332,1 ms |                    7 |       0,5 MB |  14,5 KB |
+| Pulso de 30 s (300 canais, 40 mil não lidas)                   | 146,7 ms | 290,5 ms |                    6 |       0,5 MB |   3,3 KB |
+| Envio de mensagem no canal grande                              | 19,3 ms  | 39,4 ms  |                   15 |       0,7 MB |   0,3 KB |
+
+O pico de memória residente por pedido ficou em 0 a 0,1 MB (abaixo da
+resolução), salvo a thread de 2 000 respostas (até 4,1 MB numa das rodadas).
+As consultas por pedido incluem as da sessão (a linha da pessoa em `users`,
+o módulo ativo) e não crescem com o volume.
+
+**Rotina de retenção** (o comando compilado `dist/tarefas.js` em processo à
+parte, como o timer o roda): **120 000 mensagens vencidas e 3 000 anexos no
+disco em 54,9 s, pico de memória residente 146,8 MiB**, tudo apagado (linhas
+e arquivos), saída `tarefa=chat-retencao situacao=ok ... raizes=120000
+anexos=3000 arquivosApagados=3000` (só contagens). Em produção a primeira
+noite com prazo ligado é a mais pesada; as seguintes só pegam um dia de
+mensagens.
+
+**Onde vai o tempo** (o modo detalhado): a lista de conversas e o pulso
+gastam quase tudo nas contagens de não lidas (uma subconsulta por canal); a
+busca, no `LIKE '%termo%'` sobre as mensagens dos canais da pessoa; a página
+do meio, no índice `(channel_id, created_at)` percorrido do fim até o `id`
+pedido. São as consultas do PHP (mesmo plano no MariaDB), sem índice novo:
+mudar índice de tabela legada não entra antes do fim do prazo de retorno
+(plano, §2). O polling do D2 (2 s com a aba à vista) é o pedido mais
+frequente do módulo e ficou em 6 ms.
+
+### 15.7 Correções feitas nesta etapa
+
+| Correção                                                                                                                                                                                                                                                                                                                                                                                                                                             | Regressão                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Núcleo — o fragmento `#msg-N` dos links antigos** (§15.4).                                                                                                                                                                                                                                                                                                                                                                                         | `chat-enderecos.test.ts` (tabela de casos e o teste do núcleo), `chat.spec.ts` (sino → mensagem destacada), CHAT-08 do roteiro                                                                           |
+| **Polling lia o canal inteiro a cada 2 s.** As alterações desde o cursor (XC6) eram procuradas em todas as raízes do canal (`updated_at` não tem índice; o `Message::changedSince` do PHP faz o mesmo): 115,6 ms por polling com 60 mil mensagens. A tela agora manda `aPartirDe` (a menor mensagem exibida) e a consulta fica entre `aPartirDe` e `depois`, pela chave primária: 6,1 ms. Sem o parâmetro (cliente antigo), a consulta é a de antes. | `chat-rotas.test.ts` ("XC6 com aPartirDe": a alteração antes da janela não volta, a de dentro volta; 0, negativo e texto dão 400); o plano pela chave primária e o teto de consultas no teste de medição |
+| **Testes do chat que disputavam a trava da rotina.** O `GET_LOCK('unificar:tarefa:chat-retencao')` vale para o servidor MariaDB inteiro (não por banco): o `chat-tarefas.test.ts` e o diferencial semeado, rodando juntos, se atrapalhavam. Os dois seguram antes uma trava só de teste (`segurarRetencaoDoTeste`, `test/apoio/chat.ts`).                                                                                                            | os dois arquivos juntos no `pnpm test`                                                                                                                                                                   |
+
+### 15.8 Achados que não mudaram aqui
+
+- **Núcleo (só relatar, não bloqueia):** o nome da trava das tarefas
+  (`unificar:tarefa:<nome>`) não leva o banco. Duas instalações no mesmo
+  servidor MariaDB (ou testes de frentes diferentes em bancos diferentes) se
+  bloqueiam uma à outra: a segunda sai como "trava ocupada" sem fazer nada.
+  Em produção há uma instalação por servidor; nos testes, é uma explicação
+  possível para falhas intermitentes de tarefas quando várias frentes rodam
+  ao mesmo tempo. Proposta para o núcleo: `unificar:tarefa:<banco>:<nome>`
+  (o PHP não usa essa trava, então não há o que manter igual).
+- **Não lidas, busca e página do meio** (§15.6): planos do PHP, aceitáveis no
+  volume medido; um índice `(channel_id, id)` em `chat_messages` resolveria
+  as contagens de não lidas e a página do meio, mas muda tabela legada e fica
+  para depois do prazo de retorno, como proposta ao dono.
+
+### 15.9 Defeitos do PHP achados nesta etapa
+
+Nenhum novo. O diferencial da rotina confirmou o PDC8 (o PHP nunca cumpre a
+retenção) e o roteiro confirmou PDC5 e D3 no portal atual (CHAT-21 e
+CHAT-22).
+
+### 15.10 Decisões do dono (padrão a confirmar pelo dono)
+
+- **D1 — Retenção diária** às 03:40, depois do backup (§14.7), apagando
+  anexos (linha e arquivo) das vencidas e das excluídas e o texto das
+  excluídas. Medida: 120 000 mensagens em 55 s (§15.6).
+- **D2 — Polling 2 s / 8 s / 30 s**, medido: o polling da tela em 6 ms com
+  60 mil mensagens no canal (§15.6) e sob carga na §12.3; sem SSE.
+- **D3 — Imagem externa vira link** (CHAT-22 do roteiro).
+
+### 15.11 Estado final de cada requisito
+
+"Feito" = servidor e tela prontos, com os testes indicados (os das §12.1,
+§13.1 e §14.8 continuam valendo); "roteiro" = caso do
+[`roteiro-chat.md`](roteiro-chat.md) executado no ambiente de testes (§15.3).
+Nenhum requisito ficou pendente nesta etapa; o que depende da virada está na
+última coluna.
+
+| Requisito  | Estado                                  | Conferido nesta etapa                                                     |
+| ---------- | --------------------------------------- | ------------------------------------------------------------------------- |
+| CH1        | feito                                   | CHAT-18 (sem a chave: Acesso negado; a API dá 403)                        |
+| CH2        | feito                                   | CHAT-01 (menu Chat, Canais, Buscar mensagens; cartão no Início)           |
+| CH3        | feito                                   | CHAT-14 (canal privado alheio: não aparece; pelo endereço, recusado)      |
+| CH4        | feito                                   | tradutor (`chat-enderecos.test.ts`)                                       |
+| CH5        | feito                                   | CHAT-01, CHAT-19; medição da lista (§15.6)                                |
+| CH6        | feito                                   | CHAT-12, CHAT-19                                                          |
+| CH7        | feito                                   | CHAT-13                                                                   |
+| CH8, CH9   | feito                                   | e2e da etapa web                                                          |
+| CH10       | feito                                   | e2e da etapa web                                                          |
+| CH11       | feito                                   | CHAT-13 (membro adicionado na criação)                                    |
+| CH12       | feito                                   | CHAT-12                                                                   |
+| CH13       | feito                                   | e2e da etapa web                                                          |
+| CH14       | feito                                   | CHAT-10                                                                   |
+| CH15       | feito                                   | CHAT-16                                                                   |
+| CH16       | feito                                   | CHAT-01, CHAT-02 (não lidas)                                              |
+| CH17       | feito                                   | CHAT-02, CHAT-09, CHAT-10; medição do envio                               |
+| CH18, CH19 | feito                                   | CHAT-02, CHAT-04 (sem recarregar); polling e anteriores medidos (§15.6/7) |
+| CH20       | feito                                   | CHAT-03                                                                   |
+| CH21       | feito                                   | CHAT-04, CHAT-05                                                          |
+| CH22       | feito                                   | CHAT-06                                                                   |
+| CH23       | feito                                   | CHAT-17                                                                   |
+| CH24       | feito                                   | CHAT-07; thread de 2 000 respostas medida                                 |
+| CH25       | feito                                   | CHAT-08                                                                   |
+| CH26       | feito                                   | CHAT-07, CHAT-08, CHAT-09, CHAT-10 (sino)                                 |
+| CH27       | feito                                   | CHAT-07 (citação), CHAT-22                                                |
+| CH28       | feito                                   | CHAT-11, CHAT-20                                                          |
+| CH29       | feito                                   | CHAT-11, CHAT-21                                                          |
+| CH30, CH31 | feito                                   | CHAT-16                                                                   |
+| CH32       | feito                                   | CHAT-16; pulso medido                                                     |
+| CH33       | feito                                   | e2e da etapa web                                                          |
+| CH34       | feito                                   | D2 (§15.10)                                                               |
+| CH35       | feito                                   | CHAT-15; busca medida                                                     |
+| CH36       | feito                                   | CHAT-10 (pesquisa de pessoa)                                              |
+| CH37       | feito                                   | e2e da etapa web                                                          |
+| CH38–CH40  | feito                                   | e2e da etapa web (Administração → chat)                                   |
+| CH41, CH43 | feito; o timer liga na etapa 11         | diferencial semeado (§15.2); rotina medida                                |
+| CH42       | feito                                   | diferencial semeado (nenhuma auditoria com texto)                         |
+| CH44       | feito                                   | CHAT-22                                                                   |
+| CH45       | feito                                   | tradutor com o fragmento (§15.4)                                          |
+| CH46       | feito no servidor; a rota é da etapa 11 | `pedidoDoChatJsAntigo` (etapa API)                                        |
+| CH47       | feito                                   | §15.6                                                                     |
+| CH48       | feito                                   | integração (módulo desativado → 404)                                      |

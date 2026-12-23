@@ -35,7 +35,14 @@ function parametroDoRoteador(q: ConsultaAntiga, nome: string, padrao: string): s
   return limpo === '' ? padrao : limpo;
 }
 
-export const enderecosAntigosDoChat: MapaEnderecosAntigos = (q, via) => {
+/**
+ * O `#msg-N` dos links das notificações do chat (menção e resposta na thread,
+ * ApiController.php:144 e :790): a tela do canal destaca a mensagem N
+ * (TelaDoChat), como o chat.js fazia. Qualquer outro fragmento fica de fora.
+ */
+const FRAGMENTO_DA_MENSAGEM = /^msg-[1-9][0-9]{0,9}$/;
+
+export const enderecosAntigosDoChat: MapaEnderecosAntigos = (q, via, fragmento) => {
   if (via === 'admin') {
     // core_admin_url('chat', <aba>): ?m=admin&a=module&slug=chat&tab=<aba>
     const aba = ABAS[trimPhp(q.texto('tab') ?? '')];
@@ -50,10 +57,16 @@ export const enderecosAntigosDoChat: MapaEnderecosAntigos = (q, via) => {
     case 'chat': {
       if (acao === 'channel') {
         const id = inteiroPositivoPhp(q.texto('id'));
-        return id ? { caminho: `/chat/canal/${id}`, exato: true } : { caminho: '/chat', exato: false };
+        if (!id) return { caminho: '/chat', exato: false };
+        return fragmento !== undefined && FRAGMENTO_DA_MENSAGEM.test(fragmento)
+          ? { caminho: `/chat/canal/${id}`, exato: true, fragmento }
+          : { caminho: `/chat/canal/${id}`, exato: true };
       }
       const canal = inteiroPositivoPhp(q.texto('channel_id'));
-      return { caminho: canal ? `/chat/canal/${canal}` : '/chat', exato: true };
+      if (!canal) return { caminho: '/chat', exato: true };
+      return fragmento !== undefined && FRAGMENTO_DA_MENSAGEM.test(fragmento)
+        ? { caminho: `/chat/canal/${canal}`, exato: true, fragmento }
+        : { caminho: `/chat/canal/${canal}`, exato: true };
     }
     case 'channels': {
       const id = inteiroPositivoPhp(q.texto('id'));

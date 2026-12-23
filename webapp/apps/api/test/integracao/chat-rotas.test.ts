@@ -679,6 +679,35 @@ describe('mensagens (CH17–CH24)', () => {
     expect(velho.json().recarregar).toBe(true);
   });
 
+  it('XC6 com aPartirDe: as alterações só da janela exibida (medição, porte-chat §15.6)', async () => {
+    const fora = await criarMensagem(db(), { canal, autor: ids.ana, conteudo: 'fora', idadeSegundos: 7200 });
+    const dentro = await criarMensagem(db(), {
+      canal,
+      autor: ids.ana,
+      conteudo: 'dentro',
+      idadeSegundos: 3600,
+    });
+    const aberto = await pedir('bia', 'GET', `/canais/${canal}`);
+    const cursor = aberto.json().sincronizadoEm as string;
+    await db().execute(sql`UPDATE chat_messages SET content = CONCAT(content, '!'), is_edited = 1,
+                                  updated_at = ${cursor} + INTERVAL 60 SECOND
+                            WHERE id IN (${fora}, ${dentro})`);
+    const ultimo = Math.max(...(aberto.json().mensagens as { id: number }[]).map((x) => x.id), dentro);
+    const base = `/canais/${canal}/mensagens?depois=${ultimo}&desde=${encodeURIComponent(cursor)}`;
+    const ids1 = (r: { json: () => { alteradas: { id: number }[] } }) => r.json().alteradas.map((a) => a.id);
+    // sem a janela (cliente antigo), o canal inteiro, como no PHP
+    expect(ids1(await pedir('bia', 'GET', base))).toEqual(expect.arrayContaining([fora, dentro]));
+    // com a janela, a anterior à menor exibida fica de fora
+    const r = await pedir('bia', 'GET', `${base}&aPartirDe=${dentro}`);
+    expect(r.statusCode).toBe(200);
+    expect(ids1(r)).toContain(dentro);
+    expect(ids1(r)).not.toContain(fora);
+    // (o plano pela chave primária, com volume, está em chat-medicoes-volume.test.ts)
+    for (const q of ['aPartirDe=0', 'aPartirDe=-1', 'aPartirDe=x']) {
+      expect((await pedir('bia', 'GET', `${base}&${q}`)).statusCode).toBe(400);
+    }
+  });
+
   it('edição: só o autor; auditoria sem texto (D6)', async () => {
     const m = await criarMensagem(db(), { canal, autor: ids.ana, conteudo: 'antes' });
     expect((await pedir('bia', 'PUT', `/mensagens/${m}`, { conteudo: 'x' })).statusCode).toBe(403);

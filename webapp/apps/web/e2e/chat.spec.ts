@@ -127,7 +127,10 @@ test('conversa entre duas pessoas: digitando, Enter e Shift+Enter, colar, HTML l
   const aviso = listaDoSino(ana.page).filter({ hasText: 'Bia Conversa mencionou você' });
   await expect(aviso).toContainText(`#${nome}`);
   await aviso.click();
-  await expect(ana.page).toHaveURL(new RegExp(`/app/chat/canal/${id}$`));
+  // O link gravado é o do PHP (…&channel_id=N#msg-M): o tradutor leva o
+  // fragmento e a tela destaca a mensagem da menção (porte-chat.md §15.3).
+  await expect(ana.page).toHaveURL(new RegExp(`/app/chat/canal/${id}#msg-\\d+$`));
+  await expect(mensagem(ana.page, 'tudo bem?')).toHaveClass(/message-highlight/);
   await expect(mensagem(ana.page, 'tudo bem?').locator('.mention-me')).toContainText('Ana.Conversa');
 
   // Reabrir: tudo continua lá, na ordem.

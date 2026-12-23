@@ -70,12 +70,51 @@ describe('chat: endereços antigos → telas do app', () => {
     });
   }
 
-  it('links gravados nas notificações do chat (com o fragmento #msg-N) abrem o canal', () => {
-    const d = destinoDoLink('index.php?m=chat&page=chat&channel_id=9#msg-120', {
-      ...OPCOES,
-      appUrl: 'https://portal.example.com',
-    });
-    expect(d?.caminho).toBe('/app/chat/canal/9');
+  it('links gravados nas notificações do chat abrem o canal na mensagem (#msg-N, núcleo: P1)', () => {
+    const DO_LINK = { ...OPCOES, appUrl: 'https://portal.example.com' };
+    const casos: [string, string | null][] = [
+      // menção e resposta na thread (ApiController.php:144 e :790): a tela destaca a mensagem
+      ['index.php?m=chat&page=chat&channel_id=9#msg-120', '/app/chat/canal/9#msg-120'],
+      ['https://portal.example.com/index.php?m=chat&page=chat&channel_id=9#msg-7', '/app/chat/canal/9#msg-7'],
+      ['index.php?m=chat&page=chat&action=channel&id=4#msg-3', '/app/chat/canal/4#msg-3'],
+      // conversa direta e "adicionou você ao canal": sem fragmento
+      ['index.php?m=chat&page=chat&channel_id=9', '/app/chat/canal/9'],
+      // fragmento que a tela não entende, vazio ou fora do formato: fica de fora
+      ['index.php?m=chat&page=chat&channel_id=9#', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-0', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-12345678901', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9#topo', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-1%22%3E', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-1#msg-2', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9#//atacante.test', '/app/chat/canal/9'],
+      // sem canal: a lista do chat, sem fragmento
+      ['index.php?m=chat&page=chat#msg-5', '/app/chat'],
+      // espaço ou barra invertida no link inteiro: nenhum destino (regra do núcleo)
+      ['index.php?m=chat&page=chat&channel_id=9#msg 5', null],
+      ['index.php?m=chat&page=chat&channel_id=9#\\msg-5', null],
+      // o fragmento dos outros módulos continua descartado
+      ['index.php?m=intranet#msg-5', '/app/intranet/documentos'],
+    ];
+    for (const [link, caminho] of casos) {
+      expect(destinoDoLink(link, DO_LINK)?.caminho ?? null, link).toBe(caminho);
+    }
+  });
+
+  it('núcleo: um mapa de módulo que devolva fragmento fora do formato seguro não o leva ao caminho', () => {
+    const errado = {
+      slug: 'chat',
+      enderecosAntigos: () => ({ caminho: '/chat', exato: true, fragmento: 'x"><img src=y>' }),
+    } as unknown as (typeof MODULOS)[number];
+    expect(
+      traduzirEnderecoAntigo('m=chat', { basePath: '/app', modulos: [errado] }, 'qualquer')?.caminho,
+    ).toBe('/app/chat');
+    const longo = {
+      slug: 'chat',
+      enderecosAntigos: () => ({ caminho: '/chat', exato: true, fragmento: 'a'.repeat(65) }),
+    } as unknown as (typeof MODULOS)[number];
+    expect(traduzirEnderecoAntigo('m=chat', { basePath: '/app', modulos: [longo] })?.caminho).toBe(
+      '/app/chat',
+    );
   });
 
   it('nenhum endereço sorteado sai do domínio nem do BASE_PATH', () => {

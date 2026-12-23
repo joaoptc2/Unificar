@@ -14,7 +14,14 @@ import { Nucleo } from '@unificar/shared';
 import { MODULOS } from '../../src/modulos';
 import { executarTarefa, listarTarefas, pegarTrava, soltarTrava } from '../../src/nucleo/tarefas/executor';
 import { configDeTeste } from '../apoio/ambiente';
-import { CHAVES_MEMBRO, criarCanal, criarMensagem, limparChat, pessoaDoChat } from '../apoio/chat';
+import {
+  CHAVES_MEMBRO,
+  criarCanal,
+  criarMensagem,
+  limparChat,
+  pessoaDoChat,
+  segurarRetencaoDoTeste,
+} from '../apoio/chat';
 import { limparFixtures } from '../apoio/fixtures';
 import { definirSettings, rodarComandoDasTarefas } from '../apoio/nucleo';
 
@@ -23,6 +30,7 @@ const MARCA = 'TEXTO-SIGILOSO-RETENCAO';
 let banco: Banco;
 let uploads: string;
 let autor = 0;
+let soltarTravaDoTeste: (() => Promise<void>) | null = null;
 
 beforeAll(async () => {
   banco = criarBanco({
@@ -33,6 +41,7 @@ beforeAll(async () => {
     password: process.env.DB_PASSWORD ?? '',
     database: process.env.DB_NAME ?? 'unificar_webapp_test',
   });
+  soltarTravaDoTeste = await segurarRetencaoDoTeste(banco);
   uploads = mkdtempSync(join(tmpdir(), 'chat10-retencao-'));
   await limparChat(banco.db, P);
   await limparFixtures(banco.db, P);
@@ -47,6 +56,7 @@ afterAll(async () => {
   await banco.db.execute(
     sql`DELETE FROM settings WHERE setting_key IN ('cron.executor', ${Nucleo.chaveExecucao('chat-retencao')})`,
   );
+  await soltarTravaDoTeste?.();
   await banco.encerrar();
   rmSync(uploads, { recursive: true, force: true });
 });

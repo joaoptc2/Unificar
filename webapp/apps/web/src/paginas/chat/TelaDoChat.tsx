@@ -274,6 +274,10 @@ function Chat_() {
       emCurso = true;
       try {
         const qs = new URLSearchParams({ depois: String(e.cursor), desde: e.desde });
+        // A menor mensagem exibida (as pendentes têm id negativo): o servidor
+        // procura as alterações só na janela da tela.
+        const menor = e.mensagens.reduce((n, m) => (m.id > 0 && (n === 0 || m.id < n) ? m.id : n), 0);
+        if (menor > 0) qs.set('aPartirDe', String(menor));
         const r = await api.get(`/chat/canais/${idAberto}/mensagens?${qs}`, Chat.PollingResposta);
         if (parado) return;
         falhas = 0;

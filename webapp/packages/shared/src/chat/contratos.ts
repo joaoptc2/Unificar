@@ -411,6 +411,11 @@ export const PollingConsulta = z.object({
   depois: z.coerce.number().int().min(0).max(4294967295).default(0),
   /** Cursor devolvido no polling anterior (XC6). */
   desde: DataHoraBanco.optional(),
+  /**
+   * A menor mensagem exibida na tela (XC6): as alterações são procuradas só
+   * de `aPartirDe` a `depois`, pela chave primária, em vez de no canal todo.
+   */
+  aPartirDe: z.coerce.number().int().positive().max(4294967295).optional(),
 });
 
 export const AnterioresConsulta = z.object({
