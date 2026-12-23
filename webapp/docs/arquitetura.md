@@ -669,7 +669,7 @@ com o `LEGACY_URL` pelo registro de módulos (`comLegado`, em
 > mais os itens da parte 2: eles entram, nas mesmas posições, com o porte
 > dela (etapa 2). O `comLegado` saiu do registro de módulos.
 
-**Enfermagem/CCIH — servidor pronto (etapa 5, API, 22/12/2026).** As 21
+**Enfermagem/CCIH — porte concluído (etapa 5, 22 e 23/12/2026).** As 21
 rotas de `docs/porte-enfermagem.md` §3.1 estão em
 `apps/api/src/modulos/enfermagem/`: regras puras (`regras.ts`, conferidas com
 os goldens `enf_alerta` e `enfermagem`), consultas só com as colunas de cada
@@ -680,8 +680,12 @@ antigos no tradutor (`enderecosAntigos.ts`). É o primeiro módulo com dado de
 saúde: nada de nome, celular, procedimento ou dado clínico em URL, log,
 auditoria ou mensagem de erro; `Cache-Control: no-store` em toda resposta;
 a busca por nome vai no corpo de um POST. Sem tarefas, notificações, e-mails
-nem arquivos. Estado de cada requisito em §13 daquele documento; as telas
-são a etapa seguinte.
+nem arquivos. Os cálculos da vigilância (painel, lista com filtro calculado,
+relatório) passam por vagas (`vagas.ts`, XE20) e a importação lê o CSV em
+tempo linear, cedendo a vez ao laço. As telas estão em
+`apps/web/src/paginas/enfermagem/`. Estado de cada requisito em §13 a §18
+daquele documento; a conferência final, em §19, e a velocidade do porte, em
+§20.
 
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
@@ -963,8 +967,12 @@ goldens da caracterização com `excecoes.json` e as divergências só do app,
 em `diferencial/enfermagem-divergencias.ts`), `enfermagem-fluxos.test.ts`
 (o mesmo gesto no PHP vivo e no app sobre cirurgias gêmeas, com o harness
 `diferencial/php/enfermagem.php`; a porta do PHP pode ser fixada em
-`ENF_PHP_PORTA`) e `integracao/enfermagem-rotas.test.ts` (matriz de
-permissões, tetos, auditoria e log sem dado de paciente, tradutor).
+`ENF_PHP_PORTA`), `integracao/enfermagem-rotas.test.ts` (matriz de
+permissões, tetos, auditoria e log sem dado de paciente, tradutor),
+`integracao/enfermagem-carga.test.ts` (o laço do Node e a memória sob
+importações e aberturas simultâneas), `unidade/enfermagem-leitura.test.ts`
+(a leitura do CSV) e `integracao/enfermagem-medicoes.test.ts` (as medições,
+só com `MEDIR_ENFERMAGEM=1`).
 
 Os **testes de caracterização do PHP** (`tests/caracterizacao/`, outra frente)
 congelam o comportamento atual; o diferencial daqui é a ponte entre eles e o
@@ -1030,10 +1038,11 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   comparar com os goldens `formula` e `planejamento` mais `excecoes.json`
   (38 saídas novas). O `round()` imita o PHP 8.4 da produção (P1); P2
   (progresso dos contêineres limitado a 0..100) entra só no porte.
-- Enfermagem/CCIH: regras portadas no servidor em 22/12/2026 (etapa 5,
-  `docs/porte-enfermagem.md` §13), conferidas com os goldens; as 17
-  divergências só do app ficam em `diferencial/enfermagem-divergencias.ts`
-  até o fechamento.
+- Enfermagem/CCIH: regras portadas em 22/12/2026 e módulo fechado em
+  23/12/2026 (etapa 5, `docs/porte-enfermagem.md` §13 e §19), conferidas com
+  os goldens; as 17 divergências só do app ficam em
+  `diferencial/enfermagem-divergencias.ts` (levá-las ao `excecoes.json`, fora
+  de `webapp/`, fica para o orquestrador).
 - Manutenção e as datas do RH, quando migrarem (a Enfermagem já seguiu
   esta regra): portar as
   regras **já corrigidas** no PHP (C1, C4, C6–C13; D1, D9, D10 e D11 —

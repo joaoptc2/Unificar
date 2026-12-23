@@ -64,6 +64,9 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 14. [Estado na web (etapa Web)](#14-estado-na-web-etapa-web)
 15. [Integração (etapa Integrar)](#15-integração-etapa-integrar)
 16. [Revisão, rodada 1](#16-revisão-rodada-1)
+17. [Revisão, rodada 2](#17-revisão-rodada-2)
+18. [Revisão: correção das correções](#18-revisão-correção-das-correções)
+19. [Conferência final](#19-conferência-final)
 
 ---
 
@@ -1509,7 +1512,7 @@ do teste). Os outros EF são do servidor e continuam como em §13.1.
 | EF28      | feito: os 30 primeiros, o selo com o total, "Ver todas" → `status=fila`, o botão de ligar por `tel:`                                      | Fl ENF-01, Pm ENF-32                        |
 | EF29–EF30 | feito                                                                                                                                     | Fl ENF-01, Rt ENF-12, ENF-15                |
 | EF31–EF34 | feito: os filtros sem texto na URL, a busca no corpo do POST (XE3), 25 por página com "Anterior · p / N · Próxima", o total no título     | Fl ENF-02, Pm (teclado)                     |
-| EF35      | feito: procedimentos ativos e médicos sugeridos (`datalist`)                                                                              | Fl ENF-02                                   |
+| EF35      | feito: procedimentos ativos num `select` e médicos num `select`, como o PHP (com mais de 2 000 nomes, campo de texto com sugestões, XE23) | Fl ENF-02                                   |
 | EF36      | feito: status, alerta e prótese (ícone com texto para o leitor de tela); a linha inteira abre a ficha, o nome é o link                    | Fl ENF-02                                   |
 | EF38      | feito: título da aba "Ficha da cirurgia" (XE5)                                                                                            | Fl ENF-01                                   |
 | EF39–EF43 | feito                                                                                                                                     | Fl ENF-03, ENF-07, ENF-10; Rt ENF-08–ENF-22 |
@@ -2442,3 +2445,69 @@ em 335, 286 e 452 ms; p95 do `/auth/me` de outra sessão 174, 141 e 182 ms
 com base 117, 43 e 111 ms; maior trecho parado 43, 62 e 63 ms) e os dois
 de carga2-02 juntos, 2/2; o diferencial "importação × importar.php", 7/7
 no PHP 8.4 e no PHP 8.3; e `unidade/docs-ancoras`, 37/37.
+
+---
+
+## 19. Conferência final
+
+Etapa de fechamento (23/12/2026), depois da correção das correções (§18):
+a pergunta "o que está faltando?" feita item a item contra o PHP do módulo,
+a especificação (EF1–EF86), o código novo, os testes e os documentos; o que
+faltava corrigido com teste; e a rodada limpa numa cópia limpa do branch.
+
+### 19.1 Crítica de completude
+
+O que foi conferido, e como:
+
+- **PHP × telas e textos.** Todos os textos de tela dos 8 arquivos de
+  `E/pages/` e de `E/lib.php` (rótulos, mensagens, títulos, opções,
+  placeholders, estados vazios), extraídos por um script de rascunho e
+  procurados no código novo (`apps/web/src/paginas/enfermagem/`,
+  `packages/shared/src/enfermagem/`, `apps/api/src/modulos/enfermagem/`):
+  nenhum texto visível do PHP ficou sem equivalente.
+- **Cada EF × teste.** As tabelas de §13.1 (servidor), §14.2 (tela), §15.8,
+  §16.5, §17.5 e §18.5 dão um teste para cada EF; os que ficaram "tela" no
+  servidor (EF27, EF38, EF44, EF45, EF74, EF78) têm o e2e de §14.2; EF54 não
+  tem equivalente (cada operação é uma rota). Os testes citados para cada XE
+  (§5) e PDE (§6) existem com o nome indicado (conferido por busca nos
+  arquivos de teste).
+- **Fechamento da etapa (plano, §5):** o tradutor (EF85) tinha só o teste do
+  mapa (`enfermagem-rotas.test.ts`), sem abrir os destinos no navegador
+  (plano, §7.5: "um e2e abre cada destino") — **faltava** (19.2, item 1). O
+  roteiro dos testadores (ENF-01 a ENF-32) foi executado no ambiente na
+  etapa Integrar, mas as revisões 1 e 2 mudaram as telas depois (o diálogo
+  do EXCLUIR, o formulário que não remonta, o "algo por salvar", o filtro de
+  médico com o teto) e ele **não tinha rodado de novo** contra o código
+  final (19.3). As colunas lidas e gravadas estão em §8 e nos GRANT
+  (conferidos pelo `usuario-do-banco.test.ts`); o módulo não tem rotinas
+  (EF86, conferido de novo por busca: nenhum `jobs`, `notificar()`, e-mail ou
+  serviço de arquivos).
+- **Achados das revisões que podiam ter voltado:** os testes de cada achado
+  (seg1-01 a carga2-04 e a correção das correções) seguem no código e rodam
+  na suíte; a rodada limpa (19.4) os executa.
+- **Documentação desatualizada achada:** o Sumário deste documento parava em
+  §16; §14.2 dizia que o filtro de médico da lista é um `datalist` (é um
+  `select`, como no PHP; vira campo de texto com sugestões só acima de
+  2 000 nomes, XE23); `arquitetura.md` ainda dizia "servidor pronto … as
+  telas são a etapa seguinte" e listava só três arquivos de teste da
+  Enfermagem; o `README.md` não citava os e2e das revisões; e
+  `migracao-total.md` não registrava o fechamento da etapa (os outros portes
+  deixam uma nota datada no item do módulo).
+- **Nenhum defeito novo do PHP** e nenhuma divergência nova sem registro.
+
+### 19.2 Correções
+
+| #   | O que faltava                                                                                   | O que foi feito                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Teste                                                                                                                                                                                                                                                            |
+| --- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Nenhum teste abria no navegador os destinos dos endereços antigos do módulo (EF85; plano, §7.5) | e2e novo `apps/web/e2e/enfermagem-fechamento.spec.ts`: 12 endereços `index.php?m=enfermagem&page=…` (painel, `PAINEL` em maiúsculas, a lista com status e com a busca, o procedimento e o médico que devem cair, a lista com alerta e prótese, a lista com mês, ano e página, a ficha, a edição, o cadastro, o relatório com mês e ano, o roteiro, a importação e as listas), metade relativa e metade absoluta, gravados como notificação (já lida) e abertos pelo sino do núcleo; mais dois sem destino (`page=xpto` e o painel da Administração). Cada destino abre com o título da tela, sem "não encontrada" nem "sem permissão", com os filtros nos campos e sem `q`, `proc` ou `medico` na URL; nenhum erro de console. | o próprio e2e; prova com o defeito: com o tradutor levando `p` a `pagina`, falha em "expected … p=2$ / received … pagina=2"; com `config` levando a `/enfermagem/config`, falha em "expected /listas$ / received …/enfermagem/config" (os dois desfeitos depois) |
+| 2   | Documentos desatualizados (19.1)                                                                | Sumário (§17 a §20), §14.2 (EF35), `arquitetura.md` (o estado do módulo e os arquivos de teste), `README.md` (os e2e da Enfermagem) e a nota "Etapa 5" no item ENF de `migracao-total.md` §3.6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `docs-ancoras`                                                                                                                                                                                                                                                   |
+
+### 19.3 Roteiro dos testadores contra o código final
+
+O `e2e-ambiente/enfermagem.roteiro.ts` (os 32 casos de
+[`roteiro-enfermagem.md`](roteiro-enfermagem.md), §15.3) rodou de novo, no
+worktree, contra o build do código da correção das correções (`e00da5e`),
+com um banco recém-semeado pelo `scripts/ambiente-testes.php` e a API do
+build na porta da etapa: **32 de 32 em 1,5 min**, e o log da API sem
+nenhuma linha de nível `warn` ou acima. Nenhum caso do roteiro precisou
+mudar com as telas das revisões. A execução na cópia limpa está em 19.4.

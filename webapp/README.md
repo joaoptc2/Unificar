@@ -140,7 +140,9 @@ antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). Os
 situação do painel, as de cada fluxo que grava, uma por caso do roteiro
 que grava e um lote para a paginação; cada teste leva no nome o código
 ENF-xx do roteiro dos testadores (`enfermagem-fluxos`, `-roteiro` e
-`-permissoes`). As imagens dos layouts vão para uma pasta temporária
+`-permissoes`) ou o achado da revisão que ele prova (`-revisao1`,
+`-revisao2`); o `-fechamento` abre no navegador cada endereço antigo do
+módulo, pelo sino. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o

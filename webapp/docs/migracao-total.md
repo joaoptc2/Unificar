@@ -820,6 +820,22 @@ indicadores mensais, importação por CSV, listas de procedimentos e médicos.
   URL (Nginx e Node não podem gravar a query string); excluir cirurgia apaga
   as tentativas sem segunda confirmação.
 
+> **Etapa 5 (23/12/2026).** ENF portado, revisado em duas rodadas,
+> verificado e fechado: [`porte-enfermagem.md`](porte-enfermagem.md) (§13 a
+> §19: estado final, medições, revisões e conferência final; §20:
+> velocidade do porte). Os quatro riscos acima saíram no app: auditoria só
+> com ids (XE1), painel e lista na janela de vigilância de 180 dias (XE2,
+> PE1), busca no corpo de um POST e fora da URL (XE3) e exclusão com
+> "EXCLUIR" digitado (XE4). Antes do D: o `client_max_body_size` de 6 MiB só
+> na rota da importação (etapa 11; os GRANT das `enf_*` já estão em
+> `webapp-privilegios.txt`), o roteiro
+> [`roteiro-enfermagem.md`](roteiro-enfermagem.md) no lugar do
+> `docs/roteiro-de-testes/enfermagem.md` e, se a base da produção passar de
+> uns 25 mil cirurgias, o `memory_limit` do PHP (PDE15, para o retorno).
+> Decisões abertas para o dono: PE1 a PE9 e PDE8, PDE11, PDE12 e C14 (§4 e
+> §6 de lá); no PHP em produção, PDE9 (nome do paciente no título da aba) e
+> PDE16 (percentual do relatório no PHP 8.4).
+
 #### MEU1. Hoje, agenda, notas e tarefas
 
 Organização pessoal de cada pessoa logada; toda consulta e toda escrita filtra
