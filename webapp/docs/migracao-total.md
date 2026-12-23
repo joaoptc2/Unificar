@@ -2423,17 +2423,30 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      passos continuam valendo com a decisão de 23/12/2026 (sem prazo de
      retorno, item 1): a correção é no PHP de produção e vem antes da
      virada. **Fica para o dono:** passar à manutenção a lista das OS,
-     locais e checklists para conferir à mão (U7); decidir se a rotina do
-     RH deixa de escrever o
-     nome do funcionário na saída do cron (já era assim; U6); decidir se os
-     formulários de fora da Manutenção
-     com o mesmo defeito da U7 (RH, Documentos, Planejamento, grupos da
-     Administração) entram como urgentes ou ficam para o porte; e se o app
+     locais e checklists para conferir à mão (U7); e se o app
      passa a percorrer o SVG pelo espaço de nomes, como o PHP, e a aceitar o
      que o Illustrator grava (entidades `ns_*` da Adobe e `<style>` em
      CDATA), que o PHP voltou a aceitar no ajuste da verificação, e o
      `<switch>` por idioma (`systemLanguage`), que o PHP aceita desde a
      rodada 2 (U8).
+   - **Decisão do dono em 23/12/2026: o resto do tipo da U7 fica para o app
+     novo.** Não haverá correção no PHP para os formulários de fora da
+     Manutenção com o mesmo defeito (editar apaga o vínculo com o que ficou
+     inativo): no RH, departamento e cargo do funcionário, cargo, vaga do
+     recrutamento, comunicado e pesquisa (que, ao perder o departamento,
+     passam a valer para todos); em Documentos, o indicador; no
+     Planejamento, responsável do plano, do item e do cartão e membros do
+     quadro; na Administração, os membros do grupo. Também fica como está a
+     saída da rotina de vencimentos do RH, que escreve o nome do funcionário
+     no journal do cron (não é efeito da U6). O defeito continua na produção
+     até a virada, e os registros que perderem o vínculo até lá ficam como
+     estiverem (não há como recuperar o valor antigo). O app não repete
+     nenhum deles: o valor gravado continua aceito mesmo inativo e aparece
+     marcado "(inativo)", e escolher um inativo novo continua recusado.
+     Documentos parte 2 já faz assim (XI4, PDI24); o Planejamento e os
+     grupos da Administração ganham a correção na junção de cada um ao
+     branch principal; o RH já nasce assim na etapa 6, com a rotina de
+     vencimentos escrevendo só ids e contagens.
 6. **Defeitos do PHP que mudam regra de negócio** (o resto entra como correção
    no app, §2, item 3): **PD2** (documentos de setor removido viram
    institucionais, visíveis a todos, ou a mensagem muda); **PD15** (quais

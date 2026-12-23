@@ -938,8 +938,9 @@ não é preciso. Depois da primeira rodada, conferir na saída do cron (no VPS,
   caracteres de 4 bytes. E a saída da rotina do RH continua escrevendo o
   nome do funcionário e o título do vencimento nas linhas "[ALERTA]" e
   "[VENCIDO]", que vão para o journal do cron: já era assim para todo
-  vencimento avisado (não é efeito da U6) e não foi mexido; fica para o dono
-  decidir (o app novo não deve repetir isso).
+  vencimento avisado (não é efeito da U6) e não foi mexido. Decisão do dono
+  em 23/12/2026: fica assim no PHP até a virada; a rotina do app novo (etapa
+  6) escreve só ids e contagens.
 - Na mesma rotina, dois equipamentos com o **mesmo nome curto** (vinte
   "Bomba de infusão" distinguidas só pelo patrimônio, por exemplo) e na
   mesma situação de calibração continuam virando um aviso só por dia: o
