@@ -6,8 +6,8 @@
  * testes criam ("E2E ...").
  */
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
-import { abrirBanco } from './apoio/banco';
+import { expect, test, type Page } from '@playwright/test';
+import { abrirBanco, comTrava } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { NOTIFICACOES_SEMEADAS, SEMEADOS, idDoSetor } from './apoio/documentos';
 import { entrar, vigiar } from './apoio/telas';
@@ -240,9 +240,18 @@ test('paginação de 20 (D23): «, números, », os filtros preservados e a pág
   }
 });
 
+// As notificações da Qualidade e da Enfermagem são também as do cron do PHP em
+// documentos-interoperacao (outro worker): a trava faz um esperar o outro.
+const TRAVA_NOTIFICACOES = 'notificacoes-documentos';
+
 test('notificações do módulo: o sino unificado no topo, abas, marcar como lida, remover e marcar todas', async ({
   page,
 }) => {
+  test.setTimeout(300_000);
+  await comTrava(TRAVA_NOTIFICACOES, () => notificacoesDoModulo(page));
+});
+
+async function notificacoesDoModulo(page: Page): Promise<void> {
   const vigia = vigiar(page);
   await entrar(page, 'docQualidade');
   await page.goto('/app/documentos/controlados');
@@ -292,12 +301,15 @@ test('notificações do módulo: o sino unificado no topo, abas, marcar como lid
   await page.getByRole('link', { name: 'Não lidas', exact: true }).click();
   await expect(page.getByText('Nenhuma notificação encontrada.')).toBeVisible();
   vigia.conferir();
-});
+}
 
 test('notificações são da pessoa: outra conta não vê as da Qualidade', async ({ page }) => {
-  await entrar(page, 'docEnfermagem');
-  await page.goto('/app/documentos/notificacoes');
-  await expect(page.getByText('Nenhuma notificação encontrada.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Notificações', exact: true })).toBeVisible();
+  test.setTimeout(300_000);
+  await comTrava(TRAVA_NOTIFICACOES, async () => {
+    await entrar(page, 'docEnfermagem');
+    await page.goto('/app/documentos/notificacoes');
+    await expect(page.getByText('Nenhuma notificação encontrada.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Notificações', exact: true })).toBeVisible();
+  });
   expect(CONTAS.docEnfermagem.usuario).not.toBe(CONTAS.docQualidade.usuario);
 });

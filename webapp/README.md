@@ -149,7 +149,18 @@ Técnico, Limpeza, Visualizador) e uma só com QR Codes e Notificações, e os
 `manutencao-*.spec.ts` cobrem os casos MAN-04 a MAN-10 e MAN-22 a MAN-27, as
 páginas públicas do QR no celular e as decisões DM3–DM6
 (`docs/porte-manutencao.md`, §7.4 e §15). As fotos das OS vão para a raiz
-privada da API (`STORAGE_DIR`), o `storage/` ao lado do `uploads/` temporário. As imagens dos layouts vão para uma pasta temporária
+privada da API (`STORAGE_DIR`), o `storage/` ao lado do `uploads/` temporário. O
+`planejamento.spec.ts` cobre o Planejamento (`docs/porte-planejamento.md`,
+§15) com os presets Gestor, Colaborador e Leitor do módulo (contas
+`e2e_pla_*`) e uma conta sem o módulo: plano e árvore 5W2H, papel com e
+sem capa, impressão e PDF, quadro com arrastar pelo mouse e pelo teclado,
+colunas com WIP, checklist e os cartões pendentes do painel (com a
+privacidade do quadro), editor de diagramas (inserir, conectar, desfazer,
+salvar, versões, exportar, imprimir), modelos, permissões e celular; os
+`planejamento-revisao1.spec.ts` a `planejamento-revisao3.spec.ts` e o
+`planejamento-fechamento.spec.ts` guardam as regressões das revisões e as
+lacunas da conferência final (§17 a §20 do mesmo documento); o `e2e/apoio/planejamento.ts` apaga os planos, quadros, diagramas e
+modelos "E2E ..." de uma execução anterior. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -340,6 +351,37 @@ A Manutenção (`e2e-ambiente/manutencao.roteiro.ts`, `docs/roteiro-manutencao.m
 faz login várias vezes por minuto: num app local, suba a API com
 `RATE_LIMIT_LOGIN_PER_MIN` acima de 20. O MAN-30 (a rotina disparada à mão)
 só roda com `AMBIENTE_COMANDO_ROTINA`.
+
+### Planejamento: roteiro, diferenciais e medição
+
+Os casos de `docs/roteiro-planejamento.md` (PLAN-01 a PLAN-18, reescritos
+para o app) estão em `apps/web/e2e-ambiente/planejamento.roteiro.ts` e rodam
+pelo `playwright.ambiente.config.ts` contra um app já no ar com o banco
+semeado pelo `scripts/ambiente-testes.php`, só por HTTP, com as contas de
+teste do ambiente (`docs/porte-planejamento.md`, §16.3). Os casos gravam (um
+plano, um quadro, um diagrama, um modelo): semeie de novo antes de repetir.
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+# suba a API (build de produção) com DB_NAME=<banco>, na porta que quiser
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  npx playwright test -c playwright.ambiente.config.ts planejamento
+```
+
+Os diferenciais da etapa Integrar rodam no `pnpm test`: as listas e os
+filtros contra a tela do PHP (`planejamento-listas`), o recálculo em lote no
+banco semeado (`planejamento-recalculo-semeado`) e os endereços antigos
+tirados do próprio código do PHP (`planejamento-enderecos`). A medição com
+volume (3 000 planos, um plano de 2 000 itens, um quadro de 1 000 cartões,
+um diagrama de 2 000 nós) contra o PHP vivo, numa cópia do banco de testes
+apagada no fim, fica pulada no `pnpm test` (resultados em
+`docs/porte-planejamento.md`, §16.6):
+
+```bash
+cd apps/api && MEDIR_PLANEJAMENTO=1 MEDIR_PLANEJAMENTO_SAIDA=/caminho/medicoes.jsonl \
+  NODE_OPTIONS=--expose-gc DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> \
+  npx vitest run test/integracao/planejamento-medicoes.test.ts
+```
 
 ### E2E contra um servidor já no ar (ensaio do VPS)
 

@@ -1,0 +1,1334 @@
+/* MÓDULO PLANEJAMENTO — estilos das telas (cópia de assets/planejamento/style.css
+   e assets/planejamento/diagram-editor.css, com as mesmas variáveis --portal-*).
+   Acréscimos do app, marcados abaixo: foco visível do cartão (arrastar pelo
+   teclado), a camada de impressão do editor e as páginas nomeadas A4/A3 da
+   impressão do diagrama (sem <style> inline, por causa da CSP). */
+
+/* ---- toast leve (sem dependência de Bootstrap JS) ---- */
+.plan-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2000;
+  background: var(--portal-success, #198754);
+  color: var(--portal-on-success, #fff);
+  padding: 10px 16px;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  transform: translateY(12px);
+  transition: all 0.25s;
+  pointer-events: none;
+  font-size: 0.9rem;
+  max-width: 360px;
+}
+.plan-toast.show {
+  opacity: 1;
+  transform: none;
+}
+.plan-toast.error {
+  background: var(--portal-danger, #dc3545);
+  color: var(--portal-on-danger, #fff);
+}
+.plan-toast.warning {
+  background: var(--portal-warning, #ffc107);
+  color: var(--portal-on-warning, #212529);
+}
+
+/* ---- badges de tipo de item ----
+   Objetivo e meta seguem a marca; ação e tarefa mantêm laranja e cinza
+   fixos porque identificam o TIPO do item (uma categoria), não um estado. */
+.badge.plan-kind {
+  font-weight: 500;
+}
+.plan-kind-objective {
+  background: var(--portal-accent, #6f42c1);
+  color: var(--portal-on-accent, #fff);
+}
+.plan-kind-goal {
+  background: var(--portal-primary, #0d6efd);
+  color: var(--portal-on-primary, #fff);
+}
+.plan-kind-action {
+  background: #fd7e14;
+  color: #1f2937;
+}
+.plan-kind-task {
+  background: #6c757d;
+  color: #fff;
+}
+
+/* ---- árvore de itens ---- */
+.plan-item {
+  border-left: 3px solid var(--portal-border, #e9ecef);
+  margin-left: 4px;
+}
+.plan-item-objective {
+  border-left-color: var(--portal-accent, #6f42c1);
+}
+.plan-item-goal {
+  border-left-color: var(--portal-primary, #0d6efd);
+}
+.plan-item-action {
+  border-left-color: #fd7e14;
+}
+.plan-item-task {
+  border-left-color: #adb5bd;
+}
+.plan-item-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--portal-border, #f1f3f5);
+  flex-wrap: wrap;
+}
+.plan-item-row:hover {
+  background: var(--portal-body-bg, #f8f9fa);
+}
+.plan-item.is-done > .plan-item-row .plan-title {
+  text-decoration: line-through;
+  color: var(--portal-muted, #6c757d);
+}
+.plan-item.is-overdue > .plan-item-row .plan-title {
+  color: var(--portal-danger, #b02a37);
+}
+.plan-toggle {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--portal-muted, #6c757d);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 22px;
+}
+.plan-done {
+  margin: 0;
+  flex: 0 0 auto;
+}
+.plan-title {
+  flex: 1 1 260px;
+  font-weight: 500;
+}
+.plan-item-objective > .plan-item-row .plan-title {
+  font-weight: 600;
+}
+.plan-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--portal-muted, #6c757d);
+}
+.plan-chip {
+  white-space: nowrap;
+}
+.plan-progress {
+  display: inline-block;
+  width: 70px;
+  height: 7px;
+  background: var(--portal-border, #e9ecef);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.plan-progress-bar {
+  display: block;
+  height: 100%;
+  background: var(--portal-primary, #0d6efd);
+}
+.plan-pct {
+  min-width: 32px;
+  text-align: right;
+}
+.plan-actions {
+  display: inline-flex;
+  gap: 0;
+}
+.plan-actions .btn {
+  padding: 0 0.3rem;
+  line-height: 1.4;
+}
+.plan-children {
+  margin-left: 22px;
+}
+.plan-item-panel:not(:empty) {
+  padding: 0.5rem 0.6rem 0.6rem;
+  background: var(--portal-surface, #fff);
+  border: 1px dashed var(--portal-border, #ced4da);
+  border-radius: 0.4rem;
+  margin: 0.3rem 0.3rem 0.4rem 24px;
+}
+.plan-show dt {
+  font-weight: 500;
+  color: var(--portal-muted, #6c757d);
+}
+
+/* ---- tabela 5W2H ---- */
+.plan-5w2h td,
+.plan-5w2h th {
+  vertical-align: top;
+  font-size: 0.85rem;
+}
+
+/* ---- gantt ---- */
+.plan-gantt {
+  --plan-gantt-label: 260px;
+  position: relative;
+  overflow-x: auto;
+  border: 1px solid var(--portal-border, #dee2e6);
+  border-radius: 0.4rem;
+}
+.plan-gantt-row {
+  display: flex;
+  min-width: 720px;
+  border-bottom: 1px solid var(--portal-border, #f1f3f5);
+}
+.plan-gantt-head {
+  background: var(--portal-body-bg, #f8f9fa);
+  font-size: 0.75rem;
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.plan-gantt-label {
+  flex: 0 0 var(--plan-gantt-label);
+  width: var(--plan-gantt-label);
+  padding: 4px 6px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid var(--portal-border, #dee2e6);
+  background: var(--portal-surface, #fff);
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.plan-gantt-head .plan-gantt-label {
+  background: var(--portal-body-bg, #f8f9fa);
+}
+.plan-gantt-track {
+  flex: 1 1 auto;
+  position: relative;
+  display: flex;
+  min-height: 28px;
+}
+.plan-gantt-month {
+  border-right: 1px solid var(--portal-border, #f1f3f5);
+  text-align: center;
+  padding: 4px 0;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+}
+.plan-gantt-bar {
+  position: absolute;
+  top: 6px;
+  height: 16px;
+  border-radius: 4px;
+  opacity: 0.85;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.plan-gantt-bar > span {
+  display: block;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.35);
+}
+/* web2-01: dentro de cada trilha (left = hoje%), acima das barras e abaixo do rótulo fixo */
+.plan-gantt-today {
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  width: 0;
+  border-left: 2px dashed var(--portal-danger, #dc3545);
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* ---- painel (dashboard) ---- */
+.plan-stat {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+.plan-stat .plan-stat-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+}
+.plan-stat .plan-stat-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.plan-stat .plan-stat-label {
+  font-size: 0.8rem;
+  color: var(--portal-muted, #6c757d);
+}
+
+/* ---- modelos (cards) ---- */
+.plan-tpl-card .plan-tpl-icon {
+  font-size: 1.8rem;
+  line-height: 1;
+}
+.plan-tpl-thumb {
+  background: var(--portal-body-bg, #f8f9fa);
+  border-radius: 0.4rem;
+  overflow: hidden;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.plan-tpl-thumb svg {
+  max-width: 100%;
+  max-height: 100%;
+  height: auto;
+  width: auto;
+}
+.plan-tpl-tree {
+  list-style: none;
+  padding-left: 0;
+}
+.plan-tpl-tree ul {
+  list-style: none;
+  padding-left: 22px;
+  border-left: 2px solid var(--portal-border, #e9ecef);
+  margin-left: 6px;
+}
+.plan-tpl-tree li {
+  margin: 0.25rem 0;
+}
+.plan-tpl-node {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.plan-tpl-node input[name='title'] {
+  flex: 1 1 220px;
+}
+.plan-tpl-node details {
+  flex-basis: 100%;
+}
+.plan-tpl-node details > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.3rem;
+  padding: 0.3rem 0 0.4rem;
+}
+
+/* ---- quadros (kanban) ---- */
+.plan-board {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding-bottom: 0.75rem;
+  align-items: flex-start;
+  min-height: 60vh;
+}
+/* A faixa do topo da coluna recebe a cor escolhida pelo usuário por style
+   inline; o cinza abaixo é só a reserva de quem não escolheu nenhuma. */
+.plan-col {
+  flex: 0 0 290px;
+  width: 290px;
+  background: var(--portal-body-bg, #f1f3f5);
+  border-radius: 0.6rem;
+  border-top: 4px solid #adb5bd;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 210px);
+}
+.plan-col.over-wip {
+  border-top-color: var(--portal-danger, #dc3545) !important;
+}
+.plan-col.over-wip .plan-col-count {
+  background: var(--portal-danger, #dc3545);
+  color: var(--portal-on-danger, #fff);
+}
+.plan-col-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.plan-col-head .plan-col-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-col-count {
+  background: var(--portal-border, #dee2e6);
+  border-radius: 10px;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.plan-col-points {
+  font-size: 0.75rem;
+  color: var(--portal-muted, #6c757d);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.plan-col-head .btn {
+  padding: 0 0.3rem;
+  line-height: 1.3;
+  color: var(--portal-muted, #6c757d);
+}
+.plan-col-cards {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0.25rem 0.5rem 0.5rem;
+  min-height: 40px;
+}
+.plan-col-cards.drag-over {
+  background: var(--portal-primary-soft, #e2e6ea);
+  border-radius: 0.4rem;
+}
+.plan-col-foot {
+  padding: 0.25rem 0.5rem 0.5rem;
+}
+.plan-card {
+  background: var(--portal-surface, #fff);
+  border-radius: 0.45rem;
+  box-shadow: var(--portal-shadow-card, 0 1px 3px rgba(0, 0, 0, 0.12));
+  padding: 0.5rem 0.6rem;
+  margin-bottom: 0.5rem;
+  cursor: pointer;
+  border-left: 4px solid transparent;
+  position: relative;
+  font-size: 0.85rem;
+}
+.plan-card:hover {
+  box-shadow: var(--portal-shadow-hover, 0 2px 8px rgba(0, 0, 0, 0.18));
+}
+.plan-card[draggable='true'] {
+  cursor: grab;
+}
+.plan-card.dragging {
+  opacity: 0.4;
+}
+.plan-card.filtered-out {
+  display: none;
+}
+.plan-card-title {
+  font-weight: 500;
+  margin-bottom: 0.25rem;
+  word-break: break-word;
+}
+.plan-card-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  margin-bottom: 0.25rem;
+}
+.plan-card-label {
+  font-size: 0.68rem;
+  padding: 0 0.4rem;
+  border-radius: 10px;
+  background: var(--portal-primary-soft, #e7f1ff);
+  color: var(--portal-primary-dark, #0a58ca);
+}
+.plan-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--portal-muted, #6c757d);
+}
+.plan-card-meta .text-danger {
+  font-weight: 500;
+}
+.plan-card-points {
+  background: var(--portal-accent, #6f42c1);
+  color: var(--portal-on-accent, #fff);
+  border-radius: 10px;
+  padding: 0 0.45rem;
+  font-weight: 600;
+}
+.plan-card-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--portal-primary, #0d6efd);
+  color: var(--portal-on-primary, #fff);
+  font-size: 0.65rem;
+  font-weight: 600;
+  margin-left: auto;
+}
+.plan-card-drop {
+  height: 4px;
+  background: var(--portal-primary, #0d6efd);
+  border-radius: 2px;
+  margin: 0 0 0.5rem;
+}
+.plan-card.is-done .plan-card-title {
+  text-decoration: line-through;
+  color: var(--portal-muted, #6c757d);
+}
+
+/* modal próprio (usa markup Bootstrap; funciona sem bootstrap.js) */
+.plan-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 1050;
+  display: none;
+}
+.plan-modal-backdrop.show {
+  display: block;
+}
+.plan-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1055;
+  display: none;
+  overflow-y: auto;
+  padding: 2rem 1rem;
+}
+.plan-modal.show {
+  display: block;
+}
+.plan-modal .modal-dialog {
+  margin: 0 auto;
+  max-width: 820px;
+}
+.plan-checklist .form-check {
+  margin-bottom: 0.2rem;
+}
+.plan-comments {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.plan-comment {
+  border-bottom: 1px solid var(--portal-border, #f1f3f5);
+  padding: 0.35rem 0;
+  font-size: 0.85rem;
+}
+.plan-comment .plan-comment-meta {
+  font-size: 0.72rem;
+  color: var(--portal-muted, #6c757d);
+}
+
+/* burndown */
+.plan-burndown svg {
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+}
+
+.pde {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 420px;
+  background: var(--portal-body-bg, #f4f6f9);
+  color: var(--portal-text, #212529);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pde *,
+.pde *::before,
+.pde *::after {
+  box-sizing: border-box;
+}
+
+/* ---- barra de ferramentas ---- */
+.pde-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 8px;
+  background: var(--portal-surface, #fff);
+  border-bottom: 1px solid var(--portal-border, #dee2e6);
+  flex: 0 0 auto;
+  min-height: 40px;
+}
+.pde-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--portal-text, #343a40);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pde-btn:hover {
+  background: var(--portal-surface-2, #e9ecef);
+}
+.pde-btn:active {
+  background: var(--portal-border, #dee2e6);
+}
+.pde-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+.pde-btn.active {
+  background: var(--portal-primary-soft, #e7f1ff);
+  border-color: var(--portal-primary-light, #b6d4fe);
+  color: var(--portal-primary-dark, #0a58ca);
+}
+.pde-btn-primary {
+  background: var(--portal-primary, #0d6efd);
+  color: var(--portal-on-primary, #fff);
+  font-size: 13px;
+  padding: 0 12px;
+}
+.pde-btn-primary:hover {
+  background: var(--portal-primary-dark, #0b5ed7);
+}
+/* "Há alterações por salvar": laranja fixo de propósito. O âmbar da
+   identidade (#ffc107 de fábrica) como texto do .pde-status.is-dirty, sobre
+   a barra clara, ficaria ilegível — e este aviso é o mais importante do
+   editor. Fundo e texto do botão continuam com contraste nos dois temas. */
+.pde-btn-primary.pde-dirty {
+  background: #fd7e14;
+}
+.pde-btn-primary.pde-dirty:hover {
+  background: #e8590c;
+}
+.pde-btn-label {
+  font-size: 13px;
+}
+.pde-zoom {
+  font-size: 12px;
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.pde-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--portal-border, #dee2e6);
+  margin: 0 4px;
+}
+.pde-spacer {
+  flex: 1 1 auto;
+}
+.pde-ico-fb {
+  display: none;
+  font-size: 12px;
+}
+.pde-no-icons .bi {
+  display: none;
+}
+.pde-no-icons .pde-ico-fb {
+  display: inline;
+}
+.pde-status {
+  font-size: 12px;
+  padding: 0 10px;
+  color: var(--portal-muted, #6c757d);
+  white-space: nowrap;
+}
+.pde-status.is-saved {
+  color: var(--portal-success, #198754);
+}
+.pde-status.is-dirty {
+  color: #fd7e14;
+  font-weight: 600;
+}
+.pde-status.is-saving {
+  color: var(--portal-primary, #0d6efd);
+}
+
+/* ---- corpo: paleta | canvas | propriedades ---- */
+.pde-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.pde-palette {
+  flex: 0 0 148px;
+  width: 148px;
+  overflow-y: auto;
+  background: var(--portal-surface, #fff);
+  border-right: 1px solid var(--portal-border, #dee2e6);
+  padding: 6px;
+}
+.pde-pal-title,
+.pde-sec-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--portal-muted, #6c757d);
+  padding: 4px 4px 6px;
+}
+.pde-pal-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 2px 5px;
+  margin-bottom: 4px;
+  border: 1px solid var(--portal-border, #e9ecef);
+  border-radius: 6px;
+  cursor: grab;
+  background: var(--portal-surface, #fff);
+}
+.pde-pal-item:hover {
+  border-color: var(--portal-primary, #0d6efd);
+  background: var(--portal-primary-soft, #f5f9ff);
+}
+.pde-pal-item:active {
+  cursor: grabbing;
+}
+.pde-pal-item svg {
+  display: block;
+  pointer-events: none;
+}
+.pde-pal-label {
+  font-size: 11px;
+  color: var(--portal-text, #495057);
+  margin-top: 2px;
+  text-align: center;
+  line-height: 1.1;
+}
+.pde-pal-hint {
+  font-size: 11px;
+  color: var(--portal-muted, #6c757d);
+  padding: 6px 4px;
+  line-height: 1.3;
+}
+
+.pde-canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--portal-body-bg, #e9ecef);
+  outline: none;
+  cursor: default;
+}
+.pde-canvas-wrap:focus {
+  box-shadow: inset 0 0 0 2px rgba(var(--portal-primary-rgb, 13, 110, 253), 0.35);
+}
+.pde-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.pde-page {
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.18));
+}
+.pde-canvas-wrap.pde-pan-mode,
+.pde-canvas-wrap.pde-pan-mode .pde-svg {
+  cursor: grab;
+}
+.pde-canvas-wrap.pde-panning,
+.pde-canvas-wrap.pde-panning .pde-svg {
+  cursor: grabbing;
+}
+.pde-node {
+  cursor: move;
+}
+.pde-node:hover > :first-child {
+  filter: brightness(0.97);
+}
+.pde-edge {
+  cursor: pointer;
+}
+.pde-edge:hover path:not(.pde-edge-hit) {
+  stroke-width: 3;
+}
+.pde-port {
+  cursor: crosshair;
+}
+.pde-port:hover {
+  r: 8;
+}
+.pde-edge-end {
+  cursor: crosshair;
+}
+.pde-handle {
+  cursor: nwse-resize;
+}
+.pde-handle-n,
+.pde-handle-s {
+  cursor: ns-resize;
+}
+.pde-handle-e,
+.pde-handle-w {
+  cursor: ew-resize;
+}
+.pde-handle-ne,
+.pde-handle-sw {
+  cursor: nesw-resize;
+}
+/* Edição de texto em cima da forma: a cor da letra vem dos dados do diagrama
+   (o editor a aplica inline), então o fundo continua claro como a página
+   desenhada — segui-lo o tema deixaria texto escuro sobre fundo escuro. */
+.pde-textedit {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--portal-primary, #0d6efd);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.25;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pde-ghost {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  padding: 4px 10px;
+  background: var(--portal-primary, #0d6efd);
+  color: var(--portal-on-primary, #fff);
+  border-radius: 4px;
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.pde-props {
+  flex: 0 0 250px;
+  width: 250px;
+  overflow-y: auto;
+  background: var(--portal-surface, #fff);
+  border-left: 1px solid var(--portal-border, #dee2e6);
+  padding: 6px 8px;
+}
+.pde-section {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--portal-border, #f1f3f5);
+}
+.pde-section:last-child {
+  border-bottom: 0;
+}
+.pde-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.pde-field > span {
+  font-size: 11px;
+  color: var(--portal-muted, #6c757d);
+}
+.pde-field input,
+.pde-field select,
+.pde-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  border: 1px solid var(--portal-border, #ced4da);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--portal-surface, #fff);
+  color: var(--portal-text, #212529);
+}
+.pde-field input:focus,
+.pde-field select:focus,
+.pde-field textarea:focus {
+  outline: none;
+  border-color: var(--portal-primary-light, #86b7fe);
+  box-shadow: 0 0 0 2px rgba(var(--portal-primary-rgb, 13, 110, 253), 0.2);
+}
+.pde-field input:disabled,
+.pde-field select:disabled,
+.pde-field textarea:disabled {
+  background: var(--portal-body-bg, #f1f3f5);
+  color: var(--portal-muted, #6c757d);
+}
+.pde-field input[type='color'] {
+  padding: 1px 2px;
+  height: 26px;
+  cursor: pointer;
+}
+.pde-field textarea {
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pde-field-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.pde-field-check input {
+  width: auto;
+}
+.pde-field-check > span {
+  order: 2;
+  color: var(--portal-text, #212529);
+  font-size: 12px;
+}
+.pde-row2,
+.pde-row3,
+.pde-row4 {
+  display: grid;
+  gap: 6px;
+}
+.pde-row2 {
+  grid-template-columns: 1fr 1fr;
+}
+.pde-row3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.pde-row4 {
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+}
+.pde-multi-info {
+  font-size: 12px;
+  color: var(--portal-primary-dark, #0a58ca);
+  background: var(--portal-primary-soft, #e7f1ff);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.pde-help {
+  font-size: 11px;
+  color: var(--portal-muted, #6c757d);
+  line-height: 1.35;
+  margin-top: 6px;
+}
+.pde-help b {
+  color: var(--portal-text, #495057);
+}
+
+/* ---- página do editor (cabeçalho acima da barra) ---- */
+.pdg-edit {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.pdg-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--portal-surface, #fff);
+  border-bottom: 1px solid var(--portal-border, #dee2e6);
+  flex: 0 0 auto;
+}
+.pdg-head .pdg-title {
+  flex: 1 1 240px;
+  min-width: 160px;
+  font-weight: 600;
+  font-size: 1rem;
+}
+.pdg-head .pdg-kind {
+  font-size: 0.75rem;
+}
+.pdg-edit .pde {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* modo foco: esconde a topbar e o menu lateral do portal */
+body.pde-focus {
+  padding-top: 0 !important;
+}
+body.pde-focus .portal-topbar,
+body.pde-focus .portal-sidebar,
+body.pde-focus .pdg-head,
+body.pde-focus .portal-main > .alert {
+  display: none !important;
+}
+body.pde-focus .portal-shell.has-sidebar .portal-main {
+  margin-left: 0 !important;
+}
+body.pde-focus .portal-content-fluid {
+  height: 100vh !important;
+}
+
+/* ---- lista / visualização ---- */
+.pdg-card .pdg-thumb {
+  height: 150px;
+  background: var(--portal-surface, #fff);
+  border-bottom: 1px solid var(--portal-border, #f1f3f5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 6px;
+}
+.pdg-card .pdg-thumb svg {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+}
+.pdg-card .pdg-thumb .pdg-empty {
+  color: var(--portal-muted, #adb5bd);
+  font-size: 2rem;
+}
+.pdg-card .card-title {
+  font-size: 0.95rem;
+}
+.pdg-view {
+  background: var(--portal-body-bg, #e9ecef);
+  border: 1px solid var(--portal-border, #dee2e6);
+  border-radius: 0.4rem;
+  overflow: auto;
+  padding: 12px;
+  min-height: 60vh;
+}
+.pdg-view svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  background: var(--portal-surface, #fff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+.pdg-tpl-pick {
+  cursor: pointer;
+}
+.pdg-tpl-pick.active {
+  border-color: var(--portal-primary, #0d6efd);
+  box-shadow: 0 0 0 2px rgba(var(--portal-primary-rgb, 13, 110, 253), 0.25);
+}
+.pdg-tpl-pick .pdg-thumb {
+  height: 110px;
+}
+
+@media (max-width: 992px) {
+  .pde-palette {
+    flex-basis: 96px;
+    width: 96px;
+  }
+  .pde-pal-item svg {
+    width: 56px;
+    height: 36px;
+  }
+  .pde-props {
+    flex-basis: 220px;
+    width: 220px;
+  }
+}
+@media print {
+  .pde-toolbar,
+  .pde-palette,
+  .pde-props,
+  .pdg-head {
+    display: none !important;
+  }
+}
+
+/* ---- diálogos nativos e toast (sem dependências) ---- */
+/* <dialog> nasce branco por padrão do navegador: sem isto ele seria uma
+   janela clara com texto escuro no meio do tema escuro. */
+.pdg-dialog {
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 1rem 1.1rem;
+  width: min(480px, 94vw);
+  background: var(--portal-surface, #fff);
+  color: var(--portal-text, #212529);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+.pdg-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.pdg-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2000;
+  background: var(--portal-success, #198754);
+  color: var(--portal-on-success, #fff);
+  padding: 10px 16px;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  transform: translateY(12px);
+  transition: all 0.25s;
+  pointer-events: none;
+  font-size: 0.9rem;
+  max-width: 360px;
+}
+.pdg-toast.show {
+  opacity: 1;
+  transform: none;
+}
+.pdg-toast.error {
+  background: var(--portal-danger, #dc3545);
+  color: var(--portal-on-danger, #fff);
+}
+
+/* ---- acréscimos do app ---- */
+.plan-card:focus-visible {
+  outline: 3px solid var(--portal-primary, #0d6efd);
+  outline-offset: 1px;
+}
+.plan-card.movendo {
+  box-shadow: 0 0 0 3px var(--portal-primary, #0d6efd);
+}
+.plan-tpl-thumb img,
+.pdg-card .pdg-thumb img,
+.pdg-tpl-pick .pdg-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  display: block;
+}
+.pdg-tpl-pick:focus-within {
+  border-color: var(--portal-primary, #0d6efd);
+}
+.pdg-view svg {
+  width: 100%;
+}
+.pde-svg text {
+  pointer-events: none;
+}
+.pde-a11y {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: end;
+}
+.pdg-dialog-app {
+  max-width: 480px;
+}
+.plan-gantt-head .plan-gantt-month {
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* web1-02: os botões da gaveta só aparecem no celular. */
+.pde-btn.pde-so-celular {
+  display: none;
+}
+@media (max-width: 575.98px) {
+  .plan-col {
+    flex-basis: 260px;
+    width: 260px;
+  }
+  .plan-gantt {
+    --plan-gantt-label: 140px;
+  }
+  .pde-palette,
+  .pde-props {
+    display: none;
+  }
+  /* web1-02: no celular, paleta e propriedades abrem como gaveta sobre a
+     parte de baixo do desenho, pelos botões "Formas" e "Propriedades". */
+  .pde-body {
+    position: relative;
+  }
+  .pde-palette.pde-gaveta-aberta,
+  .pde-props.pde-gaveta-aberta {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 60%;
+    z-index: 5;
+    border: 0;
+    border-top: 1px solid var(--portal-border, #dee2e6);
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.15);
+  }
+  .pde-palette.pde-gaveta-aberta {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 4px;
+    align-content: start;
+  }
+  .pde-palette.pde-gaveta-aberta .pde-pal-title,
+  .pde-palette.pde-gaveta-aberta .pde-pal-hint {
+    grid-column: 1 / -1;
+  }
+  .pde-palette.pde-gaveta-aberta .pde-pal-item {
+    margin-bottom: 0;
+  }
+  .pde-btn.pde-so-celular {
+    display: inline-flex;
+  }
+}
+
+/* Impressão do diagrama (rota /planejamento/diagramas/:id/imprimir e o botão
+   Imprimir do editor): páginas nomeadas em vez de um @page dinâmico. */
+@page pdg-a4 {
+  size: A4 landscape;
+  margin: 10mm;
+}
+@page pdg-a3 {
+  size: A3 landscape;
+  margin: 10mm;
+}
+.pdg-print-corpo {
+  margin: 0;
+  background: #fff;
+  font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+.pdg-print-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: #212529;
+  color: #fff;
+  padding: 6px 12px;
+  font-size: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  z-index: 2;
+}
+.pdg-print-bar a,
+.pdg-print-bar button {
+  font: inherit;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid #6c757d;
+  background: #343a40;
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pdg-print-bar a.active {
+  background: #0d6efd;
+  border-color: #0d6efd;
+}
+.pdg-print-pg {
+  padding: 48px 12px 12px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: #212529;
+}
+.pdg-print-pg.pdg-a4 {
+  page: pdg-a4;
+}
+.pdg-print-pg.pdg-a3 {
+  page: pdg-a3;
+}
+.pdg-print-pg h1 {
+  font-size: 15px;
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.pdg-print-pg .meta {
+  font-size: 11px;
+  color: #6c757d;
+  margin-bottom: 8px;
+}
+.pdg-print-pg .fig {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pdg-print-pg svg {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+}
+.pdg-camada-impressao {
+  display: none;
+}
+@media print {
+  .pdg-print-bar {
+    display: none;
+  }
+  /* web1-06: a página impressa é uma coluna da altura da folha; o desenho
+     ocupa o que sobra depois do título e da linha de dados. O PHP usa
+     height: calc(100vh - 40px) na figura, e o título com os dados passa de
+     40 px: o SVG ia inteiro para uma 2ª folha (defeito do PHP, §7). */
+  .pdg-print-pg {
+    padding: 0;
+    height: calc(100vh - 1px);
+    overflow: hidden;
+    break-inside: avoid;
+  }
+  .pdg-print-pg .fig {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body.pdg-imprimindo {
+    padding-top: 0 !important;
+    background: #fff !important;
+  }
+  body.pdg-imprimindo > #raiz {
+    display: none !important;
+  }
+  body.pdg-imprimindo > .pdg-camada-impressao {
+    display: block !important;
+  }
+}
+
+/* Editor de diagramas em tela cheia: o equivalente do portal-content-fluid
+   do PHP (sem margem, altura da janela, sem rolagem da página). A página do
+   editor liga a classe no body enquanto está aberta. */
+body.plan-tela-cheia #portal-conteudo {
+  padding: 0;
+  max-width: none;
+  height: calc(100vh - var(--portal-topbar-h));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+body.plan-tela-cheia #portal-conteudo > .alert {
+  margin: 0.5rem 0.75rem;
+}
+body.plan-tela-cheia .plan-modulo {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+body.plan-tela-cheia .pdg-edit {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+body.pde-focus.plan-tela-cheia #portal-conteudo {
+  height: 100vh;
+}
+.plan-tpl-node summary {
+  cursor: pointer;
+}
+.plan-tpl-coluna {
+  border-left: 4px solid var(--plan-cor, #adb5bd) !important;
+}
+/* O "Operações" escondido (visually-hidden, absoluto) do cabeçalho das listas
+   fica preso à caixa que rola, sem empurrar a página de lado no celular. */
+.plan-modulo .table-responsive {
+  position: relative;
+}

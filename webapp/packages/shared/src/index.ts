@@ -9,3 +9,5 @@ export * as Documentos from './documentos';
 export * as Nucleo from './nucleo';
 // Manutenção (parte a) como namespace: vários nomes coincidem com os de Documentos e da Intranet.
 export * as Manutencao from './manutencao';
+// Planejamento (etapa 9) como namespace: StatusPlano, DataBanco e outros coincidem com os de Documentos.
+export * as Planejamento from './planejamento';

@@ -14,7 +14,10 @@
  * - apaga as notificações e as linhas de auditoria que os e2e do sino e da
  *   auditoria deixaram (apoio/nucleo.ts);
  * - recria os setores, as categorias, os equipamentos, as peças, as OS, os
- *   locais com QR e a notificação do módulo Manutenção (apoio/manutencao.ts).
+ *   locais com QR e a notificação do módulo Manutenção (apoio/manutencao.ts);
+ * - apaga os planos, quadros, diagramas e modelos que um e2e anterior do
+ *   Planejamento deixou (prefixo "E2E ") e garante o módulo ativo
+ *   (apoio/planejamento.ts).
  *
  * Antes de tudo, confere que o config do PHP do e2e lê esse banco
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
@@ -25,6 +28,7 @@ import { prepararDocumentos } from './apoio/documentos';
 import { EXTERNO } from './apoio/externo';
 import { prepararManutencao } from './apoio/manutencao';
 import { limparNucleo } from './apoio/nucleo';
+import { prepararPlanejamento } from './apoio/planejamento';
 import { conferirConfigPhp } from './apoio/uploads';
 
 export default async function preparar(): Promise<void> {
@@ -98,6 +102,7 @@ export default async function preparar(): Promise<void> {
     // Restos dos e2e do sino e da auditoria (apoio/nucleo.ts) de uma execução cortada.
     await limparNucleo(pool);
     await prepararManutencao(pool);
+    await prepararPlanejamento(pool);
   } finally {
     await banco.encerrar();
   }

@@ -46,6 +46,16 @@ if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 
+/**
+ * Testes que desligam um módulo inteiro no banco (Administração > Módulos,
+ * `modules.active`): enquanto rodam, qualquer outro teste do mesmo módulo no
+ * outro worker cai no 404 "Módulo não encontrado ou desativado." (achado da
+ * etapa Integrar da Enfermagem, docs/porte-enfermagem.md §15.7: o "colar" da
+ * interoperação com o PHP falhava assim com `--workers=2`). Ficam num projeto
+ * à parte, que só começa depois que todos os outros terminam.
+ */
+const MODULO_DESLIGADO = /@modulo-desligado/;
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/preparar.ts',
@@ -60,24 +70,34 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  // Duas faixas, cada uma com um worker. As specs de antes da Manutenção
-  // dividem contas e estado global (módulo desligado e religado, nenhum layout
-  // ativo, a contagem do sino e a auditoria de quem acabou de agir) e foram
-  // escritas para rodar uma de cada vez: continuam assim na faixa "chromium".
-  // As da Manutenção (contas, dados e notificações só do módulo) andam ao
-  // lado, na faixa "manutencao". Com `--workers=2` as duas correm juntas; com
-  // o padrão (1 worker), tudo em fila, como antes.
+  // Três faixas, cada uma com um worker. As specs de antes da Manutenção
+  // dividem contas e estado global (nenhum layout ativo, a contagem do sino e
+  // a auditoria de quem acabou de agir) e foram escritas para rodar uma de
+  // cada vez: continuam assim na faixa "chromium". As da Manutenção (contas,
+  // dados e notificações só do módulo) andam ao lado, na faixa "manutencao".
+  // As que desligam um módulo inteiro (MODULO_DESLIGADO) só começam quando as
+  // duas acabam. Com `--workers=2` as duas primeiras correm juntas; com o
+  // padrão (1 worker), tudo em fila.
   projects: [
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
       testIgnore: /manutencao-[^/]*\.spec\.ts$/,
+      grepInvert: MODULO_DESLIGADO,
       workers: 1,
     },
     {
       name: 'manutencao',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /manutencao-[^/]*\.spec\.ts$/,
+      grepInvert: MODULO_DESLIGADO,
+      workers: 1,
+    },
+    {
+      name: 'modulo-desligado',
+      use: { ...devices['Desktop Chrome'] },
+      grep: MODULO_DESLIGADO,
+      dependencies: ['chromium', 'manutencao'],
       workers: 1,
     },
   ],

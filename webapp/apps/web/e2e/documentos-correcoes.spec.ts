@@ -121,9 +121,16 @@ test('seg-01: abrir e editar o documento-isca não pede as rotas que auditam nem
   expect(recusasDeImagem.some((r) => r.startsWith('img-src') && r.includes('/app/api/documentos/'))).toBe(
     true,
   );
+  // Só as ações das rotas que a isca chama (baixar, imprimir/PDF do alvo e o
+  // CSV): os outros arquivos do e2e rodam ao mesmo tempo com a mesma conta
+  // (--workers=2) e auditam o que fazem (ex.: "category_created" do DOC-28).
   const auditadas = await consultar<{ action: string }>(
-    "SELECT action FROM audit_log WHERE id > ? AND user_id = ? AND module = 'documentos'",
-    [marco, quem],
+    `SELECT action FROM audit_log
+      WHERE id > ? AND user_id = ? AND module = 'documentos'
+        AND (action = 'documents_exported'
+             OR (action IN ('document_downloaded', 'document_printed')
+                 AND (details = ? OR details LIKE ?)))`,
+    [marco, quem, `id=${alvo}`, `id=${alvo},%`],
   );
   expect(auditadas.map((a) => a.action)).toEqual([]);
 });
@@ -231,7 +238,7 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   const pasta = EXTERNO ? null : join(UPLOADS_E2E, 'documentos', 'hospital_1');
   const arquivos = async () => (pasta ? readdir(pasta).catch(() => [] as string[]) : []);
   const temporarios = async () => (await arquivos()).filter((n) => n.startsWith('.envio-')).length;
-  const antes = (await arquivos()).filter((n) => !n.startsWith('.')).length;
+  const antes = new Set((await arquivos()).filter((n) => !n.startsWith('.')));
   await page.goto('/app/documentos/novo?tipo=nao-controlado');
   await page.getByLabel('Título').fill(titulo);
   await page.getByLabel('Categoria').selectOption({ index: 1 });
@@ -264,7 +271,27 @@ test('web-01: Cancelar durante o envio cancela — nada é gravado e a tela não
   await expect(page).toHaveURL(/\/app\/documentos\/nao-controlados$/);
   await expect(aviso(page, 'Documento cadastrado com sucesso!')).toHaveCount(0);
   expect(await consultar('SELECT id FROM doc_documents WHERE title = ?', [titulo])).toEqual([]);
-  expect((await arquivos()).filter((n) => !n.startsWith('.')).length).toBe(antes);
+  // Nenhum arquivo órfão: a pasta é a de todo o e2e, e os outros arquivos de
+  // teste enviam documentos ao mesmo tempo (--workers=2); todo arquivo novo
+  // tem de ser de um documento gravado (o envio cancelado não grava nenhum).
+  await expect
+    .poll(
+      async () => {
+        const novos = (await arquivos()).filter((n) => !n.startsWith('.') && !antes.has(n));
+        const orfaos: string[] = [];
+        for (const nome of novos) {
+          const [l] = await consultar<{ n: number }>(
+            `SELECT (SELECT COUNT(*) FROM doc_documents WHERE file_path = ?)
+                  + (SELECT COUNT(*) FROM doc_document_versions WHERE file_path = ?) AS n`,
+            [nome, nome],
+          );
+          if (Number(l?.n ?? 0) === 0) orfaos.push(nome);
+        }
+        return orfaos;
+      },
+      { timeout: 15_000 },
+    )
+    .toEqual([]);
   vigia.conferir();
 });
 

@@ -13,7 +13,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './estilos/portal.css';
 import './estilos/telas.css';
-import { lazy, StrictMode, Suspense, type ReactElement } from 'react';
+import { lazy, StrictMode, Suspense, type ReactElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, useParams, useSearchParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -80,9 +80,47 @@ import { NotificacoesManutencao } from './paginas/manutencao/Notificacoes';
 import { PaginaDoServidor } from './paginas/manutencao/PaginaDoServidor';
 import { TelaOs } from './paginas/manutencao/TelaOs';
 import { LocalPublico, OsAnonimaPublica, RastreamentoPublico } from './paginas/publico/Manutencao';
+import { AreaDoPlanejamento, PaginaDesconhecidaDoPlanejamento } from './paginas/planejamento/comum';
+import { FormularioPlano } from './paginas/planejamento/FormularioPlano';
+import { FormularioQuadro } from './paginas/planejamento/FormularioQuadro';
+import { ListaPlanos } from './paginas/planejamento/ListaPlanos';
+import { ListaQuadros } from './paginas/planejamento/ListaQuadros';
+import { PaginaPlano } from './paginas/planejamento/PaginaPlano';
+import { Painel as PainelPlanejamento } from './paginas/planejamento/Painel';
+import { PapelPlano } from './paginas/planejamento/PapelPlano';
+import { TelaQuadro } from './paginas/planejamento/TelaQuadro';
+import { ListaDiagramas } from './paginas/planejamento/ListaDiagramas';
+import { NovoDiagrama } from './paginas/planejamento/NovoDiagrama';
+import { VerDiagrama } from './paginas/planejamento/VerDiagrama';
+import { VersoesDiagrama } from './paginas/planejamento/VersoesDiagrama';
+import { ImprimirDiagrama } from './paginas/planejamento/ImprimirDiagrama';
+import { ListaModelos } from './paginas/planejamento/ListaModelos';
+import { FormularioModelo } from './paginas/planejamento/FormularioModelo';
 
 // O editor (com o Quill) só carrega quando alguém abre um documento para editar.
 const Editor = lazy(() => import('./paginas/intranet/Editor').then((m) => ({ default: m.Editor })));
+
+// O editor de diagramas do Planejamento só carrega quando alguém abre um diagrama para editar.
+const EditorDiagrama = lazy(() =>
+  import('./paginas/planejamento/EditorDiagrama').then((m) => ({ default: m.EditorDiagrama })),
+);
+
+function EditorDiagramaComChave() {
+  // Outro diagrama = outro editor (o desenho e o desfazer recomeçam do zero).
+  const { id } = useParams();
+  return (
+    <Suspense fallback={<Carregando />}>
+      <EditorDiagrama key={id} />
+    </Suspense>
+  );
+}
+
+/** Outro plano/quadro/modelo (ou novo) = outro formulário, sem o estado do anterior. */
+function ComChave({ children }: { children: (chave: string) => ReactNode }) {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  return <>{children(`${id ?? 'novo'}:${params.get('modelo') ?? ''}:${params.get('plano') ?? ''}`)}</>;
+}
 
 // O formulário de Documentos (com o Quill) também só carrega quando é aberto.
 const FormularioDocumento = lazy(() =>
@@ -144,6 +182,9 @@ const roteador = createBrowserRouter(
         { path: '/intranet/layouts/:id/previa', element: <PreviaLayout origem="intranet" /> },
         { path: '/admin/layouts/:id/previa', element: <PreviaLayout origem="admin" /> },
         { path: '/documentos/:id/papel', element: <PapelDocumento /> },
+        // Planejamento: o papel do plano e a impressão do diagrama, em tela cheia.
+        { path: '/planejamento/planos/:id/papel', element: <PapelPlano /> },
+        { path: '/planejamento/diagramas/:id/imprimir', element: <ImprimirDiagrama /> },
         {
           path: '/',
           element: <Shell />,
@@ -185,6 +226,52 @@ const roteador = createBrowserRouter(
                     { path: ':id', element: <Visualizacao /> },
                     { path: ':id/editar', element: <FormularioComChave /> },
                     { path: '*', element: <PaginaDesconhecidaDoModulo /> },
+                  ],
+                },
+                {
+                  // Planejamento (docs/porte-planejamento.md, §3.3).
+                  path: 'planejamento',
+                  element: <AreaDoPlanejamento />,
+                  children: [
+                    { index: true, element: <PainelPlanejamento /> },
+                    { path: 'planos', element: <ListaPlanos /> },
+                    {
+                      path: 'planos/novo',
+                      element: <ComChave>{(k) => <FormularioPlano key={k} />}</ComChave>,
+                    },
+                    { path: 'planos/:id', element: <ComChave>{(k) => <PaginaPlano key={k} />}</ComChave> },
+                    {
+                      path: 'planos/:id/editar',
+                      element: <ComChave>{(k) => <FormularioPlano key={k} />}</ComChave>,
+                    },
+                    { path: 'quadros', element: <ListaQuadros /> },
+                    {
+                      path: 'quadros/novo',
+                      element: <ComChave>{(k) => <FormularioQuadro key={k} />}</ComChave>,
+                    },
+                    { path: 'quadros/:id', element: <ComChave>{(k) => <TelaQuadro key={k} />}</ComChave> },
+                    {
+                      path: 'quadros/:id/configurar',
+                      element: <ComChave>{(k) => <FormularioQuadro key={k} />}</ComChave>,
+                    },
+                    { path: 'diagramas', element: <ListaDiagramas /> },
+                    {
+                      path: 'diagramas/novo',
+                      element: <ComChave>{(k) => <NovoDiagrama key={k} />}</ComChave>,
+                    },
+                    { path: 'diagramas/:id', element: <ComChave>{(k) => <VerDiagrama key={k} />}</ComChave> },
+                    { path: 'diagramas/:id/editar', element: <EditorDiagramaComChave /> },
+                    { path: 'diagramas/:id/versoes', element: <VersoesDiagrama /> },
+                    { path: 'modelos', element: <ListaModelos /> },
+                    {
+                      path: 'modelos/novo',
+                      element: <ComChave>{(k) => <FormularioModelo key={k} />}</ComChave>,
+                    },
+                    {
+                      path: 'modelos/:id/editar',
+                      element: <ComChave>{(k) => <FormularioModelo key={k} />}</ComChave>,
+                    },
+                    { path: '*', element: <PaginaDesconhecidaDoPlanejamento /> },
                   ],
                 },
                 {

@@ -259,6 +259,26 @@ describe('a lista de privilégios do Node', () => {
     });
     expect(daLista.get('doc_indicators')).toEqual({ SELECT: ['sector_id', 'deleted_at'] });
   });
+
+  it('carga1-04: Planejamento por coluna, sem DELETE onde a exclusão é lógica, sem regravar quem criou', () => {
+    const daLista = new Map(lista.map((l) => [l.tabela, porOperacao(l.privilegios)]));
+    const tabelas = ['plan_templates', 'plan_plans', 'plan_plan_items', 'plan_boards', 'plan_board_members',
+      'plan_board_columns', 'plan_board_cards', 'plan_card_comments', 'plan_diagrams', 'plan_diagram_versions']; // prettier-ignore
+    for (const t of tabelas) {
+      const ops = daLista.get(t) ?? {};
+      expect(Object.keys(ops).length, `${t} com privilégios (não "-")`).toBeGreaterThan(0);
+      for (const [op, cols] of Object.entries(ops))
+        if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
+      const upd = ops.UPDATE;
+      if (Array.isArray(upd))
+        for (const c of ['id', 'created_by', 'created_at', 'template_id'])
+          expect(upd, `${t} UPDATE ${c}`).not.toContain(c);
+    }
+    for (const t of ['plan_plans', 'plan_diagrams', 'plan_diagram_versions', 'plan_card_comments'])
+      expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined();
+    for (const t of ['plan_diagram_versions', 'plan_card_comments', 'plan_board_members'])
+      expect(daLista.get(t)?.UPDATE, `${t} sem UPDATE`).toBeUndefined();
+  });
 });
 
 describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da lista', () => {
@@ -1465,6 +1485,156 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         sql`DELETE FROM audit_log WHERE module = 'manutencao' AND user_id IN (SELECT id FROM users WHERE username = ${`${P}manadm`})`,
       );
       if (estavaAtivo === false) await definirModuloAtivo(db, 'manutencao', false);
+    }
+  });
+
+  it('carga1-04: Planejamento com esse usuário — planos, itens, quadros, cartões, colunas, diagramas, versões e modelos', async () => {
+    const db = raiz.deps.banco.db;
+    const PLA = `${API}/planejamento`;
+    const [ativo] = (await db.execute(
+      sql`SELECT active FROM modules WHERE slug = 'planejamento'`,
+    )) as unknown as [{ active: number }[]];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'planejamento', true);
+    const hash = await gerarHashSenha('Senha@Forte1');
+    const admId = await criarUsuario(db, { username: `${P}plaadm`, hash, admin: true });
+    const outroId = await criarUsuario(db, { username: `${P}plaoutro`, hash });
+    const criados = { planos: [] as number[], quadros: [] as number[], diagramas: [] as number[], modelos: [] as number[] }; // prettier-ignore
+    try {
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}plaadm`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, corpo?: unknown) => {
+        const r = await restrito.app.inject({
+          method,
+          url,
+          ...comSessao(sessao, corpo === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(corpo === undefined ? {} : { payload: JSON.stringify(corpo) }),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(200);
+        return r;
+      };
+      // listas e painel
+      for (const u of ['/painel', '/planos', '/quadros', '/diagramas', '/modelos'])
+        await pedir('GET', `${PLA}${u}`);
+
+      // plano, itens (adicionar, editar, mover, concluir, reordenar, excluir), status, arquivar e excluir
+      const plano = (await pedir('POST', `${PLA}/planos`, { titulo: `${P}Plano`, descricao: 'Fictício' })).json<{ id: number }>().id; // prettier-ignore
+      criados.planos.push(plano);
+      const add = async (titulo: string, paiId: number | null, tipo: string) =>
+        (await pedir('POST', `${PLA}/planos/${plano}/itens`, { titulo, paiId, tipo }))
+          .json<{ itens: { id: number; titulo: string }[] }>()
+          .itens.find((i) => i.titulo === titulo)!.id;
+      const obj1 = await add(`${P}Objetivo 1`, null, 'objective');
+      const obj2 = await add(`${P}Objetivo 2`, null, 'objective');
+      const meta = await add(`${P}Meta`, obj1, 'goal');
+      await pedir('PUT', `${PLA}/itens/${meta}`, { titulo: `${P}Meta editada`, descricao: 'x', como: 'y', onde: 'z', responsavelId: outroId, responsavelNome: '', inicio: '2026-01-05', prazo: '2026-02-05', custo: '10,50', status: 'in_progress', prioridade: 'high', progresso: 40, indicador: 'i' }); // prettier-ignore
+      await pedir('POST', `${PLA}/itens/${meta}/concluir`, { concluido: true });
+      await pedir('POST', `${PLA}/itens/${meta}/concluir`, { concluido: false });
+      await pedir('POST', `${PLA}/itens/${obj1}/mover`, { direcao: 'down' });
+      await pedir('POST', `${PLA}/planos/${plano}/itens/reordenar`, { paiId: null, ids: [obj1, obj2] });
+      await pedir('DELETE', `${PLA}/itens/${obj2}`);
+      await pedir('GET', `${PLA}/planos/${plano}`);
+      await pedir('GET', `${PLA}/planos/${plano}/edicao`);
+      await pedir('PUT', `${PLA}/planos/${plano}`, { titulo: `${P}Plano editado`, descricao: 'd', tipo: 'work_plan', status: 'active', setor: 'S', responsavelId: outroId, inicio: '2026-01-01', fim: '2026-12-31' }); // prettier-ignore
+      await pedir('POST', `${PLA}/planos/${plano}/status`, { status: 'completed' });
+
+      // quadro com membros, colunas, cartões (mover, checklist, comentário) e exclusão física
+      const quadro = (await pedir('POST', `${PLA}/quadros`, { nome: `${P}Quadro`, privado: true, usaPontos: true, membros: [admId, outroId], planoId: plano, etiquetas: 'a, b' })).json<{ id: number }>().id; // prettier-ignore
+      criados.quadros.push(quadro);
+      await pedir('GET', `${PLA}/quadros/${quadro}/configuracao`);
+      await pedir('PUT', `${PLA}/quadros/${quadro}`, { nome: `${P}Quadro editado`, descricao: 'd', tipo: 'scrum', privado: true, usaPontos: true, sprintDias: '14', sprintInicio: '2026-01-05', etiquetas: 'a', planoId: plano, membros: [admId] }); // prettier-ignore
+      const estado = (await pedir('GET', `${PLA}/quadros/${quadro}`)).json<{ colunas: { id: number }[] }>();
+      const [c1, c2] = estado.colunas;
+      const nova = (await pedir('POST', `${PLA}/quadros/${quadro}/colunas`, { nome: `${P}Coluna`, cor: '#123456', wip: 2 }))
+        .json<{ colunas: { id: number; nome: string }[] }>().colunas.find((c) => c.nome === `${P}Coluna`)!.id; // prettier-ignore
+      await pedir('PUT', `${PLA}/colunas/${nova}`, {
+        nome: `${P}Coluna feita`,
+        cor: '#654321',
+        wip: 0,
+        concluida: true,
+      });
+      await pedir('POST', `${PLA}/quadros/${quadro}/colunas/reordenar`, { ids: [nova, c1!.id, c2!.id] });
+      const cartao = (await pedir('POST', `${PLA}/quadros/${quadro}/cartoes`, { titulo: `${P}Cartão`, colunaId: c1!.id, pontos: 3, itemPlanoId: meta, checklist: [{ texto: 'passo', feito: false }] }))
+        .json<{ cartoes: { id: number; titulo: string }[] }>().cartoes.find((c) => c.titulo === `${P}Cartão`)!.id; // prettier-ignore
+      await pedir('PUT', `${PLA}/cartoes/${cartao}`, { titulo: `${P}Cartão editado`, colunaId: c1!.id, descricao: 'd', responsavelId: outroId, prioridade: 'high', prazo: '2026-03-01', cor: '#ff0000', etiquetas: 'a', checklist: [{ texto: 'passo', feito: false }] }); // prettier-ignore
+      await pedir('POST', `${PLA}/cartoes/${cartao}/checklist/0`, { feito: true });
+      await pedir('POST', `${PLA}/cartoes/${cartao}/comentarios`, { texto: 'Comentário fictício' });
+      await pedir('GET', `${PLA}/cartoes/${cartao}`);
+      await pedir('POST', `${PLA}/cartoes/${cartao}/mover`, { colunaId: nova, ids: [cartao] });
+      await pedir('DELETE', `${PLA}/colunas/${nova}?moverPara=${c2!.id}`);
+      const segundo = (await pedir('POST', `${PLA}/quadros/${quadro}/cartoes`, { titulo: `${P}Cartão 2`, colunaId: c1!.id }))
+        .json<{ cartoes: { id: number; titulo: string }[] }>().cartoes.find((c) => c.titulo === `${P}Cartão 2`)!.id; // prettier-ignore
+      await pedir('DELETE', `${PLA}/cartoes/${segundo}`);
+      await pedir('POST', `${PLA}/quadros/${quadro}/arquivar`);
+      await pedir('POST', `${PLA}/quadros/${quadro}/desarquivar`);
+      await pedir('GET', `${PLA}/quadros/${quadro}/exclusao`);
+      await pedir('DELETE', `${PLA}/quadros/${quadro}`, { confirmar: true });
+
+      // diagrama: criar, salvar, propriedades, versões, restaurar, exportar, modelo e excluir (lógica)
+      const diag = (await pedir('POST', `${PLA}/diagramas`, { titulo: `${P}Diagrama`, planoId: plano })).json<{ id: number }>().id; // prettier-ignore
+      criados.diagramas.push(diag);
+      await pedir('PUT', `${PLA}/diagramas/${diag}/desenho`, { versaoBase: 1, nota: 'n', dados: { nodes: [{ id: 'a', type: 'process', text: 'Etapa' }] } }); // prettier-ignore
+      await pedir('PUT', `${PLA}/diagramas/${diag}/propriedades`, { titulo: `${P}Diagrama editado`, tipo: 'process', descricao: 'd', planoId: plano, publico: false }); // prettier-ignore
+      await pedir('GET', `${PLA}/diagramas/${diag}/versoes`);
+      await pedir('GET', `${PLA}/diagramas/${diag}/versoes/1`);
+      await pedir('POST', `${PLA}/diagramas/${diag}/restaurar`, { versao: 1 });
+      await pedir('GET', `${PLA}/diagramas/${diag}/exportar?formato=svg`);
+      await pedir('GET', `${PLA}/diagramas`);
+      const doDiagrama = (await pedir('POST', `${PLA}/diagramas/${diag}/modelo`, { nome: `${P}Modelo do diagrama`, descricao: 'm' })).json<{ id?: number }>(); // prettier-ignore
+      if (doDiagrama.id) criados.modelos.push(doDiagrama.id);
+      await pedir('DELETE', `${PLA}/diagramas/${diag}`);
+
+      // modelos: criar, editar, duplicar, alternar e excluir
+      const conteudo = JSON.stringify({
+        kind: 'work_plan',
+        items: [{ kind: 'objective', title: 'Objetivo do modelo' }],
+      });
+      const modelo = (await pedir('POST', `${PLA}/modelos`, { tipo: 'plan', nome: `${P}Modelo`, conteudo })).json<{ id: number }>().id; // prettier-ignore
+      criados.modelos.push(modelo);
+      await pedir('PUT', `${PLA}/modelos/${modelo}`, { tipo: 'plan', nome: `${P}Modelo editado`, descricao: 'd', icone: 'bi-star', ordem: 3, conteudo }); // prettier-ignore
+      const copia = (await pedir('POST', `${PLA}/modelos/${modelo}/duplicar`)).json<{ id: number }>().id;
+      criados.modelos.push(copia);
+      await pedir('POST', `${PLA}/modelos/${modelo}/alternar`);
+      await pedir('DELETE', `${PLA}/modelos/${copia}`);
+      // plano a partir do modelo (itens copiados com esse usuário), arquivar e excluir (lógica)
+      const doModelo = (await pedir('POST', `${PLA}/planos`, { titulo: `${P}Plano do modelo`, modeloId: modelo, modeloAplicado: modelo })).json<{ id: number }>().id; // prettier-ignore
+      criados.planos.push(doModelo);
+      await pedir('POST', `${PLA}/planos/${plano}/arquivar`);
+      await pedir('POST', `${PLA}/planos/${plano}/desarquivar`);
+      await pedir('DELETE', `${PLA}/planos/${plano}`);
+
+      // o que ficou de fora: apagar plano ou diagrama de verdade, regravar quem criou, apagar versão ou comentário
+      for (const [consulta, codigo] of [
+        [`DELETE FROM plan_plans WHERE id = ${plano}`, 'ER_TABLEACCESS_DENIED_ERROR'],
+        [`DELETE FROM plan_diagrams WHERE id = ${diag}`, 'ER_TABLEACCESS_DENIED_ERROR'],
+        [`DELETE FROM plan_diagram_versions WHERE diagram_id = ${diag}`, 'ER_TABLEACCESS_DENIED_ERROR'],
+        [`DELETE FROM plan_card_comments WHERE id = 0`, 'ER_TABLEACCESS_DENIED_ERROR'],
+        [`UPDATE plan_plans SET created_by = ${outroId} WHERE id = ${plano}`, 'ER_COLUMNACCESS_DENIED_ERROR'],
+        [
+          `UPDATE plan_diagrams SET created_by = ${outroId} WHERE id = ${diag}`,
+          'ER_COLUMNACCESS_DENIED_ERROR',
+        ],
+        [`UPDATE plan_boards SET template_id = NULL WHERE id = 0`, 'ER_COLUMNACCESS_DENIED_ERROR'],
+        [
+          `UPDATE plan_diagram_versions SET data = '{}' WHERE diagram_id = ${diag}`,
+          'ER_TABLEACCESS_DENIED_ERROR',
+        ],
+      ] as const)
+        await expect(conexao.query(consulta), consulta).rejects.toMatchObject({ code: codigo });
+      const [linha] = (await db.execute(
+        sql`SELECT deleted_at FROM plan_plans WHERE id = ${plano}`,
+      )) as unknown as [{ deleted_at: string | null }[]];
+      expect(linha[0]?.deleted_at).not.toBeNull();
+    } finally {
+      for (const id of criados.quadros) await db.execute(sql`DELETE FROM plan_boards WHERE id = ${id}`);
+      for (const id of criados.diagramas) await db.execute(sql`DELETE FROM plan_diagrams WHERE id = ${id}`);
+      await db.execute(sql`DELETE FROM plan_boards WHERE created_by = ${admId}`);
+      await db.execute(sql`DELETE FROM plan_diagrams WHERE created_by = ${admId}`);
+      await db.execute(sql`DELETE FROM plan_plans WHERE created_by = ${admId}`);
+      await db.execute(sql`DELETE FROM plan_templates WHERE created_by = ${admId}`);
+      await db.execute(sql`DELETE FROM notifications WHERE user_id IN (${admId}, ${outroId})`);
+      await db.execute(sql`DELETE FROM audit_log WHERE user_id = ${admId}`);
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'planejamento', false);
     }
   });
 });

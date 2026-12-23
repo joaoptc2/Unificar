@@ -162,6 +162,12 @@ export function chaveAtiva(caminho: string): string | null {
   // controlados e a dos não controlados; nas telas de um documento, o tipo
   // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.
   if (/^\/documentos\/nao-controlados\/?$/.test(caminho)) return 'documents-uncontrolled';
+  // Planejamento (o 'active' de cada página do PHP: dashboard, plans, boards, diagrams, templates).
+  if (/^\/planejamento\/?$/.test(caminho)) return 'dashboard';
+  if (/^\/planejamento\/planos(\/|$)/.test(caminho)) return 'plans';
+  if (/^\/planejamento\/quadros(\/|$)/.test(caminho)) return 'boards';
+  if (/^\/planejamento\/diagramas(\/|$)/.test(caminho)) return 'diagrams';
+  if (/^\/planejamento\/modelos(\/|$)/.test(caminho)) return 'templates';
   if (/^\/documentos(\/|$)/.test(caminho)) {
     return /^\/documentos\/notificacoes\/?$/.test(caminho) ? '' : 'documents';
   }

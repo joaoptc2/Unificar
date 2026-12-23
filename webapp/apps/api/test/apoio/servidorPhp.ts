@@ -307,6 +307,25 @@ export class ClientePhp {
     return { ...seguinte, status: r.status, destino: r.destino };
   }
 
+  /**
+   * POST com corpo JSON e o _csrf_token da sessão dentro dele (o salvar do
+   * editor de diagramas do PHP). Sem seguir redirecionamento.
+   */
+  async postarJson(
+    caminho: string,
+    dados: Record<string, unknown>,
+  ): Promise<{ status: number; corpo: string }> {
+    if (!this.csrf) await this.get('index.php');
+    const r = await fetch(`${this.base}/${caminho.replace(/^\//, '')}`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { cookie: this.cabecalhoCookie(), 'content-type': 'application/json' },
+      body: JSON.stringify({ ...dados, _csrf_token: this.csrf }),
+    });
+    this.guardarCookies(r);
+    return { status: r.status, corpo: await r.text() };
+  }
+
   async entrar(login: string, senha: string): Promise<void> {
     await this.get('index.php?m=auth&a=login');
     const r = await this.postar('index.php?m=auth&a=do_login', { login, password: senha });

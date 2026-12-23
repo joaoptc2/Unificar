@@ -111,6 +111,38 @@ const MAN = {
   ],
 };
 
+/** Presets do modules/planejamento/module.php. */
+const PLA_GESTOR = [
+  'dashboard.view',
+  ...['view', 'create', 'edit', 'delete', 'export'].map((a) => `plans.${a}`),
+  ...['view', 'create', 'edit', 'delete', 'cards'].map((a) => `boards.${a}`),
+  ...['view', 'create', 'edit', 'delete', 'export'].map((a) => `diagrams.${a}`),
+  ...['view', 'create', 'edit', 'delete'].map((a) => `templates.${a}`),
+];
+const PLA_COLABORADOR = [
+  'dashboard.view',
+  'plans.view',
+  'plans.edit',
+  'plans.export',
+  'boards.view',
+  'boards.create',
+  'boards.cards',
+  'diagrams.view',
+  'diagrams.create',
+  'diagrams.edit',
+  'diagrams.export',
+  'templates.view',
+];
+const PLA_LEITOR = [
+  'dashboard.view',
+  'plans.view',
+  'plans.export',
+  'boards.view',
+  'diagrams.view',
+  'diagrams.export',
+  'templates.view',
+];
+
 export const CONTAS = {
   /** Admin global do banco local: todas as chaves. */
   admin: { usuario: 'admin', nome: 'Administrador', concessoes: {} },
@@ -281,6 +313,30 @@ export const CONTAS = {
     usuario: 'e2e_man_so_qr',
     nome: 'Quitéria QR (e2e)',
     concessoes: { manutencao: [...tudo('qr_locations'), 'notifications.view'] },
+  },
+  /** Planejamento, preset "Gestor" do modules/planejamento/module.php (as 20 chaves). */
+  plaGestor: {
+    usuario: 'e2e_pla_gestor',
+    nome: 'Gilda Gestora',
+    concessoes: { planejamento: PLA_GESTOR },
+  },
+  /** Planejamento, preset "Colaborador". */
+  plaColab: {
+    usuario: 'e2e_pla_colab',
+    nome: 'Caio Colaborador',
+    concessoes: { planejamento: PLA_COLABORADOR },
+  },
+  /** Outro colaborador: não é membro dos quadros privados dos outros. */
+  plaColab2: {
+    usuario: 'e2e_pla_colab2',
+    nome: 'Cora Colaboradora',
+    concessoes: { planejamento: PLA_COLABORADOR },
+  },
+  /** Planejamento, preset "Leitor". */
+  plaLeitor: {
+    usuario: 'e2e_pla_leitor',
+    nome: 'Lia Leitora',
+    concessoes: { planejamento: PLA_LEITOR },
   },
   /** Nenhuma permissão na Intranet. */
   semAcesso: {

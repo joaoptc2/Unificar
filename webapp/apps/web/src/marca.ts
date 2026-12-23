@@ -19,6 +19,8 @@ export function aplicarMarca(marca: Marca, titulo?: string): void {
  * públicas da Manutenção (o body.bg-light de qr_scan.php, anonymous_os.php e
  * track_os.php).
  */
-export function classeDoCorpo(classe: 'portal-body' | 'portal-bare' | 'papel-corpo' | 'man-publico'): void {
+export function classeDoCorpo(
+  classe: 'portal-body' | 'portal-bare' | 'papel-corpo' | 'man-publico' | 'pdg-print-corpo',
+): void {
   document.body.className = classe;
 }

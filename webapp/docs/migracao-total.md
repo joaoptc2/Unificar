@@ -1174,6 +1174,15 @@ SVG/JSON/PNG, impressão paisagem.
 Modelos de plano, quadro e diagrama editáveis; os embutidos não podem ser
 excluídos. As normalizações precisam ser iguais às do PHP.
 
+> **Etapa 9 (23/12/2026).** PLA1 a PLA5 portados, revisados em duas rodadas,
+> verificados e fechados: [`porte-planejamento.md`](porte-planejamento.md)
+> (§16 a §20: estado final, medições, revisões e conferência final; §21:
+> velocidade do porte). Antes do D, o recálculo do progresso (PLA2) roda uma
+> vez, prévia e `--aplicar`, pelo comando do Node
+> (`dist/planejamento-recalcular.js`) ou pelo script do PHP, que dão o mesmo
+> resultado (§20.3 de lá). Decisões abertas para o dono: D1 a D4 e D8 a D10
+> (§4 de lá).
+
 ### 3.8 Detalhe de Manutenção e Comunicação
 
 Na virada única é preciso manter funcionando as URLs PHP antigas impressas em
