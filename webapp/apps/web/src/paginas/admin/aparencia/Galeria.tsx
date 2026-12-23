@@ -56,7 +56,9 @@ export function Galeria() {
       <div className="row g-3">
         <div className="col-12">
           <div className="card">
-            <div className="card-header">Cores em uso e legibilidade</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Cores em uso e legibilidade
+            </div>
             <div className="card-body">
               <div className="row g-2">
                 {consulta.data.cores.map((c) => (
@@ -85,7 +87,9 @@ export function Galeria() {
 
         <div className="col-12 col-xl-6">
           <div className="card h-100">
-            <div className="card-header">Botões, selos e alertas</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Botões, selos e alertas
+            </div>
             <div className="card-body d-flex flex-column gap-3">
               <div className="d-flex flex-wrap gap-2">
                 {VARIANTES.map((v) => (
@@ -126,7 +130,9 @@ export function Galeria() {
 
         <div className="col-12 col-xl-6">
           <div className="card h-100">
-            <div className="card-header">Formulário e tabela</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Formulário e tabela
+            </div>
             <div className="card-body">
               <div className="row g-2 mb-3">
                 <div className="col-md-6">
@@ -197,7 +203,7 @@ export function Galeria() {
 
         <div className="col-12">
           <div className="card">
-            <div className="card-header">
+            <div role="heading" aria-level={2} className="card-header">
               <i className="bi bi-braces me-1" aria-hidden="true" />
               Contrato do CSS livre
             </div>

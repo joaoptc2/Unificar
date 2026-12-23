@@ -17,11 +17,12 @@
  * Divergências: imagens enviadas e removidas na hora (XA20); a
  * pré-visualização montada na tela pelo módulo único (XA6).
  */
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link, useOutletContext } from 'react-router';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useBlocker, useOutletContext } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { sanitizarCss } from '@unificar/documentos/css';
 import { Aparencia, Nucleo, OkResposta } from '@unificar/shared';
+import { haAlteracoesNaoSalvas, registrarAlteracoes } from '../../../sessao';
 import { api, BASE, ErroDaApi } from '../../../api';
 import { avisar } from '../../../avisos';
 import { Carregando, FalhaAoCarregar, PaginaDeErro } from '../../../componentes/Estados';
@@ -32,6 +33,7 @@ import type { ConteudoDaAmostra } from './Amostra';
 import {
   CampoChave,
   CampoCor,
+  corInvalida,
   CampoDeslizante,
   CampoImagem,
   CampoLista,
@@ -42,6 +44,9 @@ import { TemasSalvos } from './Temas';
 import { IdentidadePorUnidade } from './Unidades';
 
 const A = Aparencia;
+
+/** A pergunta ao sair com a aparência mexida e não salva (revisão 1, web1-02). */
+const AVISO_ALTERACOES_APARENCIA = 'Há alterações não salvas na aparência. Sair mesmo assim?';
 const M = A.MENSAGENS_APARENCIA;
 export const CHAVE_TELA = ['aparencia', 'tela'] as const;
 
@@ -156,6 +161,33 @@ function Restaurar({ aoRestaurar }: { aoRestaurar: () => Promise<void> }) {
 /** O formulário inteiro e a pré-visualização (o #brandForm do PHP). */
 function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGravar: () => Promise<void> }) {
   const [valores, setValores] = useState<Valores>(() => valoresDaTela(tela));
+  // Revisão 1 (web1-02): sair com o formulário mexido pergunta antes (o
+  // botão da galeria, o Sair do menu, recarregar), como o editor da Intranet.
+  const salvos = useRef(JSON.stringify(valoresDaTela(tela)));
+  const sujo = useRef(false);
+  sujo.current = JSON.stringify(valores) !== salvos.current;
+  useEffect(() => registrarAlteracoes(() => sujo.current, AVISO_ALTERACOES_APARENCIA), []);
+  // haAlteracoesNaoSalvas (não o sujo direto): depois do "sair mesmo assim" do
+  // Sair do menu, a ida para a entrada não pergunta de novo.
+  const bloqueio = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      haAlteracoesNaoSalvas() && sujo.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (bloqueio.state !== 'blocked') return;
+    if (window.confirm(AVISO_ALTERACOES_APARENCIA)) bloqueio.proceed();
+    else bloqueio.reset();
+  }, [bloqueio]);
+  useEffect(() => {
+    function antesDeSair(ev: BeforeUnloadEvent) {
+      if (sujo.current) {
+        ev.preventDefault();
+        ev.returnValue = '';
+      }
+    }
+    window.addEventListener('beforeunload', antesDeSair);
+    return () => window.removeEventListener('beforeunload', antesDeSair);
+  }, []);
   const [imagens, setImagens] = useState(tela.imagens);
   const [espera, setEspera] = useState<number>(A.ESPERA_PREVIA_MS.mudanca);
   const [esquema, setEsquema] = useState<'claro' | 'escuro'>('claro');
@@ -198,11 +230,23 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
+    // Revisão 1 (web1-01): o PHP não enviava (pattern do campo); aqui o
+    // formulário tem noValidate, então a conferência é esta.
+    const invalidas = Object.keys(A.ROTULOS_DAS_CORES).filter((k) => corInvalida(valores[k] ?? ''));
+    if (invalidas.length > 0) {
+      avisar(
+        'erro',
+        `Corrija ${invalidas.length === 1 ? 'a cor marcada' : 'as cores marcadas'} (formato #rrggbb ou #rgb) antes de salvar.`,
+      );
+      document.getElementById(`f_${invalidas[0]}`)?.focus();
+      return;
+    }
     setSalvando(true);
     try {
       const corpo: Record<string, string> = {};
       for (const k of CHAVES_DO_FORMULARIO) corpo[k] = valores[k] ?? '';
       const r = await api.put('/aparencia', A.ResultadoGravacao, corpo);
+      salvos.current = JSON.stringify(valores);
       avisar(r.avisos.length > 0 ? 'aviso' : 'sucesso', r.mensagem);
       await aoGravar();
       window.scrollTo({ top: 0 });
@@ -246,7 +290,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
       <div className="row g-3">
         <div className="col-12 col-xl-7">
           <div className="card mb-3">
-            <div className="card-header">Identidade</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Identidade
+            </div>
             <div className="card-body">
               <div className="row g-3">
                 <div className="col-12 col-md-7">
@@ -305,7 +351,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
           </div>
 
           <div className="card mb-3">
-            <div className="card-header">Cores da marca</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Cores da marca
+            </div>
             <div className="card-body">
               <div className="row g-3">
                 <CampoCor
@@ -339,7 +387,7 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
                   chave="topbar_style"
                   rotulo="Estilo do topo"
                   opcoes={A.ESTILOS_TOPO}
-                  classe="col-12 col-md-6 col-xl-3"
+                  classe="col-12 col-md-6 col-lg-4"
                   {...props}
                 />
                 <CampoCor
@@ -354,7 +402,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
           </div>
 
           <div className="card mb-3">
-            <div className="card-header">Cores de estado</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Cores de estado
+            </div>
             <div className="card-body">
               <p className="small text-muted">
                 São as cores de significado, usadas em mais de oitocentos lugares nos módulos: selos de
@@ -370,7 +420,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
           </div>
 
           <div className="card mb-3">
-            <div className="card-header">Tema claro e escuro</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Tema claro e escuro
+            </div>
             <div className="card-body">
               <div className="row g-3">
                 <CampoLista
@@ -411,7 +463,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
           </div>
 
           <div className="card mb-3">
-            <div className="card-header">Tipografia e formas</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Tipografia e formas
+            </div>
             <div className="card-body">
               <div className="row g-3">
                 <CampoLista chave="font" rotulo="Fonte" opcoes={LISTAS.font!} {...props} />
@@ -467,7 +521,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
           </div>
 
           <div className="card mb-3">
-            <div className="card-header">Menu lateral</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Menu lateral
+            </div>
             <div className="card-body">
               <div className="row">
                 <CampoLista
@@ -486,7 +542,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
           </div>
 
           <div className="card mb-3">
-            <div className="card-header">Página inicial</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Página inicial
+            </div>
             <div className="card-body row g-3">
               <CampoLista
                 chave="home_layout"
@@ -559,7 +617,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
           </div>
 
           <div className="card mb-3">
-            <div className="card-header">Tela de entrada</div>
+            <div role="heading" aria-level={2} className="card-header">
+              Tela de entrada
+            </div>
             <div className="card-body row g-3">
               <CampoLista
                 chave="login_layout"
@@ -593,7 +653,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
 
           <div className="card mb-3">
             <div className="card-header d-flex align-items-center gap-2">
-              <span>CSS do administrador</span>
+              <span role="heading" aria-level={2}>
+                CSS do administrador
+              </span>
               <span className="badge text-bg-light border">avançado</span>
             </div>
             <div className="card-body">
@@ -663,7 +725,9 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
         <div className="col-12 col-xl-5">
           <div className="card position-sticky portal-previa-fixa">
             <div className="card-header d-flex align-items-center gap-2">
-              <span id="titulo-previa">Pré-visualização</span>
+              <span id="titulo-previa" role="heading" aria-level={2}>
+                Pré-visualização
+              </span>
               <div
                 className="btn-group btn-group-sm ms-auto"
                 role="group"

@@ -16,7 +16,7 @@ import { useNavigate, useLocation } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BASE, ErroDaApi } from '../api';
 import { OUTRA_PESSOA, TROCA_PENDENTE } from '../consultas';
-import { AVISO_ALTERACOES, confirmarSaida, entradaComVolta, haAlteracoesNaoSalvas } from '../sessao';
+import { avisoDeAlteracoes, confirmarSaida, entradaComVolta, haAlteracoesNaoSalvas } from '../sessao';
 
 export function AvisoDeSessao({ erro }: { erro: unknown }) {
   const cliente = useQueryClient();
@@ -36,7 +36,7 @@ export function AvisoDeSessao({ erro }: { erro: unknown }) {
 
   const irParaEntrada = () => {
     if (haAlteracoesNaoSalvas()) {
-      if (!window.confirm(AVISO_ALTERACOES)) return;
+      if (!window.confirm(avisoDeAlteracoes())) return;
       confirmarSaida();
     }
     cliente.clear();

@@ -24,6 +24,7 @@ import {
   urlDaImagem,
   type ValoresMarca,
 } from '../../src/nucleo/aparencia/marca';
+import { semNumeroJson } from '../../src/nucleo/aparencia/jsonPhp';
 import { amostraDoTema, bolinhasDoTema, valoresDoTema } from '../../src/nucleo/aparencia/temas';
 import { consultarAparenciaPhp, corSorteada, marcaSorteada, sorteador } from '../apoio/aparencia';
 import { apagarSettings, BANCO_TESTE, definirSettings, escolher } from '../apoio/nucleo';
@@ -549,7 +550,9 @@ describe('temas × Core\\Themes (AP49, AP50, AP54)', () => {
     ]);
     for (const [i, json] of jsons.entries()) {
       const p = php![i]!;
-      const v = valoresDoTema(json);
+      // O número lido guarda o texto em que veio (NumeroJson, revisão 1 fid1-03);
+      // como dado, é o mesmo do PHP.
+      const v = semNumeroJson(valoresDoTema(json)) as Record<string, unknown>;
       // json_decode do PHP devolve [] para objeto vazio e lista; o filtro também.
       expect(Object.keys(v).length === 0 ? [] : v, json).toEqual(p.valores);
       expect(bolinhasDoTema(json), json).toEqual(p.bolinhas);

@@ -11,15 +11,19 @@
  * service worker e o manifesto revalidam sempre — é assim que uma versão
  * nova chega ao celular de quem instalou o app.
  */
+import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import type { FastifyReply } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { Aparencia } from '@unificar/shared';
 import { exigirRotaPublica } from './acesso';
 import { corpoDoCssLivre, cssLivre, folhaDaMarca, TEMA_INICIAL_JS } from '../nucleo/aparencia/folhas';
-import { lerMarca, nomeCurtoDe, nomeDe, PADROES, urlDaImagem } from '../nucleo/aparencia/marca';
+import { marcaGuardada } from '../nucleo/aparencia/cacheMarca';
+import { nomeCurtoDe, nomeDe, PADROES, urlDaImagem } from '../nucleo/aparencia/marca';
+import { ipDoCliente } from '../nucleo/auditoria';
 import { NAO_ENCONTRADO_API } from '../tipos';
 
 async function arquivoExiste(caminho: string): Promise<boolean> {
@@ -31,7 +35,7 @@ async function arquivoExiste(caminho: string): Promise<boolean> {
 }
 
 export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
-  const { config, banco, sessoes } = app.deps;
+  const { config, banco, sessoes, redis } = app.deps;
   const base = config.BASE_PATH;
   app.addHook('onRoute', exigirRotaPublica);
   // Nada sob o /app é para buscadores (seg-07): o shell abre a cópia
@@ -40,18 +44,53 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
     reply.header('x-robots-tag', 'noindex, nofollow');
   });
 
+  // Teto por IP das rotas que leem a marca (revisão 1, carga1-02): alto, para
+  // não barrar o hospital atrás de um NAT; os arquivos do build não contam.
+  await app.register(rateLimit, {
+    global: false,
+    redis,
+    nameSpace: 'rl:estatico:',
+    keyGenerator: (req) => ipDoCliente(req.ip),
+    errorResponseBuilder: (_req, ctx) => ({
+      statusCode: ctx.statusCode,
+      erro: 'muitas_requisicoes',
+      mensagem: 'Muitas requisições. Aguarde um minuto e tente novamente.',
+    }),
+  });
+  const daMarca = {
+    public: true,
+    rateLimit: { max: config.RATE_LIMIT_ESTATICO_PER_MIN, timeWindow: '1 minute' },
+  } as const;
+  const marca = (unidade: number | null) => marcaGuardada(banco, unidade, config.MARCA_CACHE_MS);
+
+  /**
+   * A resposta com ETag (o hash do corpo) e 304 a quem já tem a mesma
+   * (revisão 1, carga1-06): as folhas revalidam a cada página aberta, e sem
+   * ETag cada revalidação baixava o corpo inteiro de novo.
+   */
+  const comEtag = (req: FastifyRequest, reply: FastifyReply, tipo: string, cache: string, corpo: string) => {
+    const etag = `"${createHash('sha256').update(corpo, 'utf8').digest('hex').slice(0, 24)}"`;
+    reply.type(tipo).header('cache-control', cache).header('etag', etag);
+    const pedido = req.headers['if-none-match'];
+    if (typeof pedido === 'string' && pedido.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
+      return reply.code(304).send();
+    }
+    return reply.send(corpo);
+  };
+
   /**
    * Manifesto do PWA gerado a partir da marca (Branding::manifest, AP18):
    * trocar o nome, a cor ou o favicon em Administração > Aparência muda o app
    * instalado, sem rebuild. Ícone: o favicon ou o logo enviado, como no PHP;
    * sem nenhum, os ícones do app (XA17: o PWA precisa de ícone para instalar).
+   * Cache: "no-cache" com ETag, onde o PHP mandava "public, max-age=3600"
+   * (fid1-06, XA17): o manifesto muda com a marca, e a revalidação custa um
+   * 304.
    */
-  app.get('/manifest.webmanifest', { config: { public: true } }, async (_req, reply) => {
-    const lida = await lerMarca(banco.db, null);
+  app.get('/manifest.webmanifest', { config: daMarca }, async (req, reply) => {
+    const lida = await marca(null);
     const v = lida.valores;
     const nome = nomeDe(v, lida.orgName, config.APP_NAME);
-    reply.header('content-type', 'application/manifest+json; charset=utf-8');
-    reply.header('cache-control', 'no-cache');
     const enviado = urlDaImagem(config, v.favicon) ?? urlDaImagem(config, v.logo);
     const ext = (enviado ?? '').toLowerCase().replace(/^.*\./, '');
     const icons = enviado
@@ -80,7 +119,7 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
             purpose: 'maskable',
           },
         ];
-    return {
+    const manifesto = {
       name: nome,
       short_name: nomeCurtoDe(v, nome),
       start_url: `${base}/`,
@@ -93,58 +132,58 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
       dir: 'ltr',
       icons,
     };
+    return comEtag(
+      req,
+      reply,
+      'application/manifest+json; charset=utf-8',
+      'no-cache',
+      JSON.stringify(manifesto),
+    );
   });
 
   // ── Folhas da marca (docs/porte-aparencia.md §3.1, XA2, XA5) ────────────
 
-  /** A folha do PORTAL (a entrada e quem não tem sessão): revalida sempre. */
-  app.get('/marca.css', { config: { public: true } }, async (_req, reply) => {
-    const { valores } = await lerMarca(banco.db, null);
-    return reply
-      .type('text/css; charset=utf-8')
-      .header('cache-control', 'no-cache')
-      .send(folhaDaMarca(config, valores).css);
+  /** A folha do PORTAL (a entrada e quem não tem sessão): revalida sempre (ETag). */
+  app.get('/marca.css', { config: daMarca }, async (req, reply) => {
+    const { valores } = await marca(null);
+    return comEtag(req, reply, 'text/css; charset=utf-8', 'no-cache', folhaDaMarca(config, valores).css);
   });
 
   /**
    * A folha com a sobreposição da unidade da SESSÃO (AP3): o cookie é lido
-   * sem renovar o prazo da sessão; sem sessão, a do portal. Nunca em cache
-   * (a resposta depende de quem pede).
+   * sem renovar o prazo da sessão; sem sessão, a do portal. A resposta
+   * depende de quem pede: "private, no-cache" (só o navegador guarda, e
+   * revalida com o ETag; antes era "no-store" e baixava tudo a cada página).
    */
-  app.get('/marca-sessao.css', { config: { public: true } }, async (req, reply) => {
+  app.get('/marca-sessao.css', { config: daMarca }, async (req, reply) => {
     const sessao = await sessoes.ler(req.cookies[config.nomeCookieSessao], { renovar: false });
-    const { valores } = await lerMarca(banco.db, sessao ? sessao.hospitalId : null);
-    return reply
-      .type('text/css; charset=utf-8')
-      .header('cache-control', 'no-store')
-      .send(folhaDaMarca(config, valores).css);
+    const { valores } = await marca(sessao ? sessao.hospitalId : null);
+    return comEtag(
+      req,
+      reply,
+      'text/css; charset=utf-8',
+      'private, no-cache',
+      folhaDaMarca(config, valores).css,
+    );
   });
 
   /**
    * O CSS livre do administrador (auth.php:39-53, AP46): filtrado de novo ao
-   * servir; cache longo só quando a versão pedida é a atual (senão no-store:
-   * uma piscada do banco não fica guardada por uma semana).
+   * servir; cache longo só quando a versão pedida é a atual; sem versão,
+   * revalida com o ETag; versão velha, no-store (uma piscada do banco não
+   * fica guardada por uma semana).
    */
-  app.get<{ Querystring: { v?: unknown } }>(
-    '/css-livre.css',
-    { config: { public: true } },
-    async (req, reply) => {
-      const { valores } = await lerMarca(banco.db, null);
-      const css = cssLivre(valores.custom_css);
-      const pedida = typeof req.query.v === 'string' ? req.query.v : '';
-      return reply
-        .type('text/css; charset=utf-8')
-        .header(
-          'cache-control',
-          pedida !== '' && pedida === css.versao ? 'public, max-age=604800' : 'no-store',
-        )
-        .send(corpoDoCssLivre(config, css.servido));
-    },
-  );
+  app.get<{ Querystring: { v?: unknown } }>('/css-livre.css', { config: daMarca }, async (req, reply) => {
+    const { valores } = await marca(null);
+    const css = cssLivre(valores.custom_css);
+    const pedida = typeof req.query.v === 'string' ? req.query.v : '';
+    const cache = pedida === '' ? 'no-cache' : pedida === css.versao ? 'public, max-age=604800' : 'no-store';
+    return comEtag(req, reply, 'text/css; charset=utf-8', cache, corpoDoCssLivre(config, css.servido));
+  });
 
   /** O trecho de antes da primeira pintura (Branding::bootScript, AP19), como arquivo. */
-  app.get('/tema-inicial.js', { config: { public: true } }, async (_req, reply) =>
-    reply.type('text/javascript; charset=utf-8').header('cache-control', 'no-cache').send(TEMA_INICIAL_JS),
+  app.get('/tema-inicial.js', { config: { public: true } }, async (req, reply) =>
+    comEtag(req, reply, 'text/javascript; charset=utf-8', 'no-cache', TEMA_INICIAL_JS),
   );
 
   if (!config.WEB_DIST) return;

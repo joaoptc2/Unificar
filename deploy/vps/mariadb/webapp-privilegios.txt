@@ -140,7 +140,12 @@ doc_hospitals             SELECT(is_active,deleted_at)   drizzle
 doc_indicators            SELECT(sector_id,deleted_at)   drizzle
 
 # ---- Aparência (etapa 4, webapp/docs/porte-aparencia.md) ------------------
-# Temas salvos do portal: declarada no schema já na especificação, mas a API
-# ainda não lê nem grava. Os privilégios planejados (porte-aparencia.md §3.8:
-# SELECT, INSERT e UPDATE(applied_at) por coluna, DELETE) entram com as rotas.
+# Temas salvos do portal: a API da Aparência lê e grava (rotas /aparencia/temas),
+# mas a Aparência do app só é publicada na etapa 11, e os privilégios entram
+# com ela. Planejados (porte-aparencia.md §3.8), por coluna:
+# SELECT(id, name, description, values_json, is_snapshot) — applied_at só é
+# escrito —, INSERT(name, description, values_json, is_snapshot, created_by)
+# — o INSERT do app cita só estas, como o PHP; id, created_at e applied_at
+# ficam com o padrão da tabela —, UPDATE(applied_at) e DELETE. Conferido com
+# um usuário de banco só com esse GRANT (integracao/aparencia-revisao1.test.ts).
 brand_themes              -                              drizzle

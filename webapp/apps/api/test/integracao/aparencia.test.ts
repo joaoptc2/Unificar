@@ -4,7 +4,7 @@
  *
  *  - matriz de acesso de cada rota: sem sessão 401; pessoa comum e
  *    administrador de módulo 403; administrador global passa; CSRF;
- *  - tetos (corpo de 64 KB, campos, imagem de 2 MB, chave desconhecida);
+ *  - tetos (corpo de 1 MB — revisão 1, fid1-01 —, campos, imagem de 2 MB, chave desconhecida);
  *  - SVG pelo envio (XA3): limpo e reescrito, ou recusado sem deixar
  *    arquivo; o tipo vem do conteúdo, nunca do nome;
  *  - a imagem anterior só sai do disco dentro de uploads/branding (AP44);
@@ -190,9 +190,13 @@ describe('matriz de acesso', () => {
 // ---------------------------------------------------------------------------
 
 describe('tetos', () => {
-  it('corpo do PUT acima de 64 KB → 413; campo acima do teto e chave desconhecida → 400', async () => {
-    const grande = await pedir('PUT', AP, sessoes.global, { custom_css: 'a'.repeat(70 * 1024) });
+  it('corpo do PUT acima de 1 MB → 413 (70 KB passa, revisão 1 fid1-01); campo acima do teto e chave desconhecida → 400', async () => {
+    const medio = await pedir('PUT', AP, sessoes.global, { custom_css: `${'a{b:c}'.repeat(12 * 1024)}` });
+    expect(medio.statusCode).toBe(200);
+    const grande = await pedir('PUT', AP, sessoes.global, { custom_css: 'a'.repeat(1100 * 1024) });
     expect(grande.statusCode).toBe(413);
+    expect(grande.json<{ mensagem: string }>().mensagem).toBe(M.formularioGrande('1,0 MB'));
+    await pedir('PUT', AP, sessoes.global, { custom_css: '' });
     const campo = await pedir('PUT', AP, sessoes.global, { name: 'x'.repeat(5000) });
     expect(campo.statusCode).toBe(400);
     const chave = await pedir('PUT', AP, sessoes.global, { logo: 'uploads/branding/evil.png' });
@@ -207,9 +211,8 @@ describe('tetos', () => {
       Buffer.concat([PNG_1X1, Buffer.alloc(2 * 1024 * 1024 + 10)]),
     );
     expect(r.statusCode).toBe(413);
-    expect([M.imagemGrande, M.imagemAcimaDoEnvio('2,0 MB')]).toContain(
-      r.json<{ mensagem: string }>().mensagem,
-    );
+    // Revisão 1 (fid1-04): a frase do PHP, sempre (antes podia vir a do teto do envio).
+    expect(r.json<{ mensagem: string }>().mensagem).toBe(M.imagemGrande);
     expect(arquivosDaMarca()).toEqual(antes);
   });
 
@@ -381,10 +384,10 @@ describe('folhas da marca e o que as telas recebem', () => {
     expect(r.body).not.toMatch(/googleapis|gstatic/);
   });
 
-  it('marca-sessao.css: sem sessão = a do portal; nunca em cache', async () => {
+  it('marca-sessao.css: sem sessão = a do portal; só no navegador, revalidada a cada uso (ETag, revisão 1 carga1-06)', async () => {
     const sem = await amb.app.inject({ method: 'GET', url: '/app/marca-sessao.css' });
     const portal = await amb.app.inject({ method: 'GET', url: '/app/marca.css' });
-    expect(sem.headers['cache-control']).toBe('no-store');
+    expect(sem.headers['cache-control']).toBe('private, no-cache');
     expect(sem.body).toBe(portal.body);
     const com = await amb.app.inject({
       method: 'GET',

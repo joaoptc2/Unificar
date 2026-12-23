@@ -12,13 +12,14 @@
  */
 
 type Sujo = () => boolean;
-const registrados = new Set<Sujo>();
+/** Cada formulário registrado e a pergunta que ele faz ao sair (a do documento, a da aparência). */
+const registrados = new Map<Sujo, string>();
 /** A pessoa já respondeu "sair mesmo assim" (no Sair do menu ou na faixa de sessão). */
 let saidaConfirmada = false;
 
 /** O editor (ou qualquer formulário longo) registra como saber se há algo não salvo. */
-export function registrarAlteracoes(sujo: Sujo): () => void {
-  registrados.add(sujo);
+export function registrarAlteracoes(sujo: Sujo, aviso: string = AVISO_ALTERACOES): () => void {
+  registrados.set(sujo, aviso);
   saidaConfirmada = false; // um editor novo: a confirmação anterior não vale para ele
   return () => {
     registrados.delete(sujo);
@@ -27,8 +28,14 @@ export function registrarAlteracoes(sujo: Sujo): () => void {
 
 export function haAlteracoesNaoSalvas(): boolean {
   if (saidaConfirmada) return false;
-  for (const f of registrados) if (f()) return true;
+  for (const f of registrados.keys()) if (f()) return true;
   return false;
+}
+
+/** A pergunta do primeiro formulário com algo não salvo (o Sair do menu e a faixa de sessão a usam). */
+export function avisoDeAlteracoes(): string {
+  for (const [f, aviso] of registrados) if (f()) return aviso;
+  return AVISO_ALTERACOES;
 }
 
 /**
@@ -67,4 +74,15 @@ export function comVolta(
 /** "/entrar?volta=<caminho atual>" para o redirecionamento de quem está sem sessão. */
 export function entradaComVolta(local: { pathname: string; search: string }): string {
   return comVolta('/entrar', local);
+}
+
+/**
+ * O texto de um campo do formulário lido no envio. Os campos de senha e de
+ * código não são controlados pelo React (revisão 1 da Aparência, seg1-01: o
+ * atributo value de um campo controlado acompanha a digitação, e um seletor
+ * de atributo no CSS do administrador lia a senha); o valor sai daqui.
+ */
+export function textoDoCampo(dados: FormData, nome: string): string {
+  const valor = dados.get(nome);
+  return typeof valor === 'string' ? valor : '';
 }

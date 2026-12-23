@@ -15,7 +15,7 @@ import { DoisFatoresResposta, LoginResposta, type Aparencia } from '@unificar/sh
 import { api, definirCsrf, ErroDaApi } from '../api';
 import { esquecerPessoaDaTela, useMarcaPublica } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
-import { voltaValida } from '../sessao';
+import { textoDoCampo, voltaValida } from '../sessao';
 
 /** Orientação fixa da tela de entrada (core/controllers/auth.php tem o mesmo texto). */
 export const AJUDA_LOGIN =
@@ -30,8 +30,10 @@ export function Entrar() {
   const { data: publica } = useMarcaPublica();
   const [etapa, setEtapa] = useState<'senha' | '2fa'>('senha');
   const [login, setLogin] = useState('');
-  const [senha, setSenha] = useState('');
-  const [codigo, setCodigo] = useState('');
+  // Senha e código NÃO são estado do React (revisão 1, seg1-01): num campo
+  // controlado o React copia cada tecla para o atributo value, e o CSS livre
+  // do administrador (input[value$="a"] { background: url(…) }) lia a senha
+  // tecla a tecla pelos pedidos de imagem. O valor sai do formulário no envio.
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -53,15 +55,15 @@ export function Entrar() {
     await navegar(resposta.trocarSenha ? troca : volta, { replace: true });
   }
 
-  async function enviarSenha(e: FormEvent) {
+  async function enviarSenha(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const senha = textoDoCampo(new FormData(e.currentTarget), 'senha');
     setErro(null);
     setEnviando(true);
     try {
       const r = await api.post('/auth/login', LoginResposta, { login, senha });
       if (r.etapa === '2fa') {
         setEtapa('2fa');
-        setSenha('');
       } else {
         await concluir(r);
       }
@@ -72,8 +74,9 @@ export function Entrar() {
     }
   }
 
-  async function enviarCodigo(e: FormEvent) {
+  async function enviarCodigo(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const codigo = textoDoCampo(new FormData(e.currentTarget), 'codigo');
     setErro(null);
     setEnviando(true);
     try {
@@ -84,7 +87,6 @@ export function Entrar() {
         (falha.codigo === 'verificacao_expirada' || falha.codigo === 'bloqueado')
       ) {
         setEtapa('senha');
-        setCodigo('');
       }
       setErro(falha instanceof ErroDaApi ? falha.message : 'Falha na verificação.');
     } finally {
@@ -133,8 +135,6 @@ export function Entrar() {
               className="form-control"
               autoComplete="current-password"
               required
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
             />
           </div>
           <button className="btn btn-primary w-100" disabled={enviando}>
@@ -169,8 +169,6 @@ export function Entrar() {
               autoComplete="one-time-code"
               autoFocus
               required
-              value={codigo}
-              onChange={(e) => setCodigo(e.target.value)}
             />
           </div>
           <button className="btn btn-primary w-100" disabled={enviando}>
@@ -222,7 +220,8 @@ export function MolduraDaEntrada({
     <div className="text-center mb-4">
       {logo ? (
         <div className="portal-bare-logo has-image">
-          <img src={logo} alt={nome} />
+          {/* alt vazio: o nome vem logo abaixo, no h1 (revisão 1, web1-08; XA25). */}
+          <img src={logo} alt="" />
         </div>
       ) : (
         <div className="portal-bare-logo">

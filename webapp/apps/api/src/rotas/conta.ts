@@ -24,6 +24,7 @@ import { marcaDaTela } from '../nucleo/aparencia/folhas';
 import { inicioDaMarca, lerMarca, marcaDoShell } from '../nucleo/aparencia/marca';
 import { adminForaDoAlcance, tabelaDeContas } from '../nucleo/contas';
 import { modulosDoUsuario, type ModuloDefinido } from '../nucleo/modulos';
+import { destinoDoLink } from '../nucleo/tradutor';
 import { conferirSenha, gerarHashSenha } from '../nucleo/senhas';
 import { QUALQUER_USUARIO } from '../tipos';
 import { opcoesCookie } from './cookies';
@@ -73,7 +74,14 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
       marca: marcaDoShell(lida, config.APP_NAME),
       tela: marcaDaTela(config, lida),
       // O mural é filtrado de novo ao ler (XA13).
-      inicio: inicioDaMarca(lida.valores, u.name, sanitizarHtml),
+      inicio: inicioDaMarca(
+        lida.valores,
+        u.name,
+        sanitizarHtml,
+        (href) =>
+          destinoDoLink(href, { appUrl: config.APP_URL, basePath: config.BASE_PATH, modulos })?.caminho ??
+          null,
+      ),
       moodle: config.MOODLE_ENABLED ? { url: config.MOODLE_URL, rotulo: config.MOODLE_LINK_LABEL } : null,
     };
   });

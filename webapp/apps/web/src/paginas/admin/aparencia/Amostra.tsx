@@ -79,7 +79,7 @@ function aplicarFolhas(c: ConteudoDaAmostra, folhas: CSSStyleSheet[]): void {
   ajustes.replaceSync(AJUSTES);
   const base = c.baseUploads.replace(/\/+$/, '');
   livre.replaceSync(
-    sanitizarCss(v.custom_css).replace(
+    A.semSeletorDeValor(sanitizarCss(v.custom_css)).replace(
       /url\('uploads\/([^']*)'\)/g,
       (_m, resto: string) => `url('${base}/${resto}')`,
     ),

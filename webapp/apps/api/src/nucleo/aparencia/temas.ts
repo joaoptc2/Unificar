@@ -19,6 +19,7 @@ import type { Config } from '../../config';
 import { agoraSaoPaulo } from '../datas';
 import { tabelaAusente } from '../errosBanco';
 import { gravarChave, jsonSemBarras, salvarValores, textoDoEscalarPhp } from './gravacao';
+import { NumeroJson, jsonDecodePhp } from './jsonPhp';
 import { lerMarca, valoresDoPortal, type Conexao, type Tx, type ValoresMarca } from './marca';
 
 const A = Aparencia;
@@ -48,13 +49,8 @@ export async function temasDisponiveis(db: Conexao): Promise<boolean> {
 
 /** Themes::values: o JSON do tema filtrado pelas chaves conhecidas (lista ou texto inválido → vazio). */
 export function valoresDoTema(valuesJson: string): Partial<Record<Aparencia.ChaveMarca, unknown>> {
-  let v: unknown;
-  try {
-    v = JSON.parse(valuesJson);
-  } catch {
-    return {};
-  }
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return {};
+  const v = jsonDecodePhp(valuesJson);
+  if (typeof v !== 'object' || v === null || Array.isArray(v) || v instanceof NumeroJson) return {};
   const out: Partial<Record<Aparencia.ChaveMarca, unknown>> = {};
   for (const k of A.CHAVES_MARCA) if (Object.hasOwn(v, k)) out[k] = (v as Record<string, unknown>)[k];
   return out;
@@ -63,7 +59,7 @@ export function valoresDoTema(valuesJson: string): Partial<Record<Aparencia.Chav
 /** (string) do PHP sobre o valor de um tema (lista vira "Array"). */
 function textoDoValor(v: unknown, padrao: string): string {
   if (v === null || v === undefined) return padrao;
-  if (typeof v === 'object') return 'Array';
+  if (typeof v === 'object' && !(v instanceof NumeroJson)) return 'Array';
   return textoDoEscalarPhp(v, padrao);
 }
 
@@ -73,6 +69,30 @@ export function bolinhasDoTema(valuesJson: string): [string, string, string] {
   const c = (k: Aparencia.ChaveMarca) => A.cor(textoDoValor(v[k], ''), '#cccccc');
   return [c('primary'), c('accent'), c('body_bg')];
 }
+
+/**
+ * As mesmas três bolinhas a partir só dos trechos do JSON que interessam
+ * (JSON_EXTRACT no banco, revisão 1 carga1-05): a lista não traz mais o
+ * values_json inteiro (até 64 KB de CSS e mural por tema) para desenhar três
+ * cores. Cada trecho é o texto JSON do valor (ou null, chave ausente ou JSON
+ * inválido; em texto, pelo CAST — o mysql2 transformaria o tipo JSON em valor
+ * do JS) e passa pelo mesmo json_decode + (string) do PHP. O values_json
+ * só é escrito pelo json_encode (app e PHP): chave repetida — em que o
+ * MariaDB pegaria a primeira e o PHP a última — não acontece.
+ */
+export function bolinhasDosTrechos(trechos: readonly (string | null)[]): [string, string, string] {
+  const c = (t: string | null | undefined) => {
+    const v = t === null || t === undefined ? undefined : jsonDecodePhp(t);
+    return A.cor(textoDoValor(v, ''), '#cccccc');
+  };
+  return [c(trechos[0]), c(trechos[1]), c(trechos[2])];
+}
+
+/** O trecho JSON de uma chave do values_json (NULL com JSON inválido, como o json_decode do PHP). */
+const trechoDe = (chave: 'primary' | 'accent' | 'body_bg') =>
+  sql<
+    string | null
+  >`CASE WHEN JSON_VALID(${brandThemes.valuesJson}) THEN CAST(JSON_EXTRACT(${brandThemes.valuesJson}, ${`$.${chave}`}) AS CHAR CHARACTER SET utf8mb4) END`;
 
 /**
  * Themes::seedPresets (AP49): com a tabela vazia, os 7 temas prontos (o nome
@@ -101,7 +121,9 @@ export async function listarTemas(db: Db, temaEmUso: number): Promise<Aparencia.
     id: brandThemes.id,
     nome: brandThemes.name,
     descricao: brandThemes.description,
-    valuesJson: brandThemes.valuesJson,
+    primaria: trechoDe('primary'),
+    destaque: trechoDe('accent'),
+    fundo: trechoDe('body_bg'),
     retorno: brandThemes.isSnapshot,
   };
   const grupo = (retorno: boolean) =>
@@ -117,7 +139,7 @@ export async function listarTemas(db: Db, temaEmUso: number): Promise<Aparencia.
     nome: t.nome,
     descricao: t.descricao,
     retorno: t.retorno,
-    bolinhas: bolinhasDoTema(t.valuesJson),
+    bolinhas: bolinhasDosTrechos([t.primaria, t.destaque, t.fundo]),
     emUso: t.id === temaEmUso,
   });
   return { disponivel: true, proprios: proprios.map(paraTela), retornos: retornos.map(paraTela) };
@@ -168,13 +190,16 @@ export async function salvarTema(
   const descricao = A.cortarPontos(trimPhp(opcoes.descricao), L.descricaoTema);
   let id: number;
   try {
-    const [r] = await db.insert(brandThemes).values({
-      name: nome,
-      description: descricao === '' || descricao === '0' ? null : descricao,
-      valuesJson: jsonSemBarras(opcoes.valores),
-      isSnapshot: opcoes.retorno,
-      createdBy: opcoes.autor,
-    });
+    // Só as colunas que o PHP grava (Themes::save), num INSERT explícito
+    // (revisão 1, carga1-03): o db.insert do Drizzle cita TODAS as colunas
+    // (id, created_at e applied_at com DEFAULT), e o GRANT por coluna
+    // planejado (§3.8) recusava com 1143 — salvar e aplicar tema davam 500.
+    const [r] = (await db.execute(sql`
+      INSERT INTO brand_themes (name, description, values_json, is_snapshot, created_by)
+      VALUES (${nome}, ${descricao === '' || descricao === '0' ? null : descricao},
+              ${jsonSemBarras(opcoes.valores)}, ${opcoes.retorno ? 1 : 0}, ${opcoes.autor})`)) as unknown as [
+      { insertId: number },
+    ];
     id = r.insertId;
   } catch (erro) {
     if (nomeRepetidoNoBanco(erro)) return { id: 0, nome };

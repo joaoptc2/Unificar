@@ -28,6 +28,14 @@ export const MENSAGENS_APARENCIA = {
     'O CSS filtrado passa do tamanho que o banco guarda (64 KB). Reduza o texto e salve de novo; nada foi gravado.',
   muralGrandeParaOBanco:
     'O mural filtrado passa do tamanho que o banco guarda (64 KB). Reduza o texto e salve de novo; nada foi gravado.',
+  // Revisão 1 (fid1-01): acima do teto do pedido, nada é gravado e a tela diz por quê.
+  formularioGrande: (limite: string) =>
+    `O formulário passa do limite de envio (${limite}): reduza o CSS ou o mural e salve de novo; nada foi gravado.`,
+  // Revisão 1 (seg1-03): a CSP do app só deixa carregar imagem das pastas do portal.
+  muralImagemDeFora:
+    'o mural tem imagem de outro endereço, que não aparece no portal (por segurança e pela LGPD, só aparecem imagens enviadas ao próprio portal).',
+  // Revisão 1 (web1-01): cor fora do formato no pedido (a tela já não envia).
+  corInvalida: (rotulo: string) => `${rotulo}: cor inválida, mantida a anterior.`,
 
   // Imagens (AP43)
   imagemCampoDesconhecido: 'Campo de imagem desconhecido.',

@@ -22,11 +22,24 @@ export type Mudar = (chave: string, valor: string, tipo: 'digitando' | 'mudanca'
 
 const COR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
-/** O valor que o seletor nativo aceita (#rrggbb): o #abc do campo de texto expandido. */
-function corDoSeletor(v: string): string {
-  if (!COR.test(v)) return '#000000';
+/** Texto de cor fora do formato (vazio vale: volta ao padrão), como o servidor (Tokens::isColor). */
+export function corInvalida(v: string): boolean {
+  const t = v.trim();
+  return t !== '' && !A.ehCor(t);
+}
+
+/**
+ * O valor que o seletor nativo aceita (#rrggbb): o #abc do campo de texto
+ * expandido; com o texto inválido, a última cor válida (revisão 1, web1-01 —
+ * antes o seletor pulava para #000000).
+ */
+const ultimaValida = new Map<string, string>();
+function corDoSeletor(v: string, chave = ''): string {
+  if (!COR.test(v)) return ultimaValida.get(chave) ?? '#000000';
   const h = v.slice(1).toLowerCase();
-  return h.length === 3 ? `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}` : `#${h}`;
+  const cor = h.length === 3 ? `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}` : `#${h}`;
+  if (chave !== '') ultimaValida.set(chave, cor);
+  return cor;
 }
 
 /**
@@ -60,8 +73,14 @@ export function CampoCor({
   const valor = valores[chave] ?? '';
   const [frente = '', fundo = ''] = contra.split('|');
   const ajudaId = `${chave}_ajuda`;
+  // Revisão 1 (web1-01): cor fora do formato fica marcada e não é enviada.
+  const invalida = corInvalida(valor);
+  const erroId = `${chave}_erro`;
+  const descritores = [ajuda !== '' ? ajudaId : '', invalida ? erroId : ''].filter(Boolean).join(' ');
   return (
-    <div className="col-12 col-md-6 col-xl-3">
+    // Três por linha a partir do lg (revisão 1, web1-10): com quatro, na coluna
+    // do formulário (col-xl-7), o campo de texto cortava o último dígito.
+    <div className="col-12 col-md-6 col-lg-4">
       <label className="form-label small fw-semibold d-flex align-items-center gap-2" htmlFor={`f_${chave}`}>
         <span>{rotulo}</span>
         {contra !== '' && (
@@ -72,22 +91,28 @@ export function CampoCor({
         <input
           type="color"
           className="form-control form-control-color"
-          value={corDoSeletor(valor)}
+          value={corDoSeletor(valor, chave)}
           aria-label={`${rotulo} (seletor de cor)`}
           onChange={(e) => mudar(chave, e.target.value, 'digitando')}
         />
         <input
           type="text"
-          className="form-control"
+          className={`form-control portal-campo-cor${invalida ? ' is-invalid' : ''}`}
+          aria-invalid={invalida || undefined}
           name={chave}
           id={`f_${chave}`}
           value={valor}
           pattern="^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
           maxLength={7}
           spellCheck={false}
-          {...(ajuda !== '' ? { 'aria-describedby': ajudaId } : {})}
+          {...(descritores !== '' ? { 'aria-describedby': descritores } : {})}
           onChange={(e) => mudar(chave, e.target.value, 'digitando')}
         />
+        {invalida && (
+          <div className="invalid-feedback" id={erroId}>
+            Use o formato #rrggbb ou #rgb (ou deixe vazio).
+          </div>
+        )}
       </div>
       {ajuda !== '' && (
         <div className="form-text small" id={ajudaId}>

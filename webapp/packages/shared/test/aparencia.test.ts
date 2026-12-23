@@ -102,8 +102,8 @@ describe('contratos', () => {
     expect(Aparencia.GravarAparencia.safeParse({ primary: 12 }).success).toBe(false);
   });
 
-  it('tetos de texto do app (XA14)', () => {
-    const css = 'a'.repeat(Aparencia.LIMITES.textoBytes);
+  it('tetos de texto do app (XA14; CSS e mural com o teto do corpo, revisão 1 fid1-01)', () => {
+    const css = 'a'.repeat(Aparencia.LIMITES.corpoGravacaoBytes);
     expect(Aparencia.GravarAparencia.safeParse({ custom_css: css }).success).toBe(true);
     expect(Aparencia.GravarAparencia.safeParse({ custom_css: `${css}a` }).success).toBe(false);
     expect(Aparencia.GravarAparencia.safeParse({ name: 'x'.repeat(2001) }).success).toBe(false);

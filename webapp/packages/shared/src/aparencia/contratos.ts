@@ -55,8 +55,9 @@ const CHAVES_DO_FORMULARIO = CHAVES_MARCA.filter(
 
 /** Teto por campo antes da normalização (o corte do PHP é feito depois, AP40/AP41). */
 function tetoDoCampo(chave: ChaveMarca): number {
-  if (chave === 'custom_css') return LIMITES.textoBytes;
-  if (chave === 'home_message') return LIMITES.textoBytes;
+  // CSS e mural: o teto é o do corpo (o PHP corta e grava, fid1-01).
+  if (chave === 'custom_css') return LIMITES.corpoGravacaoBytes;
+  if (chave === 'home_message') return LIMITES.corpoGravacaoBytes;
   return 2000;
 }
 

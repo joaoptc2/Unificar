@@ -149,6 +149,9 @@ export default defineConfig({
             // execução inteira do e2e, toda vinda de 127.0.0.1.
             RATE_LIMIT_LOGIN_PER_MIN: '300',
             RATE_LIMIT_PUBLIC_PER_MIN: '600',
+            RATE_LIMIT_ESTATICO_PER_MIN: '100000',
+            // Os e2e mexem na marca e em unidades direto no banco antes de abrir a página.
+            MARCA_CACHE_MS: '0',
           },
         },
         {

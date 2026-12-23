@@ -14,7 +14,7 @@
  * caminho ou conteúdo vai para o log.
  */
 import { randomBytes } from 'node:crypto';
-import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Aparencia } from '@unificar/shared';
 import type { Config } from '../../config';
@@ -120,4 +120,41 @@ export async function prepararPasta(config: Pick<Config, 'UPLOADS_DIR'>): Promis
   } catch {
     return null;
   }
+}
+
+/** Idade a partir da qual um temporário de envio é sobra de um processo que morreu. */
+export const IDADE_TEMPORARIO_ESQUECIDO_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Revisão 1 (carga1-07): o envio grava em `.envio-<hex>.part` dentro de
+ * uploads/branding; se o processo morre no meio (OOM, kill, reinício), a
+ * sobra ficava para sempre. Apaga os temporários com mais de 2 h (o mesmo
+ * critério do permissoes.sh para uploads/documentos) — ao subir e antes de
+ * cada envio. Só o formato que o próprio app cria; nada mais da pasta.
+ */
+export async function apagarTemporariosEsquecidos(
+  config: Pick<Config, 'UPLOADS_DIR'>,
+  agora = Date.now(),
+): Promise<number> {
+  const pasta = pastaDasImagens(config);
+  if (!pasta) return 0;
+  let nomes: string[];
+  try {
+    nomes = await readdir(pasta);
+  } catch {
+    return 0;
+  }
+  let apagados = 0;
+  for (const nome of nomes) {
+    if (!/^\.envio-[0-9a-f]{16}\.part$/.test(nome)) continue;
+    try {
+      const info = await stat(join(pasta, nome));
+      if (!info.isFile() || agora - info.mtimeMs < IDADE_TEMPORARIO_ESQUECIDO_MS) continue;
+      await unlink(join(pasta, nome));
+      apagados++;
+    } catch {
+      // sumiu no meio: nada a fazer
+    }
+  }
+  return apagados;
 }

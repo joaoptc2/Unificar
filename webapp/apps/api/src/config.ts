@@ -85,6 +85,15 @@ const EsquemaAmbiente = z
     RATE_LIMIT_LOGIN_PER_MIN: z.coerce.number().int().positive().default(20),
     /** Teto de requisições por minuto e por IP no restante do contexto público. */
     RATE_LIMIT_PUBLIC_PER_MIN: z.coerce.number().int().positive().default(120),
+    /**
+     * Teto por minuto e por IP das folhas da marca e do manifesto (contexto
+     * estático; docs/porte-aparencia.md, revisão 1, carga1-02). Alto de
+     * propósito: o hospital inteiro pode sair por um IP só (NAT), e cada
+     * página aberta pede duas folhas.
+     */
+    RATE_LIMIT_ESTATICO_PER_MIN: z.coerce.number().int().positive().default(3000),
+    /** Validade, em ms, da marca guardada em memória para as folhas (0 desliga; carga1-02). */
+    MARCA_CACHE_MS: z.coerce.number().int().min(0).default(2000),
 
     /**
      * Credenciais e vínculo das contas gravados pela visão

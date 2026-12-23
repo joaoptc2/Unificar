@@ -26,25 +26,33 @@ import {
   pedidoGrandeDemais,
 } from '../nucleo/arquivos';
 import { tabelaAusente } from '../nucleo/errosBanco';
-import { baseDosUploads } from '../nucleo/uploads';
+import { fontesDeImagem } from '../nucleo/documentos/pagina';
+import { baseAbsolutaDosUploads, baseDosUploads } from '../nucleo/uploads';
 import { cssLivre } from '../nucleo/aparencia/folhas';
 import {
   FILTROS,
   GravacaoRecusada,
   arquivoExportado,
   avisosDeContraste,
+  avisosDeCor,
   avisosDoCss,
   comTravaDaMarca,
   dePara,
   deParaQueCabe,
   gravarChave,
+  muralComImagemDeFora,
   restaurar,
   salvarValores,
   valoresDoArquivoDeTema,
   type DePara,
 } from '../nucleo/aparencia/gravacao';
-import { apagarImagem, gravarImagem, pastaDasImagens } from '../nucleo/aparencia/imagens';
-import { lerMarca, multiUnidade, nomeDe, urlDaImagem, valoresDoPortal } from '../nucleo/aparencia/marca';
+import {
+  apagarImagem,
+  apagarTemporariosEsquecidos,
+  gravarImagem,
+  pastaDasImagens,
+} from '../nucleo/aparencia/imagens';
+import { lerMarca, multiUnidade, nomeDe, urlDaImagem } from '../nucleo/aparencia/marca';
 import {
   aplicarTema,
   excluirTema,
@@ -74,6 +82,9 @@ const TETO_PEDIDO_TEMA = A.LIMITES.arquivoTemaBytes + 64 * 1024;
 /** O limite de envio que a tela mostra (AP35): o teto do app, com uma casa e vírgula. */
 const LIMITE_DE_ENVIO = `${A.umaCasaComVirgula(A.LIMITES.imagemBytes / 1048576)} MB`;
 
+/** O teto do formulário da Aparência, como a mensagem o mostra (fid1-01). */
+const LIMITE_DO_FORMULARIO = `${A.umaCasaComVirgula(A.LIMITES.corpoGravacaoBytes / 1048576)} MB`;
+
 function recusa(reply: FastifyReply, status: number, mensagem: string, erro = 'validacao') {
   return reply.code(status).send({ erro, mensagem });
 }
@@ -86,6 +97,11 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
   await app.register(multipart, {
     throwFileSizeLimit: false,
     limits: { fileSize: A.LIMITES.imagemBytes + 1, files: 1, fields: 4, fieldSize: 1024, parts: 6 },
+  });
+
+  // carga1-07: as sobras de envio de um processo que morreu saem ao subir.
+  app.addHook('onReady', async () => {
+    await apagarTemporariosEsquecidos(config);
   });
 
   /** Auditoria do de/para (branding.save), já cortado para caber (XA8). */
@@ -133,11 +149,28 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
   // ---------------------------------------------------------------------
   // Salvar (op=save, CA:124-160)
   // ---------------------------------------------------------------------
+  /** As pastas de onde a CSP deixa carregar imagem (servidor.ts): o mural fora delas avisa (seg1-03). */
+  const imagensPermitidas = [
+    ...fontesDeImagem(config),
+    `${baseAbsolutaDosUploads(config)}/branding/`,
+    `${config.origem}${config.BASE_PATH}/icones/`,
+    `${config.origem}${config.BASE_PATH}/assets/`,
+  ];
+  const paginaDoInicio = `${config.origem}${config.BASE_PATH}/`;
+
   app.put(
     '/',
     {
       config: daAparencia,
       bodyLimit: A.LIMITES.corpoGravacaoBytes,
+      // fid1-01: acima do teto, a recusa diz por quê (o padrão dizia só
+      // "Requisição inválida."); o PHP cortava o CSS e o mural e gravava o
+      // resto, o que o app também faz até 1 MB.
+      onRequest: async (req, reply) => {
+        if (pedidoGrandeDemais(req, A.LIMITES.corpoGravacaoBytes)) {
+          return recusa(reply, 413, M.formularioGrande(LIMITE_DO_FORMULARIO), 'grande');
+        }
+      },
       schema: { body: A.GravarAparencia, response: { 200: A.ResultadoGravacao, ...erros } },
     },
     async (req, reply) =>
@@ -145,7 +178,14 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
         const entrada = req.body as Record<string, string | undefined>;
         const { antes, depois } = await comTravaDaMarca(banco, (tx) => salvarValores(tx, config, entrada));
         await auditarDePara(req, dePara(antes, depois), M.semAlteracoes);
-        const avisos = avisosDoCss(entrada.custom_css, depois.custom_css);
+        const avisos = [
+          ...avisosDoCss(entrada.custom_css, depois.custom_css),
+          ...avisosDeCor(entrada),
+          ...(entrada.home_message !== undefined &&
+          muralComImagemDeFora(depois.home_message, imagensPermitidas, paginaDoInicio)
+            ? [M.muralImagemDeFora]
+            : []),
+        ];
         return { avisos, mensagem: avisos.length ? M.salvaMas(avisos) : M.salva };
       }),
   );
@@ -167,8 +207,11 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
       const { campo } = req.params;
       if (!campoValido(campo)) return recusa(reply, 422, M.imagemCampoDesconhecido);
       if (!req.isMultipart()) return recusa(reply, 400, M.imagemFalhou);
+      // fid1-04: acima do teto do pedido o arquivo passa de 2 MB com certeza
+      // (o envelope multipart é pequeno): o texto do PHP de produção, que
+      // recebe o arquivo (post_max_size de 55 MB) e recusa no uploadImage.
       if (pedidoGrandeDemais(req, TETO_PEDIDO_IMAGEM)) {
-        return recusa(reply, 413, M.imagemAcimaDoEnvio(LIMITE_DE_ENVIO), 'grande');
+        return recusa(reply, 413, M.imagemGrande, 'grande');
       }
       contarBytesDoPedido(req, TETO_PEDIDO_IMAGEM);
       const pasta = pastaDasImagens(config);
@@ -178,12 +221,13 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
       } catch {
         return recusa(reply, 500, M.pastaImagens, 'sem_pasta');
       }
+      await apagarTemporariosEsquecidos(config);
       let form;
       try {
         form = await lerFormularioEmFluxo(req, pasta, {
           campoArquivo: 'arquivo',
           camposAceitos: new Set(),
-          mensagens: { semPasta: M.pastaImagens, pedidoGrande: M.imagemAcimaDoEnvio(LIMITE_DE_ENVIO) },
+          mensagens: { semPasta: M.pastaImagens, pedidoGrande: M.imagemGrande },
         });
       } catch (e) {
         if (e instanceof PedidoRecusado) return recusa(reply, e.status, e.message, e.codigo);
@@ -431,10 +475,14 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
   );
 
   // ---------------------------------------------------------------------
-  // Galeria de superfícies (surfaces, AP62): as cores do PORTAL e o contraste
+  // Galeria de superfícies (surfaces, AP62): as cores em uso e o contraste.
+  // fid1-05: com a sobreposição da unidade da SESSÃO, a mesma do
+  // marca-sessao.css que pinta a página (V/surfaces.php usa Branding::get,
+  // que já vem com a unidade); antes o cartão mostrava a cor do portal e os
+  // botões, a da unidade. A galeria só lê: XA9 (o portal) é das gravações.
   // ---------------------------------------------------------------------
-  app.get('/galeria', { config: daAparencia, schema: { response: { 200: A.Galeria } } }, async () => {
-    const valores = valoresDoPortal((await lerMarca(db, null)).gravadas);
+  app.get('/galeria', { config: daAparencia, schema: { response: { 200: A.Galeria } } }, async (req) => {
+    const { valores } = await lerMarca(db, autenticado(req).sessao.hospitalId);
     const rotulos = {
       primary: 'Primária',
       accent: 'Destaque',

@@ -35,6 +35,10 @@ export function configDeTeste(extra: Record<string, string> = {}): Config {
     SESSION_SECRET: 'segredo-de-teste-com-mais-de-32-caracteres-0123456789',
     RATE_LIMIT_LOGIN_PER_MIN: '1000',
     RATE_LIMIT_PUBLIC_PER_MIN: '1000',
+    RATE_LIMIT_ESTATICO_PER_MIN: '100000',
+    // Os testes gravam a marca direto no banco e leem a folha logo depois;
+    // a validade é ligada só no teste do cache (aparencia-revisao1).
+    MARCA_CACHE_MS: '0',
     ...extra,
   });
 }

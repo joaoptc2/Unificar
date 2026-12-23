@@ -1102,3 +1102,126 @@ a:hover {
     padding-top: 0;
   }
 }
+
+/* ==========================================================================
+   Revisão 1 da Aparência (docs/porte-aparencia.md, "Revisão, rodada 1")
+   ========================================================================== */
+
+/* web1-04: no celular, a marca do topo encolhe (reticências) e o botão do
+   menu nunca sai da tela. */
+.portal-navbar-marca {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+.portal-navbar-marca-texto {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.portal-topbar .navbar-toggler {
+  flex-shrink: 0;
+}
+@media (max-width: 991.98px) {
+  .portal-navbar-marca {
+    max-width: calc(100% - 4.5rem);
+  }
+}
+
+/* web1-05: o "Importar tema" (rótulo com o arquivo escondido) mostra o foco do teclado. */
+label.btn:has(input:focus-visible) {
+  box-shadow: var(--bs-btn-focus-box-shadow);
+  outline: 2px solid var(--portal-primary);
+  outline-offset: 2px;
+}
+
+/* web1-10: o campo de texto da cor cabe "#rrggbb" inteiro (o box-sizing é
+   border-box: a largura mínima soma o preenchimento e a borda do campo). */
+.input-group > .portal-campo-cor {
+  min-width: calc(8.5ch + 2 * var(--bs-border-width, 1px) + 1.5rem);
+  font-variant-numeric: tabular-nums;
+}
+
+/* web1-03: contraste WCAG AA (4,5:1) dos componentes nos temas claro e
+   escuro. A paleta (o bloco de variáveis, igual ao PHP) não muda: esta camada
+   escolhe o texto sobre cada fundo pela luminância do fundo de verdade.
+   - texto escuro fixo sobre o amarelo de alerta (o .text-dark pintava o texto
+     claro do tema escuro sobre o #ffc107: 1,32:1);
+   - "apagado", título do menu, código e botões contornados puxados para a cor
+     do texto (no claro escurecem, no escuro clareiam);
+   - sobre a primária e as cores de estado (botões, selos), preto ou branco
+     conforme a luminância do fundo (cor relativa do CSS; navegador sem ela
+     fica com a cor da paleta);
+   - o texto dos alertas é o do tema (o fundo suave do alerta continua com a
+     cor do estado). */
+.portal-body .bg-warning.text-dark,
+.portal-body .text-bg-warning,
+.portal-body .badge.bg-warning {
+  color: #1f2328 !important;
+}
+.portal-body .text-muted {
+  color: color-mix(in srgb, var(--portal-muted) 72%, var(--portal-text)) !important;
+}
+.portal-sidebar-heading {
+  color: color-mix(in srgb, var(--portal-sidebar-heading) 35%, var(--portal-sidebar-text));
+}
+.portal-body code {
+  color: color-mix(in srgb, #d63384 55%, var(--portal-text));
+}
+.portal-body .btn-outline-primary {
+  --bs-btn-color: color-mix(in srgb, var(--portal-primary) 65%, var(--portal-text));
+}
+.portal-body .btn-outline-secondary {
+  --bs-btn-color: color-mix(in srgb, var(--portal-muted) 60%, var(--portal-text));
+}
+/* As cores de estado claras (amarelo, ciano) sobre o cartão claro e as
+   escuras (verde, vermelho) sobre o cartão escuro: o texto do botão
+   contornado puxa para a cor do texto do tema, o contorno fica na cor. */
+.portal-body .btn-outline-success {
+  --bs-btn-color: color-mix(in srgb, var(--portal-success) 45%, var(--portal-text));
+}
+.portal-body .btn-outline-warning {
+  --bs-btn-color: color-mix(in srgb, var(--portal-warning) 45%, var(--portal-text));
+}
+.portal-body .btn-outline-danger {
+  --bs-btn-color: color-mix(in srgb, var(--portal-danger) 45%, var(--portal-text));
+}
+.portal-body .btn-outline-info {
+  --bs-btn-color: color-mix(in srgb, var(--portal-info) 45%, var(--portal-text));
+}
+.portal-body .alert-success,
+.portal-body .alert-warning,
+.portal-body .alert-danger,
+.portal-body .alert-info,
+.portal-body .alert-primary {
+  color: var(--portal-text);
+}
+@supports (color: oklch(from red l c h)) {
+  .portal-body .btn-primary {
+    --bs-btn-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-hover-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .badge.bg-primary,
+  .portal-body .text-bg-primary {
+    color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+  .portal-body .badge.bg-success,
+  .portal-body .text-bg-success,
+  .portal-body .btn-success {
+    color: oklch(from var(--portal-success) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+  .portal-body .badge.bg-danger,
+  .portal-body .text-bg-danger,
+  .portal-body .btn-danger {
+    color: oklch(from var(--portal-danger) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+  .portal-body .badge.bg-info,
+  .portal-body .text-bg-info,
+  .portal-body .btn-info {
+    color: oklch(from var(--portal-info) calc((0.564 - l) * 1000) 0 0) !important;
+  }
+}

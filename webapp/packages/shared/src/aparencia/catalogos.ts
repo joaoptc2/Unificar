@@ -269,6 +269,28 @@ export const ESTADOS = {
 } as const;
 export type Estado = keyof typeof ESTADOS;
 
+/**
+ * O rótulo de cada campo de cor, como a tela o escreve (os estados vêm de
+ * ESTADOS): o aviso de cor inválida do servidor usa o mesmo texto (revisão 1,
+ * web1-01).
+ */
+export const ROTULOS_DAS_CORES = {
+  primary: 'Cor primária',
+  accent: 'Cor de destaque',
+  body_bg: 'Fundo da área de trabalho',
+  sidebar_bg: 'Fundo do menu lateral',
+  sidebar_text: 'Texto do menu lateral',
+  topbar_bg: 'Cor do topo (opcional)',
+  success: ESTADOS.success,
+  warning: ESTADOS.warning,
+  danger: ESTADOS.danger,
+  info: ESTADOS.info,
+  dark_body_bg: 'Fundo no tema escuro',
+  dark_sidebar_bg: 'Menu no tema escuro',
+  dark_primary: 'Cor primária no escuro',
+} as const;
+export type CampoDeCor = keyof typeof ROTULOS_DAS_CORES;
+
 export const ESTILOS_TOPO = {
   gradient: 'Degradê da cor primária',
   solid: 'Cor sólida',
@@ -392,7 +414,13 @@ export const LIMITES = {
   textoBytes: 65535,
   imagemBytes: 2 * 1024 * 1024,
   arquivoTemaBytes: 256 * 1024,
-  corpoGravacaoBytes: 64 * 1024,
+  /**
+   * Teto do PUT /aparencia (revisão 1, fid1-01): o PHP corta o CSS em 16 384
+   * caracteres e o mural em 4 000 e grava o resto; com 64 KB o app recusava
+   * o formulário inteiro a partir de ~60 KB colados. Com 1 MB a normalização
+   * corta como o PHP; acima, a recusa tem mensagem própria.
+   */
+  corpoGravacaoBytes: 1024 * 1024,
   nomeTema: 80,
   /** Base do nome repetido: "<nome até 74> (n)". */
   baseNomeRepetido: 74,

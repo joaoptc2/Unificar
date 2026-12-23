@@ -26,8 +26,20 @@
  *    `xlink:href` e `xml:space`), `xmlns*` (o reescrito declara os seus);
  *  - referência só interna: `href`/`xlink:href` só `#id`; `url(…)` em
  *    atributo ou estilo só `url(#id)` — senão recusado;
+ *  - atributo e estilo lidos como CSS pelo navegador (fill, mask, clip-path,
+ *    filter, marker-*…): nenhum `\` (o escape de CSS faz `\75rl(` valer
+ *    `url(`) e nenhuma função fora de uma lista fechada de cor, medida,
+ *    transformação e filtro — `image-set('…')`, `-webkit-image-set`,
+ *    `image()`, `cross-fade()` e `src()` buscam um endereço sem url()
+ *    (revisão 1, seg1-02);
  *  - `<style>` e o atributo `style` passam pelo sanitizarCss (o mesmo filtro
- *    do CSS livre) e pela regra do `url(#id)`.
+ *    do CSS livre) e pela regra do `url(#id)`, com teto de
+ *    TETO_CSS_DO_SVG caracteres somados no arquivo e recusa imediata do que o
+ *    filtro teria de remover (`@`, `javascript:`, `expression(`…): o filtro
+ *    roda até 60 voltas sobre o texto inteiro, e um `<style>` de 2 MB com
+ *    camadas aninhadas prendia o processo por ~21 s (revisão 1, carga1-01).
+ *    Com a recusa prévia, o texto chega ao filtro já estável (no máximo três
+ *    voltas).
  */
 import { sanitizarCss } from '@unificar/documentos';
 
@@ -305,18 +317,69 @@ function semControles(v: string): string {
   return out;
 }
 
-/** Valor que nunca entra: javascript:, data:, expression(, \ (escape de CSS). */
+/**
+ * As funções de CSS que um valor de desenho pode chamar: cor, conta,
+ * transformação, filtro e curva de transição. Nenhuma busca endereço; o
+ * url() tem regra própria (só `#id`, conferirUrls). Qualquer outra —
+ * image-set, -webkit-image-set, image, cross-fade, element, src, paint… —
+ * recusa o arquivo (revisão 1, seg1-02).
+ */
+const FUNCOES_DE_DESENHO = new Set(
+  (
+    'url rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix icc-color device-cmyk var calc ' +
+    'min max clamp translate translatex translatey translatez translate3d scale scalex scaley ' +
+    'scalez scale3d rotate rotatex rotatey rotatez rotate3d skew skewx skewy matrix matrix3d ' +
+    'perspective blur brightness contrast drop-shadow grayscale hue-rotate invert opacity saturate ' +
+    'sepia cubic-bezier steps'
+  ).split(' '),
+);
+
+/**
+ * Toda função chamada no valor (nome colado ao "(", como o CSS lê um token
+ * de função) tem de estar na lista fechada. "and (min-width…)" de um media
+ * não é função.
+ */
+function conferirFuncoes(valor: string): void {
+  const re = /([A-Za-z_-][\w-]*)\(/g;
+  for (let m = re.exec(valor); m; m = re.exec(valor)) {
+    if (!FUNCOES_DE_DESENHO.has(m[1]!.toLowerCase())) recusar(`função ${m[1]}() em valor`);
+  }
+}
+
+/**
+ * Valor que nunca entra: javascript:, data:, expression(, \ (escape de CSS:
+ * `\75rl(` e `u\rl(` valem `url(` para o navegador nos atributos de
+ * apresentação), url() que não seja `#id` e função fora da lista fechada.
+ */
 function conferirValor(valor: string): void {
+  if (valor.includes('\\')) recusar('escape de CSS em valor');
   const plano = semControles(valor).toLowerCase();
   if (plano.includes('javascript:') || plano.includes('vbscript:') || plano.includes('expression(')) {
     recusar('valor com script');
   }
   if (plano.includes('data:')) recusar('data: em atributo');
   conferirUrls(valor);
+  conferirFuncoes(valor);
 }
 
-function limparEstilo(css: string): string {
+/** Teto do CSS (todos os `<style>` e atributos `style` somados) de um SVG. */
+export const TETO_CSS_DO_SVG = 128 * 1024;
+
+/**
+ * O que o sanitizarCss teria de REMOVER (e por isso voltaria a percorrer o
+ * texto inteiro, volta após volta): no SVG isso recusa o arquivo antes do
+ * filtro. Sem `\` (recusado antes), sem `@` e sem estas palavras, o filtro
+ * estabiliza em até três voltas.
+ */
+const PROIBIDO_NO_ESTILO =
+  /@|<!--|-->|<\/style|<script|expression\(|javascript:|vbscript:|behavior:|-moz-binding|data:/i;
+
+function limparEstilo(css: string, saida: Saida): string {
   if (css.includes('\\')) recusar('escape em estilo');
+  saida.css += css.length;
+  if (saida.css > TETO_CSS_DO_SVG) recusar('CSS demais no SVG');
+  if (PROIBIDO_NO_ESTILO.test(css)) recusar('estilo com o que o filtro removeria');
+  conferirFuncoes(css);
   const limpo = sanitizarCss(css);
   if (/@/.test(limpo)) recusar('regra @ em estilo');
   conferirValor(limpo);
@@ -325,6 +388,8 @@ function limparEstilo(css: string): string {
 
 interface Saida {
   usaXlink: boolean;
+  /** Caracteres de CSS já entregues ao filtro (teto: TETO_CSS_DO_SVG). */
+  css: number;
 }
 
 function escrever(no: No, saida: Saida, raiz: boolean): string {
@@ -347,7 +412,7 @@ function escrever(no: No, saida: Saida, raiz: boolean): string {
     }
     if (nome.includes(':') || !ATRIBUTOS.has(nome)) continue;
     if (nome === 'style') {
-      const limpo = limparEstilo(valor);
+      const limpo = limparEstilo(valor, saida);
       if (limpo !== '') attrs += ` style="${escaparAtributo(limpo)}"`;
       continue;
     }
@@ -359,7 +424,7 @@ function escrever(no: No, saida: Saida, raiz: boolean): string {
     const css = no.filhos
       .map((f) => (typeof f === 'string' ? f : recusar('elemento dentro de <style>')))
       .join('');
-    conteudo = escaparTexto(limparEstilo(css));
+    conteudo = escaparTexto(limparEstilo(css, saida));
   } else {
     for (const f of no.filhos) {
       if (typeof f === 'string') {
@@ -407,7 +472,7 @@ export function limparSvg(bytes: Uint8Array): string | null {
       if (/^on/i.test(nome)) recusar('atributo de evento');
       if (/javascript:/i.test(valor)) recusar('valor com script');
     }
-    const saida: Saida = { usaXlink: false };
+    const saida: Saida = { usaXlink: false, css: 0 };
     let corpo = escrever(raiz, saida, true);
     if (saida.usaXlink)
       corpo = corpo.replace(`<svg xmlns="${NS_SVG}"`, `<svg xmlns="${NS_SVG}" xmlns:xlink="${NS_XLINK}"`);

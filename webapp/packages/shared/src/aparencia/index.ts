@@ -10,4 +10,5 @@ export * from './catalogos';
 export * from './contratos';
 export * from './fontes';
 export * from './mensagens';
+export * from './seletorDeValor';
 export * from './tokens';

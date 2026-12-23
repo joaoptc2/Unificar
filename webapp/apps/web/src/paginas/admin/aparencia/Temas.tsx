@@ -95,7 +95,7 @@ export function TemasSalvos({ aoMudarAparencia }: { aoMudarAparencia: () => Prom
   return (
     <div className="card mb-3">
       <div className="card-header d-flex flex-wrap align-items-center gap-2">
-        <span>
+        <span role="heading" aria-level={2}>
           <i className="bi bi-collection me-1" aria-hidden="true" />
           Temas salvos
         </span>

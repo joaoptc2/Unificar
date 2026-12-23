@@ -25,6 +25,8 @@ import type { Config } from '../../config';
 import { jsonComoPhp } from '../auditoria';
 import { agoraSaoPaulo } from '../datas';
 import { tabelaDeConfiguracoes } from '../settings';
+import { esquecerMarcaGuardada } from './cacheMarca';
+import { NumeroJson, jsonDecodePhp, textoDoDoublePhp, textoDoNumeroPhp } from './jsonPhp';
 import { lerMarca, nomeDe, valoresDoPortal, type Conexao, type Tx, type ValoresMarca } from './marca';
 
 const A = Aparencia;
@@ -45,6 +47,27 @@ export class GravacaoRecusada extends Error {
   }
 }
 
+/** Espera máxima por uma gravação da marca (a fila do processo mais a trava do banco). */
+export const ESPERA_TRAVA_MS = 15_000;
+
+/** A fila das gravações da marca neste processo (o app é um processo só). */
+let filaDaMarca: Promise<void> = Promise.resolve();
+
+const ocupada = () =>
+  new GravacaoRecusada(503, 'Outra gravação da aparência está em andamento. Tente de novo.');
+
+/** Resolve com true quando `p` termina, ou com false quando passa de `ms`. */
+function esperarAte(p: Promise<void>, ms: number): Promise<boolean> {
+  return new Promise((resolver) => {
+    const relogio = setTimeout(() => resolver(false), Math.max(0, ms));
+    relogio.unref();
+    void p.then(() => {
+      clearTimeout(relogio);
+      resolver(true);
+    });
+  });
+}
+
 /**
  * Uma transação com a trava da marca: as gravações (salvar, restaurar,
  * importar, aplicar tema, unidade, imagens) ficam em fila. A trava é pega
@@ -53,31 +76,49 @@ export class GravacaoRecusada extends Error {
  * gravação ler o banco sem a anterior — oito aplicações ao mesmo tempo
  * deixavam 6 retornos, e não 5. Se não der para soltar a trava, a conexão é
  * fechada (o que também a solta) em vez de voltar ao pool travada.
+ *
+ * A espera é numa fila EM MEMÓRIA, antes de pedir a conexão (revisão 1,
+ * carga1-04): esperar o GET_LOCK com a conexão na mão fazia dez gravações
+ * juntas ocuparem as dez conexões do pool, e o /me de todo mundo esperava na
+ * fila do pool. Agora só a gravação da vez segura uma conexão; o GET_LOCK
+ * continua como garantia entre processos (o comando das tarefas, um teste).
+ * A espera inteira (fila e trava) tem o prazo de ESPERA_TRAVA_MS; passou, 503.
  */
 export async function comTravaDaMarca<T>(
   banco: Pick<Banco, 'pool'>,
   fazer: (tx: Tx) => Promise<T>,
 ): Promise<T> {
-  const conexao = await banco.pool.getConnection();
-  let travada = false;
+  const prazo = Date.now() + ESPERA_TRAVA_MS;
+  let soltarVez!: () => void;
+  const minhaVez = new Promise<void>((r) => (soltarVez = r));
+  const anterior = filaDaMarca;
+  filaDaMarca = anterior.then(() => minhaVez);
   try {
-    const [linhas] = await conexao.query('SELECT GET_LOCK(?, 15) AS ok', [TRAVA_APARENCIA]);
-    travada = Number((linhas as { ok: unknown }[])[0]?.ok) === 1;
-    if (!travada) {
-      throw new GravacaoRecusada(503, 'Outra gravação da aparência está em andamento. Tente de novo.');
-    }
-    return await drizzle(conexao, { schema, mode: 'default' }).transaction(fazer);
-  } finally {
-    let devolver = true;
-    if (travada) {
-      try {
-        await conexao.query('SELECT RELEASE_LOCK(?)', [TRAVA_APARENCIA]);
-      } catch {
-        devolver = false;
+    if (!(await esperarAte(anterior, prazo - Date.now()))) throw ocupada();
+    const conexao = await banco.pool.getConnection();
+    let travada = false;
+    try {
+      const espera = Math.max(1, Math.ceil((prazo - Date.now()) / 1000));
+      const [linhas] = await conexao.query('SELECT GET_LOCK(?, ?) AS ok', [TRAVA_APARENCIA, espera]);
+      travada = Number((linhas as { ok: unknown }[])[0]?.ok) === 1;
+      if (!travada) throw ocupada();
+      return await drizzle(conexao, { schema, mode: 'default' }).transaction(fazer);
+    } finally {
+      let devolver = true;
+      if (travada) {
+        try {
+          await conexao.query('SELECT RELEASE_LOCK(?)', [TRAVA_APARENCIA]);
+        } catch {
+          devolver = false;
+        }
       }
+      if (devolver) conexao.release();
+      else conexao.destroy();
+      // As folhas guardadas em memória (cacheMarca.ts) valem a partir daqui.
+      esquecerMarcaGuardada(banco);
     }
-    if (devolver) conexao.release();
-    else conexao.destroy();
+  } finally {
+    soltarVez();
   }
 }
 
@@ -191,6 +232,48 @@ export function avisosDoCss(enviado: string | undefined, gravado: string): strin
   return [];
 }
 
+/**
+ * Revisão 1 (web1-01): as cores enviadas fora do formato. A gravação mantém
+ * a anterior (AP40), e o pedido avisa — a tela já não envia cor inválida,
+ * então só chega aqui um pedido feito por fora dela.
+ */
+export function avisosDeCor(entrada: Readonly<Partial<Record<string, string>>>): string[] {
+  const avisos: string[] = [];
+  for (const [k, rotulo] of Object.entries(A.ROTULOS_DAS_CORES)) {
+    const bruto = entrada[k];
+    if (bruto === undefined) continue;
+    const raw = trimPhp(bruto);
+    if (raw !== '' && !A.ehCor(raw)) avisos.push(M.corInvalida(rotulo));
+  }
+  return avisos;
+}
+
+/**
+ * Revisão 1 (seg1-03): o mural tem <img> de endereço que a CSP do app não
+ * deixa carregar? (fora de `data:` e das pastas de imagem do portal). No PHP,
+ * sem CSP, a imagem carregava e entregava o IP de quem abre o portal ao dono
+ * do endereço; no app ela não aparece, e a gravação avisa.
+ */
+export function muralComImagemDeFora(
+  html: string,
+  permitidas: readonly string[],
+  paginaDoInicio: string,
+): boolean {
+  const re = /<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const bruto = (m[1] ?? m[2] ?? m[3] ?? '').replace(/&amp;/g, '&').trim();
+    if (/^data:/i.test(bruto)) continue;
+    let href: string;
+    try {
+      href = new URL(bruto, paginaDoInicio).href;
+    } catch {
+      return true;
+    }
+    if (!permitidas.some((p) => p !== 'data:' && href.startsWith(p))) return true;
+  }
+  return false;
+}
+
 /** Os avisos de contraste do servidor (core_appearance_contrast_warnings, AP36): valores gravados. */
 export function avisosDeContraste(v: ValoresMarca): Aparencia.AvisoDeContraste[] {
   const pares = [
@@ -241,42 +324,38 @@ export async function restaurar(
   return { apagar, antes };
 }
 
-/** Cada valor importado como o PHP o lê: escalar vira texto ((string) do PHP), o resto é o padrão. */
+/**
+ * Cada valor importado como o PHP o lê: escalar vira texto ((string) do PHP:
+ * true "1", false "", número no formato do PHP — jsonPhp.ts), o resto é o
+ * padrão.
+ */
 export function textoDoEscalarPhp(v: unknown, padrao: string): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'boolean') return v ? '1' : '';
+  if (v instanceof NumeroJson) return textoDoNumeroPhp(v);
   if (typeof v === 'number') {
-    if (Number.isSafeInteger(v)) return String(v);
-    if (!Number.isFinite(v)) return padrao;
-    // float do PHP: a representação mais curta, expoente como "1.0E+25"
-    const t = String(v);
-    const m = /^(-?)(\d)(?:\.(\d+))?e([+-])(\d+)$/.exec(t);
-    if (m) return `${m[1]}${m[2]}.${m[3] ?? '0'}E${m[4]}${m[5]}`;
-    return t;
+    return Number.isSafeInteger(v) ? String(v) : textoDoDoublePhp(v);
   }
   return padrao;
 }
 
 /**
- * O arquivo de tema lido como o core_admin_appearance_import: JSON que seja
- * objeto ou lista (json_decode(…, true) dá array nos dois casos); UTF-8
- * inválido ou JSON quebrado → "não é um tema válido". Devolve os 40 valores
+ * O arquivo de tema lido como o core_admin_appearance_import: json_decode
+ * (…, true) que dê array (objeto ou lista); UTF-8 inválido, BOM, JSON
+ * quebrado, escape de UTF-16 sem par ou aninhamento de 512 níveis → "não é
+ * um tema válido" (jsonDecodePhp, revisão 1 fid1-02). Devolve os 40 valores
  * (sem as imagens): ausente ou não escalar = o padrão.
  */
 export function valoresDoArquivoDeTema(conteudo: Buffer): Record<string, string> | null {
   let texto: string;
   try {
-    texto = new TextDecoder('utf-8', { fatal: true }).decode(conteudo);
+    // ignoreBOM: o BOM fica no texto e o jsonDecodePhp o recusa, como o PHP.
+    texto = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(conteudo);
   } catch {
     return null;
   }
-  let dados: unknown;
-  try {
-    dados = JSON.parse(texto);
-  } catch {
-    return null;
-  }
-  if (typeof dados !== 'object' || dados === null) return null;
+  const dados = jsonDecodePhp(texto);
+  if (typeof dados !== 'object' || dados === null || dados instanceof NumeroJson) return null;
   const mapa = Array.isArray(dados) ? {} : (dados as Record<string, unknown>);
   const valores: Record<string, string> = {};
   for (const k of A.CHAVES_MARCA) {

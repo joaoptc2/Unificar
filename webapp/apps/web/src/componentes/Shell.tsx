@@ -45,7 +45,7 @@ import {
   type SecaoLateral,
 } from '../menus';
 import {
-  AVISO_ALTERACOES,
+  avisoDeAlteracoes,
   comVolta,
   confirmarSaida,
   entradaComVolta,
@@ -213,7 +213,7 @@ export function Shell() {
   async function sair() {
     setMenuUsuario(false);
     if (haAlteracoesNaoSalvas()) {
-      if (!window.confirm(AVISO_ALTERACOES)) return;
+      if (!window.confirm(avisoDeAlteracoes())) return;
       confirmarSaida();
     }
     try {
@@ -268,7 +268,10 @@ export function Shell() {
               <i className="bi bi-list fs-4" aria-hidden="true" />
             </button>
           )}
-          <Link className="navbar-brand" to="/">
+          {/* Revisão 1 (web1-04): a marca encolhe e corta com reticências; o nome
+              inteiro fica no title. Antes um nome longo tirava da tela o botão do
+              menu e o Sair no celular. */}
+          <Link className="navbar-brand portal-navbar-marca" to="/" title={tela.nome}>
             {tela.logoTopo ? (
               <>
                 {/* O nome do link vem do texto escondido; com o alt também, o leitor
@@ -279,7 +282,7 @@ export function Shell() {
             ) : (
               <>
                 <i className="bi bi-grid-3x3-gap-fill" aria-hidden="true" />
-                <span className="fw-semibold">{tela.nomeCurto}</span>
+                <span className="fw-semibold portal-navbar-marca-texto">{tela.nomeCurto}</span>
               </>
             )}
           </Link>

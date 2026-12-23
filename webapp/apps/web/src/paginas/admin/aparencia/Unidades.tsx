@@ -55,7 +55,7 @@ function Unidade({
 
   return (
     <div className="accordion-item">
-      <h2 className="accordion-header">
+      <h3 className="accordion-header">
         <button
           className={`accordion-button${aberta ? '' : ' collapsed'}`}
           type="button"
@@ -70,7 +70,7 @@ function Unidade({
             <span className="badge text-bg-light border ms-2">herda tudo do portal</span>
           )}
         </button>
-      </h2>
+      </h3>
       <div id={idCorpo} className={`accordion-collapse collapse${aberta ? ' show' : ''}`}>
         <div className="accordion-body">
           <form className="row g-2 align-items-end" onSubmit={(e) => void salvar(e)}>
@@ -147,7 +147,7 @@ export function IdentidadePorUnidade() {
   return (
     <div className="card mb-3">
       <div className="card-header d-flex flex-wrap align-items-center gap-2">
-        <span>
+        <span role="heading" aria-level={2}>
           <i className="bi bi-buildings me-1" aria-hidden="true" />
           Identidade por unidade
         </span>

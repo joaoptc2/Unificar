@@ -59,11 +59,24 @@ export function rotuloDoTema(escolha: Escolha): string {
  */
 export function alternarTema(): void {
   const atual = atributo();
-  const escuroAgora = atual ? atual === 'escuro' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const escuroAgora = atual ? atual === 'escuro' : telaEscura();
   const novo = escuroAgora ? 'claro' : 'escuro';
   document.documentElement.setAttribute(A.ATRIBUTOS_HTML.tema, novo);
   gravar(A.CHAVES_LOCAL.tema, novo);
   window.dispatchEvent(new Event('portal:tema'));
+}
+
+/**
+ * O tema que está NA TELA, pelo fundo pintado (revisão 1, web1-07): o PHP
+ * (app.js) olhava o aparelho, e no modo "Sempre escuro" com aparelho claro o
+ * primeiro clique gravava "escuro" — o tema que já estava — e nada mudava.
+ */
+function telaEscura(): boolean {
+  const m = /rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(getComputedStyle(document.body).backgroundColor);
+  if (!m) return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return (
+    A.luminancia(`#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`) < 0.18
+  );
 }
 
 function recolhido(): boolean {

@@ -275,8 +275,10 @@ describe('salvar a aparência', () => {
       () => salvarNode(formulario),
     );
     expect(g.status).toBe(200);
-    expect(g.flashPhp).toEqual([g.corpo.mensagem]);
-    expect(g.corpo.mensagem).toBe(M.salva);
+    // XA27 (revisão 1, web1-01): o PHP guarda a cor anterior em silêncio; o
+    // app guarda a mesma e avisa qual campo não valeu.
+    expect(g.flashPhp).toEqual([M.salva]);
+    expect(g.corpo.mensagem).toBe(M.salvaMas([M.corInvalida(A.ROTULOS_DAS_CORES.accent)]));
     expect(g.auditNode).toEqual(g.auditPhp.map(comModuloDoApp));
     expect(g.auditNode).toHaveLength(1);
     expect(g.auditNode[0]!.action).toBe('branding.save');
@@ -298,7 +300,8 @@ describe('salvar a aparência', () => {
     );
     expect(g.auditNode).toEqual(g.auditPhp.map(comModuloDoApp));
     expect(g.auditNode[0]!.details).toBe(M.semAlteracoes);
-    expect(g.flashPhp).toEqual([g.corpo.mensagem]);
+    expect(g.flashPhp).toEqual([M.salva]);
+    expect(g.corpo.mensagem).toBe(M.salvaMas([M.corInvalida(A.ROTULOS_DAS_CORES.accent)]));
     await mesmoEstado('sem alterações');
   });
 

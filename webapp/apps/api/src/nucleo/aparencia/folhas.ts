@@ -64,14 +64,28 @@ export interface CssLivre {
   filtradoAoServir: boolean;
 }
 
-/** O CSS livre como o PHP o serve: o gravado passa pelo filtro de novo, a cada leitura. */
+/** O último CSS livre calculado (o filtro custa até milissegundos por pedido com 16 KB; carga1-02). */
+let ultimoCssLivre: { gravado: string; resultado: CssLivre } | null = null;
+
+/**
+ * O CSS livre como o PHP o serve: o gravado passa pelo filtro de novo, a
+ * cada leitura — e, só no app, os seletores de atributo sobre `value` são
+ * neutralizados (revisão 1, seg1-01: com o React, o atributo value de um
+ * campo controlado acompanha a digitação, e o CSS do administrador lia a
+ * senha tecla a tecla). O aviso "filtrado ao servir" compara só o filtro do
+ * PHP, como antes. O resultado do último texto fica guardado.
+ */
 export function cssLivre(gravado: string): CssLivre {
-  const servido = sanitizarCss(gravado);
-  return {
+  if (ultimoCssLivre?.gravado === gravado) return ultimoCssLivre.resultado;
+  const filtrado = sanitizarCss(gravado);
+  const servido = A.semSeletorDeValor(filtrado);
+  const resultado = {
     servido,
     versao: servido === '' ? '' : sha256(servido).slice(0, A.LIMITES.versaoCss),
-    filtradoAoServir: servido !== trimPhp(gravado),
+    filtradoAoServir: filtrado !== trimPhp(gravado),
   };
+  ultimoCssLivre = { gravado, resultado };
+  return resultado;
 }
 
 /**

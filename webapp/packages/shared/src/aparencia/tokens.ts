@@ -270,13 +270,30 @@ export function relatorioDeContraste(frente: string, fundo: string): Relatorio {
 }
 
 /**
+ * A cor como o contrast.js a lê no selo (`rgb`): String.prototype.trim (que
+ * também tira o espaço sem quebra, U+00A0) e UM "#" só — "##abc" é inválido,
+ * como lá (revisão 1, fid1-07; o `rgb` deste módulo segue o Tokens do PHP:
+ * tira vários "#" e só os espaços do trim do PHP). Inválida: null.
+ */
+export function corDoSelo(valor: string): string | null {
+  const h = valor.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(h)) return `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`.toLowerCase();
+  if (/^[0-9a-fA-F]{6}$/.test(h)) return `#${h}`.toLowerCase();
+  return null;
+}
+
+/** O azul que o `rgb` do contrast.js usa no lugar de uma cor inválida. */
+const AZUL_DO_SELO = '#0d5c8f';
+
+/**
  * O selo da tela (contrast.js, `avaliar`): a mesma conta e o mesmo texto do
  * relatório, mas SEM a reserva do contrastReport — como no JavaScript do
  * PHP, uma cor inválida (enquanto a pessoa digita "#12") vale o azul padrão
- * do `rgb` (0d5c8f), e não o preto/branco do servidor.
+ * do `rgb` (0d5c8f), e não o preto/branco do servidor; e a cor é lida como
+ * lá (corDoSelo).
  */
 export function relatorioDoSelo(frente: string, fundo: string): Relatorio {
-  const r = razaoDeContraste(frente, fundo);
+  const r = razaoDeContraste(corDoSelo(frente) ?? AZUL_DO_SELO, corDoSelo(fundo) ?? AZUL_DO_SELO);
   const aa = r >= 4.5;
   const aaGrande = r >= 3.0;
   const aaa = r >= 7.0;

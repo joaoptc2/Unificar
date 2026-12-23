@@ -107,9 +107,12 @@ export function nomeDe(valores: ValoresMarca, orgName: string, nomeReserva: stri
   return valores.name || orgName || trimPhp(nomeReserva) || 'Portal Corporativo';
 }
 
-/** Branding::shortName. */
+/**
+ * Branding::shortName: `get('short_name') ?: name()` — no PHP o texto "0" é
+ * falso e cai para o nome (revisão 1, fid1-08; no JS "0" é verdadeiro).
+ */
 export function nomeCurtoDe(valores: ValoresMarca, nome: string): string {
-  return valores.short_name || nome;
+  return valores.short_name !== '' && valores.short_name !== '0' ? valores.short_name : nome;
 }
 
 /** core_url() de uma imagem gravada (uploads/branding/…): o endereço público, ou null. */
@@ -194,17 +197,38 @@ export function entradaDaMarca(
  * do PHP), a linha de apoio, o formato e o mural FILTRADO DE NOVO ao ler
  * (XA13). `filtrarHtml` é o sanitizador do mural (HtmlSanitizer::clean).
  */
+/**
+ * Os links do mural no formato antigo (`index.php?m=…`, relativo, com barra
+ * ou absoluto do próprio host) trocados pelo destino no app, na hora de
+ * mostrar (revisão 1, web1-06): o banco guarda o formato do PHP, e o link
+ * relativo, aberto a partir de {BASE}/, caía em {BASE}/index.php — o 404 de
+ * texto puro. Link de fora ou sem destino fica como está.
+ */
+export function traduzirLinksDoMural(html: string, traduzir: (href: string) => string | null): string {
+  return html.replace(
+    /(<a\b[^>]*?\shref\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+    (inteiro, antes: string, duplas?: string, simples?: string) => {
+      const bruto = (duplas ?? simples ?? '').replace(/&amp;/g, '&');
+      const destino = traduzir(bruto);
+      if (destino === null) return inteiro;
+      return `${antes}"${destino.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+    },
+  );
+}
+
 export function inicioDaMarca(
   v: ValoresMarca,
   nomeDoUsuario: string,
   filtrarHtml: (html: string) => string,
+  traduzirLink: (href: string) => string | null = () => null,
 ): Aparencia.InicioDaMarca {
   const primeiro = trimPhp(nomeDoUsuario).split(' ')[0] ?? '';
   const titulo =
     v.home_title !== ''
       ? v.home_title.split('{nome}').join(nomeDoUsuario).split('{primeiro_nome}').join(primeiro)
       : A.MENSAGENS_APARENCIA.saudacaoPadrao(primeiro);
-  const mural = trimPhp(v.home_message) !== '' ? filtrarHtml(v.home_message) : '';
+  const mural =
+    trimPhp(v.home_message) !== '' ? traduzirLinksDoMural(filtrarHtml(v.home_message), traduzirLink) : '';
   const formato = Object.hasOwn(A.FORMATOS_INICIO, v.home_layout)
     ? (v.home_layout as keyof typeof A.FORMATOS_INICIO)
     : 'cartoes';
