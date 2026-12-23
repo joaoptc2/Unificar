@@ -32,6 +32,16 @@
  *    nessas duas, e uma pendente antiga não é trocada por outra com o mesmo id
  *    e a mesma data.
  *
+ * Decisão do dono, 23/12/2026 (XN31; docs/porte-nucleo.md §21): espera mínima
+ * entre as tentativas. A tarefa roda a cada 5 min e a 1ª tentativa sai na
+ * primeira rodada; a falha que gasta tentativa grava `reserved_at = NOW()`
+ * com `reserved_by` nulo (a marca da última tentativa, sem coluna nova), e a
+ * linha só volta ao lote depois de Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos
+ * (60): as 3 tentativas cobrem cerca de 2 h, como o cron de hora em hora do
+ * PHP. A retida não espera (não gastou tentativa); a linha que derrubou a
+ * tarefa (XN28) espera a partir da reivindicação. O PHP, se voltar, lê a
+ * marca como uma reserva vencida em 10 min e processa a linha como sempre.
+ *
  * LGPD: to_email, to_name, subject, body_html e last_error são dado pessoal
  * e nunca vão para log ou journal — só o id da linha e o código (XN6).
  */
@@ -130,14 +140,48 @@ export interface OpcoesProcessamento {
   log?: LogDoEnvio;
   /** carga2-05: o SIGTERM da tarefa — termina a mensagem em voo e não reivindica mais nenhuma. */
   parar?: AbortSignal;
+  /**
+   * XN31: pega também as pendentes que ainda esperam a próxima tentativa (a
+   * marca de uma falha, `reserved_by` nulo), como o PHP fazia. Só para o
+   * "Processar agora" da tela (etapa 3), se o dono quiser que o botão não
+   * espere; a tarefa nunca passa isto. Uma linha reservada por outra rodada
+   * (em envio) continua de fora até a reserva vencer (10 min).
+   */
+  ignorarEspera?: boolean;
   /** Só nos testes: a autoridade do certificado do SMTP de teste. */
   ca?: string | Buffer;
 }
 
+/** XN31: a espera efetiva entre tentativas — nunca menos que a reserva, para não tomar uma linha em envio. */
+export const ESPERA_ENTRE_TENTATIVAS_MIN = Math.max(F.esperaEntreTentativasMinutos, F.reservaMinutos);
+
+/**
+ * XN31: quando uma pendente com menos de 3 tentativas pode entrar no lote.
+ *  - `reserved_at` nulo: livre — nova, retida, solta pelo SIGTERM,
+ *    reenfileirada ou deixada assim pelo PHP;
+ *  - sem tentativa gasta (`attempts = 0`): a reserva de sempre, vencida em
+ *    10 min (a rodada morreu antes de pegar a linha);
+ *  - com tentativa gasta: `reserved_at` é a marca da última tentativa —
+ *    gravada na falha (com `reserved_by` nulo) ou na reivindicação, se a
+ *    tarefa caiu com a mensagem em voo (XN28) — e a linha espera
+ *    ESPERA_ENTRE_TENTATIVAS_MIN a partir dela. Reservada no lote de uma
+ *    rodada que morreu antes de pegá-la, espera a partir dessa reserva: só
+ *    depois de uma queda, e a espera fica maior, nunca menor.
+ * Com `ignorarEspera`: a marca de uma falha não segura a linha; a reserva de
+ * uma rodada (`reserved_by` preenchido) segura por 10 min, como sempre. Tudo
+ * no relógio do banco (NOW()), como a reserva. Exportada para o teste de
+ * unidade (test/unidade/fila-espera.test.ts).
+ */
+export function condicaoDoLote(ignorarEspera = false) {
+  return ignorarEspera
+    ? sql`(reserved_by IS NULL OR reserved_at IS NULL OR reserved_at < (NOW() - INTERVAL ${F.reservaMinutos} MINUTE))`
+    : sql`(reserved_at IS NULL OR reserved_at < (NOW() - INTERVAL IF(attempts > 0, ${ESPERA_ENTRE_TENTATIVAS_MIN}, ${F.reservaMinutos}) MINUTE))`;
+}
+
 /**
  * MailQueue::process (NC31): até `limite` (1..1000) pendentes com menos de 3
- * tentativas e sem reserva viva. Devolve {enviados, falhas, reagendados,
- * retidos}.
+ * tentativas, sem reserva viva e, com tentativa gasta, passada a espera desde
+ * a última (XN31). Devolve {enviados, falhas, reagendados, retidos}.
  */
 export async function processarFila(
   db: Db,
@@ -151,6 +195,8 @@ export async function processarFila(
 
   // carga2-01: a linha que derrubou a tarefa três vezes (a tentativa conta ao reivindicar) e cuja
   // reserva venceu vira failed — antes, ela voltava ao lote e derrubava a tarefa de novo, para sempre.
+  // XN31: sem a espera entre tentativas aqui — não há próxima tentativa a espaçar; a 3ª queda vira
+  // falha definitiva assim que a reserva vence (as quedas 1ª→2ª→3ª já esperaram no lote).
   r.falhas += linhasAfetadas(
     await db.execute(sql`
       UPDATE mail_queue
@@ -162,13 +208,14 @@ export async function processarFila(
          AND reserved_at < (NOW() - INTERVAL ${F.reservaMinutos} MINUTE)`),
   );
 
+  // XN31: a que ainda espera a próxima tentativa fica de fora (e não ocupa vaga do lote).
   const reservadas = linhasAfetadas(
     await db.execute(sql`
       UPDATE mail_queue
          SET reserved_by = ${bilhete}, reserved_at = NOW()
        WHERE status = 'pending'
          AND attempts < ${F.maxTentativas}
-         AND (reserved_at IS NULL OR reserved_at < (NOW() - INTERVAL ${F.reservaMinutos} MINUTE))
+         AND ${condicaoDoLote(opcoes.ignorarEspera === true)}
        ORDER BY id ASC
        LIMIT ${sql.raw(String(teto))}`),
   );
@@ -250,6 +297,8 @@ export async function processarFila(
     opcoes.log?.warn({ fila: linha.id, codigo: envio.codigo }, 'fila de e-mail: envio não aceito');
     if (envio.codigo !== null && Nucleo.CODIGOS_RETIDA.includes(envio.codigo)) {
       // Não é culpa da mensagem: volta para a fila sem gastar tentativa (a contada ao reivindicar volta).
+      // XN31: e sem a marca da espera (reserved_at nulo) — não há tentativa a poupar, e a mensagem sai
+      // na rodada seguinte ao conserto da configuração.
       await db
         .update(q)
         .set({
@@ -281,7 +330,9 @@ export async function processarFila(
         lastError: erro,
         errorCode: envio.codigo,
         reservedBy: null,
-        reservedAt: null,
+        // XN31: a marca da última tentativa (o relógio do banco): a próxima só depois da espera. O PHP
+        // limpa as duas colunas; com `reserved_by` nulo, a marca nunca é tomada por uma reserva viva.
+        reservedAt: final ? null : sql`NOW()`,
       })
       .where(daLinha);
     if (final) r.falhas++;

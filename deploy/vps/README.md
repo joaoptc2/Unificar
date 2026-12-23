@@ -1523,10 +1523,13 @@ Ubuntu (`127.0.0.53`, dentro de `localhost`); um `resolv.conf` apontando
 direto para um DNS de fora seria bloqueado (a fila fica "retida", código
 `DNS`). Trocou o servidor na tela, ou o provedor trocou de endereço: `sudo
 provisionar.sh --somente webapp` de novo, **logo** — com o endereço
-bloqueado cada rodada falha por conexão e gasta uma tentativa, e na 3ª (10
-min depois, com a rodada a cada 5 min) a mensagem vira falha; não se perde,
-mas só volta à fila pelo "reenfileirar falhas" (pendência em
-`webapp/docs/porte-nucleo.md` §14). Para um provedor com endereços que
+bloqueado cada tentativa falha por conexão e gasta uma; entre uma tentativa
+que falhou e a próxima a fila espera 60 min (decisão do dono de 23/12/2026,
+XN31 em `webapp/docs/porte-nucleo.md` §21), então a 3ª — e a falha
+definitiva — vem cerca de 2 h depois da 1ª (no pior caso, ~2 h 20 min depois
+de a mensagem entrar na fila); a mensagem nova continua saindo na primeira
+rodada. Depois disso não se perde, mas só volta à fila pelo "reenfileirar
+falhas" da etapa 3. Para um provedor com endereços que
 mudam, `TAREFAS_SMTP_REDE` no `unificar.env` fixa as redes dele;
 `qualquer` tira o filtro de endereço (último recurso; anote o motivo).
 
@@ -1538,8 +1541,9 @@ registro); a limpeza para entre um lote e outro. O `TimeoutStopSec=4min`
 cobre o orçamento da conversa (3 × `mail.timeout`, no máximo 3 min). Um
 SIGKILL (o fim desse prazo, o OOM do `MemoryMax`) no meio da conversa pode
 deixar "pendente" uma mensagem que o servidor já aceitou: ela gastou a
-tentativa ao ser pega e sai de novo na rodada seguinte — a entrega é "pelo
-menos uma vez", não "exatamente uma"; na 3ª queda com ela em voo, vira falha
+tentativa ao ser pega e sai de novo 60 min depois (a espera entre as
+tentativas, XN31) — a entrega é "pelo menos uma vez", não "exatamente uma";
+na 3ª queda com ela em voo, vira falha
 com o código `INTERROMPIDO` (nunca um laço de reenvio) na rodada seguinte do
 Node ou, no retorno ao PHP, pelo `unificar-executor php`.
 
@@ -1613,7 +1617,9 @@ Node rodava com `node<tab>` e o deploy via `node\t`). Os outros só agem com
   tentativas que uma queda do Node deixou reservadas (o PHP só pega as com
   menos de 3 e as deixaria pendentes para sempre; sem o systemd, só as
   reservadas há mais de 10 min; na saída, só a contagem; achado vc-carga-03)
-  e grava `cron.executor = php`.
+  e grava `cron.executor = php`. As pendentes que esperam a próxima
+  tentativa do Node (a marca no `reserved_at`, XN31) não precisam de nada: o
+  PHP as lê como uma reserva vencida e as pega passados 10 min da falha.
 - `destravar-php`: `ACCOUNT UNLOCK`, antes de religar o PHP-FPM e o timer.
 
 **No dia da virada** (plano §8.11, nesta ordem):

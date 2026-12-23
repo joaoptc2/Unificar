@@ -16,7 +16,8 @@
  *    80 MB de pico) e a linha seguinte saem com o mesmo heap de 256 MB — a
  *    mensagem é montada e escrita em pedaços de bytes; e a queda da tarefa
  *    com a mensagem em voo gasta uma tentativa: na 3ª, a linha vira failed
- *    (INTERROMPIDO) e a fila anda (antes: attempts 0 para sempre);
+ *    (INTERROMPIDO) e a fila anda (antes: attempts 0 para sempre); entre uma
+ *    queda e a tentativa seguinte, a espera de 60 min (XN31);
  *  - carga2-05: com SIGTERM (o systemd na parada e no fim do prazo), a
  *    mensagem em voo termina e é gravada como enviada, as outras reservas são
  *    soltas, e nada é entregue em dobro.
@@ -27,11 +28,13 @@ import type { ChildProcess } from 'node:child_process';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
+import { Nucleo } from '@unificar/shared';
 import {
   BANCO_TESTE,
   bancoDaCopia,
   copiarBanco,
   definirSettings,
+  passarTempoNaFila,
   rodarComandoDasTarefas,
 } from '../apoio/nucleo';
 import { SmtpFalso } from '../apoio/smtpFalso';
@@ -192,16 +195,34 @@ describe('revisão 2: o corpo grande, a queda e o SIGTERM (carga2-01, carga2-05)
         const [voo] = await estado(banco.db);
         expect(voo).toMatchObject({ status: 'pending', attempts: queda, reservada: 1 });
         // A reserva vence (10 min) antes da rodada seguinte.
-        await banco.db.execute(
-          sql`UPDATE mail_queue SET reserved_at = NOW() - INTERVAL 11 MINUTE WHERE reserved_at IS NOT NULL`,
-        );
+        await passarTempoNaFila(banco.db, Nucleo.FILA_EMAIL.reservaMinutos + 1);
+        if (queda === 1) {
+          // XN31: a reserva venceu, mas a espera desde a tentativa que caiu, não — a rodada (com um servidor
+          // rápido) manda só a outra e deixa a que caiu como estava.
+          lento.trocar({ naoGuardarDados: true });
+          lento.limpar();
+          const cedo = await rodarComandoDasTarefas(['fila-email'], COPIA);
+          expect(cedo.codigo, cedo.saida).toBe(0);
+          expect(cedo.saida).toContain('fila-email: 1 enviado(s), 0 falha(s), 0 reagendado(s)');
+          expect(lento.mensagens.map((m) => m.para)).toEqual(['outra@example.com']);
+          expect((await estado(banco.db))[0]).toMatchObject({ status: 'pending', attempts: 1, reservada: 1 });
+          lento.trocar({ naoGuardarDados: true, demoraNoFim: 60_000 });
+        }
+        // Até a 2ª queda, passa também a espera entre as tentativas (XN31); a 3ª não espera: vira falha
+        // assim que a reserva vence.
+        if (queda < 3) {
+          await passarTempoNaFila(
+            banco.db,
+            Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos - Nucleo.FILA_EMAIL.reservaMinutos,
+          );
+        }
       }
       // Na rodada seguinte, a linha que caiu três vezes vira failed e a fila anda.
       lento.trocar({});
       lento.limpar();
       const r = await rodarComandoDasTarefas(['fila-email'], COPIA);
       expect(r.codigo, r.saida).toBe(0);
-      expect(r.saida).toContain('fila-email: 1 enviado(s), 1 falha(s)');
+      expect(r.saida).toContain('fila-email: 0 enviado(s), 1 falha(s)');
       expect(await estado(banco.db)).toEqual([
         expect.objectContaining({ status: 'failed', attempts: 3, codigo: 'INTERROMPIDO', reservada: 0 }),
         expect.objectContaining({ status: 'sent', attempts: 1, reservada: 0 }),

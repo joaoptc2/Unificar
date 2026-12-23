@@ -316,6 +316,13 @@ describe('e-mail', () => {
     expect(Nucleo.FILA_EMAIL).toMatchObject({ maxTentativas: 3, reservaMinutos: 10, assuntoMax: 250 });
   });
 
+  it('XN31 (decisão do dono, 23/12/2026): 60 min entre as tentativas da fila, nunca menos que a reserva', () => {
+    expect(Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos).toBe(60);
+    expect(Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos).toBeGreaterThanOrEqual(
+      Nucleo.FILA_EMAIL.reservaMinutos,
+    );
+  });
+
   it('status da fila só com os valores do ENUM do banco', () => {
     expect(Nucleo.StatusFila.options).toEqual(['pending', 'sent', 'failed']);
     expect(Nucleo.StatusFila.safeParse('cancelled').success).toBe(false);

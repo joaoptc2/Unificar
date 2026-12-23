@@ -144,6 +144,17 @@ export async function definirSettings(db: Db, valores: Record<string, string | n
   }
 }
 
+/**
+ * O tempo passa para a fila (XN31): recua `reserved_at` de toda linha que o tem em `minutos` — as
+ * reservas e as marcas da última tentativa ficam tão velhas quanto ficariam com o relógio do banco
+ * adiantado. A fila compara tudo com o NOW() do banco; nada aqui mexe no relógio de verdade.
+ */
+export async function passarTempoNaFila(db: Db, minutos: number): Promise<void> {
+  await db.execute(
+    sql`UPDATE mail_queue SET reserved_at = reserved_at - INTERVAL ${minutos} MINUTE WHERE reserved_at IS NOT NULL`,
+  );
+}
+
 /** Apaga as chaves de settings que começam por um dos prefixos. */
 export async function apagarSettings(db: Db, ...prefixos: string[]): Promise<void> {
   for (const p of prefixos) await db.execute(sql`DELETE FROM settings WHERE setting_key LIKE ${`${p}%`}`);

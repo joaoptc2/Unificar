@@ -234,11 +234,17 @@ exit 0
       const env = join(dir, 'unificar-php.env');
       writeFileSync(env, `DB_NOME=${BANCO}\nDB_USUARIO=ninguem_exe\nCONFIG_DIR=${dir}/sem-config\n`);
       chmodSync(env, 0o600);
-      const fila = (para: string, attempts: number, reserva: string | null, status = 'pending') =>
+      const fila = (
+        para: string,
+        attempts: number,
+        reserva: string | null,
+        status = 'pending',
+        bilhete = true,
+      ) =>
         sqlRoot(
           `INSERT INTO \`${BANCO}\`.mail_queue (to_email, subject, body_html, module, status, attempts, reserved_by, reserved_at)
            VALUES ('${para}@example.com', 'Fictício', '<p>Fictício</p>', 'core', '${status}', ${attempts},
-                   ${reserva === null ? 'NULL' : "'bilhete-ficticio'"}, ${reserva ?? 'NULL'})`,
+                   ${reserva === null || !bilhete ? 'NULL' : "'bilhete-ficticio'"}, ${reserva ?? 'NULL'})`,
         );
       const estadoDaFila = (): Record<string, string> =>
         Object.fromEntries(
@@ -273,6 +279,8 @@ exit 0
         fila('caiu3', 3, 'NOW() - INTERVAL 1 DAY'); // a 3ª queda, reserva vencida
         fila('caiu3agora', 3, 'NOW() - INTERVAL 2 MINUTE'); // a 3ª queda há pouco (reserva viva)
         fila('caiu2', 2, 'NOW() - INTERVAL 1 DAY'); // o PHP a pega quando a reserva vence
+        // XN31: a marca da espera entre tentativas (reserved_by nulo); o PHP a pega passados 10 min.
+        fila('espera', 2, 'NOW() - INTERVAL 5 MINUTE', 'pending', false);
         fila('nova', 0, null);
         fila('enviada', 3, null, 'sent');
       };
@@ -285,6 +293,7 @@ exit 0
         caiu3: 'failed 3 INTERROMPIDO 0 1',
         caiu3agora: 'failed 3 INTERROMPIDO 0 1',
         caiu2: 'pending 2 - 1 0',
+        espera: 'pending 2 - 1 0',
         nova: 'pending 0 - 0 0',
         enviada: 'sent 3 - 0 0',
       });

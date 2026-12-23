@@ -8,7 +8,10 @@
  * reserva limpa, sent_at), o retorno {enviados, falhas, reagendados, retidos}
  * e as mensagens que chegaram ao servidor (com a casca aplicada na hora).
  * Mais o enfileirar (lote sem repetidos, assunto cortado, a de teste) e a
- * estatística (com PDN4 registrada como divergência).
+ * estatística (com PDN4 registrada como divergência). E a XN31 (decisão do
+ * dono, 23/12/2026): com as marcas da espera entre as tentativas que o Node
+ * grava, o PHP pega a linha passados 10 min (lê a marca como reserva
+ * vencida), o Node só passados 60.
  */
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -138,10 +141,11 @@ async function rodarNasDuas(
   limite: number,
   settings: Record<string, string> = {},
   argumentosPhp: string[] = [],
+  semeadura: () => Promise<void> = semear,
 ) {
   const servidor = await SmtpFalso.iniciar(roteiro);
   try {
-    await semear();
+    await semeadura();
     await configurar(servidor.porta, settings);
     copiarBanco(COPIA_PHP);
     copiarBanco(COPIA_NODE);
@@ -243,6 +247,52 @@ describe('processar a fila: o mesmo banco e o mesmo SMTP para o PHP e para o Nod
     const r = await rodarNasDuas({}, 300, { 'mail.enabled': '0' });
     expect(r.node).toEqual(r.php);
     expect(r.linhasNode).toEqual(r.linhasPhp);
+  }, 60_000);
+
+  it('XN31: a marca da espera (reserved_at com reserved_by nulo) segura a linha 10 min no PHP e 60 min no Node', async () => {
+    // O que o Node deixa na fila: a marca da última tentativa que falhou (há 5, 30 e 61 min) e a
+    // reserva de uma linha que derrubou a tarefa (a tentativa já contada, há 11 min).
+    const comMarcas = async () => {
+      await base.db.execute(sql`DELETE FROM mail_queue`);
+      const inserir = (para: string, tentativas: number, bilhete: string | null, haMinutos: number) =>
+        base.db.execute(
+          sql`INSERT INTO mail_queue (to_email, subject, body_html, module, status, attempts, reserved_by, reserved_at, error_code)
+              VALUES (${para}, 'Assunto fictício', '<p>Corpo fictício</p>', 'core', 'pending', ${tentativas}, ${bilhete},
+                      NOW() - INTERVAL ${haMinutos} MINUTE, 'CONEXAO')`,
+        );
+      await inserir('espera5.1@example.com', 1, null, 5);
+      await inserir('espera30.1@example.com', 1, null, 30);
+      await inserir('espera61.2@example.com', 2, null, 61);
+      await inserir('caiu11.1@example.com', 1, 'bilhete-linha-0001', 11);
+      await base.db.execute(
+        sql.raw(
+          `INSERT INTO mail_queue (to_email, subject, body_html, module) VALUES ('nova.0@example.com', 'Assunto fictício', '<p>Corpo fictício</p>', 'core')`,
+        ),
+      );
+    };
+    const r = await rodarNasDuas({}, 300, {}, [], comMarcas);
+    // PHP: tudo o que tem reserved_at de 10 min ou mais (a marca de 30 e 61 min e a reserva de 11), e a nova.
+    expect(r.mensagensPhp).toEqual([
+      'espera30.1@example.com',
+      'espera61.2@example.com',
+      'caiu11.1@example.com',
+      'nova.0@example.com',
+    ]);
+    // Node: só a que passou da espera e a nova; a de 30 min e a que caiu há 11 ainda esperam.
+    expect(r.mensagensNode).toEqual(['espera61.2@example.com', 'nova.0@example.com']);
+    expect(r.php).toEqual({ enviados: 4, falhas: 0, reagendados: 0, retidos: 0 });
+    expect(r.node).toEqual({ enviados: 2, falhas: 0, reagendados: 0, retidos: 0 });
+    // As que os dois mandaram ficam iguais, com os mesmos attempts; nenhuma marca sobra nelas.
+    const doNode = new Map(r.linhasNode.map((l) => [l.id, l]));
+    const enviadasNode = r.linhasNode.filter((l) => l.status === 'sent');
+    expect(enviadasNode.map((l) => l.attempts)).toEqual([3, 1]);
+    for (const l of enviadasNode) expect(r.linhasPhp.find((p) => p.id === l.id)).toEqual(l);
+    // A de 30 min e a que caiu seguem pendentes no Node, como estavam.
+    expect(r.linhasPhp.filter((l) => doNode.get(l.id)?.status === 'pending').map((l) => l.status)).toEqual([
+      'pending',
+      'sent',
+      'sent',
+    ]);
   }, 60_000);
 });
 

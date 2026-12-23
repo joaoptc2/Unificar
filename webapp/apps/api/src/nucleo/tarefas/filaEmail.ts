@@ -5,6 +5,8 @@
  * `--simular` só conta (nada é enviado). Com retidas (falha de configuração
  * do e-mail), a rodada fica "retida" e imprime a dica do cron.php
  * (carga2-02); com SIGTERM, termina a mensagem em voo e para (carga2-05).
+ * A tarefa respeita a espera entre as tentativas (XN31: a mensagem que falhou
+ * só volta 60 min depois); quem pode ignorá-la é só o "Processar agora".
  */
 import { Nucleo } from '@unificar/shared';
 import { estatisticaDaFila, processarFila } from '../email/fila';

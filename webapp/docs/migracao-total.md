@@ -1204,7 +1204,9 @@ diferencial contra ele.
   única com os Tokens da marca.
 - **Fila:** a mesma `mail_queue`, a mesma reserva por bilhete e por linha, 3
   tentativas, retida sem gastar tentativa; processador só no worker (e o
-  "Processar agora" da tela pega a mesma trava).
+  "Processar agora" da tela pega a mesma trava). Decisão do dono de
+  23/12/2026: 60 min de espera entre uma tentativa que falhou e a próxima,
+  sem coluna nova (§10, item 11; `porte-nucleo.md` §21).
 - **Segredo:** `APP_KEY` no `webapp.env` com o valor **exato** da `app.key` do
   `config.php`; teste diferencial cifrando no PHP e decifrando no Node, e o
   contrário; a tela continua dizendo "senha ilegível" se a chave não bater.
@@ -1543,9 +1545,10 @@ código PHP existir no repositório.
 > (`porte-nucleo.md` §19.4): (a) medir no VPS, num banco de teste, com
 > `nucleo-medicoes.test.ts` (§15.5; o SMTP real fica de fora); (b) pôr no
 > monitoramento o `sudo unificar-smoke-test --tarefas` (sem url-base), que
-> reprova tarefa parada, retida ou com registro velho (§16.6); (c) a decisão
+> reprova tarefa parada, retida ou com registro velho (§16.6); (c) ~~a decisão
 > da cadência da fila × as 3 tentativas antes de `TAREFAS_NODE=1` (§14.4;
-> §10, item 11).
+> §10, item 11)~~ (decidida em 23/12/2026: 60 min entre as tentativas;
+> `porte-nucleo.md` §21).
 
 ### 8.2 Dados: o que conferir
 
@@ -1953,7 +1956,20 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     fictícios mais o ensaio técnico da TI na máquina da produção (proposta,
     até as duas decisões).
 11. **Cadência das rotinas:** manter de hora em hora (proposta) e passar a fila
-    de e-mail para cada 5 min.
+    de e-mail para cada 5 min. **Fila: decidido pelo dono em 23/12/2026 —
+    "Espaçar as tentativas".** A fila continua a cada 5 min e a 1ª tentativa
+    de uma mensagem sai na primeira rodada; depois de uma falha que gasta
+    tentativa, a próxima só vem passados 60 min
+    (`Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos`, o único lugar do
+    valor). As 3 tentativas cobrem cerca de 2 h, como o cron de hora em hora
+    do PHP; no pior caso, uma mensagem leva **cerca de 2 h 20 min** do
+    enfileiramento à falha definitiva (antes, ~10 min). Sem coluna nova: a
+    marca da última tentativa é o `reserved_at` com `reserved_by` nulo, que o
+    PHP, se voltar, lê como uma reserva vencida em 10 min e processa
+    normalmente (provado contra o PHP de verdade). A falha de configuração
+    (retida) não espera; a linha que derruba a tarefa espera como as outras;
+    o "Processar agora" da etapa 3 pode ignorar a espera (`ignorarEspera`),
+    se o dono quiser (`porte-nucleo.md` §21, XN31).
 12. **Saída de rede do Node para o e-mail pessoal:** aceitar servidores IMAP
     arbitrários com trava de SSRF numa unit própria, ou não portar o e-mail
     pessoal.
@@ -1986,10 +2002,11 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     não veem: manter (como hoje) ou restringir ao escopo.
 
 > **Etapa 1 (22/12/2026).** O que o núcleo deixou para o dono
-> (`porte-nucleo.md` §19.4): no item 11, a fila a cada 5 min com as 3
+> (`porte-nucleo.md` §19.4): ~~no item 11, a fila a cada 5 min com as 3
 > tentativas sem espera faz uma queda de 15 min do SMTP virar `failed` (no
 > PHP, de hora em hora, eram ~2 h) — espera mínima entre tentativas, fila de
-> hora em hora ou aceitar e monitorar (§14.4); no item 13, a configuração
+> hora em hora ou aceitar e monitorar (§14.4)~~ (decidido em 23/12/2026:
+> espera mínima de 60 min, item 11); no item 13, a configuração
 > do e-mail no `webapp.env` ou só na tela; o IP da auditoria mascarado, com
 > "Mostrar IP" auditado, ou restrito por permissão (N6; §4.3); no item 22, a
 > correção opcional das notificações antigas do canal com o segundo exato

@@ -1,7 +1,9 @@
 /**
  * Fila de e-mail com o SMTP DE TESTE (docs/porte-nucleo.md §3.6, §7.2;
  * NC30–NC33): a entrega com a casca aplicada na hora do envio, a falha
- * temporária que gasta tentativa até a 3ª virar failed, a falha de
+ * temporária que gasta tentativa até a 3ª virar failed (com a espera de
+ * 60 min entre as tentativas, XN31; a espera em si está em
+ * nucleo-fila-espera.test.ts), a falha de
  * configuração que fica "retida" sem gastar tentativa e sai quando a
  * configuração é consertada, e o log da rodada sem dado pessoal (só o id da
  * linha e o código). Nunca um SMTP real: o servidor é o SmtpFalso local.
@@ -9,6 +11,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
+import { Nucleo } from '@unificar/shared';
 import type { Config } from '../../src/config';
 import { enfileirar, estatisticaDaFila, processarFila } from '../../src/nucleo/email/fila';
 import { cifrarSegredo } from '../../src/nucleo/email/segredo';
@@ -19,6 +22,7 @@ import {
   bancoDaCopia,
   definirSettings,
   normalizarMensagemSmtp,
+  passarTempoNaFila,
 } from '../apoio/nucleo';
 import { SmtpFalso, type Roteiro } from '../apoio/smtpFalso';
 
@@ -122,7 +126,7 @@ describe('fila com o SMTP de teste', () => {
     });
   });
 
-  it('falha temporária (450): reagendada em 1 e 2, failed na 3ª; o log só leva id e código', async () => {
+  it('falha temporária (450): reagendada em 1 e 2, failed na 3ª, com a espera entre as tentativas; o log só leva id e código', async () => {
     await banco.db.execute(sql`DELETE FROM mail_queue`);
     await comServidor({ porDestinatario: () => '450 4.2.0 caixa ocupada, tente depois' }, async (s) => {
       await configurar(s.porta);
@@ -139,8 +143,18 @@ describe('fila com o SMTP de teste', () => {
         attempts: 1,
         error_code: 'DESTINATARIO_RECUSADO',
       });
+      // XN31: a rodada seguinte, logo depois, não tenta de novo (nem conversa com o servidor).
+      expect(await processarFila(banco.db, config, 50, { log })).toEqual({
+        enviados: 0,
+        falhas: 0,
+        reagendados: 0,
+        retidos: 0,
+      });
+      expect(s.conexoes).toHaveLength(1);
+      await passarTempoNaFila(banco.db, Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos + 1);
       expect(await processarFila(banco.db, config, 50, { log })).toMatchObject({ reagendados: 1 });
       expect(await linha(id)).toMatchObject({ status: 'pending', attempts: 2 });
+      await passarTempoNaFila(banco.db, Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos + 1);
       expect(await processarFila(banco.db, config, 50, { log })).toMatchObject({ falhas: 1 });
       expect(await linha(id)).toMatchObject({ status: 'failed', attempts: 3, reserved_by: null, enviado: 0 });
       // Depois de failed, nenhuma rodada a pega de novo.

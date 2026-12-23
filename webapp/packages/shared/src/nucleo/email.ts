@@ -125,6 +125,17 @@ export type StatusFila = z.infer<typeof StatusFila>;
 export const FILA_EMAIL = {
   maxTentativas: 3,
   reservaMinutos: 10,
+  /**
+   * novo (decisão do dono, 23/12/2026; XN31): a espera mínima, em minutos,
+   * entre uma tentativa que falhou e a próxima da mesma mensagem — o ÚNICO
+   * lugar desse valor. A fila roda a cada 5 min e a primeira tentativa sai na
+   * primeira rodada; com 60, as 3 tentativas cobrem cerca de 2 h, como o
+   * cron.php de hora em hora do PHP. A marca da última tentativa é o
+   * `reserved_at` com `reserved_by` nulo (sem coluna nova); a falha de
+   * configuração ("retida") não espera. Menos que `reservaMinutos` vale
+   * `reservaMinutos`: uma linha em envio nunca é tomada antes da reserva vencer.
+   */
+  esperaEntreTentativasMinutos: 60,
   assuntoMax: 250,
   ultimoErroMax: 500,
   erroVazio: 'Falha no envio.',

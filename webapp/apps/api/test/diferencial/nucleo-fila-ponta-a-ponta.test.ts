@@ -20,6 +20,14 @@
  *  3. Falha temporária (450) rodada a rodada até a 3ª tentativa, a que volta
  *     a ser aceita na 2ª, e as retidas (AUTH recusado e envio desligado),
  *     sem gastar tentativa, saindo quando o problema some.
+ *  4. XN31 (decisão do dono, 23/12/2026): o Node espera 60 min entre uma
+ *     tentativa que falhou e a próxima — logo depois de uma falha, o comando
+ *     não tenta de novo (o PHP tentaria); com a espera passada nas duas
+ *     cópias, os dois lados ficam iguais rodada a rodada. E o retorno ao PHP
+ *     no meio da espera: o MailQueue::process lê a marca da última tentativa
+ *     (reserved_at com reserved_by nulo) como uma reserva vencida em 10 min e
+ *     processa a fila que o Node deixou — sem travar, sem mandar em dobro, sem
+ *     perder mensagem, e com os mesmos attempts no fim.
  *
  * Em todas: a saída do comando (o journal) e o registro da execução só com
  * números — nenhum endereço, assunto ou nome.
@@ -45,6 +53,7 @@ import {
   linhaMaisLonga,
   nomeDaCopia,
   normalizarMensagemSmtp,
+  passarTempoNaFila,
   rodarComandoDasTarefas,
 } from '../apoio/nucleo';
 import { SmtpFalso, type Roteiro } from '../apoio/smtpFalso';
@@ -53,7 +62,12 @@ const COPIA_PHP = nomeDaCopia('pap_php');
 const COPIA_NODE = nomeDaCopia('pap_node');
 const COPIA_ENF_PHP = nomeDaCopia('pap_enf_php');
 const COPIA_ENF_NODE = nomeDaCopia('pap_enf_node');
-const COPIAS = [COPIA_PHP, COPIA_NODE, COPIA_ENF_PHP, COPIA_ENF_NODE];
+const COPIA_RETORNO = nomeDaCopia('pap_ret');
+const COPIAS = [COPIA_PHP, COPIA_NODE, COPIA_ENF_PHP, COPIA_ENF_NODE, COPIA_RETORNO];
+
+/** XN31: a espera entre as tentativas e a reserva (o que o PHP enxerga da marca), em minutos. */
+const ESPERA = Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos;
+const RESERVA = Nucleo.FILA_EMAIL.reservaMinutos;
 
 const USUARIO_SMTP = 'usuario-smtp-ficticio';
 const SENHA_SMTP = 'senha-ficticia-ponta-a-ponta';
@@ -404,13 +418,28 @@ describe('PHP → Node: o que o PHP deixou na fila, o comando do Node entrega (d
       expect(umaMensagem?.dados).toContain(PARAGRAFO_LONGO);
       expect(l1.find((l) => l.to_email === 'aceita.um@example.com')?.body_html).toBe(HTML);
 
-      // 2ª rodada: a "volta" é aceita; temporária e recusa gastam a 2ª.
+      // XN31: logo depois, o comando do Node não tenta de novo as que falharam (nem conversa com o
+      // servidor); o MailQueue::process do PHP tentaria. A marca é o reserved_at com reserved_by nulo.
       servidor.trocar({ porDestinatario: RECUSAS_2 });
+      const cedo = await rodarComandoDasTarefas(['fila-email'], COPIA_NODE);
+      semDadoPessoal(cedo.saida);
+      expect(cedo.saida).toContain('fila-email: 0 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)');
+      expect(capturar(servidor).conexoes).toEqual([]);
+      expect(await linhas(bNode)).toEqual(l1);
+      // Passada a espera nas duas cópias (no PHP não muda nada: ele não deixa marca), os dois lados
+      // fazem o mesmo em cada rodada.
+      const passarAEspera = async () => {
+        for (const b of [bPhp, bNode]) await passarTempoNaFila(b.db, ESPERA + 1);
+      };
+      await passarAEspera();
+
+      // 2ª rodada: a "volta" é aceita; temporária e recusa gastam a 2ª.
       const r2 = await rodada(servidor, COPIA_PHP, COPIA_NODE);
       await conferirRodada(r2, bPhp, bNode);
       expect(r2.php).toEqual({ enviados: 1, falhas: 0, reagendados: 2, retidos: 0 });
 
       // 3ª rodada: temporária e recusa viram falha.
+      await passarAEspera();
       const r3 = await rodada(servidor, COPIA_PHP, COPIA_NODE);
       const l3 = await conferirRodada(r3, bPhp, bNode);
       expect(r3.php).toEqual({ enviados: 0, falhas: 2, reagendados: 0, retidos: 0 });
@@ -426,6 +455,7 @@ describe('PHP → Node: o que o PHP deixou na fila, o comando do Node entrega (d
       });
 
       // 4ª rodada: nada mais a fazer — nenhuma conexão.
+      await passarAEspera();
       const r4 = await rodada(servidor, COPIA_PHP, COPIA_NODE);
       await conferirRodada(r4, bPhp, bNode);
       expect(r4.doNode.conexoes).toEqual([]);
@@ -473,7 +503,7 @@ describe('PHP → Node: o que o PHP deixou na fila, o comando do Node entrega (d
     } finally {
       await servidor.parar();
     }
-  }, 120_000);
+  }, 180_000);
 });
 
 describe('Node → PHP: o que o Node enfileira, o PHP de retorno processa igual', () => {
@@ -511,4 +541,96 @@ describe('Node → PHP: o que o Node enfileira, o PHP de retorno processa igual'
       await servidor.parar();
     }
   }, 120_000);
+});
+
+/** As pendentes com a marca da espera (XN31): reserved_at preenchido e reserved_by nulo. */
+async function comMarca(b: Banco): Promise<number> {
+  const r = (await b.db.execute(
+    sql`SELECT COUNT(*) AS n FROM mail_queue WHERE status = 'pending' AND reserved_by IS NULL AND reserved_at IS NOT NULL`,
+  )) as unknown as [{ n: number }[]];
+  return Number(r[0][0]!.n);
+}
+
+type ResultadoPhp = { sent: number; failed: number; retried: number; held: number };
+
+describe('XN31: retorno ao PHP no meio da espera — o PHP processa a fila que o Node deixou', () => {
+  it('a marca da última tentativa vale para o PHP como reserva vencida em 10 min: nada trava, nada sai em dobro, nada se perde, os mesmos attempts', async () => {
+    const servidor = await SmtpFalso.iniciar({ porDestinatario: RECUSAS });
+    try {
+      await base.db.execute(sql`DELETE FROM mail_queue`);
+      enfileirarNoPhp(BANCO_TESTE);
+      const [cifradas] = consultarNucleoPhp<string[]>([{ tipo: 'cifrar', valores: [SENHA_SMTP] }]);
+      await configurar(base.db, servidor.porta, cifradas![0]!);
+      copiarBanco(COPIA_NODE);
+      const bNode = abrir(COPIA_NODE);
+
+      // 1ª rodada no Node: 5 entregues e 3 que falharam, cada uma com a marca da espera.
+      const r1 = await rodarComandoDasTarefas(['fila-email'], COPIA_NODE);
+      semDadoPessoal(r1.saida);
+      expect(r1.saida).toContain('fila-email: 5 enviado(s), 0 falha(s), 3 reagendado(s), 0 retida(s)');
+      expect(capturar(servidor).mensagens).toHaveLength(5);
+      expect(await comMarca(bNode)).toBe(3);
+
+      // Retorno: o PHP passa a processar uma cópia do banco no estado que o Node deixou.
+      copiarBanco(COPIA_RETORNO, COPIA_NODE);
+      const bRet = abrir(COPIA_RETORNO);
+      servidor.trocar({ porDestinatario: RECUSAS_2 });
+      const processarNoPhp = async () =>
+        (
+          await consultarNucleoPhpAssincrono<ResultadoPhp>([{ tipo: 'processarFila', limite: 300 }], {
+            banco: COPIA_RETORNO,
+          })
+        )[0]!;
+
+      // Dentro de 10 min da falha, o PHP lê a marca como uma reserva viva e não pega a linha.
+      expect(await processarNoPhp()).toEqual({ sent: 0, failed: 0, retried: 0, held: 0 });
+      expect(capturar(servidor).conexoes).toEqual([]);
+      // 11 min depois, processa as três como sempre: a "volta" sai, temporária e recusa gastam a 2ª.
+      await passarTempoNaFila(bRet.db, RESERVA + 1);
+      expect(await processarNoPhp()).toEqual({ sent: 1, failed: 0, retried: 2, held: 0 });
+      const doPhp2 = capturar(servidor);
+
+      // O Node, 11 min depois da falha, ainda espera; 61 min depois, faz o mesmo que o PHP fez.
+      await passarTempoNaFila(bNode.db, RESERVA + 1);
+      const cedo = await rodarComandoDasTarefas(['fila-email'], COPIA_NODE);
+      expect(cedo.saida).toContain('fila-email: 0 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)');
+      expect(capturar(servidor).conexoes).toEqual([]);
+      await passarTempoNaFila(bNode.db, ESPERA - RESERVA);
+      const r2 = await rodarComandoDasTarefas(['fila-email'], COPIA_NODE);
+      semDadoPessoal(r2.saida);
+      expect(r2.saida).toContain('fila-email: 1 enviado(s), 0 falha(s), 2 reagendado(s), 0 retida(s)');
+      const doNode2 = capturar(servidor);
+      expect(doNode2.mensagens).toEqual(doPhp2.mensagens);
+      expect(doNode2.conexoes).toEqual(doPhp2.conexoes);
+      expect(await linhas(bNode)).toEqual(await linhas(bRet));
+
+      // 3ª tentativa: o PHP não espera (na produção, o cron dele é de hora em hora); o Node, depois da
+      // espera. As mesmas falhas definitivas, com os mesmos attempts.
+      expect(await processarNoPhp()).toEqual({ sent: 0, failed: 2, retried: 0, held: 0 });
+      capturar(servidor);
+      await passarTempoNaFila(bNode.db, ESPERA + 1);
+      const r3 = await rodarComandoDasTarefas(['fila-email'], COPIA_NODE);
+      expect(r3.saida).toContain('fila-email: 0 enviado(s), 2 falha(s), 0 reagendado(s), 0 retida(s)');
+      const fim = await linhas(bNode);
+      expect(fim).toEqual(await linhas(bRet));
+
+      // Nada se perdeu nem ficou preso: cada linha terminou entregue ou em falha definitiva, sem reserva.
+      expect(fim).toHaveLength(8);
+      expect(fim.every((l) => (l.status === 'sent' || l.status === 'failed') && l.reservado === 0)).toBe(
+        true,
+      );
+      expect(await comMarca(bRet)).toBe(0);
+      expect(
+        fim
+          .filter((l) => l.status !== 'sent' || l.attempts > 1)
+          .map((l) => [l.to_email, l.status, l.attempts]),
+      ).toEqual([
+        ['temporario.um@example.com', 'failed', 3],
+        ['volta.um@example.com', 'sent', 2],
+        ['recusa.um@example.com', 'failed', 3],
+      ]);
+    } finally {
+      await servidor.parar();
+    }
+  }, 180_000);
 });

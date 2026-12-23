@@ -53,6 +53,7 @@ Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md)):
 18. [Revisão: correção das correções](#18-revisão-correção-das-correções)
 19. [Conferência final](#19-conferência-final)
 20. [Velocidade do porte](#20-velocidade-do-porte)
+21. [Decisão do dono: espera entre as tentativas da fila](#21-decisão-do-dono-espera-entre-as-tentativas-da-fila)
 
 ---
 
@@ -489,6 +490,12 @@ ORDER BY id ASC LIMIT <limite>`; nenhuma reservada → zeros;
      `pending`, `last_error`, `error_code`, reserva limpa;
   9. toda gravação dos passos 6–8 confere `reserved_by = <bilhete da linha>`;
   10. devolve `{sent, failed, retried, held}`.
+
+  No app novo, a falha do passo 8 que não é a 3ª grava a marca da última
+  tentativa (`reserved_at = NOW()` com `reserved_by` nulo) e a linha só
+  volta ao lote do passo 2 passados 60 min (XN31, decisão do dono de
+  23/12/2026; §21); a retida do passo 7 não espera.
+
 - **NC32** Estatística e manutenção da fila (`N/MailQueue.php:204-233`):
   contagem por `status` e "retidas" = `pending` com `error_code` preenchido
   (PDN4); últimas N (1..500, por id decrescente); "reenfileirar falhas":
@@ -892,7 +899,7 @@ executar(contexto) }`, nome `^[a-z][a-z0-9-]{0,39}$`, prefixado pelo slug
 
   | Tarefa       | O que faz                                                                  | Agenda (proposta)      |
   | ------------ | -------------------------------------------------------------------------- | ---------------------- |
-  | `fila-email` | NC31 com limite 300                                                        | `*:0/5` (a cada 5 min) |
+  | `fila-email` | NC31 com limite 300; espera de 60 min entre as tentativas (XN31)           | `*:0/5` (a cada 5 min) |
   | `limpeza`    | NC40–NC45 (com `cleanup.enabled`), exigindo o comprovante do backup do dia | `*-*-* 04:20` (diária) |
 
 ### 3.5 Registro de execução
@@ -1012,6 +1019,13 @@ das 02:40 (até 02:55 com o atraso aleatório: sobra 1 h 25 para o backup
 terminar, e a limpeza confere o comprovante em vez de confiar no horário,
 §4.2). As rotinas dos módulos continuam de hora em hora
 quando chegarem (mantêm as deduplicações de 24 h e de 7 dias).
+
+**Espera entre as tentativas** (decisão do dono, 23/12/2026; XN31, §21): a
+fila continua a cada 5 min e a 1ª tentativa de uma mensagem sai na primeira
+rodada, mas, depois de uma falha que gasta tentativa, a próxima só vem
+passados 60 min (`Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos`): as 3
+tentativas cobrem cerca de 2 h, como o cron de hora em hora do PHP, e uma
+queda curta do servidor de e-mail não vira falha definitiva.
 
 ### 4.2 Como a limpeza confere o backup do dia (enquanto a N7 não sai)
 
@@ -1177,9 +1191,10 @@ SQL.
 | XN25 | O `redact` oculta a senha, o base64 da senha e o do usuário, mas não o token do `AUTH PLAIN` (PDN13)                                                                                                                                                                                                                                             | Também o token (`base64("\0usuário\0senha")`) e qualquer palavra cujo base64 contenha a senha (seg1-07). Desde a correção das correções, com as credenciais que a conversa usa: a senha e o usuário digitados na tela de teste, sem gravar, e não só os gravados (vc-seg-01)                                                                                                                                                                                                                                                                                                                                         | Segurança: um servidor que repete o token na recusa não leva a senha para o erro, a transcrição ou o `last_error`                                                                                                                                                                                                                                                                                  |
 | XN26 | Quando o PCRE esgota o `pcre.backtrack_limit` numa troca do `htmlParaTexto` (HTML malformado de dezenas de KB, como `<a href="x">t ` repetido 2 000 vezes), o `preg_replace_callback` devolve `null` e o `?? $t` pula a troca inteira: o texto alternativo perde todos os endereços dos links (PDN16)                                            | Varredura linear que aplica a troca como a expressão a define, em qualquer tamanho (o V8 não tem limite de retrocesso: as mesmas expressões no Node levavam de segundos a horas — seg2-03)                                                                                                                                                                                                                                                                                                                                                                                                                           | Disponibilidade: a rodada não para no meio do `DATA`; reproduzir o limite do PCRE exigiria contar passos de retrocesso. Para HTML abaixo do limite, a saída é a mesma (diferencial com 400 entradas malformadas e unitário com 4 000)                                                                                                                                                              |
 | XN27 | Falha de configuração (senha recusada, servidor ou DNS inválido) não para a rodada: cada mensagem do lote é tentada no servidor que recusa — 300 AUTH recusados a cada rodada — e a rodada termina como sucesso                                                                                                                                  | A primeira falha de configuração para a rodada: as outras do lote ficam pendentes com o mesmo código e o mesmo erro, sem gastar tentativa e sem conversar com o servidor; a tarefa registra a situação `retida` (motivo `configuracao_do_email`), escreve o aviso no journal e o `smoke-test --tarefas` reprova (carga2-02)                                                                                                                                                                                                                                                                                          | Disponibilidade e segurança: o provedor bloqueia a conta por excesso de AUTH recusado; o monitoramento enxerga a fila parada. A mensagem e o código de cada linha são os mesmos do PHP                                                                                                                                                                                                             |
-| XN28 | A tentativa só conta no resultado; um processo morto no meio do envio deixa a linha pendente com as mesmas tentativas, e ela volta para sempre                                                                                                                                                                                                   | A tentativa é gasta ao pegar a linha (o resultado grava o mesmo total do PHP; a retida devolve a tentativa). Uma queda (SIGKILL, OOM) no meio da conversa reenvia a mensagem na rodada seguinte; na 3ª queda com ela em voo, vira falha com o código `INTERROMPIDO`. SIGTERM: termina a mensagem em voo, devolve as reservadas e sai com 0 (motivo `interrompida`) (carga2-01, carga2-05). No retorno ao PHP, o `unificar-executor php` fecha como `INTERROMPIDO` a pendente com 3 tentativas que uma queda do Node deixou reservada, que o PHP (só pega `attempts < 3`) deixaria pendente para sempre (vc-carga-03) | Perda e laço: uma mensagem que derruba a tarefa não prende a fila nem a reenvia sem fim; entrega "pelo menos uma vez", como o README e a unit agora dizem                                                                                                                                                                                                                                          |
+| XN28 | A tentativa só conta no resultado; um processo morto no meio do envio deixa a linha pendente com as mesmas tentativas, e ela volta para sempre                                                                                                                                                                                                   | A tentativa é gasta ao pegar a linha (o resultado grava o mesmo total do PHP; a retida devolve a tentativa). Uma queda (SIGKILL, OOM) no meio da conversa reenvia a mensagem após 60 min (XN31); na 3ª queda com ela em voo, vira falha com o código `INTERROMPIDO`. SIGTERM: termina a mensagem em voo, devolve as reservadas e sai com 0 (motivo `interrompida`) (carga2-01, carga2-05). No retorno ao PHP, o `unificar-executor php` fecha como `INTERROMPIDO` a pendente com 3 tentativas que uma queda do Node deixou reservada, que o PHP (só pega `attempts < 3`) deixaria pendente para sempre (vc-carga-03) | Perda e laço: uma mensagem que derruba a tarefa não prende a fila nem a reenvia sem fim; entrega "pelo menos uma vez", como o README e a unit agora dizem                                                                                                                                                                                                                                          |
 | XN29 | A notificação do canal é gravada na hora da denúncia (hora truncada), entre as comuns da mesma pessoa                                                                                                                                                                                                                                            | No Node, só a tarefa da hora cheia grava o canal (`notificarCanalDaHora`): de uma hora já encerrada, com `created_at` = a hora cheia, já visível; `notificar` recusa o canal (§4.7)                                                                                                                                                                                                                                                                                                                                                                                                                                  | LGPD e anonimato: gravada no meio da hora, o buraco no `AUTO_INCREMENT` situa a denúncia em segundos entre as comuns (seg2-01)                                                                                                                                                                                                                                                                     |
 | XN30 | O prazo de cada alvo da limpeza é o `(int)` do valor gravado: `" 400"`, `"400abc"` e `"1e3"` (só gravados à mão; a tela grava só dígitos) valem 400, 400 e 1 000 dias                                                                                                                                                                            | As visões da limpeza (auditoria, fila e histórico de Documentos) só aceitam o prazo na forma que a tela grava (`^[0-9]{1,5}$`); fora dela não enxergam nada, e o alvo sai com 0 apagadas, sem erro (vc-seg-03)                                                                                                                                                                                                                                                                                                                                                                                                       | Segurança do dado: o usuário de banco do Node nunca apaga antes do prazo gravado; um valor estranho para o alvo em vez de ser adivinhado                                                                                                                                                                                                                                                           |
+| XN31 | Sem espera entre as tentativas: a mensagem que falhou volta na rodada seguinte (o cron é de hora em hora, então as 3 tentativas cobrem cerca de 2 h), e o "Processar agora" a tenta na hora. A falha limpa `reserved_at` e `reserved_by`                                                                                                         | A rodada é a cada 5 min e a 1ª tentativa sai logo; depois de uma falha que gasta tentativa, a mensagem só volta passados 60 min (`Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos`), contados do `reserved_at` que a falha grava com `reserved_by` nulo (a marca, sem coluna nova). A queda com a mensagem em voo (XN28) espera a partir da reivindicação; a retida não espera. O "Processar agora" pode ignorar a espera (`ignorarEspera`). O PHP de retorno lê a marca como uma reserva vencida em 10 min e processa a linha (§21)                                                                                  | Decisão do dono (23/12/2026, plano §10 item 11): sem espera e com a rodada a cada 5 min, uma queda de 15 min do servidor de e-mail virava falha definitiva; com a espera, as 3 tentativas cobrem cerca de 2 h, como no PHP, e a mensagem nova continua saindo em até 5 min                                                                                                                         |
 
 Ficam **iguais** de propósito: a regravação de `read_at` ao abrir uma
 notificação já lida (NC7); a contagem e as últimas por todos os módulos;
@@ -1411,7 +1426,8 @@ continua no `wasmagic` de Documentos.
 - **Decisões do dono**: ~~PDN6 como correção urgente no PHP~~ (feito em
   22/12/2026, `ca279a5`; §6); IP da auditoria (mascarado + revelar auditado, §4.3, ou restringir por
   permissão); configuração de e-mail no arquivo ou só na tela (plano §10
-  item 13); a cadência da fila (§4.1, plano §10 item 11).
+  item 13); ~~a cadência da fila~~ (decidida pelo dono em 23/12/2026: a
+  cada 5 min, com 60 min de espera entre as tentativas; XN31, §21).
 - **`deploy/vps`** (construção desta etapa e etapa 11): o comprovante do
   backup no `backup.sh` (§4.2); a unit modelo `unificar-tarefa@.service`
   (oneshot, usuário do Node, a caixa da unit da API, `ReadWritePaths` só do
@@ -1912,8 +1928,11 @@ travar-php` recusa com o PHP-FPM ou o `unificar-cron` no ar e avisa das
 
 ### 14.4 Pendências
 
-- **Cadência × tentativas da fila (decisão do dono, antes de
-  `TAREFAS_NODE=1`).** A fila não espera entre tentativas (como o PHP), e
+- ~~**Cadência × tentativas da fila (decisão do dono, antes de
+  `TAREFAS_NODE=1`).**~~ **Decidido pelo dono em 23/12/2026: espaçar as
+  tentativas** — 60 min entre uma tentativa que falhou e a próxima, com a
+  marca no `reserved_at` (XN31, §21). O texto de antes: a fila não espera
+  entre tentativas (como o PHP), e
   agora roda a cada 5 min: uma falha de conexão gasta uma tentativa por
   rodada, e a mensagem vira `failed` em cerca de 10 min (no PHP, de hora em
   hora, eram cerca de 2 h). Um SMTP fora do ar por 15 min — ou o provedor
@@ -2272,8 +2291,8 @@ Com todas as mudanças desta etapa (22/12/2026):
 
 ### 15.9 Pendências
 
-- **Decisões do dono** (sem mudança): a cadência da fila × as 3 tentativas
-  (§14.4; antes de `TAREFAS_NODE=1`), o IP da auditoria (§4.3) e a
+- **Decisões do dono** (sem mudança): ~~a cadência da fila × as 3 tentativas
+  (§14.4; antes de `TAREFAS_NODE=1`)~~ (decidida em 23/12/2026, §21), o IP da auditoria (§4.3) e a
   configuração do e-mail no arquivo ou só na tela (plano §10, item 13).
 - **Memória das tarefas** (§15.5): ~150 MiB de pico por rodada, o custo de
   carregar o código dos módulos para ler o `jobs`. Cabe na unit; se pesar no
@@ -2827,8 +2846,9 @@ Na retomada, depois de fechar o texto (23/12/2026, 11:07–11:35):
 
 - **Decisões do dono** (plano §10): o IP da auditoria (mascarado com
   "Mostrar IP" auditado, ou restrito por permissão; §4.3); a configuração
-  do e-mail no `webapp.env` ou só na tela (item 13); a cadência da fila × as
-  3 tentativas (§14.4, item 11); a correção opcional das linhas antigas do
+  do e-mail no `webapp.env` ou só na tela (item 13); ~~a cadência da fila ×
+  as 3 tentativas (§14.4, item 11)~~ (decidida em 23/12/2026: §21); a
+  correção opcional das linhas antigas do
   canal com o segundo exato (§16.6, item 22); a cor do texto esmaecido do
   sino (PDN17).
 - **Antes da virada** (plano §8.1 e §8.2): a consulta dos prazos
@@ -3036,3 +3056,184 @@ nível 1 — **a ponta baixa da faixa**: essas 4 370 linhas cabiam entre 9,4 e
 14,1 h e levaram ~13,4 h. No nível 2, ~250 linhas por hora contra 235 a 351
 previstas: também a ponta baixa. A estimativa do resto foi refeita no plano
 (`migracao-total.md` §11, nota de 22/12/2026).
+
+---
+
+## 21. Decisão do dono: espera entre as tentativas da fila
+
+Decidido pelo dono em 23/12/2026 (plano §10, item 11; pendência de §14.4):
+**"Espaçar as tentativas."** Antes, a `fila-email` rodava a cada 5 min com 3
+tentativas sem espera: uma falha de conexão gastava uma tentativa por rodada
+e uma queda de 15 min do servidor de e-mail virava falha definitiva. No PHP,
+o cron de hora em hora (`MailQueue::MAX_ATTEMPTS = 3`) fazia as 3
+tentativas cobrirem cerca de 2 h. Agora o app cobre cerca de 2 h também,
+mantendo a 1ª tentativa rápida. Divergência nova: **XN31** (§5).
+
+### 21.1 O desenho
+
+- **Timer igual** (`*:0/5`, `deploy/vps/systemd/unificar-tarefa@fila-email.timer`)
+  e a 1ª tentativa de uma mensagem nova na primeira rodada.
+- **Espera mínima entre uma tentativa que falhou e a próxima: 60 min**, num
+  ponto só do código: `Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos`, em
+  `packages/shared/src/nucleo/email.ts`. O valor efetivo é
+  `ESPERA_ENTRE_TENTATIVAS_MIN` = o maior entre ele e a reserva de 10 min
+  (`apps/api/src/nucleo/email/fila.ts`): uma linha em envio nunca é tomada
+  antes de a reserva vencer. Constante, e não variável de ambiente: o mesmo
+  valor vale para a tarefa, o "Processar agora" e a tela da etapa 3; para
+  mudar, troca-se a constante e publica-se.
+- **Sem coluna nova** (o esquema fica igual até o fim do prazo de retorno de
+  30 dias): a falha que gasta tentativa e não é a 3ª grava `reserved_at` com
+  o `NOW()` do banco e `reserved_by` nulo — a **marca da última tentativa**. Nenhum
+  outro caminho, no PHP ou no Node, deixa `reserved_at` preenchido com
+  `reserved_by` nulo. A condição do lote (`condicaoDoLote`, em `fila.ts`):
+
+  | Pendente com menos de 3 tentativas              | Quem a deixa assim                                                                                                              | Entra no lote                                      |
+  | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+  | `reserved_at` nulo                              | nova, retida, solta pelo SIGTERM, reenfileirada, restaurada; ou o PHP depois de uma falha                                       | na próxima rodada                                  |
+  | a marca (`reserved_by` nulo, `reserved_at` = T) | a falha da 1ª ou da 2ª tentativa                                                                                                | depois de T + 60 min                               |
+  | reservada, `attempts` = 0                       | o lote de uma rodada que caiu antes de pegar a linha                                                                            | depois de reserva + 10 min (como antes)            |
+  | reservada, `attempts` > 0                       | a queda com a mensagem em voo (XN28: a tentativa já contada); ou o lote de uma rodada que caiu, numa linha que já tinha falhado | depois de reserva + 60 min (nunca menos que antes) |
+
+  A linha com 3 tentativas e reservada (a 3ª queda) vira `failed`
+  (`INTERROMPIDO`) na primeira rodada depois de a reserva vencer (10 min),
+  sem esperar os 60: não há próxima tentativa a espaçar. A falha da 3ª
+  tentativa vira `failed` sem marca, como no PHP.
+
+- **Retida não espera.** A falha de configuração (XN7, XN27) não gasta
+  tentativa e grava `reserved_at` nulo, como antes: não há tentativa a
+  poupar, e a mensagem precisa sair na rodada seguinte ao conserto da
+  configuração (esperar 60 min depois de o administrador arrumar a senha
+  seria só atraso). A que já tinha falhado uma vez e fica retida volta a
+  esperar só se falhar de novo por outro motivo.
+- **Os valores de `attempts` são os do PHP**: 1, 2 e 3 a cada falha, o
+  envio grava a tentativa + 1, a retida devolve a contada ao reivindicar
+  (XN28). A espera só muda **quando** a próxima tentativa acontece.
+
+### 21.2 O PHP, se voltar
+
+O `MailQueue::process` do PHP reserva `WHERE status = 'pending' AND attempts
+< 3 AND (reserved_at IS NULL OR reserved_at < NOW() - INTERVAL 10 MINUTE)`:
+para ele, a marca é uma reserva que vence em 10 min. Então, no retorno:
+
+- **não trava**: passados 10 min da falha, o PHP pega a linha, reivindica com
+  o bilhete dele e, no resultado, limpa as duas colunas (sucesso, falha ou
+  retida) — a fila anda como sempre; o PHP só tenta antes do que o Node
+  tentaria (na produção, de hora em hora);
+- **não manda em dobro**: a marca tem `reserved_by` nulo, e toda gravação
+  depois do envio, nos dois lados, confere o bilhete da linha;
+- **não perde mensagem**: toda linha termina `sent` ou `failed`, com os
+  mesmos `attempts` que o Node daria;
+- o `unificar-executor php` (`deploy/vps/executor.sh`,
+  `fila_fechar_interrompidas`) só fecha as pendentes com 3 tentativas; a
+  marca existe só com 1 ou 2 e não é tocada (`executor-unico.test.ts`);
+- a tela de e-mail do PHP não mostra `reserved_at`; a estatística ("retidas")
+  conta só `error_code`, que não muda.
+
+Na virada PHP → Node, as pendentes que o PHP deixou com falha não têm marca
+(`reserved_at` nulo): o Node as tenta na primeira rodada — a única vez em que
+a espera não vale, e o cron de hora em hora do PHP já as tinha espaçado.
+
+### 21.3 Corridas
+
+- **Duas rodadas ao mesmo tempo** (a tarefa e o "Processar agora"): o
+  `UPDATE` do lote trava e relê cada linha; quem chega depois vê a reserva
+  nova (e, com tentativa gasta, mais 60 min de espera) e não a pega; a
+  reivindicação por bilhete continua valendo.
+- **O botão que ignora a espera e a tarefa juntos**: com `ignorarEspera`, a
+  marca não segura a linha, mas a reserva de outra rodada (`reserved_by`
+  preenchido, menos de 10 min) segura — uma linha em envio nunca é pega.
+- **PHP e Node na mesma fila**: o PHP lê a marca como reserva de 10 min; o
+  Node lê a reserva do PHP sem tentativa gasta como a de sempre (10 min) e,
+  com tentativa gasta, espera 60 min a partir dela (o PHP não conta a
+  tentativa ao reivindicar: a espera fica maior, nunca menor).
+- **Reserva vencida**: tabela de §21.1.
+- **Relógio**: a marca é gravada com o `NOW()` do banco e comparada com o
+  `NOW()` do banco, como a reserva; o relógio do Node não entra. O fuso da
+  sessão é `-03:00` nos dois lados (`packages/db/src/conexao.ts`,
+  `core/src/DB.php`).
+
+### 21.4 Quanto tempo uma mensagem leva até a falha definitiva
+
+Com a rodada a cada 5 min (o timer tem até 30 s de atraso aleatório e 30 s
+de precisão: até 6 min entre duas rodadas) e cada conversa com o servidor
+limitada a 3 × `mail.timeout` (45 s com o padrão de 15 s; no máximo 3 min):
+
+| Momento                                  | Pior caso                                                         |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| 1ª tentativa                             | até 6 min depois de enfileirada                                   |
+| 2ª tentativa                             | entre 60 e 66 min depois da falha da 1ª                           |
+| 3ª tentativa (a falha definitiva)        | entre 60 e 66 min depois da falha da 2ª                           |
+| **Do enfileiramento à falha definitiva** | **cerca de 2 h 20 min** (6 + 66 + 66 min, mais as três conversas) |
+
+Entre a 1ª e a 3ª tentativa passam no mínimo 2 h. Antes desta decisão eram
+cerca de 10 min; no PHP, até ~3 h (1ª tentativa até 1 h depois de
+enfileirada, mais 2 h). Uma mensagem que derruba a tarefa três vezes (XN28)
+vira `INTERROMPIDO` em até ~2 h 30 min depois da 1ª reivindicação (66 + 66
+min, mais os 10 da reserva e a rodada seguinte). Com mais de 300 pendentes
+prontas, as que não couberem no lote esperam as rodadas seguintes (as
+retentativas têm id menor e vêm antes das novas), como antes.
+
+### 21.5 O encaixe do "Processar agora" (etapa 3)
+
+`processarFila(db, config, limite, { ignorarEspera: true })` pega também as
+pendentes que esperam a próxima tentativa (o comportamento do PHP no botão);
+a tarefa nunca passa a opção. O padrão é **respeitar a espera**: um
+administrador que clica três vezes durante uma queda gastaria as 3
+tentativas em um minuto — o problema que a decisão resolve. No merge do
+branch `migracao/etapa3-conta-admin`:
+
+1. Em `apps/api/src/nucleo/email/fila.ts`, juntar as opções dos dois lados
+   (`conferirDestino` e `tetoMs` da etapa 3; `ignorarEspera` daqui), a
+   `condicaoDoLote` no `UPDATE` do lote e a marca na falha. A soltura do
+   lote quando o teto da rodada passa (`reserved_by = <bilhete da rodada>`
+   → nulo) é compatível: as linhas do lote já tinham passado da espera.
+2. Em `apps/api/src/rotas/admin/email.ts` (`POST /fila/processar`), o dono
+   decide: manter a espera (nada a mudar) ou passar `ignorarEspera: true`.
+3. Um teste da rota com uma linha marcada: sem a opção, nada sai; com ela,
+   sai. E `porte-administracao.md` (AD75–AD78) dizendo o que o botão faz.
+4. Opcional: a tela mostrar quantas esperam a próxima tentativa (`pending`
+   com `reserved_by` nulo e `reserved_at` preenchido) — com tudo esperando, o
+   botão devolve zeros.
+
+### 21.6 Testes
+
+- `test/unidade/fila-espera.test.ts` (novo): o valor num lugar só (60, nunca
+  menos que a reserva), as 3 tentativas a 2 h e o SQL da condição com os
+  parâmetros (só números e o `NOW()` do banco), nos dois modos.
+- `test/integracao/nucleo-fila-espera.test.ts` (novo, SMTP de teste):
+  falha na 1ª → nenhuma rodada em 0, 5, 30 e 58 min tenta → aos 61 tenta;
+  3 falhas espaçadas → `failed` com 1, 2 e 3 e sem marca; a nova sai na
+  primeira rodada e a que espera não ocupa vaga do lote; retida sem espera,
+  a nova e a que já tinha falhado; a queda (XN28) espera, a 3ª queda vira
+  `INTERROMPIDO` aos 10 min; `ignorarEspera` pega a marca e a reserva
+  vencida, nunca a linha em envio; a tarefa e o botão juntos, cada mensagem
+  uma vez.
+- `test/integracao/nucleo-fila-smtp.test.ts`: a temporária até a 3ª, com a
+  rodada logo depois sem conversa e a espera passada entre as tentativas.
+- `test/integracao/nucleo-fila-memoria.test.ts`: a queda de verdade
+  (SIGKILL do comando com a mensagem em voo) — aos 11 min a outra sai e a
+  que caiu continua como estava; com a espera passada, a 2ª e a 3ª quedas;
+  a 3ª vira `INTERROMPIDO` sem esperar os 60.
+- `test/integracao/executor-unico.test.ts`: o `unificar-executor php` não
+  toca a marca.
+- `test/diferencial/nucleo-fila.test.ts` (PHP de verdade): **a prova da
+  XN31** — com marcas de 5, 30 e 61 min e a reserva de uma queda de 11 min,
+  o PHP manda as de 30 e 61 e a da queda; o Node, só a de 61; as que os dois
+  mandam ficam iguais, com os mesmos `attempts`.
+- `test/diferencial/nucleo-fila-ponta-a-ponta.test.ts` (PHP e comando de
+  verdade): PHP → Node com a rodada logo depois sem tentar e a espera
+  passada nas duas cópias entre as rodadas (as mesmas linhas, mensagens e
+  conversas em cada rodada); e **o retorno ao PHP no meio da espera** — o
+  PHP não pega a marca antes de 10 min, pega depois, e PHP e Node terminam
+  com as mesmas linhas (`attempts` 3, 2 e 3; nada preso, nada perdido).
+- `packages/shared/test/nucleo.test.ts`: o valor no contrato.
+
+### 21.7 Medição
+
+A reserva do lote (`UPDATE ... ORDER BY id LIMIT 300`, 300 novas e N
+pendentes esperando à frente, mediana de 7 execuções, MariaDB 10.11 local):
+N = 0, 2 000 e 20 000 → 5,6, 6,3 e 62 ms (a condição antiga: 5,2, 4,8 e
+6,9 ms — mas ela pegaria as que esperam). O índice `idx_mq_status (status,
+id)` percorre as que esperam e as pula; nada que pese numa rodada de 5 min.
+As medições da fila em §15.5 (300 mensagens novas, todas na 1ª tentativa)
+não mudam.
