@@ -698,6 +698,23 @@ escreve a coluna com a tabela (`col()`, em `comum.ts`): o Drizzle a escreve
 sem a tabela num `select` de uma tabela só, o que apontava para a tabela de
 dentro.
 
+**Planejamento — telas e editor (etapa 9, 23/12/2026;
+[`porte-planejamento.md`](porte-planejamento.md#15-estado-na-web-etapa-web),
+§15 a §20).** As telas ficam em `apps/web/src/paginas/planejamento/`. O
+editor de diagramas foi reescrito em React (D3 de lá) e desenha com a mesma
+árvore de elementos do servidor (`packages/diagramas/src/elementos.ts`): o
+SVG exportado, a miniatura e o desenho da tela saem do mesmo código. Os
+diagramas grandes têm teto próprio no processo único do Node
+(`modulos/planejamento/cargaDiagramas.ts`): uma vaga por pessoa e duas por
+processo para o trabalho pesado (429/503 com `Retry-After`, que o editor
+respeita antes de tentar de novo), um orçamento de 250 ms por pedido para as
+miniaturas da lista e a memória das que passam do teto (XPL31, XPL35 e
+XPL36). Mover e reordenar rodam numa transação com trava (a linha do quadro,
+ou os irmãos do item) e a numeração grava só o que muda (XPL6). O erro do
+banco chega embrulhado pelo Drizzle (`DrizzleQueryError`, com o do mysql2 em
+`cause`): quem decide pela resposta lê o código no `cause`, como
+`nucleo/errosBanco.ts` e o `erroDoBanco` de `diagramas.ts`.
+
 **Telas de módulo (padrão do piloto).** Cada módulo migrado tem uma porta
 dentro do shell que repete o `index.php` (módulo desativado → 404; sem
 permissão no módulo → 403) e entrega às telas uma função `pode(chave)`

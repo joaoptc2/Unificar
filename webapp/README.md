@@ -138,7 +138,10 @@ antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). O
 sem capa, impressão e PDF, quadro com arrastar pelo mouse e pelo teclado,
 colunas com WIP, checklist e os cartões pendentes do painel (com a
 privacidade do quadro), editor de diagramas (inserir, conectar, desfazer,
-salvar, versões, exportar, imprimir), modelos, permissões e celular; o `e2e/apoio/planejamento.ts` apaga os planos, quadros, diagramas e
+salvar, versões, exportar, imprimir), modelos, permissões e celular; os
+`planejamento-revisao1.spec.ts` a `planejamento-revisao3.spec.ts` e o
+`planejamento-fechamento.spec.ts` guardam as regressões das revisões e as
+lacunas da conferência final (§17 a §20 do mesmo documento); o `e2e/apoio/planejamento.ts` apaga os planos, quadros, diagramas e
 modelos "E2E ..." de uma execução anterior. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
