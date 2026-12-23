@@ -1056,8 +1056,8 @@ canal sem rastro fora dos dois logs e `X-Forwarded-For $remote_addr`.
 > **Sem prazo de retorno (23/12/2026).** O dono decidiu que não é preciso
 > manter o PHP funcionando sobre o que o Node grava. Não há mais o retorno R1
 > ("volta com os dados"): fica só a contingência R2 (restaurar o retrato da
-> virada e religar o PHP do commit da virada), proposta até a manhã de D+1
-> (plano, §8.12). Depois dela, só correção para frente, e o PHP sai do
+> virada e religar o PHP do commit da virada), até a manhã de D+1, prazo
+> confirmado pelo dono em 23/12/2026 (plano, §8.12). Depois dela, só correção para frente, e o PHP sai do
 > servidor (plano, §8.13).
 
 ---
@@ -1688,8 +1688,8 @@ virada (fora da cópia externa; o `backup.sh` não guarda o `unificar.env`),
 ao lado da configuração do Nginx do PHP. A contingência R2 volta essas
 cópias; elas são destruídas na limpeza de D+1.
 
-**Contingência R2** (§8.12; proposta só até a manhã de D+1; o retorno R1
-saiu em 23/12/2026): o banco e os arquivos voltam ao retrato da virada (os
+**Contingência R2** (§8.12; só até a manhã de D+1, prazo confirmado pelo
+dono em 23/12/2026; o retorno R1 saiu em 23/12/2026): o banco e os arquivos voltam ao retrato da virada (os
 passos completos, com o tratamento do canal de denúncias e da fila, estão no
 plano) e, do lado destes scripts: `unificar-executor php --confirmar`;
 `systemctl disable --now unificar-webapp`; as cópias do `unificar.env` e do

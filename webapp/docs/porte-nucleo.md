@@ -18,7 +18,8 @@ virada (o deploy prepara, não liga).
 > prioridade é migrar tudo para webapp" (plano, §2 e §10, item 1). Não há mais
 > o retorno R1 ("volta com os dados"): depois da virada o app novo é o único
 > dono do banco, e só resta a contingência R2 (restaurar o retrato da virada
-> e religar o PHP), proposta até a manhã de D+1 (plano, §8.12). Esta etapa
+> e religar o PHP), até a manhã de D+1, prazo confirmado pelo dono em
+> 23/12/2026 (plano, §8.12). Esta etapa
 > foi construída e revisada com o princípio anterior; o código funciona sem o
 > PHP e o texto abaixo fica como registro. O que muda na leitura:
 >

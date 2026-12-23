@@ -59,5 +59,6 @@ segredo cifrado. Em 23/12/2026 o dono decidiu que não há prazo de retorno
   D+1 e fica só no cofre (`webapp/docs/migracao-total.md`, §8.13).
 - Antes da virada nada cifrado vai para produção: o PHP de produção ainda lê
   o campo. A contingência que resta (restaurar o retrato da virada e religar
-  o PHP, proposta até a manhã de D+1) usa o retrato de antes da cifra, com o
+  o PHP, até a manhã de D+1, prazo confirmado pelo dono em 23/12/2026) usa
+  o retrato de antes da cifra, com o
   segredo em claro, e não é afetada.

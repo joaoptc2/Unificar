@@ -26,8 +26,8 @@ momento o sistema inteiro funciona, metade em PHP, metade em TypeScript.
 > e formatos podem mudar quando isso simplificar o porte ou corrigir defeito
 > (§9). Antes da virada, só vai para produção o que o PHP de produção tolera,
 > porque ele continua atendendo até lá. Fica só uma contingência curta
-> (restaurar o retrato da virada e religar o PHP, proposta até a manhã de
-> D+1; plano, §8.12). O PHP continua sendo a especificação nos testes
+> (restaurar o retrato da virada e religar o PHP, até a manhã de D+1, prazo
+> confirmado pelo dono em 23/12/2026; plano, §8.12). O PHP continua sendo a especificação nos testes
 > diferenciais até a virada. As frentes já em andamento (etapas 2, 3, 4, 5,
 > 7a, 9 e 10) seguem o princípio anterior até o merge, sem recomeçar, e os
 > documentos de porte delas são ajustados no merge; as próximas (6, 7b, 8,

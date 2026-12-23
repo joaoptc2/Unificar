@@ -1248,7 +1248,8 @@ documento`, `Layouts de documentos`…, seguidos de " — " e do nome do
 > para sempre). Até lá, o `/app` fica desligado na produção
 > ([`migracao-total.md`](migracao-total.md), §4.7 e §8.7). Desde 23/12/2026
 > não há prazo de retorno ao PHP: o tradutor responde 302 só enquanto vale a
-> contingência da virada (proposta até a manhã de D+1) e 301 depois.
+> contingência da virada (até a manhã de D+1, prazo confirmado pelo dono em
+> 23/12/2026) e 301 depois.
 
 ### 3.7 Onde mora o código
 

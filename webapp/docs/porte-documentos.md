@@ -1155,8 +1155,8 @@ ou capa desativados trocar o layout e apagar a capa (PD27).
 > parte 1 do app nunca vai atender ao lado da parte 2 do PHP. Ver
 > [`migracao-total.md`](migracao-total.md), §5, §6 e §8.7. O "301" de §5.3
 > segue a regra do plano: desde 23/12/2026 (sem prazo de retorno), 302
-> enquanto vale a contingência da virada (proposta até a manhã de D+1) e 301
-> depois.
+> enquanto vale a contingência da virada (até a manhã de D+1, prazo
+> confirmado pelo dono em 23/12/2026) e 301 depois.
 
 ### 5.1 E-mails das transições
 
