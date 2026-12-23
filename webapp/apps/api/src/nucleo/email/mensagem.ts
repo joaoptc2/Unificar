@@ -455,7 +455,7 @@ export function cabecalhos(
       ? `Content-Type: multipart/alternative; boundary="${fronteira}"`
       : 'Content-Type: text/html; charset=UTF-8',
   ];
-  // PDN11: quoted-printable no lugar do 8bit do PHP (linhas de até 76 caracteres).
+  // PDN11 (XN20): quoted-printable no lugar do 8bit do PHP (linhas de até 76 caracteres).
   if (fronteira === null) linhas.push('Content-Transfer-Encoding: quoted-printable');
   linhas.push('Auto-Submitted: auto-generated');
   if (responder !== '' && ehEmail(responder)) linhas.push(`Reply-To: <${responder}>`);

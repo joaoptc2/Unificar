@@ -172,7 +172,7 @@ async function horaNaoEncerrada(db: Db, hora: string): Promise<boolean> {
 }
 
 /**
- * As notificações do canal de denúncias (§4.7, seg2-01): SÓ pela tarefa da
+ * As notificações do canal de denúncias (§4.7, seg2-01, XN29): SÓ pela tarefa da
  * hora cheia do porte do RH (etapa 6), que grava de uma vez as denúncias e
  * respostas da hora `hora`, já encerrada, com `created_at = hora` (a hora
  * truncada que o PHP deixa, XN16). Hora atual ou futura → erro, nada gravado:

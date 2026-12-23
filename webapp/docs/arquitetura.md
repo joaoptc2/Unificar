@@ -981,8 +981,10 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   (12/12/2026), [`migracao-total.md`](migracao-total.md), §6.
 - Cifra do segredo TOTP (`docs/adr/0002`) e telas de ativar/desativar 2FA.
 - ~~`apps/worker` com BullMQ, quando o primeiro `cron` migrar~~ — substituído
-  pelo comando `dist/tarefas.js` (etapa 1, 12/12/2026; §1). Falta a unit e os
-  timers no VPS (publicação da etapa 1 e etapa 11).
+  pelo comando `dist/tarefas.js` (etapa 1, 12/12/2026; §1). A unit modelo e
+  um timer por tarefa já estão no `deploy/vps`, instalados desligados até a
+  virada (`porte-nucleo.md` §14); falta o modo instalado sem publicar
+  (etapa 11).
 - Acessos padrão de usuários vindos do Moodle no modelo de micropermissões.
 - Administração de grupos e permissões (`setGroupGrants`/`setUserGrants`).
 - Tema escuro, CSS livre do administrador, logo e fundo do login no shell
@@ -1016,6 +1018,13 @@ código novo: a cada regra portada, o PHP rodando de verdade é o gabarito.
   `excecoes.json`; D3–D5, D7, D8 e C5 entram só no porte (recusa de data
   inválida), registrados em `excecoes.json` nessa hora. O resumo de todas as
   correções está em `docs/correcoes-legado.md`.
+- Serviços do núcleo, etapas 0 e 1 da migração total
+  (`docs/porte-nucleo.md`): concluídas em 23/12/2026 — notificações e sino,
+  e-mail e fila, auditoria, limpeza, tarefas agendadas com executor único,
+  serviço de arquivos e tradutor de endereços antigos; duas rodadas de
+  revisão, a verificação independente das correções e a conferência final
+  (§16 a §19); velocidade em §20. Ficam as decisões do dono (§19.4), as
+  telas da etapa 3 e a virada.
 - Documentos, parte 1 (`docs/porte-documentos.md`): concluída em
   11/12/2026 — servidor, telas, interoperação com o PHP vivo pela tela (papel
   com 0 pixel diferente), publicação no VPS (privilégios por coluna, pasta

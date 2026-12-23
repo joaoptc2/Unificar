@@ -66,7 +66,8 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_configuracoes` AS
 --
 --  O valor é lido como a tela grava (Cleanup::save: só dígitos); um valor
 --  fora desse formato posto à mão (" 400", "1e3") deixa a visão VAZIA — o
---  PHP o leria com (int), mas aqui a dúvida não apaga nada. O usuário do
+--  PHP o leria com (int), mas aqui a dúvida não apaga nada (XN30 de
+--  webapp/docs/porte-nucleo.md). O usuário do
 --  Node não grava essas chaves (unificar_webapp_configuracoes não as
 --  enxerga), então não alarga a própria visão. Sem INSERT nem UPDATE nelas
 --  (só SELECT e DELETE, webapp-privilegios.txt).

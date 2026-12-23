@@ -131,7 +131,9 @@ cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
-antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+antigo — as do canal de denúncias e as "gravadas pelo PHP" entram como o
+PHP grava (o `INSERT` direto e o `Notifications::add` pelo harness) —, e são
+apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -324,7 +326,10 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
 
 - `apps/api` — servidor Fastify: contextos público, autenticado, sem rastro e
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
-  auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
+  auditoria, layouts de documentos e o gerador de PDF) e os serviços do núcleo
+  da migração total (`src/nucleo`: notificações, e-mail e fila, limpeza,
+  tarefas, arquivos e o tradutor de endereços antigos; o comando das tarefas
+  em `src/tarefas.ts` — `docs/porte-nucleo.md`); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
   — e Documentos parte 1 — `docs/porte-documentos.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`

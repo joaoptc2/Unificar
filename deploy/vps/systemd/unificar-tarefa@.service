@@ -14,8 +14,9 @@
 #  grava nada — a unit pode até rodar por engano sem dobrar a rotina do
 #  cron.php. A troca é do unificar-executor (deploy/vps/executor.sh).
 #  TRAVA DUPLA: o systemd não sobrepõe duas execuções da mesma unit oneshot,
-#  e o comando segura GET_LOCK('unificar:tarefa:<nome>') no MariaDB (o
-#  "Processar agora" das telas pega a mesma trava).
+#  e o comando segura GET_LOCK('unificar:tarefa:<nome>:<md5 do banco, 7>')
+#  no MariaDB — o banco no nome, porque a trava vale para o servidor inteiro
+#  (o "Processar agora" das telas pega a mesma trava).
 #
 #  Códigos de saída: 0 = executou (ou não era a vez: executor ou trava);
 #  1 = falhou; 2 = uso inválido; 3 = recusada (a limpeza sem o comprovante do

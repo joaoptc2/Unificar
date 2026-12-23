@@ -16,7 +16,8 @@
  *  - carga2-01: a tentativa conta na hora de REIVINDICAR a linha (e volta ao
  *    valor de antes se a falha for de configuração): se a tarefa cai com a
  *    mensagem em voo (falta de memória, kill, prazo da unit), a queda gastou
- *    uma tentativa; na 3ª, a linha vira failed (INTERROMPIDO) e a fila anda.
+ *    uma tentativa; na 3ª, a linha vira failed (INTERROMPIDO) e a fila anda
+ *    (XN28).
  *    Os valores finais de attempts são os do PHP; só durante o envio a linha
  *    mostra uma tentativa a mais;
  *  - carga2-02: a primeira falha de configuração da rodada para o lote: as
