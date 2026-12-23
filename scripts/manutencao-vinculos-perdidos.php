@@ -28,10 +28,15 @@
  *   1. a OS está sem equipamento e foi editada UMA vez ("OS editada"): foi
  *      essa edição que tirou o equipamento de nascença (nenhum outro caminho
  *      do PHP mexe em man_service_orders.equipment_id);
- *   2. o equipamento de nascença existe na mesma unidade, hoje NÃO está ativo
+ *   2. essa edição é ANTERIOR à publicação da correção (--publicado-em,
+ *      obrigatório com --aplicar): depois dela, a tela mostra o equipamento
+ *      que saiu da lista, e "Nenhum" foi escolha de quem editou (ajuste da
+ *      verificação, rodada 2: sem a data de corte, o script desfazia essa
+ *      escolha);
+ *   3. o equipamento de nascença existe na mesma unidade, hoje NÃO está ativo
  *      e não tem auditoria (edição ou desativação) desde aquela edição: ele já
  *      estava fora da lista quando a OS foi salva — a pessoa nem o via;
- *   3. pela marca da rotina, a descrição tem UMA marca só.
+ *   4. pela marca da rotina, a descrição tem UMA marca só.
  * Religar grava o equipamento, uma linha no histórico da OS ("Equipamento
  * religado (correção U7)", com os ids) e a auditoria (action
  * relink_equipment, só ids).
@@ -47,10 +52,14 @@
  *     (para o checklist, os setores gravados nas execuções dele são a pista).
  *
  * Uso:
- *   php scripts/manutencao-vinculos-perdidos.php            SOMENTE LEITURA:
- *        contagens e ids (de OS, equipamento, plano, local, checklist, setor);
- *   php scripts/manutencao-vinculos-perdidos.php --aplicar  religa os
- *        inequívocos, numa transação (todos ou nenhum).
+ *   php scripts/manutencao-vinculos-perdidos.php --publicado-em='AAAA-MM-DD HH:MM:SS'
+ *        SOMENTE LEITURA: contagens e ids (de OS, equipamento, plano, local,
+ *        checklist, setor). A data e a hora são as do momento em que a versão
+ *        corrigida entrou no ar, no fuso do portal; sem a opção, toda edição
+ *        conta como anterior (e a saída avisa);
+ *   php scripts/manutencao-vinculos-perdidos.php --publicado-em='…' --aplicar
+ *        religa os inequívocos, numa transação (todos ou nenhum). Sem
+ *        --publicado-em, recusa e não grava nada.
  *
  * Antes de --aplicar: backup do banco. Saída só com ids, números de OS e
  * contagens: nada de nome, título ou texto livre. Rodar de novo não religa
@@ -67,14 +76,38 @@ require dirname(__DIR__) . '/core/bootstrap.php';
 use Core\Audit;
 use Core\DB;
 
+const MAN_U7_USO = "Uso: php scripts/manutencao-vinculos-perdidos.php --publicado-em='AAAA-MM-DD HH:MM:SS' [--aplicar]\n";
+
 $aplicar = false;
+$publicadoEm = null;   // 'Y-m-d H:i:s' no fuso do portal, ou null
 foreach (array_slice($argv, 1) as $a) {
     if ($a === '--aplicar') {
         $aplicar = true;
+    } elseif (str_starts_with($a, '--publicado-em=')) {
+        $valor = trim(substr($a, strlen('--publicado-em=')));
+        $data = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $valor)
+            ?: \DateTimeImmutable::createFromFormat('!Y-m-d H:i', $valor);
+        // createFromFormat aceita 2026-02-31 (vira março): a volta tem de bater.
+        if ($data === false || !in_array($valor, [$data->format('Y-m-d H:i:s'), $data->format('Y-m-d H:i')], true)) {
+            fwrite(STDERR, "Data inválida em --publicado-em (use AAAA-MM-DD HH:MM:SS). Nada foi gravado.\n" . MAN_U7_USO);
+            exit(2);
+        }
+        if ($data > new \DateTimeImmutable('now')) {
+            fwrite(STDERR, "--publicado-em está no futuro: use a data e a hora em que a versão corrigida entrou no ar. Nada foi gravado.\n");
+            exit(2);
+        }
+        $publicadoEm = $data->format('Y-m-d H:i:s');
     } else {
-        fwrite(STDERR, "Opção desconhecida: {$a}\nUso: php scripts/manutencao-vinculos-perdidos.php [--aplicar]\n");
+        fwrite(STDERR, "Opção desconhecida: {$a}\n" . MAN_U7_USO);
         exit(2);
     }
+}
+// Ajuste da verificação (U7, rodada 2): sem a data de corte, uma OS editada
+// DEPOIS da publicação (quando a tela já mostrava o equipamento e "Nenhum" foi
+// escolha de quem editou) parecia religável, e o --aplicar desfazia a escolha.
+if ($aplicar && $publicadoEm === null) {
+    fwrite(STDERR, "--aplicar exige --publicado-em='AAAA-MM-DD HH:MM:SS' (a data e a hora em que a versão corrigida entrou no ar). Nada foi gravado.\n");
+    exit(2);
 }
 
 // Banco errado ou sem as tabelas: diz o motivo e sai com erro. Na gravação,
@@ -182,6 +215,10 @@ foreach (man_u7_candidatas() as $os) {
     $motivo = match (true) {
         $origem[2] > 1             => 'descrição com ' . $origem[2] . ' marcas de plano (vale a última)',
         (int) $os['edicoes'] !== 1 => 'editada ' . (int) $os['edicoes'] . ' vezes',
+        // A única edição foi depois da publicação: a tela corrigida mostrava o
+        // equipamento, e "Nenhum" foi escolha de quem editou.
+        $publicadoEm !== null && (string) $os['primeira_edicao'] >= $publicadoEm
+                                   => 'editada depois da correção',
         $eq['status'] === 'active' => 'equipamento ativo hoje',
         $mexido > 0                => 'equipamento alterado depois da edição',
         default                    => null,
@@ -227,6 +264,12 @@ $checklists = DB::query(
 // ----------------------------------------------------------------- saída
 $rotulo = static fn (int $id, string $numero): string => "{$id} ({$numero})";
 $total = count($religaveis) + count($sugeridas) + count($semPista);
+if ($publicadoEm === null) {
+    echo "Atenção: sem --publicado-em, toda edição conta como anterior à correção. Depois de publicar,\n"
+       . "passe a data e a hora em que a versão corrigida entrou no ar (o --aplicar exige).\n";
+} else {
+    echo "Correção publicada em: {$publicadoEm} (OS editada a partir daí não é religada).\n";
+}
 echo "OS sem equipamento já editadas (candidatas): {$total}\n";
 echo "  religáveis (evidência inequívoca): " . count($religaveis) . "\n";
 foreach ($religaveis as $id => [$eq, $plano, $pista, $numero]) {

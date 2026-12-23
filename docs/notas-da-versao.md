@@ -115,14 +115,18 @@ com ★ os casos que conferem cada mudança.
   externo e avisa quando o CSS gravado é alterado.
 - **Aparência, SVG (23/12/2026, U8):** SVG enviado como logo, favicon ou
   fundo do login passa a ser lido e regravado limpo; o que tiver script,
-  evento, referência externa ou DTD é recusado com a mensagem de sempre
-  ("SVG inválido ou com conteúdo não permitido."). Logos exportados do
-  Illustrator e do Inkscape deixam de perder as cores, inclusive os salvos
-  com "Preservar recursos de edição" e os com o estilo em CDATA. Também é
-  recusado o SVG que disfarça um endereço externo (escape de CSS,
-  `image-set()`), o que tem mais de 256 atributos num elemento e o que tem
-  mais de 128 KB de CSS. Um SVG aberto direto numa aba não roda mais nada (o
-  servidor manda uma regra de segurança só para os `.svg` da Aparência).
+  evento, referência externa, DTD ou estilo com regra `@` (`@media`,
+  `@font-face`, `@import`) é recusado com a mensagem de sempre ("SVG
+  inválido ou com conteúdo não permitido."), agora seguida desses motivos.
+  Logos exportados do Illustrator e do Inkscape deixam de perder as cores,
+  inclusive os salvos com "Preservar recursos de edição" e os com o estilo
+  em CDATA, e um `<switch>` por idioma continua mostrando o texto do idioma
+  certo. Também é recusado o SVG que disfarça um endereço externo (escape de
+  CSS, `image-set()`), o que tem mais de 256 atributos num elemento, mais de
+  64 declarações `xmlns`, mais de 128 KB de CSS, outra codificação que não
+  UTF-8 (mesmo escondida atrás de BOM) ou que passaria de 2 MB depois de
+  limpo. Um SVG aberto direto numa aba não roda mais nada (o servidor manda
+  uma regra de segurança só para os `.svg` da Aparência).
 - **Layouts de documentos:** o CSS adicional e os nomes de fonte passam pelo
   filtro de segurança ao gravar e ao imprimir (D3, D4); cabeçalho, rodapé e
   capa são filtrados também na impressão (D5).
@@ -329,7 +333,11 @@ com ★ os casos que conferem cada mudança.
   gerava o aviso no sino nem o e-mail ("Preventiva gerada", "Calibração…",
   "Estoque baixo"). Agora o título do aviso é encurtado com "…" e o aviso e
   o e-mail saem; a próxima rodada da rotina avisa a calibração e o estoque
-  que ficaram sem aviso.
+  que ficaram sem aviso. Dois equipamentos de nome longo que só diferem no
+  fim (o "leito 01" e o "leito 02") recebem cada um o seu aviso de
+  calibração: o link desse aviso abre a lista de calibração já filtrada no
+  equipamento. Não mudou: equipamentos com o mesmo nome curto e na mesma
+  situação de calibração continuam com um aviso só por dia, como antes.
 
 ### 2.12 Planejamento
 
@@ -462,7 +470,7 @@ correção muda 0 registros). Rode **um arquivo de correção por vez**.
 | Consulta das peças usadas em OS que ficaram sem movimentações (no texto de [`correcoes-legado.md`](correcoes-legado.md#achados-da-navegação-com-usuários-de-teste-09122026)) | Somente leitura, depois de publicar: lista id, nome e quantidade das peças que podem ter perdido as entradas e saídas numa exclusão que falhou antes desta versão (pode trazer peça cadastrada sem nenhuma movimentação) |
 | Consulta do marcador de cursor do editor (no texto de [`correcoes-legado.md`](correcoes-legado.md#marcador-de-cursor-do-editor-consulta-opcional)) | Somente leitura e opcional: quantos documentos da Intranet, de Documentos e dos Comunicados guardam o marcador invisível do editor (só a contagem) |
 | `sql/consultas/documentos-titulo-longo-producao.sql` (23/12/2026, U6) | Somente leitura: os documentos cujo aviso de vencimento estourava o título e quantos ficaram sem aviso (só ids, setor, tamanhos e datas) e, no bloco 4, os equipamentos, peças e planos da Manutenção cujo aviso da rotina estoura (só tipo, id e tamanhos). Nada a consertar: a próxima rodada do cron avisa |
-| `scripts/manutencao-vinculos-perdidos.php` e `sql/consultas/manutencao-vinculos-perdidos-producao.sql` (23/12/2026, U7) | Depois de publicar: lista, só com ids e números de OS, as OS que perderam o equipamento ou o responsável e os locais e checklists que perderam o setor; com `--aplicar`, religa só a OS de plano preventivo com evidência inequívoca do equipamento (uma marca de plano só na descrição); o resto é para conferir à mão |
+| `scripts/manutencao-vinculos-perdidos.php` e `sql/consultas/manutencao-vinculos-perdidos-producao.sql` (23/12/2026, U7) | Depois de publicar: lista, só com ids e números de OS, as OS que perderam o equipamento ou o responsável e os locais e checklists que perderam o setor; com `--publicado-em` (a hora em que a versão corrigida entrou no ar) e `--aplicar`, religa só a OS de plano preventivo com evidência inequívoca do equipamento (uma marca de plano só na descrição, editada antes da publicação); o resto é para conferir à mão |
 | `scripts/aparencia-svg-conferir.php` e `sql/consultas/aparencia-svg-producao.sql` (23/12/2026, U8) | Os `.svg` já gravados na Aparência: sem opção, diz se cada um fica igual, mudaria ou seria recusado pela limpeza nova (só nome do arquivo, tamanho e chaves); com `--aplicar`, guarda os originais em `storage/aparencia-svg-u8/`, reescreve ou retira, e limpa as chaves do retirado |
 
 ### 3.4 Antes de publicar
@@ -491,8 +499,9 @@ Tudo é leitura. O passo a passo, com os blocos de cada consulta, está em
 11. correções urgentes de 23/12/2026, para saber o tamanho (todas só
     leitura): `documentos-titulo-longo-producao.sql` (U6),
     `manutencao-vinculos-perdidos-producao.sql` (U7),
-    `aparencia-svg-producao.sql` e `php scripts/aparencia-svg-conferir.php`
-    sem opção (U8)
+    `aparencia-svg-producao.sql` (U8; o
+    `php scripts/aparencia-svg-conferir.php` precisa do código novo e roda
+    depois de publicar, seção 3.5)
     ([`correcoes-legado.md`, §5, item 12](correcoes-legado.md#5-na-produção-antes-de-publicar)).
 
 ### 3.5 Publicar e depois de publicar
@@ -534,10 +543,14 @@ rodar a consulta das peças sem movimentações e passar a lista à manutenção
    `unificar-smoke-test --raiz`;
 2. **U8, SVGs já gravados:** `php scripts/aparencia-svg-conferir.php`, depois
    com `--aplicar`, depois de novo sem opção (tudo "igual"); rodar com esta
-   versão mesmo que já tenha rodado com a U8 sem o ajuste da verificação;
-3. **U7:** `php scripts/manutencao-vinculos-perdidos.php`, depois com
-   `--aplicar`, depois de novo ("Nada a religar automaticamente."); passar à
-   manutenção a lista para conferir à mão;
+   versão mesmo que já tenha rodado com uma versão anterior da U8 (rodado
+   sobre o código de antes, ele não altera nada e diz o arquivo que falta);
+3. **U7:** anotar a data e a hora em que a versão corrigida entrou no ar;
+   `php scripts/manutencao-vinculos-perdidos.php --publicado-em='AAAA-MM-DD HH:MM:SS'`,
+   depois a mesma linha com `--aplicar` (sem a data, recusa: uma OS editada
+   depois da publicação, com "Nenhum" escolhido de propósito na tela
+   corrigida, não é religada), depois de novo ("Nada a religar
+   automaticamente."); passar à manutenção a lista para conferir à mão;
 4. **U6:** nada a rodar; depois da próxima rodada do cron, conferir que a
    saída não tem `[documentos] ERRO` e que o log do PHP não tem mais
    "Data too long" da rotina da Manutenção.

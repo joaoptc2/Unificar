@@ -26,10 +26,20 @@
 --  — mas as do QR editadas DUAS vezes ou mais entram (a primeira edição pode
 --  ter posto um equipamento, e a segunda, apagado).
 --
+--  Data de corte (ajuste da verificação, rodada 2): depois da publicação, a
+--  tela de edição mostra o equipamento que saiu da lista, e "Nenhum" passa a
+--  ser escolha de quem editou. Por isso o bloco 2 só dá 'religavel' à OS cuja
+--  edição é ANTERIOR à publicação, lida da variável @publicado_em (a data e a
+--  hora em que a versão corrigida entrou no ar, no fuso do portal). Sem a
+--  variável (antes de publicar), toda edição conta como anterior.
+--
 --  Tudo aqui é SOMENTE LEITURA (SELECT) e só devolve ids, números de OS,
 --  contagens e o status do equipamento: nada de nome, título ou texto livre.
 --
 --  Rodar com:  mariadb <banco> < sql/consultas/manutencao-vinculos-perdidos-producao.sql
+--  Depois de publicar, com a data de corte:
+--    mariadb --init-command="SET @publicado_em='AAAA-MM-DD HH:MM:SS'" <banco> \
+--      < sql/consultas/manutencao-vinculos-perdidos-producao.sql
 -- ============================================================================
 
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -83,16 +93,18 @@ SELECT
 --    equipamento_sugerido:        o equipamento desse plano (o de nascença)
 --    status_do_equipamento_hoje:  active | maintenance | broken | inactive
 --    situacao:
---      'religavel'                       editada uma vez só, equipamento de
---                                        nascença fora de uso hoje e sem
---                                        auditoria dele desde a edição e, pela
---                                        marca, uma marca só (o script religa
---                                        com --aplicar);
+--      'religavel'                       editada uma vez só, antes de
+--                                        @publicado_em (quando definida),
+--                                        equipamento de nascença fora de uso
+--                                        hoje e sem auditoria dele desde a
+--                                        edição e, pela marca, uma marca só (o
+--                                        script religa com --aplicar);
 --      'conferir: equipamento sugerido'  pista existe, mas a OS foi editada
---                                        mais de uma vez, ou o equipamento
---                                        está ativo hoje, ou foi alterado
---                                        depois da edição, ou a descrição tem
---                                        mais de uma marca;
+--                                        mais de uma vez, ou depois da
+--                                        publicação, ou o equipamento está
+--                                        ativo hoje, ou foi alterado depois da
+--                                        edição, ou a descrição tem mais de
+--                                        uma marca;
 --      'conferir: sem pista'             nada no banco diz qual era.
 -- ----------------------------------------------------------------------------
 SELECT c.os_id,
@@ -106,6 +118,7 @@ SELECT c.os_id,
        CASE
            WHEN e.id IS NULL THEN 'conferir: sem pista'
            WHEN c.edicoes = 1 AND e.status <> 'active' AND NOT (c.pista = 'rotina' AND c.marcas > 1)
+                AND (@publicado_em IS NULL OR c.primeira_edicao < CAST(@publicado_em AS DATETIME))
                 AND NOT EXISTS (SELECT 1 FROM audit_log a
                                  WHERE a.module = 'manutencao' AND a.entity = 'equipment'
                                    AND a.entity_id = e.id AND a.created_at >= c.primeira_edicao)

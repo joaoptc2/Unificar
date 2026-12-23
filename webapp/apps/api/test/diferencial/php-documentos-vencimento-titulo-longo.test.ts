@@ -660,6 +660,101 @@ describe('Manutenção, rotina diária com nome longo (U6, ajuste da verificaç�
 });
 
 /**
+ * Ajuste da verificação, rodada 2 (V2U6-01): o link do aviso de calibração é
+ * o mesmo para todos os equipamentos (a lista filtrada por "vencida" ou "a
+ * vencer"), e a conferência de repetição compara usuário, tipo, link e título
+ * do dia. Com o título cortado em 190, dois equipamentos cujos nomes só
+ * diferem depois do corte davam o MESMO título: o segundo era tomado como
+ * repetido e nunca era avisado, sem nada no log (antes da U6 a perda aparecia
+ * como "Data too long"). Agora, quando o título não cabe, o link leva o id do
+ * equipamento (a lista de calibração filtrada nele). O aviso de nome que cabe
+ * não muda: o mesmo link de sempre.
+ */
+describe('Manutenção, dois equipamentos de nome longo iguais até o corte (U6, ajuste da verificação, rodada 2)', () => {
+  const ids: Record<string, number> = {};
+  let sendmail = '';
+  let logPhp = '';
+
+  const emails = () =>
+    existsSync(sendmail) ? (readFileSync(sendmail, 'utf8').match(/^Subject: /gm) ?? []).length : 0;
+  const rodar = () => rodarCron(undefined, 'manutencao', ['-d', `sendmail_path=cat >> '${sendmail}'`]);
+
+  beforeAll(async () => {
+    sendmail = join(pasta, 'sendmail-calibracao.txt');
+    logPhp = join(pasta, 'storage', 'logs', 'php_errors.log');
+    if (existsSync(logPhp)) truncateSync(logPhp, 0);
+    await consulta(sql`UPDATE man_maintenance_plans SET status = 'inactive'`);
+    await consulta(sql`UPDATE man_parts SET status = 'inactive'`);
+    await consulta(sql`DELETE FROM man_equipment_calibrations`);
+    await consulta(sql`DELETE FROM notifications WHERE module = 'manutencao'`);
+    // 7 + 170 + 16 = 193 caracteres: o título "Calibração VENCIDA: " + nome tem
+    // 213, e os 189 primeiros são iguais nos dois (a diferença está no fim).
+    const monitor = `${P}${'Monitor multiparamétrico fictício '.repeat(5)}UTI A - leito `;
+    // 7 + 182 + 8 = 197 caracteres, "Calibração urgente: " + nome = 217.
+    const bomba = `${P}${'Bomba de infusão fictícia '.repeat(7)}leito `;
+    const equipamentos: [string, string, number][] = [
+      ['monitor1', `${monitor}01`, -5],
+      ['monitor2', `${monitor}02`, -5],
+      ['bomba1', `${bomba}01`, 10],
+      ['bomba2', `${bomba}02`, 10],
+      ['curto1', `${P}Equipamento curto 1`, -5],
+      ['curto2', `${P}Equipamento curto 2`, -5],
+    ];
+    for (const [chave, nome, dias] of equipamentos) {
+      const [r] = (await banco.db.execute(sql`
+        INSERT INTO man_equipment (hospital_id, name, status) VALUES (1, ${nome}, 'active')`)) as unknown as [
+        { insertId: number },
+      ];
+      ids[chave] = Number(r.insertId);
+      await consulta(sql`
+        INSERT INTO man_equipment_calibrations (hospital_id, equipment_id, calibration_date, next_date)
+        VALUES (1, ${ids[chave]}, DATE_SUB(CURDATE(), INTERVAL 360 DAY), DATE_ADD(CURDATE(), INTERVAL ${dias} DAY))`);
+    }
+  });
+
+  it('cada equipamento recebe o seu aviso e o seu e-mail; o link do nome longo leva o id e o do curto não muda', async () => {
+    const r = await rodar();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).toContain('Calibração: 6 notificações geradas.');
+    semDadoPessoal(r.saida);
+
+    const n = await consulta(sql`
+      SELECT type, title, link, CHAR_LENGTH(title) AS caracteres
+        FROM notifications WHERE module = 'manutencao' AND user_id = ${pessoas.bruno} ORDER BY id`);
+    expect(n).toHaveLength(6);
+    const vencida = 'index.php?m=manutencao&page=calibration&status=overdue';
+    const aVencer = 'index.php?m=manutencao&page=calibration&status=due_soon';
+    expect(n.map((x) => [String(x.type), String(x.link)]).sort()).toEqual(
+      [
+        ['calibration_overdue', `${vencida}&equipment_id=${ids.monitor1}`],
+        ['calibration_overdue', `${vencida}&equipment_id=${ids.monitor2}`],
+        ['calibration_urgent', `${aVencer}&equipment_id=${ids.bomba1}`],
+        ['calibration_urgent', `${aVencer}&equipment_id=${ids.bomba2}`],
+        ['calibration_overdue', vencida],
+        ['calibration_overdue', vencida],
+      ].sort(),
+    );
+    // Os títulos longos continuam cortados pela régua do núcleo (e iguais dois a dois).
+    const longos = n.filter((x) => Number(x.caracteres) === 190);
+    expect(longos).toHaveLength(4);
+    expect(new Set(longos.map((x) => String(x.title))).size).toBe(2);
+    expect(emails()).toBe(6);
+    expect(existsSync(logPhp) ? readFileSync(logPhp, 'utf8') : '').toBe('');
+  }, 60_000);
+
+  it('a segunda rodada do dia não repete nenhum dos seis', async () => {
+    const r = await rodar();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).toContain('Calibração: 0 notificações geradas.');
+    const [{ total }] = (await consulta(
+      sql`SELECT COUNT(*) AS total FROM notifications WHERE module = 'manutencao'`,
+    )) as [{ total: number }];
+    expect(Number(total)).toBe(6);
+    expect(emails()).toBe(6);
+  }, 60_000);
+});
+
+/**
  * Ajuste da verificação (V1U6-A2): o bloco 2 da consulta de produção
  * (sql/consultas/documentos-titulo-longo-producao.sql) só cruzava "vencido"
  * com títulos longos de "vencido". Mas a parada num título longo de

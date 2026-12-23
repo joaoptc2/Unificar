@@ -23,8 +23,14 @@ namespace Core;
  *
  *  - recusado ANTES do parser: UTF-8 inválido, byte nulo (é assim que um
  *    texto em UTF-16 ou UTF-32 passa por UTF-8 válido: o libxml o leria na
- *    codificação dele, sem a conferência abaixo), declaração XML com outra
- *    codificação, elemento com mais de 256 atributos (a conferência de
+ *    codificação dele, sem a conferência abaixo), qualquer coisa antes do
+ *    primeiro "<" além de até dois BOM e espaços (um terceiro BOM escondia a
+ *    declaração XML com outra codificação da conferência), declaração XML
+ *    com outra codificação, texto acima de 2 MiB depois das entidades da
+ *    Adobe (cada &ns_…; vira até 120 bytes), mais de 64 declarações xmlns no
+ *    arquivo (o libxml procura cada prefixo numa pilha linear: declarações
+ *    acumuladas em elementos aninhados prendiam a requisição por minutos),
+ *    elemento com mais de 256 atributos (a conferência de
  *    repetidos do libxml é quadrática: dezenas de milhares de atributos
  *    prendiam a requisição por minutos), qualquer DOCTYPE ou ENTITY (o
  *    tolerado é o DOCTYPE público do SVG 1.1, que editores antigos gravam,
@@ -52,8 +58,9 @@ namespace Core;
  *    o estilo (<style> e atributo style) passa pelo CssSanitizer (o mesmo
  *    filtro do CSS livre) e não pode ter "\" nem regra "@".
  *
- * clean() devolve o SVG reescrito (UTF-8, com a declaração XML) ou null, e a
- * tela responde "SVG inválido ou com conteúdo não permitido.".
+ * clean() devolve o SVG reescrito (UTF-8, com a declaração XML, no máximo
+ * 2 MiB, o teto do envio) ou null, e a tela responde "SVG inválido ou com
+ * conteúdo não permitido." com os motivos mais comuns.
  */
 final class SvgSanitizer
 {
@@ -65,6 +72,16 @@ final class SvgSanitizer
     public const MAX_PROFUNDIDADE = 256;
     /** Atributos (inclusive xmlns) num elemento: o maior dos editores comuns fica bem abaixo disso. */
     public const MAX_ATRIBUTOS   = 256;
+    /**
+     * Declarações xmlns no arquivo inteiro (ajuste da verificação, rodada 2).
+     * O Inkscape grava umas 8 e o Illustrator umas 10, todas na raiz. O libxml
+     * (2.9) procura cada prefixo numa pilha linear das declarações em vigor:
+     * 200 elementos aninhados com 200 declarações cada (cada um dentro do
+     * teto de atributos) e 99 mil folhas levavam de 40 a 127 s só no loadXML.
+     */
+    public const MAX_XMLNS       = 64;
+    /** Bytes do texto depois das entidades da Adobe e do SVG limpo: o teto do envio (Branding::uploadImage). */
+    public const MAX_BYTES       = 2097152;
 
     /** Elementos de desenho aceitos (o resto sai com o conteúdo). Mesma lista do app. */
     private const ELEMENTOS = [
@@ -86,7 +103,12 @@ final class SvgSanitizer
     /** Elementos em que um href "#id" faz sentido. */
     private const COM_REFERENCIA = ['use', 'linearGradient', 'radialGradient', 'pattern', 'textPath', 'filter'];
 
-    /** Atributos de apresentação e geometria aceitos (os dos editores comuns). Mesma lista do app. */
+    /**
+     * Atributos de apresentação e geometria aceitos (os dos editores comuns).
+     * A lista do app mais systemLanguage e requiredFeatures (ajuste da
+     * verificação, rodada 2): sem eles, um <switch> por idioma passava a
+     * desenhar sempre o primeiro filho. Nenhum dos dois busca endereço.
+     */
     private const ATRIBUTOS = 'id class style transform d x y x1 y1 x2 y2 cx cy r rx ry fx fy fr width height viewBox '
         . 'preserveAspectRatio points pathLength fill fill-opacity fill-rule stroke stroke-width '
         . 'stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset '
@@ -101,7 +123,7 @@ final class SvgSanitizer
         . 'slope intercept amplitude exponent markerWidth markerHeight refX refY orient markerUnits '
         . 'marker-start marker-mid marker-end vector-effect paint-order shape-rendering '
         . 'text-rendering color-interpolation color-interpolation-filters isolation mix-blend-mode '
-        . 'media href';
+        . 'media href systemLanguage requiredFeatures';
 
     /**
      * O DOCTYPE público do SVG 1.1 sem subconjunto interno — o "Salvar como
@@ -195,7 +217,25 @@ final class SvgSanitizer
         if ($fonte === '') {
             self::recusar('vazio');
         }
+        // Ajuste da verificação (rodada 2): o XML começa no "<". Um BOM que
+        // sobrasse (espaço + BOM, ou três BOM) escondia da conferência abaixo
+        // uma declaração com encoding="UTF-7" ou "ISO-8859-1", e o libxml a
+        // obedecia (um <rect> escrito em UTF-7 passava, e o teto de atributos
+        // era contornado). O app recusa os mesmos arquivos.
+        if ($fonte[0] !== '<') {
+            self::recusar('texto antes do começo do XML');
+        }
         $texto = self::semDoctypePadrao($fonte);
+        // As entidades ns_* da Adobe viram o endereço (até 120 bytes cada): o
+        // texto não pode passar do teto do envio (um SVG de 1,8 MB virava 36 MB).
+        if (strlen($texto) > self::MAX_BYTES) {
+            self::recusar('texto grande demais');
+        }
+        // Declarações xmlns no arquivo inteiro, numa passada (ver MAX_XMLNS).
+        $xmlns = preg_match_all('/\sxmlns(?::[^\s=\/>]*)?\s*=/', $texto);
+        if ($xmlns === false || $xmlns > self::MAX_XMLNS) {
+            self::recusar('declarações xmlns demais');
+        }
         // Nenhum DOCTYPE nem ENTITY chega ao parser, nem dentro de comentário.
         if (stripos($texto, '<!DOCTYPE') !== false || stripos($texto, '<!ENTITY') !== false) {
             self::recusar('DOCTYPE ou ENTITY');
@@ -250,7 +290,13 @@ final class SvgSanitizer
                 1
             ) ?? $corpo;
         }
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" . $corpo . "\n";
+        $saida = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" . $corpo . "\n";
+        // O reescrito também fica no teto do envio (o escape de ">" e de
+        // aspas pode crescer o texto; ajuste da verificação, rodada 2).
+        if (strlen($saida) > self::MAX_BYTES) {
+            self::recusar('SVG limpo grande demais');
+        }
+        return $saida;
     }
 
     /**

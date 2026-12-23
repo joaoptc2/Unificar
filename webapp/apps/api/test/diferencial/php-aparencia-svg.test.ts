@@ -45,7 +45,18 @@
  * pasta pública do PHP (com uploads/branding) e as sessões são temporárias.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -86,6 +97,11 @@ const FOREIGN =
   `<svg xmlns="${NS}" xmlns:s="${NS}" xmlns:h="${XH}"><s:foreignObject width="100" height="100">` +
   `<h:iframe srcdoc="&lt;script&gt;parent.document.title='XSS-FOREIGN'&lt;/script&gt;"/></s:foreignObject>` +
   `<rect width="10" height="10" fill="#0055a4"/></svg>`;
+
+/** Um <rect> que só existe se o texto for lido em UTF-7 (V2U8-03). */
+const UTF7 =
+  `<?xml version="1.0" encoding="UTF-7"?><svg xmlns="${NS}">` +
+  '+ADw-rect width+AD0AIg-10+ACI- height+AD0AIg-10+ACI- fill+AD0AIg-red+ACI-/+AD4-</svg>';
 
 const utf16 = (s: string) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, 'utf16le')]);
 /** UTF-16 big-endian SEM BOM: os bytes nulos passam por UTF-8 válido. */
@@ -226,6 +242,23 @@ const ATAQUES: Record<string, { svg: string | Buffer; nova: 'recusa' | 'limpa' }
     nova: 'recusa',
   },
   'onload na raiz': { svg: `<svg xmlns="${NS}" onLoad="document.title='X'"/>`, nova: 'recusa' },
+  // V2U8-03 (rodada 2): um BOM que sobrava depois dos dois tirados escondia a declaração XML da
+  // conferência do encoding, e o libxml lia o texto em UTF-7 ou Latin-1 (o <rect> só existe em UTF-7).
+  'espaço + BOM + declaração em UTF-7': { svg: ` \uFEFF${UTF7}`, nova: 'recusa' },
+  'três BOM + declaração em UTF-7': { svg: `\uFEFF\uFEFF\uFEFF${UTF7}`, nova: 'recusa' },
+  'BOM + quebra de linha + BOM + ISO-8859-1': {
+    svg: `\uFEFF\n\uFEFF<?xml version="1.0" encoding="ISO-8859-1"?><svg xmlns="${NS}"><text>ação</text></svg>`,
+    nova: 'recusa',
+  },
+  // v2reg-01 (rodada 2): estilo com regra @ recusa o arquivo inteiro (o app faz o mesmo); a tela diz o motivo.
+  'favicon com @media (tema escuro)': {
+    svg: `<svg xmlns="${NS}" viewBox="0 0 16 16"><style>@media (prefers-color-scheme:dark){rect{fill:#fff}}</style><rect width="16" height="16"/></svg>`,
+    nova: 'recusa',
+  },
+  '@font-face com a fonte em data:': {
+    svg: `<svg xmlns="${NS}"><style>@font-face{font-family:F;src:url(data:font/woff2;base64,AAAA)}</style><text>x</text></svg>`,
+    nova: 'recusa',
+  },
   gigante: { svg: `<svg xmlns="${NS}">${'<g/>'.repeat(100_001)}</svg>`, nova: 'recusa' },
   'profundo demais': {
     svg: `<svg xmlns="${NS}">${'<g>'.repeat(300)}${'</g>'.repeat(300)}</svg>`,
@@ -393,6 +426,13 @@ const LEGITIMOS: Record<string, { svg: string; largura: number; altura: number }
     svg: `<svg xmlns="${NS}" viewBox="0 0 100 100" width="100" height="100"><style><![CDATA[ circle { fill: #e30613; stroke: #333; stroke-width: 2 } ]]></style><circle cx="50" cy="50" r="40"/></svg>`,
     largura: 100,
     altura: 100,
+  },
+  // V2U8-04 (rodada 2): sem systemLanguage, o <switch> desenhava sempre o primeiro filho ("PT" num
+  // navegador em inglês, onde o original desenha "EN").
+  '<switch> por idioma (systemLanguage)': {
+    svg: `<svg xmlns="${NS}" width="60" height="30" viewBox="0 0 60 30"><switch><text systemLanguage="pt" x="2" y="20" font-size="16">PT</text><text x="2" y="20" font-size="16">EN</text></switch></svg>`,
+    largura: 60,
+    altura: 30,
   },
   // var() com reserva, como alguns exportadores gravam: continua aceito (não busca nada sozinho)
   'cor com var() e reserva': {
@@ -701,6 +741,13 @@ describe('Aparência do PHP: envio pela tela (U8)', () => {
     },
   );
 
+  it('estilo com regra @ (favicon com tema escuro): recusado, e a mensagem diz o motivo (v2reg-01)', async () => {
+    const r = await enviarLogo(ATAQUES['favicon com @media (tema escuro)']!.svg);
+    expect(r.aviso).toContain(`Logotipo: ${MENSAGEM}`);
+    expect(r.aviso).toContain('estilo com regra @ (@media, @font-face, @import)');
+    expect(r.caminho).toBeNull();
+  });
+
   it('foreignObject com iframe: gravado limpo e, aberto direto, não roda nada', async () => {
     const r = await enviarLogo(FOREIGN);
     expect(r.aviso).toBe('Aparência salva.');
@@ -739,8 +786,10 @@ describe('Aparência do PHP: envio pela tela (U8)', () => {
 describe('Aparência do PHP: custo da limpeza (U8, ajuste da verificação)', () => {
   it('no teto de 2 MiB do envio, nenhum SVG prende a requisição (antes: de 20 s a mais de 300 s)', () => {
     const teto = 2 * 1024 * 1024;
+    // Até 1 KiB abaixo do teto: o reescrito (com a declaração XML e os elementos vazios fechados)
+    // também tem de caber nos 2 MiB (ajuste da verificação, rodada 2).
     const encher = (abre: string, peca: string, fecha: string) =>
-      abre + peca.repeat(Math.floor((teto - abre.length - fecha.length - 16) / peca.length)) + fecha;
+      abre + peca.repeat(Math.floor((teto - 1024 - abre.length - fecha.length) / peca.length)) + fecha;
     const atributos = (n: number, prefixo = 'a', valor = (_i: number) => '1') =>
       Array.from({ length: n }, (_, i) => `${prefixo}${i}="${valor(i)}"`).join(' ');
     const t = tempoNoPhp({
@@ -780,6 +829,50 @@ describe('Aparência do PHP: custo da limpeza (U8, ajuste da verificação)', ()
     expect(t.atributos256PorElemento!.segundos).toBeLessThan(3);
     expect(t.atributos257).toMatchObject({ aceito: false });
   }, 600_000);
+
+  it('xmlns acumulados em elementos aninhados e texto em UTF-7 escondido por BOM: recusados na hora (antes: de 20 s a mais de 60 s)', () => {
+    /** <g> aninhados, cada um com `porNivel` declarações xmlns, e `folhas` elementos com prefixo dentro. */
+    const aninhado = (niveis: number, porNivel: number, folhas: number, abre = `<svg xmlns="${NS}">`) => {
+      let corpo = abre;
+      for (let n = 0; n < niveis; n++) {
+        corpo += `<g ${Array.from({ length: porNivel }, (_, k) => `xmlns:p${n}_${k}="u:${k}"`).join(' ')}>`;
+      }
+      return `${corpo}${'<p0_0:a/>'.repeat(folhas)}${'</g>'.repeat(niveis)}</svg>`;
+    };
+    const t = tempoNoPhp({
+      // V2U8-01: o q6 da verificação (1,7 MB), cada elemento dentro do teto de 256 atributos
+      q6: aninhado(200, 200, 99_000),
+      // no teto (64 declarações no arquivo), aninhadas, com 99 mil folhas: aceito e rápido
+      noTetoDeXmlns: aninhado(63, 1, 99_000),
+      // V2U8-03: 40 mil atributos com o "=" escrito em UTF-7 (o teto de atributos não os via)
+      atributosUtf7:
+        ` \uFEFF<?xml version="1.0" encoding="UTF-7"?><svg xmlns="${NS}">+ADw-rect` +
+        `${Array.from({ length: 40_000 }, (_, i) => ` a${i}+AD0AIgAi-`).join('')}/+AD4-</svg>`,
+    });
+    expect(t.q6).toMatchObject({ aceito: false });
+    expect(t.q6!.segundos).toBeLessThan(1);
+    expect(t.noTetoDeXmlns).toMatchObject({ aceito: true });
+    expect(t.noTetoDeXmlns!.segundos).toBeLessThan(2);
+    expect(t.atributosUtf7).toMatchObject({ aceito: false });
+    expect(t.atributosUtf7!.segundos).toBeLessThan(1);
+  }, 600_000);
+
+  it('entidades ns_* da Adobe no texto não fazem o gravado passar do teto de 2 MiB (antes: 1,8 MB virava 36 MB)', () => {
+    const ents = Array.from(
+      { length: 20 },
+      (_, i) => `<!ENTITY ns_${String.fromCharCode(97 + i)} "http://ns.adobe.com/${'A'.repeat(99)}">`,
+    ).join('');
+    const svg =
+      '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" ' +
+      `"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [${ents}]>` +
+      `<svg xmlns="${NS}" width="10" height="10">${`<text>${'&ns_a;'.repeat(8_333)}</text>`.repeat(36)}</svg>`;
+    expect(svg.length).toBeLessThan(2 * 1024 * 1024);
+    const r = limparNoPhp({ ampliado: svg }).ampliado ?? null;
+    // Expandido, o texto passa do teto: recusado (antes, aceito e gravado com 36 MB).
+    expect(r === null ? null : Buffer.byteLength(r), 'o SVG limpo passou do teto do envio').toBeNull();
+    // O Illustrator de verdade (as entidades só nos xmlns) continua aceito.
+    expect(limparNoPhp({ x: ILLUSTRATOR_EDICAO }).x).toBeTypeOf('string');
+  }, 120_000);
 });
 
 describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)', () => {
@@ -931,6 +1024,40 @@ describe('Aparência do PHP: script de conferência dos SVGs já gravados (U8)',
       expect(codigo, saida).toBe(1);
       expect(saida).toContain('Erro: não foi possível ler o banco ou gravar nele');
       semConteudo(saida);
+    }
+  });
+
+  it('rodado sobre o código de antes da U8 (sem o SvgSanitizer): não põe a culpa no banco (v2reg-02)', () => {
+    // Uma cópia do núcleo sem core/src/SvgSanitizer.php, como no servidor antes de publicar.
+    const app = mkdtempSync(join(tmpdir(), 'u8-sem-limpeza-'));
+    try {
+      cpSync(join(RAIZ, 'core'), join(app, 'core'), { recursive: true });
+      rmSync(join(app, 'core', 'src', 'SvgSanitizer.php'));
+      mkdirSync(join(app, 'scripts'));
+      for (const f of ['_cli.php', 'aparencia-svg-conferir.php']) {
+        copyFileSync(join(RAIZ, 'scripts', f), join(app, 'scripts', f));
+      }
+      let codigo = 0;
+      let saida = '';
+      try {
+        execFileSync(process.env.PHP_BIN ?? 'php', [join(app, 'scripts', 'aparencia-svg-conferir.php')], {
+          env: { ...process.env, ...raizScript!.ambientePhp, UNIFICAR_APP: app, UNIFICAR_DB_NAME: BANCO },
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+      } catch (e) {
+        const err = e as { status: number; stdout: string; stderr: string };
+        codigo = err.status;
+        saida = `${err.stdout}${err.stderr}`;
+      }
+      expect(codigo, saida).toBe(1);
+      expect(saida).not.toContain('banco');
+      expect(saida).toContain('Erro: falha inesperada');
+      expect(saida).toContain('core/src/SvgSanitizer.php');
+      expect(saida).toContain('Nada foi alterado.');
+      semConteudo(saida);
+    } finally {
+      rmSync(app, { recursive: true, force: true });
     }
   });
 });

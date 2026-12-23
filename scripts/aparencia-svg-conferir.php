@@ -66,9 +66,17 @@ foreach (array_slice($argv, 1) as $a) {
 // Banco errado, fora do ar ou que falha no meio do --aplicar: diz o motivo e
 // sai com 1 (sem isto o PHP morria calado, com 255, e o motivo só aparecia no
 // log de erros). A mensagem do banco não traz conteúdo de SVG nem dado.
+// Ajuste da verificação (U8, rodada 2): só a falha do banco (PDOException) se
+// diz do banco. Outra falha (classe ou arquivo que falta, como ao rodar este
+// script sobre o código de antes da U8, sem core/src/SvgSanitizer.php) diz que
+// o script precisa do código desta versão.
 $guarda = null;
 set_exception_handler(function (\Throwable $e) use (&$guarda): void {
-    fwrite(STDERR, 'Erro: não foi possível ler o banco ou gravar nele (' . $e->getMessage() . '). '
+    fwrite(STDERR, ($e instanceof \PDOException
+            ? 'Erro: não foi possível ler o banco ou gravar nele (' . $e->getMessage() . '). '
+            : 'Erro: falha inesperada (' . get_class($e) . ': ' . $e->getMessage() . '). Esta conferência roda com '
+              . 'o código desta versão (precisa de core/src/SvgSanitizer.php): rode-a depois de publicar, ou a '
+              . 'partir do pacote novo. ')
         . ($guarda === null
             ? "Nada foi alterado.\n"
             : "O que já foi tratado está listado acima; os originais estão em {$guarda}. "

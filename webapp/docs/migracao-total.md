@@ -436,7 +436,11 @@ herdam.
   percorre o SVG pelo espaço de nomes e o app pelo nome com prefixo (decidir
   se o app passa a fazer como o PHP); o PHP aceita o que o Illustrator grava
   (entidades `ns_*` da Adobe e `<style>` em CDATA) e recusa elemento com mais
-  de 256 atributos, e o app faz o contrário nos dois casos (decidir); Google Fonts entrega o IP dos usuários a terceiro
+  de 256 atributos, e o app faz o contrário nos dois casos (decidir); desde
+  a rodada 2 da verificação, o PHP também mantém `systemLanguage` e
+  `requiredFeatures` (o `<switch>` por idioma), recusa mais de 64
+  declarações `xmlns` e diz na recusa os motivos mais comuns, e o app não
+  (decidir); Google Fonts entrega o IP dos usuários a terceiro
   (empacotar as fontes); a CSP do Node lista o endereço do PHP para as
   imagens (ajustar na virada); estender o diferencial de cores antes de
   desligar o PHP. Sem esta tela no D, o hospital perde o controle da marca.
@@ -1135,7 +1139,12 @@ lidas, códigos em lote) e um e-mail por notificação nova.
   título e não eram gravados nem mandados por e-mail: corrigido no PHP em 23/12/2026
   (U6, ajuste da verificação, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)), que corta pelo
   `Notifications::caber()`; a parte (b) do porte (passos 1 a 4) tem de cortar
-  igual (o `notificar()` recusa título longo, XN17).
+  igual (o `notificar()` recusa título longo, XN17). A conferência de
+  repetição (tipo, título, link e dia) não pode juntar equipamentos
+  diferentes: no PHP, o aviso de calibração com título cortado leva o id do
+  equipamento no link (ajuste da verificação, rodada 2), e equipamentos com o
+  mesmo nome curto ainda viram um aviso só (como sempre foi); com o título
+  fixo do app, todos virariam um só se o link não levar o id.
 
 #### MAN5. Estoque e técnicos
 
@@ -1987,7 +1996,8 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      `provisionar.sh --somente nginx` e o teste de fumaça com `--raiz`);
      depois do backup,
      `scripts/aparencia-svg-conferir.php` sem e com `--aplicar`, e
-     `scripts/manutencao-vinculos-perdidos.php` sem e com `--aplicar`, cada um
+     `scripts/manutencao-vinculos-perdidos.php --publicado-em='<hora da publicação>'`
+     sem e com `--aplicar` (sem a data, o `--aplicar` recusa), cada um
      rodado de novo no fim para conferir que não sobra nada; a U6 não tem
      script (a próxima rodada do cron avisa quem ficou sem aviso). **Fica
      para o dono:** passar à manutenção a lista das OS, locais e checklists
@@ -1999,7 +2009,9 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      Administração) entram como urgentes ou ficam para o porte; e se o app
      passa a percorrer o SVG pelo espaço de nomes, como o PHP, e a aceitar o
      que o Illustrator grava (entidades `ns_*` da Adobe e `<style>` em
-     CDATA), que o PHP voltou a aceitar no ajuste da verificação (U8).
+     CDATA), que o PHP voltou a aceitar no ajuste da verificação, e o
+     `<switch>` por idioma (`systemLanguage`), que o PHP aceita desde a
+     rodada 2 (U8).
 6. **Defeitos do PHP que mudam regra de negócio** (o resto entra como correção
    no app, §2, item 3): **PD2** (documentos de setor removido viram
    institucionais, visíveis a todos, ou a mensagem muda); **PD15** (quais

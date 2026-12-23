@@ -1043,7 +1043,11 @@ final class Branding
         if ($ext === 'svg') {
             $svg = self::sanitizeSvg((string) file_get_contents($file['tmp_name']));
             if ($svg === null) {
-                return ['ok' => false, 'error' => 'SVG inválido ou com conteúdo não permitido.'];
+                // Os motivos mais comuns vão junto (ajuste da verificação da U8,
+                // rodada 2): um <style> com @media ou @font-face (favicon com
+                // tema escuro, fonte embutida) também recusa o arquivo inteiro.
+                return ['ok' => false, 'error' => 'SVG inválido ou com conteúdo não permitido. O arquivo não pode ter '
+                    . 'script, evento, endereço externo, DTD nem estilo com regra @ (@media, @font-face, @import).'];
             }
         }
 

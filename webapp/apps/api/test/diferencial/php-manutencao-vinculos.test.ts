@@ -781,7 +781,9 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
 
   it('--aplicar: religa só as inequívocas, com histórico e auditoria só de ids; rodar de novo não muda nada', async () => {
     const desde = Number(await um('SELECT COALESCE(MAX(id), 0) FROM audit_log'));
-    const s = script('--aplicar');
+    // A correção "entrou no ar" agora: todas as edições do cenário são anteriores.
+    const publicadoEm = String(await um('SELECT NOW()'));
+    const s = script('--aplicar', `--publicado-em=${publicadoEm}`);
     expect(s.codigo, s.saida).toBe(0);
     expect(s.saida).toContain('Religadas: 2 OS');
     expect(s.saida).not.toContain(P);
@@ -826,7 +828,7 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
     const m = await situacoes();
     expect(m.has(r.rotinaOk)).toBe(false);
     expect(m.has(r.executar)).toBe(false);
-    const de = script('--aplicar');
+    const de = script('--aplicar', `--publicado-em=${publicadoEm}`);
     expect(de.codigo, de.saida).toBe(0);
     expect(de.saida).toContain('religáveis (evidência inequívoca): 0');
     expect(de.saida).toContain('Nada a religar automaticamente.');
@@ -853,5 +855,185 @@ describe('Recuperação: script e consulta de produção (U7)', () => {
     })();
     expect(s.codigo).toBe(1);
     expect(s.saida).toContain('Nada foi gravado.');
+  });
+});
+
+/**
+ * Ajuste da verificação, rodada 2 (V2U7-01): sem data de corte, o script e a
+ * consulta davam como religável a OS cujo equipamento foi tirado DE PROPÓSITO
+ * depois da publicação, na tela já corrigida (que mostra o equipamento que
+ * saiu da lista), e o --aplicar desfazia essa escolha. Agora o --aplicar exige
+ * --publicado-em (a data e a hora em que a versão corrigida entrou no ar), e
+ * a OS editada a partir daí sai como sugestão, com o motivo "editada depois
+ * da correção"; a consulta faz o mesmo com @publicado_em.
+ */
+describe('Recuperação com data de corte (U7, ajuste da verificação, rodada 2)', () => {
+  const c = { plano: 0, rotinaAntes: 0, executarAntes: 0, rotinaDepois: 0, executarDepois: 0 };
+  let publicadoEm = '';
+
+  function script(...args: string[]): { codigo: number; saida: string } {
+    try {
+      const saida = execFileSync(
+        process.env.PHP_BIN ?? 'php',
+        [join(RAIZ, 'scripts/manutencao-vinculos-perdidos.php'), ...args],
+        {
+          cwd: RAIZ,
+          encoding: 'utf8',
+          env: { ...process.env, UNIFICAR_DB_NAME: BANCO, UNIFICAR_CONFIG: CONFIG_PHP },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      return { codigo: 0, saida };
+    } catch (e) {
+      const err = e as { status: number; stdout: string; stderr: string };
+      return { codigo: err.status, saida: `${err.stdout}${err.stderr}` };
+    }
+  }
+  /** O bloco 2 da consulta de produção, com @publicado_em definida (ou não) na mesma conexão. */
+  async function bloco2(corte: string | null): Promise<Map<number, string>> {
+    const sqlTexto = readFileSync(
+      join(RAIZ, 'sql/consultas/manutencao-vinculos-perdidos-producao.sql'),
+      'utf8',
+    )
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((x) => x.trim())
+      .filter((x) => x !== '' && !/^SET NAMES/i.test(x))[1]!;
+    const conexao = await banco.pool.getConnection();
+    try {
+      await conexao.query('SET @publicado_em = ?', [corte]);
+      const [linhas] = await conexao.query(sqlTexto);
+      return new Map((linhas as Linha[]).map((l) => [Number(l.os_id), String(l.situacao)]));
+    } finally {
+      await conexao.query('SET @publicado_em = NULL');
+      conexao.release();
+    }
+  }
+  const equipamentoDa = async (os: number) =>
+    idOuNulo(await um('SELECT equipment_id FROM man_service_orders WHERE id = ?', [os]));
+  const numero = async (os: number) =>
+    String(await um('SELECT os_number FROM man_service_orders WHERE id = ?', [os]));
+
+  beforeAll(async () => {
+    c.plano = await inserir(
+      `INSERT INTO man_maintenance_plans (hospital_id, equipment_id, title, frequency, next_date, status)
+       VALUES (1, ?, ?, 'monthly', '2027-01-10', 'active')`,
+      [eq.inativo, `${P}Plano do corte`],
+    );
+    const daRotina = (equipamento: number | null) =>
+      criarOs({
+        equipamento,
+        criador: null,
+        tipo: 'preventive',
+        criadaEm: '2026-12-01 06:00:00',
+        descricao: `Descrição fictícia do plano\n${MARCA_ROTINA}${c.plano}`,
+      });
+    // O botão Executar: a OS e, um segundo depois, a auditoria do plano, pela mesma pessoa.
+    const doExecutar = async (equipamento: number | null, criadaEm: string, auditadaEm: string) => {
+      const os = await criarOs({ equipamento, criador: u.gestor, tipo: 'preventive', criadaEm });
+      await auditoria({
+        usuario: u.gestor,
+        acao: 'execute',
+        entidade: 'maintenance_plans',
+        id: c.plano,
+        quando: auditadaEm,
+      });
+      return os;
+    };
+
+    // Antes da correção: a tela antiga apagou o equipamento (a pessoa nem o via na lista).
+    c.rotinaAntes = await daRotina(null);
+    await historico(c.rotinaAntes, 'OS editada', '2026-12-10 10:00:00');
+    c.executarAntes = await doExecutar(null, '2026-12-05 15:40:00', '2026-12-05 15:40:01');
+    await historico(c.executarAntes, 'OS editada', '2026-12-10 10:00:00');
+
+    // Depois da correção: a tela mostra "(não está ativo)" escolhido, e a pessoa escolhe "Nenhum".
+    c.rotinaDepois = await daRotina(eq.inativo);
+    c.executarDepois = await doExecutar(eq.inativo, '2026-12-05 16:20:00', '2026-12-05 16:20:01');
+    publicadoEm = String(await um('SELECT NOW()'));
+    for (const os of [c.rotinaDepois, c.executarDepois]) {
+      const { antes, avisos } = await enviar(
+        `${OS}&action=edit&id=${os}`,
+        { action: 'edit', id: String(os) },
+        { equipment_id: '' },
+      );
+      expect(escolhida(antes, 'equipment_id')?.valor).toBe(String(eq.inativo));
+      expect(avisos).toContain('OS atualizada!');
+      expect(await equipamentoDa(os)).toBeNull();
+    }
+  });
+
+  it('--aplicar sem --publicado-em recusa e não grava nada', async () => {
+    const s = script('--aplicar');
+    expect(s.codigo, s.saida).toBe(2);
+    expect(s.saida).toContain('--aplicar exige --publicado-em');
+    expect(s.saida).toContain('Nada foi gravado.');
+    for (const os of [c.rotinaAntes, c.executarAntes, c.rotinaDepois, c.executarDepois]) {
+      expect(await equipamentoDa(os)).toBeNull();
+    }
+  });
+
+  it('data inválida ou no futuro recusa', () => {
+    for (const ruim of ['2026-02-31 10:00:00', '23/12/2026 10:00', 'ontem', '2999-01-01 00:00:00']) {
+      const s = script(`--publicado-em=${ruim}`, '--aplicar');
+      expect(s.codigo, `${ruim}: ${s.saida}`).toBe(2);
+      expect(s.saida).toContain('Nada foi gravado.');
+    }
+  });
+
+  it('com a data de corte, a OS editada depois sai como sugestão, com o motivo; a de antes continua religável', async () => {
+    const s = script(`--publicado-em=${publicadoEm}`);
+    expect(s.codigo, s.saida).toBe(0);
+    expect(s.saida).toContain(`Correção publicada em: ${publicadoEm}`);
+    for (const os of [c.rotinaAntes, c.executarAntes]) {
+      expect(s.saida).toMatch(
+        new RegExp(
+          `os ${os} \\(${await numero(os)}\\): equipamento ${eq.inativo} \\(plano ${c.plano}, pista: `,
+        ),
+      );
+    }
+    for (const os of [c.rotinaDepois, c.executarDepois]) {
+      expect(s.saida).toContain(
+        `os ${os} (${await numero(os)}): equipamento sugerido ${eq.inativo} (plano ${c.plano}) — editada depois da correção`,
+      );
+    }
+    expect(s.saida).not.toContain(P);
+    // Sem a data, as quatro parecem religáveis, e a saída avisa.
+    const sem = script();
+    expect(sem.codigo, sem.saida).toBe(0);
+    expect(sem.saida).toContain('Atenção: sem --publicado-em');
+    for (const os of [c.rotinaDepois, c.executarDepois]) {
+      expect(sem.saida).toContain(
+        `os ${os} (${await numero(os)}): equipamento ${eq.inativo} (plano ${c.plano}`,
+      );
+    }
+  });
+
+  it('a consulta de produção separa igual com @publicado_em; sem a variável (antes de publicar), as quatro são religáveis', async () => {
+    const com = await bloco2(publicadoEm);
+    expect(com.get(c.rotinaAntes)).toBe('religavel');
+    expect(com.get(c.executarAntes)).toBe('religavel');
+    expect(com.get(c.rotinaDepois)).toBe('conferir: equipamento sugerido');
+    expect(com.get(c.executarDepois)).toBe('conferir: equipamento sugerido');
+    const sem = await bloco2(null);
+    for (const os of [c.rotinaAntes, c.executarAntes, c.rotinaDepois, c.executarDepois]) {
+      expect(sem.get(os)).toBe('religavel');
+    }
+  });
+
+  it('--aplicar com a data de corte religa só as editadas antes; as tiradas de propósito depois continuam sem equipamento', async () => {
+    const s = script(`--publicado-em=${publicadoEm}`, '--aplicar');
+    expect(s.codigo, s.saida).toBe(0);
+    expect(s.saida).toContain('Religadas: 2 OS');
+    expect(await equipamentoDa(c.rotinaAntes)).toBe(eq.inativo);
+    expect(await equipamentoDa(c.executarAntes)).toBe(eq.inativo);
+    expect(await equipamentoDa(c.rotinaDepois)).toBeNull();
+    expect(await equipamentoDa(c.executarDepois)).toBeNull();
+    const de = script(`--publicado-em=${publicadoEm}`, '--aplicar');
+    expect(de.codigo, de.saida).toBe(0);
+    expect(de.saida).toContain('Nada a religar automaticamente.');
+    expect(await equipamentoDa(c.rotinaDepois)).toBeNull();
   });
 });
