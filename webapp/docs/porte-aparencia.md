@@ -62,6 +62,9 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md)):
 15. [Integração (etapa Integrar)](#15-integração-etapa-integrar)
 16. [Revisão, rodada 1](#16-revisão-rodada-1)
 17. [Revisão, rodada 2](#17-revisão-rodada-2)
+18. [Revisão: correção das correções](#18-revisão-correção-das-correções)
+19. [Conferência final](#19-conferência-final)
+20. [Velocidade do porte](#20-velocidade-do-porte)
 
 ---
 
@@ -2094,3 +2097,47 @@ As referências visuais (`aparencia-visual.spec.ts`) não mudaram, e
 | AP24      | feito; 4,5:1 na camada inteira também com o Grafite; o que sobra abaixo é o do PHP (PDA28), comparado no mesmo teste | e2e web2-01 (`aparencia-revisao3.spec.ts`) |
 
 Os outros requisitos ficam como em §15.8, §16.5 e §17.5.
+
+---
+
+## 19. Conferência final
+
+Conferência final da etapa 4 (23/12/2026): a crítica de completude (o PHP da
+área, AP1–AP67 e XA1–XA36 contra o código, os testes e os documentos), as
+lacunas corrigidas com teste e a rodada limpa numa cópia limpa do branch.
+
+### 19.1 O que a crítica achou
+
+| #   | Achado                                                                                                                                                                                                                                                              | Tipo                       | Destino                                                                                                                                                                                                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FA1 | AP47 (o aviso "O CSS gravado abaixo não passa inteiro pelo filtro…") tinha a conta testada contra o PHP (`customCssFiltrado` no diferencial de tokens), mas nem a rota (`GET /aparencia`, `cssFiltradoAoServir`) nem o aviso na tela                                | requisito sem teste        | integração `aparencia-fechamento.test.ts` "AP47" (CSS com `@import` gravado direto no banco → `true`, e o `css-livre.css` já sai sem ele; só espaços nas pontas ou vazio → `false`); e2e `aparencia-fechamento.spec.ts` "AP47" (o aviso aparece no cartão e some sem ele) |
+| FA2 | AP48 (sem a tabela `brand_themes`, a lista some e salvar devolve "Não foi possível salvar o tema.") sem teste nenhum                                                                                                                                                | requisito sem teste        | integração "AP48": numa cópia do banco, a tabela renomeada → lista `disponivel: false`, salvar 422 com a mensagem do PHP, a tela continua abrindo; o nome volta no fim e a lista volta com os prontos semeados (AP49)                                                     |
+| FA3 | AP23 (cores para gráficos) dado como feito sem prova: `coresDoTema` (`src/tema.ts`) não tem uso nesta etapa — o primeiro gráfico é o da etapa 2 (Documentos parte 2), que tem leitor próprio (`Grafico.tsx` daquele branch)                                         | requisito sem teste        | e2e "AP23": o alternador dispara um `portal:tema` por clique e, nesse momento, as variáveis que `coresDoTema` lê já são as do outro tema; para a junção: o `Grafico.tsx` da etapa 2 passa a usar `coresDoTema` (§19.4)                                                    |
+| FA4 | `arquitetura.md` ainda dizia que as variáveis chegam por CSSOM "até a etapa Telas" (saíram na etapa Telas, XA5) e não citava o que as revisões mudaram (fila da trava, ETag, teto por IP, CSS livre servido sem `[value]` e `@font-face`, `portal:tema`)            | documentação desatualizada | corrigido                                                                                                                                                                                                                                                                 |
+| FA5 | `deploy/vps/README.md`: a linha de `uploads/branding` da tabela do `.htaccess` não citava o bloco novo dos SVG (CSP `sandbox`), e as variáveis da Aparência no `webapp.env` (`UPLOADS_URL`, `RATE_LIMIT_ESTATICO_PER_MIN`, `MARCA_CACHE_MS`) não estavam no runbook | documentação desatualizada | corrigido (a linha da tabela e um parágrafo "Aparência no `webapp.env`")                                                                                                                                                                                                  |
+| FA6 | `migracao-total.md`: sem a nota de fechamento da etapa 4 em N8, e o passo 9 do runbook do dia D não pedia `UPLOADS_URL=/uploads` (sem ele a CSP continua listando o endereço do PHP depois da virada, a decisão do dono que esta etapa deixou pronta)               | item de fechamento         | corrigido (nota datada em N8; `UPLOADS_URL` no passo 9)                                                                                                                                                                                                                   |
+| FA7 | O sumário deste documento parava em §17; o comentário de `LEGACY_URL` em `config.ts` ainda dizia que ele "vira UPLOADS_URL na limpeza" (o `UPLOADS_URL` já existe desde a etapa API)                                                                                | documentação desatualizada | corrigido                                                                                                                                                                                                                                                                 |
+
+Conferido e sem lacuna: as 14 rotas de `/aparencia` contra as ações de
+`admin.php` (`appearance`, `appearance_save`, `appearance_export`,
+`theme_save/apply/delete/preview`, `appearance_unit_save`, `surfaces`; o
+`appearance_preview` virou a amostra da web, XA6/XA11); cada XA com o teste
+que a prova; os itens de fechamento da §5 do plano (tradutor §15.4, roteiro
+§15.3, colunas §15.5, nenhuma rotina §15.2); nenhum achado das revisões
+voltou (os testes de `aparencia-revisao1/2/3` continuam na suíte). Nenhum
+defeito novo do PHP; nenhuma mudança no núcleo.
+
+### 19.2 Prova
+
+Os dois testes de integração novos falham com o código quebrado de
+propósito e passam com o código atual: com `cssFiltradoAoServir: false` fixo
+na rota, "AP47" falha (`expected false to be true`); com a tabela ausente
+tratada como erro em `temasDisponiveis`, "AP48" falha (`expected 500 to be
+200`). O e2e "AP23" prova o contrato que os gráficos usam (o evento e as
+variáveis no momento do evento); "AP47" na tela, o aviso ligado ao campo.
+
+---
+
+## 20. Velocidade do porte
+
+Números da etapa 4 inteira, contados na conferência final (abaixo).

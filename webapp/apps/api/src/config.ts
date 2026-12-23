@@ -32,10 +32,11 @@ const EsquemaAmbiente = z
     /** Nome de reserva da marca, como app.name no config.php. */
     APP_NAME: z.string().min(1).default('Portal Corporativo'),
     /**
-     * Onde o Nginx serve os arquivos gravados (uploads/layouts, uploads/intranet):
-     * as imagens dos layouts no papel e a CSP. Nenhum link de tela aponta para
-     * o PHP; na limpeza depois da virada vira UPLOADS_URL
-     * (docs/migracao-total.md, §6, item 19).
+     * Onde o Nginx servia os arquivos gravados. As imagens de uploads/ já saem
+     * de UPLOADS_URL (abaixo; vazio = `<LEGACY_URL>/uploads`); o LEGACY_URL
+     * fica só como reserva dele e para um caminho gravado fora de uploads/.
+     * Nenhum link de tela aponta para o PHP (docs/migracao-total.md, §6, item
+     * 19; docs/porte-aparencia.md, XA4).
      */
     LEGACY_URL: z.string().default('/'),
     /**

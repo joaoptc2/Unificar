@@ -246,8 +246,8 @@ de quem o abre chamar rotas que auditam (`porte-documentos.md`, X18);
 Vite os empacota. As cores da marca vêm de **folhas servidas pelo app**
 (`{BASE}/marca.css`, `marca-sessao.css` e o CSS livre em `css-livre.css`,
 `porte-aparencia.md` XA2/XA5), que `style-src 'self'` aceita — um `<style>`
-embutido seria barrado; até a etapa Telas da Aparência trocar o shell, as
-variáveis ainda chegam por CSSOM (`element.style.setProperty`). O e2e confere que nenhuma recusa de CSP
+embutido seria barrado; desde a etapa Telas da Aparência o shell só usa as
+folhas (o CSSOM por `element.style.setProperty` e o `Marca.variaveis` saíram). O e2e confere que nenhuma recusa de CSP
 aparece no console. **Cuidado com o editor (Quill)**: ele converte o HTML
 (ao abrir um documento e ao colar) num documento do `DOMParser`, onde a CSP
 também impede o atributo `style` de virar estilo; o que o Quill lê de
@@ -749,6 +749,15 @@ filtrado de novo ao servir; as fontes saem do próprio app (nunca Google
 Fonts); o SVG enviado passa por um leitor restrito próprio que reescreve o
 arquivo ou recusa (`svg.ts`). `UPLOADS_URL` (vazio = `<LEGACY_URL>/uploads`)
 é a base pública de `uploads/` para os endereços das imagens e para a CSP.
+Depois das revisões (§16 a §18 de lá): a espera pela trava é uma fila do
+processo, sem segurar conexão do pool; as folhas, o manifesto e o
+`tema-inicial.js` saem com ETag, a marca fica guardada na memória por
+`MARCA_CACHE_MS` e as rotas da marca têm teto por IP
+(`RATE_LIMIT_ESTATICO_PER_MIN`); o CSS livre servido perde os seletores sobre
+`value` e as regras `@font-face` (`cssLivreParaServir`); na web, o shell, a
+entrada, o Início, a tela de Aparência e a galeria leem só as folhas, e o
+alternador dispara `portal:tema`, que os gráficos ouvem para reler as cores
+(`coresDoTema`, `src/tema.ts`).
 
 **Telas dos serviços do núcleo (etapa Web, 12/12/2026;
 [`porte-nucleo.md`](porte-nucleo.md#13-estado-na-web-etapa-web), §13).** O
