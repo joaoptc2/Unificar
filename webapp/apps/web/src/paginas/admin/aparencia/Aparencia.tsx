@@ -9,13 +9,16 @@
  * exportar, importar, galeria, ver o portal) e a pré-visualização ao vivo.
  *
  * O formulário manda os MESMOS campos do PHP, com os mesmos valores
- * mostrados (cor vazia aparece como #ffffff; "Cor do topo" e "Cor primária
- * no escuro" vazias aparecem como a primária; o nome vazio, como o nome
+ * mostrados (cor vazia aparece como #ffffff; o nome vazio, como o nome
  * resolvido) — "Salvar" grava o que a tela mostra, como lá. A validação
  * campo a campo é a do servidor (AP40).
  *
  * Divergências: imagens enviadas e removidas na hora (XA20); a
- * pré-visualização montada na tela pelo módulo único (XA6).
+ * pré-visualização montada na tela pelo módulo único (XA6); "Cor do topo" e
+ * "Cor primária no escuro" vazias (ou iguais à primária) aparecem VAZIAS,
+ * com a cor que valerá no lugar do texto e no seletor, e são enviadas vazias
+ * (XA36, revisão 2: no PHP elas apareciam com a primária e o "Salvar" a
+ * gravava — o escuro deixava de clarear a primária e o topo, de acompanhá-la).
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useBlocker, useOutletContext } from 'react-router';
@@ -92,9 +95,11 @@ function valoresDaTela(tela: Aparencia.TelaAparencia): Valores {
   const v: Valores = {};
   for (const k of CHAVES_DO_FORMULARIO) v[k] = b[k];
   v.name = b.name !== '' ? b.name : tela.nomeResolvido;
-  v.topbar_bg = b.topbar_bg !== '' ? b.topbar_bg : b.primary;
-  v.dark_primary = b.dark_primary !== '' ? b.dark_primary : b.primary;
-  for (const k of CORES) if (v[k] === '') v[k] = '#ffffff';
+  // XA36: vazias ou iguais à primária, as duas aparecem vazias (seguem a primária).
+  for (const k of A.CORES_QUE_SEGUEM_A_PRIMARIA) v[k] = A.corPropria(b[k], b.primary);
+  for (const k of CORES) {
+    if (v[k] === '' && !(A.CORES_QUE_SEGUEM_A_PRIMARIA as readonly string[]).includes(k)) v[k] = '#ffffff';
+  }
   for (const [k, opcoes] of Object.entries(LISTAS)) {
     if (!Object.hasOwn(opcoes, v[k] ?? '')) v[k] = Object.keys(opcoes)[0]!;
   }
@@ -227,6 +232,11 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
       baseUploads: tela.baseUploads,
     };
   }, [valores, imagens, esquema, tela.nomeResolvido, tela.baseUploads]);
+  // XA36: a cor que vale no lugar de "Cor do topo" e "Cor primária no escuro"
+  // vazias — a primária e a primária clareada do escuro (o mesmo módulo da
+  // amostra) —, mostrada no texto vazio e no seletor.
+  const primariaEfetiva = A.cor(conteudo.valores.primary, A.PADROES_MARCA.primary);
+  const primariaNoEscuro = A.paleta({ ...conteudo.valores, dark_primary: '' }, true)['--portal-primary']!;
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -394,6 +404,7 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
                   chave="topbar_bg"
                   rotulo="Cor do topo (opcional)"
                   ajuda="Vazio = usa a primária."
+                  efetiva={primariaEfetiva}
                   {...props}
                 />
               </div>
@@ -456,6 +467,7 @@ function Formulario({ tela, aoGravar }: { tela: Aparencia.TelaAparencia; aoGrava
                   chave="dark_primary"
                   rotulo="Cor primária no escuro"
                   ajuda="Vazio = o sistema clareia a primária só o quanto for preciso."
+                  efetiva={primariaNoEscuro}
                   {...props}
                 />
               </div>

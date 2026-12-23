@@ -203,6 +203,15 @@ export async function salvarValores(
     const v = A.normalizarCampo(k, bruto, antes[k], FILTROS);
     novos.push([k, v]);
   }
+  // XA36 (revisão 2, fid2-01 e web2-02): a cor do topo e a primária no
+  // escuro iguais à primária do mesmo envio gravam vazio — continuam
+  // seguindo a primária. No PHP o "Salvar" as fixava na primária do momento.
+  const primaria = novos.find(([k]) => k === 'primary')?.[1] ?? antes.primary;
+  for (const par of novos) {
+    if ((A.CORES_QUE_SEGUEM_A_PRIMARIA as readonly string[]).includes(par[0])) {
+      par[1] = A.corPropria(par[1], primaria);
+    }
+  }
   // XA14: o TEXT de settings (o PHP derrubava o pedido com "Data too long").
   for (const [k, v] of novos) {
     if (bytes(v) > A.LIMITES.textoBytes) {

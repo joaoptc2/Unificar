@@ -8,7 +8,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { sanitizarHtml } from '@unificar/documentos';
+import { sanitizarHtmlTrocandoLinks } from '@unificar/documentos';
 import {
   ErroApi,
   MENSAGENS_SENHA,
@@ -21,7 +21,7 @@ import { autenticado } from '../contextos/autenticado';
 import { epocaDaSenha, MENSAGENS_LOGIN } from '../nucleo/autenticacao';
 import { limiteDaConfig } from '../nucleo/limiteLogin';
 import { marcaDaTela } from '../nucleo/aparencia/folhas';
-import { inicioDaMarca, lerMarca, marcaDoShell } from '../nucleo/aparencia/marca';
+import { inicioDaMarca, lerMarca, marcaDoShell, resolverHrefDoMural } from '../nucleo/aparencia/marca';
 import { adminForaDoAlcance, tabelaDeContas } from '../nucleo/contas';
 import { modulosDoUsuario, type ModuloDefinido } from '../nucleo/modulos';
 import { destinoDoLink } from '../nucleo/tradutor';
@@ -73,14 +73,18 @@ export const rotasDaConta: FastifyPluginAsyncZod<{ modulos: readonly ModuloDefin
       permissoes,
       marca: marcaDoShell(lida, config.APP_NAME),
       tela: marcaDaTela(config, lida),
-      // O mural é filtrado de novo ao ler (XA13).
-      inicio: inicioDaMarca(
-        lida.valores,
-        u.name,
-        sanitizarHtml,
-        (href) =>
-          destinoDoLink(href, { appUrl: config.APP_URL, basePath: config.BASE_PATH, modulos })?.caminho ??
-          null,
+      // O mural é filtrado de novo ao ler (XA13), com os links do formato
+      // antigo trocados na árvore (revisão 2, seg2-01 e web2-05).
+      inicio: inicioDaMarca(lida.valores, u.name, (html) =>
+        sanitizarHtmlTrocandoLinks(
+          html,
+          (href) =>
+            destinoDoLink(resolverHrefDoMural(href, config.APP_URL), {
+              appUrl: config.APP_URL,
+              basePath: config.BASE_PATH,
+              modulos,
+            })?.caminho ?? null,
+        ),
       ),
       moodle: config.MOODLE_ENABLED ? { url: config.MOODLE_URL, rotulo: config.MOODLE_LINK_LABEL } : null,
     };

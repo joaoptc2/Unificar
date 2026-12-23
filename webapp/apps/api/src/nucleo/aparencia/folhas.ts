@@ -42,7 +42,8 @@ export interface Folha {
 /**
  * A folha da marca (marca.css / marca-sessao.css): o @font-face da fonte e
  * o bloco de variáveis, com o fundo da entrada resolvido para a base dos
- * uploads (o PHP põe o core_url do caminho gravado).
+ * uploads (o PHP põe o core_url do caminho gravado), e o bloco do app
+ * (cssDoAppDaMarca: o texto dos alertas por paleta, revisão 2, web2-01).
  */
 export function folhaDaMarca(
   config: Pick<Config, 'BASE_PATH' | 'UPLOADS_URL' | 'LEGACY_URL'>,
@@ -51,7 +52,8 @@ export function folhaDaMarca(
   const css =
     '/* Administração > Aparência — identidade visual */\n' +
     A.fontesDaFolha(config.BASE_PATH, valores.font) +
-    A.cssDaMarca(valores, urlDaImagem(config, valores.login_bg));
+    A.cssDaMarca(valores, urlDaImagem(config, valores.login_bg)) +
+    A.cssDoAppDaMarca(valores);
   return { css, versao: sha256(css).slice(0, 16) };
 }
 
@@ -69,16 +71,19 @@ let ultimoCssLivre: { gravado: string; resultado: CssLivre } | null = null;
 
 /**
  * O CSS livre como o PHP o serve: o gravado passa pelo filtro de novo, a
- * cada leitura — e, só no app, os seletores de atributo sobre `value` são
- * neutralizados (revisão 1, seg1-01: com o React, o atributo value de um
- * campo controlado acompanha a digitação, e o CSS do administrador lia a
- * senha tecla a tecla). O aviso "filtrado ao servir" compara só o filtro do
- * PHP, como antes. O resultado do último texto fica guardado.
+ * cada leitura — e, só no app (Aparencia.cssLivreParaServir), os seletores
+ * de atributo sobre `value` são neutralizados (revisão 1, seg1-01: com o
+ * React, o atributo value de um campo controlado acompanha a digitação, e o
+ * CSS do administrador lia a senha tecla a tecla), com as quebras de linha
+ * do navegador (revisão 2, seg2-02: um CR desalinhava a leitura), e as
+ * regras @font-face saem (revisão 2, seg2-03: uma face por caractere
+ * revelava o que se digita no login). O aviso "filtrado ao servir" compara
+ * só o filtro do PHP, como antes. O resultado do último texto fica guardado.
  */
 export function cssLivre(gravado: string): CssLivre {
   if (ultimoCssLivre?.gravado === gravado) return ultimoCssLivre.resultado;
   const filtrado = sanitizarCss(gravado);
-  const servido = A.semSeletorDeValor(filtrado);
+  const servido = A.cssLivreParaServir(filtrado);
   const resultado = {
     servido,
     versao: servido === '' ? '' : sha256(servido).slice(0, A.LIMITES.versaoCss),

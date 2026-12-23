@@ -75,11 +75,11 @@ function aplicarFolhas(c: ConteudoDaAmostra, folhas: CSSStyleSheet[]): void {
   else if (v.theme_mode === 'auto') v.theme_mode = 'claro';
   const [marca, ajustes, livre] = folhas as [CSSStyleSheet, CSSStyleSheet, CSSStyleSheet];
   // O fundo da entrada não entra: a amostra é uma página do shell (body.portal-body).
-  marca.replaceSync(A.fontesDaFolha(BASE, v.font) + A.cssDaMarca(v, null));
+  marca.replaceSync(A.fontesDaFolha(BASE, v.font) + A.cssDaMarca(v, null) + A.cssDoAppDaMarca(v));
   ajustes.replaceSync(AJUSTES);
   const base = c.baseUploads.replace(/\/+$/, '');
   livre.replaceSync(
-    A.semSeletorDeValor(sanitizarCss(v.custom_css)).replace(
+    A.cssLivreParaServir(sanitizarCss(v.custom_css)).replace(
       /url\('uploads\/([^']*)'\)/g,
       (_m, resto: string) => `url('${base}/${resto}')`,
     ),

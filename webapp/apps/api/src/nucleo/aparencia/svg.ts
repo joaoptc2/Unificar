@@ -312,9 +312,10 @@ function conferirUrls(valor: string): void {
 
 /** O valor sem os caracteres de controle e espaços (U+0000 a U+0020), como o navegador os ignora num esquema. */
 function semControles(v: string): string {
-  let out = '';
-  for (const c of v) if (c.charCodeAt(0) > 0x20) out += c;
-  return out;
+  // Uma substituição nativa (revisão 2, carga2-01): juntar caractere a
+  // caractere, com 2 MB de atributo, era a maior parte do tempo do SVG.
+  // eslint-disable-next-line no-control-regex
+  return v.replace(/[\u0000-\u0020]+/g, '');
 }
 
 /**
@@ -334,15 +335,48 @@ const FUNCOES_DE_DESENHO = new Set(
   ).split(' '),
 );
 
+/** [A-Za-z0-9_-]: o \w (sem /u) mais o hífen. */
+function ehDoToken(c: number): boolean {
+  return (
+    (c >= 0x61 && c <= 0x7a) ||
+    (c >= 0x41 && c <= 0x5a) ||
+    (c >= 0x30 && c <= 0x39) ||
+    c === 0x5f ||
+    c === 0x2d
+  );
+}
+
 /**
  * Toda função chamada no valor (nome colado ao "(", como o CSS lê um token
  * de função) tem de estar na lista fechada. "and (min-width…)" de um media
  * não é função.
+ *
+ * Revisão 2 (carga2-01): uma passada só. A expressão regular
+ * /([A-Za-z_-][\w-]*)\(/g, sem âncora, recomeçava em cada letra de uma
+ * sequência longa sem "(" e ia até o fim dela: tempo quadrático — um fill
+ * de 100 KB de letras travava o processo inteiro por 8 s (todas as rotas,
+ * as anônimas também), e 2 MB, por dezenas de minutos. Aqui cada sequência
+ * máxima de [A-Za-z0-9_-] é lida uma vez; seguida de "(", o nome é o trecho
+ * dela a partir do primeiro caractere que não é dígito — exatamente o que a
+ * expressão regular casava (o `1abc(` dela examinava `abc`; uma sequência só
+ * de dígitos não é nome).
  */
 function conferirFuncoes(valor: string): void {
-  const re = /([A-Za-z_-][\w-]*)\(/g;
-  for (let m = re.exec(valor); m; m = re.exec(valor)) {
-    if (!FUNCOES_DE_DESENHO.has(m[1]!.toLowerCase())) recusar(`função ${m[1]}() em valor`);
+  const n = valor.length;
+  let i = 0;
+  while (i < n) {
+    if (!ehDoToken(valor.charCodeAt(i))) {
+      i++;
+      continue;
+    }
+    const ini = i;
+    while (i < n && ehDoToken(valor.charCodeAt(i))) i++;
+    if (valor.charCodeAt(i) !== 0x28) continue;
+    let p = ini;
+    while (p < i && valor.charCodeAt(p) >= 0x30 && valor.charCodeAt(p) <= 0x39) p++;
+    if (p === i) continue;
+    const nome = valor.slice(p, i);
+    if (!FUNCOES_DE_DESENHO.has(nome.toLowerCase())) recusar(`função ${nome}() em valor`);
   }
 }
 
@@ -379,6 +413,10 @@ function limparEstilo(css: string, saida: Saida): string {
   saida.css += css.length;
   if (saida.css > TETO_CSS_DO_SVG) recusar('CSS demais no SVG');
   if (PROIBIDO_NO_ESTILO.test(css)) recusar('estilo com o que o filtro removeria');
+  // As funções do texto original (recusa cedo, antes do filtro) e as do
+  // filtrado (conferirValor): o filtro troca url() de fora por "none", e
+  // "url(//x)(" vira "none(" — fora da lista. As duas leituras são lineares
+  // (carga2-01).
   conferirFuncoes(css);
   const limpo = sanitizarCss(css);
   if (/@/.test(limpo)) recusar('regra @ em estilo');

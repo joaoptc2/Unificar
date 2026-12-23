@@ -409,6 +409,30 @@ export function paletaDeImpressao(
   };
 }
 
+// ── Cores que seguem a primária (revisão 2, fid2-01 e web2-02; XA36) ──────
+
+/**
+ * As duas cores que, vazias, seguem a primária: "Cor do topo" (o topo usa a
+ * primária) e "Cor primária no escuro" (o escuro clareia a primária só o
+ * quanto for preciso).
+ */
+export const CORES_QUE_SEGUEM_A_PRIMARIA = ['topbar_bg', 'dark_primary'] as const;
+
+/**
+ * A cor de `topbar_bg` ou `dark_primary` igual à primária vale o mesmo que
+ * vazia (devolve ''): no PHP a tela mostrava o campo vazio com a primária e
+ * o "Salvar" a gravava — depois do primeiro salvar, o escuro não clareava
+ * mais a primária (links a 3,14:1 sobre #0f172a, aba ativa a 2,5:1) e o topo
+ * deixava de acompanhar a troca da primária. Toda instalação que já salvou a
+ * Aparência no PHP tem as duas gravadas assim; por isso a regra vale na
+ * leitura (paleta), na tela e na gravação. Divergência XA36 (defeito do PHP
+ * PDA27).
+ */
+export function corPropria(valor: string, primaria: string): string {
+  const c = cor(valor, '');
+  return c !== '' && c === cor(primaria, PADROES_MARCA.primary) ? '' : valor;
+}
+
 // ── Topo (Branding::topbar*; AP15) ────────────────────────────────────────
 
 type ValoresDaPaleta = Pick<ValoresMarca, ChaveMarca>;
@@ -483,7 +507,8 @@ export function paleta(b: ValoresDaPaleta, escuro: boolean): Record<string, stri
 
   let primary = cor(b.primary, P.primary);
   if (escuro) {
-    const escolhida = cor(b.dark_primary, '');
+    // XA36: a primária no escuro igual à primária vale como vazia (clareia).
+    const escolhida = cor(corPropria(b.dark_primary, primary), '');
     primary = escolhida !== '' ? escolhida : clarearAteContraste(primary, bodyBg);
   }
   let accent = cor(b.accent, P.accent);
@@ -636,6 +661,42 @@ export function cssDaMarca(b: ValoresDaPaleta, fundoUrl: string | null = null): 
     css +=
       'body.portal-bare{background-image:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),' +
       `url('${fundoUrl}');background-size:cover;background-position:center;}\n`;
+  }
+  return css;
+}
+
+/**
+ * O bloco do app que acompanha o cssDaMarca (revisão 2, web2-01): o texto
+ * dos alertas, com a MESMA troca de paleta (o modo, o @media do "auto" e as
+ * regras do atributo do alternador). Na paleta escura
+ * `--portal-alerta-texto` é o texto do tema — o fundo suave do alerta é
+ * translúcido sobre o cartão escuro, e o `--portal-<estado>-text`
+ * (calculado contra o fundo da página) ficava um pouco abaixo de 4,5:1 —;
+ * na clara ela fica sem valor e vale o `--bs-alert-color` (o
+ * `--portal-<estado>-text`, calculado contra o próprio fundo suave, como no
+ * PHP), e o alerta da primária usa `--portal-alerta-primaria`, a primária
+ * escurecida até 4,5:1 sobre o fundo suave dela. Antes a camada de
+ * contraste usava o texto do tema nos dois casos, e com fundo escuro no modo
+ * claro (o tema pronto "Grafite") o texto claro caía sobre o fundo suave
+ * claro: 1,01 a 1,15:1 em todo aviso de tela. Fora do bloco de variáveis do
+ * PHP (que continua byte a byte o do cssVariables).
+ */
+export function cssDoAppDaMarca(b: ValoresDaPaleta): string {
+  const modo = b.theme_mode;
+  const primaria = cor(b.primary, PADROES_MARCA.primary);
+  const escuro = '    --portal-alerta-texto: var(--portal-text);\n';
+  const claro =
+    '    --portal-alerta-texto: initial;\n' +
+    `    --portal-alerta-primaria: ${clarearAteContraste(primaria, sombrear(primaria, 0.88), 4.5)};\n`;
+  let css = `:root{\n${modo === 'escuro' ? escuro : claro}}\n`;
+  if (modo === 'auto') {
+    css +=
+      '@media (prefers-color-scheme: dark){\n' +
+      `  :root:not([data-portal-theme="claro"]){\n${escuro}  }\n}\n`;
+  }
+  if (b.theme_toggle === '1' || modo === 'auto') {
+    css += `:root[data-portal-theme="escuro"]{\n${escuro}}\n`;
+    css += `:root[data-portal-theme="claro"]{\n${claro}}\n`;
   }
   return css;
 }

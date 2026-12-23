@@ -53,13 +53,16 @@ function ladoDoPar(valores: Valores, ref: string): string {
 /**
  * Campo de cor (o $color de admin_appearance.php:216-235): seletor e texto
  * andam juntos (o texto só move o seletor quando é uma cor válida); o selo
- * avalia o par ao vivo.
+ * avalia o par ao vivo. `efetiva` (XA36, revisão 2): a cor que vale com o
+ * campo vazio — aparece no lugar do texto e no seletor, sem entrar no valor
+ * (o campo continua vazio e é enviado vazio até a pessoa escolher).
  */
 export function CampoCor({
   chave,
   rotulo,
   ajuda = '',
   contra = '',
+  efetiva,
   valores,
   mudar,
 }: {
@@ -67,6 +70,7 @@ export function CampoCor({
   rotulo: string;
   ajuda?: string;
   contra?: string;
+  efetiva?: string;
   valores: Valores;
   mudar: Mudar;
 }) {
@@ -81,7 +85,15 @@ export function CampoCor({
     // Três por linha a partir do lg (revisão 1, web1-10): com quatro, na coluna
     // do formulário (col-xl-7), o campo de texto cortava o último dígito.
     <div className="col-12 col-md-6 col-lg-4">
-      <label className="form-label small fw-semibold d-flex align-items-center gap-2" htmlFor={`f_${chave}`}>
+      {/* Revisão 2 (web2-04): o selo desce para a linha de baixo quando não
+          cabe ao lado do rótulo (flex-wrap) e quebra o próprio texto dentro
+          da coluna (portal-contraste, portal.css) — entre 1200 e 1400 px ele
+          passava da coluna, cobria o rótulo vizinho e era cortado na borda
+          do cartão. */}
+      <label
+        className="form-label small fw-semibold d-flex flex-wrap align-items-center gap-2"
+        htmlFor={`f_${chave}`}
+      >
         <span>{rotulo}</span>
         {contra !== '' && (
           <SeloDeContraste frente={ladoDoPar(valores, frente)} fundo={ladoDoPar(valores, fundo)} />
@@ -91,7 +103,7 @@ export function CampoCor({
         <input
           type="color"
           className="form-control form-control-color"
-          value={corDoSeletor(valor, chave)}
+          value={corDoSeletor(valor === '' && efetiva !== undefined ? efetiva : valor, chave)}
           aria-label={`${rotulo} (seletor de cor)`}
           onChange={(e) => mudar(chave, e.target.value, 'digitando')}
         />
@@ -102,6 +114,7 @@ export function CampoCor({
           name={chave}
           id={`f_${chave}`}
           value={valor}
+          {...(efetiva !== undefined ? { placeholder: efetiva } : {})}
           pattern="^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
           maxLength={7}
           spellCheck={false}

@@ -36,6 +36,19 @@ const CONFIG_URL = { UPLOADS_URL: '', LEGACY_URL: '/' } as const;
 /** O conjunto completo como o PHP o vê (array_merge(DEFAULTS, valores)). */
 const completo = (v: Partial<ValoresMarca>): ValoresMarca => ({ ...A.PADROES_MARCA, ...v });
 
+/**
+ * XA36 (revisão 2, fid2-01 e web2-02): a "Cor primária no escuro" igual à
+ * primária vale como vazia no app (o escuro clareia a primária); no PHP ela
+ * vale como escolhida. O PHP é consultado com ela vazia nesses conjuntos — a
+ * divergência tem teste próprio abaixo.
+ */
+function comoNoApp(v: Partial<ValoresMarca>): Partial<ValoresMarca> {
+  const b = completo(v);
+  return b.dark_primary !== '' && A.corPropria(b.dark_primary, b.primary) === ''
+    ? { ...v, dark_primary: '' }
+    : v;
+}
+
 let banco: Banco;
 beforeAll(() => {
   banco = criarBanco({
@@ -182,6 +195,8 @@ describe('paleta clara e escura × Branding::palette (AP13)', () => {
     { primary: '#ABC', accent: '#12345' },
     { dark_body_bg: '#000000', dark_sidebar_bg: '#ffffff', dark_primary: '#ffeb3b' },
     { dark_primary: 'invalida', theme_mode: 'escuro' },
+    { dark_primary: '#0D5C8F', theme_mode: 'escuro' },
+    { primary: '#ABC', dark_primary: '#aabbcc', topbar_bg: '#abc' },
     { radius: '30', sidebar_width: '100', topbar_height: '200', font: 'georgia', density: 'compact' },
     { shadow: 'destacada', font_size: 'abc', login_card_width: '9999', font: 'nao-existe' },
   ];
@@ -190,8 +205,8 @@ describe('paleta clara e escura × Branding::palette (AP13)', () => {
   it(`${casos.length} conjuntos × 2 modos: mesmas variáveis, na mesma ordem`, () => {
     const php = consultarAparenciaPhp<Record<string, string>>(
       casos.flatMap((v) => [
-        { tipo: 'paleta', valores: v, escuro: false },
-        { tipo: 'paleta', valores: v, escuro: true },
+        { tipo: 'paleta', valores: comoNoApp(v), escuro: false },
+        { tipo: 'paleta', valores: comoNoApp(v), escuro: true },
       ]),
     );
     for (const [i, v] of casos.entries()) {
@@ -214,9 +229,33 @@ describe('paleta clara e escura × Branding::palette (AP13)', () => {
       }
     }
     for (let i = 0; i < 40; i++) conjuntos.push(marcaSorteada(r));
-    const php = consultarAparenciaPhp<string>(conjuntos.map((v) => ({ tipo: 'css', valores: v })));
+    const php = consultarAparenciaPhp<string>(conjuntos.map((v) => ({ tipo: 'css', valores: comoNoApp(v) })));
     for (const [i, v] of conjuntos.entries()) {
       expect(A.cssDaMarca(completo(v), null), JSON.stringify(v)).toBe(php[i]);
+    }
+  });
+
+  it('XA36: a primária no escuro igual à primária — o PHP a mantém (2,5:1), o app clareia como vazia', () => {
+    const iguais: Partial<ValoresMarca>[] = [
+      { dark_primary: '#0d5c8f' },
+      { dark_primary: ' #0D5C8F ' },
+      { primary: '#abc', dark_primary: '#aabbcc' },
+    ];
+    const php = consultarAparenciaPhp<Record<string, string>>(
+      iguais.flatMap((v) => [
+        { tipo: 'paleta', valores: v, escuro: true },
+        { tipo: 'paleta', valores: { ...v, dark_primary: '' }, escuro: true },
+      ]),
+    );
+    for (const [i, v] of iguais.entries()) {
+      const b = completo(v);
+      const fixada = php[i * 2]!;
+      const vazia = php[i * 2 + 1]!;
+      expect(fixada['--portal-primary'], JSON.stringify(v)).toBe(A.cor(b.primary));
+      expect(A.paleta(b, true), JSON.stringify(v)).toEqual(vazia);
+      expect(A.razaoDeContraste(A.paleta(b, true)['--portal-primary']!, '#0f172a')).toBeGreaterThanOrEqual(
+        4.5,
+      );
     }
   });
 });
@@ -424,7 +463,7 @@ describe('a marca em uso × Branding (topo, logos, nome, CSS livre, folha, manif
     )) as unknown as [{ v: string | null }[]];
     const orgName = (linha[0]?.v ?? '').trim();
     const php = consultarAparenciaPhp<Record<string, unknown>>(
-      conjuntos.map((v) => ({ tipo: 'marca', valores: v })),
+      conjuntos.map((v) => ({ tipo: 'marca', valores: comoNoApp(v) })),
     );
     for (const [i, parcial] of conjuntos.entries()) {
       const v = completo(parcial);

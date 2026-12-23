@@ -1138,6 +1138,16 @@ label.btn:has(input:focus-visible) {
   outline-offset: 2px;
 }
 
+/* web2-04: o selo de contraste da Aparência quebra o texto dentro da coluna
+   (o .badge do Bootstrap não quebra linha): "4,2:1 · AA só em texto grande"
+   tem ~178 px, mais que a coluna das cores entre 1200 e 1400 px. */
+.badge.portal-contraste {
+  white-space: normal;
+  text-align: start;
+  max-width: 100%;
+  line-height: 1.25;
+}
+
 /* web1-10: o campo de texto da cor cabe "#rrggbb" inteiro (o box-sizing é
    border-box: a largura mínima soma o preenchimento e a borda do campo). */
 .input-group > .portal-campo-cor {
@@ -1155,8 +1165,9 @@ label.btn:has(input:focus-visible) {
    - sobre a primária e as cores de estado (botões, selos), preto ou branco
      conforme a luminância do fundo (cor relativa do CSS; navegador sem ela
      fica com a cor da paleta);
-   - o texto dos alertas é o do tema (o fundo suave do alerta continua com a
-     cor do estado). */
+   - o texto dos alertas é o do tema só na paleta escura (revisão 2,
+     web2-01: --portal-alerta-texto, do bloco do app na folha da marca); na
+     clara vale o --portal-<estado>-text, calculado contra o fundo suave. */
 .portal-body .bg-warning.text-dark,
 .portal-body .text-bg-warning,
 .portal-body .badge.bg-warning {
@@ -1195,9 +1206,38 @@ label.btn:has(input:focus-visible) {
 .portal-body .alert-success,
 .portal-body .alert-warning,
 .portal-body .alert-danger,
-.portal-body .alert-info,
+.portal-body .alert-info {
+  color: var(--portal-alerta-texto, var(--bs-alert-color));
+}
 .portal-body .alert-primary {
-  color: var(--portal-text);
+  color: var(--portal-alerta-texto, var(--portal-alerta-primaria, var(--bs-alert-color)));
+}
+/* web2-03 (revisão 2): a mesma camada fora da galeria, nas telas reais.
+   - o link-botão do conteúdo (o "Desfazer…" dos temas) puxa para o texto do
+     tema, como os botões contornados (no escuro, sobre o cartão, 4,24:1);
+   - o selo claro do Bootstrap (bg-*-subtle) continua claro no tema escuro (o
+     app não usa data-bs-theme), e o text-primary do escuro é a primária
+     clareada (2,85:1): o texto sobre o selo claro é a cor da marca escura o
+     bastante (abaixo, com a cor relativa). */
+.portal-main .btn-link {
+  --bs-btn-color: color-mix(in srgb, var(--bs-link-color) 70%, var(--portal-text));
+  --bs-btn-hover-color: color-mix(in srgb, var(--bs-link-hover-color) 70%, var(--portal-text));
+}
+@supports (color: oklch(from red l c h)) {
+  /* O botão de entrar (a tela de entrada não tem .portal-body), o botão
+     contornado marcado (btn-check) ou sob o mouse, e os selos claros. */
+  body.portal-bare .btn-primary {
+    --bs-btn-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-hover-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .btn-outline-primary {
+    --bs-btn-hover-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+    --bs-btn-active-color: oklch(from var(--portal-primary) calc((0.564 - l) * 1000) 0 0);
+  }
+  .portal-body .bg-primary-subtle.text-primary {
+    color: oklch(from var(--portal-primary) min(l, 0.42) c h) !important;
+  }
 }
 @supports (color: oklch(from red l c h)) {
   .portal-body .btn-primary {

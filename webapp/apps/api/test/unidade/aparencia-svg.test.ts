@@ -8,6 +8,12 @@
  *  - carga1-01: um `<style>` de 2 MB com 58 camadas de "javas…cript:" fazia o
  *    filtro do CSS dar 60 voltas sobre o texto inteiro (~21 s com o processo
  *    parado). Agora é recusado antes do filtro, em milissegundos.
+ *
+ * Revisão 2:
+ *
+ *  - carga2-01: a conferência das funções de CSS (conferirFuncoes) era
+ *    quadrática numa sequência longa de letras sem "(" — um fill de 100 KB
+ *    travava o processo por 8 s. Agora é uma passada só.
  */
 import { describe, expect, it } from 'vitest';
 import { TETO_CSS_DO_SVG, limparSvg } from '../../src/nucleo/aparencia/svg';
@@ -92,5 +98,43 @@ describe('carga1-01: CSS do SVG com teto e sem as voltas longas do filtro', () =
     expect(limpar('<style>.a{fill:red;behavior:url(#x)}</style>')).toBeNull();
     expect(limpar('<style>.a{fill:red}/*javascript:*/</style>')).toBeNull();
     expect(limpar('<style>.a{fill:red}</style>')).not.toBeNull();
+  });
+});
+
+describe('carga2-01: a conferência das funções do CSS é linear', () => {
+  // Antes: a expressão regular sem âncora recomeçava em cada letra de uma
+  // sequência sem "(" — 80 mil letras num fill levavam 4,7 s, 2 MB, dezenas
+  // de minutos, com o processo inteiro parado.
+  const medir = (corpo: string) => {
+    const inicio = performance.now();
+    const r = limpar(corpo);
+    return { r, ms: performance.now() - inicio };
+  };
+
+  it('fill com 2 MB de letras: aceito em menos de 300 ms', () => {
+    const { r, ms } = medir(`<rect fill='${'a'.repeat(2 * 1024 * 1024 - 80)}'/>`);
+    expect(r).not.toBeNull();
+    expect(ms).toBeLessThan(300);
+  });
+
+  it('<style> com 128 KB de letras (o teto do CSS do SVG): aceito em menos de 300 ms', () => {
+    const { r, ms } = medir(`<style>${'a'.repeat(TETO_CSS_DO_SVG - 10)}</style><rect width="1" height="1"/>`);
+    expect(r).not.toBeNull();
+    expect(ms).toBeLessThan(300);
+  });
+
+  it('path compacto de inteiros negativos (o caso ruim de um editor): rápido', () => {
+    const { r, ms } = medir(`<path d='M0-0${'l12-7c-3-4-8-5-11-2'.repeat(5000)}'/>`);
+    expect(r).not.toBeNull();
+    expect(ms).toBeLessThan(300);
+  });
+
+  it('a mesma decisão da expressão regular: o nome começa na primeira letra da sequência', () => {
+    // `1abc(` examina `abc` (fora da lista: recusa); só dígitos não é nome.
+    expect(limpar('<rect fill="1abc(x)"/>')).toBeNull();
+    expect(limpar('<rect transform="123(4)"/>')).not.toBeNull();
+    expect(limpar('<rect fill="rgb(1,2,3)" transform="translate(1 2) rotate(3)"/>')).not.toBeNull();
+    expect(limpar('<rect fill="a1-rgb(1,2,3)"/>')).toBeNull();
+    expect(limpar('<rect style="fill:none(1)"/>')).toBeNull();
   });
 });

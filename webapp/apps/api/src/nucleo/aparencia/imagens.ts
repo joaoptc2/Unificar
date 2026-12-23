@@ -12,9 +12,14 @@
  * imagem anterior só é apagada se o caminho gravado for um nome do formato
  * acima dentro de uploads/branding (AP44). Nenhum nome de arquivo enviado,
  * caminho ou conteúdo vai para o log.
+ *
+ * O arquivo gravado fica com 0644 e a pasta, atravessável por todos
+ * (revisão 2, carga2-03): o Nginx (www-data, fora do grupo do Node) serve
+ * uploads/branding direto do disco, e o temporário do envio nasce 0640 —
+ * depois da virada, toda troca de logo daria 403 em todas as páginas.
  */
 import { randomBytes } from 'node:crypto';
-import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Aparencia } from '@unificar/shared';
 import type { Config } from '../../config';
@@ -78,20 +83,45 @@ export async function gravarImagem(
     const limpo = limparSvg(await readFile(temporario));
     await apagarSemErro(temporario);
     if (limpo === null) return { ok: false, status: 422, mensagem: M.svgRecusado };
+    // Revisão 2 (carga2-02): o reescrito escapa aspas e quebras de linha
+    // (`"` vira `&quot;`, 6 vezes maior) e um envio de 2 MB montado para
+    // isso gravava 12,6 MB. O teto do arquivo vale também para o que é
+    // gravado e servido.
+    if (Buffer.byteLength(limpo, 'utf8') > A.LIMITES.imagemBytes) {
+      return { ok: false, status: 413, mensagem: M.imagemGrande };
+    }
     // O reescrito, nunca o original (XA3): num temporário novo, gravado por link.
     origem = join(pasta, `.envio-${randomBytes(8).toString('hex')}.part`);
-    await writeFile(origem, limpo, { flag: 'wx', mode: 0o640 });
+    await writeFile(origem, limpo, { flag: 'wx', mode: 0o644 });
   }
+  let gravado: { nome: string; caminho: string } | null = null;
   try {
-    const { nome } = await gravarAtomico(
-      pasta,
-      origem,
-      () => `${campo}_${randomBytes(6).toString('hex')}.${ext}`,
-    );
-    return { ok: true, caminho: `${A.PASTA_IMAGENS}/${nome}`, anterior: null };
+    gravado = await gravarAtomico(pasta, origem, () => `${campo}_${randomBytes(6).toString('hex')}.${ext}`);
+    await legivelPeloServidorWeb(pasta, gravado.caminho);
+    return { ok: true, caminho: `${A.PASTA_IMAGENS}/${gravado.nome}`, anterior: null };
   } catch {
     await apagarSemErro(origem);
+    // Sem o modo de leitura o Nginx não serviria o arquivo: melhor não gravar.
+    if (gravado) await apagarSemErro(gravado.caminho);
     return { ok: false, status: 500, mensagem: M.gravarImagem };
+  }
+}
+
+/**
+ * Revisão 2 (carga2-03): o arquivo da marca com 0644 (o temporário do
+ * envio nasce 0640, e o link mantém o modo) e a pasta com leitura e
+ * travessia para "outros" — o Nginx serve as imagens da marca direto do
+ * disco (unificar.conf, `location ^~ /uploads/`), como os layouts
+ * (nucleo/documentos/arquivos.ts). A pasta que o permissoes.sh criou já é
+ * 0755 e não é do Node: aí o chmod falha e fica como está.
+ */
+async function legivelPeloServidorWeb(pasta: string, arquivo: string): Promise<void> {
+  await chmod(arquivo, 0o644);
+  try {
+    const modo = (await stat(pasta)).mode & 0o7777;
+    if ((modo & 0o005) !== 0o005) await chmod(pasta, modo | 0o005);
+  } catch {
+    // pasta de outro dono (o VPS): o modo dela é do permissoes.sh
   }
 }
 
@@ -128,13 +158,21 @@ export const IDADE_TEMPORARIO_ESQUECIDO_MS = 2 * 60 * 60 * 1000;
 /**
  * Revisão 1 (carga1-07): o envio grava em `.envio-<hex>.part` dentro de
  * uploads/branding; se o processo morre no meio (OOM, kill, reinício), a
- * sobra ficava para sempre. Apaga os temporários com mais de 2 h (o mesmo
- * critério do permissoes.sh para uploads/documentos) — ao subir e antes de
- * cada envio. Só o formato que o próprio app cria; nada mais da pasta.
+ * sobra ficava para sempre. Antes de cada envio, apaga os temporários com
+ * mais de 2 h (o mesmo critério do permissoes.sh para uploads/documentos):
+ * um mais novo pode ser de um envio em andamento.
+ *
+ * Revisão 2 (carga2-04): ao subir (`todos`), apaga TODOS, sem olhar a idade
+ * — antes do listen nenhum envio deste processo está em andamento, e o Node
+ * que morreu no meio de um envio volta em segundos (RestartSec=3): com o
+ * filtro de 2 h, a sobra de segundos ficava até o primeiro envio de marca
+ * depois de duas horas, o que numa tela pouco usada leva meses. Só o formato
+ * que o próprio app cria; nada mais da pasta.
  */
 export async function apagarTemporariosEsquecidos(
   config: Pick<Config, 'UPLOADS_DIR'>,
   agora = Date.now(),
+  todos = false,
 ): Promise<number> {
   const pasta = pastaDasImagens(config);
   if (!pasta) return 0;
@@ -149,7 +187,7 @@ export async function apagarTemporariosEsquecidos(
     if (!/^\.envio-[0-9a-f]{16}\.part$/.test(nome)) continue;
     try {
       const info = await stat(join(pasta, nome));
-      if (!info.isFile() || agora - info.mtimeMs < IDADE_TEMPORARIO_ESQUECIDO_MS) continue;
+      if (!info.isFile() || (!todos && agora - info.mtimeMs < IDADE_TEMPORARIO_ESQUECIDO_MS)) continue;
       await unlink(join(pasta, nome));
       apagados++;
     } catch {

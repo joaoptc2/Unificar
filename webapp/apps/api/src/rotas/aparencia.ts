@@ -99,9 +99,10 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
     limits: { fileSize: A.LIMITES.imagemBytes + 1, files: 1, fields: 4, fieldSize: 1024, parts: 6 },
   });
 
-  // carga1-07: as sobras de envio de um processo que morreu saem ao subir.
+  // carga1-07 e carga2-04: as sobras de envio de um processo que morreu saem
+  // ao subir, todas — antes do listen nenhum envio está em andamento.
   app.addHook('onReady', async () => {
-    await apagarTemporariosEsquecidos(config);
+    await apagarTemporariosEsquecidos(config, Date.now(), true);
   });
 
   /** Auditoria do de/para (branding.save), já cortado para caber (XA8). */

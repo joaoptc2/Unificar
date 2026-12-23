@@ -8,7 +8,7 @@
  * layout "lado a lado" (imagem de um lado, formulário do outro) quando há
  * fundo enviado; o fundo e as cores vêm de {BASE}/marca.css.
  */
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { DoisFatoresResposta, LoginResposta, type Aparencia } from '@unificar/shared';
@@ -29,11 +29,14 @@ export function Entrar() {
   const volta = voltaValida(params.get('volta'));
   const { data: publica } = useMarcaPublica();
   const [etapa, setEtapa] = useState<'senha' | '2fa'>('senha');
-  const [login, setLogin] = useState('');
-  // Senha e código NÃO são estado do React (revisão 1, seg1-01): num campo
-  // controlado o React copia cada tecla para o atributo value, e o CSS livre
-  // do administrador (input[value$="a"] { background: url(…) }) lia a senha
-  // tecla a tecla pelos pedidos de imagem. O valor sai do formulário no envio.
+  // Login, senha e código NÃO são estado do React (revisão 1, seg1-01;
+  // revisão 2, seg2-02 para o login): num campo controlado o React copia
+  // cada tecla para o atributo value, e o CSS livre do administrador
+  // (input[value$="a"] { background: url(…) }) lia o que se digita tecla a
+  // tecla pelos pedidos de imagem — o CPF do login ia para o log de pedidos.
+  // O valor sai do formulário no envio; o login enviado volta ao campo quando
+  // a verificação em duas etapas devolve para a senha (o campo remonta).
+  const loginEnviado = useRef('');
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -57,7 +60,10 @@ export function Entrar() {
 
   async function enviarSenha(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const senha = textoDoCampo(new FormData(e.currentTarget), 'senha');
+    const dados = new FormData(e.currentTarget);
+    const login = textoDoCampo(dados, 'login');
+    const senha = textoDoCampo(dados, 'senha');
+    loginEnviado.current = login;
     setErro(null);
     setEnviando(true);
     try {
@@ -117,8 +123,7 @@ export function Entrar() {
               autoComplete="username"
               autoFocus
               required
-              value={login}
-              onChange={(e) => setLogin(e.target.value)}
+              defaultValue={loginEnviado.current}
               placeholder={
                 publica?.moodle ? 'usuário do Moodle, e-mail ou CPF' : 'seu CPF, e-mail ou usuário'
               }

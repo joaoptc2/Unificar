@@ -192,43 +192,51 @@ export function entradaDaMarca(
 }
 
 /**
+ * O href de um link do mural resolvido como o navegador o resolvia no PHP
+ * (revisão 2, web2-05): o mural aparecia em `/index.php`, e um link relativo
+ * — `./index.php?m=…`, `../index.php`, `?m=…`, `index.php` — abria o módulo
+ * lá. Aberto a partir de {BASE}/, o mesmo link caía no 404 de texto puro
+ * ({BASE}/index.php) ou de volta no Início ({BASE}/?m=…). Aqui o relativo
+ * vira o endereço absoluto do próprio host em `/index.php`, que o tradutor
+ * (destinoDoLink) já sabe levar ao app. Link com esquema (absoluto, mailto:…),
+ * com barra no começo, só de fragmento (#…) ou que não cai em `/index.php`
+ * fica como está.
+ */
+export function resolverHrefDoMural(href: string, appUrl: string): string {
+  const bruto = href.trim();
+  if (bruto === '' || bruto.startsWith('#') || /[\s\\]/.test(bruto)) return href;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(bruto) || /^\/(?!\/)/.test(bruto)) return href;
+  try {
+    const base = new URL('/index.php', appUrl);
+    const url = new URL(bruto, base);
+    return url.host === base.host && url.pathname === '/index.php' ? url.href : href;
+  } catch {
+    return href;
+  }
+}
+
+/**
  * A página inicial com as opções da marca (AP26–AP29; auth.php:476-564):
  * o título já com {nome}/{primeiro_nome} trocados (ou o "Olá, <primeiro> 👋"
  * do PHP), a linha de apoio, o formato e o mural FILTRADO DE NOVO ao ler
- * (XA13). `filtrarHtml` é o sanitizador do mural (HtmlSanitizer::clean).
+ * (XA13). `filtrarMural` é o sanitizador do mural (HtmlSanitizer::clean) com
+ * os links do formato antigo trocados pelo destino no app NA ÁRVORE
+ * analisada (revisão 1, web1-06; revisão 2, seg2-01:
+ * `sanitizarHtmlTrocandoLinks` de @unificar/documentos — uma expressão
+ * regular sobre o HTML pronto fechava o atributo em que o link estava
+ * escrito como texto).
  */
-/**
- * Os links do mural no formato antigo (`index.php?m=…`, relativo, com barra
- * ou absoluto do próprio host) trocados pelo destino no app, na hora de
- * mostrar (revisão 1, web1-06): o banco guarda o formato do PHP, e o link
- * relativo, aberto a partir de {BASE}/, caía em {BASE}/index.php — o 404 de
- * texto puro. Link de fora ou sem destino fica como está.
- */
-export function traduzirLinksDoMural(html: string, traduzir: (href: string) => string | null): string {
-  return html.replace(
-    /(<a\b[^>]*?\shref\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
-    (inteiro, antes: string, duplas?: string, simples?: string) => {
-      const bruto = (duplas ?? simples ?? '').replace(/&amp;/g, '&');
-      const destino = traduzir(bruto);
-      if (destino === null) return inteiro;
-      return `${antes}"${destino.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
-    },
-  );
-}
-
 export function inicioDaMarca(
   v: ValoresMarca,
   nomeDoUsuario: string,
-  filtrarHtml: (html: string) => string,
-  traduzirLink: (href: string) => string | null = () => null,
+  filtrarMural: (html: string) => string,
 ): Aparencia.InicioDaMarca {
   const primeiro = trimPhp(nomeDoUsuario).split(' ')[0] ?? '';
   const titulo =
     v.home_title !== ''
       ? v.home_title.split('{nome}').join(nomeDoUsuario).split('{primeiro_nome}').join(primeiro)
       : A.MENSAGENS_APARENCIA.saudacaoPadrao(primeiro);
-  const mural =
-    trimPhp(v.home_message) !== '' ? traduzirLinksDoMural(filtrarHtml(v.home_message), traduzirLink) : '';
+  const mural = trimPhp(v.home_message) !== '' ? filtrarMural(v.home_message) : '';
   const formato = Object.hasOwn(A.FORMATOS_INICIO, v.home_layout)
     ? (v.home_layout as keyof typeof A.FORMATOS_INICIO)
     : 'cartoes';
