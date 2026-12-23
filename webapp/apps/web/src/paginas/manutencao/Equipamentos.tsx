@@ -354,7 +354,9 @@ export function Equipamentos() {
                           to={`/manutencao/equipamentos/${e.id}`}
                           className="font-monospace text-decoration-none fw-semibold text-nowrap"
                         >
-                          {R.formatarCodigo(e.codigo ?? '')}
+                          {/* Sem código (DM6: a rotina ou o botão dão depois), o travessão da
+                              Busca: um link sem texto não tem nome nem área de toque. */}
+                          {R.formatarCodigo(e.codigo ?? '') || '—'}
                         </Link>
                       </td>
                       <td data-rotulo="Nome" className="man-quebra">

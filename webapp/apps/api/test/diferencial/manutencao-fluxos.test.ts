@@ -54,8 +54,11 @@ const P = 'mt7f_';
 const SENHA = 'Senha@Forte1';
 const MAN = `${API}/manutencao`;
 const PHP_MAN = 'index.php?m=manutencao&page=';
-/** A porta do PHP desta etapa (faixa 8800–8849). */
-const PORTA_PHP = 8802;
+/**
+ * A porta fixa do PHP (faixa 8800–8849 da frente da Manutenção). MAN_PHP_PORTA
+ * troca a porta de uma rodada (cada etapa da frente tem a sua).
+ */
+const PORTA_PHP = Number(process.env.MAN_PHP_PORTA ?? '') || 8802;
 
 let amb: AmbienteTeste;
 let php: ServidorPhp;

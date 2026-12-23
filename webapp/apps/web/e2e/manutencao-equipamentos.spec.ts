@@ -215,6 +215,13 @@ test('DM6: o código que falta sai pelo botão — a lista oferece a quem edita,
   await gestor.goto('/app/manutencao/equipamentos');
   await expect(gestor.getByText(/equipamento\(s\) sem código de identificação/)).toBeVisible();
   await expect(gestor.getByRole('button', { name: 'Gerar códigos agora' })).toBeVisible();
+  // A célula da identificação sem código mostra o travessão (como a Busca), e
+  // não um link vazio, sem nome nem área de toque (achado da etapa Integrar).
+  const semCodigo = gestor
+    .locator('tbody tr')
+    .filter({ hasText: E.semCodigo })
+    .locator('td[data-rotulo="Identificação"]');
+  await expect(semCodigo.getByRole('link', { name: '—', exact: true })).toBeVisible();
 
   const leitor = await browser.newPage();
   const vigiaL = vigiar(leitor);

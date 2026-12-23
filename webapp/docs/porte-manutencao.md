@@ -66,6 +66,7 @@ Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md) e
 13. [Pendências e riscos](#13-pendências-e-riscos)
 14. [Estado no servidor (etapa API, 7a)](#14-estado-no-servidor-etapa-api-7a)
 15. [Estado na web (etapa web, 7a)](#15-estado-na-web-etapa-web-7a)
+16. [Integração (etapa Integrar, 7a)](#16-integração-etapa-integrar-7a)
 
 ---
 
@@ -1415,32 +1416,33 @@ do VPS, o `INSERT`/`UPDATE` falha e a tela mostra o erro genérico:
 
 ## 6. Defeitos do PHP achados
 
-| #     | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Reprodução                                                                                                                                                                                                                                                                    | No app                                                                    |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| PDM1  | **Editar uma OS apaga o vínculo com o equipamento que não está `active`** (em manutenção, quebrado, inativo — justamente o equipamento que tem OS aberta), e com o responsável que perdeu `service_orders.edit` ou foi desligado: o seletor só lista equipamentos ativos e usuários atribuíveis (`M/pages/service_orders.php:268-281,329-342`), o navegador manda "Nenhum" e o `UPDATE` grava nulo. A OS some do histórico, do custo e do MTBF do equipamento. O mesmo no local QR com setor inativo (`M/pages/qr_locations.php:63-65,172`). **Perda de dado em produção.** | Reproduzido em 22/12/2026 no banco de testes: equipamento 2 em `maintenance`, OS 1 ligada a ele; a tela de edição da OS 1 não tem `<option value="2">`; o envio do formulário como o navegador o faz (`equipment_id=` vazio) deixou `man_service_orders.equipment_id = NULL`. | XM10                                                                      |
-| PDM2  | Excluir OS não devolve as peças ao estoque: a cascata apaga `man_os_parts` e o saldo descontado fica descontado, sem movimentação (`M/pages/service_orders.php:160-172`).                                                                                                                                                                                                                                                                                                                                                                                                   | leitura do código; o plano (§3.8, MAN3) já o listava                                                                                                                                                                                                                          | XM11, DM5                                                                 |
-| PDM3  | Peças sem transação: confere o saldo e desconta depois (duas requisições levam o saldo a negativo); a OS informada não é conferida na unidade (peça baixada numa OS de outra unidade, ou falha da chave estrangeira com a OS inexistente, depois da conferência de saldo) (`M/pages/service_orders.php:183-247`).                                                                                                                                                                                                                                                           | leitura do código                                                                                                                                                                                                                                                             | XM3                                                                       |
-| PDM4  | Excluir OS apaga o histórico pelo `os_id` sem conferir a unidade antes do `DELETE` da OS (`M/pages/service_orders.php:164`): um id de OS de outra unidade perde o histórico e fica com a OS.                                                                                                                                                                                                                                                                                                                                                                                | leitura do código (unidade única hoje: sem efeito na produção)                                                                                                                                                                                                                | a cascata da OS, na unidade                                               |
-| PDM5  | Foto da OS (pode mostrar paciente) em pasta pública, sem login (`M/config.php:26-28`, `M/pages/service_orders.php:36-38`, `M/pages/qr_scan.php:97-99`).                                                                                                                                                                                                                                                                                                                                                                                                                     | o plano já o listava; o nome é aleatório (12 hex) mas a pasta é servida                                                                                                                                                                                                       | XM4, DM4                                                                  |
-| PDM6  | Rastreamento público mostra o nome de quem mexeu na OS; nenhum código gera o `tracking_token` (`M/pages/track_os.php:269-283`).                                                                                                                                                                                                                                                                                                                                                                                                                                             | leitura do código e `grep tracking_token` (só a leitura e a migração do legado)                                                                                                                                                                                               | XM6, DM3                                                                  |
-| PDM7  | Formulário público sem CSRF, sem limite de taxa e com upload de 5 MB (`M/pages/qr_scan.php:45-126`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | o plano já o listava                                                                                                                                                                                                                                                          | XM5                                                                       |
-| PDM8  | Chamado de manutenção aberto pelo QR **não avisa ninguém** (só a limpeza chama `manNotifyManagers`, `M/pages/qr_scan.php:67-76`): fica na lista até alguém olhar.                                                                                                                                                                                                                                                                                                                                                                                                           | leitura do código                                                                                                                                                                                                                                                             | paridade, DM10                                                            |
-| PDM9  | GET com efeito: códigos na lista, no histórico e na etiqueta; avisos na tela de notificações (MA32, MA48, MA54, MA87).                                                                                                                                                                                                                                                                                                                                                                                                                                                      | leitura do código                                                                                                                                                                                                                                                             | XM1                                                                       |
-| PDM10 | Exportação e busca além da permissão do recurso (o preset Limpeza baixa todas as OS com o nome dos responsáveis; a busca mostra peças e técnicos a quem não tem `stock.view`/`technicians.view`) (`M/export.php:16`, `M/pages/search.php:73`).                                                                                                                                                                                                                                                                                                                              | leitura do código e do catálogo                                                                                                                                                                                                                                               | XM8                                                                       |
-| PDM11 | CSV sem neutralizar fórmulas (`M/export.php:38-44`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | uma OS com título `=HIPERLINK("x";"y")` vira fórmula no Excel                                                                                                                                                                                                                 | XM7                                                                       |
-| PDM12 | Tipo e prioridade da OS não conferidos (`M/pages/service_orders.php:20-21,60-61`): com o `sql_mode` estrito, valor fora do ENUM dá o erro genérico; sem ele, grava `''`.                                                                                                                                                                                                                                                                                                                                                                                                    | leitura do código                                                                                                                                                                                                                                                             | XM9                                                                       |
-| PDM13 | Setor, categoria, equipamento e responsável não conferidos na unidade nem na existência (`M/pages/equipment.php:42-43`, `M/pages/service_orders.php:22-23`): id de outra unidade é aceito; id inexistente esbarra na chave estrangeira e dá o erro genérico.                                                                                                                                                                                                                                                                                                                | leitura do código                                                                                                                                                                                                                                                             | XM9                                                                       |
-| PDM14 | Ações sobre id inexistente respondem sucesso: desativar equipamento, editar e excluir local; editar OS grava auditoria e histórico (este falha pela chave estrangeira, em silêncio) de uma OS que não existe (`M/pages/equipment.php:112-126`, `M/pages/qr_locations.php:28-50`, `M/pages/service_orders.php:56-108`).                                                                                                                                                                                                                                                      | leitura do código                                                                                                                                                                                                                                                             | XM21                                                                      |
-| PDM15 | Local QR: status sem conferência (`M/pages/qr_locations.php:34`); nome vazio na edição não grava nem avisa (`:35`).                                                                                                                                                                                                                                                                                                                                                                                                                                                         | leitura do código                                                                                                                                                                                                                                                             | XM20                                                                      |
-| PDM16 | Busca: os dígitos de qualquer texto procuram o código de identificação (`M/pages/search.php:85-88`, `M/pages/equipment.php:335-336`); o mínimo de 2 caracteres conta bytes.                                                                                                                                                                                                                                                                                                                                                                                                 | buscar `OS-2026` traz equipamentos cujo código contém 2026                                                                                                                                                                                                                    | XM17, XM18                                                                |
-| PDM17 | `LIKE` sem escapar `%` e `_` nas buscas e filtros.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | buscar `%` traz tudo                                                                                                                                                                                                                                                          | XM13                                                                      |
-| PDM18 | Listas sem desempate (`created_at DESC`): com várias linhas no mesmo segundo (OS da rotina, importação), a paginação repete ou pula linhas.                                                                                                                                                                                                                                                                                                                                                                                                                                 | leitura do código (o mesmo de PD20 em Documentos)                                                                                                                                                                                                                             | XM12                                                                      |
-| PDM19 | Foto substituída ou de OS excluída fica no disco, órfã (`M/pages/service_orders.php:91-94,160-172`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | leitura do código                                                                                                                                                                                                                                                             | paridade (fica para a limpeza de órfãos, decisão do núcleo §4.5 do plano) |
-| PDM20 | "Gerar Link Anônimo" repetido (POST forjado ou duas abas) troca o token e invalida o link já entregue, sem auditoria (`M/pages/service_orders.php:174-181`).                                                                                                                                                                                                                                                                                                                                                                                                                | leitura do código                                                                                                                                                                                                                                                             | XM19                                                                      |
+| #     | Defeito                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Reprodução                                                                                                                                                                                                                                                                            | No app                                                                       |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| PDM1  | **Editar uma OS apaga o vínculo com o equipamento que não está `active`** (em manutenção, quebrado, inativo — justamente o equipamento que tem OS aberta), e com o responsável que perdeu `service_orders.edit` ou foi desligado: o seletor só lista equipamentos ativos e usuários atribuíveis (`M/pages/service_orders.php:268-281,329-342`), o navegador manda "Nenhum" e o `UPDATE` grava nulo. A OS some do histórico, do custo e do MTBF do equipamento. O mesmo no local QR com setor inativo (`M/pages/qr_locations.php:63-65,172`). **Perda de dado em produção.** | Reproduzido em 22/12/2026 no banco de testes: equipamento 2 em `maintenance`, OS 1 ligada a ele; a tela de edição da OS 1 não tem `<option value="2">`; o envio do formulário como o navegador o faz (`equipment_id=` vazio) deixou `man_service_orders.equipment_id = NULL`.         | XM10                                                                         |
+| PDM2  | Excluir OS não devolve as peças ao estoque: a cascata apaga `man_os_parts` e o saldo descontado fica descontado, sem movimentação (`M/pages/service_orders.php:160-172`).                                                                                                                                                                                                                                                                                                                                                                                                   | leitura do código; o plano (§3.8, MAN3) já o listava                                                                                                                                                                                                                                  | XM11, DM5                                                                    |
+| PDM3  | Peças sem transação: confere o saldo e desconta depois (duas requisições levam o saldo a negativo); a OS informada não é conferida na unidade (peça baixada numa OS de outra unidade, ou falha da chave estrangeira com a OS inexistente, depois da conferência de saldo) (`M/pages/service_orders.php:183-247`).                                                                                                                                                                                                                                                           | leitura do código                                                                                                                                                                                                                                                                     | XM3                                                                          |
+| PDM4  | Excluir OS apaga o histórico pelo `os_id` sem conferir a unidade antes do `DELETE` da OS (`M/pages/service_orders.php:164`): um id de OS de outra unidade perde o histórico e fica com a OS.                                                                                                                                                                                                                                                                                                                                                                                | leitura do código (unidade única hoje: sem efeito na produção)                                                                                                                                                                                                                        | a cascata da OS, na unidade                                                  |
+| PDM5  | Foto da OS (pode mostrar paciente) em pasta pública, sem login (`M/config.php:26-28`, `M/pages/service_orders.php:36-38`, `M/pages/qr_scan.php:97-99`).                                                                                                                                                                                                                                                                                                                                                                                                                     | o plano já o listava; o nome é aleatório (12 hex) mas a pasta é servida                                                                                                                                                                                                               | XM4, DM4                                                                     |
+| PDM6  | Rastreamento público mostra o nome de quem mexeu na OS; nenhum código gera o `tracking_token` (`M/pages/track_os.php:269-283`).                                                                                                                                                                                                                                                                                                                                                                                                                                             | leitura do código e `grep tracking_token` (só a leitura e a migração do legado)                                                                                                                                                                                                       | XM6, DM3                                                                     |
+| PDM7  | Formulário público sem CSRF, sem limite de taxa e com upload de 5 MB (`M/pages/qr_scan.php:45-126`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | o plano já o listava                                                                                                                                                                                                                                                                  | XM5                                                                          |
+| PDM8  | Chamado de manutenção aberto pelo QR **não avisa ninguém** (só a limpeza chama `manNotifyManagers`, `M/pages/qr_scan.php:67-76`): fica na lista até alguém olhar.                                                                                                                                                                                                                                                                                                                                                                                                           | leitura do código                                                                                                                                                                                                                                                                     | paridade, DM10                                                               |
+| PDM9  | GET com efeito: códigos na lista, no histórico e na etiqueta; avisos na tela de notificações (MA32, MA48, MA54, MA87).                                                                                                                                                                                                                                                                                                                                                                                                                                                      | leitura do código                                                                                                                                                                                                                                                                     | XM1                                                                          |
+| PDM10 | Exportação e busca além da permissão do recurso (o preset Limpeza baixa todas as OS com o nome dos responsáveis; a busca mostra peças e técnicos a quem não tem `stock.view`/`technicians.view`) (`M/export.php:16`, `M/pages/search.php:73`).                                                                                                                                                                                                                                                                                                                              | leitura do código e do catálogo                                                                                                                                                                                                                                                       | XM8                                                                          |
+| PDM11 | CSV sem neutralizar fórmulas (`M/export.php:38-44`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | uma OS com título `=HIPERLINK("x";"y")` vira fórmula no Excel                                                                                                                                                                                                                         | XM7                                                                          |
+| PDM12 | Tipo e prioridade da OS não conferidos (`M/pages/service_orders.php:20-21,60-61`): com o `sql_mode` estrito, valor fora do ENUM dá o erro genérico; sem ele, grava `''`.                                                                                                                                                                                                                                                                                                                                                                                                    | leitura do código                                                                                                                                                                                                                                                                     | XM9                                                                          |
+| PDM13 | Setor, categoria, equipamento e responsável não conferidos na unidade nem na existência (`M/pages/equipment.php:42-43`, `M/pages/service_orders.php:22-23`): id de outra unidade é aceito; id inexistente esbarra na chave estrangeira e dá o erro genérico.                                                                                                                                                                                                                                                                                                                | leitura do código                                                                                                                                                                                                                                                                     | XM9                                                                          |
+| PDM14 | Ações sobre id inexistente respondem sucesso: desativar equipamento, editar e excluir local; editar OS grava auditoria e histórico (este falha pela chave estrangeira, em silêncio) de uma OS que não existe (`M/pages/equipment.php:112-126`, `M/pages/qr_locations.php:28-50`, `M/pages/service_orders.php:56-108`).                                                                                                                                                                                                                                                      | leitura do código                                                                                                                                                                                                                                                                     | XM21                                                                         |
+| PDM15 | Local QR: status sem conferência (`M/pages/qr_locations.php:34`); nome vazio na edição não grava nem avisa (`:35`).                                                                                                                                                                                                                                                                                                                                                                                                                                                         | leitura do código                                                                                                                                                                                                                                                                     | XM20                                                                         |
+| PDM16 | Busca: os dígitos de qualquer texto procuram o código de identificação (`M/pages/search.php:85-88`, `M/pages/equipment.php:335-336`); o mínimo de 2 caracteres conta bytes.                                                                                                                                                                                                                                                                                                                                                                                                 | buscar `OS-2026` traz equipamentos cujo código contém 2026                                                                                                                                                                                                                            | XM17, XM18                                                                   |
+| PDM17 | `LIKE` sem escapar `%` e `_` nas buscas e filtros.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | buscar `%` traz tudo                                                                                                                                                                                                                                                                  | XM13                                                                         |
+| PDM18 | Listas sem desempate (`created_at DESC`): com várias linhas no mesmo segundo (OS da rotina, importação), a paginação repete ou pula linhas.                                                                                                                                                                                                                                                                                                                                                                                                                                 | leitura do código (o mesmo de PD20 em Documentos)                                                                                                                                                                                                                                     | XM12                                                                         |
+| PDM19 | Foto substituída ou de OS excluída fica no disco, órfã (`M/pages/service_orders.php:91-94,160-172`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | leitura do código                                                                                                                                                                                                                                                                     | paridade (fica para a limpeza de órfãos, decisão do núcleo §4.5 do plano)    |
+| PDM20 | "Gerar Link Anônimo" repetido (POST forjado ou duas abas) troca o token e invalida o link já entregue, sem auditoria (`M/pages/service_orders.php:174-181`).                                                                                                                                                                                                                                                                                                                                                                                                                | leitura do código                                                                                                                                                                                                                                                                     | XM19                                                                         |
 | PDM21 | O logo da etiqueta sai com a URL duplicada (`core_url(Branding::logoUrl())` em `M/pages/equipment_label.php`: `logoUrl()` já é absoluta, e o `core_url` antepõe a base de novo → `https://host/https://host/uploads/...`), e a etiqueta impressa sai sem logo. Reprodução: Aparência com logo, abrir `?page=equipment&action=label&id=<id>` e ver o `src` do `<img class="logo">`. O app monta a URL certa (raiz antiga + caminho de `brand.logo`).                                                                                                                         |
+| PDM22 | O e-mail dos avisos da rotina sai pelo `mail()` nativo mesmo com o e-mail **desligado** na Administração (`settings` `mail.enabled = 0`): o `sendMail()` do módulo (`M/config.php:381-422`) não consulta a configuração do núcleo, que só o `Mailer` respeita. Num servidor com `sendmail` configurado, a rotina manda e-mail que a TI desligou.                                                                                                                                                                                                                            | Banco do ambiente de testes (que grava `mail.enabled = 0`): `php cron.php --module=manutencao` com um `sendmail_path` de teste recebeu 2 mensagens (o aviso de estoque baixo do fusível, uma por gestor com e-mail) — `manutencao-rotina-semeado.test.ts` (achado da etapa Integrar). | a parte (b) enfileira na fila do núcleo, que respeita a configuração (MA105) |
 
 Nenhum destes tem correção no PHP nesta frente (o PHP é só leitura); o
-PDM21 foi achado na etapa API. Observação sem efeito em tela: o
+PDM21 foi achado na etapa API e o PDM22 na etapa Integrar. Observação sem efeito em tela: o
 `formatDate()` (`M/config.php:299-307`) com uma data sem hora e um formato
 com hora (`H:i`) escreve a hora do relógio (o `createFromFormat('Y-m-d')`
 preenche o que falta com o agora); nenhuma tela usa essa combinação, e o
@@ -1901,15 +1903,16 @@ peças ao estoque.
 
 **Divergências da web (além das de §5):**
 
-| #    | PHP                                                           | App                                                                                                                                                                                                                     |
-| ---- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| XMW1 | "Abrir foto" abre a imagem numa aba                           | Abre a janela "Foto da OS <número>" com a imagem lida com a sessão (a CSP do app não carrega imagem de `/api`, e a aba crua esbarra na CSP da resposta, `default-src 'none'`); falha → "Não foi possível abrir a foto." |
-| XMW2 | Tabelas largas rolam de lado no celular                       | Em 390 px as tabelas viram cartões (rótulo e valor), sem rolagem lateral                                                                                                                                                |
-| XMW3 | Paginação sem o estilo do Bootstrap                           | A paginação do app (mesmas páginas e tamanho)                                                                                                                                                                           |
-| XMW4 | Na busca por código o menu destaca "Equipamentos"             | Destaca "Buscar por código" (a tela tem item próprio no menu)                                                                                                                                                           |
-| XMW5 | Rótulo da assinatura ao lado do quadro                        | Rótulo em cima do quadro (cabe em 390 px)                                                                                                                                                                               |
-| XMW6 | Módulo sem acesso e módulo desligado no mesmo `index.php`     | Ordem do app (a mesma de Documentos): desligado → 404; sem acesso → 403 com o texto do PHP                                                                                                                              |
-| XMW7 | A página abre e o navegador deixa o foco no campo `autofocus` | O shell, que leva o foco ao título depois de cada navegação, mantém o foco que a tela já pôs num campo (só anuncia o título) — a busca por código fica pronta para o leitor                                             |
+| #    | PHP                                                            | App                                                                                                                                                                                                                     |
+| ---- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| XMW1 | "Abrir foto" abre a imagem numa aba                            | Abre a janela "Foto da OS <número>" com a imagem lida com a sessão (a CSP do app não carrega imagem de `/api`, e a aba crua esbarra na CSP da resposta, `default-src 'none'`); falha → "Não foi possível abrir a foto." |
+| XMW2 | Tabelas largas rolam de lado no celular                        | Em 390 px as tabelas viram cartões (rótulo e valor), sem rolagem lateral                                                                                                                                                |
+| XMW3 | Paginação sem o estilo do Bootstrap                            | A paginação do app (mesmas páginas e tamanho)                                                                                                                                                                           |
+| XMW4 | Na busca por código o menu destaca "Equipamentos"              | Destaca "Buscar por código" (a tela tem item próprio no menu)                                                                                                                                                           |
+| XMW5 | Rótulo da assinatura ao lado do quadro                         | Rótulo em cima do quadro (cabe em 390 px)                                                                                                                                                                               |
+| XMW6 | Módulo sem acesso e módulo desligado no mesmo `index.php`      | Ordem do app (a mesma de Documentos): desligado → 404; sem acesso → 403 com o texto do PHP                                                                                                                              |
+| XMW7 | A página abre e o navegador deixa o foco no campo `autofocus`  | O shell, que leva o foco ao título depois de cada navegação, mantém o foco que a tela já pôs num campo (só anuncia o título) — a busca por código fica pronta para o leitor                                             |
+| XMW8 | Equipamento sem código não existe na lista (o GET dá o código) | Sem código (DM6), a coluna Identificação mostra o travessão da Busca no link do histórico, em vez de um link vazio, sem nome nem área de toque (achado da etapa Integrar, §16.7)                                        |
 
 **Mudança pequena no shell (núcleo da web):** `componentes/Shell.tsx` mantém
 o foco que a tela já pôs num campo (XMW7) e mostra a marca do módulo no
@@ -1966,3 +1969,263 @@ notificação) vêm de `e2e/apoio/manutencao.ts`:
 No e2e, a raiz privada (`STORAGE_DIR`) é o `storage/` ao lado do `uploads/`
 temporário (`playwright.config.ts`), nunca o do repositório, e o limite das
 páginas públicas por IP sobe para 200 (o e2e inteiro vem de 127.0.0.1).
+
+---
+
+## 16. Integração (etapa Integrar, 7a)
+
+O que a §5 do plano pede no fechamento de cada etapa, feito para a parte (a):
+os endereços antigos no tradutor (§16.4), o roteiro dos testadores reescrito
+e executado no banco do ambiente de testes (§16.3), as colunas lidas e
+gravadas (§16.5) e a rotina no agendador com o diferencial contra o cron do
+PHP (§16.2); mais as medições com volume realista (§16.6) e a rodada limpa
+(§16.1).
+
+### 16.1 Rodada limpa
+
+`node_modules` e `dist` apagados, bancos recriados
+(`scripts/banco-local.php --recriar`), `pnpm install --frozen-lockfile
+--offline`, `typecheck`, `lint`, `test`, `e2e --workers=2` e
+`verificar:permkeys`, pelo `pesado.sh` da máquina compartilhada:
+
+| Passo                | Resultado                                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------------------------- |
+| `install`            | sem rede, do lockfile                                                                                    |
+| `typecheck` e `lint` | verdes (eslint sem erro; Prettier em dia)                                                                |
+| `test`               | shared 95, db 126, documentos 82; api 1 184 passaram e 13 pulados (as medições, que só rodam sob pedido) |
+| `e2e --workers=2`    | 175 de 175 (8,8 min)                                                                                     |
+| `verificar:permkeys` | catálogo em dia (8 módulos, 248 permissões)                                                              |
+
+Na primeira passada do `test`, dois casos de fora do módulo falharam com a
+máquina carregada logo depois de um reinício: o "rede bloqueada" da Intranet
+(corrigido no teste) e o caso do núcleo do `usuario-do-banco` (intermitente,
+sem causa achada). Os dois estão na §16.7, itens 5 e 6. A tabela acima é da
+segunda passada, depois da correção.
+
+### 16.2 Rotina: diferencial contra o cron do PHP no banco do ambiente de testes
+
+`test/diferencial/manutencao-rotina-semeado.test.ts` semeia um banco pelo
+`scripts/ambiente-testes.php` (os 5 equipamentos do ambiente nascem sem
+código; o fusível está abaixo do mínimo; os planos estão no futuro; nenhuma
+calibração) e acrescenta três equipamentos de borda (código vazio num
+inativo, um código inválido já gravado e um válido). Duas cópias do mesmo
+banco: o `php cron.php --module=manutencao` numa (com um `sendmail_path` de
+teste que só guarda a mensagem) e o comando `manutencao-rotina` do Node na
+outra. Retrato por id, antes e depois, de **todas** as tabelas `man_*`,
+`notifications`, `mail_queue`, `audit_log` e `settings`:
+
+- **Passo 5 (o desta parte):** as mesmas 6 linhas de `man_equipment`, só na
+  coluna `asset_code` (e no `updated_at` automático), com a mesma linha de
+  saída ("Códigos de identificação atribuídos: 6."); o código inválido e o
+  válido ficam como estavam; códigos válidos, únicos e sem zero à esquerda.
+  Nenhuma outra tabela `man_*` muda em nenhum dos lados.
+- **O que o PHP faz a mais é da parte (b), e o teste lista:** o aviso de
+  estoque baixo do fusível (passo 3: uma notificação `stock_low` por gestor
+  com `stock.edit`) e a auditoria `cron_run` ("os=0 calib=0 stock=1
+  codes=6"); em `settings`, as marcas `cron.*` do `cron.php` (o equivalente do
+  registro da execução do Node, que guarda só `{codigos, restam}`). A
+  `mail_queue` não muda de nenhum lado: o PHP usa o `mail()` nativo.
+- **E-mail (MA19, MA105, DM2):** para o mesmo aviso, o adaptador da parte (b)
+  (`notificarComEmail`) grava as **mesmas notificações** (usuário, tipo,
+  título, mensagem, link) e põe na fila do núcleo **o mesmo e-mail** que o
+  `mail()` do PHP mandaria — destinatário, assunto ("[Manutenção] Estoque
+  baixo: Fusível 10A", decodificado do `=?UTF-8?B?`) e corpo HTML idênticos —,
+  um por gestor com e-mail. No banco do ambiente de testes: **1 aviso → 2
+  notificações e 2 e-mails por dia** (o admin e o Gestor da manutenção), a
+  contagem esperada da DM2 para este banco. Achado: o PHP manda esses e-mails
+  mesmo com o e-mail desligado na Administração (PDM22); a fila do núcleo
+  retém (`envio.ts`).
+- **Executor trocado no meio (§8.5 do plano)**, numa terceira cópia com 5 003
+  equipamentos sem código a mais: com o executor PHP a tarefa não faz nada
+  ("executor é o PHP"); o cron do PHP atribui os primeiros 5 000, avisa e
+  manda os e-mails; com o executor trocado para `node`, a tarefa termina os
+  9 restantes **sem tocar nos códigos que o PHP deu**, sem notificação nem
+  linha na fila; com a trava `GET_LOCK` ocupada por outra conexão, ela não
+  faz nada ("já há uma execução ... em andamento"); de novo sem trava, a mesma
+  linha do PHP com zero; de volta ao PHP (o retorno R1), o cron não refaz
+  código, não repete o aviso do dia (a deduplicação usuário × tipo × link ×
+  título × dia) e não manda e-mail de novo.
+
+A parte (b) acrescenta os passos 1–4 e a auditoria `cron_run` a este mesmo
+teste (§12): a deduplicação do aviso do dia contra as notificações gravadas
+pelo PHP no mesmo dia é o que garante "nenhum envio em dobro" quando a troca
+cair no meio de um dia.
+
+### 16.3 Roteiro dos testadores no ambiente de testes
+
+[`docs/roteiro-manutencao.md`](roteiro-manutencao.md): os casos de
+`docs/roteiro-de-testes/manutencao.md` desta parte reescritos para o app, com
+os mesmos códigos (MAN-04 a MAN-10, MAN-22 a MAN-27) e três casos novos da
+migração total (MAN-28 o QR do local no celular, MAN-29 os endereços antigos
+— o aviso gravado com o link antigo e a etiqueta lida sem sessão —, MAN-30 a
+rotina disparada à mão). MAN-01 a MAN-03 e MAN-11 a MAN-21 entram com a parte
+(b). Marcados com ◆ os que mudam de propósito (DM1, DM6, a configuração na
+Administração).
+
+Executado passo a passo por `apps/web/e2e-ambiente/manutencao.roteiro.ts`
+(configuração `playwright.ambiente.config.ts`, a mesma das outras frentes),
+só por HTTP, contra o build de produção na porta da etapa, no banco do
+ambiente de testes recém-zerado, com a rotina disparada pelo comando de
+verdade (`AMBIENTE_COMANDO_ROTINA`): **16 de 16**; nenhum erro de console,
+nenhuma recusa de CSP, e o log da API sem nenhuma linha de aviso ou erro.
+Achado e corrigido: a lista de equipamentos mostrava um link vazio na coluna
+Identificação para o equipamento ainda sem código (XMW8, §16.7).
+
+### 16.4 Endereços antigos (tradutor)
+
+Os padrões do módulo (MA100–MA103) estão no mapa `enderecosAntigos.ts`,
+registrado no `defineModule`, desde a etapa API, e não mudaram: telas
+(equipamentos, busca por código, histórico, edição, etiquetas, categorias,
+OS, locais, notificações, busca, exportação, a Administração), o QR das
+etiquetas (`page=equipment&action=lookup&code=...`), o QR dos locais
+(`page=qr-scan&token=...`), o link anônimo (`page=anonymous-os`), o
+rastreamento (`page=track-os`), os links que a rotina grava em
+`notifications.link` e as páginas da parte (b), que caem na entrada do módulo
+com `exato: false` até a parte (b) dar o destino. Testes:
+`manutencao-tradutor.test.ts` (43 casos, os links da rotina, 3 000 entradas
+sorteadas sem sair do domínio, o menu contra o `module.php`) e, no ambiente de
+testes, o MAN-29 (o aviso gravado pela limpeza do QR, no formato antigo, abre a
+OS; o destino do QR da etiqueta pede o login e abre o histórico). A rota
+pública `/index.php` que atende os endereços impressos é da etapa 11 (N15,
+§8.7 do plano), sobre este mesmo mapa.
+
+### 16.5 Colunas lidas e gravadas
+
+A §8 foi conferida contra o código no fim desta etapa: nada mudou (esta etapa
+só acrescentou testes e o travessão da XMW8). Os GRANT por coluna de
+`deploy/vps/mariadb/webapp-privilegios.txt` continuam os da etapa API, e o
+`usuario-do-banco.test.ts` roda a parte (a) inteira com eles.
+
+### 16.6 Medições
+
+`apps/api/test/integracao/manutencao-medicoes.test.ts` (só com
+`MEDIR_MANUTENCAO=1`), numa cópia do banco de testes com **25 000
+equipamentos** (20 000 com código, 5 000 sem), 50 setores, 30 categorias,
+**60 000 OS** (20 000 da unidade, 2 000 delas de um mesmo equipamento, e 40 000
+de outra unidade), 26 000 linhas de histórico e 4 000 peças usadas nas OS do
+equipamento "pesado", tudo fictício. App novo pelo `fastify.inject` no mesmo
+processo; PHP pelo `php -S` com `memory_limit=256M` e
+`max_execution_time=120` (os da produção) e um `auto_prepend_file` que mede o
+próprio pedido. Máquina compartilhada com outras frentes (4 CPUs, carga
+entre 6 e 8): os tempos valem como ordem de grandeza. A tabela é da
+primeira rodada completa (as etiquetas do PHP, da segunda); numa segunda
+rodada os tempos do app variaram até 30%, para os dois lados, e as consultas
+e a memória ficaram iguais.
+
+| Gesto (volume)                             | App: p50 / p95 (ms) | Consultas por pedido | App: pico de heap / RSS do pedido (MB) | Resposta (KB) | PHP: p50 / p95 (ms) | PHP: pico de memória (MB) | PHP: resposta (KB) |
+| ------------------------------------------ | ------------------: | -------------------: | -------------------------------------: | ------------: | ------------------: | ------------------------: | -----------------: |
+| Lista de equipamentos, 1ª página (25 000)  |            80 / 112 |                    5 |                                0,7 / 0 |           4,8 |       203 / 235 (¹) |                       0,7 |               99,4 |
+| Lista de equipamentos, última página       |           107 / 175 |                    5 |                                0,7 / 0 |           4,8 |                   — |                         — |                  — |
+| Lista de equipamentos, busca               |            70 / 132 |                    5 |                                0,7 / 0 |           2,8 |                   — |                         — |                  — |
+| Lista de equipamentos, setor + criticidade |             18 / 38 |                    5 |                                0,6 / 0 |           0,1 |                   — |                         — |                  — |
+| Lista de OS, 1ª página (20 000 da unidade) |             37 / 89 |                    4 |                                0,6 / 0 |           3,5 |           147 / 167 |                       7,8 |                771 |
+| Lista de OS, última página                 |            56 / 100 |                    4 |                                0,6 / 0 |           3,6 |           170 / 236 |                       7,8 |                771 |
+| Lista de OS, por status / busca            |  29 / 51 · 68 / 157 |                    4 |                                0,6 / 0 |       3,6 · 2 |                   — |                         — |                  — |
+| Busca global                               |             54 / 67 |                    6 |                                0,8 / 0 |           1,3 |                   — |                         — |                  — |
+| Histórico do equipamento com 2 000 OS      |           229 / 357 |                    8 |                            24,8 / 12,3 |         3 066 |           279 / 371 |                      35,7 |             10 279 |
+| Etiquetas de 500 equipamentos (o teto)     |       1 150 / 1 305 |                    6 |                            27,9 / 23,9 |         3 493 |       4 227 / 4 499 |                       1,3 |              3 720 |
+| CSV no teto (20 000 OS)                    |           401 / 504 |                    5 |                            30,9 / 11,5 |         2 873 |           309 / 334 |                      46,7 |              2 873 |
+| Impressão no teto (20 000 OS)              |           525 / 528 |                    5 |                            53,4 / 18,8 |         4 714 |                   — |                         — |                  — |
+| CSV acima do teto (20 001 OS)              |   18 / 23 (413) (²) |                    3 |                                0,4 / 0 |           0,1 |           328 / 513 |                      46,8 |              2 873 |
+| Lote de códigos do botão (200)             |                 366 |                  604 |                               14,2 / 0 |             — |                   — |                         — |                  — |
+
+(¹) O GET da lista do PHP ainda **grava** até 200 códigos por pedido enquanto
+houver equipamento sem código (PDM9); a 1ª página do app não grava nada (XM1).
+(²) Acima de `MAN_CSV_MAX_LINHAS` (20 000) o app recusa com 413 e a mensagem
+de MA94, sem montar o arquivo; o PHP monta tudo (46,8 MB com 20 001 linhas:
+por volta de 2,3 KB por linha, o `memory_limit` de 256 MB é alcançado perto de
+110 000 OS, e aí o pedido cai sem resposta).
+
+**A rotina (5 000 códigos, o comando de verdade):** o `dist/tarefas.js` do
+Node levou de 7,7 s a 9,3 s (duas rodadas), com pico de 182–187 MB de memória
+residente — dos quais 152 MB são do próprio processo sem trabalho
+(`--simular`) — e terminou com zero sem código; o cron do PHP levou de 3,6 s
+a 5,0 s para os mesmos 5 000. As duas fazem 3 consultas por equipamento (ler,
+conferir se o código sorteado já existe, gravar); o Node é cerca de duas vezes
+mais lento por consulta (o Drizzle e o mysql2), o que importa pouco: a rotina
+roda de hora em hora e só encontra equipamentos sem código depois de um
+cadastro (a produção já tem os códigos, porque a lista do PHP os grava).
+O pico fica dentro do `MemoryHigh=384M` da unit `unificar-tarefa@`.
+
+**Leitura:** nenhuma tela passa de 0,4 s no p50 com o volume de anos de uso,
+salvo as etiquetas no teto (1,2 s, um quarto do PHP) e o histórico de um
+equipamento com 2 000 OS (0,23 s, como o PHP); nenhuma consulta é feita por
+linha (as listas fazem de 4 a 6, o histórico 8). O que cresce com o volume
+tem teto: 20 000 linhas no CSV e na impressão (31 e 53 MB de heap no teto),
+500 etiquetas (o PHP corta igual: 501 pedidas saem 500), 200 códigos por
+clique e 5 000 por execução da rotina. **A conferir antes da virada:** se a
+produção tiver mais de 20 000 OS na unidade, o CSV e a impressão respondem
+413 até `MAN_CSV_MAX_LINHAS` subir (o custo é linear: cerca de 1,6 MB de
+heap por mil linhas no CSV e 2,7 MB na impressão); a contagem é
+`SELECT COUNT(*) FROM man_service_orders WHERE hospital_id = 1`.
+
+### 16.7 Achados e correções
+
+1. **XMW8 (web):** com o equipamento ainda sem código (o GET não grava mais,
+   DM6), a coluna Identificação da lista era um link sem texto — sem nome
+   para o leitor de tela e sem área de toque. Agora mostra o travessão, como a
+   Busca. Regressão: `e2e/manutencao-equipamentos.spec.ts` (DM6) confere o
+   link "—" na linha do equipamento sem código.
+2. **PDM22 (PHP, sem correção):** o e-mail dos avisos da rotina sai pelo
+   `mail()` mesmo com o e-mail desligado na Administração (§6).
+3. **Teste:** a porta fixa do PHP do `manutencao-fluxos.test.ts` passa a
+   aceitar `MAN_PHP_PORTA` (cada etapa da frente tem a sua faixa).
+4. **Dado do ambiente de testes (sem mudança):** o
+   `scripts/ambiente-testes.php` grava `man_service_orders.assigned_to` com o
+   id do técnico (`man_technicians`), mas a coluna é um usuário: os chamados
+   de exemplo aparecem com o administrador como responsável, no PHP e no app.
+   Fica registrado para quem mantém o semeador; o roteiro não depende disso.
+5. **Teste da Intranet instável sob carga (fora do módulo; só o teste
+   mudou):** em `intranet-pdf.test.ts` ("rede bloqueada"), a navegação de
+   controle do primeiro caso (um navegador comum, com rede, que prova que a
+   isca funciona) ainda pede imagens depois do `load`. Com a máquina carregada
+   (carga entre 8 e 10 logo depois de um reinício, com todas as frentes na
+   rodada), esses pedidos chegavam à isca depois da limpeza e apareciam no
+   caso seguinte (`/isca`, `/isca-cabecalho`) como se o motor de PDF tivesse
+   ido à rede. Falhou duas vezes seguidas sob carga e passa com a máquina
+   folgada. Agora o caso espera as conexões do controle fecharem antes de
+   limpar e confere que fecharam. O motor não mudou.
+6. **`usuario-do-banco.test.ts`, caso do núcleo (intermitente, sem causa
+   achada):** na primeira rodada limpa, a `fila-email` rodada com o usuário
+   restrito terminou sem nenhuma mensagem no SMTP de teste. Não se repetiu em
+   cinco rodadas do arquivo sozinho, nem com os dois arquivos que rodam antes
+   dele (a mesma ordem da rodada), nem na segunda rodada completa (§16.1). A
+   asserção passou a mostrar a saída da tarefa (só contagens e códigos) para
+   explicar a próxima ocorrência. Fica registrado para a revisão do núcleo.
+
+### 16.8 Estado final de cada requisito (parte a)
+
+| Requisitos  | Estado                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| MA1–MA21    | feitos (servidor §14, telas §15); MA19 e MA105 sem envio nesta parte, adaptador pronto e conferido contra o `mail()` do PHP (§16.2) |
+| MA22–MA28   | feitos (Administração do app, abas por chave)                                                                                       |
+| MA29–MA38   | feitos; a coluna Identificação sem código mostra o travessão (XMW8)                                                                 |
+| MA39–MA46   | feitos; a rotina no agendador com o diferencial no banco semeado e a troca do executor (§16.2)                                      |
+| MA47–MA58   | feitos (Code 128 e QR byte a byte iguais ao PHP)                                                                                    |
+| MA59–MA75   | feitos                                                                                                                              |
+| MA76–MA84   | feitos (páginas públicas com limites, sem nomes no rastreamento, DM3)                                                               |
+| MA85–MA87   | feitos; MA87 só em destaque (DM1)                                                                                                   |
+| MA88        | não portado (o sino do núcleo é o único poller, NC13)                                                                               |
+| MA89–MA95   | feitos; o teto de 20 000 linhas do CSV e da impressão medido (§16.6)                                                                |
+| MA96        | parte (b)                                                                                                                           |
+| MA97–MA99   | feitos                                                                                                                              |
+| MA100–MA103 | feitos no mapa do tradutor; a rota pública `/index.php` é da etapa 11 (N15)                                                         |
+| MA104       | feito: timer `unificar-tarefa@manutencao-rotina.timer` (:05), executor único e `GET_LOCK` (§16.2)                                   |
+
+Decisões por padrão, todas **a confirmar pelo dono** e cada uma num ponto só
+do código: DM1 (nenhum GET grava; destaque na tela), DM2 (um e-mail por
+pessoa por aviso — no ambiente de testes, 2 por dia), DM3 (rastreamento sem
+nomes; nenhum código gera o `tracking_token`), DM4 (foto da OS só com
+login), DM5 (excluir a OS devolve as peças), DM6 a DM10 (§4).
+
+### 16.9 O que fica
+
+- **Parte (b)** neste mesmo branch: MA201 em diante, os passos 1–4 da rotina
+  e a auditoria `cron_run` no diferencial da §16.2, MA96 e os casos MAN-01 a
+  MAN-03 e MAN-11 a MAN-21 do roteiro.
+- **Etapa 11:** `STORAGE_DIR` no `webapp.env.modelo` e no `ReadWritePaths`
+  da unit, o Nginx negando `/uploads/manutencao/os_photos/` e a rota pública
+  `/index.php` do tradutor.
+- **Antes da virada:** a contagem de OS da produção contra o teto do CSV
+  (§16.6) e as decisões DM1–DM10 com o dono; o PDM1 (perda de vínculo ao
+  editar OS no PHP) segue no topo dos relatórios.

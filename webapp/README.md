@@ -298,6 +298,38 @@ sudo systemd-run --unit=unificar-medicao --uid=unificar-webapp \
 sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
 ```
 
+### Medição da Manutenção
+
+Listas, histórico, etiquetas, exportação, busca, o lote de códigos e a rotina
+com 25 000 equipamentos e 60 000 OS fictícios, no app (inject) e no PHP vivo
+com os limites da produção (resultados em `docs/porte-manutencao.md`,
+§16.6). Numa cópia do banco de testes, apagada no fim; fica pulado no
+`pnpm test`. A rotina usa o `dist/tarefas.js` quando há build:
+
+```bash
+cd apps/api && MEDIR_MANUTENCAO=1 MEDIR_MANUTENCAO_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
+  [MAN_PHP_PORTA=<porta>] npx vitest run test/integracao/manutencao-medicoes.test.ts
+```
+
+### Roteiro dos testadores no ambiente de testes
+
+Os casos de `docs/roteiro-<módulo>.md` (o roteiro de `docs/roteiro-de-testes/`
+reescrito para o app, com os mesmos códigos) rodam passo a passo contra um app
+**já no ar** no banco do ambiente de testes recém-zerado
+(`php scripts/ambiente-testes.php <banco> --recriar`), só por HTTP, com a
+configuração própria `playwright.ambiente.config.ts` (fora do `pnpm e2e`):
+
+```bash
+cd apps/web && AMBIENTE_URL=http://localhost:3100 \
+  [AMBIENTE_COMANDO_ROTINA="<comando que dispara a manutencao-rotina>"] \
+  npx playwright test -c playwright.ambiente.config.ts
+```
+
+A Manutenção (`e2e-ambiente/manutencao.roteiro.ts`, `docs/roteiro-manutencao.md`)
+faz login várias vezes por minuto: num app local, suba a API com
+`RATE_LIMIT_LOGIN_PER_MIN` acima de 20. O MAN-30 (a rotina disparada à mão)
+só roda com `AMBIENTE_COMANDO_ROTINA`.
+
 ### E2E contra um servidor já no ar (ensaio do VPS)
 
 O mesmo e2e roda contra o ensaio local do VPS — o Nginx do ensaio na frente

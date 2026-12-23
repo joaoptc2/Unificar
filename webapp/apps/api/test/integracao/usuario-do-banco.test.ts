@@ -843,7 +843,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
           saida: (l) => linhas.push(l),
         });
       expect(await rodar('fila-email')).toBe(Nucleo.SAIDA_TAREFA.ok);
-      expect(smtp.mensagens.length).toBeGreaterThanOrEqual(1);
+      // A saída da tarefa (só contagens e códigos) explica uma falha intermitente.
+      expect(smtp.mensagens.length, linhas.join(' | ')).toBeGreaterThanOrEqual(1);
       const [fila] = (await db.execute(
         sql`SELECT status, attempts FROM mail_queue WHERE id = ${idFila}`,
       )) as unknown as [{ status: string; attempts: number }[]];
