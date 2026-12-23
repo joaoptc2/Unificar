@@ -20,10 +20,10 @@ import { renameSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { abrirBanco } from './apoio/banco';
+import { abrirBanco, comTrava } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { EXTERNO } from './apoio/externo';
-import { hojeSP, idDoSetor, pdfDeTeste, somarDias } from './apoio/documentos';
+import { hojeSP, idDoSetor, pdfDeTeste, somarDias, TRAVA_SETOR_ENFERMAGEM } from './apoio/documentos';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 import { aviso, criarDocumento, focarSetor } from './apoio/telasDocumentos';
 
@@ -276,36 +276,39 @@ test('web-09: Salvar os usuários do setor sem sessão — as caixas ficam; entr
         WHERE u.username = ? AND dus.sector_id = ?`,
       [CONTAS.docRh.usuario, enfermagem],
     );
-  try {
-    await page.goto(`/app/admin/documentos/setores/${enfermagem}/usuarios`);
-    const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
-    await rita.check();
-    await page.getByLabel('Filtrar usuários').fill('Rita');
-    // A sessão acaba em outra aba.
-    const outra = await page.context().newPage();
-    await outra.goto('/app/');
-    expect((await chamarApi(outra, 'POST', '/auth/logout')).status).toBe(200);
-    await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
-    await expect(page.locator('[data-teste="sessao-encerrada"]')).toBeVisible();
-    // As caixas, o filtro e o contador ficam (antes, a lista virava "Sessão encerrada").
-    await expect(rita).toBeChecked();
-    await expect(page.getByLabel('Filtrar usuários')).toHaveValue('Rita');
-    expect(await vinculoDaRita()).toEqual([]);
-    // A própria pessoa entra de novo e continua daqui.
-    await entrar(outra, 'docQualidade');
-    await page.getByRole('button', { name: 'Continuar' }).click();
-    await expect(page.locator('[data-teste="sessao-encerrada"]')).toHaveCount(0);
-    await expect(rita).toBeChecked();
-    await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
-    await expect(aviso(page, /Usuários do setor atualizados \(1 incluído/)).toBeVisible();
-    expect(await vinculoDaRita()).toHaveLength(1);
-    await outra.close();
-  } finally {
-    await consultar(
-      'DELETE dus FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id WHERE u.username = ? AND dus.sector_id = ?',
-      [CONTAS.docRh.usuario, enfermagem],
-    );
-  }
+  test.setTimeout(120_000);
+  await comTrava(TRAVA_SETOR_ENFERMAGEM, async () => {
+    try {
+      await page.goto(`/app/admin/documentos/setores/${enfermagem}/usuarios`);
+      const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
+      await rita.check();
+      await page.getByLabel('Filtrar usuários').fill('Rita');
+      // A sessão acaba em outra aba.
+      const outra = await page.context().newPage();
+      await outra.goto('/app/');
+      expect((await chamarApi(outra, 'POST', '/auth/logout')).status).toBe(200);
+      await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
+      await expect(page.locator('[data-teste="sessao-encerrada"]')).toBeVisible();
+      // As caixas, o filtro e o contador ficam (antes, a lista virava "Sessão encerrada").
+      await expect(rita).toBeChecked();
+      await expect(page.getByLabel('Filtrar usuários')).toHaveValue('Rita');
+      expect(await vinculoDaRita()).toEqual([]);
+      // A própria pessoa entra de novo e continua daqui.
+      await entrar(outra, 'docQualidade');
+      await page.getByRole('button', { name: 'Continuar' }).click();
+      await expect(page.locator('[data-teste="sessao-encerrada"]')).toHaveCount(0);
+      await expect(rita).toBeChecked();
+      await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
+      await expect(aviso(page, /Usuários do setor atualizados \(1 incluído/)).toBeVisible();
+      expect(await vinculoDaRita()).toHaveLength(1);
+      await outra.close();
+    } finally {
+      await consultar(
+        'DELETE dus FROM doc_user_sectors dus JOIN users u ON u.id = dus.user_id WHERE u.username = ? AND dus.sector_id = ?',
+        [CONTAS.docRh.usuario, enfermagem],
+      );
+    }
+  });
   vigia.conferir();
 });
 

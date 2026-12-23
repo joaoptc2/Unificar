@@ -60,11 +60,17 @@ test('admin global: Visão geral com a atividade recente; log com filtro, "Mais 
   await page.getByRole('link', { name: 'Administração' }).click();
   await expect(page).toHaveURL(/\/app\/admin$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Administração da plataforma' })).toBeVisible();
-  // Atividade recente (NC37): as 12 últimas, a mais nova primeiro (o login que acabou de acontecer).
+  // Atividade recente (NC37): as 12 últimas, entre elas o login que acabou de
+  // acontecer. Ele não é sempre a primeira linha: com --workers=2 o outro worker
+  // audita ao mesmo tempo (conferência final da etapa 5, porte-enfermagem.md
+  // §19.2) — basta estar entre as 12.
   const recentes = page.locator('[data-teste="atividade-recente"] tbody tr');
   await expect(recentes).toHaveCount(12);
-  await expect(recentes.first().locator('td[data-rotulo="Ação"]')).toHaveText('login');
-  await expect(recentes.first().locator('td[data-rotulo="Quando"]')).toHaveText(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
+  const login = recentes
+    .filter({ has: page.locator('td[data-rotulo="Ação"]', { hasText: /^login$/ }) })
+    .filter({ has: page.locator('td[data-rotulo="Usuário"]', { hasText: /^Administrador$/ }) });
+  await expect(login.first()).toBeVisible();
+  await expect(login.first().locator('td[data-rotulo="Quando"]')).toHaveText(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
   await expect(page.locator('[data-teste="atividade-recente"]')).not.toContainText('192.0.2.');
 
   const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });
