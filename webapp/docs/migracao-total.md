@@ -1342,8 +1342,10 @@ está no banco).
   D+1. Na limpeza sai o script do `deploy/vps`; a chave `cron.executor`
   (valor `node`) fica, porque o comando do Node só roda com ela (§8.13).
 - **Cadência:** módulos de hora em hora, como hoje (mantém as deduplicações de
-  24 h e 7 dias); limpeza e backup, diários; fila de e-mail a cada 5 min, se o
-  dono aprovar. A sonda de exposição vira um timer diário do
+  24 h e 7 dias); limpeza e backup, diários; fila de e-mail a cada 5 min,
+  decidido pelo dono em 23/12/2026 (§10, item 11), com 60 min entre uma
+  tentativa que falhou e a próxima (XN31; `porte-nucleo.md` §21). A sonda de
+  exposição vira um timer diário do
   `smoke-test --raiz`.
 - **Journal sem dado pessoal:** só ids e contagens; nada do canal de
   denúncias.
@@ -1360,23 +1362,23 @@ está no banco).
 
 Rotinas que existem hoje, todas com destino:
 
-| Rotina (onde está)                                                     | Cadência hoje                      | O que faz                                                                                                                  | No Node                                                                                          |
-| ---------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Fila de e-mail (`cron.php` → `MailQueue::process(300)`)                | De hora em hora (:05)              | Envia até 300, 3 tentativas, retida sem gastar tentativa                                                                   | Comando próprio; proposta a cada 5 min; o "Processar agora" da tela pega a mesma trava           |
-| Backup agendado (`Backup::runScheduled`) e retenção dos pacotes        | 1ª rodada depois da hora marcada   | Pacote `.tar.gz` interno, diários/semanais/mensais                                                                         | Conforme a decisão do N7; se ficar o dump + cópia externa, sai                                   |
-| Limpeza (`Cleanup::run`, 9 alvos)                                      | Cada rodada, se ligada             | Apaga o que passou do prazo, em lotes, com piso                                                                            | Diária, depois do backup; mesmos prazos e pisos                                                  |
-| Sonda de exposição (`Exposicao::testar`)                               | A cada 20 h                        | Arquivo-isca nas pastas internas, tenta baixar pela URL                                                                    | Timer diário do `smoke-test --raiz`                                                              |
-| Marcas `cron.last_run_at` e `cron.sem_isolamento`                      | Cada rodada                        | O checkup lê                                                                                                               | O checkup do Node lê o registro das próprias rotinas; as marcas do PHP deixam de ser gravadas    |
-| Documentos `cron/check_expiring.php`                                   | De hora em hora                    | Aviso e e-mail de vencendo (24 h) e vencidos (segundas, 7 dias), dedupe por `[doc_id=N]`                                   | Etapa 2 (DOC9)                                                                                   |
-| Manutenção `cron/run.php`                                              | De hora em hora                    | OS dos planos vencidos, alertas de calibração, estoque baixo, limpeza das lidas, códigos em lote; um e-mail por aviso novo | Etapa 7 (MAN4), com reivindicação atômica e trava                                                |
-| RH `cron/check_birthdays.php`                                          | De hora em hora                    | Aviso diário de aniversariantes                                                                                            | Etapa 6 (RH13)                                                                                   |
-| RH `cron/check_expirations.php`                                        | De hora em hora                    | Vencimentos e conselho; notificação e e-mail síncrono                                                                      | Etapa 6 (RH4), e-mail pela fila, respeitando `notified_at` e `notified_expired_at`               |
-| RH `cron/check_vaccines.php`                                           | De hora em hora                    | Alertas de vacina e renovação automática; e-mail pela fila                                                                 | Etapa 6 (RH7), respeitando as marcas e os pedidos abertos                                        |
-| RH `cron/cleanup.php`                                                  | De hora em hora, depois dos avisos | Lidas do RH, marcas dos renovados, `rh_public_submissions` com mais de 30 dias, arquivos órfãos, cache em arquivo          | Etapa 6; órfãos com a regra corrigida (§4.5); o cache vai para o Redis com prazo (sai a limpeza) |
-| Aviso "Manutenção Atrasada" (GET de `manutencao/pages/notifications`)  | Quando alguém abre a tela          | Grava aviso para quem abriu                                                                                                | Decisão no MAN1                                                                                  |
-| Lembrete do Meu espaço                                                 | Nunca disparou                     | —                                                                                                                          | §10, item 21                                                                                     |
-| Retenção do chat                                                       | Não existe                         | —                                                                                                                          | §10, item 20                                                                                     |
-| `unificar-backup.timer` e `unificar-restic-check.timer` (`deploy/vps`) | Diário 02:40; semanal domingo      | Cópia externa (restic) e conferência                                                                                       | Ficam como estão                                                                                 |
+| Rotina (onde está)                                                     | Cadência hoje                      | O que faz                                                                                                                  | No Node                                                                                                                                                                                               |
+| ---------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fila de e-mail (`cron.php` → `MailQueue::process(300)`)                | De hora em hora (:05)              | Envia até 300, 3 tentativas, retida sem gastar tentativa                                                                   | Comando próprio, a cada 5 min (decidido em 23/12/2026, §10, item 11); 60 min entre uma tentativa que falhou e a próxima (XN31; `porte-nucleo.md` §21); o "Processar agora" da tela pega a mesma trava |
+| Backup agendado (`Backup::runScheduled`) e retenção dos pacotes        | 1ª rodada depois da hora marcada   | Pacote `.tar.gz` interno, diários/semanais/mensais                                                                         | Conforme a decisão do N7; se ficar o dump + cópia externa, sai                                                                                                                                        |
+| Limpeza (`Cleanup::run`, 9 alvos)                                      | Cada rodada, se ligada             | Apaga o que passou do prazo, em lotes, com piso                                                                            | Diária, depois do backup; mesmos prazos e pisos                                                                                                                                                       |
+| Sonda de exposição (`Exposicao::testar`)                               | A cada 20 h                        | Arquivo-isca nas pastas internas, tenta baixar pela URL                                                                    | Timer diário do `smoke-test --raiz`                                                                                                                                                                   |
+| Marcas `cron.last_run_at` e `cron.sem_isolamento`                      | Cada rodada                        | O checkup lê                                                                                                               | O checkup do Node lê o registro das próprias rotinas; as marcas do PHP deixam de ser gravadas                                                                                                         |
+| Documentos `cron/check_expiring.php`                                   | De hora em hora                    | Aviso e e-mail de vencendo (24 h) e vencidos (segundas, 7 dias), dedupe por `[doc_id=N]`                                   | Etapa 2 (DOC9)                                                                                                                                                                                        |
+| Manutenção `cron/run.php`                                              | De hora em hora                    | OS dos planos vencidos, alertas de calibração, estoque baixo, limpeza das lidas, códigos em lote; um e-mail por aviso novo | Etapa 7 (MAN4), com reivindicação atômica e trava                                                                                                                                                     |
+| RH `cron/check_birthdays.php`                                          | De hora em hora                    | Aviso diário de aniversariantes                                                                                            | Etapa 6 (RH13)                                                                                                                                                                                        |
+| RH `cron/check_expirations.php`                                        | De hora em hora                    | Vencimentos e conselho; notificação e e-mail síncrono                                                                      | Etapa 6 (RH4), e-mail pela fila, respeitando `notified_at` e `notified_expired_at`                                                                                                                    |
+| RH `cron/check_vaccines.php`                                           | De hora em hora                    | Alertas de vacina e renovação automática; e-mail pela fila                                                                 | Etapa 6 (RH7), respeitando as marcas e os pedidos abertos                                                                                                                                             |
+| RH `cron/cleanup.php`                                                  | De hora em hora, depois dos avisos | Lidas do RH, marcas dos renovados, `rh_public_submissions` com mais de 30 dias, arquivos órfãos, cache em arquivo          | Etapa 6; órfãos com a regra corrigida (§4.5); o cache vai para o Redis com prazo (sai a limpeza)                                                                                                      |
+| Aviso "Manutenção Atrasada" (GET de `manutencao/pages/notifications`)  | Quando alguém abre a tela          | Grava aviso para quem abriu                                                                                                | Decisão no MAN1                                                                                                                                                                                       |
+| Lembrete do Meu espaço                                                 | Nunca disparou                     | —                                                                                                                          | §10, item 21                                                                                                                                                                                          |
+| Retenção do chat                                                       | Não existe                         | —                                                                                                                          | §10, item 20                                                                                                                                                                                          |
+| `unificar-backup.timer` e `unificar-restic-check.timer` (`deploy/vps`) | Diário 02:40; semanal domingo      | Cópia externa (restic) e conferência                                                                                       | Ficam como estão                                                                                                                                                                                      |
 
 ### 4.3 Notificações e sino
 
@@ -2368,15 +2370,21 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     tentativa, a próxima só vem passados 60 min
     (`Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos`, o único lugar do
     valor). As 3 tentativas cobrem cerca de 2 h, como o cron de hora em hora
-    do PHP; no pior caso, uma mensagem leva **cerca de 2 h 20 min** do
-    enfileiramento à falha definitiva (antes, até cerca de 18 min, com ~10 min
-    entre a 1ª e a 3ª tentativa; o mesmo critério de `porte-nucleo.md` §21.4).
-    Sem coluna nova: a marca da última tentativa é o `reserved_at` com
-    `reserved_by` nulo, que o PHP, se voltar, lê como uma reserva vencida em
-    10 min e processa normalmente (provado contra o PHP de verdade; desde
-    23/12/2026 isso deixou de ser requisito, porque não há volta ao PHP com
-    os dados). A falha
-    de configuração (retida) não espera; a linha que derruba a tarefa espera
+    do PHP; no pior caso com o servidor recusando a conexão ou respondendo
+    logo, uma mensagem leva **cerca de 2 h 20 min** do enfileiramento à falha
+    definitiva (antes, até cerca de 18 min, com ~10 min entre a 1ª e a 3ª
+    tentativa; o mesmo critério de `porte-nucleo.md` §21.4). Com o servidor
+    calado (aceita a conexão e não responde), cada mensagem gasta o
+    `mail.timeout` e a rodada fica longa: com 300 pendentes e 15 s, passa dos
+    55 min do prazo da unit, o resto do lote fica para a rodada seguinte e as
+    tentativas atrasam (a 1ª das últimas pode passar de 1 h). Sem coluna
+    nova: a marca da última tentativa é o `reserved_at` com `reserved_by`
+    nulo, que o PHP lê como uma reserva vencida em 10 min e processa
+    normalmente (provado contra o PHP de verdade). Desde 23/12/2026 isso
+    deixou de ser requisito: o retorno R1 não existe, e na contingência R2
+    (só até a manhã de D+1, item 1) o PHP volta sobre o retrato da virada,
+    de antes de o Node rodar a fila, sem marca nenhuma (§8.12). A falha de
+    configuração (retida) não espera; a linha que derruba a tarefa espera
     como as outras; o "Processar agora" da etapa 3 pode ignorar a espera
     (`ignorarEspera`), se o dono quiser; a rodada, o `--simular` e a
     estatística da fila contam as que esperam e dizem quando a primeira volta

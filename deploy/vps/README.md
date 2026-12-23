@@ -1530,12 +1530,13 @@ Ubuntu (`127.0.0.53`, dentro de `localhost`); um `resolv.conf` apontando
 direto para um DNS de fora seria bloqueado (a fila fica "retida", código
 `DNS`). Trocou o servidor na tela, ou o provedor trocou de endereço: `sudo
 provisionar.sh --somente webapp` de novo, **logo** — com o endereço
-bloqueado cada tentativa falha por conexão e gasta uma; entre uma tentativa
-que falhou e a próxima a fila espera 60 min (decisão do dono de 23/12/2026,
-XN31 em `webapp/docs/porte-nucleo.md` §21), então a 3ª — e a falha
-definitiva — vem cerca de 2 h depois da 1ª (no pior caso, ~2 h 20 min depois
-de a mensagem entrar na fila); a mensagem nova continua saindo na primeira
-rodada. Depois disso não se perde, mas só volta à fila pelo "reenfileirar
+bloqueado cada tentativa falha na hora, por conexão, e gasta uma; entre uma
+tentativa que falhou e a próxima a fila espera 60 min (decisão do dono de
+23/12/2026, XN31 em `webapp/docs/porte-nucleo.md` §21), então a 3ª — e a
+falha definitiva — vem cerca de 2 h depois da 1ª (no pior caso, com a
+conexão recusada assim, ~2 h 20 min depois de a mensagem entrar na fila; com
+o servidor calado, mais: ver "Servidor calado" abaixo); a mensagem nova
+continua saindo na primeira rodada. Depois disso não se perde, mas só volta à fila pelo "reenfileirar
 falhas" da etapa 3. Para um provedor com endereços que
 mudam, `TAREFAS_SMTP_REDE` no `unificar.env` fixa as redes dele;
 `qualquer` tira o filtro de endereço (último recurso; anote o motivo).
@@ -1548,8 +1549,11 @@ linha `tarefa=fila-email ...`) e, com alguma, a linha `fila-email: N
 esperando a próxima tentativa (60 min entre as tentativas); a primeira volta
 à fila em DD/MM/AAAA HH:MM (horário do banco) e sai na rodada seguinte`. O
 `--simular` e a estatística da fila (a tela da etapa 3) dão os mesmos dois
-números. Sem o journal, a mesma conta direto no banco, só com contagem e hora
-(a regra de `condicaoEsperando` em `webapp/apps/api/src/nucleo/email/fila.ts`):
+números; o `--simular` só imprime, sem gravar o registro da tarefa que o
+`smoke-test --tarefas` lê (uma fila retida continua reprovada; achado
+ver2-carga-02). Sem o journal, a mesma conta direto no banco, só com contagem
+e hora, sem gravar nada (a regra de `condicaoEsperando` em
+`webapp/apps/api/src/nucleo/email/fila.ts`):
 
 ```bash
 sudo mariadb <DB_NOME> -e "SET time_zone = '-03:00';
@@ -1561,9 +1565,22 @@ sudo mariadb <DB_NOME> -e "SET time_zone = '-03:00';
 ```
 
 `primeira_volta` é quando a primeira volta ao lote; a tarefa a tenta na
-rodada seguinte (até 6 min depois). Quem precisa mandar antes usa o
-"Processar agora" da tela (etapa 3), se o dono decidir que ele ignora a
-espera (`webapp/docs/porte-nucleo.md` §21.5).
+rodada seguinte (até 6 min depois, se não houver uma rodada longa no meio:
+ver abaixo). Quem precisa mandar antes usa o "Processar agora" da tela
+(etapa 3), se o dono decidir que ele ignora a espera
+(`webapp/docs/porte-nucleo.md` §21.5).
+
+**Servidor calado** (achado ver2-carga-01): os prazos acima valem com o
+servidor recusando a conexão ou respondendo logo. Se ele aceita a conexão e
+não responde, cada mensagem gasta o `mail.timeout` inteiro (até 3 ×
+`mail.timeout` se ele responder devagar a cada comando) e a rodada leva até
+N × esse tempo: com 300 pendentes e o padrão de 15 s, 75 min, mais que o
+`TimeoutStartSec=55min` da unit. O SIGTERM solta o resto do lote para a
+rodada seguinte (ver "Parar no meio"), e o timer não começa outra rodada
+enquanto essa dura (a unit é `oneshot`). Então a 1ª tentativa das últimas
+mensagens do lote pode passar de 1 h, e a 2ª e a 3ª atrasam junto. Sinal no
+journal: `duracao_ms` perto de 55 min e `codigo=TEMPO_ESGOTADO` em cada
+falha. O que fazer é o mesmo de uma queda: conferir o servidor e a rede.
 
 **Parar no meio** (achado carga2-05): no fim do `TimeoutStartSec`, num
 `systemctl stop` ou no desligamento, o systemd manda SIGTERM; a tarefa

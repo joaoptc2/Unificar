@@ -327,6 +327,62 @@ describe('limpeza com o comprovante do backup do dia (§4.2, XN12)', () => {
   });
 });
 
+describe('ver2-carga-02: o --simular não grava o registro que o smoke-test, o checkup e o diagnóstico leem (§3.5)', () => {
+  it('fila retida: o --simular imprime as contagens, mas o registro continua o da rodada de verdade ("retida")', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await definirSettings(banco.db, {
+      'cron.executor': 'node',
+      'mail.enabled': '0',
+      'mail.from': 'portal@example.com',
+      [Nucleo.chaveExecucao('fila-email')]: null,
+    });
+    for (let i = 0; i < 3; i++) {
+      await enfileirar(banco.db, {
+        para: `retida${i}@example.com`,
+        assunto: 'Assunto fictício',
+        html: '<p>Fictício.</p>',
+        modulo: 'core',
+      });
+    }
+    const real = await rodar('fila-email');
+    expect(real.codigo).toBe(0);
+    const antes = await registro('fila-email');
+    expect(antes).toMatchObject({ situacao: 'retida', contagens: { retidos: 3 } });
+
+    const sim = await rodar('fila-email', { simular: true });
+    expect(sim.codigo).toBe(0);
+    // As contagens continuam na saída (o journal), só com números.
+    expect(sim.linhas.at(-1)).toMatch(
+      /^tarefa=fila-email situacao=ok duracao_ms=\d+ pendentes=3 retidos=3 esperando=0$/,
+    );
+    // O registro não muda: o alarme RETIDA do smoke-test --tarefas continua.
+    expect(await registro('fila-email')).toEqual(antes);
+  });
+
+  it('limpeza recusada (sem o comprovante): o --simular não troca o registro "recusada" por um "ok"', async () => {
+    await banco.db.execute(sql`DELETE FROM audit_log WHERE action = ${MARCA}`);
+    await banco.db.execute(
+      sql`INSERT INTO audit_log (module, action, created_at) VALUES ('core', ${MARCA}, NOW() - INTERVAL 800 DAY)`,
+    );
+    await definirSettings(banco.db, {
+      'cron.executor': 'node',
+      'cleanup.enabled': '1',
+      [Nucleo.chaveExecucao('limpeza')]: null,
+    });
+    rmSync(join(pasta, 'comprovante.json'), { force: true });
+    expect((await rodar('limpeza')).codigo).toBe(3);
+    const antes = await registro('limpeza');
+    expect(antes).toMatchObject({ situacao: 'recusada', motivo: 'sem_backup_do_dia' });
+
+    const sim = await rodar('limpeza', { simular: true });
+    expect(sim.codigo).toBe(0);
+    expect(sim.linhas.at(-1)).toMatch(
+      /^tarefa=limpeza situacao=ok duracao_ms=\d+ porAlvo\.audit=1 .* total=\d+$/,
+    );
+    expect(await registro('limpeza')).toEqual(antes);
+  });
+});
+
 describe('falha no meio (§3.4)', () => {
   it('código 1, registro "falha" com motivo erro, a mensagem do erro fora da saída e a trava liberada', async () => {
     await definirSettings(banco.db, { 'cron.executor': 'node' });

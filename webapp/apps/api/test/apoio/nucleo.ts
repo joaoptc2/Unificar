@@ -155,6 +155,33 @@ export async function passarTempoNaFila(db: Db, minutos: number): Promise<void> 
   );
 }
 
+/**
+ * A consulta pronta do operador no `deploy/vps/README.md` ("Mensagens esperando a próxima
+ * tentativa"; XN31), sem o `sudo mariadb <DB_NOME> -e "SET time_zone = ...;` da frente: o SELECT só
+ * de contagem e hora, como o README o publica. Os testes a conferem contra as constantes da fila e
+ * contra o `esperaDaFila` — o README tem uma cópia dos números, e ela não pode se afastar do código.
+ */
+export function consultaDasQueEsperam(): string {
+  const readme = readFileSync(resolve(aqui, '../../../../../deploy/vps/README.md'), 'utf8');
+  const m = /sudo mariadb <DB_NOME> -e "SET time_zone = '-03:00';\s*(SELECT[^"]+)"\n```/.exec(readme);
+  if (!m) throw new Error('sem a consulta "Mensagens esperando a próxima tentativa" no deploy/vps/README.md');
+  return m[1]!.trim();
+}
+
+/**
+ * As contagens numéricas da linha do journal de uma tarefa (`tarefa=<nome> situacao=... chave=n
+ * porAlvo.audit=n ...`): o que o `--simular` deixa, já que ele não grava o registro (ver2-carga-02).
+ */
+export function contagensDoJournal(linhas: readonly string[], tarefa: string): Record<string, number> {
+  const linha = linhas.findLast((l) => l.startsWith(`tarefa=${tarefa} `));
+  if (!linha) throw new Error(`sem a linha do journal da tarefa ${tarefa}`);
+  const contagens: Record<string, number> = {};
+  for (const [, chave, valor] of linha.matchAll(/(?:^| )([A-Za-z_.]+)=(\d+)(?= |$)/g)) {
+    if (chave !== 'duracao_ms') contagens[chave!] = Number(valor);
+  }
+  return contagens;
+}
+
 /** Apaga as chaves de settings que começam por um dos prefixos. */
 export async function apagarSettings(db: Db, ...prefixos: string[]): Promise<void> {
   for (const p of prefixos) await db.execute(sql`DELETE FROM settings WHERE setting_key LIKE ${`${p}%`}`);

@@ -17,7 +17,8 @@
  *     JSON de Nucleo.RegistroExecucao; em produção, pela visão
  *     unificar_webapp_configuracoes — nucleo/settings.ts) e uma linha no
  *     journal — só nomes fixos e números, nunca dado pessoal nem a mensagem
- *     de um erro.
+ *     de um erro. O `--simular` só imprime a linha: o registro é o da última
+ *     execução de verdade (ver2-carga-02).
  *
  * Códigos de saída: 0 executou (ou não era a vez), 1 falhou, 2 uso inválido,
  * 3 recusada (a limpeza sem o comprovante do backup do dia).
@@ -179,12 +180,17 @@ export async function executarTarefa(nome: string, o: OpcoesExecucao): Promise<n
       contagens: resultado.contagens,
       versao: o.config.UNIFICAR_VERSAO,
     });
-    await gravarConfiguracao(
-      db,
-      T.chaveExecucao(nome),
-      JSON.stringify(execucao),
-      tabelaDeConfiguracoes(o.config),
-    );
+    // ver2-carga-02: o `--simular` só imprime (a linha leva as contagens). O registro é o da última
+    // execução de verdade — o que o smoke-test --tarefas, o checkup e o diagnóstico da fila leem; um
+    // "ok" simulado escondia uma fila retida ou uma limpeza recusada até a próxima rodada.
+    if (!o.simular) {
+      await gravarConfiguracao(
+        db,
+        T.chaveExecucao(nome),
+        JSON.stringify(execucao),
+        tabelaDeConfiguracoes(o.config),
+      );
+    }
     o.saida(linhaDoJournal(execucao));
     return codigo;
   } finally {

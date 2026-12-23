@@ -11,7 +11,10 @@ import type { Config } from '../../config';
 export interface ContextoTarefa {
   banco: Banco;
   config: Config;
-  /** `--simular`: só conta, não grava nada além do registro (a "Simulação" do PHP). */
+  /**
+   * `--simular`: só conta e imprime (a "Simulação" do PHP); não grava nada, nem o registro da
+   * execução, que continua o da última de verdade (ver2-carga-02).
+   */
   simular: boolean;
   /**
    * Uma linha na saída do comando (o journal da unit). Só nomes fixos e

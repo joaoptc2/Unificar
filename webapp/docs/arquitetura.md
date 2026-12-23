@@ -96,7 +96,8 @@ o primeiro job real (os `cron` de documentos, RH e manutenção).
 > configuração `cron.executor` = `node` (senão sai com 0 sem gravar nada),
 > pega `GET_LOCK('unificar:tarefa:<nome>:<md5 do banco, 7>', 0)` numa conexão própria (ocupada
 > = sai com 0), grava o registro `tarefas.<nome>.ultima_execucao` em
-> `settings` só com números e sai com 0 (feito), 1 (falha), 2 (uso
+> `settings` só com números (o `--simular` só imprime as contagens) e sai
+> com 0 (feito), 1 (falha), 2 (uso
 > inválido) ou 3 (recusada). Tarefas do núcleo: `fila-email` e `limpeza` (só
 > apaga diante do comprovante do backup do dia); as dos módulos vêm do
 > `jobs` do `defineModule`. Detalhes em
@@ -729,7 +730,12 @@ daquele documento:
   `MAIL_*`), cliente SMTP próprio com os códigos de falha do PHP, mensagem
   MIME, casca com a marca, a cifra das senhas guardadas com a mesma
   `app.key` (`APP_KEY`) e a fila `mail_queue` com as mesmas reservas e
-  tentativas. Log só com o id da fila e o código.
+  tentativas, mais a espera de 60 min entre uma tentativa que falhou e a
+  próxima (decisão do dono, XN31 em `porte-nucleo.md` §21; o PHP lê a marca
+  como uma reserva vencida, o que deixou de ser requisito com o fim do
+  retorno R1 em 23/12/2026: na contingência R2, até a manhã de D+1, o PHP
+  volta sobre o retrato da virada, sem marca). Log só com o id da fila e o
+  código.
 - **Arquivos** (`nucleo/arquivos/`): o envio em fluxo e a gravação atômica
   tirados de Documentos, os perfis (Documentos, RH, chat, manutenção) com os
   tetos e o MIME real, as raízes `uploads/` e `storage/uploads/` com os

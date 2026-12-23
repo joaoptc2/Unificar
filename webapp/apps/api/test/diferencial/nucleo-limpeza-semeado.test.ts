@@ -30,6 +30,7 @@ import {
   bancoDaCopia,
   consultarNucleoPhp,
   copiarBanco,
+  contagensDoJournal,
   definirSettings,
   nomeDaCopia,
   rodarComandoDasTarefas,
@@ -260,6 +261,13 @@ const diferenca = (antes: number[], depois: number[]) => {
   return antes.filter((id) => !ficou.has(id));
 };
 
+async function registroOuNulo(b: Banco): Promise<string | null> {
+  const [v] = (await b.db.execute(
+    sql`SELECT setting_value AS v FROM settings WHERE setting_key = ${Nucleo.chaveExecucao('limpeza')}`,
+  )) as unknown as [{ v: string }[]];
+  return v[0]?.v ?? null;
+}
+
 async function registro(b: Banco): Promise<Nucleo.RegistroExecucao> {
   const [v] = (await b.db.execute(
     sql`SELECT setting_value AS v FROM settings WHERE setting_key = ${Nucleo.chaveExecucao('limpeza')}`,
@@ -312,16 +320,18 @@ describe('limpeza num banco do ambiente de testes: Cleanup do PHP × tarefa do N
       banco: COPIA_PHP,
       config: configPhp,
     });
-    const sim = await rodarComandoDasTarefas(['limpeza', '--simular'], COPIA_NODE, ambiente);
-    expect(sim.codigo, sim.saida).toBe(0);
     const bNode = abrir(COPIA_NODE);
     const bPhp = abrir(COPIA_PHP);
-    const regSim = await registro(bNode);
-    const porAlvoSim = regSim.contagens.porAlvo as Record<string, number>;
+    const registroAntes = await registroOuNulo(bNode);
+    const sim = await rodarComandoDasTarefas(['limpeza', '--simular'], COPIA_NODE, ambiente);
+    expect(sim.codigo, sim.saida).toBe(0);
+    // ver2-carga-02: o --simular só imprime as contagens (a linha do journal); o registro não é gravado.
+    const contagensSim = contagensDoJournal(sim.saida.split('\n'), 'limpeza');
     for (const alvo of Object.keys(ALVOS)) {
-      expect(porAlvoSim[alvo], alvo).toBe(simPhp!.itens[alvo]!.qtd);
+      expect(contagensSim[`porAlvo.${alvo}`], alvo).toBe(simPhp!.itens[alvo]!.qtd);
     }
-    expect(porAlvoSim.backup_tmp).toBe(2); // PDN2: o Node conta as pastas que apagaria
+    expect(contagensSim['porAlvo.backup_tmp']).toBe(2); // PDN2: o Node conta as pastas que apagaria
+    expect(await registroOuNulo(bNode)).toBe(registroAntes);
     expect(simPhp!.itens.backup_tmp!.qtd).toBe(0);
     expect(await idsPorAlvo(bNode)).toEqual(antes);
     expect(await idsPorAlvo(bPhp)).toEqual(antes);
