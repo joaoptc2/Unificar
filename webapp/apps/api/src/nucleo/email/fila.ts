@@ -155,6 +155,9 @@ export interface OpcoesProcessamento {
 /** XN31: a espera efetiva entre tentativas — nunca menos que a reserva, para não tomar uma linha em envio. */
 export const ESPERA_ENTRE_TENTATIVAS_MIN = Math.max(F.esperaEntreTentativasMinutos, F.reservaMinutos);
 
+/** XN31: quantos minutos, a partir do `reserved_at`, a linha fica fora do lote da tarefa. */
+const esperaDaLinha = sql`IF(attempts > 0, ${ESPERA_ENTRE_TENTATIVAS_MIN}, ${F.reservaMinutos})`;
+
 /**
  * XN31: quando uma pendente com menos de 3 tentativas pode entrar no lote.
  *  - `reserved_at` nulo: livre — nova, retida, solta pelo SIGTERM,
@@ -175,7 +178,37 @@ export const ESPERA_ENTRE_TENTATIVAS_MIN = Math.max(F.esperaEntreTentativasMinut
 export function condicaoDoLote(ignorarEspera = false) {
   return ignorarEspera
     ? sql`(reserved_by IS NULL OR reserved_at IS NULL OR reserved_at < (NOW() - INTERVAL ${F.reservaMinutos} MINUTE))`
-    : sql`(reserved_at IS NULL OR reserved_at < (NOW() - INTERVAL IF(attempts > 0, ${ESPERA_ENTRE_TENTATIVAS_MIN}, ${F.reservaMinutos}) MINUTE))`;
+    : sql`(reserved_at IS NULL OR reserved_at < (NOW() - INTERVAL ${esperaDaLinha} MINUTE))`;
+}
+
+/**
+ * XN31 (ver1-carga-02): as pendentes que a tarefa deixa de fora SÓ por causa
+ * da espera — as que o "Processar agora" com `ignorarEspera` pegaria e a
+ * tarefa não. Assim a conta nunca se afasta da regra do lote: entra a marca de
+ * uma falha (e a reserva vencida de uma queda com tentativa gasta) há menos de
+ * ESPERA_ENTRE_TENTATIVAS_MIN; fica de fora a linha livre (vai na próxima
+ * rodada) e a reservada há menos de 10 min por uma rodada viva (em envio).
+ */
+export function condicaoEsperando() {
+  return sql`(${condicaoDoLote(true)} AND NOT ${condicaoDoLote()})`;
+}
+
+/**
+ * XN31: quantas pendentes esperam a próxima tentativa e quando a primeira
+ * delas volta ao lote (`reserved_at` + a espera da linha, no relógio do banco).
+ * Só contagem e hora: nenhuma coluna da mensagem.
+ */
+export async function esperaDaFila(db: Db): Promise<{ esperando: number; proximaTentativa: string | null }> {
+  const r = (await db.execute(sql`
+    SELECT COUNT(*) AS n,
+           DATE_FORMAT(MIN(reserved_at + INTERVAL ${esperaDaLinha} MINUTE), '%Y-%m-%d %H:%i:%s') AS proxima
+      FROM mail_queue
+     WHERE status = 'pending'
+       AND attempts < ${F.maxTentativas}
+       AND ${condicaoEsperando()}`)) as unknown as [{ n: number | string; proxima: string | null }[]];
+  const l = r[0][0];
+  const esperando = Number(l?.n ?? 0);
+  return { esperando, proximaTentativa: esperando > 0 ? (l?.proxima ?? null) : null };
 }
 
 /**
@@ -344,10 +377,18 @@ export async function processarFila(
 /**
  * MailQueue::stats (NC32): contagem por status e as retidas — pendentes com
  * código de falha de CONFIGURAÇÃO (PDN4: o PHP contava toda pendente com
- * código, inclusive as que só esperam nova tentativa).
+ * código, inclusive as que só esperam nova tentativa). E, novo (XN31), as que
+ * esperam a próxima tentativa e quando a primeira volta ao lote.
  */
 export async function estatisticaDaFila(db: Db): Promise<Nucleo.EstatisticaFila> {
-  const e = { pendentes: 0, enviados: 0, falhas: 0, retidos: 0 };
+  const e: Nucleo.EstatisticaFila = {
+    pendentes: 0,
+    enviados: 0,
+    falhas: 0,
+    retidos: 0,
+    esperando: 0,
+    proximaTentativa: null,
+  };
   try {
     const porStatus = await db
       .select({ status: q.status, n: sql<number>`COUNT(*)`.mapWith(Number) })
@@ -369,6 +410,8 @@ export async function estatisticaDaFila(db: Db): Promise<Nucleo.EstatisticaFila>
         ),
       );
     e.retidos = retidas?.n ?? 0;
+    // XN31 (ver1-carga-02): as que esperam a próxima tentativa e quando a primeira volta.
+    Object.assign(e, await esperaDaFila(db));
   } catch {
     // tabela ausente: zeros, como o PHP
   }

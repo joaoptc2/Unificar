@@ -360,7 +360,11 @@ async function conferirRodada(
   expect(r.comando.codigo, r.comando.saida).toBe(0);
   const registro = await registroDaExecucao(bNode);
   expect(registro?.situacao).toBe(retida ? 'retida' : 'ok');
-  expect(registro?.contagens).toEqual(r.php);
+  // Os números do PHP; e, novo (XN31, ver1-carga-02), as que ficaram esperando a próxima tentativa
+  // no Node — as marcas da rodada (o PHP não deixa marca).
+  const { esperando, ...doProcessamento } = registro?.contagens ?? {};
+  expect(doProcessamento).toEqual(r.php);
+  expect(esperando).toBe(await comMarca(bNode));
   expect(r.comando.saida).toContain(
     `fila-email: ${r.php.enviados} enviado(s), ${r.php.falhas} falha(s), ${r.php.reagendados} reagendado(s), ${r.php.retidos} retida(s)`,
   );
@@ -424,6 +428,10 @@ describe('PHP → Node: o que o PHP deixou na fila, o comando do Node entrega (d
       const cedo = await rodarComandoDasTarefas(['fila-email'], COPIA_NODE);
       semDadoPessoal(cedo.saida);
       expect(cedo.saida).toContain('fila-email: 0 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)');
+      // ver1-carga-02: e diz por que não fez nada — as 3 esperam a próxima tentativa.
+      expect(cedo.saida).toContain(
+        `fila-email: 3 esperando a próxima tentativa (${ESPERA} min entre as tentativas)`,
+      );
       expect(capturar(servidor).conexoes).toEqual([]);
       expect(await linhas(bNode)).toEqual(l1);
       // Passada a espera nas duas cópias (no PHP não muda nada: ele não deixa marca), os dois lados

@@ -323,6 +323,30 @@ describe('e-mail', () => {
     );
   });
 
+  it('XN31 (ver1-carga-02): a estatística da fila diz quantas esperam a próxima tentativa e quando a primeira volta', () => {
+    const base = { pendentes: 5, enviados: 0, falhas: 0, retidos: 0 };
+    // os dois campos são obrigatórios: a tela e a tarefa sempre os têm
+    expect(Nucleo.EstatisticaFila.safeParse(base).success).toBe(false);
+    expect(
+      Nucleo.EstatisticaFila.safeParse({ ...base, esperando: 5, proximaTentativa: '2026-12-23 14:05:09' })
+        .success,
+    ).toBe(true);
+    expect(Nucleo.EstatisticaFila.safeParse({ ...base, esperando: 0, proximaTentativa: null }).success).toBe(
+      true,
+    );
+    // a hora vem como o banco a grava, não formatada
+    expect(
+      Nucleo.EstatisticaFila.safeParse({ ...base, esperando: 1, proximaTentativa: '23/12/2026 14:05' })
+        .success,
+    ).toBe(false);
+    expect(Nucleo.MENSAGENS_NUCLEO.filaEsperando(5, 60, '2026-12-23 14:05:09')).toBe(
+      'fila-email: 5 esperando a próxima tentativa (60 min entre as tentativas); a primeira volta à fila em 23/12/2026 14:05 (horário do banco) e sai na rodada seguinte',
+    );
+    expect(Nucleo.MENSAGENS_NUCLEO.filaEsperando(2, 60, null)).toBe(
+      'fila-email: 2 esperando a próxima tentativa (60 min entre as tentativas)',
+    );
+  });
+
   it('status da fila só com os valores do ENUM do banco', () => {
     expect(Nucleo.StatusFila.options).toEqual(['pending', 'sent', 'failed']);
     expect(Nucleo.StatusFila.safeParse('cancelled').success).toBe(false);

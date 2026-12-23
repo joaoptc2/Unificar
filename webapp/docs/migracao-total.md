@@ -1963,13 +1963,16 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
     (`Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos`, o único lugar do
     valor). As 3 tentativas cobrem cerca de 2 h, como o cron de hora em hora
     do PHP; no pior caso, uma mensagem leva **cerca de 2 h 20 min** do
-    enfileiramento à falha definitiva (antes, ~10 min). Sem coluna nova: a
-    marca da última tentativa é o `reserved_at` com `reserved_by` nulo, que o
-    PHP, se voltar, lê como uma reserva vencida em 10 min e processa
-    normalmente (provado contra o PHP de verdade). A falha de configuração
-    (retida) não espera; a linha que derruba a tarefa espera como as outras;
-    o "Processar agora" da etapa 3 pode ignorar a espera (`ignorarEspera`),
-    se o dono quiser (`porte-nucleo.md` §21, XN31).
+    enfileiramento à falha definitiva (antes, até cerca de 18 min, com ~10 min
+    entre a 1ª e a 3ª tentativa; o mesmo critério de `porte-nucleo.md` §21.4).
+    Sem coluna nova: a marca da última tentativa é o `reserved_at` com
+    `reserved_by` nulo, que o PHP, se voltar, lê como uma reserva vencida em
+    10 min e processa normalmente (provado contra o PHP de verdade). A falha
+    de configuração (retida) não espera; a linha que derruba a tarefa espera
+    como as outras; o "Processar agora" da etapa 3 pode ignorar a espera
+    (`ignorarEspera`), se o dono quiser; a rodada, o `--simular` e a
+    estatística da fila contam as que esperam e dizem quando a primeira volta
+    (`porte-nucleo.md` §21, XN31).
 12. **Saída de rede do Node para o e-mail pessoal:** aceitar servidores IMAP
     arbitrários com trava de SSRF numa unit própria, ou não portar o e-mail
     pessoal.

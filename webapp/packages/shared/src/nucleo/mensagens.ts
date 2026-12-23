@@ -91,6 +91,16 @@ export const MENSAGENS_NUCLEO = {
     'fila-email recusada: APP_KEY vazio no webapp.env. Copie o valor exato da app.key do config.php; se o config.php não tem app.key, use APP_KEY=sem-chave; se a app.key do config.php é vazia, gere uma, grave-a nos dois e cadastre de novo as senhas do e-mail',
   /** a dica do cron.php:63, na rodada com retidas (carga2-02) */
   filaRetida: 'fila-email: as retidas esperam conserto da configuração (Administração > E-mail)',
+  /**
+   * novo (XN31; ver1-carga-02): por que a rodada devolve zeros com mensagens
+   * pendentes — elas esperam a próxima tentativa. `quando` é o
+   * `proximaTentativa` da estatística (relógio do banco, "AAAA-MM-DD HH:MM:SS").
+   */
+  filaEsperando: (n: number, esperaMin: number, quando: string | null) =>
+    `fila-email: ${n} esperando a próxima tentativa (${esperaMin} min entre as tentativas)` +
+    (quando
+      ? `; a primeira volta à fila em ${quando.replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*$/, '$3/$2/$1 $4')} (horário do banco) e sai na rodada seguinte`
+      : ''),
   /** novo (carga2-05): SIGTERM do systemd (parada, prazo da unit) */
   tarefaInterrompida: (nome: string) =>
     `${nome}: SIGTERM recebido; termina o que está em voo, não começa mais nada e sai`,

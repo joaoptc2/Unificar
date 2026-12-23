@@ -1183,6 +1183,22 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         sql`SELECT status, attempts FROM mail_queue WHERE id = ${idFila}`,
       )) as unknown as [{ status: string; attempts: number }[]];
       expect(fila[0]).toMatchObject({ status: 'sent', attempts: 1 });
+      // XN31 (ver1-carga-02): a contagem das que esperam a próxima tentativa roda com esse usuário (só
+      // colunas com SELECT), na rodada e no --simular.
+      expect(linhas.at(-1)).toMatch(/^tarefa=fila-email situacao=ok .* esperando=\d+$/);
+      const simulado: string[] = [];
+      expect(
+        await executarTarefa('fila-email', {
+          banco: restrito.deps.banco,
+          config: restrito.deps.config,
+          modulos: MODULOS,
+          simular: true,
+          saida: (l) => simulado.push(l),
+        }),
+      ).toBe(Nucleo.SAIDA_TAREFA.ok);
+      expect(simulado.at(-1)).toMatch(
+        /^tarefa=fila-email situacao=ok .* pendentes=\d+ retidos=\d+ esperando=\d+$/,
+      );
 
       // limpeza: um registro velho de cada alvo de tabela, apagado com esse usuário
       await definirSettings(db, { 'cleanup.enabled': '1' });

@@ -523,7 +523,21 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
     expect(Nucleo.CODIGOS_RETIDA).not.toContain('CONEXAO');
     expect(texto).not.toMatch(/retida até lá, sem perder mensagem nem gastar tentativa/);
     expect(texto).toMatch(/\(CONEXAO\) é falha temporária, não de configuração: GASTA TENTATIVA/);
-    expect(texto).toMatch(/vira "failed" na 3ª rodada/);
+  });
+
+  it('ver1-carga-01: o smtp.conf instalado dá o prazo da falha definitiva com a espera entre as tentativas (XN31)', () => {
+    const texto = comentario(ler('systemd/unificar-tarefa@fila-email.service.d/smtp.conf'));
+    const F = Nucleo.FILA_EMAIL;
+    // o texto de antes (sem a espera): "vira failed na 3ª rodada, uns 10 minutos depois da troca"
+    expect(texto).not.toMatch(/na 3ª rodada|uns 10 minutos/);
+    expect(texto).toContain(`espera de ${F.esperaEntreTentativasMinutos} min entre as tentativas (XN31`);
+    const horas = ((F.maxTentativas - 1) * F.esperaEntreTentativasMinutos) / 60;
+    expect(texto).toMatch(
+      new RegExp(`a 3ª tentativa .*"failed" definitivo, vem cerca de ${horas} h depois da 1ª`),
+    );
+    // a ordem segura de troca e o reenvio depois de provisionar continuam lá
+    expect(texto).toMatch(/reenvie pela tela da fila \(Administração > E-mail\)\s+depois de provisionar/);
+    expect(texto).toMatch(/Ordem segura para trocar de servidor: provisionar primeiro/);
   });
 
   it('carga2-05: a unit não promete entrega única e dá à mensagem em voo o orçamento da conversa antes do SIGKILL', () => {

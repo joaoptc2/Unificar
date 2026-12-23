@@ -19,7 +19,10 @@
  *    e a 3ª queda vira INTERROMPIDO assim que a reserva vence;
  *  - o encaixe do "Processar agora" (`ignorarEspera`) pega a que espera, mas
  *    nunca uma linha em envio por outra rodada;
- *  - duas rodadas ao mesmo tempo não mandam a mesma mensagem duas vezes.
+ *  - duas rodadas ao mesmo tempo não mandam a mesma mensagem duas vezes;
+ *  - ver1-carga-02: a estatística conta as que esperam (a mesma regra do
+ *    lote) e diz quando a primeira volta; a rodada da tarefa e o `--simular`
+ *    dizem isso na saída e no registro, em vez de só zeros.
  *
  * O tempo passa recuando o `reserved_at` (passarTempoNaFila): a fila compara
  * tudo com o NOW() do banco. Endereços só @example.com.
@@ -29,7 +32,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
 import type { Config } from '../../src/config';
-import { enfileirar, processarFila } from '../../src/nucleo/email/fila';
+import { enfileirar, estatisticaDaFila, processarFila } from '../../src/nucleo/email/fila';
+import { executarTarefa } from '../../src/nucleo/tarefas/executor';
+import { MODULOS } from '../../src/modulos';
 import { configDeTeste } from '../apoio/ambiente';
 import {
   APP_KEY_TESTE,
@@ -54,6 +59,9 @@ beforeAll(() => {
 afterAll(async () => {
   await banco.db.execute(sql`DELETE FROM mail_queue`);
   await banco.db.execute(sql`DELETE FROM settings WHERE setting_key LIKE 'mail.%'`);
+  await banco.db.execute(
+    sql`DELETE FROM settings WHERE setting_key IN ('cron.executor', ${Nucleo.chaveExecucao('fila-email')})`,
+  );
   await banco.encerrar();
 });
 
@@ -336,4 +344,148 @@ describe('espera mínima entre as tentativas (XN31)', () => {
       expect(new Set(recebidas).size).toBe(6);
     });
   });
+});
+
+describe('quantas esperam a próxima tentativa e quando a primeira volta (XN31; ver1-carga-02)', () => {
+  /** Segundos de NOW() do banco até a hora dada (a `proximaTentativa`, no relógio do banco). */
+  async function segundosAte(quando: string): Promise<number> {
+    const r = (await banco.db.execute(
+      sql`SELECT TIMESTAMPDIFF(SECOND, NOW(), ${quando}) AS s`,
+    )) as unknown as [{ s: number }[]];
+    return Number(r[0][0]!.s);
+  }
+
+  it('a estatística conta só as que a espera segura — a mesma regra do lote — e dá a hora da primeira', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({}, async (s) => {
+      await configurar(s.porta);
+      const vazia = await estatisticaDaFila(banco.db);
+      expect(vazia).toMatchObject({ pendentes: 0, esperando: 0, proximaTentativa: null });
+      expect(() => Nucleo.EstatisticaFila.parse(vazia)).not.toThrow();
+
+      // Esperam: a marca de 5 e a de 30 min, e a queda (XN28) de 11 min com a tentativa contada.
+      const marca5 = await semear('marca5@example.com', 1, null, 5, 'CONEXAO');
+      const marca30 = await semear('marca30@example.com', 2, null, 30, 'CONEXAO');
+      const caiu = await semear(
+        'caiu@example.com',
+        1,
+        'bilhete-linha-01',
+        Nucleo.FILA_EMAIL.reservaMinutos + 1,
+      );
+      // Não esperam: a nova, a retida, a marca vencida (61 min), o lote vencido sem tentativa e a linha
+      // em envio por outra rodada (reserva viva) — esta nem a tarefa nem o botão pegam.
+      await novaMensagem('nova@example.com');
+      await semear('retida@example.com', 0, null, null, 'DESABILITADO');
+      await semear('venceu@example.com', 1, null, ESPERA + 1, 'CONEXAO');
+      await semear('lote@example.com', 0, 'bilhete-lote-000', Nucleo.FILA_EMAIL.reservaMinutos + 1);
+      await semear('em-envio@example.com', 1, 'bilhete-linha-viva', 1);
+
+      const e = await estatisticaDaFila(banco.db);
+      expect(e).toMatchObject({ pendentes: 8, esperando: 3, retidos: 1 });
+      expect(() => Nucleo.EstatisticaFila.parse(e)).not.toThrow();
+      // A primeira a voltar é a marca de 30 min: daqui a ~30 min, no relógio do banco.
+      expect(Math.abs((await segundosAte(e.proximaTentativa!)) - (ESPERA - 30) * 60)).toBeLessThanOrEqual(5);
+
+      // A regra é a do lote: a tarefa leva as prontas (nova, retida, vencida, lote) e deixa as 3 que esperam…
+      expect(await processarFila(banco.db, config, 50)).toEqual({ ...NADA, enviados: 4 });
+      expect(await estatisticaDaFila(banco.db)).toMatchObject({ pendentes: 4, esperando: 3 });
+      // …e o botão com ignorarEspera leva exatamente essas 3; a em envio continua de fora.
+      expect(await processarFila(banco.db, config, 50, { ignorarEspera: true })).toEqual({
+        ...NADA,
+        enviados: 3,
+      });
+      for (const id of [marca5, marca30, caiu]) expect((await linha(id)).status).toBe('sent');
+      expect(await estatisticaDaFila(banco.db)).toMatchObject({
+        pendentes: 1,
+        esperando: 0,
+        proximaTentativa: null,
+      });
+    });
+  });
+
+  it('a rodada da tarefa e o --simular dizem quantas esperam e quando a primeira volta, no registro e na saída', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({ porDestinatario: () => '451 4.3.0 servidor ocupado, tente depois' }, async (s) => {
+      await configurar(s.porta);
+      await definirSettings(banco.db, {
+        'cron.executor': 'node',
+        [Nucleo.chaveExecucao('fila-email')]: null,
+      });
+      for (let i = 1; i <= 5; i++) await novaMensagem(`ocupado.${i}@example.com`);
+      const rodar = async (simular = false) => {
+        const linhas: string[] = [];
+        const codigo = await executarTarefa('fila-email', {
+          banco,
+          config,
+          modulos: MODULOS,
+          simular,
+          saida: (l) => linhas.push(l),
+        });
+        expect(codigo).toBe(0);
+        const r = (await banco.db.execute(
+          sql`SELECT setting_value AS v FROM settings WHERE setting_key = ${Nucleo.chaveExecucao('fila-email')}`,
+        )) as unknown as [{ v: string }[]];
+        return { linhas, registro: Nucleo.RegistroExecucao.parse(JSON.parse(r[0][0]!.v)) };
+      };
+      const linhaDaEspera = (linhas: string[]) =>
+        linhas.find((l) => l.includes('esperando a próxima tentativa'));
+      const linhaDaRodada = (linhas: string[]) => linhas.find((l) => l.includes(' enviado(s), '));
+
+      // 1ª rodada: as 5 falham e passam a esperar; a saída diz quantas e quando a primeira volta (~60 min).
+      const r1 = await rodar();
+      expect(linhaDaRodada(r1.linhas)).toBe(
+        'fila-email: 0 enviado(s), 0 falha(s), 5 reagendado(s), 0 retida(s)',
+      );
+      expect(linhaDaEspera(r1.linhas)).toMatch(
+        new RegExp(
+          `^fila-email: 5 esperando a próxima tentativa \\(${ESPERA} min entre as tentativas\\); a primeira volta à fila em \\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2} \\(horário do banco\\) e sai na rodada seguinte$`,
+        ),
+      );
+      expect(r1.registro.contagens).toEqual({
+        enviados: 0,
+        falhas: 0,
+        reagendados: 5,
+        retidos: 0,
+        esperando: 5,
+      });
+      expect(r1.linhas.at(-1)).toMatch(
+        /^tarefa=fila-email situacao=ok duracao_ms=\d+ .*reagendados=5 retidos=0 esperando=5$/,
+      );
+
+      // Logo depois: a rodada não conversa e devolve zeros — mas diz por quê.
+      const r2 = await rodar();
+      expect(linhaDaRodada(r2.linhas)).toBe(
+        'fila-email: 0 enviado(s), 0 falha(s), 0 reagendado(s), 0 retida(s)',
+      );
+      expect(linhaDaEspera(r2.linhas)).toBe(linhaDaEspera(r1.linhas));
+      expect(r2.registro.contagens).toMatchObject({ enviados: 0, reagendados: 0, esperando: 5 });
+      expect(s.conexoes).toHaveLength(5);
+
+      // --simular: a consulta da situação conta as que esperam e dá a mesma hora.
+      const sim = await rodar(true);
+      expect(sim.registro.contagens).toEqual({ pendentes: 5, retidos: 0, esperando: 5 });
+      expect(linhaDaEspera(sim.linhas)).toBe(linhaDaEspera(r1.linhas));
+      expect(sim.linhas.at(-1)).toMatch(/ pendentes=5 retidos=0 esperando=5$/);
+
+      // Passada a espera: a 2ª tentativa; continuam esperando (a 3ª), com a hora nova.
+      await passarTempoNaFila(banco.db, ESPERA + 1);
+      const sim2 = await rodar(true);
+      expect(sim2.registro.contagens).toMatchObject({ pendentes: 5, esperando: 0 });
+      expect(linhaDaEspera(sim2.linhas)).toBeUndefined();
+      const r3 = await rodar();
+      expect(r3.registro.contagens).toEqual({
+        enviados: 0,
+        falhas: 0,
+        reagendados: 5,
+        retidos: 0,
+        esperando: 5,
+      });
+
+      // LGPD: nem a saída nem o registro levam endereço ou assunto.
+      const tudo = [r1, r2, sim, sim2, r3]
+        .flatMap((r) => [...r.linhas, JSON.stringify(r.registro)])
+        .join('\n');
+      expect(tudo).not.toMatch(/@example\.com|Assunto fictício/);
+    });
+  }, 60_000);
 });

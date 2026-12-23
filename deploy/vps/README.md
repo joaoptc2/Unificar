@@ -1533,6 +1533,31 @@ falhas" da etapa 3. Para um provedor com endereços que
 mudam, `TAREFAS_SMTP_REDE` no `unificar.env` fixa as redes dele;
 `qualquer` tira o filtro de endereço (último recurso; anote o motivo).
 
+**Mensagens esperando a próxima tentativa** (XN31; achado ver1-carga-02):
+numa queda do servidor de e-mail, as rodadas seguintes à falha devolvem
+`0 enviado(s), 0 falha(s), 0 reagendado(s)` — as mensagens não se perderam,
+esperam os 60 min. O journal de cada rodada diz quantas (`esperando=N` na
+linha `tarefa=fila-email ...`) e, com alguma, a linha `fila-email: N
+esperando a próxima tentativa (60 min entre as tentativas); a primeira volta
+à fila em DD/MM/AAAA HH:MM (horário do banco) e sai na rodada seguinte`. O
+`--simular` e a estatística da fila (a tela da etapa 3) dão os mesmos dois
+números. Sem o journal, a mesma conta direto no banco, só com contagem e hora
+(a regra de `condicaoEsperando` em `webapp/apps/api/src/nucleo/email/fila.ts`):
+
+```bash
+sudo mariadb <DB_NOME> -e "SET time_zone = '-03:00';
+  SELECT COUNT(*) AS esperando, MIN(reserved_at) + INTERVAL 60 MINUTE AS primeira_volta
+    FROM mail_queue
+   WHERE status = 'pending' AND attempts BETWEEN 1 AND 2
+     AND reserved_at >= NOW() - INTERVAL 60 MINUTE
+     AND (reserved_by IS NULL OR reserved_at < NOW() - INTERVAL 10 MINUTE)"
+```
+
+`primeira_volta` é quando a primeira volta ao lote; a tarefa a tenta na
+rodada seguinte (até 6 min depois). Quem precisa mandar antes usa o
+"Processar agora" da tela (etapa 3), se o dono decidir que ele ignora a
+espera (`webapp/docs/porte-nucleo.md` §21.5).
+
 **Parar no meio** (achado carga2-05): no fim do `TimeoutStartSec`, num
 `systemctl stop` ou no desligamento, o systemd manda SIGTERM; a tarefa
 termina a mensagem que está no meio da conversa com o servidor, não começa
@@ -1722,7 +1747,7 @@ versão publicada (e o Node e o Nginx os negam).
 | build falha no publicar | a saída do pnpm acima do erro; `--sem-webapp` publica só o PHP enquanto isso |
 | quem roda as rotinas? | `sudo unificar-executor` (executor, timers dos dois lados, PHP-FPM, usuário do PHP travado; sai com 1 se puderem rodar nos dois lados) |
 | `unificar-tarefa@<nome>` em `failed` | `journalctl -u unificar-tarefa@<nome> -n 50` (só ids e contagens); saída 3 na limpeza = sem o comprovante do backup do dia: `cat /var/lib/unificar/backup-comprovante/ultimo.json` e `journalctl -u unificar-backup` |
-| fila de e-mail parada com o executor `node` | "executor é o PHP" no journal: `cron.executor` não é `node`; `codigo=CONEXAO` ou `TEMPO_ESGOTADO`: o `IPAddressAllow` do `smtp.conf` × o servidor da tela (`sudo provisionar.sh --somente webapp`); `retidos` subindo (`codigo=AUTENTICACAO`, `SEM_SERVIDOR`…): a configuração do e-mail ou o `APP_KEY` diferente da `app.key` |
+| fila de e-mail parada com o executor `node` | "executor é o PHP" no journal: `cron.executor` não é `node`; `codigo=CONEXAO` ou `TEMPO_ESGOTADO`: o `IPAddressAllow` do `smtp.conf` × o servidor da tela (`sudo provisionar.sh --somente webapp`); `retidos` subindo (`codigo=AUTENTICACAO`, `SEM_SERVIDOR`…): a configuração do e-mail ou o `APP_KEY` diferente da `app.key`; zeros com `esperando=N`: as mensagens esperam a próxima tentativa (60 min, XN31), não estão perdidas — a consulta em "Mensagens esperando a próxima tentativa" acima |
 | tarefa diz "já há uma execução de <nome> em andamento" | outra rodada segura o `GET_LOCK`: espere; se persistir, `SELECT IS_USED_LOCK(CONCAT('unificar:tarefa:<nome>', ':', LEFT(MD5(DATABASE()), 7)))`, no banco da instalação, mostra a conexão |
 
 ### Ensaio local do app novo

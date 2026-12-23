@@ -5,6 +5,7 @@
  * nenhum destes valores é segredo.
  */
 import { z } from 'zod';
+import { DataHoraBanco } from './comum';
 
 /** Códigos de falha do Mailer (N/Mailer.php:30-45) e o da restauração (NC21). */
 export const CODIGOS_ERRO_EMAIL = [
@@ -150,12 +151,26 @@ export const FILA_EMAIL = {
     'A tarefa da fila parou no meio do envio desta mensagem três vezes (falta de memória, prazo ou parada); a mensagem não foi aceita pelo servidor.',
 } as const;
 
-/** MailQueue::stats(): contagem por status e as retidas (NC32, PDN4). */
+/** MailQueue::stats(): contagem por status e as retidas (NC32, PDN4); e a espera (XN31). */
 export const EstatisticaFila = z.object({
   pendentes: z.number().int().nonnegative(),
   enviados: z.number().int().nonnegative(),
   falhas: z.number().int().nonnegative(),
   retidos: z.number().int().nonnegative(),
+  /**
+   * novo (XN31; ver1-carga-02): das pendentes, as que a tarefa ainda não pega
+   * só por causa da espera entre as tentativas — as que o "Processar agora"
+   * com `ignorarEspera` pegaria e a tarefa não (a marca de uma falha, ou a
+   * reserva vencida de uma queda com tentativa gasta, há menos de
+   * esperaEntreTentativasMinutos). Com todas esperando, a rodada devolve zeros.
+   */
+  esperando: z.number().int().nonnegative(),
+  /**
+   * novo (XN31): quando a primeira das que esperam volta ao lote, no relógio
+   * do banco (fuso -03:00, como o `reserved_at`); a tarefa a tenta na primeira
+   * rodada depois disso (até 6 min). Nulo sem nenhuma esperando.
+   */
+  proximaTentativa: DataHoraBanco.nullable(),
 });
 export type EstatisticaFila = z.infer<typeof EstatisticaFila>;
 
