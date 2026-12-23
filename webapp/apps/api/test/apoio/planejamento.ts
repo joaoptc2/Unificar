@@ -17,12 +17,33 @@ export interface PhpDoTeste {
   bin: string;
 }
 
-/** Os PHP disponíveis: o 8.3 (PHP_BIN ou php) e o 8.4 (PHP84_BIN ou /opt/php84/bin/php). */
+/** A versão (maior.menor) de um binário do PHP, ou null quando ele não roda. */
+export function versaoDoPhp(bin: string): string | null {
+  try {
+    return execFileSync(bin, ['-r', 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;'], {
+      encoding: 'utf8',
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Os PHP disponíveis, cada um com o perfil da versão que ele É (fid2-04): o PHP_BIN (a
+ * convenção do projeto para "o PHP dos diferenciais", que pode ser o 8.4), o PHP84_BIN ou
+ * /opt/php84/bin/php e o php do PATH — sem repetir versão. Antes, o PHP_BIN levava o rótulo
+ * 8.3 sem conferir: com PHP_BIN=/opt/php84/bin/php, a saída do 8.4 era comparada ao perfil 8.3.
+ */
 export function phpsDoTeste(): PhpDoTeste[] {
-  const r: PhpDoTeste[] = [{ perfil: { versao: '8.3' }, bin: process.env.PHP_BIN ?? 'php' }];
   const p84 = process.env.PHP84_BIN ?? '/opt/php84/bin/php';
-  if (existsSync(p84)) r.push({ perfil: { versao: '8.4' }, bin: p84 });
-  return r;
+  const candidatos = [process.env.PHP_BIN ?? 'php', ...(existsSync(p84) ? [p84] : []), 'php'];
+  const r: PhpDoTeste[] = [];
+  for (const bin of candidatos) {
+    const v = versaoDoPhp(bin);
+    if ((v === '8.3' || v === '8.4') && !r.some((x) => x.perfil.versao === v))
+      r.push({ perfil: { versao: v }, bin });
+  }
+  return r.sort((a, b) => a.perfil.versao.localeCompare(b.perfil.versao));
 }
 
 export type CasoPhp = { tipo: string } & Record<string, unknown>;

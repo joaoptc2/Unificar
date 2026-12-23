@@ -198,9 +198,13 @@ describe('XPL31: vagas do trabalho pesado', () => {
     expect(r1.statusCode).toBe(429);
     expect(r1.headers['retry-after']).toBe('5');
     expect(r1.json<{ mensagem: string }>().mensagem).toBe(M.diagramaPesadoEmAndamento);
-    // o desenho pequeno não precisa de vaga
-    expect((await pedir('PUT', `${PL}/diagramas/${id}/desenho`, pequeno)).statusCode).toBe(200);
+    // carga2-03 (XPL36): todo salvar ocupa a vaga da pessoa — também o desenho pequeno
+    const r0 = await pedir('PUT', `${PL}/diagramas/${id}/desenho`, pequeno);
     if (typeof minha === 'function') minha();
+    expect(r0.statusCode).toBe(429);
+    // sem a vaga ocupada, o pequeno passa (e não ocupa vaga do processo)
+    expect((await pedir('PUT', `${PL}/diagramas/${id}/desenho`, pequeno)).statusCode).toBe(200);
+    expect(carga.ocupadas).toBe(0);
 
     const outras = [uid + 100_001, uid + 100_002].map((o) => carga.entrar(o, L.diagramaPesadoBytes + 1));
     expect(carga.ocupadas).toBe(L.diagramasPesadosPorProcesso);

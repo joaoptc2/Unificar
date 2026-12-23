@@ -17,6 +17,7 @@
  *    nas bordas (1,005; 2,675; meios exatos), nomes de arquivo (latinos,
  *    XPL14), modelos de plano/quadro/diagrama e etiquetas.
  */
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   ArrayPhp,
@@ -536,5 +537,28 @@ describe('perfis', () => {
       if (numeroSvg(a + b / 2, p83) !== numeroSvg(a + b / 2, p84)) diferentes++;
     }
     expect(diferentes).toBeGreaterThan(0);
+  });
+});
+
+describe('revisão, rodada 2', () => {
+  it('fid2-04: cada PHP do teste leva o perfil da versão que ele é (também com PHP_BIN=/opt/php84/bin/php)', async () => {
+    const { phpsDoTeste: lista, versaoDoPhp } = await import('../apoio/planejamento');
+    const phps = lista();
+    expect(phps.length).toBeGreaterThan(0);
+    for (const php of phps) expect(versaoDoPhp(php.bin)).toBe(php.perfil.versao);
+  });
+
+  it('fid2-02: o id do nó casa como o preg_match do PHP (o `$` sem D aceita um "\\n" final)', async () => {
+    const { phpsDoTeste: lista } = await import('../apoio/planejamento');
+    const { idDiagrama } = await import('@unificar/diagramas');
+    const ids = ['a\n', `${'x'.repeat(40)}\n`, 'a\n\n', 'a', 'x'.repeat(41), '\na', 'a b', 'a\r'];
+    const codigo =
+      "$r=[];foreach(json_decode(stream_get_contents(STDIN),true) as $s){$r[]=preg_match('/^[A-Za-z0-9_\\-]{1,40}$/',$s);}echo json_encode($r);";
+    for (const php of lista()) {
+      const saida = JSON.parse(
+        execFileSync(php.bin, ['-r', codigo], { input: JSON.stringify(ids), encoding: 'utf8' }),
+      ) as number[];
+      expect(saida, php.perfil.versao).toEqual(ids.map((s) => (idDiagrama(s) !== '' ? 1 : 0)));
+    }
   });
 });

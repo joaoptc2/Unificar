@@ -196,7 +196,15 @@ export function NovoDiagrama() {
                           onChange={() => escolher(t)}
                         />
                         <div className="pdg-thumb">
-                          <Miniatura svg={t.miniatura} />
+                          {/* carga2-01 (XPL35): sem miniatura (acima de 256 KB), o ícone do modelo */}
+                          {t.miniatura ? (
+                            <Miniatura svg={t.miniatura} />
+                          ) : (
+                            <i
+                              className={`bi ${t.icone || 'bi-diagram-3'} fs-1 text-muted`}
+                              aria-hidden="true"
+                            />
+                          )}
                         </div>
                         <div className="card-body p-2">
                           <div className="fw-semibold small">

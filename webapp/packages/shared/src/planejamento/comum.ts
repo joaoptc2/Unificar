@@ -208,6 +208,8 @@ export const LIMITES_PLANEJAMENTO = {
   nomeQuadro: 150,
   etiqueta: 40,
   etiquetas: 30,
+  // seg2-01 (XPL34): teto de entrada do texto das etiquetas (30 × 40 com ", " = 1 259)
+  etiquetasEntrada: 2000,
   membros: 200,
   sprintDiasMax: 365,
   pontosMax: 999,
@@ -234,6 +236,8 @@ export const LIMITES_PLANEJAMENTO = {
   diagramasPesadosPorProcesso: 2,
   orcamentoMiniaturasMs: 250,
   miniaturasLembradas: 10_000,
+  // carga2-01 (XPL35): miniaturas dos modelos de diagrama guardadas na memória (bytes somados)
+  miniaturasModelosBytes: 8_388_608,
   // Modelos (templates.php:25-28; lib.php:258-343)
   nomeModelo: 150,
   descricaoModelo: 500,

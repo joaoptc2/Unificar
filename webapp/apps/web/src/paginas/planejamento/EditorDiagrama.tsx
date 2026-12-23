@@ -432,11 +432,16 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
         return null;
       });
     };
+    // web2-02: se o navegador assume o gesto (rolar a gaveta "Formas" no celular), vem
+    // pointercancel: o arrasto acaba sem inserir nada (o PHP trata o cancel como o up que zera)
+    const cancelar = () => setPaleta(null);
     document.addEventListener('pointermove', mover);
     document.addEventListener('pointerup', soltar);
+    document.addEventListener('pointercancel', cancelar);
     return () => {
       document.removeEventListener('pointermove', mover);
       document.removeEventListener('pointerup', soltar);
+      document.removeEventListener('pointercancel', cancelar);
     };
     // O arrasto atual (tipo e início) basta; inserir lê o documento da hora.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1393,7 +1398,12 @@ function JanelaPropriedades({
     setErro(null);
     try {
       // Grava o desenho antes, se houver alterações (o PHP recarrega a página depois).
-      if (!(await antes())) return;
+      // web2-03: se o desenho não foi salvo (conflito de versão, falha), diz aqui por quê —
+      // a faixa com as saídas fica atrás da janela
+      if (!(await antes())) {
+        setErro(Planejamento.MENSAGENS_PLANEJAMENTO.propriedadesDesenhoNaoSalvo);
+        return;
+      }
       const r = await api.put(`/planejamento/diagramas/${d.id}/propriedades`, Planejamento.AvisoResposta, {
         titulo,
         tipo,

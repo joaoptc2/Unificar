@@ -23,7 +23,6 @@ import {
   normalizarModeloQuadro,
   paraArray,
   paraTexto,
-  svgDoDiagrama,
   trimPhp,
   validarDiagrama,
   validarModelo,
@@ -32,7 +31,9 @@ import {
 } from '@unificar/diagramas';
 import { ErroApi, ParamId, Planejamento as P } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
+import { cargaDeDiagramas, novoOrcamento, type CargaDiagramas, type Orcamento } from './cargaDiagramas';
 import { M, Recusa, ouNulo, pode, responderRecusa, usuarioId } from './comum';
+import { modeloPassaDoCusto } from './planos';
 
 const TIPOS: readonly string[] = ['plan', 'board', 'diagram'];
 const erros = { 403: ErroApi, 404: ErroApi, 409: ErroApi, 422: ErroApi } as const;
@@ -42,8 +43,19 @@ const INT_MAX = 2147483647;
 /** O que o PHP mostraria do valor (json_encode → o JSON da resposta). */
 const comoJs = (v: ValorPhp): unknown => JSON.parse(codificarValorPhp(v, true)) as unknown;
 
+/** O que o resumo de um modelo de diagrama precisa para desenhar a miniatura (carga2-01). */
+interface DesenhoDoResumo {
+  carga: CargaDiagramas;
+  orcamento: Orcamento;
+}
+
 /** plan_template_summary (templates.php:91-125), em dados para a tela. */
-function resumoDoModelo(id: number, tipo: P.TipoModelo, json: string): P.ResumoModelo {
+function resumoDoModelo(
+  id: number,
+  tipo: P.TipoModelo,
+  json: string,
+  desenho: DesenhoDoResumo,
+): P.ResumoModelo {
   const dados = decodificarJsonModelo(json);
   if (tipo === 'plan') {
     let n = 0;
@@ -84,11 +96,14 @@ function resumoDoModelo(id: number, tipo: P.TipoModelo, json: string): P.ResumoM
   const arestas = paraArray(dados.ler('edges')).tamanho;
   let miniatura: string | null = null;
   if (nos > 0 && nos <= 120) {
-    try {
-      miniatura = svgDoDiagrama(validarDiagrama(dados), { thumb: true, id: `tpl${id}` }) || null;
-    } catch {
-      miniatura = null;
-    }
+    // carga2-01 (XPL35): da memória por conteúdo, com o piso e o teto de 256 KB, no orçamento
+    miniatura = desenho.carga.miniaturaDeModelo(
+      `lista:${id}`,
+      json,
+      () => validarDiagrama(dados),
+      { thumb: true, id: `tpl${id}` },
+      desenho.orcamento,
+    );
   }
   return { tipo: 'diagram', miniatura, nos, arestas };
 }
@@ -108,6 +123,7 @@ function ordemDoFormulario(v: number | string | undefined): number {
 
 export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
+  const carga = cargaDeDiagramas(app.deps);
 
   // ---- lista (PL142, PL143)
   app.get(
@@ -153,11 +169,12 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
         board: criarQuadro,
         diagram: criarDiagrama,
       };
+      const desenho: DesenhoDoResumo = { carga, orcamento: novoOrcamento() };
       return {
         inativos,
         modelos: linhas.map(({ data, ...l }) => ({
           ...l,
-          resumo: resumoDoModelo(l.id, l.tipo, data),
+          resumo: resumoDoModelo(l.id, l.tipo, data, desenho),
           podeUsar: l.ativo && podeCriar[l.tipo],
         })),
         pode: { criar, editar, excluir },
@@ -226,6 +243,10 @@ export const rotasDosModelos: FastifyPluginAsyncZod = async (app) => {
     if (nome === '') throw new Recusa(422, 'validacao', M.informeNomeModelo);
     const r = validarModelo(tipo, corpo.conteudo);
     if ('erro' in r) throw new Recusa(422, 'validacao', r.erro);
+    // fid2-03 (XPL7): custo de item acima do DECIMAL(12,2) — o modelo seria aceito e o plano
+    // criado dele cairia no INSERT (500 no PHP e antes no app)
+    if (tipo === 'plan' && modeloPassaDoCusto(paraArray(decodificarJsonModelo(r.json).ler('items'))))
+      throw new Recusa(422, 'custo_grande', M.custoGrande);
     const ic = trimPhp(corpo.icone ?? '');
     const icone = P.ICONE_MODELO.test(ic) ? ic : null;
     const descricao = ouNulo(mbSubstr(trimPhp(corpo.descricao ?? ''), 500));

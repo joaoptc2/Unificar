@@ -73,9 +73,15 @@ export const TelaDiagrama = z.object({
 });
 export type TelaDiagrama = z.infer<typeof TelaDiagrama>;
 
+/**
+ * Id de nó ou aresta (plan_diagram_id): o `$` do PCRE sem o modificador D também casa antes
+ * de um "\n" final, que fica no id (fid2-02).
+ */
+export const IdElementoDiagrama = z.string().regex(/^[A-Za-z0-9_-]{1,40}\n?$/);
+
 /** Nó normalizado (lib/diagram.php:212-243), na ordem de chaves do texto canônico. */
 export const NoDiagrama = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+  id: IdElementoDiagrama,
   type: TipoNo,
   x: z.number().min(-100000).max(100000),
   y: z.number().min(-100000).max(100000),
@@ -97,7 +103,7 @@ export const PontoAresta = z.object({ x: z.number(), y: z.number() });
 
 /** Aresta normalizada (lib/diagram.php:267-306). */
 export const ArestaDiagrama = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+  id: IdElementoDiagrama,
   from: z.string(),
   to: z.string(),
   label: z.string().optional(),
@@ -168,7 +174,8 @@ export const ModeloDiagramaParaUso = z.object({
   nome: z.string(),
   descricao: z.string().nullable(),
   icone: z.string().nullable(),
-  miniatura: z.string(),
+  /** SVG da miniatura; null acima de 256 KB ou fora do orçamento do pedido (carga2-01, XPL35): a tela mostra o ícone. */
+  miniatura: z.string().nullable(),
   /** O tipo que o mapa de nomes do PHP sugere (diagrams.php:423; PDP6), ou null. */
   tipoSugerido: TipoDiagrama.nullable(),
 });

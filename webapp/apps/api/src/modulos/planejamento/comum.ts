@@ -13,6 +13,7 @@ import { users, type Db } from '@unificar/db';
 import {
   bytesUtf8,
   listaEtiquetas,
+  mbStrlen,
   mbSubstr,
   trimPhp,
   deJs,
@@ -80,6 +81,17 @@ export const corOuNulo = (v: unknown): string | null => corDoPhp(deJs(v ?? ''));
 /** plan_labels_list sobre o que veio do formulário (texto com vírgulas ou lista). */
 export const etiquetas = (v: unknown): string[] => listaEtiquetas(deJs(v ?? ''));
 
+/**
+ * seg2-01: as etiquetas como digitadas no formulário do quadro e do cartão, com teto próprio
+ * de entrada (XPL34). O que passa disso nunca caberia na coluna (30 etiquetas de 40 caracteres
+ * com vírgula e espaço somam 1 259) e só serviria para gastar o processo; 400 com mensagem própria.
+ */
+export function etiquetasDaEntrada(v: string | undefined): string[] {
+  if (v !== undefined && v.length > L.etiquetasEntrada)
+    throw new Recusa(400, 'etiquetas_entrada', M.etiquetasEntradaGrandes(L.etiquetasEntrada));
+  return etiquetas(v ?? '');
+}
+
 /** plan_id_list: inteiros positivos, sem repetir, até `max`. */
 export function listaIds(v: readonly number[] | undefined, max = 500): number[] {
   const out: number[] = [];
@@ -126,9 +138,13 @@ export function exigirCabeTexto(campo: string, valor: string | null): void {
     throw new Recusa(422, 'texto_grande', M.textoGrande(campo));
 }
 
-/** XPL7: etiquetas unidas acima da coluna (500 no quadro, 255 no cartão). */
+/**
+ * XPL7: etiquetas unidas acima da coluna (500 no quadro, 255 no cartão). fid2-01: a coluna
+ * (utf8mb4) conta caracteres — code points, como o mb_strlen —, não as unidades UTF-16 do
+ * `.length`: emoji contava 2 e recusava etiquetas que cabem (e que o PHP grava).
+ */
 export function exigirCabemEtiquetas(unidas: string | null, max: number): void {
-  if (unidas !== null && unidas.length > max) {
+  if (unidas !== null && mbStrlen(unidas) > max) {
     throw new Recusa(422, 'etiquetas_grandes', M.etiquetasGrandes(max));
   }
 }

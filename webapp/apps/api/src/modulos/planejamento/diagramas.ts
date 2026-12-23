@@ -27,6 +27,7 @@ import {
   MODELO_MAX_ARESTAS,
   MODELO_MAX_BYTES,
   MODELO_MAX_NOS,
+  MAX_NOS,
   PROFUNDIDADE_DIAGRAMA,
   bytesUtf8,
   codificarDiagrama,
@@ -49,7 +50,7 @@ import {
 import { ErroApi, ParamId, Planejamento as P } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { traduzirEnderecoAntigo } from '../../nucleo/tradutor';
-import { cargaDeDiagramas, type VagaPesada } from './cargaDiagramas';
+import { cargaDeDiagramas, novoOrcamento, type VagaPesada } from './cargaDiagramas';
 import {
   agora,
   col,
@@ -211,10 +212,14 @@ export function linksDosNos(
       mapa[link] = null;
       continue;
     }
-    mapa[link] =
-      alvo.pathname.toLowerCase() === '/index.php'
-        ? traduzir(alvo.search.replace(/^\?/, ''))
-        : `${alvo.pathname}${alvo.search}${alvo.hash}`;
+    if (alvo.pathname.toLowerCase() === '/index.php') {
+      mapa[link] = traduzir(alvo.search.replace(/^\?/, ''));
+      continue;
+    }
+    // seg2-03: um caminho normalizado que começa com // (`.//host/x`, `./\\host/x`,
+    // `index.php/..//host/x`) viraria um endereço de protocolo relativo — o navegador sairia do
+    // portal, contornando o filtro do linkDiagrama. Fica sem tela equivalente (vai ao Início).
+    mapa[link] = alvo.pathname.startsWith('//') ? null : `${alvo.pathname}${alvo.search}${alvo.hash}`;
   }
   return mapa;
 }
@@ -318,6 +323,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
     },
     async () => {
       const t = planTemplates;
+      const orcamento = novoOrcamento();
       const modelos = await db
         .select({ id: t.id, nome: t.name, descricao: t.description, icone: t.icon, data: t.data })
         .from(t)
@@ -335,11 +341,14 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
           nome: m.nome,
           descricao: m.descricao,
           icone: m.icone,
-          miniatura: svgDoDiagrama(decodificarDiagrama(m.data), {
-            thumb: true,
-            links: false,
-            id: `tpl${m.id}`,
-          }),
+          // carga2-01 (XPL35): da memória, com o piso e o teto de 256 KB, dentro do orçamento
+          miniatura: carga.miniaturaDeModelo(
+            `novo:${m.id}`,
+            m.data,
+            () => decodificarDiagrama(m.data),
+            { thumb: true, links: false, id: `tpl${m.id}` },
+            orcamento,
+          ),
           tipoSugerido: TIPO_POR_NOME[m.nome] ?? null,
         })),
         planos,
@@ -482,13 +491,14 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
   // ---- salvar o desenho (PL125; XPL4, XPL5): corpo cru, teto próprio
   await app.register(async (pai) => {
     const escopo = pai.withTypeProvider<ZodTypeProvider>();
-    escopo.addContentTypeParser(
-      'application/json',
-      { parseAs: 'buffer', bodyLimit: DIAGRAMA_MAX_BYTES },
-      (_req, corpo, feito) => {
-        feito(null, { bruto: corpo as Buffer } satisfies CorpoCru);
-      },
-    );
+    // seg2-04: o PHP lê o php://input sem olhar o tipo — o corpo cru vale para qualquer
+    // Content-Type (antes, text/plain caía no leitor de texto do Fastify e dava 500).
+    const lerCru = (_req: unknown, corpo: string | Buffer, feito: (e: Error | null, b?: unknown) => void) => {
+      feito(null, { bruto: Buffer.isBuffer(corpo) ? corpo : Buffer.from(corpo) } satisfies CorpoCru);
+    };
+    for (const tipo of ['application/json', 'text/plain', '*']) {
+      escopo.addContentTypeParser(tipo, { parseAs: 'buffer', bodyLimit: DIAGRAMA_MAX_BYTES }, lerCru);
+    }
     escopo.put(
       '/diagramas/:id/desenho',
       {
@@ -506,9 +516,11 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
       },
       async (req, reply) => {
         const uid = usuarioId(req);
-        const corpo = req.body as CorpoCru | undefined;
-        // XPL31: o desenho grande (acima de 256 KB) ocupa uma vaga da pessoa e do processo
-        const vaga = carga.entrar(uid, corpo?.bruto.length ?? 0);
+        const lido = req.body as Partial<CorpoCru> | undefined;
+        const corpo = lido && Buffer.isBuffer(lido.bruto) ? (lido as CorpoCru) : undefined;
+        // XPL31: o desenho grande (acima de 256 KB) ocupa uma vaga do processo; carga2-03: todo
+        // salvar ocupa a vaga da pessoa (um de cada vez)
+        const vaga = carga.entrar(uid, corpo?.bruto.length ?? 0, true);
         const recusa = semVaga(vaga);
         if (recusa) return responderRecusa(reply, recusa);
         try {
@@ -879,6 +891,13 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
     '/diagramas/:id/modelo',
     {
       config: { perm: 'planejamento:templates.create', permPagina: 'planejamento:diagrams.view' },
+      // carga2-03: o modelo grava no máximo 512 KB — o corpo (o desenho mais o nome e a
+      // descrição) não passa disso com folga; acima, 413 com a mensagem do tamanho do modelo
+      bodyLimit: MODELO_MAX_BYTES + 16_384,
+      errorHandler: (erro: FastifyError, _req, reply) => {
+        if (erro.code !== 'FST_ERR_CTP_BODY_TOO_LARGE') throw erro;
+        void reply.code(413).send({ erro: 'grande', mensagem: M.modeloGrande });
+      },
       schema: {
         params: ParamId,
         body: P.SalvarModeloDiagramaEntrada,
@@ -886,80 +905,107 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req, reply) => {
+      const uid = usuarioId(req);
+      // carga2-03: a mesma vaga do salvar (a pessoa, um de cada vez; o processo, acima de 256 KB)
+      const vaga = carga.entrar(uid, Number(req.headers['content-length'] ?? 0), true);
+      const recusa = semVaga(vaga);
+      if (recusa) return responderRecusa(reply, recusa);
       try {
-        const uid = usuarioId(req);
-        const d = await diagramaVisivel(req, db, req.params.id);
-        const b = req.body;
-        let nome = linhaDiagrama(b.nome ?? '', L.nomeModelo);
-        let descricao = linhaDiagrama(b.descricao ?? '', L.descricaoModelo);
-        const idModelo = idOuNulo(b.modeloId);
-        if (nome === '') nome = mbSubstr(d.title, L.nomeModelo);
-        // o JSON do editor (até 2 MB e 31 níveis, como o json_decode do PHP) ou o gravado.
-        // seg1-03: a profundidade é conferida antes de serializar (sem recursão): mais
-        // fundo que o json_decode aceita cai no diagrama gravado, como no PHP — o
-        // JSON.stringify de 20 000 níveis estourava a pilha (500).
-        const bruto =
-          b.dados === undefined ||
-          b.dados === null ||
-          profundidadeMaiorQue(b.dados, PROFUNDIDADE_DIAGRAMA + 1)
-            ? ''
-            : JSON.stringify(b.dados);
-        const dv =
-          bruto !== '' && Buffer.byteLength(bruto) <= DIAGRAMA_MAX_BYTES
-            ? decodificarJson(bruto, PROFUNDIDADE_DIAGRAMA)
-            : undefined;
-        const dados = dv !== undefined && ehArray(dv) ? validarDiagrama(dv) : decodificarDiagrama(d.data);
-        const json = codificarDiagrama(dados);
-        // XPL10: os limites do formulário de modelos
-        if (dados.nodes.length > MODELO_MAX_NOS)
-          throw new Recusa(422, 'validacao', M.modeloDiagramaNosDemais(dados.nodes.length));
-        if (dados.edges.length > MODELO_MAX_ARESTAS)
-          throw new Recusa(422, 'validacao', M.modeloDiagramaArestasDemais);
-        if (bytesUtf8(json) > MODELO_MAX_BYTES) throw new Recusa(422, 'validacao', M.modeloGrande);
-        const icone = P.ICONES_MODELO_POR_TIPO[d.kind] ?? P.ICONE_MODELO_PADRAO;
-        const t = planTemplates;
-        if (idModelo) {
-          if (!(await pode(req, 'templates.edit'))) throw new Recusa(403, 'permissao', M.semPermissaoApi);
-          const [tpl] = await db
-            .select({ id: t.id, description: t.description })
-            .from(t)
-            .where(and(eq(t.id, idModelo), eq(t.kind, 'diagram')))
-            .limit(1);
-          if (!tpl) throw new Recusa(404, 'nao_encontrado', M.modeloNaoEncontrado);
-          if (descricao === '') descricao = tpl.description ?? '';
-          await db
-            .update(t)
-            .set({ name: nome, description: descricao !== '' ? descricao : null, data: json })
-            .where(eq(t.id, tpl.id));
-          await autenticado(req).auditar('planejamento.template_update', 'plan_templates', tpl.id, {
-            name: nome,
-            from_diagram: d.id,
-          });
-          return { id: tpl.id, tipo: 'sucesso' as const, mensagem: M.modeloAtualizadoDoDiagrama(nome) };
-        }
-        const [ordem] = await db
-          .select({ o: sql<number>`COALESCE(${max(t.sortOrder)}, 0) + 1`.mapWith(Number) })
-          .from(t)
-          .where(eq(t.kind, 'diagram'));
-        const [r] = await db.insert(t).values({
-          kind: 'diagram',
-          name: nome,
-          description: descricao !== '' ? descricao : null,
-          icon: icone,
-          data: json,
-          isBuiltin: false,
-          active: true,
-          sortOrder: ordem?.o ?? 1,
-          createdBy: uid || null,
-        });
-        await autenticado(req).auditar('planejamento.template_create', 'plan_templates', r.insertId, {
-          name: nome,
-          from_diagram: d.id,
-        });
-        return { id: r.insertId, tipo: 'sucesso' as const, mensagem: M.modeloCriadoDoDiagrama(nome) };
-      } catch (e) {
-        return responderRecusa(reply, e);
+        return await salvarComoModelo(req, reply, uid);
+      } finally {
+        if (typeof vaga === 'function') vaga();
       }
     },
   );
+
+  async function salvarComoModelo(
+    req: Parameters<typeof autenticado>[0] & {
+      params: { id: number };
+      body: P.SalvarModeloDiagramaEntrada;
+    },
+    reply: Parameters<typeof responderRecusa>[0],
+    uid: number,
+  ) {
+    try {
+      const d = await diagramaVisivel(req, db, req.params.id);
+      const b = req.body;
+      let nome = linhaDiagrama(b.nome ?? '', L.nomeModelo);
+      let descricao = linhaDiagrama(b.descricao ?? '', L.descricaoModelo);
+      const idModelo = idOuNulo(b.modeloId);
+      if (nome === '') nome = mbSubstr(d.title, L.nomeModelo);
+      // carga2-03: os nós que a validação mantém (os objetos, até 2 000) contados antes do
+      // trabalho de decodificar, validar e codificar — a mesma recusa de XPL10, mais cedo
+      const nosCrus = (b.dados as { nodes?: unknown } | null | undefined)?.nodes;
+      const listaCrua = Array.isArray(nosCrus)
+        ? nosCrus
+        : nosCrus && typeof nosCrus === 'object'
+          ? Object.values(nosCrus)
+          : [];
+      const objetos = Math.min(listaCrua.filter((n) => n !== null && typeof n === 'object').length, MAX_NOS);
+      if (objetos > MODELO_MAX_NOS) throw new Recusa(422, 'validacao', M.modeloDiagramaNosDemais(objetos));
+      // o JSON do editor (até 2 MB e 31 níveis, como o json_decode do PHP) ou o gravado.
+      // seg1-03: a profundidade é conferida antes de serializar (sem recursão): mais
+      // fundo que o json_decode aceita cai no diagrama gravado, como no PHP — o
+      // JSON.stringify de 20 000 níveis estourava a pilha (500).
+      const bruto =
+        b.dados === undefined || b.dados === null || profundidadeMaiorQue(b.dados, PROFUNDIDADE_DIAGRAMA + 1)
+          ? ''
+          : JSON.stringify(b.dados);
+      const dv =
+        bruto !== '' && Buffer.byteLength(bruto) <= DIAGRAMA_MAX_BYTES
+          ? decodificarJson(bruto, PROFUNDIDADE_DIAGRAMA)
+          : undefined;
+      const dados = dv !== undefined && ehArray(dv) ? validarDiagrama(dv) : decodificarDiagrama(d.data);
+      const json = codificarDiagrama(dados);
+      // XPL10: os limites do formulário de modelos
+      if (dados.nodes.length > MODELO_MAX_NOS)
+        throw new Recusa(422, 'validacao', M.modeloDiagramaNosDemais(dados.nodes.length));
+      if (dados.edges.length > MODELO_MAX_ARESTAS)
+        throw new Recusa(422, 'validacao', M.modeloDiagramaArestasDemais);
+      if (bytesUtf8(json) > MODELO_MAX_BYTES) throw new Recusa(422, 'validacao', M.modeloGrande);
+      const icone = P.ICONES_MODELO_POR_TIPO[d.kind] ?? P.ICONE_MODELO_PADRAO;
+      const t = planTemplates;
+      if (idModelo) {
+        if (!(await pode(req, 'templates.edit'))) throw new Recusa(403, 'permissao', M.semPermissaoApi);
+        const [tpl] = await db
+          .select({ id: t.id, description: t.description })
+          .from(t)
+          .where(and(eq(t.id, idModelo), eq(t.kind, 'diagram')))
+          .limit(1);
+        if (!tpl) throw new Recusa(404, 'nao_encontrado', M.modeloNaoEncontrado);
+        if (descricao === '') descricao = tpl.description ?? '';
+        await db
+          .update(t)
+          .set({ name: nome, description: descricao !== '' ? descricao : null, data: json })
+          .where(eq(t.id, tpl.id));
+        await autenticado(req).auditar('planejamento.template_update', 'plan_templates', tpl.id, {
+          name: nome,
+          from_diagram: d.id,
+        });
+        return { id: tpl.id, tipo: 'sucesso' as const, mensagem: M.modeloAtualizadoDoDiagrama(nome) };
+      }
+      const [ordem] = await db
+        .select({ o: sql<number>`COALESCE(${max(t.sortOrder)}, 0) + 1`.mapWith(Number) })
+        .from(t)
+        .where(eq(t.kind, 'diagram'));
+      const [r] = await db.insert(t).values({
+        kind: 'diagram',
+        name: nome,
+        description: descricao !== '' ? descricao : null,
+        icon: icone,
+        data: json,
+        isBuiltin: false,
+        active: true,
+        sortOrder: ordem?.o ?? 1,
+        createdBy: uid || null,
+      });
+      await autenticado(req).auditar('planejamento.template_create', 'plan_templates', r.insertId, {
+        name: nome,
+        from_diagram: d.id,
+      });
+      return { id: r.insertId, tipo: 'sucesso' as const, mensagem: M.modeloCriadoDoDiagrama(nome) };
+    } catch (e) {
+      return responderRecusa(reply, e);
+    }
+  }
 };

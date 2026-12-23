@@ -77,6 +77,35 @@ function ordenar(cartoes: Cartao[], colunaId: number): Cartao[] {
   return cartoes.filter((c) => c.colunaId === colunaId).sort((a, b) => a.ordem - b.ordem || a.id - b.id);
 }
 
+/**
+ * web2-04: a ordem completa da coluna com `id` posto antes (ou depois) de `vizinho` — o vizinho
+ * VISÍVEL, como o soltarEm do arrasto faz com o marcador. Os cartões que o filtro esconde ficam
+ * onde estão; o servidor recebe a ordem inteira.
+ */
+function porJuntoDe(ordem: number[], id: number, vizinho: number | null, depois: boolean): number[] {
+  const sem = ordem.filter((x) => x !== id);
+  if (vizinho === null) return [...sem, id];
+  const i = sem.indexOf(vizinho);
+  sem.splice(depois ? i + 1 : i, 0, id);
+  return sem;
+}
+
+/**
+ * web2-05: o nome acessível do cartão com o que ele mostra — prioridade, atraso, etiquetas e
+ * checklist; o role=button esconde os filhos do leitor de tela.
+ */
+function rotuloDoCartao(c: Cartao): string {
+  const partes = [c.titulo];
+  if (c.prioridade === 'urgent') partes.push('prioridade urgente');
+  else if (c.prioridade === 'high') partes.push('prioridade alta');
+  if (c.prazo) partes.push(`prazo ${dataBr(c.prazo)}${c.atrasado ? ', atrasado' : ''}`);
+  if (c.responsavelNome) partes.push(c.responsavelNome);
+  if (c.etiquetas.length > 0) partes.push(`etiquetas: ${c.etiquetas.join(', ')}`);
+  if (c.checklist.length > 0)
+    partes.push(`checklist ${c.checklist.filter((k) => k.feito).length} de ${c.checklist.length}`);
+  return partes.join(', ');
+}
+
 function Quadro({ d }: { d: Detalhe }) {
   const q = d.quadro;
   const [params, setParams] = useSearchParams();
@@ -242,33 +271,37 @@ function Quadro({ d }: { d: Detalhe }) {
     if (!podeCartoes || !e.key.startsWith('Arrow')) return;
     e.preventDefault();
     const ci = colunas.findIndex((x) => x.id === c.colunaId);
-    const daColuna = ordenar(cartoes, c.colunaId);
+    // web2-04: vizinho e posição contados nos cartões que a coluna MOSTRA (o filtro esconde os
+    // outros); antes, a seta trocava com um cartão escondido e nada mudava na tela
+    const visiveis = (colunaId: number) =>
+      ordenar(cartoes, colunaId).filter((x) => x.id === c.id || visivel(x, filtro, d.usuarioId));
+    const daColuna = visiveis(c.colunaId);
     const pos = daColuna.findIndex((x) => x.id === c.id);
     let alvo = c.colunaId;
     let ids: number[];
+    let posicao: number;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const nova = colunas[ci + (e.key === 'ArrowLeft' ? -1 : 1)];
       if (!nova) return;
       alvo = nova.id;
-      const destino = ordenar(cartoes, nova.id).map((x) => x.id);
+      const destino = visiveis(nova.id);
       const i = Math.min(pos, destino.length);
-      destino.splice(i, 0, c.id);
-      ids = destino;
+      const todos = ordenar(cartoes, nova.id).map((x) => x.id);
+      ids =
+        i < destino.length
+          ? porJuntoDe(todos, c.id, destino[i]!.id, false)
+          : porJuntoDe(todos, c.id, destino.at(-1)?.id ?? null, true);
+      posicao = i + 1;
     } else {
       const j = pos + (e.key === 'ArrowUp' ? -1 : 1);
       if (j < 0 || j >= daColuna.length) return;
-      ids = daColuna.map((x) => x.id);
-      ids[pos] = ids[j]!;
-      ids[j] = c.id;
+      const todos = ordenar(cartoes, c.colunaId).map((x) => x.id);
+      ids = porJuntoDe(todos, c.id, daColuna[j]!.id, e.key === 'ArrowDown');
+      posicao = j + 1;
     }
     const col = colunas.find((x) => x.id === alvo)!;
     focoDepois.current = c.id;
-    void mover(
-      c.id,
-      alvo,
-      ids,
-      `Cartão "${c.titulo}" na coluna ${col.nome}, posição ${ids.indexOf(c.id) + 1}.`,
-    );
+    void mover(c.id, alvo, ids, `Cartão "${c.titulo}" na coluna ${col.nome}, posição ${posicao}.`);
   }
 
   function arquivar() {
@@ -608,7 +641,7 @@ function Quadro({ d }: { d: Detalhe }) {
                           tabIndex={escondido ? -1 : 0}
                           role="button"
                           aria-describedby="ajudaDoCartao"
-                          aria-label={`${c.titulo}${c.prazo ? `, prazo ${dataBr(c.prazo)}` : ''}${c.responsavelNome ? `, ${c.responsavelNome}` : ''}`}
+                          aria-label={rotuloDoCartao(c)}
                           style={{ borderLeftColor: c.cor || 'transparent' }}
                           onClick={() => setJanelaCartao({ cartao: c, coluna: null })}
                           onKeyDown={(e) => teclaNoCartao(e, c)}
@@ -645,6 +678,8 @@ function Quadro({ d }: { d: Detalhe }) {
                             {c.prazo && (
                               <span className={c.atrasado ? 'text-danger' : ''} title="Prazo">
                                 <i className="bi bi-calendar-event" aria-hidden="true" /> {dataBr(c.prazo)}
+                                {/* web2-05: o atraso também em texto, não só na cor (boards.js:133 usa só a cor) */}
+                                {c.atrasado && <span className="plan-card-atrasado"> · atrasado</span>}
                               </span>
                             )}
                             {q.usaPontos && c.pontos !== null && (

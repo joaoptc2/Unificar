@@ -55,6 +55,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 15. [Estado na web (etapa Web)](#15-estado-na-web-etapa-web)
 16. [Integração (etapa Integrar)](#16-integração-etapa-integrar)
 17. [Revisão, rodada 1](#17-revisão-rodada-1)
+18. [Revisão, rodada 2](#18-revisão-rodada-2)
 
 ---
 
@@ -1263,6 +1264,10 @@ renormalizava), então o JSON gravado é o mesmo.
 | XPL31 | Tetos dos diagramas grandes (o PHP derruba só o pedido; no Node um laço trava todo mundo): desenho acima de 256 KB ocupa uma vaga da pessoa (1) e do processo (2) → 429 "Outro diagrama grande seu ainda está sendo processado…" / 503 "O servidor está processando outros diagramas grandes agora…" (novos), com `Retry-After: 5`; a lista gera miniaturas faltantes só dentro de 250 ms por pedido e guarda na memória as que passariam do teto; miniatura cujo piso já passa do teto não é desenhada (fica nula, como o PHP quando passa do teto)                                                                                                             | carga (seg1-02, carga1-01, carga1-02)                                                   | integração `planejamento-carga.test.ts`                                                                                  |
 | XPL32 | Editor no celular (< 576 px): paleta e propriedades em gaveta aberta pelos botões "Formas" e "Propriedades" da barra (o PHP mantém as duas colunas e deixa 74 px de desenho a 390 px)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | acessibilidade/uso no celular (web1-02)                                                 | e2e web1-02: inserir forma e mudar a cor a 390 px                                                                        |
 | XPL33 | Foco pelo teclado preservado: na árvore do plano, Cancelar/Salvar devolvem o foco ao "Editar" (ou "Adicionar") do item e mover/concluir ao mesmo controle, com `aria-disabled` durante a escrita; no quadro, setas seguidas mantêm o foco no cartão (respostas fora de ordem são ignoradas, os movimentos vão um de cada vez e, com um movimento a caminho, uma releitura velha do quadro não traz o cartão de volta). No PHP o foco vai para o `body` (PDP21)                                                                                                                                                                                                   | acessibilidade (web1-03, web1-04)                                                       | e2e web1-03 e web1-04                                                                                                    |
+| XPL34 | Etiquetas digitadas no quadro ou no cartão acima de 2 000 caracteres → 400 "As etiquetas digitadas passam de 2.000 caracteres…" (novo); abaixo disso, a lista é a do PHP (as 30 primeiras distintas de até 40 caracteres), conferida em tempo linear (seg2-01; o PHP aceita qualquer tamanho e gasta tempo quadrático, PDP24)                                                                                                                                                                                                                                                                                                                                    | carga (processo único)                                                                  |
+| XPL35 | Miniaturas dos modelos de diagrama ("Novo diagrama" e lista de modelos) guardadas na memória por conteúdo, com o piso e o teto de 256 KB das miniaturas dos diagramas (acima: o ícone no "Novo diagrama" e a contagem na lista) e só dentro de 250 ms por pedido (carga2-01; o PHP desenha todas, de qualquer tamanho, a cada abertura)                                                                                                                                                                                                                                                                                                                          | carga (processo único)                                                                  |
+| XPL36 | Todo salvar do desenho e todo "Salvar como modelo" ocupam a vaga da pessoa (o segundo simultâneo da mesma pessoa → 429 com `Retry-After`); "Salvar como modelo" com corpo acima de 528 KB → 413 "O conteúdo do modelo é grande demais (máximo de 512 KB)."; o piso da miniatura conta também as linhas do texto (carga2-03)                                                                                                                                                                                                                                                                                                                                      | carga (processo único)                                                                  |
+| XPL37 | Defeitos do PHP corrigidos sem mudar regra: criar quadros ao mesmo tempo sem impasse (PDP23); criar cartão ou coluna sob a trava do quadro (sem impasse com mover/reordenar); o recálculo em lote trava as linhas dos planos (PDP26); a linha "Hoje" do Gantt desenhada dentro da trilha (PDP25); o atraso do cartão também em texto e o nome acessível com prioridade, atraso, etiquetas e checklist (PDP27); link de nó que vira `//host` vai ao Início; as setas, com filtro, contam só os cartões visíveis                                                                                                                                                   | defeito do PHP corrigido / acessibilidade                                               |
 
 Texto com UTF-8 inválido dentro de um corpo JSON comum (itens, cartões,
 formulários) chega ao módulo com o caractere trocado por U+FFFD (é o leitor
@@ -1410,6 +1415,46 @@ id = <id do pai>` (só por edição direta no banco ou importação) e editar
   aceita esse desenho. No app a quebra é linear, com as mesmas somas de
   ponto flutuante do PHP (o SVG continua byte a byte igual), mais os tetos
   da XPL31.
+
+- **PDP23 — Impasse ao criar quadros ao mesmo tempo (revisão, rodada 2).**
+  `M/pages/boards.php:79-109`: dentro da transação da criação, `$saveMembers`
+  faz `DELETE FROM plan_board_members WHERE board_id = ?` com o id novo (sem
+  linhas) e depois um `INSERT IGNORE` por membro. Em REPEATABLE READ, o DELETE
+  vazio trava o intervalo do fim do índice, e duas criações ao mesmo tempo se
+  bloqueiam nos INSERTs. Reprodução (seguranca): a mesma sequência de SQL em
+  12 clientes `mysql` paralelos no MariaDB 10.11 → 3 sem erro e 9 × "ERROR
+  1213 (40001) Deadlock found when trying to get lock" (no PHP, 500). Não há
+  perda de dado (a transação é desfeita); repetir resolve. Corrigido no app
+  (XPL37).
+- **PDP24 — Etiquetas em tempo quadrático (revisão, rodada 2).**
+  `plan_labels_list` (`M/lib.php:156-167`) confere a repetição com
+  `in_array` a cada parte e só corta em 30 no fim. Reprodução (seguranca): a
+  função extraída do próprio `lib.php`, no PHP 8.4, sobre 198 996 caracteres
+  com 49 397 partes distintas → `partes=49397 saida=30 ms=5855`, num único
+  processo (no FPM, prende um worker; `max_execution_time` 120). No app, a
+  conta é linear e há teto de entrada (XPL34).
+- **PDP25 — Linha "Hoje" do Gantt fora do lugar com rolagem (revisão,
+  rodada 2).** `M/pages/plans.php:598` posiciona a linha no contêiner que rola
+  com `calc(label + (100% − label) × hoje)`; o 100% é a largura visível, não a
+  da trilha. Reprodução (web): plano de 01/01/2025 a 31/12/2027, hoje
+  23/12/2026, 1 280 px → a linha em x=756 sob "jan/26" (dez/26 em 1181–1221);
+  no celular, em qualquer plano que role. Corrigido no app (XPL37).
+- **PDP26 — Recálculo em lote sem trava (revisão, rodada 2).**
+  `scripts/planejamento-recalcular.php:47-74` lê os planos e os itens sem
+  trava; duas execuções com `--aplicar` ao mesmo tempo gravam a mesma mudança
+  e auditam duas vezes. Reprodução (carga_deploy, no script do app, que
+  copiava o PHP): 400 planos → 800 linhas de `plan_progress_recalculated`. O
+  progresso final fica certo. Corrigido no app (XPL37).
+- **PDP27 — Atraso do cartão só pela cor (revisão, rodada 2).**
+  `assets/planejamento/boards.js:133` marca o prazo vencido só com
+  `text-danger` (WCAG 1.4.1). Corrigido no app (XPL37).
+- **PDP28 — Modelo de plano com custo acima do DECIMAL(12,2) (revisão,
+  rodada 2).** `M/pages/templates.php` aceita e grava um item com
+  `"cost": 99999999999`; criar um plano desse modelo (`M/pages/plans.php:70-96`
+  com `plan_instantiate_items`, `M/lib.php:605-642`) falha no INSERT em modo
+  estrito → 500, nada gravado. Reprodução (fidelidade): `templates save` 302
+  "Modelo criado."; `plans save` com o `template_id` → 500, 0 planos. No app,
+  422 nas duas pontas (XPL7).
 
 ---
 
@@ -1805,6 +1850,14 @@ Telas e Editor. Testes (em `apps/api/test/`): **R** =
 
 Os diferenciais rodam com o PHP local (8.3) e com o da produção (8.4) onde
 o resultado depende da versão (progresso, números do SVG).
+
+> **Revisão, rodada 2 (fid2-04).** `phpsDoTeste()` (`test/apoio/planejamento.ts`)
+> descobre a versão de cada binário (o `PHP_BIN`, o `PHP84_BIN` ou
+> `/opt/php84/bin/php` e o `php` do PATH) e monta o perfil por ela, sem repetir
+> versão: com a convenção do projeto `PHP_BIN=/opt/php84/bin/php`, o 8.4 não é
+> mais comparado ao perfil 8.3. Os diferenciais vivos (`ServidorPhp` e os
+> scripts) usam o `PHP_BIN`; a rodada final passa os diferenciais do
+> Planejamento uma segunda vez com `PHP_BIN=/opt/php84/bin/php` (§18.4).
 
 ### 14.4 O que fica para as próximas etapas
 
@@ -2299,3 +2352,104 @@ ainda tinha (ver a linha do web1-03).
 XPL30 (impressão numa folha), XPL31 (tetos dos diagramas grandes), XPL32
 (editor no celular) e XPL33 (foco preservado), em §6; a XPL5 ganhou a faixa
 do conflito na tela.
+
+---
+
+## 18. Revisão, rodada 2
+
+Os 18 achados confirmados da 2ª rodada de revisão (segurança, fidelidade,
+web e carga/implantação) foram corrigidos, cada um com um teste que falhou no
+código de antes e passa no de agora. A prova foi feita de uma vez por
+camada: os testes novos rodaram contra os fontes da HEAD anterior
+(`git stash` dos fontes, testes mantidos) e falharam — 3 de 5 no pacote de
+diagramas (os 2 que passaram conferem que nada mudou), 13 de 13 na
+integração (`planejamento-revisao2.test.ts`), os 5 do e2e
+`planejamento-revisao2.spec.ts` contra um build com as telas de antes e o
+fid2-04 com `PHP_BIN=/opt/php84/bin/php` — e passam com as correções. Nenhum
+achado mexeu em `deploy/vps/`. Nenhum defeito do PHP achado nesta rodada é
+urgente de segurança, LGPD ou perda de dado na produção (PDP23 a PDP28, §7).
+
+### 18.1 O que mudou, por achado
+
+| Id        | O que mudou                                                                                                                                                                                                                                                                           | Teste (falhou antes → passa)                                                                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| seg2-01   | `listaEtiquetas` confere a repetição num `Set` e para na 30ª etiqueta (o resultado é o do `array_slice` do PHP, em tempo linear); etiquetas digitadas acima de 2 000 caracteres → 400 com mensagem própria (XPL34)                                                                    | pacote `revisao2.test.ts` (199 mil caracteres: antes 6,4 s, agora < 150 ms, igual ao PHP); integração: o cartão com 199 mil caracteres → 400 na hora e o painel do vizinho não espera                  |
+| seg2-02   | A criação do quadro grava os membros num só `INSERT IGNORE`, sem o `DELETE` vazio que travava o fim do índice; os ativos lidos numa consulta (PDP23, XPL37)                                                                                                                           | integração: 12 criações simultâneas com membros, todas 200 e com os 3 membros (antes, 500 por impasse)                                                                                                 |
+| seg2-03   | `linksDosNos` devolve null (vai ao Início) quando o caminho resolvido começa com `//`                                                                                                                                                                                                 | integração: `.//evil.example/phish`, `./\evil.example/phish`, `index.php/..//evil.example/x` → null; `./pagina?x=1` continua `/pagina?x=1`                                                             |
+| seg2-04   | O salvar do desenho lê o corpo cru com qualquer `Content-Type` (`text/plain` e `*`, como o `php://input`) e confere que é o Buffer antes de ler                                                                                                                                       | integração: `text/plain` com JSON → 200 (versão 2); vazio → 400 "JSON inválido." (antes, 500 com stack no log)                                                                                         |
+| fid2-01   | `exigirCabemEtiquetas` conta code points (`mbStrlen`), como a coluna utf8mb4                                                                                                                                                                                                          | integração: cartão com 255 caracteres de emoji → 200 (CHAR_LENGTH 255), 256 → 422; quadro com 449 → criar e editar 200 (antes, 422)                                                                    |
+| fid2-02   | `idDiagrama` (e a regex do contrato) aceitam um `\n` final, como o `$` do PCRE sem D: o id fica intacto e as conexões ficam                                                                                                                                                           | pacote: `'a\n'`, 40 + `\n` aceitos, `'a\n\n'` recusado, aresta mantida e relida do canônico; diferencial: `preg_match` do PHP 8.3 e 8.4 contra `idDiagrama` em 8 ids                                   |
+| fid2-03   | Custo de item acima do `DECIMAL(12,2)` → 422 `custo_grande` ao gravar o modelo de plano e, antes da transação, ao criar plano de um modelo já gravado (XPL7, PDP28)                                                                                                                   | integração: modelo com custo 99999999999 → 422; plano de um modelo assim gravado direto no banco (como o PHP grava) → 422, nenhum plano (antes, 500)                                                   |
+| fid2-04   | `phpsDoTeste` monta o perfil pela versão de cada binário e não repete versão (§14.3)                                                                                                                                                                                                  | diferencial `planejamento-diagramas.test.ts` com `PHP_BIN=/opt/php84/bin/php`: antes, o 8.4 levava o perfil 8.3                                                                                        |
+| web2-01   | A linha "Hoje" do Gantt é desenhada dentro de cada trilha (cabeçalho e linhas), com `left: hoje%`, na escala das barras (PDP25, XPL37)                                                                                                                                                | e2e: plano de 36 meses a 390 px (o Gantt rola) e a 1 280 px — a linha cai na célula do mês de hoje                                                                                                     |
+| web2-02   | O arrasto da paleta escuta `pointercancel` e termina sem inserir                                                                                                                                                                                                                      | e2e (Pixel 5, toque por CDP): deslizar sobre "Inserir Processo" na gaveta, tocar no desenho → nenhum fantasma, nenhum nó, "Salvo (v1)"                                                                 |
+| web2-03   | "Gravar" nas Propriedades, quando o desenho não pôde ser salvo antes, diz no próprio modal por quê e aponta as saídas da faixa                                                                                                                                                        | e2e (duas abas): conflito → o alerta do modal diz "O desenho não pôde ser salvo…"; o tipo não muda                                                                                                     |
+| web2-04   | Com filtro, ↑/↓ trocam com o vizinho visível (a ordem inteira vai ao servidor, os escondidos ficam onde estão) e o anúncio dá a posição da tela; ←/→ põem o cartão junto do visível da mesma posição (XPL37)                                                                          | e2e: "leito" no filtro, foco no D, ↑ → tela [D, A], anúncio "posição 1.", D no topo do banco                                                                                                           |
+| web2-05   | O nome acessível do cartão inclui prioridade, prazo com "atrasado", etiquetas e "checklist n de m"; o atraso aparece também em texto (PDP27, XPL37)                                                                                                                                   | e2e: `aria-label` "Trocar filtro, prioridade urgente, prazo 10/01/2020, atrasado, etiquetas: infra, checklist 1 de 2" e o texto "atrasado"                                                             |
+| carga2-01 | Miniaturas dos modelos de diagrama na memória por conteúdo (sha1), com piso e teto de 256 KB e orçamento de 250 ms por pedido; null mostra o ícone (XPL35)                                                                                                                            | integração: modelos de 245 e 120 nós largos → "Novo diagrama" sem os 20 MB de SVG, em menos de 2 s, miniaturas nulas; a lista de modelos idem                                                          |
+| carga2-02 | Criar cartão e criar coluna numa transação que trava o quadro primeiro (o `MAX + 1` sob a trava)                                                                                                                                                                                      | integração: 20 rodadas de criar × reordenar colunas × criar × mover, ao mesmo tempo → 80 × 200 (antes, 500 por impasse)                                                                                |
+| carga2-03 | O piso da miniatura conta 25 bytes por linha de texto (texto longo em caixa estreita não é mais desenhado); todo salvar e o "Salvar como modelo" ocupam a vaga da pessoa; o "Salvar como modelo" tem `bodyLimit` de 528 KB, conta os nós antes de decodificar e entra na vaga (XPL36) | pacote: 120 nós de 2 000 caracteres em caixa de 10 px → null sem desenhar; o piso fica abaixo do real nos diagramas comuns; integração: a vaga da pessoa em todo salvar; corpo de 600 KB → 413 na hora |
+| carga2-04 | `numerar` dos itens grava só as linhas que mudam, num `UPDATE … CASE` por lote, como o dos cartões                                                                                                                                                                                    | integração: mover o 1º de 2 000 irmãos → menos de 40 consultas (antes, 2 012), numeração completa                                                                                                      |
+| carga2-05 | O `--aplicar` do recálculo em lote lê os planos com `FOR UPDATE` dentro da transação: a segunda execução espera a primeira e não acha mais o que mudar (PDP26, XPL37)                                                                                                                 | integração: duas execuções simultâneas → uma linha de auditoria por plano (antes, duas)                                                                                                                |
+
+Dois testes antigos mudaram junto, porque a regra mudou: em
+`planejamento-carga.test.ts`, o caso da XPL31 agora espera 429 também para o
+desenho pequeno enquanto a mesma pessoa segura uma vaga (XPL36: todo salvar
+ocupa a vaga da pessoa) e, solta a vaga, 200 sem vaga do processo presa; em
+`planejamento-contratos.test.ts`, a mensagem nova `propriedadesDesenhoNaoSalvo`
+(web2-03) entrou na lista das que não existem no PHP.
+
+### 18.2 Estado final dos requisitos afetados
+
+- **PL41–PL44** (Gantt) — feitos, com a linha "Hoje" no lugar também
+  quando o cronograma rola.
+- **PL74, PL93–PL95** (etiquetas do quadro e do cartão) — feitos; o teto da
+  coluna conta caracteres e a entrada tem teto próprio (XPL34).
+- **PL74–PL77** (criar quadro) — feitos, sem impasse em criações simultâneas.
+- **PL90, PL99, PL103, PL106** (cartões e colunas) — feitos; criar, mover e
+  reordenar ao mesmo tempo não dão 500.
+- **PL52, PL53** (mover e reordenar itens) — feitos, com consultas
+  proporcionais ao que muda.
+- **PL111, PL143** (modelos de diagrama no "Novo diagrama" e na lista) —
+  feitos, com as miniaturas guardadas e com teto (XPL35).
+- **PL119** (JSON v1: ids) — feito, igual ao PHP também no `\n` final.
+- **PL125, PL127, PL129** (salvar, propriedades, salvar como modelo) — feitos;
+  qualquer `Content-Type`, mensagem no modal depois de um conflito, vagas e
+  teto do corpo (XPL36).
+- **PL131** (links dos nós) — feito; nada sai do portal por `//host`.
+- **PL145–PL147** (modelos de plano) — feitos, com o teto do custo.
+- **PL152–PL155** (recálculo em lote) — feitos, sem auditoria em dobro.
+- **PL87–PL90** (quadro pelo teclado e leitor de tela) — feitos (XPL29,
+  XPL33, XPL37).
+
+### 18.3 Divergências novas
+
+XPL34 (teto de entrada das etiquetas), XPL35 (miniaturas dos modelos), XPL36
+(vagas e teto do salvar como modelo) e XPL37 (defeitos do PHP corrigidos sem
+mudar regra), em §6; a XPL7 ganhou o custo dos modelos de plano. Defeitos do
+PHP novos: PDP23 a PDP28 (§7).
+
+### 18.4 Rodada final
+
+Com tudo desta rodada no lugar: `pnpm typecheck`, `pnpm lint` e
+`pnpm verificar:permkeys` verdes (o `prettier --check` do lint pediu, na
+primeira passada, a formatação de 5 arquivos desta rodada; formatados, os
+testes de integração do Planejamento rodaram de novo, 52 verdes); `pnpm test` verde — shared 86, diagramas
+12 (2 arquivos), db 114, documentos 82 e API 103 arquivos (1 361 casos;
+pulados os 12 das medições, que só rodam com a variável própria). A primeira
+passada do `pnpm test` pegou 3 casos antigos presos à regra de antes: os
+dois testes ajustados em §18.1 e o seg1-02 de `planejamento-carga.test.ts`,
+que falhava só porque a vaga do caso anterior ficava presa quando a
+asserção dele quebrava; com o ajuste, a segunda passada ficou verde. Os
+diferenciais do Planejamento com o PHP 8.4 (`PHP_BIN=/opt/php84/bin/php`):
+7 arquivos, 219 casos verdes. `pnpm e2e --workers=2`: **169 de 169 verdes**,
+com os 5 de `planejamento-revisao2.spec.ts`. `php
+tests/caracterizacao/verificar.php`: os 7 alvos idênticos ao golden
+(planejamento com 27 casos e 3 divergências aprovadas; 346 no total).
+
+| Teste novo desta rodada                                    | Casos | O que cobre                                                           |
+| ---------------------------------------------------------- | ----: | --------------------------------------------------------------------- |
+| `packages/diagramas/test/revisao2.test.ts`                 |     5 | seg2-01, fid2-02, carga2-03 (piso da miniatura)                       |
+| `apps/api/test/integracao/planejamento-revisao2.test.ts`   |    13 | seg2-01 a seg2-04, fid2-01, fid2-03, carga2-01 a carga2-05            |
+| `apps/api/test/diferencial/planejamento-diagramas.test.ts` |    +2 | fid2-04 (perfil pela versão do binário), fid2-02 (`preg_match` × Zod) |
+| `apps/web/e2e/planejamento-revisao2.spec.ts`               |     5 | web2-01 a web2-05                                                     |

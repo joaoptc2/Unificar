@@ -91,6 +91,12 @@ export const MENSAGENS_PLANEJAMENTO = {
   cartaoExcluido: 'Cartão excluído.',
   colunaSalva: 'Coluna salva.',
   colunaExcluida: 'Coluna excluída.',
+  /** novo (web2-03): Propriedades com o desenho que não pôde ser salvo antes. */
+  propriedadesDesenhoNaoSalvo:
+    'O desenho não pôde ser salvo (outra pessoa pode ter salvado este diagrama), e as propriedades não foram gravadas. Feche esta janela e use a faixa acima do desenho: Sobrescrever, Salvar como novo diagrama ou Baixar meu desenho.',
+  /** novo (seg2-01, XPL34): o texto das etiquetas digitadas passa do teto de entrada. */
+  etiquetasEntradaGrandes: (max: number) =>
+    `As etiquetas digitadas passam de ${max.toLocaleString('pt-BR')} caracteres. Use até 30 etiquetas de até 40 caracteres, separadas por vírgula.`,
   /** novo (XPL7): as etiquetas unidas não cabem na coluna. */
   etiquetasGrandes: (max: number) =>
     `As etiquetas não cabem no limite de ${max} caracteres (somadas, com as vírgulas).`,

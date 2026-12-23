@@ -52,6 +52,7 @@ import {
   corOuNulo,
   dataOuNulo,
   etiquetas,
+  etiquetasDaEntrada,
   exigirCabemEtiquetas,
   exigirCabeTexto,
   hoje,
@@ -346,7 +347,7 @@ async function lerQuadro(db: Db, b: P.QuadroEntrada): Promise<DadosQuadro> {
   }
   const descricao = ouNulo(trimPhp(b.descricao ?? ''));
   exigirCabeTexto('Descrição', descricao);
-  const lidas = etiquetas(b.etiquetas ?? '');
+  const lidas = etiquetasDaEntrada(b.etiquetas);
   return {
     nome,
     campos: {
@@ -365,17 +366,40 @@ async function lerQuadro(db: Db, b: P.QuadroEntrada): Promise<DadosQuadro> {
   };
 }
 
-/** $saveMembers: apaga e grava os ativos da lista mais o dono. */
-async function gravarMembros(db: Db, quadroId: number, membros: number[], dono: number): Promise<void> {
-  await db.delete(planBoardMembers).where(eq(planBoardMembers.boardId, quadroId));
+/**
+ * $saveMembers: apaga e grava os ativos da lista mais o dono.
+ *
+ * seg2-02: num quadro novo não há o que apagar — o DELETE vazio, dentro da transação da
+ * criação, travava o intervalo do fim do índice (REPEATABLE READ) e duas criações ao mesmo
+ * tempo se bloqueavam nos INSERTs (impasse 1213 → 500; o PHP faz igual). Na criação, só um
+ * INSERT IGNORE com todas as linhas. Na edição (sem transação, como no PHP), apaga e grava.
+ */
+async function gravarMembros(
+  db: Db,
+  quadroId: number,
+  membros: number[],
+  dono: number,
+  novo = false,
+): Promise<void> {
+  if (!novo) await db.delete(planBoardMembers).where(eq(planBoardMembers.boardId, quadroId));
   const todos = [...membros, dono].filter((m, i, l) => l.indexOf(m) === i);
-  for (const m of todos) {
-    if (await usuarioAtivo(db, m)) {
-      await db.execute(
-        sql`INSERT IGNORE INTO plan_board_members (board_id, user_id, role) VALUES (${quadroId}, ${m}, ${m === dono ? 'owner' : 'member'})`,
-      );
-    }
-  }
+  if (todos.length === 0) return;
+  const ativos = new Set(
+    (
+      await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(inArray(users.id, todos), eq(users.active, true)))
+    ).map((u) => u.id),
+  );
+  const linhas = todos.filter((m) => ativos.has(m));
+  if (linhas.length === 0) return;
+  await db.execute(
+    sql`INSERT IGNORE INTO plan_board_members (board_id, user_id, role) VALUES ${sql.join(
+      linhas.map((m) => sql`(${quadroId}, ${m}, ${m === dono ? 'owner' : 'member'})`),
+      sql`, `,
+    )}`,
+  );
 }
 
 /** plan_board_create_columns: as do modelo ou as 3 padrão. */
@@ -674,7 +698,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
             .insert(planBoards)
             .values({ ...campos, templateId: modelo ? modelo.id : null, createdBy: uid });
           await criarColunas(t2, r.insertId, dm?.columns ?? []);
-          await gravarMembros(t2, r.insertId, d.membros, uid);
+          await gravarMembros(t2, r.insertId, d.membros, uid, true);
           return r.insertId;
         });
         await autenticado(req).auditar('planejamento.board_create', 'plan_boards', novo, {
@@ -979,7 +1003,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
     ) as P.PrioridadeCartao;
     const pt = trimPhp(texto(b.pontos ?? ''));
     const pontos = pt !== '' && q.usePoints ? Math.max(0, Math.min(L.pontosMax, intPhp(pt))) : null;
-    const lbl = etiquetas(b.etiquetas ?? '');
+    const lbl = etiquetasDaEntrada(b.etiquetas);
     const unidas = lbl.length > 0 ? lbl.join(',') : null;
     exigirCabemEtiquetas(unidas, L.colunaEtiquetasCartao);
     let itemPlano: number | null;
@@ -1027,18 +1051,27 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
       id = atual.id;
       if (atual.columnId !== coluna.id) await sincronizarItem(req, db, itemPlano, coluna.isDone);
     } else {
-      const [max] = await db
-        .select({ m: sql<number>`COALESCE(MAX(${planBoardCards.sortOrder}), -1)`.mapWith(Number) })
-        .from(planBoardCards)
-        .where(eq(planBoardCards.columnId, coluna.id));
-      const [r] = await db.insert(planBoardCards).values({
-        boardId: q.id,
-        ...campos,
-        sortOrder: (max?.m ?? -1) + 1,
-        createdBy: uid,
-        completedAt: coluna.isDone ? agora() : null,
+      // carga2-02: a criação trava o quadro primeiro, na ordem dos outros gestos (quadro →
+      // colunas → cartões). O INSERT avulso pedia S na linha do quadro (chave estrangeira)
+      // segurando X na linha nova, enquanto mover/reordenar, com o quadro em X, pedia a linha
+      // nova no FOR UPDATE: impasse (1213 → 500). E o MAX(sort_order) + 1 passa a ser lido sob a trava.
+      const colunaId = coluna.id;
+      id = await db.transaction(async (tx) => {
+        const t2 = tx as unknown as Db;
+        await travarQuadro(t2, q.id);
+        const [max] = await t2
+          .select({ m: sql<number>`COALESCE(MAX(${planBoardCards.sortOrder}), -1)`.mapWith(Number) })
+          .from(planBoardCards)
+          .where(eq(planBoardCards.columnId, colunaId));
+        const [r] = await t2.insert(planBoardCards).values({
+          boardId: q.id,
+          ...campos,
+          sortOrder: (max?.m ?? -1) + 1,
+          createdBy: uid,
+          completedAt: coluna.isDone ? agora() : null,
+        });
+        return r.insertId;
       });
-      id = r.insertId;
       await autenticado(req).auditar('planejamento.card_create', 'plan_board_cards', id, {
         board_id: q.id,
         title: titulo,
@@ -1270,19 +1303,25 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
         const q = await quadroDaApi(req, db, req.params.id, true);
         const nome = trimPhp(req.body.nome);
         if (nome === '') throw new Recusa(400, 'validacao', M.informeNomeColuna);
-        const [max] = await db
-          .select({ m: sql<number>`COALESCE(MAX(${planBoardColumns.sortOrder}), -1)`.mapWith(Number) })
-          .from(planBoardColumns)
-          .where(eq(planBoardColumns.boardId, q.id));
-        const [r] = await db.insert(planBoardColumns).values({
-          boardId: q.id,
-          name: mbSubstr(nome, L.nomeColuna),
-          color: corOuNulo(req.body.cor ?? ''),
-          wipLimit: Math.max(0, Math.min(L.wipMax, intPhp(deJs(req.body.wip ?? 0)))),
-          isDone: Boolean(req.body.concluida),
-          sortOrder: (max?.m ?? -1) + 1,
+        // carga2-02: como a criação de cartão, sob a trava do quadro (o MAX + 1 e o INSERT)
+        const novaId = await db.transaction(async (tx) => {
+          const t2 = tx as unknown as Db;
+          await travarQuadro(t2, q.id);
+          const [max] = await t2
+            .select({ m: sql<number>`COALESCE(MAX(${planBoardColumns.sortOrder}), -1)`.mapWith(Number) })
+            .from(planBoardColumns)
+            .where(eq(planBoardColumns.boardId, q.id));
+          const [r] = await t2.insert(planBoardColumns).values({
+            boardId: q.id,
+            name: mbSubstr(nome, L.nomeColuna),
+            color: corOuNulo(req.body.cor ?? ''),
+            wipLimit: Math.max(0, Math.min(L.wipMax, intPhp(deJs(req.body.wip ?? 0)))),
+            isDone: Boolean(req.body.concluida),
+            sortOrder: (max?.m ?? -1) + 1,
+          });
+          return r.insertId;
         });
-        return await resposta(q.id, { id: r.insertId });
+        return await resposta(q.id, { id: novaId });
       } catch (e) {
         return responderRecusa(reply, e);
       }

@@ -196,14 +196,21 @@ export function numDiagrama(
   return roundPhp(Math.max(min, Math.min(max, f)), 2, perfil);
 }
 
-/** plan_diagram_id: texto ou int que case com ^[A-Za-z0-9_-]{1,40}$. */
+/**
+ * O `/^[A-Za-z0-9_\-]{1,40}$/` do preg_match do PHP: sem o modificador D, o `$`
+ * do PCRE também casa antes de um "\n" final (fid2-02) — 'a\n' é um id válido
+ * e fica como está, com o "\n". O `$` do JavaScript não faz isso.
+ */
+export const ID_DIAGRAMA = /^[A-Za-z0-9_-]{1,40}\n?$/;
+
+/** plan_diagram_id: texto ou int que case com ^[A-Za-z0-9_-]{1,40}$ (com a regra do PCRE). */
 export function idDiagrama(v: ValorPhp): string {
   let s: string;
   if (typeof v === 'string') s = v;
   else if (typeof v === 'number') s = String(v);
   else if (v instanceof IntGrande) s = v.texto;
   else return '';
-  return /^[A-Za-z0-9_-]{1,40}$/.test(s) ? s : '';
+  return ID_DIAGRAMA.test(s) ? s : '';
 }
 
 // ---------------------------------------------------------------- validação

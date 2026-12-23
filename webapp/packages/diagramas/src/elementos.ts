@@ -188,6 +188,21 @@ const tspan = (x: string, y: string, texto: string): Elemento => ({
   texto,
 });
 
+/**
+ * Quantas linhas (`<tspan>`) o texto do nó vira no desenho — a mesma quebra e a
+ * mesma largura de textoDoNo, sem montar os elementos (o piso da miniatura).
+ */
+export function linhasDoNo(n: No, perfil: PerfilPhp = PERFIL_PADRAO): number {
+  const texto = n.text ?? '';
+  if (trimPhp(texto) === '') return 0;
+  const fs = estiloNo(n).fontSize;
+  if (n.type === 'lane') {
+    const largura = n.w >= n.h * 1.5 ? n.h - 16 : n.w - 16;
+    return quebrarTexto(texto, largura, fs, perfil).length;
+  }
+  return quebrarTexto(texto, caixaTexto(n)[2], fs, perfil).length;
+}
+
 /** O texto de um nó (plan_diagram_node_text); null quando não há texto. */
 export function textoDoNo(n: No, f: Formatar, perfil: PerfilPhp = PERFIL_PADRAO): Elemento | null {
   const st = estiloNo(n);

@@ -15,7 +15,7 @@
  * (XPL16: o PHP imprimia o título do plano). Códigos: 0 ok, 1 falhou (nada
  * gravado), 2 opção desconhecida.
  */
-import { asc, isNull } from 'drizzle-orm';
+import { asc, isNull, sql } from 'drizzle-orm';
 import { criarBanco, planPlans, type Db } from '@unificar/db';
 import { carregarConfig } from './config';
 import { registrarAuditoria } from './nucleo/auditoria';
@@ -82,6 +82,13 @@ export async function recalcularEmLote(
     if (aplicar) {
       await db.transaction(async (tx) => {
         const d = tx as unknown as Db;
+        // carga2-05: as linhas dos planos travadas antes de ler os itens. Duas execuções ao mesmo
+        // tempo partiam da mesma foto e auditavam a mesma mudança duas vezes; agora a segunda
+        // espera a primeira terminar e lê o que ela gravou (nada a mudar, nada a auditar).
+        const [travados] = (await d.execute(
+          sql`SELECT id, progress FROM plan_plans WHERE deleted_at IS NULL ORDER BY id FOR UPDATE`,
+        )) as unknown as [{ id: number; progress: number }[]];
+        planos = travados.map((p) => ({ id: Number(p.id), progress: Number(p.progress) }));
         await conferir(d);
         for (const m of mudam) {
           await registrarAuditoria(

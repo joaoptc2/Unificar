@@ -107,15 +107,27 @@ export function corOuNulo(v: ValorPhp): string | null {
   return /^#[0-9a-f]{6}$/.test(s) ? s : null;
 }
 
-/** plan_labels_list: texto com vírgulas ou lista → até 30 etiquetas únicas de até 40 caracteres. */
+/**
+ * plan_labels_list: texto com vírgulas ou lista → até 30 etiquetas únicas de até 40 caracteres.
+ *
+ * seg2-01: o PHP confere a repetição com in_array a cada parte e só corta em 30 no fim — custo
+ * quadrático no número de partes (199 mil caracteres: ~4 s, ~6 s no PHP 8.4). No processo único do
+ * Node isso trava todos os pedidos. Aqui a repetição é conferida num Set e o laço para na 30ª
+ * etiqueta: as 30 primeiras distintas são as mesmas do array_slice do PHP, com custo linear.
+ */
 export function listaEtiquetas(v: ValorPhp): string[] {
   const partes: ValorPhp[] = ehArray(v) ? v.valores() : paraTexto(v).split(',');
   const out: string[] = [];
+  const vistas = new Set<string>();
   for (const p of partes) {
     const t = trimPhp(paraTexto(p));
-    if (t !== '' && mbStrlen(t) <= 40 && !out.includes(t)) out.push(t);
+    if (t !== '' && !vistas.has(t) && mbStrlen(t) <= 40) {
+      vistas.add(t);
+      out.push(t);
+      if (out.length >= 30) break;
+    }
   }
-  return out.slice(0, 30);
+  return out;
 }
 
 /** plan_normalize_template_items($items, $depth). */

@@ -321,6 +321,25 @@ function Conteudo({ d }: { d: Planejamento.DetalhePlanoResposta }) {
 }
 
 /** A tabela 5W2H em pré-ordem (plans.php:520-552, PL42). */
+/**
+ * A linha "Hoje" do Gantt, dentro de cada trilha (cabeçalho e linhas), na mesma escala das barras
+ * (web2-01). O PHP (plans.php:598) e a 1ª versão daqui a punham no contêiner que rola, com o
+ * 100% da parte VISÍVEL: quando a trilha passava da largura da tela (celular, planos longos),
+ * a linha caía meses antes de hoje.
+ */
+function MarcaHoje({ hoje, titulo = false }: { hoje: number | null; titulo?: boolean }) {
+  if (hoje === null) return null;
+  return (
+    <div
+      className="plan-gantt-today"
+      data-teste={titulo ? 'gantt-hoje' : undefined}
+      style={{ left: `${hoje}%` }}
+      title={titulo ? 'Hoje' : undefined}
+      aria-hidden="true"
+    />
+  );
+}
+
 function Tabela5W2H({ itens, hoje }: { itens: Planejamento.ItemPlano[]; hoje: string }) {
   const lista = emPreOrdem(itens);
   return (
@@ -431,6 +450,7 @@ function Gantt({ gantt }: { gantt: Planejamento.GanttPlano }) {
                       {MESES[Number(m.mes.slice(5, 7)) - 1]}/{m.mes.slice(2, 4)}
                     </div>
                   ))}
+                  <MarcaHoje hoje={gantt.hoje} titulo />
                 </div>
               </div>
               {gantt.barras.map((b) => {
@@ -456,19 +476,11 @@ function Gantt({ gantt }: { gantt: Planejamento.GanttPlano }) {
                       >
                         <span style={{ width: `${b.progresso}%` }} />
                       </div>
+                      <MarcaHoje hoje={gantt.hoje} />
                     </div>
                   </div>
                 );
               })}
-              {gantt.hoje !== null && (
-                <div
-                  className="plan-gantt-today"
-                  style={{
-                    left: `calc(var(--plan-gantt-label) + (100% - var(--plan-gantt-label)) * ${gantt.hoje / 100})`,
-                  }}
-                  title="Hoje"
-                />
-              )}
             </div>
             <div className="small text-muted mt-2">
               <span className="badge bg-primary">&nbsp;</span> em andamento ·{' '}

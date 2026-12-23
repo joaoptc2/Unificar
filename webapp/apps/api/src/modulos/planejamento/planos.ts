@@ -60,7 +60,7 @@ const STATUS_ITEM = Object.keys(P.ROTULOS_STATUS_ITEM);
 const PRIORIDADES = Object.keys(P.ROTULOS_PRIORIDADE_ITEM);
 
 /** DECIMAL(12,2): acima disso o banco em modo estrito derruba o pedido (XPL7). */
-const CUSTO_MAX = 9999999999.99;
+export const CUSTO_MAX = 9999999999.99;
 
 const erros = { 400: ErroApi, 403: ErroApi, 404: ErroApi, 409: ErroApi, 422: ErroApi } as const;
 
@@ -329,6 +329,28 @@ async function lerPlano(db: Db, b: P.PlanoEntrada, atual: P.StatusPlano | null):
   };
 }
 
+/** O custo de um item do modelo como o plan_instantiate_items grava (round(float, 2)), ou null. */
+function custoDoModelo(custo: ValorPhp | null): number | null {
+  return custo !== null && ehNumerico(custo) ? roundPhp(paraFloat(custo), 2) : null;
+}
+
+/**
+ * fid2-03 (XPL7): algum item do modelo (em qualquer nível que o plan_instantiate_items
+ * percorre) tem custo acima do DECIMAL(12,2)? No PHP o INSERT falha no modo estrito e o
+ * pedido cai (500); aqui, 422 com a mensagem do custo antes de abrir a transação.
+ */
+export function modeloPassaDoCusto(itens: ArrayPhp): boolean {
+  for (const it of itens.valores()) {
+    if (!ehArray(it)) continue;
+    if (trimPhp(paraTexto(it.ler('title') ?? '')) === '') continue;
+    const c = custoDoModelo(it.ler('cost'));
+    if (c !== null && Math.abs(c) > CUSTO_MAX) return true;
+    const filhos = it.ler('children');
+    if (!vazio(filhos) && ehArray(filhos) && modeloPassaDoCusto(filhos)) return true;
+  }
+  return false;
+}
+
 /** plan_instantiate_items: a árvore do modelo dentro do plano (dentro da transação). */
 async function instanciarItens(
   db: Db,
@@ -361,7 +383,7 @@ async function instanciarItens(
       description: naoVazio(desc) ? paraTexto(desc) : null,
       whereText: naoVazio(onde) ? mbSubstr(paraTexto(onde), L.ondeItem) : null,
       howText: naoVazio(como) ? paraTexto(como) : null,
-      cost: custo !== null && ehNumerico(custo) ? String(roundPhp(paraFloat(custo), 2)) : null,
+      cost: custoDoModelo(custo) !== null ? String(custoDoModelo(custo)) : null,
       responsibleName: naoVazio(resp) ? mbSubstr(paraTexto(resp), L.responsavelLivre) : null,
       indicator: naoVazio(ind) ? mbSubstr(paraTexto(ind), L.indicadorItem) : null,
       priority: prioridade as P.PrioridadeItem,
@@ -401,18 +423,44 @@ async function respostaItens(db: Db, planoId: number, extra: { id?: number } = {
 const marcarAutor = (db: Db, planoId: number, uid: number) =>
   db.update(planPlans).set({ updatedBy: uid }).where(eq(planPlans.id, planoId));
 
-/** Irmãos de um item (mesmo plano e pai), travados, na ordem sort_order, id (XPL6). */
-async function irmaosTravados(db: Db, planoId: number, paiId: number | null): Promise<number[]> {
-  const pai = paiId ? sql`parent_id = ${paiId}` : sql`parent_id IS NULL`;
-  const [linhas] = (await db.execute(
-    sql`SELECT id FROM plan_plan_items WHERE plan_id = ${planoId} AND ${pai} ORDER BY sort_order, id FOR UPDATE`,
-  )) as unknown as [{ id: number }[]];
-  return linhas.map((l) => Number(l.id));
+interface Irmaos {
+  ids: number[];
+  /** id → sort_order gravado */
+  posicao: Map<number, number>;
 }
 
-async function numerar(db: Db, ids: readonly number[]): Promise<void> {
-  for (const [i, id] of ids.entries()) {
-    await db.update(planPlanItems).set({ sortOrder: i }).where(eq(planPlanItems.id, id));
+/** Irmãos de um item (mesmo plano e pai), travados, na ordem sort_order, id (XPL6). */
+async function irmaosTravados(db: Db, planoId: number, paiId: number | null): Promise<Irmaos> {
+  const pai = paiId ? sql`parent_id = ${paiId}` : sql`parent_id IS NULL`;
+  const [linhas] = (await db.execute(
+    sql`SELECT id, sort_order AS ordem FROM plan_plan_items WHERE plan_id = ${planoId} AND ${pai} ORDER BY sort_order, id FOR UPDATE`,
+  )) as unknown as [{ id: number; ordem: number }[]];
+  return {
+    ids: linhas.map((l) => Number(l.id)),
+    posicao: new Map(linhas.map((l) => [Number(l.id), Number(l.ordem)])),
+  };
+}
+
+/**
+ * Numera os irmãos na ordem dada (0, 1, 2…). carga2-04: como o numerarComTrava dos cartões
+ * (§16.7), só grava as linhas cuja posição muda, num UPDATE … CASE por lote de 500 — antes era um
+ * UPDATE por irmão (2 012 consultas para mover um item entre 2 000), com todos eles travados.
+ */
+async function numerar(db: Db, ids: readonly number[], posicao: Map<number, number>): Promise<void> {
+  const mudam = ids.flatMap((id, i) => (posicao.get(id) === i ? [] : [[id, i] as const]));
+  for (let k = 0; k < mudam.length; k += 500) {
+    const lote = mudam.slice(k, k + 500);
+    const casos = sql.join(
+      lote.map(([id, i]) => sql`WHEN ${id} THEN ${i}`),
+      sql` `,
+    );
+    const lista = sql.join(
+      lote.map(([id]) => sql`${id}`),
+      sql`, `,
+    );
+    await db.execute(
+      sql`UPDATE plan_plan_items SET sort_order = CASE id ${casos} END WHERE id IN (${lista})`,
+    );
   }
 }
 
@@ -544,6 +592,8 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
         ) {
           campos = { ...campos, kind: tipoModelo as P.TipoPlano };
         }
+        if (modelo && modeloPassaDoCusto(paraArray(dados.ler('items'))))
+          throw new Recusa(422, 'custo_grande', M.custoGrande);
         const novo = await db.transaction(async (tx) => {
           const [r] = await tx.insert(planPlans).values({
             ...campos,
@@ -822,9 +872,11 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
         const pedidos = listaIds(req.body.ids, L.idsReordenar);
         await db.transaction(async (tx) => {
           const irmaos = await irmaosTravados(tx, plano.id, paiId);
-          const listados = pedidos.filter((id) => irmaos.includes(id));
-          const resto = irmaos.filter((id) => !listados.includes(id));
-          await numerar(tx, [...listados, ...resto]);
+          const existe = new Set(irmaos.ids);
+          const listados = [...new Set(pedidos.filter((id) => existe.has(id)))];
+          const vistos = new Set(listados);
+          const resto = irmaos.ids.filter((id) => !vistos.has(id));
+          await numerar(tx, [...listados, ...resto], irmaos.posicao);
         });
         return await respostaItens(db, plano.id);
       } catch (e) {
@@ -945,12 +997,13 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
         const item = await acharItem(db, req.params.id);
         const plano = await planoEditavel(db, item.planId);
         await db.transaction(async (tx) => {
-          const ids = await irmaosTravados(tx, plano.id, item.parentId);
+          const irmaos = await irmaosTravados(tx, plano.id, item.parentId);
+          const ids = irmaos.ids;
           const pos = ids.indexOf(item.id);
           if (pos < 0) return;
           const troca = req.body.direcao === 'up' ? pos - 1 : pos + 1;
           if (troca >= 0 && troca < ids.length) [ids[pos], ids[troca]] = [ids[troca]!, ids[pos]!];
-          await numerar(tx, ids);
+          await numerar(tx, ids, irmaos.posicao);
         });
         return await respostaItens(db, plano.id);
       } catch (e) {
