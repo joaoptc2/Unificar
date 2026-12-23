@@ -9,3 +9,4 @@
 export * from './catalogos';
 export * from './contratos';
 export * from './mensagens';
+export * from './tokens';

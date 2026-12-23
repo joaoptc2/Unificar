@@ -47,7 +47,9 @@ import { describe, expect, it } from 'vitest';
 import { Documentos, Nucleo } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
 import { MODULOS } from '../../src/modulos';
+import { fontesDeImagem } from '../../src/nucleo/documentos/pagina';
 import { listarTarefas } from '../../src/nucleo/tarefas/executor';
+import { baseAbsolutaDosUploads } from '../../src/nucleo/uploads';
 import { criarDependencias, encerrarDependencias } from '../../src/dependencias';
 import { documentos } from '../../src/modulos/documentos/modulo';
 import { LIMITE_CORPO_GRAVACAO } from '../../src/modulos/intranet/rotas';
@@ -105,6 +107,17 @@ describe('webapp.env.modelo (o /etc/unificar/webapp.env do VPS)', () => {
     expect(c.DB_SOCKET).toBe('/run/mysqld/mysqld.sock');
     expect(c.WEB_DIST).toBe('/srv/unificar/webapp/atual/web');
     expect(c.APP_NAME).toBe('Portal Corporativo');
+  });
+
+  it('UPLOADS_URL (XA4): vazio até a virada = <LEGACY_URL>/uploads; com /uploads, a CSP não lista o PHP', () => {
+    expect(env.UPLOADS_URL).toBe('');
+    const hoje = carregarConfig({ ...env, LEGACY_URL: 'https://php.exemplo.org' });
+    expect(fontesDeImagem(hoje)).toContain('https://php.exemplo.org/uploads/layouts/');
+    const virada = carregarConfig({ ...env, LEGACY_URL: 'https://php.exemplo.org', UPLOADS_URL: '/uploads' });
+    const fontes = fontesDeImagem(virada);
+    expect(fontes).toContain('https://portal.exemplo.org/uploads/layouts/');
+    expect(fontes.join(' ')).not.toContain('php.exemplo.org');
+    expect(baseAbsolutaDosUploads(virada)).toBe('https://portal.exemplo.org/uploads');
   });
 
   it('nenhuma chave do modelo é desconhecida da API (o Zod a descartaria calado)', () => {

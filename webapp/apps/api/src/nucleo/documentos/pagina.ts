@@ -11,6 +11,7 @@ import { Documentos } from '@unificar/shared';
 import type { Config } from '../../config';
 import type { Dependencias } from '../../tipos';
 import { nomeDaMarca } from '../marca';
+import { baseAbsolutaDosUploads } from '../uploads';
 import { urlDoLegado } from './arquivos';
 import { paletaDeImpressao } from './paleta';
 
@@ -75,14 +76,10 @@ const PASTAS_DE_IMAGEM = ['layouts', 'intranet'] as const;
  * rotas do PHP (index.php), que o app não tem como filtrar.
  */
 export function fontesDeImagem(config: Config): string[] {
-  let base: URL;
-  try {
-    base = new URL(config.LEGACY_URL, `${config.origem}/`);
-  } catch {
-    base = new URL('/', `${config.origem}/`);
-  }
-  const raiz = `${base.origin}${base.pathname.replace(/\/+$/, '')}`;
-  return ['data:', ...PASTAS_DE_IMAGEM.map((p) => `${raiz}/uploads/${p}/`)];
+  // XA4 (docs/porte-aparencia.md): a base é a dos uploads — com UPLOADS_URL
+  // vazio, `<LEGACY_URL>/uploads`, o mesmo endereço de antes.
+  const raiz = baseAbsolutaDosUploads(config);
+  return ['data:', ...PASTAS_DE_IMAGEM.map((p) => `${raiz}/${p}/`)];
 }
 
 /**

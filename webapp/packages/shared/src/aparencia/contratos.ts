@@ -240,8 +240,9 @@ export type EntradaDaMarca = z.infer<typeof EntradaDaMarca>;
 /** A página inicial com as opções da marca (AP26–AP30), no /me. */
 export const InicioDaMarca = z.object({
   saudacao: z.boolean(),
-  /** O título já com {nome}/{primeiro_nome} trocados, ou vazio para o padrão. */
+  /** O título já resolvido: home_title com {nome}/{primeiro_nome} trocados, ou "Olá, <primeiro> 👋". */
   titulo: z.string(),
+  /** home_subtitle, ou "Escolha um módulo para começar.". */
   subtitulo: z.string(),
   formato: z.enum(chavesDe(FORMATOS_INICIO)),
   colunas: z.enum(chavesDe(COLUNAS_INICIO)),

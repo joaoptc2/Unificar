@@ -38,6 +38,19 @@ const EsquemaAmbiente = z
      * (docs/migracao-total.md, §6, item 19).
      */
     LEGACY_URL: z.string().default('/'),
+    /**
+     * Onde o Nginx serve a pasta uploads/ (logos e fundo da marca, imagens
+     * dos layouts e da Intranet), relativo à origem do app ou absoluto
+     * (docs/porte-aparencia.md §3.5, XA4). Vazio = `<LEGACY_URL>/uploads`,
+     * como hoje; no webapp.env da virada vira `/uploads` e a CSP deixa de
+     * listar o endereço do PHP. Padrão a confirmar pelo dono (§4, item 4).
+     */
+    UPLOADS_URL: z
+      .string()
+      .regex(/^(?:$|\/[A-Za-z0-9/_.-]*|https?:\/\/[A-Za-z0-9.:-]+(?:\/[A-Za-z0-9/_.-]*)?)$/, {
+        message: 'UPLOADS_URL deve ser vazio, um caminho (/uploads) ou http(s)://host/caminho',
+      })
+      .default(''),
 
     DB_HOST: z.string().default('localhost'),
     DB_PORT: z.coerce.number().int().default(3306),

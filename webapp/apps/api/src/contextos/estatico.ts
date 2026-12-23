@@ -16,8 +16,10 @@ import { resolve, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import type { FastifyReply } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { Aparencia } from '@unificar/shared';
 import { exigirRotaPublica } from './acesso';
-import { carregarMarca, PADROES } from '../nucleo/marca';
+import { corpoDoCssLivre, cssLivre, folhaDaMarca, TEMA_INICIAL_JS } from '../nucleo/aparencia/folhas';
+import { lerMarca, nomeCurtoDe, nomeDe, PADROES, urlDaImagem } from '../nucleo/aparencia/marca';
 import { NAO_ENCONTRADO_API } from '../tipos';
 
 async function arquivoExiste(caminho: string): Promise<boolean> {
@@ -29,7 +31,7 @@ async function arquivoExiste(caminho: string): Promise<boolean> {
 }
 
 export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
-  const { config, banco } = app.deps;
+  const { config, banco, sessoes } = app.deps;
   const base = config.BASE_PATH;
   app.addHook('onRoute', exigirRotaPublica);
   // Nada sob o /app é para buscadores (seg-07): o shell abre a cópia
@@ -39,31 +41,111 @@ export const contextoEstatico: FastifyPluginAsyncZod = async (app) => {
   });
 
   /**
-   * Manifesto do PWA gerado a partir da marca (como Branding::manifest no
-   * PHP): trocar o nome ou a cor em Administração > Aparência muda o app
-   * instalado, sem rebuild.
+   * Manifesto do PWA gerado a partir da marca (Branding::manifest, AP18):
+   * trocar o nome, a cor ou o favicon em Administração > Aparência muda o app
+   * instalado, sem rebuild. Ícone: o favicon ou o logo enviado, como no PHP;
+   * sem nenhum, os ícones do app (XA17: o PWA precisa de ícone para instalar).
    */
   app.get('/manifest.webmanifest', { config: { public: true } }, async (_req, reply) => {
-    const marca = await carregarMarca(banco.db, config.APP_NAME, null);
+    const lida = await lerMarca(banco.db, null);
+    const v = lida.valores;
+    const nome = nomeDe(v, lida.orgName, config.APP_NAME);
     reply.header('content-type', 'application/manifest+json; charset=utf-8');
     reply.header('cache-control', 'no-cache');
+    const enviado = urlDaImagem(config, v.favicon) ?? urlDaImagem(config, v.logo);
+    const ext = (enviado ?? '').toLowerCase().replace(/^.*\./, '');
+    const icons = enviado
+      ? [
+          {
+            src: enviado,
+            type:
+              ext === 'svg'
+                ? 'image/svg+xml'
+                : ext === 'jpg' || ext === 'jpeg'
+                  ? 'image/jpeg'
+                  : ext === 'ico'
+                    ? 'image/x-icon'
+                    : 'image/png',
+            sizes: ext === 'svg' ? 'any' : '512x512',
+            purpose: 'any',
+          },
+        ]
+      : [
+          { src: `${base}/icones/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: `${base}/icones/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+          {
+            src: `${base}/icones/maskable-512.png`,
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ];
     return {
-      name: marca.nome,
-      short_name: marca.nomeCurto,
+      name: nome,
+      short_name: nomeCurtoDe(v, nome),
       start_url: `${base}/`,
       scope: `${base}/`,
       display: 'standalone',
-      background_color: marca.variaveis['--portal-body-bg'] ?? PADROES.body_bg,
-      theme_color: marca.corTema,
+      // Como gravado (Branding::get('body_bg') ?: o padrão), sem normalizar.
+      background_color: v.body_bg || PADROES.body_bg,
+      theme_color: Aparencia.corSolidaDoTopo(v),
       lang: 'pt-BR',
       dir: 'ltr',
-      icons: [
-        { src: `${base}/icones/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: `${base}/icones/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-        { src: `${base}/icones/maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-      ],
+      icons,
     };
   });
+
+  // ── Folhas da marca (docs/porte-aparencia.md §3.1, XA2, XA5) ────────────
+
+  /** A folha do PORTAL (a entrada e quem não tem sessão): revalida sempre. */
+  app.get('/marca.css', { config: { public: true } }, async (_req, reply) => {
+    const { valores } = await lerMarca(banco.db, null);
+    return reply
+      .type('text/css; charset=utf-8')
+      .header('cache-control', 'no-cache')
+      .send(folhaDaMarca(config, valores).css);
+  });
+
+  /**
+   * A folha com a sobreposição da unidade da SESSÃO (AP3): o cookie é lido
+   * sem renovar o prazo da sessão; sem sessão, a do portal. Nunca em cache
+   * (a resposta depende de quem pede).
+   */
+  app.get('/marca-sessao.css', { config: { public: true } }, async (req, reply) => {
+    const sessao = await sessoes.ler(req.cookies[config.nomeCookieSessao], { renovar: false });
+    const { valores } = await lerMarca(banco.db, sessao ? sessao.hospitalId : null);
+    return reply
+      .type('text/css; charset=utf-8')
+      .header('cache-control', 'no-store')
+      .send(folhaDaMarca(config, valores).css);
+  });
+
+  /**
+   * O CSS livre do administrador (auth.php:39-53, AP46): filtrado de novo ao
+   * servir; cache longo só quando a versão pedida é a atual (senão no-store:
+   * uma piscada do banco não fica guardada por uma semana).
+   */
+  app.get<{ Querystring: { v?: unknown } }>(
+    '/css-livre.css',
+    { config: { public: true } },
+    async (req, reply) => {
+      const { valores } = await lerMarca(banco.db, null);
+      const css = cssLivre(valores.custom_css);
+      const pedida = typeof req.query.v === 'string' ? req.query.v : '';
+      return reply
+        .type('text/css; charset=utf-8')
+        .header(
+          'cache-control',
+          pedida !== '' && pedida === css.versao ? 'public, max-age=604800' : 'no-store',
+        )
+        .send(corpoDoCssLivre(config, css.servido));
+    },
+  );
+
+  /** O trecho de antes da primeira pintura (Branding::bootScript, AP19), como arquivo. */
+  app.get('/tema-inicial.js', { config: { public: true } }, async (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'no-cache').send(TEMA_INICIAL_JS),
+  );
 
   if (!config.WEB_DIST) return;
   const raiz = resolve(config.WEB_DIST);

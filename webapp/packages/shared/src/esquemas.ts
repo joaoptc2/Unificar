@@ -4,6 +4,7 @@
  * campo aqui quebra a compilação de quem o usa.
  */
 import { z } from 'zod';
+import { EntradaDaMarca, InicioDaMarca, MarcaDaTela } from './aparencia/contratos';
 
 /** Corpo de toda resposta de erro da API. */
 export const ErroApi = z.object({
@@ -125,6 +126,13 @@ export const MeResposta = z.object({
    */
   permissoes: z.record(z.string(), z.array(z.string())),
   marca: Marca,
+  /**
+   * A marca da tela com a unidade da sessão (docs/porte-aparencia.md §8): logo
+   * do topo, modo do tema e do menu e a versão de {BASE}/marca-sessao.css.
+   */
+  tela: MarcaDaTela,
+  /** A página inicial com as opções da marca (AP26–AP30). */
+  inicio: InicioDaMarca,
   /** Link do Moodle no topo (moodle.enabled + moodle.link_label do PHP). */
   moodle: z.object({ url: z.string(), rotulo: z.string() }).nullable(),
 });
@@ -132,6 +140,10 @@ export type MeResposta = z.infer<typeof MeResposta>;
 
 export const MarcaPublica = z.object({
   marca: Marca,
+  /** A marca da tela do PORTAL (sem unidade) e a versão de {BASE}/marca.css. */
+  tela: MarcaDaTela,
+  /** A entrada com a marca (AP25): logo, mensagem, rodapé, layout e fundo. */
+  entrada: EntradaDaMarca,
   /** Mostrar o aviso "Você pode entrar com suas credenciais do Moodle". */
   moodle: z.boolean(),
 });

@@ -36,6 +36,7 @@ import type { ModuloDefinido } from '../nucleo/modulos';
 import { exigirModuloAtivo } from '../nucleo/modulos';
 import { Permissoes } from '../nucleo/permissoes';
 import { opcoesCookie } from '../rotas/cookies';
+import { rotasDaAparencia } from '../rotas/aparencia';
 import { rotasDaConta } from '../rotas/conta';
 import { rotasDeAuditoria } from '../rotas/auditoria';
 import { rotasDeLayouts } from '../rotas/layouts';
@@ -285,6 +286,8 @@ export const contextoAutenticado: FastifyPluginAsyncZod<{ modulos: readonly Modu
   // notificações, e a tela de auditoria do administrador global.
   await app.register(rotasDeNotificacoes, { prefix: '/notificacoes', modulos });
   await app.register(rotasDeAuditoria, { prefix: '/admin/auditoria' });
+  // Administração › Aparência (docs/porte-aparencia.md §3.1): só o admin global.
+  await app.register(rotasDaAparencia, { prefix: '/aparencia' });
   for (const m of modulos) {
     if (m.rotas) await app.register(rotasDoModulo(m), { prefix: `/${m.slug}` });
   }

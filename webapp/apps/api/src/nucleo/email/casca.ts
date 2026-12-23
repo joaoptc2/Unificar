@@ -16,10 +16,13 @@
  */
 import type { Db } from '@unificar/db';
 import { escaparHtml, sanitizarHtml, semTagsPhp } from '@unificar/documentos';
-import { Nucleo, inteiroPhp } from '@unificar/shared';
+import { Aparencia, Nucleo, inteiroPhp } from '@unificar/shared';
 import type { Config } from '../../config';
-import { cor, corDeTexto, lerValoresMarca, PADROES as PADROES_MARCA } from '../marca';
+import { lerValoresMarca } from '../aparencia/marca';
 import { lerConfiguracao, lerConfiguracoesComPrefixo } from '../settings';
+
+// A conta de cor é a do módulo único dos Tokens (docs/porte-aparencia.md AP12).
+const { cor, corDeTexto, PADROES_MARCA } = Aparencia;
 
 type Campo = Nucleo.CampoCasca;
 const P = Nucleo.PADROES_CASCA;

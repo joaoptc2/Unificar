@@ -23,6 +23,11 @@ export const MENSAGENS_APARENCIA = {
   cssAlterado:
     'o filtro de segurança alterou o CSS (remove @import, endereço externo e script, e desfaz escapes com barra invertida, como \\: ou \\" — um seletor ou um texto escrito assim pode ter mudado de sentido). Confira o texto gravado abaixo.',
   avisoDeImagem: (rotulo: string, erro: string) => `${rotulo}: ${erro}`,
+  // Tetos novos do app (XA14): o PHP derrubava só o pedido (Data too long).
+  cssGrandeParaOBanco:
+    'O CSS filtrado passa do tamanho que o banco guarda (64 KB). Reduza o texto e salve de novo; nada foi gravado.',
+  muralGrandeParaOBanco:
+    'O mural filtrado passa do tamanho que o banco guarda (64 KB). Reduza o texto e salve de novo; nada foi gravado.',
 
   // Imagens (AP43)
   imagemCampoDesconhecido: 'Campo de imagem desconhecido.',

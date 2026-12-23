@@ -34,6 +34,7 @@ import { CargaDeDocumentos, opcoesDaCarga } from './nucleo/documentos/carga';
 import { fontesDeImagem } from './nucleo/documentos/pagina';
 import { MotorPdf, opcoesDoMotorPdf } from './nucleo/documentos/pdf/motor';
 import { CAMINHOS_OCULTOS_NO_LOG, serializadoresDeLog } from './nucleo/logSeguro';
+import { baseAbsolutaDosUploads } from './nucleo/uploads';
 import type { ModuloDefinido } from './nucleo/modulos';
 import { erroDoParserMultipart, pedidoInterrompidoPeloCliente } from './nucleo/pedidoInterrompido';
 import { NAO_ENCONTRADO_API, type Dependencias } from './tipos';
@@ -86,8 +87,10 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
 
   await app.register(helmet, {
     // CSP estrita, sem CDN: tudo vem do próprio app (Bootstrap e ícones são
-    // empacotados pelo Vite). Estilos dinâmicos (cores da marca) entram via
-    // CSSOM (element.style.setProperty), que style-src 'self' não bloqueia.
+    // empacotados pelo Vite; as fontes da marca, de {BASE}/fontes/). As cores
+    // da marca e o CSS livre do administrador são folhas do próprio app
+    // ({BASE}/marca.css, marca-sessao.css, css-livre.css; XA2 e XA5 de
+    // docs/porte-aparencia.md), sob style-src 'self'.
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {
@@ -100,6 +103,10 @@ export async function construirApp(deps: Dependencias, opcoes: OpcoesApp) {
         // app e do PHP). Só data:, as imagens dos layouts e as do próprio app.
         imgSrc: [
           ...fontesDeImagem(config),
+          // Logo, logo claro, favicon e fundo da marca (docs/porte-aparencia.md
+          // §3.7, XA4): da base dos uploads — UPLOADS_URL, que depois da
+          // virada é o próprio domínio, sem o endereço do PHP.
+          `${baseAbsolutaDosUploads(config)}/branding/`,
           `${config.origem}${config.BASE_PATH}/icones/`,
           `${config.origem}${config.BASE_PATH}/assets/`,
         ],

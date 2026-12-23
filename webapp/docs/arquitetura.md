@@ -169,14 +169,17 @@ raiz ── helmet (CSP estrita, sem CDN), @fastify/cookie, trustProxy só loopb
 │   ├── AUTENTICADO      origem → lê a sessão → troca obrigatória de senha →
 │   │                    módulo desativado → exige sessão (401) → CSRF →
 │   │                    permissão; auditoria disponível em request
-│   │                    /auth/me, /auth/logout, /auth/senha, /layouts/*, /<módulo>/*
+│   │                    /auth/me, /auth/logout, /auth/senha, /layouts/*, /aparencia/*,
+│   │                    /<módulo>/*
 │   │
 │   └── SEM RASTRO       /sem-rastro/<módulo>/*   logLevel 'silent'
 │                        sem sessão, sem auditoria, sem IP/cookie/user-agent,
 │                        nenhum Set-Cookie sai; curinga próprio para o 404
 │                        (também silencioso). Reservado ao canal de denúncias.
 │
-└── {BASE_PATH}          ESTÁTICO: shell do PWA (WEB_DIST) e manifest.webmanifest
+└── {BASE_PATH}          ESTÁTICO: shell do PWA (WEB_DIST), manifest.webmanifest e as
+                         folhas da marca (marca.css, marca-sessao.css, css-livre.css,
+                         tema-inicial.js)
 ```
 
 **Por que irmãos e não pais e filhos.** No Fastify, hooks e decorators
@@ -233,15 +236,18 @@ para sempre (`porte-nucleo.md`, XN3). O contexto estático também passa por iss
 declaradas à mão. Testado em `test/unidade/nega-por-padrao.test.ts`.
 
 **CSP.** `default-src 'self'`; `script-src 'self'`; `style-src 'self'`;
-`img-src` só `data:`, as pastas de imagens dos layouts (`<LEGACY_URL>/uploads/layouts/`
-e `/uploads/intranet/`) e as do próprio app (`/app/icones/`, `/app/assets/`) — sem
+`img-src` só `data:`, as pastas de imagens da base dos uploads (`UPLOADS_URL`;
+vazio = `<LEGACY_URL>/uploads`): `layouts/`, `intranet/` e `branding/` (logos e fundo
+da marca), e as do próprio app (`/app/icones/`, `/app/assets/`) — sem
 `'self'`, para um `<img>` relativo no conteúdo de um documento não fazer o navegador
 de quem o abre chamar rotas que auditam (`porte-documentos.md`, X18);
 `connect-src 'self'`; `object-src 'none'`;
 `frame-ancestors 'self'`. Sem CDN: Bootstrap e bootstrap-icons vêm do npm e o
-Vite os empacota. As cores da marca entram por CSSOM
-(`element.style.setProperty`), que `style-src 'self'` não bloqueia — um
-`<style>` embutido seria barrado. O e2e confere que nenhuma recusa de CSP
+Vite os empacota. As cores da marca vêm de **folhas servidas pelo app**
+(`{BASE}/marca.css`, `marca-sessao.css` e o CSS livre em `css-livre.css`,
+`porte-aparencia.md` XA2/XA5), que `style-src 'self'` aceita — um `<style>`
+embutido seria barrado; até a etapa Telas da Aparência trocar o shell, as
+variáveis ainda chegam por CSSOM (`element.style.setProperty`). O e2e confere que nenhuma recusa de CSP
 aparece no console. **Cuidado com o editor (Quill)**: ele converte o HTML
 (ao abrir um documento e ao colar) num documento do `DOMParser`, onde a CSP
 também impede o atributo `style` de virar estilo; o que o Quill lê de
@@ -724,6 +730,26 @@ daquele documento:
   `Core\Cleanup` com os nove alvos, prazos e pisos, e o executor descrito em
   §1.
 
+**Aparência e marca (etapa 4, servidor em 22/12/2026;
+[`porte-aparencia.md`](porte-aparencia.md#13-estado-da-etapa-api-servidor), §13).**
+A conta de cor, contraste, herança, paletas clara e escura e a validação
+campo a campo moram num **módulo único** em `@unificar/shared`
+(`aparencia/tokens.ts`, `Aparencia.*`), puro, usado pela API (marca do
+shell, casca do e-mail, paleta do papel) e pela prévia da tela — conferido
+byte a byte contra `Core\Branding`/`Core\Tokens` pelo harness
+`test/diferencial/php/aparencia.php`. Os serviços (`nucleo/aparencia/`)
+leem duas marcas de propósito: a do **portal** (tela, gravações, exportação,
+temas, entrada, manifesto) e a da **sessão** (shell e Início, com a
+sobreposição da unidade). Toda gravação roda numa transação com a trava
+`GET_LOCK('unificar:aparencia')`, pega antes do BEGIN e solta depois do
+COMMIT na mesma conexão (o PHP não tinha nenhuma), e grava
+`settings` pela visão de configurações. As folhas são arquivos do contexto
+estático, versionadas pelo SHA-256 (`MarcaDaTela.versao`); o CSS livre é
+filtrado de novo ao servir; as fontes saem do próprio app (nunca Google
+Fonts); o SVG enviado passa por um leitor restrito próprio que reescreve o
+arquivo ou recusa (`svg.ts`). `UPLOADS_URL` (vazio = `<LEGACY_URL>/uploads`)
+é a base pública de `uploads/` para os endereços das imagens e para a CSP.
+
 **Telas dos serviços do núcleo (etapa Web, 12/12/2026;
 [`porte-nucleo.md`](porte-nucleo.md#13-estado-na-web-etapa-web), §13).** O
 sino unificado fica no `Shell`, em todas as telas: um poller só por aba (a
@@ -910,7 +936,7 @@ tratado como contrato.
 | Unitário (Vitest)                                      | `packages/shared/test`, `apps/api/test/unidade`                                                   | normalização de login/CPF, regras da senha, catálogo/expand, bcrypt ⇄ PHP, TOTP ⇄ PHP e vetor da RFC, anti-replay, expiração de sessão (relógio injetado), configuração, servidor recusando subir                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Schema                                                 | `packages/db/test`                                                                                | Drizzle × information_schema (nas tabelas do piloto, também padrões, índices e chaves estrangeiras); fuso e collation da conexão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Integração (Vitest + `fastify.inject`)                 | `apps/api/test/integracao`                                                                        | login completo contra `unificar_webapp_test` + Redis: identificadores, recusas, limite de tentativas (inclusive compartilhado com o PHP), auditoria, anti-fixation, CSRF, origem, troca obrigatória, épocas de senha e de backup, permissão por rota, 2FA, Moodle (servidor falso), teto por IP, contextos sem rastro e estático                                                                                                                                                                                                                                                                                                                                             |
-| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca (`Branding::palette`), catálogo gerado em dia; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                                                                                                                                                  |
+| Diferencial (Vitest + `php`)                           | `apps/api/test/diferencial`                                                                       | o código PHP de verdade como oráculo: `Perms`, menu da Intranet, paleta da marca e o módulo único dos Tokens (`Branding`, `Tokens`, `Themes`; a gravação da Aparência pelo mesmo gesto, em cópias do banco), catálogo gerado em dia; o motor de documentos (sanitizadores com milhares de casos sorteados de semente fixa, HTML do Quill real, `renderHtml` byte a byte); **fluxos** da Intranet e dos layouts executados no PHP vivo (`php -S`) e no app novo, comparando linhas, auditoria e avisos; **interoperação** (documento gravado de um lado, papel idêntico do outro)                                                                                             |
 | Revisão adversarial                                    | `apps/api/test/integracao/revisao-adversarial.test.ts`, `apps/api/test/unidade/logSeguro.test.ts` | ataques e descuidos com o resultado exigido: URL codificada sem perder o no-store, 404 sob sem rastro sem log, log sem query string nem valores de consulta, cookie da etapa 2FA que não vale como sessão, flags = 2, permissão antes do handler e da validação, variações de login no mesmo contador, falhas do 2FA que um login novo não zera, limite da senha atual, cookies `__Host-`/Secure em https, proxy de confiança IPv4/IPv6                                                                                                                                                                                                                                      |
 | PDF (Vitest + Chromium + `pdftotext`)                  | `apps/api/test/integracao/intranet-pdf.test.ts`                                                   | PDF válido em todos os tamanhos de página, páginas iguais às da impressão do navegador, capa, cabeçalho e rodapé em toda página; isca HTTP local não acertada, `file://` não lido; tempo, fila (recusa antes de montar o papel) e imagens grandes                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Paridade de impressão (Vitest + Chromium + `pdftoppm`) | `apps/api/test/diferencial/intranet-impressao.test.ts`                                            | o papel do PHP vivo e o do app novo para os mesmos documentos (tabela, listas, imagem, capa, fontes, várias páginas, paisagem, cabeçalho fixo e em fluxo): mesmo HTML, 0 pixel diferente na tela e na impressão, e o PDF do servidor com as mesmas páginas, tamanho e margens do `page.pdf()` da tela de impressão do PHP                                                                                                                                                                                                                                                                                                                                                    |

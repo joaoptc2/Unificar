@@ -9,8 +9,8 @@
  * mostrar (o link continua gravado no formato antigo durante o prazo de
  * retorno, para o PHP de retorno entender), e a rota pública da etapa 11 usa
  * a mesma. Cada módulo registra o seu mapa pelo `enderecosAntigos` do
- * defineModule; aqui moram só o do núcleo (início, notificações, auditoria
- * e o cadastro de layouts, que é do núcleo).
+ * defineModule; aqui moram só o do núcleo (início, notificações, auditoria,
+ * o cadastro de layouts e a Aparência, que são do núcleo).
  *
  * Nada que não tenha rota interna vira destino: módulo ainda não portado,
  * link de outro host, parâmetro inválido → null (a tela fica onde está). O
@@ -146,6 +146,10 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
   if (m === 'auth') {
     const a = (q.texto('a') ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '');
     if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
+    // O portal inicial (docs/porte-aparencia.md §3.9). brand_css e manifest
+    // são recursos, não telas: sem destino (a rota pública da etapa 11
+    // responde pelo recurso novo).
+    if (a === 'portal') return { caminho: '/', exato: true };
     // Abrir é uma ação (marca como lida): sem equivalente exato (XN1).
     if (a === 'notification_open') return { caminho: '/notificacoes', exato: false };
     return null;
@@ -165,6 +169,15 @@ function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'm
       const id = inteiroPositivoPhp(q.texto('id'));
       return id ? { caminho: `/admin/layouts/${id}/previa`, exato: true } : null;
     }
+    // Administração › Aparência (docs/porte-aparencia.md §3.9).
+    if (a === 'appearance') return { caminho: '/admin/aparencia', exato: true };
+    if (a === 'surfaces') return { caminho: '/admin/aparencia/galeria', exato: true };
+    if (a === 'theme_preview') {
+      const id = inteiroPositivoPhp(q.texto('id'));
+      return id ? { caminho: `/admin/aparencia/temas/${id}/amostra`, exato: true } : null;
+    }
+    // O download é um gesto: a tela da Aparência, sem equivalente exato.
+    if (a === 'appearance_export') return { caminho: '/admin/aparencia', exato: false };
     if (a === 'module') return 'modulo';
     return null;
   }

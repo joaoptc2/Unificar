@@ -273,6 +273,8 @@ describe('seg-01: rotas que auditam não atendem subrecurso de outra página', (
     const imgTela = /img-src ([^;]*)/.exec(cspTela)![1]!;
     expect(imgTela.split(' ')).toEqual([
       ...fontes.split(' '),
+      // Logos e fundo da marca (docs/porte-aparencia.md XA4): só a pasta branding/.
+      'http://localhost:5173/uploads/branding/',
       'http://localhost:5173/app/icones/',
       'http://localhost:5173/app/assets/',
     ]);

@@ -8,7 +8,8 @@ import { z } from 'zod';
 import { MarcaPublica, SaudeResposta } from '@unificar/shared';
 import { conferirPastasDosDocumentos } from '../modulos/documentos/arquivos';
 import { ErroPdf } from '../nucleo/documentos/pdf/erros';
-import { carregarMarca } from '../nucleo/marca';
+import { marcaDaTela } from '../nucleo/aparencia/folhas';
+import { entradaDaMarca, lerMarca, marcaDoShell } from '../nucleo/aparencia/marca';
 
 /** Só quem fala direto com o Node na própria máquina (o publicar e o smoke), nunca pelo Nginx. */
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -104,8 +105,14 @@ export const rotasPublicasDoNucleo: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  app.get('/marca', { config: { public: true }, schema: { response: { 200: MarcaPublica } } }, async () => ({
-    marca: await carregarMarca(banco.db, config.APP_NAME, null),
-    moodle: config.MOODLE_ENABLED,
-  }));
+  // A marca da entrada: sempre a do PORTAL (sem sessão, como o PHP; AP25).
+  app.get('/marca', { config: { public: true }, schema: { response: { 200: MarcaPublica } } }, async () => {
+    const lida = await lerMarca(banco.db, null);
+    return {
+      marca: marcaDoShell(lida, config.APP_NAME),
+      tela: marcaDaTela(config, lida),
+      entrada: entradaDaMarca(config, lida.valores),
+      moodle: config.MOODLE_ENABLED,
+    };
+  });
 };

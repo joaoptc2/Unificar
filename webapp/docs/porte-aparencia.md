@@ -57,6 +57,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md)):
 10. [Colunas lidas e gravadas](#10-colunas-lidas-e-gravadas)
 11. [Dependências](#11-dependências)
 12. [Pendências e encaixes](#12-pendências-e-encaixes)
+13. [Estado da etapa API (servidor)](#13-estado-da-etapa-api-servidor)
 
 ---
 
@@ -808,10 +809,10 @@ Nenhum: a área não tem rotina no cron do PHP.
 
 ### 3.5 Configuração nova (`config.ts`, `.env.example`, sem segredo)
 
-| Variável      | Padrão      | Para quê                                                                                                                                                                                                           |
-| ------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `UPLOADS_URL` | `/uploads`  | onde o Nginx serve `uploads/` (logos, fundo, layouts, intranet), relativo à origem do app ou absoluto; substitui o `LEGACY_URL` nas imagens e na CSP (XA4). Enquanto o `LEGACY_URL` existir, ele vale como reserva |
-| `UPLOADS_DIR` | (já existe) | a pasta física; as imagens da marca vão para `<UPLOADS_DIR>/branding`                                                                                                                                              |
+| Variável      | Padrão      | Para quê                                                                                                                                                                                                                                             |
+| ------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UPLOADS_URL` | vazio       | onde o Nginx serve `uploads/` (logos, fundo, layouts, intranet), relativo à origem do app ou absoluto; substitui o `LEGACY_URL` nas imagens e na CSP (XA4). Vazio = `<LEGACY_URL>/uploads` (o mesmo de antes); no `webapp.env` da virada, `/uploads` |
+| `UPLOADS_DIR` | (já existe) | a pasta física; as imagens da marca vão para `<UPLOADS_DIR>/branding`                                                                                                                                                                                |
 
 ### 3.6 Onde mora o código e o CSS que falta
 
@@ -889,10 +890,15 @@ está em cada item):
    uma das cinco fontes da web: divergência de LGPD. As fontes vêm das
    dependências `@fontsource/*` (§11), copiadas para `{BASE}/fontes/` no
    build; a folha da marca declara só a fonte escolhida. Trocar: a lista
-   `FONTES_EMPACOTADAS` em `aparencia/catalogos.ts`.
+   `FONTES_EMPACOTADAS` em `aparencia/catalogos.ts`. **No servidor (etapa
+   API):** o `@font-face` sai de `fontesDaFolha` (`nucleo/aparencia/folhas.ts`)
+   apontando para `{BASE}/fontes/<pacote>-<subconjunto>-<peso>-normal.woff2`;
+   os arquivos chegam com a etapa Telas (até lá vale a pilha de reserva).
 2. **CSS livre do administrador servido como arquivo, sob a CSP, filtrado
    pelo `sanitizarCss.ts`** (XA2), ao gravar e ao servir, como o PHP —
    _padrão a confirmar pelo dono_. Trocar: a rota da folha da marca (§3.1).
+   **No servidor:** `GET {BASE}/css-livre.css` (`contextos/estatico.ts`, com
+   `cssLivre`/`corpoDoCssLivre` de `nucleo/aparencia/folhas.ts`).
 3. **Upload de SVG só depois de limpo por lista de permissões** (XA3) —
    _padrão a confirmar pelo dono_:
    elementos e atributos de desenho conhecidos, nenhum script, nenhum
@@ -901,11 +907,20 @@ está em cada item):
    **reescrito** a partir do que foi lido (nunca o original). O que não
    passar é recusado com a mensagem do PHP. Se a revisão achar um furo que
    não dê para fechar, o padrão vira **recusar SVG** (uma constante,
-   `SVG_ACEITO` em `aparencia/catalogos.ts`) e o dono decide.
+   `SVG_ACEITO` em `aparencia/catalogos.ts`) e o dono decide. **No
+   servidor:** `limparSvg` (`nucleo/aparencia/svg.ts`); o DOCTYPE público do
+   SVG 1.1 **sem** subconjunto interno (o que o Illustrator exporta) é aceito
+   e descartado, qualquer outro DOCTYPE recusa; elementos e atributos com
+   prefixo de outro espaço de nomes (metadados do Inkscape) são descartados,
+   não recusados. Recusa com "SVG inválido ou com conteúdo não permitido.";
+   nada fica no disco.
 4. **A CSP do Node deixa de listar o endereço do PHP para imagens depois da
    virada** (XA4, §3.7) — _padrão a confirmar pelo dono_: `UPLOADS_URL` no
    lugar do `LEGACY_URL`, pronto e documentado; até a virada, vazio = o
-   endereço do PHP, como hoje. Trocar: a variável no `webapp.env`.
+   endereço do PHP, como hoje. Trocar: a variável no `webapp.env`. **No
+   servidor:** `UPLOADS_URL` em `config.ts` e no
+   `deploy/vps/webapp/webapp.env.modelo` (vazio), `nucleo/uploads.ts`, a CSP
+   em `servidor.ts` e a do papel em `nucleo/documentos/pagina.ts`.
 
 Duas questões de regra de negócio ficam para o dono, com o comportamento do
 PHP mantido: a sobreposição por unidade só alcança a unidade padrão (PDA9) e
@@ -915,27 +930,29 @@ o logo por unidade não tem tela (PDA8).
 
 ## 5. Divergências deliberadas
 
-| #    | PHP                                                                                                                 | App                                                                                                                                                                                                                                                               | Por quê                                                                               | Teste que prova                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| XA1  | Fonte da web pelo Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`)                                        | Fontes empacotadas em `{BASE}/fontes/`, `@font-face` só da escolhida, mesmos pesos (padrão a confirmar)                                                                                                                                                           | LGPD: o PHP entregava o IP dos usuários a terceiro                                    | e2e: nenhum pedido fora do domínio com cada fonte; a fonte carrega    |
-| XA2  | CSS livre em `index.php?m=auth&a=brand_css`, relativo à raiz                                                        | `{BASE}/css-livre.css`, mesmo filtro e mesma regra de cache; `url(uploads/…)` reescrito para `url(<UPLOADS_URL>/…)` ao servir; imagens só das pastas da CSP                                                                                                       | Técnica: o arquivo sai de outro caminho; a CSP não tem `'self'` em `img-src`          | integração: cabeçalhos, versão, reescrita; e2e: a regra aplica        |
-| XA3  | SVG limpo por expressões regulares (contornável, PDA1)                                                              | Lista de permissões sobre um leitor XML próprio, arquivo reescrito; recusa o resto (padrão a confirmar)                                                                                                                                                           | Segurança: XSS armazenado ao abrir o SVG                                              | unidade: corpus de ataques (prefixo, entidade, CDATA, `use`, `style`) |
-| XA4  | CSP do PHP inexistente; a do Node lista o `LEGACY_URL`                                                              | `img-src` com `UPLOADS_URL` (`layouts`, `intranet`, `branding`), sem o endereço do PHP depois da virada                                                                                                                                                           | Segurança e virada: sem PHP, nada aponta para ele                                     | `implantacao.test.ts`: a CSP montada                                  |
-| XA5  | Variáveis num `<style>` no `<head>` e o trecho de tema embutido                                                     | Folhas `{BASE}/marca.css` (portal) e `marca-sessao.css` (com a unidade) e `{BASE}/tema-inicial.js`; nada inline, nada por `style.setProperty` no `<html>`                                                                                                         | CSP sem `'unsafe-inline'`; o valor inline venceria a regra do tema escuro             | diferencial do texto (AP14); e2e: primeira pintura escura sem piscar  |
-| XA6  | Prévia renderizada pelo servidor (POST com CSRF)                                                                    | Calculada na tela com o mesmo módulo (`paleta`, `cssDaMarca`, `normalizarTudo`) e o CSS livre filtrado pelo `sanitizarCss`, aplicados por folha construída (`adoptedStyleSheets`); gráfico pelo componente de gráficos do app ou barras em SVG com a mesma paleta | Técnica: CSP sem estilo inline; sem ida ao servidor a cada tecla; sem Chart.js de CDN | diferencial do módulo × PHP; e2e: a amostra muda ao digitar           |
-| XA7  | `branding.save/reset/import/preset` auditados sem módulo (PDA5)                                                     | Módulo `admin`, como as outras ações da tela                                                                                                                                                                                                                      | Defeito puro: a auditoria filtrada por módulo não mostra                              | integração: `audit_log.module`                                        |
-| XA8  | Mudança grande de CSS ou mural perde a auditoria em silêncio (PDA4)                                                 | O de/para dos campos longos (`custom_css`, `home_message`) é cortado com a marca "…(cortado)" para o JSON caber no `TEXT`; a lista de alterados vai inteira                                                                                                       | Defeito puro: perda silenciosa                                                        | integração: CSS de 48 KB de/para                                      |
-| XA9  | A tela e as gravações leem a marca com a unidade da sessão; salvar copia a unidade sobre o portal (PDA2)            | A tela, salvar, exportar e os temas leem o **portal** (unidade 0); a unidade só aparece no shell e no seu cartão                                                                                                                                                  | Defeito puro: perda de dado da identidade do portal                                   | integração: duas unidades, sobreposição na padrão                     |
-| XA10 | Prévia de tema inexistente → 500 (PDA3)                                                                             | 404 "Tema não encontrado."                                                                                                                                                                                                                                        | Defeito puro                                                                          | integração                                                            |
-| XA11 | `theme_preview` é uma página do servidor                                                                            | `GET /aparencia/temas/:id/valores` + a amostra da web                                                                                                                                                                                                             | Técnica (XA6)                                                                         | e2e: prévia do tema em outra aba                                      |
-| XA12 | Unidade inexistente aceita (grava chaves órfãs, PDA7)                                                               | 404 "Unidade inválida." para unidade que não está ativa                                                                                                                                                                                                           | Defeito puro                                                                          | integração                                                            |
-| XA13 | Mural filtrado só ao gravar                                                                                         | Filtrado ao gravar e de novo ao ler (`sanitizarHtml`), como o CSS                                                                                                                                                                                                 | Segurança: defesa contra HTML gravado por outro caminho                               | integração: HTML com script gravado direto no banco                   |
-| XA14 | Sem teto no corpo; `TEXT` de `settings` como limite implícito                                                       | Tetos de §3.1                                                                                                                                                                                                                                                     | Regra dos portes: teto explícito                                                      | integração                                                            |
-| XA15 | `op=preset` (sem gesto na tela) e `Themes::rename` (sem rota)                                                       | Não portados                                                                                                                                                                                                                                                      | Sem gesto, sem superfície                                                             | —                                                                     |
-| XA16 | Teste visual em `scripts/test_visual.mjs`, cena escura sem efeito com o alternador desligado (PDA10)                | e2e do app com referências novas; a cena escura liga o modo `escuro` no banco do teste                                                                                                                                                                            | Técnica e defeito do teste                                                            | o próprio e2e                                                         |
-| XA17 | Manifesto sem ícone quando não há favicon nem logo                                                                  | Favicon ou logo enviado, senão os ícones do app (192, 512, maskable); `start_url`/`scope` = `{BASE}/`                                                                                                                                                             | Técnica: o PWA precisa de ícone para instalar                                         | integração                                                            |
-| XA18 | A amostra mostra o nome curto e as imagens salvos, e decide o `data-bs-theme` do topo por uma regra própria (PDA11) | A amostra usa o nome do formulário e a mesma `topoEscuro` do shell                                                                                                                                                                                                | Defeito puro                                                                          | unidade da amostra                                                    |
-| XA19 | O texto "O logotipo por unidade é enviado pela tela de cada unidade." (tela inexistente, PDA8)                      | A frase sai; as 7 chaves continuam lidas                                                                                                                                                                                                                          | Defeito puro (texto falso)                                                            | e2e do cartão                                                         |
+| #    | PHP                                                                                                                                    | App                                                                                                                                                                                                                                                               | Por quê                                                                                    | Teste que prova                                                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| XA1  | Fonte da web pelo Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`)                                                           | Fontes empacotadas em `{BASE}/fontes/`, `@font-face` só da escolhida, mesmos pesos (padrão a confirmar)                                                                                                                                                           | LGPD: o PHP entregava o IP dos usuários a terceiro                                         | e2e: nenhum pedido fora do domínio com cada fonte; a fonte carrega    |
+| XA2  | CSS livre em `index.php?m=auth&a=brand_css`, relativo à raiz                                                                           | `{BASE}/css-livre.css`, mesmo filtro e mesma regra de cache; `url(uploads/…)` reescrito para `url(<UPLOADS_URL>/…)` ao servir; imagens só das pastas da CSP                                                                                                       | Técnica: o arquivo sai de outro caminho; a CSP não tem `'self'` em `img-src`               | integração: cabeçalhos, versão, reescrita; e2e: a regra aplica        |
+| XA3  | SVG limpo por expressões regulares (contornável, PDA1)                                                                                 | Lista de permissões sobre um leitor XML próprio, arquivo reescrito; recusa o resto (padrão a confirmar)                                                                                                                                                           | Segurança: XSS armazenado ao abrir o SVG                                                   | unidade: corpus de ataques (prefixo, entidade, CDATA, `use`, `style`) |
+| XA4  | CSP do PHP inexistente; a do Node lista o `LEGACY_URL`                                                                                 | `img-src` com `UPLOADS_URL` (`layouts`, `intranet`, `branding`), sem o endereço do PHP depois da virada                                                                                                                                                           | Segurança e virada: sem PHP, nada aponta para ele                                          | `implantacao.test.ts`: a CSP montada                                  |
+| XA5  | Variáveis num `<style>` no `<head>` e o trecho de tema embutido                                                                        | Folhas `{BASE}/marca.css` (portal) e `marca-sessao.css` (com a unidade) e `{BASE}/tema-inicial.js`; nada inline, nada por `style.setProperty` no `<html>`                                                                                                         | CSP sem `'unsafe-inline'`; o valor inline venceria a regra do tema escuro                  | diferencial do texto (AP14); e2e: primeira pintura escura sem piscar  |
+| XA6  | Prévia renderizada pelo servidor (POST com CSRF)                                                                                       | Calculada na tela com o mesmo módulo (`paleta`, `cssDaMarca`, `normalizarTudo`) e o CSS livre filtrado pelo `sanitizarCss`, aplicados por folha construída (`adoptedStyleSheets`); gráfico pelo componente de gráficos do app ou barras em SVG com a mesma paleta | Técnica: CSP sem estilo inline; sem ida ao servidor a cada tecla; sem Chart.js de CDN      | diferencial do módulo × PHP; e2e: a amostra muda ao digitar           |
+| XA7  | `branding.save/reset/import/preset` auditados sem módulo (PDA5)                                                                        | Módulo `admin`, como as outras ações da tela                                                                                                                                                                                                                      | Defeito puro: a auditoria filtrada por módulo não mostra                                   | integração: `audit_log.module`                                        |
+| XA8  | Mudança grande de CSS ou mural perde a auditoria em silêncio (PDA4)                                                                    | O de/para dos campos longos (`custom_css`, `home_message`) é cortado com a marca "…(cortado)" para o JSON caber no `TEXT`; a lista de alterados vai inteira                                                                                                       | Defeito puro: perda silenciosa                                                             | integração: CSS de 48 KB de/para                                      |
+| XA9  | A tela e as gravações leem a marca com a unidade da sessão; salvar copia a unidade sobre o portal (PDA2)                               | A tela, salvar, exportar e os temas leem o **portal** (unidade 0); a unidade só aparece no shell e no seu cartão                                                                                                                                                  | Defeito puro: perda de dado da identidade do portal                                        | integração: duas unidades, sobreposição na padrão                     |
+| XA10 | Prévia de tema inexistente → 500 (PDA3)                                                                                                | 404 "Tema não encontrado."                                                                                                                                                                                                                                        | Defeito puro                                                                               | integração                                                            |
+| XA11 | `theme_preview` é uma página do servidor                                                                                               | `GET /aparencia/temas/:id/valores` + a amostra da web                                                                                                                                                                                                             | Técnica (XA6)                                                                              | e2e: prévia do tema em outra aba                                      |
+| XA12 | Unidade inexistente aceita (grava chaves órfãs, PDA7)                                                                                  | 404 "Unidade inválida." para unidade que não está ativa                                                                                                                                                                                                           | Defeito puro                                                                               | integração                                                            |
+| XA13 | Mural filtrado só ao gravar                                                                                                            | Filtrado ao gravar e de novo ao ler (`sanitizarHtml`), como o CSS                                                                                                                                                                                                 | Segurança: defesa contra HTML gravado por outro caminho                                    | integração: HTML com script gravado direto no banco                   |
+| XA14 | Sem teto no corpo; `TEXT` de `settings` como limite implícito                                                                          | Tetos de §3.1                                                                                                                                                                                                                                                     | Regra dos portes: teto explícito                                                           | integração                                                            |
+| XA15 | `op=preset` (sem gesto na tela) e `Themes::rename` (sem rota)                                                                          | Não portados                                                                                                                                                                                                                                                      | Sem gesto, sem superfície                                                                  | —                                                                     |
+| XA16 | Teste visual em `scripts/test_visual.mjs`, cena escura sem efeito com o alternador desligado (PDA10)                                   | e2e do app com referências novas; a cena escura liga o modo `escuro` no banco do teste                                                                                                                                                                            | Técnica e defeito do teste                                                                 | o próprio e2e                                                         |
+| XA17 | Manifesto sem ícone quando não há favicon nem logo                                                                                     | Favicon ou logo enviado, senão os ícones do app (192, 512, maskable); `start_url`/`scope` = `{BASE}/`                                                                                                                                                             | Técnica: o PWA precisa de ícone para instalar                                              | integração                                                            |
+| XA18 | A amostra mostra o nome curto e as imagens salvos, e decide o `data-bs-theme` do topo por uma regra própria (PDA11)                    | A amostra usa o nome do formulário e a mesma `topoEscuro` do shell                                                                                                                                                                                                | Defeito puro                                                                               | unidade da amostra                                                    |
+| XA19 | O texto "O logotipo por unidade é enviado pela tela de cada unidade." (tela inexistente, PDA8)                                         | A frase sai; as 7 chaves continuam lidas                                                                                                                                                                                                                          | Defeito puro (texto falso)                                                                 | e2e do cartão                                                         |
+| XA20 | Enviar e remover imagem fazem parte do "Salvar"; o de/para do `branding.save` lê o "antes" depois do envio e registra "sem alterações" | Envio (`POST /aparencia/imagens/:campo`) e remoção (`DELETE`) são pedidos próprios, cada um auditado como `branding.save` (módulo `admin`) com o de/para da imagem; a anterior sai do disco só depois do commit                                                   | Técnica (a tela grava a imagem na hora) e defeito puro (auditoria que não diz o que mudou) | diferencial: envio e remoção                                          |
+| XA21 | `org_name` recebe o nome que estava no cache do `Branding` antes da gravação (PDA12)                                                   | `org_name` recebe o nome gravado                                                                                                                                                                                                                                  | Defeito puro                                                                               | diferencial: salvar                                                   |
 
 ---
 
@@ -954,6 +971,7 @@ o logo por unidade não tem tela (PDA8).
 | PDA9  | **A identidade por unidade só alcança a unidade padrão** (`N/Auth.php:329`): a sessão sempre recebe `default_hospital_id`; nada troca a unidade da sessão, então as outras unidades configuradas nunca aparecem para ninguém                                                                                                                                                                                                                                       | busca por `$_SESSION['hospital_id'] =`: só o login                                                                                                                                                                                                                                                                                            | Regra de negócio: **comportamento do PHP mantido, para o dono**                                                                                          |
 | PDA10 | **A cena escura do teste visual não escurece** (`scripts/test_visual.mjs:176`): o atributo `data-portal-theme="escuro"` só tem regra com o alternador ligado ou modo `auto` (AP14); num banco com os padrões, a "referência escura" é a clara                                                                                                                                                                                                                      | leitura do código e de AP14                                                                                                                                                                                                                                                                                                                   | XA16                                                                                                                                                     |
 | PDA11 | **A amostra não mostra o que vai ser salvo** (`V/appearance_preview.php:50-52`): o nome curto e as imagens são os salvos (não os do formulário), e o `data-bs-theme` do topo ignora `topbar_style` `light`/`dark` (decide pela primária ou pelo fundo escuro), diferente do topo real (AP15)                                                                                                                                                                       | leitura do código                                                                                                                                                                                                                                                                                                                             | XA18                                                                                                                                                     |
+| PDA12 | **`org_name` fica um passo atrás do nome** (`N/Branding.php:869-875`): `Branding::save()` copia `self::get('name')` para `org_name` antes do `self::forget()`, então lê o nome do cache de **antes** da gravação                                                                                                                                                                                                                                                   | banco sem `org_name`; salvar a Aparência com o nome "Hospital Fictício Central" → `org_name` continua ausente; salvar de novo → `org_name` = "Hospital Fictício Central"; trocar o nome para outro → `org_name` fica com o anterior (reproduzido pelo `aparencia-gravacao.test.ts`, primeiro e segundo gestos)                                | Dado de configuração (não clínico, não pessoal), corrige-se sozinho no salvar seguinte: não é urgente. No app: XA21                                      |
 
 Observações sem defeito observável: o `Tokens::lightenFor` não é chamado
 (AP8); o comentário de `A/app.css:339-341` fala em 768 px e a regra é
@@ -988,7 +1006,8 @@ teste. Nenhum teste novo de interoperação "PHP vivo atendendo junto".
 A paridade de `scripts/test_contraste.php` muda de casa: os mesmos 18 pares
 e os mesmos 200 sorteios (gerados pelo mesmo `mt_rand` com a semente
 20260915, congelados num gabarito JSON tirado do PHP:
-`diferencial/gabaritos/contraste.php84.json`, com o gerador ao lado), agora
+`packages/shared/test/gabaritos/contraste.php84.json`, com o gerador
+`contraste.gerar.php` ao lado), agora
 contra o módulo único — que é, ele mesmo, o que a tela usa. O teste roda sem
 PHP (o gabarito) e o diferencial do §7.1 o regera enquanto o PHP existir.
 
@@ -1004,7 +1023,8 @@ só dentro de `uploads/branding` (pasta temporária do teste); folhas
 `marca.css`, `marca-sessao.css` (com e sem unidade) e `css-livre.css`
 (cabeçalhos, versão, reescrita de `uploads/`); a poda dos retornos em
 aplicações concorrentes (duas aplicações ao mesmo tempo deixam no máximo 5
-retornos e um `theme_id` coerente); LGPD (nenhum nome de pessoa no log da
+retornos e um `theme_id` coerente; a trava só sai depois do COMMIT, provado
+com um COMMIT atrasado de propósito); LGPD (nenhum nome de pessoa no log da
 API nesta área).
 
 ### 7.4 E2E (Playwright, build de produção, `--workers=2`)
@@ -1136,3 +1156,112 @@ amostra usa o componente de gráficos que a etapa 2 empacotar (ou SVG).
 - **Fechamento desta frente**: os padrões de URL no tradutor (§3.9), os
   casos do roteiro dos testadores da Aparência reescritos para o app, a
   lista de colunas (§10) e nenhuma rotina (§3.4).
+- **Depois da etapa API** (22/12/2026): o estado de cada requisito no
+  servidor e o que falta às próximas etapas estão em §13; PDA12 (`org_name`
+  um passo atrás) entra na lista do dono, sem urgência.
+
+---
+
+## 13. Estado da etapa API (servidor)
+
+Etapa API da frente 4 (22/12/2026, branch `migracao/etapa4-aparencia`): o
+servidor de todos os requisitos, sem telas. Legenda da coluna "Servidor":
+**feito** = implementado e coberto por teste; **dados prontos** = a API
+entrega o que a tela precisa, falta desenhar (etapa Telas); **tela** = só
+existe na web; **não portado** = divergência registrada.
+
+### 13.1 Onde está
+
+- Módulo único dos Tokens: `packages/shared/src/aparencia/tokens.ts`
+  (normalização, matemática de cor, contraste, herança, paletas, bloco de
+  variáveis, `normalizarCampo`/`normalizarTudo`), exportado em `Aparencia.*`
+  e usado pela API (marca, casca do e-mail, paleta do papel) e, na etapa
+  Telas, pela prévia (XA6).
+- Serviços: `apps/api/src/nucleo/aparencia/` — `marca.ts` (leitura do
+  portal e da sessão, nome, logos, entrada, início), `folhas.ts` (folhas,
+  CSS livre, `tema-inicial.js`, `MarcaDaTela`), `gravacao.ts` (salvar com a
+  trava `unificar:aparencia` — pega numa conexão própria antes do BEGIN e
+  solta depois do COMMIT —, de/para, restaurar, importar, exportar),
+  `temas.ts`, `unidades.ts`, `imagens.ts`, `svg.ts` (XA3);
+  `nucleo/uploads.ts` (XA4); `nucleo/marca.ts` ficou como fachada
+  compatível.
+- Rotas: `apps/api/src/rotas/aparencia.ts` (§3.1), `contextos/estatico.ts`
+  (folhas e manifesto), `rotas/publicas.ts` (`/marca` com `tela` e
+  `entrada`), `rotas/conta.ts` (`/me` com `tela` e `inicio`),
+  `nucleo/tradutor.ts` (§3.9), CSP em `servidor.ts`.
+- Testes: `packages/shared/test/aparencia-tokens.test.ts` (gabarito de
+  contraste e o módulo sem PHP); `apps/api/test/diferencial/aparencia-tokens.test.ts`
+  (harness `diferencial/php/aparencia.php`: tokens, 311 conjuntos × 2 modos
+  de paleta, bloco de variáveis byte a byte, `normalizeField`/`normalizeAll`,
+  herança com `print.*`, a marca em uso, temas prontos e valores de tema);
+  `apps/api/test/diferencial/aparencia-gravacao.test.ts` (o mesmo gesto no
+  PHP vivo e no app, cada um numa cópia do banco); `apps/api/test/integracao/aparencia.test.ts`
+  (matriz, CSRF, tetos, SVG, MIME, folhas, concorrência, LGPD, tradutor,
+  CSP); `test/unidade/implantacao.test.ts` (o `UPLOADS_URL` do modelo).
+- Rodar só esta área (com o banco de testes recriado por
+  `php scripts/banco-local.php <banco> --recriar`):
+  `DB_NAME=<banco> UNIFICAR_DB_NAME=<banco> npx vitest run test/diferencial/aparencia-tokens.test.ts test/diferencial/aparencia-gravacao.test.ts test/integracao/aparencia.test.ts`
+  em `apps/api` e `npx vitest run test/aparencia-tokens.test.ts` em
+  `packages/shared`.
+
+### 13.2 Requisitos
+
+| Req.      | Servidor                                                                                  | Onde / teste                                                                       |
+| --------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| AP1       | feito                                                                                     | `lerMarca`, `valoresDoPortal`; gravação (diferencial)                              |
+| AP2       | feito (XA21)                                                                              | `nomeDe`; diferencial "marca" e "salvar"                                           |
+| AP3       | feito                                                                                     | `sobreposicaoDaUnidade`, `marca-sessao.css`, `/me`; integração XA9                 |
+| AP4, AP5  | feito                                                                                     | catálogos; `aparencia-catalogos`, `presetsJson`                                    |
+| AP6–AP11  | feito                                                                                     | `tokens.ts`; diferencial de tokens, gabarito de contraste, herança                 |
+| AP12      | feito no servidor (e-mail, papel); cartaz e etiqueta nas etapas 6–8                       | `email/casca.ts`, `documentos/paleta.ts`                                           |
+| AP13–AP15 | feito                                                                                     | `paleta`, `cssDaMarca`, topo; diferencial byte a byte                              |
+| AP16      | feito no servidor (`@font-face`, XA1); arquivos das fontes na etapa Telas                 | `fontesDaFolha`; integração `marca.css`                                            |
+| AP17      | dados prontos (`MarcaDaTela`: nome, nome curto, favicon, cor do tema)                     | `/me`, `/marca`                                                                    |
+| AP18      | feito (XA17)                                                                              | `manifest.webmanifest`; diferencial (campos comuns), `contextos.test.ts`           |
+| AP19      | feito                                                                                     | `tema-inicial.js`; diferencial (`bootScript`)                                      |
+| AP20–AP22 | dados prontos (`modoTema`, `alternador`, `modoMenu`, `logoTopo`, `topoEscuro`)            | diferencial "marca" (`topbarLogoUrl`, `topbarIsDark`)                              |
+| AP23–AP24 | tela                                                                                      | —                                                                                  |
+| AP25      | dados prontos (`entrada` em `/marca`)                                                     | `entradaDaMarca`; integração                                                       |
+| AP26–AP29 | feito (título, linha de apoio, mural filtrado de novo, formato) — o desenho na tela       | `inicioDaMarca`; diferencial contra a página do PHP; XA13 na integração            |
+| AP30–AP31 | tela (o Moodle já vem em `/marca`)                                                        | —                                                                                  |
+| AP32      | feito                                                                                     | `ADMIN_GLOBAL` em todas as rotas; matriz                                           |
+| AP33–AP37 | dados prontos (`GET /aparencia`: valores do portal, imagens, limite, avisos de contraste) | diferencial (avisos de contraste, limite de envio)                                 |
+| AP38      | dados prontos (o módulo único faz a prévia, XA6)                                          | diferencial de `normalizarTudo` e `cssDaMarca`                                     |
+| AP39–AP42 | feito                                                                                     | `PUT /aparencia`; diferencial (linhas, auditoria, aviso, CSS, PDA6)                |
+| AP43–AP44 | feito (XA20)                                                                              | `/aparencia/imagens/:campo`; diferencial e integração (MIME, pasta, tetos)         |
+| AP45      | substituído por XA3                                                                       | `svg.ts`; integração (corpus de ataques e de ferramentas)                          |
+| AP46–AP47 | feito                                                                                     | `css-livre.css`; `cssFiltradoAoServir`; diferencial `customCss*`                   |
+| AP48–AP54 | feito (XA10, XA11)                                                                        | `temas.ts`; diferencial (semear, "(2)", aplicar, poda, desfazer, excluir, amostra) |
+| AP55–AP56 | não portado (XA15)                                                                        | —                                                                                  |
+| AP57–AP59 | feito                                                                                     | diferencial (restaurar, exportar, importar em 6 casos)                             |
+| AP60      | dados prontos (`GET /aparencia/unidades`)                                                 | integração                                                                         |
+| AP61      | feito (XA12)                                                                              | diferencial                                                                        |
+| AP62      | dados prontos (`GET /aparencia/galeria`)                                                  | integração                                                                         |
+| AP63      | tela (e2e visual, XA16)                                                                   | —                                                                                  |
+| AP64–AP66 | feito                                                                                     | matriz, auditoria no diferencial, log sem nome/e-mail/CSS/mural                    |
+| AP67      | feito                                                                                     | `tradutor.ts`; integração                                                          |
+
+### 13.3 Divergências
+
+| XA               | Estado no servidor                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| XA1              | `@font-face` local na folha; cópia dos arquivos `@fontsource` na etapa Telas                     |
+| XA2, XA3, XA4    | feito (integração; `implantacao.test.ts` para o `UPLOADS_URL`)                                   |
+| XA5              | folhas e versão prontas; o shell ainda recebe `Marca.variaveis` até a etapa Telas trocar o CSSOM |
+| XA6              | o módulo único pronto para a prévia; a tela na etapa Telas                                       |
+| XA7–XA14         | feito (XA8 e XA9 na integração; XA14 é guarda: o teto de 64 KB do corpo chega antes pela rota)   |
+| XA15             | não portado                                                                                      |
+| XA16, XA18, XA19 | tela                                                                                             |
+| XA17, XA20, XA21 | feito                                                                                            |
+
+### 13.4 O que fica para as próximas etapas desta frente
+
+- **Telas**: instalar os `@fontsource/*` (§11) e copiar os `woff2` para
+  `{BASE}/fontes/`; trocar o CSSOM do shell pelas folhas
+  (`<link>` com `?v=<versão>` de `MarcaDaTela`) e então tirar
+  `Marca.variaveis` do `/me` e do `/marca`; tela de Aparência, temas,
+  unidade, galeria, amostra (XA11), alternador e menu, Início.
+- **Publicar / etapa 11**: a visão de configurações com `brand.%` e
+  `org_name`, os GRANT de `brand_themes` e `doc_hospitals` (§3.8), a pasta
+  `uploads/branding` gravável pelo Node, o cabeçalho dos SVG no Nginx e
+  `UPLOADS_URL=/uploads` no `webapp.env` da virada.
