@@ -3511,4 +3511,30 @@ pedido, item a item, no código, nos testes e nos documentos:
 O resumo de §15.6 não muda: 56 feitos, 4 com o encaixe pronto, 1 preparado,
 2 da etapa 3 e 1 que sai.
 
-**Rodada final, numa cópia limpa (saída real):** a preencher com a saída da rodada.
+**Rodada final, numa cópia limpa (saída real):** `git worktree add --detach`
+do HEAD desta conferência, `config/config.php` copiado, `node_modules` e
+`dist` novos (`pnpm install --offline`), banco novo. Na cópia, só o prefixo
+das chaves do Redis dos testes e do e2e trocado pelo da frente (o resto é o
+HEAD).
+
+- `pnpm typecheck`: todos os pacotes "Done", código 0.
+- `pnpm lint`: eslint limpo e "All matched files use Prettier code style!",
+  código 0.
+- `pnpm verificar:permkeys`: "catalogo.gerado.ts em dia (8 módulos, 248
+  permissões)".
+- `pnpm test` (pela trava de comandos pesados): shared 80 de 80, db 74 de
+  74, documentos 82 de 82, api "Test Files 98 passed | 1 skipped (99) /
+  Tests 1197 passed | 7 skipped (1204)"; código 0. O arquivo pulado é o
+  `nucleo-medicoes` (só com `MEDIR_NUCLEO`).
+- `pnpm e2e` (pela mesma trava): "160 passed (11.2m)", código 0.
+- Diferenciais do núcleo com `PHP_BIN=/opt/php84/bin/php` (PHP 8.4.28): os
+  nove `diferencial/nucleo-*`, mais `integracao/nucleo-fila-espera` e
+  `integracao/executor-unico`: "Test Files 11 passed (11) / Tests 190
+  passed (190)".
+- `php tests/caracterizacao/verificar.php` com o PHP 8.3.6: "OK: 7 alvo(s)
+  idênticos ao golden (346 divergência(s) aprovada(s) em excecoes.json)",
+  código 0 — o PHP não mudou (nenhum arquivo `.php`, `sql/` nem
+  `packages/db` no diff desde `f3e5b65`).
+- `shellcheck -x deploy/vps/*.sh` (9 scripts): nada a apontar. Os scripts
+  não mudaram nesta decisão; só comentários do timer, da unit e do
+  `smtp.conf`, conferidos pelo `implantacao.test.ts`.
