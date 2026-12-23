@@ -168,6 +168,27 @@ describe('NotificacaoNova (entrada do notificar)', () => {
     expect(Nucleo.NotificacaoNova.safeParse({ ...base, destinatarios: [] }).success).toBe(false);
   });
 
+  it('rv7a-01: título, tipo e link contam caracteres (pontos de código), como a coluna utf8mb4 e o PHP', () => {
+    // 190 emojis cabem na coluna (varchar(190) utf8mb4) e o PHP grava; no .length do JS são 380.
+    // O .max() do zod 4.6 já mede em pontos de código; este teste prende a conta numa troca do zod.
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, titulo: '😀'.repeat(190) }).success).toBe(true);
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, titulo: '😀'.repeat(191) }).success).toBe(false);
+    // O corte do PHP (Notifications::caber): 189 caracteres + "…".
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, titulo: `${'😀'.repeat(189)}…` }).success).toBe(true);
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, titulo: `Peça ${'😀'.repeat(185)}` }).success).toBe(
+      true,
+    );
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, tipo: '😀'.repeat(60) }).success).toBe(true);
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, tipo: '😀'.repeat(61) }).success).toBe(false);
+    const prefixo = 'index.php?q='; // 12
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, link: prefixo + '😀'.repeat(255 - 12) }).success).toBe(
+      true,
+    );
+    expect(Nucleo.NotificacaoNova.safeParse({ ...base, link: prefixo + '😀'.repeat(256 - 12) }).success).toBe(
+      false,
+    );
+  });
+
   it('mensagem até 65 535 bytes em UTF-8 (TEXT)', () => {
     expect(Nucleo.NotificacaoNova.safeParse({ ...base, mensagem: 'é'.repeat(32_767) }).success).toBe(true);
     expect(Nucleo.NotificacaoNova.safeParse({ ...base, mensagem: 'é'.repeat(32_768) }).success).toBe(false);

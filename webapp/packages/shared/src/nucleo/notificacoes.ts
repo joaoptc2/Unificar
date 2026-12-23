@@ -8,7 +8,13 @@ import { z } from 'zod';
 import { inteiroPhp } from '../intranet/comum';
 import { DataHoraIso, type DataHoraBanco } from './comum';
 
-/** Tamanhos das colunas de notifications (NC1); o `notificar` confere antes de gravar (XN17). */
+/**
+ * Tamanhos das colunas de notifications (NC1); o `notificar` confere antes de
+ * gravar (XN17). Tipo, título e link contam caracteres como a coluna utf8mb4
+ * e as funções mb_* do PHP: o `.max()` do zod 4.6 mede texto em pontos de
+ * código, não em unidades UTF-16 (um emoji conta 1). O teste do contrato
+ * (rv7a-01) prende isso, caso uma troca do zod mude a conta.
+ */
 export const LIMITES_NOTIFICACAO = {
   modulo: 40,
   tipo: 60,

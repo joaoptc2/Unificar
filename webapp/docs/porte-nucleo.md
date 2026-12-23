@@ -850,8 +850,11 @@ de trocar de pessoa não anuncia (NC13).
 - **`notificacoes.ts`** — `notificar(db, destinatarios, { modulo, tipo,
 titulo, mensagem, link })`: um `INSERT` de várias linhas
   numa transação; título de 1 a 190 caracteres, link no **formato antigo**
-  (NC16; até 255) ou nulo, tipo até 60 — fora disso, erro de programação
-  antes de gravar (XN17); **recusa** notificação do canal de denúncias
+  (NC16; até 255) ou nulo, tipo até 60, em caracteres contados como a
+  coluna utf8mb4 e as funções `mb_*` do PHP contam, pontos de código (um
+  emoji conta 1: o `.max()` do zod 4.6 já mede assim; conferido na junção
+  da etapa 7a, rv7a-01) — fora disso, erro de programação antes de gravar
+  (XN17); **recusa** notificação do canal de denúncias
   (revisão 2, seg2-01: o canal só entra por `notificarCanalDaHora(db, {
 hora, notificacoes })`, a gravação da tarefa da hora cheia — só de uma
   hora já encerrada, com `created_at` = a hora cheia; XN29); não

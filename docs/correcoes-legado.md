@@ -972,8 +972,8 @@ está ativo. Quando o valor gravado tinha saído da lista, a lista abria em
 - **local QR:** o setor inativo;
 - **checklist de limpeza:** o setor inativo.
 
-Achado pela frente da etapa 7 (PDM1 no `porte-manutencao.md` do branch da
-etapa 7, reproduzido em 22/12/2026): equipamento posto "em manutenção", OS
+Achado pela frente da etapa 7 (PDM1 em `webapp/docs/porte-manutencao.md`,
+§6, reproduzido em 22/12/2026): equipamento posto "em manutenção", OS
 ligada a ele, a tela de edição da OS sem o equipamento na lista, e o envio do
 formulário como o navegador o faz deixava a OS sem equipamento. O app novo
 já nasce com a correção (XM10).

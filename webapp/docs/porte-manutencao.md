@@ -1162,9 +1162,13 @@ conexão; `details` texto (não JSON); `entity_id` como texto (`M/config.php:425
   (`Notifications::caber`: 189 caracteres + "…") antes da conferência de
   repetição, do INSERT e do e-mail; o adaptador corta igual (`caberNoAviso`,
   diferencial `manutencao-avisos-titulo-longo`), porque o `notificar` do
-  núcleo recusa título longo (XN17). Fica de fora o título com caracteres
-  fora do BMP (emoji): o contrato do `notificar` conta unidades UTF-16 e o
-  PHP e a coluna contam caracteres.
+  núcleo recusa título longo (XN17). Título com caracteres fora do BMP
+  (emoji) também passa: o contrato do `notificar` conta caracteres como o PHP
+  e a coluna utf8mb4, porque o `.max()` do zod 4.6 mede texto em pontos de
+  código, não em unidades UTF-16 (conferido na revisão da junção da etapa
+  7a, rv7a-01; o teste do contrato prende a conta numa troca do zod), e o
+  diferencial passa um título com emoji, cortado e não cortado, pelo
+  `notificarComEmail`.
 
 ---
 

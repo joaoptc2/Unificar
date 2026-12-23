@@ -10,7 +10,11 @@
  *
  *  - a função, caso a caso, contra o caber do PHP de verdade (php -r);
  *  - notificarComEmail com um nome longo grava a notificação e enfileira o
- *    e-mail com o título que o PHP gravaria.
+ *    e-mail com o título que o PHP gravaria;
+ *  - rv7a-01: o mesmo com emoji (fora do BMP), cortado e não cortado. O
+ *    corte conta pontos de código, como o mb_substr do PHP, e o contrato do
+ *    `notificar` também (o `.max()` do zod 4.6 mede texto em pontos de
+ *    código): o título que o PHP grava, e que cabe na coluna utf8mb4, passa.
  *
  * Dados fictícios (prefixo mt7l_), apagados no fim. Não usa o Redis.
  */
@@ -55,6 +59,10 @@ const aviso = (o: Partial<AvisoDoModulo>): AvisoDoModulo => ({
 });
 
 const LONGO = `Calibração VENCIDA: ${'Monitor multiparamétrico ç'.repeat(8)}`;
+/** 190 pontos de código (o PHP grava sem cortar), 375 unidades UTF-16. */
+const EMOJI_CABE = `Peça ${'😀'.repeat(185)}`;
+/** 205 pontos de código: o PHP corta em 189 + "…". */
+const EMOJI_LONGO = `Peça ${'😀'.repeat(200)}`;
 
 describe('caberNoAviso × Notifications::caber do PHP', () => {
   it('os mesmos cortes, caso a caso', () => {
@@ -97,9 +105,10 @@ describe('notificarComEmail com nome longo', () => {
   });
 
   afterAll(async () => {
-    const titulo = cortado();
-    await b.db.delete(notifications).where(eq(notifications.title, titulo));
-    await b.db.delete(mailQueue).where(eq(mailQueue.subject, `[Manutenção] ${titulo}`));
+    for (const { titulo } of caberNoPhp([LONGO, EMOJI_CABE, EMOJI_LONGO].map((t) => aviso({ titulo: t })))) {
+      await b.db.delete(notifications).where(eq(notifications.title, titulo));
+      await b.db.delete(mailQueue).where(eq(mailQueue.subject, `[Manutenção] ${titulo}`));
+    }
     await limparFixtures(b.db, P);
     await b.pool.end();
   });
@@ -118,5 +127,43 @@ describe('notificarComEmail com nome longo', () => {
       .from(mailQueue)
       .where(eq(mailQueue.toEmail, `${P}gestor@example.com`));
     expect(email?.assunto).toBe(`[Manutenção] ${titulo}`);
+  });
+
+  it('rv7a-01: com emoji, grava e enfileira o título do PHP, cortado ou não, sem recusar', async () => {
+    const [cabe, longo] = caberNoPhp([aviso({ titulo: EMOJI_CABE }), aviso({ titulo: EMOJI_LONGO })]);
+    // O que o PHP grava: o de 190 caracteres passa igual; o de 205 vira 189 + "…".
+    expect(cabe!.titulo).toBe(EMOJI_CABE);
+    expect(EMOJI_CABE.length).toBe(375);
+    expect(Array.from(longo!.titulo)).toHaveLength(190);
+    expect(longo!.titulo.endsWith('…')).toBe(true);
+    for (const [inteiro, doPhp] of [
+      [EMOJI_CABE, cabe!.titulo],
+      [EMOJI_LONGO, longo!.titulo],
+    ] as const) {
+      const r = await notificarComEmail(b.db, aviso({ titulo: inteiro }), 'stock.edit');
+      expect(r.notificacoes).toBeGreaterThan(0);
+      const linhas = await b.db
+        .select({ titulo: notifications.title })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, pessoa),
+            eq(notifications.module, 'manutencao'),
+            eq(notifications.title, doPhp),
+          ),
+        );
+      // A coluna devolve exatamente o que o PHP gravaria (utf8mb4, sem perder o emoji).
+      expect(linhas.map((l) => l.titulo)).toEqual([doPhp]);
+      const emails = await b.db
+        .select({ assunto: mailQueue.subject })
+        .from(mailQueue)
+        .where(
+          and(
+            eq(mailQueue.toEmail, `${P}gestor@example.com`),
+            eq(mailQueue.subject, `[Manutenção] ${doPhp}`),
+          ),
+        );
+      expect(emails).toHaveLength(1);
+    }
   });
 });

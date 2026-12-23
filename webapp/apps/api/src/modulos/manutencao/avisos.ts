@@ -82,7 +82,9 @@ const pontosDeCodigo = (t: string) => Array.from(t);
  * caracteres (pontos de código, como o mb_substr) mais "…"; mensagem nos
  * primeiros 65 532 bytes sem partir caractere (mb_strcut) mais "…"; link
  * longo não é gravado (cortado, levaria a outro registro); tipo cortado. O
- * que cabe passa igual.
+ * que cabe passa igual. O contrato do `notificar` conta caracteres do mesmo
+ * jeito (o `.max()` do zod 4.6 mede em pontos de código, como a coluna
+ * utf8mb4): o que sai daqui, emoji incluso, ele aceita (rv7a-01).
  */
 export function caberNoAviso(aviso: AvisoDoModulo): AvisoDoModulo {
   const titulo = pontosDeCodigo(aviso.titulo);
