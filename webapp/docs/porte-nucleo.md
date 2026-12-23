@@ -2753,15 +2753,15 @@ repositório. Nenhuma linha do PHP foi alterada.
 
 ### 19.2 O que faltava e o que mudou
 
-| #   | Lacuna                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Correção                                                                                                                                        | Teste (e a falha com a lacuna de volta)                                                                                                                                                                                                                                 |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | NC12, NC13 e NC14 sem teste em três pontos que o PHP tem: o contador "99+" acima de 99, o tempo relativo da lista do sino ("há N min", "há N h" e a data; só o "agora" era conferido) e o aviso de canto que some sozinho depois de 8 s                                                                                                                                                                                                                                                                                                                                                                                                  | O código já fazia; faltava o teste                                                                                                              | `apps/web/e2e/nucleo-completude.spec.ts` (2 testes): 103 não lidas → "99+" e o rótulo "Notificações: 103 não lidas"; 99 → "99"; "há 5 min", "há 2 h" e `dd/mm/aaaa`; o aviso visível aos 5 s e fora da tela antes dos 13 s, sem ninguém tocar nele. <<PROVA_F1>>        |
-| F2  | XN20, XN29 e XN30 sem o comentário no código que §15.6, §16.3, §17.3 e §18.3 prometem; XN28 citado só no `executor.sh`, longe do `fila.ts` que a faz                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Citações em `email/mensagem.ts` (XN20), `email/fila.ts` (XN28), `nucleo/notificacoes.ts` (XN29) e `deploy/vps/mariadb/webapp-visoes.sql` (XN30) | `apps/api/test/unidade/porte-nucleo-divergencias.test.ts` (3 testes: a tabela vai de XN1 ao último sem buraco, cada XN tem citação no código, nenhum código cita XN fora da tabela). Com os arquivos de antes: `expected [ 'XN20', 'XN29', 'XN30' ] to deeply equal []` |
-| F3  | NC35 com "—" na coluna de testes, embora coberto                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | §15.6 aponta os testes                                                                                                                          | `integracao/login.test.ts` (o IP da linha `login` da auditoria vem do `X-Forwarded-For` do Nginx) e `integracao/revisao-adversarial.test.ts` (o cabeçalho só vale vindo do loopback), que já existiam                                                                   |
-| F4  | O comentário da unit `systemd/unificar-tarefa@.service` dava o nome antigo da trava, sem o banco (carga1-06)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Comentário corrigido                                                                                                                            | — (o nome é conferido em `integracao/nucleo-tarefas.test.ts`)                                                                                                                                                                                                           |
-| F5  | Documentação desatualizada: o sumário sem §17 e §18; §15.5 com "200 corpos" (o teste usa 300 desde a vc-carga-01); §15.6 com "XN1–XN20"; §16 com "25 achados" (foram 23 confirmados de 26); a XN8 prometia a mesma saída "para tudo o que a tela grava", o que não vale para a primária curta gravada pela Aparência (fid1-03, fid2-04); a XN22 sem o caso do `MAIL_FROM` vazio (fid2-03); `arquitetura.md` §12 dizia que faltavam a unit e os timers (existem desde a etapa Deploy, desligados); o `webapp/README.md` sem os serviços do núcleo na estrutura da API e dizendo que todas as notificações dos e2e nascem do `notificar()` | Texto corrigido em cada lugar                                                                                                                   | `unidade/docs-ancoras.test.ts` (links e âncoras dos documentos)                                                                                                                                                                                                         |
-| F6  | A medição da revisão 2 refutada como defeito do porte por ser igual ao PHP (web2-05: o texto esmaecido do sino com 3,29:1 no topo escuro), que pedia registro como defeito do PHP                                                                                                                                                                                                                                                                                                                                                                                                                                                        | PDN17 (§6) e a decisão do dono no plano (§10)                                                                                                   | —                                                                                                                                                                                                                                                                       |
-| F7  | Pendências desta etapa sem lugar no plano: a consulta dos prazos da limpeza antes da virada (XN30, §18.6), a correção opcional das linhas antigas do canal (§16.6), a medição no VPS (§15.9), o smoke `--tarefas` no monitoramento (§16.6), a cadência × tentativas da fila (§14.4), as regras de cada módulo (auditoria só por `registrarAuditoria`, notificação pelo `notificar` com o link antigo, cada divergência citada no código) e a cor do PDN17                                                                                                                                                                                | Notas datadas em `migracao-total.md` §7.1, §8.1, §8.2 e §10                                                                                     | —                                                                                                                                                                                                                                                                       |
+| #   | Lacuna                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Correção                                                                                                                                        | Teste (e a falha com a lacuna de volta)                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | NC12, NC13 e NC14 sem teste em três pontos que o PHP tem: o contador "99+" acima de 99, o tempo relativo da lista do sino ("há N min", "há N h" e a data; só o "agora" era conferido) e o aviso de canto que some sozinho depois de 8 s                                                                                                                                                                                                                                                                                                                                                                                                  | O código já fazia; faltava o teste                                                                                                              | `apps/web/e2e/nucleo-completude.spec.ts` (2 testes): 103 não lidas → "99+" e o rótulo "Notificações: 103 não lidas"; 99 → "99"; "há 5 min", "há 2 h" e `dd/mm/aaaa`; o aviso visível aos 5 s e fora da tela antes dos 13 s, sem ninguém tocar nele. Com cada lacuna de volta numa cópia: o contador com `n > 999` dá `Expected: "99+"`, `Received: "103"`; sem o ramo "há N h", `Expected substring: "há 2 h"` com a data no lugar; o aviso com 30 s de duração, `toHaveCount(0)`: `Expected: 0`, `Received: 1` |
+| F2  | XN20, XN29 e XN30 sem o comentário no código que §15.6, §16.3, §17.3 e §18.3 prometem; XN28 citado só no `executor.sh`, longe do `fila.ts` que a faz                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Citações em `email/mensagem.ts` (XN20), `email/fila.ts` (XN28), `nucleo/notificacoes.ts` (XN29) e `deploy/vps/mariadb/webapp-visoes.sql` (XN30) | `apps/api/test/unidade/porte-nucleo-divergencias.test.ts` (3 testes: a tabela vai de XN1 ao último sem buraco, cada XN tem citação no código, nenhum código cita XN fora da tabela). Com os arquivos de antes: `expected [ 'XN20', 'XN29', 'XN30' ] to deeply equal []`                                                                                                                                                                                                                                         |
+| F3  | NC35 com "—" na coluna de testes, embora coberto                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | §15.6 aponta os testes                                                                                                                          | `integracao/login.test.ts` (o IP da linha `login` da auditoria vem do `X-Forwarded-For` do Nginx) e `integracao/revisao-adversarial.test.ts` (o cabeçalho só vale vindo do loopback), que já existiam                                                                                                                                                                                                                                                                                                           |
+| F4  | O comentário da unit `systemd/unificar-tarefa@.service` dava o nome antigo da trava, sem o banco (carga1-06)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Comentário corrigido                                                                                                                            | — (o nome é conferido em `integracao/nucleo-tarefas.test.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| F5  | Documentação desatualizada: o sumário sem §17 e §18; §15.5 com "200 corpos" (o teste usa 300 desde a vc-carga-01); §15.6 com "XN1–XN20"; §16 com "25 achados" (foram 23 confirmados de 26); a XN8 prometia a mesma saída "para tudo o que a tela grava", o que não vale para a primária curta gravada pela Aparência (fid1-03, fid2-04); a XN22 sem o caso do `MAIL_FROM` vazio (fid2-03); `arquitetura.md` §12 dizia que faltavam a unit e os timers (existem desde a etapa Deploy, desligados); o `webapp/README.md` sem os serviços do núcleo na estrutura da API e dizendo que todas as notificações dos e2e nascem do `notificar()` | Texto corrigido em cada lugar                                                                                                                   | `unidade/docs-ancoras.test.ts` (links e âncoras dos documentos)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| F6  | A medição da revisão 2 refutada como defeito do porte por ser igual ao PHP (web2-05: o texto esmaecido do sino com 3,29:1 no topo escuro), que pedia registro como defeito do PHP                                                                                                                                                                                                                                                                                                                                                                                                                                                        | PDN17 (§6) e a decisão do dono no plano (§10)                                                                                                   | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| F7  | Pendências desta etapa sem lugar no plano: a consulta dos prazos da limpeza antes da virada (XN30, §18.6), a correção opcional das linhas antigas do canal (§16.6), a medição no VPS (§15.9), o smoke `--tarefas` no monitoramento (§16.6), a cadência × tentativas da fila (§14.4), as regras de cada módulo (auditoria só por `registrarAuditoria`, notificação pelo `notificar` com o link antigo, cada divergência citada no código) e a cor do PDN17                                                                                                                                                                                | Notas datadas em `migracao-total.md` §7.1, §8.1, §8.2 e §10                                                                                     | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Nenhum NC sem código. O resumo de §15.6 não muda: 56 feitos, 4 com o
 encaixe pronto, 1 preparado, 2 da etapa 3 e 1 que sai. NC12–NC14 ganham
@@ -2769,7 +2769,59 @@ encaixe pronto, 1 preparado, 2 da etapa 3 e 1 que sai. NC12–NC14 ganham
 
 ### 19.3 Rodada final, numa cópia limpa (saída real)
 
-<<RODADA>>
+Um `git clone` do repositório em `7459b7a` (o código e os testes desta
+conferência; depois dele só mudaram estes dois documentos), com os arquivos
+ainda não commitados copiados por cima; `node_modules` e `dist` apagados (0
+restantes); bancos recriados do zero (`unificar_nuc1_final_teste` e
+`unificar_nuc1_final_e2e`); API do e2e na porta 3290 e PHP na 8290
+(23/12/2026, 05:44–06:22):
+
+- `pnpm install --frozen-lockfile`: 571 pacotes, sem mudar o lockfile.
+- `pnpm typecheck`: sem erro nos 5 projetos.
+- `pnpm lint`: ESLint sem erro; o Prettier acusou só `docs/migracao-total.md`
+  e `docs/porte-nucleo.md`, então em edição. Repetido sobre o texto final
+  numa segunda cópia limpa (abaixo): sem erro.
+- `pnpm verificar:permkeys`: "catalogo.gerado.ts em dia (8 módulos, 248
+  permissões)".
+- `pnpm test`: shared 78, db 74, documentos 82; API "Test Files 96 passed |
+  1 skipped (97)", "Tests 1166 passed | 7 skipped (1173)" (507 s; os 4
+  pulados condicionais de sempre e as 3 medições, que só rodam com
+  `MEDIR_NUCLEO=1`).
+- `pnpm e2e`: "160 passed (9.9m)".
+- Diferenciais do núcleo no PHP 8.4 da produção
+  (`PHP_BIN=/opt/php84/bin/php`: `diferencial/nucleo-*`, `php-mailer-log` e
+  `unidade/email-*`): "Test Files 12 passed (12)", "Tests 204 passed (204)".
+- `php tests/caracterizacao/verificar.php` (PHP 8.3): "OK: 7 alvo(s)
+  idênticos ao golden (346 divergência(s) aprovada(s) em excecoes.json)" — o
+  PHP não mudou de comportamento.
+- `php tests/ambiente/testar.php`: "PASSOU: 199 ok, 0 falha(s)".
+- `bash -n` e `shellcheck -x` nos 12 scripts `.sh` de `deploy/vps`: sem
+  aviso.
+- Ensaio local do VPS (`ensaio-local.sh`, banco
+  `unificar_nuc1_final_ensaio`): `subir --recriar-banco`, `validar` (Nginx,
+  PHP-FPM, `systemd-analyze`, Redis, AppArmor, `shellcheck`), `webapp`,
+  `webapp-testar` (e2e pelo Nginx: "148 passed (11.1m)"; smoke: "TUDO CERTO:
+  187 conferências"), `tarefas`, `parar` e `limpar`, todos com saída 0. Em
+  `tarefas`: com o executor PHP a tarefa sai sem fazer nada; com o Node a
+  fila entrega pelo SMTP de teste com o usuário de banco de produção, o
+  journal só com ids e contagens; a trava com o banco no nome segura a
+  segunda execução; a limpeza é recusada sem o comprovante do backup (saída 3) e, com ele, apaga as 6 linhas vencidas sem erro de privilégio; o
+  `smoke-test.sh --tarefas` dá "TUDO CERTO: 84 conferências"; o ACCOUNT LOCK
+  barra o `cron.php`; o retorno ao PHP diz "fila: nenhuma mensagem
+  interrompida pelo Node na 3ª tentativa" e "executor único: o PHP".
+
+Na retomada, depois de fechar o texto (23/12/2026, 11:07–11:35):
+
+- A prova da F1 (§19.2) na mesma cópia: os dois testes de
+  `nucleo-completude.spec.ts` falham com cada lacuna de volta e passam com o
+  código de hoje ("2 passed").
+- Uma segunda cópia limpa (`git clone` de `9cc74e4` e o texto final por
+  cima), com `pnpm install --frozen-lockfile`: `pnpm typecheck` sem erro; ESLint sem
+  erro e `prettier --check .` sem aviso; `pnpm verificar:permkeys` em dia;
+  `unidade/docs-ancoras` e `unidade/porte-nucleo-divergencias` (38 testes)
+  passaram. Os testes por tipo (§20.3) foram contados nela, rodando os
+  arquivos da etapa com o relatório JSON do vitest: todos passaram (3
+  pulados, as medições).
 
 ### 19.4 O que fica, e onde
 
@@ -2839,14 +2891,14 @@ acrescentadas (arquivos novos inteiros) e removidas.
 | Schema (`packages/db`: `mail_queue`, `mail_tests`, `password_resets`)                                                                                                                |         88 |            66 |         0 |
 | **Total do código**                                                                                                                                                                  |  **8 169** |     **5 710** |   **661** |
 
-| Testes                                                                                     |                   Linhas (+) |
-| ------------------------------------------------------------------------------------------ | ---------------------------: |
-| Diferenciais contra o PHP (11 arquivos) e o harness `nucleo.php`                           |                  4 040 + 211 |
-| Integração (9 arquivos, mais os casos novos em `usuario-do-banco` e `acesso`)              |                        3 561 |
-| Unidade da API (4 arquivos, mais os casos em `implantacao`) e dos pacotes (`shared`, `db`) |                    681 + 420 |
-| Apoio (SMTP de teste, `nucleo.ts`, referência do texto alternativo)                        |                          736 |
-| E2E (5 specs `nucleo-*` e os ajustes nos outros) e apoio                                   |                  1 316 + 177 |
-| **Total dos testes**                                                                       | **11 142** (9 554 de código) |
+| Testes                                                                                       |                   Linhas (+) |
+| -------------------------------------------------------------------------------------------- | ---------------------------: |
+| Diferenciais contra o PHP (9 arquivos novos e os casos em outros 2) e o harness `nucleo.php` |                  4 040 + 211 |
+| Integração (7 arquivos novos e os casos novos em `usuario-do-banco` e `acesso`)              |                        3 561 |
+| Unidade da API (3 arquivos novos e os casos em `implantacao`) e dos pacotes (`shared`, `db`) |                    681 + 420 |
+| Apoio (SMTP de teste, `nucleo.ts`, referência do texto alternativo)                          |                          736 |
+| E2E (5 specs `nucleo-*` e os ajustes nos outros) e apoio                                     |                  1 316 + 177 |
+| **Total dos testes**                                                                         | **11 142** (9 554 de código) |
 
 Publicação (`deploy/vps`, com o runbook §20 do README): +2 148 linhas
 (1 425 de código), −67. Esta especificação: ~2 950 linhas.
@@ -2861,47 +2913,67 @@ rodadas de revisão deixaram um teste de regressão por achado.
 
 ### 20.3 Testes, por tipo
 
-<<TESTES>>
+Contados pelo relatório JSON do vitest sobre os arquivos da etapa (os casos
+gerados por laço ou por tabela só aparecem na execução) e pelos `test(` dos
+specs; nos arquivos que já existiam, só os casos novos:
+
+| Tipo                     | Arquivos e casos                                                                                                                                                                                                                                                                                 |  Testes |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------: |
+| Unidade                  | API: `email-mensagem` 17, `email-texto-linear` 13, `porte-nucleo-divergencias` 3 e 15 casos novos em `implantacao` (unit, timers, complementos, `smtp.conf`, executor); `packages/shared` `nucleo.test.ts` 42 (contratos e mensagens); as tabelas do núcleo no `schema-confere`                  |      90 |
+| Integração               | `nucleo-rotas` 20, `nucleo-arquivos` 17, `nucleo-tarefas` 12, `nucleo-fila-smtp` 7, `executor-unico` 6, `nucleo-fila-memoria` 4, `nucleo-medicoes` 3 (só com `MEDIR_NUCLEO=1`); 7 casos novos em `usuario-do-banco` e 1 em `acesso`                                                              |      77 |
+| Diferencial contra o PHP | `nucleo-tradutor` 99 (a maioria por tabela, um caso por endereço antigo), `nucleo-email` 44, `nucleo-fila` 8, `nucleo-notificacoes` 6, `nucleo-auditoria` 5, `nucleo-fila-ponta-a-ponta` 3, `nucleo-limpeza` 3, `nucleo-limpeza-semeado` 1, `nucleo-sino-php` 1; 1 caso novo em `php-mailer-log` |     171 |
+| E2E                      | `nucleo-notificacoes` 8, `nucleo-revisao1` 6, `nucleo-revisao2` 5, `nucleo-auditoria` 3, `nucleo-completude` 2                                                                                                                                                                                   |      24 |
+| **Total**                |                                                                                                                                                                                                                                                                                                  | **362** |
+
+Desses, 69 (58 do vitest e 11 dos e2e) trazem no nome o id de um achado das
+revisões; os outros achados ganharam caso num teste que já existia. Os
+diferenciais rodam no PHP 8.3 do contêiner e no 8.4 da produção
+(`PHP_BIN`), com o SMTP de teste dos dois lados.
 
 ### 20.4 Tempo
 
-Construção pelo relógio dos agentes; revisão pelas datas dos arquivos de
-rascunho de cada etapa e pelos commits do orquestrador (UTC; as revisões
-rodaram as quatro lentes em paralelo):
+Construção e conferência final pelo relógio dos agentes; revisão pelas datas
+dos arquivos de rascunho de cada etapa e pelos commits do orquestrador (UTC;
+as revisões rodaram as quatro lentes em paralelo):
 
-| Etapa                                                                          | Quando                    |          Relógio |
-| ------------------------------------------------------------------------------ | ------------------------- | ---------------: |
-| Especificar                                                                    | 12/12                     |           0 h 46 |
-| Etapa 0 (o que sai da convivência)                                             | 12/12                     |           0 h 26 |
-| API                                                                            | 12/12                     |           1 h 11 |
-| Telas                                                                          | 12/12                     |           0 h 51 |
-| Publicação (interrompida pelo limite semanal de uso, retomada dez dias depois) | 12/12 e 22/12             | 0 h 59 + ~0 h 36 |
-| Integrar                                                                       | 22/12                     |          ~1 h 15 |
-| **Construção**                                                                 |                           |      **~6 h 04** |
-| Revisão, rodada 1 (4 lentes) e a verificação dos achados                       | 22/12, 19:04–20:11        |          ~1 h 07 |
-| Correção da rodada 1                                                           | 22/12, 20:11–21:35        |          ~1 h 24 |
-| Revisão, rodada 2 e a verificação                                              | 22/12, 21:35–23:05        |          ~1 h 30 |
-| Correção da rodada 2                                                           | 22/12 23:05 – 23/12 01:14 |          ~2 h 09 |
-| Verificação independente das correções                                         | 23/12, 01:14–03:10        |          ~1 h 56 |
-| Correção das correções                                                         | 23/12, 03:10–05:12        |          ~2 h 02 |
-| Conferência final (esta)                                                       | 23/12, 05:13–<<FIM>>      |          <<DUR>> |
-| **Total**                                                                      | 12/12 e 22–23/12          |    **<<TOTAL>>** |
+| Etapa                                                                          | Quando                           |          Relógio |
+| ------------------------------------------------------------------------------ | -------------------------------- | ---------------: |
+| Especificar                                                                    | 12/12                            |           0 h 46 |
+| Etapa 0 (o que sai da convivência)                                             | 12/12                            |           0 h 26 |
+| API                                                                            | 12/12                            |           1 h 11 |
+| Telas                                                                          | 12/12                            |           0 h 51 |
+| Publicação (interrompida pelo limite semanal de uso, retomada dez dias depois) | 12/12 e 22/12                    | 0 h 59 + ~0 h 36 |
+| Integrar                                                                       | 22/12                            |          ~1 h 15 |
+| **Construção**                                                                 |                                  |      **~6 h 04** |
+| Revisão, rodada 1 (4 lentes) e a verificação dos achados                       | 22/12, 19:04–20:11               |          ~1 h 07 |
+| Correção da rodada 1                                                           | 22/12, 20:11–21:35               |          ~1 h 24 |
+| Revisão, rodada 2 e a verificação                                              | 22/12, 21:35–23:05               |          ~1 h 30 |
+| Correção da rodada 2                                                           | 22/12 23:05 – 23/12 01:14        |          ~2 h 09 |
+| Verificação independente das correções                                         | 23/12, 01:14–03:10               |          ~1 h 56 |
+| Correção das correções                                                         | 23/12, 03:10–05:12               |          ~2 h 02 |
+| Conferência final (esta; interrompida pelo limite semanal de uso)              | 23/12, 05:13–05:55 e 11:07–11:35 | 0 h 42 + ~0 h 28 |
+| **Total**                                                                      | 12/12 e 22–23/12                 |     **~17 h 22** |
 
-Construir levou ~<<CONSTR>>% do tempo; revisar, verificar e corrigir, ~<<REV>>% (em
-Documentos parte 1: ~26% e ~65%). As revisões confirmaram 44 defeitos (23 na
+Construir (com a publicação) levou ~35% do tempo; revisar, verificar e corrigir,
+~65% (em Documentos parte 1: ~31% e ~65%; as duas rodadas, a verificação e a
+correção das correções, sem a conferência final, ~58%). As revisões confirmaram 44 defeitos (23 na
 rodada 1, 14 na rodada 2 e 7 nas próprias correções), um crítico (o sino em
 laço com a sessão encerrada, web1-01) e três altos ou médios de memória e de
 fila (carga1-01, carga2-01, vc-carga-01); todos corrigidos com teste. A
 conferência final achou 3 lacunas de teste, 4 divergências sem citação no
 código e 12 pontos de documentação. Os dez dias parados entre 12/12 e 22/12
-(limite de uso) não entram na conta.
+e as cinco horas paradas da conferência (05:55–11:07), pelo mesmo limite de
+uso, não entram na conta.
 
-Ritmo: ~4 370 linhas de PHP em ~6 h de construção ≈ **730 linhas por hora**
-só construindo (Documentos parte 1: ~6 060 linhas em ~6 h de construção, ~1 000 por
-hora, com o motor do piloto pronto). No **nível 1** do plano (construção, duas
-rodadas e o fechamento: ~13,7 h) ≈ **320 linhas por hora**; no **nível 2**
-(mais a verificação independente e a correção das correções: ~17,6 h) ≈
-**250**; com tudo, <<RITMO>>.
+Ritmo: ~4 370 linhas de PHP em ~6 h de construção ≈ **720 linhas por hora**
+só construindo (Documentos parte 1: ~6 060 linhas em ~6 h, ~1 000 por hora,
+com o motor do piloto pronto). No **nível 1** do plano (construção, as duas
+rodadas com as correções e a conferência final, que aqui faz o papel do
+fechamento: ~13,4 h) ≈ **330 linhas por hora** (sem a conferência final,
+~12,2 h e ~360); no **nível 2** (tudo: mais a verificação independente e a
+correção das correções, ~17,4 h) ≈ **250**. Os relógios dos agentes
+contam o tempo de trabalho; a rodada limpa e o ensaio da conferência
+correram em segundo plano e terminaram às 06:22, já na interrupção.
 
 ### 20.5 O que foi mais caro
 
@@ -2946,8 +3018,8 @@ Barateou:
 Encareceu:
 
 - **O rigor herdado**: quatro lentes em duas rodadas, mais a verificação
-  das correções, custaram ~60% do tempo da etapa — o mesmo peso que em
-  Documentos, num código mais de infraestrutura que de tela.
+  das correções, custaram ~58% do tempo da etapa (com a conferência final, ~65%: o mesmo
+  peso que em Documentos, ~65%), num código mais de infraestrutura que de tela.
 - **Os privilégios por coluna** que Documentos inaugurou: cada gravação
   nova do núcleo pediu um GRANT, uma visão ou um SQL próprio (a auditoria e
   a fila sem o INSERT do Drizzle, as três visões da limpeza), e a revisão
@@ -2959,8 +3031,8 @@ Encareceu:
 
 O plano previa a etapa 1 com ~5 900 linhas (§5) no ritmo do bloco C, 310 a
 464 linhas por hora no nível 1 (§11.3). Saíram ~4 370 linhas (as telas do
-e-mail, o IMAP e o backup ficaram para a etapa 3) a ~320 linhas por hora no
+e-mail, o IMAP e o backup ficaram para a etapa 3) a ~330 linhas por hora no
 nível 1 — **a ponta baixa da faixa**: essas 4 370 linhas cabiam entre 9,4 e
-14,1 h e levaram ~13,7 h. No nível 2, ~250 linhas por hora contra 235 a 351
+14,1 h e levaram ~13,4 h. No nível 2, ~250 linhas por hora contra 235 a 351
 previstas: também a ponta baixa. A estimativa do resto foi refeita no plano
 (`migracao-total.md` §11, nota de 22/12/2026).

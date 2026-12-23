@@ -2141,10 +2141,11 @@ e com volta.
 > porque as telas do e-mail, o IMAP e o backup ficaram para a etapa 3 — em
 > ~6 h de construção e ~10 h de revisão e correção (duas rodadas, a
 > verificação independente e a correção das correções), mais a conferência
-> final. No nível 1 (construção, duas rodadas e o fechamento, ~13,7 h) foram
-> ~320 linhas por hora, a ponta baixa da faixa do bloco C (310 a 464); no
-> nível 2 (~17,6 h), ~250, também na ponta baixa (235 a 351). Construir saiu
-> rápido (~730 linhas por hora); a revisão custou ~60% do tempo e confirmou
+> final. No nível 1 (construção, duas rodadas e a conferência final no papel
+> do fechamento, ~13,4 h) foram ~330 linhas por hora, a ponta baixa da faixa
+> do bloco C (310 a 464); no nível 2 (~17,4 h), ~250, também na ponta baixa
+> (235 a 351). Construir saiu rápido (~720 linhas por hora); revisar,
+> verificar e corrigir custou ~65% do tempo e confirmou
 > 44 defeitos, a maior parte no protocolo do e-mail e na fila, no anonimato
 > do canal de denúncias, nos privilégios e no executor da publicação e nos
 > gestos do sino como SPA. O que isso muda na conta: o resto do bloco C
@@ -2154,7 +2155,7 @@ e com volta.
 > §11.3, e os serviços de protocolo e de infraestrutura que restam (IMAP,
 > backup) levam verificação independente; os blocos A e B ficam como estão
 > até a etapa 2 medir. O resto da migração, já sem a etapa 1 (que levou
-> ~18 h), fica em **~227 a 336 h no nível 1** (A 77 a 90 + B 81 a 132 + C 36,
+> ~17,4 h), fica em **~227 a 336 h no nível 1** (A 77 a 90 + B 81 a 132 + C 36,
 > − convivência 28 a 18, + virada 61 a 96) e **~289 a 419 h no nível 2**;
 > a recomendação da §11.6, refeita do mesmo jeito (nível 2 para B e C, nível
 > 1 para A, sondas onde há carga), passa a **~275 a 405 h para o resto** —
