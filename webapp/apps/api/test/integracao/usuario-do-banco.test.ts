@@ -34,7 +34,7 @@
  * roda o fluxo inteiro da Intranet com esse usuário.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
@@ -49,6 +49,8 @@ import {
   docSectors,
   docUserSectors,
   intraLayouts,
+  manEquipment,
+  manParts,
   notifications,
   schema,
   users,
@@ -65,6 +67,7 @@ import { limparDocumentos, raizDeTeste, type RaizDeTeste } from '../apoio/docume
 import { criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { definirModuloAtivo, multipart } from '../apoio/intranet';
+import { PNG_1PX, limparManutencao, pastasDeTeste } from '../apoio/manutencao';
 import { definirSettings } from '../apoio/nucleo';
 import { SmtpFalso } from '../apoio/smtpFalso';
 
@@ -265,6 +268,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
   let restrito: AmbienteTeste;
   let conexao: mysql.Connection;
   let pastas: RaizDeTeste;
+  let pastasMan: ReturnType<typeof pastasDeTeste>;
 
   /** Os GRANT da lista, como o provisionar.sh monta (opcional ausente = pulado). */
   async function aplicarLista(sem: string[] = []): Promise<void> {
@@ -294,6 +298,9 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await db.execute(sql.raw(`CREATE USER '${usuarioBanco}'@'localhost' IDENTIFIED BY '${senhaBanco}'`));
     await aplicarLista();
     pastas = raizDeTeste();
+    // A raiz privada das fotos da OS (STORAGE_DIR), como no VPS: a foto
+    // gravada pela API passa pelo UPDATE de photo_path com esse usuário.
+    pastasMan = pastasDeTeste();
     restrito = await montarAmbiente({
       extra: {
         DB_USER: usuarioBanco,
@@ -302,6 +309,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         DB_CONFIGURACOES_PELA_VISAO: '1',
         LIMPEZA_EXIGE_BACKUP: '0',
         UPLOADS_DIR: pastas.uploads,
+        STORAGE_DIR: pastasMan.storage,
       },
     });
     conexao = await mysql.createConnection({
@@ -316,6 +324,7 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     await conexao?.end();
     await restrito?.encerrar();
     pastas?.apagar();
+    pastasMan?.apagar();
     if (raiz) {
       await limparDocumentos(raiz.deps.banco.db, P);
       await raiz.deps.banco.db.execute(sql`DELETE FROM intra_layouts WHERE name LIKE ${`${P}%`}`);
@@ -1178,7 +1187,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
           saida: (l) => linhas.push(l),
         });
       expect(await rodar('fila-email')).toBe(Nucleo.SAIDA_TAREFA.ok);
-      expect(smtp.mensagens.length).toBeGreaterThanOrEqual(1);
+      // A saída da tarefa (só contagens e códigos) explica uma falha intermitente.
+      expect(smtp.mensagens.length, linhas.join(' | ')).toBeGreaterThanOrEqual(1);
       const [fila] = (await db.execute(
         sql`SELECT status, attempts FROM mail_queue WHERE id = ${idFila}`,
       )) as unknown as [{ status: string; attempts: number }[]];
@@ -1254,6 +1264,207 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       await db.execute(sql`DELETE FROM notifications WHERE user_id = ${admId}`);
       await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}%`}`);
       await db.execute(sql`DELETE FROM audit_log WHERE user_id = ${admId} OR action = 'cleanup.run'`);
+    }
+  });
+  it('Manutenção (parte a) com esse usuário: configuração, equipamentos, códigos, OS, peças, públicas, busca, CSV e a rotina', async () => {
+    const db = raiz.deps.banco.db;
+    const MAN = `${API}/manutencao`;
+    const PUB = `${API}/publico/manutencao`;
+    const [ativo] = (await db.execute(
+      sql`SELECT active FROM modules WHERE slug = 'manutencao'`,
+    )) as unknown as [{ active: number }[]];
+    const estavaAtivo = ativo[0] ? Number(ativo[0].active) === 1 : null;
+    if (estavaAtivo !== true) await definirModuloAtivo(db, 'manutencao', true);
+    const nome = `${P}man`;
+    try {
+      const hash = await gerarHashSenha('Senha@Forte1');
+      await criarUsuario(db, { username: `${P}manadm`, hash, admin: true, email: `${P}manadm@example.com` });
+      await limparTentativas(raiz.deps);
+      const sessao = (await entrar(restrito.app, `${P}manadm`, 'Senha@Forte1')).sessao as Sessao;
+      const pedir = async (
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+        url: string,
+        corpo?: unknown,
+        esperado = 200,
+      ) => {
+        const r = await restrito.app.inject({
+          method,
+          url,
+          ...comSessao(sessao, corpo === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(corpo === undefined ? {} : { payload: JSON.stringify(corpo) }),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(esperado);
+        return r;
+      };
+      const idPorNome = async (tabela: string, valor: string) => {
+        const [l] = (await db.execute(
+          sql`SELECT id FROM ${sql.raw(tabela)} WHERE name = ${valor} ORDER BY id DESC LIMIT 1`,
+        )) as unknown as [{ id: number }[]];
+        return { id: Number(l[0]!.id) };
+      };
+      await pedir('POST', `${MAN}/configuracao/setores`, { nome: `${nome} setor` });
+      const setor = await idPorNome('man_sectors', `${nome} setor`);
+      await pedir('PUT', `${MAN}/configuracao/setores/${setor.id}`, {
+        nome: `${nome} setor`,
+        descricao: 'x',
+        status: 'active',
+      });
+      await pedir('POST', `${MAN}/configuracao/categorias`, { nome: `${nome} cat` });
+      const cat = await idPorNome('man_equipment_categories', `${nome} cat`);
+      await pedir('PUT', `${MAN}/configuracao/categorias/${cat.id}`, { nome: `${nome} cat`, descricao: 'y' });
+      await pedir('GET', `${MAN}/configuracao/setores`);
+      await pedir('GET', `${MAN}/configuracao/categorias`);
+      const eqp = (
+        await pedir('POST', `${MAN}/equipamentos`, {
+          nome: `${nome} eq`,
+          setorId: setor.id,
+          categoriaId: cat.id,
+        })
+      ).json<{ id: number; codigo: string }>();
+      await pedir('PUT', `${MAN}/equipamentos/${eqp.id}`, {
+        nome: `${nome} eq2`,
+        setorId: setor.id,
+        codigo: '1000-0000-0008',
+      });
+      await pedir('GET', `${MAN}/equipamentos?busca=${encodeURIComponent(nome)}&setor=${setor.id}`);
+      await pedir('GET', `${MAN}/equipamentos/opcoes`);
+      await pedir('GET', `${MAN}/equipamentos/${eqp.id}/formulario`);
+      await pedir('GET', `${MAN}/equipamentos/${eqp.id}/historico`);
+      await pedir('GET', `${MAN}/equipamentos/buscar?codigo=100000000008`);
+      await pedir('GET', `${MAN}/equipamentos/etiquetas?id=${eqp.id}`);
+      const [semCodigo] = await db.insert(manEquipment).values({ hospitalId: 1, name: `${nome} sem codigo` });
+      await pedir('POST', `${MAN}/equipamentos/${semCodigo.insertId}/codigo`);
+      await pedir('POST', `${MAN}/equipamentos/codigos`);
+      const [peca] = await db
+        .insert(manParts)
+        .values({ hospitalId: 1, name: `${nome} peca`, quantity: 5, unitCost: '3.00' });
+      const os = (
+        await pedir('POST', `${MAN}/os`, { titulo: `${nome} os`, equipamentoId: eqp.id, tipo: 'corrective' })
+      ).json<{ id: number }>();
+      await pedir('PUT', `${MAN}/os/${os.id}`, {
+        titulo: `${nome} os`,
+        equipamentoId: eqp.id,
+        horasTrabalho: '1',
+        custoHora: '2',
+      });
+      // Com foto (multipart), como a tela: a criação e a edição gravam a
+      // foto na raiz privada e o photo_path com esse usuário (carga1-01).
+      const comFoto = async (method: 'POST' | 'PUT', url: string, titulo: string) => {
+        const mp = multipart(
+          { titulo, tipo: 'corrective', prioridade: 'medium', equipamentoId: String(eqp.id) },
+          { foto: { nome: 'foto.png', tipo: 'image/png', bytes: PNG_1PX } },
+        );
+        const r = await restrito.app.inject({
+          method,
+          url,
+          payload: mp.payload,
+          ...comSessao(sessao, mp.headers),
+        });
+        expect(r.statusCode, `${method} ${url}: ${r.body.slice(0, 300)}`).toBe(200);
+        expect(r.json<{ fotoRecusada?: boolean }>().fotoRecusada ?? false).toBe(false);
+        return r;
+      };
+      const fotoDa = async (id: number) => {
+        const [l] = (await db.execute(
+          sql`SELECT photo_path AS f FROM man_service_orders WHERE id = ${id}`,
+        )) as unknown as [{ f: string | null }[]];
+        return l[0]!.f;
+      };
+      const osFoto = (await comFoto('POST', `${MAN}/os`, `${nome} os foto`)).json<{ id: number }>();
+      const primeira = await fotoDa(osFoto.id);
+      expect(primeira).toMatch(/^os_photos\/\d{8}_\d{6}_[0-9a-f]{12}\.png$/);
+      expect(existsSync(join(pastasMan.storage, 'uploads/manutencao', primeira!))).toBe(true);
+      await comFoto('PUT', `${MAN}/os/${osFoto.id}`, `${nome} os foto 2`);
+      const segunda = await fotoDa(osFoto.id);
+      expect(segunda).toMatch(/^os_photos\//);
+      expect(segunda).not.toBe(primeira);
+      expect(existsSync(join(pastasMan.storage, 'uploads/manutencao', segunda!))).toBe(true);
+      const foto = await restrito.app.inject({
+        method: 'GET',
+        url: `${MAN}/os/${osFoto.id}/foto`,
+        ...comSessao(sessao),
+      });
+      expect(foto.statusCode).toBe(200);
+      expect(foto.rawPayload.equals(PNG_1PX)).toBe(true);
+      await pedir('DELETE', `${MAN}/os/${osFoto.id}`);
+      await pedir('POST', `${MAN}/os/${os.id}/status`, { status: 'in_progress' });
+      await pedir('POST', `${MAN}/os/${os.id}/status`, {
+        status: 'completed',
+        assinatura: 'data:image/png;base64,AA',
+      });
+      await pedir('POST', `${MAN}/os/${os.id}/pecas`, { pecaId: peca.insertId, quantidade: 2 });
+      const det = (await pedir('GET', `${MAN}/os/${os.id}`)).json<{ pecas: { id: number }[] }>();
+      await pedir('DELETE', `${MAN}/os/${os.id}/pecas/${det.pecas[0]!.id}`);
+      await pedir('POST', `${MAN}/os/${os.id}/pecas`, { pecaId: peca.insertId, quantidade: 1 });
+      await pedir('PUT', `${MAN}/os/${os.id}/assinatura`, { assinatura: 'data:image/png;base64,AB' });
+      await pedir('POST', `${MAN}/os/${os.id}/link-anonimo`);
+      await pedir('GET', `${MAN}/os?busca=${encodeURIComponent(nome)}`);
+      await pedir('GET', `${MAN}/os/opcoes?os=${os.id}`);
+      await pedir('GET', `${MAN}/os/csv`);
+      await pedir('GET', `${MAN}/os/impressao`);
+      await pedir('GET', `${MAN}/busca?q=${encodeURIComponent(nome)}`);
+      const local = (
+        await pedir('POST', `${MAN}/locais-qr`, { nome: `${nome} local`, setorId: setor.id })
+      ).json<{ id: number; token: string }>();
+      await pedir('PUT', `${MAN}/locais-qr/${local.id}`, {
+        nome: `${nome} local`,
+        setorId: setor.id,
+        status: 'active',
+      });
+      await pedir('GET', `${MAN}/locais-qr`);
+      const publico = (method: 'GET' | 'POST', url: string, payload?: Record<string, unknown>) =>
+        restrito.app.inject({ method, url, ...(payload ? { payload } : {}) });
+      expect((await publico('GET', `${PUB}/locais?token=${local.token}`)).statusCode).toBe(200);
+      const limpeza = await publico('POST', `${PUB}/locais/limpeza`, { token: local.token });
+      expect(limpeza.statusCode, limpeza.body).toBe(200);
+      const chamado = await publico('POST', `${PUB}/locais/chamado`, {
+        token: local.token,
+        titulo: `${nome} chamado`,
+      });
+      expect(chamado.statusCode, chamado.body).toBe(200);
+      const [anon] = (await db.execute(
+        sql`SELECT anonymous_token AS a FROM man_service_orders WHERE id = ${os.id}`,
+      )) as unknown as [{ a: string }[]];
+      expect((await publico('GET', `${PUB}/os?token=${anon[0]!.a}`)).statusCode).toBe(200);
+      await db.execute(
+        sql`UPDATE man_service_orders SET tracking_token = ${'cd'.repeat(16)} WHERE id = ${os.id}`,
+      );
+      expect((await publico('GET', `${PUB}/rastreamento?token=${'cd'.repeat(16)}`)).statusCode).toBe(200);
+      const nots = (await pedir('GET', `${MAN}/notificacoes`)).json<{ itens: { id: number }[] }>();
+      if (nots.itens[0]) await pedir('POST', `${MAN}/notificacoes/${nots.itens[0].id}/lida`);
+      await pedir('POST', `${MAN}/notificacoes/marcar-todas-lidas`);
+      await pedir('POST', `${MAN}/notificacoes/limpar-lidas`);
+      await pedir('DELETE', `${MAN}/os/${os.id}`);
+      await pedir('POST', `${MAN}/equipamentos/${eqp.id}/desativar`, { motivo: 'teste' });
+      await pedir('DELETE', `${MAN}/locais-qr/${local.id}`);
+      // A edição tirou a categoria do equipamento: a exclusão passa.
+      await pedir('DELETE', `${MAN}/configuracao/categorias/${cat.id}`);
+      // A rotina (passo 5) com esse usuário, pelo registro na visão.
+      await definirSettings(db, { 'cron.executor': 'node' });
+      await db.insert(manEquipment).values({ hospitalId: 1, name: `${nome} rotina` });
+      const linhas: string[] = [];
+      const codigo = await executarTarefa('manutencao-rotina', {
+        banco: restrito.deps.banco,
+        config: restrito.deps.config,
+        modulos: MODULOS,
+        saida: (l) => linhas.push(l),
+      });
+      expect(codigo, linhas.join('\n')).toBe(Nucleo.SAIDA_TAREFA.ok);
+      expect(linhas.join('\n')).toMatch(/Códigos de identificação atribuídos: \d+\./);
+      // Fora da lista: apagar equipamento, ler o qr_token, cadastrar peça.
+      await expect(conexao.query('DELETE FROM man_equipment WHERE id = 0')).rejects.toThrow(/denied/);
+      await expect(conexao.query('SELECT qr_token FROM man_equipment LIMIT 1')).rejects.toThrow(/denied/);
+      await expect(
+        conexao.query("INSERT INTO man_parts (hospital_id, name) VALUES (1, 'x')"),
+      ).rejects.toThrow(/denied/);
+    } finally {
+      await definirSettings(db, { 'cron.executor': null });
+      await limparManutencao(db, nome);
+      await db.execute(sql`DELETE FROM man_service_orders WHERE title LIKE ${`%${nome}%`}`);
+      await db.execute(
+        sql`DELETE FROM audit_log WHERE module = 'manutencao' AND user_id IN (SELECT id FROM users WHERE username = ${`${P}manadm`})`,
+      );
+      if (estavaAtivo === false) await definirModuloAtivo(db, 'manutencao', false);
     }
   });
 });

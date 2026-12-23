@@ -74,6 +74,7 @@ test('admin: novo layout com logo, cabeçalho e fontes; salvo, volta ao formulá
     'Auditoria',
     'Layouts de documentos',
     'Documentos',
+    'Manutenção',
   ]);
   await expect(lateral.getByRole('link', { name: 'Documentos', exact: true })).toHaveAttribute(
     'href',

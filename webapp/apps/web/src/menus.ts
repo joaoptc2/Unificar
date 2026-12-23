@@ -55,21 +55,27 @@ export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
       ],
     });
   }
-  // "Configuração dos módulos" (AdminPanel::modulesFor): por ora só o painel
-  // de Documentos; o de cada outro módulo entra com o porte dele.
+  // "Configuração dos módulos" (AdminPanel::modulesFor): os painéis de
+  // Documentos e da Manutenção, na ordem do catálogo; o de cada outro módulo
+  // entra com o porte dele.
+  const modulos: ItemLateral[] = [];
   if (podeConfigurarDocumentos(me)) {
-    secoes.push({
-      titulo: 'Configuração dos módulos',
-      itens: [
-        {
-          rotulo: 'Documentos',
-          rota: '/admin/documentos',
-          icone: 'bi-file-earmark-text',
-          chave: 'mod-documentos',
-        },
-      ],
+    modulos.push({
+      rotulo: 'Documentos',
+      rota: '/admin/documentos',
+      icone: 'bi-file-earmark-text',
+      chave: 'mod-documentos',
     });
   }
+  if (podeConfigurarManutencao(me)) {
+    modulos.push({
+      rotulo: 'Manutenção',
+      rota: '/admin/manutencao',
+      icone: 'bi-tools',
+      chave: 'mod-manutencao',
+    });
+  }
+  if (modulos.length > 0) secoes.push({ titulo: 'Configuração dos módulos', itens: modulos });
   return secoes;
 }
 
@@ -79,7 +85,12 @@ export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
  * algum módulo.
  */
 export function podeAdministrar(me: MeResposta): boolean {
-  return me.usuario.admin || podeLayouts(me, 'view') || podeConfigurarDocumentos(me);
+  return (
+    me.usuario.admin ||
+    podeLayouts(me, 'view') ||
+    podeConfigurarDocumentos(me) ||
+    podeConfigurarManutencao(me)
+  );
 }
 
 /**
@@ -108,6 +119,27 @@ export function podeConfigurarDocumentos(me: MeResposta): boolean {
   return pode('sectors.view') || pode('categories.view');
 }
 
+/**
+ * AdminPanel::tabsFor('manutencao') não vazio (M/module.php 'admin'; MA22):
+ * Setores (sectors.view) ou Categorias de equipamentos (categories.view), e
+ * o módulo ativo. O admin global tem todas as chaves no /me.
+ */
+export function podeConfigurarManutencao(me: MeResposta): boolean {
+  if (me.modulosDesativados.includes('manutencao')) return false;
+  const pode = podeNo(me, 'manutencao');
+  return pode('sectors.view') || pode('categories.view');
+}
+
+/** As abas do painel da Manutenção que a pessoa alcança (o subtítulo do cartão na Visão geral). */
+export function abasDoPainelDaManutencao(me: MeResposta): string[] {
+  if (me.modulosDesativados.includes('manutencao')) return [];
+  const pode = podeNo(me, 'manutencao');
+  const abas: string[] = [];
+  if (pode('sectors.view')) abas.push('Setores');
+  if (pode('categories.view')) abas.push('Categorias de equipamentos');
+  return abas;
+}
+
 /** A chave do item ativo do menu lateral para o caminho atual (null = pelo caminho do link). */
 export function chaveAtiva(caminho: string): string | null {
   if (/^\/admin\/?$/.test(caminho)) return 'index';
@@ -116,6 +148,16 @@ export function chaveAtiva(caminho: string): string | null {
   if (/^\/intranet\/(documentos|editor)(\/|$)/.test(caminho)) return 'documents';
   if (/^\/admin\/layouts(\/|$)/.test(caminho)) return 'layouts';
   if (/^\/admin\/documentos(\/|$)/.test(caminho)) return 'mod-documentos';
+  if (/^\/admin\/manutencao(\/|$)/.test(caminho)) return 'mod-manutencao';
+  // Manutenção (o $currentPage de cada página do PHP, MA6): a busca por código
+  // tem item próprio; lista, histórico, edição e etiquetas marcam
+  // "Equipamentos"; a busca global não marca nada.
+  if (/^\/manutencao\/equipamentos\/buscar\/?$/.test(caminho)) return 'equipment-lookup';
+  if (/^\/manutencao\/equipamentos(\/|$)/.test(caminho)) return 'equipment';
+  if (/^\/manutencao\/os(\/|$)/.test(caminho)) return 'service-orders';
+  if (/^\/manutencao\/locais-qr(\/|$)/.test(caminho)) return 'qr-locations';
+  if (/^\/manutencao\/notificacoes(\/|$)/.test(caminho)) return 'notifications';
+  if (/^\/manutencao(\/|$)/.test(caminho)) return '';
   // Documentos (o menu_key de cada controller do PHP): a lista dos
   // controlados e a dos não controlados; nas telas de um documento, o tipo
   // dele (a tela informa por useChaveDoMenu); notificações não marcam nada.

@@ -1002,7 +1002,7 @@ muda e as portas comuns ficam livres). Depois:
 | `backup` | `backup.sh` dentro da caixa da unit, segundo backup incremental, ping de monitoramento, `--conferir` e `restaurar-ensaio.sh` com contagem por tabela |
 | `publicar` | o `publicar.sh --simular` de verdade, como `deploy`, a partir de um clone (com o app novo ligado: o passo 2b diz o que construiria; um commit sem `webapp/` é avisado) |
 | `webapp`, `webapp-testar` | o app novo: Node, pnpm e Chromium conferidos, build como `deploy`, Node na caixa da unit atrás do Nginx, e2e + smoke `--app` + sandbox, isolamento e canal sem rastro (seção 20) |
-| `tarefas` | as tarefas agendadas do Node na caixa da unit modelo: com o executor `php` não fazem nada; com o `node`, a fila entrega por um SMTP de teste e a limpeza só apaga com o comprovante do backup do dia; trava, `ACCOUNT LOCK` do usuário do PHP, retorno e `smoke-test.sh --tarefas` (seção 20) |
+| `tarefas` | as tarefas agendadas do Node na caixa da unit modelo: com o executor `php` não fazem nada; com o `node`, a fila entrega por um SMTP de teste e a limpeza só apaga com o comprovante do backup do dia; trava, a `manutencao-rotina` dando o código a um equipamento fictício, `ACCOUNT LOCK` do usuário do PHP, retorno e `smoke-test.sh --tarefas` (seção 20) |
 
 `ensaio-local.sh parar` para o Nginx, o PHP-FPM e o Node do ensaio; `limpar`
 apaga a pasta e os usuários do banco.
@@ -1507,6 +1507,7 @@ destinatário, assunto, nome ou corpo; nada do canal de denúncias).
 | `unificar-tarefa@.service` | unit modelo: `oneshot`, usuário do Node, `ExecStart=node dist/tarefas.js %i`, `TimeoutStartSec=55min`, `TimeoutStopSec=4min` (a mensagem em voo termina depois do SIGTERM), `MemoryMax=512M`, `Nice=10`, `LimitCORE=0` |
 | `unificar-tarefa@fila-email.timer` | a cada 5 min (+ até 30 s), `Persistent=true` |
 | `unificar-tarefa@limpeza.timer` | 04:20 (+ até 5 min), `Persistent=true` — o backup sai às 02:40 (+ até 15 min) |
+| `unificar-tarefa@manutencao-rotina.timer` | de hora em hora aos :05 (+ até 60 s), `Persistent=true` — a rotina da Manutenção (parte a: os códigos de identificação em lote) |
 | `unificar-tarefa@fila-email.service.d/smtp.conf` | a rede do SMTP (abaixo) |
 | `unificar-tarefa@limpeza.service.d/limpeza.conf` | `After=unificar-backup.service` e as pastas que a limpeza pode apagar |
 | `unificar-tarefa-falhou@.service` | o `OnFailure=`: `unificar-tarefa-falhou <nome>` chama `MONITOR_TAREFAS_URL/fail` (sem o nome da tarefa, sem trecho de log) |
@@ -1732,9 +1733,12 @@ fora do ar): aí o timer fica como está, com aviso (achado carga1-07).
 > `systemctl --failed`. As tarefas do Node saem com 1 nesse caso.
 
 `unificar-smoke-test --tarefas` (root) confere o executor único, a unit
-modelo e um timer por tarefa válidos (`systemd-analyze verify`) e, com o
+modelo e um timer por tarefa válidos (`systemd-analyze verify`), um timer
+para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo
+`fila-email`, `limpeza` e `manutencao-rotina`) e, com o
 executor `node`, o registro da última execução de cada tarefa sem falha
-**e recente** (fila-email há até 15 min, limpeza há até 26 h: um "ok" de dias
+**e recente** (fila-email há até 15 min, manutencao-rotina há até 3 h,
+limpeza há até 26 h: um "ok" de dias
 atrás não prova que o timer roda — carga1-05) e o comprovante do backup do
 dia. Uma fila-email que parou numa falha de configuração (senha, servidor,
 DNS: as mensagens ficam "retidas", sem gastar tentativa) registra a
@@ -1841,7 +1845,7 @@ O `webapp-testar` roda, contra `https://portal.ensaio.test:18443`:
 |---|---|
 | e2e do Playwright (o `pnpm e2e` inteiro, `E2E_URL`) | as telas da Intranet, dos layouts e dos **Documentos** (DOC-xx do roteiro, envio e download, versões, fluxo, ciência, papel, CSV, configuração, notificações), o PDF, a cópia pública e a interoperação com o PHP de verdade (no FPM do ensaio, gravando e lendo a MESMA `uploads/documentos`), atrás do Nginx, com o usuário do banco restrito e o Node na caixa |
 | sandbox do Chromium | durante um PDF, o processo de renderização está em user/pid/net próprios (só esses: os de `RestrictNamespaces`) e com seccomp; nenhum `--no-sandbox` |
-| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista) |
+| `smoke-test.sh --app` | cabeçalhos sem duplicata (CSP do Node, HSTS do Nginx igual ao do PHP), cache, gzip, `/healthz`, CSRF por origem através do proxy, caminhos que escapam de `/app/` negados, canal sem rastro fora do access log, `/app/api/healthz/pdf` e `/healthz/documentos` 404 pelo domínio e (com `--app-porta`) o gerador de PDF e a gravação na pasta dos Documentos de verdade no loopback, nenhum `.map` servido; nos Documentos, 401 sem sessão, o 413 em JSON acima de 55 MB, 1 MB no resto da API, a pasta (grupo, 3770, o Node grava, o `www-data` não lista); na Manutenção, 401 sem sessão com `no-store`, a etiqueta aberta pelo navegador indo à entrada com a volta e a query, a pública sem token em 404, o 413 em JSON acima de 6 MB (OS com foto e chamado pelo QR) e 1 MB no resto |
 | isolamento | o Node só no loopback; o usuário dele não lê `config.php`, `webapp.env`, `storage/`, anexos do chat, backups; grava em `uploads/layouts`, `uploads/documentos` e nas `hospital_<id>`, e em nenhuma outra pasta; o `www-data` não atravessa `uploads/documentos`; o banco recusa RH e o que os Documentos e o núcleo deixam de fora (IP da ciência, reescrever o link de uma notificação, excluir documento, reescrever ou apagar a linha do tempo, trocar a unidade, o `details` da auditoria, gravar em `settings` direto, reescrever uma mensagem da fila) |
 | pasta criada pelo PHP | uma `hospital_99` criada como o `save_upload` (0755): `/healthz/documentos` reprova com `sem_gravacao`; depois do `permissoes.sh`, passa |
 | `X-Forwarded-For` forjado | um login errado com o cabeçalho inventado deixa em `login_attempts` o IP real |
@@ -1860,7 +1864,7 @@ banco de produção:
 | `unificar-executor node` | a `fila-email` entrega uma mensagem fictícia a um SMTP de teste local (que só conta); o registro passa pela visão; o journal sem destinatário, assunto ou corpo |
 | trava | com o `GET_LOCK` ocupado por outra conexão, a segunda execução não faz nada |
 | limpeza | com uma linha fictícia vencida em cada tabela (auditoria, notificação lida, fila, teste de e-mail, tentativa de login, pedido de senha): sem o comprovante do dia sai com 3, registra `recusada` e não apaga nenhuma; com o comprovante do `backup` do ensaio, apaga as seis pelo usuário de banco de produção, sem erro de privilégio |
-| `smoke-test.sh --tarefas` | o executor único, as units e os registros (situação e frescor); sem url-base, só isso |
+| `smoke-test.sh --tarefas` | o executor único, as units, um timer para cada tarefa que o `dist/tarefas.js` publicado declara (no mínimo `fila-email`, `limpeza` e `manutencao-rotina`) e os registros (situação e frescor); sem url-base, só isso |
 | `ACCOUNT LOCK` | `travar-php`: o `cron.php` real é recusado pelo banco ("account is locked") e não grava nada; `destravar-php` volta |
 | `unificar-executor php` | a tarefa volta a não fazer nada; o `estado` fecha com "executor único: o PHP" |
 

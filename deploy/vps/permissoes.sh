@@ -165,6 +165,14 @@ arvore() {
 
 # ---- storage/ ----------------------------------------------------------------
 pasta_app "$RAIZ/storage" 0770
+# Temporários de foto de OS (.envio-<hex>.part) que o Node deixou ao cair no
+# meio de um envio (carga1-09 da Manutenção): a raiz privada da Manutenção é
+# <STORAGE_DIR>/uploads/manutencao, com STORAGE_DIR = $RAIZ/storage (etapa
+# 11). Sobra de mais de 2 horas é apagada pelo root, como em uploads/documentos.
+if [[ -d "$RAIZ/storage/uploads/manutencao" ]]; then
+    find "$RAIZ/storage/uploads/manutencao" -ignore_readdir_race -type f -name '.envio-*.part' \
+        -mmin +120 -delete
+fi
 for sub in logs cache backups uploads; do
     pasta_app "$RAIZ/storage/$sub" 0770
 done

@@ -7,11 +7,13 @@
  * pré-visualizar layout) abre em tela cheia, sem o shell, como no PHP; a
  * cópia pública não tem sessão nenhuma.
  */
+// Antes de tudo: o Zod sem o teste de eval que a CSP recusa (web2-06).
+import './zodSemEval';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './estilos/portal.css';
 import './estilos/telas.css';
-import { lazy, StrictMode, Suspense } from 'react';
+import { lazy, StrictMode, Suspense, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, useParams, useSearchParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -55,6 +57,29 @@ import { AbaCategorias } from './paginas/admin/documentos/Categorias';
 import { PainelDocumentos, PrimeiraAba } from './paginas/admin/documentos/Painel';
 import { AbaSetores } from './paginas/admin/documentos/Setores';
 import { UsuariosDoSetor } from './paginas/admin/documentos/UsuariosDoSetor';
+import {
+  AbaCategoriasManutencao,
+  AbaDesconhecidaManutencao,
+  AbaSetoresManutencao,
+  PainelManutencao,
+  PrimeiraAbaManutencao,
+} from './paginas/admin/manutencao/Configuracao';
+import {
+  AreaDaManutencao,
+  EntradaDaManutencao,
+  PaginaDesconhecidaDaManutencao,
+} from './paginas/manutencao/comum';
+import { BuscaManutencao } from './paginas/manutencao/Busca';
+import { BuscaPorCodigo } from './paginas/manutencao/BuscaPorCodigo';
+import { EditarEquipamento } from './paginas/manutencao/EditarEquipamento';
+import { Equipamentos } from './paginas/manutencao/Equipamentos';
+import { HistoricoEquipamento } from './paginas/manutencao/HistoricoEquipamento';
+import { ListaOs } from './paginas/manutencao/ListaOs';
+import { LocaisQr } from './paginas/manutencao/LocaisQr';
+import { NotificacoesManutencao } from './paginas/manutencao/Notificacoes';
+import { PaginaDoServidor } from './paginas/manutencao/PaginaDoServidor';
+import { TelaOs } from './paginas/manutencao/TelaOs';
+import { LocalPublico, OsAnonimaPublica, RastreamentoPublico } from './paginas/publico/Manutencao';
 
 // O editor (com o Quill) só carrega quando alguém abre um documento para editar.
 const Editor = lazy(() => import('./paginas/intranet/Editor').then((m) => ({ default: m.Editor })));
@@ -85,6 +110,12 @@ function EditorComChave() {
   );
 }
 
+/** Outro equipamento ou outra OS = outra tela (o estado da anterior não passa para ela). */
+function ComChaveDoId({ children }: { children: (id: string) => ReactElement }) {
+  const { id } = useParams();
+  return children(id ?? '');
+}
+
 /** page=layouts da Intranet: exige intranet:layouts.view e leva à Administração (R59). */
 function LayoutsDaIntranet() {
   const { pode } = useIntranet();
@@ -103,6 +134,10 @@ const roteador = createBrowserRouter(
         { path: '/trocar-senha', element: <TrocarSenha /> },
         // Sem sessão e sem shell.
         { path: '/publico/intranet/documento', element: <CopiaPublica /> },
+        // Páginas públicas da Manutenção (docs/porte-manutencao.md MA78–MA84): sem sessão.
+        { path: '/publico/manutencao/local', element: <LocalPublico /> },
+        { path: '/publico/manutencao/os', element: <OsAnonimaPublica /> },
+        { path: '/publico/manutencao/rastrear', element: <RastreamentoPublico /> },
         // O papel em tela cheia (com sessão, sem shell).
         { path: '/intranet/documentos/:id/ver', element: <VerDocumento modo="ver" /> },
         { path: '/intranet/documentos/:id/imprimir', element: <VerDocumento modo="imprimir" /> },
@@ -164,6 +199,45 @@ const roteador = createBrowserRouter(
                       path: '*',
                       element: <PaginaDeErro status={404} mensagem="Aba de configuração desconhecida." />,
                     },
+                  ],
+                },
+                {
+                  // Manutenção, parte (a) (docs/porte-manutencao.md §3.2); as telas da
+                  // parte (b) entram aqui com o porte dela.
+                  path: 'manutencao',
+                  element: <AreaDaManutencao />,
+                  children: [
+                    { index: true, element: <EntradaDaManutencao /> },
+                    { path: 'equipamentos', element: <Equipamentos /> },
+                    { path: 'equipamentos/buscar', element: <BuscaPorCodigo /> },
+                    // A volta depois do login para as páginas do servidor (fid2-01).
+                    { path: 'equipamentos/etiquetas', element: <PaginaDoServidor destino="etiquetas" /> },
+                    { path: 'os/csv', element: <PaginaDoServidor destino="csv" /> },
+                    { path: 'os/impressao', element: <PaginaDoServidor destino="impressao" /> },
+                    {
+                      path: 'equipamentos/:id',
+                      element: <ComChaveDoId>{(id) => <HistoricoEquipamento key={id} />}</ComChaveDoId>,
+                    },
+                    {
+                      path: 'equipamentos/:id/editar',
+                      element: <ComChaveDoId>{(id) => <EditarEquipamento key={id} />}</ComChaveDoId>,
+                    },
+                    { path: 'os', element: <ListaOs /> },
+                    { path: 'os/:id', element: <ComChaveDoId>{(id) => <TelaOs key={id} />}</ComChaveDoId> },
+                    { path: 'locais-qr', element: <LocaisQr /> },
+                    { path: 'notificacoes', element: <NotificacoesManutencao /> },
+                    { path: 'busca', element: <BuscaManutencao /> },
+                    { path: '*', element: <PaginaDesconhecidaDaManutencao /> },
+                  ],
+                },
+                {
+                  path: 'admin/manutencao',
+                  element: <PainelManutencao />,
+                  children: [
+                    { index: true, element: <PrimeiraAbaManutencao /> },
+                    { path: 'setores', element: <AbaSetoresManutencao /> },
+                    { path: 'categorias', element: <AbaCategoriasManutencao /> },
+                    { path: '*', element: <AbaDesconhecidaManutencao /> },
                   ],
                 },
                 { path: 'admin/layouts', element: <ListaLayouts /> },

@@ -23,7 +23,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -50,6 +50,8 @@ let isca: Server;
 let portaIsca: number;
 const acertosIsca: string[] = [];
 let conexoesIsca = 0;
+/** As conexões ainda abertas com a isca (o navegador de controle fecha as dele ao fechar o contexto). */
+const abertasIsca = new Set<Socket>();
 let seq = 0;
 
 const json = { 'content-type': 'application/json' };
@@ -169,7 +171,11 @@ beforeAll(async () => {
     acertosIsca.push(req.url ?? '');
     res.end('isca');
   });
-  isca.on('connection', () => conexoesIsca++);
+  isca.on('connection', (s: Socket) => {
+    conexoesIsca++;
+    abertasIsca.add(s);
+    s.on('close', () => abertasIsca.delete(s));
+  });
   await new Promise<void>((r) => isca.listen(0, '127.0.0.1', r));
   portaIsca = (isca.address() as AddressInfo).port;
 
@@ -364,6 +370,12 @@ describe('rede bloqueada', () => {
     } finally {
       await ctx.close();
     }
+    // O script da página ainda pede imagens depois do "load" (cabeçalho e
+    // capa promovidos); com a máquina carregada, esses pedidos chegavam à isca
+    // depois da limpeza e apareciam no teste seguinte como se o motor tivesse
+    // ido à rede. Só se limpa depois que as conexões do controle fecharam.
+    for (let i = 0; i < 250 && abertasIsca.size > 0; i++) await new Promise((x) => setTimeout(x, 20));
+    expect(abertasIsca.size).toBe(0);
     expect(acertosIsca).toContain('/isca');
     acertosIsca.length = 0;
   }, 60_000);

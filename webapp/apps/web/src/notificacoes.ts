@@ -133,6 +133,25 @@ export function novidadesDoFeed(
   return novas;
 }
 
+/**
+ * Quem mais quer saber das novidades de cada resposta (os
+ * `PortalNotificacoes.aoAtualizar` do PHP): o aviso do sistema operacional
+ * das telas da Manutenção (docs/porte-manutencao.md MA89). Só o sino calcula
+ * as novidades (`novidadesDoFeed` conta cada resposta uma vez); ele as
+ * repassa aqui. Devolve a função que para de ouvir.
+ */
+const ouvintesDeNovidades = new Set<(itens: Nucleo.ItemNotificacao[]) => void>();
+export function ouvirNovidades(ouvinte: (itens: Nucleo.ItemNotificacao[]) => void): () => void {
+  ouvintesDeNovidades.add(ouvinte);
+  return () => {
+    ouvintesDeNovidades.delete(ouvinte);
+  };
+}
+export function anunciarNovidades(itens: Nucleo.ItemNotificacao[]): void {
+  if (itens.length === 0) return;
+  for (const o of ouvintesDeNovidades) o(itens);
+}
+
 /** O tempo relativo do sino (app.js, `quando`): agora, há N min, há N h, depois dd/mm/aaaa. */
 export function quando(iso: string, agora = Date.now()): string {
   const t = Date.parse(iso);

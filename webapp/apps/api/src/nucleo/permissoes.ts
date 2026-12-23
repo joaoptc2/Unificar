@@ -96,44 +96,30 @@ export class Permissoes {
     return ids;
   }
 
-  /** Perms::loadAllFor — duas consultas para todos os módulos. */
-  private async carregarTudo(userId: number): Promise<void> {
-    if (this.cacheConcessoes.has(userId)) return;
+  /**
+   * A regra do Perms::loadAllFor sobre as linhas já lidas: as concessões dos
+   * grupos e depois as individuais (que concedem ou negam).
+   */
+  private montarConcessoes(
+    deGrupos: readonly { m: string; k: string }[],
+    individuais: readonly { m: string; k: string; a: boolean | number | null }[],
+  ): Map<string, Set<string>> {
     const concedidas = new Map<string, Set<string>>();
     const conjunto = (m: Map<string, Set<string>>, slug: string) => {
       let s = m.get(slug);
       if (!s) m.set(slug, (s = new Set()));
       return s;
     };
-
-    const grupos = await this.gruposDe(userId);
-    if (grupos.length > 0) {
-      const linhas = await this.db
-        .select({ m: permissionGrants.moduleSlug, k: permissionGrants.permKey })
-        .from(permissionGrants)
-        .where(
-          and(
-            eq(permissionGrants.subjectType, 'group'),
-            inArray(permissionGrants.subjectId, grupos),
-            eq(permissionGrants.allowed, true),
-          ),
-        );
-      for (const l of linhas) {
-        const m = norm(l.m);
-        const k = norm(l.k);
-        // Só chaves do catálogo: linha avulsa ('*', 'documents.*', chave
-        // removida de um module.php) não concede nem abre o módulo (PM4).
-        if (catalogoDe(m).has(k)) conjunto(concedidas, m).add(k);
-      }
+    for (const l of deGrupos) {
+      const m = norm(l.m);
+      const k = norm(l.k);
+      // Só chaves do catálogo: linha avulsa ('*', 'documents.*', chave
+      // removida de um module.php) não concede nem abre o módulo (PM4).
+      if (catalogoDe(m).has(k)) conjunto(concedidas, m).add(k);
     }
-
     // Sem ORDER BY, como no PHP: a ordem não altera o resultado, porque a
     // chave única (subject_type, subject_id, module_slug, perm_key) impede
     // allow e deny do mesmo usuário para a mesma chave.
-    const individuais = await this.db
-      .select({ m: permissionGrants.moduleSlug, k: permissionGrants.permKey, a: permissionGrants.allowed })
-      .from(permissionGrants)
-      .where(and(eq(permissionGrants.subjectType, 'user'), eq(permissionGrants.subjectId, userId)));
     for (const l of individuais) {
       // O banco compara slug/chave sem diferenciar maiúsculas e ignorando o
       // espaço final; o Map diferencia. Sem normalizar, uma NEGAÇÃO gravada
@@ -146,8 +132,125 @@ export class Permissoes {
         concedidas.get(m)?.delete(k);
       }
     }
+    return concedidas;
+  }
 
-    this.cacheConcessoes.set(userId, concedidas);
+  /** Perms::loadAllFor — duas consultas para todos os módulos. */
+  private async carregarTudo(userId: number): Promise<void> {
+    if (this.cacheConcessoes.has(userId)) return;
+    const grupos = await this.gruposDe(userId);
+    const deGrupos =
+      grupos.length > 0
+        ? await this.db
+            .select({ m: permissionGrants.moduleSlug, k: permissionGrants.permKey })
+            .from(permissionGrants)
+            .where(
+              and(
+                eq(permissionGrants.subjectType, 'group'),
+                inArray(permissionGrants.subjectId, grupos),
+                eq(permissionGrants.allowed, true),
+              ),
+            )
+        : [];
+    const individuais = await this.db
+      .select({ m: permissionGrants.moduleSlug, k: permissionGrants.permKey, a: permissionGrants.allowed })
+      .from(permissionGrants)
+      .where(and(eq(permissionGrants.subjectType, 'user'), eq(permissionGrants.subjectId, userId)));
+    this.cacheConcessoes.set(userId, this.montarConcessoes(deGrupos, individuais));
+  }
+
+  /**
+   * Lê de uma vez (em lotes de 500) o que carregarTudo() e ehAdminGlobal()
+   * leriam pessoa por pessoa — a mesma regra, em 4 consultas por lote em vez
+   * de 4 por pessoa (carga1-05 da Manutenção: o usersWith do PHP faz o laço,
+   * mas lá cada pedido tem o próprio processo). Quem já está no cache fica
+   * como está.
+   */
+  private async precarregar(ids: readonly number[], modulo: string): Promise<void> {
+    const faltam = ids.filter((id) => !this.cacheConcessoes.has(id) || !this.cacheAdmin.has(id));
+    for (let i = 0; i < faltam.length; i += 500) {
+      const lote = faltam.slice(i, i + 500);
+      const admins = await this.db
+        .select({ id: users.id, a: users.isAdmin })
+        .from(users)
+        .where(inArray(users.id, lote));
+      const vistos = new Set<number>();
+      for (const l of admins) {
+        vistos.add(Number(l.id));
+        if (!this.cacheAdmin.has(Number(l.id))) this.cacheAdmin.set(Number(l.id), Boolean(l.a));
+      }
+      for (const id of lote) if (!vistos.has(id) && !this.cacheAdmin.has(id)) this.cacheAdmin.set(id, false);
+
+      const membros = await this.db
+        .select({ u: userGroupMembers.userId, g: userGroupMembers.groupId })
+        .from(userGroupMembers)
+        .where(inArray(userGroupMembers.userId, lote));
+      const gruposDe = new Map<number, number[]>(lote.map((id) => [id, []]));
+      for (const l of membros) gruposDe.get(Number(l.u))?.push(Number(l.g));
+      for (const [id, grupos] of gruposDe) if (!this.cacheGrupos.has(id)) this.cacheGrupos.set(id, grupos);
+
+      const todosOsGrupos = [...new Set(lote.flatMap((id) => this.cacheGrupos.get(id) ?? []))];
+      const deGrupos =
+        todosOsGrupos.length > 0
+          ? await this.db
+              .select({
+                g: permissionGrants.subjectId,
+                m: permissionGrants.moduleSlug,
+                k: permissionGrants.permKey,
+              })
+              .from(permissionGrants)
+              .where(
+                and(
+                  eq(permissionGrants.subjectType, 'group'),
+                  inArray(permissionGrants.subjectId, todosOsGrupos),
+                  eq(permissionGrants.allowed, true),
+                ),
+              )
+          : [];
+      const porGrupo = new Map<number, { m: string; k: string }[]>();
+      for (const l of deGrupos) {
+        const lista = porGrupo.get(Number(l.g)) ?? [];
+        lista.push(l);
+        porGrupo.set(Number(l.g), lista);
+      }
+      const individuais = await this.db
+        .select({
+          u: permissionGrants.subjectId,
+          m: permissionGrants.moduleSlug,
+          k: permissionGrants.permKey,
+          a: permissionGrants.allowed,
+        })
+        .from(permissionGrants)
+        .where(and(eq(permissionGrants.subjectType, 'user'), inArray(permissionGrants.subjectId, lote)));
+      const porPessoa = new Map<number, typeof individuais>();
+      for (const l of individuais) {
+        const lista = porPessoa.get(Number(l.u)) ?? [];
+        lista.push(l);
+        porPessoa.set(Number(l.u), lista);
+      }
+      for (const id of lote) {
+        if (this.cacheConcessoes.has(id)) continue;
+        const linhasDosGrupos = (this.cacheGrupos.get(id) ?? []).flatMap((g) => porGrupo.get(g) ?? []);
+        this.cacheConcessoes.set(id, this.montarConcessoes(linhasDosGrupos, porPessoa.get(id) ?? []));
+      }
+
+      if (moduloTodos(modulo)) {
+        // As negações do módulo 'todos', a mesma consulta de negacoesNoModuloTodos().
+        const negadas = await this.db.execute(sql`
+          SELECT subject_id AS uid, perm_key FROM permission_grants
+           WHERE subject_type = 'user' AND subject_id IN (${sql.join(
+             lote.map((id) => sql`${id}`),
+             sql`, `,
+           )}) AND module_slug = ${modulo} AND allowed = 0`);
+        const porUid = new Map<number, Set<string>>(lote.map((id) => [id, new Set()]));
+        for (const l of linhasDe<{ uid: number; perm_key: string }>(negadas))
+          porUid.get(Number(l.uid))?.add(norm(l.perm_key));
+        for (const [id, conjunto] of porUid) {
+          const chave = `${id}:${modulo}`;
+          if (!this.cacheNegacoesTodos.has(chave)) this.cacheNegacoesTodos.set(chave, conjunto);
+        }
+      }
+    }
   }
 
   /**
@@ -240,6 +343,7 @@ export class Permissoes {
        WHERE g.subject_type = 'group' AND g.module_slug = ${modulo} AND g.perm_key = ${chave} AND g.allowed = 1`);
     for (const r of linhasDe<{ uid: number }>(viaGrupo)) candidatos.add(Number(r.uid));
 
+    await this.precarregar([...candidatos], modulo);
     const resultado: number[] = [];
     for (const uid of candidatos) {
       if ((await this.ehAdminGlobal(uid)) || (await this.pode(uid, modulo, chave))) resultado.push(uid);

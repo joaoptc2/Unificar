@@ -141,7 +141,15 @@ notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
 antigo — as do canal de denúncias e as "gravadas pelo PHP" entram como o
 PHP grava (o `INSERT` direto e o `Notifications::add` pelo harness) —, e são
-apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+apagadas no fim (`e2e/apoio/nucleo.ts`). Para a Manutenção
+(parte a), o `e2e/apoio/manutencao.ts` zera as tabelas `man_*`, liga o módulo e
+semeia setores, categorias, equipamentos com código, peças, OS, locais com QR e
+uma notificação (todos fictícios); as contas são os presets do módulo (Gestor,
+Técnico, Limpeza, Visualizador) e uma só com QR Codes e Notificações, e os
+`manutencao-*.spec.ts` cobrem os casos MAN-04 a MAN-10 e MAN-22 a MAN-27, as
+páginas públicas do QR no celular e as decisões DM3–DM6
+(`docs/porte-manutencao.md`, §7.4 e §15). As fotos das OS vão para a raiz
+privada da API (`STORAGE_DIR`), o `storage/` ao lado do `uploads/` temporário. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -149,6 +157,19 @@ navegador aberto:
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
+```
+
+O `playwright.config.ts` divide o e2e em duas faixas de um worker cada: a
+`chromium`, com as specs de antes da Manutenção, que dividem contas e estado
+global (módulo desligado e religado, nenhum layout ativo, a contagem do sino,
+a auditoria de quem acabou de agir) e rodam uma de cada vez, como sempre
+rodaram; e a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
+notificações só do módulo). Com `--workers=2` as duas faixas correm juntas;
+sem a opção, tudo vai em fila. Só os da Manutenção (45 casos, com os das
+revisões em `manutencao-revisao2.spec.ts` e `manutencao-revisao3.spec.ts`):
+
+```bash
+pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
 ```
 
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
@@ -288,6 +309,38 @@ sudo systemd-run --unit=unificar-medicao --uid=unificar-webapp \
 sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
 ```
 
+### Medição da Manutenção
+
+Listas, histórico, etiquetas, exportação, busca, o lote de códigos e a rotina
+com 25 000 equipamentos e 60 000 OS fictícios, no app (inject) e no PHP vivo
+com os limites da produção (resultados em `docs/porte-manutencao.md`,
+§16.6). Numa cópia do banco de testes, apagada no fim; fica pulado no
+`pnpm test`. A rotina usa o `dist/tarefas.js` quando há build:
+
+```bash
+cd apps/api && MEDIR_MANUTENCAO=1 MEDIR_MANUTENCAO_SAIDA=/caminho/medicoes.jsonl DB_NAME=<banco de testes> \
+  [MAN_PHP_PORTA=<porta>] npx vitest run test/integracao/manutencao-medicoes.test.ts
+```
+
+### Roteiro dos testadores no ambiente de testes
+
+Os casos de `docs/roteiro-<módulo>.md` (o roteiro de `docs/roteiro-de-testes/`
+reescrito para o app, com os mesmos códigos) rodam passo a passo contra um app
+**já no ar** no banco do ambiente de testes recém-zerado
+(`php scripts/ambiente-testes.php <banco> --recriar`), só por HTTP, com a
+configuração própria `playwright.ambiente.config.ts` (fora do `pnpm e2e`):
+
+```bash
+cd apps/web && AMBIENTE_URL=http://localhost:3100 \
+  [AMBIENTE_COMANDO_ROTINA="<comando que dispara a manutencao-rotina>"] \
+  npx playwright test -c playwright.ambiente.config.ts
+```
+
+A Manutenção (`e2e-ambiente/manutencao.roteiro.ts`, `docs/roteiro-manutencao.md`)
+faz login várias vezes por minuto: num app local, suba a API com
+`RATE_LIMIT_LOGIN_PER_MIN` acima de 20. O MAN-30 (a rotina disparada à mão)
+só roda com `AMBIENTE_COMANDO_ROTINA`.
+
 ### E2E contra um servidor já no ar (ensaio do VPS)
 
 O mesmo e2e roda contra o ensaio local do VPS — o Nginx do ensaio na frente
@@ -339,7 +392,8 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   tarefas, arquivos e o tradutor de endereços antigos; o comando das tarefas
   em `src/tarefas.ts` — `docs/porte-nucleo.md`); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  — e Documentos parte 1 — `docs/porte-documentos.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` — e a Manutenção parte
+  (a) — `docs/porte-manutencao.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -353,7 +407,14 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
-  atividade recente e o log de auditoria (`src/paginas/admin`). O topo, o
+  atividade recente e o log de auditoria (`src/paginas/admin`), e as da
+  Manutenção parte (a) (`docs/porte-manutencao.md`, §15):
+  `src/paginas/manutencao` (equipamentos com filtros, cadastro, edição,
+  desativação, busca por código, histórico e etiquetas; ordens de serviço
+  com lista, status, foto, peças, assinatura e link anônimo, CSV e
+  impressão; locais com QR; notificações; busca),
+  `src/paginas/admin/manutencao` (setores e categorias) e as três páginas
+  públicas do QR em `src/paginas/publico/Manutencao.tsx`. O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app: os itens da parte 2 do menu
   (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da

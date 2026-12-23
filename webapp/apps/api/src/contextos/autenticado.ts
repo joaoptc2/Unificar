@@ -40,7 +40,7 @@ import { rotasDaConta } from '../rotas/conta';
 import { rotasDeAuditoria } from '../rotas/auditoria';
 import { rotasDeLayouts } from '../rotas/layouts';
 import { rotasDeNotificacoes } from '../rotas/notificacoes';
-import { ADMIN_GLOBAL, QUALQUER_USUARIO, type ContextoAutenticado } from '../tipos';
+import { ADMIN_GLOBAL, QUALQUER_USUARIO, chavesDaPerm, type ContextoAutenticado } from '../tipos';
 
 const { MENSAGENS_NUCLEO } = Nucleo;
 
@@ -161,7 +161,11 @@ async function exigirSessao(req: FastifyRequest, reply: FastifyReply): Promise<F
   const volta = req.routeOptions.config.voltaSemSessao;
   if (volta && req.method === 'GET' && pedidoDeNavegacao(req)) {
     const base = req.server.deps.config.BASE_PATH;
-    return reply.code(303).redirect(`${base}/entrar?volta=${encodeURIComponent(volta(req.params))}`);
+    const i = req.url.indexOf('?');
+    const consulta = i < 0 ? '' : req.url.slice(i);
+    return reply
+      .code(303)
+      .redirect(`${base}/entrar?volta=${encodeURIComponent(volta(req.params, consulta))}`);
   }
   const falha = req.falhaDeSessao ?? { erro: 'sessao', mensagem: MENSAGENS_ACESSO.sessao };
   return reply.code(401).send(falha);
@@ -186,6 +190,19 @@ async function conferirCsrf(req: FastifyRequest, reply: FastifyReply): Promise<F
   const enviado = req.headers['x-csrf-token'];
   const ctx = autenticado(req);
   if (typeof enviado !== 'string' || !tokensIguais(enviado, ctx.sessao.csrf)) {
+    const modulo = req.routeOptions.config.modulo;
+    if (
+      req.routeOptions.config.auditarRecusaDeCsrf === true &&
+      modulo !== undefined &&
+      (await ctx.permissoes.temAlguma(ctx.usuario.id, modulo))
+    ) {
+      // manRejectInvalidCsrf (M/config.php:205-212): a recusa fica na
+      // auditoria, com o caminho pedido no lugar do REQUEST_URI. Só para
+      // quem tem acesso ao módulo (seg1-02): no PHP, o index.php:84-91
+      // (Perms::hasAny) recusa com 403 antes do config.php do módulo, e
+      // quem não tem nenhuma chave nele nunca chega a gravar a recusa.
+      await ctx.auditar('csrf_rejected', 'request', null, req.url);
+    }
     return reply.code(403).send({ erro: 'csrf', mensagem: MENSAGENS_ACESSO.csrf });
   }
 }
@@ -208,12 +225,28 @@ async function conferirPermissao(req: FastifyRequest, reply: FastifyReply): Prom
     if (ctx.usuario.isAdmin) return;
     return reply.code(403).send({ erro: 'permissao', mensagem: MENSAGENS_NUCLEO.acessoRestritoAdmin });
   }
-  const exigidas: readonly PermKey[] =
-    perm === undefined ? [] : Array.isArray(perm) ? perm : [perm as PermKey];
-  for (const pk of exigidas) {
-    const [modulo, chave] = separarPermKey(pk);
-    if (await ctx.permissoes.pode(ctx.usuario.id, modulo, chave)) return;
+  const exigidas = chavesDaPerm(perm);
+  const chaves: readonly PermKey[] = exigidas?.chaves ?? [];
+  let passou = false;
+  if (exigidas?.modo === 'todas') {
+    passou = chaves.length > 0;
+    for (const pk of chaves) {
+      const [modulo, chave] = separarPermKey(pk);
+      if (!(await ctx.permissoes.pode(ctx.usuario.id, modulo, chave))) {
+        passou = false;
+        break;
+      }
+    }
+  } else {
+    for (const pk of chaves) {
+      const [modulo, chave] = separarPermKey(pk);
+      if (await ctx.permissoes.pode(ctx.usuario.id, modulo, chave)) {
+        passou = true;
+        break;
+      }
+    }
   }
+  if (passou) return;
   return reply.code(403).send({
     erro: 'permissao',
     mensagem: req.routeOptions.config.mensagemPermissao ?? MENSAGENS_ACESSO.permissao,
@@ -250,7 +283,7 @@ function rotasDoModulo(m: ModuloDefinido): FastifyPluginAsyncZod {
         );
       }
       if (perm !== undefined && perm !== QUALQUER_USUARIO) {
-        for (const pk of Array.isArray(perm) ? perm : [perm]) {
+        for (const pk of chavesDaPerm(perm)?.chaves ?? []) {
           if (!String(pk).startsWith(`${m.slug}:`)) {
             throw new Error(
               `Rota ${String(rota.method)} ${rota.url} do módulo ${m.slug} exige permissão de outro módulo: ${String(pk)}`,

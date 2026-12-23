@@ -16,8 +16,8 @@
  *
  * Tudo vai para uma pessoa de teste, que entra no app: o feed do sino, a tela
  * geral e o abrir de cada uma devolvem o destino traduzido (o das
- * rotinas de Documentos e da Intranet abre a tela do app; o dos módulos não
- * portados e o de outro host, nenhum), sempre `/app/...` sem esquema nem
+ * rotinas de Documentos, da Intranet e da Manutenção abre a tela do app; o
+ * dos módulos não portados e o de outro host, nenhum), sempre `/app/...` sem esquema nem
  * `//`, e o link cru nunca sai do servidor. A do canal só aparece a partir
  * da hora cheia seguinte (XN4).
  */
@@ -214,13 +214,19 @@ describe('o sino do app com as notificações que o PHP grava', () => {
       for (const r of respostas) expect(r).not.toContain(g.link);
     }
 
-    // As rotinas: Documentos abre a tela do documento; RH e Manutenção (não portados), nenhum destino.
+    // As rotinas: Documentos abre a tela do documento; a Manutenção (parte a) abre a OS e
+    // manda as telas da parte (b) para a entrada do módulo; o RH (não portado), nenhum destino.
     const destinosDoCron = itens.filter((i) => ['documentos', 'rh', 'manutencao'].includes(i.modulo));
     for (const i of destinosDoCron) {
       const link = gravadas.find((g) => Number(g.id) === i.id)!.link!;
+      const os = /^index\.php\?m=manutencao&page=service-orders&action=edit&id=(\d+)$/.exec(link);
       if (link.startsWith('index.php?m=documentos&url=documents%2Fview&id=')) {
         expect(i.destino).toBe(`/app/documentos/${link.split('id=')[1]}`);
-      } else if (/^index\.php\?m=(rh|manutencao)&/.test(link)) {
+      } else if (os) {
+        expect(i.destino, link).toBe(`/app/manutencao/os/${os[1]}`);
+      } else if (link.startsWith('index.php?m=manutencao&')) {
+        expect(i.destino, link).toBe('/app/manutencao');
+      } else if (link.startsWith('index.php?m=rh&')) {
         expect(i.destino, link).toBeNull();
       }
     }

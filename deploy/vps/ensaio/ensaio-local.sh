@@ -1673,6 +1673,23 @@ SQL
     else
         aviso "limpeza com comprovante: código $codigo, $restantes de 6 linhas vencidas ficaram, registro '$(registro limpeza | head -c 200)'"; rc=1
     fi
+    msg "4b. Manutenção: manutencao-rotina com o executor node — o equipamento fictício sem código ganha um, pelo usuário de banco de produção"
+    # O passo 5 do cron da Manutenção (os códigos de 12 dígitos em lote): o
+    # UPDATE de man_equipment.asset_code passa pelos GRANT da lista, e o
+    # registro da execução só leva contagens.
+    local hid_m eid_m cod_m
+    mariadb "$DB" -e "DELETE FROM man_equipment WHERE name = 'Ensaio da rotina'; DELETE FROM man_hospitals WHERE name = 'Ensaio da rotina'"
+    hid_m=$(mariadb -N -B "$DB" -e "INSERT INTO man_hospitals (name) VALUES ('Ensaio da rotina'); SELECT LAST_INSERT_ID()")
+    eid_m=$(mariadb -N -B "$DB" -e "INSERT INTO man_equipment (hospital_id, name) VALUES ($hid_m, 'Ensaio da rotina'); SELECT LAST_INSERT_ID()")
+    rodar manutencao-rotina
+    cod_m=$(mariadb -N -B "$DB" -e "SELECT COALESCE(asset_code, '') FROM man_equipment WHERE id = $eid_m")
+    if [[ $codigo -eq 0 && $cod_m =~ ^[0-9]{12}$ && $(registro manutencao-rotina) == *'"situacao":"ok"'* ]]; then
+        ok "saiu com 0, o equipamento fictício ganhou o código de 12 dígitos, registro: $(registro manutencao-rotina | head -c 160)"
+    else
+        aviso "manutencao-rotina: código $codigo, asset_code '$cod_m', registro '$(registro manutencao-rotina | head -c 160)'"; rc=1
+    fi
+    mariadb "$DB" -e "DELETE FROM man_equipment WHERE id = $eid_m; DELETE FROM man_hospitals WHERE id = $hid_m"
+
     msg "smoke-test.sh --tarefas com o executor node (registros e comprovante)"
     UNIFICAR_ENV=$envx UNIFICAR_LIB=$VPS/lib/comum.sh UNIFICAR_EXECUTOR=$EB/sbin/unificar-executor UNIFICAR_SYSTEMD_DIR=$ETC/systemd \
         bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base nao --tarefas "$URL" 2>&1 | sed -n '/^8\. \|8\. Rotinas/,$p' || rc=1

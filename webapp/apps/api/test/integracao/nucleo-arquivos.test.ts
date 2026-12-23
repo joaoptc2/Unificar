@@ -409,13 +409,16 @@ describe('envio pelo perfil do RH (NC53, teto por rota)', () => {
   });
 
   it('conteúdo que não bate: 400 com o texto do PHP e nada gravado', async () => {
-    const antes = readdirSync(join(pasta, 'storage/uploads/rh/documents')).length;
+    const dir = join(pasta, 'storage/uploads/rh/documents');
+    const antes = readdirSync(dir).length;
     const m = multipartDe({ nome: 'foto.png', conteudo: Buffer.from('texto puro'), tipo: 'image/png' });
     const r = await enviar(soDocumentos, m.corpo, m.tipo);
     expect(r.statusCode).toBe(400);
     expect(r.json().mensagem).toBe('Tipo de arquivo não permitido: text/plain');
-    // A resposta sai antes do `finally` da rota apagar o temporário: espera ele sumir.
-    await expect.poll(() => readdirSync(join(pasta, 'storage/uploads/rh/documents')).length).toBe(antes);
+    // O temporário sai no finally da rota, que roda depois de a resposta ir
+    // embora: o inject() pode voltar antes do unlink (a intermitência vista
+    // nas rodadas completas). Espera-se o temporário sumir, até 2 s.
+    await expect.poll(() => readdirSync(dir).length, { timeout: 2000 }).toBe(antes);
   });
 
   it('Content-Length acima do teto do perfil: 413 antes de ler o corpo', async () => {

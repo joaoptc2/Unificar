@@ -5,7 +5,10 @@
  *  - o que é DADO (nome, ícone, descrição, catálogo de permissões, presets,
  *    'todos') vem do catálogo GERADO a partir do próprio module.php
  *    (@unificar/shared, scripts/gerar-permkeys.mjs). Enquanto o PHP estiver
- *    no ar, o module.php continua sendo a fonte; aqui não se repete nada.
+ *    no ar, o module.php continua sendo a fonte — menos as permissões e os
+ *    presets da Manutenção, cuja fonte já é o TS
+ *    (packages/shared/src/manutencao/catalogo.ts, conferido contra o
+ *    module.php); aqui não se repete nada.
  *  - o que é CÓDIGO (menu, rotas autenticadas, rotas públicas, rotas sem
  *    rastro, jobs) é escrito em TypeScript, com as chaves de permissão
  *    tipadas: um menu que consulte uma chave inexistente não compila.

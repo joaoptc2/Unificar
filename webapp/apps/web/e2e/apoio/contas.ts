@@ -30,6 +30,87 @@ const DOC = {
 /** Leitura e ciência (o grupo "Colaboradores" do ambiente de testes). */
 const LEITURA_DOC = ['dashboard.view', 'documents.view', 'documents.acknowledge'];
 
+/** As quatro ações de um recurso da Manutenção ('<recurso>.*' dos presets). */
+const tudo = (recurso: string) => ['view', 'create', 'edit', 'delete'].map((a) => `${recurso}.${a}`);
+/**
+ * Os presets do modules/manutencao/module.php (os curingas abertos em chaves),
+ * docs/porte-manutencao.md §7.4: Gestor (o `teste.manutencao` do roteiro),
+ * Manutenção, Limpeza e Visualizador.
+ */
+const MAN = {
+  gestor: [
+    'dashboard.view',
+    ...tudo('equipment'),
+    ...tudo('categories'),
+    ...tudo('service_orders'),
+    ...tudo('stock'),
+    ...tudo('maintenance'),
+    ...tudo('calibration'),
+    ...tudo('cleaning'),
+    ...tudo('inspections'),
+    ...tudo('technicians'),
+    'calendar.view',
+    'indicators.view',
+    'heatmap.view',
+    'anvisa.view',
+    ...tudo('qr_locations'),
+    'notifications.view',
+    'search.view',
+    'export.view',
+  ],
+  tecnico: [
+    'service_orders.view',
+    'service_orders.create',
+    'service_orders.edit',
+    'equipment.view',
+    'equipment.create',
+    'equipment.edit',
+    'categories.view',
+    'stock.view',
+    'stock.create',
+    'stock.edit',
+    ...['maintenance', 'calibration', 'technicians', 'inspections'].flatMap((r) =>
+      ['view', 'create', 'edit'].map((a) => `${r}.${a}`),
+    ),
+    'dashboard.view',
+    'notifications.view',
+    'indicators.view',
+    'calendar.view',
+    'search.view',
+    'export.view',
+    'anvisa.view',
+  ],
+  limpeza: [
+    ...tudo('cleaning'),
+    'dashboard.view',
+    'notifications.view',
+    'indicators.view',
+    'calendar.view',
+    'search.view',
+    'export.view',
+  ],
+  visualizador: [
+    'dashboard.view',
+    'equipment.view',
+    'categories.view',
+    'service_orders.view',
+    'stock.view',
+    'maintenance.view',
+    'calibration.view',
+    'cleaning.view',
+    'inspections.view',
+    'technicians.view',
+    'calendar.view',
+    'indicators.view',
+    'heatmap.view',
+    'anvisa.view',
+    'qr_locations.view',
+    'notifications.view',
+    'search.view',
+    'export.view',
+  ],
+};
+
 export const CONTAS = {
   /** Admin global do banco local: todas as chaves. */
   admin: { usuario: 'admin', nome: 'Administrador', concessoes: {} },
@@ -167,6 +248,39 @@ export const CONTAS = {
     nome: 'Vânia Vazia (e2e)',
     email: 'vania.vazia@example.com',
     concessoes: { intranet: ['documents.view'] },
+  },
+  /**
+   * Manutenção (docs/porte-manutencao.md §7.4): o Gestor é o `teste.manutencao`
+   * do roteiro (MAN-04 a MAN-27); o técnico (preset Manutenção) é quem recebe
+   * as OS; a Limpeza não vê equipamentos nem OS (DM9); o Visualizador só lê;
+   * o "só QR" tem os locais e as notificações (MAN-24).
+   */
+  manGestor: {
+    usuario: 'e2e_man_gestor',
+    nome: 'Gustavo Gestor (e2e)',
+    email: 'gustavo.gestor@example.com',
+    concessoes: { manutencao: MAN.gestor },
+  },
+  manTecnico: {
+    usuario: 'e2e_man_tecnico',
+    nome: 'Tânia Técnica (e2e)',
+    email: 'tania.tecnica@example.com',
+    concessoes: { manutencao: MAN.tecnico },
+  },
+  manLimpeza: {
+    usuario: 'e2e_man_limpeza',
+    nome: 'Lívia Limpeza (e2e)',
+    concessoes: { manutencao: MAN.limpeza },
+  },
+  manVisualizador: {
+    usuario: 'e2e_man_visualizador',
+    nome: 'Vítor Visualizador (e2e)',
+    concessoes: { manutencao: MAN.visualizador },
+  },
+  manSoQr: {
+    usuario: 'e2e_man_so_qr',
+    nome: 'Quitéria QR (e2e)',
+    concessoes: { manutencao: [...tudo('qr_locations'), 'notifications.view'] },
   },
   /** Nenhuma permissão na Intranet. */
   semAcesso: {

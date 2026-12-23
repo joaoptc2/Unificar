@@ -1,0 +1,19 @@
+# A rotina da Manutenção (parte a: os códigos de identificação em lote, até
+# 5 000 por execução) de hora em hora, aos 5 minutos — a hora do cron.php do
+# PHP (o unificar-cron.timer). Executor único: só faz algo com
+# cron.executor = node; o PHP e o Node nunca rodam a rotina juntos (GET_LOCK
+# do núcleo). Persistent=true: se a máquina estava desligada, roda na volta.
+# Só é ativado no dia da virada (TAREFAS_NODE=1 no unificar.env).
+# A agenda é a do código (AGENDA_ROTINA em src/modulos/manutencao/tarefas.ts;
+# o implantacao.test.ts confere).
+[Unit]
+Description=Unificar - agenda da tarefa manutencao-rotina (de hora em hora)
+
+[Timer]
+OnCalendar=*-*-* *:05:00
+RandomizedDelaySec=60s
+Persistent=true
+Unit=unificar-tarefa@manutencao-rotina.service
+
+[Install]
+WantedBy=timers.target

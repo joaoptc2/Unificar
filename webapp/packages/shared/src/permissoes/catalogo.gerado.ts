@@ -1,5 +1,6 @@
-// ARQUIVO GERADO por webapp/scripts/gerar-permkeys.mjs a partir de modules/*/module.php.
-// NÃO EDITE À MÃO: altere o manifesto PHP e rode `pnpm gerar:permkeys`.
+// ARQUIVO GERADO por webapp/scripts/gerar-permkeys.mjs a partir de modules/*/module.php
+// (permissões e presets da manutenção: packages/shared/src/manutencao/catalogo.ts).
+// NÃO EDITE À MÃO: altere a fonte e rode `pnpm gerar:permkeys`.
 // O teste `verificar:permkeys` falha quando este arquivo fica para trás.
 
 export const CATALOGO = {

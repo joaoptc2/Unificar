@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Gera packages/shared/src/permissoes/catalogo.gerado.ts a partir dos
- * manifestos PHP (modules/<slug>/module.php).
+ * manifestos PHP (modules/<slug>/module.php) e, para os módulos cuja fonte
+ * já passou ao TypeScript (FONTE_TS abaixo), das permissões e presets do
+ * catálogo TS do módulo.
  *
  * Por que gerar e não escrever à mão: enquanto o PHP estiver no ar, o
  * module.php é a fonte do catálogo de permissões — é dele que a tela
@@ -30,14 +32,51 @@ const php = process.env.PHP_BIN || 'php';
 const json = execFileSync(php, [resolve(aqui, 'exportar-manifestos.php')], { encoding: 'utf8' });
 const { modulos } = JSON.parse(json);
 
+/**
+ * Módulos cuja FONTE do catálogo (permissões e presets) deixou de ser o
+ * module.php e passou a ser um arquivo TypeScript (migração total, §6,
+ * item 20): a Manutenção desde a etapa 7 (docs/porte-manutencao.md MA2).
+ * Nome, ícone, descrição e as marcas continuam vindo do manifesto. Enquanto
+ * o PHP existir, o TS é conferido contra o module.php aqui (o gerador
+ * recusa gerar se divergirem) e no teste packages/shared/test/manutencao.test.ts.
+ * O Node lê o .ts direto (remoção de tipos do Node 22).
+ */
+const FONTE_TS = {
+  manutencao: {
+    arquivo: resolve(raizWebapp, 'packages/shared/src/manutencao/catalogo.ts'),
+    permissoes: 'PERMISSOES_MANUTENCAO',
+    presets: 'PRESETS_MANUTENCAO',
+  },
+};
+for (const m of modulos) {
+  const fonte = FONTE_TS[m.slug];
+  if (!fonte) continue;
+  const ts = await import(fonte.arquivo);
+  const permissoes = ts[fonte.permissoes];
+  const presets = ts[fonte.presets];
+  if (
+    JSON.stringify(permissoes) !== JSON.stringify(m.permissoes) ||
+    JSON.stringify(presets) !== JSON.stringify(m.presets)
+  ) {
+    console.error(
+      `O catálogo TS de ${m.slug} (${fonte.arquivo}) diverge do module.php: altere os dois juntos enquanto o PHP existir.`,
+    );
+    process.exit(1);
+  }
+  m.permissoes = permissoes;
+  m.presets = presets;
+  m.fonteTs = true;
+}
+
 /** Literal de string TS (aspas simples, com escape). */
 const lit = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 /** Chave de objeto: identificador simples quando possível. */
 const chave = (s) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(s) ? s : lit(s));
 
 const linhas = [];
-linhas.push('// ARQUIVO GERADO por webapp/scripts/gerar-permkeys.mjs a partir de modules/*/module.php.');
-linhas.push('// NÃO EDITE À MÃO: altere o manifesto PHP e rode `pnpm gerar:permkeys`.');
+linhas.push('// ARQUIVO GERADO por webapp/scripts/gerar-permkeys.mjs a partir de modules/*/module.php');
+linhas.push('// (permissões e presets da manutenção: packages/shared/src/manutencao/catalogo.ts).');
+linhas.push('// NÃO EDITE À MÃO: altere a fonte e rode `pnpm gerar:permkeys`.');
 linhas.push('// O teste `verificar:permkeys` falha quando este arquivo fica para trás.');
 linhas.push('');
 linhas.push('export const CATALOGO = {');

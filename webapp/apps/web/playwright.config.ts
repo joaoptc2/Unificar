@@ -11,7 +11,10 @@
  * Uploads: uma pasta temporária faz o papel do uploads/ do PHP (logo e
  * fundos dos layouts, arquivos de Documentos), a mesma para a API e para o
  * PHP. Em produção o Nginx serve /uploads do PHP; aqui os testes de layout
- * respondem /uploads/... a partir dessa pasta.
+ * respondem /uploads/... a partir dessa pasta. A raiz PRIVADA da API
+ * (STORAGE_DIR: as fotos das OS da Manutenção, DM4) é o storage/ ao lado
+ * desse uploads/ temporário — o mesmo desenho do PHP, em que o Nginx nega
+ * /storage — e nunca o storage/ do repositório.
  *
  * PHP: o portal legado de verdade (`php -S`, porta E2E_PHP_PORT, padrão
  * 8090) no MESMO banco e na MESMA pasta de uploads, para os testes de
@@ -31,6 +34,7 @@
  * direto, pelo preparar.ts.
  */
 import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { ARGS_NAVEGADOR, EXTERNO, INSEGURO, ORIGEM_EXTERNA } from './e2e/apoio/externo';
 import { PHP, PHP_PORTA, RAIZ_PHP } from './e2e/apoio/php';
@@ -56,7 +60,27 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Duas faixas, cada uma com um worker. As specs de antes da Manutenção
+  // dividem contas e estado global (módulo desligado e religado, nenhum layout
+  // ativo, a contagem do sino e a auditoria de quem acabou de agir) e foram
+  // escritas para rodar uma de cada vez: continuam assim na faixa "chromium".
+  // As da Manutenção (contas, dados e notificações só do módulo) andam ao
+  // lado, na faixa "manutencao". Com `--workers=2` as duas correm juntas; com
+  // o padrão (1 worker), tudo em fila, como antes.
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+      testIgnore: /manutencao-[^/]*\.spec\.ts$/,
+      workers: 1,
+    },
+    {
+      name: 'manutencao',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /manutencao-[^/]*\.spec\.ts$/,
+      workers: 1,
+    },
+  ],
   webServer: EXTERNO
     ? []
     : [
@@ -90,11 +114,17 @@ export default defineConfig({
             REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
             SESSION_SECRET: randomBytes(32).toString('hex'),
             UPLOADS_DIR: UPLOADS_E2E,
+            // A raiz PRIVADA (fotos das OS da Manutenção, DM4): ao lado do
+            // uploads/ temporário, nunca no storage/ do repositório.
+            STORAGE_DIR: join(RAIZ_PUBLICA_E2E, 'storage'),
             PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),
             // Os tetos por IP do contexto público (login, cópia pública) contam a
             // execução inteira do e2e, toda vinda de 127.0.0.1.
             RATE_LIMIT_LOGIN_PER_MIN: '300',
             RATE_LIMIT_PUBLIC_PER_MIN: '600',
+            // As páginas públicas da Manutenção (QR do local): 10 POST por IP
+            // em produção (DM8); o e2e inteiro vem de 127.0.0.1.
+            RATE_LIMIT_MAN_PUBLICO_IP: '200',
           },
         },
         {

@@ -10,7 +10,15 @@
  * | RH público  | UPLOADS_DIR/rh/<sub>                        | uploads/<sub>/<nome>           |
  * | RH privado  | STORAGE_DIR/uploads/rh/<sub>                | storage/uploads/<sub>/<nome>   |
  * | Chat        | UPLOADS_DIR/chat/<sub>                      | uploads/chat/<sub>/<nome>      |
- * | Manutenção  | UPLOADS_DIR/manutencao/<sub>                | <sub>/<nome>                   |
+ * | Manutenção  | STORAGE_DIR/uploads/manutencao/<sub> (novos) | <sub>/<nome>                  |
+ * |             | UPLOADS_DIR/manutencao/<sub> (antigos)      | <sub>/<nome>                   |
+ *
+ * Manutenção (docs/porte-manutencao.md DM4, XM4): a foto da OS pode mostrar
+ * um paciente; o arquivo novo vai para a raiz PRIVADA, com o MESMO token do
+ * PHP, e a leitura procura primeiro na privada e depois na pública (as fotos
+ * gravadas pelo PHP). Sem raiz privada configurada, não há destino (a OS é
+ * gravada sem a foto, como o uploadFile do PHP que devolve nulo): nunca a
+ * pasta pública.
  *
  * Toda leitura recusa "..", NUL, barra invertida e caminho absoluto, e exige
  * que o caminho real (realpath) seja um arquivo comum DENTRO da raiz do
@@ -84,10 +92,11 @@ export function destinoDoEnvio(
       return { pasta: join(uploads, 'chat', sub), token: (nome) => `uploads/chat/${sub}/${nome}` };
     }
     case 'manutencao': {
-      if (!uploads) return null;
+      if (!storage) return null;
       const sub = opcoes.sub ?? '';
       if (sub !== '' && !/^[a-z0-9_-]+$/i.test(sub)) return null;
-      const pasta = sub === '' ? join(uploads, 'manutencao') : join(uploads, 'manutencao', sub);
+      const raiz = join(storage, 'uploads', 'manutencao');
+      const pasta = sub === '' ? raiz : join(raiz, sub);
       return { pasta, token: (nome) => (sub === '' ? nome : `${sub}/${nome}`) };
     }
   }
@@ -176,8 +185,16 @@ export async function caminhoDoToken(
       return dentroDaRaiz(join(uploads, 'chat'), token.slice('uploads/chat/'.length));
     }
     case 'manutencao': {
-      if (!uploads) return null;
-      return dentroDaRaiz(join(uploads, 'manutencao'), token);
+      // Privada primeiro (as novas, DM4), depois a pública (as do PHP).
+      for (const raiz of [
+        storage ? join(storage, 'uploads', 'manutencao') : null,
+        uploads ? join(uploads, 'manutencao') : null,
+      ]) {
+        if (!raiz) continue;
+        const achado = await dentroDaRaiz(raiz, token);
+        if (achado) return achado;
+      }
+      return null;
     }
   }
 }

@@ -39,6 +39,7 @@ import { avisar } from '../avisos';
 import { useMe } from '../consultas';
 import {
   abrirNotificacao,
+  anunciarNovidades,
   marcarTodasComoLidas,
   novidadesDoFeed,
   quando,
@@ -258,9 +259,10 @@ export function Sino({
   const { data, dataUpdatedAt } = feed;
   useEffect(() => {
     if (!data) return;
-    for (const n of novidadesDoFeed(usuario, data, dataUpdatedAt).slice(0, P.avisosPorResposta)) {
-      mostrarAviso(n);
-    }
+    const novas = novidadesDoFeed(usuario, data, dataUpdatedAt);
+    for (const n of novas.slice(0, P.avisosPorResposta)) mostrarAviso(n);
+    // As telas que ouvem as novidades (o aviso do sistema da Manutenção, MA89).
+    anunciarNovidades(novas);
   }, [usuario, data, dataUpdatedAt]);
 
   // A sessão voltou (o /me respondeu de novo DEPOIS do 401 do feed): o feed
