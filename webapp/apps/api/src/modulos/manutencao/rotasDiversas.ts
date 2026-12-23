@@ -200,6 +200,9 @@ export const rotasDiversas: FastifyPluginAsyncZod = async (app) => {
         // As não lidas primeiro, depois as mais novas (desempate pelo id, XM12).
         .orderBy(sql`${n.readAt} IS NULL DESC`, desc(n.createdAt), desc(n.id))
         .limit(L.notificacoesDaTela);
+      // O selo conta TODAS as não lidas do módulo (XM25, fid1-05): o PHP
+      // contava só as que cabiam nas 100 da lista (notifications.php:118-122)
+      // e o selo parava em 100 (PDM23).
       const [c] = await db
         .select({ n: sql<number>`COUNT(*)`.mapWith(Number) })
         .from(n)

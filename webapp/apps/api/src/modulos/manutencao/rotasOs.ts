@@ -53,6 +53,7 @@ import {
   tokenHex,
   unidadeDa,
 } from './comum';
+import { cargaDaManutencao } from './carga';
 import { COLUNAS_OS, arquivoCsv, cspDaImpressao, linhaDaOs, paginaDeImpressao } from './csv';
 import { gestoresDoAviso } from './avisos';
 import { gravarFoto, lerFormularioComFoto, MENSAGENS_ENVIO } from './fotos';
@@ -946,14 +947,16 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   };
 
   const permExportacao = { todas: ['manutencao:export.view', 'manutencao:service_orders.view'] } as const;
+  // Numa vaga do trabalho pesado (carga1-03): uma por pessoa, poucas no processo.
+  const carga = cargaDaManutencao(config);
   app.get(
     '/csv',
     { config: { perm: permExportacao, voltaSemSessao: () => '/manutencao/os' } },
-    async (req, reply) => exportar(req, reply, 'csv'),
+    async (req, reply) => carga.comVaga(req, reply, () => exportar(req, reply, 'csv')),
   );
   app.get(
     '/impressao',
     { config: { perm: permExportacao, voltaSemSessao: () => '/manutencao/os' } },
-    async (req, reply) => exportar(req, reply, 'print'),
+    async (req, reply) => carga.comVaga(req, reply, () => exportar(req, reply, 'print')),
   );
 };

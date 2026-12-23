@@ -144,14 +144,14 @@ export function horaDe(valor: string): string {
   return /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})/.exec(valor)?.[1] ?? '';
 }
 
-/** number_format($v, 2, ',', '.'). */
+/** number_format($v, 2, ',', '.') do PHP 8.4 (a mesma função do servidor: fid1-01). */
 export function reais(valor: number): string {
-  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return Manutencao.numeroComoPhp(valor, 2);
 }
 
-/** number_format($v, 1, ',', '.'). */
+/** number_format($v, 1, ',', '.') do PHP 8.4. */
 export function umaCasa(valor: number): string {
-  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return Manutencao.numeroComoPhp(valor, 1);
 }
 
 /** O float do PHP impresso como texto (`echo 1.5` → "1.5", `echo 2.0` → "2"). */

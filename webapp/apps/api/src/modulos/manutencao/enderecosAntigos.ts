@@ -7,8 +7,12 @@
  * Os endereços impressos e distribuídos (QR das etiquetas já coladas, links
  * dos locais com QR e links anônimos) respondem PARA SEMPRE: o app continua
  * gravando e imprimindo esse formato durante o prazo de retorno. Os tokens
- * só levam [a-f0-9] (o resto sai; vazio = sem destino) e o código da
- * etiqueta passa como texto (o PHP aceita também o patrimonial e a série).
+ * do local e da OS anônima passam para minúsculas (as colunas não
+ * diferenciam caixa e o PHP acha o registro em qualquer caixa: fid1-04) e
+ * só levam [a-f0-9] (o resto sai; vazio = sem destino); o de rastreamento,
+ * que só existe migrado do legado, passa como veio (aparado, até 64
+ * caracteres visíveis); o código da etiqueta passa como texto (o PHP aceita
+ * também o patrimonial e a série).
  * Páginas da parte (b) e as desconhecidas caem na entrada do módulo com
  * `exato: false`. Nenhum destino sai do domínio (o tradutor do núcleo monta
  * e confere o caminho).
@@ -20,8 +24,25 @@ const ENTRADA = { caminho: '/manutencao', exato: false } as const;
 /** trim() do PHP sobre um parâmetro que pode faltar. */
 const texto = (v: string | undefined): string => (v ?? '').replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g, '');
 
-/** O token público: só hexadecimal minúsculo, até 64 (o que o PHP grava). */
-const token = (v: string | undefined): string => (v ?? '').replace(/[^a-f0-9]/g, '').slice(0, 64);
+/**
+ * O token do local e da OS anônima: em minúsculas e só hexadecimal, até 64
+ * (o que o PHP grava). Antes as letras A–F maiúsculas eram apagadas e saía
+ * outro token (fid1-04).
+ */
+const token = (v: string | undefined): string =>
+  (v ?? '')
+    .toLowerCase()
+    .replace(/[^a-f0-9]/g, '')
+    .slice(0, 64);
+
+/**
+ * O token de rastreamento (só migrado do legado, formato não conferido): o
+ * texto aparado, se for só caracteres visíveis até 64; senão, sem destino.
+ */
+const tokenDeRastreio = (v: string | undefined): string => {
+  const t = texto(v);
+  return /^[\x21-\x7e]{1,64}$/.test(t) ? t : '';
+};
 
 export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
   if (via === 'admin') {
@@ -168,7 +189,7 @@ export const enderecosAntigosDaManutencao: MapaEnderecosAntigos = (q, via) => {
       return t === '' ? null : { caminho: '/publico/manutencao/os', consulta: [['token', t]], exato: true };
     }
     case 'track-os': {
-      const t = token(q.texto('token'));
+      const t = tokenDeRastreio(q.texto('token'));
       return t === ''
         ? null
         : { caminho: '/publico/manutencao/rastrear', consulta: [['token', t]], exato: true };

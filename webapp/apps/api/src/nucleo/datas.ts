@@ -122,7 +122,11 @@ function deslocamentoSaoPaulo(instanteMs: number): number {
  * data e hora do banco ('AAAA-MM-DD hh:mm:ss', hora de Brasília) em ISO-8601
  * COM o deslocamento ("2026-12-12T10:00:00-03:00"), como o feed do sino a
  * manda (N/Notifications.php:96-106). Datas antigas do horário de verão saem
- * com -02:00, como no PHP.
+ * com -02:00, como no PHP. A hora que se repete na noite do fim do horário de
+ * verão (23:00–23:59:59, até 2019) vale a PRIMEIRA ocorrência (-02:00), como
+ * o timelib do PHP escolhe; antes saía a segunda (-03:00), 1 h depois
+ * (fid1-02 da Manutenção). A hora que não existe (a do início) continua como
+ * estava, igual ao PHP.
  */
 export function isoSaoPaulo(dataBanco: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(dataBanco);
@@ -135,9 +139,22 @@ export function isoSaoPaulo(dataBanco: string): string {
     Number(m[5]),
     Number(m[6]),
   );
-  let desloc = deslocamentoSaoPaulo(parede + 3 * 3600_000);
-  const confirmado = deslocamentoSaoPaulo(parede - desloc * 60_000);
-  if (confirmado !== desloc) desloc = confirmado;
+  // Os deslocamentos de 12 h antes e depois: na hora repetida os dois valem
+  // (o instante confere com o deslocamento) e fica o de instante mais cedo.
+  const candidatos = new Set([
+    deslocamentoSaoPaulo(parede - 12 * 3600_000),
+    deslocamentoSaoPaulo(parede + 12 * 3600_000),
+  ]);
+  const validos = [...candidatos].filter((c) => deslocamentoSaoPaulo(parede - c * 60_000) === c);
+  let desloc: number;
+  if (validos.length > 0) {
+    desloc = Math.max(...validos);
+  } else {
+    // A hora que não existe (início do horário de verão): o mesmo instante do PHP.
+    desloc = deslocamentoSaoPaulo(parede + 3 * 3600_000);
+    const confirmado = deslocamentoSaoPaulo(parede - desloc * 60_000);
+    if (confirmado !== desloc) desloc = confirmado;
+  }
   const sinal = desloc < 0 ? '-' : '+';
   const abs = Math.abs(desloc);
   const p2 = (n: number) => String(n).padStart(2, '0');

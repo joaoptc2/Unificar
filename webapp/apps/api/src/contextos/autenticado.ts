@@ -186,9 +186,17 @@ async function conferirCsrf(req: FastifyRequest, reply: FastifyReply): Promise<F
   const enviado = req.headers['x-csrf-token'];
   const ctx = autenticado(req);
   if (typeof enviado !== 'string' || !tokensIguais(enviado, ctx.sessao.csrf)) {
-    if (req.routeOptions.config.auditarRecusaDeCsrf === true) {
+    const modulo = req.routeOptions.config.modulo;
+    if (
+      req.routeOptions.config.auditarRecusaDeCsrf === true &&
+      modulo !== undefined &&
+      (await ctx.permissoes.temAlguma(ctx.usuario.id, modulo))
+    ) {
       // manRejectInvalidCsrf (M/config.php:205-212): a recusa fica na
-      // auditoria, com o caminho pedido no lugar do REQUEST_URI.
+      // auditoria, com o caminho pedido no lugar do REQUEST_URI. Só para
+      // quem tem acesso ao módulo (seg1-02): no PHP, o index.php:84-91
+      // (Perms::hasAny) recusa com 403 antes do config.php do módulo, e
+      // quem não tem nenhuma chave nele nunca chega a gravar a recusa.
       await ctx.auditar('csrf_rejected', 'request', null, req.url);
     }
     return reply.code(403).send({ erro: 'csrf', mensagem: MENSAGENS_ACESSO.csrf });

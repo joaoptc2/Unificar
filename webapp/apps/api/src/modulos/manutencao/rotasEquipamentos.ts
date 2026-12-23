@@ -40,7 +40,14 @@ import {
   unidadeDa,
   urlDaEtiqueta,
 } from './comum';
-import { cspDaEtiqueta, idsDaEtiqueta, opcoesDaEtiqueta, paginaDeEtiquetas } from './etiquetas';
+import { cargaDaManutencao } from './carga';
+import {
+  cspDaEtiqueta,
+  idsDaEtiqueta,
+  opcoesDaEtiqueta,
+  paginaDeEtiquetas,
+  svgsDasEtiquetas,
+} from './etiquetas';
 import { custoDaOs, linhaDoTempo, totaisDoHistorico, type PecaDoHistorico } from './historico';
 import { falhar, recusar } from './rotasConfiguracao';
 
@@ -637,62 +644,66 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
       },
       schema: { querystring: Manutencao.ConsultaEtiquetas },
     },
-    async (req, reply) => {
-      const q = req.query;
-      const ids = idsDaEtiqueta(q.ids, q.id);
-      const opcoes = opcoesDaEtiqueta(q);
-      const hid = unidadeDa(req);
-      const linhas =
-        ids.length === 0
-          ? []
-          : await db
-              .select({
-                id: e.id,
-                nome: e.name,
-                codigo: e.assetCode,
-                codigoPatrimonial: e.code,
-                setor: manSectors.name,
-              })
-              .from(e)
-              .leftJoin(manSectors, eq(manSectors.id, e.sectorId))
-              .where(and(eq(e.hospitalId, hid), inArray(e.id, ids)));
-      const porId = new Map(linhas.map((l) => [l.id, l]));
-      const itens = [];
-      let semCodigo = 0;
-      for (const id of ids) {
-        const l = porId.get(id);
-        if (!l) continue;
-        if (!l.codigo) {
-          semCodigo++;
-          continue;
+    async (req, reply) =>
+      cargaDaManutencao(config).comVaga(req, reply, async () => {
+        const q = req.query;
+        const ids = idsDaEtiqueta(q.ids, q.id);
+        const opcoes = opcoesDaEtiqueta(q);
+        const hid = unidadeDa(req);
+        const linhas =
+          ids.length === 0
+            ? []
+            : await db
+                .select({
+                  id: e.id,
+                  nome: e.name,
+                  codigo: e.assetCode,
+                  codigoPatrimonial: e.code,
+                  setor: manSectors.name,
+                })
+                .from(e)
+                .leftJoin(manSectors, eq(manSectors.id, e.sectorId))
+                .where(and(eq(e.hospitalId, hid), inArray(e.id, ids)));
+        const porId = new Map(linhas.map((l) => [l.id, l]));
+        const itens = [];
+        let semCodigo = 0;
+        for (const id of ids) {
+          const l = porId.get(id);
+          if (!l) continue;
+          if (!l.codigo) {
+            semCodigo++;
+            continue;
+          }
+          itens.push({ ...l, codigo: l.codigo });
         }
-        itens.push({ ...l, codigo: l.codigo });
-      }
-      const [paleta, organizacao, logo] = await Promise.all([
-        paletaDeImpressao(db, hid),
-        nomeDaOrganizacao(req),
-        logoDaMarca(db, raizAntiga(config)),
-      ]);
-      const nonce = novoNonce();
-      const html = paginaDeEtiquetas({
-        itens,
-        semCodigo,
-        ids,
-        opcoes,
-        organizacao,
-        paleta,
-        logo,
-        urlDaRota: `${config.BASE_PATH}/api/manutencao/equipamentos/etiquetas`,
-        urlDoQr: (c) => urlDaEtiqueta(config, c),
-        nonce,
-      });
-      return reply
-        .type('text/html; charset=utf-8')
-        .header('content-security-policy', cspDaEtiqueta(nonce, opcoes.tinta === 'cor' ? logo : ''))
-        .header('referrer-policy', 'no-referrer')
-        .header('cache-control', 'no-store')
-        .send(html);
-    },
+        const [paleta, organizacao, logo] = await Promise.all([
+          paletaDeImpressao(db, hid),
+          nomeDaOrganizacao(req),
+          logoDaMarca(db, raizAntiga(config)),
+        ]);
+        const nonce = novoNonce();
+        const urlDoQr = (c: string) => urlDaEtiqueta(config, c);
+        const svgs = await svgsDasEtiquetas(itens, opcoes, urlDoQr);
+        const html = paginaDeEtiquetas({
+          svgs,
+          itens,
+          semCodigo,
+          ids,
+          opcoes,
+          organizacao,
+          paleta,
+          logo,
+          urlDaRota: `${config.BASE_PATH}/api/manutencao/equipamentos/etiquetas`,
+          urlDoQr,
+          nonce,
+        });
+        return reply
+          .type('text/html; charset=utf-8')
+          .header('content-security-policy', cspDaEtiqueta(nonce, opcoes.tinta === 'cor' ? logo : ''))
+          .header('referrer-policy', 'no-referrer')
+          .header('cache-control', 'no-store')
+          .send(html);
+      }),
   );
 };
 

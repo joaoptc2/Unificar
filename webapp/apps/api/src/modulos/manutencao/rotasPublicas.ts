@@ -6,11 +6,15 @@
  * nunca o sem rastro: não é o canal de denúncias.
  *
  * Proteções próprias (XM5, DM8 — padrão a confirmar pelo dono): os dois POST
- * têm um limite por IP (10 em 10 minutos) e por local (60 por hora), no
- * Redis (chaves rl:man:, o local pelo resumo do token); o chamado tem teto de
- * 6 MB no pedido e 5 MB na foto, lidos em fluxo; token vazio, inválido,
- * inexistente ou de local inativo têm a mesma resposta depois da mesma
- * consulta; toda resposta leva x-robots-tag noindex.
+ * têm um limite por IP (10 em 10 minutos, em todos os locais), do qual o IP
+ * de saída do hospital fica isento (LOGIN_IP_EXEMPT e MAN_PUBLICO_IP_EXEMPT:
+ * o hospital inteiro sai por um IP só), e um limite por local e IP (60 por
+ * hora: quem tem o token de um local não bloqueia esse local para os outros),
+ * no Redis (chaves rl:man:, só resumos); o 429 diz qual limite foi e quanto
+ * esperar (seg1-01). O chamado tem teto de 6 MB no pedido e 5 MB na foto,
+ * lidos em fluxo, e conta no limite por IP antes do 413 (carga1-04); token
+ * vazio, inválido, inexistente ou de local inativo têm a mesma resposta
+ * depois da mesma consulta; toda resposta leva x-robots-tag noindex.
  *
  * Nada é auditado (sem sessão, MA98) e o log leva só ids.
  */
@@ -37,6 +41,7 @@ import {
   pedidoGrandeDemais,
 } from '../../nucleo/arquivos';
 import { ipDoCliente } from '../../nucleo/auditoria';
+import { listaDeIpsIsentos } from '../../nucleo/ipsIsentos';
 import { notificar } from '../../nucleo/notificacoes';
 import { gestoresDoAviso } from './avisos';
 import { SLUG, bytesUtf8, tokenHex } from './comum';
@@ -51,7 +56,27 @@ const {
   LIMITES_COLUNAS_MANUTENCAO: LC,
 } = Manutencao;
 
+/**
+ * Os tokens que o PHP gera (bin2hex): hexadecimal, até 64. As colunas são
+ * utf8mb4_unicode_ci (sem diferença de caixa) e o PHP acha o registro em
+ * qualquer caixa: o token passa para minúsculas antes da conferência
+ * (fid1-04).
+ */
 const TOKEN = /^[a-f0-9]{1,64}$/;
+/**
+ * O tracking_token não é gerado por código nenhum do PHP: só existe o que
+ * veio da migração do legado, de formato não conferido (fid1-04). Qualquer
+ * texto visível (ASCII, sem espaço) até 64 é procurado como o PHP procura —
+ * a coluna compara sem caixa —, para o link entregue continuar respondendo.
+ */
+const TOKEN_RASTREIO = /^[\x21-\x7e]{1,64}$/;
+/** O token aparado (trim do PHP) e em minúsculas. */
+const tokenPublico = (bruto: string) => trimPhp(bruto).toLowerCase();
+/** Janela do limite por IP e do limite por local e IP, em segundos. */
+const JANELA_IP = 600;
+const JANELA_LOCAL = 3600;
+/** Resumo curto para as chaves do Redis (nem o IP nem o id do local aparecem crus). */
+const resumo = (texto: string) => createHash('sha256').update(texto).digest('hex').slice(0, 16);
 const SISTEMA = { userId: null, userName: T.usuarioSistema } as const;
 
 interface LocalAtivo {
@@ -82,7 +107,7 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
 
   /** O local ativo do token (com o setor e a unidade); token fora do formato faz a mesma consulta e não acha. */
   async function localDoToken(bruto: string): Promise<LocalAtivo | null> {
-    const token = trimPhp(bruto);
+    const token = tokenPublico(bruto);
     const valido = TOKEN.test(token);
     const [l] = await db
       .select({
@@ -100,25 +125,53 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
     return valido && l ? l : null;
   }
 
-  /** Conta um pedido numa janela (INCR + EXPIRE) e diz se passou do limite. */
-  async function passou(chave: string, limite: number, janelaSeg: number): Promise<boolean> {
+  // O IP de saída do hospital (o do login) e os próprios do QR (seg1-01).
+  const isentosDoLogin = listaDeIpsIsentos(config.LOGIN_IP_EXEMPT);
+  const isentosDoQr = listaDeIpsIsentos(config.MAN_PUBLICO_IP_EXEMPT);
+  const ipIsento = (ip: string) => isentosDoLogin.isento(ip) || isentosDoQr.isento(ip);
+
+  /**
+   * Conta um pedido numa janela (INCR + EXPIRE) e devolve 0 se está dentro do
+   * limite, ou os segundos que faltam para a janela acabar (o Retry-After
+   * real). Uma chave que ficou sem prazo (queda entre o INCR e o EXPIRE)
+   * ganha o prazo de novo.
+   */
+  async function esperaSePassou(chave: string, limite: number, janelaSeg: number): Promise<number> {
     const n = await redis.incr(chave);
     if (n === 1) await redis.expire(chave, janelaSeg);
-    return n > limite;
+    if (n <= limite) return 0;
+    const ttl = await redis.ttl(chave);
+    if (ttl > 0) return ttl;
+    await redis.expire(chave, janelaSeg);
+    return janelaSeg;
   }
 
-  /** O limite por IP dos dois POST (antes de qualquer consulta). */
+  /** 429 com o tempo real de espera, em segundos no Retry-After e em minutos no texto. */
+  function muitas(reply: FastifyReply, segundos: number, mensagem: (minutos: number) => string) {
+    reply.header('retry-after', String(segundos));
+    return falhar(reply, 429, 'muitas_requisicoes', mensagem(Math.max(1, Math.ceil(segundos / 60))));
+  }
+
+  /** O limite por IP dos dois POST (antes de qualquer consulta); o IP isento não conta. */
   async function limitePorIp(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
-    if (await passou(`rl:man:ip:${ipDoCliente(req.ip)}`, config.RATE_LIMIT_MAN_PUBLICO_IP, 600)) {
-      reply.header('retry-after', '600');
-      return falhar(reply, 429, 'muitas_requisicoes', M.muitasSolicitacoes);
+    const ip = ipDoCliente(req.ip);
+    if (ipIsento(ip)) return;
+    const espera = await esperaSePassou(`rl:man:ip:${ip}`, config.RATE_LIMIT_MAN_PUBLICO_IP, JANELA_IP);
+    if (espera > 0) {
+      // O corpo (até 6 MB no chamado) não é lido: a conexão fecha.
+      reply.header('connection', 'close');
+      return muitas(reply, espera, M.muitasSolicitacoesDaRede);
     }
   }
 
-  /** O limite por local (o resumo do token, não o token). */
-  async function limitePorLocal(localId: number): Promise<boolean> {
-    const chave = `rl:man:local:${createHash('sha256').update(String(localId)).digest('hex').slice(0, 16)}`;
-    return passou(chave, config.RATE_LIMIT_MAN_PUBLICO_LOCAL, 3600);
+  /**
+   * O limite por local E IP (seg1-01): um balde só por local deixava quem tem
+   * o token (está no QR impresso) bloquear o quarto para todo mundo por até
+   * uma hora com poucos IPs. Devolve 0 ou os segundos de espera.
+   */
+  async function limitePorLocal(req: FastifyRequest, localId: number): Promise<number> {
+    const chave = `rl:man:local:${resumo(`${localId}|${ipDoCliente(req.ip)}`)}`;
+    return esperaSePassou(chave, config.RATE_LIMIT_MAN_PUBLICO_LOCAL, JANELA_LOCAL);
   }
 
   const observacao = (l: LocalAtivo) => T.observacaoLocal(l.nome, l.setor);
@@ -150,10 +203,8 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
       if (trimPhp(req.body.token) === '') return naoEncontrado(reply, M.qrSemToken);
       const l = await localDoToken(req.body.token);
       if (!l) return naoEncontrado(reply, M.qrLocalNaoEncontrado);
-      if (await limitePorLocal(l.id)) {
-        reply.header('retry-after', '3600');
-        return falhar(reply, 429, 'muitas_requisicoes', M.muitasSolicitacoes);
-      }
+      const espera = await limitePorLocal(req, l.id);
+      if (espera > 0) return muitas(reply, espera, M.muitasSolicitacoesDoLocal);
       try {
         const gestores = await gestoresDoAviso(db, 'service_orders.edit');
         const numero = await comNumeroDeOs(db, async (numero, tx) => {
@@ -198,11 +249,14 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
     {
       config: { public: true },
       onRequest: async (req, reply) => {
+        // O pedido conta no limite por IP antes do 413 de tamanho (carga1-04):
+        // senão os envios grandes passavam sem contar.
+        await limitePorIp(req, reply);
+        if (reply.sent) return reply;
         if (pedidoGrandeDemais(req, L.pedidoChamadoBytesMax)) {
           reply.header('connection', 'close');
           return falhar(reply, 413, 'grande', MENSAGENS_ENVIO.pedidoGrande);
         }
-        return limitePorIp(req, reply);
       },
     },
     async (req, reply) => {
@@ -247,10 +301,10 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
         await descartar();
         return recusar(reply, M.textoLongo('A descrição'), 'descricao');
       }
-      if (await limitePorLocal(l.id)) {
+      const espera = await limitePorLocal(req, l.id);
+      if (espera > 0) {
         await descartar();
-        reply.header('retry-after', '3600');
-        return falhar(reply, 429, 'muitas_requisicoes', M.muitasSolicitacoes);
+        return muitas(reply, espera, M.muitasSolicitacoesDoLocal);
       }
       const foto = await gravarFoto(config, form.arquivo);
       try {
@@ -289,7 +343,7 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
       schema: { querystring: Manutencao.ConsultaToken, response: { 200: Manutencao.OsAnonima } },
     },
     async (req, reply) => {
-      const token = trimPhp(req.query.token);
+      const token = tokenPublico(req.query.token);
       if (token === '') return naoEncontrado(reply, M.osAnonimaSemToken);
       const so = manServiceOrders;
       try {
@@ -347,7 +401,7 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
  * Nenhum código gera o tracking_token hoje: só tokens antigos respondem.
  */
 export async function osRastreada(db: Db, token: string): Promise<Manutencao.OsRastreada | null> {
-  if (!TOKEN.test(token)) {
+  if (!TOKEN_RASTREIO.test(token)) {
     await db
       .select({ id: manServiceOrders.id })
       .from(manServiceOrders)

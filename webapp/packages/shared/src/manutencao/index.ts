@@ -20,3 +20,4 @@ export * from './notificacoes';
 export * from './busca';
 export * from './configuracao';
 export * from './codigos';
+export * from './numeros';

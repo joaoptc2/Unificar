@@ -131,8 +131,17 @@ export const MENSAGENS_MANUTENCAO = {
   falhaBuscarOs: 'Erro ao buscar OS.',
   rastreamentoSemToken: 'Token de rastreamento não informado.',
   rastreamentoNaoEncontrado: 'Ordem de serviço não encontrada com este token.',
-  /** app (DM8). */
-  muitasSolicitacoes: 'Muitas solicitações deste local. Aguarde alguns minutos e tente de novo.',
+  /**
+   * app (DM8): o limite por IP (a rede de quem pede, em todos os locais) e o
+   * limite por local e IP têm textos próprios, com a espera real (seg1-01).
+   */
+  muitasSolicitacoesDaRede: (minutos: number) =>
+    `Muitas solicitações enviadas desta rede. Aguarde ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'} e tente de novo.`,
+  /** app (carga1-02, carga1-03): etiquetas, CSV e impressão das OS, um por pessoa e poucos no processo. */
+  pesadoEmAndamento: 'Você já tem uma exportação ou impressão de etiquetas em andamento. Aguarde terminar.',
+  pesadoLotado: 'Muitas exportações e etiquetas em andamento agora. Tente de novo em instantes.',
+  muitasSolicitacoesDoLocal: (minutos: number) =>
+    `Muitas solicitações para este local. Aguarde ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'} e tente de novo.`,
 
   // ── Notificações do módulo (MA85-MA87) ────────────────────────────────────
   todasMarcadasLidas: 'Todas as notificações marcadas como lidas.',

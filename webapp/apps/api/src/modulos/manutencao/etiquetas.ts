@@ -98,6 +98,42 @@ export interface EntradaDaPagina {
   /** URL do QR de um código (o formato antigo, MA43). */
   urlDoQr: (codigo: string) => string;
   nonce: string;
+  /** Os SVG já gerados por svgsDasEtiquetas (código → SVG), para a página não parar o processo. */
+  svgs?: SvgsDasEtiquetas;
+}
+
+export interface SvgsDasEtiquetas {
+  qr: ReadonlyMap<string, string>;
+  barra: ReadonlyMap<string, string>;
+}
+
+/** Os tamanhos do QR e do Code 128 de um tamanho de etiqueta (os mesmos da página). */
+function pixelsDosSvgs(tamanho: OpcoesEtiqueta['tamanho']): { qrPx: number; barPx: number } {
+  const cfg = TAMANHOS_ETIQUETA[tamanho];
+  return { qrPx: Math.round(cfg.altura * 4), barPx: Math.max(20, Math.round(cfg.altura * 1.1)) };
+}
+
+/**
+ * Gera os QR e os Code 128 das etiquetas cedendo a vez ao laço de eventos a
+ * cada 10 (carga1-02): 500 etiquetas levavam ~1,5 s de CPU num trecho só, e
+ * o processo inteiro (login, sino, páginas públicas) esperava junto.
+ */
+export async function svgsDasEtiquetas(
+  itens: readonly ItemEtiqueta[],
+  opcoes: OpcoesEtiqueta,
+  urlDoQr: (codigo: string) => string,
+): Promise<SvgsDasEtiquetas> {
+  const { qrPx, barPx } = pixelsDosSvgs(opcoes.tamanho);
+  const ocultos = new Set(opcoes.ocultos);
+  const qr = new Map<string, string>();
+  const barra = new Map<string, string>();
+  for (let i = 0; i < itens.length; i++) {
+    if (i > 0 && i % 10 === 0) await new Promise<void>((r) => setImmediate(r));
+    const c = itens[i]!.codigo;
+    if (!ocultos.has('qr') && !qr.has(c)) qr.set(c, svgQr(urlDoQr(c), qrPx));
+    if (!ocultos.has('bar') && !barra.has(c)) barra.set(c, svgCode128(c, barPx, false));
+  }
+  return { qr, barra };
 }
 
 /** http_build_query de pares (RFC 1738: espaço vira '+'). */
@@ -217,8 +253,7 @@ ${
   if (p.itens.length === 0) {
     corpo = `<div class="empty">${e(M.nenhumEquipamentoEtiqueta)}</div>`;
   } else {
-    const qrPx = Math.round(cfg.altura * 4);
-    const barPx = Math.max(20, Math.round(cfg.altura * 1.1));
+    const { qrPx, barPx } = pixelsDosSvgs(p.opcoes.tamanho);
     let classes = 'label';
     if (!mostra('qr')) classes += ' no-qr';
     else if (!temTexto) classes += ' qr-only';
@@ -247,13 +282,17 @@ ${
                     : '') +
                   '</div>';
               }
-              const qr = mostra('qr') ? `<div class="qr">${svgQr(p.urlDoQr(it.codigo), qrPx)}</div>` : '';
+              const qr = mostra('qr')
+                ? `<div class="qr">${p.svgs?.qr.get(it.codigo) ?? svgQr(p.urlDoQr(it.codigo), qrPx)}</div>`
+                : '';
               partes.push(`<div class="top">${txt}${qr}</div>`);
             }
             if (temRodape) {
               partes.push(
                 '<div class="bottom">' +
-                  (mostra('bar') ? `<div class="bar">${svgCode128(it.codigo, barPx, false)}</div>` : '') +
+                  (mostra('bar')
+                    ? `<div class="bar">${p.svgs?.barra.get(it.codigo) ?? svgCode128(it.codigo, barPx, false)}</div>`
+                    : '') +
                   (mostra('code') ? `<div class="code">${e(formatarCodigo(it.codigo))}</div>` : '') +
                   '</div>',
               );

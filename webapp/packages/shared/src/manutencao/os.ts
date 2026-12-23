@@ -180,8 +180,10 @@ export const DetalheOs = z.object({
 export type DetalheOs = z.infer<typeof DetalheOs>;
 
 /**
- * Troca de status (MA63): o status como veio (fora dos 5 → nada acontece,
- * como no PHP) e a assinatura opcional (vale só com o prefixo e o tamanho).
+ * Troca de status (MA63): o status como veio e a assinatura opcional (vale
+ * só com o prefixo e o tamanho). Fora dos 5 status, a rota responde 422
+ * "Dados inválidos." sem gravar (XM28); o PHP só redireciona, sem aviso e
+ * sem gravar.
  */
 export const MudancaStatusEntrada = z.object({
   status: z.string().max(32).default(''),

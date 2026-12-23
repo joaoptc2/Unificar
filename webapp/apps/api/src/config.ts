@@ -261,10 +261,27 @@ const EsquemaAmbiente = z
     // Manutenção, parte (a) — docs/porte-manutencao.md §3.6 (DM8, XM7).
     /** POST públicos do QR do local (limpeza e chamado) por IP em 10 minutos. */
     RATE_LIMIT_MAN_PUBLICO_IP: z.coerce.number().int().positive().default(10),
-    /** POST públicos do QR por local (token) por hora. */
+    /** POST públicos do QR por local e por IP, por hora (seg1-01: um balde por local e IP). */
     RATE_LIMIT_MAN_PUBLICO_LOCAL: z.coerce.number().int().positive().default(60),
-    /** Teto do CSV e da impressão das OS: acima, 413 sem gerar (XM7). */
-    MAN_CSV_MAX_LINHAS: z.coerce.number().int().min(1).max(200_000).default(20_000),
+    /**
+     * IPs/redes CIDR sem o limite por IP dos POST públicos do QR, além dos de
+     * LOGIN_IP_EXEMPT (o IP de saída do hospital, posto lá para o login, já
+     * vale aqui: o hospital inteiro sai por um IP só). O limite por local e IP
+     * continua valendo para eles (seg1-01, DM8).
+     */
+    MAN_PUBLICO_IP_EXEMPT: z.string().default(''),
+    /**
+     * Teto do CSV e da impressão das OS: acima, 413 sem gerar (XM7). O máximo
+     * aceito é 50 000 (carga1-03): com 99 900 linhas três impressões juntas já
+     * levavam o processo a 714 MB, acima do heap de 512 MB da unit.
+     */
+    MAN_CSV_MAX_LINHAS: z.coerce.number().int().min(1).max(50_000).default(20_000),
+    /** Etiquetas, CSV e impressão das OS ao mesmo tempo no processo (carga1-02/03); uma por pessoa. */
+    MAN_PESADOS_SIMULTANEOS: z.coerce.number().int().min(1).max(10).default(2),
+    /** Pedidos pesados esperando vaga (acima → 503). */
+    MAN_PESADOS_FILA: z.coerce.number().int().min(0).max(50).default(4),
+    /** Espera máxima por uma vaga, em ms (acima → 503). */
+    MAN_PESADOS_ESPERA_MS: z.coerce.number().int().min(0).default(10_000),
 
     // Envio e download de arquivos dos Documentos — docs/porte-documentos.md, §6 e X14.
     /** Envios (gravação com arquivo) em andamento por pessoa: o resto recebe 429. */
@@ -333,6 +350,12 @@ const EsquemaAmbiente = z
       listaDeIpsIsentos(v.LOGIN_IP_EXEMPT);
     } catch (e) {
       ctx.addIssue({ code: 'custom', path: ['LOGIN_IP_EXEMPT'], message: (e as Error).message });
+    }
+    try {
+      listaDeIpsIsentos(v.MAN_PUBLICO_IP_EXEMPT);
+    } catch (e) {
+      const mensagem = (e as Error).message.replace('LOGIN_IP_EXEMPT', 'MAN_PUBLICO_IP_EXEMPT');
+      ctx.addIssue({ code: 'custom', path: ['MAN_PUBLICO_IP_EXEMPT'], message: mensagem });
     }
     if (v.MOODLE_ENABLED && !/^https?:\/\//.test(v.MOODLE_URL)) {
       ctx.addIssue({ code: 'custom', path: ['MOODLE_URL'], message: 'MOODLE_ENABLED exige MOODLE_URL' });

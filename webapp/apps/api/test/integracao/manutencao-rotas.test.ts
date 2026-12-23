@@ -72,7 +72,7 @@ beforeAll(async () => {
     extra: {
       UPLOADS_DIR: pastas.uploads,
       STORAGE_DIR: pastas.storage,
-      MAN_CSV_MAX_LINHAS: '100000',
+      MAN_CSV_MAX_LINHAS: '50000',
       RATE_LIMIT_MAN_PUBLICO_IP: '1000',
     },
     logger: { level: 'info', stream: destino },

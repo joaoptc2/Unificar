@@ -321,6 +321,13 @@ export const CHAVE_OCULTOS_ETIQUETA = 'manEtiquetaOcultos';
 export const LIMITES_MANUTENCAO = {
   /** Linhas por página das listas (MA20). */
   porPagina: 20,
+  /**
+   * Teto da página pedida nas listas (seg1-03): acima, vale este número e a
+   * lista vem vazia, como em qualquer página depois da última. O PHP responde
+   * 200 vazio até ~4,6e17 e 500 acima (o OFFSET vira float); o app dava 500 a
+   * partir de 2^53.
+   */
+  paginaMaxima: 1_000_000,
   /** Códigos atribuídos por pedido na tela (MAN_ASSET_CODE_BATCH, MA44). */
   codigosPorLoteTela: 200,
   /** Códigos atribuídos por execução da rotina (MA45). */

@@ -93,12 +93,15 @@ export function linkAnonimo(config: Pick<Config, 'LEGACY_URL' | 'origem'>, token
 /**
  * paginate() do módulo (M/config.php:487-514): 20 por página, página pela
  * query (menor que 1 vira 1; ACIMA da última não é corrigida — a lista vem
- * vazia), o total conta a consulta inteira.
+ * vazia), o total conta a consulta inteira. Teto explícito de
+ * L.paginaMaxima (seg1-03): um número gigante deixava o deslocamento passar
+ * de 2^53 (resposta fora do contrato) ou virar notação exponencial no OFFSET
+ * (consulta recusada), e as duas viravam 500.
  */
 export function paginar(total: number, pedida: string) {
   const porPagina = L.porPagina;
   const paginas = Math.max(1, Math.ceil(total / porPagina));
-  const pagina = Math.max(1, inteiroPhp(pedida));
+  const pagina = Math.min(L.paginaMaxima, Math.max(1, inteiroPhp(pedida)));
   return { total, pagina, paginas, porPagina, deslocamento: (pagina - 1) * porPagina };
 }
 
@@ -150,13 +153,13 @@ export function formatarDataPhp(data: string | null | undefined, formato = 'd/m/
   return formato.replace(/[dmYHis]/g, (c) => partes[c]!);
 }
 
-/** number_format($n, 2, ',', '.') do PHP. */
+/**
+ * number_format($n, 2, ',', '.') do PHP 8.4 (fid1-01: o toFixed sobre o
+ * binário exato dava um centavo a menos quando o produto terminava em meio
+ * centavo, como 0,5 × 10,01).
+ */
 export function numeroBr(n: number): string {
-  const negativo = n < 0;
-  const [inteira, decimal] = Math.abs(n).toFixed(2).split('.') as [string, string];
-  const milhares = inteira.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  const texto = `${milhares},${decimal}`;
-  return negativo && texto !== '0,00' ? `-${texto}` : texto;
+  return Manutencao.numeroComoPhp(n, 2);
 }
 
 /** Bytes UTF-8 de um texto (as colunas TEXT têm 65 535 bytes). */
