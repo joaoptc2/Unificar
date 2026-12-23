@@ -1808,9 +1808,9 @@ código PHP existir no repositório.
   antes dessas migrações. Elas ganham GRANT no passo 10 do runbook.
 - `migrate_role_grants.php --dry-run` sem nada a converter (N14).
 - Decisões do dono da §10 respondidas, em especial a contingência (quem dá
-  a ordem de acionar o R2 e com quais critérios; o prazo, até a manhã de
-  D+1, foi confirmado em 23/12/2026), janela, visão de contas, backup
-  oficial e cortes de escopo.
+  a ordem de acionar o R2, ainda sem proposta, e com quais critérios, que
+  têm proposta na §8.12; o prazo, até a manhã de D+1, foi confirmado em
+  23/12/2026), janela, visão de contas, backup oficial e cortes de escopo.
 
 > **Etapa 1 (22/12/2026).** Mais três pré-condições do núcleo
 > (`porte-nucleo.md` §19.4): (a) medir no VPS, num banco de teste, com
@@ -2151,8 +2151,8 @@ query, sem passar pelo tradutor comum se ele registrar algo.
 Não há prazo de retorno ao PHP (decisão do dono de 23/12/2026; §10, item 1).
 Fica uma contingência curta, o R2, até a manhã de D+1: prazo confirmado pelo
 dono em 23/12/2026 (resposta "Manter a rede"). Depois dela, só correção para
-frente. Continuam como proposta quem dá a ordem de acioná-lo e os critérios
-(abaixo).
+frente. Os critérios para acioná-lo seguem como proposta (abaixo); quem dá a
+ordem fica para o dono decidir (ainda sem proposta).
 
 **R2, "volta ao retrato".** Restaura o retrato da virada (o snapshot do passo
 3 do runbook, tirado com a página de manutenção no ar e o cron do PHP
@@ -2362,9 +2362,9 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
    em 23/12/2026** (resposta "Manter a rede"): restaurar o retrato da
    virada e religar o PHP do commit da virada, perdendo o que foi digitado
    depois, vale até a manhã de D+1; depois, só correção para frente (§8.12).
-   **Fica para o dono:** quem dá a ordem de acioná-la e com quais critérios
-   (proposta na §8.12), sabendo o tempo do R2 medido no nível 3 do ensaio
-   (§8.9).
+   **Fica para o dono:** com quais critérios acioná-la (proposta na §8.12)
+   e quem dá a ordem (ainda sem proposta), sabendo o tempo do R2 medido no
+   nível 3 do ensaio (§8.9).
 2. **Data e janela do D** e o tempo máximo de portal fora do ar que o hospital
    aceita (proposta: 60 a 90 min de janela técnica, mais o tempo das
    migrações do D medido no nível 3 do ensaio; se o R2 for acionado, mais o
@@ -2804,8 +2804,9 @@ comentários "até a ponte" no código (§6, itens 1, 7 e 8).
 > **Confirmação do dono (23/12/2026, resposta "Manter a rede").** A
 > contingência R2 vale até a manhã de D+1; depois, só correção para frente.
 > Mudaram a abertura, a §8.1 (decisões respondidas), a §8.12, a §8.13 e a
-> §10, item 1; continuam como proposta quem dá a ordem de acionar o R2 e os
-> critérios. Fora dele, a mesma frase entrou nas notas de 23/12/2026 de
+> §10, item 1; os critérios para acionar o R2 seguem como proposta (§8.12) e
+> quem dá a ordem fica para o dono decidir (ainda sem proposta). Fora dele, a
+> mesma frase entrou nas notas de 23/12/2026 de
 > [`arquitetura.md`](arquitetura.md), do
 > [`adr/0002-segredo-totp-em-claro.md`](adr/0002-segredo-totp-em-claro.md),
 > do [`piloto-intranet.md`](piloto-intranet.md) (§3.6), do
