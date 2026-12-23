@@ -145,7 +145,11 @@ export interface OpcoesProcessamento {
    * marca de uma falha, `reserved_by` nulo), como o PHP fazia. Só para o
    * "Processar agora" da tela (etapa 3), se o dono quiser que o botão não
    * espere; a tarefa nunca passa isto. Uma linha reservada por outra rodada
-   * (em envio) continua de fora até a reserva vencer (10 min).
+   * (em envio) continua de fora até a reserva vencer (10 min). A linha do
+   * lote que a rodada solta sem tentar (parada, teto, retida do resto do
+   * lote) e que tinha tentativa gasta volta com a marca: a espera recomeça na
+   * soltura (V2-R1). No merge da etapa 3, a soltura pelo teto do botão usa
+   * o mesmo `soltarORestoDoLote` (docs/porte-nucleo.md §21.5).
    */
   ignorarEspera?: boolean;
   /** Só nos testes: a autoridade do certificado do SMTP de teste. */
@@ -268,11 +272,19 @@ export async function processarFila(
   const efetiva = await configDoEmail(db, config);
   const contextoCasca = await contextoDaCasca(db, config);
 
+  // XN31 (V2-R1): o `reserved_at` de uma linha do lote solta SEM ser tentada (o SIGTERM, o teto do
+  // "Processar agora" e a retida do resto do lote, XN27). O lote da tarefa só tem linhas que já
+  // passaram da espera: soltas, voltam livres. Com `ignorarEspera`, o lote traz também as que ainda
+  // esperavam, e a reserva do lote apagou a marca delas: a que tem tentativa gasta ganha a marca de
+  // novo (a espera recomeça agora — fica maior, nunca menor), senão a tarefa a tentaria na rodada
+  // seguinte sem que ninguém a tivesse tentado.
+  const marcaDaSoltura = opcoes.ignorarEspera === true ? sql`IF(attempts > 0, NOW(), NULL)` : sql`NULL`;
+
   /** Solta as reservas do lote que ainda não foram reivindicadas (o resto da rodada). */
   const soltarORestoDoLote = async () =>
     linhasAfetadas(
       await db.execute(sql`
-        UPDATE mail_queue SET reserved_by = NULL, reserved_at = NULL
+        UPDATE mail_queue SET reserved_by = NULL, reserved_at = ${marcaDaSoltura}
          WHERE reserved_by = ${bilhete} AND status = 'pending'`),
     );
 
@@ -344,11 +356,12 @@ export async function processarFila(
         .where(daLinha);
       r.retidos++;
       // carga2-02 (XN27): a configuração vale para todas; as outras do lote ficam retidas com o mesmo
-      // código e erro, sem uma conversa (um AUTH recusado) por linha.
+      // código e erro, sem uma conversa (um AUTH recusado) por linha. Ninguém as tentou: com
+      // `ignorarEspera`, a que esperava a próxima tentativa continua esperando (V2-R1).
       r.retidos += linhasAfetadas(
         await db.execute(sql`
           UPDATE mail_queue SET last_error = ${erro}, error_code = ${envio.codigo},
-                                reserved_by = NULL, reserved_at = NULL
+                                reserved_by = NULL, reserved_at = ${marcaDaSoltura}
            WHERE reserved_by = ${bilhete} AND status = 'pending'`),
       );
       break;

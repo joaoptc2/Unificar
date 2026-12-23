@@ -81,7 +81,8 @@ o primeiro job real (os `cron` de documentos, RH e manutenção).
 > configuração `cron.executor` = `node` (senão sai com 0 sem gravar nada),
 > pega `GET_LOCK('unificar:tarefa:<nome>:<md5 do banco, 7>', 0)` numa conexão própria (ocupada
 > = sai com 0), grava o registro `tarefas.<nome>.ultima_execucao` em
-> `settings` só com números e sai com 0 (feito), 1 (falha), 2 (uso
+> `settings` só com números (o `--simular` só imprime as contagens) e sai
+> com 0 (feito), 1 (falha), 2 (uso
 > inválido) ou 3 (recusada). Tarefas do núcleo: `fila-email` e `limpeza` (só
 > apaga diante do comprovante do backup do dia); as dos módulos vêm do
 > `jobs` do `defineModule`. Detalhes em

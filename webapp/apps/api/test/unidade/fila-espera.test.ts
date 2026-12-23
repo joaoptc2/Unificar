@@ -7,7 +7,9 @@
  * vão ao MariaDB (a regra em si roda no banco, contra o NOW() dele: o
  * comportamento está em test/integracao/nucleo-fila-espera.test.ts). E os
  * números que a documentação dá para a espera, conferidos contra o timer da
- * tarefa e a constante (V1-R1).
+ * tarefa e a constante (V1-R1); a condição do "pior caso" e a conta do
+ * servidor calado contra a unit (ver2-carga-01); e o plano dizendo a decisão
+ * da cadência (V2-R2).
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -16,6 +18,7 @@ import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { describe, expect, it } from 'vitest';
 import { Nucleo } from '@unificar/shared';
 import { condicaoDoLote, condicaoEsperando, ESPERA_ENTRE_TENTATIVAS_MIN } from '../../src/nucleo/email/fila';
+import { configDeTeste } from '../apoio/ambiente';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const ler = (caminho: string) => readFileSync(join(RAIZ, caminho), 'utf8');
@@ -108,5 +111,58 @@ describe('os números da documentação batem com o timer e a constante (V1-R1)'
     expect(texto).not.toContain('(antes, ~10 min)');
     // antes: 3 tentativas, uma por rodada, cada rodada até 6 min depois da anterior
     expect(texto).toContain(`antes, até cerca de ${Nucleo.FILA_EMAIL.maxTentativas * entreRodadasMin} min`);
+  });
+});
+
+describe('ver2-carga-01 e V2-R2: o pior caso tem condição, e o plano diz a decisão da cadência', () => {
+  const nucleo = ler('webapp/docs/porte-nucleo.md');
+  const plano = ler('webapp/docs/migracao-total.md');
+  const readme = ler('deploy/vps/README.md');
+  const unit = ler('deploy/vps/systemd/unificar-tarefa@.service');
+  const plano1 = (t: string) => t.replace(/\s+/g, ' ');
+
+  it('ver2-carga-01: o lote inteiro com o servidor calado e o mail.timeout padrão passa do TimeoutStartSec da unit', () => {
+    const prazoMin = Number(/^TimeoutStartSec=(\d+)min$/m.exec(unit)![1]);
+    const limite = configDeTeste().TAREFAS_FILA_LIMITE;
+    const timeoutS = Nucleo.EMAIL_DERIVADOS.tempoLimitePadrao;
+    expect([prazoMin, limite, timeoutS]).toEqual([55, 300, 15]);
+    // 300 × 15 s = 75 min (uma conversa calada na saudação gasta um mail.timeout) > 55 min
+    expect((limite * timeoutS) / 60).toBe(75);
+    expect((limite * timeoutS) / 60).toBeGreaterThan(prazoMin);
+    // a partir da 25ª mensagem do lote, a 1ª tentativa passa dos 6 min do timer
+    expect(Math.ceil((6 * 60) / timeoutS) + 1).toBe(25);
+    const s214 = plano1(nucleo.slice(nucleo.indexOf('### 21.4 '), nucleo.indexOf('### 21.5 ')));
+    expect(s214).toContain('o servidor recusando a conexão ou respondendo logo');
+    expect(s214).toContain('Pior caso, servidor recusando ou respondendo logo');
+    expect(s214).toContain(
+      `com 300 pendentes e o padrão de 15 s, 75 min, mais que o \`TimeoutStartSec=${prazoMin}min\``,
+    );
+    expect(s214).toContain('a partir da 25ª');
+  });
+
+  it('ver2-carga-01: a XN31, o README do VPS e o plano (§10, item 11) dizem a condição do pior caso', () => {
+    const xn31 = nucleo.split('\n').find((l) => l.startsWith('| XN31 |'))!;
+    expect(xn31).toContain('em até 6 min com o servidor recusando a conexão ou respondendo logo');
+    const r = plano1(readme);
+    expect(r).toContain('(no pior caso, com a conexão recusada assim, ~2 h 20 min');
+    expect(r).toContain('**Servidor calado** (achado ver2-carga-01)');
+    expect(r).toContain('(até 6 min depois, se não houver uma rodada longa no meio');
+    const item = plano1(plano.slice(plano.indexOf('11. **Cadência das rotinas:**'), plano.indexOf('12. **')));
+    expect(item).toContain('no pior caso com o servidor recusando a conexão ou respondendo logo');
+    expect(item).toContain('Com o servidor calado');
+  });
+
+  it('V2-R2: o plano (§4.2) diz a decisão da cadência da fila, com a espera (XN31), no texto e na tabela', () => {
+    const s42 = plano.slice(plano.indexOf('### 4.2 '), plano.indexOf('### 4.3 '));
+    expect(s42).not.toContain('se o dono aprovar');
+    expect(s42).not.toMatch(/proposta a cada 5 min/);
+    expect(plano1(s42)).toContain(
+      'fila de e-mail a cada 5 min, decidido pelo dono em 23/12/2026 (§10, item 11)',
+    );
+    const linhaFila = s42.split('\n').find((l) => l.startsWith('| Fila de e-mail'))!;
+    expect(linhaFila).toContain('decidido em 23/12/2026');
+    expect(linhaFila).toContain(
+      `${ESPERA_ENTRE_TENTATIVAS_MIN} min entre uma tentativa que falhou e a próxima (XN31`,
+    );
   });
 });

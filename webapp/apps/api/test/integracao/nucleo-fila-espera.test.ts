@@ -21,8 +21,12 @@
  *    nunca uma linha em envio por outra rodada;
  *  - duas rodadas ao mesmo tempo não mandam a mesma mensagem duas vezes;
  *  - ver1-carga-02: a estatística conta as que esperam (a mesma regra do
- *    lote) e diz quando a primeira volta; a rodada da tarefa e o `--simular`
- *    dizem isso na saída e no registro, em vez de só zeros.
+ *    lote) e diz quando a primeira volta; a rodada da tarefa diz isso na saída
+ *    e no registro, e o `--simular` só na saída (ver2-carga-02), em vez de só
+ *    zeros;
+ *  - V2-R1: o lote do botão com `ignorarEspera` solto sem tentar as linhas
+ *    (parada, teto, retida do resto do lote) devolve a marca às que
+ *    esperavam.
  *
  * O tempo passa recuando o `reserved_at` (passarTempoNaFila): a fila compara
  * tudo com o NOW() do banco. Endereços só @example.com.
@@ -32,7 +36,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Banco } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
 import type { Config } from '../../src/config';
-import { enfileirar, estatisticaDaFila, processarFila } from '../../src/nucleo/email/fila';
+import { enfileirar, esperaDaFila, estatisticaDaFila, processarFila } from '../../src/nucleo/email/fila';
 import { executarTarefa } from '../../src/nucleo/tarefas/executor';
 import { MODULOS } from '../../src/modulos';
 import { configDeTeste } from '../apoio/ambiente';
@@ -40,6 +44,7 @@ import {
   APP_KEY_TESTE,
   BANCO_TESTE,
   bancoDaCopia,
+  contagensDoJournal,
   definirSettings,
   passarTempoNaFila,
 } from '../apoio/nucleo';
@@ -403,7 +408,7 @@ describe('quantas esperam a próxima tentativa e quando a primeira volta (XN31; 
     });
   });
 
-  it('a rodada da tarefa e o --simular dizem quantas esperam e quando a primeira volta, no registro e na saída', async () => {
+  it('a rodada da tarefa (no registro e na saída) e o --simular (só na saída) dizem quantas esperam e quando a primeira volta', async () => {
     await banco.db.execute(sql`DELETE FROM mail_queue`);
     await comServidor({ porDestinatario: () => '451 4.3.0 servidor ocupado, tente depois' }, async (s) => {
       await configurar(s.porta);
@@ -461,16 +466,22 @@ describe('quantas esperam a próxima tentativa e quando a primeira volta (XN31; 
       expect(r2.registro.contagens).toMatchObject({ enviados: 0, reagendados: 0, esperando: 5 });
       expect(s.conexoes).toHaveLength(5);
 
-      // --simular: a consulta da situação conta as que esperam e dá a mesma hora.
+      // --simular: a consulta da situação conta as que esperam e dá a mesma hora, só na saída — o
+      // registro continua o da rodada de verdade (ver2-carga-02).
       const sim = await rodar(true);
-      expect(sim.registro.contagens).toEqual({ pendentes: 5, retidos: 0, esperando: 5 });
+      expect(contagensDoJournal(sim.linhas, 'fila-email')).toEqual({
+        pendentes: 5,
+        retidos: 0,
+        esperando: 5,
+      });
       expect(linhaDaEspera(sim.linhas)).toBe(linhaDaEspera(r1.linhas));
       expect(sim.linhas.at(-1)).toMatch(/ pendentes=5 retidos=0 esperando=5$/);
+      expect(sim.registro).toEqual(r2.registro);
 
       // Passada a espera: a 2ª tentativa; continuam esperando (a 3ª), com a hora nova.
       await passarTempoNaFila(banco.db, ESPERA + 1);
       const sim2 = await rodar(true);
-      expect(sim2.registro.contagens).toMatchObject({ pendentes: 5, esperando: 0 });
+      expect(contagensDoJournal(sim2.linhas, 'fila-email')).toMatchObject({ pendentes: 5, esperando: 0 });
       expect(linhaDaEspera(sim2.linhas)).toBeUndefined();
       const r3 = await rodar();
       expect(r3.registro.contagens).toEqual({
@@ -488,4 +499,120 @@ describe('quantas esperam a próxima tentativa e quando a primeira volta (XN31; 
       expect(tudo).not.toMatch(/@example\.com|Assunto fictício/);
     });
   }, 60_000);
+});
+
+describe('V2-R1: o lote do botão com ignorarEspera solto sem tentar as linhas (XN31; porte-nucleo.md §21.5)', () => {
+  const OCUPADO = '451 4.3.0 servidor ocupado, tente depois';
+
+  it('parado no meio (o SIGTERM; o teto do "Processar agora" da etapa 3 usa a mesma soltura): as que o botão não tentou continuam esperando, a nova volta livre', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    const parar = new AbortController();
+    // Para a rodada durante a 1ª conversa: a mensagem em voo termina e o resto do lote é solto.
+    const roteiro: Roteiro = {
+      porDestinatario: (para) => {
+        if (para.startsWith('nova')) return undefined;
+        parar.abort();
+        return OCUPADO;
+      },
+    };
+    await comServidor(roteiro, async (s) => {
+      await configurar(s.porta);
+      // Três que falharam há 2 min (esperam a próxima tentativa) e, depois delas, uma nova.
+      const m1 = await semear('m1@example.com', 1, null, 2, 'DESTINATARIO_RECUSADO');
+      const m2 = await semear('m2@example.com', 1, null, 2, 'DESTINATARIO_RECUSADO');
+      const m3 = await semear('m3@example.com', 2, null, 2, 'DESTINATARIO_RECUSADO');
+      const nova = await novaMensagem('nova@example.com');
+      expect(await esperaDaFila(banco.db)).toMatchObject({ esperando: 3 });
+
+      // O botão pega as quatro (ignora a espera), tenta só a m1 e solta o resto.
+      expect(
+        await processarFila(banco.db, config, 200, { ignorarEspera: true, parar: parar.signal }),
+      ).toEqual({ ...NADA, reagendados: 1 });
+      expect(await linha(m1)).toMatchObject({ status: 'pending', attempts: 2, reserved_by: null, marca: 1 });
+      // As que ele não tentou: a marca volta (a espera recomeça agora: fica maior, nunca menor) e a
+      // tentativa não é gasta.
+      for (const [id, tentativas] of [
+        [m2, 1],
+        [m3, 2],
+      ] as const) {
+        const l = await linha(id);
+        expect(l).toMatchObject({ status: 'pending', attempts: tentativas, reserved_by: null, marca: 1 });
+        expect(l.segundos).toBeLessThanOrEqual(5);
+      }
+      // A nova não tinha espera: volta livre.
+      expect(await linha(nova)).toMatchObject({ attempts: 0, reserved_by: null, segundos: null });
+      expect(await esperaDaFila(banco.db)).toMatchObject({ esperando: 3 });
+
+      // A tarefa logo depois manda só a nova; as que esperam não conversam com o servidor.
+      expect(await processarFila(banco.db, config, 200)).toEqual({ ...NADA, enviados: 1 });
+      expect(s.conexoes).toHaveLength(2);
+      expect(s.mensagens.map((m) => m.para)).toEqual(['nova@example.com']);
+      expect(await linha(m2)).toMatchObject({ attempts: 1, marca: 1 });
+      expect(await linha(m3)).toMatchObject({ attempts: 2, marca: 1 });
+
+      // Passada a espera, a tarefa tenta as três: a m2 vai à 2ª tentativa; a m1 e a m3, à 3ª (failed).
+      await passarTempoNaFila(banco.db, ESPERA + 1);
+      expect(await processarFila(banco.db, config, 200)).toEqual({ ...NADA, reagendados: 1, falhas: 2 });
+    });
+  });
+
+  it('retida (XN27) no lote do botão: a que ele tentou segue a regra da retida (não espera); as outras, que ele não tentou, continuam esperando', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    await comServidor({}, async (s) => {
+      await configurar(s.porta, { 'mail.enabled': '0' });
+      const m4 = await semear('m4@example.com', 1, null, 2, 'DESTINATARIO_RECUSADO');
+      const m5 = await semear('m5@example.com', 1, null, 2, 'DESTINATARIO_RECUSADO');
+      const m6 = await semear('m6@example.com', 2, null, 2, 'DESTINATARIO_RECUSADO');
+
+      // Controle: a tarefa, com o envio desligado, não pega nenhuma (todas esperam) e as marcas ficam.
+      expect(await processarFila(banco.db, config, 200)).toEqual(NADA);
+      expect(await esperaDaFila(banco.db)).toMatchObject({ esperando: 3 });
+
+      // O botão: tenta a m4 (retida, sem gastar tentativa); a m5 e a m6 ficam retidas sem conversa.
+      expect(await processarFila(banco.db, config, 200, { ignorarEspera: true })).toEqual({
+        ...NADA,
+        retidos: 3,
+      });
+      expect(await linha(m4)).toMatchObject({
+        attempts: 1,
+        error_code: 'DESABILITADO',
+        reserved_by: null,
+        segundos: null,
+      });
+      expect(await linha(m5)).toMatchObject({ attempts: 1, error_code: 'DESABILITADO', marca: 1 });
+      expect(await linha(m6)).toMatchObject({ attempts: 2, error_code: 'DESABILITADO', marca: 1 });
+      expect(await estatisticaDaFila(banco.db)).toMatchObject({ retidos: 3, esperando: 2 });
+
+      // Envio religado: a tarefa manda a m4 na hora; a m5 e a m6 esperam a vez delas.
+      await configurar(s.porta);
+      expect(await processarFila(banco.db, config, 200)).toEqual({ ...NADA, enviados: 1 });
+      expect(s.mensagens.map((m) => m.para)).toEqual(['m4@example.com']);
+      await passarTempoNaFila(banco.db, ESPERA + 1);
+      expect(await processarFila(banco.db, config, 200)).toEqual({ ...NADA, enviados: 2 });
+    });
+  });
+
+  it('a tarefa (sem ignorarEspera) parada no meio solta o resto do lote livre, como antes: as linhas já tinham passado da espera', async () => {
+    await banco.db.execute(sql`DELETE FROM mail_queue`);
+    const parar = new AbortController();
+    await comServidor(
+      {
+        porDestinatario: () => {
+          parar.abort();
+          return OCUPADO;
+        },
+      },
+      async (s) => {
+        await configurar(s.porta);
+        const v1 = await semear('v1@example.com', 1, null, ESPERA + 1, 'DESTINATARIO_RECUSADO');
+        const v2 = await semear('v2@example.com', 1, null, ESPERA + 1, 'DESTINATARIO_RECUSADO');
+        expect(await processarFila(banco.db, config, 200, { parar: parar.signal })).toEqual({
+          ...NADA,
+          reagendados: 1,
+        });
+        expect(await linha(v1)).toMatchObject({ attempts: 2, marca: 1 });
+        expect(await linha(v2)).toMatchObject({ attempts: 1, reserved_by: null, segundos: null });
+      },
+    );
+  });
 });

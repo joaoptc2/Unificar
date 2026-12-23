@@ -155,6 +155,20 @@ export async function passarTempoNaFila(db: Db, minutos: number): Promise<void> 
   );
 }
 
+/**
+ * As contagens numéricas da linha do journal de uma tarefa (`tarefa=<nome> situacao=... chave=n
+ * porAlvo.audit=n ...`): o que o `--simular` deixa, já que ele não grava o registro (ver2-carga-02).
+ */
+export function contagensDoJournal(linhas: readonly string[], tarefa: string): Record<string, number> {
+  const linha = linhas.findLast((l) => l.startsWith(`tarefa=${tarefa} `));
+  if (!linha) throw new Error(`sem a linha do journal da tarefa ${tarefa}`);
+  const contagens: Record<string, number> = {};
+  for (const [, chave, valor] of linha.matchAll(/(?:^| )([A-Za-z_.]+)=(\d+)(?= |$)/g)) {
+    if (chave !== 'duracao_ms') contagens[chave!] = Number(valor);
+  }
+  return contagens;
+}
+
 /** Apaga as chaves de settings que começam por um dos prefixos. */
 export async function apagarSettings(db: Db, ...prefixos: string[]): Promise<void> {
   for (const p of prefixos) await db.execute(sql`DELETE FROM settings WHERE setting_key LIKE ${`${p}%`}`);
