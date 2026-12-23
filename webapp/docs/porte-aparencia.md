@@ -989,7 +989,12 @@ Observações sem defeito observável: o `Tokens::lightenFor` não é chamado
 (AP8); o comentário de `A/app.css:339-341` fala em 768 px e a regra é
 991,98 px; o `schema.sql` cria `brand_themes` **sem** a chave estrangeira
 `fk_brand_theme_user` que a migração 014 cria (instalação nova × instalação
-migrada; §9).
+migrada; §9); o `Branding::normalizeAll` (`N/Branding.php:956`) faz `(string)`
+de cada valor, então um campo enviado como lista à prévia (`primary[]=…`, só o
+admin global alcança) ou uma lista no `values_json` de um tema deixa um
+"PHP Warning: Array to string conversion" no `php_errors.log` e a cor volta ao
+padrão — nada muda na tela (visto nos logs dos diferenciais da etapa API; o
+módulo único trata o valor que não é texto do mesmo jeito, sem o aviso).
 
 ---
 
