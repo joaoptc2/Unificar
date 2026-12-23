@@ -1,0 +1,498 @@
+/**
+ * U6 das correções urgentes da migração total (docs/correcoes-legado.md):
+ * a rotina de vencimento de Documentos (modules/documentos/cron/
+ * check_expiring.php) contra o PHP de verdade (`php cron.php
+ * --module=documentos`), numa CÓPIA do banco de testes.
+ *
+ * O defeito (PDI4 da etapa 2, reproduzido em 22/12/2026): o título da
+ * notificação é "Documento vence em N dias: " + o título do documento, e a
+ * coluna notifications.title tem 190 caracteres. Com um documento de mais de
+ * ~162 caracteres, o INSERT dava "Data too long for column 'title'" (modo
+ * estrito) e a rotina PARAVA: nenhum documento depois dele recebia aviso nem
+ * e-mail, de hora em hora, e o cron.php saía com 0.
+ *
+ * Aqui:
+ *  - cinco documentos vencendo (171 caracteres; emoji de 4 bytes logo antes
+ *    do corte e logo depois; 250 caracteres com quebra de linha; um curto):
+ *    todos são avisados, o título cabe nos 190 e sai IGUAL ao do app novo
+ *    (tituloDaNotificacao da etapa 2, copiada abaixo), a mensagem guarda o
+ *    título inteiro e o marcador [doc_id=N], o e-mail sai com o assunto do
+ *    mesmo título e nenhuma linha de cabeçalho passa de 998 bytes;
+ *  - a segunda rodada do mesmo dia não repete nenhum aviso;
+ *  - "VENCIDO: " (segunda-feira, libfaketime) com título de 250 caracteres;
+ *  - uma falha num documento (gatilho no banco) não impede os outros, sai na
+ *    saída e no logs/cron_error.log só com ids e o código do erro, chega ao
+ *    cron.php como falha do módulo, e o aviso volta na rodada seguinte;
+ *  - a gravação central (Core\Notifications::add) não estoura mais nenhuma
+ *    coluna e grava igual o que já cabia.
+ *
+ * Tudo fictício (prefixo u6venc_, e-mails @example.com, SMTP falso só em
+ * 127.0.0.1); a cópia do banco e a pasta temporária são apagadas no fim, e
+ * o logs/cron_error.log do módulo volta ao tamanho de antes.
+ */
+import { spawn } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Banco } from '@unificar/db';
+import {
+  apagarBanco,
+  bancoDaCopia,
+  consultarNucleoPhp,
+  copiarBanco,
+  definirSettings,
+  nomeDaCopia,
+} from '../apoio/nucleo';
+import { CONFIG_PHP, RAIZ } from '../apoio/servidorPhp';
+import { SmtpFalso } from '../apoio/smtpFalso';
+
+const P = 'u6venc_';
+const COPIA = nomeDaCopia('u6tl');
+const ORIGEM = 'http://localhost:5173';
+const LOG_DO_MODULO = join(RAIZ, 'modules/documentos/logs/cron_error.log');
+const NOME_DO_SISTEMA = 'Gestão Documental';
+
+let pasta = '';
+let configPhp = '';
+let smtp: SmtpFalso;
+let banco: Banco;
+let logAntes: number | null = null;
+const pessoas: Record<'ana' | 'bruno', number> = { ana: 0, bruno: 0 };
+const docs: Record<string, number> = {};
+const titulos: Record<string, string> = {};
+
+type Linha = Record<string, unknown>;
+async function consulta(q: ReturnType<typeof sql>): Promise<Linha[]> {
+  const [linhas] = (await banco.db.execute(q)) as unknown as [Linha[]];
+  return linhas;
+}
+
+/**
+ * O título da notificação pela régua do app novo: cópia fiel de
+ * tituloDaNotificacao (webapp/apps/api/src/modulos/documentos/indicadores/
+ * vencimentos.ts, etapa 2 da migração; XI11). O PHP corrigido tem de gravar
+ * exatamente isto.
+ */
+function tituloDoApp(prefixo: string, titulo: string): string {
+  const limpo = titulo.replace(/[\r\n\0]/g, ' ');
+  const inteiro = `${prefixo}${limpo}`;
+  if (inteiro.length <= 190) return inteiro;
+  const sobra = 190 - prefixo.length - 1;
+  let cortado = '';
+  for (const c of Array.from(limpo)) {
+    if (cortado.length + c.length > sobra) break;
+    cortado += c;
+  }
+  return `${prefixo}${cortado}…`;
+}
+
+/** Caracteres de verdade (pontos de código), como o VARCHAR do MariaDB conta. */
+const caracteres = (s: string) => Array.from(s).length;
+
+/** `php cron.php --module=documentos` sem bloquear o SMTP de teste (que roda neste processo). */
+function rodarCron(agora?: Date): Promise<{ codigo: number | null; saida: string }> {
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    UNIFICAR_CONFIG: configPhp,
+    UNIFICAR_DB_NAME: COPIA,
+  };
+  if (agora) {
+    Object.assign(env, {
+      LD_PRELOAD: libfaketime(),
+      TZ: 'UTC',
+      FAKETIME: `@${agora.toISOString().slice(0, 19).replace('T', ' ')}`,
+      FAKETIME_DONT_FAKE_MONOTONIC: '1',
+    });
+  }
+  return new Promise((ok, falha) => {
+    const filho = spawn(process.env.PHP_BIN ?? 'php', [join(RAIZ, 'cron.php'), '--module=documentos'], {
+      cwd: RAIZ,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let saida = '';
+    filho.stdout.on('data', (d: Buffer) => (saida += d.toString('utf8')));
+    filho.stderr.on('data', (d: Buffer) => (saida += d.toString('utf8')));
+    filho.on('error', falha);
+    filho.on('close', (codigo) => ok({ codigo, saida }));
+  });
+}
+
+function libfaketime(): string {
+  const candidatos = [
+    process.env.CARAC_LIBFAKETIME ?? '',
+    '/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1',
+    '/usr/lib/aarch64-linux-gnu/faketime/libfaketime.so.1',
+    '/usr/lib/faketime/libfaketime.so.1',
+  ];
+  const achada = candidatos.find((c) => c !== '' && existsSync(c));
+  if (!achada) throw new Error('libfaketime não encontrada (apt install faketime)');
+  return achada;
+}
+
+/** A próxima segunda-feira (ou hoje, se for segunda) ao meio-dia de São Paulo. */
+function segundaFeira(): Date {
+  const agora = new Date();
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(agora.getTime() + i * 86_400_000);
+    const nome = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' }).format(
+      d,
+    );
+    if (nome === 'Mon') {
+      const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
+      return new Date(`${ymd}T12:00:00-03:00`);
+    }
+  }
+  throw new Error('sem segunda-feira em 7 dias');
+}
+
+/** Nada de título, nome ou e-mail na saída da rotina (vai para o journal). */
+function semDadoPessoal(texto: string): void {
+  expect(texto).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/);
+  expect(texto).not.toContain(P);
+  expect(texto.toLowerCase()).not.toContain('fictíci');
+  expect(texto).not.toContain('Á');
+}
+
+interface Notificacao {
+  id: number;
+  user_id: number;
+  type: string;
+  title: string;
+  message: string;
+  link: string | null;
+  caracteres: number;
+}
+
+async function notificacoes(): Promise<Notificacao[]> {
+  const r = await consulta(sql`
+    SELECT id, user_id, type, title, message, link, CHAR_LENGTH(title) AS caracteres
+      FROM notifications WHERE module = 'documentos' ORDER BY id`);
+  return r.map((n) => ({
+    id: Number(n.id),
+    user_id: Number(n.user_id),
+    type: String(n.type),
+    title: String(n.title),
+    message: String(n.message),
+    link: n.link === null ? null : (n.link as string),
+    caracteres: Number(n.caracteres),
+  }));
+}
+
+const doDoc = (n: Notificacao[], chave: string) =>
+  n.filter((x) => x.message.endsWith(`[doc_id=${docs[chave]}]`));
+
+/** Assunto (decodificado) e linha de cabeçalho mais longa (bytes) de cada e-mail recebido; esvazia a caixa. */
+function caixa(): { assunto: string; maiorLinhaDoCabecalho: number }[] {
+  const r = smtp.mensagens.map((m) => {
+    const cabecalho = m.dados.slice(0, m.dados.indexOf('\r\n\r\n'));
+    const cru = /^Subject: (.*)$/m.exec(cabecalho)?.[1] ?? '';
+    const b64 = /^=\?UTF-8\?B\?(.*)\?=$/.exec(cru);
+    return {
+      assunto: b64 ? Buffer.from(b64[1]!, 'base64').toString('utf8') : cru,
+      maiorLinhaDoCabecalho: Math.max(...cabecalho.split('\r\n').map((l) => Buffer.byteLength(l, 'utf8'))),
+    };
+  });
+  smtp.limpar();
+  return r;
+}
+
+async function documento(chave: string, titulo: string, validade: ReturnType<typeof sql>): Promise<void> {
+  const [r] = (await banco.db.execute(sql`
+    INSERT INTO doc_documents (hospital_id, title, category, is_controlled, status, expiration_date, notify_days_before, source)
+    VALUES (1, ${titulo}, 'POPs', 1, 'approved', ${validade}, 30, 'upload')`)) as unknown as [
+    { insertId: number },
+  ];
+  docs[chave] = Number(r.insertId);
+  titulos[chave] = titulo;
+}
+
+const dia = (n: number) => sql`DATE_ADD(CURDATE(), INTERVAL ${n} DAY)`;
+
+beforeAll(async () => {
+  logAntes = existsSync(LOG_DO_MODULO) ? statSync(LOG_DO_MODULO).size : null;
+  pasta = mkdtempSync(join(tmpdir(), 'u6-vencimento-'));
+  mkdirSync(join(pasta, 'storage', 'logs'), { recursive: true });
+  configPhp = join(pasta, 'config.php');
+  writeFileSync(
+    configPhp,
+    `<?php
+$c = require ${JSON.stringify(CONFIG_PHP)};
+$c['paths']['storage'] = ${JSON.stringify(join(pasta, 'storage'))};
+$c['app']['base_url'] = ${JSON.stringify(ORIGEM)};
+return $c;
+`,
+  );
+  smtp = await SmtpFalso.iniciar();
+  copiarBanco(COPIA);
+  banco = bancoDaCopia(COPIA);
+
+  // Só as fixtures entram na rotina: as outras pessoas e documentos da cópia saem de cena.
+  await consulta(sql`UPDATE users SET active = 0 WHERE username NOT LIKE ${`${P}%`}`);
+  await consulta(sql`UPDATE doc_documents SET deleted_at = NOW() WHERE deleted_at IS NULL`);
+  await consulta(sql`DELETE FROM notifications`);
+  const pessoa = async (login: 'ana' | 'bruno', admin: boolean) => {
+    const [r] = (await banco.db.execute(sql`
+      INSERT INTO users (name, username, email, password_hash, is_admin, active)
+      VALUES (${`Pessoa Fictícia ${login}`}, ${P + login}, ${`${P}${login}@example.com`}, NULL, ${admin ? 1 : 0}, 1)`)) as unknown as [
+      { insertId: number },
+    ];
+    pessoas[login] = Number(r.insertId);
+  };
+  await pessoa('ana', false);
+  await consulta(sql`INSERT INTO permission_grants (subject_type, subject_id, module_slug, perm_key, allowed)
+                     VALUES ('user', ${pessoas.ana}, 'documentos', 'documents.approve', 1)`);
+  await pessoa('bruno', true);
+
+  await consulta(sql`DELETE FROM settings WHERE setting_key LIKE 'mail.%'`);
+  await definirSettings(banco.db, {
+    'mail.enabled': '1',
+    'mail.host': '127.0.0.1',
+    'mail.port': String(smtp.porta),
+    'mail.encryption': '',
+    'mail.user': '',
+    'mail.pass': '',
+    'mail.from': 'portal@example.com',
+    'mail.from_name': 'Portal Fictício',
+    'mail.ehlo': 'portal.example.com',
+    'mail.timeout': '5',
+    'mail.fallback_mail': '0',
+  });
+
+  await documento(
+    'longo',
+    `${P}${'Procedimento fictício de longa denominação '.repeat(5)}`.slice(0, 171),
+    dia(5),
+  );
+  // 7 + 154 = 161 unidades: o emoji (2) não cabe nas 162 que sobram e fica de fora, inteiro.
+  await documento('emojiFora', `${P}${'Á'.repeat(154)}😀 fim do título fictício`, dia(5));
+  // 7 + 153 = 160 unidades: o emoji fecha as 162 e entra, inteiro.
+  await documento('emojiDentro', `${P}${'Á'.repeat(153)}😀 fim do título fictício`, dia(5));
+  // O máximo da coluna doc_documents.title (250), com quebra de linha no meio.
+  await documento(
+    'enorme',
+    `${P}Relatório\r\nfictício ${'de conferência '.repeat(20)}`.slice(0, 250),
+    dia(0),
+  );
+  await documento('curto', `${P}Curto`, dia(6));
+}, 120_000);
+
+afterAll(async () => {
+  await banco?.encerrar();
+  await smtp?.parar();
+  apagarBanco(COPIA);
+  if (pasta) rmSync(pasta, { recursive: true, force: true });
+  // O logs/cron_error.log do módulo volta a ser o que era (o caminho é fixo no código).
+  if (existsSync(LOG_DO_MODULO)) {
+    if (logAntes === null) rmSync(LOG_DO_MODULO);
+    else truncateSync(LOG_DO_MODULO, logAntes);
+  }
+});
+
+describe('Documentos, rotina de vencimento com título longo (U6)', () => {
+  it('título acima de ~162 caracteres não para mais a rotina: os cinco documentos são avisados, com o título igual ao do app', async () => {
+    expect(caracteres(titulos.longo!)).toBe(171);
+    expect(caracteres(titulos.enorme!)).toBe(250);
+
+    const r = await rodarCron();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).not.toContain('ERRO');
+    expect(r.saida).toContain('Notificações criadas: 10');
+    expect(r.saida).toContain('E-mails enviados: 10');
+    semDadoPessoal(r.saida);
+
+    const n = await notificacoes();
+    const prefixos: Record<string, string> = {
+      longo: 'Documento vence em 5 dias: ',
+      emojiFora: 'Documento vence em 5 dias: ',
+      emojiDentro: 'Documento vence em 5 dias: ',
+      enorme: 'Documento vence HOJE: ',
+      curto: 'Documento vence em 6 dias: ',
+    };
+    const assuntosEsperados: string[] = [];
+    for (const [chave, prefixo] of Object.entries(prefixos)) {
+      const deste = doDoc(n, chave);
+      expect(deste.map((x) => x.user_id).sort(), chave).toEqual([pessoas.ana, pessoas.bruno].sort());
+      const esperado = tituloDoApp(prefixo, titulos[chave]!);
+      for (const x of deste) {
+        expect(x.type).toBe('document_expiring');
+        expect(x.title, chave).toBe(esperado);
+        expect(x.caracteres).toBeLessThanOrEqual(190);
+        expect(x.title).not.toContain('\uFFFD');
+        // a mensagem leva o título inteiro e termina no marcador que a rotina procura
+        expect(x.message).toContain(titulos[chave]);
+        expect(x.message.endsWith(`[doc_id=${docs[chave]}]`)).toBe(true);
+        expect(x.link).toBe(`index.php?m=documentos&url=documents%2Fview&id=${docs[chave]}`);
+      }
+      assuntosEsperados.push(`[${NOME_DO_SISTEMA}] ${esperado}`, `[${NOME_DO_SISTEMA}] ${esperado}`);
+    }
+
+    // O corte: 190 com "…" no longo; emoji inteiro, nunca partido, perto do corte.
+    const [longo] = doDoc(n, 'longo');
+    expect(longo!.caracteres).toBe(190);
+    expect(longo!.title.endsWith('…')).toBe(true);
+    const [fora] = doDoc(n, 'emojiFora');
+    expect(fora!.title).toBe(`Documento vence em 5 dias: ${P}${'Á'.repeat(154)}…`);
+    expect(fora!.caracteres).toBe(189);
+    const [dentro] = doDoc(n, 'emojiDentro');
+    expect(dentro!.title).toBe(`Documento vence em 5 dias: ${P}${'Á'.repeat(153)}😀…`);
+    expect(dentro!.caracteres).toBe(189);
+    const [enorme] = doDoc(n, 'enorme');
+    expect(enorme!.title.startsWith(`Documento vence HOJE: ${P}Relatório  fictício`)).toBe(true);
+    const [curto] = doDoc(n, 'curto');
+    expect(curto!.title).toBe(`Documento vence em 6 dias: ${P}Curto`); // o que cabe sai igual a antes
+
+    // E-mails: o assunto é o mesmo título (que o app também usa) e nenhum cabeçalho passa de 998 bytes.
+    const recebidos = caixa();
+    expect(recebidos.map((m) => m.assunto).sort()).toEqual(assuntosEsperados.sort());
+    for (const m of recebidos) expect(m.maiorLinhaDoCabecalho).toBeLessThanOrEqual(998);
+  }, 60_000);
+
+  it('a segunda rodada do mesmo dia não repete nenhum aviso (o corte não apaga o marcador)', async () => {
+    const antes = (await notificacoes()).length;
+    const r = await rodarCron();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).toContain('Notificações criadas: 0');
+    expect(r.saida).toContain('E-mails enviados: 0');
+    expect((await notificacoes()).length).toBe(antes);
+    expect(caixa()).toEqual([]);
+  }, 60_000);
+
+  it('segunda-feira: "VENCIDO: " com título de 250 caracteres também cabe e não repete', async () => {
+    await documento(
+      'vencido',
+      `${P}Vencido ${'manual fictício de rotina '.repeat(12)}`.slice(0, 250),
+      dia(-3),
+    );
+    const segunda = segundaFeira();
+    const r1 = await rodarCron(segunda);
+    expect(r1.codigo, r1.saida).toBe(0);
+    expect(r1.saida).not.toContain('ERRO');
+    semDadoPessoal(r1.saida);
+    const n = doDoc(await notificacoes(), 'vencido');
+    expect(n.map((x) => x.user_id).sort()).toEqual([pessoas.ana, pessoas.bruno].sort());
+    for (const x of n) {
+      expect(x.type).toBe('document_expired');
+      expect(x.title).toBe(tituloDoApp('VENCIDO: ', titulos.vencido!));
+      expect(x.caracteres).toBe(190);
+      expect(x.message).toContain(titulos.vencido);
+    }
+    expect(caixa()).toHaveLength(2);
+    const r2 = await rodarCron(segunda);
+    expect(r2.codigo, r2.saida).toBe(0);
+    expect(doDoc(await notificacoes(), 'vencido')).toHaveLength(2);
+    expect(caixa()).toEqual([]);
+    // fora dos próximos casos (numa segunda-feira de verdade ele entraria nas contagens)
+    await consulta(sql`UPDATE doc_documents SET deleted_at = NOW() WHERE id = ${docs.vencido!}`);
+  }, 60_000);
+
+  it('falha num documento não impede os seguintes, fica visível só com ids e código, e o aviso volta na rodada seguinte', async () => {
+    await consulta(sql`DELETE FROM notifications`);
+    // O gatilho recusa os avisos do "curto"; a mensagem do erro cita o título (e não pode aparecer em lugar nenhum).
+    await consulta(
+      sql.raw(`CREATE TRIGGER u6_falha_simulada BEFORE INSERT ON notifications FOR EACH ROW
+        BEGIN
+          IF NEW.message LIKE '%[doc!_id=${docs.curto}]' ESCAPE '!' THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'recusado: ${P}Curto';
+          END IF;
+        END`),
+    );
+    const logInicio = existsSync(LOG_DO_MODULO) ? statSync(LOG_DO_MODULO).size : 0;
+    try {
+      const r = await rodarCron();
+      expect(r.codigo, r.saida).toBe(0);
+      semDadoPessoal(r.saida);
+      expect(r.saida).toContain(
+        `FALHA: vencendo: falha no aviso do documento ${docs.curto} para o usuário ${pessoas.ana} (SQLSTATE 45000/1644)`,
+      );
+      expect(r.saida).toContain('Falhas: 2');
+      expect(r.saida).toContain(
+        `[documentos] ERRO: check_expiring: 2 aviso(s) não gravado(s) (documentos ${docs.curto}; SQLSTATE 45000/1644)`,
+      );
+      expect(r.saida).not.toContain('recusado');
+      const n = await notificacoes();
+      for (const chave of ['longo', 'emojiFora', 'emojiDentro', 'enorme']) {
+        expect(doDoc(n, chave), chave).toHaveLength(2);
+      }
+      expect(doDoc(n, 'curto')).toHaveLength(0);
+      expect(caixa()).toHaveLength(8);
+
+      const log = readFileSync(LOG_DO_MODULO, 'utf8').slice(logInicio);
+      expect(log).toContain(
+        `falha no aviso do documento ${docs.curto} para o usuário ${pessoas.bruno} (SQLSTATE 45000/1644)`,
+      );
+      expect(log).not.toContain(P);
+      expect(log).not.toContain('recusado');
+    } finally {
+      await consulta(sql.raw('DROP TRIGGER IF EXISTS u6_falha_simulada'));
+    }
+
+    // Nada a reparar: na rodada seguinte o aviso que faltou sai, e só ele.
+    const r2 = await rodarCron();
+    expect(r2.codigo, r2.saida).toBe(0);
+    expect(r2.saida).toContain('Notificações criadas: 2');
+    expect(r2.saida).not.toContain('ERRO');
+    expect(doDoc(await notificacoes(), 'curto')).toHaveLength(2);
+    expect(caixa()).toHaveLength(2);
+  }, 60_000);
+
+  it('Core\\Notifications::add não estoura nenhuma coluna e grava igual o que já cabia', async () => {
+    // 7 + 6 + 174 = 187 caracteres; o 2º emoji é o 189º: o corte pega ele inteiro e põe "…".
+    const titulo = `${P}Canal ${'ç'.repeat(174)}🙂🙂🙂${'x'.repeat(20)}`;
+    const mensagem = 'é'.repeat(40_000); // 80 000 bytes: passa do TEXT
+    const link = `index.php?m=chat&id=${'9'.repeat(300)}`;
+    const cabe = { titulo: `${P}${'t'.repeat(183)}`, link: `index.php?m=chat&id=${'1'.repeat(235)}` };
+    await consulta(sql`DELETE FROM notifications WHERE user_id = ${pessoas.ana}`);
+    consultarNucleoPhp(
+      [
+        {
+          tipo: 'notificar',
+          destinatarios: [pessoas.ana],
+          titulo,
+          mensagem,
+          link,
+          modulo: `${P}${'m'.repeat(50)}`,
+          tipoNotificacao: 't'.repeat(70),
+        },
+        {
+          tipo: 'notificar',
+          destinatarios: [pessoas.ana],
+          titulo: cabe.titulo,
+          mensagem: 'curta',
+          link: cabe.link,
+          modulo: 'chat',
+          tipoNotificacao: 'info',
+        },
+      ],
+      { banco: COPIA },
+    );
+    const [longa, normal] = await consulta(sql`
+      SELECT title, message, link, type, module, CHAR_LENGTH(title) AS ct, LENGTH(message) AS bm
+        FROM notifications WHERE user_id = ${pessoas.ana} ORDER BY id`);
+    expect(Number(longa!.ct)).toBe(190);
+    expect(String(longa!.title)).toBe(`${Array.from(titulo).slice(0, 189).join('')}…`);
+    expect(String(longa!.title).endsWith('🙂…')).toBe(true); // o emoji inteiro, nunca a metade
+    expect(Number(longa!.bm)).toBe(65_535);
+    expect(String(longa!.message)).toBe(`${'é'.repeat(32_766)}…`);
+    expect(longa!.link).toBeNull(); // cortado, o endereço levaria a outro registro
+    expect(String(longa!.type)).toBe('t'.repeat(60));
+    expect(String(longa!.module)).toBe(`${P}${'m'.repeat(50)}`.slice(0, 40));
+    // no limite exato (190 e 255): igual ao que entrou
+    expect(String(normal!.title)).toBe(cabe.titulo);
+    expect(caracteres(cabe.titulo)).toBe(190);
+    expect(String(normal!.link)).toBe(cabe.link);
+    expect(cabe.link.length).toBe(255);
+    expect(String(normal!.message)).toBe('curta');
+  }, 60_000);
+});

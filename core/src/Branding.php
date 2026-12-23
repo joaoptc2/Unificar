@@ -1077,18 +1077,16 @@ final class Branding
         self::forget();
     }
 
-    /** SVG sem script/handler/uso externo (null quando não dá para confiar). */
+    /**
+     * SVG reescrito sem script, evento nem referência externa (null quando
+     * não dá para confiar). A limpeza por expressões regulares que ficava
+     * aqui deixava passar <s:script> e entidade de DTD (U8,
+     * docs/correcoes-legado.md): agora é o parser com lista de permissões de
+     * Core\SvgSanitizer, o mesmo critério do app novo.
+     */
     private static function sanitizeSvg(string $svg): ?string
     {
-        if (stripos($svg, '<svg') === false) {
-            return null;
-        }
-        $clean = HtmlSanitizer::quickFilter($svg);
-        $clean = preg_replace('#<\s*(script|foreignObject|iframe|use|image|a)\b[^>]*>.*?<\s*/\s*\1\s*>#is', '', $clean) ?? $clean;
-        $clean = preg_replace('#<\s*(script|foreignObject|iframe|use|image)\b[^>]*/?>#i', '', $clean) ?? $clean;
-        $clean = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $clean) ?? $clean;
-        $clean = preg_replace('/(xlink:href|href)\s*=\s*("[^"]*"|\'[^\']*\')/i', '', $clean) ?? $clean;
-        return stripos($clean, '<svg') !== false ? $clean : null;
+        return SvgSanitizer::clean($svg);
     }
 
     // ------------------------------------------------------------------

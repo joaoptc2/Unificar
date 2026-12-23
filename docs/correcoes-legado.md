@@ -6,8 +6,10 @@ dono, com os ajustes das rodadas de integração, de revisão e de completude de
 L10, e os estouros de mês achados de passagem) e a **versão para testes**
 de 09 e 10/12/2026 (capa e impressão, editor, os defeitos achados navegando
 com cada perfil de teste, o ambiente de testes e o PHP 8.4). As **correções
-urgentes da migração total** são de 12/12/2026 (seção 2,
-["Correções urgentes da migração total"](#correções-urgentes-da-migração-total-12122026)).
+urgentes da migração total** são de 12/12/2026, U1 a U5 (seção 2,
+["Correções urgentes da migração total"](#correções-urgentes-da-migração-total-12122026)),
+e de 23/12/2026, U6 a U8
+([seção 2](#correções-urgentes-da-migração-total-23122026)).
 **Decisão do dono (07/12/2026):** "O login do Moodle pode ficar ligado em
 produção. Corrija todos os erros de php."
 **Decisão do dono (09/12/2026):** "As senhas vamos reenviar, mantendo a mesma
@@ -103,6 +105,15 @@ somente leitura; os scripts que gravam só gravam com uma opção explícita
   horário nem número que liguem a resposta à pessoa (U4) e o XSS dos avisos
   de Documentos (U5). Cada um traz consulta somente leitura e, onde há dado
   já gravado a corrigir, script que só grava com `--aplicar`.
+- **Correções urgentes da migração total (23/12/2026):** mais três defeitos
+  urgentes achados pelas frentes da migração, corrigidos no PHP de produção
+  com a autorização do dono e no mesmo formato: a rotina de vencimento de
+  Documentos que parava com título longo e deixava os documentos seguintes
+  sem aviso (U6), editar na Manutenção apagando o equipamento, o responsável
+  e o setor que saíram da lista (U7) e o SVG com script aceito na Aparência
+  (U8). A U6 não deixa nada a consertar; a U7 e a U8 trazem consulta
+  somente leitura e script que só grava com `--aplicar`, e a U8 pede um
+  ajuste no servidor web (cabeçalho dos `.svg` de `uploads/branding/`).
 - **Duas migrações novas**: `022_rh_vacinas_calendario_sorologia.sql`, só
   para a vacinação, e `023_rh_pesquisas_anonimas_contador.sql` (12/12/2026,
   U4), que só sobe o contador de números das respostas de pesquisa. Nenhuma
@@ -723,6 +734,401 @@ apóstrofo legítimo): é para revisar, não para apagar. Sem script que grave.
 alguém sai escapado uma vez (mostra `<br>` literal). Efeito único e
 inofensivo.
 
+### Correções urgentes da migração total (23/12/2026)
+
+Depois das U1 a U5, as frentes da migração acharam mais três defeitos
+urgentes no PHP que está em produção: um que para uma rotina e deixa
+documentos sem aviso (U6), um que apaga dado ao salvar (U7) e um de
+segurança (U8). Com a autorização do dono, os três foram corrigidos no PHP
+no mesmo formato das anteriores: correção mínima, teste de regressão contra o
+PHP de verdade (falha no código anterior, `9cc74e4`, pelo motivo do item e
+passa no novo, no 8.3 e no 8.4), consulta somente leitura para a produção e,
+onde há dado a consertar, script que só grava com `--aplicar`. O app novo já
+trata os três do seu lado. Nenhuma correção toca o canal de denúncias, e o
+gabarito da caracterização não mudou (nenhum dos 7 alvos passa por estes
+caminhos). Os passos na produção estão nas seções
+[5](#5-na-produção-antes-de-publicar) e
+[6](#6-publicar-e-depois-de-publicar).
+
+#### U6 — Rotina de vencimento de Documentos parava por causa de título longo
+
+**O problema.** O aviso de vencimento tem o título "Documento vence em N
+dias: " (ou "Documento vence HOJE: ", ou "VENCIDO: " às segundas) mais o
+título do documento, e a coluna `notifications.title` tem 190 caracteres.
+Com um documento controlado de título acima de uns 162 caracteres (o campo
+aceita 250), o `INSERT` dava "Data too long for column 'title'" no modo
+estrito do MariaDB e `modules/documentos/cron/check_expiring.php` parava ali:
+aquele documento e todos os que vinham depois dele ficavam sem aviso e sem
+e-mail, de hora em hora, até alguém encurtar o título. O `cron.php` terminava
+com código 0, então ninguém percebia. O mesmo estouro valia para qualquer
+tela que grava notificação pelo núcleo (a frente do chat viu um erro 500 com
+nome de canal longo). Achado pela frente da etapa 2 (PDI4), reproduzido em
+22/12/2026: um documento de 171 caracteres e um curto, os dois vencendo, e
+nenhuma notificação.
+
+**A correção.**
+
+- **Gravação central** (`Core\Notifications::add`): os valores passam por
+  `Notifications::caber()` antes do `INSERT`. O que cabe sai igual. O que não
+  cabe: título cortado em 189 caracteres inteiros mais "…" (190 no total);
+  mensagem cortada nos primeiros 65 532 bytes mais "…" (o TEXT tem 65 535);
+  link longo demais não é gravado (fica sem link: cortado, ele levaria a
+  outra página ou a outro registro); módulo e tipo cortados. O corte conta
+  caracteres de verdade (funções `mb_*` em UTF-8) e nunca parte um acento nem
+  um emoji. Nada disso vai para log.
+- **Documentos**: `notification_create()` deixou de ter um `INSERT` próprio e
+  grava pela função do núcleo.
+- **Rotina de vencimento**: o título do documento é cortado com "…" para o
+  aviso caber, pela mesma régua do app novo (`tituloDaNotificacao`, XI11 da
+  etapa 2), para os dois gravarem exatamente igual: quebra de linha no título
+  vira espaço, a conta é em unidades UTF-16 (um emoji conta 2) e o corte é em
+  caracteres inteiros. Só o título é cortado: a mensagem continua com o título
+  inteiro e com o marcador `[doc_id=N]` no fim, que é o que a rotina procura
+  para não repetir o aviso no mesmo dia (24 h) ou na mesma semana (vencidos).
+  O título do documento tem no máximo 250 caracteres, então a mensagem nunca
+  chega perto do limite e o marcador nunca é cortado. O assunto do e-mail usa
+  o mesmo título cortado: com o título inteiro, 250 caracteres de 3 ou 4 bytes
+  (emoji, por exemplo) faziam o assunto, codificado numa linha só, passar dos
+  998 bytes que o SMTP permite por linha de cabeçalho; cortado, o pior caso
+  fica perto de 750.
+- **Rotina resiliente**: uma falha num par documento × gestor não para mais a
+  rotina; os seguintes continuam. Cada falha sai na saída e em
+  `modules/documentos/logs/cron_error.log` só com o id do documento, o id do
+  usuário e o código do erro (por exemplo `SQLSTATE 45000/1644`), nunca com o
+  título nem com a mensagem do banco. No fim, a rotina avisa o `cron.php` pela
+  via que ele já usa para falha de módulo: a linha `[documentos] ERRO:
+  check_expiring: N aviso(s) não gravado(s) (documentos …; códigos …)` na saída
+  e no log de erros do PHP. O aviso que falhou não foi gravado, então a rodada
+  seguinte tenta de novo.
+
+**Arquivos:** `core/src/Notifications.php`,
+`modules/documentos/models/notification.php` e
+`modules/documentos/cron/check_expiring.php`.
+
+**Teste:**
+`webapp/apps/api/test/diferencial/php-documentos-vencimento-titulo-longo.test.ts`,
+com `php cron.php --module=documentos` de verdade numa cópia do banco de
+testes: cinco documentos vencendo (171 caracteres; um emoji de 4 bytes logo
+antes do ponto de corte e outro logo depois; 250 caracteres com quebra de
+linha; um curto) são todos avisados, com o título igual ao do app novo, no
+máximo 190 caracteres, emoji inteiro, mensagem com o título inteiro e o
+marcador, e o e-mail com o mesmo título no assunto; a segunda rodada do mesmo
+dia não repete nada; na segunda-feira (libfaketime), "VENCIDO: " com título de
+250 caracteres também cabe e não repete; uma falha simulada num documento
+(gatilho no banco) não impede os outros, aparece só com ids e código e chega
+ao `cron.php`, e o aviso sai na rodada seguinte; e a gravação central não
+estoura título, mensagem, link, tipo nem módulo e grava igual o que já cabia
+(190 e 255 exatos). Os cinco casos falham no código anterior (a rotina para
+com "Data too long" e nenhuma notificação é gravada) e passam em PHP 8.3 e 8.4.
+
+**Na produção:** `sql/consultas/documentos-titulo-longo-producao.sql`, só
+leitura, mostra só ids, setor, tamanho do título e datas, nunca o título:
+(1) os documentos controlados na janela de aviso (vencendo, ou vencidos às
+segundas) cujo aviso estourava os 190 caracteres, com quantos sobravam;
+(2) quantos documentos estavam na mesma janela e quantos, pela ordem de id,
+vinham depois do primeiro título longo e ficaram sem aviso (estimativa: a
+rotina lia sem ordem definida, na prática por id); (3) os que ainda vão entrar
+na janela com título acima de 160 caracteres (só importa enquanto a correção
+não for publicada). **Nada a reparar no banco:** depois da publicação, a
+próxima rodada (de hora em hora) avisa todos os documentos da janela, porque
+os avisos que faltaram nunca foram gravados. Sem script que grave. Quem quiser
+pode encurtar os títulos da lista (1), mas não é preciso. Depois da primeira
+rodada, conferir na saída do cron (no VPS,
+`journalctl -u unificar-cron.service`) que não aparece `[documentos] ERRO`.
+
+**O que resta:**
+
+- O `cron.php` continua terminando com código 0 mesmo quando um módulo falha
+  (para todos os módulos, não só Documentos). A falha agora aparece na saída e
+  no log, mas o timer do systemd continua dizendo "sucesso".
+- `modules/rh/cron/check_expirations.php` grava notificação com `INSERT`
+  próprio (sem passar pelo núcleo) e monta "Vencimento próximo: " / "VENCIDO: "
+  + o título do vencimento do RH (até 200 caracteres): o mesmo estouro, com o
+  agravante de o e-mail sair antes do `INSERT` e o vencimento não ser marcado
+  como avisado, ou seja, e-mail repetido de hora em hora até alguém encurtar o
+  título (reproduzido em 23/12/2026: dois vencimentos, um com título de 185
+  caracteres; "Data too long", nenhuma notificação e `notified_at` vazio nas
+  duas rodadas). A correção seria uma linha (gravar por
+  `Core\Notifications::add`); fica para o dono decidir se entra como urgente.
+  As notificações da Manutenção (`modules/manutencao/cron/run.php`,
+  `modules/manutencao/pages/notifications.php`) e os aniversários do RH
+  também gravam direto, mas com títulos curtos ou fixos.
+- Divergência registrada para o app novo: o `notificar` do núcleo do app
+  **recusa** título acima de 190 (XN17, erro de programação de quem chama); o
+  PHP agora **corta** na gravação central. Na rotina de Documentos os dois
+  gravam igual (o PHP copiou a régua do app). O app também segue depois de uma
+  falha, mas termina a tarefa como `ok` com a linha "Falhas: N"; o PHP sinaliza
+  a falha ao `cron.php`.
+
+#### U7 — Editar na Manutenção apagava o equipamento, o responsável e o setor que saíram da lista
+
+**O problema.** Os formulários de edição da Manutenção só listavam o que
+está ativo. Quando o valor gravado tinha saído da lista, a lista abria em
+"Nenhum", e salvar sem mexer no campo gravava nada no lugar dele:
+
+- **OS:** o equipamento que não está ativo (em manutenção, quebrado ou
+  inativo — justamente o que tem OS aberta) e o responsável que perdeu a
+  permissão de trabalhar OS ou foi desligado. A OS saía do histórico, do
+  custo e do MTBF do equipamento;
+- **local QR:** o setor inativo;
+- **checklist de limpeza:** o setor inativo.
+
+Achado pela frente da etapa 7 (PDM1 no `porte-manutencao.md` do branch da
+etapa 7, reproduzido em 22/12/2026): equipamento posto "em manutenção", OS
+ligada a ele, a tela de edição da OS sem o equipamento na lista, e o envio do
+formulário como o navegador o faz deixava a OS sem equipamento. O app novo
+já nasce com a correção (XM10).
+
+**A correção.** O valor atual entra na lista da edição, escolhido e marcado:
+"(não está ativo)" no equipamento, "(não pode mais receber OS)" no
+responsável e "(inativo)" no setor — os mesmos textos do app. Salvar sem
+mexer mantém o vínculo. O resto não muda: escolher "Nenhum" (ou "Qualquer",
+no checklist) de propósito continua limpando o campo, trocar por outro
+continua trocando, e os formulários de **criação** (OS, local, checklist)
+continuam só com o que está ativo. O equipamento de outra unidade continua
+fora da lista (a busca do atual filtra pela unidade). Os outros formulários
+de edição do módulo foram conferidos e não têm o defeito: equipamento (lista
+todos os setores e categorias), plano preventivo (a edição não mexe no
+equipamento), calibração (lista todos os equipamentos), estoque, técnicos e
+inspeções (sem lista de vínculo); o registro de execução de limpeza já usa o
+setor do checklist quando a lista não o traz.
+
+**Arquivos:** `modules/manutencao/pages/service_orders.php` (edição da OS),
+`modules/manutencao/pages/qr_locations.php` (edição do local),
+`modules/manutencao/pages/cleaning.php` (edição do checklist);
+`scripts/manutencao-vinculos-perdidos.php` e
+`sql/consultas/manutencao-vinculos-perdidos-producao.sql` (produção).
+
+**Teste:** `webapp/apps/api/test/diferencial/php-manutencao-vinculos.test.ts`,
+contra o PHP de verdade: abre a tela, lê o formulário como o navegador o
+envia e salva sem mexer, em três casos por formulário (OS: equipamento em
+manutenção com responsável sem permissão, quebrado com responsável
+desligado, inativo sem responsável; local QR e checklist com setor inativo).
+Antes da correção (`9cc74e4`) o equipamento, o responsável e o setor viravam
+nulos (9 dos 16 testes falham, pelo motivo do item ou porque o script não
+existia); agora ficam, no 8.3 e no 8.4. Também: "Nenhum" de propósito limpa,
+trocar por outro troca, criação só com o ativo, o script (lista, religa,
+roda de novo sem efeito, banco errado) e a consulta (a mesma lista que o
+script).
+
+**Na produção:** o vínculo já apagado **não volta sozinho**: o PHP não guarda
+o valor anterior (o histórico da OS registra "OS editada" com o título; a
+auditoria, só o id). A única pista segura é o equipamento com que a OS
+**nasceu** de um plano preventivo: a rotina diária escreve "Gerado
+automaticamente pelo plano de manutenção #N" na descrição, e o botão
+Executar grava a auditoria do plano no mesmo instante (o plano nunca troca de
+equipamento). `sql/consultas/manutencao-vinculos-perdidos-producao.sql`, só
+leitura, só ids, números de OS, contagens e o status do equipamento:
+
+- bloco 1: o tamanho do problema numa linha (teto: "Nenhum" também pode ter
+  sido escolhido de propósito);
+- bloco 2: as OS sem equipamento já editadas (a consulta da especificação da
+  etapa 7, §13 item 4, conferida no schema; entram também as do QR editadas
+  duas vezes ou mais), com a pista, o equipamento sugerido e a situação:
+  `religavel`, `conferir: equipamento sugerido` ou `conferir: sem pista`;
+- bloco 3: as OS sem responsável que podem tê-lo perdido (nascidas na tela e
+  editadas, ou editadas duas vezes ou mais), com o id de quem mudou o status
+  por último como pista;
+- blocos 4 e 5: os locais QR e os checklists de limpeza sem setor que já
+  foram editados (no checklist, os setores gravados nas execuções dele como
+  pista).
+
+Depois de publicar e do backup, no servidor do portal,
+`php scripts/manutencao-vinculos-perdidos.php`: sem `--aplicar` só lista
+(ids, números de OS e contagens) e não grava nada; com `--aplicar`, numa
+transação, religa **só** as OS `religavel` — editadas uma vez só, com o
+equipamento de nascença fora de uso hoje e sem alteração dele na auditoria
+desde a edição (então a pessoa nem o via na lista) —, escreve no histórico
+da OS "Equipamento religado (correção U7)" e grava a auditoria
+`relink_equipment` só com ids. Rodar de novo não religa nada. Com o banco
+errado, diz o motivo e sai com código 1, sem gravar. O resto (equipamento
+sugerido, sem pista, responsável, setor) é para a manutenção conferir à mão,
+abrindo a OS pelo número; um backup anterior à edição, restaurado à parte,
+também diz o valor antigo de cada id.
+
+**O que resta:** a OS editada mais de uma vez, ou cujo equipamento de
+nascença está ativo hoje, fica só com a sugestão (pode ter sido trocada ou
+limpa de propósito numa das edições). O responsável e o setor perdidos não
+têm pista segura no banco. Uma mudança de status do equipamento feita fora do
+PHP (SQL direto, ou no sistema antigo sem a auditoria migrada) não aparece
+para o script, que então pode tratar como `religavel` uma OS cuja limpeza foi
+de propósito — por isso a lista vem antes, para conferir. Fora da
+Manutenção há formulários com o mesmo desenho, listados abaixo para o dono
+decidir (não corrigidos):
+
+- **RH, Funcionário (editar):** departamento e cargo só ativos
+  (`modules/rh/app/controllers/EmployeeController.php:355-356`,
+  `views/employees/form.php:150-167`), gravados como vierem (`:409`, `:421`);
+  o departamento ainda é copiado para o acesso do portal (`:450-451`);
+- **RH, Cargo (editar):** departamento só ativo
+  (`PositionController.php:80`, `views/positions/form.php:30-33`, `:95-98`);
+- **RH, Vaga do recrutamento (editar):** departamento só ativo
+  (`RecruitmentController.php:154`, `views/recruitment/form.php:31`,
+  `:171-177`);
+- **RH, Comunicado e Pesquisa (editar):** departamento só ativo
+  (`AnnouncementController.php:51` e `:134`,
+  `views/announcements/form.php:97`; `SurveyController.php:56` e `:132`,
+  `views/surveys/form.php:64`) — perder o departamento abre o comunicado ou a
+  pesquisa para todo mundo;
+- **Documentos, Indicador (editar):** responsável só entre usuários ativos
+  (`modules/documentos/controllers/indicators.php:246`,
+  `models/user.php:31-35`, `views/indicators/form.php:90-94`), gravado como
+  vier (`controllers/indicators.php:645`);
+- **Planejamento, Plano (editar):** dono só entre ativos
+  (`modules/planejamento/pages/plans.php:252`, `:306-309`) e a gravação ainda
+  anula dono inativo (`:45-47`);
+- **Planejamento, Cartão do quadro e Item do plano:** responsável só entre
+  ativos (`pages/boards.php:424-425`, `pages/plans.php:429`) e a gravação
+  anula o inativo (`pages/api.php:323-325` e `:193-195`);
+- **Planejamento, Membros do quadro (editar):** só ativos
+  (`pages/boards.php:155`, `:205`) e salvar descarta os inativos (`:79-85`);
+- **Administração, Grupo (editar):** só usuários ativos
+  (`core/controllers/admin.php:956`) e salvar apaga e regrava os membros
+  (`:1044-1047`): o desligado sai do grupo e, se voltar, volta sem as
+  permissões do grupo.
+
+#### U8 — SVG com script na Aparência (XSS armazenado)
+
+**O problema.** O logo, o logo para fundo escuro, o favicon e o fundo do
+login podem ser SVG. A limpeza do SVG era por expressões regulares
+(`Branding::sanitizeSvg`) e não entendia XML: um `<s:script>` com o prefixo
+`s` ligado ao espaço de nomes do SVG passava inteiro, e uma entidade de DTD
+que se expande em `<script>` também. Outros contornos do mesmo tipo: tag
+partida (`<scr<script>ipt>`), `<h:script>` do XHTML, `<foreignObject>` com
+`<iframe srcdoc>`, `<set>` que troca o `href` por `javascript:`, `<style>`
+com `@import` ou `url(https://…)` e SVG gigante ou fundo demais. O arquivo
+fica em `uploads/branding/` e é servido como `image/svg+xml`, sem CSP. Dentro
+de `<img>` (topo, favicon, login) o script não roda; aberto direto numa aba
+(link, "abrir imagem em nova aba"), rodava na origem do portal, com a sessão
+de quem abriu. Só o administrador global envia imagem na Aparência. Achado
+pela frente da etapa 4 (PDA1). De quebra, a limpeza antiga tirava todo
+`<style>` e todo `href`, e um logo legítimo exportado do Illustrator ou do
+Inkscape perdia as cores (classes e degradês por referência).
+
+**A correção.** O SVG passa a ser lido por um parser XML de verdade
+(`DOMDocument`, sem rede, sem carregar DTD, sem expandir entidade) e o
+arquivo gravado é **reescrito a partir da árvore lida**, nunca o original.
+A lista de permissões de elementos e atributos é a mesma do app novo
+(`svg.ts` do núcleo da Aparência, XA3, no branch da etapa 4), para os dois
+aceitarem e recusarem os mesmos arquivos. A árvore é percorrida pelo espaço
+de nomes e pelo nome local, nunca pelo prefixo. É **recusado**: qualquer
+DOCTYPE ou ENTITY (o único tolerado é o DOCTYPE público do SVG 1.1 sem
+subconjunto interno, que o Illustrator grava; ele sai do texto antes do
+parser), XML malformado, CDATA, instrução de processamento, UTF-8 inválido ou
+outra codificação, raiz que não seja `<svg>`, mais de 256 níveis ou de
+100 000 elementos, e, em qualquer espaço de nomes, `script`, `handler`,
+`listener`, `set`, `animate*`, atributo `on…`, `javascript:`, `vbscript:`,
+`expression(`, `data:`, `href` que não seja `#id` e `url(…)` que não seja
+`url(#id)`. **Sai com o conteúdo**: elemento fora da lista (`foreignObject`,
+`image`, `a`, metadados do Inkscape e do Illustrator…), atributo fora da
+lista e comentário. O estilo (`<style>` e atributo `style`) passa pelo mesmo
+filtro do CSS livre (`CssSanitizer`) e não pode ter `\` nem regra `@`. Para o
+caso válido, a tela e as mensagens são as de sempre; o recusado continua com
+"Logotipo: SVG inválido ou com conteúdo não permitido.". Como segunda
+camada, o servidor passa a mandar, só para `.svg` de `uploads/branding/`,
+`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`
+e `X-Content-Type-Options: nosniff`: no Apache da hospedagem pelo
+`.htaccess` da pasta (precisa do `mod_headers`; sem ele o bloco é ignorado,
+sem erro, e a limpeza no PHP continua valendo), e no Nginx do VPS por um
+`location ^~ /uploads/branding/` igual ao previsto para a virada
+(`porte-aparencia.md`, §3.7, no branch da etapa 4). Com a CSP, nem um SVG
+antigo que ficou no disco roda script se for aberto direto.
+
+**Arquivos:** `core/src/SvgSanitizer.php` (novo), `core/src/Branding.php`
+(`sanitizeSvg` passa a chamar o novo), `uploads/branding/.htaccess`,
+`deploy/vps/nginx/unificar.conf`, `deploy/vps/smoke-test.sh` e
+`deploy/vps/README.md` (§14); `scripts/aparencia-svg-conferir.php` e
+`sql/consultas/aparencia-svg-producao.sql` (produção).
+
+**Teste:** `webapp/apps/api/test/diferencial/php-aparencia-svg.test.ts`
+(41 casos; no código anterior falham 39, no 8.3 e no 8.4): os dois vetores
+do achado e 20 variações (maiúsculas e outro prefixo, `<h:script>`, CDATA,
+`xlink:href="javascript:"`, `javascript:` escrito com entidade, `data:` com
+script, `foreignObject`, `animate` com `onbegin`, `set` com `href`, `use`
+externo, `style` com `url` externo, `@import` e regra `@`,
+`xml-stylesheet`, tag partida em comentário, `onload` na raiz, entidade
+externa, entidades encadeadas, UTF-16, gigante e fundo demais) são recusados
+ou limpos sem nada que rode ou busque fora. Cinco SVG legítimos (Inkscape,
+Illustrator com e sem DOCTYPE, Figma, símbolo com `use #ref`, com `defs`,
+degradês, `use`, texto, `transform` e `viewBox`) são aceitos, ficam estáveis
+numa segunda limpeza e, no Chromium, **desenham pixel a pixel igual ao
+original**. Pela tela de verdade (PHP rodando, login de admin, envio com
+CSRF): o prefixo e a entidade são recusados com a mensagem de sempre e nada
+fica no disco; o `foreignObject` é gravado limpo; o Inkscape é gravado já
+reescrito; cada arquivo gravado, aberto direto no Chromium, não roda nada e
+não busca nada fora. Também o script de conferência (sem e com
+`--aplicar`, e rodado de novo). Do lado do servidor: no ensaio do VPS, o
+`nginx -t` e o `smoke-test.sh` passam (um SVG com script plantado em
+`uploads/branding/` sai 200, com uma CSP só, sem `script-src`, e com
+`nosniff`); com o mesmo bloco do Nginx, o Chromium abre direto um SVG com
+`<s:script>` gravado à moda antiga e nada roda (o mesmo arquivo servido sem
+a CSP roda).
+
+**Na produção:** primeiro o servidor web, depois os arquivos já gravados.
+
+- **Servidor web.** Na hospedagem (Apache), o `uploads/branding/.htaccess`
+  novo tem de ir junto com o código (se o envio deixa a pasta `uploads/` de
+  fora, envie esse arquivo à parte). Ele precisa do `mod_headers` e de
+  `AllowOverride FileInfo` (o mesmo que o `AddType` que já está no arquivo
+  pede). Para conferir: `curl -sI https://<portal>/uploads/branding/<um .svg>`
+  tem de mostrar `Content-Security-Policy: default-src 'none'; …; sandbox` e
+  `X-Content-Type-Options: nosniff`; se não mostrar, pedir à hospedagem para
+  ligar o `mod_headers` (a limpeza no PHP vale de qualquer jeito). No VPS, o
+  `unificar-publicar` avisa que `deploy/vps/` mudou: rode
+  `sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente nginx` e
+  depois
+  `sudo unificar-smoke-test --raiz /srv/unificar/portal https://<DOMINIO>`,
+  que planta um SVG com script e confere a CSP.
+- **Arquivos já gravados.** `sql/consultas/aparencia-svg-producao.sql`, só
+  leitura, lista as chaves `brand.*` que apontam para `.svg` (chave, nome
+  gerado do arquivo e data) e os temas guardados que citam `.svg` (só o id;
+  aplicar um tema não traz imagem de volta). O envio de imagem não é
+  auditado, então não dá para saber quem enviou. No servidor do portal,
+  `php scripts/aparencia-svg-conferir.php`, só leitura, diz para cada `.svg`
+  de `uploads/branding/` (só o nome gerado, o tamanho e as chaves que apontam
+  para ele, nunca o conteúdo) se a limpeza nova o deixa **igual**,
+  **mudaria** ou **recusaria**, e lista chave que aponta para arquivo que não
+  existe. Depois do backup do banco, `--aplicar` guarda uma cópia de cada
+  original em `storage/aparencia-svg-u8/<data-hora>/` (fora da pasta
+  pública, de propósito: uma cópia ao lado seria servida), reescreve o que
+  mudaria (com nome novo quando alguma chave aponta para ele, para o
+  navegador não usar a cópia antiga do cache), apaga o recusado e limpa as
+  chaves dele (a tela volta ao logo padrão), e audita só o nome do arquivo e
+  as chaves (`appearance.svg_u8`). Rodar de novo não muda nada (tudo sai
+  "igual"). Se algum arquivo for recusado, veja se ele já foi aberto direto
+  por alguém; o conteúdo fica só na cópia guardada.
+
+**O que resta:** um navegador que já guardou em cache um SVG antigo pode
+mostrá-lo até a cópia vencer (o Nginx manda guardar por 30 dias); a CSP nova
+não vale para a cópia em cache, e um arquivo recusado não tem como ser
+tirado do cache pelo servidor. O bloco do `.htaccess` não foi testado num
+Apache de verdade (não há Apache nesta máquina): o mesmo tipo de bloco
+(`IfModule mod_headers.c` + `Header`) já é usado em
+`modules/manutencao/.htaccess`. O envio de imagem na Aparência continua sem
+auditoria (`core/controllers/admin_appearance.php`, linhas 118 a 135: o
+"antes" é lido depois do envio), como já era.
+
+**Diferenças em relação ao app novo** (a lista de permissões é a mesma; o
+critério difere nestes cantos, e em nenhum deles um dos dois deixa passar
+script ou referência externa):
+
+- o PHP percorre pelo espaço de nomes, como pede a correção; o app, pelo
+  nome com prefixo. Por isso um `<s:use href="https://…">` (com `s` = SVG) é
+  recusado no PHP e só some no app, e um elemento do SVG com prefixo
+  (`<s:rect>`) fica no PHP e some no app;
+- `<!DOCTYPE` escrito dentro de um comentário e prefixo não declarado: o
+  PHP recusa, o app aceita (e tira);
+- um `<g/>` vazio exatamente no nível 257: o PHP aceita, o app recusa (o
+  DOM não distingue `<g/>` de `<g></g>`);
+- na saída: o PHP troca tab e quebra de linha dentro de atributo por espaço
+  e CRLF por LF (normalização do XML), mantém `xlink:href` escrito com outro
+  prefixo ligado ao XLink e tira `xlink:href` cujo prefixo aponta para outro
+  espaço de nomes. Nos corpora de teste, 72 de 83 arquivos saem idênticos
+  byte a byte nos dois.
+
+Sugestão para o app: percorrer pelo espaço de nomes também, para fechar o
+primeiro item.
+
 ---
 
 ## 3. Migração nova e ordem
@@ -853,6 +1259,19 @@ mudança e são a lista da revisão de depois.
     no servidor do portal, `php scripts/rh-arquivos-perdidos.php` (U3, só
     leitura; `--ids` para recuperar do backup). A de U1,
     `2fa-qr-externo-producao.sql`, roda depois de publicar (seção 6).
+12. **Correções urgentes da migração total (23/12/2026)**, para saber o
+    tamanho (seção 2, ["Correções urgentes"](#correções-urgentes-da-migração-total-23122026)),
+    todas só leitura:
+    - **U6:** `sql/consultas/documentos-titulo-longo-producao.sql` (quais
+      documentos estouravam o aviso e quantos ficaram sem aviso; só ids,
+      setor, tamanhos e datas);
+    - **U7:** `sql/consultas/manutencao-vinculos-perdidos-producao.sql`
+      (blocos 1 a 5: OS, locais QR e checklists que já perderam o vínculo;
+      só ids, números de OS e contagens);
+    - **U8:** `sql/consultas/aparencia-svg-producao.sql` (as chaves da
+      Aparência que apontam para `.svg`) e, no servidor do portal,
+      `php scripts/aparencia-svg-conferir.php` sem opção (só lê: diz se cada
+      `.svg` de `uploads/branding/` fica igual, mudaria ou seria recusado).
 
 ---
 
@@ -934,6 +1353,31 @@ própria tela, com quem cuida dele):
     - **U4:** conferir o bloco 4 da consulta (contador acima da faixa) e
       rodar `php scripts/rh-pesquisas-anonimas.php`, sem e com `--aplicar`;
     - **U5:** corrigir pela tela o que a consulta listar (esperado: nada).
+11. **Correções urgentes da migração total (23/12/2026)** (seção 2,
+    ["Correções urgentes"](#correções-urgentes-da-migração-total-23122026)),
+    nesta ordem, cada passo que grava depois do backup:
+    - **U8, servidor web (junto com a publicação):** na hospedagem (Apache),
+      conferir que o `uploads/branding/.htaccess` novo foi enviado e que
+      `curl -sI https://<portal>/uploads/branding/<um .svg>` mostra
+      `Content-Security-Policy` (com `default-src 'none'` e `sandbox`) e
+      `X-Content-Type-Options: nosniff`; sem o cabeçalho, pedir à hospedagem
+      o `mod_headers` e o `AllowOverride FileInfo`. No VPS:
+      `sudo /srv/unificar/repo/deploy/vps/provisionar.sh --somente nginx` e
+      `sudo unificar-smoke-test --raiz /srv/unificar/portal https://<DOMINIO>`
+      (confere a CSP num SVG plantado);
+    - **U8, arquivos já gravados:** `php scripts/aparencia-svg-conferir.php`
+      sem opção, guardar a saída; com backup, `--aplicar` (guarda os
+      originais em `storage/aparencia-svg-u8/`, reescreve ou retira); rodar de
+      novo sem opção: tudo sai "igual";
+    - **U7:** `php scripts/manutencao-vinculos-perdidos.php` sem `--aplicar`,
+      conferir a lista; com backup, `--aplicar` (religa só as OS
+      `religavel`); rodar de novo: "Nada a religar automaticamente."; passar
+      à manutenção a lista "para conferir à mão" (blocos 2 a 5 da consulta),
+      para corrigir pela tela, OS por OS;
+    - **U6:** nada a rodar: a próxima rodada do cron (de hora em hora) avisa
+      os documentos que ficaram sem aviso. Conferir na saída do cron (no VPS,
+      `journalctl -u unificar-cron.service`) que não aparece
+      `[documentos] ERRO`.
 
 ### Marcador de cursor do editor (consulta opcional)
 
@@ -1296,6 +1740,21 @@ de QR `apoio/lerQr.ts` e, em `apoio/servidorPhp.ts`, a pasta de sessões
 própria de cada servidor de teste (opção `sessoesProprias`) e o
 `ClientePhp.cookie()`.
 
+**Correções urgentes da migração total (23/12/2026):** U6:
+`core/src/Notifications.php`, `modules/documentos/models/notification.php` e
+`modules/documentos/cron/check_expiring.php`. U7:
+`modules/manutencao/pages/service_orders.php`, `qr_locations.php` e
+`cleaning.php`. U8: `core/src/SvgSanitizer.php` (novo),
+`core/src/Branding.php`, `uploads/branding/.htaccess`,
+`deploy/vps/nginx/unificar.conf`, `deploy/vps/smoke-test.sh` e
+`deploy/vps/README.md`. Testes (no `webapp/apps/api/test/`):
+`diferencial/php-documentos-vencimento-titulo-longo.test.ts`,
+`php-manutencao-vinculos.test.ts` e `php-aparencia-svg.test.ts`; nos apoios,
+`FAIXA_PORTAS_PHP_TESTE` em `apoio/servidorPhp.ts` (a porta do `php -S` numa
+faixa, para máquina compartilhada) e `PREFIXO_REDIS_TESTE` em
+`apoio/ambiente.ts` (o prefixo das chaves do Redis), os dois iguais aos do
+branch da etapa 9.
+
 **Consultas e scripts de produção:** `sql/consultas/*.sql` (de 09/12/2026,
 os blocos 7a a 7c de `login-producao.sql`, os blocos 5 a 7 de
 `datas-producao.sql` e os novos `datas-corrigir-revisao-documentos.sql` e
@@ -1307,7 +1766,12 @@ os blocos 7a a 7c de `login-producao.sql`, os blocos 5 a 7 de
 `vacinas-revisar.php`, `permissoes-revisar.php`, `layouts-css-filtrado.php`,
 `senhas-reenviar.php` (novo, 09/12/2026; só grava com `--aplicar`) e, de
 12/12/2026, `rh-auditoria-reescrever.php` e `rh-pesquisas-anonimas.php` (só
-gravam com `--aplicar`) e `rh-arquivos-perdidos.php` (só leitura).
+gravam com `--aplicar`) e `rh-arquivos-perdidos.php` (só leitura); de
+23/12/2026, as consultas somente leitura
+`documentos-titulo-longo-producao.sql`,
+`manutencao-vinculos-perdidos-producao.sql` e `aparencia-svg-producao.sql` e
+os scripts `manutencao-vinculos-perdidos.php` e `aparencia-svg-conferir.php`
+(os dois só gravam com `--aplicar`).
 
 **App novo (`webapp/`):** `apps/api/src/config.ts`,
 `nucleo/autenticacao.ts`, `limiteLogin.ts`, `ipsIsentos.ts`, `moodle.ts`,

@@ -296,6 +296,23 @@ if ($action === 'edit'):
     $stmt->execute([$id, $hid]);
     $os = $stmt->fetch();
     if (!$os) { flash('error', 'OS não encontrada.'); redirect(url('service-orders')); }
+
+    // U7 (perda de dado): o equipamento e o responsável ATUAIS da OS entram
+    // nas listas mesmo quando estão fora delas (equipamento que não está
+    // ativo; responsável sem service_orders.edit ou desligado), marcados.
+    // Antes o navegador mandava "Nenhum" e salvar a OS apagava o vínculo.
+    $equipAtual = null;
+    if (!empty($os['equipment_id']) && !in_array((int) $os['equipment_id'], array_map('intval', array_column($equipments, 'id')), true)) {
+        $st = db()->prepare("SELECT id, name, code FROM man_equipment WHERE id = ? AND hospital_id = ?");
+        $st->execute([(int) $os['equipment_id'], $hid]);
+        $equipAtual = $st->fetch() ?: null;
+    }
+    $respAtual = null;
+    if (!empty($os['assigned_to']) && !in_array((int) $os['assigned_to'], array_map('intval', array_column($users, 'id')), true)) {
+        $st = db()->prepare("SELECT id, name FROM users WHERE id = ?");
+        $st->execute([(int) $os['assigned_to']]);
+        $respAtual = $st->fetch() ?: null;
+    }
 ?>
 <div class="page-header">
     <h1><i class="bi bi-pencil me-2"></i>Editar OS: <?php echo e($os['os_number']); ?></h1>
@@ -330,6 +347,7 @@ if ($action === 'edit'):
                     <label class="form-label">Equipamento (opcional)</label>
                     <select class="form-select" name="equipment_id">
                         <option value="">Nenhum</option>
+                        <?php if ($equipAtual): ?><option value="<?php echo (int) $equipAtual['id']; ?>" selected><?php echo e(($equipAtual['code'] ? $equipAtual['code'] . ' - ' : '') . $equipAtual['name']); ?> (não está ativo)</option><?php endif; ?>
                         <?php foreach ($equipments as $eq): ?><option value="<?php echo $eq['id']; ?>" <?php echo $os['equipment_id']==$eq['id']?'selected':''; ?>><?php echo e($eq['code'] ? $eq['code'].' - ' : ''); echo e($eq['name']); ?></option><?php endforeach; ?>
                     </select>
                 </div>
@@ -337,6 +355,7 @@ if ($action === 'edit'):
                     <label class="form-label">Responsável</label>
                     <select class="form-select" name="assigned_to">
                         <option value="">Nenhum</option>
+                        <?php if ($respAtual): ?><option value="<?php echo (int) $respAtual['id']; ?>" selected><?php echo e($respAtual['name']); ?> (não pode mais receber OS)</option><?php endif; ?>
                         <?php foreach ($users as $u): ?><option value="<?php echo $u['id']; ?>" <?php echo $os['assigned_to']==$u['id']?'selected':''; ?>><?php echo e($u['name']); ?></option><?php endforeach; ?>
                     </select>
                 </div>

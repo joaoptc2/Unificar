@@ -361,7 +361,11 @@ Tabela única `notifications` (a coluna `module` diz a origem), contagem,
   (no app, só rota interna); "marcar todas" por GET (no app, POST com CSRF);
   **denúncias**: manter a hora truncada, não anunciar em tempo real (ou
   atrasar a entrega) e nunca gravar quem denunciou; polling de 5 s por aba
-  gera carga (medir; se trocar por SSE, respeitar o item anterior).
+  gera carga (medir; se trocar por SSE, respeitar o item anterior). Título
+  acima de 190 caracteres derrubava quem gravava (modo estrito): corrigido no
+  PHP em 23/12/2026 (U6, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)), que agora **corta** na
+  gravação central (`Notifications::caber()`); o `notificar()` do app
+  **recusa** (XN17). Divergência registrada, sem efeito para quem usa.
 
 #### N6. Auditoria
 
@@ -419,8 +423,14 @@ herdam.
   galeria (`scripts/test_visual.mjs`, referências em `scripts/visual-ref/`)
   vira e2e do app, com referências novas tiradas do app.
 - **Riscos:** o CSS do admin é vetor de XSS e exfiltração (servir como
-  arquivo, sob a CSP, com o `sanitizarCss.ts`); upload de SVG (limpar com o
-  mesmo rigor ou recusar); Google Fonts entrega o IP dos usuários a terceiro
+  arquivo, sob a CSP, com o `sanitizarCss.ts`); upload de SVG: o PHP aceitava
+  SVG com script (`<s:script>` com prefixo, entidade de DTD; PDA1), corrigido
+  no PHP em 23/12/2026 (U8, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)) com parser e a mesma
+  lista de permissões do `svg.ts` (XA3), mais a CSP dos `.svg` de
+  `uploads/branding/` no `.htaccess` e no Nginx do `deploy/vps` (o bloco de
+  §3.7 do `porte-aparencia.md`, que a etapa 4 deve reaproveitar igual); o PHP
+  percorre o SVG pelo espaço de nomes e o app pelo nome com prefixo (decidir
+  se o app passa a fazer como o PHP); Google Fonts entrega o IP dos usuários a terceiro
   (empacotar as fontes); a CSP do Node lista o endereço do PHP para as
   imagens (ajustar na virada); estender o diferencial de cores antes de
   desligar o PHP. Sem esta tela no D, o hospital perde o controle da marca.
@@ -984,6 +994,15 @@ Para documentos controlados com validade entre hoje e hoje +
   leva à rota nova); link absoluto com `APP_URL` no e-mail; fuso de São Paulo.
 - **Riscos:** sem o porte, os avisos param no D; os gestores recebem títulos
   de documentos de setores que não veem (vazamento entre setores: decidir).
+  Um título de documento longo fazia o aviso estourar a coluna e a rotina do
+  PHP **parava**, deixando os documentos seguintes sem aviso (PDI4):
+  corrigido no PHP em 23/12/2026 (U6, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)). O PHP corta
+  o título pela mesma régua do app (`tituloDaNotificacao`, XI11) e segue
+  depois de uma falha, avisando o `cron.php`; o app segue e termina a tarefa
+  como `ok` com "Falhas: N" (decidir se o registro da tarefa marca falha).
+  **Fica para a etapa 2:** o caso XI11 de `documentos-vencimentos.test.ts`
+  (branch da etapa 2), que espera o PHP parar, tem de passar a comparar PHP e
+  Node, que agora gravam o mesmo título.
 
 #### INT. Intranet (portada no piloto)
 
@@ -1084,7 +1103,14 @@ do local (limpeza ou manutenção), consulta anônima e rastreamento.
   (decidir se sai); peças sem transação; excluir OS não devolve as peças;
   fotos de áreas assistenciais podem mostrar pacientes e ficam em pasta
   pública (no app, servir com login). Não é o canal de denúncias: não usar o
-  contexto sem rastro.
+  contexto sem rastro. Editar a OS apagava o equipamento que não estava
+  ativo e o responsável sem permissão, e editar o local QR apagava o setor
+  inativo (PDM1): corrigido no PHP em 23/12/2026 (U7,
+  [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)); o porte já nasce com a correção (XM10). As OS
+  que perderam o vínculo antes da correção ficam na consulta
+  `manutencao-vinculos-perdidos-producao.sql` (bloco 2): só a OS de plano
+  preventivo editada uma vez tem o equipamento religado pelo script; o resto,
+  a manutenção confere à mão antes da virada.
 
 #### MAN4. Preventivas, calibração, calendário e rotina
 
@@ -1111,7 +1137,10 @@ listas de "técnicos" (as OS usam `users`): decidir se unifica.
 Checklists com execuções (itens marcados como índices em JSON, foto,
 assinatura), rotas de inspeção. Riscos: fotos públicas; editar o checklist
 muda o sentido das execuções antigas (guardar cópia dos itens na execução);
-a frequência é só rótulo (nenhum alerta).
+a frequência é só rótulo (nenhum alerta). Editar o checklist apagava o setor
+inativo: corrigido no PHP em 23/12/2026 (U7,
+[correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)); os checklists que já perderam o setor estão no
+bloco 5 da consulta da U7, com os setores das execuções como pista.
 
 #### MAN7. Painel, indicadores, mapa de calor e relatório ANVISA
 
@@ -1930,6 +1959,34 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      a troca "anônima" ↔ "identificada" com respostas registradas (U4); e
      decidir se as outras telas do PHP passam a servir o Bootstrap localmente
      (ou com SRI) até o D (U1).
+   - **Correções urgentes no PHP: mais três em 23/12/2026**, autorizadas
+     pelo dono, no mesmo formato
+     ([correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)): a rotina de vencimento de Documentos que
+     parava com título longo (U6, DOC9, PDI4); editar na Manutenção sem
+     apagar o equipamento, o responsável e o setor que saíram da lista (U7,
+     MAN3 e MAN6, PDM1); e o SVG com script na Aparência (U8, N8, PDA1). O
+     app novo já trata os três. **Na produção, nesta ordem** (passos
+     documentados em `docs/correcoes-legado.md`, §5 item 12 e §6 item 11):
+     antes de publicar, as consultas somente leitura
+     `documentos-titulo-longo-producao.sql`,
+     `manutencao-vinculos-perdidos-producao.sql` e
+     `aparencia-svg-producao.sql`; junto com a publicação, o cabeçalho dos
+     `.svg` de `uploads/branding/` no servidor web (o `.htaccess` novo na
+     hospedagem, conferido com `curl -sI`; no VPS,
+     `provisionar.sh --somente nginx` e o teste de fumaça com `--raiz`);
+     depois do backup,
+     `scripts/aparencia-svg-conferir.php` sem e com `--aplicar`, e
+     `scripts/manutencao-vinculos-perdidos.php` sem e com `--aplicar`, cada um
+     rodado de novo no fim para conferir que não sobra nada; a U6 não tem
+     script (a próxima rodada do cron avisa quem ficou sem aviso). **Fica
+     para o dono:** passar à manutenção a lista das OS, locais e checklists
+     para conferir à mão (U7); decidir se o aviso de vencimento do RH
+     (`modules/rh/cron/check_expirations.php`), que tem o mesmo estouro do
+     título e ainda repete o e-mail de hora em hora, entra como correção
+     urgente (U6); decidir se os formulários de fora da Manutenção
+     com o mesmo defeito da U7 (RH, Documentos, Planejamento, grupos da
+     Administração) entram como urgentes ou ficam para o porte; e se o app
+     passa a percorrer o SVG pelo espaço de nomes, como o PHP (U8).
 6. **Defeitos do PHP que mudam regra de negócio** (o resto entra como correção
    no app, §2, item 3): **PD2** (documentos de setor removido viram
    institucionais, visíveis a todos, ou a mensagem muda); **PD15** (quais

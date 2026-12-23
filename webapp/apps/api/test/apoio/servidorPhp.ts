@@ -52,15 +52,33 @@ export function conferirConfigPhp(
   }
 }
 
-async function portaLivre(): Promise<number> {
-  return new Promise((ok, falha) => {
+function ouvir(porta: number): Promise<number | null> {
+  return new Promise((ok) => {
     const s = createServer();
-    s.once('error', falha);
-    s.listen(0, '127.0.0.1', () => {
+    s.once('error', () => ok(null));
+    s.listen(porta, '127.0.0.1', () => {
       const { port } = s.address() as { port: number };
       s.close(() => ok(port));
     });
   });
+}
+
+/**
+ * Porta para o `php -S`: a que o sistema der ou, com FAIXA_PORTAS_PHP_TESTE
+ * ("8903-8949"), a primeira livre da faixa — para máquinas em que cada frente
+ * tem a sua faixa de portas.
+ */
+async function portaLivre(): Promise<number> {
+  const faixa = /^(\d+)-(\d+)$/.exec(process.env.FAIXA_PORTAS_PHP_TESTE ?? '');
+  if (faixa) {
+    for (let p = Number(faixa[1]); p <= Number(faixa[2]); p++) {
+      if ((await ouvir(p)) !== null) return p;
+    }
+    throw new Error(`Nenhuma porta livre em FAIXA_PORTAS_PHP_TESTE (${faixa[0]}).`);
+  }
+  const porta = await ouvir(0);
+  if (porta === null) throw new Error('Sem porta livre para o php -S.');
+  return porta;
 }
 
 export class ServidorPhp {

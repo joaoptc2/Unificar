@@ -53,6 +53,66 @@ $doc_link = function ($doc_id) {
     return 'index.php?' . http_build_query(['m' => 'documentos', 'url' => 'documents/view', 'id' => (int) $doc_id]);
 };
 
+/**
+ * U6 (correções urgentes da migração total, docs/correcoes-legado.md): o
+ * título da notificação é "prefixo + título do documento", e a coluna tem
+ * 190 caracteres. Título de documento acima de ~162 caracteres estourava o
+ * INSERT (modo estrito) e a rotina PARAVA: nenhum documento depois dele era
+ * avisado, de hora em hora, até alguém encurtar o título.
+ *
+ * Agora o título do documento é cortado com "…" para caber, pela MESMA régua
+ * do app novo (tituloDaNotificacao em webapp/apps/api/src/modulos/documentos/
+ * indicadores/vencimentos.ts, da etapa 2 da migração; XI11), para os dois
+ * gravarem igual: quebra de linha vira espaço; conta em unidades UTF-16
+ * (o .length do JavaScript: emoji conta 2); corta em caracteres inteiros,
+ * nunca no meio de um acento ou de um emoji. O que cabe sai igual a antes.
+ *
+ * Só o TÍTULO é cortado. A mensagem continua com o título inteiro e o
+ * marcador [doc_id=N] no fim, que é o que a rotina procura para não repetir
+ * o aviso (o título do documento tem no máximo 250 caracteres: a mensagem
+ * nunca chega perto do limite do TEXT).
+ */
+$doc_titulo_aviso = function (string $prefixo, string $titulo): string {
+    $max    = 190;
+    $titulo = str_replace(["\r", "\n", "\0"], ' ', $titulo);
+    $utf16  = fn (string $s): int => intdiv(strlen(mb_convert_encoding($s, 'UTF-16LE', 'UTF-8')), 2);
+    if ($utf16($prefixo . $titulo) <= $max) {
+        return $prefixo . $titulo;
+    }
+    $sobra   = $max - $utf16($prefixo) - 1;
+    $cortado = '';
+    $usado   = 0;
+    foreach (mb_str_split($titulo, 1, 'UTF-8') as $c) {
+        $n = strlen($c) === 4 ? 2 : 1; // fora do plano básico: 2 unidades UTF-16
+        if ($usado + $n > $sobra) {
+            break;
+        }
+        $cortado .= $c;
+        $usado   += $n;
+    }
+    return $prefixo . $cortado . '…';
+};
+
+/**
+ * Uma falha num par documento × gestor não para mais a rotina (U6): fica
+ * registrada e a rotina segue. Na saída e no logs/cron_error.log, só ids e
+ * o código do erro — nunca o título, a mensagem do banco (que pode citar o
+ * valor recusado), nome ou e-mail. No fim, a exceção leva o resumo ao
+ * cron.php, que a registra como falha do módulo ("[documentos] ERRO: ...").
+ * O aviso que falhou é tentado de novo na rodada seguinte (não foi gravado).
+ */
+$falhas = [];
+$registrar_falha = function (string $etapa, int $doc_id, int $user_id, Throwable $ex) use (&$falhas): void {
+    $codigo = $ex instanceof PDOException && isset($ex->errorInfo[0])
+        ? 'SQLSTATE ' . $ex->errorInfo[0] . (isset($ex->errorInfo[1]) ? '/' . $ex->errorInfo[1] : '')
+        : (new ReflectionClass($ex))->getShortName() . ' ' . $ex->getCode();
+    $codigo = preg_replace('/[^A-Za-z0-9_ \/]/', '', (string) $codigo);
+    $linha  = sprintf('%s: falha no aviso do documento %d para o usuário %d (%s)', $etapa, $doc_id, $user_id, $codigo);
+    $falhas[] = ['doc' => $doc_id, 'codigo' => $codigo];
+    echo "FALHA: {$linha}\n";
+    @file_put_contents(LOGS_PATH . '/cron_error.log', date('Y-m-d H:i:s') . ' | ' . $linha . "\n", FILE_APPEND | LOCK_EX);
+};
+
 try {
     // 1. Documentos vencendo nos próximos N dias (campo notify_days_before por doc)
     $documents = db_query(
@@ -70,6 +130,7 @@ try {
         $days = (int) ((strtotime($doc['expiration_date']) - strtotime('today')) / 86400);
 
         foreach ($managers as $user) {
+          try {
             // Evita spam: um aviso por documento/usuário a cada 24h
             $exists = db_query_one(
                 "SELECT id FROM notifications
@@ -82,9 +143,10 @@ try {
             );
             if ($exists) continue;
 
+            // U6: o título do documento é cortado para caber (ver $doc_titulo_aviso).
             $title = $days === 0
-                ? "Documento vence HOJE: {$doc['title']}"
-                : "Documento vence em {$days} dias: {$doc['title']}";
+                ? $doc_titulo_aviso('Documento vence HOJE: ', (string) $doc['title'])
+                : $doc_titulo_aviso("Documento vence em {$days} dias: ", (string) $doc['title']);
             $msg = sprintf(
                 'O documento "%s" (categoria: %s) vence em %s. [doc_id=%d]',
                 $doc['title'], $doc['category'],
@@ -116,6 +178,9 @@ try {
                     $total_emails++;
                 }
             }
+          } catch (Throwable $ex) {
+            $registrar_falha('vencendo', (int) $doc['id'], (int) $user['id'], $ex);
+          }
         }
     }
 
@@ -131,6 +196,7 @@ try {
 
         foreach ($expired as $doc) {
             foreach ($managers as $user) {
+              try {
                 $exists = db_query_one(
                     "SELECT id FROM notifications
                      WHERE user_id = ? AND module = 'documentos' AND type = 'document_expired'
@@ -140,7 +206,7 @@ try {
                 if ($exists) continue;
 
                 $days_expired = (int) ((strtotime('today') - strtotime($doc['expiration_date'])) / 86400);
-                $title = "VENCIDO: {$doc['title']}";
+                $title = $doc_titulo_aviso('VENCIDO: ', (string) $doc['title']);
                 $msg = sprintf(
                     'O documento "%s" está vencido há %d dias (venceu em %s). [doc_id=%d]',
                     $doc['title'], $days_expired,
@@ -164,6 +230,9 @@ try {
                         $total_emails++;
                     }
                 }
+              } catch (Throwable $ex) {
+                $registrar_falha('vencido', (int) $doc['id'], (int) $user['id'], $ex);
+              }
             }
         }
     }
@@ -172,6 +241,9 @@ try {
 
     echo "Notificações criadas: $total_notifications\n";
     echo "E-mails enviados: $total_emails\n";
+    if ($falhas) {
+        echo "Falhas: " . count($falhas) . "\n";
+    }
     echo "[" . date('Y-m-d H:i:s') . "] Verificação concluída.\n";
 
 } catch (Exception $ex) {
@@ -183,4 +255,19 @@ try {
         FILE_APPEND | LOCK_EX
     );
     throw $ex; // deixa o cron unificado registrar a falha do módulo
+}
+
+// U6: as falhas por aviso não param a rotina, mas não podem passar em
+// silêncio. A exceção chega ao cron.php, que a registra como falha do módulo
+// ("[documentos] ERRO: ..." na saída e no log de erros do PHP), só com
+// contagens, ids de documento e códigos de erro.
+if ($falhas) {
+    $docs    = array_values(array_unique(array_column($falhas, 'doc')));
+    $codigos = array_values(array_unique(array_column($falhas, 'codigo')));
+    throw new RuntimeException(sprintf(
+        'check_expiring: %d aviso(s) não gravado(s) (documentos %s; %s); os demais seguiram. Detalhe por id em modules/documentos/logs/cron_error.log',
+        count($falhas),
+        implode(', ', array_slice($docs, 0, 20)) . (count($docs) > 20 ? ', …' : ''),
+        implode(', ', $codigos)
+    ));
 }
