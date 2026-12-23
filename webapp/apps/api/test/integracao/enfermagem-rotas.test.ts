@@ -470,6 +470,77 @@ describe('ficha e gravações', () => {
     });
   });
 
+  it('fid2-01: data zerada (0000-00-00) no contato e nos retornos — o padrão do formulário é hoje, e Salvar sem tocar no campo grava hoje', async () => {
+    const db = amb.deps.banco.db;
+    const hoje = diasAtras(0);
+    // Só fora do modo estrito (envio forjado, banco antigo): a análise C2 diz que é improvável.
+    const ids: number[] = [];
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET SESSION sql_mode = ''`);
+      const [q] = await tx.insert(enfCirurgias).values({
+        paciente: `${PAC}ZERADA_Q`,
+        dataCirurgia: diasAtras(43),
+        medico: 'DR. FICTICIO',
+        procedimento: 'ABDOMINOPLASTIA',
+        contatoData: '0000-00-00',
+        febre: 0,
+        vermelhidao: 0,
+        dor: 0,
+        secrecao: 'nao',
+        feridaAbriu: 0,
+        antibiotico: 0,
+        retornoMedico: 'nao',
+      });
+      const [p] = await tx.insert(enfCirurgias).values({
+        paciente: `${PAC}ZERADA_R`,
+        dataCirurgia: diasAtras(104),
+        medico: 'DR. FICTICIO',
+        procedimento: 'ARTROPLASTIA',
+        protese: 1,
+        prazoDias: 90,
+        contatoData: diasAtras(60),
+        contato60Data: '0000-00-00',
+        contato60Resultado: 'atendeu',
+        contato90Data: '0000-00-00',
+        contato90Resultado: 'atendeu',
+      });
+      ids.push(q.insertId, p.insertId);
+      await tx.execute(sql`SET SESSION sql_mode = DEFAULT`);
+    });
+    const [q, p] = ids as [number, number];
+    const fq = (await pedir('ver', 'GET', `/cirurgias/${q}`)).json<Enfermagem.FichaResposta>();
+    expect(fq.formularios.contatoData).toBe(hoje);
+    const fp = (await pedir('ver', 'GET', `/cirurgias/${p}`)).json<Enfermagem.FichaResposta>();
+    expect(fp.formularios.retornos?.['60'].data).toBe(hoje);
+    expect(fp.formularios.retornos?.['90'].data).toBe(hoje);
+
+    // O mesmo gesto do PHP: clicar só em Salvar, com o padrão que a tela recebeu.
+    const rq = await pedir('operador', 'PUT', `/cirurgias/${q}/questionario`, {
+      contatoData: fq.formularios.contatoData,
+      contatoResultado: 'atendeu',
+      febre: '0',
+      vermelhidao: '0',
+      dor: '0',
+      secrecao: 'nao',
+      feridaAbriu: '0',
+      antibiotico: '0',
+      retornoMedico: 'nao',
+    });
+    expect(rq.statusCode, rq.body).toBe(200);
+    for (const dias of ['60', '90'] as const) {
+      const padrao = fp.formularios.retornos![dias];
+      const rr = await pedir('operador', 'PUT', `/cirurgias/${p}/retornos/${dias}`, {
+        data: padrao.data,
+        resultado: padrao.resultado,
+        sinais: padrao.sinais === null ? '' : String(padrao.sinais),
+      });
+      expect(rr.statusCode, rr.body).toBe(200);
+    }
+    const [cq] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, q));
+    const [cp] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, p));
+    expect([cq!.contatoData, cp!.contato60Data, cp!.contato90Data]).toEqual([hoje, hoje, hoje]);
+  });
+
   it('carga1-02: com 5 000 tentativas, a ficha traz as 200 mais recentes, o total e o derivado de todas', async () => {
     const db = amb.deps.banco.db;
     const id = await criarCirurgia(db, { paciente: `${PAC}MUITAS`, dataCirurgia: diasAtras(120) });
@@ -530,14 +601,26 @@ describe('ficha e gravações', () => {
       .from(enfTentativas)
       .where(eq(enfTentativas.cirurgiaId, id))
       .orderBy(enfTentativas.data, enfTentativas.id);
-    const agrupadas = (await tentativasEmBloco(db, [id])).get(id)!;
-    expect(agrupadas.total).toBe(3);
-    expect(agrupadas.regras.map((t) => t.resultado).sort()).toEqual(['Faleceu', 'faleceu', 'faleceu ']);
-    const [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
     const encerram = (await lerConfigRegras(db)).encerram;
+    const agrupadas = (await tentativasEmBloco(db, [id], encerram)).get(id)!;
+    expect(agrupadas.total).toBe(3);
+    const [c] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, id));
     const d = derivar(c!, agrupadas.regras, hojeSaoPaulo(), encerram);
     expect(d).toEqual(derivar(c!, todas, hojeSaoPaulo(), encerram));
     expect(d.alerta).toBe('vermelho');
+    // Sem o "faleceu" exato, "faleceu " e "Faleceu" não são óbito (bytes, não collation).
+    const sem = await criarCirurgia(db, { paciente: `${PAC}GRUPO2`, dataCirurgia: diasAtras(40) });
+    for (const resultado of ['faleceu ', 'Faleceu']) {
+      await criarTentativa(db, { cirurgiaId: sem, data: diasAtras(5), resultado });
+    }
+    const [c2] = await db.select().from(enfCirurgias).where(eq(enfCirurgias.id, sem));
+    const d2 = derivar(
+      c2!,
+      (await tentativasEmBloco(db, [sem], encerram)).get(sem)!.regras,
+      hojeSaoPaulo(),
+      encerram,
+    );
+    expect(d2.alerta).not.toBe('vermelho');
   });
 
   it('tentativa: resultado, sucesso recusado nas três fases, XE17, data, observação, encerramento e óbito', async () => {
@@ -885,11 +968,12 @@ describe('painel e lista', () => {
       .from(enfCirurgias)
       .where(gte(enfCirurgias.dataCirurgia, desde))
       .orderBy(enfCirurgias.id);
+    const { encerram } = await lerConfigRegras(db);
     const mapa = await tentativasEmBloco(
       db,
       linhas.map((l) => l.id),
+      encerram,
     );
-    const { encerram } = await lerConfigRegras(db);
     const ds = linhas.map((l) => ({ l, d: derivar(l, mapa.get(l.id)?.regras ?? [], hoje, encerram) }));
     const ligar = ds.filter((x) => x.d.status === 'ligar');
     const andamento = ds.filter((x) => x.d.status === 'em_andamento');
@@ -1304,7 +1388,10 @@ describe('importação', () => {
     ).toEqual([]);
     const outra = await amb.deps.banco.pool.getConnection();
     try {
-      await outra.query('SELECT GET_LOCK(?, 0)', [TRAVA_IMPORTACAO]);
+      // A trava é do servidor MariaDB inteiro: outra instalação de teste na
+      // mesma máquina pode estar com ela neste instante. Espera e confere.
+      const [pegou] = await outra.query('SELECT GET_LOCK(?, 60) AS ok', [TRAVA_IMPORTACAO]);
+      expect(Number((pegou as { ok: number | null }[])[0]?.ok)).toBe(1);
       const ocupada = await enviar(csv([cab, `${diasAtras(3)};D;${PAC}IMP X;;;P;`]));
       expect(ocupada.statusCode).toBe(409);
       expect(ocupada.json()).toMatchObject({ mensagem: M.importacaoEmAndamento });
@@ -1349,6 +1436,61 @@ describe('importação', () => {
     expect(grande.json()).toMatchObject({ mensagem: M.linhasDemais });
     expect(performance.now() - a).toBeLessThan(5000);
   });
+
+  it('carga2-04: o médico novo da importação não prende o cadastro com o mesmo médico até o COMMIT', async () => {
+    const db = amb.deps.banco.db;
+    const novo = `${PAC}DR NOVO CARGA2`;
+    // A importação fica parada no meio, com a transação aberta: a 2ª linha espera,
+    // dentro de um gatilho, uma trava que o teste segura.
+    const TRAVA = 'enf5rt_carga2_04';
+    await db.execute(
+      sql.raw(`CREATE TRIGGER enf5_carga2_04 BEFORE INSERT ON enf_cirurgias FOR EACH ROW
+      BEGIN IF NEW.paciente = '${PAC}IMP C2 PARADA' THEN DO GET_LOCK('${TRAVA}', 30); DO RELEASE_LOCK('${TRAVA}'); END IF; END`),
+    );
+    const segura = await amb.deps.banco.pool.getConnection();
+    try {
+      await segura.query('SELECT GET_LOCK(?, 0)', [TRAVA]);
+      const importacao = enviar(
+        csv([
+          cab,
+          `${diasAtras(3)};${novo};${PAC}IMP C2 UM;;;P;`,
+          `${diasAtras(3)};D;${PAC}IMP C2 PARADA;;;P;`,
+        ]),
+      );
+      // Espera a importação chegar ao gatilho (o médico novo já foi gravado na transação, antes da correção).
+      let parada = false;
+      for (let i = 0; i < 400 && !parada; i++) {
+        const [l] = await segura.query(
+          "SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND STATE = 'User lock'",
+        );
+        parada = Number((l as { n: number }[])[0]?.n) > 0;
+        if (!parada) await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(parada, 'a importação não chegou ao gatilho').toBe(true);
+      const cadastro = pedir('operador', 'POST', '/cirurgias', {
+        dataCirurgia: diasAtras(2),
+        medico: novo,
+        paciente: `${PAC}IMP C2 CADASTRO`,
+        procedimento: 'P',
+      });
+      // Antes: o INSERT IGNORE do cadastro esperava a trava X do médico até o COMMIT
+      // da importação (aqui, que não vem enquanto o teste segura a trava).
+      const r = await Promise.race([cadastro, new Promise<null>((ok) => setTimeout(() => ok(null), 3000))]);
+      expect(r, 'o cadastro com o mesmo médico novo esperou a importação').not.toBeNull();
+      expect(r!.statusCode, r!.body).toBe(201);
+      await segura.query('SELECT RELEASE_LOCK(?)', [TRAVA]);
+      const imp = await importacao;
+      expect(imp.statusCode).toBe(200);
+      expect(imp.json<Enfermagem.ResultadoImportacao>()).toMatchObject({ inseridos: 2 });
+      await cadastro;
+      // As sugestões de médicos continuam gravadas, uma vez cada.
+      expect(await db.select().from(enfMedicos).where(eq(enfMedicos.nome, novo))).toHaveLength(1);
+    } finally {
+      await segura.query('SELECT RELEASE_LOCK(?)', [TRAVA]);
+      segura.release();
+      await db.execute(sql.raw('DROP TRIGGER IF EXISTS enf5_carga2_04'));
+    }
+  }, 120_000);
 
   it('XE8: falha de banco no meio desfaz tudo (nenhuma linha gravada) e o log não leva a planilha', async () => {
     const db = amb.deps.banco.db;
@@ -1544,6 +1686,21 @@ describe('tradutor dos endereços antigos da Enfermagem', () => {
     expect(t('m=enfermagem&page=xpto')).toBeNull();
     expect(t('m=enfermagem&page=')).toBeNull();
     expect(t('m=admin&a=module&slug=enfermagem')).toBeNull();
+  });
+
+  it('fid2-02: o page baixa só ASCII, como o strtolower do PHP 8 — "İ" (U+0130) não vira "i" e o PHP responde 404', () => {
+    // No PHP: preg_replace('/[^a-z0-9\-]/', '', strtolower('PACİENTE')) = 'pacente' → 404.
+    for (const page of [
+      'PAC%C4%B0ENTE&id=5',
+      '%C4%B0MPORTAR',
+      'PA%C4%B0NEL',
+      'CONF%C4%B0G',
+      'RELATOR%C4%B0O&mes=1',
+    ]) {
+      expect(t(`m=enfermagem&page=${page}`), page).toBeNull();
+    }
+    // A maiúscula ASCII continua valendo, como no PHP.
+    expect(t('m=enfermagem&page=PACIENTE&id=5')?.caminho).toBe('/app/enfermagem/cirurgias/5');
   });
 
   it('q, proc e medico nunca chegam ao destino; status desconhecido fica de fora; nada sai do domínio', () => {

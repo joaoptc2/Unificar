@@ -24,7 +24,7 @@ import { api, ErroDaApi } from '../../api';
 import { avisar } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { Janela } from '../../componentes/Janela';
-import { registrarAlteracoes } from '../../sessao';
+import { AVISO_ALTERACOES_DA_TELA, registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
 import {
   avisarERolar,
@@ -50,9 +50,18 @@ function daLista(v: string | null, opcoes: readonly (readonly [string, string])[
   return v !== null && opcoes.some(([k]) => k === v) ? v : '';
 }
 
-/** Data gravada como valor de <input type=date> (a zerada vira vazio, como o navegador faz). */
+/**
+ * Data gravada como valor de <input type=date>: a que não existe no
+ * calendário (zerada, mês ou dia 00) vira vazio, como o navegador faz.
+ */
 function dataDoCampo(v: string | null): string {
-  return v && /^\d{4}-\d{2}-\d{2}$/.test(v) && v !== '0000-00-00' ? v : '';
+  const m = v === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (m === null) return '';
+  const [ano, mes, dia] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const d = new Date(Date.UTC(ano, mes - 1, dia));
+  const existe =
+    ano >= 1000 && d.getUTCFullYear() === ano && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
+  return existe ? m[0] : '';
 }
 
 function mensagemDoErro(e: unknown): string {
@@ -85,24 +94,78 @@ function FichaDaCirurgia() {
   });
   // Depois de cada gravação certa, os formulários recomeçam com o que ficou gravado.
   const [versao, setVersao] = useState(0);
+  // web2-05: gravou, mas a releitura da ficha falhou — a tela não pode
+  // recomeçar com os dados de antes como se estivessem certos.
+  const [desatualizada, setDesatualizada] = useState(false);
+  const [recarregarFalhou, setRecarregarFalhou] = useState(false);
+  const aposGravar: AposGravar = (relida) => {
+    setRecarregarFalhou(false);
+    if (!relida) {
+      setDesatualizada(true);
+      return;
+    }
+    setDesatualizada(false);
+    setVersao((v) => v + 1);
+  };
+  async function recarregar() {
+    const r = await ficha.refetch();
+    if (r.status === 'success') aposGravar(true);
+    else setRecarregarFalhou(true);
+  }
 
   // Com a ficha na tela, uma releitura que falha (a da gravação) não a tira:
   // a página de erro só quando não há o que mostrar.
   if (ficha.data === undefined)
     return ficha.isError ? <FalhaAoCarregar erro={ficha.error} /> : <Carregando />;
-  return <ConteudoDaFicha key={versao} dados={ficha.data} recomecar={() => setVersao((v) => v + 1)} />;
+  return (
+    <>
+      {desatualizada && (
+        <div
+          className="alert alert-warning d-flex flex-wrap align-items-center gap-2"
+          role="alert"
+          data-teste="ficha-desatualizada"
+        >
+          <i className="bi bi-exclamation-triangle fs-5" aria-hidden="true" />
+          <div className="flex-grow-1">
+            <strong>{M.fichaDesatualizada}</strong> {M.fichaDesatualizadaDetalhe}
+            {recarregarFalhou && <> {M.fichaAindaDesatualizada}</>}
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-warning"
+            disabled={ficha.isFetching}
+            onClick={() => void recarregar()}
+          >
+            <i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />
+            Recarregar
+          </button>
+        </div>
+      )}
+      <ConteudoDaFicha key={versao} dados={ficha.data} recomecar={aposGravar} desatualizada={desatualizada} />
+    </>
+  );
 }
 
+/** Depois de gravar: `relida` diz se a ficha foi lida de novo (senão, a tela avisa e espera "Recarregar"). */
+type AposGravar = (relida: boolean) => void;
+
 /** Grava, mostra o aviso, relê a ficha e recomeça os formulários (o redirect do PHP). */
-function useGravar(recomecar: () => void) {
+function useGravar(recomecar: AposGravar) {
+  const { id = '' } = useParams();
   const cliente = useQueryClient();
   const trava = useTravaDeEnvio();
   const mutacao = useMutation({
     mutationFn: (pedido: () => Promise<Enfermagem.MensagemResposta>) => pedido(),
     onSuccess: async (r) => {
+      const chaveDaFicha = [...CHAVE, 'ficha', id];
+      const antes = cliente.getQueryState(chaveDaFicha)?.dataUpdatedAt;
+      // Relê (com as repetições da falha passageira) e só então confere: a
+      // invalidação não lança quando a releitura falha (web2-05).
       await cliente.invalidateQueries({ queryKey: CHAVE });
+      const depois = cliente.getQueryState(chaveDaFicha);
+      const relida = depois?.status === 'success' && depois.dataUpdatedAt !== antes;
       avisarERolar(r.tipo, r.mensagem);
-      recomecar();
+      recomecar(relida);
     },
     onError: (e) => avisarERolar('erro', mensagemDoErro(e)),
     onSettled: trava.liberar,
@@ -116,7 +179,15 @@ function useGravar(recomecar: () => void) {
   };
 }
 
-function ConteudoDaFicha({ dados, recomecar }: { dados: Ficha; recomecar: () => void }) {
+function ConteudoDaFicha({
+  dados,
+  recomecar,
+  desatualizada,
+}: {
+  dados: Ficha;
+  recomecar: AposGravar;
+  desatualizada: boolean;
+}) {
   const { pode } = useEnfermagem();
   const { cirurgia: c, derivado: d } = dados;
   const podeMexer = pode('ccih.manage');
@@ -125,10 +196,13 @@ function ConteudoDaFicha({ dados, recomecar }: { dados: Ficha; recomecar: () => 
   // "algo por salvar" para a sessão (a faixa de sessão encerrada ou de outra
   // pessoa mantém a tela). Recomeçar (gravou) remonta e zera.
   const mexeu = useRef(false);
-  useEffect(() => registrarAlteracoes(() => mexeu.current), []);
+  useEffect(() => registrarAlteracoes(() => mexeu.current, AVISO_ALTERACOES_DA_TELA), []);
 
   return (
-    <div
+    // web2-05: com a ficha desatualizada, os formulários ficam desabilitados
+    // até "Recarregar" (registrar de novo duplicaria a ligação já gravada).
+    <fieldset
+      disabled={desatualizada}
       onChangeCapture={() => {
         mexeu.current = true;
       }}
@@ -143,7 +217,8 @@ function ConteudoDaFicha({ dados, recomecar }: { dados: Ficha; recomecar: () => 
           >
             <i className="bi bi-arrow-left" aria-hidden="true" />
           </Link>
-          <h1 className="h4 mb-0 text-truncate">{c.paciente}</h1>
+          {/* web2-03: o nome inteiro quebra a linha no celular (antes era cortado com reticências). */}
+          <h1 className="h4 mb-0 portal-quebra">{c.paciente}</h1>
         </div>
         <div className="d-flex gap-2">
           {podeMexer && (
@@ -212,7 +287,7 @@ function ConteudoDaFicha({ dados, recomecar }: { dados: Ficha; recomecar: () => 
           {podeMexer && <Excluir dados={dados} />}
         </div>
       </div>
-    </div>
+    </fieldset>
   );
 }
 
@@ -252,7 +327,7 @@ function Tentativas({
 }: {
   dados: Ficha;
   podeMexer: boolean;
-  recomecar: () => void;
+  recomecar: AposGravar;
 }) {
   const { cirurgia: c, tentativas, formularios: f } = dados;
   const [data, setData] = useState(f.dataMaxima);
@@ -433,10 +508,12 @@ function Questionario({
 }: {
   dados: Ficha;
   podeMexer: boolean;
-  recomecar: () => void;
+  recomecar: AposGravar;
 }) {
   const { cirurgia: c, derivado: d, formularios: f } = dados;
-  const [contatoData, setContatoData] = useState(f.contatoData);
+  // fid2-01: a data padrão que não serve para o campo (zerada, mês 00) vira
+  // hoje; o servidor já manda hoje nesses casos, e a tela não depende disso.
+  const [contatoData, setContatoData] = useState(dataDoCampo(f.contatoData) || f.dataMaxima);
   const [comoFalou, setComoFalou] = useState(c.contatoResultado === 'whatsapp' ? 'whatsapp' : 'atendeu');
   const [respostas, setRespostas] = useState<Record<CampoSimNao, string>>({
     febre: simNao(c.febre),
@@ -617,14 +694,14 @@ function Retorno({
   dias: 60 | 90;
   dados: Ficha;
   podeMexer: boolean;
-  recomecar: () => void;
+  recomecar: AposGravar;
 }) {
   const { cirurgia: c, derivado: d, formularios: f } = dados;
   const padrao = f.retornos![dias === 60 ? '60' : '90'];
   const estado = dias === 60 ? d.r60 : d.r90;
   const ligar = dias === 60 ? d.ligar60 : d.ligar90;
   const selo = Enfermagem.SELOS_RETORNO[estado];
-  const [data, setData] = useState(padrao.data);
+  const [data, setData] = useState(dataDoCampo(padrao.data) || f.dataMaxima); // fid2-01
   const [resultado, setResultado] = useState(padrao.resultado);
   const [sinais, setSinais] = useState(simNao(padrao.sinais));
   const gravar = useGravar(recomecar);
@@ -729,7 +806,7 @@ function Avaliacao({
 }: {
   dados: Ficha;
   podeCcih: boolean;
-  recomecar: () => void;
+  recomecar: AposGravar;
 }) {
   const { cirurgia: c, formularios: f } = dados;
   const [classificacao, setClassificacao] = useState(

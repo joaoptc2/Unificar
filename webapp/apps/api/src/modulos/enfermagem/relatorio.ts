@@ -27,7 +27,7 @@ export async function indicadores(
   const periodo = periodoDoMes(mes, ano);
   const doMes = novaContagem();
   const acumulado = novaContagem();
-  await percorrerParaRelatorio(db, (c, t) => {
+  await percorrerParaRelatorio(db, encerram, (c, t) => {
     somarNaContagem(acumulado, c, t.regras, hoje, encerram, t.total);
     // BETWEEN do PHP sobre a coluna DATE; '0000-00-00' fica fora, como no banco.
     if (c.dataCirurgia >= periodo.inicio && c.dataCirurgia <= periodo.fim) {

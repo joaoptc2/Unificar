@@ -12,23 +12,41 @@
  */
 
 type Sujo = () => boolean;
-const registrados = new Set<Sujo>();
+interface Registro {
+  sujo: Sujo;
+  aviso: string;
+}
+const registrados = new Set<Registro>();
 /** A pessoa já respondeu "sair mesmo assim" (no Sair do menu ou na faixa de sessão). */
 let saidaConfirmada = false;
 
-/** O editor (ou qualquer formulário longo) registra como saber se há algo não salvo. */
-export function registrarAlteracoes(sujo: Sujo): () => void {
-  registrados.add(sujo);
+/**
+ * O editor (ou qualquer formulário longo) registra como saber se há algo não
+ * salvo e, se quiser, a pergunta que a saída faz (o padrão fala do documento,
+ * o texto do editor; as telas que não são de documento passam a sua — web2-01
+ * da Enfermagem).
+ */
+export function registrarAlteracoes(sujo: Sujo, aviso: string = AVISO_ALTERACOES): () => void {
+  const registro: Registro = { sujo, aviso };
+  registrados.add(registro);
   saidaConfirmada = false; // um editor novo: a confirmação anterior não vale para ele
   return () => {
-    registrados.delete(sujo);
+    registrados.delete(registro);
   };
 }
 
 export function haAlteracoesNaoSalvas(): boolean {
-  if (saidaConfirmada) return false;
-  for (const f of registrados) if (f()) return true;
-  return false;
+  return avisoDeSaida() !== null;
+}
+
+/**
+ * A pergunta da saída da tela que tem algo por salvar (a do primeiro registro
+ * sujo), ou null quando não há nada por salvar (ou a saída já foi confirmada).
+ */
+export function avisoDeSaida(): string | null {
+  if (saidaConfirmada) return null;
+  for (const r of registrados) if (r.sujo()) return r.aviso;
+  return null;
 }
 
 /**
@@ -40,6 +58,8 @@ export function confirmarSaida(): void {
 }
 
 export const AVISO_ALTERACOES = 'Há alterações não salvas no documento. Sair mesmo assim?';
+/** A mesma pergunta para as telas que não são de documento (formulários, fichas). */
+export const AVISO_ALTERACOES_DA_TELA = 'Há alterações não salvas nesta tela. Sair mesmo assim?';
 
 /**
  * Destino de volta aceito: um caminho DO APP (relativo ao /app), que começa

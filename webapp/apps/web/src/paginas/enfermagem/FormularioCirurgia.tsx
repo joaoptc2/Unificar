@@ -7,14 +7,20 @@
  * Diferença deliberada (XE19): com erro de validação, a mensagem do PHP
  * aparece no topo e o que foi digitado continua no formulário (o PHP
  * redireciona e perde tudo).
+ *
+ * web2-01: o digitado e não gravado conta como "algo por salvar" para a
+ * sessão, como na ficha: outra pessoa que entra neste navegador não toma a
+ * tela (a faixa explica e o formulário fica como está), e Sair, "Ir para a
+ * tela de entrada" e "Atualizar agora" perguntam antes.
  */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Enfermagem } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisar } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
+import { AVISO_ALTERACOES_DA_TELA, registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
 import { avisarERolar, CHAVE, Exige, hojeSP, useTravaDeEnvio } from './comum';
 
@@ -83,6 +89,8 @@ function Formulario({
   );
   const [protese, setProtese] = useState(cirurgia?.protese === 1);
   const trava = useTravaDeEnvio();
+  const mexeu = useRef(false);
+  useEffect(() => registrarAlteracoes(() => mexeu.current, AVISO_ALTERACOES_DA_TELA), []);
 
   const gravar = useMutation({
     mutationFn: () => {
@@ -100,6 +108,7 @@ function Formulario({
         : api.post('/enfermagem/cirurgias', Enfermagem.CirurgiaGravadaResposta, corpo);
     },
     onSuccess: async (r) => {
+      mexeu.current = false; // gravado: ir para a ficha não pergunta nada
       await cliente.invalidateQueries({ queryKey: CHAVE });
       const destino = `/enfermagem/cirurgias/${r.id}`;
       avisar(r.tipo, r.mensagem, destino);
@@ -137,7 +146,13 @@ function Formulario({
 
       <div className="card">
         <div className="card-body">
-          <form className="row g-3" onSubmit={enviar}>
+          <form
+            className="row g-3"
+            onSubmit={enviar}
+            onChangeCapture={() => {
+              mexeu.current = true;
+            }}
+          >
             <div className="col-6 col-md-3">
               <label className="form-label small fw-semibold" htmlFor="f_data">
                 Data da cirurgia *
@@ -186,6 +201,14 @@ function Formulario({
                   <option key={m} value={m} />
                 ))}
               </datalist>
+              {opcoes.medicosCortados && (
+                // seg2-01 (XE23): as sugestões vêm cortadas; o nome é livre.
+                <div className="form-text">
+                  As sugestões mostram os primeiros{' '}
+                  {Enfermagem.TETO_NOMES_POR_RESPOSTA.toLocaleString('pt-BR')} nomes; digite o nome completo
+                  se ele não aparecer.
+                </div>
+              )}
             </div>
 
             <div className="col-6 col-md-3">

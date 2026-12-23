@@ -40,15 +40,17 @@ import {
   tentativasDaFicha,
   tentativasEmBloco,
   tentativasParaRegras,
+  totaisDasListas,
   travarCirurgia,
   type FiltroBanco,
   type LinhaFicha,
   type LinhaPainel,
 } from './consultas';
-import { gravarLinhas, lerPlanilha, textoDoArquivo } from './importacao';
+import { gravarLinhas, lerPlanilha, sugerirMedicos, textoDoArquivo } from './importacao';
 import {
   antesDe,
   cortar,
+  dataDeCalendario,
   dataValida,
   derivar,
   intPhp,
@@ -65,7 +67,7 @@ import {
   vazioPhp,
 } from './regras';
 import { indicadores } from './relatorio';
-import { calculos, comVaga, type RecusaDaVaga } from './vagas';
+import { calculos, comVaga, umaLeituraPorVez, type RecusaDaVaga } from './vagas';
 
 const E = Enfermagem;
 const M = E.MENSAGENS_ENFERMAGEM;
@@ -268,6 +270,17 @@ function cirurgiaNaFicha(c: LinhaFicha): Enfermagem.CirurgiaNaFicha {
   };
 }
 
+/**
+ * A data gravada como padrão de um campo de data do formulário: só uma data
+ * de calendário; a zerada (0000-00-00) ou ilegível vira hoje (revisão 2,
+ * fid2-01). No PHP o value="0000-00-00" é descartado pelo navegador, o campo
+ * vai vazio e o $dataPost grava hoje (paciente.php:46-68); aqui a tela abre
+ * com hoje, que é o que o mesmo clique em Salvar grava.
+ */
+function dataPadrao(gravada: string | null, hoje: string): string {
+  return gravada && dataDeCalendario(gravada) ? gravada : hoje;
+}
+
 /** Valores iniciais de um cartão de retorno (paciente.php:475-489). */
 function padraoDoRetorno(
   estado: Enfermagem.ChaveEstadoRetorno,
@@ -276,7 +289,7 @@ function padraoDoRetorno(
 ): z.infer<typeof E.PadraoRetorno> {
   const realizado = estado === 'realizado';
   return {
-    data: realizado && !vazioPhp(r.data) && r.data ? r.data : hoje,
+    data: realizado && !vazioPhp(r.data) ? dataPadrao(r.data, hoje) : hoje,
     resultado: realizado ? (r.resultado ?? 'atendeu') : 'atendeu',
     sinais: realizado && r.sinais !== null ? r.sinais : null,
   };
@@ -336,7 +349,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       fila.sort(ordemDaFila);
       fila = fila.slice(0, E.ITENS_FILA_PAINEL);
     };
-    await percorrerJanelaDoPainel(db, desde, (l, tentativas) => {
+    await percorrerJanelaDoPainel(db, desde, cfg.encerram, (l, tentativas) => {
       const d = derivar(l, tentativas, hoje, cfg.encerram);
       porStatus.set(d.status, (porStatus.get(d.status) ?? 0) + 1);
       if (d.status === 'ligar' || d.status === 'em_andamento') {
@@ -451,6 +464,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
         const mapa = await tentativasEmBloco(
           db,
           linhas.map((l) => l.id),
+          cfg.encerram,
         );
         return {
           itens: linhas.map((l) => item(l, derivar(l, daCirurgia(mapa, l.id).regras, hoje, cfg.encerram))),
@@ -474,6 +488,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
         const mapa = await tentativasEmBloco(
           db,
           linhas.map((l) => l.id),
+          cfg.encerram,
         );
         const filtradas: ReturnType<typeof item>[] = [];
         for (const l of linhas) {
@@ -507,16 +522,30 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
   // Opções dos filtros e do cadastro (EF21, EF22)
   // -------------------------------------------------------------------------
 
+  /**
+   * seg2-01: no máximo TETO_NOMES_POR_RESPOSTA de cada lista, cortados no
+   * banco, e uma leitura por vez para todos os pedidos (umaLeituraPorVez): a
+   * resposta não depende de quem pede. Uma consulta por vez (uma conexão).
+   */
+  const lerOpcoes = umaLeituraPorVez(async (): Promise<Enfermagem.OpcoesResposta> => {
+    const teto = E.TETO_NOMES_POR_RESPOSTA;
+    const procs = await procedimentos(db, true, teto + 1);
+    const nomes = await nomesDeMedicos(db, teto);
+    const sugestoes = sugestoesDeMedicos(nomes.ativos, nomes.usados);
+    return {
+      procedimentos: procs
+        .slice(0, teto)
+        .map((p) => ({ nome: p.nome, protesePadrao: p.protesePadrao === 1 })),
+      medicos: sugestoes.slice(0, teto),
+      procedimentosCortados: procs.length > teto,
+      medicosCortados: nomes.cortados || sugestoes.length > teto,
+    };
+  });
+
   app.get(
     '/opcoes',
     { config: { perm: [VER, MEXER] }, schema: { response: { 200: E.OpcoesResposta, ...erros } } },
-    async () => {
-      const [procs, nomes] = await Promise.all([procedimentos(db, true), nomesDeMedicos(db)]);
-      return {
-        procedimentos: procs.map((p) => ({ nome: p.nome, protesePadrao: p.protesePadrao === 1 })),
-        medicos: sugestoesDeMedicos(nomes.ativos, nomes.usados),
-      };
-    },
+    () => lerOpcoes(),
   );
 
   // -------------------------------------------------------------------------
@@ -535,13 +564,13 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
       if (!c) return naoEncontrada(reply);
       if (AUDITAR_FICHA) await auditar(req, A.cirurgiaVer, 'enf_cirurgias', c.id);
       const hoje = hojeSaoPaulo();
-      // carga1-02: status e alerta com todas as tentativas, agrupadas; o
-      // histórico só com as TENTATIVAS_NA_FICHA mais recentes, e o total.
-      const [cfg, paraRegras, tentativas] = await Promise.all([
-        lerConfigRegras(db),
-        tentativasParaRegras(db, c.id),
-        tentativasDaFicha(db, c.id, E.TENTATIVAS_NA_FICHA),
-      ]);
+      // carga1-02/carga2-03: status e alerta com o agregado das tentativas
+      // (uma linha por cirurgia); o histórico só com as TENTATIVAS_NA_FICHA
+      // mais recentes, e o total. Uma consulta por vez: a ficha prende uma
+      // conexão do pool, não três.
+      const cfg = await lerConfigRegras(db);
+      const paraRegras = await tentativasParaRegras(db, c.id, cfg.encerram);
+      const tentativas = await tentativasDaFicha(db, c.id, E.TENTATIVAS_NA_FICHA);
       const d = derivar(c, paraRegras.regras, hoje, cfg.encerram);
       const cirurgia = cirurgiaNaFicha(c);
       return {
@@ -553,7 +582,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
           dataMinima: dataValida(c.dataCirurgia, hoje) ?? `${E.ANO_MINIMO}-01-01`,
           dataMaxima: hoje,
           exigeTodas: cfg.exigeTodas,
-          contatoData: d.contatoAntecipado ? hoje : c.contatoData || hoje,
+          contatoData: d.contatoAntecipado ? hoje : dataPadrao(c.contatoData, hoje),
           retornos: d.protese
             ? {
                 '60': padraoDoRetorno(d.r60, cirurgia.contato60, hoje),
@@ -801,7 +830,7 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
         const marco = somarDias(c.dataCirurgia, E.MARCO_CONTATO_DIAS);
         const antecipado = antesDe(cd, marco);
         if (antecipado) {
-          const tentativas = (await tentativasParaRegras(tx, id)).regras;
+          const tentativas = (await tentativasParaRegras(tx, id, cfg.encerram)).regras;
           if (statusDe(c, tentativas, hoje, cfg.encerram) === 'realizado') {
             let feitoEm =
               !vazioPhp(c.contatoData) && !antesDe(c.contatoData ?? '', marco) ? (c.contatoData ?? '') : '';
@@ -1044,96 +1073,160 @@ export const rotasDaEnfermagem: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       if (!req.isMultipart()) return recusar(reply, [M.selecioneCsv]);
-      let arquivo: Buffer | null = null;
-      let grande = false;
-      for await (const parte of req.parts()) {
-        if (parte.type !== 'file') continue;
-        const p: MultipartFile = parte;
-        if (p.fieldname !== E.CAMPO_ARQUIVO_IMPORTACAO || arquivo !== null || p.filename === '') {
-          p.file.resume();
-          continue;
-        }
-        const pedacos: Buffer[] = [];
-        let bytes = 0;
-        for await (const pedaco of p.file) {
-          bytes += (pedaco as Buffer).length;
-          if (bytes > E.TETO_BYTES_IMPORTACAO) grande = true;
-          else pedacos.push(pedaco as Buffer);
-        }
-        if (p.file.truncated) grande = true;
-        arquivo = Buffer.concat(pedacos);
-      }
-      if (grande) {
-        reply.header('connection', 'close');
-        return reply.code(413).send({ erro: 'grande', mensagem: M.arquivoGrande });
-      }
-      if (arquivo === null) return recusar(reply, [M.selecioneCsv]);
-
-      // Uma importação por vez (XE8): a trava numa conexão própria do pool,
-      // pega ANTES de ler a planilha (seg1-01) — a leitura usa a CPU do único
-      // processo do Node; quem chega com outra em andamento recebe o 409 na
-      // hora, sem ler nada.
-      const conexao = await app.deps.banco.pool.getConnection();
+      // Uma importação por vez (XE8), decidido ANTES de ler o corpo (revisão 2,
+      // carga2-01): primeiro a vaga do processo, depois a trava do banco
+      // (GET_LOCK numa conexão própria do pool). Quem chega com outra em
+      // andamento recebe o 409 com `connection: close` sem que o multipart seja
+      // lido — antes, o corpo inteiro ia para a memória e só depois vinha a
+      // trava: 200 envios recusados levaram o RSS do processo a 2 GB.
+      if (importacaoNoProcesso) return importacaoOcupada(reply);
+      importacaoNoProcesso = true;
       try {
-        const [linhas] = await conexao.query('SELECT GET_LOCK(?, 0) AS ok', [TRAVA_IMPORTACAO]);
-        if (Number((linhas as { ok: number | null }[])[0]?.ok) !== 1) {
-          return reply.code(409).send({ erro: 'ocupado', mensagem: M.importacaoEmAndamento });
-        }
+        const conexao = await app.deps.banco.pool.getConnection();
         try {
-          const hoje = hojeSaoPaulo();
-          // Leitura linear, que para no primeiro registro acima do teto (seg1-01, PE6).
-          const planilha = lerPlanilha(textoDoArquivo(arquivo), hoje, E.TETO_LINHAS_IMPORTACAO);
-          // PE6: acima do teto, recusa antes de gravar.
-          if (planilha.registros > E.TETO_LINHAS_IMPORTACAO) return recusar(reply, [M.linhasDemais]);
-          let gravadas: { inseridos: number; repetidas: number };
+          const [linhas] = await conexao.query('SELECT GET_LOCK(?, 0) AS ok', [TRAVA_IMPORTACAO]);
+          if (Number((linhas as { ok: number | null }[])[0]?.ok) !== 1) return importacaoOcupada(reply);
           try {
-            const lista = await procedimentos(db, false);
-            gravadas = await db.transaction((tx) =>
-              gravarLinhas(tx, planilha.validas, lista, autenticado(req).usuario.id),
-            );
-          } catch (e) {
-            // Tudo desfeito: nada gravado. O log leva só o tipo do erro (logSeguro), nunca a planilha.
-            req.log.error({ err: e }, 'importação da enfermagem desfeita');
-            return reply.code(500).send({ erro: 'importacao_desfeita', mensagem: M.importacaoDesfeita });
+            const r = await importar(req, reply);
+            return r === RESPONDIDA ? reply : r;
+          } finally {
+            await conexao.query('SELECT RELEASE_LOCK(?)', [TRAVA_IMPORTACAO]);
           }
-          const inseridos = gravadas.inseridos;
-          const pulados = planilha.puladas + gravadas.repetidas;
-          await auditar(req, A.importacao, null, null, { inseridos, pulados });
-          return {
-            inseridos,
-            pulados,
-            erros: planilha.erros,
-            mensagem: M.importacaoConcluida(inseridos, pulados),
-            tipo: inseridos > 0 ? ('sucesso' as const) : ('erro' as const),
-          };
         } finally {
-          await conexao.query('SELECT RELEASE_LOCK(?)', [TRAVA_IMPORTACAO]);
+          conexao.release();
         }
       } finally {
-        conexao.release();
+        importacaoNoProcesso = false;
       }
     },
   );
+
+  /** Há uma importação recebendo ou gravando neste processo (carga2-01). */
+  let importacaoNoProcesso = false;
+
+  /** 409 sem ler o corpo: a conexão fecha depois da resposta (o resto do envio é descartado). */
+  function importacaoOcupada(reply: FastifyReply) {
+    reply.header('connection', 'close');
+    return reply.code(409).send({ erro: 'ocupado', mensagem: M.importacaoEmAndamento });
+  }
+
+  /**
+   * O arquivo do multipart num buffer do tamanho do teto, alocado uma vez
+   * (carga2-01: nada de pedaços + concat, que dobrava o pico); acima do teto,
+   * `grande` e o resto é descartado.
+   */
+  async function lerArquivo(req: FastifyRequest): Promise<{ arquivo: Buffer | null; grande: boolean }> {
+    let arquivo: Buffer | null = null;
+    let grande = false;
+    for await (const parte of req.parts()) {
+      if (parte.type !== 'file') continue;
+      const p: MultipartFile = parte;
+      if (p.fieldname !== E.CAMPO_ARQUIVO_IMPORTACAO || arquivo !== null || p.filename === '') {
+        p.file.resume();
+        continue;
+      }
+      const destino = Buffer.allocUnsafe(E.TETO_BYTES_IMPORTACAO);
+      let bytes = 0;
+      for await (const pedaco of p.file) {
+        const b = pedaco as Buffer;
+        if (grande || bytes + b.length > E.TETO_BYTES_IMPORTACAO) {
+          grande = true;
+          continue;
+        }
+        b.copy(destino, bytes);
+        bytes += b.length;
+      }
+      if (p.file.truncated) grande = true;
+      arquivo = destino.subarray(0, bytes);
+    }
+    return { arquivo, grande };
+  }
+
+  /**
+   * A importação com a vaga e a trava já tomadas: lê o arquivo, a planilha e
+   * grava (EF64-EF73). Uma recusa sai daqui e volta RESPONDIDA (o Reply é
+   * "thenable"; ver naFicha).
+   */
+  async function importar(req: FastifyRequest, reply: FastifyReply) {
+    const { arquivo, grande } = await lerArquivo(req);
+    if (grande) {
+      reply.header('connection', 'close');
+      reply.code(413).send({ erro: 'grande', mensagem: M.arquivoGrande });
+      return RESPONDIDA;
+    }
+    if (arquivo === null) {
+      recusar(reply, [M.selecioneCsv]);
+      return RESPONDIDA;
+    }
+    const hoje = hojeSaoPaulo();
+    // Leitura linear, que para no primeiro registro acima do teto (seg1-01, PE6)
+    // e cede o laço de eventos a cada fatia de trabalho (carga2-02).
+    const planilha = await lerPlanilha(textoDoArquivo(arquivo), hoje, E.TETO_LINHAS_IMPORTACAO);
+    // PE6: acima do teto, recusa antes de gravar.
+    if (planilha.registros > E.TETO_LINHAS_IMPORTACAO) {
+      recusar(reply, [M.linhasDemais]);
+      return RESPONDIDA;
+    }
+    let gravadas: Awaited<ReturnType<typeof gravarLinhas>>;
+    try {
+      const lista = await procedimentos(db, false);
+      gravadas = await db.transaction((tx) =>
+        gravarLinhas(tx, planilha.validas, lista, autenticado(req).usuario.id),
+      );
+    } catch (e) {
+      // Tudo desfeito: nada gravado. O log leva só o tipo do erro (logSeguro), nunca a planilha.
+      req.log.error({ err: e }, 'importação da enfermagem desfeita');
+      reply.code(500).send({ erro: 'importacao_desfeita', mensagem: M.importacaoDesfeita });
+      return RESPONDIDA;
+    }
+    // carga2-04: os médicos viram sugestão depois do COMMIT (sem prender o
+    // cadastro com o mesmo nome). Se falhar, as cirurgias já estão gravadas
+    // e o nome continua sugerido pelas cirurgias (EF22): só o log, sem nome.
+    try {
+      await sugerirMedicos(db, gravadas.medicos);
+    } catch (e) {
+      req.log.error(
+        { err: e, medicos: gravadas.medicos.length },
+        'sugestões de médicos da importação não gravadas',
+      );
+    }
+    const inseridos = gravadas.inseridos;
+    const pulados = planilha.puladas + gravadas.repetidas;
+    await auditar(req, A.importacao, null, null, { inseridos, pulados });
+    return {
+      inseridos,
+      pulados,
+      erros: planilha.erros,
+      mensagem: M.importacaoConcluida(inseridos, pulados),
+      tipo: inseridos > 0 ? ('sucesso' as const) : ('erro' as const),
+    };
+  }
 
   // -------------------------------------------------------------------------
   // Listas (EF79-EF82)
   // -------------------------------------------------------------------------
 
+  /** seg2-01: os primeiros TETO_NOMES_POR_RESPOSTA de cada lista e os totais, uma leitura por vez. */
+  const lerListas = umaLeituraPorVez(async (): Promise<Enfermagem.ListasResposta> => {
+    const procs = await procedimentos(db, false, E.TETO_NOMES_POR_RESPOSTA);
+    const meds = await todosOsMedicos(db, E.TETO_NOMES_POR_RESPOSTA);
+    const totais = await totaisDasListas(db);
+    return {
+      procedimentos: procs.map((p) => ({
+        id: p.id,
+        nome: p.nome,
+        protesePadrao: p.protesePadrao === 1,
+        ativo: p.ativo === 1,
+      })),
+      medicos: meds.map((m) => ({ id: m.id, nome: m.nome, ativo: m.ativo === 1 })),
+      totais,
+    };
+  });
+
   app.get(
     '/listas',
     { config: { perm: LISTAS }, schema: { response: { 200: E.ListasResposta, ...erros } } },
-    async () => {
-      const [procs, meds] = await Promise.all([procedimentos(db, false), todosOsMedicos(db)]);
-      return {
-        procedimentos: procs.map((p) => ({
-          id: p.id,
-          nome: p.nome,
-          protesePadrao: p.protesePadrao === 1,
-          ativo: p.ativo === 1,
-        })),
-        medicos: meds.map((m) => ({ id: m.id, nome: m.nome, ativo: m.ativo === 1 })),
-      };
-    },
+    () => lerListas(),
   );
 
   const ParamLista = z.object({ id: z.coerce.number().int().positive().max(4294967295) });

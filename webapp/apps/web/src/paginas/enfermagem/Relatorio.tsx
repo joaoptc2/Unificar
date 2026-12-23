@@ -5,10 +5,14 @@
  * enf.resultados_encerram e o rodapé. "Imprimir" (impressão do navegador) só
  * com ccih.export; na folha impressa saem o topo, o menu, o formulário, o
  * botão e o aviso (telas.css, .enf-imprimindo-relatorio).
+ *
+ * web2-04: "Atualizar" não recria o formulário (o foco fica no botão; o
+ * relatório anterior continua na tela, esmaecido, até o novo chegar) e o
+ * período mostrado é anunciado ("Relatório de <mês> de <ano>").
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Enfermagem } from '@unificar/shared';
 import { api } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
@@ -46,7 +50,13 @@ function RelatorioDeIndicadores() {
   const relatorio = useQuery({
     queryKey: [...CHAVE, 'relatorio', qs],
     queryFn: () => api.get(`/enfermagem/relatorio${qs ? `?${qs}` : ''}`, Enfermagem.RelatorioResposta),
+    // O formulário fica montado enquanto o período novo carrega (web2-04).
+    placeholderData: keepPreviousData,
   });
+  const anuncio =
+    relatorio.data && !relatorio.isPlaceholderData
+      ? `Relatório de ${Enfermagem.MESES[relatorio.data.mes - 1] ?? ''} de ${relatorio.data.ano}`
+      : '';
 
   // A folha impressa sem o topo e o menu do portal enquanto o relatório está aberto.
   useEffect(() => {
@@ -71,21 +81,29 @@ function RelatorioDeIndicadores() {
         </div>
       </div>
 
+      <p className="visually-hidden" role="status" data-teste="periodo-do-relatorio">
+        {anuncio}
+      </p>
+
       {relatorio.isPending ? (
         <Carregando />
-      ) : relatorio.isError ? (
+      ) : relatorio.isError && !relatorio.isPlaceholderData ? (
         <FalhaAoCarregar erro={relatorio.error} />
       ) : (
         <>
           <FormularioDoPeriodo
-            key={`${relatorio.data.mes}-${relatorio.data.ano}`}
             mes={relatorio.data.mes}
             ano={relatorio.data.ano}
             aplicar={(m, a) =>
               void navegar(`/enfermagem/relatorio?mes=${encodeURIComponent(m)}&ano=${encodeURIComponent(a)}`)
             }
           />
-          <Tabela dados={relatorio.data} />
+          <div
+            className={relatorio.isPlaceholderData ? 'enf-atualizando' : undefined}
+            aria-busy={relatorio.isFetching}
+          >
+            <Tabela dados={relatorio.data} />
+          </div>
         </>
       )}
     </>
@@ -103,6 +121,13 @@ function FormularioDoPeriodo({
 }) {
   const [m, setM] = useState(String(mes));
   const [a, setA] = useState(String(ano));
+  // O período que chegou (Atualizar, voltar/avançar) aparece nos campos sem recriar o formulário.
+  const [mostrado, setMostrado] = useState(`${mes}-${ano}`);
+  if (mostrado !== `${mes}-${ano}`) {
+    setMostrado(`${mes}-${ano}`);
+    setM(String(mes));
+    setA(String(ano));
+  }
   const anoMax = Enfermagem.anoMaximo(hojeSP());
   function enviar(e: FormEvent) {
     e.preventDefault();

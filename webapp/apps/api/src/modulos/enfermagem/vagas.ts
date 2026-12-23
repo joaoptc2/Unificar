@@ -172,3 +172,38 @@ export async function comVaga<T>(
     pessoal();
   }
 }
+
+/**
+ * Uma leitura por vez (seg2-01): quem pede enquanto uma leitura está em curso
+ * espera a próxima, que começa quando ela termina e serve a todos os que
+ * chegaram nesse meio-tempo. Cada pedido recebe dados lidos depois da sua
+ * chegada (a tela que acabou de gravar vê a gravação), e 32 aberturas juntas
+ * fazem no máximo duas leituras em vez de 32. Falha da leitura vai para quem
+ * esperava por ela; a seguinte começa do zero.
+ */
+export function umaLeituraPorVez<T>(ler: () => Promise<T>): () => Promise<T> {
+  let emCurso: Promise<T> | null = null;
+  let seguinte: Promise<T> | null = null;
+  const iniciar = (): Promise<T> => {
+    const p: Promise<T> = ler().finally(() => {
+      if (emCurso === p) emCurso = null;
+    });
+    emCurso = p;
+    return p;
+  };
+  return () => {
+    if (emCurso === null) return iniciar();
+    if (seguinte === null) {
+      seguinte = emCurso
+        .then(
+          () => undefined,
+          () => undefined,
+        )
+        .then(() => {
+          seguinte = null;
+          return iniciar();
+        });
+    }
+    return seguinte;
+  };
+}

@@ -12,16 +12,24 @@
  *   datas" mostra as antigas.
  * - XE13: os filtros que os cartões do painel põem (status=fila,
  *   retorno=vencido) aparecem no formulário e podem ser tirados.
+ * - web2-02: outra pessoa que entra neste navegador com a lista aberta não
+ *   herda a busca: a lista remonta vazia (key da pessoa) e a consulta com o
+ *   texto da anterior não sai. A lista não se relê sozinha ao voltar para a
+ *   aba: relê depois que o /me confere quem está na sessão.
+ * - web2-04: filtrar não recria o formulário (o foco fica no controle usado)
+ *   e o resultado é anunciado ("N pacientes encontrados").
  */
-import { useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Enfermagem } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
+import { OUTRA_PESSOA, useMe } from '../../consultas';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, Exige, M, SeloAlerta, SeloStatus, dataBr, hojeSP, nomeDoMes, useEnfermagem } from './comum';
 import {
   FILTROS_DE_TEXTO_VAZIOS,
+  filtrosValemPara,
   guardarFiltrosDeTexto,
   lerFiltrosDeTexto,
   pedeSemBusca,
@@ -71,9 +79,22 @@ function urlDe(f: FiltrosDaUrl): string {
 export function Pacientes() {
   return (
     <Exige chave="ccih.view">
-      <ListaDePacientes />
+      <ListaDaPessoa />
     </Exige>
   );
+}
+
+/** web2-02: outra pessoa na mesma aba é outra lista (a busca da anterior não fica no campo). */
+function ListaDaPessoa() {
+  const { me } = useEnfermagem();
+  return <ListaDePacientes key={me.usuario.id} />;
+}
+
+/** "N pacientes encontrados" para a região viva (web2-04). */
+function totalEncontrado(total: number): string {
+  if (total === 0) return 'Nenhum paciente encontrado';
+  const n = total.toLocaleString('pt-BR');
+  return total === 1 ? '1 paciente encontrado' : `${n} pacientes encontrados`;
 }
 
 function ListaDePacientes() {
@@ -108,9 +129,27 @@ function ListaDePacientes() {
   };
   const lista = useQuery({
     queryKey: [...CHAVE, 'consulta', corpo],
-    queryFn: () => api.post('/enfermagem/cirurgias/consulta', Enfermagem.ListaCirurgiasResposta, corpo),
+    queryFn: ({ signal }): Promise<Enfermagem.ListaCirurgiasResposta> => {
+      // web2-02: a busca foi esquecida porque outra pessoa entrou neste
+      // navegador; a consulta com o texto da anterior não sai (a lista remonta).
+      const temTexto = corpo.busca !== '' || corpo.procedimento !== '' || corpo.medico !== '';
+      if (temTexto && !filtrosValemPara(me.usuario.id)) {
+        return Promise.reject(new ErroDaApi(409, OUTRA_PESSOA, 'Outra pessoa entrou neste navegador.'));
+      }
+      return api.post('/enfermagem/cirurgias/consulta', Enfermagem.ListaCirurgiasResposta, corpo, signal);
+    },
     placeholderData: keepPreviousData,
+    // Voltar para a aba relê a lista só depois de o /me conferir a sessão (abaixo).
+    refetchOnWindowFocus: false,
   });
+  const sessaoConferidaEm = useMe().dataUpdatedAt;
+  const conferidaAntes = useRef(sessaoConferidaEm);
+  const { refetch: reler } = lista;
+  useEffect(() => {
+    if (conferidaAntes.current === sessaoConferidaEm) return;
+    conferidaAntes.current = sessaoConferidaEm;
+    void reler();
+  }, [sessaoConferidaEm, reler]);
   const opcoes = useQuery({
     queryKey: [...CHAVE, 'opcoes'],
     queryFn: () => api.get('/enfermagem/opcoes', Enfermagem.OpcoesResposta),
@@ -125,6 +164,10 @@ function ListaDePacientes() {
   }
 
   const total = lista.data?.paginacao.total;
+  const anuncio =
+    lista.data && !lista.isPlaceholderData && !lista.isError
+      ? totalEncontrado(lista.data.paginacao.total)
+      : '';
 
   return (
     <>
@@ -141,9 +184,15 @@ function ListaDePacientes() {
         )}
       </div>
 
+      {/* web2-04: o resultado de cada filtro, para quem usa leitor de tela. */}
+      <p className="visually-hidden" role="status" data-teste="resultado-da-lista">
+        {anuncio}
+      </p>
+
       <FormularioDeFiltros
-        // Voltar/avançar do navegador muda a URL: o formulário mostra o que ela diz.
-        key={`${versaoDoFormulario}:${params.toString()}`}
+        // Voltar/avançar do navegador muda a URL e cada "Filtrar"/"Limpar" muda a
+        // versão: o formulário passa a mostrar o que foi aplicado, sem ser recriado.
+        origem={`${versaoDoFormulario}:${params.toString()}`}
         texto={texto}
         daUrl={daUrl}
         opcoes={opcoes.data}
@@ -157,7 +206,11 @@ function ListaDePacientes() {
           <button
             type="button"
             className="btn btn-link btn-sm p-0 align-baseline"
-            onClick={() => aplicar(texto, { ...daUrl, todas: true, pagina: '1' })}
+            onClick={() => {
+              // A nota (e o botão) some com "todas as datas": o foco vai para a chave do formulário.
+              document.getElementById('enf-f-todas')?.focus();
+              aplicar(texto, { ...daUrl, todas: true, pagina: '1' });
+            }}
           >
             Todas as datas
           </button>
@@ -203,11 +256,14 @@ function ListaDePacientes() {
 }
 
 function FormularioDeFiltros({
+  origem,
   texto,
   daUrl,
   opcoes,
   aplicar,
 }: {
+  /** Muda quando o que vale mudou (filtro aplicado, voltar/avançar): os campos mostram o aplicado. */
+  origem: string;
   texto: FiltrosDeTexto;
   daUrl: FiltrosDaUrl;
   opcoes: Enfermagem.OpcoesResposta | undefined;
@@ -222,6 +278,21 @@ function FormularioDeFiltros({
   const [mes, setMes] = useState(daUrl.mes);
   const [ano, setAno] = useState(daUrl.ano);
   const [todas, setTodas] = useState(daUrl.todas);
+  // web2-04: antes o formulário era recriado (key) a cada filtro e o foco caía
+  // no <body>; agora só os valores acompanham o que foi aplicado.
+  const [origemMostrada, setOrigemMostrada] = useState(origem);
+  if (origemMostrada !== origem) {
+    setOrigemMostrada(origem);
+    setBusca(texto.busca);
+    setProcedimento(texto.procedimento);
+    setMedico(texto.medico);
+    setStatus(daUrl.status);
+    setAlerta(daUrl.alerta);
+    setProtese(daUrl.protese);
+    setMes(daUrl.mes);
+    setAno(daUrl.ano);
+    setTodas(daUrl.todas);
+  }
   // O filtro do cartão "Retornos vencidos" (XE13) só sai pelo X do selo, que o tira na hora (web1-04).
   const retorno = daUrl.retorno;
   const anoAtual = Number(hojeSP().slice(0, 4));
@@ -366,20 +437,49 @@ function FormularioDeFiltros({
           <label className="form-label small mb-1" htmlFor="enf-f-medico">
             Médico
           </label>
-          <select
-            id="enf-f-medico"
-            className="form-select form-select-sm"
-            value={medico}
-            onChange={(e) => setMedico(e.target.value)}
-          >
-            <option value="">Todos</option>
-            {medicos.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-            {medico !== '' && opcoes && !medicos.includes(medico) && <option value={medico}>{medico}</option>}
-          </select>
+          {opcoes?.medicosCortados ? (
+            // seg2-01 (XE23): com mais nomes que o teto, o menu não cabe todos;
+            // o filtro vira texto (o nome exato, sem caixa nem acento, como o
+            // menu) com as sugestões que vieram.
+            <>
+              <input
+                id="enf-f-medico"
+                className="form-control form-control-sm"
+                list="enf-f-medicos"
+                maxLength={Enfermagem.TAMANHOS.medico}
+                autoComplete="off"
+                placeholder="Todos"
+                aria-describedby="enf-f-medico-ajuda"
+                value={medico}
+                onChange={(e) => setMedico(e.target.value)}
+              />
+              <datalist id="enf-f-medicos">
+                {medicos.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              <div id="enf-f-medico-ajuda" className="form-text">
+                Digite o nome do médico (vazio: todos).
+              </div>
+            </>
+          ) : (
+            <select
+              id="enf-f-medico"
+              className="form-select form-select-sm"
+              value={medico}
+              onChange={(e) => setMedico(e.target.value)}
+            >
+              <option value="">Todos</option>
+              {medicos.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+              {medico !== '' && opcoes && !medicos.includes(medico) && (
+                <option value={medico}>{medico}</option>
+              )}
+            </select>
+          )}
         </div>
         <div className="col-4 col-md-4 d-flex flex-wrap gap-2">
           <button type="submit" className="btn btn-outline-primary btn-sm">
@@ -414,7 +514,11 @@ function FormularioDeFiltros({
                 aria-label={`Tirar o filtro: ${M.filtroRetornoVencido}`}
                 // web1-04: o X tira o filtro na hora (URL, consulta e contagem), como promete o
                 // nome; antes só escondia o selo e o filtro continuava valendo até "Filtrar".
-                onClick={() => aplicar(texto, { ...daUrl, retorno: '', pagina: '1' })}
+                onClick={() => {
+                  // web2-04: o selo some com o filtro; o foco vai para a chave ao lado.
+                  document.getElementById('enf-f-todas')?.focus();
+                  aplicar(texto, { ...daUrl, retorno: '', pagina: '1' });
+                }}
               />
             </span>
           )}

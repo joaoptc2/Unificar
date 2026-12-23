@@ -130,6 +130,11 @@ export const MENSAGENS_ENFERMAGEM = {
   /** novo (XE13): os filtros que só os cartões do painel põem na lista. */
   filtroFila: 'Ligar ou em andamento',
   filtroRetornoVencido: 'Retorno de 60/90 dias vencido',
+  /** novo (web2-05): gravou, mas a releitura da ficha falhou (aviso fixo com "Recarregar"). */
+  fichaDesatualizada: 'Gravado, mas não foi possível atualizar a ficha.',
+  fichaDesatualizadaDetalhe:
+    'O que aparece abaixo pode não mostrar o que acabou de ser gravado; clique em “Recarregar” antes de registrar outra coisa.',
+  fichaAindaDesatualizada: 'Ainda não foi possível atualizar; tente de novo em alguns segundos.',
   /** novo (XE20): a fila dos cálculos (painel, lista com filtro calculado, relatório) está cheia ou demorou demais. */
   calculosOcupados: 'Há muitas consultas da Busca Fonada em andamento. Tente de novo em alguns segundos.',
   /** novo (XE7, PE7) */

@@ -14,7 +14,13 @@ import { and, asc, between, desc, eq, gt, gte, inArray, like, or, sql, type SQL 
 import { enfCirurgias, enfMedicos, enfProcedimentos, enfTentativas, type Db } from '@unificar/db';
 import { Enfermagem } from '@unificar/shared';
 import { lerConfiguracoes } from '../../nucleo/settings';
-import { lerExigeTodas, lerResultadosQueEncerram, type ConfigRegras, type LeituraEncerram } from './regras';
+import {
+  lerExigeTodas,
+  lerResultadosQueEncerram,
+  somarDias,
+  type ConfigRegras,
+  type LeituraEncerram,
+} from './regras';
 
 const E = Enfermagem;
 
@@ -149,64 +155,171 @@ export interface TentativasDaCirurgia {
 const SEM_TENTATIVAS: TentativasDaCirurgia = { regras: [], total: 0 };
 
 /**
- * As tentativas das cirurgias pedidas para as regras (enf_tentativas_mapa,
- * lib.php:626-642), em lotes de 1 000 ids — carga1-02. Vêm agrupadas no
- * banco pelas colunas que as regras leem (fase, data, resultado com caixa,
+ * O caminho exato de antes (carga1-02): as tentativas agrupadas no banco
+ * pelas colunas que as regras leem (fase, data, resultado com caixa,
  * sucesso), cada grupo repetido no máximo REPETICOES_PARA_REGRAS vezes, com o
- * total de linhas à parte: as regras só perguntam se há algum resultado X, se
- * há sucesso e se são 3 ou mais na fase d30 depois do marco (enf_status,
- * enf_encerrada, enf_obito_relatado), então o derivado é o mesmo da lista
- * inteira (o golden confere as duas) e a memória fica presa ao número de
- * grupos, não ao de linhas: 200 000 tentativas de uma cirurgia derrubavam o
- * processo na ficha e pesavam no painel, na lista e no relatório.
+ * total à parte. Fica para as cirurgias que o agregado de tentativasEmBloco
+ * não cobre (data de tentativa fora do calendário, data da cirurgia que o
+ * banco soma diferente do app) — legado raro; o app só grava datas válidas.
+ */
+async function tentativasAgrupadas(
+  db: Db,
+  lote: readonly number[],
+  mapa: Map<number, TentativasDaCirurgia>,
+): Promise<void> {
+  const grupos = await db
+    .select({
+      cirurgiaId: enfTentativas.cirurgiaId,
+      fase: enfTentativas.fase,
+      data: enfTentativas.data,
+      // O grupo é por igualdade de bytes (CAST AS BINARY: nem caixa nem
+      // espaço no fim se confundem, como na comparação estrita do PHP):
+      // MIN devolve o próprio texto.
+      resultado: sql<string>`MIN(${enfTentativas.resultado})`,
+      sucesso: enfTentativas.sucesso,
+      n: sql<number>`COUNT(*)`,
+    })
+    .from(enfTentativas)
+    .where(inArray(enfTentativas.cirurgiaId, lote))
+    .groupBy(
+      enfTentativas.cirurgiaId,
+      enfTentativas.fase,
+      enfTentativas.data,
+      sql`CAST(${enfTentativas.resultado} AS BINARY)`,
+      enfTentativas.sucesso,
+    )
+    .orderBy(asc(enfTentativas.cirurgiaId), asc(enfTentativas.data));
+  for (const g of grupos) {
+    let da = mapa.get(g.cirurgiaId);
+    if (!da) {
+      da = { regras: [], total: 0 };
+      mapa.set(g.cirurgiaId, da);
+    }
+    const n = Number(g.n);
+    da.total += n;
+    const t: TentativaLeve = { fase: g.fase, data: g.data, resultado: g.resultado, sucesso: g.sucesso };
+    for (let k = 0; k < Math.min(n, REPETICOES_PARA_REGRAS); k++) da.regras.push(t);
+  }
+}
+
+/** O que as regras perguntam às tentativas de uma cirurgia, contado no banco (uma linha por cirurgia). */
+interface AgregadoDasTentativas {
+  cirurgiaId: number;
+  dataCirurgia: string | null;
+  marco: string | null;
+  total: number | string;
+  estranhas: number | string | null;
+  d30: number | string | null;
+  primeiroSucesso: string | null;
+  encerrouCom: string | null;
+  faleceu: number | string | null;
+}
+
+/**
+ * As tentativas que as regras precisam, refeitas do agregado: até
+ * REPETICOES_PARA_REGRAS da fase d30 depois do marco (a primeira com a data
+ * do primeiro sucesso, quando há), uma com o resultado que encerra e uma com
+ * 'faleceu'. statusDe, encerrada, obitoRelatado e o C10 dão com elas o mesmo
+ * que com a lista inteira (o teste de equivalência confere).
+ */
+function tentativasDoAgregado(a: AgregadoDasTentativas): TentativaLeve[] {
+  const regras: TentativaLeve[] = [];
+  const n = Math.min(Number(a.d30 ?? 0), REPETICOES_PARA_REGRAS);
+  for (let k = 0; k < n; k++) {
+    regras.push(
+      k === 0 && a.primeiroSucesso !== null
+        ? { fase: 'd30', data: a.primeiroSucesso, resultado: '', sucesso: 1 }
+        : { fase: 'd30', data: a.marco ?? '', resultado: '', sucesso: 0 },
+    );
+  }
+  if (a.encerrouCom !== null) regras.push({ fase: 'd60', data: '', resultado: a.encerrouCom, sucesso: 0 });
+  if (Number(a.faleceu ?? 0) === 1) regras.push({ fase: 'd60', data: '', resultado: 'faleceu', sucesso: 0 });
+  return regras;
+}
+
+/**
+ * As tentativas das cirurgias pedidas para as regras (enf_tentativas_mapa,
+ * lib.php:626-642), em lotes de 1 000 ids. Revisão 2 (carga2-03): o banco
+ * devolve UMA linha por cirurgia com o que as regras perguntam — quantas
+ * d30 depois do marco (data da cirurgia + 30), a data do primeiro sucesso
+ * entre elas, um resultado que encerra (bytes iguais a um da configuração)
+ * e se alguém relatou óbito —, e a lista das regras é refeita disso
+ * (tentativasDoAgregado). Antes, o agrupamento por (fase, data, resultado,
+ * sucesso) devolvia uma linha por combinação distinta: 207 000 tentativas
+ * distintas numa cirurgia levavam a ficha a ~5,5 s e +115 MB. O marco e as
+ * datas são conferidos contra o app: tentativa com data fora do calendário,
+ * ou data da cirurgia que o banco some diferente de somarDias, faz a
+ * cirurgia voltar ao agrupamento exato (tentativasAgrupadas).
  */
 export async function tentativasEmBloco(
   db: Db,
   ids: readonly number[],
+  encerram: readonly string[],
 ): Promise<Map<number, TentativasDaCirurgia>> {
   const mapa = new Map<number, TentativasDaCirurgia>();
+  const marco = sql`DATE_ADD(${enfCirurgias.dataCirurgia}, INTERVAL ${E.MARCO_CONTATO_DIAS} DAY)`;
+  // antesDe(data, marco) é falso sem marco: "não antes" = nem marco, nem data < marco.
+  const d30 = sql`(${enfTentativas.fase} = 'd30' AND NOT (${marco} IS NOT NULL AND ${enfTentativas.data} < ${marco}))`;
+  const encerra =
+    encerram.length > 0
+      ? sql`CAST(${enfTentativas.resultado} AS BINARY) IN (${sql.join(
+          encerram.map((r) => sql`CAST(${r} AS BINARY)`),
+          sql`, `,
+        )})`
+      : sql`FALSE`;
   for (let i = 0; i < ids.length; i += LOTE_IDS) {
     const lote = ids.slice(i, i + LOTE_IDS);
-    const grupos = await db
+    const agregados: AgregadoDasTentativas[] = await db
       .select({
         cirurgiaId: enfTentativas.cirurgiaId,
-        fase: enfTentativas.fase,
-        data: enfTentativas.data,
-        // O grupo é por igualdade de bytes (CAST AS BINARY: nem caixa nem
-        // espaço no fim se confundem, como na comparação estrita do PHP):
-        // MIN devolve o próprio texto.
-        resultado: sql<string>`MIN(${enfTentativas.resultado})`,
-        sucesso: enfTentativas.sucesso,
-        n: sql<number>`COUNT(*)`,
+        dataCirurgia: sql<string | null>`CAST(${enfCirurgias.dataCirurgia} AS CHAR)`,
+        marco: sql<string | null>`DATE_FORMAT(${marco}, '%Y-%m-%d')`,
+        total: sql<number>`COUNT(*)`,
+        // Data fora do calendário (zerada, dia 0, 30/02): o app compara texto, o banco data.
+        estranhas: sql<number>`SUM(NOT (${enfTentativas.data} <=> DATE_ADD(${enfTentativas.data}, INTERVAL 0 DAY)))`,
+        d30: sql<number>`SUM(${d30})`,
+        primeiroSucesso: sql<
+          string | null
+        >`MIN(CASE WHEN ${d30} AND ${enfTentativas.sucesso} = 1 THEN ${enfTentativas.data} END)`,
+        encerrouCom: sql<string | null>`MIN(CASE WHEN ${encerra} THEN ${enfTentativas.resultado} END)`,
+        faleceu: sql<number>`MAX(CAST(${enfTentativas.resultado} AS BINARY) = CAST('faleceu' AS BINARY))`,
       })
       .from(enfTentativas)
+      .innerJoin(enfCirurgias, eq(enfCirurgias.id, enfTentativas.cirurgiaId))
       .where(inArray(enfTentativas.cirurgiaId, lote))
-      .groupBy(
-        enfTentativas.cirurgiaId,
-        enfTentativas.fase,
-        enfTentativas.data,
-        sql`CAST(${enfTentativas.resultado} AS BINARY)`,
-        enfTentativas.sucesso,
-      )
-      .orderBy(asc(enfTentativas.cirurgiaId), asc(enfTentativas.data));
-    for (const g of grupos) {
-      let da = mapa.get(g.cirurgiaId);
-      if (!da) {
-        da = { regras: [], total: 0 };
-        mapa.set(g.cirurgiaId, da);
+      .groupBy(enfTentativas.cirurgiaId);
+    const exatas: number[] = [];
+    for (const a of agregados) {
+      const marcoDoApp = a.dataCirurgia === null ? null : somarDias(a.dataCirurgia, E.MARCO_CONTATO_DIAS);
+      if (Number(a.estranhas ?? 0) > 0 || marcoDoApp !== a.marco) {
+        exatas.push(a.cirurgiaId);
+        continue;
       }
-      const n = Number(g.n);
-      da.total += n;
-      const t: TentativaLeve = { fase: g.fase, data: g.data, resultado: g.resultado, sucesso: g.sucesso };
-      for (let k = 0; k < Math.min(n, REPETICOES_PARA_REGRAS); k++) da.regras.push(t);
+      mapa.set(a.cirurgiaId, { regras: tentativasDoAgregado(a), total: Number(a.total) });
     }
+    if (exatas.length > 0) await tentativasAgrupadas(db, exatas, mapa);
   }
   return mapa;
 }
 
-/** As tentativas de uma cirurgia para as regras, em ordem de data (o C10 procura a primeira data de sucesso). */
-export async function tentativasParaRegras(db: Db, id: number): Promise<TentativasDaCirurgia> {
-  return (await tentativasEmBloco(db, [id])).get(id) ?? SEM_TENTATIVAS;
+/** As tentativas de uma cirurgia para as regras (o C10 procura a primeira data de sucesso: vem primeiro). */
+export async function tentativasParaRegras(
+  db: Db,
+  id: number,
+  encerram: readonly string[],
+): Promise<TentativasDaCirurgia> {
+  return (await tentativasEmBloco(db, [id], encerram)).get(id) ?? SEM_TENTATIVAS;
+}
+
+/** O caminho exato (agrupado), para o teste de equivalência com o agregado. */
+export async function tentativasAgrupadasParaTeste(
+  db: Db,
+  ids: readonly number[],
+): Promise<Map<number, TentativasDaCirurgia>> {
+  const mapa = new Map<number, TentativasDaCirurgia>();
+  for (let i = 0; i < ids.length; i += LOTE_IDS)
+    await tentativasAgrupadas(db, ids.slice(i, i + LOTE_IDS), mapa);
+  return mapa;
 }
 
 /** As tentativas de uma cirurgia no mapa (sem nenhuma: lista vazia, total 0). */
@@ -237,6 +350,7 @@ function loteDoPainel(db: Db, desde: string, depoisDe: number) {
 export async function percorrerJanelaDoPainel(
   db: Db,
   desde: string,
+  encerram: readonly string[],
   visitar: (c: LinhaPainel, tentativas: readonly TentativaLeve[]) => void,
 ): Promise<void> {
   let ultimo = 0;
@@ -246,6 +360,7 @@ export async function percorrerJanelaDoPainel(
     const mapa = await tentativasEmBloco(
       db,
       lote.map((c) => c.id),
+      encerram,
     );
     for (const c of lote) visitar(c, daCirurgia(mapa, c.id).regras);
     if (lote.length < LOTE_IDS) return;
@@ -362,9 +477,9 @@ export async function cirurgiaExiste(db: Db, id: number): Promise<boolean> {
 // Opções (EF21, EF22)
 // ---------------------------------------------------------------------------
 
-/** enf_procedimentos(): os ativos (ou todos), por ordem e nome. */
-export function procedimentos(db: Db, somenteAtivos: boolean) {
-  return db
+/** enf_procedimentos(): os ativos (ou todos), por ordem e nome; com `limite`, só os primeiros. */
+export function procedimentos(db: Db, somenteAtivos: boolean, limite?: number) {
+  const q = db
     .select({
       id: enfProcedimentos.id,
       nome: enfProcedimentos.nome,
@@ -374,28 +489,50 @@ export function procedimentos(db: Db, somenteAtivos: boolean) {
     .from(enfProcedimentos)
     .where(somenteAtivos ? eq(enfProcedimentos.ativo, 1) : undefined)
     .orderBy(asc(enfProcedimentos.ordem), asc(enfProcedimentos.nome));
+  return limite === undefined ? q : q.limit(limite);
 }
 
-/** Os nomes ativos da lista de médicos (por ordem, nome) e os já usados nas cirurgias (DISTINCT). */
-export async function nomesDeMedicos(db: Db): Promise<{ ativos: string[]; usados: string[] }> {
+/**
+ * Os nomes ativos da lista de médicos (por ordem, nome) e os já usados nas
+ * cirurgias (DISTINCT), no máximo `teto` de cada (seg2-01): o banco corta,
+ * o processo não recebe os 100 000. `cortados` = havia mais.
+ */
+export async function nomesDeMedicos(
+  db: Db,
+  teto: number,
+): Promise<{ ativos: string[]; usados: string[]; cortados: boolean }> {
   const ativos = await db
     .select({ nome: enfMedicos.nome })
     .from(enfMedicos)
     .where(eq(enfMedicos.ativo, 1))
-    .orderBy(asc(enfMedicos.ordem), asc(enfMedicos.nome));
+    .orderBy(asc(enfMedicos.ordem), asc(enfMedicos.nome))
+    .limit(teto + 1);
   const usados = await db
     .selectDistinct({ medico: enfCirurgias.medico })
     .from(enfCirurgias)
-    .orderBy(asc(enfCirurgias.medico));
-  return { ativos: ativos.map((m) => m.nome), usados: usados.map((u) => u.medico) };
+    .orderBy(asc(enfCirurgias.medico))
+    .limit(teto + 1);
+  return {
+    ativos: ativos.slice(0, teto).map((m) => m.nome),
+    usados: usados.slice(0, teto).map((u) => u.medico),
+    cortados: ativos.length > teto || usados.length > teto,
+  };
 }
 
-/** Todos os médicos da lista (as Listas, config.php:57). */
-export function medicos(db: Db) {
-  return db
+/** Os médicos da lista (as Listas, config.php:57), por ordem e nome; com `limite`, só os primeiros. */
+export function medicos(db: Db, limite?: number) {
+  const q = db
     .select({ id: enfMedicos.id, nome: enfMedicos.nome, ativo: enfMedicos.ativo })
     .from(enfMedicos)
     .orderBy(asc(enfMedicos.ordem), asc(enfMedicos.nome));
+  return limite === undefined ? q : q.limit(limite);
+}
+
+/** Quantos procedimentos e médicos as Listas têm (o aviso de lista cortada). */
+export async function totaisDasListas(db: Db): Promise<{ procedimentos: number; medicos: number }> {
+  const [p] = await db.select({ n: sql<number>`COUNT(*)` }).from(enfProcedimentos);
+  const [m] = await db.select({ n: sql<number>`COUNT(*)` }).from(enfMedicos);
+  return { procedimentos: Number(p?.n ?? 0), medicos: Number(m?.n ?? 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -418,6 +555,7 @@ function loteDoRelatorio(db: Db, depoisDe: number) {
  */
 export async function percorrerParaRelatorio(
   db: Db,
+  encerram: readonly string[],
   visitar: (c: LinhaRelatorio, tentativas: TentativasDaCirurgia) => void,
 ): Promise<void> {
   let ultimo = 0;
@@ -427,6 +565,7 @@ export async function percorrerParaRelatorio(
     const mapa = await tentativasEmBloco(
       db,
       lote.map((c) => c.id),
+      encerram,
     );
     for (const c of lote) visitar(c, daCirurgia(mapa, c.id));
     if (lote.length < LOTE_IDS) return;

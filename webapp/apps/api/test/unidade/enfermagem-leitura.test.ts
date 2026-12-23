@@ -8,7 +8,10 @@
  *  - fid1-02: BOM UTF-8 seguido de texto Windows-1252 — o PHP descarta o
  *    "ï»¿" do primeiro cabeçalho; o app perdia a coluna da data;
  *  - carga1-06: as sugestões de médicos são lineares na junção (o includes
- *    por nome era O(ativos × usados)) e dão a mesma lista.
+ *    por nome era O(ativos × usados)) e dão a mesma lista;
+ *  - carga2-02 ("Revisão, rodada 2"): a leitura cede o laço de eventos em
+ *    fatias curtas — antes, 5 MiB de aspas seguravam o processo inteiro
+ *    perto de 1 s por envio.
  * A semântica da leitura (a mesma do PHP, mais o XE9) é conferida pelos
  * diferenciais contra o PHP vivo (enfermagem-fluxos.test.ts) e pela
  * integração (enfermagem-rotas.test.ts).
@@ -26,23 +29,23 @@ import { comparacaoNaturalSemCaixa, sugestoesDeMedicos } from '../../src/modulos
 const HOJE = '2026-12-23';
 
 /** Tempo de `fn` em ms (o menor de 3, para a máquina compartilhada não decidir sozinha). */
-function tempo(fn: () => unknown): number {
+async function tempo(fn: () => unknown): Promise<number> {
   let melhor = Number.POSITIVE_INFINITY;
   for (let i = 0; i < 3; i++) {
     const a = performance.now();
-    fn();
+    await fn();
     melhor = Math.min(melhor, performance.now() - a);
   }
   return melhor;
 }
 
 describe('seg1-01 / carga1-01: leitura do CSV em tempo linear', () => {
-  it('20 000 linhas com aspa solta (x",,") e (a"b,"c): lidas em menos de 1 s, com o resultado de linha única', () => {
+  it('20 000 linhas com aspa solta (x",,") e (a"b,"c): lidas em menos de 1 s, com o resultado de linha única', async () => {
     for (const linha of ['x",,"', 'a"b,"c']) {
       const texto = `DATA,MEDICO,PACIENTE\n${`${linha}\n`.repeat(20_000)}`;
-      let r: ReturnType<typeof lerPlanilha> | undefined;
-      const ms = tempo(() => {
-        r = lerPlanilha(texto, HOJE);
+      let r: Awaited<ReturnType<typeof lerPlanilha>> | undefined;
+      const ms = await tempo(async () => {
+        r = await lerPlanilha(texto, HOJE);
       });
       expect(ms, linha).toBeLessThan(1000);
       // A aspa aberta não fecha até o fim do arquivo: cada linha vale sozinha, como no PHP.
@@ -51,23 +54,23 @@ describe('seg1-01 / carga1-01: leitura do CSV em tempo linear', () => {
     }
   });
 
-  it('o tempo cresce como o arquivo: o dobro de linhas custa bem menos que o quádruplo', () => {
+  it('o tempo cresce como o arquivo: o dobro de linhas custa bem menos que o quádruplo', async () => {
     const ler = (n: number) => tempo(() => lerPlanilha(`DATA,MEDICO\n${'x",,"\n'.repeat(n)}`, HOJE));
-    const t1 = ler(10_000);
-    const t2 = ler(40_000);
+    const t1 = await ler(10_000);
+    const t2 = await ler(40_000);
     // Quadrático daria 16×; linear, ~4×. Folga para a máquina carregada.
     expect(t2).toBeLessThan(Math.max(t1, 1) * 10);
   });
 
-  it('com teto, para no primeiro registro acima dele (o arquivo inteiro não é lido)', () => {
+  it('com teto, para no primeiro registro acima dele (o arquivo inteiro não é lido)', async () => {
     const texto = `DATA;MEDICO;PACIENTE;PROCEDIMENTO\n${'2026-12-01;D;P;X\n'.repeat(50_000)}`;
-    const r = lerPlanilha(texto, HOJE, 10_000);
+    const r = await lerPlanilha(texto, HOJE, 10_000);
     expect(r.registros).toBe(10_001);
     expect(r.validas).toHaveLength(10_000);
   });
 
-  it('o campo entre aspas com quebra de linha continua valendo (XE9), também quando fecha linhas depois', () => {
-    const r = lerPlanilha(
+  it('o campo entre aspas com quebra de linha continua valendo (XE9), também quando fecha linhas depois', async () => {
+    const r = await lerPlanilha(
       'DATA;MEDICO;PACIENTE;PROCEDIMENTO\n2026-12-01;D;"P UM\nSEGUNDA\nTERCEIRA";X\n2026-12-02;D;P DOIS;X\n',
       HOJE,
     );
@@ -77,20 +80,89 @@ describe('seg1-01 / carga1-01: leitura do CSV em tempo linear', () => {
     ]);
   });
 
-  it('terminaComAspaAberta diz o mesmo que lerRegistro sobre atravessar a quebra', () => {
+  it('terminaComAspaAberta diz o mesmo que lerRegistro sobre atravessar a quebra', async () => {
     const casos = ['a,b', '"a,b', 'a,"b', '"a"",b', 'x",,"', 'a"b,"c', '"', '""', ' "a', 'a,', '"a"x,"'];
     for (const l of casos) {
       for (const delim of [',', ';']) {
-        const sozinha = lerRegistro([l, 'fim"'], 0, delim, true);
+        const sozinha = await lerRegistro([l, 'fim"'], 0, delim, true);
         const atravessou = sozinha !== null && sozinha.proxima === 2;
-        expect(terminaComAspaAberta(l, delim, false), `${l} ${delim}`).toBe(atravessou);
+        expect(await terminaComAspaAberta(l, delim, false), `${l} ${delim}`).toBe(atravessou);
       }
     }
   });
 });
 
+/**
+ * Maior intervalo (ms) sem o laço de eventos do processo atender um temporizador
+ * enquanto `fn` corre: é o tempo que qualquer outro pedido (de outra pessoa,
+ * de outro módulo) esperaria parado.
+ */
+async function maiorBloqueio(fn: () => Promise<unknown>): Promise<number> {
+  let maior = 0;
+  let ultimo = 0;
+  let ativo = true;
+  const tique = () => {
+    const agora = performance.now();
+    if (ultimo) maior = Math.max(maior, agora - ultimo);
+    ultimo = agora;
+    if (ativo) setTimeout(tique, 1);
+  };
+  setTimeout(tique, 1);
+  await new Promise((r) => setTimeout(r, 30));
+  maior = 0;
+  await fn();
+  // O trecho entre a última cedida e o fim também conta.
+  await new Promise((r) => setTimeout(r, 5));
+  ativo = false;
+  return maior;
+}
+
+describe('carga2-02: a leitura de 5 MiB cede a vez ao resto do processo', () => {
+  const M = 5 * 1024 * 1024;
+  const CAB = 'DATA,MEDICO,PACIENTE,PROCEDIMENTO\n';
+  // Os piores arquivos do teto de bytes: um campo entre aspas que ocupa tudo
+  // (aspas dobradas, sem fechar), vírgulas, linhas vazias, uma aspa aberta por
+  // linha, linhas normais (o teto de registros para antes), cabeçalho gigante.
+  const piores: Array<[string, string]> = [
+    ['só aspas', `${CAB}"${'"'.repeat(M - CAB.length - 1)}`],
+    ['aspas dobradas num campo', `${CAB}2026-12-01,D,"${'a""'.repeat(Math.floor((M - 60) / 3))}",X\n`],
+    ['vírgulas numa linha', `${CAB}${','.repeat(M - CAB.length)}`],
+    ['linhas vazias', `${CAB}${'\n'.repeat(M - CAB.length)}`],
+    ['aspa aberta em cada linha', `${CAB}${'x",,"\n'.repeat(Math.floor((M - CAB.length) / 6))}`],
+    ['linhas normais', `${CAB}${'2026-12-01,D,P,X\n'.repeat(Math.floor((M - CAB.length) / 17))}`],
+    ['cabeçalho de vírgulas', `${','.repeat(M - 1)}\n`],
+    ['cabeçalho de palavras', `${'DATA MEDICO PACIENTE,'.repeat(Math.floor(M / 21))}\n`],
+  ];
+
+  it('nenhum trecho síncrono passa de 300 ms nos piores arquivos de 5 MiB', async () => {
+    // Medido na máquina compartilhada (carga ~12): 25-60 ms por trecho agora;
+    // a leitura síncrona de antes segurava o processo 0,7-1 s inteiros no
+    // arquivo de aspas (e a mesma ordem nos outros).
+    for (const [nome, texto] of piores) {
+      const ms = await maiorBloqueio(() => lerPlanilha(texto, HOJE, 10_000));
+      expect(ms, nome).toBeLessThan(300);
+    }
+  }, 120_000);
+
+  it('o resultado é o mesmo de uma leitura sem interrupção (o campo gigante sai inteiro)', async () => {
+    const campo = 'a"'.repeat(200_000);
+    const linha = `2026-12-01,D,"${campo.replaceAll('"', '""')}",X`;
+    const reg = await lerRegistro([linha, '2026-12-02,D,P2,X'], 0, ',', true);
+    expect(reg!.proxima).toBe(1);
+    expect(reg!.campos).toHaveLength(4);
+    expect(reg!.campos[2] === campo).toBe(true);
+    expect(reg!.campos[3]).toBe('X');
+    const r = await lerPlanilha(`${CAB}${linha}\n2026-12-02,D,P2,X\n`, HOJE);
+    expect(r.registros).toBe(2);
+    expect(r.validas.map((v) => [v.linha, v.paciente])).toEqual([
+      [2, campo.slice(0, 200)],
+      [3, 'P2'],
+    ]);
+  });
+});
+
 describe('fid1-02: BOM UTF-8 com o resto em Windows-1252', () => {
-  it('o BOM sai antes de decidir a codificação: o cabeçalho é reconhecido e o nome acentuado decodificado', () => {
+  it('o BOM sai antes de decidir a codificação: o cabeçalho é reconhecido e o nome acentuado decodificado', async () => {
     const bytes = Buffer.concat([
       Buffer.from([0xef, 0xbb, 0xbf]),
       Buffer.from(
@@ -100,7 +172,7 @@ describe('fid1-02: BOM UTF-8 com o resto em Windows-1252', () => {
     ]);
     const texto = textoDoArquivo(bytes);
     expect(texto.startsWith('DATA DA CIRURGIA')).toBe(true);
-    const r = lerPlanilha(texto, HOJE);
+    const r = await lerPlanilha(texto, HOJE);
     expect(r.validas.map((v) => [v.data, v.paciente])).toEqual([['2026-12-01', 'JOSÉ']]);
   });
 
@@ -131,14 +203,14 @@ describe('carga1-06: sugestões de médicos', () => {
     expect(sugestoesDeMedicos(ativos, usados)).toEqual(referencia(ativos, usados));
   });
 
-  it('40 000 ativos e 40 000 usados (todos distintos por caixa): em menos de 1,5 s', () => {
+  it('40 000 ativos e 40 000 usados (todos distintos por caixa): em menos de 1,5 s', async () => {
     // Medido na máquina compartilhada: ~110 ms agora; o includes de antes
     // levava ~0,4 s com 10 000 + 10 000 (passaria num teto de 1 s) e ~30 s
     // com 40 000 + 40 000.
     const ativos = Array.from({ length: 40_000 }, (_, i) => `Dr. Ficticio ${i}`);
     const usados = Array.from({ length: 40_000 }, (_, i) => `DR. FICTICIO ${i}`);
     let r: string[] = [];
-    const ms = tempo(() => {
+    const ms = await tempo(() => {
       r = sugestoesDeMedicos(ativos, usados);
     });
     expect(ms).toBeLessThan(1500);

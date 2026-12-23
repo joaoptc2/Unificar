@@ -22,6 +22,7 @@
  * digitada — nunca nome ou outro dado da planilha — e vão só na resposta,
  * nunca no log (XE16).
  */
+import { setImmediate as cederVez } from 'node:timers/promises';
 import { and, eq, sql } from 'drizzle-orm';
 import { enfCirurgias, enfMedicos, type Db } from '@unificar/db';
 import { Enfermagem, trimPhp } from '@unificar/shared';
@@ -69,32 +70,164 @@ function inicioDoCampo(s: string, i: number, delimitador: string): { i: number; 
   return j < s.length && s[j] === '"' ? { i: j + 1, aspas: true } : { i, aspas: false };
 }
 
+/** Fatia de trabalho seguido no laço de eventos antes de ceder a vez (carga2-02). */
+const FATIA_MS = 4;
+
+/** Quantos caracteres de trabalho entre duas olhadas no relógio. */
+const TRABALHO_ENTRE_OLHADAS = 8 * 1024;
+
+/**
+ * Soma o trabalho feito (em caracteres percorridos) e diz, a cada ~8 Ki
+ * caracteres, se a fatia de tempo passou — quem chama cede a vez com
+ * `await relogio.ceder()` (carga2-02). Um relógio por leitura, passado a
+ * todas as voltas longas (linhas, campos, corridas de aspas), para nenhuma
+ * delas prender o laço de eventos.
+ */
+export class Relogio {
+  private desde = performance.now();
+  private trabalho = 0;
+  passou(caracteres = 1): boolean {
+    this.trabalho += caracteres;
+    if (this.trabalho < TRABALHO_ENTRE_OLHADAS) return false;
+    this.trabalho = 0;
+    return performance.now() - this.desde >= FATIA_MS;
+  }
+  async ceder(): Promise<void> {
+    await cederVez();
+    this.desde = performance.now();
+  }
+}
+
+/** Aspas seguidas comparadas de uma vez ao medir uma corrida longa. */
+const BLOCO_DE_ASPAS = '"'.repeat(1024);
+
+/** Pedaço do campo entre aspas desfeito por vez (split/join nativo) quando ele tem pares. */
+const PEDACO_DO_CAMPO = 256 * 1024;
+
 /**
  * Fim de um campo entre aspas na linha `s`, a partir de `i` (já depois da
  * aspa de abertura, ou no começo da linha quando o campo veio da linha de
  * cima): o texto lido (aspas dobradas viram uma) e onde a leitura parou —
  * `fechou` falso = a linha acabou com a aspa aberta. Depois da aspa de
  * fechamento, o texto até o delimitador fica grudado no campo (o
- * str_getcsv(…, '"', '') do PHP). Uma passada só, por fatias (seg1-01).
+ * str_getcsv(…, '"', '') do PHP).
+ *
+ * Por corridas de aspas (revisão 2, carga2-02): uma corrida par é feita só
+ * de pares; uma ímpar termina na aspa que fecha o campo. O texto sai em
+ * pedaços de 256 KiB cortados entre corridas (split/join nativo em cada um),
+ * cedendo a vez entre eles — antes, `texto += '"'` a cada par prendia o laço
+ * ~1 s num arquivo de 5 MiB de aspas. Sem `montar`, só percorre.
  */
-function campoEntreAspas(
+async function campoEntreAspas(
   s: string,
   i: number,
   delimitador: string,
-): { texto: string; fim: number; fechou: boolean } {
-  let texto = '';
+  relogio: Relogio,
+  montar = true,
+): Promise<{ texto: string; fim: number; fechou: boolean }> {
+  let j = i;
+  let fecha = s.length;
+  let fechou = false;
+  let temPares = false;
+  // Onde o texto pode ser cortado sem partir um par: o fim de uma corrida par.
+  const cortes: number[] = [];
+  let ultimoCorte = i;
   for (;;) {
-    const q = s.indexOf('"', i);
-    if (q < 0) return { texto: texto + s.slice(i), fim: s.length, fechou: false };
-    texto += s.slice(i, q);
-    if (s[q + 1] === '"') {
-      texto += '"';
-      i = q + 2;
-      continue;
+    const q = s.indexOf('"', j);
+    if (q < 0) {
+      if (relogio.passou(s.length - j)) await relogio.ceder();
+      break;
     }
-    let k = s.indexOf(delimitador, q + 1);
-    if (k < 0) k = s.length;
-    return { texto: texto + s.slice(q + 1, k), fim: k, fechou: true };
+    let r = q + 1;
+    // Uma corrida longa (o arquivo inteiro de aspas) anda em blocos de aspas
+    // comparados de uma vez (startsWith nativo) e também cede a vez.
+    while (s.startsWith(BLOCO_DE_ASPAS, r)) {
+      r += BLOCO_DE_ASPAS.length;
+      if (relogio.passou(BLOCO_DE_ASPAS.length)) await relogio.ceder();
+    }
+    while (s.charCodeAt(r) === 34) r++;
+    if (relogio.passou(r - j)) await relogio.ceder();
+    if (r - q >= 2) temPares = true;
+    const impar = (r - q) % 2 === 1;
+    // Cortes seguros até o fim desta corrida: no texto sem aspas antes dela ou
+    // num ponto par dentro dela (entre dois pares).
+    const limite = impar ? r - 1 : r;
+    while (montar && limite - ultimoCorte >= PEDACO_DO_CAMPO) {
+      let p = ultimoCorte + PEDACO_DO_CAMPO;
+      if (p > q && (p - q) % 2 === 1) p++;
+      if (p > limite) break;
+      cortes.push(p);
+      ultimoCorte = p;
+    }
+    if (impar) {
+      fecha = r - 1;
+      fechou = true;
+      break;
+    }
+    j = r;
+  }
+  let fim = s.length;
+  if (fechou) {
+    const k = s.indexOf(delimitador, fecha + 1);
+    if (k >= 0) fim = k;
+  }
+  if (!montar) return { texto: '', fim, fechou };
+  let texto = '';
+  if (!temPares) {
+    texto = s.slice(i, fecha);
+  } else {
+    let de = i;
+    for (const ate of [...cortes, fecha]) {
+      texto += s.slice(de, ate).split('""').join('"');
+      if (relogio.passou(ate - de)) await relogio.ceder();
+      de = ate;
+    }
+  }
+  return { texto: fechou ? texto + s.slice(fecha + 1, fim) : texto, fim, fechou };
+}
+
+/**
+ * Os campos da linha `s` (a partir de `i`, `aspas` = começa dentro de um
+ * campo que veio da linha de cima), como o str_getcsv do PHP. Guarda só os
+ * primeiros `maxCampos` (os de depois são percorridos sem montar o texto:
+ * nenhuma coluna da planilha está além deles) e diz se a linha terminou com
+ * um campo entre aspas aberto. Uma passada pela linha, cedendo a vez a cada
+ * fatia; sem aspas no resto da linha, nada mais pode abrir um campo.
+ */
+async function camposDaLinha(
+  s: string,
+  i: number,
+  aspas: boolean,
+  delimitador: string,
+  maxCampos: number,
+  relogio: Relogio,
+): Promise<{ campos: string[]; aberto: boolean }> {
+  const campos: string[] = [];
+  let emAspas = aspas;
+  let visto = i;
+  for (;;) {
+    if (relogio.passou(i - visto + 1)) await relogio.ceder();
+    visto = i;
+    const guardar = campos.length < maxCampos;
+    if (!emAspas) {
+      if (!guardar && s.indexOf('"', i) < 0) return { campos, aberto: false };
+      const c = inicioDoCampo(s, i, delimitador);
+      if (!c.aspas) {
+        let k = s.indexOf(delimitador, i);
+        if (k < 0) k = s.length;
+        if (guardar) campos.push(s.slice(i, k));
+        if (k >= s.length) return { campos, aberto: false };
+        i = k + 1;
+        continue;
+      }
+      i = c.i;
+    }
+    const f = await campoEntreAspas(s, i, delimitador, relogio, guardar);
+    if (guardar) campos.push(f.texto);
+    if (!f.fechou) return { campos, aberto: true };
+    emAspas = false;
+    if (f.fim >= s.length) return { campos, aberto: false };
+    i = f.fim + 1;
   }
 }
 
@@ -104,26 +237,13 @@ function campoEntreAspas(
  * leitura de lerRegistro, sem guardar os campos: decide, em tempo linear, se
  * um registro atravessa a quebra de linha.
  */
-export function terminaComAspaAberta(s: string, delimitador: string, continuando: boolean): boolean {
-  let i = 0;
-  let aspas = continuando;
-  for (;;) {
-    if (!aspas) {
-      const c = inicioDoCampo(s, i, delimitador);
-      if (!c.aspas) {
-        const k = s.indexOf(delimitador, i);
-        if (k < 0) return false;
-        i = k + 1;
-        continue;
-      }
-      i = c.i;
-    }
-    const f = campoEntreAspas(s, i, delimitador);
-    if (!f.fechou) return true;
-    aspas = false;
-    if (f.fim >= s.length) return false;
-    i = f.fim + 1;
-  }
+export async function terminaComAspaAberta(
+  s: string,
+  delimitador: string,
+  continuando: boolean,
+  relogio = new Relogio(),
+): Promise<boolean> {
+  return (await camposDaLinha(s, 0, continuando, delimitador, 0, relogio)).aberto;
 }
 
 /**
@@ -131,37 +251,45 @@ export function terminaComAspaAberta(s: string, delimitador: string, continuando
  * PHP (aspas '"', sem escape). Com `multilinha`, um campo entre aspas aberto
  * no fim da linha continua na próxima (com a quebra dentro do campo); se não
  * fechar até o fim do arquivo, devolve null (quem chama lê a linha sozinha).
- * Quem chama com `multilinha` sabe, por terminaComAspaAberta, que o
- * registro fecha (lerPlanilha): cada linha é percorrida uma vez.
+ * Guarda só os primeiros `maxCampos`.
  */
-export function lerRegistro(
-  linhas: readonly string[],
+export async function lerRegistro(
+  linhas: readonly string[] | Linhas,
   inicio: number,
   delimitador: string,
   multilinha: boolean,
-): { campos: string[]; proxima: number } | null {
+  maxCampos = Number.POSITIVE_INFINITY,
+  relogio = new Relogio(),
+): Promise<{ campos: string[]; proxima: number } | null> {
+  const lista = Array.isArray(linhas) ? (linhas as readonly string[]) : null;
+  const total = lista ? lista.length : (linhas as Linhas).quantidade;
+  const linha = (k: number) => (lista ? (lista[k] ?? '') : (linhas as Linhas).linha(k));
   let li = inicio;
-  let s = linhas[li] ?? '';
+  let s = linha(li);
   let i = 0;
   const campos: string[] = [];
+  let visto = 0;
   for (;;) {
+    if (relogio.passou(Math.max(i - visto, 0) + 1)) await relogio.ceder();
+    visto = i;
+    const guardar = campos.length < maxCampos;
     const c = inicioDoCampo(s, i, delimitador);
     if (c.aspas) {
       let campo = '';
-      let f = campoEntreAspas(s, c.i, delimitador);
+      let f = await campoEntreAspas(s, c.i, delimitador, relogio, guardar);
       while (!f.fechou && multilinha) {
-        if (li + 1 >= linhas.length) return null;
-        campo += `${f.texto}\n`;
+        if (li + 1 >= total) return null;
+        if (guardar) campo += `${f.texto}\n`;
         li++;
-        s = linhas[li]!;
-        f = campoEntreAspas(s, 0, delimitador);
+        s = linha(li);
+        f = await campoEntreAspas(s, 0, delimitador, relogio, guardar);
       }
-      campos.push(campo + f.texto);
+      if (guardar) campos.push(campo + f.texto);
       i = f.fim;
     } else {
       let k = s.indexOf(delimitador, i);
       if (k < 0) k = s.length;
-      campos.push(s.slice(i, k));
+      if (guardar) campos.push(s.slice(i, k));
       i = k;
     }
     if (i < s.length && s[i] === delimitador) {
@@ -169,6 +297,60 @@ export function lerRegistro(
       continue;
     }
     return { campos, proxima: li + 1 };
+  }
+}
+
+/**
+ * As linhas do texto sem o split (revisão 2, carga2-02): os limites numa
+ * passada (\r\n, \r ou \n, como o preg_split do PHP) e cada linha recortada
+ * quando é lida. O split de 5 MiB de quebras criava 5 milhões de textos de
+ * uma vez (~250 ms seguidos no laço de eventos).
+ */
+export class Linhas {
+  private constructor(
+    private readonly texto: string,
+    /** Onde começa cada linha (e, na última posição, o fim do texto + 1). */
+    private readonly inicios: Int32Array,
+    readonly quantidade: number,
+  ) {}
+
+  /** Os limites numa passada (a tabela de inícios dobra quando enche), cedendo a vez a cada fatia. */
+  static async de(texto: string, relogio = new Relogio()): Promise<Linhas> {
+    let inicios = new Int32Array(1024);
+    let n = 1;
+    const marcar = (posicao: number) => {
+      if (n + 1 >= inicios.length) {
+        const maior = new Int32Array(inicios.length * 2);
+        maior.set(inicios);
+        inicios = maior;
+      }
+      inicios[n++] = posicao;
+    };
+    for (let i = 0; i < texto.length; i++) {
+      if ((i & 0xfff) === 0 && relogio.passou(0x1000)) await relogio.ceder();
+      const c = texto.charCodeAt(i);
+      if (c === 10) marcar(i + 1);
+      else if (c === 13) {
+        if (texto.charCodeAt(i + 1) === 10) i++;
+        marcar(i + 1);
+      }
+    }
+    inicios[n] = texto.length + 1;
+    return new Linhas(texto, inicios, n);
+  }
+
+  linha(k: number): string {
+    if (k < 0 || k >= this.quantidade) return '';
+    const de = this.inicios[k]!;
+    let ate = this.inicios[k + 1]! - 1;
+    if (
+      k + 1 < this.quantidade &&
+      ate > de &&
+      this.texto.charCodeAt(ate - 1) === 13 &&
+      this.texto.charCodeAt(ate) === 10
+    )
+      ate--;
+    return this.texto.slice(de, ate);
   }
 }
 
@@ -248,6 +430,16 @@ export interface PlanilhaLida {
 
 type Coluna = keyof typeof E.APELIDOS_COLUNAS_IMPORTACAO;
 
+/** Quantas vezes `c` aparece em `s`, sem criar a lista do split. */
+function contar(s: string, c: string): number {
+  let n = 0;
+  for (let i = s.indexOf(c); i >= 0; i = s.indexOf(c, i + 1)) n++;
+  return n;
+}
+
+/** Pode virar letra de a a z no normalizarCabecalho (ASCII ou qualquer caractere fora dele). */
+const PODE_TER_LETRA = /[A-Za-z\u0080-\uFFFF]/;
+
 /**
  * Lê a planilha inteira (sem gravar nada). `hoje` decide o ano máximo das
  * datas (EF13); `teto` para a leitura no primeiro registro acima dele (PE6).
@@ -258,19 +450,51 @@ type Coluna = keyof typeof E.APELIDOS_COLUNAS_IMPORTACAO;
  * entre aspas que atravessa linhas (XE9) é decidido sem reler o resto do
  * arquivo a cada registro: um campo aberto que entra na linha j continua do
  * mesmo jeito venha de onde vier, então "em que linha ele fecha" é calculado
- * uma vez por linha e guardado. Antes, cada linha com aspa aberta relia o
- * arquivo até o fim (O(n²): 14 000 linhas de 6 bytes travavam o processo
- * ~13 s).
+ * uma vez por linha e guardado.
+ *
+ * E cede a vez (revisão 2, carga2-02): a cada ~4 ms de trabalho seguido a
+ * leitura devolve o laço de eventos aos outros pedidos (`setImmediate`). As
+ * linhas são recortadas uma a uma (sem o split), cada linha é percorrida uma
+ * vez (os campos e "terminou com aspa aberta?" na mesma passada), só os
+ * campos até a última coluna da planilha são montados, e o campo entre aspas
+ * sai por corridas, sem `+=` por par. Antes, o pior arquivo de 5 MiB (uma
+ * linha só de aspas) prendia o laço ~1 s seguido, e uma pessoa reenviando em
+ * laço deixava o /auth/me das outras com p50 de ~0,8 s.
  */
-export function lerPlanilha(texto: string, hoje: string, teto = Number.POSITIVE_INFINITY): PlanilhaLida {
-  const linhas = texto.split(/\r\n|\r|\n/);
-  const cabecalho = linhas[0] ?? '';
-  const contar = (c: string) => cabecalho.split(c).length - 1;
-  const delimitador = contar(';') > contar(',') ? ';' : ',';
+export async function lerPlanilha(
+  texto: string,
+  hoje: string,
+  teto = Number.POSITIVE_INFINITY,
+): Promise<PlanilhaLida> {
+  const relogio = new Relogio();
+  const linhas = await Linhas.de(texto, relogio);
+  const cabecalho = linhas.linha(0);
+  const delimitador = contar(cabecalho, ';') > contar(cabecalho, ',') ? ';' : ',';
 
   // Cabeçalho repetido: vale o último (o $idx[$norm($h)] = $i do PHP).
   const indice = new Map<string, number>();
-  lerRegistro(linhas, 0, delimitador, false)!.campos.forEach((h, i) => indice.set(normalizarCabecalho(h), i));
+  const normalizados = new Map<string, string>();
+  const nomes = (await lerRegistro(linhas, 0, delimitador, false, Number.POSITIVE_INFINITY, relogio))!.campos;
+  for (let i = 0; i < nomes.length; i++) {
+    const h = nomes[i]!;
+    if (relogio.passou(h.length + 1)) await relogio.ceder();
+    // Sem nada que vire letra, o nome normalizado é '' e nenhuma coluna o procura.
+    if (!PODE_TER_LETRA.test(h)) continue;
+    let n = normalizados.get(h);
+    if (n === undefined) {
+      n = normalizarCabecalho(h);
+      normalizados.set(h, n);
+    }
+    indice.set(n, i);
+  }
+  // Só os campos até a última coluna da planilha importam (coluna() devolve '' além deles).
+  let maxCampos = 0;
+  for (const apelidos of Object.values(E.APELIDOS_COLUNAS_IMPORTACAO)) {
+    for (const k of apelidos) {
+      const i = indice.get(k);
+      if (i !== undefined) maxCampos = Math.max(maxCampos, i + 1);
+    }
+  }
   const coluna = (campos: readonly string[], c: Coluna): string => {
     for (const k of E.APELIDOS_COLUNAS_IMPORTACAO[c]) {
       const i = indice.get(k);
@@ -290,13 +514,13 @@ export function lerPlanilha(texto: string, hoje: string, teto = Number.POSITIVE_
   // o fim do arquivo; NAO_CALCULADO: ainda não visto). Cada linha é
   // percorrida uma vez aqui, e as linhas visitadas guardam a resposta.
   const NAO_CALCULADO = -2;
-  const fechaEm = new Int32Array(linhas.length).fill(NAO_CALCULADO);
-  const continuacaoFechaEm = (j: number): number => {
+  const fechaEm = new Int32Array(linhas.quantidade).fill(NAO_CALCULADO);
+  const continuacaoFechaEm = async (j: number): Promise<number> => {
     const visitadas: number[] = [];
     let k = j;
     let fim: number;
     for (;;) {
-      if (k >= linhas.length) {
+      if (k >= linhas.quantidade) {
         fim = -1;
         break;
       }
@@ -304,8 +528,9 @@ export function lerPlanilha(texto: string, hoje: string, teto = Number.POSITIVE_
         fim = fechaEm[k]!;
         break;
       }
+      if (relogio.passou(linhas.linha(k).length + 1)) await relogio.ceder();
       visitadas.push(k);
-      if (!terminaComAspaAberta(linhas[k]!, delimitador, true)) {
+      if (!(await terminaComAspaAberta(linhas.linha(k), delimitador, true, relogio))) {
         fim = k;
         break;
       }
@@ -316,20 +541,28 @@ export function lerPlanilha(texto: string, hoje: string, teto = Number.POSITIVE_
   };
 
   let n = 1;
-  while (n < linhas.length) {
-    if (trimPhp(linhas[n]!) === '') {
+  while (n < linhas.quantidade) {
+    const s = linhas.linha(n);
+    if (relogio.passou(s.length + 1)) await relogio.ceder();
+    if (trimPhp(s) === '') {
       n++;
       continue;
     }
+    const numero = n + 1;
+    // Uma passada pela linha: os campos e se ela terminou com aspa aberta.
     // Atravessa a quebra só se o campo aberto fecha antes do fim do arquivo;
     // senão vale até o fim da linha, como no PHP.
-    const atravessa = terminaComAspaAberta(linhas[n]!, delimitador, false) && continuacaoFechaEm(n + 1) >= 0;
-    const registro = lerRegistro(linhas, n, delimitador, atravessa)!;
-    const numero = n + 1;
-    n = registro.proxima;
+    const primeira = await camposDaLinha(s, 0, false, delimitador, maxCampos, relogio);
+    let campos = primeira.campos;
+    if (primeira.aberto && (await continuacaoFechaEm(n + 1)) >= 0) {
+      const registro = (await lerRegistro(linhas, n, delimitador, true, maxCampos, relogio))!;
+      campos = registro.campos;
+      n = registro.proxima;
+    } else {
+      n++;
+    }
     r.registros++;
     if (r.registros > teto) break;
-    const campos = registro.campos;
 
     const dataBruta = coluna(campos, 'data');
     const lida = dataDaPlanilha(dataBruta);
@@ -365,16 +598,23 @@ export function lerPlanilha(texto: string, hoje: string, teto = Number.POSITIVE_
  * lista com prótese padrão (maiúsculas, ativo ou não, o primeiro na ordem da
  * lista); repetida (mesma data, paciente e procedimento já no banco,
  * inclusive uma linha anterior do mesmo arquivo) pulada sem mensagem;
- * gravada como o cadastro (EF59) e o médico vira sugestão (EF60).
+ * gravada como o cadastro (EF59).
+ *
+ * O médico de cada linha gravada vira sugestão (EF60) DEPOIS do COMMIT
+ * (`sugerirMedicos`, revisão 2, carga2-04): dentro da transação única de XE8,
+ * o INSERT IGNORE em enf_medicos prendia a linha do médico novo até o fim da
+ * importação, e o cadastro com o mesmo nome esperava (14 s medidos; acima do
+ * innodb_lock_wait_timeout de 50 s, 500). Aqui só a lista de nomes, na ordem
+ * das linhas, sem repetir.
  */
 export async function gravarLinhas(
   tx: Db,
   validas: readonly LinhaDaPlanilha[],
   procedimentosDaLista: readonly { nome: string; protesePadrao: number }[],
   usuarioId: number,
-): Promise<{ inseridos: number; repetidas: number }> {
+): Promise<{ inseridos: number; repetidas: number; medicos: string[] }> {
   const maiusculas = procedimentosDaLista.map((p) => p.nome.toUpperCase());
-  const medicosJaSugeridos = new Set<string>();
+  const medicos = new Set<string>();
   let inseridos = 0;
   let repetidas = 0;
   for (const l of validas) {
@@ -407,11 +647,30 @@ export async function gravarLinhas(
       createdBy: usuarioId,
     });
     // O mesmo nome exato duas vezes é o mesmo INSERT IGNORE sem efeito.
-    if (!medicosJaSugeridos.has(l.medico)) {
-      medicosJaSugeridos.add(l.medico);
-      await tx.execute(sql`INSERT IGNORE INTO ${enfMedicos} (nome) VALUES (${l.medico})`);
-    }
+    medicos.add(l.medico);
     inseridos++;
   }
-  return { inseridos, repetidas };
+  return { inseridos, repetidas, medicos: [...medicos] };
+}
+
+/** Quantos nomes por INSERT IGNORE em sugerirMedicos. */
+const MEDICOS_POR_INSERT = 500;
+
+/**
+ * Os médicos das linhas gravadas viram sugestões (EF60) — fora da transação da
+ * importação, depois do COMMIT (carga2-04). É o INSERT IGNORE do cadastro, em
+ * blocos e na ordem das linhas: o tudo ou nada das cirurgias não muda (um
+ * médico que já existe, ativo ou não, fica como está), e cada bloco se
+ * confirma sozinho, como cada linha no PHP (PDE4).
+ */
+export async function sugerirMedicos(db: Db, nomes: readonly string[]): Promise<void> {
+  for (let i = 0; i < nomes.length; i += MEDICOS_POR_INSERT) {
+    const bloco = nomes.slice(i, i + MEDICOS_POR_INSERT);
+    await db.execute(
+      sql`INSERT IGNORE INTO ${enfMedicos} (nome) VALUES ${sql.join(
+        bloco.map((n) => sql`(${n})`),
+        sql`, `,
+      )}`,
+    );
+  }
 }

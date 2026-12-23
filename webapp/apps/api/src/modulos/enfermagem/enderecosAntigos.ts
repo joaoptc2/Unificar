@@ -1,8 +1,9 @@
 /**
  * Endereços antigos da Enfermagem → telas do app (docs/porte-enfermagem.md,
  * EF85; docs/porte-nucleo.md NC61). O `page` é lido como o roteador do PHP o
- * lê (modules/enfermagem/index.php:14): minúsculas, só [a-z0-9-], ausente =
- * painel. Os números vêm pelo (int) do PHP.
+ * lê (modules/enfermagem/index.php:14): minúsculas só ASCII (o strtolower do
+ * PHP 8 não mexe em "İ" e outras letras de fora do ASCII; revisão 2,
+ * fid2-02), só [a-z0-9-], ausente = painel. Os números vêm pelo (int) do PHP.
  *
  * XE3: a busca por nome (`q`), o procedimento (`proc`) e o médico (`medico`)
  * NUNCA vão para o destino — dado de paciente fora da URL. O módulo não tem
@@ -12,6 +13,7 @@
  */
 import { Enfermagem, inteiroPhp } from '@unificar/shared';
 import { inteiroPositivoPhp, type MapaEnderecosAntigos } from '../../nucleo/tradutor';
+import { minusculasAscii } from './regras';
 
 /** Só valores conhecidos vão adiante: nenhum texto livre de um endereço antigo chega à URL do app. */
 const conhecido = (v: string | undefined, validos: readonly string[]): string =>
@@ -25,7 +27,7 @@ const numero = (v: string | undefined): string => {
 
 export const enderecosAntigosDaEnfermagem: MapaEnderecosAntigos = (q, via) => {
   if (via === 'admin') return null;
-  const pagina = (q.texto('page') ?? 'painel').toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const pagina = minusculasAscii(q.texto('page') ?? 'painel').replace(/[^a-z0-9-]/g, '');
   switch (pagina) {
     case 'painel':
       return { caminho: '/enfermagem', exato: true };

@@ -63,6 +63,15 @@ export const REVISAO = {
   muitas: 'ENF5E2E Alice Muitas Ligações',
 } as const;
 
+/** Um paciente por caso da revisão, rodada 2 (e2e/enfermagem-revisao2.spec.ts). */
+export const REVISAO2 = {
+  zerada: 'ENF5E2E Bianca Data Zerada',
+  retornoZerado: 'ENF5E2E Caio Retorno Zerado',
+  edicao: 'ENF5E2E Diego Edição Dois',
+  releitura: 'ENF5E2E Elisa Releitura',
+  nomeLongo: 'ENF5E2E Maria Aparecida dos Santos Oliveira Pereira da Conceição Silva',
+} as const;
+
 export const MEDICO_E2E = 'ENF5E2E Dr. Fictício';
 
 /** Procedimentos da semente da instalação (sql/modules/enfermagem.sql). */
@@ -129,7 +138,7 @@ interface Cirurgia {
   tentativas?: { data: string; resultado: string; sucesso: 0 | 1; fase?: string; observacao?: string }[];
 }
 
-async function inserir(pool: Pool, c: Cirurgia): Promise<number> {
+async function inserir(pool: Pick<Pool, 'query'>, c: Cirurgia): Promise<number> {
   const protese = c.protese ? 1 : 0;
   const colunas: Record<string, string | number | null> = {
     data_cirurgia: c.data,
@@ -297,6 +306,38 @@ export async function prepararEnfermagem(pool: Pool): Promise<void> {
       sucesso: 0 as const,
     })),
   });
+
+  // Revisão, rodada 2 (fid2-01, web2-01, web2-03, web2-05).
+  await inserir(pool, { paciente: REVISAO2.edicao, data: dia(-37), celular: '00999990088' });
+  await inserir(pool, { paciente: REVISAO2.releitura, data: dia(-31) });
+  // Nome de 70 caracteres na fila do painel ("ligar" desde há 28 dias: no topo).
+  await inserir(pool, { paciente: REVISAO2.nomeLongo, data: dia(-58) });
+  // fid2-01: data zerada no questionário e no retorno de 60 (só fora do modo
+  // estrito: banco antigo, envio forjado), numa conexão própria.
+  const conexao = await pool.getConnection();
+  try {
+    await conexao.query("SET SESSION sql_mode = ''");
+    await inserir(conexao, {
+      paciente: REVISAO2.zerada,
+      data: dia(-43),
+      extra: { ...SEM_QUEIXAS, contato_data: '0000-00-00' },
+    });
+    await inserir(conexao, {
+      paciente: REVISAO2.retornoZerado,
+      data: dia(-104),
+      procedimento: PROCEDIMENTOS.comProtese,
+      protese: true,
+      extra: {
+        ...SEM_QUEIXAS,
+        contato_data: dia(-70),
+        contato60_data: '0000-00-00',
+        contato60_resultado: 'atendeu',
+      },
+    });
+  } finally {
+    await conexao.query('SET SESSION sql_mode = DEFAULT').catch(() => undefined);
+    conexao.release();
+  }
 
   // Lote da paginação: 26 cirurgias nos dias 1 a 26 do mês do lote.
   const { mes, ano } = mesDoLote();

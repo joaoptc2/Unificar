@@ -256,6 +256,16 @@ export const CALCULOS_POR_PESSOA_NA_FILA = 2;
  * todas e, com centenas de milhares, o pedido estourava o memory_limit.
  */
 export const TENTATIVAS_NA_FICHA = 200;
+/**
+ * seg2-01 (revisão, rodada 2): nomes por resposta nas opções dos filtros e
+ * do cadastro (/opcoes) e itens de cada lista nas Listas (/listas). A
+ * importação aceita médico novo a cada linha (EF22): 100 000 nomes longos
+ * faziam cada abertura do cadastro ler, ordenar e mandar todos (dezenas de
+ * MB por pedido; 32 abertos juntos derrubavam o processo). Acima do teto, a
+ * resposta diz que cortou e a tela avisa; o filtro de médico vira campo de
+ * texto com sugestões (docs/porte-enfermagem.md, XE23).
+ */
+export const TETO_NOMES_POR_RESPOSTA = 2_000;
 
 // ── Importação (EF64-EF73) ──────────────────────────────────────────────────
 

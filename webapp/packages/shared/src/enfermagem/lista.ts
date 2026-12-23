@@ -67,9 +67,15 @@ export const ListaCirurgiasResposta = z.object({
 });
 export type ListaCirurgiasResposta = z.infer<typeof ListaCirurgiasResposta>;
 
-/** Opções dos filtros e do cadastro (EF21, EF22): procedimentos ativos e sugestões de médicos. */
+/**
+ * Opções dos filtros e do cadastro (EF21, EF22): procedimentos ativos e
+ * sugestões de médicos, cada lista com até TETO_NOMES_POR_RESPOSTA nomes
+ * (seg2-01, XE23); `...Cortados` diz que havia mais.
+ */
 export const OpcoesResposta = z.object({
   procedimentos: z.array(z.object({ nome: z.string(), protesePadrao: z.boolean() })),
   medicos: z.array(z.string()),
+  procedimentosCortados: z.boolean(),
+  medicosCortados: z.boolean(),
 });
 export type OpcoesResposta = z.infer<typeof OpcoesResposta>;

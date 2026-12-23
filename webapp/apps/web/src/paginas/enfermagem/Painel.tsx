@@ -133,7 +133,8 @@ function ConteudoDoPainel({ dados }: { dados: Enfermagem.PainelResposta }) {
                       <div className="min-w-0">
                         <Link
                           to={ficha(c.id)}
-                          className="fw-semibold text-decoration-none text-truncate d-block"
+                          // web2-03: o nome inteiro, quebrando a linha (era cortado no celular).
+                          className="fw-semibold text-decoration-none d-block portal-quebra"
                         >
                           {c.paciente}
                         </Link>
@@ -188,7 +189,7 @@ function ConteudoDoPainel({ dados }: { dados: Enfermagem.PainelResposta }) {
                     key={c.id}
                     className="list-group-item d-flex justify-content-between align-items-center gap-2"
                   >
-                    <Link to={ficha(c.id)} className="text-decoration-none text-truncate">
+                    <Link to={ficha(c.id)} className="text-decoration-none portal-quebra">
                       {c.paciente}
                     </Link>
                     <span className="small text-muted text-nowrap">{dataBr(c.contatoData)}</span>
@@ -215,7 +216,7 @@ function ConteudoDoPainel({ dados }: { dados: Enfermagem.PainelResposta }) {
                     key={c.id}
                     className="list-group-item d-flex justify-content-between align-items-center gap-2"
                   >
-                    <Link to={ficha(c.id)} className="text-decoration-none text-truncate">
+                    <Link to={ficha(c.id)} className="text-decoration-none portal-quebra">
                       {c.paciente}
                     </Link>
                     <span className="small text-nowrap">

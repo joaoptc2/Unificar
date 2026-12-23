@@ -3,12 +3,16 @@
  * selos "90d" e "inativo") e médicos; adicionar, ativar/inativar e remover,
  * este com a confirmação do PHP (`Remover "nome"?`, o data-confirm). As
  * mensagens são as do PHP; alternar não mostra mensagem, como lá.
+ *
+ * web2-01: um nome digitado e ainda não adicionado conta como "algo por
+ * salvar" para a sessão (a faixa de outra pessoa mantém a tela; Sair pergunta).
  */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Enfermagem } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
+import { AVISO_ALTERACOES_DA_TELA, registrarAlteracoes } from '../../sessao';
 import { useTituloDaTela } from '../../titulo';
 import { avisarERolar, CHAVE, Exige, M, useTravaDeEnvio } from './comum';
 
@@ -21,6 +25,11 @@ export function Listas() {
 }
 
 type Acao = () => Promise<Enfermagem.AcaoListaResposta>;
+
+/** O nome digitado no "adicionar" e ainda não gravado (web2-01). */
+function useNomeNaoAdicionado(nome: string) {
+  useEffect(() => registrarAlteracoes(() => nome.trim() !== '', AVISO_ALTERACOES_DA_TELA), [nome]);
+}
 
 function ListasDosMenus() {
   useTituloDaTela('Listas');
@@ -62,14 +71,38 @@ function ListasDosMenus() {
       ) : (
         <div className="row g-3">
           <div className="col-12 col-lg-7">
+            <ListaCortada
+              mostrados={listas.data.procedimentos.length}
+              total={listas.data.totais.procedimentos}
+              oque="procedimentos"
+            />
             <Procedimentos itens={listas.data.procedimentos} executar={executar} ocupado={acao.isPending} />
           </div>
           <div className="col-12 col-lg-5">
+            <ListaCortada
+              mostrados={listas.data.medicos.length}
+              total={listas.data.totais.medicos}
+              oque="médicos"
+            />
             <Medicos itens={listas.data.medicos} executar={executar} ocupado={acao.isPending} />
           </div>
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * seg2-01 (XE23): a lista vem com no máximo TETO_NOMES_POR_RESPOSTA itens;
+ * acima disso, a tela diz quantos há e quantos mostra.
+ */
+function ListaCortada({ mostrados, total, oque }: { mostrados: number; total: number; oque: string }) {
+  if (total <= mostrados) return null;
+  const n = (v: number) => v.toLocaleString('pt-BR');
+  return (
+    <div className="alert alert-warning small py-2" role="status">
+      Há {n(total)} {oque} na lista; aparecem os primeiros {n(mostrados)} (por ordem e nome).
+    </div>
   );
 }
 
@@ -125,6 +158,7 @@ function BotoesDoItem({
 function Procedimentos({ itens, executar, ocupado }: PropsLista<Enfermagem.ProcedimentoNaLista>) {
   const [nome, setNome] = useState('');
   const [protese, setProtese] = useState(false);
+  useNomeNaoAdicionado(nome);
 
   async function adicionar(e: FormEvent) {
     e.preventDefault();
@@ -228,6 +262,7 @@ function Procedimentos({ itens, executar, ocupado }: PropsLista<Enfermagem.Proce
 
 function Medicos({ itens, executar, ocupado }: PropsLista<Enfermagem.MedicoNaLista>) {
   const [nome, setNome] = useState('');
+  useNomeNaoAdicionado(nome);
 
   async function adicionar(e: FormEvent) {
     e.preventDefault();

@@ -246,8 +246,9 @@ function nomeDoArquivo(disposicao: string | null, reserva: string): string {
 
 export const api = {
   get: <T>(caminho: string, esquema: z.ZodType<T>) => pedir('GET', caminho, esquema),
-  post: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>
-    pedir('POST', caminho, esquema, corpo ?? {}),
+  /** POST; com `sinal`, o pedido (e a repetição com o token renovado) para quando a consulta é cancelada. */
+  post: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown, sinal?: AbortSignal) =>
+    pedir('POST', caminho, esquema, corpo ?? {}, sinal),
   put: <T>(caminho: string, esquema: z.ZodType<T>, corpo: unknown) => pedir('PUT', caminho, esquema, corpo),
   /** DELETE; com `corpo`, vai em JSON (a segunda confirmação da exclusão na Enfermagem, PE3). */
   excluir: <T>(caminho: string, esquema: z.ZodType<T>, corpo?: unknown) =>

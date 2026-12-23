@@ -369,8 +369,9 @@ body.papel-corpo {
 }
 
 /* ── Busca Fonada da CCIH (paginas/enfermagem) ─────────────────────────── */
-/* O "min-w-0" das páginas do PHP: o nome comprido trunca dentro do flex em
-   vez de empurrar a tela para o lado no celular. */
+/* O "min-w-0" das páginas do PHP: o nome comprido fica dentro do flex em vez
+   de empurrar a tela para o lado no celular — quebrando a linha (portal-quebra
+   no título da ficha e nos nomes do painel), nunca cortado (web2-03). */
 .enf-modulo .min-w-0 {
   min-width: 0;
 }

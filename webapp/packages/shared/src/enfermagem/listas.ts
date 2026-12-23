@@ -22,10 +22,17 @@ export const MedicoNaLista = z.object({
 });
 export type MedicoNaLista = z.infer<typeof MedicoNaLista>;
 
-/** Todos (ativos e inativos), por ordem e nome (config.php:56-57). */
+/**
+ * Ativos e inativos, por ordem e nome (config.php:56-57), cada lista com até
+ * TETO_NOMES_POR_RESPOSTA itens (seg2-01, XE23); `totais` conta todos.
+ */
 export const ListasResposta = z.object({
   procedimentos: z.array(ProcedimentoNaLista),
   medicos: z.array(MedicoNaLista),
+  totais: z.object({
+    procedimentos: z.number().int().nonnegative(),
+    medicos: z.number().int().nonnegative(),
+  }),
 });
 export type ListasResposta = z.infer<typeof ListasResposta>;
 

@@ -25,6 +25,7 @@ import { ErroDaTela } from './componentes/ErroDaTela';
 import { Shell } from './componentes/Shell';
 import { limparAvisosDeCanto } from './componentes/Sino';
 import { recomecarNovidades } from './notificacoes';
+import { esquecerFiltrosDeTexto } from './paginas/enfermagem/filtros';
 import { Entrar } from './paginas/Entrar';
 import { Inicio } from './paginas/Inicio';
 import { Modulo } from './paginas/Modulo';
@@ -245,9 +246,12 @@ definirAo401(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
 // decide (com algo por salvar, a faixa; sem nada, a tela troca de pessoa).
 definirAoOutraPessoa(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
 // Trocou de pessoa sem nada por salvar: as outras consultas eram da anterior.
+// A busca da lista de Pacientes (só na memória, PE4) também era: esquecida
+// ANTES de as consultas serem refeitas (web2-02 da Enfermagem).
 definirAoTrocarDePessoa(() => {
   limparAvisosDeCanto();
   recomecarNovidades();
+  esquecerFiltrosDeTexto();
   void cliente.resetQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
 });
 

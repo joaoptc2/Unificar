@@ -48,7 +48,17 @@ export function guardarFiltrosDeTexto(usuario: number, filtros: FiltrosDeTexto):
   atuais = filtros;
 }
 
+/**
+ * Esquece a busca guardada. Também chamada quando outra pessoa entra neste
+ * navegador com a lista aberta (main.tsx, web2-02): a lista remonta vazia e a
+ * consulta com o texto da pessoa anterior não sai (filtrosValemPara).
+ */
 export function esquecerFiltrosDeTexto(): void {
   atuais = FILTROS_DE_TEXTO_VAZIOS;
   dono = null;
+}
+
+/** A busca lida para `usuario` ainda é dele (não foi esquecida por uma troca de pessoa)? */
+export function filtrosValemPara(usuario: number): boolean {
+  return dono === usuario;
 }

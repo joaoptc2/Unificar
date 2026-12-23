@@ -226,7 +226,7 @@ export function dataValida(texto: string, hoje: string): string | null {
 }
 
 /** Data de calendário real, como o $real de enf_antes_de (o $ do PCRE aceita um \n final). */
-function dataDeCalendario(d: string): boolean {
+export function dataDeCalendario(d: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})\n?$/.exec(d);
   return m !== null && checkdate(Number(m[2]), Number(m[3]), Number(m[1]));
 }

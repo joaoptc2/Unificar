@@ -38,13 +38,7 @@ import {
   useChaveDaTela,
   type SecaoLateral,
 } from '../menus';
-import {
-  AVISO_ALTERACOES,
-  comVolta,
-  confirmarSaida,
-  entradaComVolta,
-  haAlteracoesNaoSalvas,
-} from '../sessao';
+import { avisoDeSaida, comVolta, confirmarSaida, entradaComVolta } from '../sessao';
 import { AvisoDeSessao } from './AvisoDeSessao';
 import { AvisosDeCanto, limparAvisosDeCanto, Sino } from './Sino';
 
@@ -207,8 +201,9 @@ export function Shell() {
    */
   async function sair() {
     setMenuUsuario(false);
-    if (haAlteracoesNaoSalvas()) {
-      if (!window.confirm(AVISO_ALTERACOES)) return;
+    const aviso = avisoDeSaida();
+    if (aviso !== null) {
+      if (!window.confirm(aviso)) return;
       confirmarSaida();
     }
     try {
