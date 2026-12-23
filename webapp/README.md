@@ -155,7 +155,8 @@ global (módulo desligado e religado, nenhum layout ativo, a contagem do sino,
 a auditoria de quem acabou de agir) e rodam uma de cada vez, como sempre
 rodaram; e a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
 notificações só do módulo). Com `--workers=2` as duas faixas correm juntas;
-sem a opção, tudo vai em fila. Só os da Manutenção (28 casos):
+sem a opção, tudo vai em fila. Só os da Manutenção (45 casos, com os das
+revisões em `manutencao-revisao2.spec.ts` e `manutencao-revisao3.spec.ts`):
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
