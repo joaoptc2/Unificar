@@ -134,3 +134,36 @@ escapar_sql() {
     local s=${1//\\/\\\\}
     printf '%s' "${s//\'/\'\'}"
 }
+
+# escrever_estado_backup ARQUIVO PARTE JSON — o estado.json que a tela de
+# status do backup lê (webapp/docs/porte-administracao.md AD106, decisão
+# DA1): PARTE é "backup", "conferencia" ou "ensaio" e JSON o objeto dela;
+# as outras partes do arquivo ficam como estavam. Só números, datas e o id
+# curto do snapshot — nada de nome de arquivo, caminho ou trecho de log.
+# Grava por troca de nome (a API nunca lê um arquivo pela metade), 0644, na
+# pasta do comprovante (só o root grava; o Node só lê). Nunca derruba quem
+# chamou: o backup já está no repositório; sem o estado, a tela mostra o
+# último que conseguiu registrar (e o checkup acusa a idade).
+escrever_estado_backup() {
+    local arq=$1 parte=$2 json=$3 dir tmp atual='{}'
+    case $parte in
+        backup | conferencia | ensaio) ;;
+        *) aviso "parte desconhecida do estado do backup: $parte"; return 0 ;;
+    esac
+    dir=$(dirname -- "$arq")
+    if [[ ! -d $dir ]] || ! tmp=$(mktemp "$dir/.estado.XXXXXX" 2>/dev/null); then
+        aviso "não consegui gravar em $dir: o estado do backup ($parte) NÃO foi registrado para a tela de status."
+        return 0
+    fi
+    if [[ -s $arq ]] && jq -e 'type == "object"' "$arq" >/dev/null 2>&1; then
+        atual=$(jq -c . "$arq")
+    fi
+    if ! jq -c --argjson v "$json" --arg p "$parte" \
+        '{backup, conferencia, ensaio} + {($p): $v} | with_entries(select(.value != null))' <<<"$atual" >"$tmp" 2>/dev/null; then
+        rm -f -- "$tmp"
+        aviso "estado do backup ($parte) ilegível: NÃO registrado."
+        return 0
+    fi
+    chmod 0644 "$tmp"
+    mv -f -- "$tmp" "$arq"
+}

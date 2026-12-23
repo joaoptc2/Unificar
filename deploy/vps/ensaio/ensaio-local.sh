@@ -25,10 +25,16 @@
 #                                 # na caixa da unit, contra o banco do ensaio com o
 #                                 # usuário de banco de produção: executor php (não
 #                                 # roda), node (roda), trava, ACCOUNT LOCK do PHP
+#      ensaio-local.sh administracao  # Conta e Administração no servidor: unificar-migrar e
+#                                 # unificar-contas (usuário e contas do MariaDB do operador),
+#                                 # instalador de banco novo, status do backup e checkup pela
+#                                 # API, rede da unit e unificar-restaurar no banco do ensaio
+#                                 # (depois de "webapp" e de "backup")
 #      ensaio-local.sh parar      # para o Nginx, o PHP-FPM e o Node do ensaio
 #      ensaio-local.sh limpar     # parar + apagar pasta, banco e usuário do banco
 #      ensaio-local.sh tudo [--recriar-banco]   # subir validar testar cron backup publicar parar
-#      ensaio-local.sh tudo-webapp [--recriar-banco]  # subir validar webapp webapp-testar tarefas parar
+#      ensaio-local.sh tudo-webapp [--recriar-banco]  # subir validar webapp webapp-testar tarefas
+#                                 # backup administracao parar
 #
 #  Portas altas (18080/18443) e um Nginx/FPM PRÓPRIOS (nginx -c, php-fpm -y):
 #  nada do /etc/nginx nem do /etc/php é alterado, e as portas comuns que
@@ -70,8 +76,13 @@ export PHP_INI_SCAN_DIR=:$ETC/php-conf.d
 USUARIO_WEBAPP=unificar-webapp
 GRUPO_DOCUMENTOS=unificar-documentos
 WEBAPP_PORTA=${ENSAIO_WEBAPP_PORTA:-3103}
-# O SMTP de teste local das tarefas (nunca um SMTP de verdade).
+# O SMTP de teste local das tarefas (nunca um SMTP de verdade). Num endereço
+# de rede interna posto no lo só durante o ensaio, e declarado no
+# EMAIL_REDES_PERMITIDAS: em produção o Node nunca conecta em loopback
+# (porte-administracao.md XA17), então o 127.0.0.1 seria recusado — e o
+# ensaio confere o caminho do relay interno da instituição.
 SMTP_PORTA=${ENSAIO_SMTP_PORTA:-18025}
+SMTP_IP=${ENSAIO_SMTP_IP:-10.254.25.25}
 DB_USUARIO_WEBAPP=unificar_webapp_ens
 WEBAPP_BASE=$EB/webapp
 OPT=$EB/opt
@@ -330,6 +341,11 @@ parar() {
     for p in "$RUN/nginx.pid" "$RUN/php-fpm.pid" "$RUN/monitor.pid" "$RUN/webapp.pid" "$RUN/smtp.pid"; do
         rm -f "$p"
     done
+    # O endereço do SMTP de teste sai do lo (só se foi o ensaio que o pôs).
+    if [[ -f $RUN/smtp-ip ]]; then
+        ip addr del "$(cat "$RUN/smtp-ip")/32" dev lo 2>/dev/null || true
+        rm -f "$RUN/smtp-ip"
+    fi
     ok "Nginx, PHP-FPM, Node, monitor e SMTP de teste do ensaio parados"
 }
 
@@ -430,7 +446,9 @@ validar_producao() {
         DB_SENHA_WEBAPP=x DB_NOME=portal_unificado REDIS_URL=redis://:x@127.0.0.1:6379 REDIS_PREFIXO=unificar: \
         SESSION_SECRET=x RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 WEBAPP_ATUAL=/srv/unificar/webapp/atual \
         UPLOADS_DIR=/srv/unificar/portal/uploads PW_BROWSERS=/opt/unificar/pw-browsers \
-        BACKUP_COMPROVANTE=/var/lib/unificar/backup-comprovante/ultimo.json || true
+        BACKUP_COMPROVANTE=/var/lib/unificar/backup-comprovante/ultimo.json \
+        BACKUP_ESTADO=/var/lib/unificar/backup-comprovante/estado.json \
+        SMOKE_ESTADO=/var/lib/unificar/smoke/ultimo.json APP_KEY="" || true
     [[ -s $P/webapp.env ]] && ok "webapp.env.modelo preenchido sem marcador sobrando"
     return $rc
 }
@@ -525,7 +543,10 @@ testar() {
     local rc=0
     [[ -S $SOCK ]] || erro "o ensaio não está no ar (rode: $0 subir)"
     msg "smoke-test.sh contra $URL"
-    bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
+    # O resultado da rodada com --raiz (o que o checkup do app mostra) fica
+    # na pasta do ensaio, nunca no /var/lib da máquina.
+    SMOKE_ESTADO=$EB/smoke/ultimo.json UNIFICAR_ENV=/nao-existe \
+        bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
         --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" "$URL" || rc=1
 
     msg "teste.php plantado em uploads/ (à mão, além do smoke-test)"
@@ -571,8 +592,12 @@ testar_restricao_rede() {
     printf '%s\n' '# ensaio: só a máquina (no VPS: o IP de saída do hospital)' \
         'allow 127.0.0.1;' 'allow ::1;' 'deny all;' >"$arq"
     # O provisionamento roda de novo (como o --somente webapp,nginx do README
-    # §20): o site é regravado do modelo. A restrição tem de continuar.
-    renderizar_tudo >/dev/null 2>&1 || true
+    # §20): o site é regravado do modelo. A restrição tem de continuar. O app
+    # novo, se o "webapp" já o pôs no site, continua (como WEBAPP_PUBLICAR=1).
+    local app=""
+    grep -qF "include $ETC/nginx/unificar-app.conf;" "$ETC/nginx/unificar.conf" 2>/dev/null \
+        && app="include $ETC/nginx/unificar-app.conf;"
+    APP_NOVO_ENSAIO=$app renderizar_tudo >/dev/null 2>&1 || true
     recarregar || { aviso "nginx -t recusou o site com o arquivo de restrição"; rc=1; }
     cod=$("${c[@]}" --interface 127.0.0.2 "$URL/index.php?m=auth&a=login" || true)
     if [[ $cod == 403 ]]; then ok "allow/deny, depois de regravar o site: 127.0.0.2 recusado (HTTP $cod)"
@@ -1013,7 +1038,9 @@ SQL
             REDIS_URL="redis://127.0.0.1:6379" REDIS_PREFIXO="unificar-ensaio-$(openssl rand -hex 3):" \
             SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=300 RATE_LIMIT_PUBLICO=600 \
             WEBAPP_ATUAL="$WEBAPP_BASE/atual" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS" \
-            BACKUP_COMPROVANTE="$EB/backup-comprovante/ultimo.json"
+            BACKUP_COMPROVANTE="$EB/backup-comprovante/ultimo.json" \
+            BACKUP_ESTADO="$EB/backup-comprovante/estado.json" SMOKE_ESTADO="$EB/smoke/ultimo.json" \
+            APP_KEY=""
     ) || true
     [[ -s $ETC/webapp.env ]] || erro "não consegui gerar $ETC/webapp.env"
     chown root:root "$ETC/webapp.env"
@@ -1021,20 +1048,22 @@ SQL
     # APP_KEY = a app.key do config.php do ensaio (o passo manual do VPS),
     # copiada pelo próprio PHP para o arquivo: o valor não passa por argumento
     # de processo nem pela saída. E o e-mail do ensaio: o SMTP de teste local
-    # da subcomando "tarefas" (MAIL_LOCK=1: o settings do banco não vale).
+    # da subcomando "tarefas" (MAIL_LOCK=1: o settings do banco não vale), no
+    # endereço interno declarado em EMAIL_REDES_PERMITIDAS (XA17).
     # shellcheck disable=SC2016  # código PHP, não do shell
     "$PHP_BIN" -r '
         $c = require $argv[1];
         $env = file_get_contents($argv[2]);
         $env = preg_replace("/^APP_KEY=.*$/m", "APP_KEY=" . $c["app"]["key"], $env, 1);
         $env = preg_replace("/^MAIL_ENABLED=.*$/m", "MAIL_ENABLED=1", $env, 1);
-        $env = preg_replace("/^MAIL_HOST=.*$/m", "MAIL_HOST=127.0.0.1", $env, 1);
+        $env = preg_replace("/^MAIL_HOST=.*$/m", "MAIL_HOST=" . $argv[4], $env, 1);
         $env = preg_replace("/^MAIL_PORT=.*$/m", "MAIL_PORT=" . $argv[3], $env, 1);
+        $env = preg_replace("/^EMAIL_REDES_PERMITIDAS=.*$/m", "EMAIL_REDES_PERMITIDAS=" . $argv[4] . "/32", $env, 1);
         $env = preg_replace("/^MAIL_ENCRYPTION=.*$/m", "MAIL_ENCRYPTION=nenhuma", $env, 1);
         $env = preg_replace("/^MAIL_FROM=.*$/m", "MAIL_FROM=nao-responda@example.com", $env, 1);
         $env = preg_replace("/^MAIL_TIMEOUT=.*$/m", "MAIL_TIMEOUT=5", $env, 1);
         $env = preg_replace("/^MAIL_LOCK=.*$/m", "MAIL_LOCK=1", $env, 1);
-        file_put_contents($argv[2], $env);' "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$SMTP_PORTA"
+        file_put_contents($argv[2], $env);' "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$SMTP_PORTA" "$SMTP_IP"
     if webapp_conferir_app_key "$CONFIG_DIR/config.php" "$ETC/webapp.env" "$PHP_BIN"; then
         ok "$ETC/webapp.env (root, 0600); APP_KEY igual à app.key do config.php (webapp_conferir_app_key)"
     else
@@ -1076,17 +1105,21 @@ SQL
     # (a árvore de trabalho pode ter mudança ainda sem commit), nunca
     # node_modules, dist ou um .env — como o git archive do publicar.sh.
     local hash nome fonte
-    hash=$(cd "$REPO/webapp" && git -c safe.directory="$REPO" ls-files -co --exclude-standard -z \
+    # As migrações do sql/migrations entram no resumo: vão junto na versão
+    # (o unificar-migrar lê de lá, MIGRACOES_DIR), como no publicar.sh.
+    hash=$(cd "$REPO" && git -c safe.directory="$REPO" ls-files -co --exclude-standard -z -- webapp sql/migrations \
         | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
     nome=ensaio-$hash
     fonte=$WEBAPP_BASE/construcao/$nome
     if [[ -f $WEBAPP_BASE/versoes/$nome/VERSAO ]]; then
         ok "versão $nome já construída (a mesma árvore de trabalho)"
     else
-        rm -rf -- "$fonte" "$WEBAPP_BASE/versoes/$nome"
-        install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 "$fonte"
+        rm -rf -- "$fonte" "$fonte.sql" "$WEBAPP_BASE/versoes/$nome"
+        install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 "$fonte" "$fonte.sql"
         git -c safe.directory="$REPO" -C "$REPO/webapp" ls-files -co --exclude-standard -z \
             | rsync -a --from0 --files-from=- --chown="$USUARIO_DEPLOY:$USUARIO_DEPLOY" "$REPO/webapp/" "$fonte/"
+        git -c safe.directory="$REPO" -C "$REPO" ls-files -co --exclude-standard -z -- sql/migrations \
+            | rsync -a --from0 --files-from=- --chown="$USUARIO_DEPLOY:$USUARIO_DEPLOY" "$REPO/" "$fonte.sql/"
         # Se esta máquina sai por um proxy com CA própria (contêiner de teste),
         # o deploy precisa dos dois para baixar do registro do npm. No VPS a
         # saída é direta e nada disto existe.
@@ -1102,10 +1135,10 @@ SQL
         sudo -u "$USUARIO_DEPLOY" env "${ambiente[@]}" HOME="$(getent passwd "$USUARIO_DEPLOY" | cut -d: -f6)" \
             NODE_DIR="$NODE_DIR" PNPM_CJS="$PNPM_CJS" PNPM_STORE="$WEBAPP_BASE/pnpm-store" \
             VPS="$VPS" FONTE="$fonte" DESTINO="$WEBAPP_BASE/versoes/$nome" \
-            bash -c 'set -euo pipefail; source "$VPS/lib/comum.sh"; source "$VPS/lib/webapp.sh"; webapp_construir "$FONTE" "$DESTINO"'
+            bash -c 'set -euo pipefail; source "$VPS/lib/comum.sh"; source "$VPS/lib/webapp.sh"; webapp_construir "$FONTE" "$DESTINO" "$FONTE.sql/sql/migrations"'
         printf '%s\n%s\n' "$nome" "árvore de trabalho de $(git -c safe.directory="$REPO" -C "$REPO" log -1 --format='%h %s')" \
             | sudo -u "$USUARIO_DEPLOY" tee "$WEBAPP_BASE/versoes/$nome/VERSAO" >/dev/null
-        rm -rf -- "$fonte"
+        rm -rf -- "$fonte" "$fonte.sql"
         ok "versão $nome construída em $((SECONDS - inicio)) s ($(du -sh "$WEBAPP_BASE/versoes/$nome" | cut -f1))"
     fi
     NODE_DIR=$NODE_DIR webapp_conferir_chromium "$WEBAPP_BASE/versoes/$nome" "$PW_BROWSERS"
@@ -1158,7 +1191,8 @@ webapp_testar() {
     conferir_sandbox_chromium || rc=1
 
     msg "smoke-test.sh --app contra $URL"
-    bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
+    SMOKE_ESTADO=$EB/smoke/ultimo.json UNIFICAR_ENV=/nao-existe \
+        bash "$VPS/smoke-test.sh" --ip 127.0.0.1 -k --http-base "http://$DOMINIO:$PORTA_HTTP" \
         --raiz "$RAIZ" --log-acesso "$LOG/unificar.access.log" --app --app-porta "$WEBAPP_PORTA" "$URL" || rc=1
 
     conferir_webapp_isolamento || rc=1
@@ -1409,7 +1443,7 @@ testar_sem_rastro_error_log() {
 # O que não dá para imitar sem systemd (IPAddressDeny/Allow, MemoryMax,
 # OnFailure=) é conferido pelo systemd-analyze verify/security.
 
-# smtp_de_teste — um SMTP local mínimo (só 127.0.0.1, sem TLS e sem AUTH) que
+# smtp_de_teste — um SMTP local mínimo (só no $SMTP_IP do lo, sem TLS e sem AUTH) que
 # aceita tudo e anota UMA linha por mensagem recebida, sem conteúdo nenhum:
 # nunca um SMTP de verdade.
 smtp_de_teste() {
@@ -1419,7 +1453,7 @@ smtp_de_teste() {
     fi
     cat >"$RUN/smtp-teste.py" <<'PY'
 import socketserver, sys
-porta, saida = int(sys.argv[1]), sys.argv[2]
+porta, saida, ip = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 class Sessao(socketserver.StreamRequestHandler):
     def handle(self):
         def w(t):
@@ -1449,18 +1483,22 @@ class Sessao(socketserver.StreamRequestHandler):
             else:
                 w("502 comando desconhecido")
 socketserver.ThreadingTCPServer.allow_reuse_address = True
-with socketserver.ThreadingTCPServer(("127.0.0.1", porta), Sessao) as s:
+with socketserver.ThreadingTCPServer((ip, porta), Sessao) as s:
     s.serve_forever()
 PY
-    python3 "$RUN/smtp-teste.py" "$SMTP_PORTA" "$RUN/smtp-recebidas" >"$LOG/smtp.log" 2>&1 &
+    if ! ip -4 -o addr show dev lo | grep -qF " $SMTP_IP/"; then
+        ip addr add "$SMTP_IP/32" dev lo
+        echo "$SMTP_IP" >"$RUN/smtp-ip"
+    fi
+    python3 "$RUN/smtp-teste.py" "$SMTP_PORTA" "$RUN/smtp-recebidas" "$SMTP_IP" >"$LOG/smtp.log" 2>&1 &
     echo $! >"$RUN/smtp.pid"
     local i
     for i in 1 2 3 4 5 6 7 8 9 10; do
-        (exec 3<>"/dev/tcp/127.0.0.1/$SMTP_PORTA") 2>/dev/null && break
+        (exec 3<>"/dev/tcp/$SMTP_IP/$SMTP_PORTA") 2>/dev/null && break
         sleep 0.3
     done
     [[ $i -lt 10 ]] || erro "o SMTP de teste não subiu na porta $SMTP_PORTA"
-    ok "SMTP de teste em 127.0.0.1:$SMTP_PORTA (pid $(cat "$RUN/smtp.pid"); anota só a contagem)"
+    ok "SMTP de teste em $SMTP_IP:$SMTP_PORTA (pid $(cat "$RUN/smtp.pid"); anota só a contagem)"
 }
 
 # executar_tarefa_na_caixa NOME — a unificar-tarefa@NOME.service preenchida,
@@ -1708,9 +1746,241 @@ SQL
     return $rc
 }
 
+# ---------------------------------------------------------------------------
+# Conta e Administração no servidor (etapa 3, webapp/docs/porte-administracao.md
+# AD102, AD106, AD107, AD114, §3.7): os comandos do operador (unificar-migrar e
+# unificar-contas) com o usuário sem privilégio e as duas contas do MariaDB
+# fora do alcance do Node; o instalador de banco novo do provisionar.sh; a
+# tela de status do backup e o checkup lendo o que o backup.sh e o smoke-test
+# gravam; a rede da unit da API; e a restauração de verdade (unificar-restaurar)
+# no banco do ensaio. Rode depois de "webapp" e de "backup".
+USUARIO_CLI=unificar-cli
+DB_USUARIO_MIGRACOES_ENS=unificar_mig_ens
+DB_USUARIO_CONTAS_ENS=unificar_contas_ens
+
+administracao() {
+    local rc=0 envmig=$ETC/migracoes.env envcontas=$ETC/contas.env saida cod
+    [[ -f $WEBAPP_BASE/atual/api/dist/contas.js && -f $ETC/webapp.env && -f $RUN/webapp.pid ]] \
+        || erro "rode '$0 webapp' antes (falta a versão construída, o webapp.env ou o Node no ar)"
+    [[ -f $ETC/unificar.env && -f $EB/backup-comprovante/ultimo.json ]] || erro "rode '$0 backup' antes (falta o repositório do restic e o comprovante)"
+    local c=(curl -sk --noproxy '*' --resolve "$DOMINIO:$PORTA_HTTPS:127.0.0.1")
+    local opr=(env UNIFICAR_LIB="$VPS/lib/comum.sh" NODE_DIR="$NODE_DIR" WEBAPP_ATUAL="$WEBAPP_BASE/atual"
+        WEBAPP_ENV="$ETC/webapp.env" USUARIO_CLI="$USUARIO_CLI" MIGRACOES_ENV="$envmig" CONTAS_ENV="$envcontas")
+    # Como o usuário do banco do Node (a senha pelo ambiente, não pelo argumento);
+    # nunca derruba o roteiro (a recusa é o esperado) e devolve só a linha do
+    # erro, sem o eco do comando que o cliente faz.
+    sqlw() {
+        local s
+        s=$(MYSQL_PWD=$(<"$ETC/db-webapp.senha") mariadb --protocol=socket -u "$DB_USUARIO_WEBAPP" -N -B "$DB" -e "$1" 2>&1) || true
+        if [[ $s == *'ERROR '[0-9]* ]]; then grep -o 'ERROR [0-9].*' <<<"$s" | head -1; else printf '%s\n' "$s"; fi
+    }
+
+    # O site do ensaio com o app novo (um "subir" ou "testar" depois do
+    # "webapp" regrava o site do modelo).
+    if [[ $("${c[@]}" -o /dev/null -w '%{http_code}' "$URL/app/api/healthz" || true) != 200 ]]; then
+        renderizar "$VPS/nginx/unificar-app.conf" "$ETC/nginx/unificar-app.conf" \
+            WEBAPP_PORTA="$WEBAPP_PORTA" HSTS_SEGUNDOS=300 >/dev/null || true
+        APP_NOVO_ENSAIO="include $ETC/nginx/unificar-app.conf;" renderizar_tudo >/dev/null
+        nginx -t -c "$ETC/nginx/nginx.conf" >/dev/null 2>&1 && nginx -s reload -c "$ETC/nginx/nginx.conf"
+        sleep 1
+        [[ $("${c[@]}" -o /dev/null -w '%{http_code}' "$URL/app/api/healthz" || true) == 200 ]] \
+            || erro "pelo Nginx, $URL/app/api/healthz não responde 200 (rode '$0 webapp')"
+    fi
+
+    msg "1. Usuário $USUARIO_CLI e as contas do MariaDB do operador (webapp_contas_do_operador, como o provisionar.sh)"
+    if ! id "$USUARIO_CLI" >/dev/null 2>&1; then
+        useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_CLI"
+    fi
+    webapp_contas_do_operador "$DB" "$DB_USUARIO_MIGRACOES_ENS" "$envmig" \
+        "$DB_USUARIO_CONTAS_ENS" "$envcontas" "$VPS/mariadb/contas-privilegios.txt"
+    mariadb -N -B -e "SHOW GRANTS FOR '$DB_USUARIO_CONTAS_ENS'@'localhost'" | sed 's/IDENTIFIED BY PASSWORD .*//; s/^/    /'
+    if [[ $(stat -c '%U %a' "$envmig" "$envcontas" | sort -u) == "root 600" ]]; then
+        ok "$envmig e $envcontas: root 0600 (o Node e o $USUARIO_CLI não leem)"
+    else
+        aviso "arquivos das contas do operador fora de root 0600"; rc=1
+    fi
+    if grep -q 'MIGRACOES_DB\|CONTAS_DB' "$ETC/webapp.env"; then
+        aviso "a senha de uma conta do operador está no webapp.env (o Node a teria)"; rc=1
+    else
+        ok "nenhuma conta do operador no webapp.env"
+    fi
+
+    msg "2. unificar-migrar --status (dist/migracoes.js da versão, como $USUARIO_CLI, conta de DDL)"
+    cod=0; saida=$("${opr[@]}" bash "$VPS/migrar.sh" --status 2>&1) || cod=$?
+    local n_arq n_feitas
+    n_arq=$(find "$WEBAPP_BASE/atual/sql/migrations" -maxdepth 1 -name '*.sql' -type f | wc -l)
+    n_feitas=$(grep -c '^  \[x\]' <<<"$saida" || true)
+    if [[ $cod -eq 0 && $n_arq -gt 0 && $n_feitas -eq $n_arq ]]; then
+        ok "saiu com 0: $n_feitas de $n_arq migrações da versão marcadas [x] (MIGRACOES_DIR = a sql/migrations da versão publicada)"
+    else
+        aviso "--status: código $cod, $n_feitas [x] de $n_arq arquivos"; printf '%s\n' "$saida" | tail -5 | sed 's/^/    | /'; rc=1
+    fi
+
+    msg "3. unificar-migrar --aplicar com uma migração nova (DDL da conta própria) e uma com DROP (recusada)"
+    local mdir=$EB/migracoes-ensaio envx=$ETC/webapp-migracoes-ensaio.env
+    rm -rf -- "$mdir"; install -d -m 0755 "$mdir"
+    cp -a "$WEBAPP_BASE/atual/sql/migrations/." "$mdir/"
+    printf '%s\n' "CREATE TABLE ensaio_adm3_migracao (id INT NOT NULL PRIMARY KEY, nota VARCHAR(20) NOT NULL DEFAULT 'ok') ENGINE=InnoDB;" \
+        "ALTER TABLE ensaio_adm3_migracao ADD INDEX ix_nota (nota);" >"$mdir/900_ensaio_adm3.sql"
+    chmod 0644 "$mdir"/*.sql
+    sed "s|^MIGRACOES_DIR=.*|MIGRACOES_DIR=$mdir|" "$ETC/webapp.env" >"$envx"; chmod 0600 "$envx"
+    cod=0; saida=$("${opr[@]}" WEBAPP_ENV="$envx" bash "$VPS/migrar.sh" --aplicar 2>&1) || cod=$?
+    if [[ $cod -eq 0 && $saida == *'== 900_ensaio_adm3.sql: OK'* ]] \
+        && [[ $(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM schema_migrations WHERE filename = '900_ensaio_adm3.sql'") == 1 ]] \
+        && [[ $(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = '$DB' AND table_name = 'ensaio_adm3_migracao' AND index_name = 'ix_nota'") == 1 ]]; then
+        ok "--aplicar: 900_ensaio_adm3.sql OK (CREATE TABLE + índice), registrada em schema_migrations, auditada: $(mariadb -N -B "$DB" -e "SELECT details FROM audit_log WHERE action = 'migrations.apply' ORDER BY id DESC LIMIT 1")"
+    else
+        aviso "--aplicar: código $cod"; printf '%s\n' "$saida" | tail -6 | sed 's/^/    | /'; rc=1
+    fi
+    printf '%s\n' "DROP TABLE ensaio_adm3_migracao;" >"$mdir/901_ensaio_adm3_drop.sql"; chmod 0644 "$mdir/901_ensaio_adm3_drop.sql"
+    cod=0; saida=$("${opr[@]}" WEBAPP_ENV="$envx" bash "$VPS/migrar.sh" --aplicar 2>&1) || cod=$?
+    if [[ $cod -eq 1 && $saida == *'901_ensaio_adm3_drop.sql: FALHOU'* ]] \
+        && [[ $(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$DB' AND table_name = 'ensaio_adm3_migracao'") == 1 ]]; then
+        ok "DROP TABLE recusado (a conta de DDL não tem DROP): saiu com 1, a tabela ficou, $(grep -o '! .*' <<<"$saida" | head -1 | cut -c1-90)"
+    else
+        aviso "migração com DROP: código $cod"; printf '%s\n' "$saida" | tail -4 | sed 's/^/    | /'; rc=1
+    fi
+    saida=$(sqlw "CREATE TABLE ensaio_adm3_pelo_node (id INT)")
+    if [[ $saida == *'ERROR 1142'* ]]; then ok "o usuário do Node não cria tabela: ${saida:0:70}"; else aviso "o usuário do Node: $saida"; rc=1; fi
+    mariadb "$DB" -e "DROP TABLE IF EXISTS ensaio_adm3_migracao; DELETE FROM schema_migrations WHERE filename LIKE '90%_ensaio_adm3%'"
+    rm -rf -- "$mdir" "$envx"
+
+    msg "4. Instalador de banco novo (instalar_banco_novo do provisionar.sh --instalar) num banco vazio"
+    local inst=${DB}_inst
+    [[ $inst =~ ^[A-Za-z0-9_]{1,64}$ ]] || erro "nome de banco inválido: $inst"
+    mariadb -e "DROP DATABASE IF EXISTS \`$inst\`; CREATE DATABASE \`$inst\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+    if (instalar_banco_novo "$REPO" "$inst") >"$RUN/instalar.log" 2>&1; then
+        local faltam admin_hash
+        faltam=$(comm -23 <(find "$REPO/sql/migrations" -maxdepth 1 -name '*.sql' -printf '%f\n' | sort) \
+            <(mariadb -N -B "$inst" -e "SELECT filename FROM schema_migrations" | sort) | wc -l)
+        admin_hash=$(mariadb -N -B "$inst" -e "SELECT CONCAT(LENGTH(password_hash), '/', force_password_change) FROM users WHERE username = 'admin'")
+        if [[ $faltam -eq 0 && $admin_hash == 0/1 ]]; then
+            ok "$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$inst'") tabelas, todas as migrações marcadas ('instalação'), o admin semeado sem senha (hash vazio, troca obrigatória)"
+        else
+            aviso "instalador: $faltam migração(ões) sem marca, admin '$admin_hash'"; rc=1
+        fi
+        if (instalar_banco_novo "$REPO" "$inst") >/dev/null 2>&1; then
+            aviso "o instalador rodou de novo num banco com tabelas"; rc=1
+        else
+            ok "num banco que já tem tabelas, o instalador recusa (nunca por cima de dados)"
+        fi
+    else
+        aviso "instalar_banco_novo falhou"; tail -5 "$RUN/instalar.log" | sed 's/^/    | /'; rc=1
+    fi
+    mariadb -e "DROP DATABASE IF EXISTS \`$inst\`"
+
+    msg "5. unificar-contas (dist/contas.js, como $USUARIO_CLI, conta das contas de administrador)"
+    local hash_antes senha_nova
+    hash_antes=$(mariadb -N -B "$DB" -e "SELECT password_hash FROM users WHERE username = 'admin'")
+    cod=0; saida=$("${opr[@]}" bash "$VPS/contas.sh" listar-admins 2>&1) || cod=$?
+    if [[ $cod -eq 0 && $saida == *total=* && $saida != *@* ]]; then ok "listar-admins: $(tr '\n' ' ' <<<"$saida")"; else aviso "listar-admins: código $cod"; rc=1; fi
+    senha_nova="Ensaio-$(openssl rand -hex 6)-Aa1"
+    cod=0; saida=$(printf '%s\n%s\n' "$senha_nova" "$senha_nova" | "${opr[@]}" bash "$VPS/contas.sh" senha admin 2>&1) || cod=$?
+    if [[ $cod -eq 0 && $saida == *'ok: senha da conta id='* \
+        && $(mariadb -N -B "$DB" -e "SELECT password_hash <> '$(escapar_sql "$hash_antes")' AND force_password_change = 0 FROM users WHERE username = 'admin'") == 1 ]]; then
+        ok "senha admin (lida do stdin, nunca de argumento): $(grep -o 'ok: .*' <<<"$saida")"
+    else
+        aviso "senha admin: código $cod"; printf '%s\n' "$saida" | tail -3 | sed 's/^/    | /'; rc=1
+    fi
+    if [[ $saida == *"$senha_nova"* ]]; then aviso "a senha apareceu na saída"; rc=1; fi
+    printf '    auditoria: %s\n' "$(mariadb -N -B "$DB" -e "SELECT CONCAT(action, ' user_id=', IFNULL(user_id, 'NULL'), ' ', details) FROM audit_log WHERE module = 'admin' AND action = 'password.reset' ORDER BY id DESC LIMIT 1")"
+    cod=0; saida=$("${opr[@]}" bash "$VPS/contas.sh" rebaixar admin 2>&1) || cod=$?
+    if [[ $cod -eq 3 ]]; then ok "rebaixar o último administrador ativo: recusado (saiu com 3)"; else aviso "rebaixar o último admin: código $cod"; rc=1; fi
+    cod=0; saida=$("${opr[@]}" bash "$VPS/contas.sh" dados admin --telefone="(00) 0000-0000" 2>&1) || cod=$?
+    if [[ $cod -eq 0 && $saida != *'0000-0000'* ]]; then ok "dados admin --telefone: $(tr '\n' ' ' <<<"$saida" | cut -c1-90)"; else aviso "dados admin: código $cod"; rc=1; fi
+    # E o Node continua sem alcançar o administrador (a visão filtra is_admin = 0, DA2).
+    saida=$(sqlw "UPDATE users SET password_hash = '' WHERE username = 'admin'")
+    if [[ $saida == *'ERROR 1143'* || $saida == *'ERROR 1142'* ]]; then ok "o usuário do Node não grava password_hash em users: ${saida:0:60}"; else aviso "UPDATE users pelo Node: $saida"; rc=1; fi
+    saida=$(sqlw "UPDATE unificar_webapp_contas SET name = name WHERE username = 'admin'; SELECT ROW_COUNT()")
+    if [[ $saida == 0 ]]; then ok "pela visão de contas, o administrador não aparece (0 linhas)"; else aviso "visão de contas e o admin: $saida"; rc=1; fi
+
+    msg "6. Pela API: entrar com a senha nova, status do backup, checkup e atualizações"
+    local jar=$RUN/cookies-adm.txt csrf json
+    rm -f "$jar"
+    mariadb "$DB" -e "DELETE FROM login_attempts"
+    csrf=$("${c[@]}" -c "$jar" -H 'Content-Type: application/json' -H "Origin: $URL" \
+        --data "{\"login\":\"admin\",\"senha\":\"$senha_nova\"}" "$URL/app/api/auth/login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')
+    if [[ -n $csrf ]]; then ok "o Node aceitou a senha gravada pelo unificar-contas"; else aviso "não entrei como admin com a senha nova"; rc=1; fi
+    json=$("${c[@]}" -b "$jar" "$URL/app/api/admin/backup")
+    if jq -e '.registrado == true and .nivel == "ok" and (.estado.backup.snapshot | test("^[0-9a-f]{8,64}$")) and .estado.conferencia.ok == true and .estado.ensaio.ok == true' >/dev/null 2>&1 <<<"$json"; then
+        ok "GET /app/api/admin/backup (o estado.json que o backup.sh grava, lido pelo Node na caixa da unit): $(jq -c '{nivel, idadeHoras, backup: .estado.backup, conferencia: .estado.conferencia, ensaio: .estado.ensaio}' <<<"$json")"
+    else
+        aviso "status do backup: $(head -c 300 <<<"$json")"; rc=1
+    fi
+    printf '    %s\n' "$(stat -c '%n %U %a' "$EB/backup-comprovante/estado.json" 2>/dev/null)"
+    json=$("${c[@]}" -b "$jar" "$URL/app/api/admin/checkup")
+    if jq -e '.' >/dev/null 2>&1 <<<"$json"; then
+        printf '    checkup: %s\n' "$(jq -r '[.. | objects | select(has("titulo") and has("nivel")) | "\(.titulo)=\(.nivel)"] | join("; ")' <<<"$json" | cut -c1-900)"
+        if jq -e '[.. | objects | select(.titulo? == "Exposição das pastas")] | length == 1' >/dev/null <<<"$json"; then
+            ok "checkup traz 'Exposição das pastas' (SMOKE_ESTADO do smoke-test --raiz)"
+        else
+            aviso "checkup sem 'Exposição das pastas' (o smoke-test --raiz rodou? $EB/smoke/ultimo.json)"; rc=1
+        fi
+    else
+        aviso "checkup: $(head -c 200 <<<"$json")"; rc=1
+    fi
+    json=$("${c[@]}" -b "$jar" "$URL/app/api/admin/migracoes")
+    if jq -e '.' >/dev/null 2>&1 <<<"$json"; then ok "GET /app/api/admin/migracoes (só leitura): $(jq -c '{pendentes: (.pendentes // null | if type == "array" then length else . end)}' <<<"$json" 2>/dev/null | cut -c1-120)"; else aviso "migracoes: $(head -c 200 <<<"$json")"; rc=1; fi
+
+    msg "7. Rede da unit da API (webapp_rede_da_api): SMTP e IMAP do settings, sem Moodle"
+    mariadb "$DB" -e "INSERT INTO settings (setting_key, setting_value) VALUES ('mail.inbox.host', '10.254.25.26') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)"
+    local rede
+    rede=$(webapp_rede_da_api "$ETC/webapp.env" "$DB" "")
+    printf '    %s\n' "${rede//$'\n'/ | }"
+    if [[ $rede == *'IPAddressDeny=any'* && $rede == *10.254.25.26* ]]; then ok "saída negada por padrão, liberada para o servidor da caixa (10.254.25.26)"; else aviso "rede da API sem o IMAP"; rc=1; fi
+    renderizar "$VPS/systemd/unificar-webapp.service" "$RUN/unificar-webapp-rede.service" \
+        USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$ETC/webapp.env" WEBAPP_ATUAL="$WEBAPP_BASE/atual" \
+        NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
+        UPLOADS_DOCUMENTOS="$RAIZ/uploads/documentos" WEBAPP_PORTA="$WEBAPP_PORTA" \
+        WEBAPP_MEMORIA_ALTA=1G WEBAPP_MEMORIA_MAX=1536M WEBAPP_REDE="$rede" || true
+    install -d -m 0755 "$RUN/units-rede"; mv -f "$RUN/unificar-webapp-rede.service" "$RUN/units-rede/unificar-webapp.service"
+    if SYSTEMD_UNIT_PATH="$RUN/units-rede:" systemd-analyze verify "$RUN/units-rede/unificar-webapp.service"; then ok "systemd-analyze verify da unit com essa rede"; else aviso "systemd-analyze verify reclamou"; rc=1; fi
+    if grep -q '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service" \
+        && [[ $(grep '^ReadWritePaths=' "$RUN/units-rede/unificar-webapp.service") == "ReadWritePaths=$RAIZ/uploads/layouts $RAIZ/uploads/documentos" ]]; then
+        ok "ReadWritePaths da API sem mudança (só uploads/layouts e uploads/documentos): a etapa só LÊ o estado do backup e do smoke"
+    else
+        aviso "ReadWritePaths da API mudou"; rc=1
+    fi
+    rm -rf -- "$RUN/units-rede"
+    mariadb "$DB" -e "DELETE FROM settings WHERE setting_key = 'mail.inbox.host'"
+
+    msg "8. unificar-restaurar (restaurar.sh) no banco do ensaio: recusa, restauração, higiene e Redis"
+    local envr=$ETC/unificar.env prefixo
+    prefixo=$(valor_env "$ETC/webapp.env" REDIS_PREFIX)
+    mariadb "$DB" -e "INSERT INTO settings (setting_key, setting_value) VALUES ('ensaio.marca_restauracao', 'depois-do-backup') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)"
+    redis-cli SET "${prefixo}2fa:configurando:ensaio-adm3" 1 EX 600 >/dev/null
+    local rr=(env UNIFICAR_ENV="$envr" UNIFICAR_LIB="$VPS/lib/comum.sh" WEBAPP_ENV="$ETC/webapp.env"
+        RESTAURACOES_DIR="$EB/restauracao" UNIFICAR_HIGIENE="$VPS/restaurar-higiene.sql")
+    cod=0; "${rr[@]}" bash "$VPS/restaurar.sh" --sem-arquivos --confirmar outro_banco >"$RUN/restaurar.log" 2>&1 || cod=$?
+    if [[ $cod -eq 3 && $(mariadb -N -B "$DB" -e "SELECT setting_value FROM settings WHERE setting_key = 'ensaio.marca_restauracao'") == depois-do-backup ]]; then
+        ok "confirmação com outro nome: recusada (saiu com 3), nada mudou"
+    else
+        aviso "confirmação errada: código $cod"; tail -3 "$RUN/restaurar.log" | sed 's/^/    | /'; rc=1
+    fi
+    local epoca_antes
+    epoca_antes=$(mariadb -N -B "$DB" -e "SELECT IFNULL(MAX(setting_value), 0) FROM settings WHERE setting_key = 'security.session_epoch'")
+    cod=0; "${rr[@]}" bash "$VPS/restaurar.sh" --sem-arquivos --confirmar "$DB" >"$RUN/restaurar.log" 2>&1 || cod=$?
+    sed 's/^/    | /' "$RUN/restaurar.log" | tail -14
+    local marca epoca chaves
+    marca=$(mariadb -N -B "$DB" -e "SELECT COUNT(*) FROM settings WHERE setting_key = 'ensaio.marca_restauracao'")
+    epoca=$(mariadb -N -B "$DB" -e "SELECT IFNULL(MAX(setting_value), 0) FROM settings WHERE setting_key = 'security.session_epoch'")
+    chaves=$(redis-cli --scan --pattern "${prefixo}2fa:configurando:*" | wc -l)
+    if [[ $cod -eq 0 && $marca -eq 0 && $epoca -gt $epoca_antes && $chaves -eq 0 ]]; then
+        ok "restaurado (saiu com 0): o que veio depois do backup sumiu, época de sessão $epoca_antes → $epoca, 2FA em andamento apagado no Redis"
+    else
+        aviso "restauração: código $cod, marca $marca, época $epoca_antes → $epoca, chaves 2fa $chaves"; rc=1
+    fi
+    if grep -qiE '@example|admin@|Admin@12345' "$RUN/restaurar.log"; then aviso "a saída da restauração tem dado de pessoa ou senha"; rc=1; else ok "saída só com ids e contagens"; fi
+    cod=$("${c[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$URL/app/api/admin/backup")
+    if [[ $cod == 401 ]]; then ok "a sessão aberta antes da restauração caiu (HTTP $cod)"; else aviso "sessão anterior à restauração: HTTP $cod"; rc=1; fi
+    rm -rf -- "$EB/restauracao" "$jar"
+    return $rc
+}
+
 limpar() {
     parar || true
-    mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_WEBAPP'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`" || true
+    mariadb -e "DROP USER IF EXISTS '$DB_USUARIO'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_WEBAPP'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_MIGRACOES_ENS'@'localhost'; DROP USER IF EXISTS '$DB_USUARIO_CONTAS_ENS'@'localhost'; DROP DATABASE IF EXISTS \`unificar_vps_restauro_ensaio\`; DROP DATABASE IF EXISTS \`${DB}_inst\`" || true
+    if id "$USUARIO_CLI" >/dev/null 2>&1 && ! pgrep -u "$USUARIO_CLI" >/dev/null; then userdel "$USUARIO_CLI" || true; fi
     rm -rf -- "${EB:?}" "${EB:?}-restauro"
     ok "pasta $EB e usuário do banco removidos (o banco $DB fica: apague com DROP DATABASE se quiser)"
 }
@@ -1725,6 +1995,7 @@ case ${1:-} in
     webapp) webapp ;;
     webapp-testar) webapp_testar ;;
     tarefas) tarefas ;;
+    administracao) administracao ;;
     parar) parar ;;
     limpar) limpar ;;
     tudo)
@@ -1746,7 +2017,9 @@ case ${1:-} in
         webapp || rc=1
         webapp_testar || rc=1
         tarefas || rc=1
+        backup || rc=1
+        administracao || rc=1
         parar
         exit $rc ;;
-    *) sed -n '11,31p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
+    *) sed -n '11,37p' "$0" | sed 's/^#  \{0,1\}//'; exit 2 ;;
 esac

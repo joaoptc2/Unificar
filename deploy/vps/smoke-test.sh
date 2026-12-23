@@ -43,6 +43,12 @@
 #                       de cada tarefa sem falha e o comprovante do backup do
 #                       dia. Só nomes, estados e contagens na saída.
 #
+#  Com --raiz (root), o resultado da rodada vai para SMOKE_ESTADO (variável
+#  de ambiente, senão a linha SMOKE_ESTADO= do unificar.env, senão
+#  /var/lib/unificar/smoke/ultimo.json): {"fim","ok","falhas","conferencias"},
+#  0644, gravado por troca de nome. É o que o checkup do app mostra em
+#  "Exposição das pastas" (porte-administracao.md AD103) — o Node só lê.
+#
 #  Sai com 0 se tudo passou e 1 se qualquer conferência falhou.
 #
 #  POR QUE EXISTE
@@ -72,7 +78,7 @@ TAREFAS=0
 BASE=""
 
 uso() {
-    sed -n '4,44p' "$0" | sed 's/^#  \{0,1\}//'
+    sed -n '4,50p' "$0" | sed 's/^#  \{0,1\}//'
     exit 2
 }
 
@@ -730,10 +736,39 @@ if [[ $TAREFAS -eq 1 ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Resultado da rodada com --raiz para o checkup do app ("Exposição das
+# pastas", AD103). Só a data, o veredito e as contagens — nada de caminho,
+# segredo de isca ou trecho de resposta. Nunca muda o código de saída.
+gravar_estado_smoke() {
+    local ok_json=$1 env_arq=${UNIFICAR_ENV:-/etc/unificar/unificar.env} destino tmp
+    [[ -n $RAIZ && $(id -u) -eq 0 ]] || return 0
+    destino=${SMOKE_ESTADO:-$(sed -n 's/^SMOKE_ESTADO=//p' "$env_arq" 2>/dev/null | tail -1 | tr -d "\"'")}
+    destino=${destino:-/var/lib/unificar/smoke/ultimo.json}
+    if [[ ! $destino =~ ^/[A-Za-z0-9._/-]+\.json$ ]]; then
+        printf 'SMOKE_ESTADO inválido (%s): o resultado NÃO foi gravado para o checkup.\n' "$destino" >&2
+        return 0
+    fi
+    install -d -m 0755 "$(dirname -- "$destino")" 2>/dev/null || true
+    if ! tmp=$(mktemp "$(dirname -- "$destino")/.smoke.XXXXXX" 2>/dev/null); then
+        printf 'não consegui gravar em %s: o resultado NÃO foi registrado para o checkup.\n' "$(dirname -- "$destino")" >&2
+        return 0
+    fi
+    if printf '{"fim":"%s","ok":%s,"falhas":%d,"conferencias":%d}\n' \
+        "$(TZ=America/Sao_Paulo date '+%F %T')" "$ok_json" "$FALHAS" "$TOTAL" >"$tmp" \
+        && chmod 0644 "$tmp" && mv -f -- "$tmp" "$destino"; then
+        printf 'Resultado gravado em %s (o checkup do app lê).\n' "$destino"
+    else
+        rm -f -- "$tmp"
+        printf 'não consegui gravar %s: o resultado NÃO foi registrado para o checkup.\n' "$destino" >&2
+    fi
+}
+
 printf '\n'
 if [[ $FALHAS -eq 0 ]]; then
     printf '\033[32mTUDO CERTO\033[0m: %d conferências passaram em %s\n' "$TOTAL" "$BASE"
+    gravar_estado_smoke true
     exit 0
 fi
+gravar_estado_smoke false
 printf '\033[31m%d de %d conferências FALHARAM\033[0m em %s\n' "$FALHAS" "$TOTAL" "$BASE"
 exit 1

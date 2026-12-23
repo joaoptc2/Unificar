@@ -136,10 +136,24 @@ export async function esperarTituloFocado(page: Page): Promise<void> {
 export const PREFIXO_CONTA_TELA = 'e2e_tela_';
 
 /**
+ * Apaga só o que o e2e do E-mail cria: as configurações de e-mail gravadas
+ * pela tela (mail.*), os testes de entrega e as mensagens da fila endereçadas
+ * às caixas fictícias desses testes. É o que o afterAll dele pode apagar com
+ * outros arquivos rodando ao lado: as contas "e2e_tela_*" e os grupos
+ * "E2E ..." são de testes de outros arquivos (usuários, sistema) que podem
+ * estar no meio, no outro worker.
+ */
+export async function limparEmailDaAdministracao(pool: Pool): Promise<void> {
+  await pool.query("DELETE FROM settings WHERE setting_key LIKE 'mail.%'");
+  await pool.query('DELETE FROM mail_tests');
+  await pool.query("DELETE FROM mail_queue WHERE to_email LIKE '%.e2e@example.com'");
+}
+
+/**
  * Apaga o que os e2e da Administração criaram pela tela: as contas
- * "e2e_tela_*" e os grupos "E2E ..." (com as concessões e os vínculos), as
- * configurações de e-mail gravadas pela tela (mail.*), os testes de entrega e
- * as mensagens da fila endereçadas às caixas fictícias desses testes.
+ * "e2e_tela_*" e os grupos "E2E ..." (com as concessões e os vínculos), e o
+ * que o e2e do E-mail grava (limparEmailDaAdministracao). Só antes de tudo
+ * (preparar.ts), nunca no afterAll de um arquivo.
  */
 export async function limparAdministracao(pool: Pool): Promise<void> {
   await pool.query(
@@ -153,7 +167,5 @@ export async function limparAdministracao(pool: Pool): Promise<void> {
       WHERE ug.name LIKE 'E2E %'`,
   );
   await pool.query("DELETE FROM user_groups WHERE name LIKE 'E2E %'");
-  await pool.query("DELETE FROM settings WHERE setting_key LIKE 'mail.%'");
-  await pool.query('DELETE FROM mail_tests');
-  await pool.query("DELETE FROM mail_queue WHERE to_email LIKE '%.e2e@example.com'");
+  await limparEmailDaAdministracao(pool);
 }

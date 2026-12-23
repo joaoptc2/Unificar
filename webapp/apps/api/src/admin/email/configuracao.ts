@@ -22,7 +22,12 @@ import { enfileirarTeste, estatisticaDaFila, recentesDaFila } from '../../nucleo
 import { conferidorDeDestino, DestinoRecusado } from '../../nucleo/email/redeSegura';
 import { chaveDeExemplo, cifrarSegredo } from '../../nucleo/email/segredo';
 import { contraste, cor, corDeTexto, nomeDaMarca } from '../../nucleo/marca';
-import { gravarConfiguracao, lerConfiguracoes, lerConfiguracoesComPrefixo } from '../../nucleo/settings';
+import {
+  apagarConfiguracoes,
+  gravarConfiguracao,
+  lerConfiguracoes,
+  lerConfiguracoesComPrefixo,
+} from '../../nucleo/settings';
 
 const A = Administracao;
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
@@ -112,16 +117,14 @@ export async function gravarConfiguracaoEmail(
   return { ok: true, mensagem: M.emailSalvo + sufixo, host };
 }
 
-/** MailConfig::reset (N/MailConfig.php:243-250): volta ao "arquivo" (o webapp.env, DA5). */
-export async function devolverAoArquivo(db: Db, config: Config): Promise<ResultadoGravacao> {
+/**
+ * MailConfig::reset (N/MailConfig.php:243-250): volta ao "arquivo" (o webapp.env, DA5).
+ * Apaga em settings ou, em produção, pela visão de configurações (`tabela`).
+ */
+export async function devolverAoArquivo(db: Db, config: Config, tabela: string): Promise<ResultadoGravacao> {
   if (config.MAIL_LOCK) return { ok: false, status: 409, erro: 'travada', mensagem: M.emailTravado };
   const chaves = [...Nucleo.CAMPOS_CONFIG_EMAIL.map((c) => `mail.${c}`), 'mail.pass'];
-  await db.execute(
-    sql`DELETE FROM settings WHERE setting_key IN (${sql.join(
-      chaves.map((k) => sql`${k}`),
-      sql`, `,
-    )})`,
-  );
+  await apagarConfiguracoes(db, { chaves }, tabela);
   return { ok: true, mensagem: M.emailDevolvido, host: '' };
 }
 
@@ -508,8 +511,8 @@ export async function gravarLayout(
     : { mensagem: M.layoutBaixoContraste(baixos.join(', ')), tipo: 'warning' };
 }
 
-export async function restaurarLayout(db: Db): Promise<void> {
-  await db.execute(sql`DELETE FROM settings WHERE setting_key LIKE 'mail.layout.%'`);
+export async function restaurarLayout(db: Db, tabela: string): Promise<void> {
+  await apagarConfiguracoes(db, { prefixo: 'mail.layout.' }, tabela);
 }
 
 /**

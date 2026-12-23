@@ -161,14 +161,30 @@ privilegios_sql() {
     printf '%s' "$saida"
 }
 
-# webapp_sql_privilegios LISTA BANCO USUARIO — imprime o SQL que deixa o
-# usuário com EXATAMENTE o que a lista diz: as visões de webapp-visoes.sql
-# (ao lado da lista; pdf2-04), REVOKE ALL e um GRANT por linha. Uma tabela
-# "sql-opcional" que não existe neste banco é pulada (aviso); uma "drizzle"
-# que não existe é erro (o schema promete que ela existe); uma "visao" é
-# criada logo acima, no mesmo SQL.
+# webapp_sql_privilegios LISTA BANCO USUARIO [TRAVA_EMAIL] — imprime o SQL
+# que deixa o usuário com EXATAMENTE o que a lista diz: as visões de
+# webapp-visoes.sql (ao lado da lista; pdf2-04), REVOKE ALL e um GRANT por
+# linha. Uma tabela "sql-opcional" que não existe neste banco é pulada
+# (aviso); uma "drizzle" que não existe é erro (o schema promete que ela
+# existe); uma "visao" é criada logo acima, no mesmo SQL.
+#
+# TRAVA_EMAIL (o MAIL_LOCK do webapp.env; padrão 1): com 1, as linhas das
+# visões marcadas "só com MAIL_LOCK=0" saem — a visão de configurações fica
+# sem as chaves do servidor SMTP (porte-administracao.md §3.7, DA5) e um
+# Node invadido não redireciona os e-mails. Com 0, a tela de e-mail grava o
+# servidor pela visão, como o PHP sem o mail.lock.
+webapp_visoes_sql() {
+    local visoes=$1 trava=${2:-1}
+    [[ $trava == 0 || $trava == 1 ]] || erro "MAIL_LOCK precisa ser 0 ou 1 (está '$trava')"
+    if [[ $trava == 1 ]]; then
+        grep -vF -- '-- só com MAIL_LOCK=0' "$visoes"
+    else
+        cat -- "$visoes"
+    fi
+}
+
 webapp_sql_privilegios() {
-    local lista=$1 banco=$2 usuario=$3
+    local lista=$1 banco=$2 usuario=$3 trava=${4:-1}
     [[ -f $lista ]] || erro "lista de privilégios não encontrada: $lista"
     [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ && $usuario =~ ^[A-Za-z0-9_]{1,32}$ ]] || erro "banco/usuário inválidos"
     local visoes
@@ -177,7 +193,7 @@ webapp_sql_privilegios() {
     local existentes
     existentes=$(mariadb -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$banco'")
     printf 'USE \x60%s\x60;\n' "$banco"
-    cat -- "$visoes"
+    webapp_visoes_sql "$visoes" "$trava"
     printf '\n'
     printf "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '%s'@'localhost';\n" "$usuario"
     local tabela privs origem _resto
@@ -265,10 +281,14 @@ webapp_pastas_unidades() {
 
 # ---- Build e versões publicadas ---------------------------------------------------
 
-# webapp_construir FONTE DESTINO
+# webapp_construir FONTE DESTINO [MIGRACOES]
 #
 # FONTE: uma pasta webapp/ limpa (git archive do commit). DESTINO:
 # versoes/<commit>, que não pode existir. Usa NODE_DIR, PNPM_CJS e PNPM_STORE.
+# MIGRACOES: a pasta sql/migrations DO MESMO COMMIT, copiada para
+# DESTINO/sql/migrations (o MIGRACOES_DIR do webapp.env: a tela de
+# Atualizações de banco, o checkup e o unificar-migrar leem as migrações da
+# versão publicada, e não do código do PHP, que sai depois da virada).
 #
 # 1. pnpm install --frozen-lockfile: as versões e os resumos (sha512) de
 #    TODO pacote vêm do pnpm-lock.yaml do commit; um pacote que não confere
@@ -281,7 +301,7 @@ webapp_pastas_unidades() {
 # A versão é montada ao lado (DESTINO.construindo) e só ganha o nome final
 # inteira: uma construção que cai no meio não deixa versão pela metade.
 webapp_construir() {
-    local fonte=${1%/} destino=${2%/}
+    local fonte=${1%/} destino=${2%/} migracoes=${3:-}
     local trab=$destino.construindo
     [[ ! -e $destino ]] || erro "$destino já existe"
     [[ -f $fonte/pnpm-lock.yaml && -f $fonte/apps/api/package.json ]] || erro "$fonte não parece a pasta webapp/"
@@ -301,6 +321,11 @@ webapp_construir() {
             "$NODE_DIR/bin/node" "$PNPM_CJS" --filter @unificar/api deploy --legacy --prod "$trab/api" --reporter=append-only
     ) || { rm -rf -- "$trab"; erro "o build do app novo falhou (acima): nada foi publicado."; }
     cp -a -- "$fonte/apps/web/dist" "$trab/web"
+    if [[ -n $migracoes ]]; then
+        [[ -d $migracoes ]] || { rm -rf -- "$trab"; erro "pasta de migrações não encontrada: $migracoes"; }
+        install -d -m 0755 "$trab/sql"
+        cp -a -- "${migracoes%/}" "$trab/sql/migrations"
+    fi
     # Os mapas de código ficam na pasta de construção, fora do que é servido
     # (o build os gera "hidden"; servidos, levariam o código-fonte com os
     # comentários — pdf-08). A API e o Nginx também os negam.
@@ -492,6 +517,20 @@ webapp_smtp_rede() {
     printf '# %s, de %s, resolvido no provisionamento.\nIPAddressAllow=%s\n' "$host" "$origem" "$ips"
 }
 
+# webapp_smtp_loopback WEBAPP_ENV BANCO — sai com 0 quando o servidor SMTP
+# que o Node vai usar (a mesma escolha de webapp_smtp_rede) é a própria
+# máquina: localhost, 127.0.0.0/8 ou ::1. O Node nunca conecta em loopback
+# (porte-administracao.md XA17: a trava contra o SMTP apontado para dentro),
+# então um Postfix local que serve ao PHP não serve à fila do app novo.
+webapp_smtp_loopback() {
+    local linha ip
+    linha=$(webapp_smtp_rede "$1" "$2" "" | grep '^IPAddressAllow=' || true)
+    for ip in ${linha#IPAddressAllow=}; do
+        [[ $ip =~ ^127\. || $ip =~ ^(::1|::ffff:127\..*)$ ]] && return 0
+    done
+    return 1
+}
+
 # webapp_limpeza_escrita WEBAPP_ENV — a ReadWritePaths da tarefa limpeza: as
 # pastas de LIMPEZA_LOGS_DIRS e o <BACKUP_DIR>/tmp, quando o webapp.env os
 # tem (vazios até o modo sem PHP: as pastas são do PHP). O "-" faz o systemd
@@ -551,4 +590,212 @@ webapp_tarefas_do_codigo() {
     json=$(cd / && setpriv --reuid="$usuario" --regid="$usuario" --init-groups --no-new-privs -- \
         env -i PATH=/usr/bin:/bin HOME=/nonexistent "${NODE_DIR:?}/bin/node" "$versao/api/dist/tarefas.js" --listar 2>/dev/null) || return 1
     grep -o '"nome":"[a-z][a-z0-9-]*"' <<<"$json" | cut -d'"' -f4
+}
+
+# ---- Comandos do operador (unificar-migrar, unificar-contas) ------------------------
+
+# webapp_comando_operador COMANDO ENV_OPERADOR -- ARGUMENTOS...
+#
+# Roda dist/COMANDO.js da versão publicada (WEBAPP_ATUAL) para o operador, no
+# servidor (porte-administracao.md §3.4): "migracoes" (atualizações de banco,
+# com a conta de DDL de /etc/unificar/migracoes.env) ou "contas" (contas de
+# administrador, com a conta de /etc/unificar/contas.env). Lê, como root, só
+# as chaves de que o comando precisa — do webapp.env (banco, Redis, pasta das
+# migrações, nome) e do arquivo do operador (a conta própria do MariaDB) — e
+# roda o Node como USUARIO_CLI, sem privilégio, sem capability, com o
+# ambiente limpo: o código da versão é do deploy, e o root não executa código
+# de outro dono (como o webapp_tarefas_do_codigo). A senha digitada (contas)
+# vai pelo terminal, nunca por argumento.
+# Usa NODE_DIR, WEBAPP_ATUAL, WEBAPP_ENV e USUARIO_CLI.
+webapp_comando_operador() {
+    local comando=$1 envop=$2 chave v
+    shift 2
+    [[ ${1:-} == -- ]] && shift
+    : "${NODE_DIR:?}" "${WEBAPP_ATUAL:?}" "${WEBAPP_ENV:?}" "${USUARIO_CLI:?}"
+    case $comando in migracoes | contas) ;; *) erro "comando do operador desconhecido: $comando" ;; esac
+    local js=$WEBAPP_ATUAL/api/dist/$comando.js
+    [[ -f $js ]] || erro "a versão publicada não tem dist/$comando.js ($js): publique uma versão da etapa 3 (unificar-publicar)."
+    [[ -f $WEBAPP_ENV ]] || erro "não achei $WEBAPP_ENV (o app novo está instalado? provisionar.sh --somente webapp)"
+    [[ -f $envop ]] || erro "não achei $envop: rode 'provisionar.sh --somente webapp' (cria a conta do MariaDB do comando)."
+    local modo dono
+    for v in "$WEBAPP_ENV" "$envop"; do
+        modo=$(stat -c '%a' "$v"); dono=$(stat -c '%U' "$v")
+        [[ $dono == root && ($modo == 600 || $modo == 400) ]] || erro "$v precisa ser do root com modo 600 (está $dono, $modo)."
+    done
+    id "$USUARIO_CLI" >/dev/null 2>&1 || erro "o usuário $USUARIO_CLI não existe: rode 'provisionar.sh --somente webapp'."
+    local -a vars=()
+    for chave in DB_SOCKET DB_HOST DB_PORT DB_NAME MIGRACOES_DIR REDIS_URL REDIS_PREFIX APP_NAME; do
+        v=$(valor_env "$WEBAPP_ENV" "$chave")
+        [[ -n $v ]] && vars+=("$chave=$v")
+    done
+    for chave in MIGRACOES_DB_USER MIGRACOES_DB_PASSWORD CONTAS_DB_USER CONTAS_DB_PASSWORD; do
+        v=$(valor_env "$envop" "$chave")
+        [[ -n $v ]] && vars+=("$chave=$v")
+    done
+    # Ambiente limpo, montado por "export" (embutido do bash) num subshell: as
+    # senhas (a conta do MariaDB, a do Redis na REDIS_URL) vão só pelo
+    # ambiente do processo, nunca pela linha de comando do setpriv ou do
+    # Node, que o ps de qualquer usuário da máquina mostraria.
+    local node=$NODE_DIR/bin/node n
+    vars=(PATH=/usr/bin:/bin HOME=/nonexistent LANG=C.UTF-8 TZ=America/Sao_Paulo "${vars[@]}")
+    (
+        cd / || exit 1
+        # shellcheck disable=SC2163  # tira o "export" da variável cujo NOME está em $n
+        while IFS= read -r n; do export -n "$n"; done < <(compgen -e)
+        export "${vars[@]}"
+        exec setpriv --reuid="$USUARIO_CLI" --regid="$USUARIO_CLI" --init-groups --no-new-privs \
+            --bounding-set=-all --inh-caps=-all -- "$node" "$js" "$@"
+    )
+}
+
+# webapp_contas_do_operador BANCO USUARIO_MIGRACOES ENV_MIGRACOES USUARIO_CONTAS ENV_CONTAS LISTA_CONTAS
+#
+# As duas contas do MariaDB fora do alcance do Node (porte-administracao.md
+# §3.7): a de DDL, do unificar-migrar (aplica sql/migrations: CREATE, ALTER,
+# INDEX, REFERENCES e os dados que uma migração corrige; sem DROP, sem GRANT,
+# sem FILE), e a das contas de administrador, do unificar-contas (só o que a
+# lista mariadb/contas-privilegios.txt diz, coluna a coluna). As senhas nascem
+# aqui, aleatórias, UMA vez, cada uma num arquivo do root (0600) — nunca no
+# webapp.env (que o systemd entrega ao processo do Node). Banco vazio: fica
+# para depois (como o usuário do Node).
+webapp_contas_do_operador() {
+    local banco=$1 u_mig=$2 env_mig=$3 u_contas=$4 env_contas=$5 lista=$6 senha
+    [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ && $u_mig =~ ^[A-Za-z0-9_]{1,32}$ && $u_contas =~ ^[A-Za-z0-9_]{1,32}$ ]] \
+        || erro "banco ou usuários do operador inválidos"
+    local n
+    n=$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$banco'")
+    if [[ $n -eq 0 ]]; then
+        aviso "banco $banco vazio: as contas do unificar-migrar e do unificar-contas ficam para depois da importação."
+        return 0
+    fi
+    # A conta de DDL: tudo o que uma migração faz, neste banco e só nele.
+    senha=$(webapp_senha_do_operador "$env_mig" MIGRACOES_DB_USER "$u_mig" MIGRACOES_DB_PASSWORD)
+    mariadb <<SQL
+CREATE USER IF NOT EXISTS '$u_mig'@'localhost' IDENTIFIED BY '$senha';
+ALTER USER '$u_mig'@'localhost' IDENTIFIED BY '$senha' WITH MAX_USER_CONNECTIONS 2;
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM '$u_mig'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON \`$banco\`.* TO '$u_mig'@'localhost';
+SQL
+    ok "conta $u_mig@localhost (unificar-migrar): DDL de migração em $banco, sem DROP nem GRANT; senha só em $env_mig"
+    # A conta das contas de administrador: coluna a coluna (lista).
+    senha=$(webapp_senha_do_operador "$env_contas" CONTAS_DB_USER "$u_contas" CONTAS_DB_PASSWORD)
+    local sql tabela privs _resto
+    sql="CREATE USER IF NOT EXISTS '$u_contas'@'localhost' IDENTIFIED BY '$senha';
+ALTER USER '$u_contas'@'localhost' IDENTIFIED BY '$senha' WITH MAX_USER_CONNECTIONS 2;
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM '$u_contas'@'localhost';"
+    [[ -f $lista ]] || erro "lista de privilégios do unificar-contas não encontrada: $lista"
+    while read -r tabela privs _resto; do
+        [[ -z $tabela || $tabela == \#* ]] && continue
+        [[ $tabela =~ ^[a-z0-9_]+$ ]] || erro "nome de tabela inválido em $lista: $tabela"
+        sql+=$'\n'"GRANT $(privilegios_sql "$privs") ON \`$banco\`.\`$tabela\` TO '$u_contas'@'localhost';"
+    done <"$lista"
+    mariadb <<<"$sql"
+    ok "conta $u_contas@localhost (unificar-contas): $(grep -c '^GRANT' <<<"$sql") tabelas, coluna a coluna (contas-privilegios.txt); senha só em $env_contas"
+}
+
+# webapp_senha_do_operador ARQUIVO CHAVE_USUARIO USUARIO CHAVE_SENHA — a senha
+# guardada no arquivo do root, ou uma nova (gravada nele, 0600) se não houver.
+webapp_senha_do_operador() {
+    local arq=$1 chave_u=$2 usuario=$3 chave_s=$4 senha
+    senha=$(valor_env "$arq" "$chave_s" 2>/dev/null || true)
+    if [[ ! $senha =~ ^[0-9a-f]{48}$ ]]; then
+        senha=$(openssl rand -hex 24)
+        (umask 077; printf '# Gerado pelo provisionar.sh: a conta do MariaDB do comando do operador.\n# Só o root lê. Guarde no cofre de senhas da TI, junto com o unificar.env.\n%s=%s\n%s=%s\n' \
+            "$chave_u" "$usuario" "$chave_s" "$senha" >"$arq")
+    fi
+    chown root:root "$arq"
+    chmod 0600 "$arq"
+    printf '%s' "$senha"
+}
+
+# ---- Rede da API para o e-mail (teste de entrega, fila, diagnóstico, caixa) ---------
+
+# webapp_imap_rede BANCO — as linhas IPAddressAllow= do servidor da caixa de
+# recebimento que a tela de e-mail testa (mail.inbox.host de settings; não
+# há camada de arquivo para a caixa). Sem servidor: só um comentário.
+webapp_imap_rede() {
+    local banco=$1 host ips
+    [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ ]] || erro "banco inválido"
+    host=$(mariadb -N -B "$banco" -e "SELECT setting_value FROM settings WHERE setting_key = 'mail.inbox.host' AND setting_value IS NOT NULL" 2>/dev/null | tr -d '[:space:]' || true)
+    if [[ -z $host ]]; then
+        printf '# Nenhuma caixa de recebimento configurada (mail.inbox.host): nada liberado para IMAP/POP3.\n'
+        return 0
+    fi
+    [[ $host =~ ^[A-Za-z0-9._:-]{1,253}$ ]] || erro "servidor da caixa de recebimento com caracteres inesperados (mail.inbox.host)"
+    if [[ $host =~ ^[0-9.]+$ || $host == *:* ]]; then
+        ips=$host
+    else
+        ips=$(getent ahosts "$host" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//')
+    fi
+    if [[ -z $ips ]]; then
+        printf '# %s (mail.inbox.host) não resolveu no provisionamento: nada liberado para IMAP/POP3.\n' "$host"
+        return 0
+    fi
+    printf '# %s, de mail.inbox.host (a tela de recebimento), resolvido no provisionamento.\nIPAddressAllow=%s\n' "$host" "$ips"
+}
+
+# webapp_rede_da_api WEBAPP_ENV BANCO [REDES_FIXAS] — a seção "Rede" da unit
+# da API: com o Moodle ligado, saída aberta (como antes); senão, só a
+# máquina, mais o servidor SMTP (o teste de entrega, o "Processar agora" da
+# fila e o diagnóstico de portas rodam no processo da API —
+# porte-administracao.md §3.7) e o da caixa de recebimento. Os endereços
+# saem da mesma resolução da tarefa fila-email (webapp_smtp_rede).
+webapp_rede_da_api() {
+    local env=$1 banco=$2 fixas=${3:-}
+    if [[ $(valor_env "$env" MOODLE_ENABLED) == 1 ]]; then
+        printf '%s\n' "# MOODLE_ENABLED=1 no webapp.env: a API precisa chegar ao Moodle por HTTPS," \
+            "# então a saída para a internet fica aberta (sem IPAddressDeny)."
+        return 0
+    fi
+    printf '%s\n' "# Moodle desligado no webapp.env: a API não fala com nada fora da máquina" \
+        "# (banco pelo socket, Redis e Nginx no loopback) além do servidor de e-mail" \
+        "# das telas da Administração (abaixo). Um processo comprometido, ou um" \
+        "# Chromium que escapasse do sandbox, não tem para onde mandar dados." \
+        "# Trocou o servidor de e-mail (aqui ou na tela) ou ligou o Moodle: rode" \
+        "# 'provisionar.sh --somente webapp' de novo." \
+        "IPAddressDeny=any" "IPAddressAllow=localhost"
+    webapp_smtp_rede "$env" "$banco" "$fixas"
+    webapp_imap_rede "$banco"
+}
+
+# ---- Instalação nova (provisionar.sh --instalar) -----------------------------------
+
+# instalar_banco_novo REPO BANCO — o instalador do PHP (install.php,
+# porte-administracao.md AD102) como etapa do provisionamento, nunca como
+# rota: num banco SEM tabelas, aplica sql/schema.sql e sql/modules/*.sql (na
+# ordem do install.php), marca todas as sql/migrations como aplicadas (o
+# mesmo INSERT do "unificar-migrar --marcar-todas", com a nota
+# "instalação") e NEUTRALIZA a conta "admin" de exemplo do schema.sql (senha
+# conhecida, escrita no próprio arquivo): password_hash vazio, que o PHP e o
+# Node recusam, e troca obrigatória. O primeiro administrador é essa conta,
+# assumida pelo operador com o unificar-contas (senha e dados). Recusa banco
+# com tabelas: instalação é para banco vazio; banco existente é importado
+# (README, "Migração do banco").
+instalar_banco_novo() {
+    local repo=${1%/} banco=$2 n f
+    [[ $banco =~ ^[A-Za-z0-9_]{1,64}$ ]] || erro "banco inválido"
+    [[ -f $repo/sql/schema.sql && -d $repo/sql/migrations ]] || erro "não achei sql/schema.sql e sql/migrations em $repo"
+    n=$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$banco'")
+    [[ $n -eq 0 ]] || erro "o banco $banco já tem $n tabelas: a instalação nova só roda em banco vazio (nada foi mudado)."
+    msg "Instalação nova em $banco: sql/schema.sql e sql/modules/*.sql"
+    mariadb --default-character-set=utf8mb4 "$banco" <"$repo/sql/schema.sql"
+    while IFS= read -r f; do
+        mariadb --default-character-set=utf8mb4 "$banco" <"$f"
+    done < <(find "$repo/sql/modules" -maxdepth 1 -name '*.sql' -type f | sort)
+    local marcas="" quantas=0
+    while IFS= read -r f; do
+        marcas+="('$(basename -- "$f")', 'instalação'),"
+        quantas=$((quantas + 1))
+    done < <(find "$repo/sql/migrations" -maxdepth 1 -name '*.sql' -type f | sort -V)
+    mariadb --default-character-set=utf8mb4 "$banco" <<SQL
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    filename   VARCHAR(150) PRIMARY KEY,
+    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    notes      TEXT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+${marcas:+INSERT INTO schema_migrations (filename, notes) VALUES ${marcas%,} ON DUPLICATE KEY UPDATE applied_at = applied_at;}
+UPDATE users SET password_hash = '', force_password_change = 1
+ WHERE username = 'admin' AND email = 'admin@example.com';
+SQL
+    ok "$(mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$banco'") tabelas; $quantas migrações marcadas como aplicadas; a conta 'admin' de exemplo sem senha (entra só depois do unificar-contas)"
 }

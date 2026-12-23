@@ -23,7 +23,14 @@
  *    formato que a limpeza lê; o modelo do webapp.env leva o APP_KEY e o
  *    MAIL_* vazios;
  *  - o ensaio local confere, antes de criar ou instalar qualquer coisa, que o
- *    usuário deploy lê o que vai ler do repositório (carga-05).
+ *    usuário deploy lê o que vai ler do repositório (carga-05);
+ *  - Conta e Administração (etapa 3): o modelo mapeia o config.php (sem o
+ *    cron_secret), leva MIGRACOES_DIR/BACKUP_ESTADO/SMOKE_ESTADO; o estado.json
+ *    que backup.sh, --conferir e restaurar-ensaio.sh gravam passa no contrato
+ *    da tela de status (EstadoBackup), por troca de nome e 0644; o resultado
+ *    do smoke-test é o que o checkup lê; a unit da API continua sem gravar
+ *    fora dos uploads; os comandos do operador recusam arquivo de senha
+ *    aberto; a visão de configurações segue a trava MAIL_LOCK.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import {
@@ -44,7 +51,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { RouteOptions } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { Documentos, Nucleo } from '@unificar/shared';
+import { Administracao, Documentos, Nucleo } from '@unificar/shared';
 import { carregarConfig } from '../../src/config';
 import { MODULOS } from '../../src/modulos';
 import { listarTarefas } from '../../src/nucleo/tarefas/executor';
@@ -88,6 +95,9 @@ describe('webapp.env.modelo (o /etc/unificar/webapp.env do VPS)', () => {
       UPLOADS_DIR: '/srv/unificar/portal/uploads',
       PW_BROWSERS: '/opt/unificar/pw-browsers',
       BACKUP_COMPROVANTE: '/var/lib/unificar/backup-comprovante/ultimo.json',
+      BACKUP_ESTADO: '/var/lib/unificar/backup-comprovante/estado.json',
+      SMOKE_ESTADO: '/var/lib/unificar/smoke/ultimo.json',
+      APP_KEY: '',
     };
     const v = exemplos[chave];
     if (v === undefined) throw new Error(`marcador sem exemplo no teste: ${chave}`);
@@ -368,7 +378,15 @@ describe('serviços do núcleo no webapp.env.modelo (etapa 1 da migração total
   const env = lerAmbiente(texto);
 
   it('APP_KEY e MAIL_* presentes e SEM valor (segredo só no servidor), com a nota da app.key', () => {
-    expect(env.APP_KEY).toBe('');
+    // O APP_KEY é marcador: vazio (copiado à mão da app.key do config.php),
+    // salvo na instalação nova sem PHP (--instalar sem config.php), em que nasce aleatório.
+    expect(env.APP_KEY).toBe('@@APP_KEY@@');
+    const prov = ler('provisionar.sh');
+    expect(prov).toMatch(/local sessao db_senha redis_senha app_key=""/);
+    expect(prov).toMatch(
+      /if \[\[ \$INSTALAR -eq 1 && ! -f \$CONFIG_DIR\/config\.php \]\]; then\n\s+app_key=\$\(openssl rand -hex 24\)/,
+    );
+    expect(prov).toContain('APP_KEY="$app_key"');
     for (const k of [
       'MAIL_ENABLED',
       'MAIL_HOST',
@@ -536,6 +554,27 @@ describe('tarefas agendadas (deploy/vps/systemd/unificar-tarefa@*)', () => {
       expect(bashLib('webapp_smtp_rede "$1" banco_x qualquer', env).stdout).toMatch(/^IPAddressDeny=$/m);
       writeFileSync(env, 'MAIL_LOCK=1\nMAIL_HOST=smtp.example.com;x\n');
       expect(bashLib('webapp_smtp_rede "$1" banco_x', env).status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('SMTP na própria máquina: o provisionar avisa (o Node nunca conecta em loopback, XA17)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tarefas-env-'));
+    try {
+      const env = join(dir, 'webapp.env');
+      for (const host of ['127.0.0.1', '127.0.1.1', '::1']) {
+        writeFileSync(env, `MAIL_LOCK=1\nMAIL_HOST=${host}\n`);
+        expect(bashLib('webapp_smtp_loopback "$1" banco_x', env).status, host).toBe(0);
+      }
+      for (const host of ['192.0.2.25', '10.0.0.5', '']) {
+        writeFileSync(env, `MAIL_LOCK=1\nMAIL_HOST=${host}\n`);
+        expect(bashLib('webapp_smtp_loopback "$1" banco_x', env).status, host).toBe(1);
+      }
+      const provisionar = ler('provisionar.sh');
+      expect(provisionar).toMatch(
+        /if webapp_smtp_loopback "\$WEBAPP_ENV" "\$DB_NOME"; then\n\s+lembrar "[^"]*XA17[^"]*EMAIL_REDES_PERMITIDAS/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1044,4 +1083,249 @@ describe('carga-05: o ensaio confere a leitura do deploy antes de mexer em qualq
       }
     },
   );
+});
+
+describe('Conta e Administração no servidor (etapa 3, porte-administracao.md "Estado na publicação")', () => {
+  const modelo = ler('webapp/webapp.env.modelo');
+  const env = lerAmbiente(modelo);
+  const libs = [fileURLToPath(new URL('lib/comum.sh', VPS)), fileURLToPath(new URL('lib/webapp.sh', VPS))];
+  /** Uma função do lib/webapp.sh (ou do comum.sh) com argumentos, como os scripts a chamam. */
+  const lib = (codigo: string, args: string[] = [], ambiente: Record<string, string> = {}) =>
+    spawnSync('bash', ['-c', `source "$1"; source "$2"; shift 2; ${codigo}`, 'bash', ...libs, ...args], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...ambiente },
+    });
+  /** O printf de um script, com valores de exemplo no lugar de cada %s/%d. */
+  const preencher = (formato: string, valores: string[]) => {
+    let i = 0;
+    return formato.replace(/%[sd]/g, () => valores[i++]!);
+  };
+
+  it('o modelo mapeia o config.php do PHP (o cron_secret sai) e leva o que a etapa lê', () => {
+    for (const chave of [
+      'app.name',
+      'app.key',
+      'db.host',
+      'moodle.',
+      'mail.',
+      'security.session_lifetime',
+      'paths.storage',
+    ])
+      expect(modelo, chave).toContain(chave);
+    expect(modelo).toMatch(/cron_secret\s+SAI:/);
+    expect(Object.keys(env).filter((k) => k.includes('CRON'))).toEqual([]);
+    expect(env.MIGRACOES_DIR).toBe('@@WEBAPP_ATUAL@@/sql/migrations');
+    expect(env.BACKUP_ESTADO).toBe('@@BACKUP_ESTADO@@');
+    expect(env.SMOKE_ESTADO).toBe('@@SMOKE_ESTADO@@');
+    expect(ler('provisionar.sh')).toContain('BACKUP_ESTADO="$BACKUP_ESTADO" SMOKE_ESTADO="$SMOKE_ESTADO"');
+    // o ensaio preenche os mesmos marcadores (um marcador sem valor derruba o renderizar)
+    const ensaio = ler('ensaio/ensaio-local.sh');
+    for (const m of [
+      'BACKUP_ESTADO="$EB/backup-comprovante/estado.json"',
+      'SMOKE_ESTADO="$EB/smoke/ultimo.json"',
+      'APP_KEY=""',
+    ])
+      expect(ensaio, m).toContain(m);
+  });
+
+  it('escrever_estado_backup: as três partes passam no contrato da tela (EstadoBackup), sem apagar as outras; troca de nome, 0644', () => {
+    const pasta = mkdtempSync(join(tmpdir(), 'adm3-estado-'));
+    try {
+      const arq = join(pasta, 'estado.json');
+      const escrever = (parte: string, json: string) =>
+        lib('escrever_estado_backup "$1" "$2" "$3"', [arq, parte, json]);
+      // os printf de verdade do backup.sh, do --conferir e do restaurar-ensaio.sh
+      const backup = /escrever_estado_backup "\$ESTADO" backup "\$\(printf '([^']+)'/.exec(ler('backup.sh'));
+      const ensaio = /escrever_estado_backup "\$ESTADO" ensaio "\$\(printf '([^']+)'/.exec(
+        ler('restaurar-ensaio.sh'),
+      );
+      const conferencia = ler('backup.sh').includes(
+        `escrever_estado_backup "$ESTADO" conferencia "{\\"fim\\":\\"$(TZ=America/Sao_Paulo date '+%F %T')\\",\\"ok\\":true}"`,
+      );
+      expect(backup && ensaio && conferencia, 'os três printf').toBeTruthy();
+      expect(
+        escrever('backup', preencher(backup![1]!, ['2026-12-22 02:58:01', 'a1b2c3d4', '123', '4', '5']))
+          .status,
+      ).toBe(0);
+      expect(escrever('conferencia', '{"fim":"2026-12-22 03:10:00","ok":true}').status).toBe(0);
+      expect(escrever('ensaio', preencher(ensaio![1]!, ['2026-12-22 04:00:00', 'true', '42'])).status).toBe(
+        0,
+      );
+      const estado = Administracao.EstadoBackup.parse(JSON.parse(readFileSync(arq, 'utf8')));
+      expect(estado).toEqual({
+        backup: {
+          fim: '2026-12-22 02:58:01',
+          snapshot: 'a1b2c3d4',
+          bytesBanco: 123,
+          arquivos: 4,
+          bytesAdicionados: 5,
+        },
+        conferencia: { fim: '2026-12-22 03:10:00', ok: true },
+        ensaio: { fim: '2026-12-22 04:00:00', ok: true, segundos: 42 },
+      });
+      expect(statSync(arq).mode & 0o777).toBe(0o644);
+      // a parte gravada de novo troca só ela
+      escrever('conferencia', '{"fim":"2026-12-23 03:10:00","ok":false}');
+      const depois = JSON.parse(readFileSync(arq, 'utf8')) as Record<string, unknown>;
+      expect(depois.conferencia).toEqual({ fim: '2026-12-23 03:10:00', ok: false });
+      expect(depois.backup).toEqual(estado.backup);
+      // parte desconhecida ou JSON ruim: só o aviso; nada muda, quem chamou segue (saída 0)
+      const antes = readFileSync(arq, 'utf8');
+      expect(escrever('outra', '{}').status).toBe(0);
+      expect(escrever('ensaio', 'não é json').status).toBe(0);
+      expect(readFileSync(arq, 'utf8')).toBe(antes);
+      expect(readdirSync(pasta)).toEqual(['estado.json']);
+    } finally {
+      rmSync(pasta, { recursive: true, force: true });
+    }
+  });
+
+  it('o resultado do smoke-test --raiz é o que o checkup lê ("fim" e "ok"), e só com --raiz como root', () => {
+    const smoke = ler('smoke-test.sh');
+    const formato = /printf '(\{"fim":"%s","ok":%s,[^']*\})\\n'/.exec(smoke);
+    expect(formato).not.toBeNull();
+    const exemplo = JSON.parse(preencher(formato![1]!, ['2026-12-22 05:00:00', 'true', '0', '57'])) as Record<
+      string,
+      unknown
+    >;
+    expect(exemplo).toMatchObject({ fim: '2026-12-22 05:00:00', ok: true });
+    expect(smoke).toMatch(/\[\[ -n \$RAIZ && \$\(id -u\) -eq 0 \]\] \|\| return 0/);
+    expect(smoke).toContain('destino=${destino:-/var/lib/unificar/smoke/ultimo.json}');
+    expect(ler('provisionar.sh')).toContain(
+      'SMOKE_ESTADO=${SMOKE_ESTADO:-/var/lib/unificar/smoke/ultimo.json}',
+    );
+  });
+
+  it('nenhuma unit nova do Node grava fora dos uploads; só a conferência do backup ganha a pasta do estado', () => {
+    expect(ler('systemd/unificar-webapp.service')).toMatch(
+      /^ReadWritePaths=@@UPLOADS_LAYOUTS@@ @@UPLOADS_DOCUMENTOS@@$/m,
+    );
+    expect(ler('systemd/unificar-restic-check.service')).toMatch(
+      /^ReadWritePaths=.*-@@BACKUP_COMPROVANTE_DIR@@/m,
+    );
+  });
+
+  it('a visão de configurações segue a trava MAIL_LOCK (webapp_visoes_sql): com ela, sem as chaves do SMTP', () => {
+    const visoes = fileURLToPath(new URL('mariadb/webapp-visoes.sql', VPS));
+    const com = lib('webapp_visoes_sql "$1" 1', [visoes]);
+    const sem = lib('webapp_visoes_sql "$1" 0', [visoes]);
+    expect([com.status, sem.status]).toEqual([0, 0]);
+    expect(com.stdout).not.toContain("'mail.host'");
+    expect(com.stdout).toContain("'mail.layout.%'");
+    expect(sem.stdout).toContain("'mail.host'");
+    expect(lib('webapp_visoes_sql "$1" 2', [visoes]).status).not.toBe(0);
+  });
+
+  it('os comandos do operador recusam versão sem o comando e arquivo de senha aberto, antes de rodar qualquer coisa', () => {
+    const pasta = mkdtempSync(join(tmpdir(), 'adm3-operador-'));
+    try {
+      const atual = join(pasta, 'atual');
+      mkdirSync(join(atual, 'api', 'dist'), { recursive: true });
+      const webappEnv = join(pasta, 'webapp.env');
+      const contasEnv = join(pasta, 'contas.env');
+      writeFileSync(webappEnv, 'DB_NAME=unificar_x\n');
+      writeFileSync(contasEnv, 'CONTAS_DB_USER=x\n');
+      const ambiente = { NODE_DIR: pasta, WEBAPP_ATUAL: atual, WEBAPP_ENV: webappEnv, USUARIO_CLI: 'nobody' };
+      const rodar = () => lib('webapp_comando_operador contas "$1" -- listar-admins', [contasEnv], ambiente);
+      const semJs = rodar();
+      expect(semJs.status).not.toBe(0);
+      expect(semJs.stderr).toContain('não tem dist/contas.js');
+      writeFileSync(join(atual, 'api', 'dist', 'contas.js'), '');
+      chmodSync(webappEnv, 0o644);
+      const aberto = rodar();
+      expect(aberto.status).not.toBe(0);
+      expect(aberto.stderr).toContain('precisa ser do root com modo 600');
+      expect(lib('webapp_comando_operador outro "$1"', [contasEnv], ambiente).stderr).toContain(
+        'comando do operador desconhecido',
+      );
+    } finally {
+      rmSync(pasta, { recursive: true, force: true });
+    }
+    // os dois atalhos instalados chamam o comando certo com o arquivo certo
+    expect(ler('migrar.sh')).toMatch(
+      /webapp_comando_operador migracoes "\$\{MIGRACOES_ENV:-\/etc\/unificar\/migracoes\.env\}" -- "\$@"$/m,
+    );
+    expect(ler('contas.sh')).toMatch(
+      /webapp_comando_operador contas "\$\{CONTAS_ENV:-\/etc\/unificar\/contas\.env\}" -- "\$@"$/m,
+    );
+  });
+
+  it.skipIf(process.getuid?.() !== 0)(
+    'os comandos do operador rodam o Node sem privilégio, com o ambiente limpo e as senhas só no ambiente',
+    () => {
+      const pasta = mkdtempSync(join(tmpdir(), 'adm3-operador-'));
+      try {
+        chmodSync(pasta, 0o755);
+        const atual = join(pasta, 'atual');
+        mkdirSync(join(atual, 'api', 'dist'), { recursive: true });
+        mkdirSync(join(pasta, 'bin'));
+        // O "node" de mentira: quem roda, onde, os argumentos e o ambiente recebido.
+        writeFileSync(
+          join(pasta, 'bin', 'node'),
+          '#!/bin/sh\necho "uid=$(id -u)"\necho "pwd=$(pwd)"\nfor a in "$@"; do echo "arg=$a"; done\nenv\n',
+          { mode: 0o755 },
+        );
+        const js = join(atual, 'api', 'dist', 'contas.js');
+        writeFileSync(js, '');
+        const webappEnv = join(pasta, 'webapp.env');
+        const contasEnv = join(pasta, 'contas.env');
+        writeFileSync(
+          webappEnv,
+          'DB_NAME=unificar_x\nREDIS_URL="redis://:senha-redis@127.0.0.1:6379"\nSESSION_SECRET=fica-de-fora\n',
+          { mode: 0o600 },
+        );
+        writeFileSync(contasEnv, 'CONTAS_DB_USER=unificar_contas\nCONTAS_DB_PASSWORD=senha-contas\n', {
+          mode: 0o600,
+        });
+        // Um usuário de sistema com grupo do mesmo nome, como o unificar-cli
+        // (useradd --user-group) — o setpriv pede os dois.
+        const usuario = 'daemon';
+        const uid = spawnSync('id', ['-u', usuario], { encoding: 'utf8' }).stdout.trim();
+        const r = lib('webapp_comando_operador contas "$1" -- senha admin', [contasEnv], {
+          NODE_DIR: pasta,
+          WEBAPP_ATUAL: atual,
+          WEBAPP_ENV: webappEnv,
+          USUARIO_CLI: usuario,
+          SEGREDO_DO_ROOT: 'nao-passa',
+        });
+        expect(r.stderr).toBe('');
+        expect(r.status).toBe(0);
+        const linhas = r.stdout.trim().split('\n');
+        expect(linhas.slice(0, 5)).toEqual([`uid=${uid}`, 'pwd=/', `arg=${js}`, 'arg=senha', 'arg=admin']);
+        expect(linhas).toEqual(
+          expect.arrayContaining([
+            'DB_NAME=unificar_x',
+            'REDIS_URL=redis://:senha-redis@127.0.0.1:6379',
+            'CONTAS_DB_USER=unificar_contas',
+            'CONTAS_DB_PASSWORD=senha-contas',
+            'PATH=/usr/bin:/bin',
+            'HOME=/nonexistent',
+          ]),
+        );
+        // Nada do ambiente do root nem do resto do webapp.env.
+        expect(r.stdout).not.toMatch(/SEGREDO_DO_ROOT|SESSION_SECRET|NODE_DIR|WEBAPP_ENV|USUARIO_CLI/);
+      } finally {
+        rmSync(pasta, { recursive: true, force: true });
+      }
+      // As senhas chegam por "export" (embutido do bash), nunca como argumento
+      // do setpriv/env, que o ps de qualquer usuário mostraria.
+      const funcao = /webapp_comando_operador\(\) \{[\s\S]*?\n\}/.exec(ler('lib/webapp.sh'))![0];
+      expect(funcao).toContain('export "${vars[@]}"');
+      expect(funcao).not.toMatch(/env -i/);
+      const chamada = /exec setpriv[^\n]*\\\n[^\n]*/.exec(funcao)![0];
+      expect(chamada).not.toContain('vars');
+    },
+  );
+
+  it('o instalador só roda com --instalar, num banco vazio, e marca as migrações como o --marcar-todas', () => {
+    const prov = ler('provisionar.sh');
+    expect(prov).toMatch(/etapa_instalar\(\) \{\n\s+\[\[ \$INSTALAR -eq 1 \]\] \|\| return 0/);
+    const inst = /instalar_banco_novo\(\) \{[\s\S]*?\n\}/.exec(ler('lib/webapp.sh'))![0];
+    expect(inst).toContain('a instalação nova só roda em banco vazio');
+    expect(inst).toContain(`'instalação'`);
+    expect(inst).toContain('ON DUPLICATE KEY UPDATE applied_at = applied_at');
+    expect(inst).toContain("UPDATE users SET password_hash = '', force_password_change = 1");
+    // a mesma nota que o comando de migrações grava no --marcar-todas
+    expect(Administracao.NOTA_INSTALACAO).toBe('instalação');
+  });
 });

@@ -158,7 +158,12 @@ main() {
                 rm -rf -- "$fonte" "$wversao"
                 install -d -m 0755 "$fonte"
                 git archive --format=tar "$novo" webapp | tar -x -C "$fonte" --strip-components=1
-                webapp_construir "$fonte" "$wversao"
+                # As migrações do MESMO commit vão dentro da versão (MIGRACOES_DIR).
+                rm -rf -- "$fonte.sql"
+                install -d -m 0755 "$fonte.sql"
+                git archive --format=tar "$novo" sql/migrations | tar -x -C "$fonte.sql"
+                webapp_construir "$fonte" "$wversao" "$fonte.sql/sql/migrations"
+                rm -rf -- "$fonte.sql"
                 printf '%s\n%s\n' "$novo" "$(git log -1 --format='%h %s (%cI)' "$novo")" >"$wversao/VERSAO"
                 rm -rf -- "$fonte"
                 ok "versão pronta em $wversao"

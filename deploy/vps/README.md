@@ -731,10 +731,28 @@ avisa. Um comprovante que não pôde ser gravado vira aviso no journal, não
 falha do backup. A unit do backup só pode gravar nessa pasta, além das
 suas.
 
+**Estado para a tela de status do app novo** (Administração → Backup do
+`/app`; `webapp/docs/porte-administracao.md` AD106, decisão DA1, padrão a
+confirmar pelo dono). O backup, o `--conferir` e o
+`unificar-restaurar-ensaio` gravam, ao lado do comprovante,
+`BACKUP_ESTADO` (padrão `/var/lib/unificar/backup-comprovante/estado.json`,
+0644, por troca de nome): `{"backup":{"fim","snapshot","bytesBanco",
+"arquivos","bytesAdicionados"},"conferencia":{"fim","ok"},"ensaio":{"fim",
+"ok","segundos"}}` — só datas, números e o id curto do snapshot, nunca nome de
+arquivo ou trecho de log. Cada um troca só a sua parte. O Node **só lê**
+(`BACKUP_ESTADO` no `webapp.env`; a unit dele continua sem gravar fora dos
+uploads): a tela mostra o último backup, a idade (até 26 h ok, até 50 h
+aviso) e o resultado da última conferência e do último ensaio; o checkup
+acusa a idade. A tela de backup do PHP (pacotes `.tar.gz`) não foi portada
+(decisão do dono 5): o backup oficial é este, e a restauração é por linha de
+comando (abaixo). Um estado que não pôde ser gravado vira aviso no journal,
+nunca falha do backup.
+
 ```bash
 sudo unificar-backup                     # agora
 sudo unificar-backup --listar            # snapshots
 sudo unificar-backup --conferir          # restic check
+sudo cat /var/lib/unificar/backup-comprovante/estado.json   # o que a tela mostra
 journalctl -u unificar-backup.service -n 80
 ```
 
@@ -754,6 +772,51 @@ durante o dump pode ter qualquer valor entre a contagem de antes e a de
 depois). No fim **apaga tudo** (é uma cópia completa de dados de saúde e de
 RH); `--manter` deixa para olhar, com o lembrete de apagar. Anote o tempo:
 é o seu tempo real de recuperação.
+
+### Restaurar o banco de produção (`unificar-restaurar`)
+
+A volta de um snapshot **sobre a produção** (um erro de operação, uma
+importação errada) — a mesma higiene do restaurar do PHP
+(`core/src/BackupRestore.php`), por linha de comando (decisão do dono 5):
+
+```bash
+sudo unificar-restaurar                              # o último snapshot; pede o nome do banco
+sudo unificar-restaurar --snapshot 1a2b3c4d          # um snapshot (unificar-backup --listar)
+sudo unificar-restaurar --sem-arquivos               # só o banco (uploads/ e storage/ ficam)
+sudo unificar-restaurar --fila-email manter          # cancelar (padrão) | apagar | manter
+sudo unificar-restaurar --confirmar portal_unificado # sem terminal: o nome do banco confirma
+```
+
+O que faz, na ordem: lê o snapshot e restaura numa pasta de trabalho do root
+(`/var/lib/unificar/restauracao/<data>-<id>`, 0700), conferindo cada arquivo
+contra o hash; recusa um dump cortado (sem `-- Dump completed`) ou com
+`USE`/`CREATE DATABASE`; pede a confirmação (o nome do banco); pega a mesma
+trava do `unificar-backup`; **para** o que estiver no ar (`unificar-cron.timer`,
+os timers das tarefas do Node, `unificar-webapp`, o PHP-FPM); faz um **dump de
+segurança** do banco atual (sem ele, não continua); carrega o dump; devolve
+`uploads/` e `storage/` (sem `--sem-arquivos`) e roda o `unificar-permissoes`;
+aplica a higiene (`restaurar-higiene.sql`: a fila de e-mail que voltou
+"pendente" é cancelada com o motivo — ela já foi entregue no mundo real —,
+pedidos de senha e tentativas de login zerados, `security.session_epoch`
+adiantada: toda sessão nascida antes cai, no PHP e no Node); apaga no Redis
+do app novo as sessões, o índice de sessões por conta, o login à espera do
+2FA, a anti-repetição do código e o 2FA em configuração (sob o
+`REDIS_PREFIX` do `webapp.env`; os bilhetes do canal de denúncias entram
+quando o canal for portado); religa o que estava no ar. A saída só traz ids
+e contagens. Códigos: 0 restaurado, 1 falhou, 2 uso, 3 recusado (nada
+mudou). Se falhar **depois** da carga, não religa nada: o dump de segurança
+está na pasta de trabalho (o caminho sai na tela). A pasta é cópia completa
+de dados de saúde e de RH: **apague** assim que conferir.
+
+**Pacotes antigos do PHP** (`.tar.gz` do Administração → Backup do PHP, de
+antes da virada): não são do `unificar-restaurar`. Enquanto o PHP existir,
+restaure-os com ele, no servidor, como o usuário do PHP, a partir de
+`/srv/unificar/portal`: `php scripts/restore.php --list` (os pacotes da pasta
+de backups), `--inspect=<id>` (confere cada sha256 e compara com o banco, sem
+gravar nada) e `--restore=<id> --target=outro_banco` (ensaio num banco à
+parte) ou `--restore=<id>` (produção, com backup de segurança e a mesma
+higiene). Depois da virada, guarde fora do servidor só os pacotes que ainda
+interessam (são cópias de dados pessoais) e apague o resto.
 
 ### Restauração de verdade (perdeu a máquina)
 
@@ -1318,7 +1381,7 @@ das tarefas — e, no ensaio, pela unit modelo com o usuário de produção:
 | `audit_log` | INSERT; ler as colunas da tela; DELETE (a limpeza) | `details` (o JSON da ação, que a tela não mostra); UPDATE |
 | `notifications` | ler, criar (`notificar`), marcar `read_at`, DELETE | UPDATE de título, mensagem, link, dono |
 | `mail_queue` | enfileirar; ler o que a fila e a tela usam; UPDATE só das colunas de estado (reserva, tentativas, resultado); DELETE (a limpeza) | reescrever destinatário, assunto ou corpo de uma mensagem já na fila; ler `to_name`, `ref_type`, `ref_id` |
-| `mail_tests`, `password_resets` | ler `created_at` e DELETE (só a limpeza mexe nelas nesta etapa) | toda outra coluna (IP e conversa com o servidor; o resumo do token) |
+| `mail_tests`, `password_resets` | ler `created_at` e DELETE (a limpeza); a etapa 3 acrescenta o que as telas de e-mail e a recuperação de senha pedem (abaixo) | o resto (abaixo) |
 | `settings` | SELECT (marca, e-mail, prazos, `cron.executor`) | qualquer gravação direta |
 | visão `unificar_webapp_configuracoes` | INSERT/UPDATE das chaves `tarefas.%` (o registro de cada execução) e `cleanup.last_run_*` (as marcas da limpeza) | toda outra chave, inclusive trocar uma chave da visão por outra de fora (`CHECK OPTION`) |
 | `doc_document_history` | ler e acrescentar (como nos Documentos) | DELETE: a limpeza não apaga a linha do tempo dos Documentos; com um prazo gravado à mão, o alvo sai com erro de privilégio no registro, e o resto continua |
@@ -1596,6 +1659,123 @@ executor for `node`.
 modelo e um timer por tarefa válidos (`systemd-analyze verify`) e, com o
 executor `node`, o registro da última execução de cada tarefa sem falha e o
 comprovante do backup do dia.
+
+### Conta e Administração no servidor (etapa 3)
+
+O que a etapa 3 da migração total (`webapp/docs/porte-administracao.md`,
+"Estado na publicação") prepara no VPS, **sem ligar nada em produção**: o
+executor das rotinas continua `php`, e as telas do app novo só aparecem para
+quem já tem o `/app` publicado.
+
+**Os comandos do operador** — instalados pelo `provisionar.sh --somente
+webapp`, rodam como root e executam o `dist/` da versão publicada como o
+usuário `unificar-cli` (sem shell, sem casa, sem privilégio: `setpriv
+--no-new-privs`, ambiente limpo; as senhas do banco e do Redis vão só pelo
+ambiente do processo, nunca pela linha de comando que o `ps` mostra). Nem o
+root executa código do deploy, nem o Node recebe a senha das contas abaixo:
+
+```bash
+sudo unificar-migrar --status          # aplicadas [x] e pendentes [ ] (só leitura)
+sudo unificar-migrar --aplicar         # aplica as pendentes (para no 1º erro; faça um backup antes)
+sudo unificar-migrar --marcar-todas    # só numa instalação nova: marca sem aplicar
+sudo unificar-contas listar-admins     # ids, ativo e 2FA dos administradores
+sudo unificar-contas senha admin       # a senha é lida do terminal, duas vezes (nunca de argumento)
+sudo unificar-contas 2fa-desligar <usuário>    # o administrador perdeu o celular
+sudo unificar-contas 2fa-ligar <usuário>       # mostra a chave; confere um código
+sudo unificar-contas promover|rebaixar|ativar|desativar <usuário>   # recusa o último admin ativo
+sudo unificar-contas dados <usuário> --nome='...' --email='...' --telefone='...' --usuario='...'
+```
+
+A senha, o 2FA, os dados, o papel e a ativação de um **administrador** só
+mudam por aqui (decisão do dono 7, DA2, padrão a confirmar pelo dono): a visão
+de contas do Node continua sem enxergar administradores, então um Node
+invadido não troca a senha de quem administra. As contas comuns são
+completas no app (criar, editar, desativar, ficha de permissões, 2FA, senha).
+Cada ação do `unificar-contas` audita com `user_id` nulo, IP vazio e
+`"origem":"linha_de_comando"`; a saída só traz ids e contagens. As sessões da
+conta caem quando a senha muda, ela é desativada ou rebaixada.
+
+**As duas contas do MariaDB**, criadas pelo `provisionar.sh` (senha aleatória
+uma vez, só num arquivo do root, 0600 — nunca no `webapp.env`):
+
+| Conta | Arquivo | Pode | Não pode |
+|---|---|---|---|
+| `unificar_migracoes` (DDL) | `/etc/unificar/migracoes.env` | `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES` no banco do portal, 2 conexões | `DROP` (uma migração que apague tabela falha e para: rode-a à mão, como root, depois de um backup), `GRANT`, `FILE`, outro banco |
+| `unificar_contas` | `/etc/unificar/contas.env` | só `mariadb/contas-privilegios.txt`: ler id/papel/estado/nome/usuário/e-mail das contas, gravar as colunas de conta (com `is_admin`), acrescentar auditoria, ler a marca | ler o hash da senha ou o segredo do 2FA, criar ou apagar conta, ler a auditoria, qualquer outra tabela |
+
+As duas são conferidas pelo `pnpm test` (`integracao/operador-do-banco.test.ts`:
+cada subcomando roda com só esses GRANT e o resto é recusado) e pelo ensaio
+(`ensaio-local.sh administracao`).
+
+**Instalação nova** (sem portal anterior): `sudo ./provisionar.sh --instalar`
+faz, depois da etapa `banco` e só num banco **vazio**, o que o `install.php`
+do PHP fazia — `sql/schema.sql` e `sql/modules/*.sql`, todas as migrações
+marcadas como aplicadas (nota `instalação`, o mesmo do `--marcar-todas`) — e
+deixa a conta `admin` de exemplo **sem senha** (hash vazio, troca
+obrigatória): ninguém entra com a senha conhecida do `schema.sql`. Depois do
+primeiro `unificar-publicar`: `sudo unificar-contas senha admin`, `sudo
+unificar-contas dados admin --nome='...' --email='...'` e `sudo
+unificar-migrar --status` (todas `[x]`). Sem `config.php` do PHP, o
+`webapp.env` nasce com um `APP_KEY` próprio. Num banco com tabelas, recusa
+sem mudar nada. O instalador pela web (`install.php`) não existe no app novo.
+
+**O que o Node lê do servidor** (sem nenhum caminho novo gravável):
+`MIGRACOES_DIR` (a `sql/migrations` dentro da versão publicada — o
+`unificar-publicar` a copia do mesmo commit), `BACKUP_ESTADO` (seção 13) e
+`SMOKE_ESTADO` (padrão `/var/lib/unificar/smoke/ultimo.json`: o
+`unificar-smoke-test --raiz`, como root, grava ali `{"fim","ok","falhas",
+"conferencias"}`, e o checkup mostra "Exposição das pastas"). O checkup
+também conta só as tabelas que o usuário do Node enxerga (o
+`information_schema` esconde as outras) — por isso `schema_migrations` e
+`user_groups` têm leitura na lista. Um `webapp.env` gerado antes da etapa 3
+recebe, no `provisionar.sh --somente webapp`, o lembrete das três linhas a
+acrescentar à mão.
+
+**Rede da unit da API**: sem Moodle, a saída continua negada por padrão
+(`IPAddressDeny=any`), e o `provisionar.sh` libera, além da máquina, os
+endereços do servidor SMTP (os mesmos da tarefa `fila-email`) e do servidor
+IMAP da caixa de recebimento (`mail.inbox.host` do settings): o teste de
+entrega, o "Processar agora", o diagnóstico de portas e o teste de
+recebimento rodam no processo da API. Trocou o servidor na tela? Rode
+`sudo provisionar.sh --somente webapp` de novo.
+
+**SMTP na própria máquina não serve ao Node**: o app novo nunca conecta em
+loopback (`localhost`, `127.0.0.0/8`, `::1`; porte-administracao.md XA17, a
+trava contra apontar o e-mail para dentro), nem pela fila nem pelas telas.
+Um Postfix local que hoje entrega para o PHP deixa a fila do Node parada; o
+`provisionar.sh` lembra quando o SMTP configurado é a própria máquina. Antes
+de `TAREFAS_NODE=1`, aponte para o servidor da instituição; numa rede interna
+(10/8, 172.16/12, 192.168/16, 100.64/10), declare-a em
+`EMAIL_REDES_PERMITIDAS` do `webapp.env` (CIDR, separadas por vírgula).
+
+**Privilégios novos do usuário do Node** (levantados pelo próprio MariaDB:
+o SQL do e2e das telas de Conta e Administração repetido por um usuário-sonda
+que começava com a lista anterior e ganhava só o que o banco recusava,
+depois minimizado; conferidos pelo `usuario-do-banco.test.ts`):
+
+| Tabela | O Node pode (etapa 3) | Fica de fora |
+|---|---|---|
+| `users` | INSERT também de `force_password_change` e `password_changed_at` (criar conta comum) | `is_admin` e o 2FA no INSERT (o Node não cria administrador); UPDATE direto além de `last_login_at` |
+| visão `unificar_webapp_contas` | UPDATE também de `username`, `phone`, `two_factor_secret`, `two_factor_enabled`, `active` (contas comuns: edição, perfil, 2FA, ativação) | administradores (a visão filtra `is_admin = 0`), `is_admin` |
+| `user_groups` | ler, criar, renomear, apagar (as filiações e permissões do grupo vão pelo `ON DELETE CASCADE`) | `created_at` |
+| `user_group_members`, `permission_grants` | INSERT e DELETE (trocar é apagar e inserir, como o PHP) | UPDATE |
+| `modules` | INSERT e UPDATE das colunas do módulo (o `INSERT ... ON DUPLICATE KEY UPDATE` pede UPDATE em todas as colunas do INSERT — regra do MariaDB —, por isso `slug`, `name` e `icon` também) | DELETE |
+| visão `unificar_webapp_configuracoes` | as chaves das telas de configurações e de e-mail (layout, caixa e, só com `MAIL_LOCK=0`, o SMTP) e DELETE dessas chaves ("Restaurar padrão", "Devolver ao arquivo", "Esquecer senha da caixa") | `security.%`, `cron.executor`, `brand.%`; com `MAIL_LOCK=1`, as chaves do SMTP (a visão nem as enxerga) |
+| `mail_tests` | o teste de entrega e o histórico da aba (com a conversa com o servidor, só do administrador) | ler `user_id` |
+| `password_resets` | gravar o resumo do token, conferir, marcar `used_at`, DELETE | reescrever token ou validade |
+| `schema_migrations` | ler (tela de Atualizações e checkup) | qualquer gravação (é do `unificar-migrar`) |
+
+A linha das chaves do SMTP na visão (`-- só com MAIL_LOCK=0`) só é aplicada
+quando o `MAIL_LOCK` do `webapp.env` é 0 (`webapp_visoes_sql`): com a trava,
+um Node invadido não redireciona o SMTP nem pela visão.
+
+**Diagnóstico.** "command denied" no journal do `unificar-webapp` numa tela
+de Administração: confira se o `provisionar.sh --somente webapp` rodou depois
+de publicar a versão (ele reaplica visões e GRANT). `unificar-migrar` ou
+`unificar-contas` dizendo "não tem dist/…": publique uma versão da etapa 3.
+"precisa ser do root com modo 600": `chown root:root` e `chmod 600` no
+arquivo citado. "Nenhum backup registrado" na tela: `BACKUP_ESTADO` falta no
+`webapp.env` ou o backup ainda não rodou depois da atualização.
 
 ### Publicar, voltar atrás, desligar
 

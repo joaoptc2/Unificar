@@ -7,6 +7,7 @@
 #      sudo ./provisionar.sh --somente nginx,php   # só algumas etapas
 #      sudo ./provisionar.sh --certificado         # tenta emitir o Let's Encrypt
 #      sudo ./provisionar.sh --env /outro/arquivo.env
+#      sudo ./provisionar.sh --instalar            # instalação NOVA, banco vazio (etapa instalar)
 #
 #  IDEMPOTENTE: rodar de novo não estraga nada. Cada etapa confere o estado
 #  antes de mexer, os modelos só são regravados quando o conteúdo muda
@@ -19,8 +20,19 @@
 #  arquivo vai para o git; aquele, nunca.
 #
 #  Etapas: sistema swap usuarios firewall ssh fail2ban atualizacoes pastas
-#          php mariadb banco webapp nginx scripts sudoers systemd restic
-#          certificado resumo
+#          php mariadb banco instalar webapp nginx scripts sudoers systemd
+#          restic certificado resumo
+#
+#  O INSTALADOR (o install.php do PHP, nunca uma rota pública) é a etapa
+#  instalar: só com --instalar, só num banco SEM tabelas — aplica o schema e
+#  os módulos, marca as migrações e deixa a conta "admin" de exemplo sem
+#  senha (o operador a assume com o unificar-contas). Banco de produção vem
+#  da importação (README, "Migração do banco"), nunca daqui.
+#
+#  Conta e Administração (etapa 3 da migração total): a etapa webapp instala
+#  também os comandos do operador (unificar-migrar, unificar-contas, cada um
+#  com a sua conta do MariaDB e o seu arquivo de senha do root) e libera para
+#  a API o servidor de e-mail das telas da Administração.
 #
 #  O app novo (etapa webapp, README "App novo (/app)") é OPCIONAL: com
 #  WEBAPP_PUBLICAR=0 no .env (o padrão) nada do Node é instalado e o site do
@@ -42,12 +54,14 @@ source "$AQUI/webapp/versoes.conf"
 ENV_ARQ=/etc/unificar/unificar.env
 SOMENTE=""
 CERTIFICADO=0
+INSTALAR=0
 while [[ $# -gt 0 ]]; do
     case $1 in
         --env) ENV_ARQ=${2:?}; shift 2 ;;
         --somente) SOMENTE=${2:?}; shift 2 ;;
         --certificado) CERTIFICADO=1; shift ;;
-        -h|--help) sed -n '4,29p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
+        --instalar) INSTALAR=1; shift ;;
+        -h|--help) sed -n '4,42p' "$0" | sed 's/^#  \{0,1\}//'; exit 0 ;;
         *) erro "opção desconhecida: $1" ;;
     esac
 done
@@ -125,6 +139,20 @@ TAREFAS_SMTP_REDE=${TAREFAS_SMTP_REDE:-}
 BACKUP_COMPROVANTE=${BACKUP_COMPROVANTE:-/var/lib/unificar/backup-comprovante/ultimo.json}
 [[ $BACKUP_COMPROVANTE =~ ^/[A-Za-z0-9._/-]+\.json$ ]] || erro "BACKUP_COMPROVANTE inválido: $BACKUP_COMPROVANTE"
 BACKUP_COMPROVANTE_DIR=$(dirname -- "$BACKUP_COMPROVANTE")
+# Conta e Administração (etapa 3): o estado.json da tela de status do backup
+# (ao lado do comprovante; backup.sh, --conferir e restaurar-ensaio.sh), o
+# resultado do último "smoke-test --raiz" (o checkup lê), o usuário que roda
+# os comandos do operador e as contas do MariaDB deles (fora do alcance do
+# Node; a senha de cada uma só no arquivo do root).
+BACKUP_ESTADO=${BACKUP_ESTADO:-$BACKUP_COMPROVANTE_DIR/estado.json}
+[[ $BACKUP_ESTADO =~ ^/[A-Za-z0-9._/-]+\.json$ ]] || erro "BACKUP_ESTADO inválido: $BACKUP_ESTADO"
+SMOKE_ESTADO=${SMOKE_ESTADO:-/var/lib/unificar/smoke/ultimo.json}
+[[ $SMOKE_ESTADO =~ ^/[A-Za-z0-9._/-]+\.json$ ]] || erro "SMOKE_ESTADO inválido: $SMOKE_ESTADO"
+USUARIO_CLI=${USUARIO_CLI:-unificar-cli}
+DB_USUARIO_MIGRACOES=${DB_USUARIO_MIGRACOES:-unificar_migracoes}
+DB_USUARIO_CONTAS=${DB_USUARIO_CONTAS:-unificar_contas}
+MIGRACOES_ENV=/etc/unificar/migracoes.env
+CONTAS_ENV=/etc/unificar/contas.env
 
 AVISOS=()
 lembrar() { AVISOS+=("$*"); aviso "$*"; }
@@ -422,6 +450,16 @@ SQL
     [[ $n -gt 0 ]] || lembrar "o banco está vazio: importe o dump da hospedagem (README, 'Migração do banco')."
 }
 
+# ---- Instalação nova (só com --instalar) ------------------------------------------
+
+etapa_instalar() {
+    [[ $INSTALAR -eq 1 ]] || return 0
+    msg "Instalação nova (o install.php do PHP como etapa do provisionamento)"
+    [[ -d $REPO/sql ]] || erro "$REPO não tem sql/: clone o repositório antes (README, 'Primeiro deploy')."
+    instalar_banco_novo "$REPO" "$DB_NOME"
+    lembrar "instalação nova: assuma a conta 'admin' (sem senha até aqui) depois do primeiro 'unificar-publicar': sudo unificar-contas senha admin; sudo unificar-contas dados admin --nome='...' --email='...'; confira com sudo unificar-migrar --status (todas [x])."
+}
+
 # ---- App novo (opcional) --------------------------------------------------------
 
 # webapp_valor CHAVE — o valor da chave no webapp.env (sem as aspas).
@@ -446,7 +484,12 @@ webapp_env() {
     fi
     # Segredos novos, só aqui: hexadecimal (nada que precise de escape no
     # SQL, na URL do Redis ou no arquivo do systemd).
-    local sessao db_senha redis_senha
+    local sessao db_senha redis_senha app_key=""
+    # Instalação nova sem PHP (--instalar, sem config.php): a chave das senhas
+    # guardadas no banco nasce aqui. Com o PHP, é a app.key dele (à mão).
+    if [[ $INSTALAR -eq 1 && ! -f $CONFIG_DIR/config.php ]]; then
+        app_key=$(openssl rand -hex 24)
+    fi
     sessao=$(openssl rand -hex 32)
     db_senha=$(openssl rand -hex 24)
     redis_senha=$(openssl rand -hex 24)
@@ -458,7 +501,8 @@ webapp_env() {
             REDIS_URL="redis://:$redis_senha@127.0.0.1:6379" REDIS_PREFIXO="unificar:" \
             SESSION_SECRET="$sessao" RATE_LIMIT_LOGIN=20 RATE_LIMIT_PUBLICO=120 \
             WEBAPP_ATUAL="$WEBAPP_ATUAL" UPLOADS_DIR="$RAIZ/uploads" PW_BROWSERS="$PW_BROWSERS" \
-            BACKUP_COMPROVANTE="$BACKUP_COMPROVANTE"
+            BACKUP_COMPROVANTE="$BACKUP_COMPROVANTE" BACKUP_ESTADO="$BACKUP_ESTADO" SMOKE_ESTADO="$SMOKE_ESTADO" \
+            APP_KEY="$app_key"
     ) || true
     [[ -s $WEBAPP_ENV ]] || erro "não consegui gerar $WEBAPP_ENV (marcador sem valor no modelo? veja acima)"
     chown root:root "$WEBAPP_ENV"
@@ -471,8 +515,19 @@ webapp_env() {
 # arquivo gerado antes delas recebe só o aviso do que acrescentar à mão.
 webapp_conferir_env() {
     local rc=0
-    webapp_conferir_app_key "$CONFIG_DIR/config.php" "$WEBAPP_ENV" "$PHP_BIN" || rc=$?
+    if [[ ! -f $CONFIG_DIR/config.php ]]; then
+        # Instalação sem o PHP (--instalar): a chave é a do próprio webapp.env.
+        if [[ -n $(webapp_valor APP_KEY) ]]; then
+            ok "APP_KEY próprio no webapp.env (instalação sem o config.php do PHP)"
+        else
+            lembrar "APP_KEY vazio no webapp.env e nenhum config.php para copiar: gere um (openssl rand -hex 24) com sudoedit $WEBAPP_ENV. Sem ele, a fila de e-mail fica retida."
+        fi
+        rc=-1
+    else
+        webapp_conferir_app_key "$CONFIG_DIR/config.php" "$WEBAPP_ENV" "$PHP_BIN" || rc=$?
+    fi
     case $rc in
+        -1) ;;
         0) ok "APP_KEY do webapp.env igual à app.key do config.php (comparadas pelo sha256, sem mostrar)" ;;
         1) lembrar "APP_KEY do webapp.env DIFERENTE da app.key do config.php: as senhas guardadas no banco (SMTP, caixa IMAP) ficam ilegíveis e a fila de e-mail retida. Copie o valor exato (sudoedit $WEBAPP_ENV) e reinicie o unificar-webapp." ;;
         2) lembrar "APP_KEY vazio no webapp.env: copie a app.key do config.php (o valor exato; README, 'Tarefas agendadas do app novo'). Sem ela, a fila de e-mail fica retida." ;;
@@ -482,6 +537,13 @@ webapp_conferir_env() {
         || lembrar "DB_CONFIGURACOES_PELA_VISAO=1 falta no webapp.env (as tarefas gravam o registro pela visão unificar_webapp_configuracoes; sem a linha, o banco recusa): acrescente à mão."
     [[ $(webapp_valor BACKUP_COMPROVANTE) == "$BACKUP_COMPROVANTE" ]] \
         || lembrar "BACKUP_COMPROVANTE=$BACKUP_COMPROVANTE falta (ou difere) no webapp.env: sem ele a limpeza diária do Node nunca apaga (fica 'recusada'). Acrescente à mão."
+    # Conta e Administração (etapa 3): o que as telas e o checkup leem.
+    [[ $(webapp_valor MIGRACOES_DIR) == "$WEBAPP_ATUAL/sql/migrations" ]] \
+        || lembrar "MIGRACOES_DIR=$WEBAPP_ATUAL/sql/migrations falta (ou difere) no webapp.env: sem ele a tela de Atualizações de banco e o checkup não acham as migrações (e o unificar-migrar recusa). Acrescente à mão."
+    [[ $(webapp_valor BACKUP_ESTADO) == "$BACKUP_ESTADO" ]] \
+        || lembrar "BACKUP_ESTADO=$BACKUP_ESTADO falta (ou difere) no webapp.env: a tela de status do backup mostra 'Nenhum backup registrado'. Acrescente à mão."
+    [[ $(webapp_valor SMOKE_ESTADO) == "$SMOKE_ESTADO" ]] \
+        || lembrar "SMOKE_ESTADO=$SMOKE_ESTADO falta (ou difere) no webapp.env: o checkup não mostra a exposição das pastas. Acrescente à mão."
 }
 
 webapp_apparmor() {
@@ -555,25 +617,41 @@ CREATE USER IF NOT EXISTS '$DB_USUARIO_WEBAPP'@'localhost' IDENTIFIED BY '$(esca
 ALTER USER '$DB_USUARIO_WEBAPP'@'localhost' IDENTIFIED BY '$(escapar_sql "$senha")' WITH MAX_USER_CONNECTIONS 20;
 SQL
     local sql
-    sql=$(webapp_sql_privilegios "$AQUI/mariadb/webapp-privilegios.txt" "$DB_NOME" "$DB_USUARIO_WEBAPP")
+    # A visão de configurações só deixa o Node gravar o servidor SMTP com
+    # MAIL_LOCK=0 (com a trava, a tela não grava e a visão também não).
+    local trava
+    trava=$(webapp_valor MAIL_LOCK)
+    [[ $trava == 0 ]] || trava=1
+    sql=$(webapp_sql_privilegios "$AQUI/mariadb/webapp-privilegios.txt" "$DB_NOME" "$DB_USUARIO_WEBAPP" "$trava")
     mariadb <<<"$sql"
-    ok "usuário $DB_USUARIO_WEBAPP@localhost com $(grep -c '^GRANT' <<<"$sql") tabelas de $DB_NOME (webapp-privilegios.txt), nenhuma outra"
+    ok "usuário $DB_USUARIO_WEBAPP@localhost com $(grep -c '^GRANT' <<<"$sql") tabelas de $DB_NOME (webapp-privilegios.txt), nenhuma outra; MAIL_LOCK=$trava na visão de configurações"
+}
+
+# webapp_operador — os comandos do operador da etapa 3 (porte-administracao.md
+# §3.4): unificar-migrar e unificar-contas, rodados pelo root no servidor,
+# com o Node como o usuário $USUARIO_CLI (sem shell, sem casa, sem grupo de
+# ninguém) e cada um com a sua conta do MariaDB, que o Node não tem.
+webapp_operador() {
+    if ! id "$USUARIO_CLI" >/dev/null 2>&1; then
+        useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home "$USUARIO_CLI"
+    fi
+    install -d -m 0755 /usr/local/lib/unificar
+    install -m 0644 "$AQUI/lib/comum.sh" /usr/local/lib/unificar/comum.sh
+    install -m 0644 "$AQUI/lib/webapp.sh" /usr/local/lib/unificar/webapp.sh
+    install -m 0755 "$AQUI/migrar.sh" /usr/local/sbin/unificar-migrar
+    install -m 0755 "$AQUI/contas.sh" /usr/local/sbin/unificar-contas
+    webapp_contas_do_operador "$DB_NOME" "$DB_USUARIO_MIGRACOES" "$MIGRACOES_ENV" \
+        "$DB_USUARIO_CONTAS" "$CONTAS_ENV" "$AQUI/mariadb/contas-privilegios.txt"
+    ok "unificar-migrar e unificar-contas (como $USUARIO_CLI; senhas em $MIGRACOES_ENV e $CONTAS_ENV, root 0600)"
 }
 
 webapp_unit() {
     local rede mudou=0 unit=/etc/systemd/system/unificar-webapp.service
-    if [[ $(webapp_valor MOODLE_ENABLED) == 1 ]]; then
-        rede="# MOODLE_ENABLED=1 no webapp.env: a API precisa chegar ao Moodle por HTTPS,
-# então a saída para a internet fica aberta (sem IPAddressDeny)."
-    else
-        rede="# Moodle desligado no webapp.env: a API não fala com nada fora da máquina
-# (banco pelo socket, Redis e Nginx no loopback). Um processo comprometido,
-# ou um Chromium que escapasse do sandbox, não tem para onde mandar dados.
-# Ligar o Moodle no webapp.env e rodar 'provisionar.sh --somente webapp'
-# troca isto sozinho.
-IPAddressDeny=any
-IPAddressAllow=localhost"
-    fi
+    # Só a máquina, mais o servidor SMTP e o da caixa de recebimento das telas
+    # de e-mail da Administração (teste de entrega, "Processar agora",
+    # diagnóstico de portas, teste de recebimento rodam no processo da API);
+    # com o Moodle ligado, a saída fica aberta (lib/webapp.sh).
+    rede=$(webapp_rede_da_api "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
     if renderizar "$AQUI/systemd/unificar-webapp.service" "$unit" \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
         NODE_BIN="$NODE_DIR/bin/node" UPLOADS_LAYOUTS="$RAIZ/uploads/layouts" \
@@ -619,6 +697,9 @@ webapp_tarefas() {
     install -m 0755 "$AQUI/tarefa-falhou.sh" /usr/local/sbin/unificar-tarefa-falhou
     install -m 0755 "$AQUI/executor.sh" /usr/local/sbin/unificar-executor
     smtp=$(webapp_smtp_rede "$WEBAPP_ENV" "$DB_NOME" "$TAREFAS_SMTP_REDE")
+    if webapp_smtp_loopback "$WEBAPP_ENV" "$DB_NOME"; then
+        lembrar "o servidor SMTP configurado é a própria máquina (localhost/127.0.0.1): o PHP entrega por ele, mas o Node nunca conecta em loopback (porte-administracao.md XA17) e a fila do app novo ficaria sem entregar. Antes de ligar as tarefas do Node (TAREFAS_NODE=1), aponte para o servidor da instituição (numa rede interna, declare-a em EMAIL_REDES_PERMITIDAS do webapp.env)."
+    fi
     escrita=$(webapp_limpeza_escrita "$WEBAPP_ENV")
     webapp_renderizar_tarefas "$AQUI/systemd" /etc/systemd/system \
         USUARIO_WEBAPP="$USUARIO_WEBAPP" WEBAPP_ENV="$WEBAPP_ENV" WEBAPP_ATUAL="$WEBAPP_ATUAL" \
@@ -718,6 +799,7 @@ etapa_webapp() {
     webapp_conferir_env
     webapp_redis
     webapp_banco
+    webapp_operador
     # Versões publicadas e a pasta de construção: do deploy (dono do código),
     # só leitura para o serviço.
     install -d -o "$USUARIO_DEPLOY" -g "$USUARIO_DEPLOY" -m 0755 \
@@ -836,6 +918,9 @@ etapa_pastas() {
     # O comprovante do backup do dia: o backup (root) grava, a limpeza do
     # Node lê — a pasta e o arquivo são legíveis por todos, só o root grava.
     install -d -m 0755 "$BACKUP_COMPROVANTE_DIR"
+    # O resultado do último "smoke-test --raiz" (o checkup do app novo lê):
+    # só o root grava; legível por todos (só data e ok/problema).
+    install -d -m 0755 "$(dirname -- "$SMOKE_ESTADO")"
     if [[ -n $REPO_URL && ! -d $REPO/.git ]]; then
         if [[ -z $(ls -A "$REPO") ]]; then
             msg "Clonando $REPO_URL em $REPO"
@@ -863,6 +948,8 @@ etapa_scripts() {
     install -m 0755 "$AQUI/permissoes.sh" /usr/local/sbin/unificar-permissoes
     install -m 0755 "$AQUI/backup.sh" /usr/local/sbin/unificar-backup
     install -m 0755 "$AQUI/restaurar-ensaio.sh" /usr/local/sbin/unificar-restaurar-ensaio
+    install -m 0755 "$AQUI/restaurar.sh" /usr/local/sbin/unificar-restaurar
+    install -m 0644 "$AQUI/restaurar-higiene.sql" /usr/local/lib/unificar/restaurar-higiene.sql
     install -m 0755 "$AQUI/publicar.sh" /usr/local/bin/unificar-publicar
     install -m 0755 "$AQUI/smoke-test.sh" /usr/local/bin/unificar-smoke-test
     install -m 0755 "$AQUI/conferir-telas.sh" /usr/local/bin/unificar-conferir-telas
@@ -892,7 +979,7 @@ CONF
     chmod 0644 /etc/unificar/publicar.conf
     chmod 0755 /etc/unificar
     chmod 0600 "$ENV_ARQ"
-    ok "unificar-publicar, -smoke-test, -conferir-telas, -permissoes, -backup, -restaurar-ensaio, -executor, -tarefa-falhou"
+    ok "unificar-publicar, -smoke-test, -conferir-telas, -permissoes, -backup, -restaurar-ensaio, -restaurar, -executor, -tarefa-falhou"
 }
 
 etapa_sudoers() {
@@ -1026,7 +1113,7 @@ etapa_resumo() {
 }
 
 # ============================================================================
-for e in sistema swap usuarios firewall ssh fail2ban atualizacoes pastas php mariadb banco \
+for e in sistema swap usuarios firewall ssh fail2ban atualizacoes pastas php mariadb banco instalar \
          webapp nginx scripts sudoers systemd restic certificado resumo; do
     if quer "$e" || [[ $e == resumo ]]; then
         "etapa_$e"

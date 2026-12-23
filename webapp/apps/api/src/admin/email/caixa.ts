@@ -19,7 +19,7 @@ import type { Config } from '../../config';
 import { ocultarSegredos } from '../../nucleo/email/enderecos';
 import { conferidorDeDestino, DestinoRecusado } from '../../nucleo/email/redeSegura';
 import { cifrarSegredo, revelarSegredo, segredoIlegivel } from '../../nucleo/email/segredo';
-import { gravarConfiguracao, lerConfiguracoesComPrefixo } from '../../nucleo/settings';
+import { apagarConfiguracoes, gravarConfiguracao, lerConfiguracoesComPrefixo } from '../../nucleo/settings';
 
 const A = Administracao;
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
@@ -89,9 +89,8 @@ export async function gravarCaixa(
   return { ok: true };
 }
 
-export async function esquecerSenhaDaCaixa(db: Db): Promise<void> {
-  const { sql } = await import('drizzle-orm');
-  await db.execute(sql`DELETE FROM settings WHERE setting_key = 'mail.inbox.password'`);
+export async function esquecerSenhaDaCaixa(db: Db, tabela: string): Promise<void> {
+  await apagarConfiguracoes(db, { chaves: ['mail.inbox.password'] }, tabela);
 }
 
 // ── O cliente de diagnóstico (AD88) ─────────────────────────────────────

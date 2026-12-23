@@ -1,0 +1,33 @@
+# ============================================================================
+#  PLATAFORMA UNIFICADA — o que a conta do MariaDB do unificar-contas pode
+#
+#  O comando das contas de administrador (webapp/apps/api/src/contas.ts;
+#  decisão DA2 de webapp/docs/porte-administracao.md, padrão a confirmar pelo
+#  dono; AD114): em produção a visão de contas do Node não alcança
+#  administradores, e a senha, o 2FA, os dados, o papel e a ativação de um
+#  administrador são trocados pelo operador, no servidor, com ESTA conta —
+#  que o Node não tem (a senha fica só em /etc/unificar/contas.env, do root).
+#
+#  Lida pelo provisionar.sh (lib/webapp.sh, webapp_contas_do_operador): REVOKE
+#  ALL e um GRANT por linha, no mesmo formato de webapp-privilegios.txt
+#  (tabela, privilégios; só SELECT/INSERT/UPDATE/DELETE, por coluna).
+#  Conferido pelo pnpm test (integracao/operador-do-banco.test.ts: cada
+#  subcomando roda com SÓ estes GRANT, e o que fica de fora é recusado) e no
+#  ensaio local (ensaio-local.sh administracao).
+#
+#  Fica de fora, de propósito: apagar ou criar conta (o comando não faz),
+#  ler o hash da senha ou o segredo do 2FA de ninguém (o comando só grava),
+#  e qualquer outra tabela além da auditoria e do que o nome da marca lê.
+# ============================================================================
+
+# A conta pelo usuário, o "último administrador ativo", a lista dos
+# administradores, a duplicidade de usuário/e-mail (dados) — e o WHERE id do
+# UPDATE. Gravação só das colunas de conta que os subcomandos trocam
+# (password_changed_at é a época que derruba as sessões, como na tela).
+users        SELECT(id,is_admin,active,two_factor_enabled,email,username,name),UPDATE(name,username,email,phone,password_hash,force_password_change,password_changed_at,active,two_factor_secret,two_factor_enabled,is_admin)
+# Cada ação audita (user_id nulo, IP vazio, "origem":"linha_de_comando").
+audit_log    INSERT(user_id,module,action,entity,entity_id,details,ip_address)
+# O nome do emissor na URI do 2FA (2fa-ligar): a marca (brand.%, org_name) e
+# se há mais de uma unidade ativa (nucleo/marca.ts).
+settings     SELECT(setting_key,setting_value)
+doc_hospitals SELECT(is_active,deleted_at)

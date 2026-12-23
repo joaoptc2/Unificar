@@ -99,7 +99,7 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
     { config: semModulo, schema: { response: { 200: A.RespostaComAviso, 400: ErroApi, 409: ErroApi } } },
     async (req, reply) => {
       const ctx = autenticado(req);
-      const r = await devolverAoArquivo(db, config);
+      const r = await devolverAoArquivo(db, config, tabela);
       if (!r.ok) return reply.code(r.status).send({ erro: r.erro, mensagem: r.mensagem });
       await ctx.auditar('mail.config.reset', 'settings', null, 'Configuração de e-mail devolvida ao arquivo');
       return { ok: true as const, mensagem: r.mensagem };
@@ -231,7 +231,7 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
     { config: doAdmin, schema: { response: { 200: A.RespostaComAviso } } },
     async (req) => {
       const ctx = autenticado(req);
-      await esquecerSenhaDaCaixa(db);
+      await esquecerSenhaDaCaixa(db, tabela);
       await ctx.auditar('mail.inbox.save', 'settings', null);
       return { ok: true as const, mensagem: M.senhaDaCaixaRemovida };
     },
@@ -312,7 +312,7 @@ export const rotasDeEmailAdmin: FastifyPluginAsyncZod<OpcoesRotasEmail> = async 
     { config: doAdmin, schema: { response: { 200: A.RespostaComAviso } } },
     async (req) => {
       const ctx = autenticado(req);
-      await restaurarLayout(db);
+      await restaurarLayout(db, tabela);
       await ctx.auditar('mail.layout.reset', 'settings', null);
       return { ok: true as const, mensagem: M.layoutRestaurado };
     },

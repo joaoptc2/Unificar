@@ -23,7 +23,7 @@ import { expect, test } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 import { Administracao } from '@unificar/shared';
 import { SmtpFalso } from '../../api/test/apoio/smtpFalso';
-import { CAIXA_IMAP, limparAdministracao, subirImapFalso } from './apoio/administracao';
+import { CAIXA_IMAP, limparEmailDaAdministracao, subirImapFalso } from './apoio/administracao';
 import { abrirBanco } from './apoio/banco';
 import { EXTERNO } from './apoio/externo';
 import { chamarApi, entrar, semRolagemHorizontal, vigiar } from './apoio/telas';
@@ -45,7 +45,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await smtp?.parar();
   imap?.kill();
-  await limparAdministracao(banco.pool);
+  // Só o que este arquivo grava: os grupos e as contas da tela são de
+  // testes de outros arquivos que podem estar rodando no outro worker.
+  await limparEmailDaAdministracao(banco.pool);
   await banco.encerrar();
 });
 

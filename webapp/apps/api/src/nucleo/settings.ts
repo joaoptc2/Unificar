@@ -79,3 +79,33 @@ export async function gravarConfiguracao(
         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
   );
 }
+
+/**
+ * Settings::delete: apaga chaves (a chave some e quem lê cai no padrão) — em
+ * settings ou, em produção, pela visão (tabelaDeConfiguracoes): pela visão,
+ * só as chaves que ela enxerga são apagadas. `chaves` são nomes exatos; com
+ * `prefixo`, todas as que começam por ele (ex.: 'mail.layout.').
+ */
+export async function apagarConfiguracoes(
+  db: Db,
+  alvo: { chaves: readonly string[] } | { prefixo: string },
+  tabela: string = 'settings',
+): Promise<void> {
+  if (tabela !== 'settings' && tabela !== VISAO_DE_CONFIGURACOES) {
+    throw new Error(`tabela de configurações inesperada: ${tabela}`);
+  }
+  if ('chaves' in alvo) {
+    if (alvo.chaves.length === 0) return;
+    await db.execute(
+      sql`DELETE FROM ${sql.identifier(tabela)} WHERE setting_key IN (${sql.join(
+        alvo.chaves.map((k) => sql`${k}`),
+        sql`, `,
+      )})`,
+    );
+    return;
+  }
+  if (alvo.prefixo === '') throw new Error('prefixo vazio apagaria todas as chaves');
+  await db.execute(
+    sql`DELETE FROM ${sql.identifier(tabela)} WHERE setting_key LIKE ${`${alvo.prefixo.replace(/[\\%_]/g, '\\$&')}%`}`,
+  );
+}

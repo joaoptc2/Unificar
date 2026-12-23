@@ -68,6 +68,7 @@ execução (`tarefas.<nome>.ultima_execucao`), o tradutor de endereços antigos
 12. [Pendências e encaixes](#12-pendências-e-encaixes)
 13. [Estado no servidor (etapa API, 22/12/2026)](#13-estado-no-servidor-etapa-api-22122026)
 14. [Estado na web (etapa Web, 23/12/2026)](#14-estado-na-web-etapa-web-23122026)
+15. [Estado na publicação (etapa Deploy, 23/12/2026)](#15-estado-na-publicação-etapa-deploy-23122026)
 
 ---
 
@@ -1335,6 +1336,9 @@ INSERT(user_id,token_hash,expires_at), UPDATE(used_at), DELETE`;
   de recebimento: o teste de entrega, o "Processar agora", o diagnóstico de
   portas e o teste de recebimento rodam no processo da API.
 
+Aplicado na publicação (§15), com a lista levantada pelo próprio MariaDB
+(§15.3): `modules` e `mail_tests` ficaram diferentes do previsto acima.
+
 ---
 
 ## 4. Decisões do dono aplicadas por padrão
@@ -1690,10 +1694,10 @@ rede interna usa `node:net` (`BlockList`), como os IPs isentos do login.
   tradutor (AD120) ficam reservados; a regra de contraste da casca
   (`Tokens::contrastReport`) é a mesma do porte da Aparência — a etapa que
   chegar primeiro a escreve no pacote compartilhado.
-- **Etapa 11**: o `smoke-test --raiz` diário (exposição) e o arquivo de
-  resultado que o checkup lê; a conta de DDL e a das contas no modo sem PHP;
-  os gabaritos congelados destes diferenciais; o conferidor do catálogo
-  congelado.
+- **Etapa 11**: o agendamento diário do `smoke-test --raiz` (o arquivo de
+  resultado que o checkup lê e as contas de DDL e das contas de
+  administrador foram preparados na publicação, §15); os gabaritos
+  congelados destes diferenciais; o conferidor do catálogo congelado.
 - **Roteiro dos testadores** (`docs/roteiro-de-testes/administracao.md` e
   `acesso.md`): reescritos para o app no fechamento desta etapa, mantendo os
   códigos.
@@ -1985,6 +1989,16 @@ mesmo par de falhas de Documentos aparece em rodadas de outras etapas sem as
 telas desta. Filtrar um arquivo com teste exclusivo roda antes o projeto
 `chromium` inteiro (dependência); `--no-deps` roda só o arquivo.
 
+**Limpeza só do que é seu (etapa Deploy).** A rodada completa da etapa
+Deploy caiu no teste de grupos de `administracao-sistema` ("Nenhum grupo
+criado." na lista, logo depois de o grupo aparecer na ficha do membro): o
+`afterAll` de `administracao-email`, que terminou no outro worker naquele
+instante, chamava a limpeza geral (`limparAdministracao`), que apaga os
+grupos "E2E ..." e as contas `e2e_tela_*` de **outros** arquivos. Agora o
+`afterAll` do E-mail apaga só o que ele grava (`limparEmailDaAdministracao`:
+`mail.*`, `mail_tests` e a fila das caixas fictícias), e a limpeza geral fica
+só no `preparar.ts`, antes de tudo.
+
 **Comparação com o PHP:** cada tela foi aberta lado a lado com o PHP rodando
 no mesmo banco (capturas de 1280 px e 390 px); as diferenças que ficaram são
 as de §14.3.
@@ -1993,3 +2007,154 @@ as de §14.3.
 
 **Pendências da web:** nenhuma das telas desta etapa; o que falta é da
 publicação (§13) e do fechamento (AD119).
+
+---
+
+## 15. Estado na publicação (etapa Deploy, 23/12/2026)
+
+O que a etapa prepara em `deploy/vps/` para publicar a Conta e Administração,
+**sem ligar nada em produção**: o executor das rotinas continua `php` (a
+etapa não tem rotina própria, AD121: as tarefas são a `fila-email` e a
+`limpeza` do núcleo, e os timers só ligam com `TAREFAS_NODE=1`). O passo a
+passo do operador está no `deploy/vps/README.md` (§13, "Restaurar o banco de
+produção", e §20, "Conta e Administração no servidor").
+
+### 15.1 O que foi feito
+
+| Peça                                | Onde                                                                                                                   | O que faz                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Comando de migrações                | `deploy/vps/migrar.sh` → `/usr/local/sbin/unificar-migrar`                                                             | `--status`, `--aplicar` e `--marcar-todas` pelo `dist/migracoes.js` da versão publicada, como o usuário `unificar-cli`, com a conta de DDL (AD94–AD102). Nunca uma rota pública                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Instalador                          | `provisionar.sh --instalar` (etapa `instalar`; `instalar_banco_novo` do `lib/webapp.sh`)                               | O `install.php` do PHP como etapa do provisionamento (AD102): só em banco vazio; `schema.sql`, módulos e todas as migrações marcadas (nota `instalação`); a conta `admin` de exemplo fica sem senha                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Comando das contas de administrador | `deploy/vps/contas.sh` → `/usr/local/sbin/unificar-contas`                                                             | O `dist/contas.js` (AD114) como o `unificar-cli`, com a conta de `mariadb/contas-privilegios.txt`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Contas do MariaDB do operador       | `webapp_contas_do_operador` (`lib/webapp.sh`), chamada pelo `provisionar.sh`                                           | `unificar_migracoes` (DDL sem `DROP`) e `unificar_contas` (só a lista dela); as senhas só em `/etc/unificar/migracoes.env` e `contas.env` (root, 0600)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Execução dos comandos               | `webapp_comando_operador` (`lib/webapp.sh`)                                                                            | Confere a versão (o comando existe no `dist/`), os arquivos (root, 0600) e o usuário; passa ao processo só as chaves que ele lê (banco, Redis, `MIGRACOES_DIR`, `APP_NAME` e a conta do comando); `setpriv --no-new-privs`, sem capacidades, ambiente limpo (montado por `export` num subshell: as senhas nunca vão na linha de comando, que o `ps` mostra)                                                                                                                                                                                                                                                                                                         |
+| Estado do backup                    | `escrever_estado_backup` (`lib/comum.sh`), `backup.sh`, `restaurar-ensaio.sh`, `systemd/unificar-restic-check.service` | O `estado.json` da tela de status (AD106): backup, conferência e ensaio, cada um na sua parte, 0644, gravado por troca de nome; só a unit da conferência ganhou a pasta do comprovante para gravar (a do Node, nada)                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Restauração de verdade              | `deploy/vps/restaurar.sh` → `/usr/local/sbin/unificar-restaurar`                                                       | AD107: snapshot conferido, dump de segurança, carga, arquivos, higiene (`restaurar-higiene.sql`, época de sessão), limpeza do Redis do app novo, religar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Resultado do smoke-test             | `smoke-test.sh` (com `--raiz`, como root)                                                                              | O `SMOKE_ESTADO` (`{"fim","ok","falhas","conferencias"}`) que o checkup mostra em "Exposição das pastas" (AD103)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `webapp.env`                        | `deploy/vps/webapp/webapp.env.modelo`                                                                                  | O mapa de cada chave do `config.php` (o `cron_secret` sai); `MIGRACOES_DIR`, `BACKUP_ESTADO`, `SMOKE_ESTADO`; `APP_KEY` próprio só numa instalação sem `config.php`. O `provisionar.sh` lembra as três linhas novas num `webapp.env` antigo                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Migrações na versão                 | `publicar.sh` (passo 2b), `webapp_construir`                                                                           | A `sql/migrations` do mesmo commit vai para `versoes/<commit>/sql/migrations` (o `MIGRACOES_DIR`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Rede da API                         | `webapp_rede_da_api`, `webapp_imap_rede` (`lib/webapp.sh`)                                                             | Sem Moodle, saída negada e liberada só para o SMTP e o IMAP da caixa (§3.7)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| SMTP na própria máquina             | `webapp_smtp_loopback` (`lib/webapp.sh`), `provisionar.sh`                                                             | Lembrete quando o SMTP configurado é `localhost`/`127.0.0.1`: o Node nunca conecta em loopback (XA17), então um Postfix local que serve ao PHP não serve à fila do app novo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Visões e privilégios                | `mariadb/webapp-visoes.sql`, `mariadb/webapp-privilegios.txt`, `webapp_visoes_sql`                                     | §15.3; a linha das chaves do SMTP na visão de configurações só com `MAIL_LOCK=0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Ensaio                              | `ensaio/ensaio-local.sh administracao` (também no `tudo-webapp`)                                                       | Contas e usuário do operador; `unificar-migrar` (status, uma migração nova aplicada, `DROP` recusado); instalador num banco vazio (e a recusa num banco com tabelas); `unificar-contas` (listar, senha pelo stdin, a recusa do último administrador, dados); o Node sem alcançar o administrador; entrada pela API com a senha nova; status do backup, checkup e atualizações pela API; a rede da unit; e o `unificar-restaurar` no banco do ensaio (recusa, restauração, época, Redis, sessão derrubada). A `fila-email` do ensaio entrega num SMTP de teste em endereço de rede interna declarado em `EMAIL_REDES_PERMITIDAS` (o caminho do relay da instituição) |
+
+**Correção no núcleo** (achada ao levantar os privilégios): três `DELETE`
+de chaves de `settings` iam direto à tabela — "Devolver ao arquivo" e
+"Restaurar layout" (`admin/email/configuracao.ts`) e "Esquecer a senha da
+caixa" (`admin/email/caixa.ts`) — e falhariam em produção com "command
+denied" (o usuário do Node só lê `settings`; grava pela visão). Agora passam
+por `apagarConfiguracoes` (`nucleo/settings.ts`), que apaga pela mesma
+tabela de gravação (`tabelaDeConfiguracoes`): em produção, a visão, que só
+alcança as chaves dela. Coberto pelo `usuario-do-banco.test.ts` (os três
+caminhos com o usuário restrito) e pelo e2e das telas de e-mail.
+
+### 15.2 Decisões (padrão a confirmar pelo dono)
+
+- **DA1 (item 5)** — aplicada: a tela de status lê o `estado.json` que o
+  `backup.sh` grava; restaurar é o `unificar-restaurar` (linha de comando),
+  com a mesma higiene do PHP, a época de sessão e a limpeza do Redis
+  (sessões, índice de sessões por conta, login à espera do 2FA,
+  anti-repetição do código, 2FA em configuração; os bilhetes do canal de
+  denúncias entram com o canal, etapa 6). Os pacotes antigos do PHP
+  restauram com o `scripts/restore.php` enquanto o PHP existir (README do
+  deploy, §13). Para trocar (portar a tela de backup), o estado e o comando
+  continuam sendo a base.
+- **DA2 (item 7)** — aplicada: a visão de contas continua sem
+  administradores; o `unificar-contas` roda fora do alcance do SQL do Node
+  (conta própria, usuário `unificar-cli`). O gancho para trocar está pronto:
+  `GravadorDeContas` (`nucleo/contas.ts`) e AD117.
+- **DA5 (item 13)** — a visão de configurações segue o `MAIL_LOCK`: com a
+  trava (recomendada), o Node não grava o SMTP nem pela visão.
+- DA3, DA4 e DA6: nada muda no servidor.
+
+Decisões técnicas desta etapa (registradas; não são do dono):
+
+- Os comandos rodam como `unificar-cli` (sem privilégio), não como root (o
+  root não executa o `dist/` que o usuário de deploy escreveu) nem como o
+  usuário do Node (que receberia as senhas das contas do operador).
+- A conta de DDL **não tem `DROP`**: nenhuma migração de `sql/migrations`
+  apaga tabela hoje (o `DROP INDEX` de uma migração é `ALTER`); uma que
+  apague falha no `unificar-migrar` e é aplicada à mão, como root, depois de
+  um backup.
+- **Desvio do pedido** ("o instalador usa o `unificar-migrar`"): numa
+  instalação nova o `provisionar.sh` roda antes de qualquer versão do Node
+  publicada, então o instalador marca as migrações com o mesmo `INSERT` do
+  `--marcar-todas` (mesma nota, mesmo `ON DUPLICATE KEY`), como root; a
+  equivalência se confere com `sudo unificar-migrar --status` (todas `[x]`),
+  que o lembrete do instalador pede. O ensaio confere que todos os arquivos
+  de `sql/migrations` ficam marcados.
+- A conta `admin` de exemplo do `schema.sql` (senha conhecida) fica **sem
+  senha** na instalação nova: só entra depois do `unificar-contas senha
+admin`.
+- `modules`: o `INSERT ... ON DUPLICATE KEY UPDATE` que cria a linha de um
+  módulo do registro pede UPDATE em **todas** as colunas do INSERT (regra do
+  MariaDB, conferida pela sonda), por isso `slug`, `name` e `icon` também
+  estão no UPDATE.
+- O `estado.json` fica na pasta do comprovante (que o Node já lê para a
+  limpeza): nenhum caminho novo gravável na unit da API.
+
+### 15.3 Privilégios (levantados pelo MariaDB)
+
+Como em Documentos (`porte-documentos.md`): os e2e das telas de Conta e
+Administração e do núcleo (`administracao-*`, `nucleo-*`, `sessao-e-telas`,
+`shell`; 160 testes) rodaram com a API num usuário de banco com tudo, e o
+SQL desse usuário foi anotado (19 767 comandos, 297 formas). Cada forma foi
+repetida, numa transação desfeita, por um usuário-sonda que começava com a
+lista anterior (e as visões) e ganhava só o que o MariaDB recusava; depois
+cada coluna ganha foi tirada de novo para ver se fazia falta. Com a lista
+final, a sonda repete as 297 formas sem nenhuma recusa de privilégio (as 15
+que sobram são de dados: chave duplicada e chave estrangeira do próprio
+e2e). O que entrou está no `webapp-privilegios.txt` (comentado linha a
+linha) e no README do deploy (§20). O que ficou de fora, de propósito: o
+Node não cria nem promove administrador (`is_admin` fora do INSERT e da
+visão); nada de `UPDATE` em filiação e permissão (trocar é apagar e
+inserir); não reescreve o token nem a validade de um pedido de senha; não lê
+o `user_id` dos testes de envio; não grava em `schema_migrations`; não apaga
+chave de `settings` fora da visão; e, com `MAIL_LOCK=1`, não grava as chaves
+do SMTP.
+
+### 15.4 Testes
+
+- `apps/api/test/integracao/usuario-do-banco.test.ts`: a lista nova
+  (`users`, visões, grupos, módulos, `mail_tests`, `password_resets`,
+  `schema_migrations`), a trava da visão de configurações e o fluxo da etapa
+  com o usuário restrito pela API — criar, editar e desativar conta comum,
+  ficha de permissões, grupo (criar, editar, apagar), módulos,
+  configurações, layout e caixa do e-mail (as chaves apagadas pela visão),
+  "Devolver ao arquivo" com a trava, atualizações, checkup, status do
+  backup, perfil, 2FA, recuperação e redefinição de senha — e as recusas.
+- `apps/api/test/integracao/operador-do-banco.test.ts` (novo): cada
+  subcomando do `unificar-contas` com só os GRANT de
+  `contas-privilegios.txt` (e as recusas: ler hash ou segredo, criar ou
+  apagar conta, ler auditoria, `settings`, DDL); o `unificar-migrar` com o
+  GRANT de DDL do `lib/webapp.sh` num banco só do teste (cria, indexa,
+  referencia, altera; `DROP` falha; outro banco fora de alcance).
+- `apps/api/test/unidade/implantacao.test.ts`: o mapa do `config.php` no
+  modelo (sem o `cron_secret`) e os marcadores novos; o `estado.json` que o
+  `backup.sh`, o `--conferir` e o `restaurar-ensaio.sh` gravam passa no
+  contrato `EstadoBackup` (troca de nome, 0644, as outras partes ficam); o
+  resultado do smoke-test no formato que o checkup lê; nenhuma unit do Node
+  grava fora dos uploads; a visão segue o `MAIL_LOCK`; os comandos do
+  operador recusam versão sem o comando e arquivo de senha aberto, e rodam
+  o Node como o usuário sem privilégio, em `/`, com o ambiente limpo e as
+  senhas (banco e Redis) só no ambiente, nunca na linha de comando do
+  `setpriv` (o teste falha na versão com `env -i ... SENHA=...`); o
+  instalador só com `--instalar`; o lembrete do SMTP em loopback.
+- Ensaio local (`ensaio-local.sh administracao`): o que está em §15.1.
+
+### 15.5 Pendências
+
+- As decisões do dono DA1, DA2 e DA5 (§4) confirmadas ou trocadas.
+- O agendamento diário do `smoke-test --raiz` (o resultado já é lido pelo
+  checkup; hoje ele roda a cada publicação e à mão).
+- Migrações com `DROP` (nenhuma hoje): aplicar à mão, como root (§15.2).
+- Os bilhetes do canal de denúncias na limpeza do Redis do
+  `unificar-restaurar` (quando o canal for portado, etapa 6).
+- Na virada: se o SMTP de produção for a própria máquina, trocar pelo
+  servidor da instituição antes de `TAREFAS_NODE=1` (o `provisionar.sh`
+  lembra; XA17).
+- Antes da virada, o e2e inteiro no ensaio com o usuário de produção
+  (`ensaio-local.sh webapp-testar`): o levantamento desta etapa rodou os e2e
+  da etapa e do núcleo; os das outras etapas já tinham a lista conferida.
+
+**Defeitos do PHP achados nesta etapa:** nenhum.

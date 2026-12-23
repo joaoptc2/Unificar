@@ -20,8 +20,11 @@ TimeoutStartSec=6h
 Nice=15
 IOSchedulingClass=idle
 UMask=0077
+# O resultado da conferência vai para o estado.json da tela de status do
+# backup (ao lado do comprovante, @@BACKUP_COMPROVANTE_DIR@@); o "-": sem a
+# pasta, a conferência roda do mesmo jeito.
 ProtectSystem=strict
-ReadWritePaths=@@BACKUP_TRABALHO@@ @@RESTIC_CACHE@@
+ReadWritePaths=@@BACKUP_TRABALHO@@ @@RESTIC_CACHE@@ -@@BACKUP_COMPROVANTE_DIR@@
 ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
