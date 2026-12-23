@@ -2500,7 +2500,39 @@ O resumo de §15.6 não muda: 56 feitos, 4 com o encaixe pronto, 1 preparado,
 
 ### 17.5 Rodada final
 
-(preenchida ao fim da correção)
+Banco recriado do zero (`scripts/banco-local.php`, 143 tabelas), Redis com
+prefixo próprio, API do e2e na porta 3280 e PHP na 8280 (23/12/2026):
+
+- `pnpm typecheck`: sem erro (web, api e pacotes).
+- `pnpm lint` (eslint + `prettier --check .`): sem aviso.
+- `pnpm test`: shared 77, db 74, documentos 82; API 95 arquivos (1
+  pulado), **1 152 testes passaram**, 7 pulados (1 159), em 808 s.
+- `pnpm e2e` (build de produção): **158 passaram** (12,4 min), entre eles
+  os 5 de `nucleo-revisao2.spec.ts`.
+- `pnpm verificar:permkeys`: `catalogo.gerado.ts em dia (8 módulos, 248
+permissões)`.
+- `php tests/caracterizacao/verificar.php`: `OK: 7 alvo(s) idênticos ao
+golden (346 divergência(s) aprovada(s) em excecoes.json)`.
+- `deploy/vps`: `bash -n` e `shellcheck -x` sem aviso em `provisionar.sh`,
+  `executor.sh`, `smoke-test.sh`, `lib/comum.sh`, `lib/webapp.sh` e
+  `ensaio/ensaio-local.sh`. Ensaio local: `subir` e `validar` (nginx -t,
+  php-fpm -t, systemd-analyze, visudo, MariaDB, apt, shellcheck) sem erro;
+  `webapp` (build de 30 s, Node na caixa da unit, `/app/` pelo Nginx com 200
+  no `/healthz`), com os GRANT novos aplicados (a visão
+  `unificar_webapp_historico_doc_vencido` e o INSERT da fila por coluna);
+  `tarefas` com `TUDO CERTO: 84 conferências` no smoke `--tarefas`, a fila
+  entregando no SMTP de teste (`situacao=ok enviados=1`), a limpeza
+  recusada sem o comprovante e depois `ok` com ele (`comErro=-`), o `ACCOUNT
+LOCK` e o retorno. Por fim, `limpar`.
+
+Dois tropeços da rodada, nenhum dos achados: (1) o banco de nome
+`unificar_nuc1_fix2` fez o `medir-documentos.test.ts` recusar a execução
+(o script exige um segmento "teste" no nome do banco, v3-trava_deploy-03);
+a rodada valeu com `unificar_nuc1_fix2_teste`. (2) O caso "conteúdo que
+não bate" de `integracao/nucleo-arquivos.test.ts` lia a pasta antes de o
+`finally` da rota de teste apagar o temporário (a resposta sai antes);
+falhava de forma estável nesta máquina e passou a esperar o temporário
+sumir (`expect.poll`). O código de produção não mudou.
 
 ### 17.6 Pendências
 
