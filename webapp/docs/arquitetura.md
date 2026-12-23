@@ -713,7 +713,9 @@ daquele documento:
   `MAIL_*`), cliente SMTP próprio com os códigos de falha do PHP, mensagem
   MIME, casca com a marca, a cifra das senhas guardadas com a mesma
   `app.key` (`APP_KEY`) e a fila `mail_queue` com as mesmas reservas e
-  tentativas. Log só com o id da fila e o código.
+  tentativas, mais a espera de 60 min entre uma tentativa que falhou e a
+  próxima (decisão do dono, XN31 em `porte-nucleo.md` §21; o PHP de retorno
+  lê a marca como uma reserva vencida). Log só com o id da fila e o código.
 - **Arquivos** (`nucleo/arquivos/`): o envio em fluxo e a gravação atômica
   tirados de Documentos, os perfis (Documentos, RH, chat, manutenção) com os
   tetos e o MIME real, as raízes `uploads/` e `storage/uploads/` com os

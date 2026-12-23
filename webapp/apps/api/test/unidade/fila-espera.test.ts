@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { Nucleo } from '@unificar/shared';
 import { condicaoDoLote, condicaoEsperando, ESPERA_ENTRE_TENTATIVAS_MIN } from '../../src/nucleo/email/fila';
 import { configDeTeste } from '../apoio/ambiente';
+import { consultaDasQueEsperam } from '../apoio/nucleo';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const ler = (caminho: string) => readFileSync(join(RAIZ, caminho), 'utf8');
@@ -72,6 +73,22 @@ describe('espera entre as tentativas da fila (XN31)', () => {
     const tarefa = paraSql(condicaoDoLote());
     expect(q.sql).toBe(`(${botao.sql} AND NOT ${tarefa.sql})`);
     expect(q.params).toEqual([...botao.params, ...tarefa.params]);
+  });
+
+  it('a consulta do operador no README do VPS usa os números da fila (a espera, a reserva, as tentativas) e só conta e dá a hora', () => {
+    // O README tem uma cópia dos números (não pode chamar o código): mudou a constante, muda a consulta.
+    const q = consultaDasQueEsperam().replace(/\s+/g, ' ');
+    expect(q).toMatch(
+      /^SELECT COUNT\(\*\) AS esperando, MIN\(reserved_at\) \+ INTERVAL \d+ MINUTE AS primeira_volta FROM mail_queue WHERE /,
+    );
+    const intervalos = [...q.matchAll(/INTERVAL (\d+) MINUTE/g)].map((m) => Number(m[1]));
+    expect(intervalos).toEqual([ESPERA_ENTRE_TENTATIVAS_MIN, ESPERA_ENTRE_TENTATIVAS_MIN, F.reservaMinutos]);
+    expect(q).toContain(`attempts BETWEEN 1 AND ${F.maxTentativas - 1}`);
+    expect(q).toContain('(reserved_by IS NULL OR reserved_at <');
+    // Nenhuma coluna da mensagem (LGPD): nem endereço, nem nome, nem assunto, nem corpo, nem o erro.
+    expect(q).not.toMatch(/to_email|to_name|subject|body_html|last_error/);
+    // A conta direta no banco (o que essa consulta devolve contra o esperaDaFila) está no
+    // integracao/nucleo-fila-espera.test.ts, com as oito situações de §21.1.
   });
 });
 
