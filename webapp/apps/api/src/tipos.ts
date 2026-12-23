@@ -114,8 +114,11 @@ declare module 'fastify' {
      * sessão, a NAVEGAÇÃO (Sec-Fetch-Mode: navigate) recebe 303 para a
      * entrada do app com a volta que esta função der (um caminho do app), em
      * vez do JSON do 401 na aba; o fetch da tela continua recebendo o 401.
+     * `consulta` é a query do pedido como veio ("?a=1&b=2", ou ''), para a
+     * página que depende dela voltar ao mesmo endereço depois do login, como
+     * o intended_url do PHP (fid2-01 da Manutenção).
      */
-    voltaSemSessao?: (params: unknown) => string;
+    voltaSemSessao?: (params: unknown, consulta: string) => string;
     /**
      * A rota lê a sessão sem renovar o prazo de inatividade (XN3 de
      * docs/porte-nucleo.md): o sino e a contagem, que a tela pede sozinha de

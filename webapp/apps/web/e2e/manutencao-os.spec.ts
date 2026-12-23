@@ -16,7 +16,15 @@ import { CONTAS } from './apoio/contas';
 import { PHP } from './apoio/php';
 import { chamarApi, entrar, unico, vigiar } from './apoio/telas';
 import { RAIZ_PUBLICA_E2E, UPLOADS_E2E } from './apoio/uploads';
-import { FOTO_FALSA, FOTO_PNG, abrirModulo, aviso, comBanco, linha } from './apoio/telasManutencao';
+import {
+  FOTO_FALSA,
+  FOTO_PNG,
+  abrirModulo,
+  aviso,
+  avisoDaAcao,
+  comBanco,
+  linha,
+} from './apoio/telasManutencao';
 
 const O = MAN.os;
 
@@ -122,10 +130,19 @@ test('MAN-08: troca o status na própria lista (Em Andamento, depois Concluída)
   await page.goto(`/app/manutencao/os?busca=${encodeURIComponent(titulo)}`);
   const status = linhaDaOs(page, titulo).getByRole('combobox');
   await expect(status).toHaveValue('open');
+  // Escolher não grava (web2-04): o "Aplicar" ao lado grava, e o resultado
+  // aparece na linha (web2-02).
   await status.selectOption({ label: 'Em Andamento' });
-  await expect(aviso(page, 'Status atualizado!').first()).toBeVisible();
+  await linhaDaOs(page, titulo)
+    .getByRole('button', { name: /^Aplicar/ })
+    .click();
+  await expect(avisoDaAcao(linhaDaOs(page, titulo), 'Status atualizado!')).toBeVisible();
   await status.selectOption({ label: 'Concluída' });
-  await expect(aviso(page, 'Status atualizado!').last()).toBeVisible();
+  await linhaDaOs(page, titulo)
+    .getByRole('button', { name: /^Aplicar/ })
+    .click();
+  await expect(avisoDaAcao(linhaDaOs(page, titulo), 'Status atualizado!')).toBeVisible();
+  await expect(linhaDaOs(page, titulo).getByRole('button', { name: /^Aplicar/ })).toHaveCount(0);
   await expect(status).toHaveValue('completed');
   const gravada = await linha<{ status: string; completed_at: string | null }>(
     'SELECT status, completed_at FROM man_service_orders WHERE title = ?',
@@ -169,13 +186,13 @@ test('MAN-09: edita a OS, usa uma peça e esbarra no estoque insuficiente', asyn
     .selectOption({ label: 'FLT-01 - Filtro de ar G4 (est: 12)' });
   await pecas.getByLabel('Quantidade', { exact: true }).fill('2');
   await pecas.getByRole('button', { name: 'Adicionar Peça' }).click();
-  await expect(aviso(page, 'Peça adicionada.')).toBeVisible();
+  await expect(avisoDaAcao(pecas, 'Peça adicionada.')).toBeVisible();
   await expect(pecas.locator('tbody tr').filter({ hasText: 'Filtro de ar G4' })).toHaveCount(1);
 
   await pecas.getByLabel('Peça', { exact: true }).selectOption({ label: 'FUS-10 - Fusível 10A (est: 3)' });
   await pecas.getByLabel('Quantidade', { exact: true }).fill('5');
   await pecas.getByRole('button', { name: 'Adicionar Peça' }).click();
-  await expect(aviso(page, 'Estoque insuficiente para esta peça.')).toBeVisible();
+  await expect(avisoDaAcao(pecas, 'Estoque insuficiente para esta peça.')).toBeVisible();
   await expect(pecas.locator('tbody tr').filter({ hasText: 'Fusível 10A' })).toHaveCount(0);
 
   const saldo = await linha<{ filtro: number; fusivel: number }>(
@@ -221,7 +238,7 @@ test('MAN-22: gera o link anônimo; numa janela sem sessão a OS abre no app e n
   await page.goto(`/app/manutencao/os/${id}`);
   const quadro = page.locator('.card').filter({ hasText: 'Link Anônimo' });
   await quadro.getByRole('button', { name: 'Gerar Link Anônimo' }).click();
-  await expect(aviso(page, /Link anônimo gerado! Token: [a-f0-9]+/)).toBeVisible();
+  await expect(avisoDaAcao(quadro, /Link anônimo gerado! Token: [a-f0-9]+/)).toBeVisible();
   const link = (await quadro.locator('code').innerText()).trim();
   // O formato antigo (DM7): o mesmo endereço que o PHP imprimia.
   expect(link).toMatch(/\/index\.php\?m=manutencao&page=anonymous-os&token=[a-f0-9]+$/);
@@ -405,7 +422,9 @@ test('XM22: quem só lê vê a OS sem campos editáveis e o servidor recusa a ed
   await expect(linhaDaOs(page, O.rastreio).getByRole('combobox')).toHaveCount(0);
   await expect(linhaDaOs(page, O.rastreio).getByRole('button', { name: /Excluir/ })).toHaveCount(0);
   await page.goto(`/app/manutencao/os/${id}`);
-  await expect(page.getByLabel('Título', { exact: true })).toBeDisabled();
+  // Só leitura, mas com foco pelo Tab e rolagem pelo teclado (web2-05).
+  await expect(page.getByLabel('Título', { exact: true })).not.toBeEditable();
+  await expect(page.getByLabel('Título', { exact: true })).toHaveJSProperty('readOnly', true);
   await expect(page.getByRole('button', { name: 'Salvar Alterações' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Adicionar Peça' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Gerar Link Anônimo' })).toHaveCount(0);

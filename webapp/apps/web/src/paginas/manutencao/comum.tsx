@@ -8,7 +8,7 @@
  *
  * As classes e os textos são os das páginas do PHP (modules/manutencao/pages).
  */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { Manutencao } from '@unificar/shared';
 import { avisar, type TipoAviso } from '../../avisos';
@@ -32,9 +32,62 @@ export const CHAVE = {
   configuracao: ['manutencao', 'configuracao'] as const,
 };
 
-/** O aviso do módulo (MA12): um por vez, com "Fechar", some em 5 s. */
+/**
+ * O aviso do módulo (MA12): um por vez, com "Fechar", some em 5 s — o de
+ * ERRO não some sozinho (web2-02: em 5 s a pessoa ainda não o tinha visto).
+ */
 export function avisarManutencao(tipo: TipoAviso, texto: string, rota?: string): void {
-  avisar(tipo, texto, rota, { ms: 5000 });
+  avisar(tipo, texto, rota, { ms: tipo === 'erro' ? 0 : 5000 });
+}
+
+/** O resultado de uma ação que não troca de tela (peça, assinatura, link, status). */
+export interface ResultadoDaAcao {
+  tipo: TipoAviso;
+  texto: string;
+  /** Muda a cada ação (o mesmo texto duas vezes volta a levar o foco). */
+  vez: number;
+}
+
+let vezes = 0;
+export const resultado = (tipo: TipoAviso, texto: string): ResultadoDaAcao => ({ tipo, texto, vez: ++vezes });
+
+const CLASSE_DO_AVISO: Record<TipoAviso, string> = {
+  sucesso: 'success',
+  erro: 'danger',
+  aviso: 'warning',
+  info: 'info',
+};
+
+/**
+ * O resultado junto da ação (web2-02): no PHP a ação recarregava a página e o
+ * aviso aparecia no topo, à vista; aqui a tela não muda, e o aviso no topo do
+ * conteúdo ficava fora da vista (e sumia em 5 s, com o foco no body). Este
+ * aviso aparece dentro do cartão da ação, recebe o foco (e com ele a
+ * rolagem) e só some na próxima ação ou no "Fechar".
+ */
+export function AvisoDaAcao({
+  resultado: r,
+  fechar,
+}: {
+  resultado: ResultadoDaAcao | null;
+  fechar: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (r) ref.current?.focus();
+  }, [r]);
+  if (!r) return null;
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role={r.tipo === 'erro' ? 'alert' : 'status'}
+      className={`alert alert-${CLASSE_DO_AVISO[r.tipo]} alert-dismissible py-2 small man-aviso-da-acao`}
+    >
+      {r.texto}
+      <button type="button" className="btn-close py-2" aria-label="Fechar" onClick={fechar} />
+    </div>
+  );
 }
 
 export interface ContextoManutencao extends ContextoShell {
@@ -128,20 +181,19 @@ export function EntradaDaManutencao() {
 
 /**
  * formatDate() (MA15): vazio → "-"; 'AAAA-MM-DD' ou 'AAAA-MM-DD hh:mm:ss' →
- * dd/mm/aaaa (com `hora`, dd/mm/aaaa hh:mm); outro texto sai como está.
+ * dd/mm/aaaa (com `hora`, dd/mm/aaaa hh:mm); outro texto sai como está. A
+ * mesma conta do servidor (Manutencao.formatarDataComoPhp): o dia que não
+ * existe normalizado e a hora que não existia em São Paulo (início do
+ * horário de verão, até 2018) uma hora depois, como o PHP (fid2-03).
  */
 export function formatarData(valor: string | null | undefined, hora = false): string {
-  if (!valor) return '-';
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):\d{2})?$/.exec(valor);
-  if (!m) return valor;
-  const dia = `${m[3]}/${m[2]}/${m[1]}`;
-  if (!hora) return dia;
-  return m[4] ? `${dia} ${m[4]}:${m[5]}` : dia;
+  const comHora = hora && valor !== null && valor !== undefined && valor.length > 10;
+  return Manutencao.formatarDataComoPhp(valor, comHora ? 'd/m/Y H:i' : 'd/m/Y');
 }
 
-/** date('H:i') de uma data do banco (histórico da OS). */
+/** formatDate($data, 'H:i') de uma data do banco (histórico da OS), com a hora da virada como o PHP (fid2-03). */
 export function horaDe(valor: string): string {
-  return /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})/.exec(valor)?.[1] ?? '';
+  return valor.length > 10 ? Manutencao.formatarDataComoPhp(valor, 'H:i') : '';
 }
 
 /** number_format($v, 2, ',', '.') do PHP 8.4 (a mesma função do servidor: fid1-01). */

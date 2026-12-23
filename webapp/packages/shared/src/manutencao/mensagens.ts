@@ -104,6 +104,15 @@ export const MENSAGENS_MANUTENCAO = {
   assinaturaSalva: 'Assinatura salva.',
   assinaturaInvalida: 'Assinatura inválida.',
   falhaAssinatura: 'Erro ao salvar assinatura. Verifique os dados e tente novamente.',
+  /** app (web2-01): campo que a pessoa editou e que outra aba gravou nesse meio-tempo. */
+  camposAlteradosPorOutraPessoa: (campos: readonly string[]) =>
+    `Enquanto você editava, esta OS foi alterada em outra tela: ${campos.join(', ')}. Ao salvar, o que está no formulário substitui o que foi gravado.`,
+  /** app (web2-03): a página do QR não carregou por rede, servidor ou limite (não é QR inválido). */
+  qrNaoFoiPossivelCarregar: 'Não foi possível carregar',
+  /** app (web2-03). */
+  tentarDeNovo: 'Tentar de novo',
+  /** app (web2-04): status escolhido na lista e ainda não aplicado. */
+  aplicarStatus: 'Aplicar',
   linkAnonimoGerado: (token: string) => `Link anônimo gerado! Token: ${token}`,
 
   // ── Locais com QR (MA76, MA77) ────────────────────────────────────────────

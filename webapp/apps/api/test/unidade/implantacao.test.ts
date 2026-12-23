@@ -334,7 +334,12 @@ describe('unit do Node e uploads (deploy/vps/systemd/unificar-webapp.service)', 
   it('Manutenção (parte a): o modelo e o .env.example levam os limites das páginas públicas e o teto do CSV', () => {
     const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
     const exemplo = lerAmbiente(readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'));
-    for (const k of ['RATE_LIMIT_MAN_PUBLICO_IP', 'RATE_LIMIT_MAN_PUBLICO_LOCAL', 'MAN_CSV_MAX_LINHAS']) {
+    for (const k of [
+      'RATE_LIMIT_MAN_PUBLICO_IP',
+      'RATE_LIMIT_MAN_PUBLICO_LOCAL',
+      'RATE_LIMIT_MAN_PUBLICO_SEM_APARELHO',
+      'MAN_CSV_MAX_LINHAS',
+    ]) {
       expect(Number(env[k]), k).toBeGreaterThan(0);
       expect(exemplo[k], k).toBe(env[k]);
     }

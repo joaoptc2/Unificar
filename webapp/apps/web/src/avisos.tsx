@@ -24,7 +24,7 @@ interface Aviso {
   rota: string;
   /** Com o ícone do tipo (os avisos do módulo Documentos). */
   icone: boolean;
-  /** Tempo até sumir sozinho. */
+  /** Tempo até sumir sozinho; 0 = só some pelo "Fechar" (o erro da Manutenção, web2-02). */
   ms: number;
 }
 
@@ -84,6 +84,7 @@ const ICONE: Record<TipoAviso, string> = {
 
 function UmAviso({ aviso }: { aviso: Aviso }) {
   useEffect(() => {
+    if (aviso.ms <= 0) return;
     const t = setTimeout(() => fecharAviso(aviso.id), aviso.ms);
     return () => clearTimeout(t);
   }, [aviso.id, aviso.ms]);

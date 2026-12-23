@@ -10,7 +10,8 @@
  * Cada ação grava numa transação, com a linha do histórico da OS junto
  * (XM3); a auditoria vai depois, no formato do PHP (§2.Q).
  */
-import { and, asc, desc, eq, gt, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { Readable } from 'node:stream';
+import { and, asc, desc, eq, gt, isNull, like, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import multipart from '@fastify/multipart';
@@ -54,7 +55,15 @@ import {
   unidadeDa,
 } from './comum';
 import { cargaDaManutencao } from './carga';
-import { COLUNAS_OS, arquivoCsv, cspDaImpressao, linhaDaOs, paginaDeImpressao } from './csv';
+import {
+  COLUNAS_OS,
+  cspDaImpressao,
+  linhaDaOs,
+  mapearCedendo,
+  pedacosDaImpressao,
+  pedacosDoCsv,
+  type LinhaExportacaoOs,
+} from './csv';
 import { gestoresDoAviso } from './avisos';
 import { gravarFoto, lerFormularioComFoto, MENSAGENS_ENVIO } from './fotos';
 import { falhar, recusar } from './rotasConfiguracao';
@@ -886,6 +895,8 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
   );
 
   // -------------------------------------------------- exportação (MA92-MA95)
+  /** Linhas por consulta da exportação (carga2-02). */
+  const LINHAS_POR_CONSULTA = 5000;
   const exportar = async (req: FastifyRequest, reply: FastifyReply, formato: 'csv' | 'print') => {
     const hid = unidadeDa(req);
     const teto = config.MAN_CSV_MAX_LINHAS;
@@ -894,28 +905,52 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
       .from(so)
       .where(eq(so.hospitalId, hid));
     if ((c?.n ?? 0) > teto) return falhar(reply, 413, 'grande', M.csvAcimaDoTeto(teto));
-    const linhas = await db
-      .select({
-        osNumber: so.osNumber,
-        title: so.title,
-        type: so.type,
-        priority: so.priority,
-        status: so.status,
-        equipment: manEquipment.name,
-        assetCode: manEquipment.assetCode,
-        assigned: users.name,
-        scheduledDate: so.scheduledDate,
-        createdAt: so.createdAt,
-        completedAt: so.completedAt,
-        cost: so.cost,
-      })
-      .from(so)
-      .leftJoin(manEquipment, eq(manEquipment.id, so.equipmentId))
-      .leftJoin(users, eq(users.id, so.assignedTo))
-      .where(eq(so.hospitalId, hid))
-      .orderBy(desc(so.createdAt), desc(so.id))
-      .limit(teto);
-    const mapeadas = linhas.map((l) => linhaDaOs(l, formatarCodigo));
+    // Lidas em páginas e escritas em lotes, cedendo a vez ao laço de eventos
+    // (carga2-02): a vaga limita quantas exportações rodam juntas, não a
+    // parada que cada uma causa (ler e mapear 50 000 linhas de uma vez parava
+    // o processo por meio segundo).
+    const mapeadas: string[][] = [];
+    let depoisDe: { createdAt: string; id: number } | null = null;
+    while (mapeadas.length < teto) {
+      const cursor: { createdAt: string; id: number } | null = depoisDe;
+      const pagina: (LinhaExportacaoOs & { id: number })[] = await db
+        .select({
+          id: so.id,
+          osNumber: so.osNumber,
+          title: so.title,
+          type: so.type,
+          priority: so.priority,
+          status: so.status,
+          equipment: manEquipment.name,
+          assetCode: manEquipment.assetCode,
+          assigned: users.name,
+          scheduledDate: so.scheduledDate,
+          createdAt: so.createdAt,
+          completedAt: so.completedAt,
+          cost: so.cost,
+        })
+        .from(so)
+        .leftJoin(manEquipment, eq(manEquipment.id, so.equipmentId))
+        .leftJoin(users, eq(users.id, so.assignedTo))
+        .where(
+          cursor
+            ? and(
+                eq(so.hospitalId, hid),
+                or(
+                  lt(so.createdAt, cursor.createdAt),
+                  and(eq(so.createdAt, cursor.createdAt), lt(so.id, cursor.id)),
+                ),
+              )
+            : eq(so.hospitalId, hid),
+        )
+        .orderBy(desc(so.createdAt), desc(so.id))
+        .limit(Math.min(LINHAS_POR_CONSULTA, teto - mapeadas.length));
+      if (pagina.length === 0) break;
+      for (const l of await mapearCedendo(pagina, (x) => linhaDaOs(x, formatarCodigo))) mapeadas.push(l);
+      const ultima = pagina[pagina.length - 1]!;
+      depoisDe = { createdAt: ultima.createdAt!, id: ultima.id };
+      if (pagina.length < LINHAS_POR_CONSULTA) break;
+    }
     await autenticado(req).auditar(
       'export',
       'service_orders',
@@ -929,34 +964,38 @@ export const rotasDasOs: FastifyPluginAsyncZod = async (app) => {
         .header('content-security-policy', cspDaImpressao(nonce))
         .header('cache-control', 'no-store')
         .send(
-          paginaDeImpressao({
-            titulo: 'Ordens de Serviço',
-            organizacao: await nomeDaOrganizacao(req),
-            geradoEm: formatarDataPhp(agoraSaoPaulo(), 'd/m/Y H:i'),
-            colunas: COLUNAS_OS,
-            linhas: mapeadas,
-            nonce,
-          }),
+          Readable.from(
+            pedacosDaImpressao({
+              titulo: 'Ordens de Serviço',
+              organizacao: await nomeDaOrganizacao(req),
+              geradoEm: formatarDataPhp(agoraSaoPaulo(), 'd/m/Y H:i'),
+              colunas: COLUNAS_OS,
+              linhas: mapeadas,
+              nonce,
+            }),
+          ),
         );
     }
     return reply
       .type('text/csv; charset=UTF-8')
       .header('content-disposition', `attachment; filename="ordens_servico_${carimboSaoPaulo()}.csv"`)
       .header('cache-control', 'no-store')
-      .send(arquivoCsv(COLUNAS_OS, mapeadas));
+      .send(Readable.from(pedacosDoCsv(COLUNAS_OS, mapeadas)));
   };
 
   const permExportacao = { todas: ['manutencao:export.view', 'manutencao:service_orders.view'] } as const;
   // Numa vaga do trabalho pesado (carga1-03): uma por pessoa, poucas no processo.
   const carga = cargaDaManutencao(config);
+  // Sem sessão, o CSV e a impressão voltam ao próprio endereço depois do
+  // login (pela página do app que abre a do servidor), como o PHP (fid2-01).
   app.get(
     '/csv',
-    { config: { perm: permExportacao, voltaSemSessao: () => '/manutencao/os' } },
+    { config: { perm: permExportacao, voltaSemSessao: () => '/manutencao/os/csv' } },
     async (req, reply) => carga.comVaga(req, reply, () => exportar(req, reply, 'csv')),
   );
   app.get(
     '/impressao',
-    { config: { perm: permExportacao, voltaSemSessao: () => '/manutencao/os' } },
+    { config: { perm: permExportacao, voltaSemSessao: () => '/manutencao/os/impressao' } },
     async (req, reply) => carga.comVaga(req, reply, () => exportar(req, reply, 'print')),
   );
 };

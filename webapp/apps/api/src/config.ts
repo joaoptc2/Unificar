@@ -261,13 +261,25 @@ const EsquemaAmbiente = z
     // Manutenção, parte (a) — docs/porte-manutencao.md §3.6 (DM8, XM7).
     /** POST públicos do QR do local (limpeza e chamado) por IP em 10 minutos. */
     RATE_LIMIT_MAN_PUBLICO_IP: z.coerce.number().int().positive().default(10),
-    /** POST públicos do QR por local e por IP, por hora (seg1-01: um balde por local e IP). */
+    /**
+     * POST públicos do QR por local, por hora: por local e IP fora da rede
+     * isenta; por local e APARELHO (cookie do GET do local) atrás do IP
+     * isento (seg1-01, seg2-01).
+     */
     RATE_LIMIT_MAN_PUBLICO_LOCAL: z.coerce.number().int().positive().default(60),
+    /**
+     * POST públicos do QR por local, por hora, atrás do IP isento e SEM o
+     * cookie do aparelho: um balde comum pequeno, que não bloqueia quem tem o
+     * cookie (seg2-01).
+     */
+    RATE_LIMIT_MAN_PUBLICO_SEM_APARELHO: z.coerce.number().int().positive().default(10),
     /**
      * IPs/redes CIDR sem o limite por IP dos POST públicos do QR, além dos de
      * LOGIN_IP_EXEMPT (o IP de saída do hospital, posto lá para o login, já
-     * vale aqui: o hospital inteiro sai por um IP só). O limite por local e IP
-     * continua valendo para eles (seg1-01, DM8).
+     * vale aqui: o hospital inteiro sai por um IP só). Para eles o limite por
+     * local passa a contar por aparelho, não por IP (seg2-01, DM8); o teto
+     * global do contexto público (RATE_LIMIT_PUBLIC_PER_MIN, por IP) continua
+     * valendo e é dividido pela rede inteira.
      */
     MAN_PUBLICO_IP_EXEMPT: z.string().default(''),
     /**

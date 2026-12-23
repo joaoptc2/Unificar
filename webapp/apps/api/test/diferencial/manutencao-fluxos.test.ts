@@ -14,7 +14,9 @@
  *    man_equipment_categories);
  *  - a solicitação de limpeza pelo QR do local, sem login: a OS, o
  *    histórico e as notificações dos gestores;
- *  - o texto do aviso (o flash do PHP × a "mensagem" da resposta).
+ *  - o texto do aviso (o flash do PHP × a "mensagem" da resposta);
+ *  - os totais do histórico com data zero (fid2-02): o app (data zero) igual
+ *    ao PHP com a coluna NULL, e o PHP com a data zero diferente (PDM24).
  *
  * Interoperação: o equipamento criado no PHP é editado no app e vice-versa;
  * a OS aberta no app recebe peça no PHP. Dados fictícios.
@@ -34,6 +36,7 @@ import {
   notifications,
 } from '@unificar/db';
 import { Manutencao } from '@unificar/shared';
+import { duracaoComoPhp } from '../../src/modulos/manutencao/historico';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -516,4 +519,116 @@ describe('QR do local: solicitação de limpeza sem login', () => {
       sql`DELETE FROM notifications WHERE link IN (${Manutencao.TEXTOS_GRAVADOS_MANUTENCAO.linkDaOs(osPhp.id)}, ${Manutencao.TEXTOS_GRAVADOS_MANUTENCAO.linkDaOs(osTs.id)})`,
     );
   });
+});
+
+// ---------------------------------------------------------------------------
+// Histórico com data zero (fid2-02, XM29, PDM24)
+// ---------------------------------------------------------------------------
+
+describe('histórico do equipamento com data zero (0000-00-00)', () => {
+  /** Os totais da tela do PHP (equipment_history.php:248-259). */
+  function totaisDoPhp(html: string) {
+    const parado =
+      /Tempo parado<\/small>\s*<div class="fs-5 fw-bold">([^<]*)<\/div>\s*<small class="text-muted">Disponibilidade: ([^<]*)<\/small>/.exec(
+        html,
+      );
+    const mtbf =
+      /MTBF \(simples\)<\/small>\s*<div class="fs-5 fw-bold">([^<]*)<\/div>\s*<small class="text-muted">\d+ falha\(s\) corretiva\(s\) desde ([^<]*)<\/small>/.exec(
+        html,
+      );
+    expect(parado, 'totais na página do PHP').not.toBeNull();
+    expect(mtbf, 'MTBF na página do PHP').not.toBeNull();
+    return { parado: parado![1], disponibilidade: parado![2], mtbf: mtbf![1], desde: mtbf![2] };
+  }
+  /** Os mesmos textos da tela do app (HistoricoEquipamento.tsx). */
+  function totaisDoApp(t: Manutencao.TotaisHistorico) {
+    return {
+      parado: duracaoComoPhp(t.segundosParado),
+      disponibilidade:
+        t.disponibilidade !== null ? `${Manutencao.numeroComoPhp(t.disponibilidade, 1)}%` : '—',
+      mtbf: t.mtbfDias !== null ? `${Manutencao.numeroComoPhp(t.mtbfDias, 1)} dias` : '—',
+      desde: Manutencao.formatarDataComoPhp(t.inicioPeriodo.slice(0, 10)),
+    };
+  }
+
+  type Caso = {
+    nome: string;
+    equipamento: { installation_date: string | null; acquisition_date: string | null };
+    os: { downtime_start: string | null; downtime_end: string | null };
+  };
+  const casos: Caso[] = [
+    {
+      nome: 'instalação zero',
+      equipamento: { installation_date: '0000-00-00', acquisition_date: '2015-01-01' },
+      os: { downtime_start: '2019-01-01 00:00:00', downtime_end: '2019-01-02 00:00:00' },
+    },
+    {
+      nome: 'início da parada zero',
+      equipamento: { installation_date: '2018-01-01', acquisition_date: null },
+      os: { downtime_start: '0000-00-00 00:00:00', downtime_end: '2019-01-02 08:00:00' },
+    },
+    {
+      nome: 'aquisição zero sem instalação',
+      equipamento: { installation_date: null, acquisition_date: '0000-00-00' },
+      os: { downtime_start: null, downtime_end: null },
+    },
+    {
+      nome: 'fim da parada zero',
+      equipamento: { installation_date: '2018-01-01', acquisition_date: null },
+      os: { downtime_start: '2019-01-01 00:00:00', downtime_end: '0000-00-00 00:00:00' },
+    },
+    {
+      nome: 'mês e dia zero numa data com ano',
+      equipamento: { installation_date: '2017-00-00', acquisition_date: '2016-05-00' },
+      os: { downtime_start: null, downtime_end: null },
+    },
+  ];
+  const zeroParaNulo = (v: string | null) => (v !== null && /^\d{4}-(00-\d{2}|\d{2}-00)/.test(v) ? null : v);
+
+  /** Um equipamento desativado em 2020 com uma OS corretiva concluída; as datas vão por SQL (o banco aceita a data zero). */
+  async function equipamento(nome: string, c: Caso, comZero: boolean): Promise<number> {
+    const id = await criarEquipamento(db(), nome, { assetCode: null });
+    const d = (v: string | null) => (comZero ? v : zeroParaNulo(v));
+    await db().execute(
+      sql`UPDATE man_equipment SET status = 'inactive', deactivation_date = '2020-01-01 00:00:00',
+          installation_date = ${d(c.equipamento.installation_date)}, acquisition_date = ${d(c.equipamento.acquisition_date)}
+          WHERE id = ${id}`,
+    );
+    // Código válido (Luhn) para o PHP não gravar um no GET.
+    const onze = `9${String(id).padStart(10, '0')}`.slice(0, 11);
+    await db()
+      .update(manEquipment)
+      .set({ assetCode: Manutencao.comDigitoVerificador(onze) })
+      .where(eq(manEquipment.id, id));
+    await db().execute(
+      sql`INSERT INTO man_service_orders (hospital_id, equipment_id, os_number, type, priority, status, title,
+          created_at, completed_at, downtime_start, downtime_end)
+          VALUES (1, ${id}, ${`OS-Z${id}`}, 'corrective', 'medium', 'completed', ${`${P}Falha ${id}`},
+          '2019-01-01 00:00:00', '2019-01-03 00:00:00', ${d(c.os.downtime_start)}, ${d(c.os.downtime_end)})`,
+    );
+    return id;
+  }
+
+  for (const c of casos) {
+    it(`${c.nome}: o app conta a data zero como ausente (o PHP com a coluna NULL); o PHP com a data zero dá números absurdos`, async () => {
+      const comZero = await equipamento(`${P}Zero ${c.nome}`, c, true);
+      const semZero = await equipamento(`${P}Nulo ${c.nome}`, c, false);
+      const app = await amb.app.inject({
+        method: 'GET',
+        url: `${MAN}/equipamentos/${comZero}/historico`,
+        ...comSessao(ts),
+      });
+      expect(app.statusCode, app.body).toBe(200);
+      const doApp = totaisDoApp(app.json().totais);
+      const phpNulo = totaisDoPhp(
+        (await cliente.get(`${PHP_MAN}equipment&action=history&id=${semZero}`)).corpo,
+      );
+      expect(doApp).toEqual(phpNulo);
+      // O desde do app é o da coluna NULL também quando só sobra o cadastro (depois da desativação).
+      const phpZero = totaisDoPhp(
+        (await cliente.get(`${PHP_MAN}equipment&action=history&id=${comZero}`)).corpo,
+      );
+      if (c.nome.endsWith('zero') && c.nome !== 'fim da parada zero') expect(phpZero).not.toEqual(phpNulo);
+    });
+  }
 });

@@ -10,20 +10,7 @@
  */
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import {
-  manEquipment,
-  manEquipmentCalibrations,
-  manEquipmentCategories,
-  manMaintenancePlans,
-  manOsHistory,
-  manOsParts,
-  manParts,
-  manSectors,
-  manServiceOrders,
-  settings,
-  users,
-  type Db,
-} from '@unificar/db';
+import { manEquipment, manEquipmentCategories, manSectors, settings, type Db } from '@unificar/db';
 import { Manutencao, trimPhp } from '@unificar/shared';
 import { autenticado } from '../../contextos/autenticado';
 import { novoNonce } from '../../nucleo/documentos/pagina';
@@ -48,7 +35,7 @@ import {
   paginaDeEtiquetas,
   svgsDasEtiquetas,
 } from './etiquetas';
-import { custoDaOs, linhaDoTempo, totaisDoHistorico, type PecaDoHistorico } from './historico';
+import { dadosDoHistorico } from './historicoConsultas';
 import { falhar, recusar } from './rotasConfiguracao';
 
 const {
@@ -418,96 +405,6 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
         .limit(1);
       if (!eq1) return recusar(reply, M.equipamentoNaoEncontrado, undefined, 404);
 
-      const so = manServiceOrders;
-      const os = await db
-        .select({
-          id: so.id,
-          osNumber: so.osNumber,
-          title: so.title,
-          type: so.type,
-          status: so.status,
-          priority: so.priority,
-          createdAt: so.createdAt,
-          completedAt: so.completedAt,
-          downtimeStart: so.downtimeStart,
-          downtimeEnd: so.downtimeEnd,
-          cost: so.cost,
-          laborHours: so.laborHours,
-          laborCostPerHour: so.laborCostPerHour,
-          techName: users.name,
-        })
-        .from(so)
-        .leftJoin(users, eq(users.id, so.assignedTo))
-        .where(and(eq(so.equipmentId, id), eq(so.hospitalId, hid)))
-        .orderBy(desc(so.createdAt), desc(so.id));
-      const ids = os.map((o) => o.id);
-      const pecasPorOs = new Map<number, PecaDoHistorico[]>();
-      let status: {
-        osId: number;
-        action: string;
-        details: string | null;
-        userName: string | null;
-        createdAt: string;
-      }[] = [];
-      if (ids.length > 0) {
-        const pecas = await db
-          .select({
-            osId: manOsParts.osId,
-            quantity: manOsParts.quantity,
-            unitCost: manOsParts.unitCost,
-            createdAt: manOsParts.createdAt,
-            partName: manParts.name,
-            partCode: manParts.code,
-          })
-          .from(manOsParts)
-          .innerJoin(manParts, eq(manParts.id, manOsParts.partId))
-          .where(inArray(manOsParts.osId, ids))
-          .orderBy(asc(manOsParts.createdAt), asc(manOsParts.id));
-        for (const p of pecas) {
-          const lista = pecasPorOs.get(p.osId) ?? [];
-          lista.push(p);
-          pecasPorOs.set(p.osId, lista);
-        }
-        status = await db
-          .select({
-            osId: manOsHistory.osId,
-            action: manOsHistory.action,
-            details: manOsHistory.details,
-            userName: manOsHistory.userName,
-            createdAt: manOsHistory.createdAt,
-          })
-          .from(manOsHistory)
-          .where(and(inArray(manOsHistory.osId, ids), eq(manOsHistory.action, T.historicoStatusAlterado)))
-          .orderBy(asc(manOsHistory.createdAt), asc(manOsHistory.id));
-      }
-      const calibracoes = await db
-        .select({
-          calibrationDate: manEquipmentCalibrations.calibrationDate,
-          nextDate: manEquipmentCalibrations.nextDate,
-          result: manEquipmentCalibrations.result,
-          responsibleBody: manEquipmentCalibrations.responsibleBody,
-          responsiblePerson: manEquipmentCalibrations.responsiblePerson,
-          cost: manEquipmentCalibrations.cost,
-        })
-        .from(manEquipmentCalibrations)
-        .where(
-          and(eq(manEquipmentCalibrations.equipmentId, id), eq(manEquipmentCalibrations.hospitalId, hid)),
-        )
-        .orderBy(desc(manEquipmentCalibrations.calibrationDate), desc(manEquipmentCalibrations.id));
-      const planos = await db
-        .select({
-          id: manMaintenancePlans.id,
-          title: manMaintenancePlans.title,
-          frequency: manMaintenancePlans.frequency,
-          nextDate: manMaintenancePlans.nextDate,
-          lastExecuted: manMaintenancePlans.lastExecuted,
-          status: manMaintenancePlans.status,
-          createdAt: manMaintenancePlans.createdAt,
-        })
-        .from(manMaintenancePlans)
-        .where(and(eq(manMaintenancePlans.equipmentId, id), eq(manMaintenancePlans.hospitalId, hid)))
-        .orderBy(asc(manMaintenancePlans.nextDate), asc(manMaintenancePlans.id));
-
       const base = {
         codigo: eq1.codigo,
         createdAt: eq1.criadoEm,
@@ -516,14 +413,19 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
         deactivationDate: eq1.desativadoEm,
         deactivationReason: eq1.motivoDesativacao,
       };
-      const agora = Math.floor(Date.now() / 1000);
+      // Com teto (carga2-01, XM30): totais de todas as OS, listas e linha do
+      // tempo só com os mais recentes e a contagem do que ficou de fora.
+      const d = await dadosDoHistorico(db, hid, id, base, Math.floor(Date.now() / 1000), {
+        itens: L.historicoItensMax,
+        pagina: L.historicoOsPorConsulta,
+      });
       const { criadoEm: _c, ...equipamento } = eq1;
       return {
         equipamento: { ...equipamento, unidade: await nomeDaOrganizacao(req) },
         urlEtiqueta: eq1.codigo ? urlDaEtiqueta(config, eq1.codigo) : null,
-        totais: totaisDoHistorico(base, os, pecasPorOs, calibracoes, agora),
-        eventos: linhaDoTempo(base, os, pecasPorOs, status, calibracoes, planos),
-        os: os.map((o) => ({
+        totais: d.totais,
+        eventos: d.eventos,
+        os: d.os.map((o) => ({
           id: o.id,
           numero: o.osNumber,
           titulo: o.title,
@@ -533,9 +435,9 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
           tecnico: o.techName,
           criadaEm: o.createdAt,
           concluidaEm: o.completedAt,
-          custo: custoDaOs(o, pecasPorOs.get(o.id) ?? []),
+          custo: o.custo,
         })),
-        calibracoes: calibracoes.map((c) => ({
+        calibracoes: d.calibracoes.map((c) => ({
           data: c.calibrationDate,
           proxima: c.nextDate,
           resultado: c.result,
@@ -543,7 +445,7 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
           responsavel: c.responsiblePerson,
           custo: Number.parseFloat(c.cost ?? '0') || 0,
         })),
-        planos: planos.map((p) => ({
+        planos: d.planos.map((p) => ({
           id: p.id,
           titulo: p.title,
           frequencia: p.frequency,
@@ -551,6 +453,7 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
           ultimaExecucao: p.lastExecuted,
           status: p.status,
         })),
+        omitidos: d.omitidos,
       };
     },
   );
@@ -640,7 +543,10 @@ export const rotasDosEquipamentos: FastifyPluginAsyncZod = async (app) => {
     {
       config: {
         perm: 'manutencao:equipment.view',
-        voltaSemSessao: () => '/manutencao/equipamentos',
+        // Sem sessão, volta a este mesmo endereço (com ids, tamanho e o que
+        // ocultar) depois do login, pela página do app que abre a do
+        // servidor — como o intended_url do PHP (fid2-01).
+        voltaSemSessao: (_p, consulta) => `/manutencao/equipamentos/etiquetas${consulta}`,
       },
       schema: { querystring: Manutencao.ConsultaEtiquetas },
     },

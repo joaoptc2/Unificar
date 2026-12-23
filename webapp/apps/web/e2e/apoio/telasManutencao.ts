@@ -8,6 +8,14 @@ import { abrirBanco } from './banco';
 
 export { aviso } from './telasDocumentos';
 
+/**
+ * O aviso que aparece junto da ação, dentro do cartão ou da linha (web2-02):
+ * peças, assinatura em branco, link anônimo e o status aplicado na lista.
+ */
+export function avisoDaAcao(onde: Page | Locator, texto: string | RegExp): Locator {
+  return onde.locator('.man-aviso-da-acao').filter({ hasText: texto });
+}
+
 type Pool = ReturnType<typeof abrirBanco>['pool'];
 
 /** Roda `fn` com o banco do e2e aberto e fecha no fim. */

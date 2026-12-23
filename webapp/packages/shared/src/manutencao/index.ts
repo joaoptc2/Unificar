@@ -21,3 +21,4 @@ export * from './busca';
 export * from './configuracao';
 export * from './codigos';
 export * from './numeros';
+export * from './datas';

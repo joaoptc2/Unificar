@@ -245,4 +245,46 @@ describe('número da OS, data digitada e formatDate', () => {
     const [php] = consultarManutencaoPhp<string[]>([{ tipo: 'formatDate', casos }]);
     expect(casos.map(([d, f]) => formatarDataPhp(d, f))).toEqual(php);
   });
+
+  it('formatDate nas viradas do horário de verão de São Paulo (fid2-03): a hora que não existe vai 1 h adiante', () => {
+    // Inícios (00:00 vira 01:00) e fins (23:00–23:59 do sábado se repete) de 2008 a 2019.
+    const inicios = [
+      '2008-10-19',
+      '2009-10-18',
+      '2010-10-17',
+      '2011-10-16',
+      '2012-10-21',
+      '2013-10-20',
+      '2014-10-19',
+      '2015-10-18',
+      '2016-10-16',
+      '2017-10-15',
+      '2018-11-04',
+    ];
+    const fins = [
+      '2009-02-14',
+      '2010-02-20',
+      '2011-02-19',
+      '2012-02-25',
+      '2013-02-16',
+      '2014-02-15',
+      '2015-02-21',
+      '2016-02-20',
+      '2017-02-18',
+      '2018-02-17',
+      '2019-02-16',
+    ];
+    const datas: string[] = [];
+    for (const d of inicios)
+      datas.push(`${d} 00:00:00`, `${d} 00:30:00`, `${d} 00:59:59`, `${d} 01:00:00`, `${d} 01:30:00`);
+    for (const d of fins) datas.push(`${d} 22:59:59`, `${d} 23:00:00`, `${d} 23:30:00`, `${d} 23:59:59`);
+    // A véspera do início (23:59) e horas comuns, de controle; um dia que não existe (31/02) na virada.
+    datas.push('2018-11-03 23:59:59', '2026-12-22 00:30:00', '1999-12-31 00:00:00', '2018-10-35 00:30:00');
+    const casos: [string, string][] = [];
+    for (const d of datas) for (const f of ['d/m/Y H:i', 'd/m/Y H:i:s', 'd/m/Y']) casos.push([d, f]);
+    const [php] = consultarManutencaoPhp<string[]>([{ tipo: 'formatDate', casos }]);
+    expect(casos.map(([d, f]) => formatarDataPhp(d, f))).toEqual(php);
+    // O mesmo texto que a web mostra (a mesma função do pacote compartilhado).
+    expect(Manutencao.formatarDataComoPhp('2018-11-04 00:30:00', 'd/m/Y H:i')).toBe('04/11/2018 01:30');
+  });
 });

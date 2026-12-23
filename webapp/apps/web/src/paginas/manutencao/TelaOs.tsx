@@ -25,6 +25,7 @@ import { Janela } from '../../componentes/Janela';
 import { useTituloDaTela } from '../../titulo';
 import {
   avisarManutencao,
+  AvisoDaAcao,
   CHAVE,
   floatComoPhp,
   formatarData,
@@ -33,8 +34,10 @@ import {
   LIMITES_DE_DATA,
   M,
   reais,
+  resultado,
   SemPermissao,
   useManutencao,
+  type ResultadoDaAcao,
 } from './comum';
 
 const R = Manutencao;
@@ -69,9 +72,24 @@ function camposDe(o: Manutencao.DetalheOs['os']): CamposOs {
   };
 }
 
-/** date('Y-m-d\TH:i', strtotime(...)) do PHP sobre a data do banco. */
+/** Os rótulos dos campos, para o aviso de campo alterado por outra pessoa (web2-01). */
+const ROTULOS_DOS_CAMPOS: Record<keyof CamposOs, string> = {
+  titulo: 'Título',
+  tipo: 'Tipo',
+  prioridade: 'Prioridade',
+  equipamentoId: 'Equipamento',
+  responsavelId: 'Responsável',
+  dataPrevista: 'Data Prevista',
+  descricao: 'Descrição',
+  observacao: 'Observação',
+  solucao: 'Solução',
+  horasTrabalho: 'Horas de Trabalho',
+  custoHora: 'Custo/Hora',
+};
+
+/** date('Y-m-d\TH:i', strtotime(...)) do PHP sobre a data do banco (a hora da virada como o PHP, fid2-03). */
 function dataHoraLocal(valor: string): string {
-  return valor.slice(0, 16).replace(' ', 'T');
+  return `${R.formatarDataComoPhp(valor, 'Y-m-d')}T${R.formatarDataComoPhp(valor, 'H:i')}`;
 }
 
 export function TelaOs() {
@@ -130,7 +148,42 @@ function FormularioOs({ detalhe, edita }: { detalhe: Manutencao.DetalheOs; edita
   const envio = useRef<AbortController | null>(null);
   useEffect(() => () => envio.current?.abort(), []);
 
+  // web2-01: o detalhe chega de novo depois de uma ação da tela (peça,
+  // assinatura, link) — e traz o que outra aba gravou nesse meio-tempo. Os
+  // campos que a pessoa não mexeu passam a mostrar o que está gravado (o PHP
+  // recarregava o formulário inteiro e descartava o que ela tinha digitado);
+  // os que ela mexeu ficam com o texto dela e, se o gravado também mudou, a
+  // tela avisa antes de salvar por cima.
+  const gravados = useRef<CamposOs>(camposDe(os));
+  const atuais = useRef(campos);
+  atuais.current = campos;
+  const [alheios, setAlheios] = useState<(keyof CamposOs)[]>([]);
+  useEffect(() => {
+    const novo = camposDe(os);
+    const antigo = gravados.current;
+    gravados.current = novo;
+    const mudados = (Object.keys(novo) as (keyof CamposOs)[]).filter((k) => novo[k] !== antigo[k]);
+    if (mudados.length === 0) return;
+    const agora = atuais.current;
+    const proximo = { ...agora };
+    const conflitos: (keyof CamposOs)[] = [];
+    for (const k of mudados) {
+      if (agora[k] === antigo[k]) proximo[k] = novo[k];
+      else if (agora[k] !== novo[k]) conflitos.push(k);
+    }
+    setCampos(proximo);
+    if (conflitos.length > 0) setAlheios((a) => [...new Set([...a, ...conflitos])]);
+  }, [os]);
+
+  // XM22 (web2-05): quem só vê recebe os campos de texto como readOnly — com
+  // foco pelo Tab e rolagem pelo teclado —, e as listas desabilitadas.
   const campo = (c: keyof CamposOs) => ({
+    id: `os-${c}`,
+    value: campos[c],
+    readOnly: !edita,
+    onChange: (e: { target: { value: string } }) => setCampos({ ...campos, [c]: e.target.value }),
+  });
+  const lista = (c: keyof CamposOs) => ({
     id: `os-${c}`,
     value: campos[c],
     disabled: !edita,
@@ -186,7 +239,7 @@ function FormularioOs({ detalhe, edita }: { detalhe: Manutencao.DetalheOs; edita
               <label className="form-label" htmlFor="os-tipo">
                 Tipo
               </label>
-              <select className="form-select" {...campo('tipo')}>
+              <select className="form-select" {...lista('tipo')}>
                 {Object.entries(R.ROTULOS_TIPO_OS).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
@@ -198,7 +251,7 @@ function FormularioOs({ detalhe, edita }: { detalhe: Manutencao.DetalheOs; edita
               <label className="form-label" htmlFor="os-prioridade">
                 Prioridade
               </label>
-              <select className="form-select" {...campo('prioridade')}>
+              <select className="form-select" {...lista('prioridade')}>
                 {Object.entries(R.ROTULOS_CRITICIDADE).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
@@ -210,7 +263,7 @@ function FormularioOs({ detalhe, edita }: { detalhe: Manutencao.DetalheOs; edita
               <label className="form-label" htmlFor="os-equipamentoId">
                 Equipamento (opcional)
               </label>
-              <select className="form-select" {...campo('equipamentoId')}>
+              <select className="form-select" {...lista('equipamentoId')}>
                 <option value="">Nenhum</option>
                 {opcoes.equipamentos.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -224,7 +277,7 @@ function FormularioOs({ detalhe, edita }: { detalhe: Manutencao.DetalheOs; edita
               <label className="form-label" htmlFor="os-responsavelId">
                 Responsável
               </label>
-              <select className="form-select" {...campo('responsavelId')}>
+              <select className="form-select" {...lista('responsavelId')}>
                 <option value="">Nenhum</option>
                 {opcoes.responsaveis.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -320,6 +373,11 @@ function FormularioOs({ detalhe, edita }: { detalhe: Manutencao.DetalheOs; edita
             )}
           </div>
           {os.temFoto && <FotoDaOs id={os.id} numero={os.numero} />}
+          {edita && alheios.length > 0 && (
+            <div className="alert alert-warning py-2 small mt-3 mb-0" role="alert">
+              {M.camposAlteradosPorOutraPessoa(alheios.map((k) => ROTULOS_DOS_CAMPOS[k]))}
+            </div>
+          )}
           {edita && (
             <div className="d-flex flex-wrap align-items-center gap-2 mt-3">
               <button type="submit" className="btn btn-primary" disabled={enviando}>
@@ -448,6 +506,8 @@ function PecasDaOs({
   const [quantidade, setQuantidade] = useState('1');
   const [enviando, setEnviando] = useState(false);
   const [removendo, setRemovendo] = useState<number | null>(null);
+  // web2-02: o resultado aparece neste cartão, com o foco nele.
+  const [aviso, setAviso] = useState<ResultadoDaAcao | null>(null);
   if (pecas.length === 0 && opcoes.pecas.length === 0) return null;
 
   async function adicionar(e: FormEvent) {
@@ -459,14 +519,15 @@ function PecasDaOs({
         pecaId: peca,
         quantidade,
       });
-      avisarManutencao(r.tipo, r.mensagem);
       setPeca('');
       setQuantidade('1');
+      await atualizar();
+      setAviso(resultado(r.tipo, r.mensagem));
     } catch (falha) {
-      avisarManutencao('erro', falha instanceof ErroDaApi ? falha.message : M.falhaAdicionarPeca);
+      await atualizar();
+      setAviso(resultado('erro', falha instanceof ErroDaApi ? falha.message : M.falhaAdicionarPeca));
     } finally {
       setEnviando(false);
-      await atualizar();
     }
   }
 
@@ -475,12 +536,13 @@ function PecasDaOs({
     setRemovendo(p.id);
     try {
       const r = await api.excluir(`/manutencao/os/${os.id}/pecas/${p.id}`, R.MensagemResposta);
-      avisarManutencao(r.tipo, r.mensagem);
+      await atualizar();
+      setAviso(resultado(r.tipo, r.mensagem));
     } catch (falha) {
-      avisarManutencao('erro', falha instanceof ErroDaApi ? falha.message : M.falhaRemoverPeca);
+      await atualizar();
+      setAviso(resultado('erro', falha instanceof ErroDaApi ? falha.message : M.falhaRemoverPeca));
     } finally {
       setRemovendo(null);
-      await atualizar();
     }
   }
 
@@ -490,6 +552,7 @@ function PecasDaOs({
         <i className="bi bi-box-seam me-1" aria-hidden="true" /> Peças Utilizadas
       </div>
       <div className="card-body">
+        <AvisoDaAcao resultado={aviso} fechar={() => setAviso(null)} />
         {pecas.length > 0 && (
           <div className="table-responsive mb-3">
             <table className="table table-sm table-hover mb-0 tabela-empilhada">
@@ -572,7 +635,8 @@ function PecasDaOs({
               />
             </div>
             <div className="col-md-4">
-              <button type="submit" className="btn btn-outline-primary btn-sm" disabled={enviando}>
+              {/* Sem `disabled` no envio: o foco não cai no body (web2-02); o envio repetido é barrado acima. */}
+              <button type="submit" className="btn btn-outline-primary btn-sm" aria-disabled={enviando}>
                 <i className="bi bi-plus-lg me-1" aria-hidden="true" /> Adicionar Peça
               </button>
             </div>
@@ -642,6 +706,7 @@ function Assinatura({
   const quadro = useRef<HTMLCanvasElement>(null);
   const desenhando = useRef<{ x: number; y: number } | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [aviso, setAviso] = useState<ResultadoDaAcao | null>(null);
   const mostrarQuadro = !os.assinatura && (os.status === 'completed' || os.status === 'in_progress') && edita;
 
   function ponto(e: EventoPonteiro<HTMLCanvasElement>) {
@@ -697,12 +762,14 @@ function Assinatura({
     setSalvando(true);
     try {
       const r = await api.put(`/manutencao/os/${os.id}/assinatura`, R.MensagemResposta, { assinatura });
+      // A assinatura gravada troca o quadro pela imagem: o aviso vai para o topo.
       avisarManutencao(r.tipo, r.mensagem);
+      await atualizar();
     } catch (falha) {
-      avisarManutencao('erro', falha instanceof ErroDaApi ? falha.message : M.falhaAssinatura);
+      await atualizar();
+      setAviso(resultado('erro', falha instanceof ErroDaApi ? falha.message : M.falhaAssinatura));
     } finally {
       setSalvando(false);
-      await atualizar();
     }
   }
 
@@ -728,6 +795,7 @@ function Assinatura({
         <i className="bi bi-pen me-1" aria-hidden="true" /> Assinatura Digital
       </div>
       <div className="card-body">
+        <AvisoDaAcao resultado={aviso} fechar={() => setAviso(null)} />
         <form onSubmit={(e) => void salvar(e)}>
           <div className="mb-3">
             <label className="form-label d-block" htmlFor="sigPad">
@@ -752,7 +820,7 @@ function Assinatura({
               </button>
             </div>
           </div>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={salvando}>
+          <button type="submit" className="btn btn-primary btn-sm" aria-disabled={salvando}>
             <i className="bi bi-check-lg me-1" aria-hidden="true" /> Salvar Assinatura
           </button>
         </form>
@@ -774,17 +842,19 @@ function LinkAnonimo({
   atualizar: () => Promise<void>;
 }) {
   const [gerando, setGerando] = useState(false);
+  const [aviso, setAviso] = useState<ResultadoDaAcao | null>(null);
   async function gerar() {
     if (gerando) return;
     setGerando(true);
     try {
       const r = await api.post(`/manutencao/os/${detalhe.os.id}/link-anonimo`, R.LinkAnonimoResposta);
-      avisarManutencao(r.tipo, r.mensagem);
+      await atualizar();
+      setAviso(resultado(r.tipo, r.mensagem));
     } catch (falha) {
-      avisarManutencao('erro', falha instanceof ErroDaApi ? falha.message : M.falhaOperacao);
+      await atualizar();
+      setAviso(resultado('erro', falha instanceof ErroDaApi ? falha.message : M.falhaOperacao));
     } finally {
       setGerando(false);
-      await atualizar();
     }
   }
   return (
@@ -793,6 +863,7 @@ function LinkAnonimo({
         <i className="bi bi-link-45deg me-1" aria-hidden="true" /> Link Anônimo
       </div>
       <div className="card-body">
+        <AvisoDaAcao resultado={aviso} fechar={() => setAviso(null)} />
         {detalhe.linkAnonimo ? (
           <p className="mb-0 small man-quebra">
             Link: <code>{detalhe.linkAnonimo}</code>
@@ -802,7 +873,7 @@ function LinkAnonimo({
             <button
               type="button"
               className="btn btn-outline-secondary btn-sm"
-              disabled={gerando}
+              aria-disabled={gerando}
               onClick={() => void gerar()}
             >
               <i className="bi bi-link-45deg me-1" aria-hidden="true" /> Gerar Link Anônimo

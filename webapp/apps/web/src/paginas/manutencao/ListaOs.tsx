@@ -21,6 +21,7 @@ import { Janela } from '../../componentes/Janela';
 import { useTituloDaTela } from '../../titulo';
 import {
   avisarManutencao,
+  AvisoDaAcao,
   CarregandoNoCartao,
   CHAVE,
   FalhaNoCartao,
@@ -28,11 +29,13 @@ import {
   LIMITES_DE_DATA,
   M,
   PaginacaoManutencao,
+  resultado,
   SeloCriticidade,
   SeloStatusOs,
   SemPermissao,
   useManutencao,
   textoDoCampo as texto,
+  type ResultadoDaAcao,
 } from './comum';
 
 const R = Manutencao;
@@ -45,7 +48,6 @@ export function ListaOs() {
   const { pathname, search } = useLocation();
   const navegar = useNavigate();
   const cliente = useQueryClient();
-  const [mudando, setMudando] = useState<number | null>(null);
   const [excluindo, setExcluindo] = useState<number | null>(null);
   const [baixando, setBaixando] = useState(false);
 
@@ -93,15 +95,13 @@ export function ListaOs() {
     setParams(q, { replace: true });
   }
 
-  async function mudarStatus(o: Manutencao.LinhaOs, status: string) {
-    setMudando(o.id);
+  async function mudarStatus(o: Manutencao.LinhaOs, status: string): Promise<ResultadoDaAcao> {
     try {
       const r = await api.post(`/manutencao/os/${o.id}/status`, R.MensagemResposta, { status });
-      avisarManutencao(r.tipo, r.mensagem);
+      return resultado(r.tipo, r.mensagem);
     } catch (falha) {
-      avisarManutencao('erro', falha instanceof ErroDaApi ? falha.message : M.falhaOperacao);
+      return resultado('erro', falha instanceof ErroDaApi ? falha.message : M.falhaOperacao);
     } finally {
-      setMudando(null);
       // Sucesso ou falha: o seletor mostra o que está gravado.
       await cliente.invalidateQueries({ queryKey: CHAVE.os });
     }
@@ -289,19 +289,7 @@ export function ListaOs() {
                       </td>
                       <td data-rotulo="Status">
                         {edita ? (
-                          <select
-                            className="form-select form-select-sm man-status-os"
-                            aria-label={`Status da OS ${o.numero}`}
-                            value={o.status}
-                            disabled={mudando === o.id}
-                            onChange={(e) => void mudarStatus(o, e.target.value)}
-                          >
-                            {Object.entries(R.ROTULOS_STATUS_OS_LISTA).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v}
-                              </option>
-                            ))}
-                          </select>
+                          <StatusDaLinha os={o} aplicar={mudarStatus} />
                         ) : (
                           <SeloStatusOs valor={o.status} lista />
                         )}
@@ -381,6 +369,13 @@ function NovaOs({
   const [enviando, setEnviando] = useState(false);
   const envio = useRef<AbortController | null>(null);
   const [equipamento, setEquipamento] = useState('');
+  // web2-02: o erro aparece no topo da janela; o foco (e a rolagem) vão até
+  // ele, que no celular ficava fora da vista, acima do botão "Criar OS".
+  const alertaDeErro = useRef<HTMLDivElement>(null);
+  const [vezDoErro, setVezDoErro] = useState(0);
+  useEffect(() => {
+    if (erro) alertaDeErro.current?.focus();
+  }, [erro, vezDoErro]);
 
   useEffect(() => {
     if (aberta) setEquipamento(equipamentoInicial ? String(equipamentoInicial) : '');
@@ -415,6 +410,7 @@ function NovaOs({
     } catch (falha) {
       if (falha instanceof ErroDaApi && falha.codigo === ENVIO_CANCELADO) return;
       setErro(falha instanceof ErroDaApi ? falha.message : M.falhaCriarOs);
+      setVezDoErro((v) => v + 1);
     } finally {
       envio.current = null;
       setEnviando(false);
@@ -433,7 +429,7 @@ function NovaOs({
         <form onSubmit={(e) => void enviar(e)} encType="multipart/form-data">
           <div className="modal-body">
             {erro && (
-              <div className="alert alert-danger py-2 small" role="alert">
+              <div ref={alertaDeErro} tabIndex={-1} className="alert alert-danger py-2 small" role="alert">
                 {erro}
               </div>
             )}
@@ -561,12 +557,75 @@ function NovaOs({
             <button type="button" className="btn btn-outline-secondary btn-sm" onClick={sair}>
               Cancelar
             </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={enviando}>
+            {/* Sem `disabled` no envio: o foco fica no botão (web2-02); o envio repetido é barrado em enviar(). */}
+            <button type="submit" className="btn btn-primary btn-sm" aria-disabled={enviando}>
               <i className="bi bi-check-lg me-1" aria-hidden="true" /> Criar OS
             </button>
           </div>
         </form>
       )}
     </Janela>
+  );
+}
+
+/**
+ * O status na lista (MA63, web2-04): escolher no seletor não grava — o
+ * "Aplicar" que aparece ao lado grava. No PHP o seletor submetia o formulário
+ * no onchange: a primeira seta do teclado já gravava o status seguinte (com
+ * histórico e as datas de início e conclusão) e o foco ia para o body (WCAG
+ * 3.2.2; PDM25, XMW9). O resultado aparece na própria linha, com o foco (web2-02).
+ */
+function StatusDaLinha({
+  os,
+  aplicar,
+}: {
+  os: Manutencao.LinhaOs;
+  aplicar: (o: Manutencao.LinhaOs, status: string) => Promise<ResultadoDaAcao>;
+}) {
+  const [escolhido, setEscolhido] = useState(os.status);
+  const [enviando, setEnviando] = useState(false);
+  const [aviso, setAviso] = useState<ResultadoDaAcao | null>(null);
+  useEffect(() => setEscolhido(os.status), [os.status]);
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (enviando || escolhido === os.status) return;
+    setEnviando(true);
+    const r = await aplicar(os, escolhido);
+    setEnviando(false);
+    setAviso(r);
+  }
+
+  return (
+    <form className="man-status-da-linha" onSubmit={(e) => void enviar(e)}>
+      <div className="d-flex flex-wrap align-items-center gap-1">
+        <select
+          className="form-select form-select-sm man-status-os"
+          aria-label={`Status da OS ${os.numero}`}
+          value={escolhido}
+          onChange={(e) => {
+            setEscolhido(e.target.value);
+            setAviso(null);
+          }}
+        >
+          {Object.entries(R.ROTULOS_STATUS_OS_LISTA).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        {escolhido !== os.status && (
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            aria-disabled={enviando}
+            aria-label={`${M.aplicarStatus} o status da OS ${os.numero}`}
+          >
+            {M.aplicarStatus}
+          </button>
+        )}
+      </div>
+      <AvisoDaAcao resultado={aviso} fechar={() => setAviso(null)} />
+    </form>
   );
 }

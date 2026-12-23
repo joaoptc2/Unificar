@@ -161,7 +161,11 @@ async function exigirSessao(req: FastifyRequest, reply: FastifyReply): Promise<F
   const volta = req.routeOptions.config.voltaSemSessao;
   if (volta && req.method === 'GET' && pedidoDeNavegacao(req)) {
     const base = req.server.deps.config.BASE_PATH;
-    return reply.code(303).redirect(`${base}/entrar?volta=${encodeURIComponent(volta(req.params))}`);
+    const i = req.url.indexOf('?');
+    const consulta = i < 0 ? '' : req.url.slice(i);
+    return reply
+      .code(303)
+      .redirect(`${base}/entrar?volta=${encodeURIComponent(volta(req.params, consulta))}`);
   }
   const falha = req.falhaDeSessao ?? { erro: 'sessao', mensagem: MENSAGENS_ACESSO.sessao };
   return reply.code(401).send(falha);

@@ -124,33 +124,16 @@ export function termoDoCodigo(texto: string): string {
 // Datas e números como o PHP os escreve
 // ---------------------------------------------------------------------------
 
-const p2 = (n: number) => String(n).padStart(2, '0');
-
 /**
- * formatDate() (MA15): vazio → "-"; 'Y-m-d H:i:s' ou 'Y-m-d' formatados
- * (os formatos que o módulo usa: d/m/Y, d/m/Y H:i, H:i); outro texto sai
- * como está. O createFromFormat do PHP normaliza (dia 31/02 → 03/03): a
- * mesma conta aqui.
+ * formatDate() (MA15) e o date(..., strtotime()) da exportação: vazio → "-";
+ * 'Y-m-d H:i:s' ou 'Y-m-d' formatados (os formatos que o módulo usa: d/m/Y,
+ * d/m/Y H:i, H:i); outro texto sai como está. O createFromFormat do PHP
+ * normaliza o dia (31/02 → 03/03) e a hora que não existe em São Paulo (o
+ * início do horário de verão, até 2018: 00:30 → 01:30, fid2-03): a mesma
+ * conta aqui e na web (Manutencao.formatarDataComoPhp).
  */
 export function formatarDataPhp(data: string | null | undefined, formato = 'd/m/Y'): string {
-  if (data === null || data === undefined || data === '' || data === '0') return '-';
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?$/.exec(data);
-  if (!m) return data;
-  const [ano, mes, dia] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const [h, min, s] = m[4] === undefined ? [0, 0, 0] : [Number(m[4]), Number(m[5]), Number(m[6])];
-  const d = new Date(0);
-  d.setUTCFullYear(ano, mes - 1, dia);
-  d.setUTCHours(h, min, s, 0);
-  const a = d.getUTCFullYear();
-  const partes: Record<string, string> = {
-    d: p2(d.getUTCDate()),
-    m: p2(d.getUTCMonth() + 1),
-    Y: a < 0 ? `-${String(-a).padStart(4, '0')}` : String(a).padStart(4, '0'),
-    H: p2(d.getUTCHours()),
-    i: p2(d.getUTCMinutes()),
-    s: p2(d.getUTCSeconds()),
-  };
-  return formato.replace(/[dmYHis]/g, (c) => partes[c]!);
+  return Manutencao.formatarDataComoPhp(data, formato);
 }
 
 /**

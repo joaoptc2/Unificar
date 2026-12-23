@@ -661,6 +661,66 @@ if [[ $APP -eq 1 ]]; then
         fi
     fi
 
+    # ---- Manutenção (porte da parte a) ------------------------------------
+    # As telas são do shell; a API exige sessão (401 em JSON, no-store; o
+    # link de etiqueta, CSV ou impressão aberto pelo navegador vai à entrada
+    # com a volta certa); a parte pública só com o token do QR (404 em JSON
+    # sem ele); e os limites de corpo do Nginx são os do Node
+    # (unificar-app.conf): 6 MB para a OS com foto e o chamado pelo QR (sem
+    # login), com o mesmo 413 em JSON da API, e 1 MB para o resto.
+    for caminho in /app/manutencao/os /app/manutencao/equipamentos /app/publico/manutencao/local; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 200 ]] && grep -qi '<html' "$TMP/corpo"; then ok "$caminho → 200 (shell do app)"; else falha "$caminho → HTTP $COD"; fi
+    done
+    for caminho in /app/api/manutencao/os /app/api/manutencao/os/1 /app/api/manutencao/os/1/foto \
+                   /app/api/manutencao/os/csv /app/api/manutencao/os/impressao \
+                   /app/api/manutencao/equipamentos /app/api/manutencao/equipamentos/1/historico \
+                   '/app/api/manutencao/equipamentos/etiquetas?ids=1' /app/api/manutencao/notificacoes \
+                   /app/api/manutencao/locais-qr /app/api/manutencao/configuracao/setores; do
+        buscar "$BASE$caminho"
+        if [[ $COD == 401 ]] && grep -q '"erro"' "$TMP/corpo" && [[ $(cabecalho Cache-Control) == *no-store* ]]; then
+            ok "$caminho sem sessão → 401 em JSON, no-store"
+        else
+            falha "$caminho sem sessão → HTTP $COD ($(head -c 80 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    buscar "$BASE/app/api/manutencao/equipamentos/etiquetas?ids=1&tamanho=a4" -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Dest: document'
+    volta_m=$(cabecalho Location)
+    if [[ $COD == 303 && $volta_m == */app/entrar\?volta=%2Fmanutencao%2Fequipamentos%2Fetiquetas%3Fids%3D1%26tamanho%3Da4 ]]; then
+        ok "etiqueta aberta pelo navegador sem sessão → 303 para a entrada, com a volta e a query"
+    else
+        falha "etiqueta aberta pelo navegador sem sessão → HTTP $COD, Location '${volta_m:-}'"
+    fi
+    buscar "$BASE/app/api/publico/manutencao/locais"
+    if [[ $COD == 404 ]] && grep -q '"erro"' "$TMP/corpo"; then ok "/app/api/publico/manutencao/locais sem token → 404 em JSON"; else falha "/app/api/publico/manutencao/locais sem token → HTTP $COD"; fi
+    # Acima de 6 MB: o Nginx recusa pelo Content-Length, antes de ler o corpo
+    # (6m = 6291456 bytes) — nem o chamado público chega ao disco do Nginx.
+    for alvo in "POST /app/api/manutencao/os" "PUT /app/api/manutencao/os/1" "POST /app/api/publico/manutencao/locais/chamado"; do
+        buscar "$BASE${alvo#* }" -X "${alvo%% *}" -H "Origin: $BASE" \
+            -H 'Content-Type: multipart/form-data; boundary=smoke' -H 'Content-Length: 6291457' -H 'Expect:' --data-binary ''
+        if [[ $COD == 413 ]] && grep -q '"erro":"grande"' "$TMP/corpo" && grep -q '(6 MB)' "$TMP/corpo"; then
+            ok "$alvo com mais de 6 MB → 413 em JSON, com a mensagem da API"
+        else
+            falha "$alvo com mais de 6 MB → HTTP $COD ($(head -c 120 "$TMP/corpo" | tr -d '\n'))"
+        fi
+    done
+    # 2 MB: passa no Nginx da OS (chega ao Node, que pede a sessão) e é
+    # recusado no resto da API da Manutenção (1 MB) e na pública fora do chamado.
+    head -c 2097152 /dev/zero >"$TMP/2mb.bin"
+    buscar "$BASE/app/api/manutencao/os" -X POST -H "Origin: $BASE" \
+        -H 'Content-Type: multipart/form-data; boundary=smoke' --data-binary "@$TMP/2mb.bin"
+    if [[ $COD == 401 || $COD == 403 ]] && grep -q '"erro"' "$TMP/corpo"; then
+        ok "OS com 2 MB → chega ao Node (HTTP $COD, sem sessão)"
+    else
+        falha "OS com 2 MB → HTTP $COD (esperado 401/403 do Node, não 413 do Nginx)"
+    fi
+    for caminho in /app/api/manutencao/configuracao/setores /app/api/manutencao/os/1/assinatura /app/api/publico/manutencao/locais/limpeza; do
+        buscar "$BASE$caminho" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' --data-binary "@$TMP/2mb.bin"
+        if [[ $COD == 413 ]]; then ok "$caminho com 2 MB → 413 (1 MB, o limite da API)"; else falha "$caminho com 2 MB → HTTP $COD (esperado 413)"; fi
+    done
+    rm -f "$TMP/2mb.bin"
+    negado "/uploads/manutencao/"
+
     if [[ -n $LOG_ACESSO && -r $LOG_ACESSO ]]; then
         m=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
         buscar "$BASE/app/api/sem-rastro/x" -A "smoke-semrastro-$m"
@@ -697,6 +757,33 @@ if [[ $TAREFAS -eq 1 ]]; then
         [[ -e $f ]] || continue
         t=${f##*/unificar-tarefa@}
         tarefas_t+=("${t%.timer}")
+    done
+    # As tarefas que TÊM de ter timer: as que o dist/tarefas.js publicado
+    # declara (--listar, como o usuário do Node, pelo ExecStart da unit
+    # modelo) e, no mínimo, as desta versão — um timer que faltou na
+    # instalação (a rotina da Manutenção parada, sem aviso) reprova aqui.
+    USUARIO_WEBAPP_T=${USUARIO_WEBAPP:-unificar-webapp}
+    esperadas_t=(fila-email limpeza manutencao-rotina)
+    exec_t=$(sed -n 's/^ExecStart=//p' "$UNITS/unificar-tarefa@.service" 2>/dev/null | head -1)
+    node_t=${exec_t%% *}
+    js_t=$(grep -o '[^ ]*/dist/tarefas\.js' <<<"$exec_t" | head -1)
+    if [[ -x $node_t && -f $js_t ]] && id "$USUARIO_WEBAPP_T" >/dev/null 2>&1 &&
+        listadas_t=$(cd / && setpriv --reuid="$USUARIO_WEBAPP_T" --regid="$USUARIO_WEBAPP_T" --init-groups --no-new-privs -- \
+            env -i PATH=/usr/bin:/bin HOME=/nonexistent "$node_t" "$js_t" --listar 2>/dev/null) &&
+        [[ $listadas_t == *'"nome"'* ]]; then
+        mapfile -t do_codigo_t < <(grep -o '"nome":"[a-z][a-z0-9-]*"' <<<"$listadas_t" | cut -d'"' -f4)
+        ok "tarefas declaradas pelo dist/tarefas.js publicado: ${do_codigo_t[*]}"
+        esperadas_t+=("${do_codigo_t[@]}")
+    else
+        falha "não consegui listar as tarefas do dist/tarefas.js publicado (ExecStart da unit modelo: '${exec_t:-ausente}'); confiro só as desta versão"
+    fi
+    mapfile -t esperadas_t < <(printf '%s\n' "${esperadas_t[@]}" | sort -u)
+    for t in "${esperadas_t[@]}"; do
+        if [[ -f $UNITS/unificar-tarefa@$t.timer ]]; then
+            ok "tarefa $t tem timer instalado ($(sed -n 's/^OnCalendar=//p' "$UNITS/unificar-tarefa@$t.timer" | head -1))"
+        else
+            falha "tarefa $t SEM timer em $UNITS (sudo provisionar.sh --somente webapp)"
+        fi
     done
     if [[ -f $UNITS/unificar-tarefa@.service && ${#tarefas_t[@]} -gt 0 ]]; then
         ok "unit modelo e ${#tarefas_t[@]} timer(s) das tarefas instalados: ${tarefas_t[*]}"

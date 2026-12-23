@@ -8,10 +8,16 @@
  * Proteções próprias (XM5, DM8 — padrão a confirmar pelo dono): os dois POST
  * têm um limite por IP (10 em 10 minutos, em todos os locais), do qual o IP
  * de saída do hospital fica isento (LOGIN_IP_EXEMPT e MAN_PUBLICO_IP_EXEMPT:
- * o hospital inteiro sai por um IP só), e um limite por local e IP (60 por
- * hora: quem tem o token de um local não bloqueia esse local para os outros),
- * no Redis (chaves rl:man:, só resumos); o 429 diz qual limite foi e quanto
- * esperar (seg1-01). O chamado tem teto de 6 MB no pedido e 5 MB na foto,
+ * o hospital inteiro sai por um IP só), e um limite por local (60 por hora)
+ * contado por IP fora da rede isenta e, atrás do IP isento (o NAT do
+ * hospital, onde todo aparelho tem o mesmo IP), por APARELHO: o cookie
+ * aleatório que o GET do local entrega (seg2-01). Assim quem tem o token de
+ * um local (está no QR impresso) não bloqueia esse local para os outros
+ * aparelhos da mesma rede; o pedido sem o cookie, atrás do NAT, vai para um
+ * balde comum pequeno, que não bloqueia quem tem o cookie. Tudo no Redis
+ * (chaves rl:man:, só resumos); o 429 diz qual limite foi e quanto esperar
+ * (seg1-01). O teto global do contexto público (por IP e por minuto) vale
+ * para todos, inclusive o IP isento. O chamado tem teto de 6 MB no pedido e 5 MB na foto,
  * lidos em fluxo, e conta no limite por IP antes do 413 (carga1-04); token
  * vazio, inválido, inexistente ou de local inativo têm a mesma resposta
  * depois da mesma consulta; toda resposta leva x-robots-tag noindex.
@@ -75,6 +81,14 @@ const tokenPublico = (bruto: string) => trimPhp(bruto).toLowerCase();
 /** Janela do limite por IP e do limite por local e IP, em segundos. */
 const JANELA_IP = 600;
 const JANELA_LOCAL = 3600;
+/**
+ * O cookie do aparelho (seg2-01): 128 bits aleatórios, só para o balde do
+ * limite por local atrás do IP isento. Não identifica pessoa nenhuma, só vai
+ * às rotas públicas da Manutenção e só entra no Redis resumido.
+ */
+const COOKIE_APARELHO = 'unificar_man_aparelho';
+const APARELHO = /^[a-f0-9]{32}$/;
+const VIDA_DO_APARELHO_SEG = 30 * 86400;
 /** Resumo curto para as chaves do Redis (nem o IP nem o id do local aparecem crus). */
 const resumo = (texto: string) => createHash('sha256').update(texto).digest('hex').slice(0, 16);
 const SISTEMA = { userId: null, userName: T.usuarioSistema } as const;
@@ -165,13 +179,47 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
   }
 
   /**
-   * O limite por local E IP (seg1-01): um balde só por local deixava quem tem
-   * o token (está no QR impresso) bloquear o quarto para todo mundo por até
-   * uma hora com poucos IPs. Devolve 0 ou os segundos de espera.
+   * O limite por local (seg1-01, seg2-01): um balde só por local deixava quem
+   * tem o token (está no QR impresso) bloquear o quarto para todo mundo por
+   * até uma hora. Fora da rede isenta, o balde é por local e IP. Atrás do IP
+   * isento todo aparelho tem o mesmo IP: o balde é por local e aparelho (o
+   * cookie do GET do local); sem o cookie, um balde comum pequeno por local,
+   * que não alcança quem tem o cookie. Devolve 0 ou os segundos de espera.
    */
   async function limitePorLocal(req: FastifyRequest, localId: number): Promise<number> {
-    const chave = `rl:man:local:${resumo(`${localId}|${ipDoCliente(req.ip)}`)}`;
-    return esperaSePassou(chave, config.RATE_LIMIT_MAN_PUBLICO_LOCAL, JANELA_LOCAL);
+    const ip = ipDoCliente(req.ip);
+    if (!ipIsento(ip)) {
+      return esperaSePassou(
+        `rl:man:local:${resumo(`${localId}|${ip}`)}`,
+        config.RATE_LIMIT_MAN_PUBLICO_LOCAL,
+        JANELA_LOCAL,
+      );
+    }
+    const aparelho = req.cookies[COOKIE_APARELHO] ?? '';
+    if (APARELHO.test(aparelho)) {
+      return esperaSePassou(
+        `rl:man:local:${resumo(`${localId}|aparelho|${aparelho}`)}`,
+        config.RATE_LIMIT_MAN_PUBLICO_LOCAL,
+        JANELA_LOCAL,
+      );
+    }
+    return esperaSePassou(
+      `rl:man:local:${resumo(`${localId}|sem-aparelho|${ip}`)}`,
+      config.RATE_LIMIT_MAN_PUBLICO_SEM_APARELHO,
+      JANELA_LOCAL,
+    );
+  }
+
+  /** Entrega o cookie do aparelho a quem ainda não tem um válido (seg2-01). */
+  function garantirAparelho(req: FastifyRequest, reply: FastifyReply): void {
+    if (APARELHO.test(req.cookies[COOKIE_APARELHO] ?? '')) return;
+    reply.setCookie(COOKIE_APARELHO, tokenHex(16), {
+      path: `${config.BASE_PATH}/api/publico/manutencao`,
+      httpOnly: true,
+      secure: config.cookieSeguro,
+      sameSite: 'strict',
+      maxAge: VIDA_DO_APARELHO_SEG,
+    });
   }
 
   const observacao = (l: LocalAtivo) => T.observacaoLocal(l.nome, l.setor);
@@ -184,6 +232,7 @@ export const rotasPublicasDaManutencao: FastifyPluginAsyncZod = async (app) => {
       schema: { querystring: Manutencao.ConsultaToken, response: { 200: Manutencao.LocalPublico } },
     },
     async (req, reply) => {
+      garantirAparelho(req, reply);
       if (trimPhp(req.query.token) === '') return naoEncontrado(reply, M.qrSemToken);
       const l = await localDoToken(req.query.token);
       if (!l) return naoEncontrado(reply, M.qrLocalNaoEncontrado);

@@ -45,6 +45,17 @@ export function vigiar(alvo: Page | BrowserContext): Vigia {
   } else {
     ouvir(alvo);
   }
+  // A violação que a página captura (o eval num try/catch) não chega ao
+  // console sozinha (web2-06): o evento securitypolicyviolation a escreve lá.
+  void alvo
+    .addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) => {
+        console.error(
+          `Content Security Policy (securitypolicyviolation): ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}`,
+        );
+      });
+    })
+    .catch(() => undefined);
   return {
     erros,
     permitir: (p) => permitidos.push(p),

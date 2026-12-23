@@ -53,7 +53,18 @@ export function LocalPublico() {
       api.get(`/publico/manutencao/locais?${new URLSearchParams({ token }).toString()}`, R.LocalPublico),
     retry: false,
     refetchOnWindowFocus: false,
+    // web2-03: a rede voltou, a página tenta de novo sozinha.
+    refetchOnReconnect: true,
   });
+  // Também quando o navegador avisa que voltou a rede (com o service worker a
+  // página abre do cache e o TanStack pode não perceber a volta).
+  const { isError: falhou, refetch } = local;
+  useEffect(() => {
+    if (!falhou) return;
+    const voltou = () => void refetch();
+    window.addEventListener('online', voltou);
+    return () => window.removeEventListener('online', voltou);
+  }, [falhou, refetch]);
   const [feito, setFeito] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -114,13 +125,36 @@ export function LocalPublico() {
   let conteudo: ReactNode;
   if (local.isPending) {
     conteudo = <Carregando />;
-  } else if (local.isError) {
+  } else if (local.isError && local.error instanceof ErroDaApi && local.error.status === 404) {
+    // Token vazio, inválido, inexistente ou de local desativado: a resposta do PHP.
     conteudo = (
       <div className="card shadow-sm border-0">
         <div className="card-body text-center py-5">
           <i className="bi bi-qr-code-scan text-danger man-icone-grande" aria-hidden="true" />
           <h1 className="h5 mt-3 mb-2">QR Code inválido</h1>
           <p className="text-muted">{mensagemDe(local.error, M.qrLocalNaoEncontrado)}</p>
+        </div>
+      </div>
+    );
+  } else if (local.isError) {
+    // web2-03: sem rede, servidor fora (5xx) ou limite (429) não querem dizer
+    // que a etiqueta está estragada: título neutro e "Tentar de novo".
+    conteudo = (
+      <div className="card shadow-sm border-0">
+        <div className="card-body text-center py-5" role="alert">
+          <i className="bi bi-wifi-off text-warning man-icone-grande" aria-hidden="true" />
+          <h1 className="h5 mt-3 mb-2">{M.qrNaoFoiPossivelCarregar}</h1>
+          <p className="text-muted">{mensagemDe(local.error, M.qrNaoFoiPossivelCarregar)}</p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            aria-disabled={local.isFetching}
+            onClick={() => {
+              if (!local.isFetching) void local.refetch();
+            }}
+          >
+            <i className="bi bi-arrow-clockwise me-1" aria-hidden="true" /> {M.tentarDeNovo}
+          </button>
         </div>
       </div>
     );

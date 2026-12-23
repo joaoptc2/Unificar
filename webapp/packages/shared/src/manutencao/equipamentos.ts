@@ -262,6 +262,17 @@ export const HistoricoEquipamento = z.object({
   os: z.array(OsDoHistorico),
   calibracoes: z.array(CalibracaoDoHistorico),
   planos: z.array(PlanoDoHistorico),
+  /**
+   * Quantos ficaram de fora de cada lista pelo teto do histórico
+   * (LIMITES_MANUTENCAO.historicoItensMax; carga2-01, XM30): as listas trazem
+   * os mais recentes e os totais contam tudo.
+   */
+  omitidos: z.object({
+    eventos: z.number().int().nonnegative(),
+    os: z.number().int().nonnegative(),
+    calibracoes: z.number().int().nonnegative(),
+    planos: z.number().int().nonnegative(),
+  }),
 });
 export type HistoricoEquipamento = z.infer<typeof HistoricoEquipamento>;
 

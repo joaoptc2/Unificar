@@ -7,6 +7,8 @@
  * pré-visualizar layout) abre em tela cheia, sem o shell, como no PHP; a
  * cópia pública não tem sessão nenhuma.
  */
+// Antes de tudo: o Zod sem o teste de eval que a CSP recusa (web2-06).
+import './zodSemEval';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './estilos/portal.css';
@@ -75,6 +77,7 @@ import { HistoricoEquipamento } from './paginas/manutencao/HistoricoEquipamento'
 import { ListaOs } from './paginas/manutencao/ListaOs';
 import { LocaisQr } from './paginas/manutencao/LocaisQr';
 import { NotificacoesManutencao } from './paginas/manutencao/Notificacoes';
+import { PaginaDoServidor } from './paginas/manutencao/PaginaDoServidor';
 import { TelaOs } from './paginas/manutencao/TelaOs';
 import { LocalPublico, OsAnonimaPublica, RastreamentoPublico } from './paginas/publico/Manutencao';
 
@@ -207,6 +210,10 @@ const roteador = createBrowserRouter(
                     { index: true, element: <EntradaDaManutencao /> },
                     { path: 'equipamentos', element: <Equipamentos /> },
                     { path: 'equipamentos/buscar', element: <BuscaPorCodigo /> },
+                    // A volta depois do login para as páginas do servidor (fid2-01).
+                    { path: 'equipamentos/etiquetas', element: <PaginaDoServidor destino="etiquetas" /> },
+                    { path: 'os/csv', element: <PaginaDoServidor destino="csv" /> },
+                    { path: 'os/impressao', element: <PaginaDoServidor destino="impressao" /> },
                     {
                       path: 'equipamentos/:id',
                       element: <ComChaveDoId>{(id) => <HistoricoEquipamento key={id} />}</ComChaveDoId>,

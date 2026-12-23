@@ -340,6 +340,14 @@ export const LIMITES_MANUTENCAO = {
   tentativasNumeroOs: 5,
   /** Equipamentos numa página de etiquetas (MA54). */
   etiquetasMax: 500,
+  /**
+   * Teto do histórico do equipamento (carga2-01, XM30): OS, eventos da linha
+   * do tempo, calibrações e planos mostrados (os mais recentes); os totais
+   * somam todas as OS.
+   */
+  historicoItensMax: 500,
+  /** OS lidas por consulta na soma dos totais do histórico (o resto não fica na memória). */
+  historicoOsPorConsulta: 1000,
   /** Linhas de cada bloco da busca global (MA90). */
   buscaPorBloco: 10,
   /** Caracteres mínimos da busca global (MA91). */

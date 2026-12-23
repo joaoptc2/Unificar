@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test';
 import { CODIGOS, MAN, idDaOs, idDoEquipamento } from './apoio/manutencao';
 import { entrar, semRolagemHorizontal, unico, vigiar } from './apoio/telas';
-import { aviso, comBanco } from './apoio/telasManutencao';
+import { aviso, avisoDaAcao, comBanco } from './apoio/telasManutencao';
 
 test.describe('celular (390 px)', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -58,7 +58,8 @@ test.describe('celular (390 px)', () => {
     const cartao = page.locator('tbody tr').filter({ hasText: titulo });
     await expect(cartao.locator('td[data-rotulo="Título"]')).toBeVisible();
     await cartao.getByRole('combobox').selectOption({ label: 'Em Andamento' });
-    await expect(aviso(page, 'Status atualizado!')).toBeVisible();
+    await cartao.getByRole('button', { name: /^Aplicar/ }).tap();
+    await expect(avisoDaAcao(cartao, 'Status atualizado!')).toBeInViewport();
     await semRolagemHorizontal(page);
 
     await page.goto(`/app/manutencao/equipamentos/buscar?codigo=${CODIGOS.monitor}`);

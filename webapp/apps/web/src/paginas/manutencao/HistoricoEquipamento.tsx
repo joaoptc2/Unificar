@@ -85,7 +85,7 @@ export function HistoricoEquipamento() {
     return <FalhaAoCarregar erro={e} />;
   }
 
-  const { equipamento: eq, totais: t, eventos, os, calibracoes, planos } = historico.data;
+  const { equipamento: eq, totais: t, eventos, os, calibracoes, planos, omitidos } = historico.data;
   const etiqueta = urlDasEtiquetas(PREFIXO_API, [eq.id]);
 
   async function gerarCodigo() {
@@ -262,7 +262,8 @@ export function HistoricoEquipamento() {
       <div className="card border-0 shadow-sm mb-3">
         <div className="card-header bg-white d-flex flex-wrap align-items-center gap-2">
           <h2 className="fw-semibold fs-6 mb-0">
-            <i className="bi bi-clock-history me-1" aria-hidden="true" /> Linha do tempo ({eventos.length})
+            <i className="bi bi-clock-history me-1" aria-hidden="true" /> Linha do tempo (
+            {eventos.length + omitidos.eventos})
           </h2>
           <div className="ms-auto d-flex flex-wrap gap-1" role="group" aria-label="Filtrar a linha do tempo">
             <button
@@ -320,12 +321,14 @@ export function HistoricoEquipamento() {
               ))}
             </ul>
           )}
+          <Omitidos quantos={omitidos.eventos} mostrados={eventos.length} oQue="eventos" />
         </div>
       </div>
 
       <div className="card border-0 shadow-sm mb-3">
         <div className="card-header bg-white fw-semibold">
-          <i className="bi bi-clipboard-check me-1" aria-hidden="true" /> Ordens de Serviço ({os.length})
+          <i className="bi bi-clipboard-check me-1" aria-hidden="true" /> Ordens de Serviço (
+          {os.length + omitidos.os})
         </div>
         <div className="card-body p-0">
           {os.length === 0 ? (
@@ -389,13 +392,15 @@ export function HistoricoEquipamento() {
               </table>
             </div>
           )}
+          <Omitidos quantos={omitidos.os} mostrados={os.length} oQue="OS" />
         </div>
       </div>
 
       {calibracoes.length > 0 && (
         <div className="card border-0 shadow-sm mb-3">
           <div className="card-header bg-white fw-semibold">
-            <i className="bi bi-rulers me-1" aria-hidden="true" /> Calibrações ({calibracoes.length})
+            <i className="bi bi-rulers me-1" aria-hidden="true" /> Calibrações (
+            {calibracoes.length + omitidos.calibracoes})
           </div>
           <div className="card-body p-0">
             <div className="table-responsive">
@@ -478,6 +483,22 @@ export function HistoricoEquipamento() {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * O aviso do teto do histórico (carga2-01, XM30): a lista mostra os mais
+ * recentes e diz quantos ficaram de fora; os totais acima contam tudo.
+ */
+function Omitidos({ quantos, mostrados, oQue }: { quantos: number; mostrados: number; oQue: string }) {
+  if (quantos <= 0) return null;
+  return (
+    <p className="small text-muted mb-0 px-3 py-2 border-top">
+      <i className="bi bi-info-circle me-1" aria-hidden="true" />
+      Mostrando {oQue === 'OS' ? 'as' : 'os'} {mostrados.toLocaleString('pt-BR')} {oQue} mais recentes;{' '}
+      {quantos.toLocaleString('pt-BR')} {oQue === 'OS' ? 'mais antigas' : 'mais antigos'} não aparecem aqui
+      (os totais acima contam todos).
+    </p>
   );
 }
 
