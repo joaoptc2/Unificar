@@ -120,6 +120,13 @@ export const ListaIndicadoresResposta = z.object({
    * seletor do topo, que pode ter mudado em outra aba (web-03 da parte 1).
    */
   setorEmFocoId: z.number().int().nonnegative(),
+  /**
+   * app (carga1-03): a soma das séries passou do teto do pedido
+   * (DOCUMENTOS_LISTA_MAX_PONTOS) e as mais longas foram cortadas — quantos
+   * lançamentos mais recentes a tendência de cada uma usou; null quando
+   * nenhuma foi cortada. A contagem de lançamentos continua a de verdade.
+   */
+  limiteDasSeries: z.number().int().positive().nullable(),
 });
 export type ListaIndicadoresResposta = z.infer<typeof ListaIndicadoresResposta>;
 
@@ -169,12 +176,16 @@ export type SetorDoFormulario = z.infer<typeof SetorDoFormulario>;
 export const ConsultaFormularioIndicador = z.object({ modelo: z.string().max(200).default('') });
 export type ConsultaFormularioIndicador = z.input<typeof ConsultaFormularioIndicador>;
 
+/** Quem pode ser responsável; o gravado, mesmo inativo, vem marcado (web1-03, como XI4). */
+export const ResponsavelDoFormulario = UsuarioResumo.extend({ inativo: z.boolean() });
+export type ResponsavelDoFormulario = z.infer<typeof ResponsavelDoFormulario>;
+
 export const DadosFormularioIndicador = z.object({
   id: z.number().int().positive().nullable(),
   /** Os campos como o formulário os mostra (DI25: meta = goal_numeric quando não nulo, senão o texto). */
   campos: CamposIndicador,
   setores: z.array(SetorDoFormulario),
-  responsaveis: z.array(UsuarioResumo),
+  responsaveis: z.array(ResponsavelDoFormulario),
   setorSugerido: z.number().int().positive().nullable(),
   /** weekly, quarterly ou semester gravado (XI5). */
   periodicidadeLegada: z.string().nullable(),
@@ -251,11 +262,14 @@ export const VariavelGravada = z.object({
 });
 export type VariavelGravada = z.infer<typeof VariavelGravada>;
 
+/**
+ * Um lançamento do histórico da visualização: sem as observações, que a tela
+ * não mostra (seg1-02: até 64 KB cada, lidas de 200 lançamentos por visita).
+ */
 export const LancamentoNoHistorico = z.object({
   id: z.number().int().positive(),
   data: DataBanco,
   valor: DecimalBanco,
-  observacoes: z.string().nullable(),
   porNome: z.string().nullable(),
   /** Código → valor (DECIMAL 18,6 como texto); código sem valor fica fora. */
   variaveis: z.record(z.string(), DecimalBanco),
@@ -279,7 +293,11 @@ export type DetalheIndicador = z.infer<typeof DetalheIndicador>;
 export const ConsultaExportacaoIndicador = z.object({ formato: z.string().max(32).default('json') });
 export type ConsultaExportacaoIndicador = z.input<typeof ConsultaExportacaoIndicador>;
 
-/** api/indicator-data (DI70, XI21). */
+/**
+ * api/indicator-data (DI70, XI21), sem as observações (seg1-02: nenhuma tela
+ * as lê daqui; com até 50 000 pontos de 64 KB cada, a série derrubava o
+ * processo). As observações saem na exportação, em fluxo.
+ */
 export const SerieIndicadorResposta = z.object({
   indicadorId: z.number().int().positive(),
   pontos: z.array(
@@ -287,7 +305,6 @@ export const SerieIndicadorResposta = z.object({
       id: z.number().int().positive(),
       data: DataBanco,
       valor: DecimalBanco,
-      observacoes: z.string().nullable(),
     }),
   ),
   limitada: z.boolean(),
@@ -303,7 +320,12 @@ export const ExportacaoIndicadorJson = z.object({
     atualizadoEm: DataHoraBanco,
   }),
   variaveis: z.array(VariavelGravada),
-  lancamentos: z.array(LancamentoNoHistorico.omit({ situacao: true }).extend({ criadoEm: DataHoraBanco })),
+  lancamentos: z.array(
+    LancamentoNoHistorico.omit({ situacao: true }).extend({
+      observacoes: z.string().nullable(),
+      criadoEm: DataHoraBanco,
+    }),
+  ),
   analise: Analise,
 });
 export type ExportacaoIndicadorJson = z.infer<typeof ExportacaoIndicadorJson>;

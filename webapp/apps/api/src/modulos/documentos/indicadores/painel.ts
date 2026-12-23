@@ -259,5 +259,6 @@ export async function montarPainel(req: FastifyRequest, foco: number): Promise<D
       indicadoresNaMeta:
         comDados > 0 ? D.roundPhp(((indicadores.naMeta + indicadores.tolerancia) * 100) / comDados, 1) : 0,
     },
+    setorEmFocoId: foco,
   };
 }

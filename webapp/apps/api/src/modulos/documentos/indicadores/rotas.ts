@@ -7,6 +7,7 @@
  * ponto, entidade e id nulos, detalhes "chave=valor"). Registradas dentro
  * das rotas da parte 1 (mesmo prefixo, mesmo multipart).
  */
+import { Readable } from 'node:stream';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -24,16 +25,20 @@ import {
   acreditacoesDosIndicadores,
   categoriasDosIndicadores,
   contarIndicadores,
+  lancamentosEmLotes,
   lancamentosRecentes,
   listarIndicadores,
   percorrerSeries,
   serieDoIndicador,
+  tamanhoDaExportacao,
+  responsaveisDoFormulario,
   usuariosAtivos,
+  valoresDaSerie,
   variaveisDoIndicador,
   type FiltroDaLista,
   type IndicadorEncontrado,
 } from './consultas';
-import { csvDoIndicador } from './exportacao';
+import { bytesEstimados, csvEmFluxo, jsonEmFluxo } from './exportacao';
 import { atualizarIndicador, criarIndicador, removerIndicador, variaveisComValores } from './gravacao';
 import { importarCsv, textoDoArquivo } from './importacao';
 import {
@@ -88,6 +93,24 @@ function falhou(req: FastifyRequest, onde: string, e: unknown): void {
   req.log.error({ classe: err.name ?? 'Error', codigo: err.code ?? err.errno ?? '-' }, `${onde} falhou`);
 }
 
+/**
+ * Uma resposta em fluxo a partir de um gerador de texto (a exportação,
+ * carga1-01). Respeita a contrapressão do socket (Readable.from) e, se a
+ * pessoa desiste, para o gerador (e com ele a leitura do banco). Um erro no
+ * meio vai ao log só com a classe e o código (XI15) e corta a resposta.
+ */
+function emFluxo(req: FastifyRequest, partes: AsyncGenerator<string>): Readable {
+  async function* seguro() {
+    try {
+      yield* partes;
+    } catch (e) {
+      falhou(req, 'exportar indicador (fluxo)', e);
+      throw new Error('exportação interrompida', { cause: e });
+    }
+  }
+  return Readable.from(seguro(), { objectMode: false });
+}
+
 /** O setor em foco da sessão (D15, revalidado a cada pedido). */
 async function foco(req: FastifyRequest): Promise<number> {
   return (await setorEmFoco(req)).id;
@@ -130,6 +153,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
   const base = config.BASE_PATH;
   const tetoSerie = config.DOCUMENTOS_SERIE_MAX_PONTOS;
+  const tetoDaLista = config.DOCUMENTOS_LISTA_MAX_PONTOS;
 
   // XI13: importações em andamento por pessoa e no processo.
   const importacoesPorPessoa = new PorChave(config.DOCUMENTOS_IMPORTACOES_POR_PESSOA);
@@ -165,11 +189,14 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
       ]);
       const itens: Documentos.ItemListaIndicador[] = [];
       const porId = new Map(lista.map((l) => [l.id, l]));
-      await percorrerSeries(
+      // carga1-03: teto por série e, somadas, por pedido (as mais longas são cortadas).
+      let cortou = false;
+      const tetoAplicado = await percorrerSeries(
         db,
         lista.map((l) => l.id),
         tetoSerie,
-        (id, serie) => {
+        (id, serie, limitada, contagem) => {
+          if (limitada) cortou = true;
           const ind = porId.get(id)!;
           const valores = serie.map((p) => p.valor);
           const ultimo = valores.length > 0 ? valores[valores.length - 1]! : null;
@@ -194,9 +221,11 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
             situacao,
             tendencia: t ? { direcao: t.direcao, variacaoPct: t.variacaoPct } : null,
             sparkline: valores.slice(-T.sparkline),
-            lancamentos: valores.length,
+            lancamentos: contagem,
           });
         },
+        undefined,
+        tetoDaLista,
       );
       // Cartões antes do filtro de situação (DI11).
       const cartoes = {
@@ -243,6 +272,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         totalAntesDoTeto: total,
         limitada: total > lista.length,
         setorEmFocoId: filtro.foco,
+        limiteDasSeries: cortou ? tetoAplicado : null,
       };
     },
   );
@@ -367,7 +397,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         id: null,
         campos,
         setores: await setoresDoFormulario(req, null),
-        responsaveis: await usuariosAtivos(db),
+        responsaveis: await responsaveisDoFormulario(db, null),
         setorSugerido: sugerido > 0 ? sugerido : null,
         periodicidadeLegada: null,
         aviso: modelo ? M.modeloCarregado(modelo.nome) : null,
@@ -389,7 +419,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         id: ind.id,
         campos: camposDoIndicador(ind, variaveis),
         setores: await setoresDoFormulario(req, ind.setorId),
-        responsaveis: await usuariosAtivos(db),
+        responsaveis: await responsaveisDoFormulario(db, ind.responsavelId),
         setorSugerido: ind.setorId,
         periodicidadeLegada: ['weekly', 'quarterly', 'semester'].includes(ind.periodicidade)
           ? ind.periodicidade
@@ -516,13 +546,13 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const ind = await acharIndicador(req, req.params.id);
       if (!ind) return naoEncontrado(reply);
+      // seg1-02: a análise lê só os valores; o histórico, sem as observações.
       const [variaveis, recentes, serie] = await Promise.all([
         variaveisDoIndicador(db, ind.id),
         lancamentosRecentes(db, ind.id, T.lancamentosNaTela),
-        serieDoIndicador(db, ind.id, tetoSerie),
+        valoresDaSerie(db, ind.id, tetoSerie),
       ]);
-      const valores = serie.pontos.map((p) => D.floatPhp(p.valor));
-      const a = D.analiseCompleta(valores, ind.metaNumerica, ind.direcao, ind.tolerancia);
+      const a = D.analiseCompleta(serie.valores, ind.metaNumerica, ind.direcao, ind.tolerancia);
       const tol = D.floatPhp(ind.tolerancia);
       return {
         indicador: configuracao(ind),
@@ -536,7 +566,6 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
           id: l.id,
           data: l.data,
           valor: l.valor,
-          observacoes: l.observacoes,
           porNome: l.porNome,
           variaveis: { ...l.variaveis },
           situacao:
@@ -679,11 +708,14 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         trimPhp(b.valor ?? ''),
       );
       lista.push(...calc.erros);
+      const observacoes = limparPhp(b.observacoes);
+      // seg1-02: a observação cabe na coluna TEXT (o PHP só falha no banco).
+      if (D.bytesUtf8(observacoes) > D.LIMITES_INDICADOR.textoBytes)
+        lista.push(M.campoLongoBytes('Observações', D.LIMITES_INDICADOR.textoBytes));
       if (lista.length > 0) return invalido(reply, lista);
       if (!cabeNaColuna(calc.valor!, calc.valoresVariaveis)) {
         return reply.code(422).send({ erro: 'validacao', mensagem: M.erroLancar, erros: [M.erroLancar] });
       }
-      const observacoes = limparPhp(b.observacoes);
       let r: { id: number; reaproveitado: boolean } | 'sumiu';
       try {
         r = await db.transaction(async (tx) => {
@@ -809,20 +841,32 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
           return reply.code(303).redirect(`${base}/documentos/indicadores?aviso=indicador-nao-encontrado`);
         return naoEncontrado(reply);
       }
+      // carga1-01: o tamanho estimado antes de ocupar uma vaga (nada dos textos é lido).
+      let tamanho;
+      try {
+        tamanho = await tamanhoDaExportacao(db, ind.id, T.lancamentosNaExportacao);
+      } catch (e) {
+        falhou(req, 'exportar indicador', e);
+        return reply.code(500).send({ erro: 'interno', mensagem: 'Erro interno' });
+      }
+      if (bytesEstimados(tamanho) > config.DOCUMENTOS_EXPORTACAO_MAX_BYTES) {
+        if (csv) return reply.code(303).redirect(`${base}/documentos/indicadores/${ind.id}?aviso=exportacao-grande`);
+        return reply.code(413).send({ erro: 'grande', mensagem: M.exportacaoGrande });
+      }
       const liberar = await vagaDeExportacao(req, reply);
       if (!liberar) return reply;
       try {
         if (reply.raw.destroyed) return reply;
-        let variaveis, lancamentos;
+        let variaveis;
         try {
-          [variaveis, lancamentos] = await Promise.all([
-            variaveisDoIndicador(db, ind.id),
-            lancamentosRecentes(db, ind.id, T.lancamentosNaExportacao),
-          ]);
+          variaveis = await variaveisDoIndicador(db, ind.id);
         } catch (e) {
           falhou(req, 'exportar indicador', e);
           return reply.code(500).send({ erro: 'interno', mensagem: 'Erro interno' });
         }
+        // Em fluxo (carga1-01, seg1-02): um lote de lançamentos por vez; a vaga
+        // só é liberada quando a resposta termina (liberarNoFim).
+        const lotes = lancamentosEmLotes(db, ind.id, T.lancamentosNaExportacao);
         if (csv) {
           await auditar(req, 'indicator_exported_csv', `id=${ind.id}`);
           return reply
@@ -833,11 +877,17 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
             )
             .header('x-content-type-options', 'nosniff')
             .header('cache-control', 'private, must-revalidate')
-            .send(csvDoIndicador(ind, variaveis, lancamentos));
+            .send(emFluxo(req, csvEmFluxo(ind, variaveis, lotes)));
         }
-        const serie = await serieDoIndicador(db, ind.id, tetoSerie);
-        const valores = serie.pontos.map((p) => D.floatPhp(p.valor));
-        const corpo: Documentos.ExportacaoIndicadorJson = {
+        // A análise: só os valores da série (seg1-02), lidos antes de começar a resposta.
+        let serie;
+        try {
+          serie = await valoresDaSerie(db, ind.id, tetoSerie);
+        } catch (e) {
+          falhou(req, 'exportar indicador', e);
+          return reply.code(500).send({ erro: 'interno', mensagem: 'Erro interno' });
+        }
+        const cabeca = {
           indicador: {
             ...configuracao(ind),
             modelo: ind.modelo,
@@ -851,18 +901,11 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
             rotulo: v.rotulo,
             unidade: v.unidade,
           })),
-          lancamentos: lancamentos.map((l) => ({
-            id: l.id,
-            data: l.data,
-            valor: l.valor,
-            observacoes: l.observacoes,
-            porNome: l.porNome,
-            variaveis: { ...l.variaveis },
-            criadoEm: l.criadoEm,
-          })),
-          analise: D.analiseCompleta(valores, ind.metaNumerica, ind.direcao, ind.tolerancia),
         };
-        return reply.type('application/json; charset=utf-8').send(D.ExportacaoIndicadorJson.parse(corpo));
+        const analise = () => D.analiseCompleta(serie.valores, ind.metaNumerica, ind.direcao, ind.tolerancia);
+        return reply
+          .type('application/json; charset=utf-8')
+          .send(emFluxo(req, jsonEmFluxo(cabeca, lotes, analise)));
       } finally {
         liberar();
       }
@@ -945,7 +988,11 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         }
         if (arquivo.file.truncated || lidos > maxBytes)
           return reply.code(413).send({ erro: 'grande', mensagem: M.csvGrande });
-        if (lidos === 0) return invalido(reply, [M.selecioneCsv]);
+        // fid1-02: como o PHP — parte sem nome de arquivo é UPLOAD_ERR_NO_FILE
+        // ("Selecione..."); arquivo escolhido de 0 byte chega e o fgetcsv falha
+        // ("Arquivo vazio ou formato inválido.").
+        if (!arquivo.filename) return invalido(reply, [M.selecioneCsv]);
+        if (lidos === 0) return invalido(reply, [M.csvVazio]);
         const texto = textoDoArquivo(Buffer.concat(partes));
         const variaveis = await variaveisDoIndicador(db, ind.id);
         const r = await importarCsv(texto, {
@@ -1015,6 +1062,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         total: planos.total,
         limitada: planos.limitada,
         indicadores: lista.map((l) => ({ id: l.id, nome: l.nome, setor: l.setor })),
+        setorEmFocoId: f,
       };
     },
   );
@@ -1047,6 +1095,13 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
         longos.push(M.campoLongo('Título da ação', D.LIMITES_INDICADOR.tituloAcao));
       if (Array.from(responsavel).length > D.LIMITES_INDICADOR.responsavelAcao)
         longos.push(M.campoLongo('Responsável', D.LIMITES_INDICADOR.responsavelAcao));
+      // seg1-03: descrição e causa raiz cabem na coluna TEXT (o PHP só falha no banco).
+      const descricao = limparPhp(b.descricao);
+      const causaRaiz = limparPhp(b.causaRaiz);
+      if (D.bytesUtf8(descricao) > D.LIMITES_INDICADOR.textoBytes)
+        longos.push(M.campoLongoBytes('Descrição', D.LIMITES_INDICADOR.textoBytes));
+      if (D.bytesUtf8(causaRaiz) > D.LIMITES_INDICADOR.textoBytes)
+        longos.push(M.campoLongoBytes('Causa raiz', D.LIMITES_INDICADOR.textoBytes));
       if (longos.length > 0) return invalido(reply, longos);
       if (
         !D.TipoAcao.safeParse(tipo).success ||
@@ -1061,14 +1116,7 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
           await criarAcao(
             tx,
             indicadorId,
-            {
-              titulo,
-              descricao: limparPhp(b.descricao),
-              responsavel,
-              prazo,
-              tipo,
-              causaRaiz: limparPhp(b.causaRaiz),
-            },
+            { titulo, descricao, responsavel, prazo, tipo, causaRaiz },
             ctx.usuario.id,
           );
         });
@@ -1095,6 +1143,8 @@ export const rotasDosIndicadores: FastifyPluginAsyncZod = async (app) => {
       const f = await foco(req);
       const situacao = trimPhp(req.body.situacao);
       const verificacao = limparPhp(req.body.verificacao);
+      if (D.bytesUtf8(verificacao) > D.LIMITES_INDICADOR.textoBytes)
+        return invalido(reply, [M.campoLongoBytes('Verificação', D.LIMITES_INDICADOR.textoBytes)]);
       let r: { indicadorId: number } | 'sumiu' | 'invalida';
       try {
         r = await db.transaction(async (tx) => {

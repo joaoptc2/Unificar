@@ -355,7 +355,7 @@ function Formulario({ dados }: { dados: Documentos.DadosFormularioIndicador }) {
                       <option value="">— Não definido —</option>
                       {dados.responsaveis.map((u) => (
                         <option key={u.id} value={String(u.id)}>
-                          {u.nome}
+                          {u.inativo ? `${u.nome} (inativo)` : u.nome}
                         </option>
                       ))}
                     </select>

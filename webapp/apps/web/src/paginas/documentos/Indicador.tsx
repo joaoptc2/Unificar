@@ -43,6 +43,8 @@ export function Indicador() {
     queryFn: () => api.get(`/documentos/indicadores/${id}`, Documentos.DetalheIndicador),
     enabled: valido && pode('indicators.view'),
     retry: false,
+    // web1-01: a volta do foco não busca de novo (e uma busca que falhe mantém a tela).
+    refetchOnWindowFocus: false,
   });
   useTituloDaTela(consulta.data?.indicador.nome);
 
@@ -57,7 +59,7 @@ export function Indicador() {
       />
     );
   }
-  if (consulta.isError) return <FalhaAoCarregar erro={consulta.error} />;
+  if (consulta.isError && !consulta.data) return <FalhaAoCarregar erro={consulta.error} />;
   if (consulta.isPending) return <Carregando />;
   return <Detalhe dados={consulta.data} />;
 }

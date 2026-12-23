@@ -86,6 +86,21 @@ export const MENSAGENS_INDICADORES = {
   /** app (XI2). */
   listaLimitada: (mostrados: number, total: number) =>
     `Mostrando os ${mostrados} primeiros de ${total} indicadores (ordem pelo nome).`,
+  /** app (seg1-01): o cabeçalho ou uma linha do CSV com colunas demais (recusado antes de gravar). */
+  csvColunasDemais: (linha: number, maximo: number) =>
+    `Linha ${linha}: mais de ${maximo} colunas. Confira o separador (;) do arquivo.`,
+  /** app (seg1-02, seg1-03): texto acima da coluna TEXT (65 535 bytes), nada gravado. */
+  campoLongoBytes: (campo: string, maximo: number) =>
+    `${campo}: texto longo demais (no máximo ${maximo} bytes; letras acentuadas contam como 2).`,
+  /** app (seg1-02): observações da linha do CSV acima da coluna. */
+  linhaObservacaoLonga: (linha: number, maximo: number) =>
+    `Linha ${linha}: observações longas demais (no máximo ${maximo} bytes).`,
+  /** app (carga1-01): a exportação passaria do teto de bytes (DOCUMENTOS_EXPORTACAO_MAX_BYTES). */
+  exportacaoGrande:
+    'A exportação deste indicador passa do limite de tamanho (observações longas ou variáveis demais).',
+  /** app (carga1-03): a lista cortou as séries mais longas para caber no teto do pedido. */
+  seriesLimitadas: (pontos: number) =>
+    `Indicadores com muitos lançamentos: a tendência de cada um usa os ${pontos} lançamentos mais recentes.`,
 } as const;
 
 /** Tamanho das colunas (sql/modules/documentos.sql), conferido antes de gravar (XI19). */
@@ -105,6 +120,8 @@ export const LIMITES_INDICADOR = {
   tituloAcao: 200,
   responsavelAcao: 150,
   casasMax: 6,
+  /** Colunas TEXT (observações do lançamento, descrição, causa raiz e verificação da ação), em bytes UTF-8. */
+  textoBytes: 65_535,
 } as const;
 
 /** Tetos e quantidades das telas (DI9, DI36, DI68, XI2). */
@@ -121,7 +138,27 @@ export const TETOS_INDICADORES = {
   planosNaLista: 1_000,
   /** Erros mostrados depois da importação (os demais viram "... e mais N erros"). */
   errosNaTelaDaImportacao: 10,
+  /** app (seg1-01): colunas de uma linha do CSV (cabeçalho ou dados); acima, o arquivo é recusado. */
+  colunasNaImportacao: 1_000,
 } as const;
+
+/** Tamanho em bytes UTF-8 de um texto (o limite das colunas TEXT do MariaDB). */
+export function bytesUtf8(texto: string): number {
+  let n = 0;
+  for (let k = 0; k < texto.length; k++) {
+    const c = texto.charCodeAt(k);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && k + 1 < texto.length) {
+      const d = texto.charCodeAt(k + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n += 4;
+        k++;
+      } else n += 3;
+    } else n += 3;
+  }
+  return n;
+}
 
 /** Rótulos das telas do PHP. */
 export const ROTULOS_PERIODICIDADE: Record<string, string> = {

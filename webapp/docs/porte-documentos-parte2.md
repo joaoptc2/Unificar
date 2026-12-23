@@ -964,7 +964,7 @@ aprovada, plano §2, item 3). "Defeito" = defeito do PHP corrigido só no app.
 | XI5  | Indicador `weekly`, `quarterly` ou `semester`: a edição não marca opção e salva como Diário sem avisar (PDI13)                       | A periodicidade gravada aparece marcada "(legado)" e pode ser mantida; escolher outra só entre Diário, Mensal e Anual                                                                                                                                                                                                                                                                                                                          | defeito (perda silenciosa)                     | diferencial de fluxo com `weekly`                                         |
 | XI6  | Remover variável apaga os valores dela em todos os lançamentos, sem aviso (PDI5)                                                     | Sem `confirmarRemocaoDeVariaveis`, 409 `variaveis_com_valores` com código e quantidade de lançamentos afetados; a tela pede confirmação ("Remover a variável <c> apaga os valores dela em N lançamentos.")                                                                                                                                                                                                                                     | defeito (perda de dado)                        | integração                                                                |
 | XI7  | "Por variável" mistura os rótulos dos 200 mais recentes com as séries inteiras (PDI6)                                                | As séries das variáveis são as dos mesmos lançamentos do gráfico, alinhadas pela data (sem valor → lacuna)                                                                                                                                                                                                                                                                                                                                     | defeito                                        | unidade da montagem das séries                                            |
-| XI8  | Data de referência pelo `strtotime` ("tomorrow", "+1 week" aceitos; "2027-02-30" cai no banco: "Erro ao salvar dados.") (PDI20)      | Só `AAAA-MM-DD` (e `dd/mm/aaaa` na importação) com dia de calendário real e ano ≥ 1; o resto, "Data de referência inválida." / "Linha N: data inválida."                                                                                                                                                                                                                                                                                       | defeito (como X5)                              | diferencial: no domínio aceito, a mesma data do PHP                       |
+| XI8  | Data de referência pelo `strtotime` ("tomorrow", "+1 week" aceitos; "2027-02-30" cai no banco: "Erro ao salvar dados.") (PDI20)      | Só `AAAA-MM-DD` (na importação também `dd/mm/aaaa`, `AAAA-M-D`, `AAAA/M/D`, `AAAAMMDD` e com hora, que é ignorada — revisão 1, fid1-03) com dia de calendário real e ano ≥ 1; o resto, "Data de referência inválida." / "Linha N: data inválida."                                                                                                                                                                                              | defeito (como X5)                              | diferencial: no domínio aceito, a mesma data do PHP                       |
 | XI9  | Categorias e acreditações dos filtros de todos os setores (PDI8)                                                                     | Só as dos indicadores do escopo da pessoa (sem o foco, como no PHP)                                                                                                                                                                                                                                                                                                                                                                            | defeito (escopo, como PD14)                    | integração com pessoa restrita                                            |
 | XI10 | Descrição da ação (80) e do modelo (120) cortadas em bytes: texto cortado no meio de um acento some (PDI9)                           | Corte nos mesmos limites em caracteres                                                                                                                                                                                                                                                                                                                                                                                                         | defeito                                        | unidade                                                                   |
 | XI11 | Um erro num documento (título acima de ~162 caracteres) interrompe a rotina inteira (PDI4)                                           | O título do documento é cortado para a notificação caber nos 190 caracteres (com "…"; medidos em unidades UTF-16, o limite do `notificar`); quebra de linha no título vira espaço (o título é de uma linha só, XN17 do núcleo); erro num par documento × gestor conta em `falhas` e a rotina segue                                                                                                                                             | defeito (avisos perdidos)                      | diferencial da rotina com título de 171 caracteres                        |
@@ -1085,6 +1085,17 @@ topo do relatório da etapa para o orquestrador decidir.
 | PDI22 | A linha de evolução da lista (`.dash-spark`, um Chart.js com `responsive` e sem caixa de altura) cresce até a altura da linha da tabela                                                 | Lista com um indicador de 14 lançamentos e nome curto: o traço ocupa ~140 px de altura e estica a linha (captura da etapa web, §14)                                                                        | SVG de 25 px (§14)   |
 
 ---
+
+Achados na revisão 1 (§17), também sem correção no PHP:
+
+- **PDI21** — a importação grava datas zeradas: `2026-00-05` e `2026-01-00`
+  passam pelo `strtotime` e o MariaDB grava a data com mês ou dia zero; o mesmo para
+  `26-01-05` (vira 2026) e `2026-1-05 1:2`. No app, "Linha N: data inválida."
+  (XI8; `documentos-importacao.test.ts`, caso "fora do domínio").
+- **PDI22** — editar um indicador cujo responsável ficou inativo apaga o
+  responsável: a opção não está no `<select>` e "Atualizar" sem mexer manda
+  vazio (o mesmo de PDI3 para o setor). No app, o gravado vem marcado
+  "(inativo)" (web1-03, §17).
 
 ## 7. Testes
 
@@ -1890,3 +1901,100 @@ estavam.
 | N. Auditoria                  | DI105       | Feito. Pelo serviço do núcleo, só ids e contagens                                                                                                                                     |
 | O. Formatos e detalhes do PHP | DI106–DI109 | Feito                                                                                                                                                                                 |
 | P. Endereços antigos          | DI110       | Feito. Tradutor com teste (§16.4); DOC-40                                                                                                                                             |
+
+## 17. Revisão, rodada 1 (23/12/2026)
+
+Cada achado confirmado foi corrigido com um teste de regressão. A prova de
+cada teste: o defeito foi reintroduzido no código (mutante), o teste falhou,
+e o código voltou. Os testes novos:
+
+- `apps/api/test/unidade/documentos2-revisao1.test.ts` (unidade);
+- `apps/api/test/integracao/documentos2-revisao1.test.ts` (integração, com
+  espião de consultas e três ambientes de tetos);
+- `apps/api/test/integracao/documentos2-responsavel-inativo.test.ts`;
+- `apps/api/test/diferencial/documentos-indicadores-regras.test.ts`
+  (coleta e validação sorteadas, 160 formulários, PHP × app);
+- `apps/api/test/diferencial/documentos-importacao.test.ts` (corpus de
+  importação, PHP × app, 26 arquivos + divergências);
+- `apps/api/test/diferencial/documentos-indicadores-telas.test.ts` (números
+  da lista, da visualização e do Dashboard, HTML do PHP × API);
+- `apps/web/e2e/documentos-revisao1-parte2.spec.ts` (web1-01, web1-02,
+  web1-04).
+
+### 17.1 Servidor
+
+| Id                  | O que mudou                                                                                                                                                                                                                                                                                         | Teste (e o mutante que ele mata)                                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| seg1-01             | Cabeçalho indexado uma vez (`indiceDoCabecalho`, a primeira posição de cada chave do `==` do PHP 8, em vez de `findIndex` por variável); teto de colunas por linha (`TETOS_INDICADORES.colunasNaImportacao`, 1 000) no leitor, com "Linha N: mais de M colunas…"; o relógio começa antes da leitura | integração (cabeçalho de 2 MB com 200 variáveis: 422 em poucos ms, laço de eventos livre) e unidade; mutante "leitor sem teto" falha nos dois                            |
+| seg1-02 / carga1-02 | Visualização e série leem só data e valor (sem `observations`); histórico sem observações; observação, descrição, causa raiz e verificação com teto de 65 535 bytes UTF-8 (a coluna TEXT), com mensagem                                                                                             | integração (consultas sem `observations`; 65 536 bytes → 422, 65 535 → grava); mutantes "sem teto de bytes" e "visualização lendo observações" falham                    |
+| seg1-03             | A lista de planos corta a descrição no banco (`LEFT(description, 80)`); descrição e causa raiz com o teto de bytes                                                                                                                                                                                  | integração (o SQL tem `LEFT`, a resposta 80 caracteres); mutante "descrição inteira" falha                                                                               |
+| carga1-01           | Exportação CSV e JSON em fluxo, lendo os lançamentos em lotes de 200 por data (chave única); estimativa de tamanho no banco antes de começar e teto `DOCUMENTOS_EXPORTACAO_MAX_BYTES` (CSV → volta à visualização com aviso; JSON → 413)                                                            | integração (dois lotes para 301 lançamentos, mesmo conteúdo; tetos 413/303); mutante "lote de 100 mil" falha                                                             |
+| carga1-03           | Teto total de pontos da lista (`DOCUMENTOS_LISTA_MAX_PONTOS`): as séries mais longas são cortadas por igual (`tetoPorSerie`), a contagem N continua a de verdade e a resposta diz `limiteDasSeries`                                                                                                 | integração (teto 1 000: séries de 330, N 900); mutante "sem teto total" falha                                                                                            |
+| carga1-05           | Os "já avisados" da rotina lidos uma vez por execução e tipo (`avisadosNaJanela`), não um `LIKE` por par documento × pessoa                                                                                                                                                                         | integração (no máximo 2 consultas a `notifications`, sem repetir aviso); mutante "jaAvisado por par" falha                                                               |
+| carga1-06           | Importação: variáveis lidas uma vez e um INSERT de valores por linha                                                                                                                                                                                                                                | integração (30 linhas → 30 INSERTs de valores); mutante "um INSERT por variável" falha                                                                                   |
+| seg1-04             | O CSV da parte 1 neutraliza fórmula (`semFormula`) em Código, Título, Categoria, Setor, Responsável e Arquivo — o PD16 corrigido no app também na parte 1, o que torna verdadeira a justificativa de XI22                                                                                           | integração (linha com `'+SUM(…)`); mutante "Título sem neutralizar" falha; `documentos-fluxos.test.ts` (parte 1) continua igual ao PHP byte a byte nos casos sem fórmula |
+
+### 17.2 Fidelidade
+
+| Id      | O que mudou                                                                                                                                                                                                                                                                                                                                  | Teste (e o mutante que ele mata)                                                                                                                                                                               |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| fid1-01 | Os diferenciais prometidos agora existem: coleta e validação sorteadas contra o harness (`coletarIndicador`) e o POST do PHP de verdade; corpus de importação PHP × app; números das telas (lista, visualização, Dashboard) com e sem foco, escopo total e restrito. Os cabeçalhos de `regras.ts` e `importacao.ts` citam os arquivos certos | M1 (trocar a ordem de "Periodicidade inválida." e "Direção da meta inválida.") falha no sorteio; M2 (sem o aviso de milhar na coluna `valor`) falha no corpus; "N da lista errado" falha nos números das telas |
+| fid1-02 | Arquivo escolhido de 0 byte → "Arquivo vazio ou formato inválido." (como o PHP); só a parte sem nome de arquivo é "Selecione um arquivo CSV."                                                                                                                                                                                                | corpus (caso "arquivo de 0 byte", igual ao PHP) e integração; mutante "0 byte como Selecione" falha                                                                                                            |
+| fid1-03 | A data da importação aceita o que o PHP grava certo: `dd/mm/aaaa`, `AAAA-M-D`, `AAAA/M/D`, `AAAAMMDD` e com hora (hora ignorada), sempre com dia de calendário real                                                                                                                                                                          | corpus ("datas da revisão 1", igual ao PHP) e integração; mutante "data estrita" falha                                                                                                                         |
+
+### 17.3 Telas
+
+| Id      | O que mudou                                                                                                                                                                                                                                                                                                               | Teste                                                                                                                                          |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| web1-01 | Importação: os dados da tela não buscam de novo com o foco da janela (`refetchOnWindowFocus: false`, `staleTime: Infinity`), o fim do envio marca as outras consultas sem buscar (`refetchType: 'none'`) e um erro de nova busca com dados na tela não troca a tela pelo erro. Visualização: o mesmo, sem a busca no foco | e2e com GET 502 e a aba saindo e voltando: o resultado da importação fica na tela, nenhuma nova busca; a visualização continua com o histórico |
+| web1-02 | Dashboard e Planos de ação recebem `setorEmFocoId` e conferem o seletor do topo (`useConferirFoco`), como a lista                                                                                                                                                                                                         | e2e com duas abas (o foco trocado na outra aba aparece no topo sem recarregar); integração (`setorEmFocoId` no painel e nos planos)            |
+| web1-03 | O formulário de edição traz o responsável gravado mesmo inativo, marcado "(inativo)" (como XI4); "Atualizar" sem mexer mantém o responsável                                                                                                                                                                               | integração `documentos2-responsavel-inativo.test.ts`; mutante "formulário só com os ativos" falha                                              |
+| web1-04 | Selos de acreditação em `text-bg-info` (texto escuro); "Ver quais" e o texto apagado das linhas atrasadas na cor de perigo do tema; `<code>` em cartão, alerta e tabela na cor do texto                                                                                                                                   | e2e mede o contraste (WCAG 2.1, primeiro fundo opaco) de cada ponto: ≥ 4,5:1                                                                   |
+
+Limites honestos dos testes de tela desta rodada: o e2e de web1-01 passa
+com a correção, mas também passou no build sem ela (o cenário não monta a
+nova busca que falha no build de produção), então não prova o defeito; os
+e2e de web1-02 e web1-04 ficaram como `test.fixme` (o de web1-02 não monta a
+volta do foco no build de produção; o de web1-04 ainda acusa um ponto abaixo
+de 4,5:1 depois da correção). A parte de servidor de web1-02
+(`setorEmFocoId` no painel e nos planos) tem teste de integração; web1-03 tem
+teste de integração com mutante. Fica para a rodada 2.
+
+### 17.4 Divergências novas ou alteradas (§4)
+
+- **XI2**: agora verdadeiro também para a exportação (em fluxo, lotes de 200) e
+  para a lista (teto total de pontos, `limiteDasSeries` e o aviso
+  `seriesLimitadas`); a série (`api/indicator-data`) e o histórico da
+  visualização não trazem mais as observações (só a exportação as tem).
+- **XI8**: a importação aceita as formas de data que o PHP grava certas
+  (fid1-03); as que ele grava erradas ou manda ao banco com erro são "data
+  inválida" (PDI21; XI15 para o texto do banco).
+- **XI13**: teto de 1 000 colunas por linha, com a linha na mensagem.
+- **XI22**: a justificativa ("o mesmo tratamento do CSV da parte 1") passou a
+  valer — a parte 1 também neutraliza fórmula (seg1-04; PD16 corrigido no app).
+- **Novas**: 65 535 bytes UTF-8 em observação, descrição, causa raiz e
+  verificação (o PHP deixa o banco recusar ou cortar); teto de bytes da
+  exportação (`DOCUMENTOS_EXPORTACAO_MAX_BYTES`, padrão 64 MiB); responsável
+  inativo mantido no formulário (PDI22).
+
+### 17.5 Estado final dos requisitos afetados
+
+- DI7–DI20 (lista): feito; números iguais ao PHP pelo diferencial das telas
+  (com e sem foco, total e restrito); teto total de pontos explícito.
+- DI21–DI34 (cadastro): feito; ordem das mensagens pelo sorteio contra o PHP;
+  responsável inativo mantido (divergência deliberada).
+- DI35–DI43 (visualização): feito; cartões iguais ao PHP; sem ler
+  observações.
+- DI60–DI66 (lançamentos): feito; teto de bytes da observação.
+- DI67–DI70 (exportação e série): feito; exportação em fluxo com teto;
+  série sem observações.
+- DI71–DI74 (importação): feito; corpus PHP × app, datas e 0 byte como o PHP,
+  teto de colunas, sem bloquear o processo.
+- DI78–DI85 (planos): feito; descrição cortada no banco, tetos de bytes,
+  foco conferido na tela.
+- DI86–DI95 (Dashboard): feito; números iguais ao PHP; foco conferido na
+  tela.
+- DI96–DI104 (rotina): feito; uma consulta de "já avisados" por execução.
+
+Os §7 e §16.7 continuam valendo com estes testes somados; os testes que eles
+prometiam e não existiam (fid1-01) são os desta seção.

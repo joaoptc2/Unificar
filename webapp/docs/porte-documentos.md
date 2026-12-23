@@ -3591,3 +3591,13 @@ não mudou.
   aberto; a etapa não mexeu nas telas nem no envio.
 - A medição no VPS (§15.5, §16.7) continua pendente; o F4 e o G3 calibrado
   não foram refeitos (acima).
+
+## Nota posterior: PD16 corrigido no app (23/12/2026)
+
+Na revisão 1 da parte 2 (seg1-04, `porte-documentos-parte2.md` §17), o CSV da
+lista de documentos passou a neutralizar fórmula (apóstrofo antes de `=`,
+`+`, `-`, `@`, tabulação e retorno) em Código, Título, Categoria, Setor,
+Responsável e Arquivo (`semFormula` em `modulos/documentos/csv.ts`). O PD16
+deixa de ser paridade: é uma divergência de segurança, a mesma da XI22 da
+parte 2. Nos campos sem esses começos o CSV continua igual ao do PHP byte a
+byte (`documentos-fluxos.test.ts`).

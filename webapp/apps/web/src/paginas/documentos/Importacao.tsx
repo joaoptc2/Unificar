@@ -32,6 +32,10 @@ export function Importacao() {
     queryFn: () => api.get(`/documentos/indicadores/${id}/importacao`, Documentos.DadosImportacao),
     enabled: valido && pode('indicators.import'),
     retry: false,
+    // web1-01: os dados da tela não mudam com a importação; uma nova busca
+    // (foco da janela, invalidação) que falhe não pode desmontar o envio.
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
   });
   useTituloDaTela(consulta.data ? `Importar Dados — ${consulta.data.indicador.nome}` : 'Importar Dados');
 
@@ -46,7 +50,7 @@ export function Importacao() {
       />
     );
   }
-  if (consulta.isError) return <FalhaAoCarregar erro={consulta.error} />;
+  if (consulta.isError && !consulta.data) return <FalhaAoCarregar erro={consulta.error} />;
   if (consulta.isPending) return <Carregando />;
   return <Tela dados={consulta.data} />;
 }
@@ -108,7 +112,8 @@ function Tela({ dados }: { dados: Documentos.DadosImportacao }) {
     } finally {
       envio.current = null;
       setProgresso(null);
-      await cliente.invalidateQueries({ queryKey: CHAVE });
+      // As outras telas buscam de novo quando abrirem; esta não (web1-01).
+      await cliente.invalidateQueries({ queryKey: CHAVE, refetchType: 'none' });
     }
   }
 

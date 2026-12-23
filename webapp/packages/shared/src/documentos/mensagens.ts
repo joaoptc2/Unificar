@@ -139,5 +139,8 @@ export const AVISOS_POR_CODIGO = {
   'downloads-demais': MENSAGENS_DOCUMENTOS.downloadsDemais,
   /** Parte 2 (XI26): o CSV de um indicador que não existe (ou saiu do escopo) volta à lista com o aviso. */
   'indicador-nao-encontrado': 'Indicador não encontrado.',
+  /** Parte 2 (carga1-01): o CSV passaria do teto de bytes da exportação; volta à visualização com o aviso. */
+  'exportacao-grande':
+    'A exportação deste indicador passa do limite de tamanho (observações longas ou variáveis demais).',
 } as const;
 export type CodigoAviso = keyof typeof AVISOS_POR_CODIGO;

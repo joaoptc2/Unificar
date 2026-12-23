@@ -62,6 +62,8 @@ export const PainelResposta = z.object({
   planos: z.object({ abertos: contagem, atrasados: contagem }),
   notificacoes: z.object({ naoLidas: contagem, recentes: z.array(NotificacaoDoModulo).max(5) }),
   percentuais: z.object({ docsEmDia: z.number(), indicadoresNaMeta: z.number() }),
+  /** O setor em foco que o servidor aplicou (0 = todos): a tela o confere com o seletor do topo (web1-02). */
+  setorEmFocoId: z.number().int().nonnegative(),
 });
 export type PainelResposta = z.infer<typeof PainelResposta>;
 

@@ -124,7 +124,10 @@ export class DataJaUsada extends Error {
  * o lançamento daquela data (com a trava); não removido → UPDATE de valor,
  * observações e quem lançou e apaga os valores das variáveis; removido →
  * reaproveita (XI24) ou recusa (PHP); nenhum → INSERT. Depois, um valor por
- * variável do indicador (código desconhecido é ignorado).
+ * variável do indicador (código desconhecido é ignorado), todos num INSERT
+ * só (carga1-06: o PHP faz um por variável; com 200 variáveis a importação
+ * fazia 200 por linha). `idDasVariaveis` (código → id) poupa reler as
+ * variáveis a cada linha da importação; sem ele, são lidas aqui.
  */
 export async function gravarLancamento(
   tx: Db,
@@ -134,6 +137,7 @@ export async function gravarLancamento(
   observacoes: string,
   lancadoPor: number,
   valoresVariaveis: Readonly<Record<string, number>>,
+  idDasVariaveis?: ReadonlyMap<string, number>,
 ): Promise<ResultadoDoUpsert> {
   const [existente] = await tx
     .select({ id: dd.id, removidoEm: dd.deletedAt })
@@ -173,18 +177,22 @@ export async function gravarLancamento(
   }
   const codigos = Object.keys(valoresVariaveis);
   if (codigos.length > 0) {
-    const vars = await tx
-      .select({ id: docIndicatorVariables.id, codigo: docIndicatorVariables.code })
-      .from(docIndicatorVariables)
-      .where(eq(docIndicatorVariables.indicatorId, indicadorId));
-    const porCodigo = new Map(vars.map((x) => [x.codigo, x.id]));
+    let porCodigo = idDasVariaveis;
+    if (!porCodigo) {
+      const vars = await tx
+        .select({ id: docIndicatorVariables.id, codigo: docIndicatorVariables.code })
+        .from(docIndicatorVariables)
+        .where(eq(docIndicatorVariables.indicatorId, indicadorId));
+      porCodigo = new Map(vars.map((x) => [x.codigo, x.id]));
+    }
+    const linhas: { dataId: number; variableId: number; value: string }[] = [];
     for (const codigo of codigos) {
       const variavelId = porCodigo.get(codigo);
       if (variavelId === undefined) continue;
-      await tx
-        .insert(docIndicatorDataValues)
-        .values({ dataId: id, variableId: variavelId, value: textoDoFloat(valoresVariaveis[codigo]!)! });
+      linhas.push({ dataId: id, variableId: variavelId, value: textoDoFloat(valoresVariaveis[codigo]!)! });
     }
+    // Na ordem das variáveis, como os INSERTs um a um do PHP (os ids saem na mesma ordem).
+    if (linhas.length > 0) await tx.insert(docIndicatorDataValues).values(linhas);
   }
   return { id, reaproveitado };
 }

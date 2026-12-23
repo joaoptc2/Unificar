@@ -2,9 +2,11 @@
  * Consultas dos indicadores (docs/porte-documentos-parte2.md, DI7–DI16,
  * DI22, DI35–DI36, DI70, DI89) — porte de M/models/indicator.php lendo só as
  * colunas que as telas mostram. As séries não vêm mais inteiras para a
- * memória de uma vez (XI2): a lista lê, em lotes com um teto de pontos, só
- * a data e o valor; a visualização lê os 200 recentes e, para a análise, só
- * os valores (até DOCUMENTOS_SERIE_MAX_PONTOS, os mais recentes).
+ * memória de uma vez (XI2): a lista lê, em lotes com um teto de pontos por
+ * série e por pedido, só a data e o valor; a visualização lê os 200
+ * recentes e, para a análise, só os valores (até DOCUMENTOS_SERIE_MAX_PONTOS,
+ * os mais recentes). As observações (TEXT, até 64 KB cada) só saem na
+ * exportação, em lotes (seg1-02).
  */
 import { and, asc, count, eq, inArray, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/mysql-core';
@@ -136,21 +138,43 @@ export interface Ponto {
 }
 
 /**
+ * O maior teto por série que faz a soma das séries (cada uma cortada nele)
+ * caber em `total` (carga1-03): com contagens [10, 500, 90 000] e total
+ * 50 000, o teto é 49 490 (10 + 500 + 49 490). Já cabendo, devolve `teto`.
+ */
+export function tetoPorSerie(contagens: readonly number[], teto: number, total: number): number {
+  const cortadas = contagens.map((n) => Math.min(n, teto)).sort((a, b) => a - b);
+  if (cortadas.reduce((s, n) => s + n, 0) <= total) return teto;
+  // Da menor para a maior: as que cabem inteiras ficam; o resto divide o que sobra.
+  let restante = total;
+  for (let k = 0; k < cortadas.length; k++) {
+    const nivel = Math.floor(restante / (cortadas.length - k));
+    if (cortadas[k]! > nivel) return Math.max(1, nivel);
+    restante -= cortadas[k]!;
+  }
+  return teto;
+}
+
+/**
  * As séries de vários indicadores (o indicator_data_series_many sem a carga
  * inteira, XI2): conta os pontos de cada um, junta indicadores em lotes de
  * até `pontosPorLote` pontos e lê cada lote numa consulta (data e valor, em
  * ordem de data). Série com mais de `teto` pontos: os `teto` mais recentes.
- * `aoTerminar` recebe a série de um indicador assim que ela fica completa e
- * a descarta depois (só um lote fica na memória).
+ * Com `totalMax`, a soma das séries do pedido também tem teto (carga1-03):
+ * acima dele, o teto de cada série baixa até a soma caber (tetoPorSerie).
+ * `aoTerminar` recebe a série de um indicador assim que ela fica completa
+ * (com a contagem de verdade) e a descarta depois (só um lote fica na
+ * memória). Devolve o teto por série aplicado.
  */
 export async function percorrerSeries(
   db: Db,
   ids: readonly number[],
-  teto: number,
-  aoTerminar: (id: number, serie: Ponto[], limitada: boolean) => void,
+  tetoDaSerie: number,
+  aoTerminar: (id: number, serie: Ponto[], limitada: boolean, contagem: number) => void,
   pontosPorLote = 100_000,
-): Promise<void> {
-  if (ids.length === 0) return;
+  totalMax = Number.POSITIVE_INFINITY,
+): Promise<number> {
+  if (ids.length === 0) return tetoDaSerie;
   const contagens = new Map<number, number>();
   for (let k = 0; k < ids.length; k += 500) {
     const parte = ids.slice(k, k + 500);
@@ -161,6 +185,11 @@ export async function percorrerSeries(
       .groupBy(dd.indicatorId);
     for (const l of r) contagens.set(l.id, Number(l.n));
   }
+  const teto = tetoPorSerie(
+    ids.map((id) => contagens.get(id) ?? 0),
+    tetoDaSerie,
+    totalMax,
+  );
   let lote: number[] = [];
   let pontos = 0;
   const lerLote = async (doLote: number[]) => {
@@ -193,7 +222,7 @@ export async function percorrerSeries(
       );
     }
     for (const id of doLote) {
-      aoTerminar(id, series.get(id) ?? [], limitados.includes(id));
+      aoTerminar(id, series.get(id) ?? [], limitados.includes(id), contagens.get(id) ?? 0);
       series.delete(id);
     }
   };
@@ -208,6 +237,7 @@ export async function percorrerSeries(
     pontos += n;
   }
   await lerLote(lote);
+  return teto;
 }
 
 /** O último valor de cada indicador (Dashboard, DI89): uma consulta, só o lançamento mais recente. */
@@ -284,6 +314,21 @@ export async function usuariosAtivos(db: Db): Promise<{ id: number; nome: string
     .from(users)
     .where(sql`${users.active} = 1`)
     .orderBy(asc(users.name));
+}
+
+/**
+ * Os responsáveis do formulário (web1-03): os ativos e, se o indicador tem um
+ * responsável inativo gravado, ele também, marcado — sem isso o campo abria em
+ * "— Não definido —" e "Atualizar" sem mexer apagava o responsável (como XI4).
+ */
+export async function responsaveisDoFormulario(
+  db: Db,
+  gravado: number | null,
+): Promise<{ id: number; nome: string; inativo: boolean }[]> {
+  const ativos = (await usuariosAtivos(db)).map((u) => ({ ...u, inativo: false }));
+  if (gravado === null || ativos.some((u) => u.id === gravado)) return ativos;
+  const [u] = await db.select({ id: users.id, nome: users.name }).from(users).where(eq(users.id, gravado));
+  return u ? [...ativos, { ...u, inativo: true }] : ativos;
 }
 
 export interface IndicadorEncontrado {
@@ -403,11 +448,15 @@ export interface LancamentoLido {
   id: number;
   data: string;
   valor: string;
-  observacoes: string | null;
   porNome: string | null;
   criadoEm: string;
   /** Código → valor (DECIMAL 18,6 em texto). */
   variaveis: Record<string, string>;
+}
+
+/** Um lançamento da exportação: com as observações. */
+export interface LancamentoExportado extends LancamentoLido {
+  observacoes: string | null;
 }
 
 /**
@@ -421,7 +470,7 @@ export const LOTE_DOS_VALORES = 500;
 /**
  * indicator_data_list (M/models/indicator.php:299-337): os `limite` mais
  * recentes (data decrescente), com quem lançou e os valores das variáveis
- * por código.
+ * por código — sem as observações, que a visualização não mostra (seg1-02).
  */
 export async function lancamentosRecentes(
   db: Db,
@@ -433,7 +482,6 @@ export async function lancamentosRecentes(
       id: dd.id,
       data: dd.referenceDate,
       valor: dd.value,
-      observacoes: dd.observations,
       porNome: users.name,
       criadoEm: dd.createdAt,
     })
@@ -446,6 +494,87 @@ export async function lancamentosRecentes(
     ...l,
     variaveis: Object.create(null) as Record<string, string>,
   }));
+  await preencherValores(db, r);
+  return r;
+}
+
+/**
+ * Os lançamentos da exportação (os `limite` mais recentes, data decrescente,
+ * com as observações) em lotes de `lote` (seg1-02, carga1-01): a exportação
+ * escreve um lote e lê o próximo, sem juntar os 10 000 na memória. A data
+ * é única por indicador (uk_doc_inddata_indicator_date): cada lote começa
+ * depois da última data do anterior.
+ */
+export async function* lancamentosEmLotes(
+  db: Db,
+  indicadorId: number,
+  limite: number,
+  lote = 200,
+): AsyncGenerator<LancamentoExportado[]> {
+  let restam = limite;
+  let antesDe: string | null = null;
+  while (restam > 0) {
+    const linhas = await db
+      .select({
+        id: dd.id,
+        data: dd.referenceDate,
+        valor: dd.value,
+        observacoes: dd.observations,
+        porNome: users.name,
+        criadoEm: dd.createdAt,
+      })
+      .from(dd)
+      .leftJoin(users, eq(users.id, dd.recordedBy))
+      .where(
+        and(
+          eq(dd.indicatorId, indicadorId),
+          isNull(dd.deletedAt),
+          antesDe === null ? undefined : sql`${dd.referenceDate} < ${antesDe}`,
+        ),
+      )
+      .orderBy(sql`${dd.referenceDate} DESC`)
+      .limit(Math.min(lote, restam));
+    if (linhas.length === 0) return;
+    const r: LancamentoExportado[] = linhas.map((l) => ({
+      ...l,
+      variaveis: Object.create(null) as Record<string, string>,
+    }));
+    await preencherValores(db, r);
+    yield r;
+    restam -= r.length;
+    antesDe = r[r.length - 1]!.data;
+    if (r.length < lote) return;
+  }
+}
+
+/**
+ * O tamanho que a exportação teria (carga1-01), estimado no banco sem ler
+ * os textos: os lançamentos, a soma dos bytes das observações e os valores
+ * das variáveis dos `limite` mais recentes.
+ */
+export async function tamanhoDaExportacao(
+  db: Db,
+  indicadorId: number,
+  limite: number,
+): Promise<{ lancamentos: number; bytesObservacoes: number; valores: number }> {
+  const recentes = sql`SELECT id, observations FROM doc_indicator_data
+                        WHERE indicator_id = ${indicadorId} AND deleted_at IS NULL
+                        ORDER BY reference_date DESC LIMIT ${limite}`;
+  const [l] = linhasDe<{ n: number | string; b: number | string | null }>(
+    await db.execute(
+      sql`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(observations)), 0) AS b FROM (${recentes}) r`,
+    ),
+  );
+  const [v] = linhasDe<{ n: number | string }>(
+    await db.execute(
+      sql`SELECT COUNT(*) AS n FROM (${recentes}) r JOIN doc_indicator_data_values v ON v.data_id = r.id`,
+    ),
+  );
+  return { lancamentos: Number(l?.n ?? 0), bytesObservacoes: Number(l?.b ?? 0), valores: Number(v?.n ?? 0) };
+}
+
+/** Os valores das variáveis de cada lançamento, pelo código (em lotes de LOTE_DOS_VALORES ids). */
+async function preencherValores(db: Db, r: LancamentoLido[]): Promise<void> {
   const porId = new Map(r.map((l) => [l.id, l]));
   // Os valores pelo índice de data_id, sem a junção com as variáveis: com a
   // junção (e um IN de 1 000 ids, que o MariaDB troca por tabela derivada),
@@ -481,27 +610,41 @@ export async function lancamentosRecentes(
     const codigo = codigos.get(b.variavelId);
     if (l && codigo !== undefined) l.variaveis[codigo] = b.valor;
   }
-  return r;
 }
 
 /**
- * A série de um indicador para a análise (indicator_data_series): os
- * valores em ordem de data; acima do teto, os mais recentes (XI2).
+ * A série de um indicador (indicator_data_series, api/indicator-data): id,
+ * data e valor em ordem de data; acima do teto, os mais recentes (XI2). Sem
+ * as observações (seg1-02): nenhuma tela as lê daqui.
  */
 export async function serieDoIndicador(
   db: Db,
   indicadorId: number,
   teto: number,
-): Promise<{
-  pontos: { id: number; data: string; valor: string; observacoes: string | null }[];
-  limitada: boolean;
-}> {
+): Promise<{ pontos: { id: number; data: string; valor: string }[]; limitada: boolean }> {
   const linhas = await db
-    .select({ id: dd.id, data: dd.referenceDate, valor: dd.value, observacoes: dd.observations })
+    .select({ id: dd.id, data: dd.referenceDate, valor: dd.value })
     .from(dd)
     .where(and(eq(dd.indicatorId, indicadorId), isNull(dd.deletedAt)))
     .orderBy(sql`${dd.referenceDate} DESC`)
     .limit(teto + 1);
   const limitada = linhas.length > teto;
   return { pontos: linhas.slice(0, teto).reverse(), limitada };
+}
+
+/** Só os valores da série, em ordem de data, para a análise (seg1-02: nada além do valor). */
+export async function valoresDaSerie(
+  db: Db,
+  indicadorId: number,
+  teto: number,
+): Promise<{ valores: number[]; limitada: boolean }> {
+  const linhas = await db
+    .select({ valor: dd.value })
+    .from(dd)
+    .where(and(eq(dd.indicatorId, indicadorId), isNull(dd.deletedAt)))
+    .orderBy(sql`${dd.referenceDate} DESC`)
+    .limit(teto + 1);
+  const limitada = linhas.length > teto;
+  const valores = linhas.slice(0, teto).map((l) => D.floatPhp(l.valor));
+  return { valores: valores.reverse(), limitada };
 }

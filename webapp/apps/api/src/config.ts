@@ -287,6 +287,23 @@ const EsquemaAmbiente = z
     DOCUMENTOS_IMPORTACOES_MAX: z.coerce.number().int().min(1).max(50).default(2),
     /** Pontos de UMA série lidos para a lista e a análise (acima, os mais recentes, com aviso). */
     DOCUMENTOS_SERIE_MAX_PONTOS: z.coerce.number().int().min(100).max(1000000).default(50000),
+    /**
+     * Pontos de TODAS as séries lidos num pedido da lista de indicadores
+     * (carga1-03): acima, as séries mais longas são cortadas nos lançamentos
+     * mais recentes, com aviso. O PHP carrega tudo e morre no memory_limit.
+     */
+    DOCUMENTOS_LISTA_MAX_PONTOS: z.coerce.number().int().min(1000).max(10000000).default(200000),
+    /**
+     * Tamanho estimado (bytes) da exportação CSV/JSON de um indicador
+     * (carga1-01): acima, recusada antes de ler os lançamentos. A exportação
+     * sai em fluxo; o teto limita o tempo de processo e a resposta.
+     */
+    DOCUMENTOS_EXPORTACAO_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(65536)
+      .max(1073741824)
+      .default(64 * 1024 * 1024),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

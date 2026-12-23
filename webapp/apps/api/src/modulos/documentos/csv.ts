@@ -4,11 +4,26 @@
  * "\n". Diferencial: test/diferencial/documentos-regras.test.ts (arquivo
  * byte a byte contra o PHP).
  *
- * Paridade (PD16): campos que começam com '=', '+', '-' ou '@' não são
- * neutralizados — corrigir nos dois lados juntos.
+ * PD16 corrigido só no app (migracao-total.md §2, item 3; seg1-04 da
+ * revisão 1 da parte 2): os campos de TEXTO LIVRE (título, código,
+ * categoria, setor, responsável, nome do arquivo; observações e rótulos dos
+ * indicadores) que começam com '=', '+', '-', '@', tabulação ou retorno
+ * saem com um apóstrofo na frente (semFormula) — o PHP grava crus e o Excel
+ * os lê como fórmula. Os campos que o sistema formata (datas, números,
+ * situação, versão) ficam como estão.
  */
 
 const BOM = '﻿';
+
+/**
+ * Um campo de texto livre que começa com '=', '+', '-', '@', tabulação ou
+ * retorno vira texto no Excel (apóstrofo na frente). Só nos campos que a
+ * pessoa digita: os números formatados pelo sistema ("-12,50") ficam como
+ * estão.
+ */
+export function semFormula(texto: string): string {
+  return /^[=+\-@\t\r]/.test(texto) ? `'${texto}` : texto;
+}
 
 /** Uma linha do fputcsv($f, $campos, ';', '"', '\\') do PHP 8 (php_fputcsv, ext/standard/file.c). */
 export function linhaCsv(campos: readonly string[]): string {

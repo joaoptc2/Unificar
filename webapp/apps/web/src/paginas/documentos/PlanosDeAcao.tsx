@@ -20,6 +20,7 @@ import { Janela } from '../../componentes/Janela';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE, FalhaNaLista, M, PaginaDeErroDoModulo, dataBr, useDocumentos } from './comum';
 import { CHAVE_IND, CartaoNumero, MI, cortar } from './indicadoresComum';
+import { useConferirFoco } from './SeletorDeSetor';
 
 const CORES_TIPO: Record<string, string> = {
   corrective: 'danger',
@@ -83,6 +84,8 @@ export function PlanosDeAcao() {
       ),
     enabled: pode('actions.view'),
   });
+  // web1-02: o foco que o servidor aplicou manda no seletor do topo (trocado em outra aba).
+  useConferirFoco(consulta.data?.setorEmFocoId);
 
   if (!pode('actions.view')) return <PaginaDeErroDoModulo status={403} mensagem={M.semPermissao} />;
   const dados = consulta.data;

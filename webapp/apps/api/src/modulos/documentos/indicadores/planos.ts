@@ -34,7 +34,10 @@ async function ondeDosPlanos(req: FastifyRequest, foco: number, indicadorId: num
   )!;
 }
 
-/** Os 80 primeiros caracteres (XI10: o PHP corta em bytes e perde o acento cortado). */
+/** Os 80 caracteres da descrição que a lista mostra (XI10: o PHP corta em bytes e perde o acento cortado). */
+const CARACTERES_DA_DESCRICAO = 80;
+
+/** Os `n` primeiros caracteres (code points, como o LEFT() do MariaDB em utf8mb4). */
 function cortar(t: string | null, n: number): string | null {
   if (t === null) return null;
   const cps = Array.from(t);
@@ -52,7 +55,9 @@ export async function listarPlanos(req: FastifyRequest, foco: number, indicadorI
       indicadorId: a.indicatorId,
       indicadorNome: i.name,
       titulo: a.title,
-      descricao: a.description,
+      // seg1-03: cortada no banco — a coluna inteira (TEXT, até 64 KB) de até
+      // 1 001 ações não vem para a memória para mostrar 80 caracteres.
+      descricao: sql<string | null>`LEFT(${a.description}, ${CARACTERES_DA_DESCRICAO})`,
       tipo: a.actionType,
       responsavel: a.responsible,
       prazo: a.dueDate,
@@ -79,7 +84,7 @@ export async function listarPlanos(req: FastifyRequest, foco: number, indicadorI
     .where(onde);
   const itens = linhas.slice(0, teto).map((l) => ({
     ...l,
-    descricao: cortar(l.descricao, 80),
+    descricao: cortar(l.descricao, CARACTERES_DA_DESCRICAO),
     tipo: l.tipo ?? 'corrective',
     situacao: l.situacao ?? 'pending',
     atrasada: l.prazo !== null && l.prazo < hoje && l.situacao !== 'done' && l.situacao !== 'cancelled',

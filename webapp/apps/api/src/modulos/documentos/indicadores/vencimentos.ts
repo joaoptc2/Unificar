@@ -287,9 +287,52 @@ export async function documentosVencidos(db: Db): Promise<DocumentoVencendo[]> {
 }
 
 /**
+ * Os pares (pessoa, documento) já avisados na janela, lidos UMA vez por
+ * execução e por tipo (carga1-05): as notificações das pessoas que vão ser
+ * avisadas, do módulo e do tipo, criadas dentro da janela, cuja mensagem
+ * TERMINA no marcador `[doc_id=N]` (XI14; as do PHP terminam assim e
+ * contam). Antes era um LIKE por par documento × gestor, que percorria todas
+ * as notificações do gestor pelo índice (user_id, read_at): o custo da rotina
+ * crescia com cada aviso não lido. Só o fim da mensagem é lido (RIGHT), não o
+ * texto (o título do documento). A janela é a do começo da execução.
+ *
+ * Equivale a jaAvisado() para as mensagens que a rotina grava (o marcador no
+ * fim, com o id em dígitos ASCII); a chave é `pessoa:documento`.
+ */
+export async function avisadosNaJanela(
+  db: Db,
+  usuarios: readonly number[],
+  tipo: 'document_expiring' | 'document_expired',
+  dias: 1 | 7,
+): Promise<Set<string>> {
+  const r = new Set<string>();
+  for (let k = 0; k < usuarios.length; k += 500) {
+    const parte = usuarios.slice(k, k + 500);
+    if (parte.length === 0) continue;
+    const linhasLidas = linhas<{ u: number | string; fim: string | null }>(
+      await db.execute(sql`
+        SELECT user_id AS u, RIGHT(message, 40) AS fim FROM notifications
+         WHERE user_id IN (${sql.join(
+           parte.map((u) => sql`${u}`),
+           sql`, `,
+         )}) AND module = 'documentos' AND type = ${tipo}
+           AND message LIKE '%[doc!_id=%]' ESCAPE '!'
+           AND created_at > DATE_SUB(NOW(), INTERVAL ${dias} DAY)`),
+    );
+    for (const l of linhasLidas) {
+      const m = /\[doc_id=(\d+)\]$/i.exec(l.fim ?? '');
+      if (m) r.add(`${Number(l.u)}:${m[1]}`);
+    }
+  }
+  return r;
+}
+
+/**
  * Já avisado? Notificação da pessoa, do módulo e do tipo, criada dentro da
  * janela, com a mensagem TERMINANDO no marcador do documento — o `_` do
- * marcador escapado (XI14). As do PHP terminam assim e contam.
+ * marcador escapado (XI14). As do PHP terminam assim e contam. A rotina usa
+ * avisadosNaJanela (uma consulta por execução); esta fica como a definição,
+ * conferida contra ela no teste.
  */
 export async function jaAvisado(
   db: Db,
@@ -398,12 +441,21 @@ export async function executarVencimentos(
     dias: 1 | 7,
     montar: (d: DocumentoVencendo) => Aviso,
   ) => {
+    if (docs.length === 0) return;
+    // carga1-05: os já avisados, uma consulta para a execução inteira.
+    const avisados = await avisadosNaJanela(
+      db,
+      gestores.map((g) => g.id),
+      tipo,
+      dias,
+    );
     for (const doc of docs) {
       const aviso = montar(doc);
       for (const g of destinatariosDoAviso(doc, gestores, AVISO_A_GESTORES, setores)) {
         try {
-          if (await jaAvisado(db, g.id, tipo, doc.id, dias)) continue;
+          if (avisados.has(`${g.id}:${doc.id}`)) continue;
           await avisar(db, doc, g, aviso, o.simular, envioLigado, c);
+          avisados.add(`${g.id}:${doc.id}`);
         } catch (e) {
           c.falhas++;
           o.linha(`${NOME_DA_TAREFA}: falha num aviso (${codigoDoErro(e)})`);

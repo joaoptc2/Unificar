@@ -17,6 +17,7 @@ import { api, ErroDaApi } from '../../api';
 import { useTituloDaTela } from '../../titulo';
 import { FalhaNaLista, M, PaginaDeErroDoModulo, dataBr, dataHoraBr, useDocumentos } from './comum';
 import { CHAVE_IND, CartaoNumero, corPorFaixa, num, useRotuloDoSetor } from './indicadoresComum';
+import { useConferirFoco } from './SeletorDeSetor';
 
 /** O percentual como o PHP o imprime: round($x, 1) ecoado (66.7, 100, 0) — a API já arredonda. */
 function pctPainel(v: number): string {
@@ -53,6 +54,8 @@ export function Painel() {
     queryFn: () => api.get('/documentos/painel', Documentos.PainelResposta),
     enabled: pode('dashboard.view'),
   });
+  // web1-02: o foco que o servidor aplicou manda no seletor do topo (trocado em outra aba).
+  useConferirFoco(consulta.data?.setorEmFocoId);
   const { hash } = useLocation();
   const ancora = useRef<HTMLDivElement>(null);
   const rolou = useRef(false);

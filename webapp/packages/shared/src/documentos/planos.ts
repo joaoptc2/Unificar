@@ -48,6 +48,8 @@ export const ListaPlanosResposta = z.object({
   indicadores: z.array(
     z.object({ id: z.number().int().positive(), nome: z.string(), setor: z.string().nullable() }),
   ),
+  /** O setor em foco que o servidor aplicou (0 = todos): a tela o confere com o seletor do topo (web1-02). */
+  setorEmFocoId: z.number().int().nonnegative(),
 });
 export type ListaPlanosResposta = z.infer<typeof ListaPlanosResposta>;
 

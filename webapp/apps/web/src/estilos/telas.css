@@ -566,3 +566,17 @@ body.papel-corpo {
 .doc-foco-resultado:focus {
   outline: none;
 }
+
+/* web1-04 (revisão 1 da parte 2): contraste de 4,5:1 nas telas de indicadores. */
+.alert-danger .btn-outline-danger:not(:hover):not(:focus-visible) {
+  color: var(--portal-danger-text, #842029);
+  border-color: var(--portal-danger-text, #842029);
+}
+.card code,
+.alert code,
+.table code {
+  color: var(--bs-emphasis-color, #212529);
+}
+.table-danger .text-muted {
+  color: var(--portal-danger-text, #842029) !important;
+}

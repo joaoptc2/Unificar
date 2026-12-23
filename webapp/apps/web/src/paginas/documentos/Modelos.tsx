@@ -196,7 +196,7 @@ export function Modelos() {
                         </span>
                       )}
                       {t.acreditacao && (
-                        <span className="badge bg-info text-white doc-selo-pequeno doc-selo-quebra">
+                        <span className="badge text-bg-info doc-selo-pequeno doc-selo-quebra">
                           {t.acreditacao}
                         </span>
                       )}
