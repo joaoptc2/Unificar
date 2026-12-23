@@ -52,6 +52,8 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md) e
 12. [Dependências](#12-dependências)
 13. [Pendências e riscos](#13-pendências-e-riscos)
 14. [Estado no servidor (etapa API)](#14-estado-no-servidor-etapa-api)
+15. [Estado na web (etapa Web)](#15-estado-na-web-etapa-web)
+16. [Integração (etapa Integrar)](#16-integração-etapa-integrar)
 
 ---
 
@@ -1531,7 +1533,8 @@ sem dependência.
 - **Gesto de arrastar pelo teclado** é novo (o PHP só tem o mouse): entra
   no e2e e no roteiro.
 - **Roteiro:** os casos PLAN-01 a PLAN-18 serão reescritos para o app no
-  fechamento ([`migracao-total.md`](migracao-total.md), §5).
+  fechamento ([`migracao-total.md`](migracao-total.md), §5). Feito na etapa
+  Integrar (§16.3).
 - **PDP6, PDP9, PDP10, PDP11, PDP13, PDP14** mantidos como no PHP; o dono
   decide se algum vira correção (cada um é uma troca pequena).
 - **Etapa API (22/12/2026):** PDP18 também mantido; o que ficou para as
@@ -1771,7 +1774,7 @@ o resultado depende da versão (progresso, números do SVG).
   PL134 e a aparência dos "dados feitos") e os e2e de §8.3.
 - **Editor** (PL135–PL141), sobre o JSON v1 que o servidor já lê e grava.
 - **Diferencial das listas e filtros** (PL18, PL70, PL109, PL142) contra a
-  tela do PHP, como o do Painel: fica para a etapa Integrar.
+  tela do PHP, como o do Painel: fica para a etapa Integrar (feito: §16.4).
 - **XPL4** sem teste automático (exige derrubar o banco no meio da
   gravação); o código só registra o código do erro.
 - **Publicar**: os privilégios das 10 tabelas `plan_*` (§9) no
@@ -1901,5 +1904,299 @@ As contas do e2e (`e2e_pla_gestor`, `e2e_pla_colab`, `e2e_pla_colab2`,
 
 - **Integrar:** casos PLAN-01 a PLAN-18 do roteiro no banco do ambiente de
   testes contra o app; diferencial das listas e filtros contra a tela do PHP
-  (§14.4); medições do editor com diagramas grandes (2 000 nós).
+  (§14.4); medições do editor com diagramas grandes (2 000 nós). Feito em
+  §16 (o editor no navegador continua com a medição de §5 e §15.2).
 - **Publicar:** inalterado (§14.4).
+
+---
+
+## 16. Integração (etapa Integrar)
+
+A etapa Integrar (23/12/2026) juntou o servidor (§14) e as telas (§15) e
+conferiu o módulo inteiro contra o PHP com volume e com o ambiente dos
+testadores: rodada limpa, a rotina (o recálculo em lote) num banco semeado,
+o roteiro PLAN-01 a PLAN-18 reescrito e executado no app, os endereços
+antigos tirados do próprio código do PHP, as listas e os filtros contra a
+tela do PHP, as colunas, e as medições. Nada mudou no PHP; nenhum defeito
+novo do PHP foi achado, e nenhum dos de §7 é urgente de segurança, LGPD ou
+perda de dado.
+
+### 16.1 Rodada limpa
+
+Apagados `node_modules` e `dist`, bancos recriados pelo
+`scripts/banco-local.php` (143 tabelas), `pnpm install --frozen-lockfile
+--offline`, `pnpm typecheck`, `pnpm lint`, `pnpm verificar:permkeys` (8
+módulos, 248 permissões) e `pnpm test` verdes: diagramas 7, shared 86, db
+114, documentos 82 e API 99 arquivos (1 323 casos, 7 pulados — as medições,
+que só rodam com a variável própria). O primeiro `pnpm e2e --workers=2`
+teve 142 casos verdes e 3 vermelhos, todos de outros módulos e do mesmo
+tipo (Documentos: `seg-01`, `web-01` e "reabrir" da interoperação), causados
+pelo teste que desliga um módulo inteiro rodando ao mesmo tempo no outro
+worker. A correção é a da etapa 5 (Enfermagem, commit `88e689d`), trazida
+idêntica para não divergir na junção: a trava `comTrava` do
+`e2e/apoio/banco.ts`, o projeto `modulo-desligado` do
+`playwright.config.ts` (roda depois de todos os outros) e o `flushSync` do
+formulário de Documentos (web-12). O resultado da rodada final está em
+§16.9.
+
+### 16.2 Rotinas: o recálculo em lote no banco semeado
+
+O Planejamento não tem rotina agendada (PL155; nada em `module.php`, no
+`cron.php` nem no `modulo.ts`): a única "rotina" é o script do operador,
+rodado à mão antes da virada (§3.4). Ele foi conferido como as rotinas dos
+outros módulos, em `test/diferencial/planejamento-recalculo-semeado.test.ts`:
+
+- banco semeado pelo `scripts/ambiente-testes.php` (o plano de exemplo
+  começa com o progresso velho de 30%, de propósito) e, por cima, 240 planos
+  fictícios com árvores de até 4 níveis, tipos e status variados, itens com
+  filhos com números velhos e 8% de planos excluídos;
+- duas cópias do mesmo banco: `php scripts/planejamento-recalcular.php`
+  numa e `node apps/api/scripts/planejamento-recalcular.mjs` (o comando de
+  verdade, num processo à parte) na outra;
+- a prévia dos dois lista os mesmos planos e itens com o mesmo antes e
+  depois (o PHP imprime o título do plano, o app só o id: XPL16) e não grava
+  nada;
+- o `--aplicar` dos dois deixa as mesmas linhas (progresso de cada plano e
+  de cada item, por id), a mesma auditoria (uma linha
+  `plan_progress_recalculated` por plano que mudou, sem usuário, módulo
+  `planejamento`; só a origem difere, o caminho de cada script), os planos
+  excluídos intocados e nenhuma notificação nem e-mail (`notifications` e
+  `mail_queue` iguais aos de antes);
+- **executor trocado no meio**: o comando do outro lado, rodado depois, diz
+  "0 mudam" e não audita de novo — nada em dobro.
+
+O teste achou um defeito do app (§16.7, item 1): a saída do comando do Node
+saía cortada quando a saída era um cano ou um socket.
+
+### 16.3 Roteiro dos testadores no ambiente de testes
+
+Os casos PLAN-01 a PLAN-18 de `docs/roteiro-de-testes/planejamento.md`
+foram reescritos para o app, com os mesmos códigos, em
+[`roteiro-planejamento.md`](roteiro-planejamento.md), e executados **passo a
+passo** no navegador por `apps/web/e2e-ambiente/planejamento.roteiro.ts`
+(`playwright.ambiente.config.ts`, o mesmo da Enfermagem), contra o build de
+produção da API servindo a web, num banco recém-semeado pelo
+`scripts/ambiente-testes.php`, com as contas `teste.planejamento`,
+`teste.qualidade` e `teste.semacesso` e só HTTP (nenhuma leitura direta do
+banco, para o mesmo arquivo servir no VPS de testes). Os casos rodam na
+ordem do roteiro e mudam os dados como os testadores mudariam (PLAN-04 a
+PLAN-08 no mesmo plano; PLAN-12 no plano do PLAN-10).
+
+Resultado final: **18 de 18 verdes**, nenhuma linha de aviso ou erro no log
+da API. As correções foram todas do próprio roteiro escrito (o app fazia o
+que o PHP faz); o texto de `roteiro-planejamento.md` foi ajustado onde a
+descrição não batia com a tela:
+
+| Caso    | O que o roteiro dizia                 | O que a tela faz (como o PHP)                                                                              |
+| ------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| PLAN-03 | "Hoje" escrito no Gantt               | a linha de hoje é marcada pelo `title="Hoje"` (`M/pages/plans.php`, mesma marca)                           |
+| PLAN-10 | o título do modelo vem preenchido     | o campo começa vazio e é obrigatório (`M/pages/plans.php:278`); o roteiro manda digitar um título          |
+| PLAN-14 | a ação vinculada pelo título sozinho  | a opção mostra "plano › ação" (como o `<select>` do PHP); o passo procura pelo trecho                      |
+| PLAN-15 | Enter confirma o texto do nó          | o texto é um campo de várias linhas: Enter quebra a linha e **Ctrl+Enter** confirma (como o editor do PHP) |
+| PLAN-18 | um botão "menu" qualquer              | no celular o menu lateral é um diálogo aberto por **Menu do módulo** (☰) e fechado com Esc                |
+| todos   | "sem F5" em gestos que não conferimos | tirado: o roteiro só afirma o que o teste confere                                                          |
+
+### 16.4 Endereços antigos, listas e filtros contra o PHP
+
+**Endereços antigos** (PL154, §3.5), em
+`test/diferencial/planejamento-enderecos.test.ts` (47 casos):
+
+- os padrões de GET são **tirados do cabeçalho de cada
+  `modules/planejamento/pages/*.php`** (e as ações de POST de cada página,
+  que não têm destino) e comparados com a tabela de 20 padrões do tradutor:
+  um padrão novo no PHP sem destino no app quebra o teste;
+- cada chamada `plan_url(...)` e `pdg_url(...)` do código do módulo cai num
+  padrão conhecido (nenhum par página/ação fora da tabela);
+- os links que as notificações do PHP gravam (`core_module_url`, absolutos,
+  de outro host) vão para a tela certa do app, e nunca para fora do domínio;
+  a API JSON, página desconhecida e a Administração não têm destino.
+
+E, no navegador, `e2e/planejamento.spec.ts` ganhou "endereços antigos do
+PHP": cada padrão gravado num aviso (relativo e absoluto) abre pela rota
+`/notificacoes/:id/abrir` a tela do app com o título certo, sem "não
+encontrado" e sem sair do domínio.
+
+**Listas e filtros** (PL18–PL20, PL69, PL70, PL108, PL109, PL142), pendentes
+desde a etapa API (§14.4), em `test/diferencial/planejamento-listas.test.ts`:
+numa cópia do banco do ambiente de testes com 420 planos, 420 quadros, 150
+diagramas e 30 modelos fictícios por cima, a mesma pessoa abre a mesma lista
+com os mesmos filtros no PHP vivo (lendo o HTML da tela) e no app (a API que
+a tela mostra), e se comparam **na ordem** as linhas e o que cada uma
+mostra:
+
+- planos: 25 combinações de status (padrão "em aberto", vazio, cada um,
+  inválido), tipo (os 6 e inválido), responsável (incluindo negativo), busca
+  (trim, sem acento, `%` e `_` como curinga, nada encontrado) e combinações;
+  título, setor, tipo, responsável, período, progresso, ações feitas/total,
+  atrasadas e status; o teto de 300;
+- quadros: as abas Todos, Meus, Públicos, Arquivados, inválida e sem aba;
+  cadeado, descrição com 90, plano, cartões feitos/total, membros, criador,
+  atualização e os botões; o teto de 300;
+- diagramas: Todos, Meus, inválido, os 7 tipos e inválido, busca (com o
+  corte em 100 caracteres), plano e combinações; editar ou ver, cadeado,
+  tipo, versão, plano, descrição com 90, "autor · data", excluir, a
+  contagem "N diagrama(s)"; o teto de 120;
+- modelos: as abas Todos, Plano, Quadro, Diagrama e inválida, com e sem
+  "Ver desativados"; grupo, nome, "sistema" ou o criador, "desativado",
+  descrição e "Usar modelo";
+- tudo com duas pessoas: a gestora (todas as permissões: vê os privados) e
+  a colaboradora (só ver e criar quadro e diagrama: a privacidade e os
+  "meus" valem; o "Ver desativados" sem `templates.edit` é ignorado).
+
+Nenhuma diferença: as listas, os filtros, a ordem, os tetos e a privacidade
+são os do PHP.
+
+### 16.5 Colunas lidas e gravadas
+
+A tabela de §9 foi conferida contra o código do módulo
+(`apps/api/src/modulos/planejamento/`) e continua exata: o app lê e grava
+as mesmas colunas das 10 tabelas `plan_*` que o PHP, e nas tabelas do
+núcleo só lê `users` (id, name, active) e grava `notifications` e
+`audit_log` pelos serviços do núcleo. Nenhuma coluna nova, nenhuma tabela
+nova, nenhuma migração. A mudança de §16.7 (item 2) só deixa de gravar o
+`sort_order` que já estava certo; o recálculo em lote grava só `progress`
+de `plan_plans` e `plan_plan_items` e a linha de auditoria. Os privilégios
+por coluna ficam para a etapa Publicar (§16.10).
+
+### 16.6 Medições
+
+Em `test/integracao/planejamento-medicoes.test.ts` (só com
+`MEDIR_PLANEJAMENTO=1`; o README diz como rodar), numa cópia do banco do
+ambiente de testes com volume fictício por cima: 3 000 planos (um deles com
+2 000 itens em 4 níveis), 300 quadros (um com 1 000 cartões e comentários),
+200 diagramas (um de 2 000 nós, 372,6 KB de desenho) e 60 modelos. O mesmo
+gesto no app (pedido pelo `inject`, no mesmo processo, com a sessão de
+`teste.planejamento`) e no PHP vivo (`php -S` com `memory_limit = 256M` e
+`max_execution_time = 120`, os da produção). Do app: tempo (p50/p95 de 10
+pedidos, 5 no papel), consultas ao banco por pedido (contadas nas conexões
+do mysql2), o pico do heap acima do que estava vivo e o tamanho da resposta.
+Do PHP: tempo e pico de memória do pedido (`memory_get_peak_usage`, por um
+`auto_prepend_file` só da medição). Máquina sem outras medições ao mesmo
+tempo (a primeira rodada, com outras frentes medindo junto, deu tempos 2 a
+3 vezes maiores nos dois lados, com as mesmas proporções).
+
+| Gesto                                                 | App p50/p95 (ms) | Consultas | Heap (MB) | Resposta (KB) | PHP p50/p95 (ms) | PHP memória (MB) |
+| ----------------------------------------------------- | ---------------: | --------: | --------: | ------------: | ---------------: | ---------------: |
+| Painel                                                |          47 / 54 |        15 |       3,6 |            12 |          34 / 36 |                2 |
+| Lista de planos, todos (3 000; teto 300)              |          25 / 27 |         6 |       3,0 |          76,6 |          30 / 32 |                4 |
+| Lista de planos, busca                                |          16 / 20 |         6 |       1,6 |          27,3 |          14 / 16 |                2 |
+| Lista de quadros (300)                                |          24 / 32 |         6 |       3,6 |          89,5 |          28 / 34 |                4 |
+| Lista de diagramas (teto 120, miniaturas na hora)     |        191 / 249 |         7 |      32,8 |         885,2 |        145 / 146 |               10 |
+| Lista de modelos                                      |          15 / 20 |         6 |       3,4 |          48,2 |           8 / 10 |                6 |
+| Plano de 2 000 itens: página                          |          66 / 78 |         7 |      14,2 |       1 274,3 |        118 / 125 |             25,9 |
+| Plano de 2 000 itens: árvore (API dos itens)          |          40 / 62 |         7 |      13,5 |         882,3 |                — |                — |
+| Plano de 2 000 itens: papel                           |          70 / 74 |        13 |      16,3 |       1 395,5 |          40 / 43 |               16 |
+| Plano de 2 000 itens: editar um item (recalcula)      |          59 / 71 |        12 |      17,8 |         882,4 |                — |                — |
+| Quadro de 1 000 cartões: tela                         |          65 / 83 |        11 |      12,3 |         518,1 |          39 / 41 |               14 |
+| Quadro de 1 000 cartões: estado                       |          66 / 89 |         8 |       3,3 |         461,6 |                — |                — |
+| Quadro de 1 000 cartões: mover cartão (§16.7, item 2) |          50 / 62 |        18 |       4,6 |         461,6 |                — |                — |
+| Diagrama de 2 000 nós: abrir                          |          60 / 70 |         8 |      14,0 |         309,0 |        117 / 128 |               12 |
+| Diagrama de 2 000 nós: salvar                         |        238 / 284 |        12 |      42,2 |           0,1 |                — |                — |
+| Diagrama de 2 000 nós: versões                        |          10 / 15 |         7 |       1,2 |           1,6 |                — |                — |
+| Diagrama de 2 000 nós: exportar SVG                   |        173 / 216 |         7 |      35,7 |       1 755,5 |        117 / 151 |               12 |
+| Recálculo em lote, prévia (3 001 planos)              |            1 173 |     2 857 |         — |             — |              731 |                — |
+
+Leitura:
+
+- **Mover cartão**: na primeira rodada, 215 consultas por pedido (248 ms de
+  p50) — uma por cartão da coluna, como o PHP (`M/pages/api.php:403-405`).
+  Corrigido (§16.7, item 2): 18 consultas e 50 ms.
+- **Listas, Painel, plano, quadro e diagrama** ficam na mesma ordem de
+  grandeza do PHP; a página do plano grande e a abertura do diagrama grande
+  são mais rápidas no app; o papel, a tela do quadro e a lista de modelos
+  são mais lentos, sem passar de 90 ms no p95.
+- **Lista de diagramas e exportar SVG** são os mais pesados (191 ms e
+  173 ms de p50, 33 e 36 MB de pico do heap): as miniaturas de até 40
+  diagramas sem miniatura gravada são feitas na hora, como no PHP (PL110),
+  e o SVG do diagrama de 2 000 nós tem 1,7 MB. O pico é passageiro e fica
+  longe do teto da unidade do systemd; nada a corrigir agora.
+- **Salvar o diagrama de 2 000 nós** (238 ms, 42 MB): valida, normaliza,
+  grava o texto canônico, a versão e a miniatura; o PHP não tem o gesto
+  equivalente medido (o editor do PHP manda o mesmo JSON).
+- **Recálculo em lote**: 1,2 s contra 0,7 s do PHP para 3 001 planos, uma
+  consulta por plano nos dois (o custo é o da ida e volta ao banco); é um
+  comando do operador, rodado uma vez, e o tempo é aceitável.
+- **Não medidos aqui**: o PDF do plano grande (o motor do PDF tem as
+  próprias medições, em `piloto-intranet.md` e `porte-documentos.md`) e o
+  editor de diagramas no navegador com 2 000 nós (medido em §5 e §15.2, que
+  continuam valendo).
+
+### 16.7 Achados e correções
+
+| #   | Achado                                                                                                                                                                                            | Correção                                                                                                                                                                                       | Teste de regressão                                                                                                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A saída do `planejamento-recalcular.mjs` saía **cortada** (215 de 959 linhas) quando a saída padrão era um cano ou um socket: o `process.exit()` encerrava o processo antes de a escrita terminar | `src/planejamentoRecalcular.ts` devolve o código por `process.exitCode`, e o processo termina sozinho depois de entregar tudo                                                                  | `planejamento-recalculo-semeado.test.ts` (a prévia dos dois com as mesmas linhas): vermelho antes, verde depois                                           |
+| 2   | **Mover um cartão** numa coluna cheia fazia uma consulta por cartão da coluna (215 consultas num quadro de 1 000 cartões; o mesmo ao reordenar colunas)                                           | `numerarComTrava` (`modulos/planejamento/quadros.ts`) continua numerando a coluna inteira na mesma ordem (XPL6), mas só grava as linhas cuja posição muda, num `UPDATE … CASE` por lote de 500 | `integracao/planejamento-numeracao.test.ts` (80 cartões: 96 consultas antes, vermelho; menos de 30 depois, com a numeração completa e a ordem conferidas) |
+| 3   | No e2e completo com 2 workers, o teste que desliga um módulo derrubava testes de Documentos no outro worker                                                                                       | a correção da etapa 5, idêntica (§16.1)                                                                                                                                                        | a própria rodada final (§16.9)                                                                                                                            |
+
+Fora do módulo, registrado e sem mudança: o executor das tarefas do núcleo
+(`src/tarefas.ts`) termina com `process.exit()` do mesmo jeito do item 1; a
+saída dele é curta (uma linha de resumo) e o registro vai para o banco, mas
+a mesma troca por `process.exitCode` vale lá quando o núcleo for mexido.
+
+### 16.8 Estado final de cada requisito
+
+| PL          | Estado final | Testes                                                                                          |
+| ----------- | ------------ | ----------------------------------------------------------------------------------------------- |
+| PL1–PL8     | feito        | R (matriz, perfis, menu, CSRF), verificar:permkeys; e2e A, C; roteiro PLAN-01, PLAN-17, PLAN-18 |
+| PL9–PL17    | feito        | F (Painel contra o HTML do PHP); e2e P, K, C; roteiro PLAN-01, PLAN-09                          |
+| PL18–PL20   | feito        | **listas (§16.4)**; R; e2e P, A, C; roteiro PLAN-02, PLAN-12                                    |
+| PL21–PL31   | feito        | F (plano e itens, modelo de sistema); R; e2e P, I; roteiro PLAN-10, PLAN-12                     |
+| PL32–PL44   | feito        | F (cronograma do Gantt contra o HTML do PHP); e2e P, I; roteiro PLAN-02, PLAN-03, PLAN-09       |
+| PL45–PL63   | feito        | F, G (gabarito e 2 000 planos no 8.3 e no 8.4), R (XPL6); e2e P, I; roteiro PLAN-04 a PLAN-08   |
+| PL64–PL68   | feito        | R (papel, CSP, capa, PDF), F (leitura cruzada); e2e I; roteiro PLAN-11                          |
+| PL69–PL70   | feito        | **listas (§16.4)**; R (privados: 404 em todas as rotas); e2e Q, C; roteiro PLAN-13, PLAN-14     |
+| PL71–PL80   | feito        | F (quadro, membros, colunas), R (XPL17); e2e Q, K; roteiro PLAN-14                              |
+| PL81–PL102  | feito        | F (cartão, comentário, burndown), R, **numeração (§16.7)**; e2e Q, K; roteiro PLAN-13, PLAN-14  |
+| PL103–PL107 | feito        | R (WIP, reordenar, excluir movendo), **numeração (§16.7)**; e2e K; roteiro PLAN-13              |
+| PL108–PL112 | feito        | **listas (§16.4)**; F (modelo de sistema); R (privados: 403); e2e D, A, C; roteiro PLAN-15      |
+| PL113–PL124 | feito        | D (texto canônico, JSON e SVG byte a byte contra `M/lib/diagram.php`); e2e D                    |
+| PL125–PL130 | feito        | F (salvar duas vezes, versões, miniatura), R (XPL5, restaurar); e2e D; roteiro PLAN-15          |
+| PL131–PL134 | feito        | F (SVG e JSON exportados nos dois sentidos); e2e D; roteiro PLAN-15                             |
+| PL135–PL141 | feito        | e2e D, C (editor reescrito, §15.2); roteiro PLAN-15                                             |
+| PL142–PL151 | feito        | **listas (§16.4)**; F (modelo); R; e2e M; roteiro PLAN-16                                       |
+| PL152–PL153 | feito        | R (auditoria, datas), F (as mesmas linhas de auditoria)                                         |
+| PL154       | feito        | R; **endereços (§16.4)**: padrões tirados do PHP e o e2e que abre cada destino                  |
+| PL155       | feito        | F; **recálculo no banco semeado (§16.2)**, com o executor trocado no meio                       |
+
+As divergências deliberadas (XPL1 a XPL25 em §6, XPL26 a XPL29 em §15.3)
+e os defeitos do PHP mantidos (PDP6, PDP9, PDP10, PDP11, PDP13, PDP14 e
+PDP18, §7 e §13) seguem como estavam; os quatro padrões a confirmar pelo
+dono (D1 a D4, §4: DP-26 como no PHP, planos sem privacidade, editor de
+diagramas reescrito em React com o JSON v1 e a exclusão física do quadro em
+cascata com confirmação) continuam como padrão a confirmar.
+
+### 16.9 Rodada final
+
+Com tudo desta etapa no lugar (as correções de §16.7, os testes novos e os
+documentos): `pnpm typecheck`, `pnpm lint` e `pnpm verificar:permkeys`
+verdes; `pnpm test` verde — diagramas 7, shared 86, db 114, documentos 82 e
+API 101 arquivos (1 331 casos; pulados os 12 das medições, que só rodam com
+a variável própria); `pnpm e2e --workers=2` com **156 de 156 verdes**
+(incluindo o caso novo dos endereços antigos e o projeto
+`modulo-desligado`); o roteiro de §16.3 de novo sobre esse build, 18 de 18,
+sem aviso nem erro no log da API.
+
+| Teste novo desta etapa                                    | Casos | O que cobre                                                                         |
+| --------------------------------------------------------- | ----: | ----------------------------------------------------------------------------------- |
+| `test/diferencial/planejamento-recalculo-semeado.test.ts` |     3 | recálculo em lote no banco semeado, PHP × Node, executor trocado no meio (§16.2)    |
+| `test/diferencial/planejamento-enderecos.test.ts`         |    47 | padrões antigos tirados do código do PHP × tradutor; links das notificações (§16.4) |
+| `test/diferencial/planejamento-listas.test.ts`            |     4 | listas e filtros × tela do PHP, duas pessoas, com volume (§16.4)                    |
+| `test/integracao/planejamento-numeracao.test.ts`          |     3 | mover cartão numa coluna cheia: numeração completa e consultas por pedido (§16.7)   |
+| `test/integracao/planejamento-medicoes.test.ts`           |     5 | as medições de §16.6 (só com `MEDIR_PLANEJAMENTO=1`)                                |
+| `apps/web/e2e/planejamento.spec.ts`                       |    +1 | endereços antigos gravados num aviso abrem a tela do app (§16.4)                    |
+| `apps/web/e2e-ambiente/planejamento.roteiro.ts`           |    18 | PLAN-01 a PLAN-18 no ambiente de testes (§16.3)                                     |
+
+O volume fictício dos testes vem de `test/apoio/planejamentoVolume.ts`
+(semente fixa, ids explícitos, só em cópias de banco apagadas no fim).
+
+### 16.10 O que fica para as próximas etapas
+
+- **Publicar:** os privilégios por coluna das 10 tabelas `plan_*` (§9,
+  conferida em §16.5) no `webapp-privilegios.txt` e o script de recálculo no
+  VPS (o comando de §3.4, rodado pelo operador uma vez antes da virada; não
+  há timer a criar).
+- **Revisão e verificação** (as rodadas seguintes da frente): o PDF do plano
+  grande e o editor com 2 000 nós no navegador não foram medidos de novo
+  nesta etapa (§16.6).
+- **Dono:** os padrões a confirmar de §4 (D1 a D4) e os PDP mantidos.

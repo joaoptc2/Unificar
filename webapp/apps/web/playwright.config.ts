@@ -42,6 +42,16 @@ if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
 
+/**
+ * Testes que desligam um módulo inteiro no banco (Administração > Módulos,
+ * `modules.active`): enquanto rodam, qualquer outro teste do mesmo módulo no
+ * outro worker cai no 404 "Módulo não encontrado ou desativado." (achado da
+ * etapa Integrar da Enfermagem, docs/porte-enfermagem.md §15.7: o "colar" da
+ * interoperação com o PHP falhava assim com `--workers=2`). Ficam num projeto
+ * à parte, que só começa depois que todos os outros terminam.
+ */
+const MODULO_DESLIGADO = /@modulo-desligado/;
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/preparar.ts',
@@ -56,7 +66,15 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, grepInvert: MODULO_DESLIGADO },
+    {
+      name: 'modulo-desligado',
+      use: { ...devices['Desktop Chrome'] },
+      grep: MODULO_DESLIGADO,
+      dependencies: ['chromium'],
+    },
+  ],
   webServer: EXTERNO
     ? []
     : [

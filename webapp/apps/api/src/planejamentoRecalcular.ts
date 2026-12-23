@@ -151,15 +151,21 @@ async function principal(argumentos: string[]): Promise<number> {
 }
 
 // Executado como comando (não quando um teste importa recalcularEmLote).
+// O código de saída vai em process.exitCode, sem process.exit(): com a saída
+// num socket (outro processo lendo, como o execFile), process.exit() cortava
+// a lista no meio (achado da etapa Integrar, docs/porte-planejamento.md
+// §16.7); assim o processo só termina depois de entregar tudo o que escreveu.
 if (
   process.argv[1] &&
   /planejamento-recalcular\.(?:mjs|js)$|planejamentoRecalcular\.ts$/.test(process.argv[1])
 ) {
   principal(process.argv.slice(2)).then(
-    (codigo) => process.exit(codigo),
+    (codigo) => {
+      process.exitCode = codigo;
+    },
     (e: unknown) => {
       process.stderr.write(`Falhou, nada foi gravado: ${(e as { code?: string }).code ?? 'erro'}\n`);
-      process.exit(1);
+      process.exitCode = 1;
     },
   );
 }

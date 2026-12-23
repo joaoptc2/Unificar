@@ -511,7 +511,11 @@ async function comentariosDoCartao(db: Db, cartaoId: number): Promise<P.Comentar
   }));
 }
 
-/** Trava as linhas e numera: os listados primeiro (na ordem da lista), o resto depois, na ordem atual (XPL6). */
+/**
+ * Trava as linhas e numera: os listados primeiro (na ordem da lista), o resto depois, na ordem
+ * atual (XPL6). Só grava as linhas cuja posição muda, num UPDATE por lote de 500 (§16.7: uma
+ * consulta por cartão fazia 215 consultas ao mover num quadro de 1 000 cartões).
+ */
 async function numerarComTrava(
   db: Db,
   tabela: 'plan_board_cards' | 'plan_board_columns',
@@ -519,13 +523,28 @@ async function numerarComTrava(
   pedidos: readonly number[],
 ): Promise<void> {
   const [linhas] = (await db.execute(
-    sql`SELECT id FROM ${sql.raw(tabela)} WHERE ${onde} ORDER BY sort_order, id FOR UPDATE`,
-  )) as unknown as [{ id: number }[]];
+    sql`SELECT id, sort_order AS ordem FROM ${sql.raw(tabela)} WHERE ${onde} ORDER BY sort_order, id FOR UPDATE`,
+  )) as unknown as [{ id: number; ordem: number }[]];
   const atuais = linhas.map((l) => Number(l.id));
-  const listados = pedidos.filter((id) => atuais.includes(id));
-  const ordem = [...listados, ...atuais.filter((id) => !listados.includes(id))];
-  for (const [i, id] of ordem.entries()) {
-    await db.execute(sql`UPDATE ${sql.raw(tabela)} SET sort_order = ${i} WHERE id = ${id}`);
+  const posicao = new Map(linhas.map((l) => [Number(l.id), Number(l.ordem)]));
+  const existe = new Set(atuais);
+  const listados = [...new Set(pedidos.filter((id) => existe.has(id)))];
+  const vistos = new Set(listados);
+  const ordem = [...listados, ...atuais.filter((id) => !vistos.has(id))];
+  const mudam = ordem.flatMap((id, i) => (posicao.get(id) === i ? [] : [[id, i] as const]));
+  for (let k = 0; k < mudam.length; k += 500) {
+    const lote = mudam.slice(k, k + 500);
+    const casos = sql.join(
+      lote.map(([id, i]) => sql`WHEN ${id} THEN ${i}`),
+      sql` `,
+    );
+    const ids = sql.join(
+      lote.map(([id]) => sql`${id}`),
+      sql`, `,
+    );
+    await db.execute(
+      sql`UPDATE ${sql.raw(tabela)} SET sort_order = CASE id ${casos} END WHERE id IN (${ids})`,
+    );
   }
 }
 

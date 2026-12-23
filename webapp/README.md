@@ -286,6 +286,37 @@ sudo systemd-run --unit=unificar-medicao --uid=unificar-webapp \
 sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
 ```
 
+### Planejamento: roteiro, diferenciais e medição
+
+Os casos de `docs/roteiro-planejamento.md` (PLAN-01 a PLAN-18, reescritos
+para o app) estão em `apps/web/e2e-ambiente/planejamento.roteiro.ts` e rodam
+pelo `playwright.ambiente.config.ts` contra um app já no ar com o banco
+semeado pelo `scripts/ambiente-testes.php`, só por HTTP, com as contas de
+teste do ambiente (`docs/porte-planejamento.md`, §16.3). Os casos gravam (um
+plano, um quadro, um diagrama, um modelo): semeie de novo antes de repetir.
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+# suba a API (build de produção) com DB_NAME=<banco>, na porta que quiser
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  npx playwright test -c playwright.ambiente.config.ts planejamento
+```
+
+Os diferenciais da etapa Integrar rodam no `pnpm test`: as listas e os
+filtros contra a tela do PHP (`planejamento-listas`), o recálculo em lote no
+banco semeado (`planejamento-recalculo-semeado`) e os endereços antigos
+tirados do próprio código do PHP (`planejamento-enderecos`). A medição com
+volume (3 000 planos, um plano de 2 000 itens, um quadro de 1 000 cartões,
+um diagrama de 2 000 nós) contra o PHP vivo, numa cópia do banco de testes
+apagada no fim, fica pulada no `pnpm test` (resultados em
+`docs/porte-planejamento.md`, §16.6):
+
+```bash
+cd apps/api && MEDIR_PLANEJAMENTO=1 MEDIR_PLANEJAMENTO_SAIDA=/caminho/medicoes.jsonl \
+  NODE_OPTIONS=--expose-gc DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> \
+  npx vitest run test/integracao/planejamento-medicoes.test.ts
+```
+
 ### E2E contra um servidor já no ar (ensaio do VPS)
 
 O mesmo e2e roda contra o ensaio local do VPS — o Nginx do ensaio na frente

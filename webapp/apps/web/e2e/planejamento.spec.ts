@@ -7,7 +7,17 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { entrar, impressoes, interceptarImpressao, semRolagemHorizontal, unico, vigiar } from './apoio/telas';
+import { abrirBanco } from './apoio/banco';
+import { CONTAS } from './apoio/contas';
+import {
+  chamarApi,
+  entrar,
+  impressoes,
+  interceptarImpressao,
+  semRolagemHorizontal,
+  unico,
+  vigiar,
+} from './apoio/telas';
 
 /** O diálogo nativo (confirm) que a próxima ação abre: aceita e devolve o texto. */
 function aceitarProximoDialogo(page: Page): Promise<string> {
@@ -590,5 +600,73 @@ test.describe('Planejamento', () => {
     await semRolagemHorizontal(page);
     vigia.conferir();
     await ctx.close();
+  });
+
+  test('endereços antigos do PHP: cada padrão gravado num aviso abre a tela do app, sem sair do domínio (PL154)', async ({
+    page,
+  }) => {
+    const vigia = vigiar(page);
+    await entrar(page, 'plaGestor');
+    const origem = new URL(page.url()).origin;
+    const criar = async (caminho: string, corpo: unknown) =>
+      ((await chamarApi(page, 'POST', caminho, corpo)).json as { id: number }).id;
+    const plano = await criar('/planejamento/planos', { titulo: unico('Plano antigo') });
+    const quadro = await criar('/planejamento/quadros', { nome: unico('Quadro antigo') });
+    const diagrama = await criar('/planejamento/diagramas', { titulo: unico('Diagrama antigo') });
+    const modelos = (await chamarApi(page, 'GET', '/planejamento/modelos')).json as {
+      modelos: { id: number }[];
+    };
+    const modelo = modelos.modelos[0]!.id;
+    // os padrões de GET do cabeçalho das páginas do PHP (§3.5), como o PHP os grava
+    const casos: [string, RegExp, RegExp | string][] = [
+      ['', /\/app\/planejamento$/, 'Painel de planejamento'],
+      ['&page=plans&status=', /\/planejamento\/planos\?status=todos$/, 'Planos de trabalho'],
+      ['&page=plans&action=create', /\/planos\/novo$/, /Novo plano/],
+      [`&page=plans&action=view&id=${plano}`, new RegExp(`/planos/${plano}$`), /Plano antigo/],
+      [`&page=plans&action=edit&id=${plano}`, new RegExp(`/planos/${plano}/editar$`), /Editar plano/],
+      ['&page=boards&scope=mine', /\/quadros\?escopo=mine$/, 'Quadros'],
+      [`&page=boards&action=view&id=${quadro}`, new RegExp(`/quadros/${quadro}$`), /Quadro antigo/],
+      [`&page=boards&action=edit&id=${quadro}`, new RegExp(`/quadros/${quadro}/configurar$`), /Configurar/],
+      ['&page=boards&action=create', /\/quadros\/novo$/, /Novo quadro/],
+      ['&page=diagrams', /\/planejamento\/diagramas$/, /Fluxogramas e diagramas/],
+      [`&page=diagrams&action=view&id=${diagrama}`, new RegExp(`/diagramas/${diagrama}$`), /Diagrama antigo/],
+      [
+        `&page=diagrams&action=versions&id=${diagrama}`,
+        new RegExp(`/diagramas/${diagrama}/versoes$`),
+        /Versões/,
+      ],
+      ['&page=templates&kind=board', /\/modelos\?tipo=board$/, /Modelos/],
+      [`&page=templates&action=edit&id=${modelo}`, new RegExp(`/modelos/${modelo}/editar$`), /Editar modelo/],
+    ];
+    const banco = abrirBanco();
+    const ids: number[] = [];
+    try {
+      const [[u]] = (await banco.pool.query('SELECT id FROM users WHERE username = ?', [
+        CONTAS.plaGestor.usuario,
+      ])) as unknown as [{ id: number }[]];
+      for (const [k, [q]] of casos.entries()) {
+        // metade relativa (index.php?…), metade absoluta (core_module_url, M/pages/api.php:219)
+        const link = `${k % 2 ? `${origem}/` : ''}index.php?m=planejamento${q}`;
+        const [r] = (await banco.pool.query(
+          "INSERT INTO notifications (user_id, module, type, title, link) VALUES (?, 'planejamento', 'info', ?, ?)",
+          [u!.id, `E2E endereço antigo ${k}`, link],
+        )) as unknown as [{ insertId: number }];
+        ids.push(r.insertId);
+      }
+      for (const [k, [q, endereco, titulo]] of casos.entries()) {
+        const aberta = await chamarApi(page, 'POST', `/notificacoes/${ids[k]}/abrir`);
+        const destino = (aberta.json as { destino: string | null }).destino;
+        expect(destino, q).toMatch(/^\/app\//);
+        await page.goto(destino!);
+        expect(new URL(page.url()).origin).toBe(origem);
+        await expect(page, q).toHaveURL(endereco);
+        await expect(page.getByRole('heading', { name: titulo }).first(), q).toBeVisible();
+        await expect(page.getByText(/não encontrad/i), q).toHaveCount(0);
+      }
+    } finally {
+      if (ids.length) await banco.pool.query('DELETE FROM notifications WHERE id IN (?)', [ids]);
+      await banco.encerrar();
+    }
+    vigia.conferir();
   });
 });
