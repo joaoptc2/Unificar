@@ -11,11 +11,17 @@ export function Janela({
   aberta,
   fechar,
   children,
+  tamanho,
+  icone,
 }: {
   titulo: string;
   aberta: boolean;
   fechar: () => void;
   children: (idTitulo: string) => ReactNode;
+  /** O tamanho do modal do PHP ('lg' = modal-lg). */
+  tamanho?: 'lg';
+  /** O ícone antes do título (bi-...), como nos modais do PHP. */
+  icone?: string;
 }) {
   const id = useId();
   const caixa = useRef<HTMLDivElement>(null);
@@ -80,10 +86,11 @@ export function Janela({
           if (e.target === e.currentTarget) fechar();
         }}
       >
-        <div className="modal-dialog" ref={caixa}>
+        <div className={`modal-dialog${tamanho ? ` modal-${tamanho}` : ''}`} ref={caixa}>
           <div className="modal-content">
             <div className="modal-header py-2">
               <h2 className="modal-title fs-5 fw-semibold" id={id}>
+                {icone && <i className={`bi ${icone} me-1`} aria-hidden="true" />}
                 {titulo}
               </h2>
               <button type="button" className="btn-close" aria-label="Fechar" onClick={fechar} />

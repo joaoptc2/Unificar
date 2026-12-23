@@ -175,6 +175,15 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
   // web-12: porcentagem do arquivo que já subiu (null = sem arquivo subindo).
   const [progresso, setProgresso] = useState<number | null>(null);
   const estadoDoEnvio = useRef<HTMLDivElement>(null);
+  const enviandoArquivo = progresso !== null;
+  // O botão desabilitado perderia o foco para o <body>: o foco vai para o
+  // estado do envio, que o leitor de tela anuncia (WCAG 4.1.3). Num efeito,
+  // depois do commit: a leitura de um byte do arquivo (web-11) vem antes, com
+  // await, e um requestAnimationFrame podia rodar antes de o estado existir
+  // na tela (sob carga o foco ficava no <body>).
+  useEffect(() => {
+    if (enviandoArquivo) estadoDoEnvio.current?.focus();
+  }, [enviandoArquivo]);
   // Os editores nascem com a origem "editor" (initEditors) e não somem mais.
   const [editoresProntos, setEditoresProntos] = useState(origem === 'editor');
   const [configDosEditores, setConfigDosEditores] = useState(config0);
@@ -322,12 +331,9 @@ function FormularioDoDocumento({ dados }: { dados: Documentos.DadosFormularioDoc
         : {}),
     };
     setSalvando(true);
-    if (escolhido) {
-      setProgresso(0);
-      // O botão desabilitado perderia o foco para o <body>: o foco vai para o
-      // estado do envio, que o leitor de tela anuncia (WCAG 4.1.3).
-      requestAnimationFrame(() => estadoDoEnvio.current?.focus());
-    }
+    // O foco vai para o estado do envio no efeito de `enviandoArquivo`, depois
+    // de ele existir na tela (web-12).
+    if (escolhido) setProgresso(0);
     try {
       const r = doc
         ? await api.formulario(

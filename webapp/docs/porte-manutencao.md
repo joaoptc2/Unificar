@@ -64,6 +64,8 @@ Convenções (as mesmas de [`porte-documentos.md`](porte-documentos.md) e
 11. [Dependências](#11-dependências)
 12. [Encaixe da parte (b)](#12-encaixe-da-parte-b)
 13. [Pendências e riscos](#13-pendências-e-riscos)
+14. [Estado no servidor (etapa API, 7a)](#14-estado-no-servidor-etapa-api-7a)
+15. [Estado na web (etapa web, 7a)](#15-estado-na-web-etapa-web-7a)
 
 ---
 
@@ -1826,3 +1828,141 @@ no `.env.example` e no `webapp.env.modelo`.
 `webapp.env.modelo` com a pasta `uploads/manutencao` gravável pelo Node
 (`ReadWritePaths` da unit) e o Nginx negando `/uploads/manutencao/os_photos/`
 (as fotos antigas continuam lá até a cópia para a raiz privada).
+
+---
+
+## 15. Estado na web (etapa web, 7a)
+
+As telas da parte (a) estão no app, com o mesmo desenho e o mesmo fluxo do
+PHP, conferidas lado a lado com o PHP rodando no mesmo banco (1280 px e
+390 px: lista, histórico, edição e busca por código do equipamento; lista e
+tela da OS; locais com QR; notificações; busca; setores e categorias da
+Administração; QR do local, consulta anônima e rastreamento). Nenhuma tela
+mostra erro no console, violação de CSP nem rolagem lateral em 390 px; o
+service worker continua sem guardar `/api` nem downloads (a regra é do
+núcleo e não mudou). Código:
+
+- `apps/web/src/paginas/manutencao/` — `comum.tsx` (área do módulo: módulo
+  desligado → 404; sem acesso → 403 "Você não tem acesso a este módulo.
+  Solicite ao administrador."; a entrada leva ao primeiro item do menu; o
+  aviso do sistema operacional de MA89), `Equipamentos.tsx`,
+  `BuscaPorCodigo.tsx`, `HistoricoEquipamento.tsx`, `EditarEquipamento.tsx`,
+  `ListaOs.tsx`, `TelaOs.tsx`, `LocaisQr.tsx`, `Notificacoes.tsx`,
+  `Busca.tsx`;
+- `apps/web/src/paginas/admin/manutencao/Configuracao.tsx` — o painel do
+  módulo na Administração (abas Setores e Categorias, cada uma pela sua
+  chave);
+- `apps/web/src/paginas/publico/Manutencao.tsx` — as três páginas sem
+  sessão (`/publico/manutencao/local`, `/os`, `/rastrear`), com a marca
+  `man-publico`;
+- rotas em `main.tsx`; menu e painel em `menus.ts`; cartão da Visão geral
+  da Administração; estilos na seção Manutenção de `estilos/telas.css`.
+
+Toda tela tem os estados de carregando, erro (com "Tentar de novo") e
+vazio; os filtros moram no endereço (voltar desfaz o último filtro); as
+tabelas viram cartões em 390 px (`data-rotulo`); o menu do módulo é um
+diálogo no celular ("Menu do módulo"); janelas com foco preso, Esc fecha e o
+foco volta ao botão que abriu.
+
+| Requisitos      | Na web                                                                                                                                                                                                     | Tela                                        | E2E                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------- |
+| MA1–MA6         | feito: cartão no Início e no topo, menu lateral filtrado pelo `.view` de cada item (o mesmo do `defineModule`), 404 com o módulo desligado, 403 sem acesso                                                 | `comum.tsx`, `menus.ts`                     | `manutencao-acesso` (menu de 5 perfis, MAN-26) |
+| MA7–MA10        | feito: a entrada `/manutencao` leva ao primeiro item que a pessoa alcança (o Painel é da parte b); endereço desconhecido dentro do módulo, à entrada                                                       | `comum.tsx`                                 | `manutencao-acesso`                            |
+| MA11–MA13       | feito: CSRF do cliente; o aviso do servidor (`mensagem`) no topo da tela seguinte; as confirmações com o texto exato do PHP                                                                                | todas                                       | todos                                          |
+| MA14–MA16       | feito: campos de data com `min`/`max` (ano de 4 dígitos, até 2100) e a recusa do servidor mostrada no formulário                                                                                           | equipamento, OS                             | MAN-05, MAN-10                                 |
+| MA17–MA21       | feito (servidor); paginação com o desempate do servidor                                                                                                                                                    | listas                                      | MAN-07                                         |
+| MA22–MA28       | feito: abas Setores (`sectors.*`) e Categorias (`categories.*`); excluir em uso fica desabilitado com o motivo no nome do botão                                                                            | `Configuracao.tsx`                          | MAN-25                                         |
+| MA29–MA38       | feito: lista com filtros, "Novo Equipamento" (janela), edição, "Desativar" com motivo                                                                                                                      | `Equipamentos.tsx`, `EditarEquipamento.tsx` | MAN-04, MAN-05, desativar                      |
+| MA39–MA46       | feito: "Gerar códigos agora" na lista (quem edita) e "Gerar código" no histórico (quem vê), DM6                                                                                                            | lista, histórico                            | DM6                                            |
+| MA47            | feito: busca por código com o foco no campo, agrupando de 4 em 4 como o JS do PHP; o aviso repete o texto digitado                                                                                         | `BuscaPorCodigo.tsx`                        | MAN-06                                         |
+| MA48–MA53       | feito                                                                                                                                                                                                      | `HistoricoEquipamento.tsx`                  | MAN-04, etiqueta sem sessão                    |
+| MA54–MA58       | feito: seleção na lista (marcar todos com estado intermediário) e a página de etiquetas do servidor numa aba                                                                                               | `Equipamentos.tsx`                          | MAN-06                                         |
+| MA59–MA68       | feito: lista com filtros e busca, status na própria lista, "Nova OS" (janela, com foto), tela da OS; quem só lê vê os dados sem campos editáveis (XM22)                                                    | `ListaOs.tsx`, `TelaOs.tsx`                 | MAN-07, MAN-08, MAN-09, MAN-10, XM22, PDM1     |
+| MA69–MA72       | feito: peças da OS com o saldo de cada uma, estoque insuficiente avisado, remover; resumo de custos                                                                                                        | `TelaOs.tsx`                                | MAN-09, DM5                                    |
+| MA73–MA75       | feito: assinatura em canvas (mouse, toque e caneta), link anônimo (formato antigo, DM7), histórico da OS                                                                                                   | `TelaOs.tsx`                                | MAN-22                                         |
+| MA76–MA77       | feito: cadastro, edição, exclusão e "Copiar link"; quem só vê não tem os botões                                                                                                                            | `LocaisQr.tsx`                              | MAN-24 (QR Codes)                              |
+| MA78–MA84       | feito: QR do local (limpeza com um toque e chamado com foto), consulta anônima e rastreamento sem nomes (DM3); token inválido, inexistente ou de local desativado dão a mesma tela                         | `publico/Manutencao.tsx`                    | `manutencao-publico`                           |
+| MA85–MA87       | feito: contagem de não lidas, "Marcar como lida", "Limpar lidas", o quadro "Atenção" só em destaque (DM1); o link antigo abre a tela do app                                                                | `Notificacoes.tsx`                          | MAN-24 (Notificações)                          |
+| MA88            | não portado (o sino do núcleo é o único poller, NC13)                                                                                                                                                      | —                                           | —                                              |
+| MA89            | feito: nas telas do módulo, com a permissão do navegador já concedida, cada novidade do sino vira notificação do sistema (o sino publica as novidades em `notificacoes.ts`; nenhuma tela pede a permissão) | `comum.tsx`, `Sino.tsx`                     | —                                              |
+| MA90–MA91       | feito                                                                                                                                                                                                      | `Busca.tsx`                                 | busca do módulo                                |
+| MA92–MA95, MA97 | feito: "CSV" e "Imprimir" só a quem tem `export.view` e `service_orders.view`                                                                                                                              | `ListaOs.tsx`                               | MAN-23                                         |
+| MA96            | parte (b)                                                                                                                                                                                                  | —                                           | —                                              |
+| MA98–MA105      | servidor (§14); a web não grava auditoria por conta própria                                                                                                                                                | —                                           | —                                              |
+
+**Decisões tomadas por padrão (padrão a confirmar pelo dono; cada uma num
+ponto só do código, §4):** DM1 — nenhum GET grava: a tela de notificações
+mostra planos atrasados e peças abaixo do mínimo só como destaque; DM2 — um
+e-mail por usuário por alerta (servidor; a web não manda e-mail); DM3 — o
+rastreamento público não mostra nome de pessoa, e nenhum código gera o
+token; DM4 — a foto da OS só abre com login (a tela lê a foto com a sessão e
+a mostra numa janela; nunca de pasta pública); DM5 — excluir a OS devolve as
+peças ao estoque.
+
+**Divergências da web (além das de §5):**
+
+| #    | PHP                                                           | App                                                                                                                                                                                                                     |
+| ---- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| XMW1 | "Abrir foto" abre a imagem numa aba                           | Abre a janela "Foto da OS <número>" com a imagem lida com a sessão (a CSP do app não carrega imagem de `/api`, e a aba crua esbarra na CSP da resposta, `default-src 'none'`); falha → "Não foi possível abrir a foto." |
+| XMW2 | Tabelas largas rolam de lado no celular                       | Em 390 px as tabelas viram cartões (rótulo e valor), sem rolagem lateral                                                                                                                                                |
+| XMW3 | Paginação sem o estilo do Bootstrap                           | A paginação do app (mesmas páginas e tamanho)                                                                                                                                                                           |
+| XMW4 | Na busca por código o menu destaca "Equipamentos"             | Destaca "Buscar por código" (a tela tem item próprio no menu)                                                                                                                                                           |
+| XMW5 | Rótulo da assinatura ao lado do quadro                        | Rótulo em cima do quadro (cabe em 390 px)                                                                                                                                                                               |
+| XMW6 | Módulo sem acesso e módulo desligado no mesmo `index.php`     | Ordem do app (a mesma de Documentos): desligado → 404; sem acesso → 403 com o texto do PHP                                                                                                                              |
+| XMW7 | A página abre e o navegador deixa o foco no campo `autofocus` | O shell, que leva o foco ao título depois de cada navegação, mantém o foco que a tela já pôs num campo (só anuncia o título) — a busca por código fica pronta para o leitor                                             |
+
+**Mudança pequena no shell (núcleo da web):** `componentes/Shell.tsx` mantém
+o foco que a tela já pôs num campo (XMW7) e mostra a marca do módulo no
+painel da Manutenção na Administração, como no de Documentos;
+`componentes/Janela.tsx` ganhou `tamanho="lg"` e `icone`; `notificacoes.ts`
+publica as novidades do sino (`ouvirNovidades`) para o MA89.
+
+**Fora do módulo, achado ao fechar o e2e:** no formulário de Documentos
+(`paginas/documentos/Formulario.tsx`, web-12), o foco no estado do envio do
+arquivo saía de um `requestAnimationFrame` disparado depois da leitura de um
+byte do arquivo (web-11, com `await`); sob carga o quadro rodava antes de o
+estado existir na tela e o foco ficava no `<body>` (o leitor de tela não
+anunciava o envio). Agora o foco vem num efeito, depois do commit; o e2e
+web-12 (`documentos-correcoes2.spec.ts`) é o teste.
+
+**Endereços que saem do sistema (DM7):** o link anônimo, o "Copiar link"
+dos locais e o QR das etiquetas continuam no formato antigo
+(`<raiz>/index.php?m=manutencao&page=...`). O Node ainda não atende
+`/index.php`: o tradutor desse endereço é do N15 (outra etapa); até lá quem
+atende é o PHP, e o e2e MAN-22 abre o mesmo link no app
+(`/app/publico/manutencao/os?token=`) e no PHP.
+
+**E2E** (`apps/web/e2e/manutencao-*.spec.ts`, build de produção; 28
+casos, na faixa `manutencao` do `playwright.config.ts`, que com
+`--workers=2` corre ao lado da faixa das specs anteriores, cada uma com um
+worker), com as contas `e2e_man_gestor`, `e2e_man_tecnico`,
+`e2e_man_limpeza`, `e2e_man_visualizador` (os presets do módulo) e
+`e2e_man_so_qr` (só `qr_locations.*` e `notifications.view`), além do admin e
+da conta sem acesso, criadas pelo `e2e/preparar.ts`; os dados fictícios do
+módulo (setores, categorias, equipamentos com código, peças, OS, locais,
+notificação) vêm de `e2e/apoio/manutencao.ts`:
+
+- `manutencao-equipamentos`: MAN-04 (filtros, cadastro digitando, voltar e
+  reabrir), MAN-05 (datas com ano errado no navegador e no servidor), MAN-06
+  (duas marcadas, etiquetas, colar o código na busca), etiqueta lida sem
+  sessão (entrar leva ao histórico), DM6, desativar (gestor sim; técnico sem
+  botão e 403);
+- `manutencao-os`: MAN-07 (filtros, busca, "Nova OS" com foto e duplo
+  clique → uma OS; a foto na raiz privada), MAN-08, MAN-09 (editar, voltar e
+  reabrir, peça e estoque insuficiente), MAN-10, MAN-22, MAN-23 (CSV e
+  Imprimir; a Limpeza sem os dois), DM4 (janela da foto; 401 sem sessão;
+  arquivo que não é imagem → OS gravada sem foto, com o aviso), PDM1, DM5,
+  XM22;
+- `manutencao-acesso`: menu de cada perfil, MAN-24 (QR Codes: criar,
+  copiar, editar, excluir; Notificações: link antigo, "Atenção" sem gravar,
+  marcar e limpar), busca do módulo, MAN-25, MAN-26;
+- `manutencao-publico` (390 px): limpeza com toque duplo → uma OS e o
+  técnico avisado, chamado com foto sem login, local desativado e token
+  inválido, DM3;
+- `manutencao-celular`: MAN-27 (11 telas sem rolagem lateral, menu pelo ☰,
+  OS criada e status trocado com toque, busca por código) e a "Nova OS" só
+  com o teclado.
+
+No e2e, a raiz privada (`STORAGE_DIR`) é o `storage/` ao lado do `uploads/`
+temporário (`playwright.config.ts`), nunca o do repositório, e o limite das
+páginas públicas por IP sobe para 200 (o e2e inteiro vem de 127.0.0.1).

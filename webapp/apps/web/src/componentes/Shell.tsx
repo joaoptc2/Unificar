@@ -93,6 +93,18 @@ export function Shell() {
     let tentativas = 0;
     const focar = () => {
       const conteudo = document.getElementById('portal-conteudo');
+      // A tela que já pôs o foco num campo (a busca por código, que o leitor
+      // de código de barras preenche ao abrir) fica com ele: só o anúncio.
+      const ativo = document.activeElement;
+      if (
+        conteudo &&
+        ativo instanceof HTMLElement &&
+        conteudo.contains(ativo) &&
+        ativo.matches('input, textarea, select')
+      ) {
+        setAnuncio(document.title);
+        return;
+      }
       const titulo = conteudo?.querySelector<HTMLElement>('h1');
       if (titulo || tentativas >= 20) {
         const alvo = titulo ?? conteudo;
@@ -225,12 +237,11 @@ export function Shell() {
   const temLateral = secoes.length > 0;
   const tituloLateral = modulo?.nome ?? 'Administração';
   // O painel de um módulo na Administração mostra a marca do módulo no topo do
-  // menu (no PHP o painel define MODULE_SLUG): hoje, o de Documentos.
+  // menu (no PHP o painel define MODULE_SLUG): hoje, os de Documentos e da
+  // Manutenção.
+  const painelDoModulo = /^\/admin\/(documentos|manutencao)(\/|$)/.exec(local.pathname)?.[1];
   const marcaLateral =
-    modulo ??
-    (/^\/admin\/documentos(\/|$)/.test(local.pathname)
-      ? (me.modulos.find((m) => m.slug === 'documentos') ?? null)
-      : null);
+    modulo ?? (painelDoModulo ? (me.modulos.find((m) => m.slug === painelDoModulo) ?? null) : null);
   const ativa = chaveDaTela ?? chaveAtiva(local.pathname);
   const inicial = me.usuario.nome.trim().charAt(0).toLocaleUpperCase('pt-BR');
 

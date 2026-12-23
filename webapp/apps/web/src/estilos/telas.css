@@ -367,3 +367,310 @@ body.papel-corpo {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* ---------- Manutenção (assets/manutencao/style.css do PHP) ----------
+   Só dentro de .man-modulo (as telas de /manutencao e o painel da
+   Administração) e nas páginas públicas do módulo (body.man-publico), como o
+   style.css que o layout do módulo inclui. */
+.man-modulo .page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.2rem;
+}
+.man-modulo .page-header h1 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--portal-text, #1e293b);
+  margin: 0;
+}
+@media (max-width: 575.98px) {
+  .man-modulo .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+.man-modulo .table th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--portal-muted, #64748b);
+  font-weight: 600;
+  border-bottom-width: 2px;
+  white-space: nowrap;
+  background: var(--portal-surface-2, #f8fafc);
+}
+.man-modulo .table td {
+  vertical-align: middle;
+  font-size: 0.85rem;
+}
+.man-modulo .btn-action {
+  padding: 0.2rem 0.4rem;
+  font-size: 0.78rem;
+}
+@media (max-width: 575.98px) {
+  .man-modulo .table th,
+  .man-modulo .table td {
+    font-size: 0.8rem;
+  }
+}
+.man-modulo .form-label,
+body.man-publico .form-label {
+  font-weight: 500;
+  font-size: 0.82rem;
+  margin-bottom: 0.25rem;
+}
+.man-modulo .required::after,
+body.man-publico .required::after {
+  content: ' *';
+  color: var(--portal-danger, #ef4444);
+}
+.man-modulo .filter-panel {
+  background: var(--portal-surface, #fff);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--portal-border, #e2e8f0);
+}
+.man-modulo .card,
+body.man-publico .card {
+  border-radius: var(--portal-radius, 0.5rem);
+}
+
+/* Selos por status, criticidade e prioridade (badge-<valor>). */
+:is(.man-modulo, body.man-publico) .badge-ok,
+:is(.man-modulo, body.man-publico) .badge-completed,
+:is(.man-modulo, body.man-publico) .badge-low,
+:is(.man-modulo, body.man-publico) .badge-active,
+:is(.man-modulo, body.man-publico) .badge-available {
+  background-color: var(--portal-success, #10b981) !important;
+  color: var(--portal-on-success, #fff);
+}
+:is(.man-modulo, body.man-publico) .badge-in_progress,
+:is(.man-modulo, body.man-publico) .badge-high,
+:is(.man-modulo, body.man-publico) .badge-maintenance,
+:is(.man-modulo, body.man-publico) .badge-busy {
+  background-color: var(--portal-warning, #f59e0b) !important;
+  color: var(--portal-on-warning, #fff);
+}
+:is(.man-modulo, body.man-publico) .badge-critical,
+:is(.man-modulo, body.man-publico) .badge-broken {
+  background-color: var(--portal-danger, #ef4444) !important;
+  color: var(--portal-on-danger, #fff);
+}
+:is(.man-modulo, body.man-publico) .badge-open,
+:is(.man-modulo, body.man-publico) .badge-medium {
+  background-color: var(--portal-primary, #3b82f6) !important;
+  color: var(--portal-on-primary, #fff);
+}
+/* "Aguardando peça": laranja próprio (com --portal-warning ficaria igual a
+   "em andamento") e texto escuro (branco sobre este laranja dá 2,8:1). */
+:is(.man-modulo, body.man-publico) .badge-waiting_part {
+  background-color: #f97316 !important;
+  color: #1f2937 !important;
+}
+:is(.man-modulo, body.man-publico) .badge-cancelled,
+:is(.man-modulo, body.man-publico) .badge-inactive,
+:is(.man-modulo, body.man-publico) .badge-off {
+  background-color: #64748b !important;
+  color: #fff;
+}
+
+/* Paginação (paginationLinks: a primeira, a última e ±2, com "…"). */
+.man-paginacao {
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  margin: 0;
+}
+.man-paginacao a.active {
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--portal-text, #1e293b);
+}
+
+/* Código de identificação: QR, código de barras e linha do tempo. */
+.man-qr svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.man-barcode svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.man-barcode-historico {
+  max-width: 240px;
+  width: 100%;
+}
+.man-lookup-form .input-group-text {
+  background: var(--portal-body-bg, #f8fafc);
+}
+.man-timeline {
+  position: relative;
+  padding-left: 2.25rem;
+}
+.man-timeline::before {
+  content: '';
+  position: absolute;
+  left: 0.95rem;
+  top: 0.5rem;
+  bottom: 0.5rem;
+  width: 2px;
+  background: var(--portal-border, #e2e8f0);
+}
+.man-timeline-item {
+  position: relative;
+  padding: 0.35rem 0 0.75rem;
+}
+.man-timeline-item:last-child {
+  padding-bottom: 0;
+}
+.man-timeline-dot {
+  position: absolute;
+  left: -2.25rem;
+  top: 0.35rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--portal-on-primary, #fff);
+  font-size: 0.85rem;
+  box-shadow: 0 0 0 3px var(--portal-surface, #fff);
+}
+.man-timeline-dot.bg-success {
+  color: var(--portal-on-success, #fff);
+}
+.man-timeline-dot.bg-danger {
+  color: var(--portal-on-danger, #fff);
+}
+.man-timeline-dot.bg-info {
+  color: var(--portal-on-info, #1f2937);
+}
+.man-timeline-dot.bg-warning {
+  color: var(--portal-on-warning, #1f2937);
+}
+.man-timeline-body {
+  background: var(--portal-surface-2, #f8fafc);
+  border: 1px solid var(--portal-border, #e2e8f0);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+.man-dados dt {
+  font-size: 0.875em;
+}
+
+/* Textos livres (nome, título, descrição): quebram em vez de alargar a página. */
+.man-quebra {
+  min-width: 0;
+  /* break-word (e não anywhere) para não encolher a coluna no desktop:
+     só quebra palavra longa quando ela não cabe. */
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.man-texto-livre {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.man-coluna-caixa {
+  width: 32px;
+}
+/* O seletor de status na lista (style="width:auto;display:inline-block;font-size:0.78rem"). */
+.man-status-os {
+  width: auto;
+  display: inline-block;
+  font-size: 0.78rem;
+}
+.man-link-local {
+  max-width: 320px;
+}
+.man-historico-quando {
+  min-width: 80px;
+}
+.man-assinatura {
+  max-width: min(500px, 100%);
+}
+/* O quadro da assinatura (o style do canvas no PHP). */
+.man-quadro-assinatura {
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
+  touch-action: none;
+  max-width: 100%;
+  height: auto;
+}
+.man-lista-atualizando .table-responsive {
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+
+/* Páginas públicas (qr_scan.php, anonymous_os.php, track_os.php). */
+body.man-publico {
+  background-color: #f8f9fa;
+  color: #1e293b;
+  font-family:
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+body.man-publico .login-icon {
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0d6efd, #6610f2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+}
+body.man-publico .login-icon i {
+  color: #fff;
+  font-size: 2rem;
+}
+.man-icone-grande {
+  font-size: 3rem;
+}
+.man-icone-medio {
+  font-size: 2.5rem;
+}
+body.man-publico .man-cartao-limpeza {
+  background: #f0fdf4;
+}
+body.man-publico .man-cartao-manutencao {
+  background: #eff6ff;
+}
+.man-rastreio {
+  position: relative;
+  padding-left: 1.5rem;
+}
+.man-rastreio::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #dee2e6;
+}
+.man-rastreio-ponto {
+  position: absolute;
+  left: -1.5rem;
+  top: 4px;
+  width: 14px;
+  height: 14px;
+  margin-left: 1px;
+  border-radius: 50%;
+  background: var(--bs-primary, #0d6efd);
+  border: 2px solid #fff;
+}
+/* A foto da OS na janela (lida com a sessão, DM4). */
+.man-modulo .man-foto-os {
+  max-height: 70vh;
+}

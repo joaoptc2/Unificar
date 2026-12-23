@@ -60,11 +60,18 @@ test('admin global: Visão geral com a atividade recente; log com filtro, "Mais 
   await page.getByRole('link', { name: 'Administração' }).click();
   await expect(page).toHaveURL(/\/app\/admin$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Administração da plataforma' })).toBeVisible();
-  // Atividade recente (NC37): as 12 últimas, a mais nova primeiro (o login que acabou de acontecer).
+  // Atividade recente (NC37): as 12 últimas, a mais nova primeiro, com o login
+  // que acabou de acontecer entre elas. A faixa da Manutenção do e2e
+  // (playwright.config.ts, com --workers=2) pode auditar no mesmo instante, por
+  // isso o login é procurado nas linhas e a ordem é conferida pelo "Quando".
   const recentes = page.locator('[data-teste="atividade-recente"] tbody tr');
   await expect(recentes).toHaveCount(12);
-  await expect(recentes.first().locator('td[data-rotulo="Ação"]')).toHaveText('login');
-  await expect(recentes.first().locator('td[data-rotulo="Quando"]')).toHaveText(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
+  expect(await recentes.locator('td[data-rotulo="Ação"]').allInnerTexts()).toContain('login');
+  const quando = (await recentes.locator('td[data-rotulo="Quando"]').allInnerTexts()).map((t) => t.trim());
+  for (const q of quando) expect(q).toMatch(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
+  // dd/mm hh:mm → mm/dd hh:mm, que ordena como texto (as linhas são de agora).
+  const ordenavel = quando.map((q) => `${q.slice(3, 5)}/${q.slice(0, 2)} ${q.slice(6)}`);
+  expect(ordenavel).toEqual([...ordenavel].sort().reverse());
   await expect(page.locator('[data-teste="atividade-recente"]')).not.toContainText('192.0.2.');
 
   const lateral = page.getByRole('complementary', { name: 'Menu: Administração' });

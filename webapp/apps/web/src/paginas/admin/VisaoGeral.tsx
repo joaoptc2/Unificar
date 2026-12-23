@@ -19,7 +19,13 @@ import { Nucleo, type MeResposta } from '@unificar/shared';
 import { api } from '../../api';
 import { Carregando, PaginaDeErro } from '../../componentes/Estados';
 import type { ContextoShell } from '../../componentes/Shell';
-import { abasDoPainelDeDocumentos, podeAdministrar, podeConfigurarDocumentos } from '../../menus';
+import {
+  abasDoPainelDaManutencao,
+  abasDoPainelDeDocumentos,
+  podeAdministrar,
+  podeConfigurarDocumentos,
+  podeConfigurarManutencao,
+} from '../../menus';
 import { useTituloDaTela } from '../../titulo';
 import { CHAVE_AUDITORIA, SeloDoModulo } from './Auditoria';
 
@@ -30,24 +36,41 @@ function quandoCurto(em: string): string {
   return `${em.slice(8, 10)}/${em.slice(5, 7)} ${em.slice(11, 16)}`;
 }
 
-/** admin_module_cards: um cartão por módulo cujo painel a pessoa alcança (hoje, Documentos). */
+/** admin_module_cards: um cartão por módulo cujo painel a pessoa alcança (hoje, Documentos e Manutenção). */
 function CartoesDosModulos({ me }: { me: MeResposta }) {
-  if (!podeConfigurarDocumentos(me)) return null;
+  const cartoes: { rota: string; icone: string; nome: string; abas: string[] }[] = [];
+  if (podeConfigurarDocumentos(me))
+    cartoes.push({
+      rota: '/admin/documentos',
+      icone: 'bi-file-earmark-text',
+      nome: 'Documentos',
+      abas: abasDoPainelDeDocumentos(me),
+    });
+  if (podeConfigurarManutencao(me))
+    cartoes.push({
+      rota: '/admin/manutencao',
+      icone: 'bi-tools',
+      nome: 'Manutenção',
+      abas: abasDoPainelDaManutencao(me),
+    });
+  if (cartoes.length === 0) return null;
   return (
     <>
       <h2 className="h6 text-uppercase text-muted mt-4 mb-2">Configuração dos módulos</h2>
       <div className="row g-3">
-        <div className="col-12 col-sm-6 col-lg-4 col-xl-3">
-          <Link className="card portal-module-card h-100" to="/admin/documentos">
-            <div className="card-body d-flex flex-column gap-2">
-              <div className="module-icon">
-                <i className="bi bi-file-earmark-text" aria-hidden="true" />
+        {cartoes.map((c) => (
+          <div key={c.rota} className="col-12 col-sm-6 col-lg-4 col-xl-3">
+            <Link className="card portal-module-card h-100" to={c.rota}>
+              <div className="card-body d-flex flex-column gap-2">
+                <div className="module-icon">
+                  <i className={`bi ${c.icone}`} aria-hidden="true" />
+                </div>
+                <div className="fw-semibold text-body">{c.nome}</div>
+                <div className="small text-muted">{c.abas.join(' · ')}</div>
               </div>
-              <div className="fw-semibold text-body">Documentos</div>
-              <div className="small text-muted">{abasDoPainelDeDocumentos(me).join(' · ')}</div>
-            </div>
-          </Link>
-        </div>
+            </Link>
+          </div>
+        ))}
       </div>
     </>
   );

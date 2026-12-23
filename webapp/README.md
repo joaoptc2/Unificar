@@ -131,7 +131,15 @@ cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
-antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). Para a Manutenção
+(parte a), o `e2e/apoio/manutencao.ts` zera as tabelas `man_*`, liga o módulo e
+semeia setores, categorias, equipamentos com código, peças, OS, locais com QR e
+uma notificação (todos fictícios); as contas são os presets do módulo (Gestor,
+Técnico, Limpeza, Visualizador) e uma só com QR Codes e Notificações, e os
+`manutencao-*.spec.ts` cobrem os casos MAN-04 a MAN-10 e MAN-22 a MAN-27, as
+páginas públicas do QR no celular e as decisões DM3–DM6
+(`docs/porte-manutencao.md`, §7.4 e §15). As fotos das OS vão para a raiz
+privada da API (`STORAGE_DIR`), o `storage/` ao lado do `uploads/` temporário. As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
@@ -139,6 +147,18 @@ navegador aberto:
 
 ```bash
 pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
+```
+
+O `playwright.config.ts` divide o e2e em duas faixas de um worker cada: a
+`chromium`, com as specs de antes da Manutenção, que dividem contas e estado
+global (módulo desligado e religado, nenhum layout ativo, a contagem do sino,
+a auditoria de quem acabou de agir) e rodam uma de cada vez, como sempre
+rodaram; e a `manutencao`, com as `manutencao-*.spec.ts` (contas, dados e
+notificações só do módulo). Com `--workers=2` as duas faixas correm juntas;
+sem a opção, tudo vai em fila. Só os da Manutenção (28 casos):
+
+```bash
+pnpm build && pnpm --filter @unificar/web exec playwright test --project=manutencao
 ```
 
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
@@ -326,7 +346,8 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   estático; porte do núcleo PHP (sessão, login, TOTP, Moodle, permissões, marca,
   auditoria, layouts de documentos e o gerador de PDF); módulos migrados em
   `src/modulos` (hoje: a Intranet, piloto concluído — `docs/piloto-intranet.md`
-  — e Documentos parte 1 — `docs/porte-documentos.md`).
+  —, Documentos parte 1 — `docs/porte-documentos.md` — e a Manutenção parte
+  (a) — `docs/porte-manutencao.md`).
 - `apps/web` — PWA: entrada, troca de senha, shell com o menu do `/api/auth/me`
   e as telas da Intranet (lista, editor com o Quill do npm, histórico,
   visualização e impressão do papel, PDF do servidor, cópia pública), do
@@ -340,7 +361,14 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
-  atividade recente e o log de auditoria (`src/paginas/admin`). O topo, o
+  atividade recente e o log de auditoria (`src/paginas/admin`), e as da
+  Manutenção parte (a) (`docs/porte-manutencao.md`, §15):
+  `src/paginas/manutencao` (equipamentos com filtros, cadastro, edição,
+  desativação, busca por código, histórico e etiquetas; ordens de serviço
+  com lista, status, foto, peças, assinatura e link anônimo, CSV e
+  impressão; locais com QR; notificações; busca),
+  `src/paginas/admin/manutencao` (setores e categorias) e as três páginas
+  públicas do QR em `src/paginas/publico/Manutencao.tsx`. O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app: os itens da parte 2 do menu
   (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da

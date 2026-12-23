@@ -29,8 +29,7 @@ test('login como admin → shell com o menu da Intranet', async ({ page }) => {
   // O Início e o topo mostram só os módulos que existem no app
   // (migracao-total.md, §6, item 2): o admin global alcança todos os do
   // catálogo, mas RH, Meu espaço etc. não aparecem; e nenhum link da tela
-  // aponta para o PHP. A Manutenção (parte a) já está no servidor (etapa 7a
-  // API); as telas dela chegam na etapa web.
+  // aponta para o PHP. A Manutenção (parte a) tem as telas no app (etapa 7a).
   const topo = page.getByRole('navigation', { name: 'Módulos' });
   const cartoes = await page.locator('.portal-module-card .fw-semibold').allInnerTexts();
   expect(cartoes.sort()).toEqual(['Documentos', 'Intranet', 'Manutenção']);

@@ -15,8 +15,10 @@ export function aplicarMarca(marca: Marca, titulo?: string): void {
 /**
  * Classe do <body> por tipo de tela: o legado usa portal-body (shell) e
  * portal-bare (entrada, erros sem sessão); papel-corpo é a tela do papel
- * timbrado (barra + documento, sem o shell).
+ * timbrado (barra + documento, sem o shell); man-publico, as páginas
+ * públicas da Manutenção (o body.bg-light de qr_scan.php, anonymous_os.php e
+ * track_os.php).
  */
-export function classeDoCorpo(classe: 'portal-body' | 'portal-bare' | 'papel-corpo'): void {
+export function classeDoCorpo(classe: 'portal-body' | 'portal-bare' | 'papel-corpo' | 'man-publico'): void {
   document.body.className = classe;
 }

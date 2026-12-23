@@ -1,0 +1,284 @@
+/**
+ * Peças comuns das telas do módulo Manutenção, parte (a)
+ * (docs/porte-manutencao.md): a porta do módulo, a entrada (MA7), os selos
+ * de status, criticidade e prioridade (assets/manutencao/style.css), as
+ * datas e os valores no formato do PHP (formatDate, number_format), a
+ * paginação (paginationLinks, MA20), o aviso do módulo (MA12) e o aviso do
+ * sistema operacional (MA89).
+ *
+ * As classes e os textos são os das páginas do PHP (modules/manutencao/pages).
+ */
+import { useEffect, type ReactNode } from 'react';
+import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
+import { Manutencao } from '@unificar/shared';
+import { avisar, type TipoAviso } from '../../avisos';
+import { PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
+import type { ContextoShell } from '../../componentes/Shell';
+import { ouvirNovidades } from '../../notificacoes';
+import { podeNo, temAcessoAo, type Pode } from '../../permissoes';
+
+export const M = Manutencao.MENSAGENS_MANUTENCAO;
+export const L = Manutencao.LIMITES_MANUTENCAO;
+
+/** Chaves das consultas do módulo (limpas no logout com as do núcleo, §3.2). */
+export const CHAVE = {
+  raiz: ['manutencao'] as const,
+  equipamentos: ['manutencao', 'equipamentos'] as const,
+  opcoesEquipamento: ['manutencao', 'equipamentos', 'opcoes'] as const,
+  os: ['manutencao', 'os'] as const,
+  locais: ['manutencao', 'locais-qr'] as const,
+  notificacoes: ['manutencao', 'notificacoes'] as const,
+  busca: ['manutencao', 'busca'] as const,
+  configuracao: ['manutencao', 'configuracao'] as const,
+};
+
+/** O aviso do módulo (MA12): um por vez, com "Fechar", some em 5 s. */
+export function avisarManutencao(tipo: TipoAviso, texto: string, rota?: string): void {
+  avisar(tipo, texto, rota, { ms: 5000 });
+}
+
+export interface ContextoManutencao extends ContextoShell {
+  pode: Pode<'manutencao'>;
+}
+
+/**
+ * Porta das telas da Manutenção dentro do shell — o que o index.php da raiz
+ * faz antes de entregar a página ao módulo (MA4): módulo desativado → 404,
+ * sem nenhuma permissão no módulo → 403. Cada tela confere depois o `.view`
+ * do seu recurso (MA5). Aqui também mora o aviso do sistema operacional
+ * (MA89), que só vale nas telas do módulo.
+ */
+export function AreaDaManutencao() {
+  const ctx = useOutletContext<ContextoShell>();
+  const { me } = ctx;
+  useAvisoDoSistema();
+  // A ordem de Documentos (e do PHP, MA2): desativado → 404; sem nenhuma
+  // permissão → 403 "Acesso negado" (MAN-26); fora do catálogo → 404.
+  if (me.modulosDesativados.includes('manutencao'))
+    return <PaginaDeErro status={404} mensagem="Módulo não encontrado ou desativado." />;
+  if (!temAcessoAo(me, 'manutencao'))
+    return (
+      <PaginaDeErro status={403} mensagem="Você não tem acesso a este módulo. Solicite ao administrador." />
+    );
+  if (!me.modulos.some((m) => m.slug === 'manutencao'))
+    return <PaginaDeErro status={404} mensagem="Módulo não encontrado ou desativado." />;
+  return (
+    <div className="man-modulo">
+      <Outlet context={{ ...ctx, pode: podeNo(me, 'manutencao') } satisfies ContextoManutencao} />
+    </div>
+  );
+}
+
+export function useManutencao(): ContextoManutencao {
+  return useOutletContext<ContextoManutencao>();
+}
+
+/**
+ * MA89 (assets/manutencao/app.js:130-187): nas telas do módulo, se a pessoa
+ * JÁ concedeu a permissão de notificação do navegador (nenhuma tela pede),
+ * cada novidade do feed do sino vira uma notificação do sistema com o título
+ * (ou "Manutenção") e a mensagem. As do canal de denúncias nunca chegam aqui
+ * (o sino não as anuncia, XN4).
+ */
+function useAvisoDoSistema(): void {
+  useEffect(
+    () =>
+      ouvirNovidades((itens) => {
+        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+        for (const n of itens) {
+          try {
+            new Notification(n.titulo || 'Manutenção', { body: n.mensagem || '' });
+          } catch {
+            // Navegador que só aceita notificação pelo service worker: sem aviso.
+          }
+        }
+      }),
+    [],
+  );
+}
+
+/** Página sem o `.view` do recurso (o 403 do manPagePermission, MA5). */
+export function SemPermissao() {
+  return <PaginaDeErro status={403} mensagem={SEM_PERMISSAO} />;
+}
+
+/** Página desconhecida dentro do módulo: o roteador do PHP leva ao Painel (MA7); aqui, à entrada. */
+export function PaginaDesconhecidaDaManutencao() {
+  return <EntradaDaManutencao />;
+}
+
+/**
+ * /manutencao (MA7): o PHP abre o Painel; até a parte (b) portá-lo, o app
+ * leva ao primeiro item do menu que a pessoa alcança (o padrão do X16 de
+ * Documentos); sem item, "sem permissão".
+ */
+export function EntradaDaManutencao() {
+  const { modulo } = useManutencao();
+  const navegar = useNavigate();
+  const destino = modulo?.menu.flatMap((s) => s.itens).find((i) => i.rota.startsWith('/manutencao'))?.rota;
+  useEffect(() => {
+    if (destino) void navegar(destino, { replace: true });
+  }, [destino, navegar]);
+  if (!destino) return <SemPermissao />;
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Formatos (M/config.php)
+
+/**
+ * formatDate() (MA15): vazio → "-"; 'AAAA-MM-DD' ou 'AAAA-MM-DD hh:mm:ss' →
+ * dd/mm/aaaa (com `hora`, dd/mm/aaaa hh:mm); outro texto sai como está.
+ */
+export function formatarData(valor: string | null | undefined, hora = false): string {
+  if (!valor) return '-';
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):\d{2})?$/.exec(valor);
+  if (!m) return valor;
+  const dia = `${m[3]}/${m[2]}/${m[1]}`;
+  if (!hora) return dia;
+  return m[4] ? `${dia} ${m[4]}:${m[5]}` : dia;
+}
+
+/** date('H:i') de uma data do banco (histórico da OS). */
+export function horaDe(valor: string): string {
+  return /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})/.exec(valor)?.[1] ?? '';
+}
+
+/** number_format($v, 2, ',', '.'). */
+export function reais(valor: number): string {
+  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** number_format($v, 1, ',', '.'). */
+export function umaCasa(valor: number): string {
+  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+/** O float do PHP impresso como texto (`echo 1.5` → "1.5", `echo 2.0` → "2"). */
+export function floatComoPhp(valor: number): string {
+  return Number.isInteger(valor) ? String(valor) : String(Number(valor.toPrecision(14)));
+}
+
+/** `$valor ?? '—'` das telas (o nulo vira travessão; o vazio fica vazio, como o PHP). */
+export function ouTraco(valor: string | null | undefined): string {
+  return valor ?? '—';
+}
+
+// ---------------------------------------------------------------------------
+// Selos (assets/manutencao/style.css: badge-<valor>)
+
+const R = Manutencao;
+
+export function SeloCriticidade({ valor }: { valor: string }) {
+  return <span className={`badge badge-${valor}`}>{R.rotuloOuCru(R.ROTULOS_CRITICIDADE, valor)}</span>;
+}
+
+export function SeloStatusEquipamento({ valor, classe = '' }: { valor: string; classe?: string }) {
+  return (
+    <span className={`badge badge-${valor}${classe ? ` ${classe}` : ''}`}>
+      {R.rotuloOuCru(R.ROTULOS_STATUS_EQUIPAMENTO, valor)}
+    </span>
+  );
+}
+
+/** Status da OS: "Ag. Peça" (histórico, busca) ou, com `lista`, "Aguardando Peça" (MA33, MA59). */
+export function SeloStatusOs({ valor, lista = false }: { valor: string; lista?: boolean }) {
+  return (
+    <span className={`badge badge-${valor}`}>
+      {R.rotuloOuCru(lista ? R.ROTULOS_STATUS_OS_LISTA : R.ROTULOS_STATUS_OS, valor)}
+    </span>
+  );
+}
+
+export function SeloAtivo({ valor }: { valor: string }) {
+  return <span className={`badge badge-${valor}`}>{valor === 'active' ? 'Ativo' : 'Inativo'}</span>;
+}
+
+// ---------------------------------------------------------------------------
+// Paginação (paginationLinks, M/config.php:560-590)
+
+/**
+ * A primeira, a última e ±2 em volta da atual, com "…" nos saltos; uma página
+ * só → nada. Os links mantêm os filtros da URL e trocam só `pagina`.
+ */
+export function PaginacaoManutencao({ paginacao }: { paginacao: Manutencao.Paginacao }) {
+  const [params] = useSearchParams();
+  const { pathname } = useLocation();
+  const ultima = paginacao.paginas;
+  if (ultima <= 1) return null;
+  const atual = Math.max(1, Math.min(ultima, paginacao.pagina));
+  const numeros = new Set<number>([1, ultima]);
+  for (let i = atual - 2; i <= atual + 2; i++) if (i >= 1 && i <= ultima) numeros.add(i);
+  const ordenados = [...numeros].sort((a, b) => a - b);
+  const href = (p: number) => {
+    const q = new URLSearchParams(params);
+    q.set('pagina', String(p));
+    return `${pathname}?${q.toString()}`;
+  };
+  const itens: ReactNode[] = [];
+  let anterior = 0;
+  for (const p of ordenados) {
+    if (anterior > 0 && p > anterior + 1)
+      itens.push(
+        <span key={`r${p}`} className="px-1 text-muted" aria-hidden="true">
+          …
+        </span>,
+      );
+    itens.push(
+      <Link
+        key={p}
+        to={href(p)}
+        className={p === atual ? 'active' : undefined}
+        aria-current={p === atual ? 'page' : undefined}
+        aria-label={`Página ${p}`}
+      >
+        {p}
+      </Link>,
+    );
+    anterior = p;
+  }
+  return (
+    <nav className="pagination man-paginacao" aria-label="Paginação">
+      {itens}
+    </nav>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Estados dentro de um cartão
+
+export function CarregandoNoCartao() {
+  return (
+    <div className="text-center text-muted py-4" role="status">
+      <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+      Carregando…
+    </div>
+  );
+}
+
+export function FalhaNoCartao({ mensagem, tentar }: { mensagem: string; tentar: () => void }) {
+  return (
+    <div className="text-center text-danger py-4" role="alert">
+      <i className="bi bi-exclamation-triangle d-block fs-3 mb-2" aria-hidden="true" />
+      {mensagem}{' '}
+      <button type="button" className="btn btn-link btn-sm" onClick={tentar}>
+        Tentar de novo
+      </button>
+    </div>
+  );
+}
+
+/** O valor de texto de um campo do FormData (um arquivo vira vazio). */
+export function textoDoCampo(valor: FormDataEntryValue | null): string {
+  return typeof valor === 'string' ? valor : '';
+}
+
+/** Os limites dos campos de data (MA14: min "1900-01-01", max "2100-12-31"). */
+export const LIMITES_DE_DATA = { min: L.dataMinima, max: L.dataMaxima } as const;
+
+/** O endereço da página de etiquetas (abre em nova aba, como o target="_blank" do PHP). */
+export function urlDasEtiquetas(base: string, ids: number[]): string {
+  return ids.length === 1
+    ? `${base}/manutencao/equipamentos/etiquetas?id=${ids[0]}`
+    : `${base}/manutencao/equipamentos/etiquetas?ids=${ids.join(',')}`;
+}
