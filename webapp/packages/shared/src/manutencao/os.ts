@@ -57,7 +57,8 @@ export type ListaOsResposta = z.infer<typeof ListaOsResposta>;
 /**
  * GET /os/opcoes: com `os`, os valores atuais daquela OS entram nas listas
  * mesmo que não estejam mais nelas (equipamento não ativo, responsável sem
- * permissão), marcados — o PHP os perde ao salvar (PDM1, XM10).
+ * permissão), marcados — o PHP os perdia ao salvar até a U7, de 23/12/2026
+ * (PDM1, XM10).
  */
 export const ConsultaOpcoesOs = z.object({
   os: z.coerce.number().int().positive().max(4294967295).optional(),

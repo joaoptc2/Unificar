@@ -6,7 +6,8 @@
  *
  * Os endereços impressos e distribuídos (QR das etiquetas já coladas, links
  * dos locais com QR e links anônimos) respondem PARA SEMPRE: o app continua
- * gravando e imprimindo esse formato durante o prazo de retorno. Os tokens
+ * gravando e imprimindo esse formato (sem prazo de retorno desde 23/12/2026;
+ * o formato novo pode ser adotado a partir da virada, DM7). Os tokens
  * do local e da OS anônima passam para minúsculas (as colunas não
  * diferenciam caixa e o PHP acha o registro em qualquer caixa: fid1-04) e
  * só levam [a-f0-9] (o resto sai; vazio = sem destino); o de rastreamento,

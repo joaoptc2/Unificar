@@ -1,8 +1,7 @@
 /**
  * U7 das correções urgentes da migração total (docs/correcoes-legado.md):
  * editar na Manutenção do PHP apagava o vínculo com o que tinha saído da
- * lista do formulário — perda de dado (PDM1 em webapp/docs/porte-manutencao.md,
- * no branch da etapa 7).
+ * lista do formulário — perda de dado (PDM1 em webapp/docs/porte-manutencao.md).
  *
  * As listas da edição só traziam o que estava ativo; o navegador mandava
  * "Nenhum" e o UPDATE gravava NULL:

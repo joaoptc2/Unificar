@@ -27,9 +27,10 @@
  * 5 000 equipamentos sem código): com o executor PHP a tarefa não faz nada;
  * o cron do PHP atribui os primeiros 5 000 e avisa; com o executor trocado
  * para node a tarefa termina o resto sem tocar nos códigos que o PHP deu, sem
- * notificação nem e-mail; com a trava ocupada ela não faz nada; de volta ao
- * PHP (o retorno R1), o cron não repete o aviso do dia nem o e-mail. O
- * registro da execução e a saída levam só contagens.
+ * notificação nem e-mail; com a trava ocupada ela não faz nada. O passo "de
+ * volta ao PHP" (o retorno R1) saiu em 23/12/2026, com a decisão sem prazo
+ * de retorno (migracao-total.md §2.1; na contingência R2 o PHP volta sobre o
+ * retrato da virada). O registro da execução e a saída levam só contagens.
  */
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -421,14 +422,5 @@ describe('rotina da Manutenção no banco do ambiente de testes: PHP × Node', (
     const n3 = await rodarComandoDasTarefas(['manutencao-rotina'], COPIA_TROCA);
     expect(linhaDoPasso5(n3.saida)).toBe('Códigos de identificação atribuídos: 0.');
     expect(await codigos(b)).toEqual(depois);
-
-    // 6. O retorno (R1: executor de volta ao PHP): o cron não refaz código,
-    //    nem repete o aviso do dia, nem manda e-mail de novo.
-    await definirSettings(b.db, { [Nucleo.CHAVE_EXECUTOR]: 'php' });
-    const s2 = cronPhp(COPIA_TROCA);
-    expect(linhaDoPasso5(s2)).toBe('Códigos de identificação atribuídos: 0.');
-    expect(await codigos(b)).toEqual(depois);
-    expect((await notificacoesDoModulo(b)).length).toBe(avisos);
-    expect(esvaziarCaixa()).toEqual([]);
   }, 300_000);
 });

@@ -1604,7 +1604,7 @@ válido e não há obrigação de mudar o que funciona:
   "6. o retorno ao PHP (R1)" de `chat-retencao-semeado.test.ts` (etapa 10),
   o bloco "Retorno R1" de `documentos-vencimentos-semeado.test.ts` (etapa 2)
   e o passo "6. O retorno (R1...)" de `manutencao-rotina-semeado.test.ts`
-  (etapa 7). Saem; o resto de cada teste fica.
+  (etapa 7; saiu na junção da 7a). Saem; o resto de cada teste fica.
 - Etapa 3: `admin/configuracoes.ts` (`CHAVES_HTTPS_INTOCADAS`, as chaves
   `security.*` intocadas "para o PHP de retorno") e `nucleo/recuperacao.ts`
   (XA2: o link no formato antigo porque "o PHP de retorno o atende"). O
@@ -1612,7 +1612,7 @@ válido e não há obrigação de mudar o que funciona:
   intocada não atrapalha); muda o comentário.
 - Etapa 7, `modulos/manutencao/enderecosAntigos.ts`: "gravando e imprimindo
   esse formato durante o prazo de retorno". Os QR já colados respondem para
-  sempre pelo tradutor; muda só o comentário.
+  sempre pelo tradutor; muda só o comentário (mudado na junção da 7a).
 
 ---
 

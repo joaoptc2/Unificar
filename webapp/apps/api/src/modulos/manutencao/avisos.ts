@@ -20,7 +20,7 @@
  */
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { manEquipment, manMaintenancePlans, manParts, users, type Db } from '@unificar/db';
-import { Manutencao, type Nucleo } from '@unificar/shared';
+import { Manutencao, Nucleo } from '@unificar/shared';
 import { enfileirar } from '../../nucleo/email/fila';
 import { notificar } from '../../nucleo/notificacoes';
 import { Permissoes } from '../../nucleo/permissoes';
@@ -70,17 +70,51 @@ export interface AvisoDoModulo {
   link: string | null;
 }
 
+const LN = Nucleo.LIMITES_NOTIFICACAO;
+const pontosDeCodigo = (t: string) => Array.from(t);
+
+/**
+ * Notifications::caber do PHP (U6, correções urgentes de 23/12/2026): desde
+ * então o cron da Manutenção corta o título "prefixo + nome" (o nome vai até
+ * 200 caracteres) antes da conferência de repetição e do INSERT, e o e-mail
+ * leva o título cortado. O `notificar` do núcleo recusa título longo (XN17):
+ * o aviso passa por aqui antes, com os cortes do PHP — título em 189
+ * caracteres (pontos de código, como o mb_substr) mais "…"; mensagem nos
+ * primeiros 65 532 bytes sem partir caractere (mb_strcut) mais "…"; link
+ * longo não é gravado (cortado, levaria a outro registro); tipo cortado. O
+ * que cabe passa igual.
+ */
+export function caberNoAviso(aviso: AvisoDoModulo): AvisoDoModulo {
+  const titulo = pontosDeCodigo(aviso.titulo);
+  const tipo = pontosDeCodigo(aviso.tipo);
+  let mensagem = aviso.mensagem;
+  const bytes = new TextEncoder().encode(mensagem);
+  if (bytes.length > LN.mensagemBytes) {
+    let fim = LN.mensagemBytes - 3;
+    while (fim > 0 && (bytes[fim]! & 0xc0) === 0x80) fim--;
+    mensagem = `${new TextDecoder().decode(bytes.subarray(0, fim))}…`;
+  }
+  return {
+    tipo: tipo.length > LN.tipo ? tipo.slice(0, LN.tipo).join('') : aviso.tipo,
+    titulo: titulo.length > LN.titulo ? `${titulo.slice(0, LN.titulo - 1).join('')}…` : aviso.titulo,
+    mensagem,
+    link: aviso.link !== null && pontosDeCodigo(aviso.link).length > LN.link ? null : aviso.link,
+  };
+}
+
 /**
  * manNotifyManagers(): uma notificação do núcleo para cada gestor da
- * chave (padrão service_orders.edit). Devolve os ids notificados.
+ * chave (padrão service_orders.edit), com os cortes do PHP (caberNoAviso).
+ * Devolve os ids notificados.
  */
 export async function notificarGestores(
   db: Db,
-  aviso: AvisoDoModulo,
+  avisoInteiro: AvisoDoModulo,
   chave = 'service_orders.edit',
 ): Promise<number[]> {
   const gestores = await gestoresDoAviso(db, chave);
   if (gestores.length === 0) return [];
+  const aviso = caberNoAviso(avisoInteiro);
   await notificar(db, {
     destinatarios: gestores.map((g) => g.id),
     modulo: SLUG,
@@ -120,16 +154,19 @@ export function emailDoAviso(titulo: string, mensagem: string): { assunto: strin
 
 /**
  * Notificação + e-mail (o man_cron_push_notification da parte b, sem a
- * deduplicação, que é da rotina): uma notificação por gestor e um e-mail
- * pela fila para cada um com e-mail (ref_type = o tipo, ref_id = o id da
- * notificação criada). Devolve quantas notificações e quantos e-mails.
+ * deduplicação, que é da rotina e compara o título já cortado, como o PHP;
+ * com os cortes do PHP, caberNoAviso): uma notificação por gestor e um
+ * e-mail pela fila para cada um com e-mail (ref_type = o tipo, ref_id = o id
+ * da notificação criada). Devolve quantas notificações e quantos e-mails.
  */
 export async function notificarComEmail(
   db: Db,
-  aviso: AvisoDoModulo,
+  avisoInteiro: AvisoDoModulo,
   chave: string,
 ): Promise<{ notificacoes: number; emails: number }> {
   const gestores = await gestoresDoAviso(db, chave, { comEmail: true });
+  // Os cortes do PHP antes de tudo: o e-mail também leva o título cortado.
+  const aviso = caberNoAviso(avisoInteiro);
   let notificacoes = 0;
   let emails = 0;
   const { assunto, html } = emailDoAviso(aviso.titulo, aviso.mensagem);
