@@ -78,6 +78,8 @@ export async function listarUsuarios(
   }
   const modulos = await metadadosDosModulos(db);
   const permissoes = new Permissoes(db);
+  // A página inteira de uma vez (quatro consultas), e não cinco por conta.
+  await permissoes.carregarVarias(usuarios.map((u) => ({ id: Number(u.id), admin: Boolean(u.is_admin) })));
   const itens: Administracao.LinhaUsuario[] = [];
   for (const u of usuarios) {
     const porModulo: Record<string, number> = {};

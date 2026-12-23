@@ -19,7 +19,7 @@ import { avisar, VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
 import { ArvoreDePermissoes, naOrdemDoCatalogo, type MarcadasPorModulo } from './ArvoreDePermissoes';
-import { CHAVES_ADMIN, modulosDaArvore, tipoDoAviso, useModulosAdmin } from './comum';
+import { CHAVES_ADMIN, modulosDaArvore, OPCOES_DE_FORMULARIO, tipoDoAviso, useModulosAdmin } from './comum';
 
 export function FichaPermissoes() {
   const { id } = useParams();
@@ -27,8 +27,8 @@ export function FichaPermissoes() {
   const ficha = useQuery({
     queryKey: [...CHAVES_ADMIN.usuarios, 'ficha', id],
     queryFn: () => api.get(`/admin/usuarios/${id}/permissoes`, Administracao.FichaPermissoes),
-    // O que a pessoa marcou não pode ser trocado por uma nova busca ao voltar à aba.
-    refetchOnWindowFocus: false,
+    // O que a pessoa marcou não pode ser trocado por uma nova busca sozinha.
+    ...OPCOES_DE_FORMULARIO,
   });
   const modulos = useModulosAdmin();
   if (ficha.isPending) return <Carregando />;

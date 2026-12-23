@@ -13,7 +13,7 @@ import { Administracao } from '@unificar/shared';
 import { api } from '../../../api';
 import { PaginaDeErro } from '../../../componentes/Estados';
 import type { ContextoShell } from '../../../componentes/Shell';
-import { CHAVES_ADMIN } from '../comum';
+import { CHAVES_ADMIN, OPCOES_DE_FORMULARIO } from '../comum';
 import { AbaConfiguracao } from './Configuracao';
 import { AbaDiagnostico, AbaFila } from './FilaDiagnostico';
 import { AbaLayout } from './Layout';
@@ -26,7 +26,7 @@ export function useConfiguracaoEmail() {
   return useQuery({
     queryKey: CHAVE_CONFIG_EMAIL,
     queryFn: () => api.get('/admin/email/configuracao', Administracao.ConfiguracaoEmailTela),
-    refetchOnWindowFocus: false,
+    ...OPCOES_DE_FORMULARIO,
   });
 }
 

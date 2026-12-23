@@ -7,13 +7,13 @@
  * (o /me é relido: topo e menus mudam).
  */
 import { useState, type FormEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Administracao } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisar } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { CHAVES_ADMIN, useModulosAdmin } from './comum';
+import { CHAVES_ADMIN, OPCOES_DE_FORMULARIO } from './comum';
 
 interface Linha {
   slug: string;
@@ -26,7 +26,14 @@ interface Linha {
 
 export function Modulos() {
   useTituloDaTela('Módulos');
-  const lista = useModulosAdmin();
+  // Chave própria (o prefixo é o da lista usada nas fichas e nos grupos, e
+  // gravar invalida as duas): a cópia em cache das outras telas não serve de
+  // ponto de partida para o formulário.
+  const lista = useQuery({
+    queryKey: [...CHAVES_ADMIN.modulos, 'formulario'],
+    queryFn: () => api.get('/admin/modulos', Administracao.ListaModulosAdmin),
+    ...OPCOES_DE_FORMULARIO,
+  });
   if (lista.isPending) return <Carregando />;
   if (lista.isError) return <FalhaAoCarregar erro={lista.error} />;
   return <TabelaModulos key={lista.dataUpdatedAt} modulos={lista.data.modulos} />;

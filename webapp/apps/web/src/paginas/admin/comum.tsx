@@ -41,6 +41,24 @@ export interface ModuloDaArvore {
   icone: string;
 }
 
+/**
+ * Opções das consultas que alimentam um formulário remontado quando os dados
+ * chegam (key = dataUpdatedAt, para voltar com o que ficou no banco depois de
+ * gravar): nada de buscar de novo sozinho — com a aba voltando ao foco, com a
+ * rede voltando ou com a tela reaberta sobre uma cópia em cache —, senão o
+ * formulário é refeito e o que a pessoa digitou some sem aviso (achado do
+ * roteiro no ambiente de testes, porte-administracao.md §16). Gravar invalida
+ * a consulta e o formulário volta com o que ficou; sair da tela descarta a
+ * cópia, e a volta busca de novo antes de mostrar o formulário. O mesmo
+ * cuidado do editor da Intranet.
+ */
+export const OPCOES_DE_FORMULARIO = {
+  staleTime: Infinity,
+  gcTime: 0,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const;
+
 /** Administração > Módulos: as linhas na ordem da tabela modules (só lê, XA14). */
 export function useModulosAdmin() {
   return useQuery({

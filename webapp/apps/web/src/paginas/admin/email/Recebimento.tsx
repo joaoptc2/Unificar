@@ -17,7 +17,7 @@ import { api, ErroDaApi } from '../../../api';
 import { avisar } from '../../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../../componentes/Estados';
 import { useTituloDaTela } from '../../../titulo';
-import { CHAVES_ADMIN } from '../comum';
+import { CHAVES_ADMIN, OPCOES_DE_FORMULARIO } from '../comum';
 
 const CHAVE_CAIXA = [...CHAVES_ADMIN.email, 'recebimento'] as const;
 
@@ -26,7 +26,7 @@ export function AbaRecebimento() {
   const caixa = useQuery({
     queryKey: CHAVE_CAIXA,
     queryFn: () => api.get('/admin/email/recebimento', Administracao.ConfiguracaoCaixaTela),
-    refetchOnWindowFocus: false,
+    ...OPCOES_DE_FORMULARIO,
   });
   const [resultado, setResultado] = useState<Administracao.ResultadoTesteCaixa | null>(null);
   if (caixa.isPending) return <Carregando />;

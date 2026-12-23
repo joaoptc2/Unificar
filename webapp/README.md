@@ -303,6 +303,45 @@ sudo systemd-run --unit=unificar-medicao --uid=unificar-webapp \
 sudo systemctl stop unificar-medicao && sudo rm /etc/unificar/webapp-medicao.env
 ```
 
+### Medição da Administração
+
+A lista de usuários, a ficha de permissões, os grupos, as configurações, a
+fila de e-mail, as atualizações e o checkup com 5 000 contas fictícias, 60
+grupos, 100 000 linhas de auditoria e 20 000 e-mails na fila, no app novo e
+no PHP vivo (resultados em `docs/porte-administracao.md`, §16.5). Numa cópia
+do banco de testes, que apaga no fim; fica pulado no `pnpm test`:
+
+```bash
+cd apps/api && MEDIR_ADMINISTRACAO=1 MEDIR_ADMINISTRACAO_SAIDA=/caminho/medicoes.jsonl \
+  DB_NAME=<banco de testes> UNIFICAR_DB_NAME=<banco de testes> [ADM_PHP_PORTA=<porta>] \
+  npx vitest run test/integracao/administracao-medicoes.test.ts
+```
+
+### Roteiro de Conta e Administração contra o ambiente de testes
+
+Os casos de `docs/roteiro-administracao.md` (ACESSO e ADM com os códigos do
+roteiro do portal) rodam no navegador contra um app já no ar com o banco
+semeado pelo `scripts/ambiente-testes.php`, só por HTTP, com as contas de
+teste do ambiente (`docs/porte-administracao.md`, §16.3). Os casos trocam
+senhas, criam uma conta e travam outras: semeie de novo antes de repetir.
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+mysql <banco> < ../deploy/vps/mariadb/webapp-visoes.sql   # como na produção
+# suba a API (build de produção) com DB_NAME=<banco>, DB_CONTAS_PELA_VISAO=1
+# e DB_CONFIGURACOES_PELA_VISAO=1
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> \
+  AMBIENTE_COMANDO_CONTAS="sudo unificar-contas" \
+  npx playwright test -c playwright.ambiente.config.ts administracao
+```
+
+O ADM-12 usa o comando das contas de administrador (`AMBIENTE_COMANDO_CONTAS`;
+numa rodada local, `node apps/api/dist/contas.js` com `DB_NAME`,
+`CONTAS_DB_USER` e o `REDIS_PREFIX` da API no ambiente); sem ele, o caso
+confere só a tela. ACESSO-29 a 31 pedem o Moodle de testes ligado no app
+(`AMBIENTE_MOODLE=1`, guia do ambiente §6) e o ACESSO-28, desligado: são duas
+rodadas. As esperas de 15 minutos das travas não são feitas.
+
 ### E2E contra um servidor já no ar (ensaio do VPS)
 
 O mesmo e2e roda contra o ensaio local do VPS — o Nginx do ensaio na frente

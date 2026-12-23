@@ -19,7 +19,7 @@ import { api, ErroDaApi, PREFIXO_API } from '../../../api';
 import { avisar } from '../../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../../componentes/Estados';
 import { useTituloDaTela } from '../../../titulo';
-import { CHAVES_ADMIN, tipoDoAviso } from '../comum';
+import { CHAVES_ADMIN, OPCOES_DE_FORMULARIO, tipoDoAviso } from '../comum';
 
 const CHAVE_LAYOUT = [...CHAVES_ADMIN.email, 'layout'] as const;
 
@@ -78,7 +78,7 @@ export function AbaLayout() {
   const layout = useQuery({
     queryKey: CHAVE_LAYOUT,
     queryFn: () => api.get('/admin/email/layout', Administracao.LayoutEmailTela),
-    refetchOnWindowFocus: false,
+    ...OPCOES_DE_FORMULARIO,
   });
   if (layout.isPending) return <Carregando />;
   if (layout.isError) return <FalhaAoCarregar erro={layout.error} />;

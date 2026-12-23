@@ -20,7 +20,7 @@ import { avisar } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { dataHoraBr } from '../../formatos';
 import { useTituloDaTela } from '../../titulo';
-import { CHAVES_ADMIN } from './comum';
+import { CHAVES_ADMIN, OPCOES_DE_FORMULARIO } from './comum';
 
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
 const N = Nucleo.MENSAGENS_NUCLEO;
@@ -30,7 +30,7 @@ export function Configuracoes() {
   const config = useQuery({
     queryKey: CHAVES_ADMIN.configuracoes,
     queryFn: () => api.get('/admin/configuracoes', Administracao.Configuracoes),
-    refetchOnWindowFocus: false,
+    ...OPCOES_DE_FORMULARIO,
   });
   if (config.isPending) return <Carregando />;
   if (config.isError) return <FalhaAoCarregar erro={config.error} />;

@@ -69,6 +69,7 @@ execução (`tarefas.<nome>.ultima_execucao`), o tradutor de endereços antigos
 13. [Estado no servidor (etapa API, 22/12/2026)](#13-estado-no-servidor-etapa-api-22122026)
 14. [Estado na web (etapa Web, 23/12/2026)](#14-estado-na-web-etapa-web-23122026)
 15. [Estado na publicação (etapa Deploy, 23/12/2026)](#15-estado-na-publicação-etapa-deploy-23122026)
+16. [Estado final (etapa Integrar, 23/12/2026)](#16-estado-final-etapa-integrar-23122026)
 
 ---
 
@@ -1698,9 +1699,11 @@ rede interna usa `node:net` (`BlockList`), como os IPs isentos do login.
   resultado que o checkup lê e as contas de DDL e das contas de
   administrador foram preparados na publicação, §15); os gabaritos
   congelados destes diferenciais; o conferidor do catálogo congelado.
-- **Roteiro dos testadores** (`docs/roteiro-de-testes/administracao.md` e
+- ~~**Roteiro dos testadores** (`docs/roteiro-de-testes/administracao.md` e
   `acesso.md`): reescritos para o app no fechamento desta etapa, mantendo os
-  códigos.
+  códigos.~~ — reescritos e executados na etapa Integrar
+  ([`roteiro-administracao.md`](roteiro-administracao.md), §16.3); a troca
+  dos arquivos do roteiro do portal é da etapa 11.
 
 ---
 
@@ -2158,3 +2161,272 @@ do SMTP.
   da etapa e do núcleo; os das outras etapas já tinham a lista conferida.
 
 **Defeitos do PHP achados nesta etapa:** nenhum.
+
+---
+
+## 16. Estado final (etapa Integrar, 23/12/2026)
+
+O fechamento da construção: rodada limpa, as rotinas contra o cron do PHP
+num banco semeado, o roteiro dos testadores reescrito e executado no app, o
+tradutor, as colunas e o agendador conferidos, as medições com volume
+realista e as correções do que apareceu — cada uma com o seu teste de
+regressão.
+
+### 16.1 Rodada limpa
+
+Pelo `pesado.sh`, numa cópia sem nada do que existia antes: `node_modules` e
+os `dist` apagados, o banco de testes recriado (`scripts/banco-local.php`),
+`pnpm install --frozen-lockfile --offline`, `pnpm typecheck`, `pnpm lint`,
+`pnpm test`, `pnpm e2e --workers=2` (com o build de produção) e
+`pnpm verificar:permkeys`. O resultado da rodada final está no fim desta
+seção (§16.10).
+
+### 16.2 Rotinas
+
+O módulo não tem rotina própria (AD121): o que as telas gravam — o pedido de
+recuperação de senha (`password_resets` e o e-mail na `mail_queue`) e o teste
+de entrega (`mail_tests` e a mensagem de teste na fila) — é tratado pelas
+rotinas do núcleo, a fila de e-mail e a limpeza
+(`test/diferencial/admin-rotinas-semeado.test.ts`):
+
+- o banco é semeado pelo `scripts/ambiente-testes.php`; os gestos são os de
+  quem usa, pelo app: "Esqueci minha senha" de três contas semeadas, de um
+  e-mail sem conta e da conta desativada; dois testes de entrega pela fila e
+  um direto pelo administrador; parte das linhas envelhecida além do prazo
+  (um pedido com 8 dias, um teste com 31);
+- duas cópias do mesmo banco: o `php cron.php --module=core` numa e os
+  comandos do Node (`tarefas.ts fila-email` e `tarefas.ts limpeza`) na
+  outra, com o mesmo SMTP de teste local;
+- iguais nos dois lados, por id: as linhas da fila (estado, tentativas,
+  envio), as cinco mensagens que chegaram ao servidor (o corpo decodificado
+  e a casca, com o link no formato antigo `index.php?m=auth&a=reset&token=…`,
+  que o tradutor leva à tela nova), os pedidos de recuperação e os testes que
+  ficaram depois da limpeza, nenhuma notificação nova e um `cleanup.run` na
+  auditoria; a saída dos comandos (o journal) sem endereço, assunto, nome ou
+  token;
+- a troca do executor no meio (plano §8.5): com `cron.executor = php` o Node
+  não faz nada; o PHP entrega as cinco; trocado para `node`, o Node não
+  reenvia nenhuma, entrega a que entra depois, e um cron do PHP esquecido
+  ligado também não reenvia — cada mensagem chega uma vez.
+
+Passou com o PHP 8.3 e com o 8.4 (`PHP_BIN=/opt/php84/bin/php`, a versão da
+produção).
+
+### 16.3 Roteiro dos testadores no ambiente de testes
+
+Os casos de `docs/roteiro-de-testes/acesso.md` e `administracao.md`
+reescritos para o app, com os mesmos códigos e o ACESSO-35 novo, estão em
+[`roteiro-administracao.md`](roteiro-administracao.md); os que ficam com
+outras etapas (ADM-16/17 da Aparência, os do RH e o do chat) e os que deixaram
+de existir (ACESSO-33/34, o app ao lado do portal) estão no começo dele. O
+mesmo roteiro, passo a passo, em
+`apps/web/e2e-ambiente/administracao.roteiro.ts`, só por HTTP (o mesmo arquivo
+serve no VPS de testes), conferindo em cada caso que nenhum pedido sai do
+domínio e que o console não tem erro além das recusas que o caso provoca.
+
+Executado contra a API com o build de produção, no banco recém-semeado pelo
+`scripts/ambiente-testes.php`, com as visões da produção aplicadas
+(`deploy/vps/mariadb/webapp-visoes.sql`, `DB_CONTAS_PELA_VISAO=1`,
+`DB_CONFIGURACOES_PELA_VISAO=1`), `LIMPEZA_EXIGE_BACKUP=1` e `LOG_LEVEL=warn`:
+
+| Rodada                                                                     | Resultado                                                               |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Moodle desligado (o padrão do ambiente)                                    | 49 casos passaram; ACESSO-29 a 32 pulados (pedem o Moodle ligado)       |
+| Moodle falso ligado (`tests/ambiente/moodle-falso.php`, `MOODLE_*` no app) | ACESSO-29, 30 e 31 passaram; ACESSO-28 pulado (pede o Moodle desligado) |
+| ACESSO-32                                                                  | com a TI: pede o Moodle de homologação com a conta `teste.qualidade`    |
+| Log da API                                                                 | nenhuma linha de aviso ou erro nas duas rodadas                         |
+
+- **ADM-12** roda com o comando das contas de administrador
+  (`AMBIENTE_COMANDO_CONTAS`: no VPS, `sudo unificar-contas`; na rodada
+  local, `node apps/api/dist/contas.js` com o banco no ambiente): a tela
+  mostra a chave "Administrador global" bloqueada com o aviso de DA2; o
+  `promover` vale na próxima página do `teste.rh` (Documentos, Intranet e a
+  Administração completa) e o `rebaixar` derruba a sessão dele.
+- **As esperas de 15 minutos** das travas (o passo final de ACESSO-11, 12 e 31) não são feitas pela execução automática; a trava e a mensagem são.
+- **O teto de entradas por minuto** do endereço
+  (`RATE_LIMIT_LOGIN_PER_MIN`, 20) recusa com "Muitas requisições. Aguarde
+  um minuto e tente novamente." quando o roteiro entra dezenas de vezes em
+  poucos minutos: a execução espera a janela e repete, como um testador
+  digitando nunca precisaria. A trava da conta ("Muitas tentativas...") é
+  outra coisa e não é repetida.
+- **O que a execução ajustou no texto do roteiro:** o ACESSO-08 termina em
+  `/app/` (o app guarda o último endereço pedido e o abre depois da troca
+  obrigatória); no ADM-07 e no ADM-12 a sessão derrubada aparece como
+  **Sessão encerrada** na própria tela (o aviso "Sua sessão terminou." guarda
+  o que estava nela), não como a tela de entrada; o ADM-14 usa um nome que
+  não aparece na descrição do cartão.
+- **O que a execução achou no app:** o formulário de Módulos perdia o que
+  tinha sido digitado quando a lista chegava de novo em segundo plano —
+  corrigido com teste (§16.6, item 2).
+
+### 16.4 Tradutor, colunas e agendador
+
+- **Tradutor (AD120):** os padrões antigos desta etapa — `m=auth` (entrar,
+  2FA, recuperar, redefinir com o token só no fragmento, perfil, segurança,
+  portal, sair sem destino exato), `m=admin` (visão geral, usuários com a
+  busca, formulário, ficha, grupos, módulos, configurações, atualizações,
+  checkup, backup, as abas do e-mail e `mailqueue`, `module&slug=S` pelo mapa
+  do módulo) e as ações só de POST sem destino — estão em
+  `test/diferencial/nucleo-tradutor.test.ts`. A rota `/index.php` do Node que
+  usa o tradutor é da etapa 11.
+- **Colunas (§8):** conferidas contra o código desta etapa e da correção da
+  lista (a carga de uma página inteira lê as mesmas colunas de
+  `user_group_members` e `permission_grants`); os testes de privilégio da
+  publicação (§15.3, §15.4) rodam as telas com o usuário de produção do banco,
+  que só tem essas colunas.
+- **Agendador:** nenhum timer novo (AD121); as cadências de que as telas
+  dependem (fila a cada 5 minutos, limpeza às 04:20, backup às 02:40) são as
+  do núcleo e da publicação, e as duas rotinas que tocam o que esta etapa
+  grava estão no diferencial do §16.2.
+
+### 16.5 Medições
+
+`test/integracao/administracao-medicoes.test.ts` (só com
+`MEDIR_ADMINISTRACAO=1`), numa cópia do banco de testes com 5 002 contas
+(uma em dez desativada), 60 grupos com concessões de verdade do catálogo,
+9 500 filiações, 12 351 concessões e negações, 100 000 linhas de auditoria,
+20 000 e-mails na fila e 3 000 testes de entrega. O mesmo gesto do
+administrador no app (fastify.inject no mesmo processo) e no PHP vivo
+(`php -S` com o `memory_limit` e o `max_execution_time` da produção). Tempos
+em ms (p50 / p95, 10 pedidos no app, 3 no PHP); consultas ao banco por pedido
+no app; a máquina de medição estava carregada (outras frentes rodando), então
+os tempos variam de uma rodada para outra — as consultas por pedido, não.
+
+| Gesto                                       | App antes da correção | App depois       | Consultas (antes → depois) | PHP                  |
+| ------------------------------------------- | --------------------- | ---------------- | -------------------------- | -------------------- |
+| Usuários, 1ª página (o PHP mostra as 5 002) | 219 / 262             | 33 / 52          | 255 → 9                    | 660 / 1 501 (1,9 MB) |
+| Usuários, última página                     | 15 / 24               | 47 / 76          | 5 → 8                      | —                    |
+| Usuários, busca                             | 155 / 205             | 61 / 85          | 255 → 9                    | 237 / 273            |
+| Formulário da conta                         | 4 / 12                | 7 / 95           | 4                          | 15 / 20              |
+| Ficha de permissões: abrir                  | 18 / 27               | 25 / 42          | 16                         | 16 / 37              |
+| Ficha de permissões: gravar                 | 53 / 56               | 53 / 67          | 66                         | —                    |
+| Grupos: lista                               | 8 / 12                | 11 / 24          | 2                          | 22 / 29              |
+| Grupo: formulário (todas as contas ativas)  | 31 / 59 (408 KB)      | 43 / 73 (408 KB) | 5                          | 140 / 178 (2,6 MB)   |
+| Grupo: gravar (167 membros)                 | 38 / 52               | 70 / 126         | 66                         | —                    |
+| Visão geral                                 | 16 / 21               | 27 / 54          | 4                          | 30 / 41              |
+| Configurações                               | 8 / 11                | 10 / 27          | 5                          | 13 / 20              |
+| Limpeza: simular                            | —                     | 11 / 25          | 14                         | —                    |
+| Módulos                                     | —                     | 5 / 9            | 2                          | 16 / 54              |
+| E-mail: fila (20 000 linhas)                | —                     | 29 / 151         | 5                          | 23 / 42              |
+| E-mail: histórico de testes                 | —                     | 5 / 10           | 2                          | 11 / 27              |
+| Atualizações de banco                       | —                     | 5 / 6            | 2                          | 13 / 20              |
+| Checkup                                     | —                     | 31 / 34          | 17                         | 28 / 31              |
+| Meu perfil (Meus acessos)                   | —                     | 6 / 15           | 3                          | 11 / 16              |
+| 10 listas de usuários ao mesmo tempo        | 2 558 no total        | 686 no total     | —                          | —                    |
+| 10 formulários de grupo ao mesmo tempo      | 206 no total          | 341 no total     | —                          | —                    |
+
+- **Memória do processo Node:** o pico acima do que estava vivo, durante um
+  pedido, ficou abaixo de 8 MB em todos os gestos (o maior, a primeira
+  página da lista de usuários: 7,9 MB de heap e 3,4 MB de RSS; o formulário
+  do grupo com as 4 500 contas ativas, 6,9 MB de heap); com 10
+  pedidos simultâneos, 3,4 MB (listas) e 7,8 MB (formulários de grupo) de
+  heap vivo a mais. O processo da API do ambiente de testes ficou em
+  119 MB (o número que o checkup mostra). No PHP, o maior pico foi o da lista
+  de usuários (11 MB, sem estourar o `memory_limit`).
+- **Consultas fixas de cada pedido autenticado:** 5,1 em média (sessão,
+  conta, papel e permissões), contadas no `GET /me`.
+- **Antes da correção**, a lista de usuários fazia 5 consultas por conta da
+  página (as permissões efetivas de cada uma, para os números por módulo):
+  255 por página; com 10 listas ao mesmo tempo, 2,6 s. Depois, 9 por página,
+  qualquer que seja o número de contas (§16.6, item 1). A última página com
+  duas contas passou de 5 para 8 consultas: a carga da página inteira tem um
+  custo fixo pequeno.
+
+### 16.6 Correções (cada uma com teste de regressão)
+
+1. **Lista de usuários: 5 consultas por conta** (achado da medição). Os
+   números por módulo de cada linha pediam as permissões efetivas conta a
+   conta (`Permissoes.efetivas`, que carrega papel, filiações, concessões do
+   grupo, concessões individuais e negações do módulo de todos): 255
+   consultas por página de 50. O núcleo ganhou `Permissoes.carregarVarias`
+   (aditivo: o cache por pedido de sempre, preenchido de uma vez para a
+   página, com as mesmas regras de `carregarTudo` — PM1, PM4 a PM6, a
+   normalização da chave e o catálogo) e a lista o chama antes de contar.
+   Teste: `test/integracao/administracao-lista-consultas.test.ts` — as
+   efetivas carregadas em lote iguais às de uma conta por vez, módulo a
+   módulo, com concessões em maiúsculas, espaço no fim, curinga, slug em
+   maiúsculas, grupo negado, negação individual e negação no módulo de todos;
+   e a lista com 61 contas em no máximo 15 consultas, com os mesmos números.
+   Sem a chamada nova, o teste falha com 237 consultas.
+2. **Formulários refeitos por recarga em segundo plano** (achado do roteiro,
+   ADM-14). Cada formulário da Administração é remontado quando a consulta
+   que o alimenta chega (para voltar com o que ficou no banco depois de
+   gravar). Uma recarga que ninguém pediu — a aba voltando ao foco (Módulos
+   recarregava), a rede voltando, a tela reaberta com a cópia em cache (todas
+   as telas) — remontava o formulário e apagava, sem aviso, o que tinha sido
+   digitado. As consultas dos formulários (Módulos, com consulta própria;
+   ficha de permissões; grupo; Configurações; e-mail: configuração, layout e
+   recebimento) passaram a usar `OPCOES_DE_FORMULARIO`
+   (`apps/web/src/paginas/admin/comum.tsx`): sem recarga sozinha, cópia
+   descartada ao sair da tela — o mesmo cuidado do editor da Intranet.
+   Gravar continua invalidando a consulta. Teste:
+   `apps/web/e2e/administracao-formularios.spec.ts` (o nome digitado em
+   Módulos sobrevive à aba voltando ao foco e à volta à tela com a resposta
+   segurada; o das Configurações, à volta à tela) — falhou nos dois casos
+   antes da correção.
+
+### 16.7 Estado final dos requisitos
+
+| Requisito    | Estado   | Onde                                                                                        |
+| ------------ | -------- | ------------------------------------------------------------------------------------------- |
+| AD1–AD7      | feito    | recuperação de senha (§13, §14.2); rotinas no §16.2                                         |
+| AD8–AD10     | feito    | perfil e Meus acessos; ACESSO-19                                                            |
+| AD11–AD20    | feito    | senha e 2FA; ACESSO-20 a 22                                                                 |
+| AD21–AD25    | feito    | entrada, volta ao endereço, sessão; ACESSO-01 a 17 e 35                                     |
+| AD26, AD27   | feito    | área do admin global e menu; ADM-01, ADM-26, ADM-28                                         |
+| AD28–AD35    | feito    | usuários; lista em 9 consultas por página (§16.6); ADM-02 a 07                              |
+| AD36–AD43    | feito    | ficha; ADM-09 a 11 e 13                                                                     |
+| AD44–AD47    | feito    | grupos; ADM-08 e 09                                                                         |
+| AD48–AD50    | feito    | módulos; o formulário não perde o digitado (§16.6); ADM-14                                  |
+| AD51–AD56    | feito    | visão geral e painéis; ADM-01 e 29                                                          |
+| AD57–AD64    | feito    | configurações e limpeza; ADM-15                                                             |
+| AD65–AD92    | feito    | e-mail (configuração, teste, fila, diagnóstico, recebimento, layout); ADM-21; fila no §16.2 |
+| AD93–AD101   | feito    | atualizações de banco e o aviso do topo; ADM-18                                             |
+| AD102        | feito    | na publicação (§15.1: `unificar-migrar` e o instalador no `provisionar.sh`)                 |
+| AD103, AD104 | feito    | checkup; ADM-19                                                                             |
+| AD105–AD112  | feito    | backup só como status e o restaurar pela linha de comando (DA1); ADM-20                     |
+| AD113–AD117  | feito    | contas de administrador pelo `unificar-contas` (DA2); ADM-06 e 12                           |
+| AD118        | feito    | acessos padrão do Moodle (DA3); ACESSO-30                                                   |
+| AD119        | pendente | a inversão do catálogo é o último passo, no fechamento (§12)                                |
+| AD120        | feito    | tradutor (§16.4)                                                                            |
+| AD121        | feito    | nenhuma rotina própria; as do núcleo conferidas no §16.2                                    |
+
+### 16.8 Decisões do dono
+
+Continuam como padrão a confirmar pelo dono (§4, §15.2): DA1 (backup só como
+tela de status e restauração pela linha de comando), DA2 (senha e papel de
+administrador pelo comando `unificar-contas`), DA3 (acesso padrão do Moodle
+como micropermissões), DA4 (teto de 12 horas da sessão), DA5 (bloco de e-mail
+no `webapp.env` e `MAIL_LOCK`) e DA6 (segredo do 2FA sem cifra). Nenhuma foi
+mudada nesta etapa.
+
+### 16.9 Pendências
+
+- AD119, no fechamento (§12).
+- As decisões DA1 a DA6 (§16.8) e o destaque de PDA1 para o PHP em produção
+  (§6).
+- ACESSO-32, com o Moodle de homologação, e as esperas de 15 minutos das
+  travas, à mão (§16.3).
+- Etapa 11: a rota `/index.php` com o tradutor e a troca dos arquivos do
+  roteiro do portal pelo `roteiro-administracao.md`.
+- O mesmo cuidado do §16.6, item 2, na tela "Usuários do setor" de Documentos
+  (`apps/web/src/paginas/admin/documentos/UsuariosDoSetor.tsx`, da etapa de
+  Documentos): ela já não recarrega com o foco, mas ainda pode ser refeita
+  quando é reaberta sobre uma cópia em cache.
+
+**Defeitos do PHP achados nesta etapa:** nenhum novo (o PDA1, da
+especificação, continua no §6).
+
+### 16.10 Resultado da rodada final
+
+Em 23/12/2026, no worktree desta etapa, pelo `pesado.sh`, com tudo verde:
+
+| Passo                                      | Resultado                                                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile --offline` | ok, sem `node_modules` nem `dist` antes                                                                               |
+| bancos de teste recriados                  | ok (`scripts/banco-local.php --recriar`)                                                                              |
+| `pnpm typecheck`                           | ok                                                                                                                    |
+| `pnpm lint`                                | ok (ESLint e Prettier)                                                                                                |
+| `pnpm verificar:permkeys`                  | ok                                                                                                                    |
+| `pnpm test`                                | shared 494, db 78, documentos 82; API 1 279 testes em 101 arquivos (2 arquivos de medição pulados, só com a variável) |
+| `pnpm e2e --workers=2`                     | 172 testes, build de produção (os dois de §16.6 incluídos)                                                            |
