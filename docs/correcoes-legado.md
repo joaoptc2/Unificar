@@ -835,11 +835,22 @@ nenhuma notificação.
   de sempre, então a rodada do dia da publicação não repete os avisos já
   gravados. Peças e preventivas não tinham o problema: o link delas já
   leva o id da peça ou da OS.
+- **Aviso de vencimento do RH** (conferência final): o
+  `modules/rh/cron/check_expirations.php` também gravava com `INSERT`
+  próprio o título "Vencimento próximo: " ou "VENCIDO: " + o título do
+  vencimento (até 200 caracteres). Acima de uns 170, a rotina do RH parava
+  no primeiro deles: os vencimentos seguintes ficavam sem aviso, nenhum era
+  marcado como avisado e o e-mail, que sai antes do aviso, ia de novo a
+  cada hora para quem cuida dos vencimentos (reproduzido em 23/12/2026).
+  Agora a gravação passa por `Core\Notifications::add`, a mesma régua: o
+  título longo sai com "…", o vencimento é marcado e o e-mail sai uma vez
+  só. O que cabe sai igual.
 
 **Arquivos:** `core/src/Notifications.php`,
 `modules/documentos/models/notification.php`,
-`modules/documentos/cron/check_expiring.php` e (ajuste da verificação)
-`modules/manutencao/cron/run.php`.
+`modules/documentos/cron/check_expiring.php`, (ajuste da verificação)
+`modules/manutencao/cron/run.php` e (conferência final)
+`modules/rh/cron/check_expirations.php`.
 
 **Teste:**
 `webapp/apps/api/test/diferencial/php-documentos-vencimento-titulo-longo.test.ts`,
@@ -873,6 +884,14 @@ dão seis avisos e seis e-mails, o link dos quatro longos leva o id do
 equipamento, o dos curtos fica o de sempre, o log do PHP fica vazio, e a
 segunda rodada não repete nada. Sem o ajuste (`6d92f1d`), os 2 testes novos
 falham: 4 avisos e 4 e-mails, e um monitor e uma bomba nunca são avisados.
+Conferência final, no mesmo arquivo: com `php cron.php --module=rh`, dois
+vencimentos do RH com título de 200 caracteres (um a vencer, um vencido) e
+um curto são avisados com o título cortado pela régua do núcleo, marcados
+como avisados e com um e-mail cada; a segunda rodada não repete aviso nem
+e-mail; e o bloco 5 da consulta (abaixo) lista os três antes da rodada e
+nada depois. Sem a correção (`ff1b174`), os 2 testes da rotina falham
+("Data too long" na saída da rotina, no 8.3 e no 8.4); o do bloco 5 passa
+nos dois, porque só confere a consulta.
 
 **Na produção:** `sql/consultas/documentos-titulo-longo-producao.sql`, só
 leitura, mostra só ids, setor, tamanho do título e datas, nunca o título:
@@ -888,11 +907,16 @@ de id a partir do primeiro título longo deles; a coluna `motivo` diz qual
 parada vale; (3) os que ainda vão entrar na janela com título acima de 160
 caracteres (só importa enquanto a correção não for publicada); (4) (ajuste da
 verificação) os equipamentos, peças e planos da Manutenção cujo aviso da
-rotina diária estoura hoje, só com tipo, id e tamanhos. **Nada a reparar no
+rotina diária estoura hoje, só com tipo, id e tamanhos; (5) (conferência
+final) os vencimentos do RH de funcionário ativo que estão na janela de aviso
+e ainda sem aviso, com `estoura` = 1 no que parava a rotina (o do e-mail
+repetido), só com id, tamanho do título e validade. **Nada a reparar no
 banco:** depois da publicação, a próxima rodada (de hora em hora) avisa todos
 os documentos da janela, porque os avisos que faltaram nunca foram gravados;
 na Manutenção, os avisos de calibração e de estoque saem na próxima rodada, e
-o aviso de uma preventiva já gerada não volta (a OS existe e está na lista).
+o aviso de uma preventiva já gerada não volta (a OS existe e está na lista);
+no RH, os vencimentos do bloco 5 são avisados e marcados (um e-mail cada,
+como sempre) e o bloco fica vazio.
 Sem script que grave. Quem quiser pode encurtar os títulos da lista (1), mas
 não é preciso. Depois da primeira rodada, conferir na saída do cron (no VPS,
 `journalctl -u unificar-cron.service`) que não aparece `[documentos] ERRO`.
@@ -902,22 +926,20 @@ não é preciso. Depois da primeira rodada, conferir na saída do cron (no VPS,
 - O `cron.php` continua terminando com código 0 mesmo quando um módulo falha
   (para todos os módulos, não só Documentos). A falha agora aparece na saída e
   no log, mas o timer do systemd continua dizendo "sucesso".
-- `modules/rh/cron/check_expirations.php` grava notificação com `INSERT`
-  próprio (sem passar pelo núcleo) e monta "Vencimento próximo: " / "VENCIDO: "
-  + o título do vencimento do RH (até 200 caracteres): o mesmo estouro, com o
-  agravante de o e-mail sair antes do `INSERT` e o vencimento não ser marcado
-  como avisado, ou seja, e-mail repetido de hora em hora até alguém encurtar o
-  título (reproduzido em 23/12/2026: dois vencimentos, um com título de 185
-  caracteres; "Data too long", nenhuma notificação e `notified_at` vazio nas
-  duas rodadas). A correção seria uma linha (gravar por
-  `Core\Notifications::add`); fica para o dono decidir se entra como urgente.
-  A tela de notificações da Manutenção
+- A tela de notificações da Manutenção
   (`modules/manutencao/pages/notifications.php`: "Manutenção Atrasada",
   "Estoque Baixo") e os aniversários do RH ("Aniversariante(s) do dia!")
-  também gravam direto, mas com títulos fixos. A rotina diária da Manutenção
-  (`modules/manutencao/cron/run.php`), que gravava direto com prefixo + nome
-  de até 200 caracteres, passou pela régua do núcleo no ajuste da
-  verificação (acima).
+  continuam gravando com `INSERT` próprio, mas com títulos fixos, que cabem.
+  A rotina diária da Manutenção e o aviso de vencimento do RH, que gravavam
+  direto com prefixo + nome, passaram pela régua do núcleo (acima).
+- No RH, o assunto do e-mail ("Alerta de Vencimento — " + o título inteiro)
+  não foi cortado: ele só passaria dos 998 bytes por linha que o SMTP aceita
+  com um título de 200 caracteres quase todo de emoji ou de outros
+  caracteres de 4 bytes. E a saída da rotina do RH continua escrevendo o
+  nome do funcionário e o título do vencimento nas linhas "[ALERTA]" e
+  "[VENCIDO]", que vão para o journal do cron: já era assim para todo
+  vencimento avisado (não é efeito da U6) e não foi mexido; fica para o dono
+  decidir (o app novo não deve repetir isso).
 - Na mesma rotina, dois equipamentos com o **mesmo nome curto** (vinte
   "Bomba de infusão" distinguidas só pelo patrimônio, por exemplo) e na
   mesma situação de calibração continuam virando um aviso só por dia: o
@@ -1155,9 +1177,13 @@ camada, o servidor passa a mandar, só para `.svg` de `uploads/branding/`,
 e `X-Content-Type-Options: nosniff`: no Apache da hospedagem pelo
 `.htaccess` da pasta (precisa do `mod_headers`; sem ele o bloco é ignorado,
 sem erro, e a limpeza no PHP continua valendo), e no Nginx do VPS por um
-`location ^~ /uploads/branding/` igual ao previsto para a virada
-(`porte-aparencia.md`, §3.7, no branch da etapa 4). Com a CSP, nem um SVG
-antigo que ficou no disco roda script se for aberto direto.
+bloco só para os `.svg` de `uploads/branding/`, copiado letra por letra do
+que a etapa 4 pôs no mesmo arquivo na revisão 1 dela (`porte-aparencia.md`,
+§3.7, no branch da etapa 4): na junção dos branches os dois lados trazem o
+mesmo trecho e o Git não acusa conflito (conferência final; antes era um
+`location ^~ /uploads/branding/` próprio, com o mesmo cabeçalho, que
+conflitava). Com a CSP, nem um SVG antigo que ficou no disco roda script se
+for aberto direto.
 
 **Ajustes da verificação (rodada 1).**
 
@@ -1531,7 +1557,8 @@ mudança e são a lista da revisão de depois.
     - **U6:** `sql/consultas/documentos-titulo-longo-producao.sql` (quais
       documentos estouravam o aviso e quantos ficaram sem aviso; no bloco 4,
       os equipamentos, peças e planos da Manutenção cujo aviso da rotina
-      diária estoura; só ids, setor, tamanhos e datas);
+      diária estoura; no bloco 5, os vencimentos do RH ainda sem aviso; só
+      ids, setor, tamanhos e datas);
     - **U7:** `sql/consultas/manutencao-vinculos-perdidos-producao.sql`
       (blocos 1 a 5: OS, locais QR e checklists que já perderam o vínculo;
       só ids, números de OS e contagens);
@@ -1652,10 +1679,12 @@ própria tela, com quem cuida dele):
       para corrigir pela tela, OS por OS;
     - **U6:** nada a rodar: a próxima rodada do cron (de hora em hora) avisa
       os documentos que ficaram sem aviso (e, na Manutenção, as calibrações e
-      peças cujo aviso não era gravado). Conferir na saída do cron (no VPS,
+      peças cujo aviso não era gravado; no RH, os vencimentos do bloco 5).
+      Conferir na saída do cron (no VPS,
       `journalctl -u unificar-cron.service`) que não aparece
-      `[documentos] ERRO` e, no log de erros do PHP, que não aparece mais
-      `cron manutencao notification error`.
+      `[documentos] ERRO` nem, na parte do RH, "Data too long", e, no log de
+      erros do PHP, que não aparece mais `cron manutencao notification error`;
+      rodar de novo o bloco 5 da consulta da U6: tem de vir vazio.
 
 ### Marcador de cursor do editor (consulta opcional)
 
@@ -2020,8 +2049,8 @@ própria de cada servidor de teste (opção `sessoesProprias`) e o
 
 **Correções urgentes da migração total (23/12/2026):** U6:
 `core/src/Notifications.php`, `modules/documentos/models/notification.php`,
-`modules/documentos/cron/check_expiring.php` e
-`modules/manutencao/cron/run.php`. U7:
+`modules/documentos/cron/check_expiring.php`,
+`modules/manutencao/cron/run.php` e `modules/rh/cron/check_expirations.php`. U7:
 `modules/manutencao/pages/service_orders.php`, `qr_locations.php` e
 `cleaning.php`. U8: `core/src/SvgSanitizer.php` (novo),
 `core/src/Branding.php`, `uploads/branding/.htaccess`,

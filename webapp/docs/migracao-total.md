@@ -365,7 +365,9 @@ Tabela única `notifications` (a coluna `module` diz a origem), contagem,
   acima de 190 caracteres derrubava quem gravava (modo estrito): corrigido no
   PHP em 23/12/2026 (U6, [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)), que agora **corta** na
   gravação central (`Notifications::caber()`), também na rotina da
-  Manutenção, que grava direto na tabela (ajuste da verificação); o
+  Manutenção, que grava direto na tabela (ajuste da verificação), e no
+  aviso de vencimento do RH, que passou a gravar pela central (conferência
+  final); o
   `notificar()` do app **recusa** (XN17). Divergência registrada, sem efeito
   para quem usa.
 
@@ -431,8 +433,9 @@ herdam.
   lista de permissões do `svg.ts` (XA3), com as regras de valor e de estilo
   da revisão 1 da etapa 4 (nenhum `\` em valor, só funções da lista fechada,
   teto de 128 KiB de CSS), mais a CSP dos `.svg` de
-  `uploads/branding/` no `.htaccess` e no Nginx do `deploy/vps` (o bloco de
-  §3.7 do `porte-aparencia.md`, que a etapa 4 deve reaproveitar igual); o PHP
+  `uploads/branding/` no `.htaccess` e no Nginx do `deploy/vps` (o mesmo
+  bloco que a etapa 4 pôs no Nginx na revisão 1, copiado igual: a junção não
+  conflita); o PHP
   percorre o SVG pelo espaço de nomes e o app pelo nome com prefixo (decidir
   se o app passa a fazer como o PHP); o PHP aceita o que o Illustrator grava
   (entidades `ns_*` da Adobe e `<style>` em CDATA) e recusa elemento com mais
@@ -677,6 +680,12 @@ vencido (`notified_at`, `notified_expired_at`); aviso do conselho que vence em
   aviso de conselho usa o mesmo título para todos e só o primeiro do dia
   chega; a rotina imprime nomes no journal (no Node, só ids); no porte, usar a
   fila; **na virada, respeitar as marcas já gravadas** para não avisar de novo.
+  Um título de vencimento acima de uns 170 caracteres estourava o título do
+  aviso e a rotina do PHP parava, sem marcar nada e repetindo o e-mail de
+  hora em hora: corrigido no PHP em 23/12/2026 (U6, conferência final,
+  [correções urgentes](../../docs/correcoes-legado.md#correções-urgentes-da-migração-total-23122026)),
+  que corta pelo `Notifications::caber()`; o porte tem de cortar igual (o
+  `notificar()` recusa título longo, XN17).
 
 #### RH5. Férias
 
@@ -2001,10 +2010,9 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
      rodado de novo no fim para conferir que não sobra nada; a U6 não tem
      script (a próxima rodada do cron avisa quem ficou sem aviso). **Fica
      para o dono:** passar à manutenção a lista das OS, locais e checklists
-     para conferir à mão (U7); decidir se o aviso de vencimento do RH
-     (`modules/rh/cron/check_expirations.php`), que tem o mesmo estouro do
-     título e ainda repete o e-mail de hora em hora, entra como correção
-     urgente (U6); decidir se os formulários de fora da Manutenção
+     para conferir à mão (U7); decidir se a rotina do RH deixa de escrever o
+     nome do funcionário na saída do cron (já era assim; U6); decidir se os
+     formulários de fora da Manutenção
      com o mesmo defeito da U7 (RH, Documentos, Planejamento, grupos da
      Administração) entram como urgentes ou ficam para o porte; e se o app
      passa a percorrer o SVG pelo espaço de nomes, como o PHP, e a aceitar o

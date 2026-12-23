@@ -864,3 +864,146 @@ describe('Corte do título: sequência combinada pode ficar partida, igual no ap
     caixa();
   }, 60_000);
 });
+
+/**
+ * Conferência final (U6): o aviso de vencimento do RH
+ * (modules/rh/cron/check_expirations.php) gravava com INSERT próprio, sem
+ * passar pelo núcleo, o título "Vencimento próximo: " ou "VENCIDO: " + o
+ * título do vencimento (até 200 caracteres). Acima de uns 170, o INSERT dava
+ * "Data too long" e a rotina parava: os vencimentos seguintes ficavam sem
+ * aviso, nenhum era marcado como avisado (notified_at) e o e-mail, que sai
+ * ANTES do aviso, ia de novo a cada rodada, de hora em hora. Agora a gravação
+ * passa por Core\Notifications::add (189 caracteres + "…"); o e-mail sai uma
+ * vez e a segunda rodada não repete nada.
+ */
+describe('RH, aviso de vencimento com título longo (U6, conferência final)', () => {
+  const ids: Record<string, number> = {};
+  const titulosRh: Record<string, string> = {};
+  /** 200 caracteres: o máximo de rh_expirations.title. */
+  const longo = (o: string) => `${P}${o} ${'V'.repeat(200)}`.slice(0, 200);
+  const rodar = () => rodarCron(undefined, 'rh');
+  const linkDo = (chave: string) => `index.php?m=rh&page=expirations&action=edit&id=${ids[chave]}`;
+
+  async function avisos(): Promise<{ type: string; title: string; caracteres: number; link: string }[]> {
+    const r = await consulta(sql`
+      SELECT type, title, CHAR_LENGTH(title) AS caracteres, link
+        FROM notifications
+       WHERE module = 'rh' AND user_id = ${pessoas.bruno} AND link LIKE 'index.php?m=rh&page=expirations&%'
+       ORDER BY id`);
+    return r.map((n) => ({
+      type: String(n.type),
+      title: String(n.title),
+      caracteres: Number(n.caracteres),
+      link: String(n.link as string),
+    }));
+  }
+
+  async function marcados(): Promise<Record<string, [boolean, boolean]>> {
+    const r = await consulta(sql`
+      SELECT id, notified_at IS NOT NULL AS proximo, notified_expired_at IS NOT NULL AS vencido
+        FROM rh_expirations WHERE id IN (${ids.longoProximo!}, ${ids.curtoProximo!}, ${ids.longoVencido!})`);
+    const porId = new Map(r.map((l) => [Number(l.id), [Number(l.proximo) === 1, Number(l.vencido) === 1]]));
+    return Object.fromEntries(
+      ['longoProximo', 'curtoProximo', 'longoVencido'].map((c) => [
+        c,
+        porId.get(ids[c]!) as [boolean, boolean],
+      ]),
+    );
+  }
+
+  beforeAll(async () => {
+    // Só as fixtures entram: os vencimentos da cópia ficam como já avisados.
+    await consulta(sql`UPDATE rh_expirations SET notified_at = NOW(), notified_expired_at = NOW()`);
+    await consulta(sql`DELETE FROM notifications WHERE module = 'rh'`);
+    smtp.limpar();
+    const [f] = (await banco.db.execute(sql`
+      INSERT INTO rh_employees (full_name, cpf, birth_date, gender, admission_date, status)
+      VALUES ('Pessoa Fictícia do RH', '000.000.067-67', '1990-01-01', 'O', DATE_SUB(CURDATE(), INTERVAL 1 YEAR), 'ativo')`)) as unknown as [
+      { insertId: number },
+    ];
+    const funcionario = Number(f.insertId);
+    // O longo vence antes do curto: a rotina antiga parava nele, antes do curto.
+    for (const [chave, titulo, dias] of [
+      ['longoProximo', longo('Exame periódico fictício'), 5],
+      ['curtoProximo', `${P}Exame curto`, 6],
+      ['longoVencido', longo('Certificação fictícia'), -3],
+    ] as const) {
+      titulosRh[chave] = titulo;
+      const [r] = (await banco.db.execute(sql`
+        INSERT INTO rh_expirations (employee_id, type, title, expiry_date, alert_days)
+        VALUES (${funcionario}, 'outro', ${titulo}, DATE_ADD(CURDATE(), INTERVAL ${dias} DAY), 30)`)) as unknown as [
+        { insertId: number },
+      ];
+      ids[chave] = Number(r.insertId);
+    }
+  });
+
+  /** Bloco 5 da consulta de produção da U6: os vencimentos do RH na janela e ainda sem aviso. */
+  async function bloco5(): Promise<[string, number, number, number][]> {
+    const linhas = await consulta(sql.raw(comandosSql()[4]!));
+    return linhas.map((l) => [
+      String(l.situacao),
+      Number(l.id),
+      Number(l.titulo_caracteres),
+      Number(l.estoura),
+    ]);
+  }
+
+  it('consulta de produção, bloco 5: antes da rodada, lista os três sem aviso e marca os dois que paravam a rotina', async () => {
+    expect(await bloco5()).toEqual([
+      ['proximo', ids.longoProximo, 200, 1],
+      ['proximo', ids.curtoProximo, caracteres(titulosRh.curtoProximo!), 0],
+      ['vencido', ids.longoVencido, 200, 1],
+    ]);
+  });
+
+  it('título de 200 caracteres não para mais a rotina: os três vencimentos são avisados e marcados, com um e-mail cada', async () => {
+    expect(caracteres(titulosRh.longoProximo!)).toBe(200);
+    const r = await rodar();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).not.toContain('Data too long');
+    expect(r.saida).not.toContain('[ERRO]');
+
+    // A régua do núcleo: 189 caracteres inteiros + "…" (190); o que cabe sai igual.
+    const cortado = (s: string) => (caracteres(s) <= 190 ? s : `${Array.from(s).slice(0, 189).join('')}…`);
+    const n = await avisos();
+    expect(n.map(({ type, title, link }) => ({ type, title, link }))).toEqual(
+      expect.arrayContaining([
+        {
+          type: 'warning',
+          title: cortado(`Vencimento próximo: ${titulosRh.longoProximo}`),
+          link: linkDo('longoProximo'),
+        },
+        {
+          type: 'warning',
+          title: `Vencimento próximo: ${titulosRh.curtoProximo}`,
+          link: linkDo('curtoProximo'),
+        },
+        {
+          type: 'danger',
+          title: cortado(`VENCIDO: ${titulosRh.longoVencido}`),
+          link: linkDo('longoVencido'),
+        },
+      ]),
+    );
+    expect(n).toHaveLength(3);
+    for (const x of n) expect(x.caracteres).toBeLessThanOrEqual(190);
+    expect(n.filter((x) => x.caracteres === 190 && x.title.endsWith('…'))).toHaveLength(2);
+    expect(await marcados()).toEqual({
+      longoProximo: [true, false],
+      curtoProximo: [true, false],
+      longoVencido: [false, true],
+    });
+    expect(caixa()).toHaveLength(3);
+  }, 60_000);
+
+  it('a segunda rodada não repete aviso nem e-mail (antes, o e-mail do título longo ia de novo a cada hora)', async () => {
+    const r = await rodar();
+    expect(r.codigo, r.saida).toBe(0);
+    expect(r.saida).not.toContain('Data too long');
+    expect(await avisos()).toHaveLength(3);
+    expect(caixa()).toHaveLength(0);
+    // Com a rotina em dia, o bloco 5 fica vazio.
+    expect(await bloco5()).toEqual([]);
+  }, 60_000);
+});

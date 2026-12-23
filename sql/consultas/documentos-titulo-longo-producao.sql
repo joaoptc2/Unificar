@@ -154,3 +154,41 @@ SELECT 'plano', mp.id, CHAR_LENGTH(mp.title), CHAR_LENGTH(mp.title) + 19
   FROM man_maintenance_plans mp
  WHERE mp.status = 'active' AND CHAR_LENGTH(mp.title) + 19 > 190
  ORDER BY tipo, id;
+
+-- ----------------------------------------------------------------------------
+-- 5) RH (conferência final da U6): o aviso de vencimento do RH
+--    (modules/rh/cron/check_expirations.php) também gravava com INSERT
+--    próprio, com o título "Vencimento próximo: " (20 caracteres) ou
+--    "VENCIDO: " (9) + o título do vencimento (até 200). Acima de 190, o
+--    INSERT falhava e a rotina do RH PARAVA ali: nenhum vencimento seguinte
+--    era avisado nem marcado como avisado, e o e-mail, que sai antes do
+--    aviso, ia de novo a cada rodada, de hora em hora, a quem cuida dos
+--    vencimentos.
+--    Lista os vencimentos de funcionário ativo que estão na janela de aviso e
+--    AINDA SEM AVISO ("proximo": vence de hoje até hoje + alert_days, sem
+--    notified_at; "vencido": já venceu, sem notified_expired_at). Com a rotina
+--    em dia, esta lista fica vazia logo depois da rodada de hora em hora;
+--    antes da correção, cada linha é alguém sem aviso, e "estoura" = 1 marca
+--    o vencimento que parava a rotina (o de e-mail repetido). Só id, tamanho
+--    do título e validade: nunca o título nem o funcionário.
+--    Nada a reparar: com a correção, a próxima rodada avisa e marca todos
+--    (um e-mail por vencimento, como sempre foi).
+-- ----------------------------------------------------------------------------
+SELECT 'proximo'                         AS situacao,
+       ex.id,
+       CHAR_LENGTH(ex.title)             AS titulo_caracteres,
+       CHAR_LENGTH(ex.title) + 20 > 190  AS estoura,
+       ex.expiry_date                    AS validade
+  FROM rh_expirations ex
+  JOIN rh_employees e ON e.id = ex.employee_id
+ WHERE e.status = 'ativo'
+   AND ex.notified_at IS NULL
+   AND ex.expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ex.alert_days DAY)
+UNION ALL
+SELECT 'vencido', ex.id, CHAR_LENGTH(ex.title), CHAR_LENGTH(ex.title) + 9 > 190, ex.expiry_date
+  FROM rh_expirations ex
+  JOIN rh_employees e ON e.id = ex.employee_id
+ WHERE e.status = 'ativo'
+   AND ex.notified_expired_at IS NULL
+   AND ex.expiry_date < CURDATE()
+ ORDER BY situacao, validade, id;

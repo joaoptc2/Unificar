@@ -66,10 +66,14 @@ try {
         $admins = $stmt->fetchAll();
     }
 
-    $notify = function (int $userId, string $type, string $title, string $message, string $link) use ($db): void {
-        $db->prepare(
-            "INSERT INTO notifications (user_id, module, type, title, message, link) VALUES (?, 'rh', ?, ?, ?, ?)"
-        )->execute([$userId, $type, $title, $message, $link]);
+    // U6 (correções urgentes da migração total, docs/correcoes-legado.md): a
+    // gravação passa pela do núcleo, que ajusta título, mensagem e link ao
+    // tamanho das colunas. O INSERT próprio que ficava aqui estourava o título
+    // (190) com "Vencimento próximo: " ou "VENCIDO: " + um título de mais de
+    // uns 170 caracteres: a rotina parava, os vencimentos seguintes ficavam
+    // sem aviso e o e-mail (que sai antes) se repetia de hora em hora.
+    $notify = function (int $userId, string $type, string $title, string $message, string $link): void {
+        Core\Notifications::add($userId, $title, $message, $link, $type, 'rh');
     };
 
     // 4. Gerar notificações para vencimentos próximos
