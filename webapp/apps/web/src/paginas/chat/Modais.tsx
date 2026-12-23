@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 import { Chat } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { Janela } from '../../componentes/Janela';
-import { avisoDoChat, ROTULO_DA_PRESENCA } from './comum';
+import { avisoDoChat, ESTADO_DIRETA_INTERNA, ROTULO_DA_PRESENCA } from './comum';
 
 function usePesquisa(meuId: number) {
   const [termo, setTermo] = useState('');
@@ -78,7 +78,13 @@ export function NovaDireta({
           <div aria-live="polite">
             <Resultado pessoas={pessoas}>
               {(p) => (
-                <Link key={p.id} to={`/chat/direta/${p.id}`} className="user-result-item" onClick={fechar}>
+                <Link
+                  key={p.id}
+                  to={`/chat/direta/${p.id}`}
+                  state={ESTADO_DIRETA_INTERNA}
+                  className="user-result-item"
+                  onClick={fechar}
+                >
                   <span className={`dm-status ${p.presenca}`} title={ROTULO_DA_PRESENCA[p.presenca]} />
                   <div>
                     <strong>{p.nome}</strong>

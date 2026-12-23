@@ -608,6 +608,8 @@ describe('o cron do PHP (completo) contra a tarefa chat-retencao do Node', () =>
       anexos: esperado.anexosApagados.length,
       arquivosApagados: esperado.arquivosApagados.length,
       excluidasLimpas: esperado.limpas.length,
+      // seg1-01: nenhuma notificação do chat do banco semeado é anterior ao prazo (d.notifications acima)
+      notificacoes: 0,
     });
     for (const texto of [r.saida, JSON.stringify(registro)]) {
       expect(texto).not.toContain(MARCA);
@@ -672,6 +674,7 @@ describe('o executor trocado no meio (§8.5): nada em dobro', () => {
       anexos: 0,
       arquivosApagados: 0,
       excluidasLimpas: 0,
+      notificacoes: 0,
     });
 
     // 5. com a trava ocupada (outra execução em andamento), nada

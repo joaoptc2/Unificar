@@ -33,8 +33,9 @@ describe('chat: endereços antigos → telas do app', () => {
   const CASOS: [string, string | null, boolean?][] = [
     ['m=chat', '/app/chat'],
     ['m=chat&page=chat', '/app/chat'],
-    ['m=chat&page=chat&channel_id=12', '/app/chat/canal/12'],
-    ['m=chat&page=chat&channel_id=12abc', '/app/chat/canal/12'],
+    // fid1-02 (XC35): o formato da lista não entra no canal público (entrar=0)
+    ['m=chat&page=chat&channel_id=12', '/app/chat/canal/12?entrar=0'],
+    ['m=chat&page=chat&channel_id=12abc', '/app/chat/canal/12?entrar=0'],
     ['m=chat&page=chat&channel_id=0', '/app/chat'],
     ['m=chat&page=chat&action=channel&id=7', '/app/chat/canal/7'],
     ['m=chat&page=chat&action=channel&id=7&ajax=1', '/app/chat/canal/7'],
@@ -61,6 +62,26 @@ describe('chat: endereços antigos → telas do app', () => {
     ['m=chat&page=Chat', null],
     ['m=chat&page=canal&id=1', null],
     ['m=chat&page[]=chat', '/app/chat'],
+    // fid1-03: a ação é o nome do método do controller — sem diferença de caixa
+    ['m=chat&page=chat&action=CHANNEL&id=7', '/app/chat/canal/7'],
+    ['m=chat&page=chat&action=Channel&id=7', '/app/chat/canal/7'],
+    ['m=chat&page=channels&action=Browse', '/app/chat/canais'],
+    ['m=chat&page=channels&action=CREATE', '/app/chat/canais/novo'],
+    ['m=chat&page=channels&action=EDIT&id=3', '/app/chat/canal/3/editar'],
+    ['m=chat&page=channels&action=Settings&id=3', '/app/chat/canal/3/configuracoes'],
+    ['m=chat&page=channels&action=Direct&user_id=44', '/app/chat/direta/44'],
+    ['m=chat&page=channels&action=MEMBERS&id=3', null],
+    ['m=chat&page=search&action=API&query=x', null],
+    // ... e a ação que o controller não tem vira index()
+    ['m=chat&page=channels&action=naoExiste', '/app/chat/canais'],
+    ['m=chat&page=channels&action=__construct', '/app/chat/canais'],
+    ['m=chat&page=chat&action=naoExiste&channel_id=5', '/app/chat/canal/5?entrar=0'],
+    ['m=chat&page=chat&action=naoExiste&id=5', '/app/chat'],
+    ['m=chat&page=search&action=xyz&query=a', '/app/chat/busca?q=a'],
+    // o page continua com a caixa exata (a lista de rotas do PHP é um array)
+    ['m=chat&page=CHANNELS', null],
+    // a aba do admin do chat também (in_array estrito)
+    ['m=chat&page=admin&action=Emojis', '/app/admin/chat'],
   ];
   for (const [q, destino, exato] of CASOS) {
     it(`${q} → ${destino ?? 'nenhum'}`, () => {
@@ -74,19 +95,22 @@ describe('chat: endereços antigos → telas do app', () => {
     const DO_LINK = { ...OPCOES, appUrl: 'https://portal.example.com' };
     const casos: [string, string | null][] = [
       // menção e resposta na thread (ApiController.php:144 e :790): a tela destaca a mensagem
-      ['index.php?m=chat&page=chat&channel_id=9#msg-120', '/app/chat/canal/9#msg-120'],
-      ['https://portal.example.com/index.php?m=chat&page=chat&channel_id=9#msg-7', '/app/chat/canal/9#msg-7'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-120', '/app/chat/canal/9?entrar=0#msg-120'],
+      [
+        'https://portal.example.com/index.php?m=chat&page=chat&channel_id=9#msg-7',
+        '/app/chat/canal/9?entrar=0#msg-7',
+      ],
       ['index.php?m=chat&page=chat&action=channel&id=4#msg-3', '/app/chat/canal/4#msg-3'],
       // conversa direta e "adicionou você ao canal": sem fragmento
-      ['index.php?m=chat&page=chat&channel_id=9', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9', '/app/chat/canal/9?entrar=0'],
       // fragmento que a tela não entende, vazio ou fora do formato: fica de fora
-      ['index.php?m=chat&page=chat&channel_id=9#', '/app/chat/canal/9'],
-      ['index.php?m=chat&page=chat&channel_id=9#msg-0', '/app/chat/canal/9'],
-      ['index.php?m=chat&page=chat&channel_id=9#msg-12345678901', '/app/chat/canal/9'],
-      ['index.php?m=chat&page=chat&channel_id=9#topo', '/app/chat/canal/9'],
-      ['index.php?m=chat&page=chat&channel_id=9#msg-1%22%3E', '/app/chat/canal/9'],
-      ['index.php?m=chat&page=chat&channel_id=9#msg-1#msg-2', '/app/chat/canal/9'],
-      ['index.php?m=chat&page=chat&channel_id=9#//atacante.test', '/app/chat/canal/9'],
+      ['index.php?m=chat&page=chat&channel_id=9#', '/app/chat/canal/9?entrar=0'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-0', '/app/chat/canal/9?entrar=0'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-12345678901', '/app/chat/canal/9?entrar=0'],
+      ['index.php?m=chat&page=chat&channel_id=9#topo', '/app/chat/canal/9?entrar=0'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-1%22%3E', '/app/chat/canal/9?entrar=0'],
+      ['index.php?m=chat&page=chat&channel_id=9#msg-1#msg-2', '/app/chat/canal/9?entrar=0'],
+      ['index.php?m=chat&page=chat&channel_id=9#//atacante.test', '/app/chat/canal/9?entrar=0'],
       // sem canal: a lista do chat, sem fragmento
       ['index.php?m=chat&page=chat#msg-5', '/app/chat'],
       // espaço ou barra invertida no link inteiro: nenhum destino (regra do núcleo)

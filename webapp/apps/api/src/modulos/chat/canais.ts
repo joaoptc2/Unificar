@@ -298,10 +298,20 @@ export async function entrarNoCanal(
   return { canal, entrou };
 }
 
-/** leave (CH13, XC3): nem o geral nem conversa direta; sendo membro, sai com o aviso. */
+/**
+ * leave (CH13, XC3): nem o geral nem conversa direta; sendo membro, sai com o
+ * aviso. seg1-04 (XC34, PDC21): quem não participa de um canal privado ou de
+ * uma conversa direta recebe o mesmo 404 do canal inexistente, antes de
+ * qualquer leitura do nome — o PHP responde "Você saiu do canal #<nome>" a
+ * qualquer um, e os nomes dos canais privados saíam percorrendo os ids. O
+ * canal público continua como no PHP (o nome dele já é público).
+ */
 export async function sairDoCanal(db: Db, pessoa: Pessoa, canalId: number): Promise<CanalBruto> {
   const canal = await acharCanal(db, canalId);
   if (!canal) throw new RecusaChat(404, 'nao_encontrado', M.canalNaoEncontrado);
+  if (canal.tipo !== 'public' && !(await ehMembro(db, canal.id, pessoa.id))) {
+    throw new RecusaChat(404, 'nao_encontrado', M.canalNaoEncontrado);
+  }
   if (canal.geral) throw new RecusaChat(422, 'geral', M.geralNaoSai);
   if (canal.tipo === 'direct') throw new RecusaChat(422, 'direta', M.diretaNaoSai);
   await db.transaction(async (tx) => {

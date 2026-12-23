@@ -179,7 +179,7 @@ export function AvisosDeCanto() {
 export function Sino({ usuario }: { usuario: number }) {
   const cliente = useQueryClient();
   const feed = useFeedDeNotificacoes(usuario);
-  const { data: me } = useMe();
+  const { dataUpdatedAt: meAtualizadoEm } = useMe();
   const abrir = useAbrirNotificacao();
   const [aberto, setAberto] = useState(false);
   const [marcando, setMarcando] = useState(false);
@@ -197,11 +197,19 @@ export function Sino({ usuario }: { usuario: number }) {
     }
   }, [usuario, data, dataUpdatedAt]);
 
-  // A sessão voltou (o /me de novo): o feed parado pelo 401 recomeça.
+  // A sessão voltou (o /me respondeu de novo): o feed parado pelo 401
+  // recomeça. Só quando o /me volta (dataUpdatedAt muda com sucesso), nunca
+  // a cada erro novo do feed: com a sessão encerrada em outra aba, o 401 do
+  // feed revalidava o /me, o /me (com os dados antigos guardados) disparava
+  // o feed de novo, e os dois giravam sem parar (web1-01).
   const { refetch, error } = feed;
+  const feedCaiu = useRef(false);
+  feedCaiu.current = error instanceof ErroDaApi && error.status === 401;
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
   useEffect(() => {
-    if (me && error instanceof ErroDaApi && error.status === 401) void refetch();
-  }, [me, error, refetch]);
+    if (feedCaiu.current) void refetchRef.current();
+  }, [meAtualizadoEm]);
 
   // Esc fecha (o foco volta ao sino); clique fora fecha.
   useEffect(() => {

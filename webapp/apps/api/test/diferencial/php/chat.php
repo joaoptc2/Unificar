@@ -121,6 +121,12 @@ foreach ($entrada['consultas'] as $c) {
             }, (array) $c['valores']);
             break;
 
+        case 'pcre':
+            // A versão do PCRE2 do PHP que roda o diferencial: o \w com /u
+            // mudou no 10.43 (o PHP 8.4 tem o 10.44; o 8.3 local, o 10.42).
+            $saida[] = PCRE_VERSION;
+            break;
+
         case 'nomeDoEmoji':
             // addEmoji (AdminController:172-174)
             $saida[] = array_map(static function ($v): string {

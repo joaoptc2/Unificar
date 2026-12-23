@@ -77,6 +77,8 @@ export interface OpcoesExecucao {
   simular?: boolean;
   /** Uma linha de saída (o journal). */
   saida: (linha: string) => void;
+  /** O comando o aborta no SIGTERM/SIGINT (ContextoTarefa.sinal). */
+  sinal?: AbortSignal;
 }
 
 /** A linha do journal: só nomes fixos e números (§3.5). */
@@ -151,6 +153,7 @@ export async function executarTarefa(nome: string, o: OpcoesExecucao): Promise<n
       config: o.config,
       simular: o.simular === true,
       linha: o.saida,
+      ...(o.sinal ? { sinal: o.sinal } : {}),
     };
     try {
       resultado = await entrada.tarefa.executar(ctx);

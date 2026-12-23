@@ -50,10 +50,13 @@ const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
  * depois dos outros, um de cada vez. Com `--workers=2`, ao lado de outro
  * arquivo, o 404 do módulo desligado, o layout sumido, o aviso a mais ou a
  * linha de auditoria do vizinho quebravam o teste conforme a ordem em que os
- * arquivos caíam nos dois processos.
+ * arquivos caíam nos dois processos. O chat-revisao1 usa as mesmas contas do
+ * chat.spec e, como ele, apaga no fim os canais "e2e-" e as mensagens dessas
+ * contas (apoio/chat.ts, limparChat): ao lado do chat.spec, um apagava o que o
+ * outro estava usando.
  */
 const ESTADO_GLOBAL =
-  /[\\/](intranet-permissoes|documentos-permissoes|estados|documentos-correcoes2|documentos-interoperacao|nucleo-auditoria)\.spec\.ts$/;
+  /[\\/](intranet-permissoes|documentos-permissoes|estados|documentos-correcoes2|documentos-interoperacao|nucleo-auditoria|chat-revisao1)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
@@ -109,7 +112,9 @@ export default defineConfig({
             DB_CONFIGURACOES_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
             DB_NAME: BANCO,
             REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-            REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
+            // E2E_REDIS_PREFIX: as chaves do e2e num prefixo escolhido por quem roda
+            // (várias frentes na mesma máquina, cada uma apaga só as suas no fim).
+            REDIS_PREFIX: `${process.env.E2E_REDIS_PREFIX ?? 'e2e-webapp:'}${randomBytes(4).toString('hex')}:`,
             SESSION_SECRET: randomBytes(32).toString('hex'),
             UPLOADS_DIR: UPLOADS_E2E,
             PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),

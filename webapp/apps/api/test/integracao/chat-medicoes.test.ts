@@ -12,8 +12,14 @@
  *
  *   pnpm --filter @unificar/api build
  *   cd apps/api && MEDIR_CHAT=1 [MEDIR_CHAT_PESSOAS=300] [MEDIR_CHAT_SEGUNDOS=60] \
- *     [MEDIR_CHAT_SAIDA=/caminho/medicoes.jsonl] DB_NAME=<banco de testes> \
- *     npx vitest run test/integracao/chat-medicoes.test.ts
+ *     [MEDIR_CHAT_GERAL=200000] [MEDIR_CHAT_SAIDA=/caminho/medicoes.jsonl] \
+ *     DB_NAME=<banco de testes> npx vitest run test/integracao/chat-medicoes.test.ts
+ *
+ * MEDIR_CHAT_GERAL (carga1-03): um canal geral com esse tanto de mensagens,
+ * do qual todas as pessoas participam e que todas já leram até o fim — o
+ * caso comum da produção, em que o pulso e a lista contavam as não lidas
+ * relendo o canal inteiro. O polling passa a mandar `aPartirDe` (a menor
+ * mensagem da tela), como a tela faz.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -32,6 +38,7 @@ const PESSOAS = Number(process.env.MEDIR_CHAT_PESSOAS ?? 300);
 const SEGUNDOS = Number(process.env.MEDIR_CHAT_SEGUNDOS ?? 60);
 const PORTA = Number(process.env.MEDIR_CHAT_PORTA ?? 4102);
 const POR_CANAL = 30;
+const GERAL = Number(process.env.MEDIR_CHAT_GERAL ?? 0);
 const COPIA = nomeDaCopia('medicao_chat');
 const SEGREDO = randomBytes(32).toString('hex');
 const PREFIXO_REDIS = `chat10:medicao:${randomBytes(4).toString('hex')}:`;
@@ -102,6 +109,23 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
       await db.execute(
         sql`INSERT INTO chat_messages (channel_id, user_id, content, type) VALUES ${sql.join(valores, sql`, `)}`,
       );
+    }
+
+    if (GERAL > 0) {
+      const [g] = (await db.execute(sql`INSERT INTO chat_channels (name, slug, type, is_general) VALUES
+        ('medicao-geral', ${`medicao-geral-${randomBytes(3).toString('hex')}`}, 'public', 1)`)) as unknown as [
+        { insertId: number },
+      ];
+      const autor = sessoes[0]!.usuario;
+      for (let feitas = 0; feitas < GERAL; feitas += 50_000) {
+        const n = Math.min(50_000, GERAL - feitas);
+        await db.execute(sql`INSERT INTO chat_messages (channel_id, user_id, content, type)
+          SELECT ${g.insertId}, ${autor}, 'mensagem fictícia do geral', 'text' FROM seq_1_to_${sql.raw(String(n))}`);
+      }
+      // Todas participam e já leram até a última.
+      await db.execute(sql`INSERT INTO chat_channel_members (channel_id, user_id, last_read_message_id)
+        SELECT ${g.insertId}, u.id, (SELECT MAX(id) FROM chat_messages WHERE channel_id = ${g.insertId})
+          FROM users u WHERE u.username LIKE 'medicao.chat.%'`);
     }
 
     api = spawn(process.execPath, ['dist/index.js'], {
@@ -196,16 +220,24 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
 
     const pessoa = async (s: (typeof sessoes)[number], visivel: boolean) => {
       let depois = 0;
+      let aPartirDe = 0;
       let desde: string | undefined;
       let proximoPulso = Date.now() + Math.random() * 30_000;
       await new Promise((ok) => setTimeout(ok, Math.random() * (visivel ? 2000 : 8000)));
       while (!parar) {
-        const q = new URLSearchParams({ depois: String(depois), ...(desde ? { desde } : {}) });
+        const q = new URLSearchParams({
+          depois: String(depois),
+          ...(desde ? { desde } : {}),
+          ...(aPartirDe > 0 ? { aPartirDe: String(aPartirDe) } : {}),
+        });
         const r = (await pedir('polling', s, 'GET', `/canais/${s.canal}/mensagens?${q.toString()}`)) as {
           novas?: { id: number }[];
           sincronizadoEm?: string;
         };
-        for (const m of r.novas ?? []) depois = Math.max(depois, m.id);
+        for (const m of r.novas ?? []) {
+          depois = Math.max(depois, m.id);
+          if (aPartirDe === 0 || m.id < aPartirDe) aPartirDe = m.id;
+        }
         desde = r.sincronizadoEm ?? desde;
         if (Date.now() >= proximoPulso) {
           await pedir('pulso', s, 'GET', '/pulso');
@@ -238,6 +270,7 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
     const resultado = {
       medicao: 'chat-polling',
       pessoas: PESSOAS,
+      mensagensNoGeral: GERAL,
       segundos: Math.round(duracao),
       pedidosPorSegundo: Math.round(total / duracao),
       erros,

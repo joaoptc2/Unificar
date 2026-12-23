@@ -237,7 +237,15 @@ const cliente = new QueryClient({
 
 // Um 401 de qualquer consulta ou gravação revalida o /me: a sessão acabou, e
 // o shell mostra a faixa "Sua sessão terminou" sem desmontar a tela (web-06).
-definirAo401(() => void cliente.invalidateQueries({ queryKey: ['me'] }));
+// Uma vez só: com o /me já em erro (a faixa já está na tela, e ele se repete
+// sozinho a cada 15 s) ou já a caminho, outro 401 não pede o /me de novo —
+// senão cada consulta da tela que recebe 401 vira um /me, e o /me que volta
+// faz as consultas tentarem de novo (web1-01).
+definirAo401(() => {
+  const me = cliente.getQueryState(['me']);
+  if (me?.status === 'error' || me?.fetchStatus === 'fetching') return;
+  void cliente.invalidateQueries({ queryKey: ['me'] }, { cancelRefetch: false });
+});
 // web-15: a renovação do token achou outra pessoa na sessão — o /me de novo
 // decide (com algo por salvar, a faixa; sem nada, a tela troca de pessoa).
 definirAoOutraPessoa(() => void cliente.invalidateQueries({ queryKey: ['me'] }));

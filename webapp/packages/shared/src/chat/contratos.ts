@@ -40,6 +40,13 @@ export const INTERVALOS_CHAT = {
 
 /** Mensagens por página (config/app.php: pagination.messages). */
 export const MENSAGENS_POR_PAGINA = 50;
+/** Respostas por página da thread (carga1-06, XC37): o PHP devolvia todas de uma vez. */
+export const RESPOSTAS_POR_PAGINA = 100;
+/**
+ * Teto da contagem de não lidas de um canal (carga1-03, XC36): a contagem
+ * para aqui, e a tela mostra "999+".
+ */
+export const TETO_NAO_LIDAS = 1000;
 
 // ---------------------------------------------------------------------------
 // Peças
@@ -281,7 +288,18 @@ export const MensagemFixada = MensagemChat.omit({ anexos: true, reacoes: true, a
 export const FixadasResposta = z.object({ mensagens: z.array(MensagemFixada) });
 export type FixadasResposta = z.infer<typeof FixadasResposta>;
 
-export const ThreadResposta = z.object({ pai: MensagemChat, respostas: z.array(MensagemChat) });
+export const ThreadResposta = z.object({
+  pai: MensagemChat,
+  respostas: z.array(MensagemChat),
+  /** Há respostas mais antigas que a primeira desta página (carga1-06). */
+  temMais: z.boolean(),
+});
+export type ThreadResposta = z.infer<typeof ThreadResposta>;
+
+/** Página anterior da thread: as respostas antes desta (carga1-06). */
+export const ThreadConsulta = z.object({
+  antes: z.coerce.number().int().positive().max(4294967295).optional(),
+});
 
 export const PulsoResposta = z.object({
   naoLidas: z.record(z.string(), z.number().int().nonnegative()),

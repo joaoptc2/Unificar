@@ -75,7 +75,7 @@ let seqLocal = 0;
 function Chat_() {
   const { me, pode } = useChat();
   const { dataUpdatedAt: meAtualizado } = useMe();
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, search } = useLocation();
   const navegar = useNavigate();
   const cliente = useQueryClient();
   const meuId = me.usuario.id;
@@ -90,9 +90,13 @@ function Chat_() {
   // ---------------------------------------------------------------------
   // Canais da pessoa e emojis personalizados
   // ---------------------------------------------------------------------
+  // carga1-03: a lista não volta a cada foco na aba — as não lidas chegam
+  // pelo pulso (30 s), e cada volta à aba refazia a contagem de todos os
+  // canais da pessoa.
   const canaisQ = useQuery({
     queryKey: CHAVE_CANAIS,
     queryFn: () => api.get('/chat/canais', Chat.ListaCanaisResposta).then((r) => r.canais),
+    refetchOnWindowFocus: false,
   });
   const emojisQ = useQuery({
     queryKey: CHAVE_EMOJIS,
@@ -109,6 +113,11 @@ function Chat_() {
   const idDaUrl = /^\/chat\/canal\/(\d+)\/?$/.exec(pathname)?.[1];
   // /chat sem canal: o primeiro da lista (o index do ChatController).
   const canalId = idDaUrl ? Number(idDaUrl) : (canais[0]?.id ?? null);
+  // fid1-02 (XC35): o link antigo da lista do chat (`page=chat&channel_id=N`:
+  // notificações, favoritos, busca) chega com `entrar=0` pelo tradutor — no
+  // PHP ele só abre o canal de que a pessoa participa; fora dele, o aviso e o
+  // primeiro canal, sem entrar no canal público.
+  const semEntrar = new URLSearchParams(search).get('entrar') === '0';
 
   const atualizarCanal = useCallback(
     (id: number, f: (c: Chat.CanalDaLista) => Chat.CanalDaLista) =>
@@ -142,9 +151,23 @@ function Chat_() {
     if (!listaPronta && canaisQ.isSuccess && !canaisQ.isFetching) setListaPronta(true);
   }, [listaPronta, canaisQ.isSuccess, canaisQ.isFetching]);
 
+  // web1-02: o efeito que abre o canal lê o `pode`, o navegar e o
+  // atualizarCanal pelo ref — só a troca de canal (ou o "Tentar de novo" e o
+  // `recarregar` do polling) o abre de novo: um GET por navegação, e o
+  // rascunho do compositor fica.
+  const podeRef = useRef(pode);
+  podeRef.current = pode;
+  const navegarRef = useRef(navegar);
+  navegarRef.current = navegar;
+  const atualizarCanalRef = useRef(atualizarCanal);
+  atualizarCanalRef.current = atualizarCanal;
+  const semEntrarRef = useRef(semEntrar);
+  semEntrarRef.current = semEntrar;
+
   useEffect(() => {
     if (canalId === null || !listaPronta) return;
     let vivo = true;
+    const entrar = podeRef.current('channels.view') && !semEntrarRef.current;
     setCarga('carregando');
     void (async () => {
       let r: Chat.AbrirCanalResposta;
@@ -152,7 +175,7 @@ function Chat_() {
         // CH12: fora da lista e quem explora canais — entra antes de abrir (o
         // action=channel do PHP), sem passar por um 403 do GET; 404 é canal
         // que não é público (ou não existe): segue para o GET, que decide.
-        if (pode('channels.view') && !canaisRef.current.some((c) => c.id === canalId)) {
+        if (entrar && !canaisRef.current.some((c) => c.id === canalId)) {
           const entrou = await api.post(`/chat/canais/${canalId}/entrar`, Chat.MensagemResposta).then(
             () => true,
             (e: unknown) => {
@@ -166,13 +189,7 @@ function Chat_() {
           r = await api.get(`/chat/canais/${canalId}`, Chat.AbrirCanalResposta);
         } catch (e) {
           // CH12: canal público de que a pessoa não participa — abrir faz entrar.
-          if (!(
-            e instanceof ErroDaApi &&
-            e.status === 403 &&
-            e.codigo === 'nao_membro' &&
-            pode('channels.view')
-          ))
-            throw e;
+          if (!(e instanceof ErroDaApi && e.status === 403 && e.codigo === 'nao_membro' && entrar)) throw e;
           await api.post(`/chat/canais/${canalId}/entrar`, Chat.MensagemResposta);
           void cliente.invalidateQueries({ queryKey: CHAVE_CANAIS });
           r = await api.get(`/chat/canais/${canalId}`, Chat.AbrirCanalResposta);
@@ -182,7 +199,7 @@ function Chat_() {
         if (e instanceof ErroDaApi && [403, 404, 422].includes(e.status)) {
           // O index do ChatController: aviso e o primeiro canal.
           avisar('aviso', NAO_ENCONTRADO, '/chat');
-          void navegar('/chat', { replace: true });
+          void navegarRef.current('/chat', { replace: true });
           return;
         }
         setErroCarga(mensagemDe(e, 'Não foi possível carregar o canal. Tente novamente.'));
@@ -194,14 +211,14 @@ function Chat_() {
       despachar({ tipo: 'aberto', r, agora: Date.now() });
       setCarga('pronto');
       setFocoInicial((n) => n + 1);
-      atualizarCanal(r.canal.id, (c) => ({ ...c, naoLidas: 0 }));
+      atualizarCanalRef.current(r.canal.id, (c) => ({ ...c, naoLidas: 0 }));
       // markCurrentChannelRead do chat.js.
       void api.post(`/chat/canais/${r.canal.id}/lido`, Chat.LidoResposta).catch(() => undefined);
     })();
     return () => {
       vivo = false;
     };
-  }, [canalId, listaPronta, versao, pode, cliente, navegar, atualizarCanal]);
+  }, [canalId, listaPronta, versao, cliente]);
 
   // Ao trocar de canal: fecha o painel, o seletor e a gaveta.
   const [painel, setPainel] = useState<QualPainel | null>(null);
@@ -213,6 +230,16 @@ function Chat_() {
   const [naoVistas, setNaoVistas] = useState(0);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [anuncio, setAnuncio] = useState('');
+  // web1-04: o mesmo texto de novo na região viva (a mesma pessoa mandou
+  // outra) não é anunciado; a região esvazia e o texto volta no quadro
+  // seguinte.
+  const quadroDoAnuncio = useRef(0);
+  const anunciar = useCallback((texto: string) => {
+    cancelAnimationFrame(quadroDoAnuncio.current);
+    setAnuncio('');
+    quadroDoAnuncio.current = requestAnimationFrame(() => setAnuncio(texto));
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(quadroDoAnuncio.current), []);
   useEffect(() => {
     setPainel(null);
     setSeletor(null);
@@ -220,6 +247,8 @@ function Chat_() {
     setMenuAberto(false);
     setNaoVistas(0);
     setArquivo(null);
+    cancelAnimationFrame(quadroDoAnuncio.current);
+    setAnuncio('');
   }, [canalId]);
 
   // Rolagem: ao abrir e quando chega mensagem com a lista no fim; e, ao
@@ -295,7 +324,7 @@ function Chat_() {
           tocarSom();
           const ultima = deOutros[deOutros.length - 1]!;
           avisarNoNavegador(ultima.autorNome ?? 'Nova mensagem', ultima.conteudo.slice(0, 80));
-          setAnuncio(`Nova mensagem de ${ultima.autorNome ?? 'Usuário removido'}.`);
+          anunciar(`Nova mensagem de ${ultima.autorNome ?? 'Usuário removido'}.`);
           if (!estavaNoFim) setNaoVistas((n) => n + deOutros.length);
         }
       } catch (erro) {
@@ -321,7 +350,7 @@ function Chat_() {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', aoMudarVisibilidade);
     };
-  }, [idAberto, meuId, meAtualizado]);
+  }, [idAberto, meuId, meAtualizado, anunciar]);
 
   // ---------------------------------------------------------------------
   // Pulso (CH32): não lidas e presença dos interlocutores, a cada 30 s

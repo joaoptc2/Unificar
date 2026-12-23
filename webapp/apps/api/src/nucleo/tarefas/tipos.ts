@@ -19,6 +19,13 @@ export interface ContextoTarefa {
    * valores (§3.5).
    */
   linha: (texto: string) => void;
+  /**
+   * Abortado quando o comando recebe SIGTERM ou SIGINT (o systemd parando a
+   * unit, o desligamento): a tarefa que trabalha em lotes para entre um lote
+   * e outro, sem deixar nada pela metade (porte-chat.md, carga1-01). Ausente
+   * fora do comando (testes que chamam a tarefa direto).
+   */
+  sinal?: AbortSignal;
 }
 
 export interface ResultadoTarefa {

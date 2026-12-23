@@ -863,7 +863,7 @@ describe('menções e avisos (CH25, CH26, XC1, XC7, XC18)', () => {
     expect(n).toEqual({
       user_id: ids.h2,
       title: `Ana Ficticia Chat mencionou você em #${P}homonimos`,
-      message: 'oi @Homonimo.Ficticio',
+      message: null, // seg1-01: sem o trecho da mensagem
     });
     // o login vence o nome, e quem não é membro não é avisado
     const r3 = await pedir('ana', 'POST', `/canais/${c}/mensagens`, { conteudo: `@${P}h1 e @${P}bia` });

@@ -7,17 +7,18 @@
  *    Abrir/Entrar;
  *  - Novo canal (channels.create) e Editar canal (channels.view + gestão);
  *  - Configurações do canal (channels.view + gestão) e Arquivar;
- *  - /chat/direta/:id: abre (ou cria) a conversa e leva a ela.
+ *  - /chat/direta/:id: abre (ou cria) a conversa e leva a ela — sozinha só
+ *    vindo de um link do app; de fora, depois da confirmação (seg1-05).
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Chat } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
 import { avisar, VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar, PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { useChat } from './comum';
+import { ehDiretaInterna, useChat } from './comum';
 import { CHAVE_CANAIS } from './TelaDoChat';
 
 const M = Chat.MENSAGENS_CHAT;
@@ -672,12 +673,19 @@ export function ConfiguracoesCanal() {
 
 export function AbrirDireta() {
   const { usuarioId } = useParams();
+  const estado: unknown = useLocation().state;
   const navegar = useNavigate();
   const cliente = useQueryClient();
   const feito = useRef(false);
   const [falha, setFalha] = useState<unknown>(null);
+  // seg1-05: o POST cria a conversa (e a notificação de quem foi chamado).
+  // Sozinho, só vindo de um link do app; de fora (outro site, o endereço
+  // antigo traduzido), a pessoa confirma antes — uma navegação não cria
+  // conversa em nome dela.
+  const [confirmada, setConfirmada] = useState(() => ehDiretaInterna(estado));
+  useTituloDaTela('Mensagem direta');
   useEffect(() => {
-    if (feito.current) return;
+    if (!confirmada || feito.current) return;
     feito.current = true;
     const id = Number(usuarioId);
     api
@@ -695,7 +703,24 @@ export function AbrirDireta() {
         }
         setFalha(e);
       });
-  }, [usuarioId, navegar, cliente]);
+  }, [confirmada, usuarioId, navegar, cliente]);
   if (falha) return <FalhaAoCarregar erro={falha} />;
+  if (!confirmada) {
+    return (
+      <div className="chat-mod container py-4">
+        <h1 className="h4 mb-3">Mensagem direta</h1>
+        <p>Abrir uma conversa direta com esta pessoa?</p>
+        <div className="d-flex gap-2 flex-wrap">
+          <button type="button" className="btn btn-primary" onClick={() => setConfirmada(true)}>
+            <i className="bi bi-chat me-1" aria-hidden="true" />
+            Abrir conversa
+          </button>
+          <Link to="/chat" className="btn btn-outline-secondary">
+            Voltar ao chat
+          </Link>
+        </div>
+      </div>
+    );
+  }
   return <Carregando texto="Abrindo a conversa…" />;
 }

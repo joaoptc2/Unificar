@@ -836,7 +836,11 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
     '/mensagens/:id/thread',
     {
       config: { perm: 'chat:chat.view' },
-      schema: { params: C.ParamCanal, response: { 200: C.ThreadResposta, ...erros } },
+      schema: {
+        params: C.ParamCanal,
+        querystring: C.ThreadConsulta,
+        response: { 200: C.ThreadResposta, ...erros },
+      },
     },
     async (req, reply) => {
       try {
@@ -844,7 +848,8 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
         if (!pai || pai.excluida) throw new RecusaChat(404, 'nao_encontrada', M.mensagemNaoEncontrada);
         await membroOu403(req, pai.canalId);
         const { excluida: _excluida, ...semMarca } = pai;
-        return { pai: semMarca, respostas: await respostasDaThread(db, presenca, req.params.id) };
+        const pagina = await respostasDaThread(db, presenca, req.params.id, req.query.antes);
+        return { pai: semMarca, ...pagina };
       } catch (e) {
         return recusar(reply, e);
       }

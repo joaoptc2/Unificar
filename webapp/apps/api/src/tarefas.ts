@@ -12,6 +12,11 @@
  * sem dado pessoal (nucleo/tarefas/executor.ts).
  * Códigos de saída: 0 executou ou não era a vez, 1 falhou, 2 uso inválido,
  * 3 recusada.
+ *
+ * SIGTERM e SIGINT (o systemd parando a unit, o desligamento) não matam o
+ * processo no meio de um lote: abortam o `sinal` do contexto, e a tarefa
+ * que trabalha em lotes para entre um e outro (o executor grava o registro
+ * e solta a trava como em qualquer saída). Um segundo sinal encerra na hora.
  */
 import { criarBanco } from '@unificar/db';
 import { Nucleo } from '@unificar/shared';
@@ -35,6 +40,15 @@ async function principal(argumentos: string[]): Promise<number> {
     return Nucleo.SAIDA_TAREFA.usoInvalido;
   }
 
+  const parada = new AbortController();
+  const parar = () => {
+    if (parada.signal.aborted) process.exit(Nucleo.SAIDA_TAREFA.falha);
+    saida('sinal de parada recebido: a tarefa termina no fim do lote em andamento');
+    parada.abort();
+  };
+  process.on('SIGTERM', parar);
+  process.on('SIGINT', parar);
+
   const config = carregarConfig();
   const banco = criarBanco({
     ...(config.DB_SOCKET ? { socketPath: config.DB_SOCKET } : { host: config.DB_HOST, port: config.DB_PORT }),
@@ -50,6 +64,7 @@ async function principal(argumentos: string[]): Promise<number> {
       modulos: MODULOS,
       simular: opcoes.includes('--simular'),
       saida,
+      sinal: parada.signal,
     });
   } finally {
     await banco.encerrar();

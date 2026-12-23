@@ -8,7 +8,7 @@
  *
  * Nada aqui loga o texto da mensagem, o nome de ninguém ou o nome do anexo.
  */
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
 import { Chat } from '@unificar/shared';
 import { notificar } from '../../nucleo/notificacoes';
@@ -45,12 +45,40 @@ const M = Chat.MENSAGENS_CHAT;
  */
 export const APAGAR_TEXTO_DA_EXCLUIDA = true;
 
+/**
+ * seg1-01 (padrão a confirmar pelo dono; §10, item 20): as notificações do
+ * chat não levam trecho da mensagem — só o título ("X enviou uma mensagem",
+ * "X mencionou você em #canal", "X respondeu sua mensagem em #canal"). O
+ * PHP grava em notifications.message os primeiros 100 (conversa direta e
+ * thread) ou 120 (menção) caracteres, e essa cópia ficava no sino depois da
+ * exclusão (D4), da edição e da retenção (D1). Com `true`, o trecho volta
+ * como no PHP; a retenção continua apagando as notificações vencidas do
+ * canal (retencao.ts) e a exclusão apaga as das menções daquela mensagem
+ * (`apagarAvisosDaMensagem`), mas os avisos de conversa direta e de thread
+ * e os de uma mensagem editada guardariam o texto até a retenção.
+ */
+export const TRECHO_NAS_NOTIFICACOES = false;
+
+/**
+ * seg1-03/carga1-04 (XC15): tokens distintos de menção processados por
+ * mensagem, na ordem em que aparecem; o resto é ignorado. O PHP faz uma
+ * consulta por token sem teto (o pedido só cai pelo max_execution_time de
+ * 120 s, ocupando um worker); no processo único do Node isso segurava uma
+ * conexão do pool numa transação por segundos.
+ */
+export const MENCOES_MAX_POR_MENSAGEM = 50;
+
 /** Chaves de settings da janela de exclusão (AdminController::saveSettings). */
 export const CHAVE_JANELA = 'chat.delete_window_seconds';
 export const CHAVE_EXCECAO_MODERADOR = 'chat.moderator_bypass_delete_window';
 
-const linkDoCanal = (canal: number) => `index.php?m=chat&page=chat&channel_id=${canal}`;
-const linkDaMensagem = (canal: number, mensagem: number) => `${linkDoCanal(canal)}#msg-${mensagem}`;
+export const linkDoCanal = (canal: number) => `index.php?m=chat&page=chat&channel_id=${canal}`;
+export const linkDaMensagem = (canal: number, mensagem: number) => `${linkDoCanal(canal)}#msg-${mensagem}`;
+
+/** O trecho que vai em notifications.message (null sem TRECHO_NAS_NOTIFICACOES). */
+function trechoDoAviso(texto: string, n: number): string | null {
+  return TRECHO_NAS_NOTIFICACOES ? mbSubstr(texto, n) : null;
+}
 
 export interface ContextoMensagem {
   db: Db;
@@ -137,6 +165,8 @@ export async function gravarMensagem(
   // Os online do @here vêm do Redis, antes da transação.
   const membrosAtivos = await idsDosMembrosAtivos(ctx.db, canal.id);
   const online = new Set(await ctx.presenca.online(membrosAtivos));
+  // Os candidatos das menções numa consulta só, antes da transação (seg1-03).
+  const mencoes = await resolverMencoes(ctx.db, canal.id, conteudo);
   const id = await comRetentativa(() =>
     ctx.db.transaction(async (tx) => {
       const t = comoDb(tx);
@@ -157,6 +187,7 @@ export async function gravarMensagem(
         remetente,
         conteudo,
         mensagemId,
+        mencoes,
         membrosAtivos,
         online,
         mencoesEscolhidas,
@@ -170,17 +201,25 @@ export async function gravarMensagem(
             modulo: 'chat',
             tipo: 'dm',
             titulo: tituloDoAviso(M.avisoDm(remetente.nome)),
-            mensagem: mbSubstr(conteudo !== '' ? conteudo : M.avisoDmArquivo, 100),
+            mensagem: trechoDoAviso(conteudo !== '' ? conteudo : M.avisoDmArquivo, 100),
             link: linkDoCanal(canal.id),
           });
         }
-      } else if (pai && pai.respondida.autorId && pai.respondida.autorId !== remetente.id) {
+      } else if (
+        pai &&
+        pai.respondida.autorId &&
+        pai.respondida.autorId !== remetente.id &&
+        // seg1-02 (XC33, PDC20): quem saiu do canal ou foi removido dele não
+        // recebe mais o aviso (nem o trecho) das respostas às suas mensagens
+        // antigas; o PHP manda sem conferir.
+        membrosAtivos.includes(pai.respondida.autorId)
+      ) {
         await notificar(t, {
           destinatarios: [pai.respondida.autorId],
           modulo: 'chat',
           tipo: 'thread',
           titulo: tituloDoAviso(M.avisoThread(remetente.nome, canal.nome ?? '')),
-          mensagem: mbSubstr(conteudo, 100),
+          mensagem: trechoDoAviso(conteudo, 100),
           link: linkDaMensagem(canal.id, pai.respondida.id),
         });
       }
@@ -191,11 +230,55 @@ export async function gravarMensagem(
   return id;
 }
 
+/** Um token de menção resolvido antes da transação: coletiva, ou os candidatos (membros ativos). */
+type MencaoResolvida =
+  | { chave: string; grupo: 'channel' | 'here' }
+  | { chave: string; grupo: null; candidatos: { id: number; porLogin: boolean }[] };
+
+/**
+ * Os tokens de menção da mensagem (até MENCOES_MAX_POR_MENSAGEM distintos,
+ * na ordem do texto) com os candidatos de cada um — os membros ativos do
+ * canal cujo login (LOWER(username)) é a chave ou cujo nome sem espaços é a
+ * chave sem pontos, as mesmas comparações do PHP — numa consulta só (UNION
+ * ALL, um bloco por token), fora da transação do envio.
+ */
+async function resolverMencoes(db: Db, canalId: number, conteudo: string): Promise<MencaoResolvida[]> {
+  const tokens = tokensDeMencao(conteudo)
+    .filter((t) => t.chave !== '')
+    .slice(0, MENCOES_MAX_POR_MENSAGEM);
+  const resolvidas: MencaoResolvida[] = tokens.map(({ chave }) => {
+    const grupo = MENCOES_COLETIVAS[chave];
+    return grupo ? { chave, grupo } : { chave, grupo: null, candidatos: [] };
+  });
+  const blocos = resolvidas.flatMap((r, i) =>
+    r.grupo
+      ? []
+      : [
+          sql`SELECT ${i} AS i, u.id, (LOWER(u.username) = ${r.chave}) AS por_login
+                FROM users u
+                INNER JOIN chat_channel_members cm ON cm.user_id = u.id AND cm.channel_id = ${canalId}
+               WHERE u.active = 1
+                 AND (LOWER(REPLACE(u.name, ' ', '')) = ${r.chave.replace(/\./g, '')} OR LOWER(u.username) = ${r.chave})`,
+        ],
+  );
+  if (blocos.length === 0) return resolvidas;
+  const ls = await linhas<{ i: number; id: number; por_login: number }>(
+    db,
+    sql`${sql.join(blocos, sql` UNION ALL `)} ORDER BY i, id`,
+  );
+  for (const l of ls) {
+    const r = resolvidas[Number(l.i)];
+    if (r && !r.grupo) r.candidatos.push({ id: Number(l.id), porLogin: Number(l.por_login) === 1 });
+  }
+  return resolvidas;
+}
+
 /**
  * processMentions (CH25) com a XC1: candidatos só entre os membros do canal;
  * o login exato vence; sem login, o nome sem espaços vale se for de um
  * membro só — ou, com homônimos, se a tela mandou o id escolhido. Na
  * conversa direta, a menção é gravada e o aviso fica só o do `dm` (XC18).
+ * Os candidatos já vêm resolvidos (resolverMencoes): aqui só gravações.
  */
 async function processarMencoes(
   t: Db,
@@ -203,26 +286,24 @@ async function processarMencoes(
   remetente: Pessoa,
   conteudo: string,
   mensagemId: number,
+  mencoes: readonly MencaoResolvida[],
   membrosAtivos: readonly number[],
   online: ReadonlySet<number>,
   escolhidas: readonly number[],
 ): Promise<void> {
-  const tokens = tokensDeMencao(conteudo);
-  if (tokens.length === 0) return;
+  if (mencoes.length === 0) return;
   const direta = canal.tipo === 'direct';
   const onde = direta ? M.ondeDireta : `#${canal.nome ?? ''}`;
   const link = linkDaMensagem(canal.id, mensagemId);
-  const trecho = mbSubstr(conteudo, 120);
+  const trecho = trechoDoAviso(conteudo, 120);
   const avisados = new Set<number>([remetente.id]);
   const escolhidasSet = new Set(escolhidas);
+  const linhasDeMencao: SQL[] = [];
 
-  for (const { chave } of tokens) {
-    if (chave === '') continue;
-    const grupo = MENCOES_COLETIVAS[chave];
-    if (grupo) {
-      await t.execute(sql`INSERT INTO chat_mentions (message_id, user_id, type, created_at)
-        VALUES (${mensagemId}, NULL, ${grupo}, NOW())`);
-      const alvo = grupo === 'here' ? membrosAtivos.filter((u) => online.has(u)) : membrosAtivos;
+  for (const r of mencoes) {
+    if (r.grupo) {
+      linhasDeMencao.push(sql`(${mensagemId}, NULL, ${r.grupo}, NOW())`);
+      const alvo = r.grupo === 'here' ? membrosAtivos.filter((u) => online.has(u)) : membrosAtivos;
       const novos = alvo.filter((u) => !avisados.has(u));
       for (const u of novos) avisados.add(u);
       if (novos.length > 0 && !direta) {
@@ -230,36 +311,27 @@ async function processarMencoes(
           destinatarios: novos,
           modulo: 'chat',
           tipo: 'mention',
-          titulo: tituloDoAviso(M.avisoMencaoGrupo(remetente.nome, chave, onde)),
+          titulo: tituloDoAviso(M.avisoMencaoGrupo(remetente.nome, r.chave, onde)),
           mensagem: trecho,
           link,
         });
       }
       continue;
     }
-    const agulha = chave.replace(/\./g, '');
-    const candidatos = await linhas<{ id: number; por_login: number }>(
-      t,
-      sql`SELECT u.id, (LOWER(u.username) = ${chave}) AS por_login
-            FROM users u
-            INNER JOIN chat_channel_members cm ON cm.user_id = u.id AND cm.channel_id = ${canal.id}
-           WHERE u.active = 1 AND (LOWER(REPLACE(u.name, ' ', '')) = ${agulha} OR LOWER(u.username) = ${chave})
-           ORDER BY u.id`,
-    );
-    const porLogin = candidatos.filter((c) => Number(c.por_login) === 1);
+    const candidatos = r.candidatos;
+    const porLogin = candidatos.filter((c) => c.porLogin);
     let escolhido: number | null = null;
     if (porLogin.length === 1) {
-      escolhido = Number(porLogin[0]!.id);
+      escolhido = porLogin[0]!.id;
     } else if (candidatos.length === 1) {
-      escolhido = Number(candidatos[0]!.id);
+      escolhido = candidatos[0]!.id;
     } else {
-      const indicados = candidatos.filter((c) => escolhidasSet.has(Number(c.id)));
-      if (indicados.length === 1) escolhido = Number(indicados[0]!.id);
+      const indicados = candidatos.filter((c) => escolhidasSet.has(c.id));
+      if (indicados.length === 1) escolhido = indicados[0]!.id;
     }
     if (escolhido === null || avisados.has(escolhido)) continue;
     avisados.add(escolhido);
-    await t.execute(sql`INSERT INTO chat_mentions (message_id, user_id, type, created_at)
-      VALUES (${mensagemId}, ${escolhido}, 'user', NOW())`);
+    linhasDeMencao.push(sql`(${mensagemId}, ${escolhido}, 'user', NOW())`);
     if (!direta) {
       await notificar(t, {
         destinatarios: [escolhido],
@@ -271,6 +343,32 @@ async function processarMencoes(
       });
     }
   }
+  if (linhasDeMencao.length > 0) {
+    await t.execute(sql`INSERT INTO chat_mentions (message_id, user_id, type, created_at)
+      VALUES ${sql.join(linhasDeMencao, sql`, `)}`);
+  }
+}
+
+/**
+ * Exclusão (seg1-01, D4): as notificações de menção daquela mensagem (link
+ * `...#msg-<id>`: as gravadas pelo PHP antes da virada, com o trecho, ou as
+ * do app com TRECHO_NAS_NOTIFICACOES) saem junto — a mensagem não existe
+ * mais. Os ids são lidos antes (leitura sem trava: notifications não tem
+ * índice em link) e o DELETE vai pela chave.
+ */
+export async function apagarAvisosDaMensagem(db: Db, canal: number, mensagem: number): Promise<number> {
+  const ls = await linhas<{ id: number }>(
+    db,
+    sql`SELECT id FROM notifications WHERE module = 'chat' AND link = ${linkDaMensagem(canal, mensagem)}`,
+  );
+  if (ls.length === 0) return 0;
+  await db.execute(
+    sql`DELETE FROM notifications WHERE id IN (${sql.join(
+      ls.map((l) => sql`${Number(l.id)}`),
+      sql`, `,
+    )})`,
+  );
+  return ls.length;
 }
 
 // ---------------------------------------------------------------------------
@@ -358,6 +456,7 @@ export async function excluirMensagem(
       return apagarAnexosDasMensagens(t, [id]);
     }),
   );
+  await apagarAvisosDaMensagem(ctx.db, m.canalId, id);
   return { paiId: m.paiId, arquivos };
 }
 

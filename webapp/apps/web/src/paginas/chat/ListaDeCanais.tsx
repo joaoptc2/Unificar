@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { Chat } from '@unificar/shared';
+import { Chat } from '@unificar/shared';
 import type { Pode } from '../../permissoes';
 import { iniciais, ROTULO_DA_PRESENCA } from './comum';
 
@@ -37,8 +37,18 @@ function Item({ c, ativo, fechar }: { c: Chat.CanalDaLista; ativo: boolean; fech
       </span>
       {c.naoLidas > 0 && (
         <span className="badge-unread">
-          {c.naoLidas}
-          <span className="visually-hidden"> não lida{c.naoLidas === 1 ? '' : 's'}</span>
+          {/* carga1-03: o servidor conta até o teto (Chat.TETO_NAO_LIDAS). */}
+          {c.naoLidas >= Chat.TETO_NAO_LIDAS ? (
+            <>
+              {Chat.TETO_NAO_LIDAS - 1}+
+              <span className="visually-hidden"> (mais de {Chat.TETO_NAO_LIDAS - 1} não lidas)</span>
+            </>
+          ) : (
+            <>
+              {c.naoLidas}
+              <span className="visually-hidden"> não lida{c.naoLidas === 1 ? '' : 's'}</span>
+            </>
+          )}
         </span>
       )}
     </Link>
@@ -75,15 +85,20 @@ export function ListaDeCanais({
     return nome.toLowerCase().includes(q);
   };
 
-  // Gaveta do celular: o foco entra no "Fechar" e Esc fecha.
+  // Gaveta do celular: o foco entra no "Fechar" e Esc fecha; ao fechar, o
+  // foco volta ao botão que a abriu (web1-05), se ele ainda estiver na tela.
   useEffect(() => {
     if (!aberta) return;
+    const quemAbriu = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     fecharRef.current?.focus();
     function tecla(e: KeyboardEvent) {
-      if (e.key === 'Escape') fechar();
+      if (e.key === 'Escape' && !e.defaultPrevented) fechar();
     }
     document.addEventListener('keydown', tecla);
-    return () => document.removeEventListener('keydown', tecla);
+    return () => {
+      document.removeEventListener('keydown', tecla);
+      if (quemAbriu?.isConnected && !quemAbriu.closest('#chatSidebar')) quemAbriu.focus();
+    };
   }, [aberta, fechar]);
 
   const favoritos: Chat.CanalDaLista[] = [];

@@ -1,10 +1,13 @@
 /**
  * Endereços antigos do chat → telas do app (docs/porte-chat.md §3.5; CH45),
  * lidos como o roteador do PHP os lê (modules/chat/index.php:31-35): `page` e
- * `action` aparados, só [a-zA-Z0-9_-], sem trocar a caixa (a lista de rotas
- * do PHP é exata); ausente = `chat`/`index`. Os ids pelo (int) do PHP
- * (Sanitize::int). Endereço sem tela (a API do chat.js, o JSON dos membros)
- * → null: a tela fica onde está.
+ * `action` aparados, só [a-zA-Z0-9_-]; ausente = `chat`/`index`. O `page` é
+ * comparado com a caixa exata (a lista de rotas do PHP é um array); o
+ * `action` não diferencia caixa (o PHP chama o método do controller, e nome
+ * de método no PHP não diferencia caixa), e ação que o controller não tem
+ * vira `index` (fid1-03). Os ids pelo (int) do PHP (Sanitize::int).
+ * Endereço sem tela (a API do chat.js, o JSON dos membros) → null: a tela
+ * fica onde está.
  *
  * E o reconhecimento dos pedidos do chat.js antigo (CH46), que a rota
  * pública de /index.php do dia da virada responde com 401: a aba antiga sai
@@ -15,6 +18,7 @@ import {
   inteiroPositivoPhp,
   lerConsultaPhp,
   type ConsultaAntiga,
+  type DestinoNoModulo,
   type MapaEnderecosAntigos,
 } from '../../nucleo/tradutor';
 
@@ -35,6 +39,48 @@ function parametroDoRoteador(q: ConsultaAntiga, nome: string, padrao: string): s
   return limpo === '' ? padrao : limpo;
 }
 
+/** O `action` como o método que o PHP chama: sem diferença de caixa (o nome do método, em minúsculas). */
+function acaoDoRoteador(q: ConsultaAntiga): string {
+  return parametroDoRoteador(q, 'action', 'index').toLowerCase();
+}
+
+/**
+ * Métodos públicos de cada controller (modules/chat/app/controllers), em
+ * minúsculas: o roteador do PHP troca a ação que o controller não tem (ou
+ * não pode ser chamada de fora, ou começa por `__`) por `index`.
+ */
+const ACOES_DO_CHAT = new Set(['index', 'channel']);
+const ACOES_DOS_CANAIS = new Set([
+  'index',
+  'create',
+  'store',
+  'edit',
+  'update',
+  'archive',
+  'members',
+  'addmember',
+  'removemember',
+  'join',
+  'leave',
+  'browse',
+  'direct',
+  'settings',
+  'updatesettings',
+]);
+const ACOES_DA_BUSCA = new Set(['index', 'api']);
+
+/**
+ * fid1-02 (XC35): a lista do chat do PHP (`page=chat&channel_id=N`, o
+ * ChatController::index) só abre o canal de que a pessoa já participa; fora
+ * dele, avisa "Canal não encontrado ou você não participa dele." e abre o
+ * primeiro canal, sem entrar. É o formato dos links das notificações de
+ * menção e de thread, da barra lateral (favoritos do navegador), da busca e
+ * dos redirecionamentos do PHP. Só o `action=channel&id=N` entra no canal
+ * público. O tradutor marca o primeiro formato com `entrar=0`, e a tela do
+ * canal (TelaDoChat) não chama /entrar nesse caso.
+ */
+export const PARAMETRO_SEM_ENTRAR = 'entrar';
+
 /**
  * O `#msg-N` dos links das notificações do chat (menção e resposta na thread,
  * ApiController.php:144 e :790): a tela do canal destaca a mensagem N
@@ -49,27 +95,31 @@ export const enderecosAntigosDoChat: MapaEnderecosAntigos = (q, via, fragmento) 
     return { caminho: aba ? `/admin/chat/${aba}` : '/admin/chat', exato: true };
   }
   const pagina = parametroDoRoteador(q, 'page', 'chat');
-  const acao = parametroDoRoteador(q, 'action', 'index');
+  const acaoPedida = acaoDoRoteador(q);
   if (DESCONTINUADAS.has(pagina) || pagina === 'login' || pagina === 'auth') {
     return { caminho: '/chat', exato: false };
   }
+  const comFragmento = (d: DestinoNoModulo): DestinoNoModulo =>
+    fragmento !== undefined && FRAGMENTO_DA_MENSAGEM.test(fragmento) ? { ...d, fragmento } : d;
   switch (pagina) {
     case 'chat': {
+      const acao = ACOES_DO_CHAT.has(acaoPedida) ? acaoPedida : 'index';
       if (acao === 'channel') {
         const id = inteiroPositivoPhp(q.texto('id'));
         if (!id) return { caminho: '/chat', exato: false };
-        return fragmento !== undefined && FRAGMENTO_DA_MENSAGEM.test(fragmento)
-          ? { caminho: `/chat/canal/${id}`, exato: true, fragmento }
-          : { caminho: `/chat/canal/${id}`, exato: true };
+        return comFragmento({ caminho: `/chat/canal/${id}`, exato: true });
       }
       const canal = inteiroPositivoPhp(q.texto('channel_id'));
       if (!canal) return { caminho: '/chat', exato: true };
-      return fragmento !== undefined && FRAGMENTO_DA_MENSAGEM.test(fragmento)
-        ? { caminho: `/chat/canal/${canal}`, exato: true, fragmento }
-        : { caminho: `/chat/canal/${canal}`, exato: true };
+      return comFragmento({
+        caminho: `/chat/canal/${canal}`,
+        consulta: [[PARAMETRO_SEM_ENTRAR, '0']],
+        exato: true,
+      });
     }
     case 'channels': {
       const id = inteiroPositivoPhp(q.texto('id'));
+      const acao = ACOES_DOS_CANAIS.has(acaoPedida) ? acaoPedida : 'index';
       switch (acao) {
         case 'index':
         case 'browse':
@@ -91,16 +141,18 @@ export const enderecosAntigosDoChat: MapaEnderecosAntigos = (q, via, fragmento) 
         default:
           // members (JSON), addMember, removeMember, join, leave, archive, store,
           // update, updateSettings: ações do chat.js ou de formulário, sem tela.
+          // (A ação desconhecida já virou `index` acima, como no roteador.)
           return null;
       }
     }
     case 'search': {
-      if (acao === 'api') return null;
+      if ((ACOES_DA_BUSCA.has(acaoPedida) ? acaoPedida : 'index') === 'api') return null;
       const termo = trimPhp(q.texto('query') ?? '');
       return { caminho: '/chat/busca', consulta: [['q', termo]], exato: true };
     }
     case 'admin': {
-      const aba = ABAS[acao];
+      // index.php:70-77: aqui o PHP compara a ação com a caixa exata (in_array estrito).
+      const aba = ABAS[parametroDoRoteador(q, 'action', 'index')];
       return { caminho: aba ? `/admin/chat/${aba}` : '/admin/chat', exato: true };
     }
     default:
@@ -109,8 +161,8 @@ export const enderecosAntigosDoChat: MapaEnderecosAntigos = (q, via, fragmento) 
   }
 };
 
-/** Ações do ChannelController que o chat.js chama por fetch (membros e convite). */
-const ACOES_JSON_DOS_CANAIS = new Set(['members', 'addMember', 'removeMember']);
+/** Ações do ChannelController que o chat.js chama por fetch (membros e convite), em minúsculas. */
+const ACOES_JSON_DOS_CANAIS = new Set(['members', 'addmember', 'removemember']);
 
 /**
  * O pedido é do chat.js antigo (CH46)? `index.php?m=chat&page=api...`, as
@@ -127,7 +179,7 @@ export function pedidoDoChatJsAntigo(
   const m = (q.texto('m') ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
   if (m !== 'chat') return false;
   const pagina = parametroDoRoteador(q, 'page', 'chat');
-  const acao = parametroDoRoteador(q, 'action', 'index');
+  const acao = acaoDoRoteador(q);
   if (pagina === 'api') return true;
   if (pagina === 'channels' && ACOES_JSON_DOS_CANAIS.has(acao)) return true;
   if (pagina === 'search' && acao === 'api') return true;

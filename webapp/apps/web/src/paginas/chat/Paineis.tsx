@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Chat } from '@unificar/shared';
 import { api, ErroDaApi } from '../../api';
-import { avisoDoChat, horaDe, iniciais, ROTULO_DA_PRESENCA } from './comum';
+import { avisoDoChat, ESTADO_DIRETA_INTERNA, horaDe, iniciais, ROTULO_DA_PRESENCA } from './comum';
 import { Conteudo, type OpcoesDoConteudo } from './conteudo';
 import { Anexos } from './Mensagem';
 
@@ -41,18 +41,26 @@ export function Painel({
   aoContarMembros: (n: number) => void;
 }) {
   const titulo = useRef<HTMLHeadingElement>(null);
+  const area = useRef<HTMLElement>(null);
   useEffect(() => {
     titulo.current?.focus();
   }, [painel]);
+  // web1-03: Esc fecha o painel só com o foco dentro dele, e só se ninguém
+  // tratou a tecla antes (as menções do compositor, a caixa de edição de
+  // uma mensagem, o seletor de emoji e as janelas fecham o que é delas).
   useEffect(() => {
     function tecla(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !(e.target as Element).closest?.('.emoji-picker, .modal')) fechar();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const alvo = e.target instanceof Element ? e.target : null;
+      if (!alvo || !area.current?.contains(alvo)) return;
+      if (alvo.closest('.emoji-picker, .modal')) return;
+      fechar();
     }
     document.addEventListener('keydown', tecla);
     return () => document.removeEventListener('keydown', tecla);
   }, [fechar]);
   return (
-    <aside className="chat-panel" id="chatPanel" aria-labelledby="panelTitle">
+    <aside ref={area} className="chat-panel" id="chatPanel" aria-labelledby="panelTitle">
       <div className="panel-header">
         <h2 id="panelTitle" ref={titulo} tabIndex={-1} className="h6 mb-0">
           {TITULOS[painel.tipo]}
@@ -120,20 +128,54 @@ function Thread({
   podeResponder: boolean;
   aoResponder: (paiId: number) => void;
 }) {
-  const [dados, setDados] = useState<{ pai: Chat.MensagemChat; respostas: Chat.MensagemChat[] }>();
+  const [dados, setDados] = useState<Chat.ThreadResposta>();
   const [erro, setErro] = useState('');
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [buscandoAnteriores, setBuscandoAnteriores] = useState(false);
   const caixa = useRef<HTMLTextAreaElement>(null);
 
+  // carga1-06: a thread vem em páginas (as últimas RESPOSTAS_POR_PAGINA);
+  // recarregar depois de responder traz a última página de novo e guarda as
+  // anteriores já abertas.
   const carregar = useCallback(async () => {
     try {
-      setDados(await api.get(`/chat/mensagens/${id}/thread`, Chat.ThreadResposta));
+      const r = await api.get(`/chat/mensagens/${id}/thread`, Chat.ThreadResposta);
+      setDados((atual) => {
+        if (!atual || r.respostas.length === 0) return r;
+        const menor = Math.min(...r.respostas.map((m) => m.id));
+        const antigas = atual.respostas.filter((m) => m.id < menor);
+        return antigas.length > 0
+          ? { pai: r.pai, respostas: [...antigas, ...r.respostas], temMais: atual.temMais }
+          : r;
+      });
       setErro('');
     } catch (e) {
       setErro(erroDe(e, 'Thread não encontrada.'));
     }
   }, [id]);
+
+  async function anteriores() {
+    if (!dados || dados.respostas.length === 0 || buscandoAnteriores) return;
+    setBuscandoAnteriores(true);
+    try {
+      const menor = Math.min(...dados.respostas.map((m) => m.id));
+      const r = await api.get(`/chat/mensagens/${id}/thread?antes=${menor}`, Chat.ThreadResposta);
+      setDados((atual) => {
+        if (!atual) return atual;
+        const ja = new Set(atual.respostas.map((m) => m.id));
+        return {
+          pai: atual.pai,
+          respostas: [...r.respostas.filter((m) => !ja.has(m.id)), ...atual.respostas],
+          temMais: r.temMais,
+        };
+      });
+    } catch (e) {
+      avisoDoChat(erroDe(e, 'Não foi possível carregar.'), true);
+    } finally {
+      setBuscandoAnteriores(false);
+    }
+  }
   useEffect(() => {
     void carregar();
   }, [carregar]);
@@ -163,6 +205,17 @@ function Thread({
         <ItemDaThread m={dados.pai} opcoes={opcoes} />
       </div>
       <div className="thread-replies" id="threadReplies">
+        {dados.temMais && (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary w-100 mb-2"
+            disabled={buscandoAnteriores}
+            onClick={() => void anteriores()}
+          >
+            <i className="bi bi-arrow-up-circle me-1" aria-hidden="true" />
+            Carregar respostas anteriores
+          </button>
+        )}
         {dados.respostas.length === 0 ? (
           <p className="text-muted small text-center my-3">Nenhuma resposta ainda.</p>
         ) : (
@@ -258,6 +311,7 @@ function Membros({
             {u.id !== meuId && (
               <Link
                 to={`/chat/direta/${u.id}`}
+                state={ESTADO_DIRETA_INTERNA}
                 className="btn btn-outline-primary btn-sm"
                 title="Mensagem direta"
                 aria-label={`Mensagem direta para ${u.nome}`}

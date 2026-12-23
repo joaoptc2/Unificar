@@ -26,6 +26,16 @@ import { CONFIG_PHP } from '../apoio/servidorPhp';
 
 const HARNESS = resolve(dirname(fileURLToPath(import.meta.url)), 'php/chat.php');
 
+/** Marca não espaçante (Mn) ou pontuação de ligação (Pc) antes do @: no PCRE2 10.43+ é \w. */
+const MARCAS_ANTES_DA_ARROBA = ['Jose\u0301@ana', '\u203F@ana', '\uFF3F@ana', 'x\u0300@todos', '\u0300@ana'];
+const DEPENDE_DO_PCRE = /[\p{Mn}\p{Pc}](?<!_)@/u;
+
+/** "10.44 2024-06-07" >= maior.menor? */
+function pcreAoMenos(versao: string, maior: number, menor: number): boolean {
+  const [a, b] = versao.split(/[.\s]/).map(Number);
+  return a! > maior || (a === maior && b! >= menor);
+}
+
 function php<T>(consultas: ({ tipo: string } & Record<string, unknown>)[]): T[] {
   const saida = execFileSync(process.env.PHP_BIN ?? 'php', [HARNESS], {
     input: JSON.stringify({ consultas }),
@@ -204,10 +214,32 @@ describe('chat: regras puras contra o PHP', () => {
       '(@entre) [@colchete]',
       '@😀 não',
       '@İstanbul',
+      ...MARCAS_ANTES_DA_ARROBA,
       ...sorteados,
     ];
-    const [tokensPhp] = php<{ token: string; chave: string }[][]>([{ tipo: 'tokensDeMencao', valores }]);
-    expect(valores.map(tokensDeMencao)).toEqual(tokensPhp);
+    const [tokensPhp, pcre] = php<{ token: string; chave: string }[][] | string>([
+      { tipo: 'tokensDeMencao', valores },
+      { tipo: 'pcre' },
+    ]) as [{ token: string; chave: string }[][], string];
+    // O app segue o PCRE2 10.43+ (o PHP 8.4 da produção). Com um PHP de
+    // PCRE2 mais antigo (o 8.3 local, 10.42), as entradas com marca não
+    // espaçante ou pontuação de ligação (fora o _) logo antes do @ divergem
+    // por versão, não por porte: saem da comparação e ficam no teste abaixo.
+    const pcreNovo = pcreAoMenos(pcre, 10, 43);
+    const comparaveis = valores
+      .map((v, i) => i)
+      .filter((i) => pcreNovo || !DEPENDE_DO_PCRE.test(valores[i]!));
+    expect(comparaveis.map((i) => tokensDeMencao(valores[i]!))).toEqual(comparaveis.map((i) => tokensPhp[i]));
+  });
+
+  it('tokens de menção: o \\w do PCRE2 10.43+ (PHP 8.4) antes do @, com o PHP de qualquer versão', () => {
+    // fid1-01: no PHP 8.4, \w com /u inclui \p{Mn} e \p{Pc}; "José" escrito
+    // com acento combinante seguido de @ não menciona ninguém.
+    for (const v of MARCAS_ANTES_DA_ARROBA) expect(tokensDeMencao(v), JSON.stringify(v)).toEqual([]);
+    expect(tokensDeMencao('a@ana')).toEqual([]);
+    expect(tokensDeMencao('\u0903@ana')).toEqual([{ token: 'ana', chave: 'ana' }]); // Mc, não Mn
+    expect(tokensDeMencao('\u200D@ana')).toEqual([{ token: 'ana', chave: 'ana' }]); // Cf
+    expect(tokensDeMencao(' @ana')).toEqual([{ token: 'ana', chave: 'ana' }]);
   });
 
   it('nome do emoji personalizado', () => {

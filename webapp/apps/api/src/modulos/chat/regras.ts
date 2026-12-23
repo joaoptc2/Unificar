@@ -125,17 +125,19 @@ export const MENCOES_COLETIVAS: Readonly<Record<string, 'channel' | 'here'>> = {
 
 /**
  * Os tokens de menção do texto (processMentions, ApiController:783-797):
- * `@` sem letra, número, `_` ou `@` antes (o \w do PHP com /u é Unicode),
- * seguido de letras, números, `_`, `.` e `-`; repetidos contam uma
- * vez, na ordem em que aparecem (array_unique). Devolve o token e a chave
- * (em minúsculas, sem os pontos do fim).
+ * `@` sem letra, número, marca combinante, pontuação conectora ou `@` antes
+ * (o \w do PHP com /u é Unicode), seguido de letras, números, `_`, `.` e
+ * `-`; repetidos contam uma vez, na ordem em que aparecem (array_unique).
+ * Devolve o token e a chave (em minúsculas, sem os pontos do fim).
  */
 export function tokensDeMencao(conteudo: string): { token: string; chave: string }[] {
   if (conteudo === '') return [];
   const vistos = new Set<string>();
   const saida: { token: string; chave: string }[] = [];
-  // (?<![\w@]) do PHP: com o /u (PCRE2_UCP) o \w é [\p{L}\p{N}_].
-  for (const m of conteudo.matchAll(/(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_.-]+)/gu)) {
+  // (?<![\w@]) do PHP: com o /u (PCRE2_UCP) o \w é, no PCRE2 10.43 ou mais
+  // novo (o PHP 8.4 da produção), [\p{L}\p{N}\p{Mn}\p{Pc}] — o 10.42 do PHP
+  // 8.3 local não tinha \p{Mn} nem \p{Pc} (fid1-01; porte-chat.md §12.2).
+  for (const m of conteudo.matchAll(/(?<![\p{L}\p{N}\p{Mn}\p{Pc}_@])@([\p{L}\p{N}_.-]+)/gu)) {
     const token = m[1]!;
     if (vistos.has(token)) continue;
     vistos.add(token);

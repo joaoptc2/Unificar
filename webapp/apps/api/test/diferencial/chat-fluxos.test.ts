@@ -31,6 +31,7 @@ import {
   pesquisarPessoas,
   respostasDaThread,
 } from '../../src/modulos/chat/consultas';
+import { TRECHO_NAS_NOTIFICACOES } from '../../src/modulos/chat/mensagens';
 import { PresencaChat } from '../../src/modulos/chat/presenca';
 import { tarefaRetencao } from '../../src/modulos/chat/retencao';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
@@ -219,6 +220,10 @@ function comDivergencias(f: Foto): Foto {
     ...f,
     auditoria: f.auditoria.map((a) => (a.action === 'edit_message' ? { ...a, details: null } : a)),
     mensagens: f.mensagens.map((m) => (Number(m.excluida) === 1 ? { ...m, content: '' } : m)),
+    // seg1-01 (TRECHO_NAS_NOTIFICACOES): os avisos do chat do app não levam o trecho da mensagem.
+    avisos: TRECHO_NAS_NOTIFICACOES
+      ? f.avisos
+      : f.avisos.map((a) => (a.module === 'chat' ? { ...a, message: null } : a)),
   };
 }
 
@@ -804,7 +809,10 @@ describe('leituras: os modelos do PHP e as consultas do app leem cada cópia igu
         reacoes: m.reacoes.map((r) => ({ emoji: r.emoji, quantos: r.quantos })),
       })),
       thread: raiz
-        ? (await respostasDaThread(b.db, presenca, raiz.id)).map((m) => ({ id: m.id, conteudo: m.conteudo }))
+        ? (await respostasDaThread(b.db, presenca, raiz.id)).respostas.map((m) => ({
+            id: m.id,
+            conteudo: m.conteudo,
+          }))
         : [],
       raiz: raiz?.id ?? 0,
       busca: (await buscarMensagens(b.db, usuario, 'Fluxo', 50)).map((m) => ({
@@ -919,7 +927,7 @@ describe('rotina chat-retencao na cópia do app', () => {
     expect((await mensagensDoCanal(db, presenca, canais.pub)).map((m) => m.id)).toEqual(
       (msgs as { id: number }[]).map((m) => m.id),
     );
-    expect((await respostasDaThread(db, presenca, recente!.parent_id)).map((m) => m.id)).toEqual(
+    expect((await respostasDaThread(db, presenca, recente!.parent_id)).respostas.map((m) => m.id)).toEqual(
       (thread as { id: number }[]).map((m) => m.id),
     );
     expect(await naoLidasPorCanal(db, ids.ana)).toEqual(naoLidas);

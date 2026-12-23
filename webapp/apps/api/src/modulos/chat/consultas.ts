@@ -122,10 +122,7 @@ export async function canaisDaPessoa(
     db,
     sql`SELECT c.id, c.name, c.description, c.type, c.topic, c.created_by, c.is_general, c.is_readonly,
                c.allow_threads, c.category_id, cm.role AS member_role,
-               (SELECT COUNT(*) FROM chat_messages m
-                 WHERE m.channel_id = c.id AND m.deleted_at IS NULL AND m.parent_id IS NULL
-                   AND m.id > COALESCE(cm.last_read_message_id, 0)
-                   AND (m.user_id IS NULL OR m.user_id <> cm.user_id)) AS unread_count,
+               cm.last_read_message_id,
                (SELECT MAX(m2.created_at) FROM chat_messages m2
                  WHERE m2.channel_id = c.id AND m2.deleted_at IS NULL) AS last_message_at,
                cat.name AS category_name, cat.order_num AS category_order,
@@ -143,9 +140,14 @@ export async function canaisDaPessoa(
          ORDER BY c.is_general DESC, cat.order_num IS NULL ASC, cat.order_num ASC,
                   last_message_at IS NULL ASC, last_message_at DESC, c.name ASC`,
   );
-  const presencas = await presenca.de(
-    brutas.map((l) => ouNulo(l.partner_id)).filter((x): x is number => !!x),
-  );
+  const [presencas, naoLidas] = await Promise.all([
+    presenca.de(brutas.map((l) => ouNulo(l.partner_id)).filter((x): x is number => !!x)),
+    contarNaoLidas(
+      db,
+      usuario,
+      brutas.map((l) => ({ canal: Number(l.id), ultimaLida: ouNulo(l.last_read_message_id) })),
+    ),
+  ]);
   return brutas.map((l) => {
     const parceiro = ouNulo(l.partner_id);
     return {
@@ -161,7 +163,7 @@ export async function canaisDaPessoa(
       categoriaId: ouNulo(l.category_id),
       categoria: (l.category_name as string | null) ?? null,
       papel: l.member_role as 'owner' | 'admin' | 'member',
-      naoLidas: numero(l.unread_count),
+      naoLidas: naoLidas.get(Number(l.id)) ?? 0,
       ultimaMensagemEm: (l.last_message_at as string | null) ?? null,
       favorito: flag(l.is_favorite),
       interlocutor: parceiro
@@ -177,22 +179,62 @@ export async function canaisDaPessoa(
   });
 }
 
-/** Channel::unreadCounts (o pulso). */
+/** Blocos de canais por consulta na contagem das não lidas (um UNION ALL por bloco). */
+const CANAIS_POR_CONSULTA = 200;
+
+/**
+ * As não lidas de cada canal (a regra de Channel::unreadCounts e de
+ * userChannels: raízes não excluídas depois da última lida, de outras
+ * pessoas ou do sistema), com duas mudanças de forma (carga1-03, XC36):
+ *
+ *  - cada canal é contado pela faixa de id do índice (channel_id,
+ *    is_pinned) — que guarda o id junto —, a partir da última lida: quem já
+ *    leu tudo não relê o canal inteiro (o PHP, e a consulta de antes, liam
+ *    todas as mensagens do canal a cada pulso e a cada lista);
+ *  - a contagem para em Chat.TETO_NAO_LIDAS (a tela mostra "999+"): quem
+ *    nunca abriu um canal de centenas de milhares de mensagens não as conta
+ *    todas a cada 30 s.
+ *
+ * Um bloco de UNION ALL por até CANAIS_POR_CONSULTA canais.
+ */
+export async function contarNaoLidas(
+  db: Db,
+  usuario: number,
+  membros: readonly { canal: number; ultimaLida: number | null }[],
+): Promise<Map<number, number>> {
+  const r = new Map<number, number>();
+  for (let i = 0; i < membros.length; i += CANAIS_POR_CONSULTA) {
+    const blocos = membros.slice(i, i + CANAIS_POR_CONSULTA).map(
+      ({ canal, ultimaLida }) =>
+        sql`SELECT ${canal} AS c, COUNT(*) AS n FROM (
+              SELECT 1 FROM chat_messages m FORCE INDEX (idx_chat_msg_pinned)
+               WHERE m.channel_id = ${canal} AND m.is_pinned IN (0, 1) AND m.id > ${ultimaLida ?? 0}
+                 AND m.deleted_at IS NULL AND m.parent_id IS NULL
+                 AND (m.user_id IS NULL OR m.user_id <> ${usuario})
+               LIMIT ${Chat.TETO_NAO_LIDAS}) x`,
+    );
+    const ls = await linhas<{ c: number; n: number }>(db, sql.join(blocos, sql` UNION ALL `));
+    for (const l of ls) r.set(Number(l.c), Number(l.n));
+  }
+  return r;
+}
+
+/** Channel::unreadCounts (o pulso): os canais não arquivados da pessoa e as não lidas (contarNaoLidas). */
 export async function naoLidasPorCanal(db: Db, usuario: number): Promise<Record<string, number>> {
-  const ls = await linhas<{ channel_id: number; unread_count: number }>(
+  const membros = await linhas<{ channel_id: number; last_read_message_id: number | null }>(
     db,
-    sql`SELECT cm.channel_id, COUNT(m.id) AS unread_count
+    sql`SELECT cm.channel_id, cm.last_read_message_id
           FROM chat_channel_members cm
           INNER JOIN chat_channels c ON c.id = cm.channel_id AND c.is_archived = 0
-          LEFT JOIN chat_messages m ON m.channel_id = cm.channel_id
-                 AND m.deleted_at IS NULL AND m.parent_id IS NULL
-                 AND m.id > COALESCE(cm.last_read_message_id, 0)
-                 AND (m.user_id IS NULL OR m.user_id <> cm.user_id)
-         WHERE cm.user_id = ${usuario}
-         GROUP BY cm.channel_id`,
+         WHERE cm.user_id = ${usuario}`,
+  );
+  const n = await contarNaoLidas(
+    db,
+    usuario,
+    membros.map((m) => ({ canal: Number(m.channel_id), ultimaLida: ouNulo(m.last_read_message_id) })),
   );
   const r: Record<string, number> = {};
-  for (const l of ls) r[String(l.channel_id)] = Number(l.unread_count);
+  for (const m of membros) r[String(m.channel_id)] = n.get(Number(m.channel_id)) ?? 0;
   return r;
 }
 
@@ -372,21 +414,38 @@ export async function mensagensNovas(
   return hidratar(db, presenca, brutas);
 }
 
-/** Message::threadReplies. */
+/**
+ * Message::threadReplies, em páginas (carga1-06, XC37): as
+ * Chat.RESPOSTAS_POR_PAGINA respostas mais recentes antes de `antes` (ou as
+ * últimas), devolvidas na ordem do PHP (created_at, id). O PHP devolve todas
+ * de uma vez (só o memory_limit de 256M do worker segurava uma thread
+ * enorme); no processo único do Node, uma thread de dezenas de milhares de
+ * respostas parava o laço de eventos de todo o app. A página anda pela
+ * chave (parent_id, id) do índice idx_chat_msg_parent.
+ */
 export async function respostasDaThread(
   db: Db,
   presenca: PresencaChat,
   pai: number,
-): Promise<Chat.MensagemChat[]> {
+  antes?: number,
+): Promise<{ respostas: Chat.MensagemChat[]; temMais: boolean }> {
+  const filtro = antes ? sql` AND m.id < ${antes}` : sql``;
   const brutas = await linhas<MensagemBruta>(
     db,
     sql`SELECT ${COLUNAS_MENSAGEM}
           FROM chat_messages m
           LEFT JOIN users u ON u.id = m.user_id
-         WHERE m.parent_id = ${pai} AND m.deleted_at IS NULL
-         ORDER BY m.created_at ASC, m.id ASC`,
+         WHERE m.parent_id = ${pai} AND m.deleted_at IS NULL${filtro}
+         ORDER BY m.id DESC
+         LIMIT ${Chat.RESPOSTAS_POR_PAGINA + 1}`,
   );
-  return hidratar(db, presenca, brutas);
+  const temMais = brutas.length > Chat.RESPOSTAS_POR_PAGINA;
+  const pagina = brutas
+    .slice(0, Chat.RESPOSTAS_POR_PAGINA)
+    .sort((a, b) =>
+      a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : Number(a.id) - Number(b.id),
+    );
+  return { respostas: await hidratar(db, presenca, pagina), temMais };
 }
 
 /** Message::findFull (com a exclusão, para quem precisa conferir). */

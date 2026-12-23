@@ -12,7 +12,7 @@ import { Chat } from '@unificar/shared';
 import { api } from '../../api';
 import { Carregando, FalhaAoCarregar, PaginaDeErro, SEM_PERMISSAO } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { dataHoraBr, ROTULO_DA_PRESENCA, useChat } from './comum';
+import { dataHoraBr, ESTADO_DIRETA_INTERNA, ROTULO_DA_PRESENCA, useChat } from './comum';
 
 /** mb_substr(texto, 0, n). */
 function corte(texto: string, n: number): string {
@@ -158,6 +158,7 @@ export function Busca() {
                           {p.id !== me.usuario.id && (
                             <Link
                               to={`/chat/direta/${p.id}`}
+                              state={ESTADO_DIRETA_INTERNA}
                               className="btn btn-outline-primary btn-sm ms-auto"
                               title="Mensagem direta"
                               aria-label={`Mensagem direta para ${p.nome}`}

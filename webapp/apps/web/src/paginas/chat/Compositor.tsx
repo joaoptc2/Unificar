@@ -258,6 +258,9 @@ export function Compositor({
             rows={1}
             placeholder={placeholder}
             aria-label={placeholder}
+            // web1-06: o campo que abre a lista de menções é um combobox
+            // (aria-expanded, aria-controls e aria-activedescendant só valem nele).
+            role="combobox"
             aria-autocomplete="list"
             aria-expanded={aberta}
             aria-controls={aberta ? idLista : undefined}
@@ -282,7 +285,12 @@ export function Compositor({
                 return;
               }
               if (e.key === 'Escape') {
-                setSugestoes([]);
+                // web1-03: Esc com as menções abertas fecha só as menções (o
+                // painel da direita não fecha junto).
+                if (aberta) {
+                  e.preventDefault();
+                  setSugestoes([]);
+                }
                 return;
               }
               if (e.key === 'Enter' && !e.shiftKey) {

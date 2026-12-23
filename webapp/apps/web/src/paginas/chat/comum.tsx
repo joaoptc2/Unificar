@@ -3,7 +3,7 @@
  * a porta do módulo, o aviso curto do chat (o toast do chat.js), os formatos
  * de data, hora e tamanho do PHP e os endereços dos anexos e dos emojis.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { Outlet, useOutletContext } from 'react-router';
 import { Chat } from '@unificar/shared';
 import { PREFIXO_API } from '../../api';
@@ -33,12 +33,16 @@ export interface ContextoChat extends ContextoShell {
 export function AreaDoChat() {
   const ctx = useOutletContext<ContextoShell>();
   const { me } = ctx;
+  // O mesmo `pode` enquanto o /me for o mesmo: um `pode` novo a cada
+  // desenho do shell reabria o canal (os efeitos dependem dele) e levava o
+  // rascunho do compositor (web1-02).
+  const pode = useMemo(() => podeNo(me, 'chat'), [me]);
   if (me.modulosDesativados.includes('chat'))
     return <PaginaDeErro status={404} mensagem={TEXTOS_DA_PORTA.desativado} />;
   if (!temAcessoAo(me, 'chat')) return <PaginaDeErro status={403} mensagem={TEXTOS_DA_PORTA.semAcesso} />;
   return (
     <>
-      <Outlet context={{ ...ctx, pode: podeNo(me, 'chat') } satisfies ContextoChat} />
+      <Outlet context={{ ...ctx, pode } satisfies ContextoChat} />
       <AvisoDoChat />
     </>
   );
@@ -46,6 +50,22 @@ export function AreaDoChat() {
 
 export function useChat(): ContextoChat {
   return useOutletContext<ContextoChat>();
+}
+
+/**
+ * seg1-05: o estado de navegação que os links do próprio app põem em
+ * /chat/direta/:id (busca, nova conversa, membros). Só com ele a tela abre
+ * a conversa sozinha; um link de fora (outro site, o endereço antigo
+ * traduzido, um favorito) pede a confirmação antes do POST — o estado da
+ * história do navegador não vem de outra origem.
+ */
+export const ESTADO_DIRETA_INTERNA = { chatDiretaInterna: true } as const;
+export function ehDiretaInterna(estado: unknown): boolean {
+  return (
+    typeof estado === 'object' &&
+    estado !== null &&
+    (estado as Record<string, unknown>).chatDiretaInterna === true
+  );
 }
 
 /** Página desconhecida dentro do módulo (modules/chat/index.php:57). */

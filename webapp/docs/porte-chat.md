@@ -34,6 +34,7 @@ autenticado e o tradutor de endereços antigos. O chat não envia e-mail.
 - [13. Estado nas telas (etapa web)](#13-estado-nas-telas-etapa-web)
 - [14. Estado no deploy (etapa deploy)](#14-estado-no-deploy-etapa-deploy)
 - [15. Integração e estado final](#15-integração-e-estado-final)
+- [16. Revisão, rodada 1](#16-revisão-rodada-1)
 
 ---
 
@@ -486,13 +487,20 @@ limite `NOW() - INTERVAL retention_days DAY`:
    desconta as que não estavam excluídas);
 2. apaga as raízes criadas antes do limite que não têm mais respostas (a
    thread sai inteira quando a última resposta passa do limite: D1);
-3. as reações, os anexos e as menções saem pela chave estrangeira; os
-   arquivos dos anexos são apagados do disco depois da transação.
+3. as reações e as menções saem pela chave estrangeira; os anexos (linha e
+   arquivo) saem em cada lote, e os arquivos são apagados do disco antes do
+   COMMIT do lote — um arquivo que existe e não sai desfaz o lote inteiro
+   (carga1-01, §16);
+4. apaga as notificações do chat que apontam para o canal e foram criadas
+   antes do limite (seg1-01, §16).
 
 Depois, em todo o banco, as mensagens já excluídas (pelo app ou pelo PHP)
 perdem os anexos (arquivo e linha) e o texto (D4). Lotes de 500 mensagens
-por transação. `--simular` só conta. Registro e journal só com contagens:
-`canais`, `respostas`, `raizes`, `anexos`, `excluidasLimpas`.
+por transação, cada passo andando por cursor na ordem do índice (carga1-02);
+SIGTERM ou SIGINT param a rodada no fim do lote em andamento (carga1-01).
+`--simular` só conta. Registro e journal só com contagens: `canais`,
+`respostas`, `raizes`, `anexos`, `arquivosApagados`, `excluidasLimpas`,
+`notificacoes`.
 
 ---
 
@@ -505,7 +513,8 @@ está num lugar só do código, para trocar sem reescrever.
   (§3.6) cumpre o `retention_days` de cada canal. A unidade é a mensagem; a
   raiz de uma thread fica até a última resposta passar do limite (assim
   nenhuma resposta dentro do prazo some com a raiz). Constantes em
-  `retencao.ts` (`LOTE`, agenda).
+  `retencao.ts` (`LOTE`, agenda). A rodada também apaga as notificações do
+  chat vencidas do canal (seg1-01, §16).
 - **D2 — Tempo real.** Polling HTTP com os intervalos do PHP (2 s visível,
   8 s em segundo plano, pulso de 30 s), medido sob carga com o processo
   único do Node (§12). SSE só se a medição mostrar que não aguenta, como
@@ -583,7 +592,8 @@ Cada uma tem teste; os diferenciais registram a divergência.
   `TEXT`) → 422 "A descrição do canal é longa demais."; nome de categoria e
   de canal, tópico e conteúdo cortados como no PHP; anexo acima de 10 MB →
   "Arquivo muito grande (máximo 10 MB)."; pedido acima do teto → 413; corpo
-  JSON acima de 1 MiB → 413 do Fastify.
+  JSON acima de 1 MiB → 413 do Fastify; no máximo 50 menções resolvidas por
+  mensagem (XC38).
 - **XC16 — Categoria inexistente vira nula (PDC14)** na criação, na edição e
   no salvar da categoria.
 - **XC17 — Membros iniciais só ativos.** O `store` do PHP aceita qualquer id
@@ -601,7 +611,8 @@ Cada uma tem teste; os diferenciais registram a divergência.
   adicionar e remover membro, salvar categoria, retenção.
 - **XC22 — Conversa direta só por POST (PDC17).** O `GET
 ...action=direct&user_id=N` do PHP cria o canal sem CSRF; no app o
-  endereço antigo leva à tela, que faz o POST.
+  endereço antigo leva à tela, que pede confirmação antes do POST (XC41):
+  só os links do próprio app abrem a conversa direto.
 - **XC23 — Retenção cumprida (D1, PDC8).**
 - **XC24 — Download do anexo pelo serviço do núcleo.** Cabeçalhos do núcleo
   (CSP `default-src 'none'; sandbox`, `nosniff`, nome seguro RFC 6266); o
@@ -638,11 +649,67 @@ Divergências da etapa das telas (§13):
   (`action=channel`); o app chama `POST /entrar` antes do `GET` (canal fora
   da lista, depois da primeira leitura dela), sem o 403 do `GET` no console.
 
+Divergências da revisão, rodada 1 (§16):
+
+- **XC33 — Aviso de resposta na thread só a quem participa (PDC20).** O PHP
+  avisa o autor da mensagem original mesmo que ele tenha sido removido do
+  canal ou tenha saído — com o nome do canal e o começo da resposta. O app
+  só avisa se o autor ainda é membro ativo do canal.
+- **XC34 — "Sair" de canal privado alheio sem o nome (PDC21).** O `leave`
+  do PHP responde "Você saiu do canal #<nome>." a quem nem participava de um
+  canal privado; o app responde 404 "Canal não encontrado." a quem não é
+  membro de canal privado ou conversa direta (o canal público continua como
+  no PHP).
+- **XC35 — Link antigo da lista não entra no canal.** Não é divergência do
+  PHP, é a volta a ele: `page=chat&channel_id=N` (o formato dos links das
+  notificações, da busca e dos favoritos) só abre canal de que a pessoa
+  participa; fora dele, o aviso "Canal não encontrado ou você não participa
+  dele." e o primeiro canal. O tradutor marca esse formato com `entrar=0`,
+  e a tela não chama `/entrar` (antes o app entrava no canal público). O
+  `action=channel&id=N` continua entrando (XC32).
+- **XC36 — Não lidas pela faixa de id, com teto (carga1-03).** O PHP (e o
+  app até aqui) contava as não lidas relendo o canal inteiro a cada lista e
+  a cada pulso. O app conta pelo índice `(channel_id, is_pinned, id)` a
+  partir da última lida e para em 1 000 (`Chat.TETO_NAO_LIDAS`); a lista
+  mostra "999+" a partir daí. A lista não volta mais a cada foco na aba (o
+  pulso de 30 s traz as não lidas).
+- **XC37 — Thread em páginas (carga1-06).** O PHP devolve a thread inteira
+  (uma thread de 2 000 respostas: 605 KB). O app devolve as últimas 100
+  (`Chat.RESPOSTAS_POR_PAGINA`) com `temMais`, e o painel tem "Carregar
+  respostas anteriores" (`?antes=<id>`).
+- **XC38 — Teto de 50 menções por mensagem (PDC23).** O PHP procura cada
+  `@token` com uma consulta, sem teto (uma mensagem de 10 000 caracteres faz
+  ~1 600 consultas dentro do envio). O app lê só os 50 primeiros tokens
+  (`MENCOES_MAX_POR_MENSAGEM`) e resolve todos numa consulta só, antes da
+  transação; as linhas de `chat_mentions` vão num INSERT só.
+- **XC39 — Notificação do chat sem o trecho da mensagem (seg1-01, PDC22).**
+  O PHP grava os 100 primeiros caracteres da mensagem em
+  `notifications.message` (conversa direta e resposta na thread), e esse
+  texto fica lá depois de a mensagem ser editada, excluída ou vencida. O app
+  grava o aviso sem o trecho (`TRECHO_NAS_NOTIFICACOES = false`, padrão a
+  confirmar pelo dono, §16.5); ao excluir uma mensagem, os avisos que
+  apontam para ela (`#msg-<id>`, menções) saem; a retenção apaga os avisos
+  do chat vencidos do canal. O privilégio do banco em `notifications` não
+  tem UPDATE de `message`, por isso o caminho é apagar, não limpar.
+- **XC40 — Contraste da barra lateral (PDC24).** O cinza do PHP (#6c757d)
+  dá 4,3:1 no fundo da barra lateral; os títulos das seções, o "nada aqui" e
+  o placeholder do filtro usam #5c636a (5,6:1).
+- **XC41 — Conversa direta por endereço de fora pede confirmação
+  (seg1-05).** `/chat/direta/:id` só faz o POST sozinho vindo de um link do
+  app (busca, nova conversa, membros: o estado da navegação, que outra
+  origem não consegue pôr); de fora (outro site, favorito, o endereço
+  antigo traduzido), a tela mostra "Abrir uma conversa direta com esta
+  pessoa?" e o botão "Abrir conversa".
+
 ## 6. Defeitos do PHP achados
 
-Nenhum deles é urgente de segurança ou de perda de dado em produção além do
-que a §10, item 20, já trata (retenção, anexos de excluídas, auditoria com
-texto). Corrigidos só no app (§5). Reproduções feitas com o PHP 8.4 num banco
+Até a revisão da rodada 1, nenhum deles era urgente de segurança ou de
+perda de dado em produção além do que a §10, item 20, já trata (retenção,
+anexos de excluídas, auditoria com texto). **O PDC20 (achado na revisão) é
+LGPD e está em produção hoje: o aviso de resposta na thread chega a quem foi
+removido do canal (ou saiu), com o nome do canal e o começo da resposta —
+decisão do orquestrador/dono sobre corrigir o PHP antes da virada.**
+Corrigidos só no app (§5). Reproduções feitas com o PHP 8.4 num banco
 fictício.
 
 - **PDC1 — Menção a homônimo.** `ApiController:816-823` escolhe uma pessoa
@@ -708,6 +775,29 @@ fictício.
   — A nunca vê "um" (o banco tem as duas). No app, o cursor só avança com os
   ids que vêm do servidor no polling ou na abertura (XC25; e2e "PDC19" em
   `chat.spec.ts`).
+- **PDC20 — Aviso de thread a quem não participa (LGPD; achado na revisão,
+  rodada 1).** `ApiController::sendMessage` (`ApiController.php:141-149`)
+  avisa o autor da mensagem original sem conferir se ele ainda é membro do
+  canal: removido de um canal privado (ou depois de sair), ele continua
+  recebendo "Fulano respondeu sua mensagem em #<canal>" com os 100 primeiros
+  caracteres da resposta em `notifications.message`. Reprodução (leitura do
+  código, confirmada no diferencial do app): A escreve no canal privado, A é
+  removida, B responde na thread da mensagem de A → notificação `thread`
+  para A. No app: XC33.
+- **PDC21 — "Sair" mostra o nome de canal privado alheio.**
+  `ChannelController::leave` (`:332-358`) só confere se o canal existe: a
+  quem não participa de um canal privado, responde "Você saiu do canal #<nome>." (o nome vaza; `channel_id` é sequencial). No app: XC34.
+- **PDC22 — Trecho da mensagem sobrevive nas notificações.** O trecho
+  gravado em `notifications.message` (conversa direta e thread) fica depois
+  de a mensagem ser editada ou excluída, e nenhuma rotina do PHP apaga
+  notificações do chat (leitura do código: a limpeza do núcleo só apaga as
+  lidas antigas). No app: XC39.
+- **PDC23 — Menções sem teto, uma consulta por token.**
+  `ApiController::processMentions` (`:783-830`) faz uma consulta por
+  `@token` distinto, sem limite, dentro do envio. No app: XC38.
+- **PDC24 — Contraste abaixo de 4,5:1 na barra lateral.** Os títulos das
+  seções, o texto de lista vazia e o placeholder do filtro em #6c757d sobre
+  #f4f6f9 (`assets/chat/style.css`). No app: XC40.
 
 Mantidos como no PHP por serem regra de negócio (para o dono, se quiser
 mudar): qualquer membro pode usar `@todos` num canal de qualquer tamanho; a
@@ -805,17 +895,17 @@ que o banco recusa.
 | Tabela                     | Lê                                                                                                                                   | Grava                                                                                                                                                                                                                                                   |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `chat_channels`            | todas menos `metadata` (não há)                                                                                                      | INSERT (`name`, `slug`, `description`, `type`, `created_by`, `is_archived`, `category_id`); UPDATE de `name`, `description`, `topic`, `category_id`, `is_archived`, `is_readonly`, `retention_days`, `slow_mode_seconds`, `max_pinned`, `allow_threads` |
-| `chat_channel_members`     | `channel_id`, `user_id`, `role`, `last_read_message_id`, `joined_at`                                                                 | INSERT IGNORE, DELETE, UPDATE `last_read_message_id`                                                                                                                                                                                                    |
-| `chat_messages`            | todas menos `metadata`                                                                                                               | INSERT; UPDATE `content`, `is_edited`, `edited_at`, `is_pinned`, `pinned_by`, `pinned_at`, `reply_count`, `reaction_count`, `updated_at`, `deleted_at`; DELETE (retenção)                                                                               |
+| `chat_channel_members`     | `id`, `channel_id`, `user_id`, `role`, `last_read_message_id`, `joined_at`                                                           | INSERT IGNORE, DELETE, UPDATE `last_read_message_id`                                                                                                                                                                                                    |
+| `chat_messages`            | todas menos `reaction_count` e `metadata`                                                                                            | INSERT; UPDATE `content`, `is_edited`, `edited_at`, `is_pinned`, `pinned_by`, `pinned_at`, `reply_count`, `reaction_count`, `updated_at`, `deleted_at`; DELETE (retenção)                                                                               |
 | `chat_message_reactions`   | `message_id`, `user_id`, `emoji`, `id`                                                                                               | INSERT IGNORE, DELETE                                                                                                                                                                                                                                   |
-| `chat_message_attachments` | todas                                                                                                                                | INSERT, DELETE                                                                                                                                                                                                                                          |
+| `chat_message_attachments` | todas menos `user_id` e `created_at`                                                                                                 | INSERT, DELETE                                                                                                                                                                                                                                          |
 | `chat_mentions`            | —                                                                                                                                    | INSERT                                                                                                                                                                                                                                                  |
 | `chat_channel_categories`  | `id`, `name`, `order_num`                                                                                                            | INSERT (`name`, `order_num`, `created_by`, `created_at`), UPDATE, DELETE                                                                                                                                                                                |
 | `chat_custom_emojis`       | `id`, `name`, `image_path`, `created_by`, `created_at`                                                                               | INSERT, DELETE                                                                                                                                                                                                                                          |
 | `chat_channel_favorites`   | `id`, `channel_id`, `user_id`                                                                                                        | INSERT IGNORE, DELETE                                                                                                                                                                                                                                   |
-| `chat_presence`            | `user_id`, `status`                                                                                                                  | INSERT ... ON DUPLICATE KEY UPDATE `status`, `last_seen_at`                                                                                                                                                                                             |
+| `chat_presence`            | — (a presença lida vem do Redis, XC8)                                                                                                | INSERT ... ON DUPLICATE KEY UPDATE `status`, `last_seen_at`                                                                                                                                                                                             |
 | `users`                    | `id`, `name`, `username` (só na comparação da menção), `email` (só no filtro da pesquisa), `avatar`, `job_title`, `sector`, `active` | —                                                                                                                                                                                                                                                       |
-| `notifications`            | — (o núcleo)                                                                                                                         | INSERT pelo `notificar()`                                                                                                                                                                                                                               |
+| `notifications`            | `id`, `module`, `link`, `created_at` (só para achar as do chat a apagar, §16)                                                        | INSERT pelo `notificar()`; DELETE por `id` (avisos da mensagem excluída; os vencidos na retenção)                                                                                                                                                       |
 | `audit_log`                | —                                                                                                                                    | INSERT pela auditoria do contexto                                                                                                                                                                                                                       |
 | `settings`                 | `chat.delete_window_seconds`, `chat.moderator_bypass_delete_window`, `cron.executor`                                                 | as duas chaves `chat.*` (pela visão de configurações em produção); o registro da rotina                                                                                                                                                                 |
 
@@ -923,9 +1013,13 @@ tela precisa e a regra é da etapa das telas.
   a entrada nos gerais e a presença batem.
 - **O `\s` e o `\w` do PHP.** O PHP liga o PCRE2_UCP com o `/u`: o `\s` da
   validação do emoji é o `\h`+`\v` do Unicode (com U+0085 e U+180E, sem
-  U+FEFF) e o `\w` da menção é `[\p{L}\p{N}_]`. O diferencial de regras
-  achou as duas diferenças (NBSP aceito no emoji; menção depois de letra
-  acentuada) e o porte usa as classes do PHP.
+  U+FEFF) e o `\w` da menção é `[\p{L}\p{N}_]` no PCRE2 10.42 (o PHP 8.3
+  local) e `[\p{L}\p{N}\p{Mn}\p{Pc}]` no 10.43 ou mais novo (o PHP 8.4 da
+  produção). O diferencial de regras achou as duas diferenças (NBSP aceito
+  no emoji; menção depois de letra acentuada) e o porte usa as classes do
+  PHP 8.4 (fid1-01, §16): o diferencial lê o `PCRE_VERSION` do PHP que roda
+  e, no 10.42, tira da comparação só as entradas com marca combinante ou
+  pontuação conectora logo antes do `@`.
 - **Fragmento dos links.** O link gravado continua
   `...channel_id=N#msg-M` (formato antigo); o tradutor do núcleo descartava
   o fragmento (P1, resolvida na integração, §15.4).
@@ -1199,9 +1293,12 @@ item 20). Agora (`retencao.ts`, `anexos.ts`):
   gravado ainda) segue; `--simular` não confere (só conta);
 - `apagarArquivos` devolve `{ apagados, falhas }` (o que já não existia não
   conta como falha); com falha, as contagens no journal e
-  `FalhaDaRetencao('ANEXOS_NAO_APAGADOS')` — as linhas já saíram, e os
-  arquivos que ficaram não têm mais linha: a pré-conferência deixa esse caso
-  para uma troca de dono no meio da rodada, e a falha é avisada;
+  `FalhaDaRetencao('ANEXOS_NAO_APAGADOS')`. **Desde a revisão (carga1-01,
+  §16) os arquivos de cada lote são apagados antes do COMMIT do lote**: um
+  arquivo que não sai desfaz o lote (as linhas voltam), e nada fica no disco
+  sem linha; os lotes anteriores ficam (linhas e arquivos apagados juntos).
+  SIGTERM/SIGINT (o `systemctl stop`, o `TimeoutStartSec`) param no fim do
+  lote em andamento com `FalhaDaRetencao('INTERROMPIDA')`;
 - o executor do núcleo escreve só o nome e o código
   (`tarefa=chat-retencao erro=RetencaoChat codigo=<código>`), sai com 1 (a
   unit fica em `failed` e o `OnFailure=` avisa) e o registro fica `falha`;
@@ -1366,9 +1463,11 @@ com texto e anexo, e um arquivo de controle em `uploads/chat/emojis`):
 - **Etapa 11 (virada):** §14.5 (dono das pastas, `ReadWritePaths` da unit
   da API, os desvios por `EXTERNO` do e2e); ligar o timer (`TAREFAS_NODE=1`) só depois
   do modo "sem PHP"; P2 da §11 (rota pública do `index.php`).
-- **Arquivo que não sai depois das linhas** (`ANEXOS_NAO_APAGADOS`): fica no
-  disco sem linha; nenhum comando lista arquivos sem linha (o do plano §8.3
-  confere o contrário: linha sem arquivo). Proposta: incluir
+- **Arquivo que não sai depois das linhas** (`ANEXOS_NAO_APAGADOS`):
+  resolvido na revisão (carga1-01, §16): o lote só confirma depois de
+  apagar os arquivos; o que não sai desfaz o lote e fica com a linha. Os
+  arquivos órfãos de antes (de rodadas anteriores à correção, ou do PHP)
+  continuam sem comando que os liste; proposta mantida: incluir
   `uploads/chat/attachments` numa conferência de órfãos na etapa 11.
 - P1 (núcleo): resolvida na integração (§15.4).
 
@@ -1490,7 +1589,11 @@ roteiro.
 
 A tabela da §10 foi conferida contra o código desta etapa (as consultas de
 `consultas.ts`, `mensagens.ts`, `canais.ts`, `retencao.ts` e
-`rotasConfiguracao.ts`): continua exata. A correção do polling (§15.7) só
+`rotasConfiguracao.ts`). A revisão da rodada 1 achou quatro erros nela
+(fid1-04: faltava `id` de `chat_channel_members`; `chat_presence` não é
+lida; `chat_messages` não lê `reaction_count`; os anexos não leem `user_id`
+nem `created_at`), corrigidos na §10, que também ganhou as leituras e o
+DELETE de `notifications` da §16. A correção do polling (§15.7) só
 acrescenta um limite por `id` numa consulta que já lia `chat_messages`; a do
 tradutor não toca no banco. O recorte por coluna dos GRANT é o da §14.2.
 
@@ -1566,7 +1669,9 @@ frequente do módulo e ficou em 6 ms.
 - **Não lidas, busca e página do meio** (§15.6): planos do PHP, aceitáveis no
   volume medido; um índice `(channel_id, id)` em `chat_messages` resolveria
   as contagens de não lidas e a página do meio, mas muda tabela legada e fica
-  para depois do prazo de retorno, como proposta ao dono.
+  para depois do prazo de retorno, como proposta ao dono. (As não lidas já
+  não releem o canal desde a revisão, §16: usam o índice
+  `idx_chat_msg_pinned`, que no InnoDB carrega o `id`.)
 
 ### 15.9 Defeitos do PHP achados nesta etapa
 
@@ -1635,3 +1740,148 @@ Nenhum requisito ficou pendente nesta etapa; o que depende da virada está na
 | CH46       | feito no servidor; a rota é da etapa 11 | `pedidoDoChatJsAntigo` (etapa API)                                        |
 | CH47       | feito                                   | §15.6                                                                     |
 | CH48       | feito                                   | integração (módulo desativado → 404)                                      |
+
+---
+
+## 16. Revisão, rodada 1
+
+As quatro revisões (segurança, fidelidade, telas, carga e deploy) e as
+verificações confirmaram os achados abaixo; todos foram corrigidos nesta
+rodada, cada um com um teste de regressão que falha com o defeito de volta
+(o defeito foi reposto, o teste rodado e a reposição desfeita; §16.3). O
+`deploy/vps/` não mudou.
+
+### 16.1 O que mudou, por achado
+
+| Id                  | O que mudou                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Teste                                                                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| seg1-02             | O aviso `thread` só vai ao autor da mensagem original se ele ainda é membro ativo do canal (`gravarMensagem`, `mensagens.ts`). XC33, PDC20.                                                                                                                                                                                                                                                                                                                                                              | `chat-revisao1.test.ts` "seg1-02" (removido e quem saiu não recebem; membro recebe)                                                                               |
+| seg1-01             | Avisos do chat sem o trecho (`TRECHO_NAS_NOTIFICACOES = false`); excluir a mensagem apaga os avisos que apontam para ela (`apagarAvisosDaMensagem`); a retenção apaga os avisos do chat vencidos do canal (`apagarNotificacoes`, link exato ou `#…`, por id). XC39, PDC22.                                                                                                                                                                                                                               | `chat-revisao1.test.ts` "seg1-01" (sem trecho; exclusão; retenção só das antigas do canal, não do vizinho de id parecido); `chat-rotas` XC1; `chat-fluxos`        |
+| seg1-03 / carga1-04 | No máximo 50 tokens de menção (`MENCOES_MAX_POR_MENSAGEM`), resolvidos numa consulta só (UNION ALL) antes da transação; `chat_mentions` num INSERT só. XC38, PDC23.                                                                                                                                                                                                                                                                                                                                      | `chat-revisao1.test.ts` "seg1-03" (60 tokens → 50 menções; 1 600 tokens → menos de 60 consultas no envio)                                                         |
+| seg1-04             | `sairDoCanal`: canal privado ou conversa direta de que a pessoa não participa → 404 "Canal não encontrado." XC34, PDC21.                                                                                                                                                                                                                                                                                                                                                                                 | `chat-revisao1.test.ts` "seg1-04" (a resposta não traz o nome)                                                                                                    |
+| seg1-05             | `AbrirDireta` só faz o POST sozinho com o estado de navegação dos links do app (`ESTADO_DIRETA_INTERNA`); de fora, confirmação. XC41.                                                                                                                                                                                                                                                                                                                                                                    | `chat-revisao1.spec.ts` "seg1-05" (nenhum POST e nenhuma conversa até confirmar); `chat.spec.ts` (o endereço antigo confirma)                                     |
+| fid1-01             | O `(?<!…)` da menção com o `\w` do PCRE2 10.43+ (`\p{Mn}`, `\p{Pc}`), o do PHP 8.4. O diferencial lê o `PCRE_VERSION`; no 10.42 tira da comparação só as entradas que dependem da versão.                                                                                                                                                                                                                                                                                                                | `chat-regras.test.ts` (diferencial no 8.3 e no 8.4, e o teste "o \w do PCRE2 10.43+")                                                                             |
+| fid1-02             | O tradutor leva `page=chat&channel_id=N` a `/chat/canal/N?entrar=0`; com `entrar=0`, a tela não chama `/entrar` nem entra no 403: aviso e `/chat`. `action=channel&id=N` continua entrando. XC35.                                                                                                                                                                                                                                                                                                        | `chat-enderecos.test.ts`; `chat-revisao1.spec.ts` "fid1-02"; `chat.spec.ts` (sino → `?entrar=0#msg-N`)                                                            |
+| fid1-03             | O `action` sem diferença de caixa (o nome do método no PHP) e a ação que o controller não tem vira `index`, como o roteador (`index.php:84-87`); o `page` e a aba do admin continuam com a caixa exata.                                                                                                                                                                                                                                                                                                  | `chat-enderecos.test.ts` (CHANNEL, Browse, EDIT, Settings, Direct, MEMBERS, API, ação desconhecida, `__construct`)                                                |
+| fid1-04             | A tabela da §10 corrigida (`cm.id`, `chat_presence`, `reaction_count`, anexos) e o "continua exata" da §15.5.                                                                                                                                                                                                                                                                                                                                                                                            | revisão do texto contra as consultas                                                                                                                              |
+| web1-01 (núcleo)    | O sino só tenta o feed de novo quando o `/me` volta (`dataUpdatedAt`), não a cada erro novo; o `ao401` não pede o `/me` com ele já em erro ou a caminho (`cancelRefetch: false`). Juntos, os dois giravam sem parar depois de sair em outra aba.                                                                                                                                                                                                                                                         | `chat-revisao1.spec.ts` "web1-01" (Início e chat: no máximo 12 pedidos em 10 s)                                                                                   |
+| web1-02             | `pode` memoizado (`AreaDoChat`); o efeito que abre o canal lê `pode`, navegar e `atualizarCanal` por ref (depende só de canal, lista pronta e versão).                                                                                                                                                                                                                                                                                                                                                   | `chat-revisao1.spec.ts` "web1-02" (o shell redesenha: um GET, o rascunho fica)                                                                                    |
+| web1-03             | O Esc do painel só fecha com o foco dentro de `#chatPanel` e se ninguém tratou a tecla; as menções do compositor e a caixa de edição chamam `preventDefault`; a gaveta também respeita.                                                                                                                                                                                                                                                                                                                  | `chat-revisao1.spec.ts` "web1-03"                                                                                                                                 |
+| web1-04             | O anúncio da região viva esvazia e volta no quadro seguinte (o mesmo texto é anunciado de novo); esvazia ao trocar de canal.                                                                                                                                                                                                                                                                                                                                                                             | `chat-revisao1.spec.ts` "web1-04" (duas mensagens da mesma pessoa, dois anúncios)                                                                                 |
+| web1-05             | Ao fechar a gaveta do celular, o foco volta ao botão que a abriu.                                                                                                                                                                                                                                                                                                                                                                                                                                        | `chat-revisao1.spec.ts` "web1-05 e web1-06"                                                                                                                       |
+| web1-06             | O campo do compositor com `role="combobox"` (o `aria-expanded`/`aria-activedescendant` das menções só valem nele).                                                                                                                                                                                                                                                                                                                                                                                       | `chat-revisao1.spec.ts` "web1-05 e web1-06"                                                                                                                       |
+| web1-07             | `--chat-text-muted-forte: #5c636a` nos títulos das seções, no "nada aqui" e no placeholder do filtro. XC40, PDC24.                                                                                                                                                                                                                                                                                                                                                                                       | `chat-revisao1.spec.ts` "web1-07" (razão de contraste ≥ 4,5 calculada das cores da tela)                                                                          |
+| carga1-01           | Os arquivos de cada lote são apagados antes do COMMIT; um arquivo que não sai desfaz o lote (`ANEXOS_NAO_APAGADOS` com a contagem no journal). `dist/tarefas.js` trata SIGTERM/SIGINT (a primeira para no fim do lote, `INTERROMPIDA`; a segunda sai na hora); o executor do núcleo passa o `AbortSignal` (`ContextoTarefa.sinal`).                                                                                                                                                                      | `chat-revisao1.test.ts` "carga1-01" (falha no 2º lote: o 1º fica sem arquivo, o 2º volta com arquivo; sinal depois do 1º lote; executor com sinal)                |
+| carga1-02           | Cada passo da retenção anda por cursor na ordem do índice (`(created_at, id)` com `FORCE INDEX (idx_chat_msg_channel)`; as excluídas por `(deleted_at, id)`). E, achado pelo mesmo teste: os `parent_id IN (…)` sob `LOCK IN SHARE MODE` iam em pedaços de 500 — acima do `eq_range_index_dive_limit` (200) o otimizador estima pela estatística de `parent_id` (quase tudo NULL) e varria o índice inteiro, travando cada linha lida. Agora em pedaços de 100, com `FORCE INDEX (idx_chat_msg_parent)`. | `chat-revisao1.test.ts` "carga1-02" (2 000 raízes entremeadas com 10 000 de outro canal, `ANALYZE TABLE`: `Handler_read_next` < 3 por raiz)                       |
+| carga1-03           | Não lidas pela faixa de id a partir da última lida, pelo índice `idx_chat_msg_pinned`, com teto de 1 000 (`contarNaoLidas`, blocos de 200 canais); a lista mostra "999+"; a lista não volta a cada foco na aba. XC36. Medição D2 refeita (§16.4).                                                                                                                                                                                                                                                        | `chat-revisao1.test.ts` "carga1-03" (quem leu tudo lê menos de 100 linhas; quem nunca leu para no teto, no pulso e na lista); `chat-revisao1.spec.ts` "carga1-03" |
+| carga1-05           | As raízes escolhidas são travadas (`FOR UPDATE`) e relidas na transação do lote: a que ganhou resposta de agora fica; as respostas que restem saem contadas e com os anexos, não caladas pela chave estrangeira.                                                                                                                                                                                                                                                                                         | `chat-revisao1.test.ts` "carga1-05" (resposta gravada com a rotina presa na trava: a raiz e o anexo ficam)                                                        |
+| carga1-06           | `GET /mensagens/:id/thread` devolve as últimas 100 respostas com `temMais` e aceita `?antes=<id>`; o painel carrega as anteriores. XC37.                                                                                                                                                                                                                                                                                                                                                                 | `chat-revisao1.test.ts` "carga1-06" (250 respostas em 3 páginas; `antes=abc` → 400); `chat-revisao1.spec.ts` "carga1-06"                                          |
+
+### 16.2 Estado final dos requisitos afetados
+
+| Requisito                    | Estado depois da rodada                                                                                                                |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| CH4 (endereços antigos)      | feito; `action` sem caixa e ação desconhecida → index (fid1-03); a lista não entra no canal (fid1-02, XC35)                            |
+| CH12 (abrir/entrar)          | feito; `action=channel` entra, `channel_id` não (XC35)                                                                                 |
+| CH14 (conversa direta)       | feito; de fora do app, com confirmação (XC41)                                                                                          |
+| CH16, CH32 (não lidas)       | feito; contagem pela faixa de id com teto 1 000 e "999+" (XC36); medição na §16.4                                                      |
+| CH24 (thread)                | feito; em páginas de 100 (XC37)                                                                                                        |
+| CH25, CH26 (menções, avisos) | feito; teto de 50 menções numa consulta (XC38); aviso de thread só a membro (XC33); avisos sem trecho e apagados com a mensagem (XC39) |
+| CH33 (a11y da tela)          | feito; Esc, região viva, foco da gaveta, combobox e contraste (web1-03..07)                                                            |
+| CH41, CH43 (retenção)        | feito; arquivos por lote antes do COMMIT, SIGTERM, cursor, sem corrida com resposta nova, avisos vencidos apagados                     |
+| CH45 (fragmento)             | feito; os links da lista vão com `?entrar=0#msg-N`                                                                                     |
+| Sair do canal (CH13)         | feito; 404 sem o nome para canal privado alheio (XC34)                                                                                 |
+
+Os demais requisitos ficam como na §15.11.
+
+### 16.3 Prova dos testes (o defeito de volta faz o teste falhar)
+
+- carga1-02: sem o cursor (o `ORDER BY m.id` sem `FORCE INDEX` de antes) →
+  38 996 `Handler_read_next` (limite 6 000); com o `IN` de 500 → 48 996;
+  corrigido → passa.
+- fid1-01: o lookbehind antigo `(?<![\p{L}\p{N}_@])` → o teste só do Node
+  falha no 8.3 e no 8.4, e o diferencial falha no 8.4.
+- fid1-02/fid1-03: sem `toLowerCase`, sem a troca por `index` e sem
+  `entrar=0` → 15 falhas em `chat-enderecos.test.ts`.
+- As telas, de uma vez: com `apps/web/src` de volta ao commit anterior (a
+  API com as correções) e a web reconstruída, os 10 testes de `chat-revisao1.spec.ts` falham, cada um
+  na asserção do seu achado (web1-01: 1 619 pedidos em 10 s, para um teto
+  de 12; web1-07: `.section-title` em `rgb(108, 117, 125)` sobre
+  `rgb(248, 250, 252)`, abaixo de 4,5:1; seg1-05: nenhum botão "Abrir
+  conversa"; fid1-02: a tela entra no canal; carga1-03: sem "999+";
+  carga1-06: a thread sem página); com as correções de volta, os 10 passam.
+- O servidor, de uma vez: com `apps/api/src` do commit anterior, os 14
+  testes de `chat-revisao1.test.ts` falham, cada um na sua asserção (seg1-04:
+  200 em vez de 404; seg1-03: a menção do 51º token gravada e 1 600
+  consultas no envio; carga1-03: 3 013 linhas lidas por quem leu tudo;
+  carga1-05: a raiz e a resposta somem; carga1-06: sem página); com o código
+  desta rodada, passam.
+
+### 16.4 Medição do polling com um canal geral grande (D2, carga1-03)
+
+`test/integracao/chat-medicoes.test.ts` com `MEDIR_CHAT_GERAL=200000`: um
+canal geral com 200 mil mensagens, do qual as 300 pessoas participam e que
+todas já leram até o fim (o caso comum da produção), mais os canais de 30
+como na §12.3; 60 s de carga, build da API como processo único, na máquina
+de desenvolvimento dividida com outras frentes (carga de 5 a 10 durante as
+medições). "Antes" é a API do commit anterior (o mesmo teste, a mesma
+cópia do banco); "depois", a desta rodada, medida duas vezes:
+
+| API         | Carga da máquina | Pedidos/s | Erros | CPU da API | Polling p50 / p95 / p99   | Pulso p50 / p95 / p99     | Envio p50 / p95   |
+| ----------- | ---------------: | --------: | ----: | ---------: | ------------------------- | ------------------------- | ----------------- |
+| antes       |           7 a 10 |        37 |     0 |        13% | 4 029 / 9 972 / 10 635 ms | 4 078 / 8 338 / 10 435 ms | 5 376 / 10 492 ms |
+| depois (1ª) |                6 |        98 |     0 |        30% | 39 / 2 659 / 5 932 ms     | 24 / 2 282 / 4 460 ms     | 36 / 582 ms       |
+| depois (2ª) |                5 |       111 |     0 |        31% | 21 / 233 / 1 758 ms       | 9 / 88 / 237 ms           | 21 / 69 ms        |
+
+Antes, o pulso e a lista de cada pessoa contavam as não lidas do geral
+relendo as 200 mil mensagens: o banco ficava ocupado com isso e todos os
+pedidos esperavam (37 pedidos por segundo, quando deviam ser ~110; a CPU da
+API parada em 13%). Depois, quem leu tudo não relê nada, e os tempos voltam
+aos da §12.3 — a cauda da primeira medição de "depois" acompanha a carga da
+máquina (as outras frentes rodando e2e no mesmo MariaDB), não o geral.
+**Polling mantido (D2); SSE não é proposto.** O índice `(channel_id, id)`
+em `chat_messages` deixaria a contagem de quem tem muitas não lidas mais
+barata (hoje ela para no teto de 1 000 pelo `idx_chat_msg_pinned`): fica
+como proposta ao dono (§16.5), sem migração nesta rodada. Como na §12.3,
+refazer a medição no VPS de testes antes da virada.
+
+### 16.5 Decisões do dono (padrão a confirmar pelo dono)
+
+- **D1 — Retenção (§10, item 20):** como na §15.10, e agora também as
+  notificações do chat vencidas de cada canal com prazo; nada do conteúdo na
+  auditoria, no registro nem no journal (só ids e contagens).
+- **D2 — Polling 2 s / 8 s / 30 s:** mantido pela medição da §16.4; SSE não
+  é proposto.
+- **D3 — Imagem externa como link:** sem mudança.
+- **Trecho da mensagem nas notificações (seg1-01):** padrão sem trecho
+  (`TRECHO_NAS_NOTIFICACOES` em `mensagens.ts`; com `true` o trecho de 100
+  caracteres volta, como no PHP). Em qualquer dos dois, os avisos saem com a
+  mensagem excluída e com a retenção.
+- **Índice `(channel_id, id)` em `chat_messages`:** proposta ao dono para
+  depois do prazo de retorno (§15.8); as não lidas já não dependem dele.
+
+### 16.6 Defeitos do PHP achados nesta rodada
+
+PDC20 (LGPD, em produção — destaque da §6), PDC21, PDC22, PDC23 e PDC24, na
+§6. O PDC17 (conversa direta por GET sem CSRF) já estava registrado.
+
+### 16.7 O que mudou fora do módulo
+
+- **Executor de rotinas** (`nucleo/tarefas/executor.ts`, `tipos.ts`,
+  `src/tarefas.ts`): `ContextoTarefa.sinal` (um `AbortSignal`) e o
+  tratamento de SIGTERM/SIGINT no `dist/tarefas.js`. Uma rotina que não lê o
+  sinal continua como antes; a de retenção do chat para no fim do lote.
+- **Sino e `ao401`** (`componentes/Sino.tsx`, `main.tsx`): o laço do web1-01
+  aparecia em qualquer tela com o sino, não só no chat. O sino tenta o feed
+  de novo quando o `/me` volta; o `ao401` não reabre o `/me` que já falhou ou
+  já está a caminho.
+- **Playwright** (`playwright.config.ts`): `E2E_REDIS_PREFIX` dá o começo do
+  prefixo do Redis do e2e (cada execução continua com um sufixo aleatório),
+  para que cada frente na mesma máquina apague no fim só as chaves dela. O
+  `chat-revisao1.spec.ts` roda no projeto `estado-global` (depois dos
+  outros, um de cada vez): usa as contas do `chat.spec.ts` e, como ele, apaga
+  no fim os canais "e2e-" e as mensagens dessas contas — em paralelo, um
+  apagava o que o outro estava usando.
+- **Contratos** (`packages/shared/src/chat/contratos.ts`):
+  `RESPOSTAS_POR_PAGINA`, `TETO_NAO_LIDAS`, `ThreadConsulta`/`ThreadResposta`
+  com `temMais`.

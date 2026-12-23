@@ -128,8 +128,9 @@ test('conversa entre duas pessoas: digitando, Enter e Shift+Enter, colar, HTML l
   await expect(aviso).toContainText(`#${nome}`);
   await aviso.click();
   // O link gravado é o do PHP (…&channel_id=N#msg-M): o tradutor leva o
-  // fragmento e a tela destaca a mensagem da menção (porte-chat.md §15.3).
-  await expect(ana.page).toHaveURL(new RegExp(`/app/chat/canal/${id}#msg-\\d+$`));
+  // fragmento e a tela destaca a mensagem da menção (porte-chat.md §15.3);
+  // o `entrar=0` é o da lista do chat do PHP, que não entra em canal (XC35).
+  await expect(ana.page).toHaveURL(new RegExp(`/app/chat/canal/${id}\\?entrar=0#msg-\\d+$`));
   await expect(mensagem(ana.page, 'tudo bem?')).toHaveClass(/message-highlight/);
   await expect(mensagem(ana.page, 'tudo bem?').locator('.mention-me')).toContainText('Ana.Conversa');
 
@@ -558,11 +559,13 @@ test('conversa direta: nova pela janela, aviso no sino de quem recebe, sem dupli
   await expect(sino(bia.page)).toHaveAccessibleName(/não lida/, { timeout: 15_000 });
   await sino(bia.page).click();
   await listaDoSino(bia.page).filter({ hasText: 'Ana Conversa enviou uma mensagem' }).click();
-  await expect(bia.page).toHaveURL(new RegExp(`/app/chat/canal/${idDireta}$`));
+  await expect(bia.page).toHaveURL(new RegExp(`/app/chat/canal/${idDireta}\\?entrar=0$`));
   await expect(mensagem(bia.page, 'oi Bia, tudo certo?')).toBeVisible();
 
-  // Pelo endereço antigo de "conversar com": a mesma conversa, sem outra.
+  // Pelo endereço antigo de "conversar com": a mesma conversa, sem outra —
+  // depois de confirmar (de fora do app, a navegação não cria conversa, seg1-05).
   await ana.page.goto(`/app/chat/direta/${biaId}`);
+  await ana.page.getByRole('button', { name: 'Abrir conversa' }).click();
   await expect(ana.page).toHaveURL(new RegExp(`/app/chat/canal/${idDireta}$`));
   await expect(
     ana.page
