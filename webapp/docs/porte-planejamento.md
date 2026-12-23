@@ -564,7 +564,14 @@ vertical-align: top; }`.
   etiquetas no quadro, texto "separadas por vírgula" até 255), "Ação do plano
   vinculada" (com `plans.view`), Checklist ("Novo item da checklist"),
   Comentários (cartão já gravado; "Escreva um comentário…", "Comentar"),
-  criador; excluir ('Excluir o cartão "T"?'), "Fechar", "Salvar".
+  criador; excluir ('Excluir o cartão "T"?'), "Fechar", "Salvar". _Nota de
+  23/12/2026 (junção ao principal):_ a janela do app passou a perguntar
+  "Descartar o que foi digitado nesta janela?" no Esc e no clique fora depois
+  que algo foi digitado (web1-04 da Manutenção, componente `Janela`); o
+  comentário já enviado não conta como rascunho (campo com
+  `data-rascunho="se-preenchido"`), o que ficou escrito sem "Comentar" e
+  qualquer outro campo mudado contam — e2e "janela do cartão" em
+  `planejamento.spec.ts`.
 - **PL91 — Ações que podem ser vinculadas** (`M/lib.php:645-653`;
   `M/pages/boards.php:346-348`): ações e tarefas de planos não excluídos — só
   do plano do quadro, se houver; senão, dos planos rascunho/ativos — por título

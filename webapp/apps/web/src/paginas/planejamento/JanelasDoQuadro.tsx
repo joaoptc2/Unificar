@@ -2,7 +2,9 @@
  * As janelas da tela do quadro — o modal do cartão e o da coluna de
  * pages/boards.php:410-480 e assets/planejamento/boards.js:254-470 (PL90,
  * PL92 a PL107). Mesmos campos, textos e confirmações do PHP; a janela é a
- * do app (Janela: foco preso, Esc fecha, o foco volta a quem abriu).
+ * do app (Janela: foco preso, Esc fecha, o foco volta a quem abriu; com algo
+ * digitado, Esc e clique fora perguntam antes — o comentário já enviado não
+ * conta, só o que ficou escrito no campo sem "Comentar").
  *
  * web1-01: a janela mexida conta como "algo por salvar" para a sessão (a
  * faixa "Outra pessoa entrou" em vez de passar a tela para outra pessoa); com
@@ -536,6 +538,7 @@ export function JanelaCartao({
                       className="form-control"
                       placeholder="Escreva um comentário…"
                       aria-label="Escreva um comentário…"
+                      data-rascunho="se-preenchido"
                       value={novoComentario}
                       onChange={(e) => setNovoComentario(e.target.value)}
                       onKeyDown={enter(() => void comentar())}

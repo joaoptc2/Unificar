@@ -170,6 +170,70 @@ test.describe('Planejamento', () => {
     vigia.conferir();
   });
 
+  test('janela do cartão: comentário enviado não é rascunho; o que ficou por enviar e o título mudado perguntam antes do Esc', async ({
+    page,
+  }) => {
+    // A Janela do principal (web1-04 da Manutenção) pergunta antes de
+    // descartar o que foi digitado; o comentário vai para o servidor no
+    // "Comentar" e não pode deixar a janela "suja" depois de enviado.
+    const vigia = vigiar(page);
+    await entrar(page, 'plaGestor');
+    await page.goto('/app/planejamento/quadros/novo');
+    await page.getByLabel('Nome *').fill(unico('Quadro rascunho'));
+    await page.getByRole('button', { name: 'Criar quadro' }).click();
+    await expect(page).toHaveURL(/\/app\/planejamento\/quadros\/\d+$/);
+    await page.getByRole('button', { name: 'Novo cartão na coluna A fazer' }).click();
+    const janela = page.getByRole('dialog');
+    await janela.getByLabel('Título').fill('E2E Rascunho');
+    await janela.getByRole('button', { name: 'Salvar' }).click();
+    const cartao = page
+      .getByRole('region', { name: 'Coluna A fazer' })
+      .getByRole('button', { name: /^E2E Rascunho/ });
+    await expect(cartao).toBeVisible();
+
+    const perguntas: string[] = [];
+    let resposta: 'aceitar' | 'recusar' = 'recusar';
+    page.on('dialog', (d) => {
+      perguntas.push(d.message());
+      void (resposta === 'aceitar' ? d.accept() : d.dismiss());
+    });
+
+    // Comentário escrito e não enviado: o Esc pergunta e, recusado, o texto fica.
+    await cartao.click();
+    const campo = janela.getByLabel('Escreva um comentário…');
+    await campo.pressSequentially('E2E por enviar');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => perguntas.length).toBe(1);
+    expect(perguntas[0]).toBe('Descartar o que foi digitado nesta janela?');
+    await expect(janela).toBeVisible();
+    await expect(campo).toHaveValue('E2E por enviar');
+
+    // Enviado ("Comentar"), o campo esvazia e o Esc fecha sem perguntar.
+    await janela.getByRole('button', { name: 'Comentar' }).click();
+    await expect(janela).toContainText('E2E por enviar');
+    await expect(campo).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(janela).toBeHidden();
+    expect(perguntas).toHaveLength(1);
+
+    // Título mudado continua sendo rascunho, mesmo com um comentário enviado depois.
+    await cartao.click();
+    await janela.getByLabel('Título').pressSequentially(' mudado');
+    await campo.fill('E2E segundo');
+    await janela.getByRole('button', { name: 'Comentar' }).click();
+    await expect(campo).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => perguntas.length).toBe(2);
+    await expect(janela).toBeVisible();
+    await expect(janela.getByLabel('Título')).toHaveValue('E2E Rascunho mudado');
+    resposta = 'aceitar';
+    await page.keyboard.press('Escape');
+    await expect(janela).toBeHidden();
+    expect(perguntas).toHaveLength(3);
+    await expect(cartao).toBeVisible();
+    vigia.conferir();
+  });
+
   test('plano: editar o 5W2H, papel com e sem capa, imprimir e baixar o PDF; o leitor imprime ao abrir', async ({
     page,
     browser,

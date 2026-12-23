@@ -9,10 +9,29 @@
  * ao arrastar, o Esc do leitor de código) perguntam antes de fechar e, se a
  * pessoa disser que não, a janela fica aberta com o que foi digitado. Os
  * botões "Fechar" e "Cancelar" continuam fechando direto.
+ *
+ * Campo com envio próprio dentro da janela (o comentário do cartão do
+ * Planejamento, que vai para o servidor no "Comentar" e se esvazia): marcado
+ * com `data-rascunho="se-preenchido"`, conta como rascunho só enquanto tiver
+ * texto. Enviado, o Esc fecha sem perguntar; escrito e não enviado, pergunta.
  */
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 export const DESCARTAR_RASCUNHO = 'Descartar o que foi digitado nesta janela?';
+
+/** O que a pessoa mexeu nesta abertura ainda se perderia ao fechar. */
+function temRascunho(mexidos: Set<EventTarget>): boolean {
+  for (const el of mexidos) {
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      if (el.dataset.rascunho === 'se-preenchido') {
+        if (el.isConnected && el.value.trim() !== '') return true;
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
+}
 
 export function Janela({
   titulo,
@@ -41,17 +60,17 @@ export function Janela({
   useEffect(() => {
     aoFechar.current = fechar;
   }, [fechar]);
-  /** A pessoa já digitou ou escolheu algo nesta abertura. */
-  const alterada = useRef(false);
+  /** Os campos em que a pessoa já digitou ou escolheu algo nesta abertura. */
+  const mexidos = useRef(new Set<EventTarget>());
   /** Esc e clique no fundo: com rascunho, só fecha se a pessoa confirmar. */
   const fecharPorFora = useRef(() => {
-    if (alterada.current && !window.confirm(DESCARTAR_RASCUNHO)) return;
+    if (temRascunho(mexidos.current) && !window.confirm(DESCARTAR_RASCUNHO)) return;
     aoFechar.current();
   });
 
   useEffect(() => {
     if (!aberta) return;
-    alterada.current = false;
+    mexidos.current.clear();
     anterior.current = document.activeElement;
     const el = caixa.current;
     // O primeiro campo do formulário (o "Fechar" do cabeçalho vem antes no DOM).
@@ -101,11 +120,11 @@ export function Janela({
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) fecharPorFora.current();
         }}
-        onInput={() => {
-          alterada.current = true;
+        onInput={(e) => {
+          mexidos.current.add(e.target);
         }}
-        onChange={() => {
-          alterada.current = true;
+        onChange={(e) => {
+          mexidos.current.add(e.target);
         }}
       >
         <div className={`modal-dialog${tamanho ? ` modal-${tamanho}` : ''}`} ref={caixa}>
