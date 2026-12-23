@@ -1448,6 +1448,16 @@ documentação.
 - **LGPD:** testes que procuram dado pessoal nos logs do Node e no journal das
   rotinas, como os de `logSeguro`.
 
+> **Etapa 1 (22/12/2026).** Três regras do núcleo que cada módulo segue
+> (`porte-nucleo.md` §16.6 e §19): a auditoria grava sempre por
+> `registrarAuditoria` — o usuário do banco de produção recusa o `INSERT` do
+> Drizzle, que cita `id` e `created_at`; as notificações saem pelo
+> `notificar`, com o link no formato antigo (NC16), que o tradutor traduz na
+> hora de mostrar — e as do canal de denúncias só pela tarefa da hora cheia
+> (`notificarCanalDaHora`, RH8); e cada divergência deliberada da
+> especificação do módulo tem o comentário que a cita no código (no núcleo,
+> um teste confere isso).
+
 ### 7.2 Staging no VPS de testes
 
 - Um VPS de testes com o app novo publicado com **todos os módulos já
@@ -1529,6 +1539,14 @@ código PHP existir no repositório.
 - Decisões do dono da §10 respondidas, em especial prazo de retorno, janela,
   visão de contas, backup oficial e cortes de escopo.
 
+> **Etapa 1 (22/12/2026).** Mais três pré-condições do núcleo
+> (`porte-nucleo.md` §19.4): (a) medir no VPS, num banco de teste, com
+> `nucleo-medicoes.test.ts` (§15.5; o SMTP real fica de fora); (b) pôr no
+> monitoramento o `sudo unificar-smoke-test --tarefas` (sem url-base), que
+> reprova tarefa parada, retida ou com registro velho (§16.6); (c) a decisão
+> da cadência da fila × as 3 tentativas antes de `TAREFAS_NODE=1` (§14.4;
+> §10, item 11).
+
 ### 8.2 Dados: o que conferir
 
 Nenhuma migração de dados no D (§2, item 1). Conferir em T-7 e repetir em T0:
@@ -1546,6 +1564,17 @@ Nenhuma migração de dados no D (§2, item 1). Conferir em T-7 e repetir em T0:
 4. As chaves de `settings` que o Node passa a usar (`security.session_epoch`,
    `default_hospital_id`, `mail.*`, prazos da limpeza, marca e tema,
    `cron.last_run_at`).
+
+> **Etapa 1 (22/12/2026).** No item 4: os prazos da limpeza
+> (`cleanup.audit_days`, `cleanup.mail_queue_days`,
+> `cleanup.doc_history_days`), quando existem, têm de estar só com dígitos,
+> a forma que a tela grava — um valor como `" 400"` faz a limpeza do Node não
+> apagar nada naquele alvo (XN30 de `porte-nucleo.md`). A consulta só lê
+> `settings` e devolve nenhuma linha quando está tudo certo:
+> `SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'cleanup.%_days' AND setting_value NOT REGEXP '^[0-9]{1,5}$'`.
+> Se o dono decidir (§10, item 22), roda-se uma vez, com backup, a correção
+> de dados que tira o segundo exato das notificações antigas do canal de
+> denúncias (`porte-nucleo.md` §16.6).
 
 ### 8.3 Arquivos e permissões
 
@@ -1956,6 +1985,18 @@ Cada item tem uma proposta; o dono confirma ou escolhe outra.
 24. **Avisos de vencimento de Documentos** para gestores de setores que eles
     não veem: manter (como hoje) ou restringir ao escopo.
 
+> **Etapa 1 (22/12/2026).** O que o núcleo deixou para o dono
+> (`porte-nucleo.md` §19.4): no item 11, a fila a cada 5 min com as 3
+> tentativas sem espera faz uma queda de 15 min do SMTP virar `failed` (no
+> PHP, de hora em hora, eram ~2 h) — espera mínima entre tentativas, fila de
+> hora em hora ou aceitar e monitorar (§14.4); no item 13, a configuração
+> do e-mail no `webapp.env` ou só na tela; o IP da auditoria mascarado, com
+> "Mostrar IP" auditado, ou restrito por permissão (N6; §4.3); no item 22, a
+> correção opcional das notificações antigas do canal com o segundo exato
+> (§16.6); e a cor do texto esmaecido do sino, com contraste de 3,29:1 no
+> topo escuro da marca padrão, igual no PHP (PDN17): manter ou escurecer
+> (etapa 4).
+
 ---
 
 ## 11. Estimativa
@@ -2094,6 +2135,33 @@ e com volta.
   `porte-documentos.md`) e refazer esta conta. O primeiro ponto de
   conferência é a etapa 2 (Documentos parte 2): se ela sair perto de 6 100
   linhas em 13 a 15 h no nível 1, a faixa vale.
+
+> **Etapa 1 medida (22/12/2026).** A etapa 1 portou ~4 370 linhas de PHP
+> (3 200 de código; `porte-nucleo.md` §20) — menos que as 5 900 da §5,
+> porque as telas do e-mail, o IMAP e o backup ficaram para a etapa 3 — em
+> ~6 h de construção e ~10 h de revisão e correção (duas rodadas, a
+> verificação independente e a correção das correções), mais a conferência
+> final. No nível 1 (construção, duas rodadas e o fechamento, ~13,7 h) foram
+> ~320 linhas por hora, a ponta baixa da faixa do bloco C (310 a 464); no
+> nível 2 (~17,6 h), ~250, também na ponta baixa (235 a 351). Construir saiu
+> rápido (~730 linhas por hora); a revisão custou ~60% do tempo e confirmou
+> 44 defeitos, a maior parte no protocolo do e-mail e na fila, no anonimato
+> do canal de denúncias, nos privilégios e no executor da publicação e nos
+> gestos do sino como SPA. O que isso muda na conta: o resto do bloco C
+> (~11 200 linhas: telas do e-mail e IMAP, administração, aparência,
+> migrações, checkup, backup) entra no ritmo de baixo, 11 200 / 310 ≈ 36 h
+> no nível 1 (~48 h no nível 2), em vez de 24 a 36 h pela regra de três da
+> §11.3, e os serviços de protocolo e de infraestrutura que restam (IMAP,
+> backup) levam verificação independente; os blocos A e B ficam como estão
+> até a etapa 2 medir. O resto da migração, já sem a etapa 1 (que levou
+> ~18 h), fica em **~227 a 336 h no nível 1** (A 77 a 90 + B 81 a 132 + C 36,
+> − convivência 28 a 18, + virada 61 a 96) e **~289 a 419 h no nível 2**;
+> a recomendação da §11.6, refeita do mesmo jeito (nível 2 para B e C, nível
+> 1 para A, sondas onde há carga), passa a **~275 a 405 h para o resto** —
+> antes, ~270 a 420 h com a etapa 1 dentro. Em resumo: a etapa 1 custou a
+> ponta alta das horas que a faixa previa para ela, e o núcleo que falta
+> deve ser contado do mesmo jeito. As horas são de trabalho: etapas em
+> paralelo, em ramos próprios, encurtam o calendário, não as horas.
 
 ---
 
