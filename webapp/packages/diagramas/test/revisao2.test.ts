@@ -39,7 +39,10 @@ describe('seg2-01: listaEtiquetas', () => {
     expect(r).toEqual(etiquetasDoPhp(partes));
     expect(r).toHaveLength(30);
     expect(ms).toBeLessThan(150);
-  });
+    // o gabarito acima é quadrático como o PHP (in_array em todas as partes, PDP24): sozinho leva
+    // segundos e, com a máquina carregada, passava dos 5 s padrão do vitest — o teto medido é o
+    // de listaEtiquetas (150 ms), não o do gabarito
+  }, 60_000);
 
   it('repetidas, longas e vazias antes das 30 distintas: as mesmas do PHP', () => {
     const partes = ['a', ' a ', '', 'x'.repeat(41), 'b', ...Array.from({ length: 40 }, (_, i) => `e${i}`)];
