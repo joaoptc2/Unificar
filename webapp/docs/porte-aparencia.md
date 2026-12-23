@@ -2136,8 +2136,249 @@ tratada como erro em `temasDisponiveis`, "AP48" falha (`expected 500 to be
 200`). O e2e "AP23" prova o contrato que os gráficos usam (o evento e as
 variáveis no momento do evento); "AP47" na tela, o aviso ligado ao campo.
 
+### 19.3 Rodada limpa
+
+Numa cópia limpa do branch (`git clone` do worktree, `config.php` copiado,
+sem `node_modules`, `dist` nem `*.tsbuildinfo`, bancos recriados), na vaga de
+comando pesado da máquina compartilhada, com o commit das correções acima
+(23/12/2026):
+
+| Passo                                                                                 | Resultado                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile --offline`                                            | ok                                                                                                                                                                                                                                       |
+| `pnpm typecheck`                                                                      | ok                                                                                                                                                                                                                                       |
+| `pnpm lint`                                                                           | ok                                                                                                                                                                                                                                       |
+| `pnpm test`                                                                           | shared 130, db 78, documentos 82, api 1 241 (17 pulados; 101 arquivos, 2 de medição pulados por padrão); nenhuma falha                                                                                                                   |
+| `pnpm e2e --workers=2` (build de produção)                                            | 187 passaram, nenhum instável                                                                                                                                                                                                            |
+| `pnpm verificar:permkeys`                                                             | catálogo em dia                                                                                                                                                                                                                          |
+| diferenciais da área no PHP 8.4 (`PHP_BIN=/opt/php84/bin/php`, 5 arquivos)            | 51 passaram                                                                                                                                                                                                                              |
+| `php tests/caracterizacao/verificar.php` (8.3)                                        | "OK: 7 alvo(s) idênticos ao golden (346 divergência(s) aprovada(s) em excecoes.json)" — o PHP não mudou de comportamento                                                                                                                 |
+| `php tests/ambiente/testar.php` (8.3)                                                 | "PASSOU: 199 ok, 0 falha(s)"                                                                                                                                                                                                             |
+| `bash -n` e `shellcheck -x` do `deploy/vps/smoke-test.sh`                             | ok                                                                                                                                                                                                                                       |
+| ensaio local do VPS (`subir --recriar-banco`, `validar`, `testar`, `parar`, `limpar`) | saída 0: `nginx -t` com o app ligado e desligado, shellcheck de todo o `deploy/vps` sem aviso, 138 conferências do smoke-test (entre elas o SVG de `uploads/branding` com a CSP `sandbox` e os cabeçalhos do servidor), login e 21 telas |
+
+Depois da rodada só mudou este documento (§19.3 a §20); `pnpm lint` repetido
+antes do commit.
+
+### 19.4 O que a junção com o branch principal precisa saber
+
+- **Núcleo alterado por esta etapa** (sem defeito de núcleo achado nesta
+  conferência): `nucleo/marca.ts` (virou fachada de `nucleo/aparencia/`),
+  `nucleo/tradutor.ts` (os padrões AP67), `nucleo/email/casca.ts` e
+  `nucleo/documentos/{paleta,pagina,arquivos}.ts` (módulo único e
+  `UPLOADS_URL`), `nucleo/uploads.ts` (novo), `servidor.ts` (CSP),
+  `contextos/{autenticado,estatico}.ts`, `config.ts` (`UPLOADS_URL`,
+  `MARCA_CACHE_MS`, `RATE_LIMIT_ESTATICO_PER_MIN`), `rotas/{conta,publicas}.ts`
+  e, no pacote `documentos`, `sanitizarHtml.ts` (`sanitizarHtmlTrocandoLinks`)
+  e o `package.json` (export `./css`). O teste `integracao/nucleo-arquivos.test.ts`
+  ganhou a correção de corrida da etapa API.
+- **Menu e catálogo:** `web/src/menus.ts` ganhou "Aparência" em
+  Administração (e o `layouts.spec.ts` confere o item); nenhuma chave nova no
+  catálogo de permissões (tudo é `ADMIN_GLOBAL`), `verificar:permkeys` em dia.
+- **Privilégios:** `deploy/vps/mariadb/webapp-privilegios.txt` ganhou a linha
+  de `brand_themes` (`-`, com o GRANT por coluna planejado no comentário); os
+  GRANT entram na etapa 11.
+- **Web compartilhada:** `Shell.tsx`, `ComSessao.tsx`, `main.tsx`,
+  `marca.ts`, `sessao.ts`, `Entrar.tsx`, `TrocarSenha.tsx`, `Inicio.tsx`,
+  `estilos/portal.css` e `telas.css` (a camada de contraste por paleta, que
+  vale para todas as telas), `index.html`, `vite.config.ts` (fontes e folhas)
+  e o `playwright.config.ts` (projeto `exclusivos`; spec novo que muda algo de
+  todos entra na lista `EXCLUSIVOS`).
+- **Gráficos (etapa 2):** o `Grafico.tsx` do branch de Documentos parte 2 tem
+  um leitor de cores próprio que ouve `portal:tema`; na junção ele passa a usar
+  `coresDoTema` (`web/src/tema.ts`, AP23), que lê as mesmas variáveis com as
+  mesmas reservas do `PortalTheme` do PHP.
+- **Docs compartilhados:** `arquitetura.md`, `migracao-total.md` (nota em N8,
+  passo 9 do dia D), `README.md` do webapp e `deploy/vps/README.md`.
+- **Dependências:** `@fontsource/{inter,roboto,open-sans,lato,nunito-sans}`
+  5.3.1 no `apps/web` (`pnpm-lock.yaml`).
+
+### 19.5 Estado final dos requisitos afetados
+
+| Req. | Estado final                                                                                                           | Prova                                              |
+| ---- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| AP23 | feito; o contrato dos gráficos (`portal:tema` com as variáveis já trocadas) provado; o primeiro gráfico é o da etapa 2 | e2e `aparencia-fechamento.spec.ts` "AP23"          |
+| AP47 | feito; rota e tela                                                                                                     | integração e e2e "AP47" (`aparencia-fechamento`)   |
+| AP48 | feito                                                                                                                  | integração "AP48" (`aparencia-fechamento.test.ts`) |
+
+Os outros requisitos ficam como em §15.8, §16.5, §17.5 e §18.4. As quatro
+decisões de §4 continuam como padrão a confirmar pelo dono.
+
 ---
 
 ## 20. Velocidade do porte
 
-Números da etapa 4 inteira, contados na conferência final (abaixo).
+Números da etapa 4 inteira, para comparar com os portes anteriores
+([`porte-documentos.md`](porte-documentos.md#20-velocidade-do-porte), §20;
+[`piloto-intranet.md`](piloto-intranet.md#13-velocidade-do-porte), §13) e
+conferir a estimativa do plano ([`migracao-total.md`](migracao-total.md#11-estimativa),
+§5 e §11). Mesmo critério dos outros: linhas totais e "de código" (sem linha
+em branco nem linha só de comentário), contadas na conferência final por um
+script de rascunho sobre o diff de `webapp/` e `deploy/` desde `9ec2aea`
+(arquivos novos inteiros; nos alterados, as linhas acrescentadas; sem o
+`pnpm-lock.yaml` e sem as referências PNG).
+
+### 20.1 O que foi portado (PHP)
+
+| Parte                                                                                                                                                                                                                            | Arquivos |    Linhas | De código |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: | --------: | --------: |
+| PHP (`admin_appearance.php`, `Branding.php`, `Tokens.php`, `Themes.php`, `Layout.php`, `layout.php`, `bare.php`, `appearance_preview.php`, `surfaces.php` inteiros; os trechos de §1.1 de `auth.php`, `admin.php` e `index.php`) |       12 |     4 004 |     3 136 |
+| JS e CSS (`contrast.js`, `preview.js`, `app.css` inteiros; os trechos de `app.js`)                                                                                                                                               |        4 |     1 178 |       954 |
+| SQL (`sql/migrations/014_temas.sql`)                                                                                                                                                                                             |        1 |        36 |        19 |
+| **Total portado**                                                                                                                                                                                                                |   **17** | **5 218** | **4 109** |
+| Testes do PHP que mudaram de casa (`scripts/test_contraste.php`, `scripts/test_visual.mjs`)                                                                                                                                      |        2 |       331 |       239 |
+
+Fora da conta: o `CssSanitizer.php` e o `HtmlSanitizer.php` (já portados no
+piloto, usados sem mudança), o núcleo da etapa 1 (auditoria, tradutor,
+contextos) e os chamadores dos Tokens nas etapas 6 a 8.
+
+### 20.2 O que foi escrito (TypeScript, testes e publicação)
+
+| Código                                                                                                                                                                                            | Arquivos |    Linhas | De código |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: | --------: | --------: |
+| API (`nucleo/aparencia/`, 9 arquivos; `rotas/aparencia.ts`, `nucleo/uploads.ts`; alterados: marca, tradutor, casca, paleta, papel, arquivos, CSP, contextos, config, rotas da conta e públicas)   |       23 |     3 029 |     2 130 |
+| Telas (`paginas/admin/aparencia/`, 6 arquivos; `PreVisualizacao`, `SeloDeContraste`, `tema.ts`; alterados: shell, entrada, Início, troca de senha, sessão, marca, menus, CSS, Vite, `index.html`) |       27 |     4 190 |     3 656 |
+| Módulo único e contratos (`packages/shared/src/aparencia/`: `tokens.ts`, catálogos, contratos, fontes, mensagens, `seletorDeValor.ts`; `esquemas.ts`)                                             |        9 |     2 025 |     1 401 |
+| Schema Drizzle de `brand_themes`                                                                                                                                                                  |        2 |        52 |        23 |
+| Outros (`sanitizarHtml.ts` do pacote `documentos`, `.env.example`)                                                                                                                                |        3 |        61 |        31 |
+| **Total do código**                                                                                                                                                                               |   **64** | **9 357** | **7 241** |
+
+| Testes                                                                                                                                                      |    Linhas | De código |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------: | --------: |
+| Diferenciais contra o PHP (5 arquivos `aparencia-*` e o harness `diferencial/php/aparencia.php`)                                                            |     1 727 |     1 490 |
+| Integração (5 arquivos `aparencia-*`, os ajustes em `acesso`, `documentos-correcoes` e `nucleo-arquivos`)                                                   |     2 152 |     1 879 |
+| Unidade e apoio (`shared/test/aparencia*`, `unidade/aparencia-svg`, `implantacao`, `schema-confere`, `apoio/aparencia.ts`, `servidorPhp.ts`, `ambiente.ts`) |     1 180 |       930 |
+| E2E (6 specs `aparencia*`, apoio, `preparar.ts`, `layouts.spec.ts`, as duas configurações do Playwright) e o roteiro no ambiente (`aparencia.roteiro.ts`)   |     3 331 |     2 720 |
+| **Total dos testes**                                                                                                                                        | **8 390** | **7 019** |
+
+Gabaritos gerados pelo PHP (`contraste.php84.json`, `aparencia-catalogos.php84.json`):
+3 077 linhas, fora da conta. Publicação: 62 linhas em `deploy/vps` (o bloco
+dos SVG no Nginx, a isca do smoke-test, a linha de privilégios e três
+variáveis no `webapp.env.modelo`). Documentos: esta especificação (~2 400
+linhas no fechamento) e o roteiro (~400).
+
+**Proporções** (linhas de código): **1,8 linha de TypeScript por linha de
+PHP portada** (Documentos parte 1: 1,7; núcleo: 1,8; piloto: 2,9); **1,7 de
+testes** (Documentos: 1,8; núcleo: 3,0; piloto: 3,7); **3,5 no total**
+(Documentos: 3,5; núcleo: 4,8; piloto: 6,6). O que mais pesa é a tela: 3 656
+linhas de código para as ~950 de JS/CSS e o HTML das views — a Aparência do
+PHP é um formulário com pré-visualização por POST; a do app calcula a amostra
+na própria tela, confirma a saída com alterações, marca a cor inválida, e o
+shell inteiro passou a ler folhas em vez de CSSOM. No servidor, o módulo
+único e a API (3 531 de código) dão 1,1 por linha de PHP do servidor (3 155),
+porque a conta veio quase linha a linha de `Tokens.php`/`Branding.php`.
+
+### 20.3 Testes, por tipo
+
+Os casos da área, contados na rodada limpa (os laços que geram um caso por
+linha do gabarito entram como um, como o Vitest conta):
+
+| Tipo                                |  Testes | Onde                                                                                                                                                                                 |
+| ----------------------------------- | ------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Unidade                             |      76 | `shared`: `aparencia-tokens` 17, `aparencia-revisao2` 15, `aparencia` 11, `aparencia-revisao1` 6, `aparencia-revisao3` 6; `api`: `unidade/aparencia-svg` 21                          |
+| Integração da API                   |      84 | `aparencia` 50, `aparencia-revisao1` 18, `aparencia-revisao2` 13, `aparencia-fechamento` 3; mais 10 medições que só rodam com `MEDIR_APARENCIA=1`                                    |
+| Diferenciais contra o PHP (8.3/8.4) |      51 | `aparencia-gravacao` 31, `aparencia-tokens` 12, `menu-e-marca` 4, `aparencia-json-php` 3, `aparencia-catalogos` 1 (o gabarito de contraste e o catálogo, com centenas de pares cada) |
+| E2E (Playwright, build de produção) |      40 | `aparencia` 12, `aparencia-revisao1` 11, `aparencia-revisao2` 8, `aparencia-revisao3` 4, `aparencia-visual` 3, `aparencia-fechamento` 2                                              |
+| **Total**                           | **251** |                                                                                                                                                                                      |
+| Roteiro (fora da suíte)             |      14 | `e2e-ambiente/aparencia.roteiro.ts`: ACESSO-01, ACESSO-02, ACESSO-24, ADM-16, ADM-17 e APA-01 a APA-09 no ambiente de testes (§15.3)                                                 |
+
+Na rodada limpa o workspace inteiro teve 1 531 casos de Vitest verdes (17
+pulados) e 187 de e2e. Por linha de PHP: piloto 353 testes para 3 457 linhas;
+Documentos parte 1, 273 para 6 065; núcleo, 362 para 4 366; Aparência, 251
+para 5 218 — menos casos por linha porque o gabarito de contraste e os
+diferenciais de gravação cobrem centenas de pares por caso.
+
+### 20.4 Tempo
+
+Relógio pelas datas dos commits do branch (`git log --format='%ci %s'
+9ec2aea..HEAD`) e pela criação do branch (22/12, 19:33, no reflog). As
+revisões rodaram as quatro lentes em paralelo, na mesma máquina (4 CPUs, duas
+vagas para comando pesado) que as revisões e correções de outras frentes; as
+janelas incluem essa espera, que não deu para separar.
+
+| Etapa                                                            | Quando (UTC)              |      Relógio |
+| ---------------------------------------------------------------- | ------------------------- | -----------: |
+| Especificar                                                      | 22/12, 19:33–20:18        |       0 h 45 |
+| API                                                              | 22/12 20:18 – 23/12 00:04 |       3 h 46 |
+| Telas                                                            | 23/12, 00:04–03:47        |       3 h 43 |
+| Integrar                                                         | 23/12, 03:47–04:52        |       1 h 05 |
+| **Construção**                                                   |                           |   **9 h 19** |
+| Revisão, rodada 1 (4 lentes), verificação dos achados e correção | 23/12, 04:52–13:43        |       8 h 51 |
+| Revisão, rodada 2, verificação e correção                        | 23/12, 13:43–17:18        |       3 h 35 |
+| Verificação independente das correções e correção das correções  | 23/12, 17:18–20:21        |       3 h 03 |
+| Conferência final (esta; retomada depois de uma interrupção)     | 23/12, 20:21–~21:10       |      ~0 h 50 |
+| **Total**                                                        | 22–23/12                  | **~25 h 33** |
+
+Construir levou ~36% do tempo; revisar, verificar e corrigir, ~60%; a
+conferência final, ~3% (Planejamento: ~41%, ~54% e ~5%; Documentos parte 1:
+~26%, ~65% e ~6%). As revisões confirmaram 46 defeitos (31 na rodada 1, 15 na
+rodada 2; nenhum refutado) e a verificação independente achou 2 correções
+incompletas (web2-01, web1-07); todos corrigidos com teste. A conferência
+final achou 3 requisitos sem teste e 4 pontos de documentação, nenhum
+defeito de código (§19.1).
+
+**Ritmo:** ~5 220 linhas de PHP em ~9 h 19 de construção ≈ **560 linhas por
+hora** só construindo (Planejamento: ~860; núcleo: ~720; Documentos parte 1:
+~1 000). No **nível 1** do plano (construção, as duas rodadas com as
+correções e a conferência final: ~22 h 35) ≈ **230 linhas por hora**; no
+**nível 2** (tudo, com a verificação independente e a correção das
+correções: ~25 h 33) ≈ **205** (Planejamento: ~385 e ~350; Documentos parte
+1: ~352 no nível 2; núcleo: ~250).
+
+**Contra a estimativa** (`migracao-total.md` §5: 4 700 linhas; §11.3, bloco
+C a 310–464 linhas por hora): 10 a 15 h no nível 1 e 13 a 20 h no nível 2
+(× 1,32); com as 5 220 linhas contadas, 11 a 17 h e 15 a 22 h. Saiu ~22,6 h no
+nível 1 e ~25,6 h no nível 2: **acima da faixa**, ~35% além da ponta de cima
+no nível 1. A construção ficou dentro do esperado; o excesso está nas
+revisões (15,5 h contra ~5 a 8 h que a faixa deixa para elas). Para o que
+falta do núcleo com tela (o E-mail › Layout da etapa 3 usa o mesmo módulo), a
+ponta de baixo do bloco C (310) é otimista: uma tela de configuração que
+pinta o portal inteiro custa como o bloco B.
+
+### 20.5 O que foi mais caro
+
+1. **Contraste e tema escuro em todas as telas** (web1-03, web2-01, web2-02 /
+   fid2-01, web2-03, a correção das correções de web2-01, PDA19, PDA27,
+   PDA28): a paleta do PHP deixa peças abaixo de 4,5:1 nos temas escuro,
+   automático e no Grafite; corrigir só no app pediu uma camada de contraste
+   por paleta (`cssDoAppDaMarca`) medida por composição em canvas em várias
+   telas e três temas, com o PHP medido no mesmo teste para separar o que é
+   defeito dele. Três rodadas até fechar.
+2. **CSS livre do administrador como vetor de vazamento** (seg1-01, seg2-02,
+   seg2-03): no PHP o atributo `value` não acompanha a digitação; no React
+   acompanhava, e um seletor de atributo lia a senha e o CPF tecla a tecla.
+   Fechar pediu campos não controlados, o neutralizador de `[value]` com as
+   quebras de linha do navegador e a retirada de `@font-face` — e cada passo
+   a mais do filtro, um teste no navegador.
+3. **SVG enviado** (seg1-02, carga1-01, carga2-01, carga2-02, carga2-03,
+   carga2-04): o leitor restrito (XA3) passou por lista fechada de funções,
+   teto do CSS interno, conferência linear (era quadrática: 100 KB paravam o
+   processo por 8 s), teto do arquivo reescrito, modo 0644 para o Nginx e a
+   CSP `sandbox` no modelo.
+4. **Fidelidade de bytes** (fid1-01 a fid1-09, fid2-02): o `json_decode` e o
+   `(string)` do PHP para números do tema importado, o `contrast.js` com
+   `##abc` e espaço inseparável, o `?:` do nome curto "0", o 52º tema com o
+   mesmo nome.
+5. **Carga no processo único** (carga1-02, carga1-04, carga1-06): as folhas
+   são pedidas por toda página sem login; guardar a marca na memória, ETag e
+   teto por IP, e a espera pela trava fora do pool de conexões.
+
+### 20.6 O que os portes anteriores barataram
+
+- **O núcleo da etapa 1:** a auditoria, o tradutor (os padrões AP67 entraram
+  no `mapaDoNucleo` sem mexer no motor), os contextos e o `perm` de cada rota
+  (`ADMIN_GLOBAL`), a casca do e-mail já pronta para trocar a conta pelo
+  módulo único sem mudar a saída.
+- **O piloto:** o `sanitizarCss` e o `sanitizarHtml`, usados como estavam no
+  CSS livre e no mural (só ganharam a troca de links na árvore), e a CSP sem
+  `unsafe-inline` que obrigou as folhas servidas desde o começo (XA5).
+- **A forma de testar:** o harness PHP com `UNIFICAR_CONFIG`, o
+  `ServidorPhp`, os gabaritos gerados pelo PHP 8.4 (`contraste.php84.json`)
+  e o diferencial pelo mesmo gesto (gravação em cópias do banco) deram a
+  conta e a gravação byte a byte desde a etapa API; o projeto `exclusivos` do
+  e2e, criado aqui, já serviu às outras frentes.
+- **As regras de §20 de Documentos** (tetos explícitos, ler só as colunas
+  mostradas, comparar o mesmo gesto, começar pelo diferencial): a lista de
+  temas por `JSON_EXTRACT` (carga1-05) e o teto do corpo (fid1-01) saíram no
+  mesmo padrão; não impediram os achados de tela e de vazamento, que eram
+  novos nesta área.
