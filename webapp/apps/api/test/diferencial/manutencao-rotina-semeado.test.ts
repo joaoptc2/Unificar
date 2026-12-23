@@ -403,12 +403,17 @@ describe('rotina da Manutenção no banco do ambiente de testes: PHP × Node', (
     // 4. Com a trava ocupada (outra execução no ar), a tarefa não faz nada.
     const conexao = await b.pool.getConnection();
     try {
-      await conexao.query('SELECT GET_LOCK(?, 0)', [Nucleo.travaDaTarefa('manutencao-rotina')]);
+      // O nome completo da trava leva o MD5 do banco (carga1-06, SQL_NOME_DA_TRAVA).
+      await conexao.query(`SELECT GET_LOCK(${Nucleo.SQL_NOME_DA_TRAVA}, 0)`, [
+        Nucleo.travaDaTarefa('manutencao-rotina'),
+      ]);
       const n2 = await rodarComandoDasTarefas(['manutencao-rotina'], COPIA_TROCA);
       expect(n2.saida).toContain(Nucleo.MENSAGENS_NUCLEO.tarefaEmAndamento('manutencao-rotina'));
       expect(linhaDoPasso5(n2.saida)).toBeUndefined();
     } finally {
-      await conexao.query('SELECT RELEASE_LOCK(?)', [Nucleo.travaDaTarefa('manutencao-rotina')]);
+      await conexao.query(`SELECT RELEASE_LOCK(${Nucleo.SQL_NOME_DA_TRAVA})`, [
+        Nucleo.travaDaTarefa('manutencao-rotina'),
+      ]);
       conexao.release();
     }
 

@@ -176,6 +176,10 @@ export const rotasDiversas: FastifyPluginAsyncZod = async (app) => {
   const traduzir = (link: string | null): string | null =>
     destinoDoLink(link, { appUrl: config.APP_URL, basePath: config.BASE_PATH, modulos: MODULOS })?.caminho ??
     null;
+  // As do módulo nunca são do canal de denúncias (o canal é module = 'rh',
+  // XN21): sem id opaco nem hora cheia, e o segredo do id opaco não é usado
+  // (marcarLida com id positivo nunca acha uma do canal).
+  const tela = { traduzir, segredo: '' };
 
   app.get(
     '/notificacoes',
@@ -208,7 +212,7 @@ export const rotasDiversas: FastifyPluginAsyncZod = async (app) => {
         .from(n)
         .where(and(daPessoa(req), isNull(n.readAt)));
       return {
-        itens: linhas.map((l) => itemParaTela(l, traduzir)),
+        itens: linhas.map((l) => itemParaTela({ ...l, doCanal: false }, autenticado(req).usuario.id, tela)),
         naoLidas: c?.n ?? 0,
         destaques: await destaquesDoModulo(db, unidadeDa(req)),
       };
@@ -228,7 +232,7 @@ export const rotasDiversas: FastifyPluginAsyncZod = async (app) => {
         .from(n)
         .where(and(eq(n.id, req.params.id), daPessoa(req)))
         .limit(1);
-      if (dela) await marcarLida(db, autenticado(req).usuario.id, req.params.id);
+      if (dela) await marcarLida(db, autenticado(req).usuario.id, req.params.id, tela.segredo);
       return { ok: true as const };
     },
   );
