@@ -3400,3 +3400,52 @@ cliente `mysql`, menos os 12 ms do próprio cliente).
 | V2-R2 (baixa, docs)             | `migracao-total.md` §4.2: a fila a cada 5 min está decidida (23/12/2026, §10 item 11), com os 60 min entre as tentativas (XN31), no texto e na tabela das rotinas                                                                                                                                                                                                                                                                                                                      | `unidade/fila-espera.test.ts` ("o plano (§4.2) diz a decisão…"): recusa "se o dono aprovar" e "proposta a cada 5 min" e exige a decisão e a XN31 na linha da fila                                                                                                                                   |
 | ver2-carga-01 (baixa, docs)     | §21.4, a XN31, o README do VPS (rede; consulta das que esperam; parágrafo novo "Servidor calado") e o plano (§10 item 11) dizem que o pior caso vale com o servidor recusando ou respondendo logo; com o servidor calado, a rodada leva até N × `mail.timeout`, passa dos 55 min do `TimeoutStartSec` com 300 pendentes e atrasa as tentativas                                                                                                                                         | `unidade/fila-espera.test.ts` ("ver2-carga-01: o pior caso…"): a condição nos quatro textos e a conta (limite 300 × 15 s = 75 min > `TimeoutStartSec`) lida da unit e das constantes                                                                                                                |
 | ver2-carga-02 (baixa, operação) | O executor não grava `tarefas.<nome>.ultima_execucao` no `--simular`: só imprime a linha com as contagens (vale para todas as tarefas; a limpeza simulada também escondia um "recusada"). README do VPS: o `--simular` não mexe no que o `smoke-test --tarefas` lê; §3.5 e §21.1 dizem isso                                                                                                                                                                                            | `integracao/nucleo-tarefas.test.ts` ("ver2-carga-02: o --simular não grava o registro…"): fila retida e limpeza recusada, o registro igual depois do `--simular`. Sem o ajuste: `situacao` "ok" nos dois                                                                                            |
+
+### 21.10 Conferência final
+
+Conferido contra a decisão do dono ("Espaçar as tentativas") e o desenho
+pedido, item a item, no código, nos testes e nos documentos:
+
+| Pedido                                                                      | Onde está                                                                                                                                     |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timer de 5 min e a 1ª tentativa logo                                        | `unificar-tarefa@fila-email.timer` igual (`*:0/5`); a nova entra no lote da primeira rodada (§21.1; `nucleo-fila-espera`)                     |
+| Espera mínima entre uma falha e a próxima, 60 min, num ponto só, com o nome | `Nucleo.FILA_EMAIL.esperaEntreTentativasMinutos` (`packages/shared/src/nucleo/email.ts`), citado em §21.1, na XN31 e no plano (§10, item 11)  |
+| A retida (XN7, XN27): a espera vale? por quê?                               | Não vale: não gastou tentativa e precisa sair logo depois do conserto (§21.1)                                                                 |
+| A linha que derruba a tarefa (XN28) respeita a espera                       | Espera a partir da reivindicação; a 3ª queda vira `INTERROMPIDO` com a reserva vencida (§21.1; `nucleo-fila-memoria`, com SIGKILL de verdade) |
+| Sem mudar o esquema; o PHP de retorno processa a mesma fila                 | A marca é o `reserved_at` com `reserved_by` nulo; `sql/` e `packages/db` sem mudança; diferenciais com o PHP de verdade (§21.2, §21.6)        |
+| O encaixe do "Processar agora" e o que a etapa 3 faz no merge               | `ignorarEspera` (a tarefa nunca passa); §21.5, itens 1 a 5                                                                                    |
+
+**O que faltava e o que mudou nesta conferência:**
+
+- **A consulta do operador sem prova.** O `deploy/vps/README.md` ("Mensagens
+  esperando a próxima tentativa") traz uma cópia dos números da fila (60, 10
+  e as tentativas 1 e 2), porque o operador a roda direto no banco, sem o
+  código. Nenhum teste a ligava à constante nem à regra do lote: trocar a
+  constante deixaria a consulta contando errado sem nada falhar. Agora:
+  `test/unidade/fila-espera.test.ts` confere os números da consulta contra
+  `ESPERA_ENTRE_TENTATIVAS_MIN`, `reservaMinutos` e `maxTentativas` (e que
+  ela não lê nenhuma coluna da mensagem), e
+  `test/integracao/nucleo-fila-espera.test.ts` roda a consulta, como o
+  README a publica (`consultaDasQueEsperam`, em `test/apoio/nucleo.ts`), nas
+  oito situações de §21.1 e exige o mesmo `esperando` e a mesma hora que o
+  `esperaDaFila`. Provado contra mutações do README: a espera trocada de 60
+  para 30 derruba os dois testes (`[30, 60, 10]` contra `[60, 60, 10]`; a
+  hora diverge), e `attempts BETWEEN 0 AND 2` derruba os dois (4 esperando
+  contra 3: entraria o lote morto sem tentativa).
+- **`arquitetura.md`** dizia que a fila tem "as mesmas reservas e
+  tentativas" do PHP, sem a espera; agora cita a espera e a XN31.
+- **O estado final dos NC afetados**, que as rodadas anteriores registravam
+  (§16.2, §17.2, §18.2), faltava em §21; está abaixo.
+
+**Estado final dos NC afetados:**
+
+| NC   | Estado final                                                                                                                                                                          | Testes                                                                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| NC31 | feito com XN27, XN28 e XN31 (a espera de 60 min entre as tentativas; a marca no `reserved_at`; `ignorarEspera` para o botão; a soltura do lote do botão devolve a marca: V2-R1)       | `nucleo-fila-espera`, `nucleo-fila-memoria`, `nucleo-fila-smtp`, `nucleo-fila` e ponta a ponta |
+| NC32 | feito (PDN4 corrigido); a estatística conta também as que esperam (`esperando`) e quando a primeira volta (`proximaTentativa`): ver1-carga-02                                         | `nucleo-fila-espera`, `nucleo` (shared), `usuario-do-banco`                                    |
+| NC33 | feito como a tarefa `fila-email` (a linha e a contagem `esperando` na rodada e no `--simular`; o `--simular` não grava o registro, §3.5: ver2-carga-02); "Processar agora" na etapa 3 | `nucleo-fila-espera`, `nucleo-tarefas`, ponta a ponta, `executor-unico`                        |
+
+O resumo de §15.6 não muda: 56 feitos, 4 com o encaixe pronto, 1 preparado,
+2 da etapa 3 e 1 que sai.
+
+**Rodada final, numa cópia limpa (saída real):** a preencher com a saída da rodada.

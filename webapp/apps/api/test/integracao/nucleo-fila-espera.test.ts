@@ -44,6 +44,7 @@ import {
   APP_KEY_TESTE,
   BANCO_TESTE,
   bancoDaCopia,
+  consultaDasQueEsperam,
   contagensDoJournal,
   definirSettings,
   passarTempoNaFila,
@@ -390,6 +391,18 @@ describe('quantas esperam a próxima tentativa e quando a primeira volta (XN31; 
       expect(() => Nucleo.EstatisticaFila.parse(e)).not.toThrow();
       // A primeira a voltar é a marca de 30 min: daqui a ~30 min, no relógio do banco.
       expect(Math.abs((await segundosAte(e.proximaTentativa!)) - (ESPERA - 30) * 60)).toBeLessThanOrEqual(5);
+
+      // A consulta pronta do operador (deploy/vps/README.md, "Mensagens esperando a próxima
+      // tentativa") dá os mesmos dois números nas oito situações — a mesma regra, sem o código.
+      const doReadme = (await banco.db.execute(
+        sql.raw(
+          `SELECT esperando, DATE_FORMAT(primeira_volta, '%Y-%m-%d %H:%i:%s') AS volta FROM (${consultaDasQueEsperam()}) AS c`,
+        ),
+      )) as unknown as [{ esperando: number | string; volta: string | null }[]];
+      expect({ esperando: Number(doReadme[0][0]!.esperando), volta: doReadme[0][0]!.volta }).toEqual({
+        esperando: e.esperando,
+        volta: e.proximaTentativa,
+      });
 
       // A regra é a do lote: a tarefa leva as prontas (nova, retida, vencida, lote) e deixa as 3 que esperam…
       expect(await processarFila(banco.db, config, 50)).toEqual({ ...NADA, enviados: 4 });
