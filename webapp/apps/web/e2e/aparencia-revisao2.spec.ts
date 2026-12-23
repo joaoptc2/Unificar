@@ -370,8 +370,9 @@ test('web2-01: com o tema pronto "Grafite (escuro)", o aviso e os alertas contin
     [...document.querySelectorAll('main .alert')].map((e) => e.textContent?.trim().slice(0, 20)),
   );
   expect(alertas.length).toBeGreaterThanOrEqual(4);
-  // Só os alertas: o resto da galeria com o Grafite (cabeçalho de cartão,
-  // rótulos) é o defeito do próprio tema pronto, igual no PHP (PDA28).
+  // Só os alertas aqui. O resto da camada de contraste com o Grafite (texto
+  // secundário, código, botões contornados, link-botão, título do menu) está
+  // em aparencia-revisao3.spec.ts, que compara o que sobra com o PHP (PDA28).
   const medidas = (await contrasteDosTextos(page, 'main')).filter((m) =>
     /^[a-z0-9]+\.(?:[^ "]*\.)?alert(?:\.| )/.test(m.onde),
   );

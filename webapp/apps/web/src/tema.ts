@@ -53,30 +53,33 @@ export function rotuloDoTema(escolha: Escolha): string {
 }
 
 /**
- * O clique em "Tema claro/escuro" (app.js:279-291): o oposto do atual — sem
- * escolha ainda, o oposto do aparelho —, guardado no navegador, e os
- * gráficos avisados (`portal:tema`).
+ * O clique em "Tema claro/escuro" (app.js:279-291): o oposto da paleta que
+ * está valendo, guardado no navegador, e os gráficos avisados
+ * (`portal:tema`).
  */
 export function alternarTema(): void {
-  const atual = atributo();
-  const escuroAgora = atual ? atual === 'escuro' : telaEscura();
-  const novo = escuroAgora ? 'claro' : 'escuro';
+  const novo = esquemaNaTela() === 'escuro' ? 'claro' : 'escuro';
   document.documentElement.setAttribute(A.ATRIBUTOS_HTML.tema, novo);
   gravar(A.CHAVES_LOCAL.tema, novo);
   window.dispatchEvent(new Event('portal:tema'));
 }
 
 /**
- * O tema que está NA TELA, pelo fundo pintado (revisão 1, web1-07): o PHP
- * (app.js) olhava o aparelho, e no modo "Sempre escuro" com aparelho claro o
- * primeiro clique gravava "escuro" — o tema que já estava — e nada mudava.
+ * A paleta que está valendo na tela. O PHP (app.js) olhava o aparelho
+ * quando não havia escolha, e no modo "Sempre escuro" com aparelho claro o
+ * primeiro clique gravava "escuro" — o tema que já estava — e nada mudava
+ * (PDA21). A revisão 1 (web1-07) passou a olhar a cor do fundo pintado, e
+ * com fundo escuro no modo claro (o tema pronto "Grafite") a página estava
+ * na paleta CLARA com fundo escuro: o primeiro clique gravava "claro" e nada
+ * mudava. Agora vale a variável que a folha da marca publica em cada bloco
+ * da paleta (`--portal-esquema`, no bloco do app: o modo, o @media do "auto"
+ * e as regras do atributo do alternador) — a paleta aplicada, não a cor.
+ * Sem a folha (falhou ao carregar), o atributo e depois o aparelho.
  */
-function telaEscura(): boolean {
-  const m = /rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(getComputedStyle(document.body).backgroundColor);
-  if (!m) return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  return (
-    A.luminancia(`#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`) < 0.18
-  );
+function esquemaNaTela(): 'escuro' | 'claro' {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(A.VARIAVEL_DO_ESQUEMA).trim();
+  if (v === 'escuro' || v === 'claro') return v;
+  return atributo() ?? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro');
 }
 
 function recolhido(): boolean {

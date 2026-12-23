@@ -140,9 +140,11 @@ describe('web2-01: o texto dos alertas pela paleta (bloco do app na folha da mar
   });
 
   it('escuro, auto e alternador: a mesma troca do cssDaMarca', () => {
-    expect(A.cssDoAppDaMarca({ ...padrao, theme_mode: 'escuro' })).toMatch(
-      /^:root\{\n {4}--portal-alerta-texto: var\(--portal-text\);\n\}\n$/,
-    );
+    // Só o bloco escuro em :root (o bloco ganhou as variáveis da correção
+    // das correções, em aparencia-revisao3.test.ts).
+    const soEscuro = A.cssDoAppDaMarca({ ...padrao, theme_mode: 'escuro' });
+    expect(soEscuro).toMatch(/^:root\{\n {4}--portal-alerta-texto: var\(--portal-text\);\n[^}]*\}\n$/);
+    expect(soEscuro).not.toContain(claro);
     const auto = A.cssDoAppDaMarca({ ...padrao, theme_mode: 'auto' });
     expect(auto).toContain('@media (prefers-color-scheme: dark)');
     expect(auto).toContain(':root[data-portal-theme="escuro"]');

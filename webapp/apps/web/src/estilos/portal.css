@@ -1167,41 +1167,79 @@ label.btn:has(input:focus-visible) {
      fica com a cor da paleta);
    - o texto dos alertas é o do tema só na paleta escura (revisão 2,
      web2-01: --portal-alerta-texto, do bloco do app na folha da marca); na
-     clara vale o --portal-<estado>-text, calculado contra o fundo suave. */
+     clara vale o --portal-<estado>-text, calculado contra o fundo suave.
+   O texto para onde a camada puxa é o do fundo de verdade (correção das
+   correções, web2-01): --portal-camada-texto é o texto do tema no fundo da
+   página e o --portal-texto-superficie (bloco do app na folha da marca)
+   dentro das superfícies — no tema escuro e nos temas de fundo claro os
+   dois são o mesmo; com fundo escuro no modo claro (o Grafite), o texto do
+   tema é o claro e o cartão continua branco. Peças que repintam o fundo da
+   página dentro do cartão (tabela, lista, menu suspenso) voltam ao texto do
+   tema; o link-botão parte do --portal-link-superficie dentro delas. O
+   título do menu puxa para o --portal-texto-menu. As superfícies
+   são as peças pintadas com o --portal-surface (aqui, em telas.css e em
+   doc-editor.css): peça nova pintada com ele entra nesta lista. */
+.portal-body {
+  --portal-camada-texto: var(--portal-text);
+  --portal-camada-link: var(--bs-link-color);
+}
+.portal-body
+  :is(
+    .card,
+    .modal-content,
+    .offcanvas,
+    .bg-white,
+    .portal-aviso,
+    .filter-panel,
+    .doc-sector-bar,
+    .doc-editor-toolbar,
+    .ql-toolbar
+  ) {
+  --portal-camada-texto: var(--portal-texto-superficie, var(--portal-text));
+  --portal-camada-link: var(--portal-link-superficie, var(--bs-link-color));
+}
+.portal-body :is(.table, .list-group-item, .dropdown-menu, .accordion-item) {
+  --portal-camada-texto: var(--portal-text);
+  --portal-camada-link: var(--bs-link-color);
+}
 .portal-body .bg-warning.text-dark,
 .portal-body .text-bg-warning,
 .portal-body .badge.bg-warning {
   color: #1f2328 !important;
 }
 .portal-body .text-muted {
-  color: color-mix(in srgb, var(--portal-muted) 72%, var(--portal-text)) !important;
+  color: color-mix(in srgb, var(--portal-muted) 72%, var(--portal-camada-texto)) !important;
 }
 .portal-sidebar-heading {
-  color: color-mix(in srgb, var(--portal-sidebar-heading) 35%, var(--portal-sidebar-text));
+  color: color-mix(
+    in srgb,
+    var(--portal-sidebar-heading) 35%,
+    var(--portal-texto-menu, var(--portal-sidebar-text))
+  );
 }
 .portal-body code {
-  color: color-mix(in srgb, #d63384 55%, var(--portal-text));
+  color: color-mix(in srgb, #d63384 55%, var(--portal-camada-texto));
 }
 .portal-body .btn-outline-primary {
-  --bs-btn-color: color-mix(in srgb, var(--portal-primary) 65%, var(--portal-text));
+  --bs-btn-color: color-mix(in srgb, var(--portal-primary) 65%, var(--portal-camada-texto));
 }
 .portal-body .btn-outline-secondary {
-  --bs-btn-color: color-mix(in srgb, var(--portal-muted) 60%, var(--portal-text));
+  --bs-btn-color: color-mix(in srgb, var(--portal-muted) 60%, var(--portal-camada-texto));
 }
 /* As cores de estado claras (amarelo, ciano) sobre o cartão claro e as
    escuras (verde, vermelho) sobre o cartão escuro: o texto do botão
-   contornado puxa para a cor do texto do tema, o contorno fica na cor. */
+   contornado puxa para a cor do texto do fundo, o contorno fica na cor. */
 .portal-body .btn-outline-success {
-  --bs-btn-color: color-mix(in srgb, var(--portal-success) 45%, var(--portal-text));
+  --bs-btn-color: color-mix(in srgb, var(--portal-success) 45%, var(--portal-camada-texto));
 }
 .portal-body .btn-outline-warning {
-  --bs-btn-color: color-mix(in srgb, var(--portal-warning) 45%, var(--portal-text));
+  --bs-btn-color: color-mix(in srgb, var(--portal-warning) 45%, var(--portal-camada-texto));
 }
 .portal-body .btn-outline-danger {
-  --bs-btn-color: color-mix(in srgb, var(--portal-danger) 45%, var(--portal-text));
+  --bs-btn-color: color-mix(in srgb, var(--portal-danger) 45%, var(--portal-camada-texto));
 }
 .portal-body .btn-outline-info {
-  --bs-btn-color: color-mix(in srgb, var(--portal-info) 45%, var(--portal-text));
+  --bs-btn-color: color-mix(in srgb, var(--portal-info) 45%, var(--portal-camada-texto));
 }
 .portal-body .alert-success,
 .portal-body .alert-warning,
@@ -1220,8 +1258,16 @@ label.btn:has(input:focus-visible) {
      clareada (2,85:1): o texto sobre o selo claro é a cor da marca escura o
      bastante (abaixo, com a cor relativa). */
 .portal-main .btn-link {
-  --bs-btn-color: color-mix(in srgb, var(--bs-link-color) 70%, var(--portal-text));
-  --bs-btn-hover-color: color-mix(in srgb, var(--bs-link-hover-color) 70%, var(--portal-text));
+  --bs-btn-color: color-mix(
+    in srgb,
+    var(--portal-camada-link, var(--bs-link-color)) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
+  --bs-btn-hover-color: color-mix(
+    in srgb,
+    var(--bs-link-hover-color) 70%,
+    var(--portal-camada-texto, var(--portal-text))
+  );
 }
 @supports (color: oklch(from red l c h)) {
   /* O botão de entrar (a tela de entrada não tem .portal-body), o botão

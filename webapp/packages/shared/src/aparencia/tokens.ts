@@ -665,6 +665,30 @@ export function cssDaMarca(b: ValoresDaPaleta, fundoUrl: string | null = null): 
   return css;
 }
 
+/** A variável da folha da marca com a paleta que está valendo ("claro" ou "escuro"). */
+export const VARIAVEL_DO_ESQUEMA = '--portal-esquema';
+
+/**
+ * O texto que contrasta com um fundo, nas duas cores de texto da paleta: o
+ * claro do tema escuro (#e5e7eb) sobre fundo escuro, o escuro (#212529)
+ * sobre fundo claro — a mesma escolha que a paleta faz pelo fundo da página.
+ */
+export function textoSobre(fundo: string): '#e5e7eb' | '#212529' {
+  return ehEscura(fundo) ? '#e5e7eb' : '#212529';
+}
+
+/**
+ * O texto para onde o título do menu lateral puxa (`--portal-texto-menu`):
+ * o "Texto do menu lateral" da paleta (como na revisão 1) quando ele
+ * contrasta com o fundo do menu, senão o texto que contrasta com o fundo.
+ */
+function textoDoMenu(p: Record<string, string>): string {
+  const fundo = p['--portal-sidebar-bg']!;
+  return razaoDeContraste(p['--portal-sidebar-text']!, fundo) >= 4.5
+    ? 'var(--portal-sidebar-text)'
+    : textoSobre(fundo);
+}
+
 /**
  * O bloco do app que acompanha o cssDaMarca (revisão 2, web2-01): o texto
  * dos alertas, com a MESMA troca de paleta (o modo, o @media do "auto" e as
@@ -680,14 +704,45 @@ export function cssDaMarca(b: ValoresDaPaleta, fundoUrl: string | null = null): 
  * claro (o tema pronto "Grafite") o texto claro caía sobre o fundo suave
  * claro: 1,01 a 1,15:1 em todo aviso de tela. Fora do bloco de variáveis do
  * PHP (que continua byte a byte o do cssVariables).
+ *
+ * Revisão "correção das correções" (web2-01 e web1-07), no mesmo bloco:
+ *  - `--portal-esquema`: "claro" ou "escuro", a paleta que está valendo — o
+ *    alternador do tema lê esta variável (tema.ts), não a cor pintada: com
+ *    fundo escuro no modo claro (o Grafite), a paleta é a clara;
+ *  - `--portal-texto-superficie`: o texto da camada de contraste do app
+ *    (portal.css) dentro das superfícies (cartão, janela, painel). Na paleta
+ *    escura é o texto do tema; na clara, o texto que contrasta com a
+ *    superfície (`--portal-surface`, branca) — com o Grafite, o texto do tema
+ *    é o claro (escolhido pelo fundo da página) e caía sobre os cartões
+ *    brancos: código, texto apagado e botões contornados abaixo de 4,5:1;
+ *  - `--portal-link-superficie`: a cor de link da camada (o link-botão)
+ *    dentro das superfícies: na clara, o link da paleta escurecido até
+ *    4,5:1 sobre a superfície (com a primária padrão ele já passa e não
+ *    muda; com uma primária clara, como o #60a5fa, ficava a 4,49:1 depois
+ *    da mistura); na escura, o link da paleta;
+ *  - `--portal-texto-menu`: o texto para onde o título do menu lateral puxa:
+ *    o "Texto do menu lateral" quando ele contrasta (4,5:1) com o fundo do
+ *    menu, senão o texto que contrasta com esse fundo (com o menu escuro e o
+ *    texto padrão, escuro, o título ficava a 3,2:1).
  */
 export function cssDoAppDaMarca(b: ValoresDaPaleta): string {
   const modo = b.theme_mode;
   const primaria = cor(b.primary, PADROES_MARCA.primary);
-  const escuro = '    --portal-alerta-texto: var(--portal-text);\n';
+  const pClara = paleta(b, false);
+  const pEscura = paleta(b, true);
+  const escuro =
+    '    --portal-alerta-texto: var(--portal-text);\n' +
+    '    --portal-esquema: escuro;\n' +
+    '    --portal-texto-superficie: var(--portal-text);\n' +
+    '    --portal-link-superficie: var(--bs-link-color);\n' +
+    `    --portal-texto-menu: ${textoDoMenu(pEscura)};\n`;
   const claro =
     '    --portal-alerta-texto: initial;\n' +
-    `    --portal-alerta-primaria: ${clarearAteContraste(primaria, sombrear(primaria, 0.88), 4.5)};\n`;
+    `    --portal-alerta-primaria: ${clarearAteContraste(primaria, sombrear(primaria, 0.88), 4.5)};\n` +
+    '    --portal-esquema: claro;\n' +
+    `    --portal-texto-superficie: ${textoSobre(pClara['--portal-surface']!)};\n` +
+    `    --portal-link-superficie: ${clarearAteContraste(pClara['--bs-link-color']!, pClara['--portal-surface']!, 4.5)};\n` +
+    `    --portal-texto-menu: ${textoDoMenu(pClara)};\n`;
   let css = `:root{\n${modo === 'escuro' ? escuro : claro}}\n`;
   if (modo === 'auto') {
     css +=
