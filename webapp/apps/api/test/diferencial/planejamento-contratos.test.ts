@@ -171,6 +171,8 @@ describe('textos dos avisos × código do PHP', () => {
     'outraPessoaNaTela',
     // Revisão, rodada 2: Propriedades depois de um desenho não salvo (web2-03).
     'propriedadesDesenhoNaoSalvo',
+    // Correção das correções: outro salvamento da mesma pessoa em andamento (vc-carga-01).
+    'salvamentoEmAndamento',
   ]);
   /** Os que o PHP monta com uma constante ou com marcação (o texto pronto não aparece literal). */
   const MONTADOS = new Set<string>(['modeloGrande', 'modeloDiagramaArestasDemais', 'semBurndown']);

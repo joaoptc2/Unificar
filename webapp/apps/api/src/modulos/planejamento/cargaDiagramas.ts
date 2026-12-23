@@ -14,7 +14,10 @@
  *    recodificar o gravado (o PHP compara com o recodificado; para um texto
  *    canônico dá o mesmo);
  *  - um diagrama grande (acima de 256 KB) em processamento por pessoa (429)
- *    e no máximo N no processo (503), com Retry-After — como o teto do PDF.
+ *    e no máximo N no processo (503), com Retry-After — como o teto do PDF;
+ *    o salvar do desenho e o "Salvar como modelo" ocupam a vaga da pessoa em
+ *    qualquer tamanho (carga2-03), e a recusa diz o que segura a vaga: outro
+ *    diagrama grande ou outro salvamento (vc-carga-01).
  *
  * As listas lembradas têm teto de entradas (a mais antiga sai primeiro).
  * Nada vai para o banco legado: é estado só deste processo.
@@ -53,7 +56,12 @@ class Lembranca {
   }
 }
 
-export type VagaPesada = Liberar | 'pessoa' | 'processo';
+/**
+ * A vaga, ou por que não há: 'pessoa' (outro diagrama grande da mesma pessoa em
+ * processamento), 'salvamento' (outro salvamento dela, abaixo do limiar, ainda em
+ * andamento — vc-carga-01) ou 'processo' (o teto do processo).
+ */
+export type VagaPesada = Liberar | 'pessoa' | 'salvamento' | 'processo';
 
 /** O orçamento de tempo de um pedido para desenhar miniaturas que ainda não estão na memória. */
 export interface Orcamento {
@@ -102,6 +110,8 @@ export class CargaDiagramas {
   readonly porPessoa: PorChave;
   readonly modelos: MiniaturasDeModelos;
   private emAndamento = 0;
+  /** vc-carga-01: quem segura a vaga de cada pessoa é pesado (acima do limiar) ou não. */
+  private readonly pesadoDe = new Map<string, boolean>();
 
   constructor(
     readonly maxProcesso: number = L.diagramasPesadosPorProcesso,
@@ -160,23 +170,30 @@ export class CargaDiagramas {
    * e `maxProcesso` no processo. Abaixo do limiar, passa sem vaga — salvo com
    * `sempre` (carga2-03: salvar o desenho e salvar como modelo), em que a vaga
    * da pessoa vale em qualquer tamanho: o custo não vem só dos bytes, e uma
-   * pessoa não manda vários salvamentos ao mesmo tempo (o editor salva um de
-   * cada vez; outra aba recebe 429 e tenta de novo).
+   * pessoa não manda vários salvamentos ao mesmo tempo. `bytes` são os do corpo
+   * de fato lido (sem Content-Length, o cabeçalho não diz nada).
+   *
+   * Sem a vaga da pessoa, a recusa diz o que a segura (vc-carga-01): outro
+   * diagrama grande ('pessoa') ou outro salvamento abaixo do limiar
+   * ('salvamento'). O 429 leva Retry-After, e o editor tenta de novo uma vez
+   * depois do tempo indicado (EditorDiagrama.tsx).
    */
   entrar(uid: number, bytes: number, sempre = false): VagaPesada {
     const pesado = bytes > L.diagramaPesadoBytes;
     if (!pesado && !sempre) return () => undefined;
-    const pessoa = this.porPessoa.tentar(String(uid));
-    if (!pessoa) return 'pessoa';
-    if (!pesado) return pessoa;
-    if (this.emAndamento >= this.maxProcesso) {
-      pessoa();
+    const chave = String(uid);
+    const vagaDaPessoa = this.porPessoa.tentar(chave);
+    if (!vagaDaPessoa) return this.pesadoDe.get(chave) === false ? 'salvamento' : 'pessoa';
+    if (pesado && this.emAndamento >= this.maxProcesso) {
+      vagaDaPessoa();
       return 'processo';
     }
-    this.emAndamento++;
+    this.pesadoDe.set(chave, pesado);
+    if (pesado) this.emAndamento++;
     return umaVez(() => {
-      this.emAndamento--;
-      pessoa();
+      if (pesado) this.emAndamento--;
+      this.pesadoDe.delete(chave);
+      vagaDaPessoa();
     });
   }
 

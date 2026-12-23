@@ -52,9 +52,17 @@ export class ErroDaApi extends Error {
     readonly status: number,
     readonly codigo: string,
     mensagem: string,
+    /** O Retry-After da recusa de lotação (429/503), em segundos; null sem o cabeçalho. */
+    readonly esperarSegundos: number | null = null,
   ) {
     super(mensagem);
   }
+}
+
+/** Retry-After em segundos (a forma de data HTTP não é usada pela API: fica null). */
+function esperaDe(resposta: Response): number | null {
+  const v = resposta.headers.get('retry-after');
+  return v !== null && /^\d{1,4}$/.test(v.trim()) ? Number(v.trim()) : null;
 }
 
 const SEM_CONEXAO = 'Sem conexão com o servidor. Verifique a rede e tente novamente.';
@@ -166,7 +174,8 @@ async function erroDe(resposta: Response): Promise<ErroDaApi> {
     // não é JSON: o 502/503/504 que o Nginx devolve em text/plain (web-02)
   }
   const erro = ErroApi.safeParse(json);
-  if (erro.success) return new ErroDaApi(resposta.status, erro.data.erro, erro.data.mensagem);
+  if (erro.success)
+    return new ErroDaApi(resposta.status, erro.data.erro, erro.data.mensagem, esperaDe(resposta));
   const simples = (resposta.headers.get('content-type') ?? '').startsWith('text/plain') ? texto.trim() : '';
   return new ErroDaApi(
     resposta.status,

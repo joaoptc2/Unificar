@@ -11,7 +11,10 @@
  *  - a lista com dezenas de diagramas sem miniatura (grandes demais): antes,
  *    cada abertura refazia até 40 desenhos e os jogava fora; agora a
  *    miniatura grande fica lembrada por versão e o que sobra para no
- *    orçamento de tempo do pedido;
+ *    orçamento de tempo do pedido. Correção das correções (carga1-02): o
+ *    teste conta os desenhos (miniaturaDoDiagrama embrulhada num vi.fn) e as
+ *    consultas à lembrança — o tempo sozinho não pegava a volta do defeito,
+ *    porque o orçamento de 250 ms escondia o redesenho a cada abertura;
  *  - o diagrama grande em processamento ocupa uma vaga da pessoa (429) e do
  *    processo (503), com Retry-After;
  *  - o "mudou?" do salvar compara direto o texto que o processo gravou e, no
@@ -20,15 +23,24 @@
  */
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { planDiagrams } from '@unificar/db';
+import { decodificarDiagrama, miniaturaDoDiagrama } from '@unificar/diagramas';
+import type * as Diagramas from '@unificar/diagramas';
 import { Planejamento } from '@unificar/shared';
-import { cargaDeDiagramas } from '../../src/modulos/planejamento/cargaDiagramas';
+import { CargaDiagramas, cargaDeDiagramas } from '../../src/modulos/planejamento/cargaDiagramas';
 import { gerarHashSenha } from '../../src/nucleo/senhas';
 import { limparTentativas, montarAmbiente, type AmbienteTeste } from '../apoio/ambiente';
 import { conceder, criarUsuario, limparFixtures } from '../apoio/fixtures';
 import { API, comSessao, entrar, type Sessao } from '../apoio/http';
 import { gerarDiagramas } from '../apoio/planejamentoVolume';
+
+// carga1-02 (correção das correções): cada desenho de miniatura contado — a mesma função, embrulhada
+vi.mock('@unificar/diagramas', async (original) => {
+  const m = await original<typeof Diagramas>();
+  return { ...m, miniaturaDoDiagrama: vi.fn(m.miniaturaDoDiagrama) };
+});
+const desenhos = vi.mocked(miniaturaDoDiagrama);
 
 const M = Planejamento.MENSAGENS_PLANEJAMENTO;
 const L = Planejamento.LIMITES_PLANEJAMENTO;
@@ -138,11 +150,14 @@ describe('carga1-01: desenho montado de propósito', () => {
     expect(linha).toEqual({ v: 2, mini: null });
     expect(cargaDeDiagramas(amb.deps).grandes.tem(id, 2)).toBe(true);
 
+    desenhos.mockClear();
     const lista = await medir(() =>
       pedir('GET', `${PL}/diagramas?busca=${encodeURIComponent(`Largo ${MARCA}`)}`),
     );
     expect(lista.r.statusCode).toBe(200);
     expect(lista.laçoMaxMs, `lista: ${Math.round(lista.ms)} ms`).toBeLessThan(1000);
+    // a lembrança é consultada: a miniatura sabidamente grande desta versão não é refeita
+    expect(desenhos).not.toHaveBeenCalled();
     const exportar = await medir(() => pedir('GET', `${PL}/diagramas/${id}/exportar`));
     expect(exportar.r.statusCode).toBe(200);
     expect(exportar.laçoMaxMs, `exportar: ${Math.round(exportar.ms)} ms`).toBeLessThan(4000);
@@ -175,13 +190,41 @@ describe('seg1-02 e carga1-02: a lista com diagramas sem miniatura', () => {
     }
     expect(aberturas).toBeGreaterThan(0);
     expect(diagramas.every((id) => carga.grandes.tem(id, 1))).toBe(true);
-    // daqui em diante a lista não lê nem desenha nada: só o ícone (o mesmo null do PHP)
-    const depois = await medir(() => pedir('GET', busca));
-    const corpo = depois.r.json<{ diagramas: { id: number; miniatura: string | null }[] }>();
-    expect(corpo.diagramas.filter((d) => diagramas.includes(d.id)).every((d) => d.miniatura === null)).toBe(
-      true,
-    );
-    expect(depois.laçoMaxMs, `lista lembrada: ${Math.round(depois.ms)} ms`).toBeLessThan(400);
+    // daqui em diante a lista não lê nem desenha nada: só o ícone (o mesmo null do PHP).
+    // carga1-02: contados os desenhos e as idas à lembrança, não só o tempo (o orçamento de
+    // 250 ms deixava passar um redesenho por abertura, ~300 ms, abaixo do teto de antes)
+    const consultas = vi.spyOn(carga, 'miniatura');
+    desenhos.mockClear();
+    try {
+      for (let i = 0; i < 2; i++) {
+        const depois = await medir(() => pedir('GET', busca));
+        const corpo = depois.r.json<{ diagramas: { id: number; miniatura: string | null }[] }>();
+        expect(
+          corpo.diagramas.filter((d) => diagramas.includes(d.id)).every((d) => d.miniatura === null),
+        ).toBe(true);
+        expect(depois.laçoMaxMs, `lista lembrada: ${Math.round(depois.ms)} ms`).toBeLessThan(400);
+      }
+      // o filtro da lista: a lembrada nem chega a ser lida do banco nem pedida à carga
+      expect(consultas).not.toHaveBeenCalled();
+      expect(desenhos).not.toHaveBeenCalled();
+    } finally {
+      consultas.mockRestore();
+    }
+
+    // e a própria carga consulta a lembrança: a mesma versão grande desenhada uma vez só
+    const [linha] = await db
+      .select({ data: planDiagrams.data })
+      .from(planDiagrams)
+      .where(eq(planDiagrams.id, diagramas[0]!));
+    const dados = decodificarDiagrama(linha!.data);
+    const nova = new CargaDiagramas();
+    desenhos.mockClear();
+    expect(nova.miniatura(dados, diagramas[0]!, 1)).toBeNull();
+    expect(nova.miniatura(dados, diagramas[0]!, 1)).toBeNull();
+    expect(desenhos).toHaveBeenCalledTimes(1);
+    // outra versão do mesmo diagrama é desenhada de novo (pode ter mudado)
+    expect(nova.miniatura(dados, diagramas[0]!, 2)).toBeNull();
+    expect(desenhos).toHaveBeenCalledTimes(2);
   }, 180_000);
 });
 

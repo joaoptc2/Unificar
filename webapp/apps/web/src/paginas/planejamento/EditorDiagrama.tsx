@@ -16,7 +16,10 @@
  * tela fica no histórico, como no PHP), salvar como novo diagrama e baixar o
  * JSON do desenho da tela (web1-05). "● " no título da aba com alterações;
  * aviso ao sair. Imprimir imprime o desenho atual, salvo ou não, numa camada
- * da própria página (sem script inline, XPL13).
+ * da própria página (sem script inline, XPL13). Com o servidor lotado (429/503
+ * "ocupado", com Retry-After — outro salvamento da mesma pessoa, de outra aba
+ * ou de outro diagrama, XPL36), o salvar espera o tempo indicado e tenta de
+ * novo uma vez; o desenho e a nota continuam na tela (vc-carga-01).
  */
 import {
   useCallback,
@@ -73,6 +76,24 @@ import { RecusaDoDiagrama, useDiagrama } from './VerDiagrama';
 
 const AVISO_SAIDA = 'Há alterações não salvas no diagrama.';
 const MAX_DESFAZER = 100;
+
+/**
+ * vc-carga-01: a recusa de lotação (429/503 "ocupado", XPL31/XPL36) traz Retry-After — o editor
+ * avisa, espera o tempo indicado (de 1 a 30 s) e repete o pedido uma vez; o desenho continua na
+ * tela. Outra recusa sai como veio.
+ */
+async function comUmaNovaTentativa<T>(pedido: () => Promise<T>): Promise<T> {
+  try {
+    return await pedido();
+  } catch (e) {
+    if (!(e instanceof ErroDaApi) || e.codigo !== 'ocupado' || (e.status !== 429 && e.status !== 503))
+      throw e;
+    const segundos = Math.min(Math.max(e.esperarSegundos ?? 5, 1), 30);
+    notificar(M.salvarDeNovoEm(segundos), 'warning');
+    await new Promise((ok) => setTimeout(ok, segundos * 1000));
+    return pedido();
+  }
+}
 
 export function EditorDiagrama() {
   const { id } = useParams();
@@ -252,12 +273,14 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
     }
     setSalvando(true);
     try {
-      const r = await api.put(`/planejamento/diagramas/${d0.id}/desenho`, Planejamento.DesenhoResposta, {
-        titulo: t,
-        nota,
-        dados: doc,
-        versaoBase: base ?? versao,
-      });
+      const r = await comUmaNovaTentativa(() =>
+        api.put(`/planejamento/diagramas/${d0.id}/desenho`, Planejamento.DesenhoResposta, {
+          titulo: t,
+          nota,
+          dados: doc,
+          versaoBase: base ?? versao,
+        }),
+      );
       setSalvo({ doc: docJson, titulo });
       setVersao(r.versao);
       setNota('');
@@ -311,12 +334,14 @@ function Editor({ detalhe }: { detalhe: Planejamento.DetalheDiagramaResposta }) 
         planoId: d0.planoId,
         publico: d0.publico,
       });
-      await api.put(`/planejamento/diagramas/${novo.id}/desenho`, Planejamento.DesenhoResposta, {
-        titulo: t,
-        nota,
-        dados: doc,
-        versaoBase: 1,
-      });
+      await comUmaNovaTentativa(() =>
+        api.put(`/planejamento/diagramas/${novo.id}/desenho`, Planejamento.DesenhoResposta, {
+          titulo: t,
+          nota,
+          dados: doc,
+          versaoBase: 1,
+        }),
+      );
       // O desenho foi gravado no novo diagrama: sair daqui não perde nada.
       estadoSujo.current = false;
       setSalvo({ doc: docJson, titulo });
@@ -1547,12 +1572,14 @@ function JanelaModelo({
     setErro(null);
     try {
       // O modelo leva o desenho atual do editor (salvo ou não), como o PHP.
-      const r = await api.post(`/planejamento/diagramas/${d.id}/modelo`, Planejamento.AvisoResposta, {
-        nome,
-        descricao,
-        modeloId: Number(modelo) || null,
-        dados: doc,
-      });
+      const r = await comUmaNovaTentativa(() =>
+        api.post(`/planejamento/diagramas/${d.id}/modelo`, Planejamento.AvisoResposta, {
+          nome,
+          descricao,
+          modeloId: Number(modelo) || null,
+          dados: doc,
+        }),
+      );
       pronto(r);
     } catch (e) {
       setErro(mensagemDoErro(e));

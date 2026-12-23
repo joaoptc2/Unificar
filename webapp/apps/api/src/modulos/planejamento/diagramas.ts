@@ -17,8 +17,9 @@
  * do PHP), e decodificado como o json_decode do PHP: UTF-8 inválido e mais de
  * 31 níveis → 400 "JSON inválido.".
  */
+import { Transform, pipeline } from 'node:stream';
 import { and, asc, desc, eq, inArray, isNull, like, max, or, sql, type SQL } from 'drizzle-orm';
-import type { FastifyError } from 'fastify';
+import type { FastifyError, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { planDiagramVersions, planDiagrams, planPlans, planTemplates, users, type Db } from '@unificar/db';
 import {
@@ -27,6 +28,7 @@ import {
   MODELO_MAX_ARESTAS,
   MODELO_MAX_BYTES,
   MODELO_MAX_NOS,
+  MAX_ARESTAS,
   MAX_NOS,
   PROFUNDIDADE_DIAGRAMA,
   bytesUtf8,
@@ -38,6 +40,7 @@ import {
   deJs,
   diagramaEmBranco,
   ehArray,
+  idDiagrama,
   intPhp,
   linhaDiagrama,
   mbSubstr,
@@ -78,11 +81,86 @@ const erros = {
   503: ErroApi,
 } as const;
 
-/** XPL31: sem vaga para o trabalho pesado — 429 (a mesma pessoa) ou 503 (o processo), com Retry-After. */
+/**
+ * XPL31: sem vaga para o trabalho pesado — 429 (a mesma pessoa) ou 503 (o processo), com
+ * Retry-After. vc-carga-01: o 429 diz o que segura a vaga da pessoa — outro diagrama grande ou
+ * outro salvamento (abaixo do limiar, que também ocupa a vaga dela, XPL36).
+ */
 function semVaga(vaga: VagaPesada): Recusa | null {
   if (vaga === 'pessoa') return new Recusa(429, 'ocupado', M.diagramaPesadoEmAndamento);
+  if (vaga === 'salvamento') return new Recusa(429, 'ocupado', M.salvamentoEmAndamento);
   if (vaga === 'processo') return new Recusa(503, 'ocupado', M.diagramasPesadosOcupado);
   return null;
+}
+
+/**
+ * carga2-03 (revisão): os bytes do corpo de fato lidos, por pedido. O "Salvar como modelo" decide
+ * se é trabalho pesado por eles, não pelo Content-Length — sem o cabeçalho (corpo em pedaços,
+ * `Transfer-Encoding: chunked`) ele valia 0 e o teto do processo nunca recusava.
+ */
+const BYTES_LIDOS = new WeakMap<FastifyRequest, number>();
+
+/** preParsing: conta os bytes que passam para o leitor do Fastify (o limite do corpo continua o dele). */
+function contarBytesLidos(req: FastifyRequest, corpo: NodeJS.ReadableStream): Transform {
+  let lidos = 0;
+  BYTES_LIDOS.set(req, 0);
+  const contador = new Transform({
+    transform(pedaco: Buffer, _codificacao, feito) {
+      lidos += pedaco.length;
+      BYTES_LIDOS.set(req, lidos);
+      feito(null, pedaco);
+    },
+  });
+  pipeline(corpo, contador, () => undefined);
+  return contador;
+}
+
+/** UTF-16 sem par num texto: o json_decode do PHP recusa o JSON inteiro (decodificarJson também). */
+const SURROGATO_SEM_PAR = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+/**
+ * carga2-03 (revisão): o que a validação certamente mantém do desenho mandado ao "Salvar como
+ * modelo", contado no JSON já lido pelo Fastify — antes do trabalho de decodificar como o PHP,
+ * validar e codificar (no corpo de 528 KB, 0,2 a 0,5 s de laço). Os nós: os objetos, até 2 000
+ * (a conta exata da validação). As conexões: as que ligam ids de texto válidos desses nós, até
+ * 4 000 — um limite inferior (as que apontam para ids gerados ou números ficam de fora), então
+ * passar do teto aqui é passar do teto na validação. Só vale quando o PHP decodificaria esse
+ * mesmo JSON: com mais níveis que o json_decode aceita ou UTF-16 sem par, o PHP usa o desenho
+ * gravado — aqui, null (sem contagem prévia).
+ */
+export function contagemPreviaDoModelo(dados: unknown): { nos: number; arestas: number } | null {
+  if (dados === undefined || dados === null || profundidadeMaiorQue(dados, PROFUNDIDADE_DIAGRAMA + 1)) {
+    return null;
+  }
+  const pilha: unknown[] = [dados];
+  while (pilha.length > 0) {
+    const atual = pilha.pop();
+    if (typeof atual === 'string') {
+      if (SURROGATO_SEM_PAR.test(atual)) return null;
+    } else if (atual !== null && typeof atual === 'object') {
+      for (const [chave, filho] of Object.entries(atual as Record<string, unknown>)) {
+        if (SURROGATO_SEM_PAR.test(chave)) return null;
+        pilha.push(filho);
+      }
+    }
+  }
+  const valores = (v: unknown): unknown[] =>
+    Array.isArray(v) ? v : v !== null && typeof v === 'object' ? Object.values(v) : [];
+  const ehObjeto = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object';
+  const d = ehObjeto(dados) && !Array.isArray(dados) ? dados : {};
+  const nos = valores(d.nodes).filter(ehObjeto).slice(0, MAX_NOS);
+  const ids = new Set<string>();
+  for (const n of nos) {
+    const id = typeof n.id === 'string' ? idDiagrama(n.id) : '';
+    if (id !== '') ids.add(id);
+  }
+  const ligado = (v: unknown): boolean => typeof v === 'string' && ids.has(idDiagrama(v));
+  let arestas = 0;
+  for (const e of valores(d.edges)) {
+    if (arestas >= MAX_ARESTAS) break;
+    if (ehObjeto(e) && ligado(e.from) && ligado(e.to)) arestas++;
+  }
+  return { nos: nos.length, arestas };
 }
 
 /** O mapa de nomes do PHP (diagrams.php:423): só SIPOC e Organograma batem com as sementes (PDP6). */
@@ -894,6 +972,7 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
       // carga2-03: o modelo grava no máximo 512 KB — o corpo (o desenho mais o nome e a
       // descrição) não passa disso com folga; acima, 413 com a mensagem do tamanho do modelo
       bodyLimit: MODELO_MAX_BYTES + 16_384,
+      preParsing: async (req, _reply, corpo) => contarBytesLidos(req, corpo),
       errorHandler: (erro: FastifyError, _req, reply) => {
         if (erro.code !== 'FST_ERR_CTP_BODY_TOO_LARGE') throw erro;
         void reply.code(413).send({ erro: 'grande', mensagem: M.modeloGrande });
@@ -906,8 +985,9 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const uid = usuarioId(req);
-      // carga2-03: a mesma vaga do salvar (a pessoa, um de cada vez; o processo, acima de 256 KB)
-      const vaga = carga.entrar(uid, Number(req.headers['content-length'] ?? 0), true);
+      // carga2-03: a mesma vaga do salvar (a pessoa, um de cada vez; o processo, acima de 256 KB),
+      // pelos bytes de fato lidos — com ou sem Content-Length
+      const vaga = carga.entrar(uid, BYTES_LIDOS.get(req) ?? 0, true);
       const recusa = semVaga(vaga);
       if (recusa) return responderRecusa(reply, recusa);
       try {
@@ -933,16 +1013,14 @@ export const rotasDosDiagramas: FastifyPluginAsyncZod = async (app) => {
       let descricao = linhaDiagrama(b.descricao ?? '', L.descricaoModelo);
       const idModelo = idOuNulo(b.modeloId);
       if (nome === '') nome = mbSubstr(d.title, L.nomeModelo);
-      // carga2-03: os nós que a validação mantém (os objetos, até 2 000) contados antes do
-      // trabalho de decodificar, validar e codificar — a mesma recusa de XPL10, mais cedo
-      const nosCrus = (b.dados as { nodes?: unknown } | null | undefined)?.nodes;
-      const listaCrua = Array.isArray(nosCrus)
-        ? nosCrus
-        : nosCrus && typeof nosCrus === 'object'
-          ? Object.values(nosCrus)
-          : [];
-      const objetos = Math.min(listaCrua.filter((n) => n !== null && typeof n === 'object').length, MAX_NOS);
-      if (objetos > MODELO_MAX_NOS) throw new Recusa(422, 'validacao', M.modeloDiagramaNosDemais(objetos));
+      // carga2-03: os nós e as conexões que a validação certamente mantém, contados antes do
+      // trabalho de decodificar, validar e codificar — as mesmas recusas de XPL10, mais cedo e na
+      // mesma ordem (primeiro os nós)
+      const previa = contagemPreviaDoModelo(b.dados);
+      if (previa && previa.nos > MODELO_MAX_NOS)
+        throw new Recusa(422, 'validacao', M.modeloDiagramaNosDemais(previa.nos));
+      if (previa && previa.arestas > MODELO_MAX_ARESTAS)
+        throw new Recusa(422, 'validacao', M.modeloDiagramaArestasDemais);
       // o JSON do editor (até 2 MB e 31 níveis, como o json_decode do PHP) ou o gravado.
       // seg1-03: a profundidade é conferida antes de serializar (sem recursão): mais
       // fundo que o json_decode aceita cai no diagrama gravado, como no PHP — o

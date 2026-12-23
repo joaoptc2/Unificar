@@ -123,6 +123,15 @@ export const MENSAGENS_PLANEJAMENTO = {
   /** novo (XPL31): a mesma pessoa com outro diagrama grande em processamento. */
   diagramaPesadoEmAndamento:
     'Outro diagrama grande seu ainda está sendo processado. Aguarde alguns segundos e tente de novo.',
+  /**
+   * novo (vc-carga-01, XPL36): outro salvamento da mesma pessoa (abaixo do limiar dos diagramas
+   * grandes) ainda segura a vaga dela — o editor tenta de novo sozinho depois do Retry-After.
+   */
+  salvamentoEmAndamento:
+    'Outro salvamento seu ainda está em andamento. Aguarde alguns segundos e tente de novo.',
+  /** novo (vc-carga-01): o editor espera o Retry-After e tenta salvar de novo, uma vez. */
+  salvarDeNovoEm: (segundos: number) =>
+    `O servidor ainda está processando outro salvamento seu. O editor tenta de novo em ${segundos} s; o desenho continua aqui.`,
   /** novo (XPL31): o teto de diagramas grandes do processo. */
   diagramasPesadosOcupado:
     'O servidor está processando outros diagramas grandes agora. Tente de novo em alguns segundos.',

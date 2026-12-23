@@ -322,7 +322,9 @@ describe('carga2-03: vagas do salvar e do salvar como modelo', () => {
     const c = new CargaDiagramas();
     const a = c.entrar(7, 100, true);
     expect(typeof a).toBe('function');
-    expect(c.entrar(7, 100, true)).toBe('pessoa');
+    // vc-carga-01 (correção das correções): a recusa diz o que segura a vaga — aqui, outro
+    // salvamento abaixo do limiar ('salvamento'), não um diagrama grande ('pessoa')
+    expect(c.entrar(7, 100, true)).toBe('salvamento');
     expect(typeof c.entrar(8, 100, true)).toBe('function');
     expect(typeof c.entrar(7, 100)).toBe('function');
     if (typeof a === 'function') a();
