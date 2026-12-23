@@ -92,7 +92,33 @@ export function ListaDeCanais({
     const quemAbriu = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     fecharRef.current?.focus();
     function tecla(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented) fechar();
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        fechar();
+        return;
+      }
+      // web2-09: o Tab fica dentro da gaveta (a conversa atrás está inert).
+      if (e.key !== 'Tab') return;
+      const gaveta = document.getElementById('chatSidebar');
+      if (!gaveta) return;
+      const focaveis = [
+        ...gaveta.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => el.getClientRects().length > 0);
+      const primeiro = focaveis[0];
+      const ultimo = focaveis[focaveis.length - 1];
+      if (!primeiro || !ultimo) return;
+      const atual = document.activeElement;
+      if (!(atual instanceof Node) || !gaveta.contains(atual)) {
+        e.preventDefault();
+        primeiro.focus();
+      } else if (e.shiftKey && atual === primeiro) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && atual === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+      }
     }
     document.addEventListener('keydown', tecla);
     return () => {

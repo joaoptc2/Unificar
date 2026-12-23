@@ -97,4 +97,12 @@ export const MENSAGENS_CHAT = {
 
   // JS antigo no dia da virada (CH46)
   jsAntigo: 'O chat foi atualizado. A página será recarregada.',
+
+  // Tetos do processo único (revisão, rodada 2 — porte-chat.md §17)
+  canaisDemais: 'Muitos canais criados em pouco tempo. Aguarde um minuto e tente de novo.',
+  membrosIniciaisDemais: (max: number) =>
+    `Selecione no máximo ${max} membros ao criar o canal; os demais podem ser adicionados depois, pelos membros do canal.`,
+  buscaEmAndamento: 'Sua busca anterior ainda está em andamento. Aguarde ela terminar.',
+  buscasDemais: 'Muitas buscas ao mesmo tempo. Tente de novo em alguns segundos.',
+  buscaDemorada: 'A busca demorou demais. Use um termo mais específico.',
 } as const;

@@ -208,14 +208,22 @@ export function Compositor({
       .filter(([token]) => conteudo.includes(`@${token}`))
       .map(([, id]) => id);
     const anexo = arquivo;
+    const escolhidasDoEnvio = new Map(escolhidas.current);
     setTexto('');
     setArquivo(null);
     if (arquivoRef.current) arquivoRef.current.value = '';
     escolhidas.current.clear();
     pararDeDigitar();
     const ok = await enviar(conteudo, anexo, mencoes);
-    // O anexo falhou: o texto volta para a caixa (como o chat.js).
-    if (!ok && anexo) setTexto((v) => (v === '' ? conteudo : v));
+    // O anexo falhou: o texto volta para a caixa (como o chat.js), com as
+    // menções escolhidas no autocompletar (web2-06).
+    if (!ok && anexo) {
+      setTexto((v) => {
+        if (v !== '') return v;
+        escolhidas.current = escolhidasDoEnvio;
+        return conteudo;
+      });
+    }
   }
 
   const aberta = sugestoes.length > 0;
@@ -298,7 +306,14 @@ export function Compositor({
                 void mandar();
               }
             }}
-            onBlur={() => setTimeout(() => setSugestoes([]), 150)}
+            // A lista fecha 150 ms depois de sair da caixa — só se o foco não
+            // voltou a ela: o fechar de uma saída anterior (o clique no
+            // painel, por exemplo) não leva a lista aberta depois da volta.
+            onBlur={() =>
+              setTimeout(() => {
+                if (document.activeElement !== caixa.current) setSugestoes([]);
+              }, 150)
+            }
           />
         </div>
         <button

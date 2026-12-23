@@ -175,8 +175,11 @@ chat_message_reactions    SELECT(id,message_id,user_id,emoji),INSERT(message_id,
 # Anexos: o registro do arquivo; a exclusão da mensagem apaga a linha (e o
 # arquivo). Quem enviou e quando não são lidos de volta.
 chat_message_attachments  SELECT(id,message_id,original_name,file_path,file_type,file_size),INSERT(message_id,user_id,original_name,file_path,file_type,file_size,created_at),DELETE drizzle
-# Menções: só acrescenta (ninguém lê de volta nesta etapa).
-chat_mentions             INSERT(message_id,user_id,type,created_at) drizzle
+# Menções: acrescenta; a exclusão de uma mensagem (e a varredura das
+# excluídas na retenção) lê quem foi mencionado nela para apagar os avisos
+# só desses destinatários, pelo índice de notifications (seg2-01, carga2-03).
+# O tipo da menção não é lido; nada é reescrito nem apagado.
+chat_mentions             SELECT(message_id,user_id),INSERT(message_id,user_id,type,created_at) drizzle
 # Categorias da Administração > Mensagens: o recolhido (is_collapsed) não é
 # usado; quem criou só é gravado.
 chat_channel_categories   SELECT(id,name,order_num),INSERT(name,order_num,created_by,created_at),UPDATE(name,order_num),DELETE drizzle

@@ -1358,7 +1358,7 @@ os usuários usam; o app grava as mesmas linhas.
 | `chat_messages` | ler (sem `metadata`), enviar, editar, fixar, apagar (lógico) e DELETE (a retenção) | trocar autor, canal, mensagem-mãe, tipo ou `created_at` de uma mensagem; `metadata` |
 | `chat_message_reactions`, `chat_channel_favorites` | ler, INSERT, DELETE | UPDATE |
 | `chat_message_attachments` | ler (sem `user_id`), INSERT, DELETE (exclusão e retenção) | UPDATE (repontar o arquivo de um anexo) |
-| `chat_mentions` | só INSERT (`message_id`, `user_id`, `type`, `created_at`) | ler, alterar, apagar (o `ON DELETE CASCADE` da mensagem não pede privilégio); `team_id` |
+| `chat_mentions` | INSERT (`message_id`, `user_id`, `type`, `created_at`); ler `message_id` e `user_id` (a exclusão de uma mensagem acha os mencionados para apagar o aviso deles) | ler `type`, alterar, apagar (o `ON DELETE CASCADE` da mensagem não pede privilégio); `team_id` |
 | `chat_channel_categories`, `chat_custom_emojis` | ler, criar, UPDATE de nome e ordem (categorias), DELETE | `is_collapsed`; UPDATE em emoji |
 | `chat_presence` | INSERT/UPDATE de `user_id`, `status`, `last_seen_at`; SELECT só de `status` e `last_seen_at` (o `ON DUPLICATE KEY UPDATE` lê as colunas que reescreve) | `status_text`, `status_emoji`, `timezone`; DELETE |
 | `chat_polls`, `chat_tasks`, `chat_settings` e as outras tabelas do PHP fora do schema | nada | tudo |
@@ -1367,8 +1367,9 @@ O `usuario-do-banco.test.ts` monta esses GRANT num usuário descartável,
 percorre o fluxo do chat (canal, mensagem, anexo, reação, menção, presença,
 retenção) e confere as recusas (`ER_COLUMNACCESS_DENIED_ERROR` ao trocar o
 autor ou a data de uma mensagem, ler `metadata`, trocar o tipo de canal;
-`ER_TABLEACCESS_DENIED_ERROR` ao apagar canal, ler menções ou repontar
-anexo).
+`ER_COLUMNACCESS_DENIED_ERROR` também ao ler o tipo de uma menção;
+`ER_TABLEACCESS_DENIED_ERROR` ao apagar canal, alterar ou apagar menção ou
+repontar anexo).
 
 **Contas de administrador fora do alcance do Node** (pdf2-04). Senha, troca
 obrigatória, vínculo pelo Moodle, nome e e-mail não são gravados direto em

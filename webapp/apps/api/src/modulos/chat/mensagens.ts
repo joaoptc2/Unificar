@@ -31,6 +31,7 @@ import {
   janelaDeExclusao,
   janelaEmTexto,
   MENCOES_COLETIVAS,
+  escaparLike,
   mbSubstr,
   tituloDoAviso,
   tokensDeMencao,
@@ -52,10 +53,13 @@ export const APAGAR_TEXTO_DA_EXCLUIDA = true;
  * PHP grava em notifications.message os primeiros 100 (conversa direta e
  * thread) ou 120 (menção) caracteres, e essa cópia ficava no sino depois da
  * exclusão (D4), da edição e da retenção (D1). Com `true`, o trecho volta
- * como no PHP; a retenção continua apagando as notificações vencidas do
- * canal (retencao.ts) e a exclusão apaga as das menções daquela mensagem
- * (`apagarAvisosDaMensagem`), mas os avisos de conversa direta e de thread
- * e os de uma mensagem editada guardariam o texto até a retenção.
+ * como no PHP. Nos dois casos, a exclusão da mensagem e a varredura das
+ * excluídas apagam os avisos que apontam para ela e os que carregam o
+ * trecho dela, inclusive os de conversa direta e de thread gravados pelo
+ * PHP (`apagarAvisosDasMensagens`, seg2-01); a retenção apaga os avisos
+ * vencidos dos canais com prazo. A conversa direta não tem prazo (as
+ * configurações do canal recusam `direct`, como no PHP): o trecho de uma
+ * mensagem direta que continua existindo fica até a limpeza do núcleo.
  */
 export const TRECHO_NAS_NOTIFICACOES = false;
 
@@ -275,8 +279,8 @@ async function resolverMencoes(db: Db, canalId: number, conteudo: string): Promi
 
 /**
  * processMentions (CH25) com a XC1: candidatos só entre os membros do canal;
- * o login exato vence; sem login, o nome sem espaços vale se for de um
- * membro só — ou, com homônimos, se a tela mandou o id escolhido. Na
+ * o id que a tela mandou para o token vence (fid2-01); sem ele, o login
+ * exato; sem login, o nome sem espaços vale se for de um membro só. Na
  * conversa direta, a menção é gravada e o aviso fica só o do `dm` (XC18).
  * Os candidatos já vêm resolvidos (resolverMencoes): aqui só gravações.
  */
@@ -319,15 +323,20 @@ async function processarMencoes(
       continue;
     }
     const candidatos = r.candidatos;
+    // fid2-01 (XC1): o id escolhido no autocompletar vence — o token que a
+    // tela insere é o NOME de quem foi escolhido, e esse nome pode ser o
+    // login de outro membro (ou o de um homônimo criado antes, que o LIMIT 1
+    // sem ORDER BY do PHP pegava). O login exato vence só quando a tela não
+    // mandou id para aquele token.
+    const indicados = candidatos.filter((c) => escolhidasSet.has(c.id));
     const porLogin = candidatos.filter((c) => c.porLogin);
     let escolhido: number | null = null;
-    if (porLogin.length === 1) {
+    if (indicados.length === 1) {
+      escolhido = indicados[0]!.id;
+    } else if (porLogin.length === 1) {
       escolhido = porLogin[0]!.id;
     } else if (candidatos.length === 1) {
       escolhido = candidatos[0]!.id;
-    } else {
-      const indicados = candidatos.filter((c) => escolhidasSet.has(c.id));
-      if (indicados.length === 1) escolhido = indicados[0]!.id;
     }
     if (escolhido === null || avisados.has(escolhido)) continue;
     avisados.add(escolhido);
@@ -349,26 +358,184 @@ async function processarMencoes(
   }
 }
 
-/**
- * Exclusão (seg1-01, D4): as notificações de menção daquela mensagem (link
- * `...#msg-<id>`: as gravadas pelo PHP antes da virada, com o trecho, ou as
- * do app com TRECHO_NAS_NOTIFICACOES) saem junto — a mensagem não existe
- * mais. Os ids são lidos antes (leitura sem trava: notifications não tem
- * índice em link) e o DELETE vai pela chave.
- */
-export async function apagarAvisosDaMensagem(db: Db, canal: number, mensagem: number): Promise<number> {
-  const ls = await linhas<{ id: number }>(
+/** O que a limpeza dos avisos precisa saber de uma mensagem, lido ANTES de o texto sair (D4). */
+export interface MensagemDosAvisos {
+  id: number;
+  canalId: number;
+  paiId: number | null;
+  autorId: number | null;
+  conteudo: string;
+  editada: boolean;
+  criadaEm: string;
+  direta: boolean;
+}
+
+/** As mensagens (com o texto de agora) para apagarAvisosDasMensagens. */
+export async function mensagensDosAvisos(
+  db: Db | Pick<Db, 'execute'>,
+  ids: readonly number[],
+): Promise<MensagemDosAvisos[]> {
+  if (ids.length === 0) return [];
+  const ls = await linhas<Record<string, unknown>>(
     db,
-    sql`SELECT id FROM notifications WHERE module = 'chat' AND link = ${linkDaMensagem(canal, mensagem)}`,
+    sql`SELECT m.id, m.channel_id, m.parent_id, m.user_id, m.content, m.is_edited, m.created_at, c.type
+          FROM chat_messages m INNER JOIN chat_channels c ON c.id = m.channel_id
+         WHERE m.id IN (${sql.join(
+           ids.map((i) => sql`${i}`),
+           sql`, `,
+         )})`,
   );
-  if (ls.length === 0) return 0;
-  await db.execute(
-    sql`DELETE FROM notifications WHERE id IN (${sql.join(
-      ls.map((l) => sql`${Number(l.id)}`),
-      sql`, `,
-    )})`,
+  return ls.map((l) => ({
+    id: Number(l.id),
+    canalId: Number(l.channel_id),
+    paiId: l.parent_id === null ? null : Number(l.parent_id),
+    autorId: l.user_id === null ? null : Number(l.user_id),
+    conteudo: typeof l.content === 'string' ? l.content : '',
+    editada: Number(l.is_edited) === 1,
+    criadaEm: String(l.created_at),
+    direta: l.type === 'direct',
+  }));
+}
+
+/** Pedaços de ids por consulta (o `user_id IN (...)` anda pelo idx_notif_user). */
+const IDS_POR_CONSULTA = 500;
+const lista = (ids: readonly (number | string)[]) =>
+  sql.join(
+    ids.map((i) => sql`${i}`),
+    sql`, `,
   );
-  return ls.length;
+
+/**
+ * Exclusão (seg1-01, seg2-01, D4): os avisos do chat que apontam para a
+ * mensagem ou carregam o trecho dela saem junto — a mensagem não existe
+ * mais. São três:
+ *
+ *  - os que apontam para ela (link `...#msg-<id>`): as menções (do PHP, com
+ *    o trecho, ou do app) e os avisos de resposta que o autor dela recebeu;
+ *  - o `dm` da conversa direta (link do canal, sem fragmento), que o PHP
+ *    gravava com os 100 primeiros caracteres;
+ *  - o `thread` que o autor da mensagem respondida recebeu (link
+ *    `...#msg-<respondida>`), idem.
+ *
+ * Os dois últimos não apontam para a mensagem: são achados pelo
+ * destinatário (o outro lado da conversa direta; os autores da thread), pelo
+ * tipo, pelo link, pelo trecho (o texto de antes da exclusão) e pela hora
+ * (gravados no mesmo pedido do envio, até 60 s depois). Mensagem editada: o
+ * trecho gravado é o do texto antigo, então vale só a hora (até 10 s).
+ *
+ * carga2-03: notifications só tem índice em (user_id, read_at); toda busca
+ * vai com `user_id IN (...)` — os mencionados, o autor, o outro lado, os
+ * autores da thread —, nunca pela tabela inteira. A exceção é a menção
+ * coletiva (@channel/@here), cujo aviso foi a quem era membro na hora: só
+ * nela o link é procurado sem o destinatário (rara: só a exclusão de uma
+ * mensagem com @channel lê a tabela). Os ids são lidos antes e o DELETE vai
+ * pela chave.
+ */
+export async function apagarAvisosDasMensagens(
+  db: Db | Pick<Db, 'execute'>,
+  mensagens: readonly MensagemDosAvisos[],
+): Promise<number> {
+  if (mensagens.length === 0) return 0;
+  const ids = mensagens.map((m) => m.id);
+  const mencoes = await linhas<{ message_id: number; user_id: number | null }>(
+    db,
+    sql`SELECT message_id, user_id FROM chat_mentions WHERE message_id IN (${lista(ids)})`,
+  );
+  const coletivas = new Set(mencoes.filter((m) => m.user_id === null).map((m) => Number(m.message_id)));
+  const aApagar = new Set<number>();
+  const juntar = (ls: { id: number }[]) => {
+    for (const l of ls) aApagar.add(Number(l.id));
+  };
+
+  // 1. Os que apontam para a mensagem.
+  const linksColetivos = mensagens
+    .filter((m) => coletivas.has(m.id))
+    .map((m) => linkDaMensagem(m.canalId, m.id));
+  if (linksColetivos.length > 0) {
+    juntar(
+      await linhas<{ id: number }>(
+        db,
+        sql`SELECT id FROM notifications WHERE module = 'chat' AND link IN (${lista(linksColetivos)})`,
+      ),
+    );
+  }
+  const individuais = mensagens.filter((m) => !coletivas.has(m.id));
+  if (individuais.length > 0) {
+    const destinatarios = new Set<number>();
+    for (const m of individuais) if (m.autorId !== null) destinatarios.add(m.autorId);
+    for (const l of mencoes) if (l.user_id !== null) destinatarios.add(Number(l.user_id));
+    const links = individuais.map((m) => linkDaMensagem(m.canalId, m.id));
+    const todos = [...destinatarios];
+    for (let i = 0; i < todos.length; i += IDS_POR_CONSULTA) {
+      juntar(
+        await linhas<{ id: number }>(
+          db,
+          sql`SELECT id FROM notifications
+               WHERE user_id IN (${lista(todos.slice(i, i + IDS_POR_CONSULTA))})
+                 AND module = 'chat' AND link IN (${lista(links)})`,
+        ),
+      );
+    }
+  }
+
+  // 2 e 3. Os que carregam o trecho: o `dm` da conversa direta e o `thread` da resposta.
+  for (const m of mensagens) {
+    let destinatarios: number[];
+    let tipo: 'dm' | 'thread';
+    let links: SQL;
+    if (m.direta) {
+      tipo = 'dm';
+      destinatarios = (
+        await linhas<{ user_id: number }>(
+          db,
+          sql`SELECT user_id FROM chat_channel_members WHERE channel_id = ${m.canalId}`,
+        )
+      )
+        .map((l) => Number(l.user_id))
+        .filter((u) => u !== m.autorId);
+      links = sql`link = ${linkDoCanal(m.canalId)}`;
+    } else if (m.paiId !== null) {
+      tipo = 'thread';
+      // A respondida é a raiz ou outra resposta da mesma thread (as duas telas
+      // respondem na raiz; um pedido forjado pode apontar uma resposta).
+      destinatarios = (
+        await linhas<{ user_id: number }>(
+          db,
+          sql`SELECT user_id FROM chat_messages WHERE id = ${m.paiId} AND user_id IS NOT NULL
+              UNION SELECT user_id FROM chat_messages WHERE parent_id = ${m.paiId} AND user_id IS NOT NULL`,
+        )
+      )
+        .map((l) => Number(l.user_id))
+        .filter((u) => u !== m.autorId);
+      links = sql`link LIKE ${`${escaparLike(linkDoCanal(m.canalId))}#msg-%`}`;
+    } else {
+      continue;
+    }
+    if (destinatarios.length === 0) continue;
+    const texto = m.conteudo !== '' ? m.conteudo : tipo === 'dm' ? M.avisoDmArquivo : '';
+    const trecho = m.editada
+      ? sql`created_at <= ${m.criadaEm} + INTERVAL 10 SECOND`
+      : sql`message = ${mbSubstr(texto, 100)} AND created_at <= ${m.criadaEm} + INTERVAL 60 SECOND`;
+    for (let i = 0; i < destinatarios.length; i += IDS_POR_CONSULTA) {
+      juntar(
+        await linhas<{ id: number }>(
+          db,
+          sql`SELECT id FROM notifications
+               WHERE user_id IN (${lista(destinatarios.slice(i, i + IDS_POR_CONSULTA))})
+                 AND module = 'chat' AND type = ${tipo} AND ${links}
+                 AND message IS NOT NULL AND created_at >= ${m.criadaEm} AND ${trecho}`,
+        ),
+      );
+    }
+  }
+
+  const todos = [...aApagar];
+  for (let i = 0; i < todos.length; i += IDS_POR_CONSULTA) {
+    await db.execute(
+      sql`DELETE FROM notifications WHERE id IN (${lista(todos.slice(i, i + IDS_POR_CONSULTA))})`,
+    );
+  }
+  return todos.length;
 }
 
 // ---------------------------------------------------------------------------
@@ -384,9 +551,13 @@ export async function editarMensagem(ctx: ContextoMensagem, id: number, bruto: s
   }
   if (!(await ehMembro(ctx.db, m.canalId, ctx.pessoa.id)))
     throw new RecusaChat(403, 'nao_membro', M.naoMembro);
-  await ctx.db.execute(
-    sql`UPDATE chat_messages SET content = ${conteudo}, is_edited = 1, edited_at = NOW() WHERE id = ${id}`,
+  // seg2-04: a exclusão confirmada entre a leitura e aqui ganha — a edição
+  // não grava texto numa mensagem já excluída (que perdeu o texto, D4).
+  const r = await ctx.db.execute(
+    sql`UPDATE chat_messages SET content = ${conteudo}, is_edited = 1, edited_at = NOW()
+         WHERE id = ${id} AND deleted_at IS NULL`,
   );
+  if (afetadas(r) === 0) throw new RecusaChat(404, 'nao_encontrada', M.mensagemNaoEncontrada);
   return conteudo;
 }
 
@@ -440,23 +611,32 @@ export async function excluirMensagem(
       { code: 'DELETE_WINDOW' },
     );
   }
+  // O texto de antes da exclusão: a limpeza dos avisos acha por ele o
+  // trecho que o PHP gravou (seg2-01).
+  const dosAvisos = await mensagensDosAvisos(ctx.db, [id]);
   const arquivos = await comRetentativa(() =>
     ctx.db.transaction(async (tx) => {
       const t = comoDb(tx);
-      await t.execute(
+      // seg2-03: só quem de fato excluiu (a linha ainda viva) desconta a raiz
+      // e apaga o anexo; a segunda exclusão simultânea recebe 404.
+      const r = await t.execute(
         APAGAR_TEXTO_DA_EXCLUIDA
-          ? sql`UPDATE chat_messages SET deleted_at = NOW(), is_pinned = 0, content = '' WHERE id = ${id}`
-          : sql`UPDATE chat_messages SET deleted_at = NOW(), is_pinned = 0 WHERE id = ${id}`,
+          ? sql`UPDATE chat_messages SET deleted_at = NOW(), is_pinned = 0, content = '' WHERE id = ${id} AND deleted_at IS NULL`
+          : sql`UPDATE chat_messages SET deleted_at = NOW(), is_pinned = 0 WHERE id = ${id} AND deleted_at IS NULL`,
       );
+      if (afetadas(r) === 0) throw new RecusaChat(404, 'nao_encontrada', M.mensagemNaoEncontrada);
       if (m.paiId) {
+        // O CAST: reply_count é INT UNSIGNED, e `0 - 1` dá ER 1690 em qualquer
+        // sql_mode — um contador já desviado (do PHP, PDC25) bloqueava a
+        // exclusão da última resposta.
         await t.execute(
-          sql`UPDATE chat_messages SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = ${m.paiId}`,
+          sql`UPDATE chat_messages SET reply_count = GREATEST(CAST(reply_count AS SIGNED) - 1, 0) WHERE id = ${m.paiId}`,
         );
       }
       return apagarAnexosDasMensagens(t, [id]);
     }),
   );
-  await apagarAvisosDaMensagem(ctx.db, m.canalId, id);
+  await apagarAvisosDasMensagens(ctx.db, dosAvisos);
   return { paiId: m.paiId, arquivos };
 }
 

@@ -12,7 +12,8 @@
  *
  *   pnpm --filter @unificar/api build
  *   cd apps/api && MEDIR_CHAT=1 [MEDIR_CHAT_PESSOAS=300] [MEDIR_CHAT_SEGUNDOS=60] \
- *     [MEDIR_CHAT_GERAL=200000] [MEDIR_CHAT_SAIDA=/caminho/medicoes.jsonl] \
+ *     [MEDIR_CHAT_GERAL=200000] [MEDIR_CHAT_PARADA=100000] [MEDIR_CHAT_PARADA_PESSOAS=10] \
+ *     [MEDIR_CHAT_PARADA_ESCONDIDA=1] [MEDIR_CHAT_SAIDA=/caminho/medicoes.jsonl] \
  *     DB_NAME=<banco de testes> npx vitest run test/integracao/chat-medicoes.test.ts
  *
  * MEDIR_CHAT_GERAL (carga1-03): um canal geral com esse tanto de mensagens,
@@ -20,6 +21,15 @@
  * caso comum da produção, em que o pulso e a lista contavam as não lidas
  * relendo o canal inteiro. O polling passa a mandar `aPartirDe` (a menor
  * mensagem da tela), como a tela faz.
+ *
+ * MEDIR_CHAT_PARADA (carga2-01): uma conversa com esse tanto de mensagens,
+ * as mais antigas do banco (gravadas antes de todas as outras), da qual as
+ * primeiras MEDIR_CHAT_PARADA_PESSOAS pessoas (padrão 10) participam e que
+ * elas têm aberta — o polling parte da última mensagem dela, como a tela
+ * depois de abrir o canal. Com MEDIR_CHAT_PARADA_ESCONDIDA=1 essas pessoas
+ * estão com a aba escondida (polling de 8 s); sem ela, visível (2 s). É o
+ * caso em que o polling, sem a dica de índice, lia todas as raízes gravadas
+ * no resto do sistema depois da última mensagem da conversa.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -39,6 +49,9 @@ const SEGUNDOS = Number(process.env.MEDIR_CHAT_SEGUNDOS ?? 60);
 const PORTA = Number(process.env.MEDIR_CHAT_PORTA ?? 4102);
 const POR_CANAL = 30;
 const GERAL = Number(process.env.MEDIR_CHAT_GERAL ?? 0);
+const PARADA = Number(process.env.MEDIR_CHAT_PARADA ?? 0);
+const PARADA_PESSOAS = PARADA > 0 ? Number(process.env.MEDIR_CHAT_PARADA_PESSOAS ?? 10) : 0;
+const PARADA_ESCONDIDA = process.env.MEDIR_CHAT_PARADA_ESCONDIDA === '1';
 const COPIA = nomeDaCopia('medicao_chat');
 const SEGREDO = randomBytes(32).toString('hex');
 const PREFIXO_REDIS = `chat10:medicao:${randomBytes(4).toString('hex')}:`;
@@ -47,7 +60,17 @@ const ORIGEM = `http://127.0.0.1:${PORTA}`;
 let banco: Banco;
 let api: ChildProcess;
 let redis: Redis;
-const sessoes: { cookie: string; csrf: string; usuario: number; canal: number }[] = [];
+const sessoes: {
+  cookie: string;
+  csrf: string;
+  usuario: number;
+  canal: number;
+  /** De onde o polling parte (a conversa parada já aberta); 0 nos outros canais. */
+  depois: number;
+  aPartirDe: number;
+  /** Aba visível (2 s) ou escondida (8 s). */
+  visivel: boolean;
+}[] = [];
 
 function cpuDoProcesso(pid: number): number {
   const campos = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.split(' ');
@@ -77,6 +100,21 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
     copiarBanco(COPIA);
     banco = bancoDaCopia(COPIA);
     const db = banco.db;
+    // A conversa parada vem primeiro: as mensagens dela são as mais antigas do banco.
+    let parada = 0;
+    if (PARADA > 0) {
+      const [p] = (await db.execute(sql`INSERT INTO chat_channels (name, slug, type) VALUES
+        ('medicao-parada', ${`medicao-parada-${randomBytes(3).toString('hex')}`}, 'private')`)) as unknown as [
+        { insertId: number },
+      ];
+      parada = p.insertId;
+      for (let feitas = 0; feitas < PARADA; feitas += 50_000) {
+        const n = Math.min(50_000, PARADA - feitas);
+        await db.execute(sql`INSERT INTO chat_messages (channel_id, user_id, content, type, created_at)
+          SELECT ${parada}, NULL, 'mensagem fictícia da conversa parada', 'text', NOW() - INTERVAL 60 DAY
+            FROM seq_1_to_${sql.raw(String(n))}`);
+      }
+    }
     // Pessoas e canais fictícios: N pessoas, canais de 30, 200 mensagens por canal.
     const canais: number[] = [];
     for (let c = 0; c < Math.ceil(PESSOAS / POR_CANAL); c++) {
@@ -98,7 +136,7 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
       );
       await db.execute(sql`INSERT INTO permission_grants (subject_type, subject_id, module_slug, perm_key, allowed)
         VALUES ('user', ${usuario}, 'chat', 'chat.view', 1), ('user', ${usuario}, 'chat', 'chat.create', 1)`);
-      sessoes.push({ cookie: '', csrf: '', usuario, canal });
+      sessoes.push({ cookie: '', csrf: '', usuario, canal, depois: 0, aPartirDe: 0, visivel: i % 10 < 7 });
     }
     for (const canal of canais) {
       const membro = sessoes.find((s) => s.canal === canal)!.usuario;
@@ -127,6 +165,23 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
         SELECT ${g.insertId}, u.id, (SELECT MAX(id) FROM chat_messages WHERE channel_id = ${g.insertId})
           FROM users u WHERE u.username LIKE 'medicao.chat.%'`);
     }
+
+    if (parada > 0) {
+      // As primeiras pessoas estão com a conversa parada aberta, lida até o fim.
+      const [[ultima]] = (await db.execute(
+        sql`SELECT MAX(id) AS maior FROM chat_messages WHERE channel_id = ${parada}`,
+      )) as unknown as [{ maior: number }[]];
+      const maior = Number(ultima!.maior);
+      for (const s of sessoes.slice(0, PARADA_PESSOAS)) {
+        await db.execute(sql`INSERT INTO chat_channel_members (channel_id, user_id, last_read_message_id)
+          VALUES (${parada}, ${s.usuario}, ${maior})`);
+        s.canal = parada;
+        s.depois = maior;
+        s.aPartirDe = maior - 49;
+        s.visivel = !PARADA_ESCONDIDA;
+      }
+    }
+    await db.execute(sql`ANALYZE TABLE chat_messages`);
 
     api = spawn(process.execPath, ['dist/index.js'], {
       cwd: resolve(dirname(fileURLToPath(import.meta.url)), '../..'),
@@ -187,7 +242,13 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
   });
 
   it(`${PESSOAS} pessoas, polling 2 s / 8 s, pulso 30 s, por ${SEGUNDOS} s`, async () => {
-    const tempos: Record<string, number[]> = { polling: [], pulso: [], envio: [], digitando: [] };
+    const tempos: Record<string, number[]> = {
+      polling: [],
+      pollingDaParada: [],
+      pulso: [],
+      envio: [],
+      digitando: [],
+    };
     let erros = 0;
     let parar = false;
     const pedir = async (
@@ -219,8 +280,9 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
     };
 
     const pessoa = async (s: (typeof sessoes)[number], visivel: boolean) => {
-      let depois = 0;
-      let aPartirDe = 0;
+      let depois = s.depois;
+      let aPartirDe = s.aPartirDe;
+      const tipoDoPolling = s.depois > 0 ? 'pollingDaParada' : 'polling';
       let desde: string | undefined;
       let proximoPulso = Date.now() + Math.random() * 30_000;
       await new Promise((ok) => setTimeout(ok, Math.random() * (visivel ? 2000 : 8000)));
@@ -230,7 +292,7 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
           ...(desde ? { desde } : {}),
           ...(aPartirDe > 0 ? { aPartirDe: String(aPartirDe) } : {}),
         });
-        const r = (await pedir('polling', s, 'GET', `/canais/${s.canal}/mensagens?${q.toString()}`)) as {
+        const r = (await pedir(tipoDoPolling, s, 'GET', `/canais/${s.canal}/mensagens?${q.toString()}`)) as {
           novas?: { id: number }[];
           sincronizadoEm?: string;
         };
@@ -243,7 +305,7 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
           await pedir('pulso', s, 'GET', '/pulso');
           proximoPulso = Date.now() + 30_000;
         }
-        if (visivel && Math.random() < 0.02) {
+        if (visivel && s.depois === 0 && Math.random() < 0.02) {
           await pedir('digitando', s, 'POST', `/canais/${s.canal}/digitando`, { digitando: true });
           await pedir('envio', s, 'POST', `/canais/${s.canal}/mensagens`, {
             conteudo: 'mensagem fictícia da medição',
@@ -258,7 +320,7 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
     let rssMax = rssMiB(api.pid!);
     const amostra = setInterval(() => (rssMax = Math.max(rssMax, rssMiB(api.pid!))), 1000);
     const t0 = Date.now();
-    const execucoes = sessoes.map((s, i) => pessoa(s, i % 10 < 7));
+    const execucoes = sessoes.map((s) => pessoa(s, s.visivel));
     await new Promise((ok) => setTimeout(ok, SEGUNDOS * 1000));
     parar = true;
     await Promise.all(execucoes);
@@ -271,6 +333,9 @@ describe.skipIf(!LIGADO)('medição do polling do chat (processo único do Node)
       medicao: 'chat-polling',
       pessoas: PESSOAS,
       mensagensNoGeral: GERAL,
+      mensagensNaParada: PARADA,
+      pessoasNaParada: PARADA_PESSOAS,
+      paradaEscondida: PARADA_ESCONDIDA,
       segundos: Math.round(duracao),
       pedidosPorSegundo: Math.round(total / duracao),
       erros,

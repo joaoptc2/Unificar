@@ -47,6 +47,14 @@ export const RESPOSTAS_POR_PAGINA = 100;
  * para aqui, e a tela mostra "999+".
  */
 export const TETO_NAO_LIDAS = 1000;
+/**
+ * Teto dos membros iniciais de um canal novo (seg2-02): o PHP aceitava
+ * quantos coubessem no max_input_vars (5 000), com duas consultas por id; o
+ * resto entra depois, pelos membros do canal.
+ */
+export const MEMBROS_INICIAIS_MAX = 500;
+/** Canais criados por pessoa por minuto (seg2-02): acima disso, 429. */
+export const CANAIS_POR_MINUTO = 20;
 
 // ---------------------------------------------------------------------------
 // Peças
@@ -189,7 +197,11 @@ export const AbrirCanalResposta = z.object({
   canal: CanalDaLista,
   mensagens: z.array(MensagemChat),
   temMais: z.boolean(),
-  membros: z.array(MembroCanal),
+  /**
+   * carga2-04: só a contagem dos membros ativos (o "Membros (n)" da tela); a
+   * lista vem de /canais/:id/membros, quando o painel abre.
+   */
+  quantosMembros: z.number().int().nonnegative(),
   fixadas: z.number().int().nonnegative(),
   podeGerir: z.boolean(),
   /** Cursor da sincronização do primeiro polling (XC6). */
@@ -386,6 +398,7 @@ export const CriarCanalEntrada = z.object({
   /** Outro valor vira 'public' (store do PHP). */
   tipo: z.string().max(40).default('public'),
   categoriaId: IdRegistro.nullable().default(null),
+  /** Barreira de abuso; o teto da regra (MEMBROS_INICIAIS_MAX, 422 com o texto) é do servidor. */
   membros: LISTA_DE_IDS.default([]),
 });
 

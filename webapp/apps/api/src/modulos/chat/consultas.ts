@@ -276,6 +276,17 @@ export async function canaisPublicos(db: Db, usuario: number): Promise<Chat.Expl
 }
 
 /** Channel::members: membros ativos por nome. */
+/** Quantos membros ativos (a contagem de membrosDoCanal, sem ler nomes nem presença: carga2-04). */
+export async function quantosMembros(db: Db, canal: number): Promise<number> {
+  const [l] = await linhas<{ n: number }>(
+    db,
+    sql`SELECT COUNT(*) AS n FROM chat_channel_members cm
+          INNER JOIN users u ON u.id = cm.user_id AND u.active = 1
+         WHERE cm.channel_id = ${canal}`,
+  );
+  return numero(l?.n);
+}
+
 export async function membrosDoCanal(
   db: Db,
   presenca: PresencaChat,
@@ -402,12 +413,19 @@ export async function mensagensNovas(
   canal: number,
   depois: number,
 ): Promise<Chat.MensagemChat[]> {
+  // carga2-01: a faixa de id do canal pelo índice (channel_id, is_pinned) —
+  // que guarda o id junto —, como em contarNaoLidas. Sem a dica, numa
+  // conversa com histórico e parada (a última mensagem dela mais antiga que o
+  // tráfego do resto do sistema), o MariaDB escolhia idx_chat_msg_parent ou a
+  // chave primária e percorria TODAS as raízes do sistema gravadas depois de
+  // `depois`, a cada polling de 2 s (8 s em segundo plano) de quem a olha.
   const brutas = await linhas<MensagemBruta>(
     db,
     sql`SELECT ${COLUNAS_MENSAGEM}
-          FROM chat_messages m
+          FROM chat_messages m FORCE INDEX (idx_chat_msg_pinned)
           LEFT JOIN users u ON u.id = m.user_id
-         WHERE m.channel_id = ${canal} AND m.deleted_at IS NULL AND m.parent_id IS NULL AND m.id > ${depois}
+         WHERE m.channel_id = ${canal} AND m.is_pinned IN (0, 1)
+           AND m.deleted_at IS NULL AND m.parent_id IS NULL AND m.id > ${depois}
          ORDER BY m.id ASC
          LIMIT 200`,
   );
@@ -667,16 +685,35 @@ export async function marcarLida(
 // Busca e pessoas
 // ---------------------------------------------------------------------------
 
-/** Message::search: canais de que participa, não excluídas, não de sistema, LIKE escapado. */
+/** A busca passou do tempo máximo (max_statement_time): a rota pede um termo mais específico. */
+export class BuscaDemorada extends Error {
+  constructor() {
+    super('busca demorada');
+  }
+}
+
+/**
+ * Message::search: canais de que participa, não excluídas, não de sistema,
+ * LIKE escapado. carga2-02: com o tempo máximo da consulta no MariaDB
+ * (`SET STATEMENT max_statement_time`), uma busca de termo comum num banco
+ * grande não segura a conexão do pool por mais que isso.
+ */
 export async function buscarMensagens(
   db: Db,
   usuario: number,
   termo: string,
   limite: number,
+  tempoMaxMs?: number,
 ): Promise<Chat.BuscaResposta['mensagens']> {
-  const ls = await linhas<Record<string, unknown>>(
-    db,
-    sql`SELECT m.id, m.channel_id, m.parent_id, m.content, m.created_at, u.name AS user_name,
+  const teto =
+    tempoMaxMs && tempoMaxMs > 0
+      ? sql.raw(`SET STATEMENT max_statement_time = ${(Math.floor(tempoMaxMs) / 1000).toFixed(3)} FOR `)
+      : sql``;
+  let ls: Record<string, unknown>[];
+  try {
+    ls = await linhas<Record<string, unknown>>(
+      db,
+      sql`${teto}SELECT m.id, m.channel_id, m.parent_id, m.content, m.created_at, u.name AS user_name,
                c.name AS channel_name, c.type AS channel_type
           FROM chat_messages m
           INNER JOIN chat_channels c ON c.id = m.channel_id
@@ -685,7 +722,13 @@ export async function buscarMensagens(
          WHERE m.deleted_at IS NULL AND m.type <> 'system' AND m.content LIKE ${`%${escaparLike(termo)}%`}
          ORDER BY m.created_at DESC
          LIMIT ${Math.max(1, Math.min(200, limite))}`,
-  );
+    );
+  } catch (e) {
+    const erro = e as { errno?: number; cause?: { errno?: number } };
+    // ER_STATEMENT_TIMEOUT (1969) do MariaDB.
+    if ((erro.errno ?? erro.cause?.errno) === 1969) throw new BuscaDemorada();
+    throw e;
+  }
   return ls.map((l) => ({
     id: Number(l.id),
     canalId: Number(l.channel_id),

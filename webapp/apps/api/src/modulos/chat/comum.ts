@@ -63,3 +63,30 @@ export async function comRetentativa<T>(fn: () => Promise<T>, tentativas = 5): P
     }
   }
 }
+
+/**
+ * Teto de frequência por chave (a pessoa) numa janela deslizante (seg2-02).
+ * Guardado no processo: o Node do app é um processo só, e o teto só barra
+ * rajada — uma reinicialização que o zere não abre brecha que importe.
+ */
+export class JanelaDeFrequencia {
+  private readonly vezes = new Map<string, number[]>();
+
+  constructor(
+    private readonly max: number,
+    private readonly janelaMs: number,
+  ) {}
+
+  /** true = pode (e conta a vez); false = já está no teto da janela. */
+  tentar(chave: string, agora = Date.now()): boolean {
+    const desde = agora - this.janelaMs;
+    const lista = (this.vezes.get(chave) ?? []).filter((t) => t > desde);
+    const pode = lista.length < this.max;
+    if (pode) lista.push(agora);
+    this.vezes.set(chave, lista);
+    if (this.vezes.size > 10_000) {
+      for (const [k, l] of this.vezes) if (!l.some((t) => t > desde)) this.vezes.delete(k);
+    }
+    return pode;
+  }
+}

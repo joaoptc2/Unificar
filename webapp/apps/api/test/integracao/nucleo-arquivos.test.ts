@@ -107,6 +107,14 @@ const rotasDeTeste: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const destino = destinoDoEnvio(PERFIL_RH, raizes, { sub: 'documents' })!;
       let temporario: string | null = null;
+      // O temporário sai ANTES da resposta: o `finally` roda depois do send(), e
+      // o teste que lê a pasta logo após o 400 pegava o .envio-*.part ainda lá
+      // (intermitente na rodada inteira).
+      const recusar = async (status: number, corpo: { erro: string; mensagem: string }) => {
+        await apagarSemErro(temporario);
+        temporario = null;
+        return reply.code(status).send(corpo);
+      };
       try {
         const f = await lerFormularioEmFluxo(req, destino.pasta, {
           campoArquivo: 'arquivo',
@@ -115,11 +123,12 @@ const rotasDeTeste: FastifyPluginAsyncZod = async (app) => {
         });
         temporario = f.arquivo?.temporario ?? null;
         if (!f.arquivo)
-          return reply
-            .code(400)
-            .send({ erro: 'validacao', mensagem: f.descartado ? 'descartado' : 'sem arquivo' });
+          return await recusar(400, {
+            erro: 'validacao',
+            mensagem: f.descartado ? 'descartado' : 'sem arquivo',
+          });
         const v = await PERFIL_RH.validar(f.arquivo);
-        if (v.erros.length > 0) return reply.code(400).send({ erro: 'validacao', mensagem: v.erros[0] });
+        if (v.erros.length > 0) return await recusar(400, { erro: 'validacao', mensagem: v.erros[0]! });
         const { nome } = await gravarAtomico(destino.pasta, f.arquivo.temporario, () =>
           PERFIL_RH.nomeNoDisco(v.extensao),
         );
@@ -127,7 +136,7 @@ const rotasDeTeste: FastifyPluginAsyncZod = async (app) => {
         return { token: destino.token(nome), mime: v.mime };
       } catch (e) {
         if (e instanceof PedidoRecusado)
-          return reply.code(e.status).send({ erro: e.codigo, mensagem: e.message });
+          return await recusar(e.status, { erro: e.codigo, mensagem: e.message });
         throw e;
       } finally {
         await apagarSemErro(temporario);

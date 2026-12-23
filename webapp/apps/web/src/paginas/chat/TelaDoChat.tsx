@@ -65,12 +65,18 @@ function mensagemDe(e: unknown, padrao: string): string {
 }
 
 export function TelaDoChat() {
-  const { pode } = useChat();
+  const { pode, me } = useChat();
   if (!pode('chat.view')) return <PaginaDeErro status={403} mensagem={SEM_PERMISSAO} />;
-  return <Chat_ />;
+  // web2-03: outra pessoa entrou neste navegador (outra aba) — a tela do chat
+  // é montada de novo, do zero: nada da conversa, do rascunho ou do canal
+  // aberto da pessoa anterior fica na tela com o nome da nova.
+  return <Chat_ key={me.usuario.id} />;
 }
 
 let seqLocal = 0;
+
+/** A largura em que a lista de conversas vira gaveta sobre a conversa (o @media do chat.css). */
+const LARGURA_DA_GAVETA = '(max-width: 991.98px)';
 
 function Chat_() {
   const { me, pode } = useChat();
@@ -134,6 +140,9 @@ function Chat_() {
   const [carga, setCarga] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
   const [erroCarga, setErroCarga] = useState('');
   const [versao, setVersao] = useState(0);
+  // web2-05: o `recarregar` do polling abre o canal de novo sem desmontar a
+  // tela (o rascunho e o anexo do compositor ficam).
+  const recargaSilenciosa = useRef(false);
   const [focoInicial, setFocoInicial] = useState(0);
   const estadoRef = useRef(estado);
   estadoRef.current = estado;
@@ -168,7 +177,9 @@ function Chat_() {
     if (canalId === null || !listaPronta) return;
     let vivo = true;
     const entrar = podeRef.current('channels.view') && !semEntrarRef.current;
-    setCarga('carregando');
+    const silenciosa = recargaSilenciosa.current && estadoRef.current?.id === canalId;
+    recargaSilenciosa.current = false;
+    if (!silenciosa) setCarga('carregando');
     void (async () => {
       let r: Chat.AbrirCanalResposta;
       try {
@@ -210,7 +221,7 @@ function Chat_() {
       rolarAoFim.current = true;
       despachar({ tipo: 'aberto', r, agora: Date.now() });
       setCarga('pronto');
-      setFocoInicial((n) => n + 1);
+      if (!silenciosa) setFocoInicial((n) => n + 1);
       atualizarCanalRef.current(r.canal.id, (c) => ({ ...c, naoLidas: 0 }));
       // markCurrentChannelRead do chat.js.
       void api.post(`/chat/canais/${r.canal.id}/lido`, Chat.LidoResposta).catch(() => undefined);
@@ -222,6 +233,12 @@ function Chat_() {
 
   // Ao trocar de canal: fecha o painel, o seletor e a gaveta.
   const [painel, setPainel] = useState<QualPainel | null>(null);
+  const abridorDoPainel = useRef<HTMLElement | null>(null);
+  const abrirPainel = useCallback((p: QualPainel) => {
+    if (document.activeElement instanceof HTMLElement && !document.activeElement.closest('#chatPanel'))
+      abridorDoPainel.current = document.activeElement;
+    setPainel(p);
+  }, []);
   const [seletor, setSeletor] = useState<Seletor>(null);
   const [gaveta, setGaveta] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
@@ -229,17 +246,23 @@ function Chat_() {
   const [convidar, setConvidar] = useState(false);
   const [naoVistas, setNaoVistas] = useState(0);
   const [arquivo, setArquivo] = useState<File | null>(null);
-  const [anuncio, setAnuncio] = useState('');
-  // web1-04: o mesmo texto de novo na região viva (a mesma pessoa mandou
-  // outra) não é anunciado; a região esvazia e o texto volta no quadro
-  // seguinte.
-  const quadroDoAnuncio = useRef(0);
-  const anunciar = useCallback((texto: string) => {
-    cancelAnimationFrame(quadroDoAnuncio.current);
-    setAnuncio('');
-    quadroDoAnuncio.current = requestAnimationFrame(() => setAnuncio(texto));
+  // web1-04/web2-02: o mesmo texto de novo na região viva (a mesma pessoa
+  // mandou outra) precisa ser anunciado de novo. Cada anúncio é um nó novo
+  // (a chave conta os anúncios): o leitor de tela vê o nó trocado mesmo com o
+  // texto igual, sem depender de um quadro de animação entre o vazio e o
+  // texto (fora de um gesto, as duas atualizações caíam na mesma renderização
+  // e o DOM não mudava).
+  const [anuncio, setAnuncio] = useState<{ n: number; texto: string }>({ n: 0, texto: '' });
+  const anunciar = useCallback((texto: string) => setAnuncio((a) => ({ n: a.n + 1, texto })), []);
+  // web2-09: a gaveta do celular cobre a conversa — enquanto ela está aberta
+  // (na largura em que ela cobre), a conversa sai da ordem do Tab (inert).
+  const [estreita, setEstreita] = useState(() => window.matchMedia(LARGURA_DA_GAVETA).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(LARGURA_DA_GAVETA);
+    const mudou = () => setEstreita(mq.matches);
+    mq.addEventListener('change', mudou);
+    return () => mq.removeEventListener('change', mudou);
   }, []);
-  useEffect(() => () => cancelAnimationFrame(quadroDoAnuncio.current), []);
   useEffect(() => {
     setPainel(null);
     setSeletor(null);
@@ -247,8 +270,7 @@ function Chat_() {
     setMenuAberto(false);
     setNaoVistas(0);
     setArquivo(null);
-    cancelAnimationFrame(quadroDoAnuncio.current);
-    setAnuncio('');
+    setAnuncio((a) => ({ n: a.n + 1, texto: '' }));
   }, [canalId]);
 
   // Rolagem: ao abrir e quando chega mensagem com a lista no fim; e, ao
@@ -311,6 +333,7 @@ function Chat_() {
         if (parado) return;
         falhas = 0;
         if (r.recarregar) {
+          recargaSilenciosa.current = true;
           setVersao((v) => v + 1);
           return;
         }
@@ -475,7 +498,7 @@ function Chat_() {
           anexos: [],
           reacoes: [],
           pendente: true,
-          reenvio: { conteudo, arquivo: anexo },
+          reenvio: { conteudo, arquivo: anexo, mencoes },
         },
       });
       try {
@@ -521,7 +544,7 @@ function Chat_() {
         const trecho = pontos.slice(0, 140).join('') + (pontos.length > 140 ? '…' : '');
         controle.current?.citar(`> ${m.autorNome ?? 'Usuário removido'}: ${trecho}`);
       },
-      abrirThread: (id) => setPainel({ tipo: 'thread', id }),
+      abrirThread: (id) => abrirPainel({ tipo: 'thread', id }),
       fixar: (id) => {
         api
           .post(`/chat/mensagens/${id}/fixar`, Chat.FixarResposta)
@@ -553,10 +576,11 @@ function Chat_() {
       },
       reenviar: (m) => {
         despachar({ tipo: 'descartar', id: m.id });
-        if (m.reenvio) void enviar(m.reenvio.conteudo, m.reenvio.arquivo, []);
+        // web2-06: com as menções escolhidas no autocompletar (XC1).
+        if (m.reenvio) void enviar(m.reenvio.conteudo, m.reenvio.arquivo, m.reenvio.mencoes);
       },
     }),
-    [enviar],
+    [enviar, abrirPainel],
   );
 
   async function alternarFavorito() {
@@ -620,7 +644,17 @@ function Chat_() {
   const aoContarMembros = useCallback((n: number) => despachar({ tipo: 'membros', quantos: n }), []);
   const aoAdicionarMembro = useCallback(() => despachar({ tipo: 'membroAdicionado' }), []);
   const fecharGaveta = useCallback(() => setGaveta(false), []);
-  const fecharPainel = useCallback(() => setPainel(null), []);
+  // web2-07: ao fechar o painel, o foco volta a quem o abriu (o botão do
+  // cabeçalho ou a ação da mensagem) — ou à conversa, se ele saiu da tela.
+  const fecharPainel = useCallback(() => {
+    setPainel(null);
+    const quem = abridorDoPainel.current;
+    abridorDoPainel.current = null;
+    requestAnimationFrame(() => {
+      if (quem?.isConnected) quem.focus();
+      else container.current?.focus();
+    });
+  }, []);
 
   function lista(): ReactNode[] {
     if (!estado) return [];
@@ -690,10 +724,14 @@ function Chat_() {
         novaDireta={() => setNovaDireta(true)}
       />
 
-      <section className="chat-main" id="chatMain" aria-label="Conversa">
+      <section className="chat-main" id="chatMain" aria-label="Conversa" inert={gaveta && estreita}>
         <h1 className="visually-hidden">{titulo}</h1>
         <div className="visually-hidden" aria-live="polite" aria-atomic="true">
-          {anuncio}
+          {anuncio.texto && (
+            <p key={anuncio.n} className="m-0">
+              {anuncio.texto}
+            </p>
+          )}
         </div>
         {canaisQ.isError && !estado ? (
           <div className="no-channel-selected">
@@ -805,7 +843,7 @@ function Chat_() {
                   className="btn-icon"
                   title="Mensagens fixadas"
                   aria-label={`Mensagens fixadas${estado.fixadas ? ` (${estado.fixadas})` : ''}`}
-                  onClick={() => setPainel({ tipo: 'fixadas' })}
+                  onClick={() => abrirPainel({ tipo: 'fixadas' })}
                 >
                   <i className="bi bi-pin-angle" aria-hidden="true" />
                   {estado.fixadas > 0 && (
@@ -819,7 +857,7 @@ function Chat_() {
                   className="btn-icon"
                   title="Membros"
                   aria-label={`Membros (${estado.quantosMembros})`}
-                  onClick={() => setPainel({ tipo: 'membros' })}
+                  onClick={() => abrirPainel({ tipo: 'membros' })}
                 >
                   <i className="bi bi-people" aria-hidden="true" />
                   <span className="badge-count" aria-hidden="true">

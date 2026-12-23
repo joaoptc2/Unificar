@@ -17,8 +17,8 @@ export type MensagemTela = Chat.MensagemChat & {
   pendente?: boolean;
   /** O envio falhou: o texto do erro (a mensagem fica com "Reenviar"). */
   falha?: string;
-  /** O texto e o anexo para reenviar. */
-  reenvio?: { conteudo: string; arquivo: File | null };
+  /** O texto, o anexo e as menções escolhidas (web2-06) para reenviar. */
+  reenvio?: { conteudo: string; arquivo: File | null; mencoes: number[] };
 };
 
 export interface EstadoCanal {
@@ -26,7 +26,6 @@ export interface EstadoCanal {
   canal: Chat.CanalDaLista;
   mensagens: MensagemTela[];
   temMais: boolean;
-  membros: Chat.MembroCanal[];
   quantosMembros: number;
   fixadas: number;
   podeGerir: boolean;
@@ -82,8 +81,7 @@ export function inicial(r: Chat.AbrirCanalResposta, agora: number): EstadoCanal 
     canal: r.canal,
     mensagens: r.mensagens,
     temMais: r.temMais,
-    membros: r.membros,
-    quantosMembros: r.membros.length,
+    quantosMembros: r.quantosMembros,
     fixadas: r.fixadas,
     podeGerir: r.podeGerir,
     exclusao: r.exclusao,

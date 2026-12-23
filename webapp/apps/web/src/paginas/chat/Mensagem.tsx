@@ -111,6 +111,19 @@ export const Mensagem = memo(function Mensagem({
   const [rascunho, setRascunho] = useState('');
   const [salvando, setSalvando] = useState(false);
   const caixa = useRef<HTMLTextAreaElement>(null);
+  // web2-07: depois de salvar ou cancelar a edição, o foco volta ao "Editar"
+  // (a caixa sai da tela e o foco caía no <body>).
+  const botaoEditar = useRef<HTMLButtonElement>(null);
+  const voltarAoEditar = useRef(false);
+  const terminarEdicao = () => {
+    voltarAoEditar.current = true;
+    setEditando(false);
+  };
+  useEffect(() => {
+    if (editando || !voltarAoEditar.current) return;
+    voltarAoEditar.current = false;
+    botaoEditar.current?.focus();
+  }, [editando]);
   const minha = m.autorId === ctx.meuId;
   const local = m.id < 0;
   const podeEditar = !local && minha && ctx.pode('chat.edit') && m.tipo !== 'system';
@@ -133,13 +146,13 @@ export const Mensagem = memo(function Mensagem({
     const v = rascunho.trim();
     if (!v || salvando) return;
     if (v === m.conteudo) {
-      setEditando(false);
+      terminarEdicao();
       return;
     }
     setSalvando(true);
     await acoes.editar(m.id, v);
     setSalvando(false);
-    setEditando(false);
+    terminarEdicao();
   }
 
   const classes = ['message'];
@@ -192,7 +205,7 @@ export const Mensagem = memo(function Mensagem({
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     e.preventDefault();
-                    setEditando(false);
+                    terminarEdicao();
                   }
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -212,7 +225,7 @@ export const Mensagem = memo(function Mensagem({
                 <button
                   type="button"
                   className="btn btn-outline-secondary btn-sm cancel-edit ms-1"
-                  onClick={() => setEditando(false)}
+                  onClick={() => terminarEdicao()}
                 >
                   Cancelar
                 </button>
@@ -302,6 +315,7 @@ export const Mensagem = memo(function Mensagem({
           )}
           {podeEditar && (
             <button
+              ref={botaoEditar}
               type="button"
               className="btn-action-sm"
               title="Editar"

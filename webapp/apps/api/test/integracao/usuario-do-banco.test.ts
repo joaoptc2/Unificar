@@ -247,10 +247,14 @@ describe('a lista de privilégios do Node', () => {
     for (const t of usadas)
       for (const [op, cols] of Object.entries(daLista.get(t) ?? {}))
         if (op !== 'DELETE') expect(cols, `${t} ${op} por coluna`).not.toBe('tabela');
-    // canais nunca são apagados; menções só nascem; presença não é apagada
+    // canais nunca são apagados; menções só nascem (e a exclusão lê quem foi mencionado,
+    // seg2-01/carga2-03); presença não é apagada
     for (const t of ['chat_channels', 'chat_mentions', 'chat_presence'])
       expect(daLista.get(t)?.DELETE, `${t} sem DELETE`).toBeUndefined();
-    expect(daLista.get('chat_mentions')).toEqual({ INSERT: ['message_id', 'user_id', 'type', 'created_at'] });
+    expect(daLista.get('chat_mentions')).toEqual({
+      SELECT: ['message_id', 'user_id'],
+      INSERT: ['message_id', 'user_id', 'type', 'created_at'],
+    });
     const msg = daLista.get('chat_messages')!;
     for (const c of ['id', 'channel_id', 'user_id', 'parent_id', 'type', 'created_at', 'metadata'])
       expect(msg.UPDATE, `chat_messages UPDATE(${c})`).not.toContain(c);
@@ -1074,6 +1078,16 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       expect(Number(sobraAnexo[0]!.n)).toBe(0);
       expect((await readdir(join(pastas.uploads, 'chat', 'attachments'))).map((n) => join(pastas.uploads, 'chat', 'attachments', n))).not.toContain(arquivo); // prettier-ignore
 
+      // seg2-01/carga2-03: a exclusão lê os mencionados em chat_mentions (message_id, user_id)
+      // e apaga o aviso da menção só deles, pelo índice de notifications
+      const avisoDaMencao = sql`SELECT COUNT(*) AS n FROM notifications
+        WHERE user_id = ${memId} AND module = 'chat' AND type = 'mention' AND link LIKE ${`%#msg-${raizMsg.mensagem.id}`}`;
+      const [antesDaExclusao] = (await db.execute(avisoDaMencao)) as unknown as [{ n: number }[]];
+      expect(Number(antesDaExclusao[0]!.n)).toBe(1);
+      await pedir(adm, 'DELETE', `/mensagens/${raizMsg.mensagem.id}`);
+      const [depoisDaExclusao] = (await db.execute(avisoDaMencao)) as unknown as [{ n: number }[]];
+      expect(Number(depoisDaExclusao[0]!.n)).toBe(0);
+
       // conversa direta, presença, busca e pessoas
       const direta = (await pedir(adm, 'POST', '/diretas', { usuarioId: memId })).json<{ canalId: number }>(); // prettier-ignore
       await pedir(adm, 'POST', `/canais/${direta.canalId}/mensagens`, { conteudo: 'Direta fictícia' });
@@ -1134,7 +1148,11 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       await expect(conexao.query('SELECT metadata FROM chat_messages LIMIT 1')).rejects.toMatchObject(coluna);
       await expect(conexao.query("UPDATE chat_channels SET type = 'public' WHERE id = 0")).rejects.toMatchObject(coluna); // prettier-ignore
       await expect(conexao.query('DELETE FROM chat_channels WHERE id = 0')).rejects.toMatchObject(tabela);
-      await expect(conexao.query('SELECT id FROM chat_mentions LIMIT 1')).rejects.toMatchObject(tabela);
+      await expect(conexao.query('SELECT type FROM chat_mentions LIMIT 1')).rejects.toMatchObject(coluna);
+      await expect(conexao.query('UPDATE chat_mentions SET user_id = 0 WHERE message_id = 0')).rejects.toMatchObject(tabela); // prettier-ignore
+      await expect(conexao.query('DELETE FROM chat_mentions WHERE message_id = 0')).rejects.toMatchObject(
+        tabela,
+      );
       await expect(conexao.query('UPDATE chat_message_attachments SET file_path = 0 WHERE id = 0')).rejects.toMatchObject(tabela); // prettier-ignore
       await expect(conexao.query('SELECT status_text FROM chat_presence LIMIT 1')).rejects.toMatchObject(
         coluna,

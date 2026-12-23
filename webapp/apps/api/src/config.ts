@@ -274,6 +274,16 @@ const EsquemaAmbiente = z
     DOCUMENTOS_CSV_SIMULTANEOS: z.coerce.number().int().min(1).max(20).default(2),
     DOCUMENTOS_CSV_FILA: z.coerce.number().int().min(0).max(100).default(6),
     DOCUMENTOS_CSV_ESPERA_MS: z.coerce.number().int().min(0).default(10000),
+
+    // Busca do chat — docs/porte-chat.md §17 (carga2-02). LIKE '%termo%' sobre
+    // as mensagens dos canais da pessoa: no processo único do Node, cada uma
+    // segura uma das conexões do pool por até segundos.
+    /** Buscas em andamento no processo inteiro: o resto recebe 429. */
+    CHAT_BUSCAS_SIMULTANEAS: z.coerce.number().int().min(1).max(10).default(2),
+    /** Buscas em andamento por pessoa: o resto recebe 429. */
+    CHAT_BUSCAS_POR_PESSOA: z.coerce.number().int().min(1).max(5).default(1),
+    /** Tempo máximo da consulta da busca no MariaDB (max_statement_time), em ms: acima, 422 "refine o termo". */
+    CHAT_BUSCA_TEMPO_MAX_MS: z.coerce.number().int().min(1).max(60000).default(8000),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && !v.APP_URL.startsWith('https://')) {

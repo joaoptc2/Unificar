@@ -370,13 +370,16 @@ describe('canais (CH5–CH16)', () => {
     ]);
     const aberto = await pedir('bia', 'GET', `/canais/${pub}`);
     expect(aberto.statusCode).toBe(200);
+    // carga2-04: a abertura traz só a contagem; a lista vem de /membros.
+    expect(aberto.json().quantosMembros).toBe(2);
+    const lista = await pedir('bia', 'GET', `/canais/${pub}/membros`);
     expect(
-      aberto
+      lista
         .json()
         .membros.map((m: { id: number }) => m.id)
         .sort(),
     ).toEqual([ids.ana, ids.bia].sort());
-    expect(aberto.json().membros[0]).not.toHaveProperty('email');
+    expect(lista.json().membros[0]).not.toHaveProperty('email');
   });
 
   it('lista: inclui o canal geral (entrada automática), não lidas sem as próprias, interlocutor da direta', async () => {

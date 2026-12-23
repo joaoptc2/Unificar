@@ -23,6 +23,7 @@ import {
   PERFIL_CHAT,
   pedidoGrandeDemais,
 } from '../../nucleo/arquivos';
+import { PorChave } from '../../nucleo/documentos/carga';
 import { lerConfiguracoes } from '../../nucleo/settings';
 import {
   apagarArquivos,
@@ -47,10 +48,11 @@ import {
   removerMembro,
   sairDoCanal,
 } from './canais';
-import { RecusaChat, recusar, type Pessoa, type Pode } from './comum';
+import { JanelaDeFrequencia, RecusaChat, recusar, type Pessoa, type Pode } from './comum';
 import {
   acharCanal,
   alteradasDesde,
+  BuscaDemorada,
   buscarCanais,
   buscarMensagens,
   canaisDaPessoa,
@@ -69,6 +71,7 @@ import {
   naoLidasPorCanal,
   nomesDe,
   pesquisarPessoas,
+  quantosMembros,
   reacoesDe,
   respostasDaThread,
   relogioDoBanco,
@@ -147,6 +150,11 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps.banco;
   const presenca = new PresencaChat(redis, db);
   const raizes = raizesDoChat(config);
+  // seg2-02: canais criados por pessoa por minuto.
+  const criacoesDeCanal = new JanelaDeFrequencia(C.CANAIS_POR_MINUTO, 60_000);
+  // carga2-02: buscas em andamento no processo e por pessoa.
+  const buscasNoProcesso = new PorChave(config.CHAT_BUSCAS_SIMULTANEAS);
+  const buscasPorPessoa = new PorChave(config.CHAT_BUSCAS_POR_PESSOA);
 
   const ctxDe = (req: FastifyRequest): ContextoMensagem => ({
     db,
@@ -288,7 +296,12 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       try {
-        const criado = await criarCanal(db, pessoaDe(req), req.body);
+        const p = pessoaDe(req);
+        if (!criacoesDeCanal.tentar(String(p.id))) {
+          reply.header('retry-after', '60');
+          throw new RecusaChat(429, 'ocupado', M.canaisDemais);
+        }
+        const criado = await criarCanal(db, p, req.body);
         await autenticado(req).auditar('create', 'channel', criado.id, {
           old: null,
           new: { name: criado.nome, type: criado.tipo },
@@ -331,7 +344,7 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
         canal: { ...daLista!, naoLidas: 0 },
         mensagens,
         temMais: mensagens.length >= C.MENSAGENS_POR_PAGINA,
-        membros: await membrosDoCanal(db, presenca, canal.id),
+        quantosMembros: await quantosMembros(db, canal.id),
         fixadas: await contarFixadas(db, canal.id),
         podeGerir: podeGerirCanal,
         sincronizadoEm,
@@ -955,20 +968,44 @@ export const rotasDoChat: FastifyPluginAsyncZod = async (app) => {
     '/busca',
     {
       config: { perm: 'chat:search.view' },
-      schema: { querystring: C.BuscaConsulta, response: { 200: C.BuscaResposta } },
+      schema: { querystring: C.BuscaConsulta, response: { 200: C.BuscaResposta, ...erros } },
     },
-    async (req) => {
+    async (req, reply) => {
       const p = pessoaDe(req);
       const termo = mbSubstr(saneado(req.query.q), CARACTERES_MAX_BUSCA);
       const rapida = req.query.rapida === '1';
       if (termo === '' || (rapida && [...termo].length < 2))
         return { mensagens: [], pessoas: [], canais: [] };
-      const pessoas = await pesquisarPessoas(db, presenca, termo);
-      return {
-        mensagens: await buscarMensagens(db, p.id, termo, rapida ? 10 : 50),
-        pessoas: rapida ? pessoas.filter((x) => x.id !== p.id) : pessoas,
-        canais: await buscarCanais(db, termo),
-      };
+      // carga2-02: LIKE '%termo%' em todas as mensagens dos canais da pessoa
+      // (Message::search, a consulta do PHP). No PHP, cada busca ocupa um
+      // worker do FPM; aqui, uma das conexões do pool do processo que atende
+      // todo o app — dez buscas de termo comum ao mesmo tempo atrasavam o
+      // polling de todos em segundos. Teto por pessoa e no processo (429) e
+      // tempo máximo da consulta (422).
+      const daPessoa = buscasPorPessoa.tentar(String(p.id));
+      const doProcesso = daPessoa ? buscasNoProcesso.tentar('todos') : null;
+      if (!daPessoa || !doProcesso) {
+        daPessoa?.();
+        return reply
+          .code(429)
+          .header('retry-after', '2')
+          .send({ erro: 'ocupado', mensagem: daPessoa ? M.buscasDemais : M.buscaEmAndamento });
+      }
+      try {
+        const pessoas = await pesquisarPessoas(db, presenca, termo);
+        return {
+          mensagens: await buscarMensagens(db, p.id, termo, rapida ? 10 : 50, config.CHAT_BUSCA_TEMPO_MAX_MS),
+          pessoas: rapida ? pessoas.filter((x) => x.id !== p.id) : pessoas,
+          canais: await buscarCanais(db, termo),
+        };
+      } catch (e) {
+        if (e instanceof BuscaDemorada)
+          return reply.code(422).send({ erro: 'busca_demorada', mensagem: M.buscaDemorada });
+        throw e;
+      } finally {
+        daPessoa();
+        doProcesso();
+      }
     },
   );
 

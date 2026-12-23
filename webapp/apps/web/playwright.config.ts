@@ -50,13 +50,15 @@ const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
  * depois dos outros, um de cada vez. Com `--workers=2`, ao lado de outro
  * arquivo, o 404 do módulo desligado, o layout sumido, o aviso a mais ou a
  * linha de auditoria do vizinho quebravam o teste conforme a ordem em que os
- * arquivos caíam nos dois processos. O chat-revisao1 usa as mesmas contas do
- * chat.spec e, como ele, apaga no fim os canais "e2e-" e as mensagens dessas
- * contas (apoio/chat.ts, limparChat): ao lado do chat.spec, um apagava o que o
- * outro estava usando.
+ * arquivos caíam nos dois processos. O chat-revisao1 e o chat-revisao2 usam
+ * as mesmas contas do chat.spec e, como ele, apagam no fim os canais "e2e-" e
+ * as mensagens dessas contas (apoio/chat.ts, limparChat): ao lado do
+ * chat.spec, um apagava o que o outro estava usando. O chat-revisao2 ainda dá
+ * por um instante o nome de uma conta a outra (homônimos) e troca de pessoa
+ * entre abas.
  */
 const ESTADO_GLOBAL =
-  /[\\/](intranet-permissoes|documentos-permissoes|estados|documentos-correcoes2|documentos-interoperacao|nucleo-auditoria|chat-revisao1)\.spec\.ts$/;
+  /[\\/](intranet-permissoes|documentos-permissoes|estados|documentos-correcoes2|documentos-interoperacao|nucleo-auditoria|chat-revisao1|chat-revisao2)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',

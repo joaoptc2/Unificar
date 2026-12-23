@@ -212,7 +212,8 @@ describe('seg1-01: o trecho da mensagem não fica nas notificações', () => {
         [ids.bia, 'member'],
       ],
     });
-    const id = await enviar('ana', canal, 'vai ser excluída');
+    // A menção do PHP vem com a linha em chat_mentions (processMentions grava as duas).
+    const id = await enviar('ana', canal, `vai ser excluída @${P}bia`);
     const link = `index.php?m=chat&page=chat&channel_id=${canal}#msg-${id}`;
     await db().execute(sql`INSERT INTO notifications (user_id, module, type, title, message, link)
       VALUES (${ids.bia}, 'chat', 'mention', 'Alguém mencionou você', ${`${MARCA} trecho do PHP`}, ${link}),

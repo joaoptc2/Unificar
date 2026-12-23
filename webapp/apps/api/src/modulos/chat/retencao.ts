@@ -29,7 +29,12 @@
  *
  * E as notificações do chat do canal criadas antes do limite saem também
  * (seg1-01): a cópia do trecho que o PHP gravava em notifications.message
- * (e o aviso de uma mensagem que já não existe) não sobrevive à retenção.
+ * (e o aviso de uma mensagem que já não existe) não sobrevive à retenção —
+ * numa passada só pela tabela por rodada, não uma por canal (carga2-03). A
+ * varredura das excluídas apaga, antes de zerar o texto, os avisos que
+ * apontam para cada uma ou carregam o trecho dela (seg2-01: os `dm` e
+ * `thread` que o PHP gravou também). A conversa direta não tem prazo (como
+ * no PHP): a mensagem direta que continua existindo fica com o aviso.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { Db } from '@unificar/db';
@@ -38,8 +43,12 @@ import type { DeclaracaoTarefa } from '../../nucleo/tarefas/tipos';
 import { apagarArquivos, pastaDosAnexos, raizesDoChat } from './anexos';
 import { comoDb } from './comum';
 import { linhas } from './consultas';
-import { apagarAnexosDasMensagens, APAGAR_TEXTO_DA_EXCLUIDA, linkDoCanal } from './mensagens';
-import { escaparLike } from './regras';
+import {
+  apagarAnexosDasMensagens,
+  apagarAvisosDasMensagens,
+  APAGAR_TEXTO_DA_EXCLUIDA,
+  mensagensDosAvisos,
+} from './mensagens';
 
 /** Mensagens por transação. */
 export const LOTE = 500;
@@ -55,7 +64,10 @@ export interface ContagensRetencao {
   /** Arquivos desses anexos apagados do disco (o que já não existia não conta). */
   arquivosApagados: number;
   excluidasLimpas: number;
-  /** Notificações do chat apagadas por terem passado do prazo do canal (seg1-01). */
+  /**
+   * Notificações do chat apagadas: as vencidas dos canais com prazo (seg1-01)
+   * e as das excluídas limpas na rodada (seg2-01).
+   */
   notificacoes: number;
 }
 
@@ -252,29 +264,50 @@ async function apagarRaizes(r: Rodada, canal: number, dias: number): Promise<voi
   }
 }
 
+/** Notificações lidas por consulta na passada pela tabela. */
+export const LOTE_NOTIFICACOES = 2000;
+
+/** O link de todo aviso do chat: o do canal, sozinho (conversa direta) ou com `#...` (menção e thread). */
+const LINK_DO_CHAT = /^index\.php\?m=chat&page=chat&channel_id=(\d+)(?:#.*)?$/;
+
 /**
- * As notificações do chat do canal criadas antes do limite (seg1-01): o link
- * de todas é `index.php?m=chat&page=chat&channel_id=<canal>` (conversa
- * direta) ou ele com `#msg-<id>` (menção e thread), gravado pelo PHP ou pelo
- * app. Os ids são lidos antes (notifications não tem índice em link) e o
- * DELETE vai pela chave, em lotes.
+ * As notificações do chat dos canais com prazo criadas antes do limite de
+ * cada um (seg1-01) — gravadas pelo PHP ou pelo app, com o link
+ * `index.php?m=chat&page=chat&channel_id=<canal>` (conversa direta) ou ele
+ * com `#msg-<id>` (menção e thread). carga2-03: notifications só tem índice
+ * em (user_id, read_at), e procurar pelo link de cada canal lia a tabela
+ * inteira uma vez por canal; agora é uma passada só pela chave, em lotes, e o
+ * canal sai do link. O limite de cada canal vem do relógio do banco.
  */
-async function apagarNotificacoes(r: Rodada, canal: number, dias: number): Promise<void> {
-  const base = linkDoCanal(canal);
+async function apagarNotificacoes(r: Rodada): Promise<void> {
+  const limites = new Map(
+    (
+      await linhas<{ id: number; limite: string }>(
+        r.db,
+        sql`SELECT id, NOW() - INTERVAL retention_days DAY AS limite FROM chat_channels
+             WHERE retention_days IS NOT NULL AND retention_days > 0`,
+      )
+    ).map((l) => [Number(l.id), String(l.limite)]),
+  );
+  if (limites.size === 0) return;
   let cursor = 0;
   for (;;) {
     conferirParada(r);
-    const ids = (
-      await linhas<{ id: number }>(
-        r.db,
-        sql`SELECT id FROM notifications
-             WHERE id > ${cursor} AND module = 'chat' AND created_at < NOW() - INTERVAL ${dias} DAY
-               AND (link = ${base} OR link LIKE ${`${escaparLike(base)}#%`})
-             ORDER BY id LIMIT ${LOTE}`,
-      )
-    ).map((l) => Number(l.id));
-    if (ids.length === 0) break;
-    cursor = ids[ids.length - 1]!;
+    const ls = await linhas<{ id: number; link: string | null; created_at: string }>(
+      r.db,
+      sql`SELECT id, link, created_at FROM notifications
+           WHERE id > ${cursor} AND module = 'chat' ORDER BY id LIMIT ${LOTE_NOTIFICACOES}`,
+    );
+    if (ls.length === 0) break;
+    cursor = Number(ls[ls.length - 1]!.id);
+    const ids: number[] = [];
+    for (const l of ls) {
+      const canal = LINK_DO_CHAT.exec(l.link ?? '')?.[1];
+      const limite = canal === undefined ? undefined : limites.get(Number(canal));
+      // Os dois no formato do banco ('AAAA-MM-DD hh:mm:ss'): a ordem do texto é a do tempo.
+      if (limite !== undefined && String(l.created_at) < limite) ids.push(Number(l.id));
+    }
+    if (ids.length === 0) continue;
     if (!r.simular) await r.db.execute(sql`DELETE FROM notifications WHERE id IN (${lista(ids)})`);
     r.c.notificacoes += ids.length;
   }
@@ -310,6 +343,9 @@ async function limparExcluidas(r: Rodada): Promise<void> {
     }
     await lote(r, async (t) => {
       const tokens = await apagarAnexosDasMensagens(t, ids);
+      // seg2-01: os avisos que apontam para elas ou carregam o trecho delas
+      // (o `dm` e o `thread` que o PHP gravou), achados pelo texto de antes.
+      r.c.notificacoes += await apagarAvisosDasMensagens(t, await mensagensDosAvisos(t, ids));
       if (APAGAR_TEXTO_DA_EXCLUIDA) {
         await t.execute(
           sql`UPDATE chat_messages SET content = '' WHERE id IN (${lista(ids)}) AND content <> ''`,
@@ -370,8 +406,8 @@ export const tarefaRetencao: DeclaracaoTarefa = {
         const dias = Number(canal.retention_days);
         await apagarRespostas(r, Number(canal.id), dias);
         await apagarRaizes(r, Number(canal.id), dias);
-        await apagarNotificacoes(r, Number(canal.id), dias);
       }
+      await apagarNotificacoes(r);
       await limparExcluidas(r);
     } catch (e) {
       // O que já saiu (lotes confirmados, com os arquivos) vai para o journal

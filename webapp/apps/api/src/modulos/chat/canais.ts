@@ -137,6 +137,11 @@ export async function criarCanal(
   const descricao = descricaoDoCanal(entrada.descricao);
   const tipo = entrada.tipo === 'private' ? 'private' : 'public';
   if (nome === '') throw new RecusaChat(422, 'validacao', M.nomeCanalObrigatorio);
+  // seg2-02: o teto de membros iniciais (o resto entra pelos membros do canal).
+  const outros = [...new Set(entrada.membros)].filter((m) => m > 0 && m !== pessoa.id);
+  if (outros.length > Chat.MEMBROS_INICIAIS_MAX) {
+    throw new RecusaChat(422, 'membros', M.membrosIniciaisDemais(Chat.MEMBROS_INICIAIS_MAX));
+  }
   const categoria = await categoriaExistente(db, entrada.categoriaId);
   const base = slugComoOPhp(nome) || 'canal';
 
@@ -150,11 +155,16 @@ export async function criarCanal(
           VALUES (${nome}, ${slug}, ${descricao}, ${tipo}, ${pessoa.id}, 0, ${categoria})`);
         const canalId = idInserido(r);
         await incluirMembro(t, canalId, pessoa.id, 'owner');
-        const vistos = new Set<number>();
-        for (const membro of entrada.membros) {
-          if (membro <= 0 || membro === pessoa.id || vistos.has(membro)) continue;
-          vistos.add(membro);
-          if (await pessoaAtiva(t, membro)) await incluirMembro(t, canalId, membro);
+        // seg2-02: os membros iniciais ativos numa instrução só (o PHP, e a
+        // versão anterior, faziam duas consultas por id dentro da transação —
+        // com milhares de ids, uma conexão do pool presa por segundos).
+        if (outros.length > 0) {
+          await t.execute(sql`INSERT IGNORE INTO chat_channel_members (channel_id, user_id, role, joined_at)
+            SELECT ${canalId}, u.id, 'member', NOW() FROM users u
+             WHERE u.active = 1 AND u.id IN (${sql.join(
+               outros.map((m) => sql`${m}`),
+               sql`, `,
+             )})`);
         }
         return canalId;
       });
@@ -328,11 +338,20 @@ export async function sairDoCanal(db: Db, pessoa: Pessoa, canalId: number): Prom
 // Conversa direta (CH14, XC2) e favorito (CH15)
 // ---------------------------------------------------------------------------
 
-/** Channel::directChannel: a conversa direta em que os dois são os únicos membros. */
+/**
+ * Channel::directChannel: a conversa direta em que os dois são os únicos
+ * membros — e não arquivada (fid2-02, XC3): uma direta que o PHP deixou
+ * arquivada (só por um POST forjado; a tela do PHP não oferece arquivar
+ * direta, PDC2) prendia o par para sempre — o PHP e a versão anterior a
+ * devolviam, e o envio nela dá "Canal inválido.". Agora o par ganha uma
+ * conversa nova (o slug `dm-<menor>-<maior>` já existe: vai com o sufixo de
+ * tempo, como no PHP) e a arquivada fica como está.
+ */
 const SQL_ACHAR_DIRETA = `SELECT c.id FROM chat_channels c
   INNER JOIN chat_channel_members cm1 ON cm1.channel_id = c.id AND cm1.user_id = ?
   INNER JOIN chat_channel_members cm2 ON cm2.channel_id = c.id AND cm2.user_id = ?
-  WHERE c.type = 'direct' AND (SELECT COUNT(*) FROM chat_channel_members cm3 WHERE cm3.channel_id = c.id) = 2
+  WHERE c.type = 'direct' AND c.is_archived = 0
+    AND (SELECT COUNT(*) FROM chat_channel_members cm3 WHERE cm3.channel_id = c.id) = 2
   LIMIT 1`;
 
 async function acharDireta(db: Db, a: number, b: number): Promise<number | null> {
@@ -341,7 +360,7 @@ async function acharDireta(db: Db, a: number, b: number): Promise<number | null>
     sql`SELECT c.id FROM chat_channels c
           INNER JOIN chat_channel_members cm1 ON cm1.channel_id = c.id AND cm1.user_id = ${a}
           INNER JOIN chat_channel_members cm2 ON cm2.channel_id = c.id AND cm2.user_id = ${b}
-         WHERE c.type = 'direct'
+         WHERE c.type = 'direct' AND c.is_archived = 0
            AND (SELECT COUNT(*) FROM chat_channel_members cm3 WHERE cm3.channel_id = c.id) = 2
          LIMIT 1`,
   );

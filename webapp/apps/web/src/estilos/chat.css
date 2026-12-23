@@ -384,13 +384,19 @@ body.chat-app .portal-avisos > .alert {
   flex-direction: column;
   position: relative;
 }
+/* web2-01: as mensagens encostam embaixo pelo margin-top:auto do primeiro
+   filho, não por justify-content:flex-end com min-height:0 (o CSS do PHP):
+   com ele, o que passava da altura sobrava para CIMA, fora da área que rola —
+   as mensagens de cima e o "Carregar mensagens anteriores" ficavam
+   inalcançáveis (scrollHeight igual a clientHeight). */
 .chat-mod .messages-list {
-  flex: 1;
+  flex: 1 0 auto;
   padding: 0.75rem 0.5rem 1rem;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  min-height: 0;
+}
+.chat-mod .messages-list > :first-child {
+  margin-top: auto;
 }
 .chat-mod .load-older {
   align-self: center;
@@ -613,7 +619,12 @@ body.chat-app .portal-avisos > .alert {
   position: absolute;
   right: 0.75rem;
   top: -14px;
-  display: none;
+  /* web2-04: escondidas sem display:none — os botões continuam na ordem do
+     Tab (o teclado chega às ações de uma mensagem só de texto) e aparecem
+     com o foco dentro da mensagem. */
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
   background: var(--portal-surface, #fff);
   border: 1px solid var(--chat-border);
   border-radius: 6px;
@@ -623,7 +634,8 @@ body.chat-app .portal-avisos > .alert {
 }
 .chat-mod .message:hover .message-actions,
 .chat-mod .message:focus-within .message-actions {
-  display: flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 .chat-mod .btn-action-sm {
   width: 28px;
@@ -1167,6 +1179,8 @@ body.chat-app .portal-avisos > .alert {
 @media (hover: none) {
   .chat-mod .message-actions {
     display: flex;
+    opacity: 1;
+    pointer-events: auto;
     position: static;
     align-self: flex-start;
     margin-left: auto;
@@ -1202,4 +1216,21 @@ body.chat-app .portal-avisos > .alert {
   .chat-mod .message-input-area {
     padding: 0.5rem 0.6rem;
   }
+}
+
+/* web2-08: textos secundários do chat (hora da fixada, hora do cartão das
+   fixadas, ajudas dos formulários, "Voltar ao chat" e textos do Explorar e da
+   Busca) com 4,5:1 sobre os fundos claros do chat (o cinza do Bootstrap dava
+   4,33 a 4,48). */
+.chat-mod .text-muted,
+.chat-mod .form-text {
+  color: var(--chat-text-muted-forte) !important;
+}
+.chat-mod .message-pinned .message-time,
+.chat-mod .pinned-message-card .message-time {
+  color: var(--chat-text-muted-forte);
+}
+.chat-mod .btn-outline-secondary {
+  --bs-btn-color: var(--chat-text-muted-forte);
+  --bs-btn-border-color: var(--chat-text-muted-forte);
 }
