@@ -1198,7 +1198,7 @@ lê), cada um com as suas contas, e o DOC-01 da parte 1 em
 | `notifications`             | id, user_id, module, type, title, message, created_at, read_at (Dashboard e dedupe da rotina)                                                                                                                                                                                                                 | INSERT pelo `notificar` (user_id, module, type, title, message, link, created_at)                                                                                                                                                                                                                                                                                               |
 | `mail_queue`                | —                                                                                                                                                                                                                                                                                                             | INSERT pelo `enfileirar` do núcleo                                                                                                                                                                                                                                                                                                                                              |
 | `audit_log`                 | —                                                                                                                                                                                                                                                                                                             | INSERT pelo serviço de auditoria (DI105)                                                                                                                                                                                                                                                                                                                                        |
-| `settings`                  | `cron.executor` (executor), as chaves do registro de execução                                                                                                                                                                                                                                                 | `tarefas.documentos-vencimentos.ultima_execucao` (pela visão de configurações do núcleo)                                                                                                                                                                                                                                                                                        |
+| `settings`                  | `cron.executor` (executor), as chaves do registro de execução e as `mail.*` do `configDoEmail` (a rotina usa só o `mail.enabled` efetivo, §16.2)                                                                                                                                                              | `tarefas.documentos-vencimentos.ultima_execucao` (pela visão de configurações do núcleo)                                                                                                                                                                                                                                                                                        |
 
 Sem `DELETE` em `doc_indicators`, `doc_indicator_data` nem
 `doc_indicator_actions` (exclusões lógicas). `doc_indicator_imports` e
@@ -1649,3 +1649,244 @@ de 4 execuções completas, no `pnpm e2e` e no e2e pelo Nginx do ensaio: com
 tela já tinha ido para o documento. Agora o foco é olhado logo que o estado
 do envio aparece, e o arquivo tem cerca de 1,5 MB (uns 15 s de envio). Com
 o ajuste, passou sozinho duas vezes seguidas e no arquivo inteiro.
+
+## 16. Estado na etapa Integrar (23/12/2026)
+
+Fechamento da construção da parte 2 (plano §5): a rodada limpa, a rotina
+contra o cron do PHP num banco do ambiente de testes, o roteiro dos
+testadores executado no app, os endereços antigos e as colunas conferidos,
+e as medições com volume de um hospital grande. Com a parte 1, o módulo
+Documentos está inteiro no app. Nada foi ligado em produção (o executor
+continua `php`).
+
+### 16.1 Rodada limpa
+
+Com `node_modules` e `dist` apagados, os bancos recriados e
+`pnpm install --frozen-lockfile --offline`: `pnpm typecheck`,
+`pnpm lint`, `pnpm test`, `pnpm e2e --workers=2` e
+`pnpm verificar:permkeys`. Tudo verde, de primeira:
+
+- `pnpm typecheck`, `pnpm lint` (eslint e Prettier) e
+  `pnpm verificar:permkeys` ("catálogo em dia (8 módulos, 248
+  permissões)");
+- `pnpm test`: shared 84, db 90 e documentos 82 testes; api com 100
+  arquivos passando e 2 pulados (as medições desta parte e as do núcleo,
+  que só rodam com `MEDIR_DOC2=1` e `MEDIR=1`), 1 180 testes passando e 11
+  pulados;
+- `pnpm e2e --workers=2`: 164 passaram em 8,1 min (os arquivos que mexem
+  em estado global no projeto `chromium-sozinho`, §14).
+
+### 16.2 A rotina contra o cron do PHP num banco do ambiente de testes
+
+`apps/api/test/diferencial/documentos-vencimentos-semeado.test.ts` (além
+do diferencial da etapa API, em banco de teste, que continua): o banco é
+semeado pelo `scripts/ambiente-testes.php` (o Alvará que vence em 20 dias,
+o Plano vencido há 9, o POP do ano que vem, as contas fictícias com os
+seus grupos) e, por cima, ganha documentos nas bordas: um que vence hoje,
+um no limite dos 30 dias e um um dia fora dela, um removido, um não
+controlado, um sem setor, um com `<`, `&` e aspas no título e na
+categoria e um vencido há 40 dias; um gestor sem e-mail e um inativo (os
+dois com `documents.approve`); e dois avisos de antes do Alvará, um de 2 h
+(não repete) e um de 25 h (avisa de novo), com os ids do próprio ambiente.
+Duas cópias do mesmo banco: o `php cron.php --module=documentos` numa e o
+comando de verdade da tarefa (`tarefas.ts documentos-vencimentos`, com
+`cron.executor = node`) na outra. Conferido, e passando:
+
+- **as mesmas linhas, por id:** o `CHECKSUM TABLE` de todas as tabelas
+  antes e depois mostra que o PHP muda só `notifications` e, em
+  `settings`, a marca do `cron.php` (`cron.sem_isolamento`); o Node,
+  `notifications`, `mail_queue` e, em `settings`, só a chave do registro
+  da execução — nada mais; as notificações novas são iguais por id
+  (pessoa, módulo, tipo, título, mensagem com o `[doc_id=N]`, link
+  relativo no formato antigo, lida);
+- **as mesmas mensagens:** o assunto e o corpo (decodificado) que o PHP
+  entregou ao SMTP de teste são os que o Node gravou na `mail_queue`; a
+  `fila-email` do núcleo depois entrega ao mesmo SMTP as mesmas
+  mensagens, com o link absoluto pela origem do `APP_URL`;
+- **o envio desligado, como o ambiente vem** (`mail.enabled = 0`): as
+  mesmas notificações, e nenhum e-mail sai nem fica na fila (correção
+  desta etapa, §16.6);
+- **a segunda-feira** (os vencidos: o Plano de 9 dias e um de 40), com o
+  PHP sob a libfaketime;
+- **o executor trocado no meio, sem envio em dobro** (plano §8.5): o PHP
+  roda e o Node, depois da troca, não avisa de novo; o Node enfileira,
+  volta-se ao PHP antes de a fila sair (retorno R1), o PHP entrega a fila
+  uma vez só e não avisa de novo, e a fila do Node, de novo no comando,
+  não reenvia.
+
+O diferencial também rodou à mão no banco do roteiro (§16.3): a tarefa
+pelo `dist/tarefas.js`, com o executor no Node, avisou o Alvará às duas
+contas com `documents.approve` (o administrador e a Qualidade), com o link
+antigo e o marcador, e não enfileirou e-mail (o envio do ambiente vem
+desligado). O registro da execução só traz contagens.
+
+A rotina fica no agendador do núcleo como a tarefa `documentos-vencimentos`
+(`AGENDA_DOS_VENCIMENTOS`, `*-*-* *:05:00`; o timer do VPS repete a agenda
+e o `implantacao.test.ts` confere; §15). No dia da virada, o cron do PHP do
+módulo para pelo executor único (`cron.executor`), como as tarefas do
+núcleo.
+
+### 16.3 Roteiro dos testadores no ambiente de testes
+
+Os casos de `docs/roteiro-de-testes/documentos.md` reescritos para o app
+estão em [`roteiro-documentos.md`](roteiro-documentos.md), com os mesmos
+códigos (DOC-01 a DOC-38) e dois casos novos (DOC-39, a rotina disparada à
+mão, e DOC-40, o link antigo gravado na notificação). Os que a parte 2
+mudou ou criou rodam passo a passo em
+`apps/web/e2e-ambiente/documentos.roteiro.ts`, contra um app já no ar, só
+por HTTP e com as contas de teste do ambiente:
+
+```bash
+php ../scripts/ambiente-testes.php <banco> --recriar
+# suba a API (build de produção) com DB_NAME=<banco>, na porta que quiser;
+# para o DOC-39 e o DOC-40, dispare antes a tarefa com o executor no Node:
+#   (settings: cron.executor = node) node apps/api/dist/tarefas.js documentos-vencimentos
+cd apps/web && AMBIENTE_URL=http://localhost:<porta> AMBIENTE_VENCIMENTOS_RODOU=1 \
+  npx playwright test -c playwright.ambiente.config.ts
+```
+
+Semeie de novo antes de repetir: os casos gravam (o DOC-20 cria o indicador
+que o DOC-23 a DOC-27 usam). Resultado nesta etapa, no banco recém-semeado
+e com a API do build de produção: **16 de 16 casos passaram** (DOC-01,
+DOC-02, DOC-20 a DOC-27, DOC-33, DOC-35, DOC-37, DOC-38, DOC-39 e DOC-40;
+31,6 s). Os casos só da parte 1 foram executados na integração dela
+([`porte-documentos.md`](porte-documentos.md#153-casos-do-roteiro-no-ambiente-de-testes))
+e as telas deles não mudaram.
+
+Nenhum defeito do app apareceu. Quatro passos do roteiro estavam errados e
+foram corrigidos no roteiro e no arquivo de execução: o setor do Dashboard
+aparece na saudação (a opção do seletor não é texto visível) e as opções
+do seletor trazem o código ("Qualidade (QUA)"), como no portal; no DOC-21
+as variáveis precisam do rótulo (sem ele, a recusa é a da variável, antes
+da fórmula, como no PHP); no celular, o menu do módulo abre pelo botão
+**Menu do módulo** (o **Alternar navegação** abre os módulos do topo); e a
+categoria do Alvará no ambiente é "Licença / Alvará".
+
+### 16.4 Endereços antigos, colunas e agendador
+
+- **Tradutor (DI110):** os padrões antigos da parte 2 (`dashboard`,
+  `reports`, `indicators`, `indicators/dashboard`, `/templates`,
+  `/create`, `/view`, `/edit`, `/data`, `/import`, `/export` e
+  `/actions`, com e sem id no caminho, e os que só gravam e não têm tela)
+  estão em `apps/api/src/modulos/documentos/enderecosAntigos.ts`, cada um
+  com o caso em `apps/api/test/diferencial/nucleo-tradutor.test.ts`. O
+  DOC-40 abre pelo sino o link gravado no formato antigo pela rotina.
+- **Colunas lidas e gravadas:** a tabela da §8 confere com o código e com
+  `deploy/vps/mariadb/webapp-privilegios.txt` (o `usuario-do-banco.test.ts`
+  e o `schema-confere` passam). A única leitura nova desta etapa é a do
+  `mail.enabled` efetivo pela rotina (o `SELECT` em `settings` já existia).
+- **Agendador:** §16.2.
+
+### 16.5 Medições
+
+`apps/api/test/integracao/documentos2-medicoes.test.ts` (só com
+`MEDIR_DOC2=1`, fora do `pnpm test`), numa cópia do banco de testes com
+volume de um hospital grande e fictício: 2 000 indicadores com 24 meses
+cada, um indicador com 60 000 lançamentos diários e duas variáveis (acima
+do teto `DOCUMENTOS_SERIE_MAX_PONTOS`), 3 000 ações e 3 000 documentos
+controlados (300 vencendo, 150 vencidos). Pela pilha da API
+(`app.inject`): a mediana e o máximo de 5 pedidos depois de um de
+aquecimento, o pico de RSS e de heap do processo Node acima do repouso
+(amostrado a cada 5 ms) e as consultas ao banco por pedido. Máquina de 4
+CPUs compartilhada com outras frentes.
+
+| Tela ou operação                                           | Mediana | Máximo | Consultas | RSS (pico) | Heap (pico) | Resposta |
+| ---------------------------------------------------------- | ------- | ------ | --------- | ---------- | ----------- | -------- |
+| Lista de indicadores (2 001, teto 500)                     | 386 ms  | 459 ms | 10        | 53 MB      | 43 MB       | 214 KB   |
+| Lista filtrada (busca)                                     | 22 ms   | 41 ms  | 9         | 2 MB       | 7 MB        | 7 KB     |
+| Dashboard                                                  | 106 ms  | 123 ms | 13        | 3 MB       | 11 MB       | 31 KB    |
+| Visualização do indicador grande (200 recentes + análise)  | 343 ms  | 455 ms | 8         | 58 MB      | 57 MB       | 31 KB    |
+| Série JSON do indicador grande (teto de 50 000 pontos)     | 300 ms  | 479 ms | 4         | 43 MB      | 1 MB        | 3,4 MB   |
+| Exportação CSV (10 000 lançamentos)                        | 297 ms  | 465 ms | 27        | 7 MB       | 36 MB       | 346 KB   |
+| Exportação JSON                                            | 529 ms  | 631 ms | 27        | 23 MB      | 87 MB       | 1,6 MB   |
+| Planos de ação (3 000, teto 1 000)                         | 31 ms   | 33 ms  | 5         | 2 MB       | 11 MB       | 326 KB   |
+| Formulário de lançamento                                   | 5 ms    | 10 ms  | 4         | 0          | 2 MB        | —        |
+| Modelos                                                    | 5 ms    | 19 ms  | 2         | 0          | 3 MB        | 21 KB    |
+| Lançamento no indicador grande                             | 11 ms   | 13 ms  | 14        | 0          | 5 MB        | —        |
+| 5 visualizações do indicador grande ao mesmo tempo (total) | 653 ms  | —      | 45        | 12 MB      | 67 MB       | —        |
+| Importação de 5 000 linhas (o teto; 185 KB)                | 14,2 s  | —      | 40 005    | 1 MB       | 94 MB       | —        |
+
+**A rotina de vencimento**, 300 documentos vencendo × 12 destinatários (10
+gestores fictícios e os dois administradores do banco de testes, todos com
+`documents.approve`, DI98), com o envio ligado: o Node gravou 3 600
+notificações e enfileirou 3 600 e-mails em 11,4 s (25 238 consultas; pico
+de RSS de 0,1 MB acima do repouso), e a segunda rodada, que não avisa de
+novo, levou 1,9 s. O `cron.php --module=documentos` na outra cópia do
+mesmo banco levou 11,3 s para as mesmas 3 600 notificações e mandou os 3 600
+e-mails na hora a um SMTP de teste local; no Node, quem fala com o SMTP é
+a `fila-email` do núcleo (medida em
+[`porte-nucleo.md`](porte-nucleo.md)), em lotes, fora da rotina.
+
+Leitura:
+
+- **Os tetos explícitos seguram o pior caso.** O PHP carrega a série
+  inteira na visualização e na exportação; o app lê os 200 recentes para a
+  tabela, a série até `DOCUMENTOS_SERIE_MAX_PONTOS` (50 000) para os
+  gráficos e a análise, 10 000 no CSV e 500 indicadores na lista (como o
+  PHP). A memória do pior pedido (a série de 3,4 MB e as 5 visualizações
+  simultâneas) fica abaixo de 70 MB acima do repouso.
+- **A exportação ficou 8 vezes mais rápida nesta etapa** (CSV de 2,47 s
+  para 0,30 s; JSON de 2,20 s para 0,53 s), pela correção da consulta dos
+  valores (§16.6).
+- **A importação** faz 8 consultas por linha (a mesma transação por
+  linha do PHP, com o `SELECT … FOR UPDATE` da chave única): 5 000 linhas
+  em 14 s, com folga sobre o teto de tempo `DOCUMENTOS_IMPORTACAO_TEMPO_MS`
+  (60 s) e o `proxy_read_timeout` do Nginx (90 s, §15).
+- **A rotina** custa no Node o mesmo que no PHP, e não segura conexão com
+  o SMTP.
+
+### 16.6 Correções desta etapa (cada uma com teste)
+
+1. **Exportação e visualização lentas com muitos lançamentos.** O
+   `lancamentosRecentes` lia os valores das variáveis com a junção com
+   `doc_indicator_variables` e um `IN` de 1 000 ids; a partir de 1 000
+   (`in_predicate_conversion_threshold`), o MariaDB troca o `IN` por uma
+   tabela derivada e o plano passava a ler a tabela de valores inteira
+   pelo índice da variável, a cada lote — 1,4 s só nisso para os 10 000
+   lançamentos do CSV. Agora os valores saem pelo índice de `data_id`, em
+   lotes de 500 (`LOTE_DOS_VALORES`), sem a junção, e o código da variável
+   vem numa consulta pelos ids que apareceram (o mesmo `INNER JOIN` de
+   antes, em duas consultas). Teste:
+   `apps/api/test/integracao/documentos-indicadores-valores.test.ts` (as
+   consultas que saem, as linhas lidas pelo servidor ao lado de um
+   indicador com 40 000 valores e os valores certos em cada lançamento).
+2. **Rotina com o envio de e-mail desligado.** O `send_mail` do PHP recusa
+   na hora quando o envio está desligado, e o e-mail não sai nem depois. O
+   app enfileirava mesmo assim: a fila do núcleo guardava a mensagem como
+   retida e a mandaria, com o prazo já velho, no dia em que o envio fosse
+   ligado. Agora a rotina olha o `mail.enabled` efetivo (o mesmo
+   `configDoEmail` da fila) e não enfileira. Teste: o caso "envio
+   desligado" do diferencial semeado (§16.2).
+3. **Ordem dos avisos.** O app ordenava os documentos por id; o PHP não
+   ordena, e a ordem é a do plano do banco (a do índice da validade). Com
+   o `ORDER BY` a mais, as notificações saíam com os mesmos conteúdos e
+   ids trocados. Agora o `SELECT` é o do PHP, e as notificações e os
+   e-mails saem com os mesmos ids. Teste: "as mesmas linhas por id" do
+   diferencial semeado.
+4. Só nos testes: a medição da rotina conta os destinatários de verdade (o
+   banco de testes tem administradores com `documents.approve`), e o
+   roteiro teve os quatro passos da §16.3 corrigidos.
+
+Nenhum defeito novo do PHP nesta etapa; PDI1 e PDI4 (§6) continuam como
+estavam.
+
+### 16.7 Estado final dos requisitos
+
+| Bloco                         | Requisitos  | Estado                                                                                                                                                                                |
+| ----------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. Módulo, menu e entrada     | DI1–DI6     | Feito. Menu na ordem do PHP (`documentos-regras`), entrada no Dashboard (XI29), DOC-01 e DOC-02 no roteiro                                                                            |
+| B. Lista de indicadores       | DI7–DI20    | Feito. Teto de 500 como o PHP; fluxos no diferencial com o mesmo gesto; DOC-20 e DOC-38                                                                                               |
+| C. Cadastro e edição          | DI21–DI34   | Feito. DI34 diverge de propósito (PDI1: o app confere escopo e existência, 404)                                                                                                       |
+| D. Visualização e análise     | DI35–DI43   | Feito. 200 recentes na tabela; série com teto explícito (§16.5)                                                                                                                       |
+| E. Análise estatística        | DI44–DI50   | Feito. Diferencial contra o `analysis.php` (XI30 aprovada)                                                                                                                            |
+| F. Motor de fórmulas          | DI51–DI59   | Feito. Um módulo em `packages/shared`, conferido contra os 197 goldens, o `excecoes.json` e o `formula.php` em entradas aleatórias; DOC-21 e DOC-22                                   |
+| G. Lançamentos                | DI60–DI66   | Feito. DP-25 com a leitura F7 e relançar data removida reaproveitando a linha (§5, padrões a confirmar); DOC-23 a DOC-25                                                              |
+| H. Exportação e série         | DI67–DI70   | Feito. CSV de até 10 000; 8 vezes mais rápido nesta etapa (§16.6)                                                                                                                     |
+| I. Importação CSV             | DI71–DI74   | Feito. Tetos explícitos (2 MB, 5 000 linhas, 60 s; Nginx em 2 112 KB, §15); DOC-26                                                                                                    |
+| J. Modelos                    | DI75–DI77   | Feito. 34 modelos, fórmulas válidas; DOC-20                                                                                                                                           |
+| K. Planos de ação             | DI78–DI85   | Feito. Teto de 1 000; DOC-27                                                                                                                                                          |
+| L. Dashboard e Conformidade   | DI86–DI95   | Feito. DP-30 estendido aos cartões (§5); DOC-01, DOC-02 e DOC-33                                                                                                                      |
+| M. Rotina de vencimento       | DI96–DI104  | Feito. Tarefa do agendador, diferencial contra o cron em banco de teste e no banco do ambiente (§16.2); §10 item 24 como o PHP (padrão a confirmar); PDI4 não se repete no app (XI11) |
+| N. Auditoria                  | DI105       | Feito. Pelo serviço do núcleo, só ids e contagens                                                                                                                                     |
+| O. Formatos e detalhes do PHP | DI106–DI109 | Feito                                                                                                                                                                                 |
+| P. Endereços antigos          | DI110       | Feito. Tradutor com teste (§16.4); DOC-40                                                                                                                                             |

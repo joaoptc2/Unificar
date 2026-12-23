@@ -438,11 +438,10 @@ describe('dia comum: PHP (cron.php) × Node (tarefa pelo executor), duas cópias
 
     // os dois sentidos: o Node no banco do PHP e o PHP no banco do Node não avisam de novo
     const m1 = await ultimaNotificacao(bPhp.db);
-    const deNovoNode = await executarVencimentos(
-      bPhp,
-      { origem: ORIGEM },
-      { simular: false, linha: () => {} },
-    );
+    const deNovoNode = await executarVencimentos(bPhp, configDeTeste({ APP_KEY: APP_KEY_TESTE }), {
+      simular: false,
+      linha: () => {},
+    });
     expect(deNovoNode.contagens).toMatchObject({ notificacoes: 0, emails: 0, falhas: 0 });
     expect(await novasNotificacoes(bPhp.db, m1)).toEqual([]);
     const m2 = await ultimaNotificacao(bNode.db);
@@ -467,11 +466,11 @@ describe('segunda-feira: os vencidos (DI102), com o PHP sob a libfaketime', () =
     expect(php.saida).toContain('Documentos vencidos:');
     const doPhp = caixa();
     const linhasNode: string[] = [];
-    const r = await executarVencimentos(
-      bNode,
-      { origem: ORIGEM },
-      { simular: false, linha: (l) => linhasNode.push(l), agora: segunda },
-    );
+    const r = await executarVencimentos(bNode, configDeTeste({ APP_KEY: APP_KEY_TESTE }), {
+      simular: false,
+      linha: (l) => linhasNode.push(l),
+      agora: segunda,
+    });
     expect(r.contagens.vencidos).toBeGreaterThan(0);
     semDadoPessoal(linhasNode.join('\n'));
     const nPhp = await novasNotificacoes(bPhp.db, marco);
@@ -501,7 +500,10 @@ describe('divergências aprovadas', () => {
     expect(php.saida).toContain('ERRO:');
     expect(await novasNotificacoes(bPhp.db, 0)).toEqual([]);
     caixa();
-    const r = await executarVencimentos(bNode, { origem: ORIGEM }, { simular: false, linha: () => {} });
+    const r = await executarVencimentos(bNode, configDeTeste({ APP_KEY: APP_KEY_TESTE }), {
+      simular: false,
+      linha: () => {},
+    });
     expect(r.contagens.falhas).toBe(0);
     const n = await novasNotificacoes(bNode.db, 0);
     const doLongo = n.filter((x) => x.message.endsWith(`[doc_id=${ids.docs.longo}]`));
@@ -538,7 +540,10 @@ describe('divergências aprovadas', () => {
     const php = await rodarCronPhp(X_PHP);
     expect(php.codigo, php.saida).toBe(0);
     caixa();
-    await executarVencimentos(bNode, { origem: ORIGEM }, { simular: false, linha: () => {} });
+    await executarVencimentos(bNode, configDeTeste({ APP_KEY: APP_KEY_TESTE }), {
+      simular: false,
+      linha: () => {},
+    });
     const doAlvo = (n: Notificacao[]) =>
       n.filter((x) => x.message.endsWith(`[doc_id=${ids.docs.alvo}]`)).map((x) => x.user_id);
     const nPhp = await novasNotificacoes(bPhp.db, marco);

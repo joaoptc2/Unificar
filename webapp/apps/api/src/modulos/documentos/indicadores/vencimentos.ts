@@ -13,6 +13,7 @@ import type { Banco, Db } from '@unificar/db';
 import { escaparHtml } from '@unificar/documentos';
 import type { Config } from '../../../config';
 import { hojeSaoPaulo } from '../../../nucleo/datas';
+import { configDoEmail } from '../../../nucleo/email/config';
 import { emailValidoPhp } from '../../../nucleo/email/enderecos';
 import { enfileirar } from '../../../nucleo/email/fila';
 import { notificar } from '../../../nucleo/notificacoes';
@@ -257,27 +258,31 @@ function paraDocumento(l: LinhaDocumento): DocumentoVencendo {
   };
 }
 
-/** DI97: controlados, não removidos, de todas as unidades, entre hoje e hoje + notify_days_before (CURDATE da conexão). */
+/**
+ * DI97: controlados, não removidos, de todas as unidades, entre hoje e hoje +
+ * notify_days_before (CURDATE da conexão). Sem ORDER BY, como o PHP: a ordem
+ * é a do plano do banco (o índice da validade, quando ele o usa), a mesma
+ * para o mesmo SELECT — e assim as notificações e os e-mails saem na mesma
+ * ordem e com os mesmos ids que o cron do PHP gravaria.
+ */
 export async function documentosVencendo(db: Db): Promise<DocumentoVencendo[]> {
   const r = await db.execute(sql`
     SELECT d.id, d.title AS titulo, d.category AS categoria,
            DATE_FORMAT(d.expiration_date, '%Y-%m-%d') AS validade, d.sector_id AS setor
       FROM doc_documents d
      WHERE d.deleted_at IS NULL AND d.is_controlled = 1
-       AND d.expiration_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL d.notify_days_before DAY)
-     ORDER BY d.id`);
+       AND d.expiration_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL d.notify_days_before DAY)`);
   return linhas<LinhaDocumento>(r).map(paraDocumento);
 }
 
-/** DI102: controlados, não removidos, com validade antes de hoje. */
+/** DI102: controlados, não removidos, com validade antes de hoje (sem ORDER BY, como o PHP). */
 export async function documentosVencidos(db: Db): Promise<DocumentoVencendo[]> {
   const r = await db.execute(sql`
     SELECT id, title AS titulo, category AS categoria,
            DATE_FORMAT(expiration_date, '%Y-%m-%d') AS validade, sector_id AS setor
       FROM doc_documents
      WHERE deleted_at IS NULL AND is_controlled = 1
-       AND expiration_date IS NOT NULL AND expiration_date < CURDATE()
-     ORDER BY id`);
+       AND expiration_date IS NOT NULL AND expiration_date < CURDATE()`);
   return linhas<LinhaDocumento>(r).map(paraDocumento);
 }
 
@@ -322,9 +327,10 @@ async function avisar(
   g: Gestor,
   a: Aviso,
   simular: boolean,
+  envioLigado: boolean,
   c: Contagens,
 ): Promise<void> {
-  const comEmail = g.email !== null && g.email !== '' && emailValidoPhp(g.email);
+  const comEmail = envioLigado && g.email !== null && g.email !== '' && emailValidoPhp(g.email);
   if (simular) {
     c.notificacoes++;
     if (comEmail) c.emails++;
@@ -360,9 +366,20 @@ function codigoDoErro(e: unknown): string {
   return e instanceof Error ? e.constructor.name : 'desconhecido';
 }
 
+/**
+ * O envio está ligado? O `mail.enabled` efetivo (settings por cima de
+ * MAIL_ENABLED, como o Mailer). Desligado, o `send_mail` do PHP recusa na
+ * hora e não guarda nada: o aviso sai, o e-mail não sai nem depois. O app
+ * faz o mesmo e não enfileira — a fila guardaria a mensagem como "retida" e
+ * a mandaria, com o prazo já velho, no dia em que o envio fosse ligado.
+ */
+export async function envioDeEmailLigado(db: Db, config: Config): Promise<boolean> {
+  return (await configDoEmail(db, config)).campos.enabled === '1';
+}
+
 export async function executarVencimentos(
   banco: Banco,
-  config: Pick<Config, 'origem'>,
+  config: Config,
   o: OpcoesVencimentos,
 ): Promise<ResultadoTarefa & { contagens: Contagens }> {
   const db = banco.db;
@@ -370,6 +387,7 @@ export async function executarVencimentos(
   const hoje = hojeSaoPaulo(agora);
   const ano = anoSaoPaulo(agora);
   const c: Contagens = { vencendo: 0, vencidos: 0, notificacoes: 0, emails: 0, falhas: 0 };
+  const envioLigado = await envioDeEmailLigado(db, config);
 
   const gestores = await gestoresDosDocumentos(db);
   const setores = AVISO_A_GESTORES === 'escopo' ? await setoresDosGestores(db, gestores) : undefined;
@@ -385,7 +403,7 @@ export async function executarVencimentos(
       for (const g of destinatariosDoAviso(doc, gestores, AVISO_A_GESTORES, setores)) {
         try {
           if (await jaAvisado(db, g.id, tipo, doc.id, dias)) continue;
-          await avisar(db, doc, g, aviso, o.simular, c);
+          await avisar(db, doc, g, aviso, o.simular, envioLigado, c);
         } catch (e) {
           c.falhas++;
           o.linha(`${NOME_DA_TAREFA}: falha num aviso (${codigoDoErro(e)})`);

@@ -411,6 +411,14 @@ export interface LancamentoLido {
 }
 
 /**
+ * Tamanho dos lotes de ids nos IN dos valores: abaixo do
+ * `in_predicate_conversion_threshold` do MariaDB (1 000), a partir do qual o
+ * IN vira junção com uma tabela derivada e o otimizador pode trocar o
+ * índice de data_id por uma varredura.
+ */
+export const LOTE_DOS_VALORES = 500;
+
+/**
  * indicator_data_list (M/models/indicator.php:299-337): os `limite` mais
  * recentes (data decrescente), com quem lançou e os valores das variáveis
  * por código.
@@ -439,21 +447,39 @@ export async function lancamentosRecentes(
     variaveis: Object.create(null) as Record<string, string>,
   }));
   const porId = new Map(r.map((l) => [l.id, l]));
-  for (let k = 0; k < r.length; k += 1000) {
-    const ids = r.slice(k, k + 1000).map((l) => l.id);
-    const valores = await db
-      .select({
-        dataId: docIndicatorDataValues.dataId,
-        codigo: docIndicatorVariables.code,
-        valor: docIndicatorDataValues.value,
-      })
-      .from(docIndicatorDataValues)
-      .innerJoin(docIndicatorVariables, eq(docIndicatorVariables.id, docIndicatorDataValues.variableId))
-      .where(inArray(docIndicatorDataValues.dataId, ids));
-    for (const v of valores) {
-      const l = porId.get(v.dataId);
-      if (l) l.variaveis[v.codigo] = v.valor;
-    }
+  // Os valores pelo índice de data_id, sem a junção com as variáveis: com a
+  // junção (e um IN de 1 000 ids, que o MariaDB troca por tabela derivada),
+  // o plano lia a tabela de valores inteira pela variável — 1,4 s para os
+  // 10 000 lançamentos da exportação (§16.5). O código vem depois, numa
+  // consulta pelos ids das variáveis que apareceram (o mesmo INNER JOIN).
+  const brutos: { dataId: number; variavelId: number; valor: string }[] = [];
+  for (let k = 0; k < r.length; k += LOTE_DOS_VALORES) {
+    const ids = r.slice(k, k + LOTE_DOS_VALORES).map((l) => l.id);
+    brutos.push(
+      ...(await db
+        .select({
+          dataId: docIndicatorDataValues.dataId,
+          variavelId: docIndicatorDataValues.variableId,
+          valor: docIndicatorDataValues.value,
+        })
+        .from(docIndicatorDataValues)
+        .where(inArray(docIndicatorDataValues.dataId, ids))),
+    );
+  }
+  const idsDasVariaveis = [...new Set(brutos.map((b) => b.variavelId))];
+  const codigos = new Map<number, string>();
+  for (let k = 0; k < idsDasVariaveis.length; k += LOTE_DOS_VALORES) {
+    const parte = idsDasVariaveis.slice(k, k + LOTE_DOS_VALORES);
+    for (const v of await db
+      .select({ id: docIndicatorVariables.id, codigo: docIndicatorVariables.code })
+      .from(docIndicatorVariables)
+      .where(inArray(docIndicatorVariables.id, parte)))
+      codigos.set(v.id, v.codigo);
+  }
+  for (const b of brutos) {
+    const l = porId.get(b.dataId);
+    const codigo = codigos.get(b.variavelId);
+    if (l && codigo !== undefined) l.variaveis[codigo] = b.valor;
   }
   return r;
 }
