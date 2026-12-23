@@ -15,7 +15,7 @@ import { Administracao, Nucleo } from '@unificar/shared';
 import type { Config } from '../../config';
 import { agoraSaoPaulo } from '../../nucleo/datas';
 import { aplicarCasca, contextoDaCasca, normalizarCampoCasca } from '../../nucleo/email/casca';
-import { camadaDoArquivo, configDoEmail, tempoLimiteDoEmail } from '../../nucleo/email/config';
+import { camadaDoArquivo, configDoEmail, configDoEnvio, tempoLimiteDoEmail } from '../../nucleo/email/config';
 import { ehEmail, limpar, ocultarSegredos } from '../../nucleo/email/enderecos';
 import { enviarEmail } from '../../nucleo/email/envio';
 import { enfileirarTeste, estatisticaDaFila, recentesDaFila } from '../../nucleo/email/fila';
@@ -31,6 +31,7 @@ import {
 
 const A = Administracao;
 const M = Administracao.MENSAGENS_ADMINISTRACAO;
+const N = Nucleo.MENSAGENS_NUCLEO;
 type Campo = Nucleo.CampoConfigEmail;
 
 function linhas<T>(r: unknown): T[] {
@@ -192,7 +193,11 @@ export interface PedidoDeTeste {
   caminho: string;
   usuario: { id: number; nome: string };
   ip: string;
-  /** Envio do ciclo do recebimento (XA22): sem casca e com o corpo dado. */
+  /**
+   * Envio do ciclo do recebimento (XA22): o assunto e o corpo dados, com a
+   * casca (fid2-02) e respeitando o "Enviar e-mails" (fid2-01) — o
+   * Mailer::sendDetailed do PHP sem trocas (C/admin_mail.php:1082-1088).
+   */
   mensagem?: { assunto: string; corpo: string };
   ca?: string | Buffer;
 }
@@ -201,6 +206,12 @@ export interface PedidoDeTeste {
  * MailTester::run (N/MailTester.php:46-105) com o limite ATÔMICO (PDA19):
  * GET_LOCK('unificar:email-teste') em volta da contagem e da linha
  * 'running', que é gravada ANTES do envio. Devolve o resultado da tela.
+ *
+ * A contagem e o INSERT rodam na MESMA conexão que segura a trava
+ * (carga_deploy2-01): quem tinha a trava pedia outra conexão ao pool, e com
+ * 11 testes simultâneos as 10 conexões ficavam presas esperando o GET_LOCK —
+ * a API inteira parava até o wait_timeout do MariaDB. Sem a trava em 5 s, o
+ * teste não começa (OCUPADO) em vez de seguir sem ela.
  */
 export async function executarTeste(
   db: Db,
@@ -214,19 +225,45 @@ export async function executarTeste(
   const caminho = A.caminhoDoTeste(pedido.caminho);
   const T = A.TESTE_ENTREGA;
 
+  // O ciclo é um envio comum (o PHP chama Mailer::sendDetailed sem trocas):
+  // com o envio desligado nada sai — e nada conta no limite (fid2-01). Na
+  // ordem do Mailer: o remetente, depois o "Enviar e-mails".
+  const efetiva = await configDoEmail(db, config);
+  if (pedido.mensagem) {
+    const cfg = configDoEnvio(efetiva);
+    if (!ehEmail(cfg.from)) {
+      return { id: null, ok: false, codigo: 'ENDERECO_INVALIDO', mensagem: N.remetenteInvalido(cfg.from) };
+    }
+    if (cfg.enabled !== '1')
+      return { id: null, ok: false, codigo: 'DESABILITADO', mensagem: N.envioDesligado };
+  }
+
   const conexao = await pegarConexao();
   let id: number;
   try {
-    await conexao.query("SELECT GET_LOCK('unificar:email-teste', 5)");
+    const [trava] = (await conexao.query("SELECT GET_LOCK('unificar:email-teste', 5) AS ok")) as [
+      { ok: number | null }[],
+    ];
+    if (Number(trava[0]?.ok) !== 1) {
+      return { id: null, ok: false, codigo: 'OCUPADO', mensagem: M.testeOcupado };
+    }
     try {
-      if ((await testesNaHora(db)) >= T.limitePorHora) {
+      const [contagem] = (await conexao.query(
+        'SELECT COUNT(*) AS n FROM mail_tests WHERE created_at > (NOW() - INTERVAL 1 HOUR)',
+      )) as [{ n: number }[]];
+      if (Number(contagem[0]?.n ?? 0) >= T.limitePorHora) {
         return { id: null, ok: false, codigo: 'LIMITE', mensagem: M.limiteDeTestes };
       }
-      const [res] = (await db.execute(sql`
-        INSERT INTO mail_tests (user_id, user_name, to_email, path, result, ip)
-        VALUES (${pedido.usuario.id}, ${Array.from(pedido.usuario.nome).slice(0, T.nomeMax).join('')}, ${para}, ${caminho}, 'running', ${pedido.ip.slice(0, 45)})`)) as unknown as [
-        { insertId: number },
-      ];
+      const [res] = (await conexao.query(
+        "INSERT INTO mail_tests (user_id, user_name, to_email, path, result, ip) VALUES (?, ?, ?, ?, 'running', ?)",
+        [
+          pedido.usuario.id,
+          Array.from(pedido.usuario.nome).slice(0, T.nomeMax).join(''),
+          para,
+          caminho,
+          pedido.ip.slice(0, 45),
+        ],
+      )) as [{ insertId: number }];
       id = res.insertId;
     } finally {
       await conexao.query("SELECT RELEASE_LOCK('unificar:email-teste')");
@@ -264,17 +301,22 @@ export async function executarTeste(
     return { id, ok: fila > 0, codigo: null, mensagem: '' };
   }
 
-  // smtp (e mail, que no Node é SEM_SERVIDOR: XN7): envio ligado à força, sem
-  // cair para mail(), com transcrição e o tempo limite da configuração.
-  const efetiva = await configDoEmail(db, config);
+  // smtp (e mail, que no Node é SEM_SERVIDOR: XN7): o teste de entrega liga
+  // o envio à força (o MailTester também), sem cair para mail(), com
+  // transcrição e o tempo limite da configuração. O ciclo do recebimento não
+  // força nada e leva a casca, como o Mailer::sendDetailed (fid2-01, fid2-02).
+  const trocas: Partial<Record<Campo, string>> = pedido.mensagem
+    ? {}
+    : caminho === 'mail'
+      ? { enabled: '1', host: '' }
+      : { enabled: '1' };
   const r = await enviarEmail(db, config, para, assunto, corpo, {
     efetiva,
     contextoCasca: casca,
     transcricao: true,
-    trocas: caminho === 'mail' ? { enabled: '1', host: '' } : { enabled: '1' },
+    trocas,
     tempoLimite: tempoLimiteDoEmail(efetiva.campos.timeout),
     conferirDestino: conferidorDeDestino(config),
-    ...(pedido.mensagem ? { cru: true } : {}),
     ...(pedido.ca ? { ca: pedido.ca } : {}),
   });
   await fecharTeste(db, id, {

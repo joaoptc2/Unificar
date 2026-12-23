@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { membrosParaAuditoria } from '../../src/admin/fichaPermissoes';
 import { Administracao, chavesDoModulo } from '@unificar/shared';
 import { montarAmbiente, limparTentativas, type AmbienteTeste } from '../apoio/ambiente';
 import { adicionarAoGrupo, conceder, criarGrupo, criarUsuario, limparFixtures } from '../apoio/fixtures';
@@ -110,7 +111,8 @@ afterAll(async () => {
   );
   await db.execute(sql`DELETE FROM modules WHERE slug IN ('enfermagem','meu')`);
   await db.execute(
-    sql`UPDATE modules SET label = NULL, custom_icon = NULL, active = 1 WHERE slug = 'intranet'`,
+    // O teste dos módulos tira a Intranet do topo; o e2e do shell a espera lá.
+    sql`UPDATE modules SET label = NULL, custom_icon = NULL, active = 1, show_in_topbar = 1 WHERE slug = 'intranet'`,
   );
   await limparFixtures(db, P);
   await limparTentativas(amb.deps);
@@ -529,6 +531,54 @@ describe('grupos (AD44–AD47; XA12, XA13)', () => {
                          + (SELECT COUNT(*) FROM user_group_members WHERE group_id=${id}) AS n`),
     );
     expect(Number(restos[0]!.n)).toBe(0);
+  });
+});
+
+describe('carga_deploy2-03: auditoria do grupo com muitos membros', () => {
+  it('12 mil membros novos num gesto: o grupo grava e a linha perms.group_save existe, abaixo de 64 KiB', async () => {
+    const { db } = amb.deps.banco;
+    const N = 12_000;
+    await db.execute(sql`
+      INSERT INTO users (name, username, email)
+      SELECT CONCAT('Pessoa ficticia ', seq), CONCAT(${`${P}m12k_`}, seq), CONCAT(${`${P}m12k_`}, seq, '@example.com')
+        FROM seq_1_to_12000`);
+    const ids = linhas<{ id: number }>(
+      await db.execute(sql`SELECT id FROM users WHERE username LIKE ${`${P}m12k\\_%`} ORDER BY id`),
+    ).map((l) => Number(l.id));
+    expect(ids).toHaveLength(N);
+    const r = await amb.app.inject({
+      method: 'POST',
+      url: `${API}/admin/grupos`,
+      ...comSessao(admin),
+      payload: { nome: `${P}Muitos`, membros: ids, membrosMostrados: [] },
+    });
+    expect(r.statusCode).toBe(200);
+    const id = r.json().id as number;
+    const [{ n } = { n: -1 }] = linhas<{ n: number }>(
+      await db.execute(sql`SELECT COUNT(*) AS n FROM user_group_members WHERE group_id = ${id}`),
+    );
+    expect(Number(n)).toBe(N);
+    const aud = linhas<{ details: string }>(
+      await db.execute(
+        sql`SELECT details FROM audit_log WHERE action = 'perms.group_save' AND entity = 'user_groups' AND entity_id = ${String(id)}`,
+      ),
+    );
+    expect(aud).toHaveLength(1);
+    expect(Buffer.byteLength(aud[0]!.details)).toBeLessThan(65_535);
+    const d = JSON.parse(aud[0]!.details) as {
+      name: string;
+      membros: { entrou: number[]; saiu: number[]; totalEntrou: number; totalSaiu: number };
+    };
+    expect(d.name).toBe(`${P}Muitos`);
+    expect(d.membros.entrou).toEqual(ids.slice(0, 1000));
+    expect(d.membros).toMatchObject({ saiu: [], totalEntrou: N, totalSaiu: 0 });
+    await db.execute(sql`DELETE FROM audit_log WHERE entity = 'user_groups' AND entity_id = ${String(id)}`);
+    await db.execute(sql`DELETE FROM user_groups WHERE id = ${id}`);
+    await db.execute(sql`DELETE FROM users WHERE username LIKE ${`${P}m12k\\_%`}`);
+  }, 180_000);
+
+  it('poucos membros: o detalhe continua com as listas inteiras e sem totais', () => {
+    expect(membrosParaAuditoria([3, 4], [9])).toEqual({ entrou: [3, 4], saiu: [9] });
   });
 });
 

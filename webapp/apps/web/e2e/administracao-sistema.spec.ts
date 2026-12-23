@@ -10,7 +10,8 @@
  *  - Configurações: a unidade padrão gravada e devolvida; "Simular" conta;
  *    "Limpar agora" sem o backup do dia é recusado e só simula (XA16);
  *  - Visão geral com os números; Atualizações de banco com o aviso do topo
- *    quando falta uma migração (o "Aplicar agora" leva à tela com o comando);
+ *    quando falta uma migração (o "Ver atualizações" leva à tela com o comando;
+ *    nada de "Aplicar agora", que o app não faz — web2-02);
  *    Checkup; Backup com o status lido do estado.json e sem backup (DA1);
  *  - celular (390 px), console e CSP limpos.
  */
@@ -218,7 +219,10 @@ test(
       await page.goto('/app/');
       const aviso = page.locator('.alert-warning').filter({ hasText: M.pendentesNoTopo });
       await expect(aviso).toBeVisible();
-      await aviso.getByRole('link', { name: 'Aplicar agora' }).click();
+      // web2-02: o rótulo não promete o que o app não faz; a faixa já diz o comando.
+      await expect(aviso.getByText('Aplicar agora')).toHaveCount(0);
+      await expect(aviso).toContainText(Administracao.COMANDO_APLICAR);
+      await aviso.getByRole('link', { name: M.verAtualizacoes }).click();
       await expect(page).toHaveURL(/\/app\/admin\/atualizacoes$/);
       await expect(page.getByRole('heading', { level: 1, name: M.atualizacoesTitulo })).toBeVisible();
       await expect(page.locator('[data-teste="migracoes-pendentes"]')).toContainText(

@@ -7,6 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { abrirBanco } from './apoio/banco';
+import { EXCLUSIVO_TAG } from './apoio/exclusivo';
 import { SEMEADOS } from './apoio/documentos';
 import { entrar, unico, vigiar } from './apoio/telas';
 import { aviso, titulosDaLista } from './apoio/telasDocumentos';
@@ -175,82 +176,91 @@ test('DOC-28: categorias — nova (oferecida no formulário), duplicada recusada
   vigia.conferir();
 });
 
-test('DOC-29: usuários do setor — contador, filtro, incluir o RH na Enfermagem e ele passa a ver o POP', async ({
-  page,
-  browser,
-}) => {
-  const vigia = vigiar(page);
-  await entrar(page, 'docQualidade');
-  try {
-    await page.goto('/app/admin/documentos/setores');
-    await linhaDe(page, 'Enfermagem').getByRole('link', { name: '2 usuário(s) do setor Enfermagem' }).click();
-    await expect(page).toHaveURL(/\/app\/admin\/documentos\/setores\/\d+\/usuarios$/);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Usuários do setor Enfermagem');
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Abas da configuração' })
-        .getByRole('link', { name: 'Usuários do setor' }),
-    ).toHaveAttribute('aria-current', 'page');
-    const contador = page.locator('[data-teste="contador-usuarios"]');
-    await expect(contador).toHaveText('2');
-    await expect(page.getByLabel('Enzo Enfermagem (e2e)', { exact: true })).toBeChecked();
-    await expect(page.getByLabel('Ana Primeiro Acesso (e2e)', { exact: true })).toBeChecked();
-    const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
-    await expect(rita).not.toBeChecked();
-
-    // Filtro: "Desmarcar visíveis" só mexe nas linhas que aparecem.
-    await page.getByLabel('Filtrar usuários').fill('Enzo');
-    await expect(page.getByLabel('Ana Primeiro Acesso (e2e)', { exact: true })).toBeHidden();
-    await page.getByRole('button', { name: 'Desmarcar visíveis', exact: true }).click();
-    await expect(contador).toHaveText('1');
-    await page.getByRole('button', { name: 'Marcar visíveis', exact: true }).click();
-    await expect(contador).toHaveText('2');
-    await page.getByLabel('Filtrar usuários').fill('');
-
-    // Pelo teclado: a caixa da Rita e o salvar.
-    await rita.focus();
-    await page.keyboard.press('Space');
-    await expect(rita).toBeChecked();
-    await expect(contador).toHaveText('3');
-    await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
-    await expect(aviso(page, 'Usuários do setor atualizados (1 incluído(s), 0 removido(s)).')).toBeVisible();
-
-    // O RH passa a ver o POP da Enfermagem.
-    const rh = await browser.newContext();
-    const pagRh = await rh.newPage();
-    const vigiaRh = vigiar(pagRh);
-    await entrar(pagRh, 'docRh');
-    await pagRh.goto('/app/documentos/controlados?busca=exemplo');
-    expect(await titulosDaLista(pagRh)).toEqual([SEMEADOS.pop, SEMEADOS.protocolo]);
-    await expect(pagRh.getByText('2 setor(es) atribuído(s) a você')).toBeVisible();
-    vigiaRh.conferir();
-    await rh.close();
-
-    // Desfazer pela tela.
-    await page.reload();
-    await page.getByLabel('Rita RH (e2e)', { exact: true }).uncheck();
-    await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
-    await expect(aviso(page, 'Usuários do setor atualizados (0 incluído(s), 1 removido(s)).')).toBeVisible();
-    await page.getByRole('link', { name: 'Voltar aos setores' }).click();
-    await expect(
-      linhaDe(page, 'Enfermagem').getByRole('link', { name: '2 usuário(s) do setor Enfermagem' }),
-    ).toBeVisible();
-  } finally {
-    // Garante o estado do preparo para os outros testes, mesmo se algo acima falhar.
-    const banco = abrirBanco();
+// Exclusivo: inclui e tira a Rita dos usuários da Enfermagem, o que muda o
+// contador que o web-04 (documentos-correcoes) e o DOC-28 leem ao mesmo tempo.
+test(
+  'DOC-29: usuários do setor — contador, filtro, incluir o RH na Enfermagem e ele passa a ver o POP',
+  { tag: EXCLUSIVO_TAG },
+  async ({ page, browser }) => {
+    const vigia = vigiar(page);
+    await entrar(page, 'docQualidade');
     try {
-      await banco.pool.query(
-        `DELETE dus FROM doc_user_sectors dus
+      await page.goto('/app/admin/documentos/setores');
+      await linhaDe(page, 'Enfermagem')
+        .getByRole('link', { name: '2 usuário(s) do setor Enfermagem' })
+        .click();
+      await expect(page).toHaveURL(/\/app\/admin\/documentos\/setores\/\d+\/usuarios$/);
+      await expect(page.getByRole('heading', { level: 2 })).toHaveText('Usuários do setor Enfermagem');
+      await expect(
+        page
+          .getByRole('navigation', { name: 'Abas da configuração' })
+          .getByRole('link', { name: 'Usuários do setor' }),
+      ).toHaveAttribute('aria-current', 'page');
+      const contador = page.locator('[data-teste="contador-usuarios"]');
+      await expect(contador).toHaveText('2');
+      await expect(page.getByLabel('Enzo Enfermagem (e2e)', { exact: true })).toBeChecked();
+      await expect(page.getByLabel('Ana Primeiro Acesso (e2e)', { exact: true })).toBeChecked();
+      const rita = page.getByLabel('Rita RH (e2e)', { exact: true });
+      await expect(rita).not.toBeChecked();
+
+      // Filtro: "Desmarcar visíveis" só mexe nas linhas que aparecem.
+      await page.getByLabel('Filtrar usuários').fill('Enzo');
+      await expect(page.getByLabel('Ana Primeiro Acesso (e2e)', { exact: true })).toBeHidden();
+      await page.getByRole('button', { name: 'Desmarcar visíveis', exact: true }).click();
+      await expect(contador).toHaveText('1');
+      await page.getByRole('button', { name: 'Marcar visíveis', exact: true }).click();
+      await expect(contador).toHaveText('2');
+      await page.getByLabel('Filtrar usuários').fill('');
+
+      // Pelo teclado: a caixa da Rita e o salvar.
+      await rita.focus();
+      await page.keyboard.press('Space');
+      await expect(rita).toBeChecked();
+      await expect(contador).toHaveText('3');
+      await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
+      await expect(
+        aviso(page, 'Usuários do setor atualizados (1 incluído(s), 0 removido(s)).'),
+      ).toBeVisible();
+
+      // O RH passa a ver o POP da Enfermagem.
+      const rh = await browser.newContext();
+      const pagRh = await rh.newPage();
+      const vigiaRh = vigiar(pagRh);
+      await entrar(pagRh, 'docRh');
+      await pagRh.goto('/app/documentos/controlados?busca=exemplo');
+      expect(await titulosDaLista(pagRh)).toEqual([SEMEADOS.pop, SEMEADOS.protocolo]);
+      await expect(pagRh.getByText('2 setor(es) atribuído(s) a você')).toBeVisible();
+      vigiaRh.conferir();
+      await rh.close();
+
+      // Desfazer pela tela.
+      await page.reload();
+      await page.getByLabel('Rita RH (e2e)', { exact: true }).uncheck();
+      await page.getByRole('button', { name: 'Salvar usuários do setor' }).click();
+      await expect(
+        aviso(page, 'Usuários do setor atualizados (0 incluído(s), 1 removido(s)).'),
+      ).toBeVisible();
+      await page.getByRole('link', { name: 'Voltar aos setores' }).click();
+      await expect(
+        linhaDe(page, 'Enfermagem').getByRole('link', { name: '2 usuário(s) do setor Enfermagem' }),
+      ).toBeVisible();
+    } finally {
+      // Garante o estado do preparo para os outros testes, mesmo se algo acima falhar.
+      const banco = abrirBanco();
+      try {
+        await banco.pool.query(
+          `DELETE dus FROM doc_user_sectors dus
            JOIN users u ON u.id = dus.user_id
            JOIN doc_sectors s ON s.id = dus.sector_id
           WHERE u.username = 'e2e_doc_rh' AND s.name = 'Enfermagem'`,
-      );
-    } finally {
-      await banco.encerrar();
+        );
+      } finally {
+        await banco.encerrar();
+      }
     }
-  }
-  vigia.conferir();
-});
+    vigia.conferir();
+  },
+);
 
 test('setor inexistente nos usuários do setor: volta aos setores com "Setor não encontrado."', async ({
   page,

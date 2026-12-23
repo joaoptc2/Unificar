@@ -437,16 +437,20 @@ export function Shell() {
         <main className="portal-main">
           <div id="portal-conteudo" className="portal-content">
             {error && <AvisoDeSessao erro={error} />}
-            {/* AD100 (core/views/layout.php:215-224): só o admin global, com pendentes. */}
+            {/* AD100 (core/views/layout.php:215-224): só o admin global, com pendentes.
+                O app não aplica (XA24): o botão leva à tela, que mostra o
+                comando, e não promete "Aplicar agora" como o PHP (web2-02). */}
             {(me.migracoesPendentes ?? 0) > 0 && (
               <div className="alert alert-warning d-flex align-items-center gap-2" role="alert">
                 <i className="bi bi-database-exclamation fs-5" aria-hidden="true" />
                 <div className="flex-grow-1">
                   <strong>{Administracao.MENSAGENS_ADMINISTRACAO.pendentesNoTopo}</strong>{' '}
-                  {Administracao.MENSAGENS_ADMINISTRACAO.pendentesNoTopoTexto}
+                  {Administracao.MENSAGENS_ADMINISTRACAO.pendentesNoTopoTexto}{' '}
+                  {Administracao.MENSAGENS_ADMINISTRACAO.pendentesNoTopoServidor}{' '}
+                  <code>{Administracao.COMANDO_APLICAR}</code>
                 </div>
                 <Link className="btn btn-sm btn-warning text-nowrap" to="/admin/atualizacoes">
-                  Aplicar agora
+                  {Administracao.MENSAGENS_ADMINISTRACAO.verAtualizacoes}
                 </Link>
               </div>
             )}

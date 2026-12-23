@@ -91,6 +91,18 @@ function gravador(modo: ModoGravador): GravadorDeContas {
   };
 }
 
+export const VISAO_DE_REDEFINICOES = 'unificar_webapp_redefinicoes';
+
+/**
+ * Onde o pedido de redefinição de senha é gravado (carga_deploy2-02): com o
+ * gravador pela visão, pela unificar_webapp_redefinicoes, que não aceita
+ * pedido para administrador nem validade maior que 30 minutos
+ * (deploy/vps/mariadb/webapp-visoes.sql); nos outros modos, password_resets.
+ */
+export function tabelaDeRedefinicoes(g: Pick<GravadorDeContas, 'modo'>): string {
+  return g.modo === 'visao' ? VISAO_DE_REDEFINICOES : 'password_resets';
+}
+
 /** O gravador da API: pela visão em produção, direto nos testes e no desenvolvimento. */
 export function gravadorDaApi(config: Pick<Config, 'DB_CONTAS_PELA_VISAO'>): GravadorDeContas {
   return gravador(config.DB_CONTAS_PELA_VISAO ? 'visao' : 'direto');

@@ -16,7 +16,11 @@
  * mandar (nucleo/linkDeRedefinicao.ts).
  *
  * Limites (XA1): por IP, 10 pedidos em 15 minutos → 429 (visível); por
- * conta, 3 e-mails por hora (silencioso: a resposta não muda). Conta de
+ * conta, 3 e-mails por hora (silencioso: a resposta não muda). Os IPs e redes
+ * de LOGIN_IP_EXEMPT (o IP de saída do hospital atrás do NAT) ficam sem o
+ * teto do IP, como no login: sem isso, 11 pedidos de qualquer pessoa de
+ * dentro bloqueavam a recuperação do hospital inteiro (seg2-01); o teto por
+ * conta continua valendo para eles. Conta de
  * administrador em produção (o Node não grava a senha dela, DA2) e e-mail
  * substituto não entram na fila (XA3).
  *
@@ -37,8 +41,14 @@ import type { Db } from '@unificar/db';
 import { Administracao, Nucleo, problemaNaNovaSenha, trimPhp } from '@unificar/shared';
 import type { Config } from '../config';
 import { registrarAuditoria } from './auditoria';
-import { atualizarConta, invalidarPedidosDeRedefinicao, type GravadorDeContas } from './contas';
+import {
+  atualizarConta,
+  invalidarPedidosDeRedefinicao,
+  tabelaDeRedefinicoes,
+  type GravadorDeContas,
+} from './contas';
 import { enfileirar } from './email/fila';
+import type { IpsIsentos } from './ipsIsentos';
 import { corpoDaRedefinicaoParaAFila, REF_REDEFINICAO } from './linkDeRedefinicao';
 import { lerConfiguracao } from './settings';
 import { gerarHashSenha } from './senhas';
@@ -62,8 +72,18 @@ async function contar(redis: Redis, chave: string, janelaSeg: number): Promise<n
   return Number(await redis.eval(SCRIPT_CONTAR, 1, chave, janelaSeg));
 }
 
-/** O pedido deste IP passa do limite (RECUPERACAO_POR_IP em 15 min)? A chave leva o sha256 do IP. */
-export async function ipPassouDoLimite(redis: Redis, ip: string, config: Config): Promise<boolean> {
+/**
+ * O pedido deste IP passa do limite (RECUPERACAO_POR_IP em 15 min)? A chave
+ * leva o sha256 do IP. IP de `isentos` (LOGIN_IP_EXEMPT) nunca passa e nem é
+ * contado (seg2-01).
+ */
+export async function ipPassouDoLimite(
+  redis: Redis,
+  ip: string,
+  config: Config,
+  isentos: IpsIsentos | null = null,
+): Promise<boolean> {
+  if (ip !== '' && isentos?.isento(ip)) return false;
   const n = await contar(redis, `recuperar:ip:${sha256Hex(ip)}`, A.LIMITES_RECUPERACAO.janelaIpMin * 60);
   return n > config.RECUPERACAO_POR_IP;
 }
@@ -111,7 +131,7 @@ export async function processarPedido(d: DependenciasRecuperacao, emailCru: stri
 
   const token = randomBytes(32).toString('hex');
   const [res] = (await d.db.execute(sql`
-    INSERT INTO password_resets (user_id, token_hash, expires_at)
+    INSERT INTO ${sql.identifier(tabelaDeRedefinicoes(d.gravador))} (user_id, token_hash, expires_at)
     VALUES (${u.id}, ${sha256Hex(token)}, DATE_ADD(NOW(), INTERVAL ${A.VALIDADE_REDEFINICAO_MIN} MINUTE))`)) as unknown as [
     { insertId: number },
   ];

@@ -182,6 +182,38 @@ test('meu perfil: grava nome e telefone, recusa nome vazio sem perder o digitado
   vigia.conferir();
 });
 
+test.describe('web2-01: perfil de conta que o Node não grava', () => {
+  // O service worker atende os pedidos antes do page.route.
+  test.use({ serviceWorkers: 'block' });
+
+  test('administrador com o gravador pela visão: o aviso no topo, campos só de leitura e "Salvar" desligado', async ({
+    page,
+  }) => {
+    const vigia = vigiar(page);
+    // A resposta de verdade, com o sinal que a API dá para a conta de
+    // administrador quando o Node grava pela visão (DA2/XA27; o e2e comum
+    // roda com o usuário root do banco, que grava tudo).
+    await page.route(/\/app\/api\/conta\/perfil$/, async (rota) => {
+      if (rota.request().method() !== 'GET') return rota.continue();
+      const resposta = await rota.fetch();
+      const corpo = (await resposta.json()) as Record<string, unknown>;
+      await rota.fulfill({ response: resposta, json: { ...corpo, gravacaoBloqueada: true } });
+    });
+    await entrar(page, 'admConta');
+    await page.goto('/app/perfil');
+    await expect(page.getByRole('heading', { level: 1, name: M.meuPerfil })).toBeVisible();
+    await expect(page.locator('.alert-info').filter({ hasText: M.contaDeAdministrador })).toBeVisible();
+    await expect(page.getByLabel('Nome')).toHaveAttribute('readonly', '');
+    await expect(page.getByLabel('Telefone')).toHaveAttribute('readonly', '');
+    await expect(page.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    // "Meus acessos" e o caminho para a "Senha e 2FA" continuam.
+    await expect(page.locator('[data-teste="meus-acessos"]')).toContainText('Intranet');
+    await expect(page.getByRole('link', { name: 'Senha e 2FA' })).toBeVisible();
+    await page.unrouteAll({ behavior: 'wait' });
+    vigia.conferir();
+  });
+});
+
 test('senha e 2FA: troca da senha; 2FA com QR local, login pedindo o código e desativação', async ({
   page,
 }) => {

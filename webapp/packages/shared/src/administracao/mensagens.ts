@@ -140,6 +140,8 @@ export const MENSAGENS_ADMINISTRACAO = {
   emailDevolvido: 'Configuração devolvida ao que está no webapp.env.',
   enderecoDestinoInvalido: 'Endereço de destino inválido.',
   limiteDeTestes: 'Limite de 12 testes por hora atingido. Tente novamente mais tarde.',
+  /** carga_deploy2-01: a vez do teste não chegou em 5 s (outros testes na frente). */
+  testeOcupado: 'Outros testes de e-mail estão em andamento. Tente novamente em instantes.',
   testeInterrompido: 'O teste não terminou (tempo de execução esgotado?).',
   testesRestantes: (n: number) => `${n} de 12 testes restantes nesta hora`,
   historicoExpurgo: 'Os registros são apagados depois de 90 dias.',
@@ -166,6 +168,9 @@ export const MENSAGENS_ADMINISTRACAO = {
   pendentesNoTopo: 'Atualizações de banco pendentes.',
   pendentesNoTopoTexto:
     'Há alterações de estrutura desta versão do sistema que ainda não foram aplicadas — algumas funções podem falhar até que sejam executadas.',
+  /** web2-02: o app não aplica (XA24); o botão do PHP era "Aplicar agora". */
+  pendentesNoTopoServidor: 'A aplicação é feita no servidor, pelo responsável:',
+  verAtualizacoes: 'Ver atualizações',
 
   // Checkup e backup (AD103–AD106)
   checkupTitulo: 'Checkup de saúde do sistema',

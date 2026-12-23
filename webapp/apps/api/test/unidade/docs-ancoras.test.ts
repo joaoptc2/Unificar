@@ -130,6 +130,40 @@ describe('links e âncoras de todos os documentos', () => {
   );
 });
 
+/**
+ * Caminhos de teste citados entre crases ("`integracao/x.test.ts`",
+ * "`e2e/y.spec.ts`"): o arquivo tem de existir (fid2-05 da revisão da etapa
+ * 3: a coluna "Teste que prova" do porte-administracao.md citava 17 arquivos
+ * que nunca existiram, e os links não pegavam). unidade/, integracao/ e
+ * diferencial/ ficam em webapp/apps/api/test/; e2e/, em webapp/apps/web/.
+ */
+const CAMINHO_DE_TESTE = /(?<![\w./-])(unidade|integracao|diferencial|e2e)\/[a-z0-9-]+\.(?:test|spec)\.ts/g;
+
+function testesQueFaltam(texto: string): string[] {
+  const r = new Set<string>();
+  for (const trecho of texto.matchAll(/`([^`\n]*)`/g)) {
+    for (const m of trecho[1]!.matchAll(CAMINHO_DE_TESTE)) {
+      const base = m[1] === 'e2e' ? 'webapp/apps/web' : 'webapp/apps/api/test';
+      if (!existsSync(join(RAIZ, base, m[0]))) r.add(m[0]);
+    }
+  }
+  return [...r];
+}
+
+describe('caminhos de teste citados nos documentos', () => {
+  it('o conferidor acha um teste que não existe (e aceita os que existem)', () => {
+    expect(
+      testesQueFaltam(
+        '`integracao/nao-existe.test.ts`; `diferencial/admin-gestos.test.ts`; `e2e/administracao-conta.spec.ts`; `e2e/nada.spec.ts`',
+      ),
+    ).toEqual(['integracao/nao-existe.test.ts', 'e2e/nada.spec.ts']);
+  });
+
+  it.each(documentos)('%s: cada teste citado entre crases existe', (doc) => {
+    expect(testesQueFaltam(readFileSync(join(RAIZ, doc), 'utf8'))).toEqual([]);
+  });
+});
+
 describe('decisões registradas em docs/correcoes-legado.md', () => {
   const legado = readFileSync(join(DOCS, 'correcoes-legado.md'), 'utf8');
 

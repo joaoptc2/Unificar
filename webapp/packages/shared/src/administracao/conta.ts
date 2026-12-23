@@ -109,6 +109,12 @@ export const Perfil = z.object({
   acessos: z.array(AcessoDoModulo),
   /** Em ordem alfabética (XA6). */
   grupos: z.array(z.string()),
+  /**
+   * O Node não grava esta conta (administrador com o gravador pela visão,
+   * DA2/XA27): a tela avisa e deixa os campos só de leitura (web2-01), como
+   * a "Senha e 2FA".
+   */
+  gravacaoBloqueada: z.boolean(),
 });
 export type Perfil = z.infer<typeof Perfil>;
 

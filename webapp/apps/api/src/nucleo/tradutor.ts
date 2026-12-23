@@ -146,6 +146,17 @@ export function naoVazioPhp(v: string | undefined): boolean {
 // Núcleo (NC63) e o cadastro de layouts (NC62, a parte m=admin)
 // ---------------------------------------------------------------------------
 
+/** As abas de Administração > E-mail (core_mail_tabs) → o sufixo da rota do app. */
+const ABAS_DO_EMAIL: ReadonlyMap<string, string> = new Map([
+  ['config', ''],
+  ['layout', '/layout'],
+  ['test', '/teste'],
+  ['inbox', '/recebimento'],
+  ['queue', '/fila'],
+  ['diag', '/diagnostico'],
+  ['log', '/historico'],
+]);
+
 /** As telas da Administração do núcleo (etapa 3, docs/porte-administracao.md AD120). */
 function mapaDaAdministracao(q: ConsultaAntiga, a: string): DestinoNoModulo | null {
   const id = () => inteiroPositivoPhp(q.texto('id'));
@@ -182,19 +193,12 @@ function mapaDaAdministracao(q: ConsultaAntiga, a: string): DestinoNoModulo | nu
     case 'mailqueue':
       return { caminho: '/admin/email/fila', exato: true };
     case 'mail': {
-      const abas: Record<string, string> = {
-        config: '',
-        layout: '/layout',
-        test: '/teste',
-        inbox: '/recebimento',
-        queue: '/fila',
-        diag: '/diagnostico',
-        log: '/historico',
-      };
-      const aba = (q.texto('tab') ?? 'config').toLowerCase();
-      const sufixo = abas[aba] ?? '';
+      // core_mail_tab (C/admin_mail.php:48-52): array_key_exists com a caixa
+      // como veio — "LOG" ou "constructor" abrem a Configuração (fid2-04).
+      const aba = q.texto('tab') ?? 'config';
+      const sufixo = ABAS_DO_EMAIL.get(aba);
       const n = aba === 'log' ? id() : null;
-      return { caminho: `/admin/email${sufixo}${n ? `/${n}` : ''}`, exato: aba in abas };
+      return { caminho: `/admin/email${sufixo ?? ''}${n ? `/${n}` : ''}`, exato: sufixo !== undefined };
     }
     default:
       // Ações só de POST, Aparência e Assistente (etapas 4 e 8): sem destino.
@@ -203,8 +207,10 @@ function mapaDaAdministracao(q: ConsultaAntiga, a: string): DestinoNoModulo | nu
 }
 
 function mapaDoNucleo(q: ConsultaAntiga, m: string): DestinoNoModulo | null | 'modulo' {
-  if (m === '') return { caminho: '/', exato: true };
-  if (m === 'auth') {
+  // index.php:55 leva m='' e m='auth' ao MESMO controlador (C/auth.php), que
+  // lê a ação de $_GET['a']: index.php?a=forgot é a tela de recuperação, e
+  // sem `a` é o portal (fid2-03).
+  if (m === '' || m === 'auth') {
     const a = (q.texto('a') ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '');
     if (a === 'notifications') return { caminho: '/notificacoes', exato: true };
     // Abrir é uma ação (marca como lida): sem equivalente exato (XN1).

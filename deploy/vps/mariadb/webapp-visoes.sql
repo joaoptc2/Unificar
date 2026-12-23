@@ -33,6 +33,29 @@ CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_contas` AS
   WITH CASCADED CHECK OPTION;
 
 -- ============================================================================
+--  unificar_webapp_redefinicoes (carga_deploy2-02 da revisão da etapa 3): o
+--  pedido de redefinição de senha que o Node grava, só para conta que NÃO é
+--  administradora do PHP e com a validade de 30 minutos do PHP
+--  (core/controllers/auth.php, forgot_send). Com INSERT direto em
+--  password_resets, quem tivesse SQL no Node gravava um pedido para o
+--  administrador, com o resumo de um token escolhido e validade em 2099; no
+--  retorno ao PHP (R1), o reset_save aceitava a linha e trocava a senha do
+--  administrador — o mesmo efeito que a visão de contas fecha. O próprio Node
+--  já recusa redefinir administrador (o gravador não o alcança, DA2), então a
+--  linha recusada não tem uso legítimo. O CHECK OPTION recusa a linha de
+--  administrador, de conta que não existe e de validade maior que 30 minutos
+--  depois do created_at (que o Node não grava: vem do DEFAULT do banco). O
+--  resto (ler o pedido, marcar como usado, apagar na limpeza) continua
+--  direto na tabela: nenhum desses dá acesso.
+-- ============================================================================
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW `unificar_webapp_redefinicoes` AS
+  SELECT id, user_id, token_hash, expires_at, used_at, created_at
+    FROM password_resets
+   WHERE user_id IN (SELECT id FROM users WHERE is_admin = 0)
+     AND expires_at <= created_at + INTERVAL 30 MINUTE
+  WITH CASCADED CHECK OPTION;
+
+-- ============================================================================
 --  unificar_webapp_configuracoes (etapa 1 da migração total): as chaves de
 --  settings que o Node GRAVA — o registro de execução das tarefas agendadas
 --  (tarefas.<nome>.ultima_execucao) e as marcas da limpeza

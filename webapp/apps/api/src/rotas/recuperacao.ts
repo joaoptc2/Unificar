@@ -12,6 +12,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { Administracao, ErroApi, OkResposta } from '@unificar/shared';
 import { ipDoCliente } from '../nucleo/auditoria';
 import { gravadorDaApi } from '../nucleo/contas';
+import { listaDeIpsIsentos } from '../nucleo/ipsIsentos';
 import { ipPassouDoLimite, processarPedido, redefinirSenha } from '../nucleo/recuperacao';
 
 const A = Administracao;
@@ -21,6 +22,8 @@ export const rotasDeRecuperacao: FastifyPluginAsyncZod = async (app) => {
   const { config, redis, sessoes } = app.deps;
   const { db } = app.deps.banco;
   const gravador = gravadorDaApi(config);
+  // O IP de saída do hospital (NAT) sem o teto do IP, como no login (seg2-01).
+  const isentos = listaDeIpsIsentos(config.LOGIN_IP_EXEMPT);
   const emAndamento = new Set<Promise<unknown>>();
   app.addHook('onClose', async () => {
     await Promise.allSettled([...emAndamento]);
@@ -33,7 +36,7 @@ export const rotasDeRecuperacao: FastifyPluginAsyncZod = async (app) => {
       schema: { body: A.PedidoRecuperacao, response: { 200: A.RespostaRecuperacao, 429: ErroApi } },
     },
     async (req, reply) => {
-      if (await ipPassouDoLimite(redis, ipDoCliente(req.ip), config)) {
+      if (await ipPassouDoLimite(redis, ipDoCliente(req.ip), config, isentos)) {
         return reply.code(429).send({
           erro: 'bloqueado',
           mensagem: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',

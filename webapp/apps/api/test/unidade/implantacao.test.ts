@@ -972,6 +972,17 @@ describe('achados da 2ª verificação do piloto no deploy', () => {
     expect(ler('mariadb/webapp-privilegios.txt')).toMatch(/^users\s+\S*UPDATE\(last_login_at\)\s+drizzle$/m);
   });
 
+  it('carga_deploy2-02: o pedido de redefinição só pela visão que não aceita administrador nem validade longa', () => {
+    expect(ler('mariadb/webapp-visoes.sql')).toMatch(
+      /VIEW `unificar_webapp_redefinicoes`[\s\S]*FROM password_resets[\s\S]*user_id IN \(SELECT id FROM users WHERE is_admin = 0\)[\s\S]*expires_at <= created_at \+ INTERVAL 30 MINUTE[\s\S]*CHECK OPTION/,
+    );
+    const lista = ler('mariadb/webapp-privilegios.txt');
+    expect(lista).toMatch(/^password_resets\s+SELECT\([a-z_,]+\),UPDATE\(used_at\),DELETE\s+drizzle$/m);
+    expect(lista).toMatch(
+      /^unificar_webapp_redefinicoes\s+INSERT\(user_id,token_hash,expires_at\)\s+visao$/m,
+    );
+  });
+
   it('pdf2-01: o modelo do webapp.env leva o teto de elementos do PDF', () => {
     const env = lerAmbiente(ler('webapp/webapp.env.modelo'));
     expect(Number(env.PDF_ELEMENTOS_MAX)).toBeGreaterThan(0);

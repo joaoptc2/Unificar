@@ -339,9 +339,35 @@ export async function gravarGrupo(
       detalhes.concedidas = comoArrayPhp(concedidas);
       detalhes.revogadas = comoArrayPhp(revogadas);
     }
-    if (entraram.length || dif.sair.length) detalhes.membros = { entrou: entraram, saiu: dif.sair };
+    if (entraram.length || dif.sair.length) detalhes.membros = membrosParaAuditoria(entraram, dif.sair);
     return { ok: true as const, id: gid, detalhes };
   });
+}
+
+/** Ids de membros que entram em cada lista do detalhe da auditoria do grupo (carga_deploy2-03). */
+export const IDS_NA_AUDITORIA = 1000;
+
+/**
+ * O detalhe dos membros que entraram e saíram, com no máximo
+ * IDS_NA_AUDITORIA ids por lista e, quando corta, os totais (`totalEntrou`,
+ * `totalSaiu`): audit_log.details é TEXT (64 KiB) e, no modo estrito, um JSON
+ * maior era recusado — o grupo ficava gravado e a auditoria sumia inteira
+ * (com uns 11 mil membros mudados num gesto só). Com o teto, o detalhe fica
+ * em poucas dezenas de KiB, junto das concessões (limitadas pelo catálogo).
+ */
+export function membrosParaAuditoria(
+  entrou: readonly number[],
+  saiu: readonly number[],
+): Record<string, unknown> {
+  const m: Record<string, unknown> = {
+    entrou: entrou.slice(0, IDS_NA_AUDITORIA),
+    saiu: saiu.slice(0, IDS_NA_AUDITORIA),
+  };
+  if (entrou.length > IDS_NA_AUDITORIA || saiu.length > IDS_NA_AUDITORIA) {
+    m.totalEntrou = entrou.length;
+    m.totalSaiu = saiu.length;
+  }
+  return m;
 }
 
 /** group_delete (C/admin.php:1061-1072) numa transação; os membros saem pela chave estrangeira. */

@@ -292,6 +292,44 @@ describe('teste de entrega e histórico (AD69–AD74; XA18, XA19, PDA19)', () =>
   });
 });
 
+describe('carga_deploy2-01: testes simultâneos não prendem o pool do banco', () => {
+  it('20 "Testar entrega" juntos com o pool padrão (10): todos respondem e /auth/me segue respondendo', async () => {
+    const { db } = amb.deps.banco;
+    await db.execute(sql`DELETE FROM mail_tests`);
+    const t0 = performance.now();
+    const pedidos = Array.from({ length: 20 }, (_, i) =>
+      post('/admin/email/teste', { para: `${P}pool${i}@example.com`, caminho: 'queue' }),
+    );
+    // Enquanto os testes disputam a trava, o resto da API precisa de conexão.
+    const me = amb.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(admin) });
+    const prazo = <T>(p: Promise<T>, ms: number) =>
+      Promise.race([
+        p,
+        new Promise<never>((_, falha) => setTimeout(() => falha(new Error(`prazo de ${ms} ms`)), ms)),
+      ]);
+    const respostas = await prazo(Promise.all(pedidos), 15_000);
+    expect((await prazo(me, 15_000)).statusCode).toBe(200);
+    const t1 = performance.now();
+    const depois = await prazo(
+      amb.app.inject({ method: 'GET', url: `${API}/auth/me`, ...comSessao(admin) }),
+      2_000,
+    );
+    expect(depois.statusCode).toBe(200);
+    expect(performance.now() - t1).toBeLessThan(2_000);
+    const codigos = respostas.map((r) => r.json<{ codigo: string | null }>().codigo);
+    // 12 por hora; o resto é LIMITE (ou OCUPADO, se a vez não chegou em 5 s).
+    expect(codigos.filter((c) => c === null)).toHaveLength(12);
+    expect(codigos.every((c) => c === null || c === 'LIMITE' || c === 'OCUPADO')).toBe(true);
+    const [{ n } = { n: -1 }] = linhas<{ n: number }>(
+      await db.execute(sql`SELECT COUNT(*) AS n FROM mail_tests`),
+    );
+    expect(Number(n)).toBe(12);
+    expect(t1 - t0).toBeLessThan(15_000);
+    await db.execute(sql`DELETE FROM mail_queue WHERE to_email LIKE ${`${P}pool%`}`);
+    await db.execute(sql`DELETE FROM mail_tests`);
+  }, 40_000);
+});
+
 describe('fila (AD75–AD77, AD112; XA20)', () => {
   it('processar com a trava da tarefa; 409 com ela ocupada', async () => {
     const trava = await pegarTrava(amb.deps.banco, 'fila-email');
@@ -327,6 +365,18 @@ describe('diagnóstico (AD79–AD83)', () => {
     const p = (await post('/admin/email/diagnostico/portas')).json();
     expect(p.itens.at(-1).titulo).toBe('Como ler');
     expect(p.itens).toHaveLength(5);
+  });
+
+  it('XA21: os itens do Node no "Este servidor" e a rotina pelo registro da tarefa fila-email', async () => {
+    const d = (await get('/admin/email/diagnostico')).json<{
+      servidor: { titulo: string; detalhe: string }[];
+      fila: { titulo: string; detalhe: string }[];
+    }>();
+    // no lugar da versão do PHP e do mail(), a versão do Node que envia
+    expect(d.servidor.find((i) => i.titulo === 'Node')?.detalhe).toContain(process.version);
+    // a rotina automática lida do registro da tarefa (o PHP olhava o cron)
+    const rotina = d.fila.find((i) => i.titulo === 'Rotina automática (fila-email)');
+    expect(rotina?.detalhe).toMatch(/^(Nunca registrada\.|Última execução em )/);
   });
 });
 

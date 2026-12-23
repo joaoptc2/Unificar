@@ -1767,7 +1767,8 @@ depois minimizado; conferidos pelo `usuario-do-banco.test.ts`):
 | `modules` | INSERT e UPDATE das colunas do módulo (o `INSERT ... ON DUPLICATE KEY UPDATE` pede UPDATE em todas as colunas do INSERT — regra do MariaDB —, por isso `slug`, `name` e `icon` também) | DELETE |
 | visão `unificar_webapp_configuracoes` | as chaves das telas de configurações e de e-mail (layout, caixa e, só com `MAIL_LOCK=0`, o SMTP) e DELETE dessas chaves ("Restaurar padrão", "Devolver ao arquivo", "Esquecer senha da caixa") | `security.%`, `cron.executor`, `brand.%`; com `MAIL_LOCK=1`, as chaves do SMTP (a visão nem as enxerga) |
 | `mail_tests` | o teste de entrega e o histórico da aba (com a conversa com o servidor, só do administrador) | ler `user_id` |
-| `password_resets` | gravar o resumo do token, conferir, marcar `used_at`, DELETE | reescrever token ou validade |
+| `password_resets` | conferir, marcar `used_at`, DELETE | gravar direto; reescrever token ou validade |
+| visão `unificar_webapp_redefinicoes` | gravar o pedido (o resumo do token e a validade) de conta comum | pedido para administrador e validade além de 30 minutos do `created_at` (`CHECK OPTION`; carga_deploy2-02: no retorno ao PHP, o `reset_save` aceitaria a linha e trocaria a senha do administrador) |
 | `schema_migrations` | ler (tela de Atualizações e checkup) | qualquer gravação (é do `unificar-migrar`) |
 
 A linha das chaves do SMTP na visão (`-- só com MAIL_LOCK=0`) só é aplicada

@@ -113,8 +113,13 @@ mail_queue                SELECT(id,to_email,subject,body_html,module,ref_type,r
 # user_id é gravado e nunca lido.
 mail_tests                SELECT(id,to_email,user_name,ip,path,queue_id,result,steps,error_code,error_message,transcript,duration_ms,finished_at,created_at),INSERT(to_email,user_id,user_name,ip,path,result),UPDATE(path,queue_id,result,steps,error_code,error_message,transcript,duration_ms,finished_at),DELETE drizzle
 # Recuperação de senha (etapa 3): o pedido grava o resumo do token (nunca o
-# token), a redefinição confere e marca como usado; a limpeza apaga.
-password_resets           SELECT(id,user_id,token_hash,expires_at,used_at,created_at),INSERT(user_id,token_hash,expires_at),UPDATE(used_at),DELETE drizzle
+# token), a redefinição confere e marca como usado; a limpeza apaga. O
+# INSERT vai só pela visão unificar_webapp_redefinicoes, que não aceita
+# pedido para administrador nem validade maior que 30 minutos
+# (carga_deploy2-02): com INSERT direto, quem tivesse SQL no Node gravava um
+# pedido para o administrador e, no retorno ao PHP, trocava a senha dele.
+password_resets           SELECT(id,user_id,token_hash,expires_at,used_at,created_at),UPDATE(used_at),DELETE drizzle
+unificar_webapp_redefinicoes INSERT(user_id,token_hash,expires_at) visao
 # Migrações aplicadas: a tela de Atualizações de banco e o checkup só LEEM
 # (etapa 3). Quem grava é só o comando do operador (unificar-migrar), com a
 # conta de DDL, nunca o usuário do Node.

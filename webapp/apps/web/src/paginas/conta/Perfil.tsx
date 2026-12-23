@@ -4,7 +4,9 @@
  * leitura), Telefone, "Salvar" e "Senha e 2FA"; ao lado, um módulo por
  * linha com "N/T permissões" e os grupos da pessoa. Os tetos de nome e
  * telefone (XA5) são conferidos antes do envio com as mesmas mensagens do
- * servidor.
+ * servidor. Conta que o Node não grava (administrador com o gravador pela
+ * visão, DA2/XA27): o aviso no topo, Nome e Telefone só de leitura e o
+ * "Salvar" desligado, como na "Senha e 2FA" (web2-01).
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -44,6 +46,7 @@ export function Perfil() {
   if (perfil.isPending) return <Carregando />;
   if (perfil.isError) return <FalhaAoCarregar erro={perfil.error} />;
   const p = perfil.data;
+  const bloqueada = p.gravacaoBloqueada;
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -76,6 +79,12 @@ export function Perfil() {
         <i className="bi bi-person me-2" aria-hidden="true" />
         {M.meuPerfil}
       </h1>
+      {bloqueada && (
+        <div className="alert alert-info">
+          <i className="bi bi-info-circle me-1" aria-hidden="true" />
+          {M.contaDeAdministrador}
+        </div>
+      )}
       <div className="row g-3">
         <div className="col-12 col-lg-6">
           <div className="card">
@@ -91,6 +100,7 @@ export function Perfil() {
                     required
                     maxLength={Administracao.LIMITES_CONTA.nome}
                     autoComplete="name"
+                    readOnly={bloqueada}
                     value={nome}
                     onChange={(e) => setNome(e.target.value)}
                   />
@@ -122,12 +132,13 @@ export function Perfil() {
                     className="form-control"
                     maxLength={Administracao.LIMITES_CONTA.telefone}
                     autoComplete="tel"
+                    readOnly={bloqueada}
                     value={telefone}
                     onChange={(e) => setTelefone(e.target.value)}
                   />
                 </div>
                 <div className="d-flex flex-wrap gap-2">
-                  <button className="btn btn-primary" disabled={enviando}>
+                  <button className="btn btn-primary" disabled={enviando || bloqueada}>
                     Salvar
                   </button>
                   <Link className="btn btn-outline-secondary" to="/perfil/seguranca">

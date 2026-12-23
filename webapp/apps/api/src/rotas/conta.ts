@@ -250,6 +250,7 @@ export const rotasDoPerfil: FastifyPluginAsyncZod = async (app) => {
       origem: u.authSource === 'moodle' ? ('moodle' as const) : ('local' as const),
       acessos,
       grupos: grupos[0].map((g) => g.name),
+      gravacaoBloqueada: !gravador.alcanca(u),
     };
   });
 

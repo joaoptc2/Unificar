@@ -94,6 +94,8 @@ beforeAll(async () => {
       MOODLE_DEFAULT_ACCESS: 'intranet:leitor,rh:funcionario',
       RECUPERACAO_POR_IP: '4',
       RECUPERACAO_POR_CONTA: '2',
+      // seg2-01: o IP de saída do hospital (NAT), isento do teto do IP.
+      LOGIN_IP_EXEMPT: '198.51.100.0/24',
     },
     logger: { level: 'trace', stream: destino },
   });
@@ -241,6 +243,28 @@ describe('recuperação de senha (AD3–AD6; XA1–XA4)', () => {
     expect(r.statusCode).toBe(200);
     const bloqueado = await pedir(`${P}rec@example.com`);
     expect(bloqueado.statusCode).toBe(429);
+  });
+
+  it('seg2-01: IP de LOGIN_IP_EXEMPT (o NAT do hospital) sem o teto do IP; os outros, 429 no 5º', async () => {
+    const de = (ip: string, email: string) =>
+      amb.app.inject({
+        method: 'POST',
+        url: `${API}/auth/recuperar-senha`,
+        payload: { email },
+        remoteAddress: ip,
+      });
+    const isento: number[] = [];
+    for (let i = 0; i < 6; i++)
+      isento.push((await de('198.51.100.7', `${P}naoexiste${i}@example.com`)).statusCode);
+    expect(isento).toEqual([200, 200, 200, 200, 200, 200]);
+    const outro: number[] = [];
+    for (let i = 0; i < 5; i++)
+      outro.push((await de('203.0.113.50', `${P}naoexiste${i}@example.com`)).statusCode);
+    expect(outro).toEqual([200, 200, 200, 200, 429]);
+    // O IP isento nem é contado (nenhuma chave dele no Redis).
+    const chaves = await amb.deps.redis.keys(`${amb.deps.config.REDIS_PREFIX}recuperar:ip:*`);
+    expect(chaves).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 200));
   });
 
   it('redefine: valida token, regra da senha, invalida os outros pedidos e derruba as sessões (XA4)', async () => {

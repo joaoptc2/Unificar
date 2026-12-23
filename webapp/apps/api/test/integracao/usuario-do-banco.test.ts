@@ -182,7 +182,11 @@ describe('a lista de privilégios do Node', () => {
         .map((l) => l.tabela)
         .sort(),
     ).toEqual([...VISOES_CRIADAS].sort());
-    expect(VISOES_CRIADAS).toEqual(['unificar_webapp_contas', 'unificar_webapp_configuracoes']);
+    expect(VISOES_CRIADAS).toEqual([
+      'unificar_webapp_contas',
+      'unificar_webapp_redefinicoes',
+      'unificar_webapp_configuracoes',
+    ]);
   });
 
   it('núcleo: settings só por leitura direta, a auditoria sem os detalhes, a fila sem reescrever a mensagem', () => {
@@ -215,12 +219,15 @@ describe('a lista de privilégios do Node', () => {
     expect(contas.UPDATE).not.toContain('is_admin');
     expect(contas.DELETE).toBeUndefined();
     expect(contas.INSERT).toBeUndefined();
-    // o pedido de senha: grava o resumo, só marca como usado; a sondagem do token é do servidor
+    // o pedido de senha: lê, só marca como usado e apaga na tabela; grava o
+    // resumo só pela visão, que não aceita administrador (carga_deploy2-02)
     expect(daLista.get('password_resets')).toEqual({
       SELECT: ['id', 'user_id', 'token_hash', 'expires_at', 'used_at', 'created_at'],
-      INSERT: ['user_id', 'token_hash', 'expires_at'],
       UPDATE: ['used_at'],
       DELETE: 'tabela',
+    });
+    expect(daLista.get('unificar_webapp_redefinicoes')).toEqual({
+      INSERT: ['user_id', 'token_hash', 'expires_at'],
     });
     expect(daLista.get('mail_tests')!.SELECT).not.toContain('user_id');
     expect(daLista.get('schema_migrations')).toEqual({ SELECT: ['filename', 'applied_at', 'notes'] });
@@ -548,6 +555,12 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
     });
     expect(ta.statusCode).toBe(403);
     expect(ta.json()).toEqual({ erro: 'administrador', mensagem: MENSAGENS_SENHA.administrador });
+    // web2-01: o "Meu perfil" sabe antes do envio que a conta é só do comando
+    // (gravacaoBloqueada, como a "Senha e 2FA"); a conta comum, não.
+    const pa = await restrito.app.inject({ method: 'GET', url: `${API}/conta/perfil`, ...comSessao(sa) });
+    expect(pa.json()).toMatchObject({ gravacaoBloqueada: true });
+    const sga = await restrito.app.inject({ method: 'GET', url: `${API}/conta/seguranca`, ...comSessao(sa) });
+    expect(sga.json()).toMatchObject({ gravacaoBloqueada: true });
     await limparTentativas(raiz.deps);
     const sc = (await entrar(restrito.app, `${P}comum_alvo`, 'Senha@Forte1')).sessao!;
     const tc = await restrito.app.inject({
@@ -561,6 +574,8 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
       }),
     });
     expect(tc.statusCode).toBe(200);
+    const pc = await restrito.app.inject({ method: 'GET', url: `${API}/conta/perfil`, ...comSessao(sc) });
+    expect(pc.json()).toMatchObject({ gravacaoBloqueada: false });
     const [comum] = await db.select().from(users).where(eq(users.id, idComum));
     expect(comum!.passwordHash).not.toBe(hashAdmin);
 
@@ -1147,6 +1162,17 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         payload: { email: `${P}etapa3dois@example.com` },
       });
       expect(pedido.statusCode).toBe(200);
+      // o pedido é gravado depois da resposta, pela visão de redefinições
+      // (carga_deploy2-02): com o INSERT direto recusado, nenhuma linha
+      let gravados = 0;
+      for (let i = 0; i < 50 && gravados === 0; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const [c] = (await db.execute(
+          sql`SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ${idDois}`,
+        )) as unknown as [{ n: number }[]];
+        gravados = Number(c[0]!.n);
+      }
+      expect(gravados).toBe(1);
       const token = 'd'.repeat(64);
       await db.execute(sql`INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES
         (${idDois}, ${createHash('sha256').update(token).digest('hex')}, DATE_ADD(NOW(), INTERVAL 30 MINUTE))`);
@@ -1172,6 +1198,33 @@ describe.skipIf(Boolean(process.env.DB_HOST))('a API com SÓ os privilégios da 
         [idAdm[0]!.id],
       )) as unknown as [{ affectedRows: number }];
       expect(ra.affectedRows).toBe(0);
+      // carga_deploy2-02: nenhum pedido de redefinição para o administrador
+      // (que o PHP de retorno aceitaria e trocaria a senha dele), nem pedido
+      // com validade além dos 30 minutos do PHP, nem INSERT direto na tabela
+      const resumo = createHash('sha256').update('e'.repeat(64)).digest('hex');
+      await expect(
+        conexao.query('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)', [
+          idAdm[0]!.id,
+          resumo,
+          '2099-12-31 00:00:00',
+        ]),
+      ).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
+      await expect(
+        conexao.query(
+          'INSERT INTO unificar_webapp_redefinicoes (user_id, token_hash, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 30 MINUTE))',
+          [idAdm[0]!.id, resumo],
+        ),
+      ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
+      await expect(
+        conexao.query(
+          'INSERT INTO unificar_webapp_redefinicoes (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
+          [idDois, resumo, '2099-12-31 00:00:00'],
+        ),
+      ).rejects.toMatchObject({ code: 'ER_VIEW_CHECK_FAILED' });
+      const [pa2] = (await db.execute(
+        sql`SELECT COUNT(*) AS n FROM password_resets WHERE token_hash = ${resumo}`,
+      )) as unknown as [{ n: number }[]];
+      expect(Number(pa2[0]!.n)).toBe(0);
     } finally {
       await db.execute(
         sql`DELETE FROM settings WHERE setting_key IN ('org_name','default_hospital_id','notifications.poll_active','notifications.poll_idle')
