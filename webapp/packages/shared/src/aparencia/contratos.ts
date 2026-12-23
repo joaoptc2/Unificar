@@ -113,6 +113,11 @@ export const TelaAparencia = z.object({
   cssFiltradoAoServir: z.boolean(),
   /** Há mais de uma unidade ativa (o cartão da unidade aparece, AP60). */
   multiUnidade: z.boolean(),
+  /**
+   * Onde o navegador busca os uploads (UPLOADS_URL, XA4), sem barra no fim: a
+   * amostra reescreve o `url('uploads/…')` do CSS livre como o css-livre.css.
+   */
+  baseUploads: z.string().max(512),
 });
 export type TelaAparencia = z.infer<typeof TelaAparencia>;
 

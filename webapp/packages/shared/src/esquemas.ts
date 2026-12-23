@@ -93,8 +93,8 @@ export const Marca = z.object({
   /** Cor sólida do topo (theme-color do PWA). */
   corTema: z.string(),
   topoEscuro: z.boolean(),
-  /** Variáveis CSS --portal-* / --bs-* do tema claro, como Core\Branding as calcula. */
-  variaveis: z.record(z.string(), z.string()),
+  // As variáveis --portal-* / --bs-* não viajam mais no JSON: vêm das folhas
+  // {BASE}/marca.css e marca-sessao.css (docs/porte-aparencia.md, XA5).
 });
 export type Marca = z.infer<typeof Marca>;
 

@@ -58,6 +58,7 @@ Convenções (as mesmas de [`porte-nucleo.md`](porte-nucleo.md)):
 11. [Dependências](#11-dependências)
 12. [Pendências e encaixes](#12-pendências-e-encaixes)
 13. [Estado da etapa API (servidor)](#13-estado-da-etapa-api-servidor)
+14. [Estado da etapa Telas (web)](#14-estado-da-etapa-telas-web)
 
 ---
 
@@ -894,6 +895,11 @@ está em cada item):
    API):** o `@font-face` sai de `fontesDaFolha` (`nucleo/aparencia/folhas.ts`)
    apontando para `{BASE}/fontes/<pacote>-<subconjunto>-<peso>-normal.woff2`;
    os arquivos chegam com a etapa Telas (até lá vale a pilha de reserva).
+   **Na tela (etapa Telas):** os cinco pacotes instalados (§11); o plugin
+   `fontesEmpacotadas` do `apps/web/vite.config.ts` copia os 30 `woff2` para
+   `{BASE}/fontes/` (a lista vem de `arquivosDasFontes`, em
+   `packages/shared/src/aparencia/fontes.ts`), fora do pré-cache do service
+   worker; o e2e confere que nenhum pedido sai do domínio.
 2. **CSS livre do administrador servido como arquivo, sob a CSP, filtrado
    pelo `sanitizarCss.ts`** (XA2), ao gravar e ao servir, como o PHP —
    _padrão a confirmar pelo dono_. Trocar: a rota da folha da marca (§3.1).
@@ -953,6 +959,10 @@ o logo por unidade não tem tela (PDA8).
 | XA19 | O texto "O logotipo por unidade é enviado pela tela de cada unidade." (tela inexistente, PDA8)                                         | A frase sai; as 7 chaves continuam lidas                                                                                                                                                                                                                          | Defeito puro (texto falso)                                                                 | e2e do cartão                                                         |
 | XA20 | Enviar e remover imagem fazem parte do "Salvar"; o de/para do `branding.save` lê o "antes" depois do envio e registra "sem alterações" | Envio (`POST /aparencia/imagens/:campo`) e remoção (`DELETE`) são pedidos próprios, cada um auditado como `branding.save` (módulo `admin`) com o de/para da imagem; a anterior sai do disco só depois do commit                                                   | Técnica (a tela grava a imagem na hora) e defeito puro (auditoria que não diz o que mudou) | diferencial: envio e remoção                                          |
 | XA21 | `org_name` recebe o nome que estava no cache do `Branding` antes da gravação (PDA12)                                                   | `org_name` recebe o nome gravado                                                                                                                                                                                                                                  | Defeito puro                                                                               | diferencial: salvar                                                   |
+| XA22 | `.portal-avisos` é a caixa dos avisos de canto                                                                                         | Avisos de canto em `.portal-avisos-canto`; `.portal-avisos` é a caixa dos avisos de tela do app (piloto)                                                                                                                                                          | Técnica: o nome já estava em uso (pendência do dono, §14.4)                                | —                                                                     |
+| XA23 | Rótulo do menu recolhido ou de ícones some com `display: none` (PDA13)                                                                 | O rótulo some só da vista; o link mantém o nome acessível                                                                                                                                                                                                         | Defeito puro (acessibilidade)                                                              | e2e do menu lateral                                                   |
+| XA24 | Início sem saudação fica sem título                                                                                                    | `h1` "Início" só para o leitor de tela                                                                                                                                                                                                                            | Acessibilidade (WCAG 2.4.6)                                                                | e2e do Início                                                         |
+| XA25 | Com logotipo, o link do topo leva o nome no `alt` e no texto escondido (PDA14)                                                         | O `alt` do logotipo fica vazio e o nome vem só do texto escondido: o leitor diz o nome uma vez                                                                                                                                                                    | Defeito puro (acessibilidade)                                                              | e2e das imagens                                                       |
 
 ---
 
@@ -972,6 +982,8 @@ o logo por unidade não tem tela (PDA8).
 | PDA10 | **A cena escura do teste visual não escurece** (`scripts/test_visual.mjs:176`): o atributo `data-portal-theme="escuro"` só tem regra com o alternador ligado ou modo `auto` (AP14); num banco com os padrões, a "referência escura" é a clara                                                                                                                                                                                                                      | leitura do código e de AP14                                                                                                                                                                                                                                                                                                                   | XA16                                                                                                                                                     |
 | PDA11 | **A amostra não mostra o que vai ser salvo** (`V/appearance_preview.php:50-52`): o nome curto e as imagens são os salvos (não os do formulário), e o `data-bs-theme` do topo ignora `topbar_style` `light`/`dark` (decide pela primária ou pelo fundo escuro), diferente do topo real (AP15)                                                                                                                                                                       | leitura do código                                                                                                                                                                                                                                                                                                                             | XA18                                                                                                                                                     |
 | PDA12 | **`org_name` fica um passo atrás do nome** (`N/Branding.php:869-875`): `Branding::save()` copia `self::get('name')` para `org_name` antes do `self::forget()`, então lê o nome do cache de **antes** da gravação                                                                                                                                                                                                                                                   | banco sem `org_name`; salvar a Aparência com o nome "Hospital Fictício Central" → `org_name` continua ausente; salvar de novo → `org_name` = "Hospital Fictício Central"; trocar o nome para outro → `org_name` fica com o anterior (reproduzido pelo `aparencia-gravacao.test.ts`, primeiro e segundo gestos)                                | Dado de configuração (não clínico, não pessoal), corrige-se sozinho no salvar seguinte: não é urgente. No app: XA21                                      |
+| PDA13 | **Menu recolhido sem nome para o leitor de tela** (`A/app.css:269-275`; `V/layout.php:199`): no modo "só ícones" e no recolhido, o rótulo do item leva `display: none` e o ícone é decorativo, então o link fica sem nome acessível (o leitor anuncia só "link"). Reprodução: `brand.sidebar_mode` = `icones`, abrir a Administração e pedir a árvore de acessibilidade do menu lateral (ou navegar com o NVDA/Orca)                                               |
+| PDA14 | **Nome do portal repetido no link do topo** (`V/layout.php:57-60`): com logotipo enviado, o `<img>` tem `alt` com o nome e, ao lado, um `<span class="visually-hidden">` com o mesmo nome, então o leitor de tela anuncia o nome duas vezes no link do topo (o que leva ao Início). Reprodução: enviar um logotipo na Aparência e pedir o nome acessível de `.navbar-brand` (sai "Nome Nome")                                                                      | Acessibilidade, sem perda de dado nem risco: não é urgente. No app: XA25                                                                                                                                                                                                                                                                      |
 
 Observações sem defeito observável: o `Tokens::lightenFor` não é chamado
 (AP8); o comentário de `A/app.css:339-341` fala em 768 px e a regra é
@@ -1123,9 +1135,9 @@ Para o levantamento único de privilégios (plano, §5 e etapa 11):
 Nenhuma tem dependência. A OFL permite empacotar e redistribuir as fontes
 com o software. O `@fontsource/inter` 5.3.2 saiu em 12/12/2026 (menos de
 duas semanas): fica a 5.3.1. Só os subconjuntos `latin` e `latin-ext` em
-`woff2` são copiados para `{BASE}/fontes/`. **Instaladas na construção
-(etapa Telas)**, não nesta: só a tela usa, e o lockfile fica sem mudança
-nesta etapa para não disputar o merge com as outras frentes.
+`woff2` são copiados para `{BASE}/fontes/`. **Instaladas na etapa Telas**
+(23/12/2026, `pnpm --filter @unificar/web add -E`), não na de
+especificação: só a tela usa.
 
 Sem dependência nova para o resto, de propósito: o leitor de SVG é próprio
 (um tokenizador XML restrito que recusa tudo o que não conhece — DOCTYPE,
@@ -1243,16 +1255,16 @@ existe na web; **não portado** = divergência registrada.
 
 ### 13.3 Divergências
 
-| XA               | Estado no servidor                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------ |
-| XA1              | `@font-face` local na folha; cópia dos arquivos `@fontsource` na etapa Telas                     |
-| XA2, XA3, XA4    | feito (integração; `implantacao.test.ts` para o `UPLOADS_URL`)                                   |
-| XA5              | folhas e versão prontas; o shell ainda recebe `Marca.variaveis` até a etapa Telas trocar o CSSOM |
-| XA6              | o módulo único pronto para a prévia; a tela na etapa Telas                                       |
-| XA7–XA14         | feito (XA8 e XA9 na integração; XA14 é guarda: o teto de 64 KB do corpo chega antes pela rota)   |
-| XA15             | não portado                                                                                      |
-| XA16, XA18, XA19 | tela                                                                                             |
-| XA17, XA20, XA21 | feito                                                                                            |
+| XA               | Estado no servidor                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| XA1              | `@font-face` local na folha; os arquivos `@fontsource` copiados na etapa Telas (§14)            |
+| XA2, XA3, XA4    | feito (integração; `implantacao.test.ts` para o `UPLOADS_URL`)                                  |
+| XA5              | folhas e versão prontas; o shell passou às folhas e `Marca.variaveis` saiu na etapa Telas (§14) |
+| XA6              | o módulo único pronto para a prévia; a tela feita na etapa Telas (§14)                          |
+| XA7–XA14         | feito (XA8 e XA9 na integração; XA14 é guarda: o teto de 64 KB do corpo chega antes pela rota)  |
+| XA15             | não portado                                                                                     |
+| XA16, XA18, XA19 | tela, feita na etapa Telas (§14)                                                                |
+| XA17, XA20, XA21 | feito                                                                                           |
 
 ### 13.4 O que fica para as próximas etapas desta frente
 
@@ -1265,3 +1277,159 @@ existe na web; **não portado** = divergência registrada.
   `org_name`, os GRANT de `brand_themes` e `doc_hospitals` (§3.8), a pasta
   `uploads/branding` gravável pelo Node, o cabeçalho dos SVG no Nginx e
   `UPLOADS_URL=/uploads` no `webapp.env` da virada.
+
+---
+
+## 14. Estado da etapa Telas (web)
+
+Etapa Telas da frente 4 (23/12/2026, branch `migracao/etapa4-aparencia`):
+todas as telas da Aparência, do shell com a marca, da entrada e do Início,
+com o mesmo desenho e o mesmo fluxo do PHP, conferidas lado a lado com o
+PHP rodando no mesmo banco (a tela de Aparência, a galeria no claro, no
+escuro e com o menu só de ícones, a entrada centralizada e lado a lado, o
+Início nos três formatos: as mesmas peças, nos mesmos lugares e nas mesmas
+cores; as diferenças são os módulos que o app ainda não tem no menu e no
+Início, a fonte escolhida, que no app carrega e no PHP dependia do Google, e
+o "Esqueci minha senha" da etapa 3). Legenda da coluna "Web": **feito** =
+na tela e coberto por e2e; **servidor** = nada a desenhar (§13).
+
+### 14.1 Onde está
+
+- Shell: `apps/web/vite.config.ts` (o plugin `folhasDaMarca` liga no
+  `index.html` as folhas `{BASE}/marca-sessao.css` e `{BASE}/css-livre.css`
+  depois do CSS do app e o `{BASE}/tema-inicial.js` antes da primeira
+  pintura; o plugin `fontesEmpacotadas` copia os `woff2` dos `@fontsource/*`
+  para `{BASE}/fontes/`, fora do pré-cache do service worker);
+  `apps/web/src/marca.ts` (troca a folha pela versão nova sem piscar, título,
+  `theme-color`, favicon e ícone da tela inicial, modo do menu);
+  `apps/web/src/tema.ts` (alternador, menu recolhido, `coresDoTema`);
+  `componentes/Shell.tsx` (logo, item do tema no menu do usuário, botão
+  "recolher"); `paginas/Entrar.tsx` (`MolduraDaEntrada`: centralizada ou lado
+  a lado); `paginas/Inicio.tsx`; `estilos/portal.css` (modos do menu,
+  entrada, Início, Bootstrap seguindo a marca, impressão).
+- Administração › Aparência: `apps/web/src/paginas/admin/aparencia/` —
+  `Aparencia.tsx` (o formulário inteiro, avisos de contraste, restaurar,
+  exportar e importar), `campos.tsx` (cor com selo de contraste, lista,
+  faixa, chave, imagem enviada e removida na hora), `Temas.tsx`,
+  `Unidades.tsx`, `Amostra.tsx` (a página de amostra da pré-visualização e
+  a do tema salvo), `Galeria.tsx`; `componentes/PreVisualizacao.tsx` (o
+  quadro com a amostra, por `postMessage` da mesma origem) e
+  `componentes/SeloDeContraste.tsx`. O item "Aparência" no menu da
+  Administração (`menus.ts`), na ordem do PHP, só para o admin global.
+- Módulo único: a tela usa `normalizarTudo`, `cssDaMarca`, `fontesDaFolha`
+  (agora em `packages/shared/src/aparencia/fontes.ts`, com a lista dos
+  arquivos das fontes) e o `relatorioDoSelo` (o selo do `contrast.js`, sem a
+  troca por preto/branco do aviso) de `packages/shared`, e o `sanitizarCss`
+  de `@unificar/documentos/css` para o CSS livre da amostra.
+- E2E: `apps/web/e2e/aparencia.spec.ts` (12 testes) e
+  `apps/web/e2e/aparencia-visual.spec.ts` (3 imagens de referência em
+  `aparencia-visual.spec.ts-snapshots/`); apoio em `e2e/apoio/aparencia.ts`
+  (guarda e devolve a marca do banco; o `preparar.ts` desfaz uma execução
+  cortada). Os dois rodam no fim da suíte, um de cada vez, também com
+  `--workers=2` (projeto `exclusivos` do `playwright.config.ts`, com
+  `workers: 1`, "teardown" de um projeto vazio do qual os outros dependem):
+  numa rodada com dois workers e a Aparência no meio, o fundo da entrada e o
+  logotipo enviados por ela apareciam nas telas dos outros specs e davam 404
+  de imagem lá (sete falhas de `documentos-*` na primeira rodada completa).
+  No mesmo projeto entraram specs de outras frentes que não convivem com
+  outro rodando ao mesmo tempo e falhavam com `--workers=2` sem relação com
+  a Aparência (já relatado na etapa API; nas rodadas desta etapa, de 4 a 9
+  falhas por rodada, diferentes a cada vez): os que mudam algo de todos — o
+  `intranet-permissoes` e o `documentos-permissoes` desligam o módulo (as
+  telas do módulo nos outros specs davam 404), o `estados` e o
+  `documentos-correcoes2` desligam todos os layouts de página (o
+  `documentos-permissoes`, ao mesmo tempo, não cadastrava: "Nenhum layout de
+  documento ativo"), o `documentos-fluxos` troca a fonte do layout padrão —
+  e os que contam o que é de todos — o `documentos-correcoes` (seg-01 conta a
+  auditoria da conta da Qualidade e web-01, os arquivos da pasta da
+  unidade), o `documentos-listas` (as não lidas do sino da Qualidade) e o
+  `nucleo-auditoria` (a ação mais recente da auditoria de todos). Só a
+  configuração mudou; os specs ficaram como estavam. As referências da
+  tela ficam sem o nome do projeto no arquivo (`snapshotPathTemplate` do
+  projeto). Rodar só esta área, com o build feito:
+  `DB_NAME=<banco> UNIFICAR_DB_NAME=<banco> pnpm --filter @unificar/web exec playwright test aparencia`.
+
+### 14.2 Requisitos
+
+| Req.      | Web                                                                                                                   | Onde / teste                                                                     |
+| --------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| AP1–AP12  | servidor                                                                                                              | §13.2                                                                            |
+| AP13–AP15 | feito: as folhas no shell (XA5); `Marca.variaveis` saiu do `/me` e do `/marca`                                        | e2e: a cor salva muda o topo e os botões sem recarregar; a folha troca de versão |
+| AP16      | feito: 30 arquivos `woff2` em `{BASE}/fontes/` (latin e latin-ext dos pesos de §11)                                   | e2e: a Inter vem do próprio domínio, carrega e vira a fonte do corpo             |
+| AP17      | feito: título "&lt;tela&gt; — &lt;nome&gt;", `theme-color`, favicon e ícone da tela inicial, nome do app no iOS       | e2e: título e favicon depois de salvar e na entrada                              |
+| AP18      | servidor                                                                                                              | §13.2                                                                            |
+| AP19      | feito: `tema-inicial.js` antes da primeira pintura                                                                    | e2e: reabrir com o escuro escolhido                                              |
+| AP20      | feito: item do menu do usuário (com o alternador ou no modo "seguir o aparelho"), o menu fica aberto e o rótulo troca | e2e: sempre escuro, automático com `prefers-color-scheme` emulado, alternador    |
+| AP21      | feito: "recolher" no modo recolhível (lembrado em `portalMenu`) e só ícones abrindo com o mouse ou o foco             | e2e: larguras, reabrir, passar o mouse; os itens mantêm o nome acessível (XA23)  |
+| AP22      | feito: logotipo (ou o claro, com o topo escuro) no lugar do ícone e do nome curto                                     | e2e: enviar e remover o logotipo muda o topo na hora                             |
+| AP23      | feito: `coresDoTema` e o evento `portal:tema` (`src/tema.ts`) para os gráficos                                        | —                                                                                |
+| AP24      | feito: o Bootstrap segue a marca (`portal.css`), conferido na galeria                                                 | e2e visual                                                                       |
+| AP25      | feito: centralizada e lado a lado, logo, mensagem, rodapé, largura do cartão, fundo                                   | e2e: entrada lado a lado sem sessão, no celular, e o login nela                  |
+| AP26–AP29 | feito: saudação, linha de apoio, mural (com o tom), aviso sem módulos, os três formatos, colunas, ícones e descrição  | e2e: os três formatos, mural colado e filtrado, sem saudação (XA24), sem módulos |
+| AP30–AP31 | feito: cartão do Moodle em outra aba; "Início" sem menu lateral                                                       | —                                                                                |
+| AP32      | feito: item só para o admin global; telas e amostras com "Acesso restrito aos administradores da plataforma."         | e2e: gestor de Documentos, usuário comum, sem sessão; a API recusa cada rota     |
+| AP33–AP37 | feito: os cartões, rótulos, ajudas e faixas do PHP; restaurar com "manter imagens"; avisos de contraste               | e2e: restaurar mantendo as imagens; lado a lado com o PHP                        |
+| AP38      | feito (XA6): a amostra muda ao digitar (espera menor) ou ao escolher (maior); claro e escuro; atualizar               | e2e: a cor digitada muda a amostra antes de salvar; esquema escuro pelo teclado  |
+| AP39–AP42 | feito: salvar todos os campos, aviso de gravado e de CSS filtrado, recomeça com o que ficou no banco                  | e2e                                                                              |
+| AP43–AP44 | feito (XA20): enviar e remover na hora, com confirmação e aviso; miniatura                                            | e2e: logotipo, favicon, fundo; arquivo que não é imagem recusado com o motivo    |
+| AP45–AP47 | servidor; o CSS livre também filtrado na amostra                                                                      | §13.2                                                                            |
+| AP48–AP54 | feito: salvar a atual, aplicar com confirmação, "em uso", ver antes em outra aba (XA11), desfazer, excluir            | e2e                                                                              |
+| AP57–AP59 | feito: restaurar, exportar (arquivo `tema-<org>-<data>.json`), importar e as recusas                                  | e2e: exportar, mudar o arquivo, importar; arquivo que não é JSON                 |
+| AP60–AP61 | feito: o cartão só com mais de uma unidade ativa, placeholders do portal, contagem de personalizações (XA19)          | e2e: segunda unidade criada no banco do teste; unidade inexistente → 404 (XA12)  |
+| AP62      | feito: a galeria de superfícies                                                                                       | e2e e e2e visual                                                                 |
+| AP63      | feito (XA16): o teste visual no e2e do app                                                                            | `aparencia-visual.spec.ts`                                                       |
+| AP64–AP67 | servidor                                                                                                              | §13.2                                                                            |
+
+Estados de toda tela: carregando, erro (com a mensagem do servidor) e
+vazio (nenhum tema salvo); celular de 390 px sem rolagem lateral (Aparência,
+galeria, Início, entrada); teclado e leitor de tela (rótulos ligados aos
+campos, seletor de cor com nome próprio, selo com `title`, quadro da amostra
+fora da ordem do Tab e `inert`, botões de esquema com `aria-pressed`); nenhum
+erro de console nem recusa de CSP em nenhum e2e; o service worker não guarda
+`/api`, as folhas da marca, as fontes nem os uploads (e2e).
+
+### 14.3 Divergências e decisões desta etapa
+
+As divergências de §5 que dependiam da tela estão feitas: XA1 (as fontes
+vêm de `{BASE}/fontes/`; o e2e confere que nenhum pedido sai do domínio),
+XA5 (o shell usa as folhas da marca), XA6 (a amostra montada na tela pelo
+módulo único, por `postMessage`), XA11 (o tema salvo visto antes, em outra
+aba, pela mesma amostra), XA16 (o teste visual no e2e do app, com
+referências novas), XA18 (a amostra com o nome do formulário e a mesma
+regra do topo do shell) e XA19 (a frase do logotipo por unidade saiu do
+cartão). As novas desta etapa:
+
+| #    | PHP                                                                                               | App                                                                                                                                            | Por quê                                                                      | Teste                                        |
+| ---- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- |
+| XA22 | `.portal-avisos` é a caixa dos avisos de canto (contrato de classes estáveis, AP46)               | Os avisos de canto estão em `.portal-avisos-canto`; `.portal-avisos` é a caixa dos avisos de tela do app desde o piloto (os e2e dependem dela) | Técnica: o nome já estava em uso; trocar mexe em todas as frentes de uma vez | — (pendência do dono, §14.4)                 |
+| XA23 | No menu recolhido e no de ícones, o rótulo some com `display: none`: o link fica sem nome (PDA13) | O rótulo some só da vista (recorte), o link continua "Aparência" para o leitor de tela; no modo ícones volta a aparecer com o mouse ou o foco  | Defeito puro (acessibilidade)                                                | e2e: o link pelo nome com o menu fechado     |
+| XA24 | Sem saudação, o Início não tem título                                                             | Um `h1` "Início" visível só ao leitor de tela                                                                                                  | Acessibilidade (WCAG 2.4.6); nada muda na vista                              | e2e: sem saudação                            |
+| XA25 | Com logotipo, o link do topo diz o nome duas vezes (o `alt` e o texto escondido; PDA14)           | `alt=""` no logotipo; o nome do link é o texto escondido, uma vez                                                                              | Defeito puro (acessibilidade); nada muda na vista                            | e2e: o nome acessível do link com o logotipo |
+
+Detalhes de implementação, sem efeito visível: o "recolhido" só vale no modo
+recolhível também no CSS (no PHP, só o trecho do `<head>` filtrava); a
+amostra é `inert` e o quadro não recebe foco; o `index.html` já liga as
+folhas sem versão (a primeira pintura sai com a marca), e o shell troca para
+`?v=<versão>` quando o `/me` chega; o `GET /aparencia` passou a dizer a base
+dos uploads (`baseUploads`), que a amostra usa para o `url(uploads/…)` do CSS
+livre; o selo da cor usa o `relatorioDoSelo` (o do `contrast.js`, que mostra
+"ok/aviso/erro" do par escolhido) e não o `relatorioDeContraste` do aviso,
+que troca por preto ou branco.
+
+### 14.4 Pendências
+
+- **Dono**: as quatro decisões de §4 (fontes empacotadas, CSS livre como
+  arquivo, SVG por lista de permissões, CSP sem o PHP) seguem como padrão a
+  confirmar; XA22 — renomear a caixa dos avisos de tela do app (todas as
+  frentes juntas, no fechamento) para devolver `.portal-avisos` aos avisos de
+  canto, ou trocar o texto do contrato na galeria; PDA1, PDA2, PDA8, PDA9 e
+  PDA12 como antes.
+- **Publicar / etapa 11**: o que §13.4 lista, mais servir `{BASE}/fontes/`
+  com cache longo (os nomes não mudam entre versões do mesmo pacote; ao
+  atualizar o `@fontsource`, o arquivo muda de conteúdo com o mesmo nome — o
+  cache do Nginx precisa de `max-age` curto ou o build precisa versionar a
+  pasta).
+- **Fechamento desta frente**: os casos do roteiro dos testadores da
+  Aparência reescritos para o app; o `scripts/test_visual.mjs` e as
+  referências de `scripts/visual-ref/` ficam até a limpeza (o PHP não é
+  alterado nesta frente).

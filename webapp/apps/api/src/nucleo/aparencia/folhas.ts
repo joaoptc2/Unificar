@@ -30,27 +30,8 @@ function sha256(texto: string): string {
   return createHash('sha256').update(texto, 'utf8').digest('hex');
 }
 
-/**
- * @font-face da fonte escolhida, se for uma das empacotadas (XA1): os pesos
- * do PHP (Branding::WEB_FONTS), os subconjuntos latin e latin-ext em woff2,
- * com os arquivos no formato do @fontsource (`<pacote>-<subconjunto>-<peso>-normal.woff2`).
- * As fontes do sistema (system, georgia) não têm arquivo.
- */
-export function fontesDaFolha(basePath: string, chaveFonte: string): string {
-  if (!Object.hasOwn(A.FONTES_EMPACOTADAS, chaveFonte)) return '';
-  const f = A.FONTES_EMPACOTADAS[chaveFonte as keyof typeof A.FONTES_EMPACOTADAS];
-  const arquivo = f.pacote.replace(/^@fontsource\//, '');
-  let css = '';
-  for (const peso of f.pesos) {
-    for (const sub of A.SUBCONJUNTOS_FONTE) {
-      css +=
-        `@font-face{font-family:'${f.familia}';font-style:normal;font-display:swap;font-weight:${peso};` +
-        `src:url('${basePath}/fontes/${arquivo}-${sub}-${peso}-normal.woff2') format('woff2');` +
-        `unicode-range:${A.INTERVALOS_UNICODE[sub]};}\n`;
-    }
-  }
-  return css;
-}
+/** O @font-face da fonte escolhida (XA1): o mesmo do módulo único, usado também pela amostra da tela. */
+export const fontesDaFolha = A.fontesDaFolha;
 
 export interface Folha {
   css: string;
@@ -69,7 +50,7 @@ export function folhaDaMarca(
 ): Folha {
   const css =
     '/* Administração > Aparência — identidade visual */\n' +
-    fontesDaFolha(config.BASE_PATH, valores.font) +
+    A.fontesDaFolha(config.BASE_PATH, valores.font) +
     A.cssDaMarca(valores, urlDaImagem(config, valores.login_bg));
   return { css, versao: sha256(css).slice(0, 16) };
 }

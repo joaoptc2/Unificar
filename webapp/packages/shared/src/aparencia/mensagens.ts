@@ -41,6 +41,10 @@ export const MENSAGENS_APARENCIA = {
   pastaImagens: 'Não foi possível criar a pasta de imagens.',
   gravarImagem: 'Não foi possível gravar a imagem.',
   falhaNoEnvio: 'falha no envio.',
+  // A tela grava a imagem na hora (XA20): no PHP ela ia junto com "Salvar".
+  imagemGravada: (rotulo: string) => `${rotulo}: imagem gravada.`,
+  imagemRemovida: (rotulo: string) => `${rotulo}: imagem removida.`,
+  confirmarRemoverImagem: (rotulo: string) => `Remover agora a imagem "${rotulo}"?`,
 
   // Restaurar e importar (AP57, AP59)
   restaurada: 'Identidade visual restaurada para o padrão.',

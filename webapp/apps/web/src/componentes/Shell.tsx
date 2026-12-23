@@ -16,6 +16,11 @@
  * de canto; e, no menu do usuário, "Administração" para quem alcança alguma
  * tela dela (AdminPanel::canAccess, o admin_link do layout.php).
  *
+ * Marca (docs/porte-aparencia.md AP19–AP22): o logo do topo escolhido pela
+ * cor do topo, o item "Tema claro/escuro" no menu do usuário (com o
+ * alternador ligado ou o modo automático) e o botão "recolher" do menu
+ * lateral no modo recolhível; as cores vêm das folhas da marca (marca.ts).
+ *
  * Sessão (web-01, web-02, web-07): sem /me na memória, a falha leva à
  * entrada (com a volta) ou à página de erro; com o /me na memória, uma
  * falha da busca em segundo plano mostra a faixa de sessão e NÃO desmonta a
@@ -25,11 +30,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResposta, ModuloNoMenu } from '@unificar/shared';
-import { OkResposta } from '@unificar/shared';
+import { Aparencia, OkResposta } from '@unificar/shared';
 import { api, ErroDaApi } from '../api';
 import { Avisos } from '../avisos';
 import { esquecerPessoaDaTela, useMe } from '../consultas';
 import { aplicarMarca, classeDoCorpo } from '../marca';
+import { alternarMenu, alternarTema, rotuloDoTema, useEscolhaDoTema, useMenuRecolhido } from '../tema';
 import { tituloAtualDaTela } from '../titulo';
 import {
   chaveAtiva,
@@ -62,6 +68,8 @@ export function Shell() {
   const [menuUsuario, setMenuUsuario] = useState(false);
   const [lateralAberta, setLateralAberta] = useState(false);
   const chaveDaTela = useChaveDaTela();
+  const escolhaDoTema = useEscolhaDoTema();
+  const menuRecolhido = useMenuRecolhido();
 
   const slugAtivo = local.pathname.split('/')[1] ?? '';
   const modulo = me?.modulos.find((m) => m.slug === slugAtivo) ?? null;
@@ -74,10 +82,7 @@ export function Shell() {
   // O título da tela (web-18) ou, sem ele, o nome do módulo; reaplicado a cada navegação.
   useEffect(() => {
     if (me)
-      aplicarMarca(
-        me.marca,
-        tituloAtualDaTela() ?? modulo?.nome ?? (naAdministracao ? 'Administração' : 'Início'),
-      );
+      aplicarMarca(me, tituloAtualDaTela() ?? modulo?.nome ?? (naAdministracao ? 'Administração' : 'Início'));
   }, [me, modulo, naAdministracao, local.pathname]);
 
   // Depois de cada navegação (não na primeira carga), o foco vai para o
@@ -233,6 +238,9 @@ export function Shell() {
       : null);
   const ativa = chaveDaTela ?? chaveAtiva(local.pathname);
   const inicial = me.usuario.nome.trim().charAt(0).toLocaleUpperCase('pt-BR');
+  const { tela } = me;
+  // O alternador do tema (layout.php:15): ligado na Aparência ou modo "seguir o aparelho".
+  const temaLivre = tela.alternador || tela.modoTema === 'auto';
 
   return (
     <>
@@ -245,7 +253,7 @@ export function Shell() {
 
       <nav
         className="navbar navbar-expand-lg portal-topbar fixed-top"
-        data-bs-theme={me.marca.topoEscuro ? 'dark' : 'light'}
+        data-bs-theme={tela.topoEscuro ? 'dark' : 'light'}
         aria-label="Módulos"
       >
         <div className="container-fluid">
@@ -261,8 +269,19 @@ export function Shell() {
             </button>
           )}
           <Link className="navbar-brand" to="/">
-            <i className="bi bi-grid-3x3-gap-fill" aria-hidden="true" />
-            <span className="fw-semibold">{me.marca.nomeCurto}</span>
+            {tela.logoTopo ? (
+              <>
+                {/* O nome do link vem do texto escondido; com o alt também, o leitor
+                    de tela dizia o nome duas vezes (no PHP, layout.php:59-60; XA25). */}
+                <img src={tela.logoTopo} alt="" className="portal-brand-logo" />
+                <span className="visually-hidden">{tela.nome}</span>
+              </>
+            ) : (
+              <>
+                <i className="bi bi-grid-3x3-gap-fill" aria-hidden="true" />
+                <span className="fw-semibold">{tela.nomeCurto}</span>
+              </>
+            )}
           </Link>
           <button
             className="navbar-toggler"
@@ -327,6 +346,20 @@ export function Shell() {
                       Alterar senha
                     </Link>
                   </li>
+                  {temaLivre && (
+                    <>
+                      <li>
+                        <hr className="dropdown-divider" />
+                      </li>
+                      <li>
+                        {/* O menu fica aberto, como no PHP (o clique não o fecha): o rótulo troca. */}
+                        <button type="button" className="dropdown-item" onClick={alternarTema}>
+                          <i className="bi bi-circle-half me-2" aria-hidden="true" />
+                          <span>{rotuloDoTema(escolhaDoTema)}</span>
+                        </button>
+                      </li>
+                    </>
+                  )}
                   {podeAdministrar(me) && (
                     <>
                       <li>
@@ -381,6 +414,25 @@ export function Shell() {
                     <i className={`bi ${marcaLateral.icone} me-2`} aria-hidden="true" />
                     <span>{marcaLateral.nome}</span>
                   </div>
+                )}
+                {tela.modoMenu === 'recolhivel' && (
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm portal-sidebar-toggle text-decoration-none ms-2 mb-1 d-none d-lg-inline-flex align-items-center gap-1"
+                    aria-label={
+                      menuRecolhido
+                        ? Aparencia.MENSAGENS_APARENCIA.menuExpandir
+                        : Aparencia.MENSAGENS_APARENCIA.menuRecolher
+                    }
+                    aria-expanded={!menuRecolhido}
+                    onClick={alternarMenu}
+                  >
+                    <i
+                      className={`bi bi-chevron-double-${menuRecolhido ? 'right' : 'left'}`}
+                      aria-hidden="true"
+                    />
+                    <span className="portal-sidebar-label small">recolher</span>
+                  </button>
                 )}
                 <nav className="portal-sidebar-nav flex-grow-1">
                   {secoes.map((s) => (

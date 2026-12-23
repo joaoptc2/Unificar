@@ -4,12 +4,13 @@
  * - Administração (core/controllers/admin.php, admin_sidebar): só as telas
  *   que já existem no app (docs/migracao-total.md, §6, item 2), com os
  *   critérios do PHP — a seção "Administração" com a Visão geral (todos que
- *   entram na Administração) e a Auditoria (só o admin global;
+ *   entram na Administração), a Aparência (só o admin global;
+ *   docs/porte-aparencia.md AP32) e a Auditoria (só o admin global;
  *   docs/porte-nucleo.md NC36); "Layouts de documentos" (núcleo,
  *   compartilhado por Intranet e Documentos); e, da seção "Configuração dos
  *   módulos" (AdminPanel::modulesFor), o painel de Documentos. Os outros
  *   itens do admin global (usuários, grupos, módulos, configurações,
- *   aparência, migrações, backup, e-mail, assistente) entram na mesma
+ *   migrações, backup, e-mail, assistente) entram na mesma
  *   posição quando cada tela for portada (etapa 3).
  * - Item ativo: a chave que cada página do PHP passa ao layout ('documents'
  *   no editor de um documento existente e no histórico; 'editor' só em
@@ -39,6 +40,8 @@ export function menuDaAdministracao(me: MeResposta): SecaoLateral[] {
     { rotulo: 'Visão geral', rota: '/admin', icone: 'bi-speedometer2', chave: 'index' },
   ];
   if (me.usuario.admin) {
+    // Na posição do PHP (admin.php:69): depois de Configurações, antes de Atualizações de banco.
+    nucleo.push({ rotulo: 'Aparência', rota: '/admin/aparencia', icone: 'bi-palette', chave: 'appearance' });
     nucleo.push({ rotulo: 'Auditoria', rota: '/admin/auditoria', icone: 'bi-journal-text', chave: 'audit' });
   }
   const secoes: SecaoLateral[] = [{ titulo: 'Administração', itens: nucleo }];
@@ -112,6 +115,8 @@ export function podeConfigurarDocumentos(me: MeResposta): boolean {
 export function chaveAtiva(caminho: string): string | null {
   if (/^\/admin\/?$/.test(caminho)) return 'index';
   if (/^\/admin\/auditoria(\/|$)/.test(caminho)) return 'audit';
+  // A Aparência e a galeria de superfícies marcam o mesmo item (admin.php:1529).
+  if (/^\/admin\/aparencia(\/|$)/.test(caminho)) return 'appearance';
   if (/^\/intranet\/editor\/?$/.test(caminho)) return 'editor';
   if (/^\/intranet\/(documentos|editor)(\/|$)/.test(caminho)) return 'documents';
   if (/^\/admin\/layouts(\/|$)/.test(caminho)) return 'layouts';

@@ -98,6 +98,10 @@ export DB_NAME=unificar_webapp_test E2E_PORT=3100   # padrões; troque à vontad
 pnpm e2e                                             # build + Playwright
 ```
 
+`E2E_REDIS_PREFIX` fixa o prefixo das chaves da API do e2e no Redis (para
+apagá-las no fim, `redis-cli --scan --pattern '<prefixo>*'`); sem ele, cada
+execução sorteia um `e2e-webapp:<hex>:`.
+
 O `pnpm e2e` gera o build de produção e o Playwright sobe a própria API
 (`apps/api/dist`) servindo o `apps/web/dist` na porta `E2E_PORT`, contra o
 banco `DB_NAME` — e, ao lado, o PHP de verdade (`php -S 127.0.0.1:$E2E_PHP_PORT`,
@@ -131,14 +135,39 @@ cobrem os casos DOC-xx da parte 1 (`docs/porte-documentos.md`, §7.6 e §14). Os
 `nucleo-*.spec.ts` cobrem o sino, os avisos de canto, a tela geral de
 notificações e a auditoria (`docs/porte-nucleo.md`, §7.3 e §13): as
 notificações nascem do `notificar()` da própria API, com o link no formato
-antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). As imagens dos layouts vão para uma pasta temporária
+antigo, e são apagadas no fim (`e2e/apoio/nucleo.ts`). O `aparencia.spec.ts`
+cobre a Aparência, a marca e o portal inicial (`docs/porte-aparencia.md`,
+§7.4 e §14): cores digitadas mudando a amostra, salvar mudando o topo sem
+recarregar, tema escuro (sempre, seguindo o aparelho, alternador), menu
+recolhível e só ícones, logotipo, favicon e fundo enviados e removidos, a
+entrada lado a lado, saudação, mural colado e os três formatos do Início,
+temas, exportar e importar, unidade, as recusas para quem não é admin
+global, celular, teclado, a fonte empacotada e nenhum pedido para fora do
+domínio. Ele e o `aparencia-visual.spec.ts` (a galeria no claro e no escuro
+e a tela de Aparência, comparadas com as referências em
+`e2e/aparencia-visual.spec.ts-snapshots/`) guardam a marca do banco antes e
+a devolvem no fim (`e2e/apoio/aparencia.ts`; uma execução cortada é desfeita
+pelo `preparar.ts` da próxima). Os specs que mudam o estado de todo o
+portal (os dois da Aparência; `intranet-permissoes` e `documentos-permissoes`,
+que desligam o módulo; `estados` e `documentos-correcoes2`, que desligam os
+layouts; `documentos-fluxos`, que troca a fonte do layout padrão) ou que
+contam o que é de todos (`documentos-correcoes`: a auditoria e os arquivos da
+unidade; `documentos-listas`: as não lidas do sino; `nucleo-auditoria`: a
+ação mais recente da auditoria) rodam no fim, um de cada vez, também com
+`--workers=2` (projeto `exclusivos` do `playwright.config.ts`, com
+`workers: 1`, o "teardown" de um projeto vazio do qual os outros dependem);
+para rodar outro spec sem eles no fim, use `--no-deps`. Spec novo que muda
+algo de todos ou conta o que é de todos entra na lista `EXCLUSIVOS` do
+`playwright.config.ts`. Mudou o CSS de propósito? Confira as imagens e grave as novas referências com
+`pnpm --filter @unificar/web exec playwright test aparencia-visual --update-snapshots`.
+As imagens dos layouts vão para uma pasta temporária
 (`$TMPDIR/unificar-e2e-<porta>/uploads`, o `UPLOADS_DIR` da API); rodando
 como root (contêiner), o e2e liga `PDF_SEM_SANDBOX=1` só para o PDF do
 servidor — a API recusa essa opção em produção. Para ver um teste com o
 navegador aberto:
 
 ```bash
-pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed
+pnpm build && pnpm --filter @unificar/web exec playwright test layouts --headed --no-deps
 ```
 
 **A API com o usuário do banco de produção.** Por padrão a API do e2e usa o
@@ -340,7 +369,17 @@ temporário `.saude-*.part` em `uploads/documentos` e em cada
   com os avisos de canto (`src/componentes/Sino.tsx`,
   `src/notificacoes.ts`), a tela geral de notificações
   (`src/paginas/Notificacoes.tsx`), a Visão geral da Administração com a
-  atividade recente e o log de auditoria (`src/paginas/admin`). O topo, o
+  atividade recente e o log de auditoria (`src/paginas/admin`), e a
+  Aparência (`docs/porte-aparencia.md`, §14): o shell com as folhas da marca
+  (`{BASE}/marca-sessao.css`, `css-livre.css`, `tema-inicial.js`, ligadas no
+  `index.html` pelo `vite.config.ts` e trocadas pela versão em `src/marca.ts`),
+  o tema claro/escuro e o menu recolhível (`src/tema.ts`), o logotipo, a
+  entrada centralizada ou lado a lado e o Início nos três formatos; a tela
+  de Administração › Aparência com a pré-visualização ao vivo, temas salvos,
+  identidade por unidade, exportar e importar, a galeria de superfícies e as
+  amostras (`src/paginas/admin/aparencia`). As fontes da marca vêm dos
+  pacotes `@fontsource/*`, copiadas para `{BASE}/fontes/` no build (nada do
+  Google Fonts) e fora do pré-cache do service worker. O topo, o
   menu e o Início mostram só os
   módulos e as telas que existem no app: os itens da parte 2 do menu
   (Dashboard, Indicadores, Planos de Ação) entram com o porte dela (etapa 0 da

@@ -26,6 +26,7 @@ import {
   pedidoGrandeDemais,
 } from '../nucleo/arquivos';
 import { tabelaAusente } from '../nucleo/errosBanco';
+import { baseDosUploads } from '../nucleo/uploads';
 import { cssLivre } from '../nucleo/aparencia/folhas';
 import {
   FILTROS,
@@ -125,6 +126,7 @@ export const rotasDaAparencia: FastifyPluginAsyncZod = async (app) => {
       avisosDeContraste: avisosDeContraste(valores),
       cssFiltradoAoServir: cssLivre(valores.custom_css).filtradoAoServir,
       multiUnidade: await multiUnidade(db),
+      baseUploads: baseDosUploads(config),
     };
   });
 

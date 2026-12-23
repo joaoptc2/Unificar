@@ -30,7 +30,7 @@ export function TrocarSenha() {
     classeDoCorpo('portal-bare');
   }, []);
   useEffect(() => {
-    if (me) aplicarMarca(me.marca, 'Senha');
+    if (me) aplicarMarca(me, 'Senha');
   }, [me]);
 
   if (error instanceof ErroDaApi && error.status === 401)

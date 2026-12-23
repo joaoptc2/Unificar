@@ -41,6 +41,39 @@ const ORIGEM = EXTERNO ? ORIGEM_EXTERNA : `http://localhost:${PORTA}`;
 if (!EXTERNO) montarRaizPublica(RAIZ_PHP);
 const comoRoot = process.getuid?.() === 0;
 const BANCO = process.env.DB_NAME ?? 'unificar_webapp_test';
+// O prefixo do Redis da API: E2E_REDIS_PREFIX fixa um (para apagar as chaves
+// da execução no fim); sem ele, um sorteado por execução.
+process.env.E2E_REDIS_PREFIX ??= `e2e-webapp:${randomBytes(4).toString('hex')}:`;
+
+/**
+ * Os specs que não convivem com outro rodando ao mesmo tempo (--workers=2):
+ * - mudam o estado de todo o portal: a Aparência (cor, logotipo, fundo da
+ *   entrada, Início e menu de todas as telas); o intranet-permissoes e o
+ *   documentos-permissoes (desligam o módulo em Administração › Módulos — as
+ *   telas do módulo nos outros specs davam 404 enquanto isso); o estados e o
+ *   documentos-correcoes2 (desligam todos os layouts de página — o
+ *   documentos-permissoes, ao mesmo tempo, não conseguia cadastrar); o
+ *   documentos-fluxos (troca a fonte padrão do layout padrão);
+ * - contam o que é de todos: o documentos-correcoes (a auditoria da conta da
+ *   Qualidade e os arquivos da pasta da unidade, que os outros specs de
+ *   Documentos também gravam), o documentos-listas (as não lidas da Qualidade
+ *   no sino) e o nucleo-auditoria (a ação mais recente da auditoria de todos).
+ * Spec novo que muda algo de todos ou conta o que é de todos entra aqui.
+ */
+const EXCLUSIVOS = new RegExp(
+  '(?:^|/)(?:' +
+    [
+      'aparencia[^/]*',
+      'intranet-permissoes',
+      'documentos-permissoes',
+      'estados',
+      'documentos-correcoes2?',
+      'documentos-fluxos',
+      'documentos-listas',
+      'nucleo-auditoria',
+    ].join('|') +
+    ')\\.spec\\.ts$',
+);
 
 export default defineConfig({
   testDir: './e2e',
@@ -56,7 +89,28 @@ export default defineConfig({
     ignoreHTTPSErrors: INSEGURO,
     launchOptions: { args: ARGS_NAVEGADOR },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // Os specs que mudam o estado de todo o portal ou contam o que é de todos
+    // rodam no fim, um de cada vez, também com --workers=2 (EXCLUSIVOS) —
+    // como "teardown" de um projeto vazio do qual os outros dependem (o
+    // teardown roda mesmo depois de uma falha). Um spec só, sem os
+    // exclusivos no fim: --no-deps.
+    { name: 'base', testMatch: /(?!)/, teardown: 'exclusivos' },
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+      testIgnore: EXCLUSIVOS,
+      dependencies: ['base'],
+    },
+    {
+      name: 'exclusivos',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: EXCLUSIVOS,
+      workers: 1,
+      // As referências da tela (aparencia-visual) sem o nome do projeto no arquivo.
+      snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-{platform}{ext}',
+    },
+  ],
   webServer: EXTERNO
     ? []
     : [
@@ -87,7 +141,7 @@ export default defineConfig({
             DB_CONFIGURACOES_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
             DB_NAME: BANCO,
             REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-            REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
+            REDIS_PREFIX: process.env.E2E_REDIS_PREFIX,
             SESSION_SECRET: randomBytes(32).toString('hex'),
             UPLOADS_DIR: UPLOADS_E2E,
             PDF_SEM_SANDBOX: process.env.PDF_SEM_SANDBOX ?? (comoRoot ? '1' : '0'),

@@ -134,9 +134,9 @@ export function logoDoTopo(
 }
 
 /**
- * A marca no formato antigo do shell (`Marca` dos contratos): nome, cores e
- * as variáveis do tema claro. As variáveis continuam viajando até as telas
- * desta etapa trocarem o CSSOM pelas folhas da marca (XA5).
+ * A marca no formato do shell (`Marca` dos contratos): nome e cores. As
+ * variáveis CSS não viajam mais no JSON: a tela usa as folhas da marca
+ * (`{BASE}/marca.css` e `marca-sessao.css`, XA5).
  */
 export function marcaDoShell(lida: MarcaLida, nomeReserva: string): Marca {
   const { valores } = lida;
@@ -147,7 +147,6 @@ export function marcaDoShell(lida: MarcaLida, nomeReserva: string): Marca {
     corPrimaria: A.cor(valores.primary, A.PADROES_MARCA.primary),
     corTema: A.corSolidaDoTopo(valores),
     topoEscuro: A.topoEscuro(valores),
-    variaveis: A.paleta(valores, false),
   };
 }
 

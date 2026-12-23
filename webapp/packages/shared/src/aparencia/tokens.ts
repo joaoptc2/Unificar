@@ -269,6 +269,30 @@ export function relatorioDeContraste(frente: string, fundo: string): Relatorio {
   };
 }
 
+/**
+ * O selo da tela (contrast.js, `avaliar`): a mesma conta e o mesmo texto do
+ * relatório, mas SEM a reserva do contrastReport — como no JavaScript do
+ * PHP, uma cor inválida (enquanto a pessoa digita "#12") vale o azul padrão
+ * do `rgb` (0d5c8f), e não o preto/branco do servidor.
+ */
+export function relatorioDoSelo(frente: string, fundo: string): Relatorio {
+  const r = razaoDeContraste(frente, fundo);
+  const aa = r >= 4.5;
+  const aaGrande = r >= 3.0;
+  const aaa = r >= 7.0;
+  const nivel = aa ? 'ok' : aaGrande ? 'aviso' : 'erro';
+  return {
+    ratio: Math.round(r * 100) / 100,
+    texto: `${r.toFixed(1).replace('.', ',')}:1`,
+    aa,
+    aa_large: aaGrande,
+    aaa,
+    nivel,
+    resumo:
+      nivel === 'ok' ? (aaa ? 'AAA' : 'AA') : nivel === 'aviso' ? 'AA só em texto grande' : 'não legível',
+  };
+}
+
 // ── Herança (Tokens::HERANCA, resolve, brand, printPalette; AP10, AP11) ──
 
 /** De onde cada escopo herda quando o próprio valor está vazio (o caminho termina na marca). */

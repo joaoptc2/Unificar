@@ -12,11 +12,14 @@
  * - recria os setores, os vínculos e os documentos de exemplo do módulo
  *   Documentos (apoio/documentos.ts);
  * - apaga as notificações e as linhas de auditoria que os e2e do sino e da
- *   auditoria deixaram (apoio/nucleo.ts).
+ *   auditoria deixaram (apoio/nucleo.ts);
+ * - devolve a marca que um e2e da Aparência cortado no meio deixou mudada
+ *   (apoio/aparencia.ts).
  *
  * Antes de tudo, confere que o config do PHP do e2e lê esse banco
  * (apoio/uploads.ts, conferirConfigPhp) e para com a causa se não ler.
  */
+import { devolverAparencia } from './apoio/aparencia';
 import { abrirBanco } from './apoio/banco';
 import { CONTAS } from './apoio/contas';
 import { prepararDocumentos } from './apoio/documentos';
@@ -94,6 +97,8 @@ export default async function preparar(): Promise<void> {
     await prepararDocumentos(pool);
     // Restos dos e2e do sino e da auditoria (apoio/nucleo.ts) de uma execução cortada.
     await limparNucleo(pool);
+    // A marca que um e2e da Aparência cortado deixou (cor, Início, menu, temas, unidade).
+    await devolverAparencia(pool);
   } finally {
     await banco.encerrar();
   }

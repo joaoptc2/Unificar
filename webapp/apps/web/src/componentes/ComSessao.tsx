@@ -15,17 +15,20 @@ import { FalhaAoCarregar } from './Estados';
 
 export function ComSessao({
   titulo,
+  semMarca = false,
   children,
 }: {
   titulo?: string;
+  /** A tela aplica a própria marca (a amostra da Aparência, XA6): só a porta da sessão. */
+  semMarca?: boolean;
   children: (me: MeResposta) => ReactNode;
 }) {
   const { data: me, error } = useMe();
   const local = useLocation();
 
   useEffect(() => {
-    if (me) aplicarMarca(me.marca, titulo);
-  }, [me, titulo]);
+    if (me && !semMarca) aplicarMarca(me, titulo);
+  }, [me, titulo, semMarca]);
 
   if (!me) {
     // Sem /me na memória: sem sessão → entrada, com a volta (web-07); outra falha → erro.
