@@ -3,10 +3,10 @@
  * permissão conferida no handler, as conversões do PHP do módulo
  * (plan_date_or_null, plan_color_or_null, plan_id_list, plan_labels_list,
  * os cortes por code point), os tetos das colunas (XPL7), os usuários ativos
- * das listas de escolha (PL8) e a notificação pelo notificar() do núcleo com
- * o link no formato antigo (XPL1).
+ * das listas de escolha (PL8, com os inativos já gravados da XPL38) e a
+ * notificação pelo notificar() do núcleo com o link no formato antigo (XPL1).
  */
-import { and, asc, eq, getTableName, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, getTableName, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyMySqlColumn } from 'drizzle-orm/mysql-core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { users, type Db } from '@unificar/db';
@@ -160,14 +160,38 @@ export async function usuarioAtivo(db: Db, id: number | null): Promise<number | 
   return u ? u.id : null;
 }
 
-/** plan_users_active (PL8): id e nome dos ativos, por nome. */
-export async function usuariosAtivos(db: Db): Promise<{ id: number; nome: string }[]> {
+/**
+ * XPL38 (decisão do dono de 23/12/2026, "Deixa para o app novo"): o responsável já gravado
+ * (`atual`) continua aceito mesmo que tenha ficado inativo — no PHP, editar e salvar o
+ * apagava. Escolher um inativo NOVO continua anulado, como no PHP (usuarioAtivo).
+ */
+export async function usuarioMantido(
+  db: Db,
+  id: number | null,
+  atual: number | null,
+): Promise<number | null> {
+  if (id && atual && id === atual) return id;
+  return await usuarioAtivo(db, id);
+}
+
+/**
+ * plan_users_active (PL8): id e nome dos ativos, por nome. XPL38: os `mantidos` (o que já
+ * está gravado no plano, nos itens, nos cartões ou na lista de membros) entram mesmo
+ * inativos, marcados `inativo` — a tela os mostra como "(inativo)".
+ */
+export async function usuariosAtivos(
+  db: Db,
+  mantidos: readonly (number | null)[] = [],
+): Promise<Planejamento.UsuarioAtivo[]> {
+  const ids = [...new Set(mantidos.filter((m): m is number => typeof m === 'number' && m > 0))];
   const linhas = await db
-    .select({ id: users.id, nome: users.name })
+    .select({ id: users.id, nome: users.name, ativo: users.active })
     .from(users)
-    .where(eq(users.active, true))
+    .where(ids.length > 0 ? or(eq(users.active, true), inArray(users.id, ids)) : eq(users.active, true))
     .orderBy(asc(users.name));
-  return linhas.map((u) => ({ id: u.id, nome: u.nome ?? '' }));
+  return linhas.map((u) =>
+    u.ativo ? { id: u.id, nome: u.nome ?? '' } : { id: u.id, nome: u.nome ?? '', inativo: true as const },
+  );
 }
 
 /** Endereço no formato antigo (core_module_url sem o host: XPL1). */

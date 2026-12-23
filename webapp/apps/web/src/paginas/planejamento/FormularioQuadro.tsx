@@ -14,7 +14,16 @@ import { api, ErroDaApi } from '../../api';
 import { VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { Cabecalho, L, M, SemPermissao, useAcaoComAviso, useAlgoPorSalvar, usePlanejamento } from './comum';
+import {
+  Cabecalho,
+  L,
+  M,
+  SemPermissao,
+  useAcaoComAviso,
+  useAlgoPorSalvar,
+  usePlanejamento,
+  rotuloDoUsuario,
+} from './comum';
 
 export function FormularioQuadro() {
   const { id } = useParams();
@@ -329,7 +338,7 @@ function Formulario({
                 >
                   {usuarios.map((u) => (
                     <option key={u.id} value={String(u.id)}>
-                      {u.nome}
+                      {rotuloDoUsuario(u)}
                     </option>
                   ))}
                 </select>

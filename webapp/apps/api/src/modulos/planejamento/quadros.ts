@@ -66,8 +66,8 @@ import {
   Recusa,
   responderRecusa,
   texto,
-  usuarioAtivo,
   usuarioId,
+  usuarioMantido,
   usuariosAtivos,
 } from './comum';
 import { recalcularPlano } from './progresso';
@@ -367,7 +367,9 @@ async function lerQuadro(db: Db, b: P.QuadroEntrada): Promise<DadosQuadro> {
 }
 
 /**
- * $saveMembers: apaga e grava os ativos da lista mais o dono.
+ * $saveMembers: apaga e grava os ativos da lista mais o dono. XPL38 (decisão do dono de
+ * 23/12/2026): quem já era membro continua membro mesmo inativo, se continuar na lista
+ * (desmarcado, sai); um inativo NOVO na lista é ignorado, como no PHP.
  *
  * seg2-02: num quadro novo não há o que apagar — o DELETE vazio, dentro da transação da
  * criação, travava o intervalo do fim do índice (REPEATABLE READ) e duas criações ao mesmo
@@ -381,6 +383,16 @@ async function gravarMembros(
   dono: number,
   novo = false,
 ): Promise<void> {
+  const atuais = new Set(
+    novo
+      ? []
+      : (
+          await db
+            .select({ u: planBoardMembers.userId })
+            .from(planBoardMembers)
+            .where(eq(planBoardMembers.boardId, quadroId))
+        ).map((m) => m.u),
+  );
   if (!novo) await db.delete(planBoardMembers).where(eq(planBoardMembers.boardId, quadroId));
   const todos = [...membros, dono].filter((m, i, l) => l.indexOf(m) === i);
   if (todos.length === 0) return;
@@ -392,7 +404,7 @@ async function gravarMembros(
         .where(and(inArray(users.id, todos), eq(users.active, true)))
     ).map((u) => u.id),
   );
-  const linhas = todos.filter((m) => ativos.has(m));
+  const linhas = todos.filter((m) => ativos.has(m) || atuais.has(m));
   if (linhas.length === 0) return;
   await db.execute(
     sql`INSERT IGNORE INTO plan_board_members (board_id, user_id, role) VALUES ${sql.join(
@@ -780,7 +792,11 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
         },
         etiquetas: etiquetas(q.labels ?? ''),
         membros: membros.map((m) => ({ usuarioId: m.usuarioId, nome: m.nome ?? '', papel: m.papel })),
-        usuarios: await usuariosAtivos(db),
+        // XPL38: os responsáveis já gravados nos cartões entram mesmo inativos (marcados).
+        usuarios: await usuariosAtivos(
+          db,
+          estado.cartoes.map((c) => c.responsavelId),
+        ),
         itensVinculaveis: vinculaveis,
         burndown: burndown(q, estado.cartoes, dia),
         pontos: { total, feitos },
@@ -855,7 +871,11 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
           planoId: q.planId,
         },
         membros: membros.map((m) => m.u),
-        usuarios: await usuariosAtivos(db),
+        // XPL38: os membros atuais entram mesmo inativos (marcados), para continuar membros.
+        usuarios: await usuariosAtivos(
+          db,
+          membros.map((m) => m.u),
+        ),
         planos,
       };
     },
@@ -997,7 +1017,7 @@ export const rotasDosQuadros: FastifyPluginAsyncZod = async (app) => {
       if (!primeira) throw new Recusa(400, 'validacao', M.quadroSemColunas);
       coluna = primeira;
     }
-    const responsavel = await usuarioAtivo(db, idOuNulo(b.responsavelId));
+    const responsavel = await usuarioMantido(db, idOuNulo(b.responsavelId), atual?.assigneeId ?? null);
     const prioridade = (
       PRIORIDADES_CARTAO.includes(b.prioridade ?? '') ? b.prioridade : 'medium'
     ) as P.PrioridadeCartao;

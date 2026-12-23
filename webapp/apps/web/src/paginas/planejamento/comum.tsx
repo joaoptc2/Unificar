@@ -97,6 +97,14 @@ export function quando(inicio: string | null, fim: string | null): string {
 }
 
 /** number_format($v, 2, ',', '.') com o "R$ " da tabela 5W2H. */
+/**
+ * XPL38 (decisão do dono de 23/12/2026): quem já estava gravado e ficou inativo continua
+ * nas listas de escolha, marcado "(inativo)", como no X4/XI4 de Documentos e na U7 da Manutenção.
+ */
+export function rotuloDoUsuario(u: { nome: string; inativo?: true }): string {
+  return u.inativo ? `${u.nome} (inativo)` : u.nome;
+}
+
 export function moeda(v: number): string {
   const [inteiro, centavos] = Math.abs(v).toFixed(2).split('.') as [string, string];
   const milhar = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.');

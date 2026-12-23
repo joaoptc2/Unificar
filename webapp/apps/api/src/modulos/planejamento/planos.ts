@@ -48,8 +48,8 @@ import {
   Recusa,
   responderRecusa,
   texto,
-  usuarioAtivo,
   usuarioId,
+  usuarioMantido,
 } from './comum';
 import { recalcularPlano } from './progresso';
 
@@ -300,14 +300,22 @@ interface DadosPlano {
   status: P.StatusPlanoEditavel | P.StatusPlano;
 }
 
-/** plans.php:42-60: a validação e os cortes do formulário. */
-async function lerPlano(db: Db, b: P.PlanoEntrada, atual: P.StatusPlano | null): Promise<DadosPlano> {
+/**
+ * plans.php:42-60: a validação e os cortes do formulário. `donoAtual`: o responsável já
+ * gravado (edição), que continua aceito mesmo inativo (XPL38).
+ */
+async function lerPlano(
+  db: Db,
+  b: P.PlanoEntrada,
+  atual: P.StatusPlano | null,
+  donoAtual: number | null = null,
+): Promise<DadosPlano> {
   const titulo = trimPhp(b.titulo);
   const tipo = (TIPOS_PLANO.includes(b.tipo ?? '') ? b.tipo : 'work_plan') as P.TipoPlano;
   const status = (
     ['draft', 'active', 'completed'].includes(b.status ?? '') ? b.status : (atual ?? 'draft')
   ) as P.StatusPlano;
-  const dono = await usuarioAtivo(db, idOuNulo(b.responsavelId));
+  const dono = await usuarioMantido(db, idOuNulo(b.responsavelId), donoAtual);
   const inicio = dataOuNulo(b.inicio ?? '');
   const fim = dataOuNulo(b.fim ?? '');
   if (titulo === '') throw new Recusa(422, 'validacao', M.informeTituloPlano);
@@ -712,7 +720,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
         const p = await acharPlano(db, req.params.id);
         if (!p) throw new Recusa(404, 'nao_encontrado', M.planoNaoEncontrado);
         if (p.status === 'archived') throw new Recusa(409, 'arquivado', M.planoArquivadoEditar);
-        const d = await lerPlano(db, req.body, p.status);
+        const d = await lerPlano(db, req.body, p.status, p.ownerId);
         await db
           .update(planPlans)
           .set({ ...d.campos, status: d.status, updatedBy: usuarioId(req) })
@@ -907,7 +915,7 @@ export const rotasDosPlanos: FastifyPluginAsyncZod = async (app) => {
         const tipo = (TIPOS_ITEM.includes(b.tipo ?? '') ? b.tipo : item.kind) as P.TipoItem;
         let progresso = Math.max(0, Math.min(100, intPhp(deJs(b.progresso ?? item.progress))));
         if (status === 'done') progresso = 100;
-        const resp = await usuarioAtivo(db, idOuNulo(b.responsavelId));
+        const resp = await usuarioMantido(db, idOuNulo(b.responsavelId), item.responsibleId);
         const custoTexto = trimPhp(texto(b.custo ?? ''));
         const custo = custoTexto !== '' ? roundPhp(paraFloat(custoTexto.replace(/,/g, '.')), 2) : null;
         if (custo !== null && Math.abs(custo) > CUSTO_MAX)

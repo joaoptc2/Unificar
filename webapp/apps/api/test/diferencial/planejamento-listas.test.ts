@@ -35,7 +35,11 @@ import { gerarDiagramas, gerarModelos, gerarPlanos, gerarQuadros } from '../apoi
 import { ClientePhp, RAIZ, ServidorPhp } from '../apoio/servidorPhp';
 
 const BANCO = nomeDaCopia('plalis');
-const PORTA_PHP = 8933;
+/**
+ * A porta da faixa da etapa (8933); com FAIXA_PORTAS_PHP_TESTE (cada frente com a sua faixa
+ * numa máquina compartilhada), a primeira livre dela.
+ */
+const OPCOES_PHP = process.env.FAIXA_PORTAS_PHP_TESTE ? {} : { porta: 8933 };
 const P = 'dflis_';
 const SENHA = 'Senha@Forte1';
 const PL = `${API}/planejamento`;
@@ -154,7 +158,7 @@ beforeAll(async () => {
   });
   await gerarModelos(db, { semente: 7304, quantos: 30, usuarios, marca: 'Modelo fictício da lista' });
   await limparTentativas(amb.deps);
-  php = await ServidorPhp.iniciar(BANCO, {}, { porta: PORTA_PHP });
+  php = await ServidorPhp.iniciar(BANCO, {}, OPCOES_PHP);
   for (const quem of ['gestora', 'colab'] as const) {
     const e = await entrar(amb.app, `${P}${quem}`, SENHA);
     if (!e.sessao) throw new Error(`login no app falhou (${quem})`);

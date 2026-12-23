@@ -1,6 +1,6 @@
 /**
  * Fluxos do Planejamento NOS DOIS LADOS — docs/porte-planejamento.md §8.1.
- * O PHP de verdade (php -S em 127.0.0.1:8902, o mesmo banco) e o app novo
+ * O PHP de verdade (php -S em 127.0.0.1:8902 ou na FAIXA_PORTAS_PHP_TESTE, o mesmo banco) e o app novo
  * (inject), com as mesmas pessoas e as mesmas entradas. Depois de cada
  * fluxo se comparam, linha a linha, as gravações (menos ids e datas):
  *  - plano e itens (plan_plans, plan_plan_items: progresso recalculado,
@@ -49,7 +49,11 @@ const SENHA = 'Senha@Forte1';
 const PL = `${API}/planejamento`;
 const PHP = 'index.php?m=planejamento';
 const MARCA = 'Fluxo-K4W';
-const PORTA_PHP = 8902;
+/**
+ * A porta da faixa da etapa (8902); com FAIXA_PORTAS_PHP_TESTE (cada frente com a sua faixa
+ * numa máquina compartilhada), a primeira livre dela.
+ */
+const OPCOES_PHP = process.env.FAIXA_PORTAS_PHP_TESTE ? {} : { porta: 8902 };
 const TODAS = [
   'dashboard.view',
   'plans.view', 'plans.create', 'plans.edit', 'plans.delete', 'plans.export',
@@ -180,7 +184,7 @@ beforeAll(async () => {
   const e = await entrar(amb.app, `${P}gestor`, SENHA);
   if (!e.sessao) throw new Error('login no app falhou');
   sessao = e.sessao;
-  php = await ServidorPhp.iniciar(amb.deps.config.DB_NAME, {}, { porta: PORTA_PHP });
+  php = await ServidorPhp.iniciar(amb.deps.config.DB_NAME, {}, OPCOES_PHP);
   cliente = new ClientePhp(php.url);
   await cliente.entrar(`${P}gestor`, SENHA);
 }, 120_000);

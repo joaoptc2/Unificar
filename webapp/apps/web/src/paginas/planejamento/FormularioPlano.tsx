@@ -14,7 +14,16 @@ import { api, ErroDaApi } from '../../api';
 import { VoltarComAviso } from '../../avisos';
 import { Carregando, FalhaAoCarregar } from '../../componentes/Estados';
 import { useTituloDaTela } from '../../titulo';
-import { Cabecalho, L, M, SemPermissao, useAcaoComAviso, useAlgoPorSalvar, usePlanejamento } from './comum';
+import {
+  Cabecalho,
+  L,
+  M,
+  SemPermissao,
+  useAcaoComAviso,
+  useAlgoPorSalvar,
+  usePlanejamento,
+  rotuloDoUsuario,
+} from './comum';
 
 export function FormularioPlano() {
   const { id } = useParams();
@@ -32,9 +41,14 @@ export function FormularioPlano() {
     queryFn: () => api.get('/planejamento/planos/modelos', Planejamento.ModelosPlanoResposta),
     enabled: !edicao && pode('plans.create'),
   });
+  // XPL38: na edição, o responsável já gravado vem mesmo inativo (marcado).
   const usuarios = useQuery({
-    queryKey: ['planejamento', 'usuarios'],
-    queryFn: () => api.get('/planejamento/usuarios', Planejamento.UsuariosAtivosResposta),
+    queryKey: ['planejamento', 'usuarios', edicao ? id : ''],
+    queryFn: () =>
+      api.get(
+        edicao ? `/planejamento/usuarios?plano=${encodeURIComponent(id ?? '')}` : '/planejamento/usuarios',
+        Planejamento.UsuariosAtivosResposta,
+      ),
     enabled: pode('plans.view'),
     staleTime: 60_000,
   });
@@ -219,7 +233,7 @@ function Formulario({
                   <option value="">—</option>
                   {usuarios.map((u) => (
                     <option key={u.id} value={String(u.id)}>
-                      {u.nome}
+                      {rotuloDoUsuario(u)}
                     </option>
                   ))}
                 </select>

@@ -1180,8 +1180,10 @@ excluídos. As normalizações precisam ser iguais às do PHP.
 > velocidade do porte). Antes do D, o recálculo do progresso (PLA2) roda uma
 > vez, prévia e `--aplicar`, pelo comando do Node
 > (`dist/planejamento-recalcular.js`) ou pelo script do PHP, que dão o mesmo
-> resultado (§20.3 de lá). Decisões abertas para o dono: D1 a D4 e D8 a D10
-> (§4 de lá).
+> resultado (§20.3 de lá); depois do D, só o do Node (sem prazo de retorno,
+> §2, item 1). Na junção ao principal, o responsável e os membros que ficaram
+> inativos deixaram de ser apagados ao salvar (XPL38, §10, item 5).
+> Decisões abertas para o dono: D1 a D4 e D8 a D10 (§4 de lá).
 
 ### 3.8 Detalhe de Manutenção e Comunicação
 

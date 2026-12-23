@@ -131,7 +131,8 @@ export default defineConfig({
             DB_CONFIGURACOES_PELA_VISAO: process.env.E2E_API_DB_USER ? '1' : '0',
             DB_NAME: BANCO,
             REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-            REDIS_PREFIX: `e2e-webapp:${randomBytes(4).toString('hex')}:`,
+            // PREFIXO_REDIS_TESTE: o prefixo das chaves numa máquina compartilhada (como nos testes da API)
+            REDIS_PREFIX: `${process.env.PREFIXO_REDIS_TESTE ?? 'e2e-webapp'}:${randomBytes(4).toString('hex')}:`,
             SESSION_SECRET: randomBytes(32).toString('hex'),
             UPLOADS_DIR: UPLOADS_E2E,
             // A raiz PRIVADA (fotos das OS da Manutenção, DM4): ao lado do

@@ -12,7 +12,16 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Planejamento } from '@unificar/shared';
 import { api } from '../../api';
 import { Janela } from '../../componentes/Janela';
-import { dataBr, dataHoraBr, L, M, mensagemDoErro, notificar, useAlgoPorSalvar } from './comum';
+import {
+  dataBr,
+  dataHoraBr,
+  L,
+  M,
+  mensagemDoErro,
+  notificar,
+  useAlgoPorSalvar,
+  rotuloDoUsuario,
+} from './comum';
 
 type Detalhe = Planejamento.DetalheQuadroResposta;
 type Cartao = Planejamento.CartaoQuadro;
@@ -287,7 +296,7 @@ export function JanelaCartao({
                   <option value="">—</option>
                   {detalhe.usuarios.map((u) => (
                     <option key={u.id} value={String(u.id)}>
-                      {u.nome}
+                      {rotuloDoUsuario(u)}
                     </option>
                   ))}
                 </select>

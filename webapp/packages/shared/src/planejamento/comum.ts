@@ -266,12 +266,26 @@ export type AvisoResposta = z.infer<typeof AvisoResposta>;
 export const CriadoResposta = AvisoResposta.extend({ id: IdRegistro });
 export type CriadoResposta = z.infer<typeof CriadoResposta>;
 
-/** Usuário ativo das listas de escolha (lib.php:53-63). */
-export const UsuarioAtivo = z.object({ id: IdRegistro, nome: z.string() });
+/**
+ * Usuário das listas de escolha (PL8, lib.php:53-63). XPL38: `inativo` marca quem já estava
+ * gravado e ficou inativo (a tela mostra "(inativo)").
+ */
+export const UsuarioAtivo = z.object({
+  id: IdRegistro,
+  nome: z.string(),
+  inativo: z.literal(true).optional(),
+});
 export type UsuarioAtivo = z.infer<typeof UsuarioAtivo>;
 
 export const UsuariosAtivosResposta = z.object({ usuarios: z.array(UsuarioAtivo) });
 export type UsuariosAtivosResposta = z.infer<typeof UsuariosAtivosResposta>;
+
+/**
+ * XPL38: `plano` (id) acrescenta à lista os inativos já gravados nesse plano (o responsável
+ * geral e os dos itens), marcados — só para quem vê planos.
+ */
+export const ConsultaUsuarios = z.object({ plano: z.string().max(20).optional() });
+export type ConsultaUsuarios = z.infer<typeof ConsultaUsuarios>;
 
 /**
  * Barreira de abuso dos textos das entradas: bem acima das colunas (o corte

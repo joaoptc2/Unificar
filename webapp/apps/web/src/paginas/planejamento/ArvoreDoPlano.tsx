@@ -20,7 +20,17 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Planejamento } from '@unificar/shared';
 import { api } from '../../api';
-import { dataBr, L, M, mensagemDoErro, moeda, notificar, SeloTipoItem, useAlgoPorSalvar } from './comum';
+import {
+  dataBr,
+  L,
+  M,
+  mensagemDoErro,
+  moeda,
+  notificar,
+  SeloTipoItem,
+  useAlgoPorSalvar,
+  rotuloDoUsuario,
+} from './comum';
 
 type Item = Planejamento.ItemPlano;
 type Painel = { tipo: 'editar' | 'adicionar' | 'detalhes'; id: number } | { tipo: 'raiz' } | null;
@@ -99,13 +109,14 @@ export function ArvoreDoPlano({
     if (!podeEditar || usuarios) return;
     let vivo = true;
     void api
-      .get('/planejamento/usuarios', Planejamento.UsuariosAtivosResposta)
+      // XPL38: os responsáveis já gravados no plano vêm mesmo inativos (marcados).
+      .get(`/planejamento/usuarios?plano=${planoId}`, Planejamento.UsuariosAtivosResposta)
       .then((r) => vivo && setUsuarios(r.usuarios))
       .catch(() => vivo && setUsuarios([]));
     return () => {
       vivo = false;
     };
-  }, [podeEditar, usuarios]);
+  }, [podeEditar, usuarios, planoId]);
 
   async function escrever(
     acao: () => Promise<Planejamento.RespostaItens>,
@@ -723,7 +734,7 @@ function FormEditar({
           <option value="">— (nome livre abaixo)</option>
           {usuarios.map((u) => (
             <option key={u.id} value={String(u.id)}>
-              {u.nome}
+              {rotuloDoUsuario(u)}
             </option>
           ))}
         </select>

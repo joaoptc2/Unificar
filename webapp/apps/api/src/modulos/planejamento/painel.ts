@@ -35,9 +35,27 @@ export const rotasDoPainel: FastifyPluginAsyncZod = async (app) => {
     '/usuarios',
     {
       config: { perm: ['planejamento:plans.view', 'planejamento:boards.view'] },
-      schema: { response: { 200: P.UsuariosAtivosResposta } },
+      schema: { querystring: P.ConsultaUsuarios, response: { 200: P.UsuariosAtivosResposta } },
     },
-    async () => ({ usuarios: await usuariosAtivos(db) }),
+    async (req) => {
+      // XPL38: com ?plano=, o responsável geral e os dos itens já gravados entram mesmo
+      // inativos (marcados), para o formulário do plano e o dos itens não os perderem.
+      const planoId = Number(req.query.plano ?? '');
+      if (!Number.isInteger(planoId) || planoId <= 0 || !(await pode(req, 'plans.view'))) {
+        return { usuarios: await usuariosAtivos(db) };
+      }
+      const [plano] = await db
+        .select({ dono: planPlans.ownerId })
+        .from(planPlans)
+        .where(and(eq(planPlans.id, planoId), isNull(planPlans.deletedAt)))
+        .limit(1);
+      if (!plano) return { usuarios: await usuariosAtivos(db) };
+      const itens = await db
+        .selectDistinct({ r: planPlanItems.responsibleId })
+        .from(planPlanItems)
+        .where(and(eq(planPlanItems.planId, planoId), isNotNull(planPlanItems.responsibleId)));
+      return { usuarios: await usuariosAtivos(db, [plano.dono, ...itens.map((i) => i.r)]) };
+    },
   );
 
   app.get(
